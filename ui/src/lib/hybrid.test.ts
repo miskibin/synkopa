@@ -5,14 +5,15 @@ import { emptyProject, mockCatalog } from '../api/mockData';
 import type { Channel } from '../api/types';
 import { autoValueText, denormalize, normalize, readTarget, targetLabel, writeTargetOps } from './automation';
 import { applyPatternOp, PatternOpError } from './pattern';
-import { catalogFor, hybridView, newHybridChannel, newSynthChannel, synthOf, synthParam, synthParams, synthValue, withSynthParam, withSynthPreset } from './synth';
+import { catalogFor, hybridLayerName, hybridTexture, hybridView, macroNames, matrixDests, newHybridChannel, newSynthChannel, synthOf, synthParam, synthParams, synthValue, withMacroName, withSynthParam, withSynthPreset } from './synth';
 
 const cat = hybridView(synth, hybrid);
 
 describe('hybrid catalog', () => {
-  it('is the synth plus the sample layer, starting from its own values', () => {
-    expect(cat.sections.map(s => s.id)).toEqual([...synth.sections.map(s => s.id), 'layer']);
-    expect(cat.sections.at(-1)!.params.map(d => d.id)).toEqual(['smp_level', 'smp_coarse', 'smp_fine', 'smp_start', 'smp_oscfade']);
+  it('is the synth plus the Hybrid\'s own sections, starting from its own values', () => {
+    expect(cat.sections.map(s => s.id)).toEqual([...synth.sections.map(s => s.id), 'layer', 'lfilter', 'lenv', 'grain', 'sculpt']);
+    expect(cat.sections.find(s => s.id === 'layer')!.params.map(d => d.id)).toEqual(['smp_level', 'smp_coarse', 'smp_fine', 'smp_start', 'smp_oscfade', 'smp_route', 'smp_pan', 'smp_play']);
+    expect(cat.sections.at(-1)!.params.map(d => d.id)).toEqual(['hy_balance', 'hy_tone', 'hy_space', 'hy_env']);
     // a Hybrid starts with its recordings up and oscillator 1 down; the synth's own defaults are untouched
     expect(synthParam(cat, 'smp_level')!.def).toBe(100);
     expect(synthParam(cat, 'o1_level')!.def).toBe(0);
@@ -102,5 +103,78 @@ describe('hybrid channels', () => {
     const plain = { ...p, channels: [newHybridChannel(cat, 4242, null)] };
     if (plain.channels[0].kind === 'hybrid') plain.channels[0].hybrid.params = {};
     expect(denormalize(plain, c, { kind: 'synth', chanId: 4242, param: 'smp_level' }, 0.5)).toBeCloseTo(100);
+  });
+});
+
+describe('Hybrid 2 state', () => {
+  const someTex = hybrid.textures[0];
+  const preset = hybrid.presets[0];
+
+  it('a preset brings its macro names and its source; the user\'s own sample gives way', () => {
+    const c = newHybridChannel(cat, 7, preset.name);
+    assert(c.kind === 'hybrid', 'a Hybrid');
+    expect(c.hybrid.macros).toEqual(preset.macros);
+    const own = { ...c, hybrid: { ...c.hybrid, sample: 42, macros: ['A', 'B', 'C', 'D'] } };
+    const next = withSynthPreset(cat, own, hybrid.presets[1].name);
+    assert(next.kind === 'hybrid', 'a Hybrid');
+    expect(next.hybrid.sample).toBeUndefined();
+    expect(next.hybrid.macros).toEqual(hybrid.presets[1].macros);
+    expect(next.hybrid.instrument).toBe(hybrid.presets[1].instrument);
+    // a knob keeps the source and the names
+    const k = withSynthParam(cat, own, 'gr_size', 120);
+    assert(k.kind === 'hybrid', 'a Hybrid');
+    expect(k.hybrid).toMatchObject({ sample: 42, macros: ['A', 'B', 'C', 'D'], preset: null });
+    expect(k.hybrid.params.gr_size).toBe(120);
+  });
+
+  it('names macros: the stored ones, the defaults, a rename cut to 24 characters', () => {
+    expect(macroNames({})).toEqual(['Macro 1', 'Macro 2', 'Macro 3', 'Macro 4']);
+    expect(macroNames({ macros: ['Tone', ''] })).toEqual(['Tone', 'Macro 2', 'Macro 3', 'Macro 4']);
+    expect(withMacroName({}, 2, '  Shimmer  ')).toEqual(['Macro 1', 'Shimmer', 'Macro 3', 'Macro 4']);
+    expect(withMacroName({}, 1, 'x'.repeat(40))[0]).toHaveLength(24);
+    // back to four defaults: stored as none
+    expect(withMacroName({ macros: ['Tone', 'Macro 2', 'Macro 3', 'Macro 4'] }, 1, '')).toEqual([]);
+  });
+
+  it('knows its textures, and names what the layer plays', () => {
+    expect(hybridTexture(hybrid, 'tex:' + someTex.id)).toEqual(someTex);
+    expect(hybridTexture(hybrid, someTex.id)).toBeUndefined();
+    expect(hybridLayerName({ instrument: 'tex:' + someTex.id }, [])).toBe(someTex.name);
+    expect(hybridLayerName({ instrument: 'grand-piano' }, [])).toBe('Grand Piano');
+    expect(hybridLayerName({ instrument: 'grand-piano', sample: 5 }, [{ id: 5, name: 'Vocal take' }])).toBe('Vocal take');
+  });
+
+  it('a synth channel\'s matrix stops before the Hybrid\'s own destinations', () => {
+    const all = [...Array.from({ length: 16 }, (_, i) => `d${i}`), 'Layer level', 'Layer cutoff', 'Grain position', 'Grain size', 'Grain density', 'Balance'];
+    expect(matrixDests(all, 'synth', hybrid.hybridDests)).toHaveLength(16);
+    expect(matrixDests(all, 'synth', hybrid.hybridDests)).not.toContain('Layer level');
+    expect(matrixDests(all, 'hybrid', hybrid.hybridDests)).toEqual(all);
+  });
+
+  it('the ops check a Hybrid like the engine: textures, its own sample, macro names; removing the source clears it', () => {
+    const p = emptyProject();
+    p.sources.push({ id: 900, name: 'Vocal take', path: 'C:/a/vocal.wav', color: '#fff', dur: 2, sr: 48000, ch: 1 } as never);
+    const c = newHybridChannel(cat, 4250, preset.name);
+    assert(c.kind === 'hybrid', 'a Hybrid');
+    const put = (h: Partial<typeof c.hybrid>) => applyPatternOp(p, { op: 'putChannel', channel: { ...c, hybrid: { ...c.hybrid, ...h } } }, true);
+    put({ instrument: 'tex:' + someTex.id });
+    expect(() => put({ instrument: 'tex:nope' })).toThrow(PatternOpError);
+    put({ sample: 900 });
+    expect(() => put({ sample: 901 })).toThrow(/source/);
+    expect(() => put({ macros: ['a', 'b', 'c', 'd', 'e'] })).toThrow(/macro/);
+    expect(() => put({ macros: ['x'.repeat(25)] })).toThrow(/macro/);
+    put({ macros: ['x'.repeat(24)] });
+    // every Hybrid parameter is a Hybrid's; a synth channel rejects them
+    put({ params: { gr_pos: 40, lf_cutoff: 800, hy_tone: 20, la_a: 5 } });
+    const s = newSynthChannel(synth, 4251, null);
+    assert(s.kind === 'synth', 'a synth');
+    for (const id of ['gr_pos', 'lf_cutoff', 'la_a', 'hy_tone', 'smp_route']) {
+      expect(() => applyPatternOp(p, { op: 'putChannel', channel: { ...s, synth: { preset: null, params: { [id]: 1 } } } }, true), id).toThrow(PatternOpError);
+    }
+    put({ sample: 900 });
+    applyPatternOp(p, { op: 'removeSource', id: 900 }, true);
+    const after = p.channels!.find(x => x.id === 4250);
+    assert(after?.kind === 'hybrid', 'still a Hybrid');
+    expect(after.hybrid.sample).toBeUndefined();
   });
 });

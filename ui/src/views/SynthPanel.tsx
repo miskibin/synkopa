@@ -3,26 +3,26 @@
 // macros, and three tabs (OSC / MOD / FX). Edits are `putChannel` (engine fast path).
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
+import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { AutoTarget, Channel, KeysStatus, ParamDef, SynthCatalog } from '../api/types';
+import type { AutoTarget, Channel, ParamDef, SynthCatalog } from '../api/types';
 import { t, tName } from '../lib/i18n';
 import { pFmt, pNorm, pVal } from '../lib/presets';
-import { catalogFor, clampSynth, filterDb, synthDefaults, synthOf, synthParam, synthValue, withSynthParam, withSynthPreset } from '../lib/synth';
+import { catalogFor, clampSynth, filterDb, matrixDests, synthDefaults, synthOf, synthParam, synthValue, withSynthParam, withSynthPreset } from '../lib/synth';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import { chanById, chanOp } from '../state/pattern';
 import { prefs } from '../state/prefs';
-import { S } from '../state/store';
+import { plain, S } from '../state/store';
 import { say } from '../state/ui';
 import { Knob, Segmented } from '../ui/Knob';
 import { SynthBrowser } from './SynthBrowser';
 import { rgba, T, themeVersion } from '../ui/theme';
 
-/** A synth channel, or a Hybrid: the same patch with a sample layer (see [`LayerStrip`]). */
-type SynthCh = Channel & { kind: 'synth' | 'hybrid' };
-type Ctx = {
+/** A synth channel, or a Hybrid (its own page, views/HybridPanel.tsx, builds on these controls). */
+export type SynthCh = Channel & { kind: 'synth' | 'hybrid' };
+export type Ctx = {
   cat: SynthCatalog; ch: () => SynthCh;
   /** The value a control shows: the automated one while it plays, else the patch's. */
   v: (id: string) => number;
@@ -39,12 +39,17 @@ type Ctx = {
   routeMod: (srcIdx: number, paramId: string) => void;
   /** Active modulation routings targeting `paramId`. */
   modsFor: (paramId: string) => { src: string; amt: number }[];
+  /** The matrix destination a knob is, if this channel's matrix offers it (drag a source onto it). */
+  dstOf: (paramId: string) => number | undefined;
 };
+
+/** The matrix destinations a channel offers: a synth channel's stop before the Hybrid's own. */
+const dstOptions = (all: string[], c: Pick<Channel, 'kind'>) => matrixDests(all, c.kind, S.catalog?.hybrid?.hybridDests);
 
 /** First wavetable (Shape is its position), the saw and square waves (params::WAVES). */
 const WT_FIRST = 8, SAW = 2, SQUARE = 3;
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
-const C_OSC = '#a78bfa', C_FLT = '#f59e0b', C_ENV = '#34d399', C_LFO = '#60a5fa', C_FX = '#f472b6', C_SMP = '#5fb8a8';
+export const C_OSC = '#a78bfa', C_FLT = '#f59e0b', C_ENV = '#34d399', C_LFO = '#60a5fa', C_FX = '#f472b6';
 type Tab = 'osc' | 'mod' | 'fx';
 const [lastTab, setLastTab] = createSignal<Tab>('osc');
 const [browsing, setBrowsing] = createSignal(false);
@@ -53,7 +58,8 @@ const [lfoPane, setLfoPane] = createSignal<1 | 2>(1);
 /** Modulation source index currently being dragged (null when idle). */
 const [dragSrc, setDragSrc] = createSignal<number | null>(null);
 
-/** Maps UI parameter ids to mod-matrix destination indices (`params::DESTS`). */
+/** Maps UI parameter ids to mod-matrix destination indices (`params::DESTS`); from 16 on
+ *  (`HybridCatalog.hybridDests`) they are a Hybrid's own. */
 const PARAM_TO_DST: Record<string, number> = {
   o1_coarse: 1,
   o2_coarse: 2,
@@ -68,6 +74,12 @@ const PARAM_TO_DST: Record<string, number> = {
   noise_level: 13,
   o1_wamt: 14,
   o2_wamt: 15,
+  smp_level: 16,
+  lf_cutoff: 17,
+  gr_pos: 18,
+  gr_size: 19,
+  gr_density: 20,
+  hy_balance: 21,
 };
 
 /** Which tab holds a parameter (the mappings list's Locate needs the knob mounted before it
@@ -90,6 +102,7 @@ export function showSynthParam(param: string): void {
 }
 /** The shown tab (test/locate: the opener must land on the tab that holds the parameter). */
 export const synthTab = lastTab;
+export { dragSrc, setDragSrc };
 
 /** `side`: the channel's own knobs (level, pan, root), drawn in the synth's knob strip. */
 export function SynthPanel(props: { c: Channel; side?: JSX.Element }) {
@@ -101,7 +114,11 @@ export function SynthPanel(props: { c: Channel; side?: JSX.Element }) {
   );
 }
 
-function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
+/**
+ * The context every control of a synth or Hybrid page reads: values (automated ones while they
+ * play), edits as channel ops, menus and drag-to-modulate. `c`: the channel as the page got it.
+ */
+export function synthCtx(props: { cat: SynthCatalog; c: Channel }): Ctx {
   const ch = () => (chanById(props.c.id) ?? props.c) as SynthCh;
   const target = (id: string) => ({ kind: 'synth' as const, chanId: ch().id, param: id });
   const v = (id: string) => autoDisplay(target(id)) ?? synthValue(props.cat, synthOf(ch())!, id);
@@ -123,8 +140,13 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
     const d = def(id); if (!d) return;
     paramMenu(x, y, target(id), () => set(id, d.def), ch().color);
   };
+  /** The matrix destination of a knob, if this channel's matrix offers it. */
+  const dstOf = (paramId: string) => {
+    const i = PARAM_TO_DST[paramId];
+    return i != null && i < dstOptions(def('m1_dst')?.options ?? [], ch()).length ? i : undefined;
+  };
   const routeMod = (srcIdx: number, paramId: string) => {
-    const dstIdx = PARAM_TO_DST[paramId];
+    const dstIdx = dstOf(paramId);
     if (dstIdx == null) return;
     // Reuse an existing slot with the same (src, dst), else pick the first free slot
     let slot = SLOTS.find(s => Math.round(v(`m${s}_src`)) === srcIdx && Math.round(v(`m${s}_dst`)) === dstIdx);
@@ -138,7 +160,7 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
     say(t('b.sp.modRouted', { src: tName(srcName), dst: tName(dstName) }));
   };
   const modsFor = (paramId: string) => {
-    const dstIdx = PARAM_TO_DST[paramId];
+    const dstIdx = dstOf(paramId);
     if (dstIdx == null) return [];
     const out: { src: string; amt: number }[] = [];
     for (const s of SLOTS) {
@@ -150,19 +172,25 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
     }
     return out;
   };
-  const ctx: Ctx = { cat: props.cat, ch, v, set, setMany, def, auto, target, menu, routeMod, modsFor };
+  return { cat: props.cat, ch, v, set, setMany, def, auto, target, menu, routeMod, modsFor, dstOf };
+}
+
+/** A page's preset bar: the shown preset, loading one (a step), stepping through the list,
+ *  browsing with an audition per load, and Init. */
+export function synthPresets(cat: SynthCatalog, ch: () => SynthCh) {
   const presetName = () => synthOf(ch())!.preset;
-  const list = () => props.cat.presets;
+  const list = () => cat.presets;
   const load = (name: string) => {
-    const done = commit([chanOp(withSynthPreset(props.cat, ch(), name))], t('b.sp.presetUndo'));
+    const done = commit([chanOp(withSynthPreset(cat, ch(), name))], t('b.sp.presetUndo'));
     say(t('b.sp.presetSay', { name: tName(name) }));
     return done;
   };
   const initPatch = () => {
     const c = ch();
-    const params = synthDefaults(props.cat);
+    const params = synthDefaults(cat);
+    // a Hybrid keeps what its layer plays; its macros are nameless again
     const patch = c.kind === 'hybrid'
-      ? { hybrid: { ...c.hybrid, preset: null, params } }
+      ? { hybrid: { ...plain(c.hybrid), macros: [], preset: null, params } }
       : { synth: { preset: null, params } };
     commit([chanOp(c, patch as Partial<Channel>)], t('b.sp.init'));
     say(t('b.sp.initSay'));
@@ -185,6 +213,13 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
       await be().previewSynthPreset(id, name);
     }).catch(e => console.warn(e));
   };
+  return { presetName, list, load, initPatch, step, browseLoad };
+}
+
+function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
+  const ctx = synthCtx(props);
+  const ch = ctx.ch;
+  const { presetName, list, initPatch, step, browseLoad } = synthPresets(props.cat, ch);
   return (
     <div class={['syn face face-synth', { 'syn-dragging': dragSrc() != null }]}>
       <div class="syn-top">
@@ -221,7 +256,6 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
           <Show when={props.side}>{props.side}</Show>
         </div>
       </div>
-      <Show when={ch().kind === 'hybrid'}><LayerStrip ctx={ctx} /></Show>
       <Show when={!browsing()} fallback={<SynthBrowser cat={props.cat} current={presetName()} load={browseLoad} close={() => setBrowsing(false)} />}>
         <Show when={lastTab() === 'osc'}><OscTab ctx={ctx} /></Show>
         <Show when={lastTab() === 'mod'}><ModTab ctx={ctx} /></Show>
@@ -232,7 +266,7 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
 }
 
 /** Draggable modulation source chip: drag onto any modulatable knob to create/bump a matrix slot. */
-function ModChip(props: { src: number; label: string; color: string }) {
+export function ModChip(props: { src: number; label: string; color: string }) {
   return (
     <span
       class={['syn-mchip', { active: dragSrc() === props.src }]}
@@ -246,81 +280,6 @@ function ModChip(props: { src: number; label: string; color: string }) {
       }}
       onDragEnd={() => setDragSrc(null)}
     >{props.label}</span>
-  );
-}
-
-/**
- * A Hybrid's sample layer: the instrument whose recordings it plays, where they stand on this
- * computer (a missing kit is one click from here; until then only the oscillators sound), and
- * the layer's level, tuning and start.
- */
-function LayerStrip(props: { ctx: Ctx }) {
-  const c = props.ctx;
-  const ch = () => c.ch() as Channel & { kind: 'hybrid' };
-  const [st, setSt] = createSignal<KeysStatus | null>(null);
-  const [dl, setDl] = createSignal<{ kit: string; p: number } | null>(null);
-  const [err, setErr] = createSignal<string | null>(null);
-  const [dlErr, setDlErr] = createSignal<string | null>(null);
-  const busy = () => { const d = dl(); return d && d.kit === cur()?.kit ? d.p : null; };
-  const refresh = () => void be().keysStatus().then(s => { setErr(null); setSt(s); }).catch(e => setErr(String(e)));
-  const inst = () => ch().hybrid.instrument;
-  const all = () => st()?.instruments ?? [];
-  const cur = () => all().find(i => i.id === inst()) ?? null;
-  onMount(() => {
-    refresh();
-    const offs = [
-      be().on('keys-status', setSt),
-      be().on('library-progress', p => {
-        if (dl()?.kit !== p.id) return;
-        if (p.error) { setDl(null); setDlErr(p.error); } else if (p.total) setDl({ kit: p.id, p: p.done / p.total });
-      }),
-    ];
-    onCleanup(() => offs.forEach(o => void o.then(un => un())));
-  });
-  watch(inst, () => { setDlErr(null); refresh(); }, { defer: true });
-  const pick = (id: string) => {
-    if (id === inst()) return;
-    commit([chanOp(ch(), { hybrid: { instrument: id, preset: null, params: { ...ch().hybrid.params } } } as Partial<Channel>)], t('b.kp.instCh'));
-  };
-  const download = async () => {
-    const i = cur(); if (!i || dl() != null) return;
-    setErr(null); setDlErr(null); setDl({ kit: i.kit, p: 0 });
-    try { await be().libraryInstall(i.kit); say(t('b.kp.downloaded', { name: i.name })); }
-    catch (e) { setDlErr(String(e)); }
-    finally { setDl(null); refresh(); }
-  };
-  const retry = () => { setErr(null); void be().keysRetry(inst()).then(setSt).catch(e => setErr(String(e))); };
-  return (
-    <div class="syn-layer">
-      <span class="t">{t('b.hy.layer')}</span>
-      <select class="syn-sel syn-inst" aria-label={t('b.hy.instrument')} title={t('b.hy.instrumentTip')} onChange={e => pick(e.currentTarget.value)}>
-        <For each={all().length ? all().map(i => ({ id: i.id, name: i.name })) : [{ id: inst(), name: inst() }]}>
-          {i => <option value={i.id} selected={i.id === inst()}>{i.name}</option>}
-        </For>
-      </select>
-      <Show when={cur()}>{i => (
-        <>
-          <Show when={busy() != null}><span class="syn-lstate">{t('b.hy.downloading', { pct: Math.round(busy()! * 100) })}</span></Show>
-          <Show when={busy() == null && !i().installed}>
-            <button class="smallbtn" disabled={dl() != null} onClick={download}>{t('b.hy.download', { mb: Math.max(1, Math.round(i().bytes / 1e6)) })}</button>
-            <span class="syn-lstate warn">{t('b.hy.missing')}</span>
-          </Show>
-          <Show when={busy() == null && i().installed && i().state === 'loading'}><span class="syn-lstate">{t('b.hy.loading')}</span></Show>
-          <Show when={busy() == null && i().state === 'error'}>
-            <span class="syn-lstate warn">{i().error ?? t('b.hy.failed')}</span>
-            <button class="smallbtn" onClick={retry}>{t('b.kp.retry')}</button>
-          </Show>
-        </>
-      )}</Show>
-      <Show when={dlErr() ?? err()}>{m => <span class="syn-lstate warn">{m()}</span>}</Show>
-      <div class="syn-sgrp push">
-        <K ctx={c} id="smp_level" label={t('b.hy.level')} color={C_SMP} hint={t('b.hy.levelHint')} />
-        <K ctx={c} id="smp_coarse" label={t('b.hy.coarse')} color={C_SMP} />
-        <K ctx={c} id="smp_fine" label={t('b.hy.fine')} color={C_SMP} />
-        <K ctx={c} id="smp_start" label={t('b.hy.start')} color={C_SMP} hint={t('b.hy.startHint')} />
-        <K ctx={c} id="smp_oscfade" label={t('b.hy.oscFade')} color={C_OSC} hint={t('b.hy.oscFadeHint')} />
-      </div>
-    </div>
   );
 }
 
@@ -420,7 +379,7 @@ function OscTab(props: { ctx: Ctx }) {
   );
 }
 
-function ModTab(props: { ctx: Ctx }) {
+export function ModTab(props: { ctx: Ctx }) {
   const c = props.ctx;
   return (
     <div class="syn-grid mod">
@@ -461,7 +420,7 @@ function ModTab(props: { ctx: Ctx }) {
   );
 }
 
-function FxTab(props: { ctx: Ctx }) {
+export function FxTab(props: { ctx: Ctx }) {
   const c = props.ctx;
   return (
     <div class="syn-grid fx">
@@ -497,7 +456,7 @@ function FxTab(props: { ctx: Ctx }) {
   );
 }
 
-function Osc(props: { ctx: Ctx; n: 1 | 2 }) {
+export function Osc(props: { ctx: Ctx; n: 1 | 2 }) {
   const c = props.ctx, p = 'o' + props.n + '_';
   const indep = () => props.n === 2 && Math.round(c.v('o2_uni')) > 0;
   return (
@@ -529,7 +488,7 @@ function Osc(props: { ctx: Ctx; n: 1 | 2 }) {
 
 // ------------------------------------------------------------------ interactive plots
 
-function FilterPlot(props: { ctx: Ctx }) {
+export function FilterPlot(props: { ctx: Ctx }) {
   const c = props.ctx;
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -570,7 +529,7 @@ function FilterPlot(props: { ctx: Ctx }) {
   );
 }
 
-function AdsrPlot(props: { ctx: Ctx; k: 'amp' | 'mod' }) {
+export function AdsrPlot(props: { ctx: Ctx; k: 'amp' | 'mod' }) {
   const c = props.ctx;
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -632,7 +591,7 @@ function AdsrPlot(props: { ctx: Ctx; k: 'amp' | 'mod' }) {
 
 // ------------------------------------------------------------------ building blocks
 
-function Card(props: { title: string; color: string; class?: string; head?: JSX.Element; dim?: boolean; children: JSX.Element }) {
+export function Card(props: { title: string; color: string; class?: string; head?: JSX.Element; dim?: boolean; children: JSX.Element }) {
   return (
     <section class={['fsec syn-card ' + (props.class ?? ''), { dim: !!props.dim }]} style={{ '--sec': props.color, '--sc': props.color }}>
       <header class="fsec-hd syn-chd"><span class="fsec-t">{props.title}</span><div class="syn-chd-ctl">{props.head}</div></header>
@@ -641,14 +600,14 @@ function Card(props: { title: string; color: string; class?: string; head?: JSX.
   );
 }
 
-function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 'sm' | 'md'; hint?: string; offAt?: number }) {
+export function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 'sm' | 'md' | 'lg'; hint?: string; offAt?: number; ends?: [string, string] }) {
   const d = () => props.ctx.def(props.id);
   const fmt = (p: ParamDef, v: number) => (props.offAt != null && v <= props.offAt ? t('b.sp.off') : pFmt(p, v));
   let g: Tweak | null = null;
   const staticOps = (p: ParamDef, t: number) => [chanOp(withSynthParam(props.ctx.cat, props.ctx.ch(), props.id, pVal(p, t)))];
-  const modulatable = props.id in PARAM_TO_DST;
+  const modulatable = () => props.ctx.dstOf(props.id) != null;
   const [over, setOver] = createSignal(false);
-  const mods = () => (modulatable ? props.ctx.modsFor(props.id) : []);
+  const mods = () => (modulatable() ? props.ctx.modsFor(props.id) : []);
   const modLine = () => {
     const m = mods();
     return m.length ? '\nMod: ' + m.map(x => `${x.src} (${x.amt > 0 ? '+' : ''}${x.amt}%)`).join(', ') : '';
@@ -656,10 +615,10 @@ function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 
   return (
     <Show when={d()}>{p => (
       <div
-        class={['syn-kwrap', { modulatable, modulated: mods().length > 0, dropover: over() }]}
-        onDragOver={modulatable ? e => { e.preventDefault(); setOver(true); } : undefined}
-        onDragLeave={modulatable ? () => setOver(false) : undefined}
-        onDrop={modulatable ? e => {
+        class={['syn-kwrap', { modulatable: modulatable(), modulated: mods().length > 0, dropover: over() }]}
+        onDragOver={modulatable() ? e => { e.preventDefault(); setOver(true); } : undefined}
+        onDragLeave={modulatable() ? () => setOver(false) : undefined}
+        onDrop={modulatable() ? e => {
           e.preventDefault();
           setOver(false);
           const src = dragSrc() ?? Number(e.dataTransfer?.getData('text/plain'));
@@ -667,7 +626,7 @@ function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 
           setDragSrc(null);
         } : undefined}
       >
-        <Knob key={'syn' + props.id} label={props.label} size={props.size ?? 'sm'} color={props.color}
+        <Knob key={'syn' + props.id} label={props.label} size={props.size ?? 'sm'} color={props.color} ends={props.ends}
           t={() => pNorm(p(), props.ctx.v(props.id))} text={() => fmt(p(), props.ctx.v(props.id))}
           zero={() => (p().min < 0 && p().max > 0 && !p().log ? pNorm(p(), 0) : 0)}
           title={(props.hint ? props.hint + '\n' : '') + t('b.sp.knobTitle', { label: tName(p().label) }) + modLine()}
@@ -686,17 +645,20 @@ function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 
   );
 }
 
-function Choice(props: { ctx: Ctx; id: string; bare?: boolean; select?: boolean; title?: string }) {
+export function Choice(props: { ctx: Ctx; id: string; bare?: boolean; select?: boolean; title?: string; labels?: string[] }) {
   const d = () => props.ctx.def(props.id);
   const title = () => props.title ?? tName(d()!.label);
+  // a synth channel's matrix does not offer the Hybrid's own destinations
+  const shown = () => { const o = d()?.options; return o && /^m\d+_dst$/.test(props.id) ? dstOptions(o, props.ctx.ch()) : o; };
+  const label = (o: string, i: number) => props.labels?.[i] ?? tName(o);
   return (
-    <Show when={d()?.options}>{opts => (
+    <Show when={shown()}>{opts => (
       <Show when={opts().length <= 5 && !props.select} fallback={
         <select class={['sel syn-sel', { auto: props.ctx.auto(props.id), 'loc-pulse': locateMatches(props.ctx.target(props.id)) }]} title={title()} value={String(Math.round(props.ctx.v(props.id)))} onChange={e => props.ctx.set(props.id, +e.currentTarget.value)}
           onContextMenu={e => { e.preventDefault(); e.stopPropagation(); props.ctx.menu(props.id, e.clientX, e.clientY); }}>
-          <For each={opts()}>{(o, i) => <option value={String(i())}>{tName(o)}</option>}</For>
+          <For each={opts()}>{(o, i) => <option value={String(i())}>{label(o, i())}</option>}</For>
         </select>}>
-        <Segmented small options={opts().map(o => tName(o))} value={() => Math.round(props.ctx.v(props.id))} pick={i => props.ctx.set(props.id, i)} title={title()}
+        <Segmented small options={opts().map((o, i) => label(o, i))} value={() => Math.round(props.ctx.v(props.id))} pick={i => props.ctx.set(props.id, i)} title={title()}
           onMenu={(x, y) => props.ctx.menu(props.id, x, y)} locate={() => locateMatches(props.ctx.target(props.id))} />
       </Show>
     )}</Show>
@@ -704,7 +666,7 @@ function Choice(props: { ctx: Ctx; id: string; bare?: boolean; select?: boolean;
 }
 
 /** Bipolar amount as a horizontal bar from the centre (drag ↔, 2× klik = 0). */
-function AmtBar(props: { ctx: Ctx; id: string }) {
+export function AmtBar(props: { ctx: Ctx; id: string }) {
   const v = () => props.ctx.v(props.id);
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return; e.preventDefault();
@@ -756,7 +718,7 @@ function Macros(props: { ctx: Ctx }) {
 }
 
 /** A canvas that redraws when its deps or the theme change. */
-function Plot(props: {
+export function Plot(props: {
   draw: (g: CanvasRenderingContext2D, w: number, h: number) => void;
   deps: () => unknown[];
   class?: string;
@@ -784,9 +746,19 @@ function Plot(props: {
 
 // ------------------------------------------------------------------ drawings
 
-function grid(g: CanvasRenderingContext2D, w: number, h: number, cols = 8, rows = 4) {
-  g.fillStyle = T.viz; g.fillRect(0, 0, w, h);
-  g.strokeStyle = T.vizGrid; g.lineWidth = 1; g.beginPath();
+/** The display's colours: the app theme's, or on a faceplate with a fixed display of its own
+ *  (Prism) that display's, so a light app theme does not light up a dark instrument's screens. */
+function lcd(g: CanvasRenderingContext2D): { bg: string; grid: string; label: string } {
+  const el = g.canvas as HTMLCanvasElement;
+  if (!el.closest?.('.face-prism')) return { bg: T.viz, grid: T.vizGrid, label: T.vizLabel };
+  const css = getComputedStyle(el), v = (k: string, f: string) => css.getPropertyValue(k).trim() || f;
+  return { bg: v('--face-lcd', T.viz), grid: v('--face-lcd-grid', T.vizGrid), label: v('--face-lcd-dim', T.vizLabel) };
+}
+
+export function grid(g: CanvasRenderingContext2D, w: number, h: number, cols = 8, rows = 4) {
+  const c = lcd(g);
+  g.fillStyle = c.bg; g.fillRect(0, 0, w, h);
+  g.strokeStyle = c.grid; g.lineWidth = 1; g.beginPath();
   for (let i = 1; i < cols; i++) { const x = Math.round(i * w / cols) + 0.5; g.moveTo(x, 0); g.lineTo(x, h); }
   for (let i = 1; i < rows; i++) { const y = Math.round(i * h / rows) + 0.5; g.moveTo(0, y); g.lineTo(w, y); }
   g.stroke();
@@ -864,7 +836,7 @@ function drawFilter(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx) {
   const model = Math.round(c.v('flt_model')), type = Math.round(c.v('flt_type')), fc = c.v('flt_cutoff'), res = c.v('flt_res') / 100, hpf = c.v('flt_hpf');
   const top = 18, bot = -36, ydb = (db: number) => (top - Math.max(bot, Math.min(top, db))) / (top - bot) * h;
   const fx = (f: number) => Math.log(f / 20) / Math.log(1000) * w;
-  g.font = '10px monospace'; g.fillStyle = T.vizLabel;
+  g.font = '10px monospace'; g.fillStyle = lcd(g).label;
   for (const f of [100, 1000, 10000]) g.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), fx(f) + 3, h - 4);
   g.beginPath();
   for (let i = 0; i <= w; i++) {
@@ -897,11 +869,11 @@ function drawAdsr(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx, k: 
     g.fillStyle = rgba(C_ENV, 0.25); g.beginPath(); g.arc(px, py, 6.5, 0, Math.PI * 2); g.fill();
     g.fillStyle = C_ENV; g.beginPath(); g.arc(px, py, 3.5, 0, Math.PI * 2); g.fill();
   }
-  g.font = '10px monospace'; g.fillStyle = T.vizLabel;
+  g.font = '10px monospace'; g.fillStyle = lcd(g).label;
   g.fillText('A', (x0 + xa) / 2 - 3, h - 2); g.fillText('D', (xa + xd) / 2 - 3, h - 2); g.fillText('S', (xd + xs) / 2 - 3, h - 2); g.fillText('R', (xs + xr) / 2 - 3, h - 2);
 }
 
-function drawLfo(g: CanvasRenderingContext2D, w: number, h: number, wave: number) {
+export function drawLfo(g: CanvasRenderingContext2D, w: number, h: number, wave: number) {
   grid(g, w, h, 8, 2);
   const mid = h / 2, amp = h / 2 - 8, wv = Math.round(wave);
   const hold = [0.6, -0.3, 0.9, -0.7, 0.2, -0.9, 0.5, 0.1];

@@ -9,12 +9,12 @@ import { migrateSatParams } from './saturator';
 import { mod } from './format';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type LoopMode, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
+import { HYBRID_MACRO_MAX, KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type LoopMode, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
 
 import { addStarterKit } from './factory';
 import { SYNTH_CATALOG } from '../api/synthCatalog';
 import { HYBRID_CATALOG } from '../api/hybridCatalog';
-import { hybridView, synthError } from './synth';
+import { hybridTexture, hybridView, synthError } from './synth';
 import { resonatorError } from './resonator';
 
 /** Beats per bar (4/4). */
@@ -440,10 +440,15 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       }
       if (c.kind === 'synth') { const e = synthError(SYNTH_CATALOG, c.synth ?? { preset: null, params: {} }); if (e) fail(e); }
       if (c.kind === 'hybrid') {
-        // the synth's parameters plus the sample layer's; the instrument is one of Synkopa Instruments'
+        // the synth's parameters plus the Hybrid's own; the layer plays one of Synkopa Instruments',
+        // a built-in texture (`tex:` + id) or a source of the project (ops.rs PutChannel)
         const e = synthError(hybridView(SYNTH_CATALOG, HYBRID_CATALOG), c.hybrid ?? { preset: null, params: {} }); if (e) fail(e);
         const inst = c.hybrid?.instrument ?? 'grand-piano';
-        if (!keysInstrument(inst)) fail(`Synkopa Instruments has no instrument \`${inst}\``);
+        if (!keysInstrument(inst) && !hybridTexture(HYBRID_CATALOG, inst)) fail(`Hybrid has no instrument or texture \`${inst}\``);
+        const smp = c.hybrid?.sample;
+        if (smp != null && !p.sources.some(s => s.id === smp)) fail(`no source with id ${smp}`);
+        const macros = c.hybrid?.macros ?? [];
+        if (!Array.isArray(macros) || macros.length > 4 || macros.some(m => typeof m !== 'string' || [...m].length > HYBRID_MACRO_MAX)) fail('Hybrid macro names: at most 4, each at most 24 characters');
       }
       if (c.kind === 'keys') {
         const r = c.keys?.release;
@@ -488,6 +493,14 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
       return true;
     }
     case 'removeSource': {
+      // a Hybrid playing it goes back to its instrument or texture (ops.rs)
+      if ((p.channels ?? []).some(c => c.kind === 'hybrid' && c.hybrid.sample === op.id)) {
+        p.channels = (p.channels ?? []).map(c => {
+          if (c.kind !== 'hybrid' || c.hybrid.sample !== op.id) return c;
+          const { sample: _gone, ...hybrid } = c.hybrid;
+          return { ...c, hybrid };
+        });
+      }
       // sampler channels playing it go, with their notes (the caller removes the source)
       const gone = new Set((p.channels ?? []).filter(c => c.kind === 'sample' && c.source === op.id).map(c => c.id));
       if (gone.size) {

@@ -3510,8 +3510,8 @@ export class MockBackend implements Backend {
   // the mock never fails a load: a retry reports the status as it is
   async keysRetry(_id: string): Promise<KeysStatus> { await delay(); return this.keysNow(); }
   private keysNow(): KeysStatus {
-    // a Hybrid plays its instrument's recordings too
-    const used = new Set((this.p.channels ?? []).flatMap(c => (c.kind === 'keys' ? [c.keys.instrument ?? KEYS_DEFAULT_INSTRUMENT] : c.kind === 'hybrid' ? [c.hybrid.instrument ?? KEYS_DEFAULT_INSTRUMENT] : [])));
+    // a Hybrid plays its instrument's recordings too (not while it plays a texture or the user's own sample)
+    const used = new Set((this.p.channels ?? []).flatMap(c => (c.kind === 'keys' ? [c.keys.instrument ?? KEYS_DEFAULT_INSTRUMENT] : c.kind === 'hybrid' && c.hybrid.sample == null ? [c.hybrid.instrument ?? KEYS_DEFAULT_INSTRUMENT] : [])));
     return {
       instruments: KEYS_CATALOG.map(i => {
         const installed = i.bundled || !!this.kits.find(k => k.id === i.kit)?.installed;

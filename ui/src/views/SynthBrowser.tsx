@@ -51,6 +51,9 @@ export function SynthBrowser(props: {
   current: string | null;
   load: (name: string) => void;
   close: () => void;
+  /** Part of a page (the Hybrid's Play view) rather than in place of it: it stays open, so Enter
+   *  and a double click only load, Esc only clears the search. */
+  embedded?: boolean;
 }) {
   const [q, setQ] = createSignal('');
   const [rail, setRail] = createSignal<string>(props.current ? (props.cat.presets.find(p => p.name === props.current)?.category ?? 'all') : 'all');
@@ -65,15 +68,15 @@ export function SynthBrowser(props: {
     return all.filter(p => p.category === rail());
   });
   const at = () => shown().findIndex(p => p.name === props.current);
-  const reveal = (name: string) => queueMicrotask(() => list?.querySelector(`[data-name="${CSS.escape(name)}"]`)?.scrollIntoView({ block: 'nearest' }));
+  const reveal = (name: string) => queueMicrotask(() => list?.querySelector(`[data-name="${name.replace(/["\\]/g, '\\$&')}"]`)?.scrollIntoView?.({ block: 'nearest' }));
   effect(() => { if (props.current) reveal(props.current); });
   const pick = (p: SynthPreset | undefined) => { if (p) { props.load(p.name); reveal(p.name); } };
 
   const onKey = (e: KeyboardEvent) => {
     e.stopPropagation();
     const n = shown().length;
-    if (e.key === 'Escape') { e.preventDefault(); if (q()) setQ(''); else props.close(); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (at() < 0 && n) pick(shown()[0]); props.close(); }
+    if (e.key === 'Escape') { if (q()) { e.preventDefault(); setQ(''); } else if (!props.embedded) { e.preventDefault(); props.close(); } else (e.currentTarget as HTMLElement | null)?.blur?.(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (at() < 0 && n) pick(shown()[0]); if (!props.embedded) props.close(); }
     else if (!n) return;
     else if (e.key === 'ArrowDown') { e.preventDefault(); pick(shown()[at() < 0 ? 0 : Math.min(n - 1, at() + 1)]); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); pick(shown()[at() < 0 ? n - 1 : Math.max(0, at() - 1)]); }
@@ -84,20 +87,22 @@ export function SynthBrowser(props: {
   const railName = (id: string) => (id === 'all' ? t('b.sp.allPresets') : id === 'fav' ? t('c.picker.cat.fav') : tName(id));
 
   return (
-    <div class="synb" onKeyDown={onKey}>
+    <div class={['synb', { embedded: !!props.embedded }]} onKeyDown={onKey}>
       <div class="synb-hd">
         <span class="fxp-search">
           <Icon d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z M21 21l-5.2-5.2" size={14} />
-          <input ref={input} placeholder={t('b.sp.searchPresets')} value={q()} onInput={e => setQ(e.currentTarget.value)} spellcheck="false" />
+          <input ref={input} placeholder={t('b.sp.searchPresets')} title={t('b.sp.searchPresetsTip')} aria-label={t('b.sp.searchPresetsTip')} value={q()} onInput={e => setQ(e.currentTarget.value)} spellcheck="false" />
           <Show when={q()}><button class="fxp-clear" title={t('c.picker.clear')} onClick={() => { setQ(''); input.focus(); }}>×</button></Show>
         </span>
-        <span class="synb-keys"><kbd>↑↓</kbd> {t('b.sp.kStep')} <kbd>Enter</kbd> {t('b.sp.kDone')}</span>
-        <button class="smallbtn" onClick={props.close}>{t('b.sp.done')}</button>
+        <Show when={!props.embedded}>
+          <span class="synb-keys"><kbd>↑↓</kbd> {t('b.sp.kStep')} <kbd>Enter</kbd> {t('b.sp.kDone')}</span>
+          <button class="smallbtn" onClick={props.close}>{t('b.sp.done')}</button>
+        </Show>
       </div>
       <div class="synb-body">
         <nav class="fxp-rail">
           <For each={rails()}>{id => (
-            <button class={{ on: rail() === id && !q() }} onClick={() => { setRail(id); setQ(''); input.focus(); }}>
+            <button class={{ on: rail() === id && !q() }} title={railName(id)} onClick={() => { setRail(id); setQ(''); input.focus(); }}>
               <span>{railName(id)}</span><span class="n">{count(id) || ''}</span>
             </button>
           )}</For>
@@ -108,7 +113,7 @@ export function SynthBrowser(props: {
               const model = () => presetModel(props.cat, p);
               return (
                 <div class={['synb-row', { on: p.name === props.current }]} data-name={p.name}
-                  onClick={e => { if (e.detail <= 1) pick(p); }} onDblClick={props.close} title={t('b.sp.rowTip')}>
+                  onClick={e => { if (e.detail <= 1) pick(p); }} onDblClick={() => { if (!props.embedded) props.close(); }} title={props.embedded ? undefined : t('b.sp.rowTip')}>
                   <span class="nm ell">{tName(p.name)}</span>
                   <span class="tags">
                     <Show when={rail() === 'all' || rail() === 'fav' || q()}><span class="tag cat">{tName(p.category)}</span></Show>

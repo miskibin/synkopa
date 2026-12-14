@@ -131,8 +131,10 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --resonator                     add Resonator, the physical-modeling instrument
   channels --plugin "NAME|CID"             add a scanned VST3 instrument (name, start of a name, or class id)
   channels --synth "PRESET"                add a synth channel ("" = blank patch); --ch C --preset NAME loads one
-  channels --hybrid "PRESET"               add a Hybrid: an instrument's recordings layered with the synth ("" = the grand
-                                           piano alone; --instrument ID: another instrument's recordings; presets in `catalog`)
+  channels --hybrid "PRESET"               add a Hybrid: a sample layer (an instrument, a built-in texture or your own
+                                           recording) with the synth ("" = the grand piano alone; --instrument ID: an
+                                           instrument or texture; presets and textures in `catalog`)
+  channels --ch C --sample SOURCE|none     a Hybrid's sample layer plays a source of the project (your own recording)
   channels --ch C --param ID --value V     one knob of a synth (ids in `catalog`), of Synkopa Instruments (release ms, 0 = the
                                            instrument's; dynamics %)
                                            or of the Music Box (ring, brightness, body, mechanical, spread %; release ms)
@@ -1049,7 +1051,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             if a.has("group") {
                 args["group"] = json!(a.get("group").unwrap_or(""));
             }
-            for k in ["preset", "param", "instrument", "articulation"] {
+            for k in ["preset", "param", "instrument", "articulation", "sample"] {
                 if let Some(v) = a.get(k) {
                     args[k] = json!(v);
                 }

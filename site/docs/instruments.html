@@ -123,7 +123,7 @@
               <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments</strong></td></tr>
               <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
               <tr><td><a href="#resonator"><strong>Resonator</strong></a></td><td>Physical modeling: strike, pluck, bow or dust strings, wood bars, glass bells, metal plates and membranes on one screen. Nothing to download.</td><td><strong>Resonator</strong></td></tr>
-              <tr><td><a href="#hybrid"><strong>Hybrid</strong></a></td><td>Bells, keys, plucks, flutes and pads that mix a recorded instrument with the synth: dark bells, tape pianos, lo-fi flutes.</td><td>A preset under <strong>Hybrid</strong></td></tr>
+              <tr><td><a href="#hybrid"><strong>Hybrid</strong></a></td><td>Keys, pads, bells, textures, basses and leads that mix a recorded instrument, a built-in texture or your own sample with the synth, played straight or as a grain cloud.</td><td>A preset under <strong>Hybrid</strong></td></tr>
               <tr><td><a href="#plugins"><strong>Plugin instruments</strong></a></td><td>A third-party VST3 or CLAP instrument you already own.</td><td>Under <strong>Plugin instruments</strong></td></tr>
             </tbody>
           </table>
@@ -787,33 +787,42 @@
 
         <section>
           <h2 id="hybrid" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Hybrid</h2>
-          <p>Hybrid plays the recordings of a <a href="#synkopa-instruments">Synkopa Instruments</a> instrument and the <a href="#synthesizer">Synthesizer</a>'s oscillators together, as one sound. Both go through the same filter, envelope and effects, so a kalimba can ring through a delay, a piano can wobble like an old tape, and a flute can sit over a soft pad. Add it with <strong>+ Channel → Hybrid</strong> and pick a preset from <strong>Bells</strong>, <strong>Keys</strong>, <strong>Plucks</strong>, <strong>Flutes</strong> or <strong>Pads</strong>.</p>
+          <p>Hybrid plays a <strong>sample layer</strong> and the <a href="#synthesizer">Synthesizer</a>'s oscillators together, as one sound. The sample layer is a <a href="#synkopa-instruments">Synkopa Instruments</a> instrument, one of 24 built-in <strong>textures</strong> (glass, bowls, choirs, air, strings, vinyl, wood and metal hits…) or <strong>your own sample</strong>. It can play straight or as a <strong>grain cloud</strong> that turns any sound into a pad. Add it with <strong>+ Channel → Hybrid</strong> and pick a preset from <strong>Keys</strong>, <strong>Pads</strong>, <strong>Plucks &amp; Bells</strong>, <strong>Textures</strong>, <strong>Bass</strong>, <strong>Leads &amp; Winds</strong> or <strong>FX</strong>.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-hybrid.webp"><img src="images/plugin-hybrid.webp" width="1215" height="1143" alt="Hybrid window with the Glass Bell preset: the sample layer strip above the synth's oscillators, filter and envelope." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 16.1%; --y: 6.3%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 19.1%; --y: 22.2%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 71.0%; --y: 22.2%" aria-hidden="true">3</span>
-              <span class="shot-pin" style="--x: 95.7%; --y: 22.2%" aria-hidden="true">4</span>
-              <span class="shot-pin" style="--x: 11.0%; --y: 13.7%" aria-hidden="true">5</span>
+              <a class="shot" href="images/plugin-hybrid.webp"><img src="images/plugin-hybrid.webp" alt="Hybrid window in its Play view: the preset browser on the left, the sample source, its display and the Sculpt knobs in the middle, the four macros and the XY pad on the right." loading="lazy"></a>
             </div>
-            <figcaption>
-              <ol>
-                <li>The preset. Click the name to browse them all; <strong>‹</strong> and <strong>›</strong> step through. A preset brings its own instrument.</li>
-                <li><strong>Sample layer</strong>: the instrument whose recordings play. Pick another one to keep the sound's shape and change what it is made of.</li>
-                <li><strong>Level</strong>, <strong>Coarse</strong> and <strong>Fine</strong>: how loud the recordings are and how they are tuned against the oscillators. <strong>Start</strong> skips the beginning of each recording, its attack.</li>
-                <li><strong>Osc fade</strong>: the oscillators fade in over this time, so the recording's attack is heard first. Raise it if the synth seems to arrive before the instrument.</li>
-                <li>Macro 1 opens the filter and Macro 2 brings in more of the oscillator, in every preset.</li>
-              </ol>
-            </figcaption>
+            <figcaption>The <strong>Play</strong> view: presets, the sample source, Sculpt, the macros and the XY pad.</figcaption>
           </figure>
-          <p>Everything below the strip is the Synthesizer: its two oscillators, filter, envelopes, modulation and effects work as they do there, and they shape the recordings too.</p>
+          <h3>Play</h3>
+          <p>The window opens on <strong>Play</strong>: everything a preset needs to fit a song, without menus.</p>
           <ul>
-            <li><strong>Download:</strong> only the Grand Piano ships with the app. When a preset uses another instrument, the strip shows <strong>Download</strong> with its size; until it is downloaded only the oscillators sound.</li>
-            <li><strong>Only the instrument, shaped:</strong> turn the <strong>Level</strong> of both oscillators, <strong>Sub</strong> and <strong>Noise</strong> to 0. The filter, envelope and effects then work on the recordings alone.</li>
-            <li><strong>Pads:</strong> a recording ends after a few seconds; the oscillators hold the chord after it.</li>
-            <li><strong>Glides and vibrato</strong> move the recordings together with the oscillators.</li>
+            <li><strong>Presets:</strong> type in the search box straight away, filter by category on the left, and press <kbd>↑</kbd> / <kbd>↓</kbd> to step through them and hear each one. <strong>‹</strong> and <strong>›</strong> next to the name in the top bar do the same. <strong>Init</strong> starts from an empty Hybrid.</li>
+            <li><strong>Macros:</strong> four big knobs, named by the preset for what they do (<em>Tone</em>, <em>Drift</em>, <em>Grain</em>…); the line under each says what it moves. Double-click a name to rename it.</li>
+            <li><strong>XY pad:</strong> drags Macro 1 left to right and Macro 2 up and down at once, the same values as the knobs. Double-click it to reset both.</li>
+            <li><strong>Sculpt</strong> works the same on every preset: <strong>Tone</strong> tilts the sound darker or brighter, <strong>Space</strong> sets how much delay and reverb it has (0 % = dry, 200 % = twice the preset's), <strong>Envelope</strong> makes every attack and release tighter or slower, and <strong>Balance</strong> moves between only the synth and only the sample layer.</li>
+            <li><strong>Source:</strong> what the sample layer plays. <strong>Instruments</strong> lists the Synkopa Instruments; all but the Grand Piano are downloaded the first time (<strong>Download</strong> shows the size; until then only the oscillators sound). <strong>Textures</strong> are made by Synkopa itself and need no download. <strong>Your sample</strong>: click <strong>Choose file…</strong> or drag an audio file from the <a href="setup.html#browser">Browser</a> onto the window. It plays at its own pitch on C4 (up to 60 s of it), and leaves the project's audio with it: remove the file from the project and the layer goes back to its instrument or texture.</li>
+            <li>The <strong>display</strong> shows what the layer does: where the grains read and how far they scatter, their size and shape, or how much of a recording's start is skipped. Drag across it to move the grain position (or the start).</li>
           </ul>
+          <h3>Edit</h3>
+          <figure class="plugin-shot">
+            <a class="shot" href="images/plugin-hybrid-edit.webp"><img src="images/plugin-hybrid-edit.webp" alt="Hybrid window in its Edit view: the synth's oscillators, filter and envelope on the left, the sample layer's route, filter, envelope and granular controls on the right." loading="lazy"></a>
+          </figure>
+          <p>Click <strong>Edit</strong> for every parameter: the synth on the left (oscillators, sub and noise, unison, filter, amp envelope), the sample layer on the right, then the mod envelope, LFOs, modulation matrix, effects and arpeggiator.</p>
+          <ul>
+            <li><strong>Route:</strong> <strong>Synth filter</strong> sends the layer through the synth's filter and envelope with the oscillators, so one filter sweep shapes both. <strong>Own path</strong> gives the layer its own <strong>Layer filter</strong> (LP 12, LP 24, BP, HP, with its cutoff following the mod envelope and the key), its own <strong>Layer env</strong> and its own <strong>Pan</strong>: a piano can ring out over a pad that swells in. Those sections are greyed out on the Synth filter route.</li>
+            <li><strong>Play: Sample</strong> plays the recording from its start (<strong>Start</strong> skips its attack; <strong>Osc fade</strong> fades the oscillators in after it). <strong>Granular</strong> plays it as many short overlapping grains:
+              <ul>
+                <li><strong>Position</strong> is where in the recording the grains start, and <strong>Scan</strong> how fast they move through it (100 % = at the recording's speed, negative = backwards). <strong>Freeze</strong> holds them in one place, so a short hit becomes an endless tone.</li>
+                <li><strong>Size</strong> and <strong>Density</strong>: how long each grain is and how many start per second. Small, dense grains buzz; long, sparse ones blur into a pad. The level stays about the same whatever you set.</li>
+                <li><strong>Spray</strong> scatters where each grain reads, <strong>Timing</strong> when it starts, <strong>Pitch scatter</strong> its pitch (<strong>Scatter steps</strong> keeps it on octaves, fifths or semitones), <strong>Reverse</strong> plays some backwards and <strong>Spread</strong> places them across the stereo field.</li>
+                <li><strong>Window</strong> is each grain's shape: soft at 0 %, punchy at 100 %.</li>
+              </ul>
+            </li>
+            <li><strong>Modulation matrix:</strong> besides the synth's targets, a Hybrid can modulate <strong>Layer level</strong>, <strong>Layer cutoff</strong>, <strong>Grain position</strong>, <strong>Grain size</strong>, <strong>Grain density</strong> and <strong>Balance</strong>.</li>
+            <li><strong>Glides and vibrato</strong> move the sample layer together with the oscillators.</li>
+          </ul>
+          <p>Projects made with an earlier Hybrid sound the same: their layer stays on the <strong>Synth filter</strong> route and plays as a sample. From the command line, <code>synkopa channels --ch C --instrument glass-rim</code> picks a texture and <code>synkopa channels --ch C --sample "my loop"</code> plays a sample of the project (<code>none</code> to go back).</p>
         </section>
 
         <section>

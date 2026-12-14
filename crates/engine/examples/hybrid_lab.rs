@@ -2,6 +2,8 @@
 //! instruments' kits must be on disk (`node scripts/keys-kits.mjs` fills `target/keys-kits`).
 //!   cargo run --release -p wave-engine --example hybrid_lab -- levels <kits folder>
 //!   cargo run --release -p wave-engine --example hybrid_lab -- demos <kits folder> <out folder> [preset ...]
+//!   cargo run --release -p wave-engine --example hybrid_lab -- textures <out folder>
+//! Presets on a built-in texture need no kit; `textures` writes every texture as WAV.
 //! `levels`: the loudness of each preset's probe note and the `fx_out` that brings it to the
 //! target (the synth's: −18 LUFS, pads −19, 12 dB lower for polyphonic patches).
 //! `demos`: four bars on each preset (chords and a melody) as WAV.
@@ -12,6 +14,7 @@ use std::path::Path;
 use wave_engine::keys::{instrument, KeysBank};
 use wave_engine::poly::hybrid::{self, Preset};
 use wave_engine::poly::params::ix;
+use wave_engine::poly::textures;
 use wave_engine::poly::{lab, SynthInst, POLY_HEADROOM};
 use wave_engine::synth::Dest;
 
@@ -21,6 +24,11 @@ fn banks(kits: &Path, want: &[&Preset]) -> HashMap<&'static str, KeysBank> {
     let mut out = HashMap::new();
     for p in want {
         if out.contains_key(p.instrument) {
+            continue;
+        }
+        if let Some(t) = textures::from_instrument(p.instrument) {
+            let a = textures::render(t.id).expect("texture renders");
+            out.insert(p.instrument, KeysBank::single(&a, t.held));
             continue;
         }
         let info = instrument(p.instrument).expect("catalog instrument");
@@ -49,8 +57,8 @@ fn run(s: &mut SynthInst, bank: &KeysBank, secs: f32, bpm: f64) -> (Vec<f32>, Ve
 /// Sustained presets sit lower than struck ones: a held chord of them is as loud as a line of plucks.
 fn target(cat: &str) -> f64 {
     match cat {
-        "Pads" => -21.0,
-        "Flutes" => -20.0,
+        "Pads" | "Textures" => -21.0,
+        "Leads & Winds" | "FX" => -20.0,
         _ => -18.0,
     }
 }
@@ -89,7 +97,15 @@ fn levels(kits: &Path) {
     }
 }
 
+fn write_wav44(path: &Path, l: &[f32], r: &[f32]) {
+    write_wav_sr(path, l, r, 44100)
+}
+
 fn write_wav(path: &Path, l: &[f32], r: &[f32]) {
+    write_wav_sr(path, l, r, SR as u32)
+}
+
+fn write_wav_sr(path: &Path, l: &[f32], r: &[f32], sr: u32) {
     let data: Vec<u8> =
         l.iter().zip(r).flat_map(|(a, b)| [*a, *b]).flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
     let mut h = vec![];
@@ -99,8 +115,8 @@ fn write_wav(path: &Path, l: &[f32], r: &[f32]) {
     h.extend(16u32.to_le_bytes());
     h.extend(1u16.to_le_bytes());
     h.extend(2u16.to_le_bytes());
-    h.extend((SR as u32).to_le_bytes());
-    h.extend((SR as u32 * 4).to_le_bytes());
+    h.extend(sr.to_le_bytes());
+    h.extend((sr * 4).to_le_bytes());
     h.extend(4u16.to_le_bytes());
     h.extend(16u16.to_le_bytes());
     h.extend(b"data");
@@ -137,7 +153,17 @@ fn demo(p: &Preset, bank: &KeysBank) -> (Vec<f32>, Vec<f32>) {
         [15, 19, 22, 19, 24, 22, 19, 15],
         [14, 17, 19, 22, 19, 17, 14, 10],
     ];
-    let plucked = matches!(p.category, "Bells" | "Plucks");
+    let plucked = p.category == "Plucks & Bells";
+    if p.category == "Bass" {
+        // a bass line on the chord roots: two notes a bar
+        for bar in 0..4u32 {
+            for h in 0..2u32 {
+                let k = (root as i32 - 12 + chords[bar as usize][0]) as u8;
+                s.note(bar * 4 * beat + h * 2 * beat, 2 * beat - beat / 4, k, 0.8, Dest::Click);
+            }
+        }
+        return run(&mut s, bank, 16.0 * 60.0 / bpm as f32 + 3.0, bpm);
+    }
     for bar in 0..4u32 {
         let v = 0.55 + 0.1 * bar as f32;
         if !plucked || bar % 2 == 0 {
@@ -145,7 +171,7 @@ fn demo(p: &Preset, bank: &KeysBank) -> (Vec<f32>, Vec<f32>) {
                 s.note(bar * 4 * beat, beat * 4 - beat / 8, fit(root as i32 + iv), v, Dest::Click);
             }
         }
-        if p.category != "Pads" {
+        if !matches!(p.category, "Pads" | "Textures" | "FX") {
             for (j, iv) in melody[bar as usize].iter().enumerate() {
                 let accent = if j % 2 == 0 { 0.12 } else { 0.0 };
                 s.note(
@@ -178,6 +204,15 @@ fn main() {
                 write_wav(&out.join(format!("{}.wav", p.name.to_lowercase().replace(' ', "-"))), &l, &r);
             }
         }
-        _ => eprintln!("hybrid_lab levels <kits> | demos <kits> <out> [preset ...]"),
+        Some("textures") => {
+            let out = Path::new(&a[1]);
+            std::fs::create_dir_all(out).unwrap();
+            for t in textures::TEXTURES {
+                let au = textures::render(t.id).unwrap();
+                let (l, r): (Vec<f32>, Vec<f32>) = au.content().as_chunks::<2>().0.iter().map(|f| (f[0], f[1])).unzip();
+                write_wav44(&out.join(format!("{}.wav", t.id)), &l, &r);
+            }
+        }
+        _ => eprintln!("hybrid_lab levels <kits> | demos <kits> <out> [preset ...] | textures <out>"),
     }
 }

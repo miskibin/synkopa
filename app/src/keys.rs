@@ -233,6 +233,19 @@ pub fn ensure(app: &Arc<App>) {
             }
         }
     }
+    // a Hybrid's texture or own recording is built by the engine (no files to find)
+    if needed.iter().any(|k| wave_engine::engine::is_layer_source(k) && !app.engine.has_keys_bank(k)) {
+        let a = app.clone();
+        let spawned = std::thread::Builder::new().name("hybrid-layer-load".into()).spawn(move || {
+            if let Err(e) = a.engine.load_layer_banks() {
+                log::warn!("Hybrid layer: {e}");
+            }
+            notify(&a);
+        });
+        if spawned.is_err() {
+            log::warn!("Hybrid layer: the loader could not start");
+        }
+    }
     for id in needed {
         let Some(info) = wave_engine::keys::instrument(&id) else { continue };
         let Some(claim) = claim(app, info.id, false) else { continue };
@@ -340,7 +353,19 @@ impl Drop for Landing<'_> {
 /// loading. Returns `Err` when the bounce would start without one (not installed, the load
 /// failed, the loader died): a silently absent instrument is worse than a refused bounce.
 pub fn wait(app: &App) -> R<()> {
+    // textures and own recordings: built now (a loader already building one finishes it)
+    app.engine.load_layer_banks()?;
     for id in app.engine.keys_instruments() {
+        if wave_engine::engine::is_layer_source(&id) {
+            let t0 = std::time::Instant::now();
+            while !app.engine.has_keys_bank(&id) {
+                if t0.elapsed() > std::time::Duration::from_secs(20) {
+                    return Err(format!("the Hybrid layer {id} did not finish loading"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            continue;
+        }
         // an instrument this version does not know (a project from a newer Synkopa) would
         // be a silent channel in the file
         let Some(info) = wave_engine::keys::instrument(&id) else {

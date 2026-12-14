@@ -3388,6 +3388,153 @@ button.chip { color: var(--fg); }
   --amber: #f0b44c; --blue: #9cc2ff;
 }
 
+/* Prism (Hybrid): deep ink-blue to indigo glass, pearl lettering, pearl glass knob caps with an
+   ink line, and arcs that run the iridescent spectrum from cyan to violet, section by section.
+   A dark material in every app theme: its own displays, wells and selects never take the light
+   theme's surfaces. Lettering ≥ 4.5:1 on the darkest and lightest panel tone, arcs and ticks ≥ 3:1. */
+.face-prism {
+  --hy-cyan: #5fd4f5; --hy-azure: #7ea8ff; --hy-violet: #b592ff; --hy-orchid: #d993f0;
+  --face-bg: linear-gradient(160deg, #1d2350 0%, #181c44 42%, #1c1745 100%);
+  --face-ink: #f0f1ff; --face-ink2: #c6cbf0; --face-ink3: #a3aad8; --face-paper: #0d1030; --face-accent: var(--hy-violet);
+  --face-rule: rgba(210, 216, 255, .14); --face-rule2: rgba(210, 216, 255, .25);
+  --face-sec-bg: rgba(8, 10, 36, .32); --face-well: rgba(5, 7, 28, .55); --face-bevel: rgba(255, 255, 255, .08);
+  --face-band: rgba(5, 7, 28, .28); --face-band-rule: 2px; --face-band-ink: #f0f1ff; --face-band-ink2: #b9bfe8;
+  --face-track: rgba(210, 216, 255, .16); --face-tick: #c3c9f2;
+  --face-cap: radial-gradient(circle at 50% 26%, #ffffff 0, #e3e6fa 38%, #adb3dc 78%, #7c82b2 100%);
+  --face-cap-edge: 0 2px 4px rgba(0, 2, 24, .7), 0 0 0 1.5px #0c0f2e; --face-ptr: #12153a;
+  --face-seg-on: #0d1030; --face-auto: #ffc14d;
+  --face-lcd: #070a1f; --face-lcd-ink: #7fdcff; --face-lcd-hi: #ece9ff; --face-lcd-dim: #959cd0; --face-lcd-grid: #1c2152;
+  --bg0: #0f1232; --bg1: #141838; --bg2: #1b2048; --bg3: #191d42; --bg4: #141838; --bg7: #1b2048;
+  --tone1: rgba(210, 216, 255, .06); --tone2: rgba(210, 216, 255, .12); --sel-bg: #2b3270; --sep: rgba(210, 216, 255, .18);
+  --amber: #ffc14d; --blue: #7fdcff; --dialog-bg: #1b2048;
+  color-scheme: dark;
+}
+.face-prism .syn-card.dim .syn-lcd { opacity: .45; }
+.face-prism .syn-preset .name { background: var(--face-lcd); border: 1px solid var(--face-rule2); color: var(--face-lcd-hi); }
+.face-prism .syn-preset .name .cat { color: var(--hy-cyan); }
+.face-prism .syn-preset .arrow { background: var(--face-well); border-color: var(--face-rule2); color: var(--face-ink); }
+.face-prism .syn-sel { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink); }
+.face-prism .syn-init { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink2); }
+.face-prism .syn-init:hover { background: var(--tone2); color: var(--face-ink); }
+.face-prism .syn-amt { background: var(--face-well); border: 1px solid var(--face-rule); }
+.face-prism .syn-amt .fill { background: var(--hy-violet); }
+.face-prism .syn-arpbar { grid-column: 1 / -1; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 14px; padding: 5px 12px; }
+.face-prism .syn-arp-hd .fsec-hd { margin: 0; padding: 0; border-bottom: 0; background: none; }
+.face-prism .synb-row.on { box-shadow: inset 2px 0 0 var(--hy-violet); }
+.face-prism .synb-row .tag.cat { color: var(--hy-cyan); }
+.face-prism .fxp-search { background: var(--face-lcd); border-color: var(--hy-cyan); }
+.face-prism .fxp-rail button.on { box-shadow: inset 2px 0 0 var(--hy-cyan); }
+
+/* the Hybrid's page (views/HybridPanel.tsx) */
+/* one height in both views, so the window does not jump on the switch: Play fills it, Edit scrolls under the top bar */
+.hyb { display: flex; flex-direction: column; height: 560px; }
+.hyb-top { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: rgba(4, 6, 26, .38); border-bottom: 1px solid var(--face-rule2); min-height: 48px; }
+.hyb-plate { flex: none; font: 800 13px var(--sans); letter-spacing: .32em; text-transform: uppercase; padding-left: 2px;
+  background: linear-gradient(90deg, var(--hy-cyan), var(--hy-azure) 45%, var(--hy-violet) 80%, var(--hy-orchid)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hyb-views { display: flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--face-well); border: 1px solid var(--face-rule2); }
+.hyb-views button { min-width: 64px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: var(--face-ink2); font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.hyb-views button:hover { color: var(--face-ink); background: var(--tone1); }
+.hyb-views button.on { background: var(--face-ink); color: var(--face-seg-on); }
+.hyb-topk { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.hyb-topk .syn-kwrap .knob .dial, .hyb-topk > .knob .dial { width: 28px !important; height: 28px !important; }
+
+.hyb-play { display: grid; grid-template-columns: 300px minmax(0, 1fr) 332px; gap: 8px; padding: 10px 12px 12px; flex: 1; min-height: 0; }
+.hyb-play > * { min-height: 0; }
+.hyb-browse { padding: 0; gap: 0; }
+.hyb-browse .synb { height: 100%; }
+.synb.embedded .synb-hd { padding: 7px; gap: 6px; }
+.synb.embedded .synb-hd .fxp-search { max-width: none; height: 28px; }
+.synb.embedded .synb-hd .fxp-search input { font-size: 12.5px; }
+.synb.embedded .fxp-rail { width: 124px; padding: 5px 3px; }
+.synb.embedded .fxp-rail button { flex: none; height: 26px; padding: 0 6px; gap: 4px; font-size: 11.5px; }
+.synb.embedded .fxp-rail button > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.synb.embedded .fxp-rail .n { flex: none; min-width: 2ch; text-align: right; }
+.synb.embedded .synb-list { padding: 4px; }
+.synb.embedded .synb-row { height: 26px; padding: 0 28px 0 8px; font-size: 12px; }
+.synb.embedded .synb-row .tags { display: none; }
+.synb.embedded .synb-row .fxp-star { top: 1px; right: 3px; }
+.hyb-mid { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hyb-perf { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.hyb-src { gap: 6px; flex: none; }
+.hyb-src > .fsec-hd { align-items: center; }
+.hyb-src-now { flex: 1; min-width: 0; font: 600 12px var(--sans); color: var(--face-ink); }
+.hyb-src-now i { font-style: normal; font: 700 10px var(--sans); color: var(--face-ink2); text-transform: uppercase; letter-spacing: .08em; margin-right: 3px; }
+.hyb-tabs { flex: none; display: flex; gap: 2px; padding: 1px; border-radius: 4px; background: var(--face-well); border: 1px solid var(--face-rule); }
+.hyb-tabs button { position: relative; height: 20px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--face-ink2); font: 600 10.5px var(--sans); cursor: pointer; white-space: nowrap; }
+.hyb-tabs button:hover { color: var(--face-ink); }
+.hyb-tabs button.on { background: var(--sec); color: var(--face-seg-on); }
+/* the tab whose source plays now, while another is shown */
+.hyb-tabs button.cur:not(.on)::after { content: ''; position: absolute; top: 3px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--sec); }
+.hyb-src-body { position: relative; height: 108px; overflow-y: auto; padding-right: 2px; }
+.hyb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.hyb-src-body > .hyb-chips[role="listbox"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+.hyb-chip { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; height: 24px; min-width: 0; max-width: 100%; padding: 0 8px; border: 1px solid var(--face-rule2); border-radius: 4px;
+  background: var(--face-well); color: var(--face-ink); font: 500 11.5px var(--sans); cursor: pointer; text-align: left; }
+.hyb-chip:hover { border-color: var(--sec); }
+.hyb-chip.on { background: color-mix(in srgb, var(--sec) 28%, #0a0d2c); border-color: var(--sec); color: #ffffff; font-weight: 600; }
+.hyb-chip .dl { flex: none; color: var(--face-ink2); font-size: 10px; }
+.hyb-texg { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
+.hyb-texg-t { flex: none; width: 88px; padding-top: 5px; font: 700 10px var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--face-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hyb-texg .hyb-chips { flex: 1; min-width: 0; }
+.hyb-own { display: flex; flex-direction: column; gap: 6px; }
+.hyb-own > .hyb-texg-t { width: auto; padding: 0; }
+.hyb-own-act { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hyb-own-act .smallbtn { height: 24px; padding: 0 12px; font-weight: 600; }
+.hyb-hint { font: 400 11px var(--sans); color: var(--face-ink2); }
+.hyb-warn { font: 500 11px var(--sans); color: #ffc56b; }
+.hyb-src-state { display: flex; align-items: center; gap: 8px; min-height: 22px; font: 500 11px var(--sans); color: var(--face-ink2); }
+.hyb-src-state .smallbtn { height: 22px; }
+
+.hyb-disp { flex: 1 1 112px; min-height: 112px; }
+.hyb-disp canvas { display: block; width: 100%; height: 100%; cursor: ew-resize; touch-action: none; }
+.hyb-sculpt { flex: none; }
+.hyb-sculpt .fknobs { align-items: center; }
+
+.hyb-macros .fknobs { gap: 4px 2px; }
+.hyb-macro { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; min-width: 0; }
+.hyb-macro .syn-kwrap { width: 100%; justify-content: center; }
+.hyb-macro .knob { width: 100%; min-width: 0; }
+.hyb-macro .knob .lab { max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-transform: none; font-size: 11.5px; letter-spacing: .01em; cursor: text; }
+.hyb-mto { display: flex; flex-direction: column; align-items: center; max-width: 100%; min-height: 2.3em; font: 500 10px/1.15 var(--sans); color: var(--face-ink2); text-align: center; overflow-wrap: anywhere; }
+.hyb-macro.free .hyb-mto { color: var(--face-ink3); }
+.hyb-mname { position: absolute; left: 0; right: 0; bottom: 14px; height: 20px; padding: 0 4px; border: 1px solid var(--hy-violet); border-radius: 3px; outline: none;
+  background: var(--face-lcd); color: var(--face-ink); font: 600 11.5px var(--sans); text-align: center; }
+.hyb-xysec { flex: 1; min-height: 0; }
+.hyb-xy { position: relative; flex: 1; min-height: 140px; cursor: crosshair; touch-action: none; }
+.hyb-xy-in { position: absolute; inset: 22px 12px 22px 12px; }
+.hyb-xy svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.hyb-xy .grid { stroke: var(--face-lcd-grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.hyb-xy .cross { stroke: var(--hy-violet); stroke-opacity: .65; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.hyb-xy-dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #ffffff 0 28%, var(--hy-violet) 32% 100%); box-shadow: 0 0 0 2px #070a1f, 0 0 12px var(--hy-violet); }
+.hyb-xy-ax { position: absolute; max-width: 62%; font: 500 10px var(--mono); color: var(--face-lcd-hi); pointer-events: none; }
+.hyb-xy-ax { line-height: 14px; }
+.hyb-xy-ax.x { right: 12px; bottom: 4px; }
+.hyb-xy-ax.y { left: 12px; top: 4px; }
+
+.hyb-edit { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
+.hyb-modbar { flex-wrap: wrap; gap: 5px; }
+.hyb-modbar .syn-mchip { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 18px; }
+.hyb-sides { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 10px; padding: 10px 12px 0; }
+.hyb-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hyb-sidehd { margin: 0; font: 800 11px var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--face-ink2); }
+.hyb-sgrid .syn-chd .syn-sel { max-width: 84px; }
+.hyb-fltk { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* the modulation dot beside the dial, not at the far edge of a wide cell */
+.hyb .syn-kgrid .syn-moddot, .hyb .fknobs .syn-moddot { right: auto; left: calc(50% + 15px); }
+.hyb-sgrid .syn-chd { flex-wrap: wrap; row-gap: 4px; }
+.hyb-sgrid .syn-chd-ctl { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+.hyb-sgrid, .hyb-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.hyb .syn-chd { min-height: 34px; align-items: center; }
+.hyb-gate { display: flex; flex-direction: column; min-width: 0; }
+.hyb-gate > .syn-card { flex: 1; }
+/* out of use in this mode: the controls fade, the header (and its reason) stays readable */
+.hyb-gate.off .syn-card > :not(header) { opacity: .38; }
+.hyb-need { font: 600 10.5px var(--sans); color: var(--face-ink); background: var(--face-well); border: 1px solid var(--face-rule2); padding: 1px 6px; border-radius: 3px; white-space: nowrap; letter-spacing: 0; text-transform: none; }
+.hyb-edit .syn-grid.mod, .hyb-edit .syn-grid.fx { padding-bottom: 0; }
+.hyb-arp { padding-top: 8px; }
+
 /* Vocoder faceplate: matte warm charcoal rack panel (VP-330 / VSM-201 inspired), crisp off-white
    silkscreen lettering, dark bakelite knobs with cream pointer, and a single restrained amber accent. */
 .face-vocoder {

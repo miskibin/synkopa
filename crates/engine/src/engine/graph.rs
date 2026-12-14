@@ -726,7 +726,7 @@ fn build_patterns(
                 smp,
                 slices,
                 keys: match &c.src {
-                    ChannelSrc::Hybrid { hybrid } => keys.get(&hybrid.instrument).cloned(),
+                    ChannelSrc::Hybrid { hybrid } => keys.get(&hybrid.layer_source()).cloned(),
                     _ => ks.and_then(|k| keys.get(&k.instrument).cloned()),
                 },
                 keys_sw: ks.and_then(|k| k.articulation),

@@ -28,6 +28,7 @@ pub mod lab;
 pub mod params;
 pub mod presets;
 pub mod tables;
+pub mod textures;
 pub mod voice;
 
 use std::f32::consts::TAU;
@@ -41,6 +42,11 @@ use crate::synth::{pan_gains, Dest};
 use params::{ix, SYNC_BEATS};
 pub use params::{Patch, COUNT, PARAMS};
 use voice::{EnvCoef, Svf, SvfCoef, Voice, CARD};
+
+/// A Hybrid's Envelope knob (−100..100 %) as a factor on attack and release times: ×¼..×4.
+pub fn env_scale(p: &Patch) -> f32 {
+    (p[ix::HY_ENV] * 0.02).exp2()
+}
 
 /// Voices that can sound at once.
 pub const POLY: usize = 16;
@@ -231,6 +237,8 @@ pub struct SynthInst {
     next_slot: usize,
     /// The high-pass after the voices, per channel.
     hp: [Svf; 2],
+    /// The Tone tilt's low band (one pole per side).
+    tilt: [f32; 2],
     /// Sample layer: notes started (the round robin) and which bank the sounding layers read
     /// (its address; 0 = none). A replaced bank stops them: their zones are the old bank's.
     rr: u32,
@@ -354,6 +362,7 @@ impl SynthInst {
             cards: std::array::from_fn(|i| voice::card(0xC0FF_EE00 ^ (chan as u32).wrapping_mul(0x85EB_CA6B), i)),
             next_slot: 0,
             hp: [Svf::default(); 2],
+            tilt: [0.0; 2],
             rr: 0,
             keys_id: 0,
             arp: Arp::new(0xA1B2_C3D4 ^ (chan as u32).wrapping_mul(0x9E37_79B9)),
@@ -545,7 +554,9 @@ impl SynthInst {
     /// oscillators'. A keyswitch key, or no bank, leaves the oscillators alone.
     fn start_layers(&mut self, slot: usize, key: u8, vel: f32, keys: Option<&KeysBank>) {
         let Some(bank) = keys else { return };
-        if self.cur[ix::SMP_LEVEL] <= 0.0 || bank.is_switch(key) {
+        // a silent layer starts nothing, unless the matrix can bring it up
+        let lvl_mod = self.mslots.iter().any(|s| s.0 != 0 && s.1 == voice::dst::LAYER_LEVEL && s.2 > 0.0);
+        if (self.cur[ix::SMP_LEVEL] <= 0.0 && !lvl_mod) || bank.is_switch(key) {
             return;
         }
         self.rr = self.rr.wrapping_add(1);
@@ -565,7 +576,8 @@ impl SynthInst {
             let Some(z) = bank.zone(h.zone) else { continue };
             let pcm = bank.pcm(z);
             let pos = (z.offset + start * pcm.sr as f64).min(z.end);
-            v.set_layer(i, h.zone, pos, pcm.sr as f64 / sr * 2f64.powf(h.semis as f64 / 12.0), h.gain, h.pan);
+            let ratio = pcm.sr as f64 / sr;
+            v.set_layer(i, h.zone, pos, ratio * 2f64.powf(h.semis as f64 / 12.0), ratio, h.gain, h.pan);
         }
     }
 
@@ -870,7 +882,7 @@ impl SynthInst {
                 let t = self.target[i];
                 if !params::smoothed(i) {
                     self.cur[i] = t;
-                } else if i == ix::FLT_CUTOFF || i == ix::FLT_HPF {
+                } else if i == ix::FLT_CUTOFF || i == ix::FLT_HPF || i == ix::LF_CUTOFF {
                     let (a, b) = (self.cur[i].ln(), t.ln());
                     self.cur[i] = (a + (b - a) * k).exp();
                 } else {
@@ -939,6 +951,8 @@ impl SynthInst {
             self.br[..m].fill(0.0);
             let (slots, nslots) = voice::slots(&self.mslots);
             let c = &self.cur;
+            // a Hybrid's Envelope knob: the attacks and releases of both envelopes ×¼..×4
+            let es = env_scale(c);
             let ctx = voice::Ctx {
                 bank: tables::bank(),
                 sr: self.sr,
@@ -948,7 +962,8 @@ impl SynthInst {
                 lfo_hz: self.lfo_hz,
                 wheel: self.wheel,
                 bend: self.bend,
-                amp: EnvCoef::new(c[ix::AMP_A], c[ix::AMP_D], c[ix::AMP_S] * 0.01, c[ix::AMP_R], self.sr),
+                amp: EnvCoef::new(c[ix::AMP_A] * es, c[ix::AMP_D], c[ix::AMP_S] * 0.01, c[ix::AMP_R] * es, self.sr),
+                lenv: EnvCoef::new(c[ix::LA_A] * es, c[ix::LA_D], c[ix::LA_S] * 0.01, c[ix::LA_R] * es, self.sr),
                 menv: EnvCoef::new(c[ix::MOD_A], c[ix::MOD_D], c[ix::MOD_S] * 0.01, c[ix::MOD_R], self.sr),
                 macros: [c[ix::MACRO1] * 0.01, c[ix::MACRO2] * 0.01, c[ix::MACRO3] * 0.01, c[ix::MACRO4] * 0.01],
                 slots,
@@ -973,7 +988,30 @@ impl SynthInst {
             } else {
                 self.hp = [Svf::default(); 2];
             }
-            self.fx.process(&mut self.bl[..m], &mut self.br[..m], &self.cur, bpm);
+            // a Hybrid's Tone: a tilt around 700 Hz, ±6 dB at the ends (0 leaves the sound alone)
+            let tilt = self.cur[ix::HY_TONE] * 0.01;
+            let ta = 1.0 - (-std::f32::consts::TAU * 700.0 / self.sr).exp();
+            let (lo_g, hi_g) = (10f32.powf(-0.3 * tilt), 10f32.powf(0.3 * tilt));
+            for i in 0..m {
+                let (x, y) = (self.bl[i], self.br[i]);
+                self.tilt[0] += (x - self.tilt[0]) * ta;
+                self.tilt[1] += (y - self.tilt[1]) * ta;
+                if tilt.abs() > 1e-4 {
+                    self.bl[i] = self.tilt[0] * lo_g + (x - self.tilt[0]) * hi_g;
+                    self.br[i] = self.tilt[1] * lo_g + (y - self.tilt[1]) * hi_g;
+                }
+            }
+            self.tilt.iter_mut().filter(|v| v.abs() < 1e-20).for_each(|v| *v = 0.0);
+            // a Hybrid's Space: the delay and reverb sends ×0..×2
+            let space = self.cur[ix::HY_SPACE] * 0.01;
+            if (space - 1.0).abs() > 1e-4 {
+                let mut p = self.cur;
+                p[ix::FX_DELAY] = (p[ix::FX_DELAY] * space).min(100.0);
+                p[ix::FX_REVERB] = (p[ix::FX_REVERB] * space).min(100.0);
+                self.fx.process(&mut self.bl[..m], &mut self.br[..m], &p, bpm);
+            } else {
+                self.fx.process(&mut self.bl[..m], &mut self.br[..m], &self.cur, bpm);
+            }
             let trim = 10f32.powf(self.cur[ix::FX_OUT] / 20.0);
             let (g0l, g0r) = self.gain;
             let hr0 = self.hr;
