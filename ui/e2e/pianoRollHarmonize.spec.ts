@@ -76,6 +76,39 @@ test('Harmonize writes auditionable chords to their own channel, one undo step',
   expect(undone.project.patterns.find(p => p.id === pattern)!.notes).toHaveLength(8);
 });
 
+test('keys aimed at the dialog leave the melody alone', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const { pattern, channel } = await seedMelody(app);
+  await app.evaluate(async ({ pattern, channel }) => {
+    const uiUrl = '/src/state/ui.ts', pUrl = '/src/state/pattern.ts';
+    const ui = await import(uiUrl), p = await import(pUrl);
+    ui.setU('pat', pattern);
+    p.selectChannel(channel);
+  }, { pattern, channel });
+  await app.keyboard.press('Alt+KeyH');
+  const dialog = app.locator('.harm-dlg');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.harm-alt').first()).toBeVisible();
+  const before = await engine(app);
+  // the shortcuts that would transpose or move the notes behind the dialog
+  await app.keyboard.press('ArrowUp');
+  await app.keyboard.press('Shift+ArrowLeft');
+  await app.keyboard.press(`${MOD}+ArrowUp`);
+  await app.keyboard.press('Tab');
+  // Escape still closes the dialog itself
+  await app.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  // not one edit: the same revision, the melody's eight notes untouched
+  const after = await engine(app);
+  expect(after.revision).toBe(before.revision);
+  expect(after.project.patterns.find(p => p.id === pattern)!.notes.filter(n => n.ch === channel)).toHaveLength(8);
+  // and the dialog still works afterwards
+  await app.keyboard.press('Alt+KeyH');
+  await expect(app.locator('.harm-dlg .harm-alt').first()).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(app.locator('.harm-dlg')).not.toBeVisible();
+});
+
 test('Alt+H opens Harmonize; an empty channel explains what is missing', async ({ app }) => {
   await app.keyboard.press('F7');
   const title = await t(app, 'b.pr.harm.title');

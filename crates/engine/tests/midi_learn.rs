@@ -48,6 +48,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path) -> Id {
         insert: None,
         root: SAMPLE_ROOT,
         group: None,
+        harmony_of: None,
     };
     let pat = Pattern {
         id: 50,
@@ -345,6 +346,7 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
         insert: None,
         root: SAMPLE_ROOT,
         group: None,
+        harmony_of: None,
     };
     let pat = Pattern {
         id: 50,
@@ -873,6 +875,7 @@ fn a_landed_value_holds_the_parameter_while_stopped() {
         insert: None,
         root: SAMPLE_ROOT,
         group: None,
+        harmony_of: None,
     };
     let lim: Vec<Op> = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
     e.apply(&[lim.as_slice(), &[Op::PutChannel { channel: ch, index: None }]].concat(), false, None).unwrap();

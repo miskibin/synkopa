@@ -19353,6 +19353,112 @@
     },
     {
       "base": "main",
+      "error": "no pattern with id 2",
+      "name": "putChannel marks a channel as a pattern's harmony (the mock keeps the field)",
+      "ops": [
+        {
+          "channel": {
+            "color": "#e0a44a",
+            "func": {
+              "arp": {
+                "gate": 0.5,
+                "mode": 0,
+                "range": 1,
+                "rate": 6
+              },
+              "echo": {
+                "fade": 0.5,
+                "on": false,
+                "rate": 5,
+                "times": 3
+              },
+              "glide": 0.0,
+              "keyHi": 127,
+              "keyLo": 0,
+              "mono": false,
+              "swing": 0.0
+            },
+            "harmonyOf": 2,
+            "id": 33,
+            "insert": null,
+            "keys": {
+              "attack": 0.0,
+              "dynamics": 100.0,
+              "instrument": "grand-piano",
+              "noise": 100.0,
+              "tone": 0.0,
+              "tune": 0.0,
+              "width": 100.0
+            },
+            "kind": "keys",
+            "mute": false,
+            "name": "Harmony",
+            "pan": 0.0,
+            "root": 60,
+            "solo": false,
+            "vol": 0.7936999797821045
+          },
+          "index": null,
+          "op": "putChannel"
+        }
+      ],
+      "result": null
+    },
+    {
+      "base": "main",
+      "error": "no pattern with id 999",
+      "name": "putChannel refuses a harmony mark naming no pattern",
+      "ops": [
+        {
+          "channel": {
+            "color": "#e0a44a",
+            "func": {
+              "arp": {
+                "gate": 0.5,
+                "mode": 0,
+                "range": 1,
+                "rate": 6
+              },
+              "echo": {
+                "fade": 0.5,
+                "on": false,
+                "rate": 5,
+                "times": 3
+              },
+              "glide": 0.0,
+              "keyHi": 127,
+              "keyLo": 0,
+              "mono": false,
+              "swing": 0.0
+            },
+            "harmonyOf": 999,
+            "id": 33,
+            "insert": null,
+            "keys": {
+              "attack": 0.0,
+              "dynamics": 100.0,
+              "instrument": "grand-piano",
+              "noise": 100.0,
+              "tone": 0.0,
+              "tune": 0.0,
+              "width": 100.0
+            },
+            "kind": "keys",
+            "mute": false,
+            "name": "Harmony",
+            "pan": 0.0,
+            "root": 60,
+            "solo": false,
+            "vol": 0.7936999797821045
+          },
+          "index": null,
+          "op": "putChannel"
+        }
+      ],
+      "result": null
+    },
+    {
+      "base": "main",
       "error": "channel midi out: the device name is 1..60 characters",
       "name": "putChannel refuses a blank MIDI out device",
       "ops": [

@@ -361,6 +361,9 @@ export type Channel = {
   func?: ChanFunc;
   /** Out over MIDI instead of the built-in instrument; absent = the instrument as always. */
   midiOut?: MidiOut;
+  /** The pattern whose melody this channel harmonizes (the Piano roll's Harmonize writes its chords here
+   * and replaces them there on a re-run); absent = an ordinary channel. */
+  harmonyOf?: Id;
 } & ChannelSrc;
 /**
  * A pattern note: channel `ch`, `step`/`len` in 16ths, `p` MIDI key (absent = the channel's root),

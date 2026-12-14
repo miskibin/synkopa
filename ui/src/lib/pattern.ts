@@ -470,6 +470,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
         if (!c.midiOut.device.trim() || [...c.midiOut.device].length > 60) fail('channel midi out: the device name is 1..60 characters');
         if (c.midiOut.chan > 15) fail('channel midi out: the MIDI channel number is 0..15');
       }
+      if (c.harmonyOf != null && !p.patterns.some(x => x.id === c.harmonyOf)) fail(`no pattern with id ${c.harmonyOf}`);
       { const e = chanFuncError(c.func); if (e) fail(e); }
       if (c.kind === 'sample') {
         if (!p.sources.some(s => s.id === c.source)) fail(`no source with id ${c.source}`);

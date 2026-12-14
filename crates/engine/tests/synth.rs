@@ -27,6 +27,7 @@ fn synth_channel(id: Id, preset: &str) -> Channel {
         insert: None,
         root: 60,
         group: None,
+        harmony_of: None,
     }
 }
 

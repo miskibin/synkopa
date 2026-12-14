@@ -3,7 +3,7 @@
 // with it chord for chord); each alternative is auditioned through `harmonize_preview` (the
 // pattern loops with its chords on a temporary piano) and applied as an ordinary op batch — a
 // piano channel plus the melody pattern's notes, one undo step, the melody untouched.
-import { For, Show, createRoot } from 'solid-js';
+import { For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 
 import type { HarmonyAlternative, HarmonyKeyChoice, HarmonyPlan, HarmonyStyle } from '../api/types';
@@ -25,51 +25,12 @@ const STYLE_KEY: Record<HarmonyStyle, 'b.pr.harm.styleBasic' | 'b.pr.harm.styleE
   jazz: 'b.pr.harm.styleJazz',
 };
 
-/** The piano channel each pattern's applied harmonization lives on, keyed by the project's file
- *  path so another open project with the same ids never inherits it, and persisted (the same
- *  store the key suggestion uses) so a saved project keeps replacing its Harmony channel after
- *  a restart. A pattern never opened before reads straight from the store. */
-const HARMONY_STORE = 'wave.harmonyCh';
-const harmonyCh = new Map<string, number>();
-const harmonyKey = (path: string | null, patternId: number) => `${path}:${patternId}`;
-function readHarmonyStore(): Record<string, number> {
-  try {
-    return JSON.parse(localStorage.getItem(HARMONY_STORE) ?? '{}') as Record<string, number>;
-  } catch {
-    return {};
-  }
-}
-function storedHarmonyCh(path: string | null, patternId: number): number | null {
-  if (!path) return null;
-  return readHarmonyStore()[harmonyKey(path, patternId)] ?? null;
-}
+/** The piano channel a pattern's harmonization lives on is the channel the apply created and
+ *  marked with `harmonyOf` — a fact of the project, so it survives saves, Save As, other
+ *  machines and other projects with the same ids, with nothing to remember here. */
 let previewSeq = 0;
 
-// A project harmonized before its first save has no path to key on (those entries stay
-// session-only). The save that gives it a path carries them over — but only into the store
-// when the saved project actually still contains the channel, so a different project taking
-// the path can never inherit a destination.
-createRoot(() => effect(() => {
-  const path = S.path;
-  if (!path) return;
-  for (const [key, chId] of [...harmonyCh.entries()]) {
-    if (!key.startsWith('null:')) continue;
-    const patternId = Number(key.slice(4));
-    harmonyCh.delete(key);
-    const owns = (S.project.channels ?? []).some(c => c.id === chId) && S.project.patterns.find(p => p.id === patternId)?.notes.some(n => n.ch === chId);
-    if (owns) rememberHarmonyCh(path, patternId, chId);
-  }
-}));
 
-function rememberHarmonyCh(path: string | null, patternId: number, chId: number) {
-  harmonyCh.set(harmonyKey(path, patternId), chId);
-  if (!path) return;
-  try {
-    const all = readHarmonyStore();
-    all[harmonyKey(path, patternId)] = chId;
-    localStorage.setItem(HARMONY_STORE, JSON.stringify(all));
-  } catch { /* a full or unavailable store only costs the restart persistence */ }
-}
 
 const keyLabel = (root: number, minor: boolean) => `${NOTE_NAMES[root % 12]} ${t(minor ? 'b.pr.harm.minor' : 'b.pr.harm.major')}`;
 
@@ -146,20 +107,9 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     }
   };
 
-  /** A remembered channel counts only while it exists and still carries this pattern's
-   *  chords — the strongest ownership signal, immune to another project's same ids. */
-  const harmonyYours = (id: number) => {
-    if (id == null || !(S.project.channels ?? []).some(c => c.id === id)) return false;
-    const pt = S.project.patterns.find(p => p.id === props.req.pattern);
-    return !!pt && pt.notes.some(n => n.ch === id);
-  };
-  /** The channel this pattern's chords go to: the one a previous apply created (this project's
-   *  path scopes the memory, so another project's same-id channels are never mistaken for it),
-   *  else a new one. */
-  const targetCh = () => {
-    const old = harmonyCh.get(harmonyKey(S.path, props.req.pattern)) ?? storedHarmonyCh(S.path, props.req.pattern);
-    return old != null && harmonyYours(old) ? old : null;
-  };
+  /** The channel this pattern's chords go to: the one a previous apply created and marked
+   *  `harmonyOf` with this pattern (a fact of the project), else a new one. */
+  const targetCh = () => (S.project.channels ?? []).find(c => c.harmonyOf === props.req.pattern)?.id ?? null;
   const destText = () => {
     const old = targetCh();
     if (old == null) return t('b.pr.harm.dest');
@@ -181,16 +131,25 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: (S.project.channels ?? []).find(c => c.id === old)?.name ?? '' }));
     } else {
       const id = allocId();
-      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh') };
+      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh'), harmonyOf: props.req.pattern };
       const notes = alt.notes.map(n => ({ ch: id, step: n.step, len: n.len, p: n.key, v: n.v }));
       commit([...addChannelOps([chan]), putNotes(pt, [...pt.notes, ...notes])], t('b.pr.harm.title'));
-      rememberHarmonyCh(S.path, props.req.pattern, id);
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: chan.name }));
     }
     props.onClose();
   };
 
-  const close = () => { stopPreview(); props.onClose(); };
+  const close = () => {
+    stopPreview();
+    props.onClose();
+    // the roll window takes the keyboard back: the next Alt+H must reach its shortcuts. The
+    // dialog leaves the DOM when this batch flushes, and the removal resets the focus to
+    // body — so the refocus lands after it.
+    setTimeout(() => {
+      // several roll windows exist (docked and detached); the open one takes the keyboard back
+      (document.querySelector('.rollwin') as HTMLElement | null)?.focus({ preventScroll: true });
+    }, 0);
+  };
   const change = <T,>(set: (v: T) => void) => (v: T) => { stopPreview(); set(v); };
 
   const usedKey = () => {
@@ -206,8 +165,14 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
 
   return (
     <div class="overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <div class="dialog harm-dlg" role="dialog" aria-modal="true" onKeyDown={e => { if (e.key !== 'Escape') e.stopPropagation(); }}
-        ref={el => modal(el, { close })}>
+      <div class="dialog harm-dlg" role="dialog" aria-modal="true" onKeyDown={e => {
+          // the dialog owns every key aimed at it: Escape closes it here (anything further
+          // up closes the whole roll window, FL's Esc-closes-the-window), the rest never
+          // reaches the roll's edit shortcuts; Tab keeps its natural order inside
+          e.stopPropagation();
+          if (e.key === 'Escape') { e.preventDefault(); close(); }
+        }}
+        ref={el => modal(el, { close }, document.activeElement as HTMLElement)}>
         <div class="hd"><span>{t('b.pr.harm.title')}</span><button onClick={close}>×</button></div>
         <div class="form">
           <label>{t('b.pr.harm.key')}</label>

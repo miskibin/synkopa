@@ -681,6 +681,11 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 return Err(OpError::Invalid("channel group: 1..40 characters (absent = unsorted)".into()));
             }
             c.func.check().map_err(OpError::Invalid)?;
+            if let Some(hp) = c.harmony_of {
+                if !p.patterns.iter().any(|x| x.id == hp) {
+                    return Err(OpError::Missing { what: "pattern", id: hp });
+                }
+            }
             if let Some(o) = &c.midi_out {
                 if o.device.trim().is_empty() || o.device.chars().count() > 60 {
                     return Err(OpError::Invalid("channel midi out: the device name is 1..60 characters".into()));

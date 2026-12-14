@@ -547,6 +547,28 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "putChannel marks a channel as a pattern's harmony (the mock keeps the field)",
+        vec![Op::PutChannel {
+            channel: Channel {
+                harmony_of: Some(2),
+                ..chan(Channel::new(33, "Harmony", "#e0a44a", ChannelSrc::Keys { keys: KeysState::default() }))
+            },
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel refuses a harmony mark naming no pattern",
+        vec![Op::PutChannel {
+            channel: Channel {
+                harmony_of: Some(999),
+                ..chan(Channel::new(33, "Harmony", "#e0a44a", ChannelSrc::Keys { keys: KeysState::default() }))
+            },
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
         "putChannel refuses a blank MIDI out device",
         vec![Op::PutChannel {
             channel: Channel {

@@ -1511,6 +1511,10 @@ pub struct Channel {
     /// built-in instrument, as every channel behaved before this existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_out: Option<MidiOut>,
+    /// The pattern whose melody this channel harmonizes (the Piano roll's Harmonize writes
+    /// its chords here and replaces them there on a re-run); `None` = an ordinary channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harmony_of: Option<Id>,
 }
 
 /// Where a channel's notes go when they leave as MIDI (issue #477): the output port by its
@@ -1547,6 +1551,7 @@ impl Channel {
             group: None,
             func: ChanFunc::default(),
             midi_out: None,
+            harmony_of: None,
         }
     }
     /// A sampler channel playing `source` with the default settings.

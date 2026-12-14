@@ -45,6 +45,7 @@ fn channel(id: Id, name: &str, pan: f32, src: ChannelSrc) -> Channel {
         insert: None,
         root: SAMPLE_ROOT,
         group: None,
+        harmony_of: None,
     }
 }
 

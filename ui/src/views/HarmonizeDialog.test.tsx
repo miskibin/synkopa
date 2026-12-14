@@ -111,7 +111,7 @@ describe('the Harmonize dialog', () => {
     await syncEngine(mock, store, edit);
     cleanup();
 
-    // the dialog remembers the harmony channel per pattern: a second apply replaces its notes
+    // the harmony channel is marked harmonyOf in the project: a second apply replaces its notes
     const harmony = (store.S.project.channels ?? []).find(c => c.name === t('b.pr.harm.chordCh'))!;
     const onHarmonyBefore = store.S.project.patterns.find(x => x.id === ptId)!.notes.filter(n => n.ch === harmony.id).length;
     expect(onHarmonyBefore).toBeGreaterThan(0);

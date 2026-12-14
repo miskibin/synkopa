@@ -17,6 +17,8 @@ mod drafts;
 mod fx_chains;
 mod global_maps;
 mod harmonize_actions;
+#[cfg(test)]
+mod harmonize_actions_tests;
 mod headless;
 mod keys;
 mod library;

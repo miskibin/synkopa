@@ -245,6 +245,7 @@ fn sampler_channel_plays_its_sample_at_the_note_pitch() {
         insert: None,
         root: SAMPLE_ROOT,
         group: None,
+        harmony_of: None,
     };
     // no master limiter: a clean measurement
     let lim = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id });
@@ -468,6 +469,7 @@ fn save_and_open_round_trip() {
         insert: Some(4),
         root: 57,
         group: None,
+        harmony_of: None,
     };
     let mut pat = p.patterns[0].clone();
     pat.swing = 0.4;
@@ -1271,6 +1273,7 @@ fn a_held_note_ends_where_its_beats_really_are() {
         insert: None,
         root: SAMPLE_ROOT,
         group: None,
+        harmony_of: None,
     };
     let pat = Pattern {
         id: 100,
