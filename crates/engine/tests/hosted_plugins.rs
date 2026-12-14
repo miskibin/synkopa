@@ -331,3 +331,72 @@ fn a_plugin_sees_the_preview_playheads_tempo_while_the_song_is_stopped() {
         seen.iter().map(|(_, b)| *b).collect::<Vec<_>>()
     );
 }
+
+/// Counts the blocks each instance processes; instances are numbered as they are made.
+struct Counted(Arc<AtomicUsize>);
+impl Processor for Counted {
+    fn prepare(&mut self, _sample_rate: f32, _max_block: usize) {}
+    fn process(&mut self, _l: &mut [f32], _r: &mut [f32], _ctx: &ProcessCtx) {
+        self.0.fetch_add(1, Relaxed);
+    }
+}
+#[derive(Default)]
+struct Instances {
+    made: Mutex<Vec<Arc<AtomicUsize>>>,
+    broken: std::sync::atomic::AtomicBool,
+}
+impl PluginFactory for Instances {
+    fn create(&self, _fx_id: Id, p: &PluginRef, _sr: f32, _max_block: usize, live: bool) -> Result<Box<dyn Processor>, String> {
+        if self.broken.load(Relaxed) {
+            return Err(format!("{}: the plugin process could not start", p.name));
+        }
+        let n = Arc::new(AtomicUsize::new(0));
+        if live {
+            self.made.lock().unwrap().push(n.clone());
+        }
+        Ok(Box::new(Counted(n)))
+    }
+}
+
+/// A reloaded effect (after its process stopped, or to change where it runs) plays its new
+/// instance: the audio thread does not keep the running one as it does for an ordinary
+/// rebuild of the same effect. A reload that cannot start one leaves the slot without any.
+#[test]
+fn a_reloaded_effect_plays_its_new_instance_and_a_failed_one_none() {
+    let f = Arc::new(Instances::default());
+    let e = Engine::new(Project::empty(), f.clone());
+    e.set_silence_skip(false);
+    e.apply(&[Op::PutFx { insert_id: 0, fx: plugin_fx(7300, "lv2", "urn:test:counted", None), index: Some(0) }], false, None).unwrap();
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let (mut l, mut r) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
+    let mut run = |rt: &mut Rt| {
+        for _ in 0..8 {
+            rt.process(&mut l, &mut r, None);
+        }
+    };
+    let count = |i: usize| f.made.lock().unwrap()[i].load(Relaxed);
+    run(&mut rt);
+    assert!(count(0) > 0, "the first instance plays");
+    // an ordinary rebuild (another effect added) keeps the running instance
+    e.apply(&[Op::PutFx { insert_id: 0, fx: catalog::new_fx(7301, FxKind::Eq, 120.0), index: Some(1) }], false, None).unwrap();
+    let before = count(0);
+    run(&mut rt);
+    assert_eq!(f.made.lock().unwrap().len(), 1);
+    assert!(count(0) > before, "carried over");
+    e.reload_plugin(7300).unwrap();
+    let first = count(0);
+    run(&mut rt);
+    assert_eq!(f.made.lock().unwrap().len(), 2);
+    assert_eq!(count(0), first, "the old instance no longer plays");
+    assert!(count(1) > 0, "the new one does");
+    f.broken.store(true, Relaxed);
+    let err = e.reload_plugin(7300).expect_err("a reload that cannot start reports it");
+    assert_eq!(e.state().fx_errors.get(&7300), Some(&err));
+    let second = count(1);
+    run(&mut rt);
+    assert_eq!(count(1), second, "the replaced instance does not play on after a failed reload");
+    // a later rebuild leaves the failed slot empty
+    e.apply(&[Op::RemoveFx { fx_id: 7301 }], false, None).unwrap();
+    run(&mut rt);
+    assert_eq!(count(1), second);
+}

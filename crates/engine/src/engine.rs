@@ -492,6 +492,9 @@ pub(crate) struct Core {
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
     live_fx: HashMap<Id, FxKind>,
+    /// Effect ids reloaded since the last graph sent: their new instance (or none) replaces
+    /// the one the audio thread runs instead of being swapped for it.
+    replace_fx: HashSet<Id>,
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
@@ -746,6 +749,7 @@ impl Engine {
                     rec_auto_latch: false,
                 },
                 live_fx: HashMap::new(),
+                replace_fx: HashSet::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
                 sent_clip_audio: HashMap::new(),

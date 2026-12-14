@@ -185,7 +185,7 @@ impl Block {
     pub unsafe fn call_mut(&self) -> &mut Call {
         // SAFETY: the region holds a Header at its start (constructor contract); the counters
         // lie outside `call`, so the other side may keep reading them meanwhile
-        unsafe { &mut *(&raw mut (*self.head()).call) }
+        unsafe { &mut (*self.head()).call }
     }
 
     /// The two channel buffers.
@@ -204,17 +204,17 @@ impl Block {
 
     pub fn req(&self) -> &AtomicU32 {
         // SAFETY: the counter lives as long as the mapping; atomics are shared freely
-        unsafe { &*(&raw const (*self.head()).req) }
+        unsafe { &(*self.head()).req }
     }
 
     pub fn done(&self) -> &AtomicU32 {
         // SAFETY: as in `req`
-        unsafe { &*(&raw const (*self.head()).done) }
+        unsafe { &(*self.head()).done }
     }
 
     pub fn quit(&self) -> &AtomicU32 {
         // SAFETY: as in `req`
-        unsafe { &*(&raw const (*self.head()).quit) }
+        unsafe { &(*self.head()).quit }
     }
 }
 

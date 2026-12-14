@@ -317,7 +317,7 @@ fn a_note_released_during_a_skipped_block_still_ends() {
     let (_host, IsolatedAudio::Instrument(mut inst)) = Host::open(&spawn(), spec("marks", true, N as u32)).unwrap() else { panic!() };
     let on = [InstEvent { offset: 0, msg: InstMsg::NoteOn { key: 60, vel: 0.8, id: 1, tuning: 0.0 } }];
     let (mut l, mut r) = (vec![0.0; N], vec![0.0; N]);
-    let _ = inst.process(&[], &mut l, &mut r, &ctx()); // warm
+    inst.process(&[], &mut l, &mut r, &ctx()); // warm
     std::thread::sleep(Duration::from_millis(20));
     inst.process(&on, &mut l, &mut r, &ctx());
     assert_eq!((l[0], r[0]), (0.8, 60.0));

@@ -509,24 +509,33 @@ impl Plugins {
 
     /// Whether `p` runs in a process of its own (the user's choice for it on this machine).
     pub fn is_isolated(&self, p: &PluginRef) -> bool {
-        self.isolation.is_isolated(&p.format, &p.cid, &self.module_path(p))
+        self.isolation.is_isolated(&p.format, &p.cid, &self.identity_path(p))
     }
 
     /// Run `p` in a process of its own from now on, or not. Slots already loaded keep their
     /// instance until they are reloaded (`Engine::reload_plugin`).
     pub fn set_isolated(&self, p: &PluginRef, isolated: bool) -> Result<(), String> {
-        self.isolation.set(&p.format, &p.cid, &self.module_path(p), isolated)
+        self.isolation.set(&p.format, &p.cid, &self.identity_path(p), isolated)
     }
 
     /// Whether `a` and `b` are the same plugin as "Run in a separate process" counts it (one
     /// may name the bundle and the other the module inside it).
     pub fn same_plugin(&self, a: &PluginRef, b: &PluginRef) -> bool {
-        crate::plugin_isolation::key(&a.format, &a.cid, &self.module_path(a))
-            == crate::plugin_isolation::key(&b.format, &b.cid, &self.module_path(b))
+        crate::plugin_isolation::key(&a.format, &a.cid, &self.identity_path(a))
+            == crate::plugin_isolation::key(&b.format, &b.cid, &self.identity_path(b))
     }
 
-    /// The module path a plugin's identity is keyed with: the resolved VST3/CLAP module, the
-    /// LV2 bundle.
+    /// The path a plugin's "Run in a separate process" identity is keyed with: the resolved
+    /// VST3/CLAP module; none for LV2, whose URI alone names the plugin (and loads it), so a
+    /// request by URI without the bundle path finds the same choice.
+    fn identity_path(&self, p: &PluginRef) -> String {
+        match p.format.as_str() {
+            PluginRef::LV2 => String::new(),
+            _ => self.module_path(p),
+        }
+    }
+
+    /// The module a plugin host loads: the resolved VST3/CLAP module, the LV2 bundle.
     fn module_path(&self, p: &PluginRef) -> String {
         match p.format.as_str() {
             PluginRef::VST3 | PluginRef::CLAP => self.resolved_path(p),
@@ -1059,6 +1068,27 @@ mod tests {
         plugins.trust(2, &inst, true);
         assert!(matches!(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true), Some(Err(_))));
         assert_eq!(started.load(Ordering::SeqCst), 1);
+    }
+
+    /// An LV2 plugin is named by its URI alone: `plugin-isolate --format lv2 --cid URI`
+    /// without the bundle path changes the choice for the slots that have the path.
+    #[test]
+    fn an_lv2_isolation_choice_by_uri_matches_the_loaded_bundle() {
+        let plugins = Plugins::for_tests(wave_plugin_sandbox::Spawn::Command(Arc::new(|| std::process::Command::new("unused"))));
+        let lv2 = |path: &str| PluginRef {
+            format: PluginRef::LV2.into(),
+            path: path.into(),
+            cid: "urn:test:lv2-isolated".into(),
+            name: "Amp".into(),
+            vendor: String::new(),
+            state: None,
+        };
+        let (named, slot) = (lv2(""), lv2("/usr/lib/lv2/amp.lv2"));
+        plugins.set_isolated(&named, true).unwrap();
+        assert!(plugins.is_isolated(&slot));
+        assert!(plugins.same_plugin(&named, &slot));
+        let other = PluginRef { cid: "urn:test:other".into(), ..slot.clone() };
+        assert!(!plugins.is_isolated(&other) && !plugins.same_plugin(&other, &slot));
     }
 
     /// A CLI command neither reads nor rewrites the GUI's marker: the GUI may be running.

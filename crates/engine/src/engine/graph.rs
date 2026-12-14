@@ -79,6 +79,10 @@ impl Engine {
             let mut hosted = std::mem::take(&mut c.plugin_lat);
             let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted);
             graph.monitor_track = monitor_of(c);
+            for s in graph.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
+                s.fresh = c.replace_fx.contains(&s.id);
+            }
+            c.replace_fx.clear();
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.live_fx = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
@@ -241,8 +245,14 @@ impl Engine {
     /// else keeps running; the slot's id, routing and automation stay. `Err` with the slot's
     /// error when the new instance does not start (the slot is silent then).
     pub fn reload_plugin(&self, id: Id) -> Result<(), String> {
+        // the state is read without the lock (a separate process may take a while to answer):
+        // a project opened meanwhile may reuse the id, and must not get this one's state
+        let epoch = self.core.lock().replaced_at;
         let last = self.factory.state(id).or_else(|| self.factory.last_state(id));
         let mut c = self.core.lock();
+        if c.replaced_at != epoch {
+            return Err("another project was opened while the plugin was being reloaded".into());
+        }
         let project = &mut c.project;
         let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
         let plugin = match fx {
@@ -265,7 +275,9 @@ impl Engine {
         if c.plugs.remove(&id).is_some() {
             send(&mut c, Cmd::PlugRemove(id));
         }
-        c.live_fx.remove(&id);
+        if c.live_fx.remove(&id).is_some() {
+            c.replace_fx.insert(id);
+        }
         c.fx_errors.remove(&id);
         self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
         let failed = c.fx_errors.get(&id).cloned();
