@@ -851,10 +851,11 @@ fn a_hybrid_plays_a_source_of_the_project_and_lets_it_go() {
         peak_db: -3.0,
     });
     let h = Headless::new(p);
-    let id = control(&h, "channels", &json!({ "hybrid": "" }), None, None).unwrap()["added"].as_u64().unwrap();
+    let id = control(&h, "channels", &json!({ "hybrid": "Glass Bell" }), None, None).unwrap()["added"].as_u64().unwrap();
     let r = control(&h, "channels", &json!({ "ch": id, "sample": "My Loop" }), None, None).unwrap();
     let wave_engine::ChannelSrc::Hybrid { hybrid } = &chan(&h, id).src else { panic!("not a Hybrid") };
     assert_eq!(hybrid.sample, Some(77), "{r}");
+    assert_eq!(hybrid.synth.preset, None, "another recording is no longer the factory preset");
     let e = control(&h, "channels", &json!({ "ch": id, "sample": "nope" }), None, None).unwrap_err();
     assert!(e.starts_with("no source `nope`"), "{e}");
     // a source id sets the layer too, and adds no Sampler next to it

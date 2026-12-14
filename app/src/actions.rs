@@ -2724,6 +2724,8 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
             }
             _ => return Err("`sample` is a source id or name".into()),
         };
+        // another recording is no longer the factory preset (as in the window)
+        hybrid.synth.preset = None;
         ops.push(Op::PutChannel { channel: c, index: None });
     }
     let hybrid_preset = match arg(a, "hybrid") {

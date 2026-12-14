@@ -438,7 +438,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: P
         if (!p.sources.some(s => s.id === c.source)) fail(`no source with id ${c.source}`);
         const e = samplerError(c.sampler); if (e) fail(e);
       }
-      if (c.kind === 'synth') { const e = synthError(SYNTH_CATALOG, c.synth ?? { preset: null, params: {} }); if (e) fail(e); }
+      if (c.kind === 'synth') { const e = synthError(SYNTH_CATALOG, c.synth ?? { preset: null, params: {} }, HYBRID_CATALOG.hybridDests); if (e) fail(e); }
       if (c.kind === 'hybrid') {
         // the synth's parameters plus the Hybrid's own; the layer plays one of Synkopa Instruments',
         // a built-in texture (`tex:` + id) or a source of the project (ops.rs PutChannel)

@@ -700,6 +700,9 @@ pub struct Engine {
     collisions: Mutex<Vec<crate::masking::Collision>>,
     /// Hybrid layer sources (`tex:`/`smp:`) a `load_layer_banks` call is building.
     layer_loads: Mutex<HashSet<String>>,
+    /// The audio each built `smp:` layer bank was cut from (by pointer): a relinked, re-recorded
+    /// or other project's source with the same id rebuilds its bank.
+    layer_audio: Mutex<HashMap<String, usize>>,
 }
 
 const UNDO_LIMIT: usize = 200;
@@ -795,6 +798,7 @@ impl Engine {
             mask: Mutex::new(None),
             collisions: Mutex::new(vec![]),
             layer_loads: Mutex::new(HashSet::new()),
+            layer_audio: Mutex::new(HashMap::new()),
             midi_fast: MidiFast {
                 live: AtomicBool::new(false),
                 chan: std::sync::atomic::AtomicU64::new(u64::MAX),
@@ -2032,8 +2036,11 @@ impl Engine {
         let missing: Vec<String> = {
             let c = self.core.lock();
             let mut busy = self.layer_loads.lock();
+            let built = self.layer_audio.lock();
+            // a user's recording whose audio changed since its bank was cut is stale
+            let stale = |k: &String| smp_audio(&c.sources, k).is_some_and(|p| built.get(k) != Some(&p));
             let v: Vec<String> =
-                wanted.into_iter().filter(|k| is_layer_source(k) && !c.keys.contains_key(k) && !busy.contains(k)).collect();
+                wanted.into_iter().filter(|k| is_layer_source(k) && (!c.keys.contains_key(k) || stale(k)) && !busy.contains(k)).collect();
             busy.extend(v.iter().cloned());
             v
         };
@@ -2047,11 +2054,22 @@ impl Engine {
             } else {
                 let id = key.strip_prefix("smp:").and_then(|n| n.parse::<Id>().ok());
                 let audio = id.and_then(|id| self.core.lock().sources.get(id).cloned());
-                audio.map(|a| crate::keys::KeysBank::single(&layer_cut(&a), false)).ok_or_else(|| format!("no source for {key}"))
+                audio
+                    .map(|a| (Arc::as_ptr(&a) as usize, crate::keys::KeysBank::single(&layer_cut(&a), false)))
+                    .map(|(p, b)| {
+                        self.layer_audio.lock().insert(key.clone(), p);
+                        b
+                    })
+                    .ok_or_else(|| format!("no source for {key}"))
+            };
+            // the source's audio must still be what the bank was cut from
+            let current = |k: &String| {
+                let c = self.core.lock();
+                smp_audio(&c.sources, k).is_none_or(|p| self.layer_audio.lock().get(k) == Some(&p))
             };
             match bank {
                 // still wanted? (the channel may have switched while this built)
-                Ok(b) if self.keys_instruments().contains(&key) => self.set_keys_bank(&key, Some(Arc::new(b))),
+                Ok(b) if self.keys_instruments().contains(&key) && current(&key) => self.set_keys_bank(&key, Some(Arc::new(b))),
                 Ok(_) => {}
                 Err(e) => errors.push(e),
             }
@@ -2074,6 +2092,12 @@ impl Engine {
 /// own recording (`Engine::load_layer_banks` builds those).
 pub fn is_layer_source(key: &str) -> bool {
     key.starts_with(crate::poly::textures::PREFIX) || key.starts_with("smp:")
+}
+
+/// The audio (by pointer) behind an `smp:<source id>` layer key, if the source is loaded.
+fn smp_audio(sources: &SourceStore, key: &str) -> Option<usize> {
+    let id = key.strip_prefix("smp:")?.parse::<Id>().ok()?;
+    sources.get(id).map(|a| Arc::as_ptr(a) as usize)
 }
 
 /// The longest stretch of a user's recording a Hybrid layer keeps (a granular source longer

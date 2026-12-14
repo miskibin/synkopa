@@ -64,6 +64,11 @@ describe('Hybrid window', () => {
     expect(root.dataset.hybridView).toBe('play');
     HP.showHybridParam('gr_size'); settle();
     expect(root.dataset.hybridView).toBe('edit');
+    // the top bar is in both views: Edit stays; a macro (Play only) brings Play back
+    HP.showHybridParam('fx_out'); settle();
+    expect(root.dataset.hybridView).toBe('edit');
+    HP.showHybridParam('macro2'); settle();
+    expect(root.dataset.hybridView).toBe('play');
   }, 30_000); // the first render builds both views' modules under a loaded worker
 
   it('a double-click on a macro name renames it: stored in `macros`, one undo step', async () => {

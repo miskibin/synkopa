@@ -458,6 +458,9 @@ pub struct Grains {
     grains: [Grain; GRAINS],
     /// Playhead, frames of the recording (< 0: not placed yet).
     head: f64,
+    /// The Position it was last placed at: moving the knob (or its automation) while a note
+    /// holds moves the playhead for the grains still to start.
+    pos: f32,
     /// Samples until the next grain.
     clock: f32,
     /// Level normalization (follows 1/√ of the overlapping windows' energy).
@@ -467,7 +470,7 @@ pub struct Grains {
 
 impl Default for Grains {
     fn default() -> Self {
-        Self { grains: [Grain::default(); GRAINS], head: -1.0, clock: 0.0, norm: 1.0, rng: 0x2545_F491 }
+        Self { grains: [Grain::default(); GRAINS], head: -1.0, pos: 0.0, clock: 0.0, norm: 1.0, rng: 0x2545_F491 }
     }
 }
 
@@ -582,8 +585,9 @@ impl Grains {
             }
             x
         };
-        if self.head < 0.0 {
+        if self.head < 0.0 || k.pos != self.pos {
             self.head = lo + k.pos as f64 * len;
+            self.pos = k.pos;
         }
         self.head = wrap(self.head + k.scan * ly.sr_ratio);
         self.clock -= 1.0;

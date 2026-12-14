@@ -152,11 +152,14 @@ export function withSynthPreset(cat: SynthCatalog, c: Channel, name: string): Ch
   return { ...c, synth: presetState(cat, name) };
 }
 
-/** Engine validation of a synth state (`ops.rs` PutChannel): null when valid, else the error. */
-export function synthError(cat: SynthCatalog, s: SynthState): string | null {
+/** Engine validation of a synth state (`ops.rs` PutChannel): null when valid, else the error.
+ * `hybridDests` (a synth channel's state only): the matrix destinations from there on are a
+ * Hybrid's own. */
+export function synthError(cat: SynthCatalog, s: SynthState, hybridDests?: number): string | null {
   for (const [k, v] of Object.entries(s.params ?? {})) {
     if (!synthParam(cat, k)) return `synth has no parameter \`${k}\``;
     if (typeof v !== 'number' || !isFinite(v)) return `synth parameter \`${k}\` must be a number`;
+    if (hybridDests != null && /^m.*_dst$/.test(k) && v >= hybridDests) return `synth matrix target ${v} is a Hybrid's own (\`${k}\`)`;
   }
   return null;
 }

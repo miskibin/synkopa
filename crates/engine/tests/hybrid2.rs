@@ -315,16 +315,18 @@ fn a_texture_layer_is_built_by_the_engine() {
 fn the_users_own_recording_plays_and_goes_when_its_source_goes() {
     let dir = std::env::temp_dir().join(format!("synkopa-hybrid2-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let wav = dir.join("mine.wav");
-    {
+    let tone = |name: &str, hz: f64| {
+        let wav = dir.join(name);
         let spec = hound::WavSpec { channels: 1, sample_rate: SR, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
         let mut w = hound::WavWriter::create(&wav, spec).unwrap();
         for i in 0..SR {
-            let v = (i as f64 * 660.0 * std::f64::consts::TAU / SR as f64).sin() * 0.4;
+            let v = (i as f64 * hz * std::f64::consts::TAU / SR as f64).sin() * 0.4;
             w.write_sample((v * 32767.0) as i16).unwrap();
         }
         w.finalize().unwrap();
-    }
+        wav
+    };
+    let wav = tone("mine.wav", 660.0);
     let e = Engine::new(project(held(), state(&[("smp_route", 1.0)])), Arc::new(NoPlugins));
     let imported = e.import_audio(std::slice::from_ref(&wav), None).unwrap();
     let src = imported.0[0];
@@ -336,6 +338,12 @@ fn the_users_own_recording_plays_and_goes_when_its_source_goes() {
     e.load_layer_banks().unwrap();
     let x: Vec<f32> = e.render(0.0, 8.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect();
     assert!((freq(&x[100 * MS..900 * MS]) - 660.0).abs() < 10.0, "the user's recording at its own pitch on C4");
+    // relinked to other audio: the layer is rebuilt from it, not left on the old recording
+    let other = tone("other.wav", 440.0);
+    e.relink_sources(&[wave_engine::Relink { source_id: src, path: other.to_string_lossy().into() }]).unwrap();
+    e.load_layer_banks().unwrap();
+    let x: Vec<f32> = e.render(0.0, 8.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect();
+    assert!((freq(&x[100 * MS..900 * MS]) - 440.0).abs() < 10.0, "the relinked recording plays");
     e.apply(&[Op::RemoveSource { id: src }], false, None).unwrap();
     let after = e.project();
     let ChannelSrc::Hybrid { hybrid } = &after.channels.iter().find(|c| c.id == CH).unwrap().src else { panic!("the Hybrid stays") };
@@ -381,4 +389,36 @@ fn reversed_grains_read_the_same_stretch_backwards() {
     let (fwd, back) = (at(0.0), at(100.0));
     assert!(fwd > -40.0, "forward grains sound ({fwd:.1} dB)");
     assert!((fwd - back).abs() < 6.0, "forward {fwd:.1} dB, reversed {back:.1} dB");
+}
+
+#[test]
+fn moving_position_moves_the_grains_of_a_held_note() {
+    // a recording of 440 Hz then 880 Hz; the frozen playhead starts in the first half and
+    // Position's automation moves it to the second half halfway through the (1 s) note
+    let (a, b) = (tone(440.0, 0.5, 2.0), tone(880.0, 0.5, 2.0));
+    let rec = Audio::from_stereo([a.content(), b.content()].concat(), SR, 2);
+    let mut p = project(
+        held(),
+        state(&[
+            ("smp_route", 1.0),
+            ("smp_play", 1.0),
+            ("gr_freeze", 1.0),
+            ("gr_pos", 10.0),
+            ("gr_spray", 0.0),
+            ("gr_jitter", 0.0),
+            ("gr_spread", 0.0),
+        ]),
+    );
+    p.automations.push(Automation {
+        id: 700,
+        name: "Position".into(),
+        color: "#38bdf8".into(),
+        target: AutoTarget::Synth { chan_id: CH, param: "gr_pos".into() },
+        points: vec![AutoPoint::at(0.0, 0.1), AutoPoint::at(0.99, 0.1), AutoPoint::at(1.0, 0.8), AutoPoint::at(8.0, 0.8)],
+    });
+    p.clips.push(Clip { id: 701, track: 1, kind: ClipKind::Auto, source: 700, ..p.clips[0].clone() });
+    let x = render_with(p, Some(Arc::new(KeysBank::single(&rec, false))));
+    let (early, late) = (freq(&x[100 * MS..450 * MS]), freq(&x[650 * MS..950 * MS]));
+    assert!((early - 440.0).abs() < 25.0, "before the move: {early:.0} Hz");
+    assert!((late - 880.0).abs() < 40.0, "after the move: {late:.0} Hz");
 }

@@ -38,11 +38,14 @@ const [view, setView] = createSignal<View>('play');
 export const hybridPanelView = view;
 export const setHybridPanelView = setView;
 
-/** Parameters the Play view shows (the rest live on Edit). */
-const PLAY_PARAMS = /^(macro[1-4]|hy_(balance|tone|space|env)|v_glide|fx_out|v_mode)$/;
-/** Locate: a parameter the Play view does not show brings the Edit view up, where every one is. */
+/** Parameters only the Play view shows (macros, Sculpt). */
+const PLAY_ONLY = /^(macro[1-4]|hy_(balance|tone|space|env))$/;
+/** Parameters of the top bar, shown in both views. */
+const BOTH = /^(v_glide|fx_out|v_mode)$/;
+/** Locate: bring up the view that shows the parameter; one in both views keeps the current one. */
 export function showHybridParam(param: string): void {
-  if (!PLAY_PARAMS.test(param)) setView('edit');
+  if (BOTH.test(param)) return;
+  setView(PLAY_ONLY.test(param) ? 'play' : 'edit');
 }
 
 /** `side`: the channel's root knob, beside Glide and Output in the top bar. */

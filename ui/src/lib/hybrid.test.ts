@@ -82,6 +82,10 @@ describe('hybrid channels', () => {
     const s = newSynthChannel(synth, 4243, null);
     assert(s.kind === 'synth', 'a blank synth has no sample layer');
     expect(() => put({ ...s, synth: { preset: null, params: { smp_level: 50 } } })).toThrow(PatternOpError);
+    // the matrix's Hybrid destinations are refused on a synth (as `ops.rs` does), kept on a Hybrid
+    expect(() => put({ ...s, synth: { preset: null, params: { m1_dst: hybrid.hybridDests } } })).toThrow(/Hybrid's own/);
+    expect(() => put({ ...s, synth: { preset: null, params: { m1_dst: hybrid.hybridDests - 1 } } })).not.toThrow();
+    expect(() => put({ ...c, hybrid: { ...c.hybrid, params: { m1_dst: hybrid.hybridDests } } })).not.toThrow();
   });
 
   it('automation reads and writes a Hybrid\'s parameters, the layer\'s too', () => {
