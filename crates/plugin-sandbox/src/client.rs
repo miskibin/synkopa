@@ -554,7 +554,8 @@ impl Rt {
     /// latest value of each controller and of the bend. A note-on missed is kept as a marker,
     /// never sent, that its own note-off cancels: short notes that came and went while the
     /// host was busy take no room. Bounded: [`OWED`] holds a marker or a note-off for every
-    /// note the engine can have sounding, so a release is not crowded out.
+    /// note the engine can have sounding, and past that a release takes a marker's place, so
+    /// it is not crowded out.
     fn owe<'a>(&mut self, events: impl IntoIterator<Item = &'a InstEvent>) {
         for e in events {
             let w = WireEvent { offset: 0, ..WireEvent::from_event(e) };
@@ -578,6 +579,14 @@ impl Rt {
                 None if self.n_owed < OWED => {
                     self.owed[self.n_owed] = w;
                     self.n_owed += 1;
+                }
+                // full (more notes missed than can sound): what must reach the plugin takes
+                // a marker's place; that note's off, if it comes, is then sent for nothing
+                None if w.kind != NOTE_ON => {
+                    if let Some(i) = self.owed[..self.n_owed].iter().position(|o| o.kind == NOTE_ON) {
+                        self.owed.copy_within(i + 1..self.n_owed, i);
+                        self.owed[self.n_owed - 1] = w;
+                    }
                 }
                 None => {}
             }

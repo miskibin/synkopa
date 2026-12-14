@@ -403,8 +403,8 @@ fn every_release_of_a_full_skipped_block_reaches_the_plugin() {
     assert_eq!(got, (max + 5) as f32);
 }
 
-/// Short notes that came and went while the host was busy (none of them played) take no
-/// room: the release of a note that is sounding still reaches the plugin after them.
+/// Notes that came and went, or only came, while the host was busy (none of them played)
+/// do not crowd out the release of a note that is sounding.
 #[test]
 fn notes_missed_whole_while_the_host_is_busy_do_not_crowd_out_a_release() {
     const N: usize = 1024;
@@ -431,7 +431,17 @@ fn notes_missed_whole_while_the_host_is_busy_do_not_crowd_out_a_release() {
         inst.process(&notes, &mut l, &mut r, &ctx());
         assert!(l.iter().all(|x| *x == 0.0), "skipped: silence");
     }
-    // and then the held note is released, still while the host is busy
+    // and more notes pressed, never released: more than the room for them
+    for b in 0..3 {
+        let ons: Vec<InstEvent> = (0..450)
+            .map(|i| InstEvent {
+                offset: i as u32,
+                msg: InstMsg::NoteOn { key: (i % 100) as u8, vel: 0.5, id: 5000 + b * 450 + i, tuning: 0.0 },
+            })
+            .collect();
+        inst.process(&ons, &mut l, &mut r, &ctx());
+    }
+    // then the held note is released, still while the host is busy
     inst.process(&[InstEvent { offset: 4, msg: InstMsg::NoteOff { key: 60, id: 1 } }], &mut l, &mut r, &ctx());
     inst.set_plugin_param(SLEEP_MS, 0.0);
     std::thread::sleep(Duration::from_millis(500));
