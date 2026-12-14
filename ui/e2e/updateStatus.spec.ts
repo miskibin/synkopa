@@ -62,7 +62,7 @@ test('a long readout (the demo project) has the whole status line', async ({ pag
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/');
   const welcome = page.getByRole('dialog', { name: 'Make your first beat' });
-  await welcome.getByRole('button', { name: 'Listen to the demo song' }).click();
+  await welcome.getByRole('button', { name: 'Open demo project' }).click();
   await expect(welcome).toBeHidden();
   const readout = page.locator('.tbstatus .readout');
   await expect(readout).toHaveText(/^Demo project/);
@@ -76,7 +76,7 @@ test('a long readout (the demo project) has the whole status line', async ({ pag
 test('turning the Ask ChatGPT button off keeps the status line as wide', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/');
-  await page.getByRole('dialog', { name: 'Make your first beat' }).getByRole('button', { name: 'Listen to the demo song' }).click();
+  await page.getByRole('dialog', { name: 'Make your first beat' }).getByRole('button', { name: 'Open demo project' }).click();
   const line = page.locator('.tbstatus');
   await expect(page.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toBeVisible();
   await expect(line.locator('.readout')).toHaveText(/^Demo project/);

@@ -17,7 +17,7 @@ test('a fresh start offers the demo song, and opening it replaces the sketch', a
   const welcome = page.getByRole('dialog', { name: 'Make your first beat' });
   await expect(welcome).toBeVisible(); // offered once the project has opened
   const sketch = await engine(page);
-  await welcome.getByRole('button', { name: 'Listen to the demo song' }).click();
+  await welcome.getByRole('button', { name: 'Open demo project' }).click();
   await expect(welcome).toBeHidden();
   await expect.poll(async () => (await engine(page)).project.clips.length).toBeGreaterThan(sketch.project.clips.length);
   const demo = (await engine(page)).project;

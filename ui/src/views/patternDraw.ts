@@ -133,12 +133,16 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     // the guided start's cells still to click: an outline in the channel's colour
     const hint = hints?.get(c.id);
     if (hint) {
-      g.strokeStyle = c.color; g.lineWidth = 2;
+      g.save();
+      g.strokeStyle = c.color; g.lineWidth = 1.5;
+      g.fillStyle = T.fgHi; g.font = MONO9; g.textAlign = 'center'; g.textBaseline = 'middle';
       for (const st of hint) {
         const x = stepX(st, G.cw) - G.sx;
         if (x > W || x + G.cw < 0) continue;
         g.beginPath(); rr(g, x + G.pad + 1, y + vpad + 1, Math.max(3, G.cw - 2 * G.pad - 2), G.rh - 2 * vpad - 2, STEP_R); g.stroke();
+        g.fillText(String(st + 1), x + G.cw / 2, y + G.rh / 2);
       }
+      g.restore();
     }
     if (!notes.length) continue;
     if (lane.roll) {

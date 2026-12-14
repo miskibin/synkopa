@@ -190,7 +190,6 @@ export function goStage(stage: GuideStage) {
   }
   // the playlist paints the picked block: start with the drums, not the fresh project's empty pattern
   if (stage === 'arrange') setCurPattern(G.pat!.drums, true);
-  if (stage === 'export') setU('exportOpen', true);
 }
 
 /** The melody step's backing: chords and bass from the recipe (once — the user's own edits

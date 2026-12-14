@@ -51,3 +51,47 @@ base('guided Trap: fill the drums, click the four 808 steps, draw a melody that 
     expect(n.step + n.len).toBeLessThanOrEqual(64);
   }
 });
+
+base('guided start separates the studio shortcuts and keeps navigation reversible', async ({ page }) => {
+  await page.goto('/');
+  const welcome = page.getByRole('dialog', { name: 'Make your first beat' });
+  await expect(welcome.getByRole('button', { name: 'Full studio' })).toHaveCount(1);
+  await expect(welcome.getByRole('button', { name: 'Open demo project' })).toBeVisible();
+  await page.getByTestId('guide-genre-lofi').click();
+  const coach = page.locator('.gcoach');
+  await expect(coach.locator('.gcurrent')).toContainText('Kick');
+  await coach.locator('summary').click();
+  await expect(coach.locator('.gtasks li.cur')).toBeVisible();
+  await page.getByTestId('guide-next').click();
+  await expect(coach.getByRole('heading', { name: 'Melody' })).toBeVisible();
+  await coach.getByRole('button', { name: 'Back' }).click();
+  await expect(coach.getByRole('heading', { name: 'Drums' })).toBeVisible();
+  await page.locator('.gstep').last().click();
+  await expect(coach.getByRole('button', { name: 'Open Export' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await coach.getByRole('button', { name: 'Open Export' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+base('guided Trap brings the next numbered hit into view on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.goto('/');
+  await page.getByTestId('guide-genre-trap').click();
+  const rack = page.locator('.gwork .rackgrid');
+  const row = await centre(page.getByRole('button', { name: 'Select Kick' }));
+  const thumb = rack.locator('.hbar > div');
+  const grid = (await rack.boundingBox())!;
+  const hits = await page.evaluate(async () => {
+    const pattern = '/src/lib/pattern.ts', state = '/src/state/pattern.ts';
+    const { stepX, gridW } = await import(/* @vite-ignore */ pattern);
+    const cw = (await import(/* @vite-ignore */ state)).stepW();
+    return { total: gridW(32, cw), centres: [0, 9, 16, 30].map(step => stepX(step, cw) + cw / 2) as number[] };
+  });
+  const offset = async () => parseFloat(await thumb.evaluate(el => el.style.left)) * hits.total / grid.width;
+  for (const centre of hits.centres) {
+    await expect.poll(async () => centre - await offset()).toBeLessThan(grid.width);
+    await page.mouse.click(grid.x + centre - await offset(), row.y);
+  }
+  await expect(page.locator('.gcurrent')).toContainText('Clap');
+  await expect.poll(offset).toBeLessThan(90);
+});

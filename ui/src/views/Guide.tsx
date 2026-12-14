@@ -8,8 +8,9 @@ import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
 import { keyName, songKey } from '../state/songKey';
 import { notify } from '../state/notice';
+import { Icon } from '../ui/icons';
 import { projectNew } from '../state/actions';
-import { U } from '../state/ui';
+import { setU, U } from '../state/ui';
 import { S } from '../state/store';
 import { G, GUIDE_STAGES, backingNames, closeGuide, melodyLimits, guideHeard, goStage, guideBackToPicker, guideClear, guideFill, guidePlay, guideStart, stageDone, tasks, type GuideStage } from '../state/guide';
 import { STYLES, type StarterId } from '../state/starter';
@@ -44,26 +45,34 @@ export function GuidePicker() {
         <span class="gbrand">Synkopa</span>
         <span class="gspacer" />
         <HelpButtons />
-        <button class="smallbtn" onClick={closeGuide}>{t('g.full')}</button>
       </header>
       <main class="gpickbody">
-        <h1>{t('g.pick.title')}</h1>
-        <p class="gsub">{t('g.pick.sub')}</p>
-        <div class="gcards">
-          <For each={STYLES}>{s => (
-            <button class="gcard" data-testid={`guide-genre-${s.id}`} disabled={G.busy} onClick={() => open(s.id)}>
-              <span class="gcardhd"><b>{t(`d.starter.${s.id}`)}</b><span class="gmeta">{s.bpm} BPM · {NOTE_NAMES[s.key]} {t(s.scale === 2 ? 'g.minor' : 'g.major')}</span></span>
-              <span class="gdesc">{t(`g.pick.${s.id}`)}</span>
-              <MiniBeat id={s.id} />
+        <section class="gstart">
+          <h1>{t('g.pick.title')}</h1>
+          <p class="gsub">{t('g.pick.sub')}</p>
+          <div class="gcards">
+            <For each={STYLES}>{s => (
+              <button class="gcard" data-testid={`guide-genre-${s.id}`} disabled={G.busy} onClick={() => open(s.id)}>
+                <span class="gcardhd"><b>{t(`d.starter.${s.id}`)}</b><span class="gmeta">{s.bpm} BPM · {NOTE_NAMES[s.key]} {t(s.scale === 2 ? 'g.minor' : 'g.major')}</span></span>
+                <span class="gdesc">{t(`g.pick.${s.id}`)}</span>
+                <MiniBeat id={s.id} />
+                <span class="gstartlink">{t('g.pick.start')} <Icon d="M5 12h14m-6-6 6 6-6 6" size={15} /></span>
+              </button>
+            )}</For>
+          </div>
+          <h2 class="galt">{t('g.pick.experienced')}</h2>
+          <div class="gcards">
+            <button class="groute" disabled={G.busy} onClick={() => { closeGuide(); void projectNew(true); }}>
+              <Icon d="M3 5h18v14H3z M6 10v4m3-6v8m3-5v2m3-5v8m3-6v4" size={20} />
+              {t('g.pick.demo')}
             </button>
-          )}</For>
-        </div>
-        <Show when={G.busy}><p class="gsub" role="status">{t('g.pick.loading')}</p></Show>
-        <p class="gfoot">
-          <button class="hintlink" onClick={() => { closeGuide(); void projectNew(true); }}>{t('g.pick.demo')}</button>
-          <span aria-hidden="true"> · </span>
-          <button class="hintlink" onClick={closeGuide}>{t('g.full')}</button>
-        </p>
+            <button class="groute" disabled={G.busy} title={t('g.fullTip')} onClick={closeGuide}>
+              <Icon d="M3 4h18v16H3z M8 4v16m0-6h13" size={20} />
+              {t('g.full')}
+            </button>
+          </div>
+          <Show when={G.busy}><p class="gloading" role="status">{t('g.pick.loading')}</p></Show>
+        </section>
       </main>
     </div>
   );
@@ -103,41 +112,62 @@ const NEXT = { melody: 'g.next.melody', arrange: 'g.next.arrange', export: 'g.ne
 
 function Coach(props: { stage: GuideStage }) {
   const list = createMemo(() => tasks(props.stage));
-  const done = () => list().every(x => x.done);
+  const current = () => list().find(x => !x.done);
+  const done = () => !current();
   const i = () => GUIDE_STAGES.indexOf(props.stage);
   const next = () => GUIDE_STAGES[i() + 1];
   // the melody is the user's own: no fill for it
   const fillable = () => props.stage === 'drums' || props.stage === 'arrange';
   const clearable = () => props.stage === 'drums' || props.stage === 'melody';
+  const completed = () => list().filter(x => x.done).length;
   return (
-    <aside class="gcoach" aria-live="polite">
-      <h2>{t(`g.st.${props.stage}`)}</h2>
-      <p class="gwhy">{t(`g.why.${props.stage}`)}</p>
-      <Show when={props.stage === 'melody' && backingNames().length}>
-        <p class="gadded">{t('g.added', { names: backingNames().join(', ') })}</p>
-      </Show>
-      <Show when={props.stage === 'melody' && melodyLimits()}>
-        {lim => <p class="glimit">{t('g.limits', { key: keyName(songKey()), bars: lim().bars })}</p>}
-      </Show>
-      <ol class="gtasks">
-        <For each={list()}>{(x, k) => (
-          <li class={{ done: x.done, cur: !x.done && list().findIndex(y => !y.done) === k() }}>
-            <span class="gtick" aria-hidden="true">{x.done ? '✓' : k() + 1}</span>
-            <span>{x.label}</span>
-          </li>
-        )}</For>
-      </ol>
-      <p class="ghow">{t(`g.how.${props.stage}`)}</p>
-      <Show when={props.stage === 'export' && G.exported}>
-        <p class="gwin">{t('g.exported')}</p>
-      </Show>
+    <aside class="gcoach">
+      <div class="gcoachbody">
+        <div class="ghead"><h2>{t(`g.st.${props.stage}`)}</h2><span>{completed()} / {list().length}</span></div>
+        <progress value={completed()} max={Math.max(1, list().length)} aria-label={t(`g.st.${props.stage}`)} />
+        <div aria-live="polite" aria-atomic="true">
+          <Show when={current()}>{task => (
+            <p class="gcurrent">{task().label}</p>
+          )}</Show>
+          <Show when={done()}><p class="gwin">✓ {props.stage === 'export' ? t('g.exported') : t('g.complete')}</p></Show>
+        </div>
+        <Show when={!done() && current()?.id !== 'listen'}>
+          <p class="ghow">{t(`g.how.${props.stage}`)}</p>
+        </Show>
+        <div class="gtools">
+          <button class={['smallbtn', 'gplay', { primary: current()?.id === 'listen' }]} data-testid="guide-play" title={t('g.playTip')} onClick={guidePlay}>
+            <Icon d={U.playing ? 'M6 6h12v12H6z' : 'M6 4l13 8-13 8z'} size={15} />
+            {U.playing ? t('g.stop') : t('g.play')}
+          </button>
+          <Show when={fillable() && !done() && current()?.id !== 'listen' && current()?.id !== '808'}>
+            <button class="smallbtn" onClick={() => void guideFill(props.stage)}>{t(FILL[props.stage as 'drums' | 'arrange'])}</button>
+          </Show>
+          <Show when={clearable()}><button class="smallbtn gclear" onClick={() => void guideClear(props.stage)}>{t('g.clear')}</button></Show>
+        </div>
+        <Show when={props.stage === 'melody' && backingNames().length}>
+          <p class="gadded">{t('g.added', { names: backingNames().join(', ') })}</p>
+        </Show>
+        <Show when={props.stage === 'melody' && melodyLimits()}>
+          {lim => <p class="glimit">{t('g.limits', { key: keyName(songKey()), bars: lim().bars })}</p>}
+        </Show>
+        <details class="gdetails">
+          <summary>{t('g.stepsLabel')}</summary>
+          <p class="gwhy">{t(`g.why.${props.stage}`)}</p>
+          <ol class="gtasks">
+            <For each={list()}>{(x, k) => (
+              <li class={['ggoal', { done: x.done, cur: x.id === current()?.id }]}>
+                <span>{x.done ? '✓' : k() + 1}</span>{x.label}
+              </li>
+            )}</For>
+          </ol>
+        </details>
+      </div>
       <div class="gacts">
-        <Show when={fillable()}><button class="smallbtn" onClick={() => void guideFill(props.stage)}>{t(FILL[props.stage as 'drums' | 'arrange'])}</button></Show>
-        <Show when={clearable()}><button class="smallbtn" onClick={() => void guideClear(props.stage)}>{t('g.clear')}</button></Show>
-        <Show when={props.stage === 'export'}><button class="smallbtn" onClick={() => goStage('export')}>{t('g.exportOpen')}</button></Show>
-        <span class="gspacer" />
-        <Show when={next()} fallback={<button class={['smallbtn', { primary: done() }]} onClick={closeGuide}>{t('g.finish')}</button>}>
-          {n => <button class={['smallbtn', { primary: done() }]} data-testid="guide-next" onClick={() => goStage(n())}>{done() ? t(NEXT[n() as Exclude<GuideStage, 'drums'>]) : t('g.skip')}</button>}
+        <Show when={i() > 0}><button class="smallbtn" onClick={() => goStage(GUIDE_STAGES[i() - 1])}>{t('g.previous')}</button></Show>
+        <Show when={next()} fallback={
+          <button class="smallbtn primary" onClick={() => G.exported ? closeGuide() : setU('exportOpen', true)}>{G.exported ? t('g.finish') : t('g.exportOpen')}</button>
+        }>
+          {n => <button class={['smallbtn', { primary: done(), gskip: !done() }]} data-testid="guide-next" onClick={() => goStage(n())}>{done() ? t(NEXT[n() as Exclude<GuideStage, 'drums'>]) : t('g.skip')}</button>}
         </Show>
       </div>
     </aside>
@@ -160,9 +190,6 @@ export function GuideShell() {
           )}</For>
         </nav>
         <span class="gspacer" />
-        <button class={['smallbtn', 'gplay', { primary: !U.playing }]} data-testid="guide-play" title={t('g.playTip')} onClick={guidePlay}>
-          {U.playing ? '■ ' + t('g.stop') : '▶ ' + t('g.play')}
-        </button>
         <span class="gbpm" title={t('g.bpmTip')}>{Math.round(S.project.bpm)} BPM</span>
         <span class="gspacer" />
         <HelpButtons />
@@ -170,7 +197,7 @@ export function GuideShell() {
       </header>
       <div class="gmain">
         <StageBody stage={stage()} />
-        <Coach stage={stage()} />
+        <Show when={stage()} keyed>{st => <Coach stage={st} />}</Show>
       </div>
     </div>
   );

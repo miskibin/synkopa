@@ -103,6 +103,20 @@ function Rack(props: { z: number; docked?: boolean }) {
   const contentH = () => (chans().length + 1) * RACK_ROW;
   const maxScroll = () => { const G = geo(); return { x: Math.max(0, gridW(G.steps, G.cw) - size().w), y: Math.max(0, contentH() - size().h) }; };
   effect(() => { const m = maxScroll(), s = scroll(); if (s.x > m.x || s.y > m.y) setScroll({ x: Math.min(s.x, m.x), y: Math.min(s.y, m.y) }); });
+  // A numbered target may be beyond the visible bars on a laptop. Reveal it only
+  // after painting ends, leaving manual horizontal scrolling alone in between.
+  const hints = createMemo(() => rackHints(pt().id));
+  effect(() => {
+    const target = hints()?.values().next().value?.[0];
+    if (target == null || hold() || !size().w) return;
+    const w = size().w, cw = stepW(), x = stepX(target, cw);
+    untrack(() => {
+      const left = scroll().x;
+      if (x < left || x + cw > left + w) {
+        setScroll(s => ({ ...s, x: clamp(x - cw, 0, maxScroll().x) }));
+      }
+    });
+  });
   const rows = createMemo(() => {
     patternDataVersion();
     return rackRows(rawOf(pt()), rawOf(channels()));
@@ -127,7 +141,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     fitCanvas(cv, w, h); fitCanvas(head, w, h);
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRack(g, w, h, G, layer, rows(), rawOf(chans()), selCh()?.id ?? null, chans().some(c => c.solo), handle(), rackHints(pt().id));
+    drawRack(g, w, h, G, layer, rows(), rawOf(chans()), selCh()?.id ?? null, chans().some(c => c.solo), handle(), hints());
     lastHead = '';
   });
   effect(() => {
