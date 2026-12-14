@@ -106,6 +106,7 @@ describe('EqStrips', () => {
     edit.endWheelGestures(); // Flush the buffered wheel edit before checking engine state.
     await tick();
     expect((await engineFx()).bands![1].g).toBeCloseTo(0.5, 6);
+
   });
 
   it('the shape button opens the band\u2019s menu; picking a chip re-shapes the band', async () => {
