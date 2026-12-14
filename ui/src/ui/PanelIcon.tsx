@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 import type { MenuGlyph } from './menuIcons';
 
 // Shared by the toolbar, window headers and View menu.
@@ -12,9 +13,5 @@ export const panels = {
 };
 
 export function PanelIcon(props: { name: keyof typeof panels; size?: number }) {
-  const icon = () => panels[props.name];
-  return <svg width={props.size ?? 14} height={props.size ?? 14} viewBox={icon().vb} aria-hidden="true" fill="none"
-    stroke="currentColor" stroke-width={icon().strokeWidth} stroke-linecap="round" stroke-linejoin="round">
-    <path d={icon().d} />
-  </svg>;
+  return <Glyph g={panels[props.name]} size={props.size ?? 14} />;
 }

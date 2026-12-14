@@ -1,3 +1,4 @@
+import { Glyph } from '../ui/Glyph';
 // The command palette (Ctrl+K): every menu command, found by typing what you want to do instead of
 // knowing which menu holds it. It reads the app menus themselves, so a command added to a menu is
 // here too, with the same shortcut, the same disabled state and the same action. A question that is
@@ -111,7 +112,7 @@ export function Palette() {
                 <For each={items}>{({ c, i }) => (
                   <div role="option" aria-selected={at() === i ? 'true' : 'false'} aria-disabled={c.disabled == null ? undefined : c.disabled ? 'true' : 'false'} class={['cmd', { on: at() === i, dis: !!c.disabled, danger: !!c.danger }]}
                     onPointerMove={() => setAt(i)} onClick={() => run(c)}>
-                    <span class="gl">{c.glyph && <svg width="14" height="14" viewBox={c.glyph.vb} aria-hidden="true"><path d={c.glyph.d} fill="currentColor" fill-rule={c.glyph.eo ? 'evenodd' : undefined} /></svg>}</span>
+                    <span class="gl">{c.glyph && <Glyph g={c.glyph} size={14} />}</span>
                     <span class="name ell">{c.label}</span>
                     <Show when={c.sub}><span class="badge">{c.sub}</span></Show>
                     <span class="fill" />
@@ -125,7 +126,7 @@ export function Palette() {
               <div class="cmdsec">{t('a.cmd.askSec')}</div>
               <div role="option" aria-selected={at() === shown().length ? 'true' : 'false'} class={['cmd ask', { on: at() === shown().length }]}
                 onPointerMove={() => setAt(shown().length)} onClick={ask}>
-                <svg width="14" height="14" viewBox={APP_GLYPH.ask.vb} aria-hidden="true"><path d={APP_GLYPH.ask.d} fill="currentColor" /></svg>
+                <Glyph g={APP_GLYPH.ask} size={14} />
                 <span class="name ell">{t('a.cmd.ask', { q: q().trim() })}</span>
                 <span class="fill" />
                 <kbd>Enter</kbd>

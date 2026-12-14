@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 import { For, Match, Show, Switch } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import type { MenuItem } from '../state/ui';
@@ -295,11 +296,7 @@ function MenuIco(props: { g: MenuGlyph | null }) {
   return (
     <span class="mico">
       <Show when={props.g}>{g => (
-        <svg viewBox={g().vb} width="12" height="12" aria-hidden="true"
-          fill={g().strokeWidth ? 'none' : 'currentColor'} stroke={g().strokeWidth ? 'currentColor' : 'none'}
-          stroke-width={g().strokeWidth} stroke-linecap="round" stroke-linejoin="round">
-          <path fill-rule={g().eo ? 'evenodd' : 'nonzero'} d={g().d} />
-        </svg>
+        <Glyph g={g()} size={12} />
       )}</Show>
     </span>
   );

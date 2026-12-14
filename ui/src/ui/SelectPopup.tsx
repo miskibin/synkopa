@@ -1,7 +1,9 @@
+import { Glyph } from './Glyph';
 // Every <select> in the app opens this list instead of the OS one: the native popup is a white
 // Windows list box that ignores the theme (and WebKitGTK's is worse). The <select> itself stays —
 // its value, change event, focus, disabled state and arrow-key stepping are unchanged — only its
 // popup is replaced, so every select (and every new one) gets it without a wrapper component.
+import type { MenuItem } from '../state/ui';
 import { For, Show } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { CHECK_GLYPH } from './menuIcons';
@@ -11,7 +13,7 @@ import { t } from '../lib/i18n';
 import { listenAll, winOf } from './surfaces';
 import { OnSurface } from './OnSurface';
 
-interface Open { el: HTMLSelectElement; rows: Row[]; x: number; y: number; w: number; maxH: number; up: boolean }
+interface Open { el: HTMLElement; value: string; choose: (value: string) => void; rows: Row[]; x: number; y: number; w: number; maxH: number; up: boolean }
 
 const [open, setOpen] = createSignal<Open | null>(null);
 const [hot, setHotSig] = createSignal(-1);
@@ -40,7 +42,31 @@ const usable = (el: Element | null): el is HTMLSelectElement =>
   el instanceof HTMLSelectElement && !el.disabled && !el.multiple && el.size <= 1;
 
 function openFor(el: HTMLSelectElement) {
-  const rows = selectRows(el);
+  showList(el, selectRows(el), el.value, value => {
+    if (el.value === value) return;
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+/** Button-based parameter choices keep their existing actions and disabled reasons. */
+export function openChoice(e: MouseEvent, items: MenuItem[]) {
+  const rows: Row[] = [];
+  let value = '';
+  items.forEach((item, index) => {
+    if (item.t === 'title' || item.t === 'sec') rows.push({ kind: 'grp', label: item.label });
+    if (item.t !== 'item') return;
+    if (item.checked) value = String(index);
+    rows.push({ kind: 'opt', label: item.label, title: item.title, disabled: !!item.disabled, value: String(index) });
+  });
+  showList(e.currentTarget as HTMLElement, rows, value, key => {
+    const item = items[Number(key)];
+    if (item.t === 'item') item.act();
+  });
+}
+
+function showList(el: HTMLElement, rows: Row[], value: string, choose: (value: string) => void) {
   if (!rows.some(r => r.kind === 'opt')) return;
   // A chip is one visual control. Anchor the list to its label and value together.
   const r = (el.closest('.chip') ?? el).getBoundingClientRect(), vh = winOf(el).innerHeight;
@@ -49,8 +75,8 @@ function openFor(el: HTMLSelectElement) {
   const want = rows.length * 27 + 12;
   const up = below < Math.min(want, 240) && above > below;
   el.focus({ preventScroll: true });
-  setOpen({ el, rows, x: r.left, y: up ? r.top - 6 : r.bottom + 6, w: Math.min(Math.max(128, r.width), winOf(el).innerWidth - 8), maxH: Math.max(120, up ? above : below), up });
-  setHot(rows.findIndex(x => x.kind === 'opt' && x.value === el.value));
+  setOpen({ el, rows, value, choose, x: r.left, y: up ? r.top - 6 : r.bottom + 6, w: Math.min(Math.max(128, r.width), winOf(el).innerWidth - 8), maxH: Math.max(120, up ? above : below), up });
+  setHot(rows.findIndex(x => x.kind === 'opt' && x.value === value));
 }
 
 export function closeSelectPopup(refocus = true) {
@@ -64,11 +90,7 @@ function pick(i: number) {
   const o = open(), r = o?.rows[i];
   if (!o || !r || r.kind !== 'opt' || r.disabled) return;
   closeSelectPopup();
-  if (o.el.value === r.value) return;
-  o.el.value = r.value;
-  // the same events a native pick fires: Solid's onChange / onInput handlers run unchanged
-  o.el.dispatchEvent(new Event('input', { bubbles: true }));
-  o.el.dispatchEvent(new Event('change', { bubbles: true }));
+  o.choose(r.value);
 }
 
 let typed = '', typedAt = 0;
@@ -149,12 +171,12 @@ export function SelectPopup() {
             <For each={o().rows}>{(r, i) => r.kind === 'grp'
               ? <div class="msec">{r.label}</div>
               : (
-                <button role="option" tabindex={-1} aria-selected={r.value === o().el.value ? 'true' : 'false'} aria-disabled={r.disabled ? 'true' : 'false'}
-                  class={['mi', { hot: hot() === i(), dis: r.disabled, cur: r.value === o().el.value }]}
+                <button role="option" title={r.title} tabindex={-1} aria-selected={r.value === o().value ? 'true' : 'false'} aria-disabled={r.disabled ? 'true' : 'false'}
+                  class={['mi', { hot: hot() === i(), dis: r.disabled, cur: r.value === o().value }]}
                   onPointerMove={() => { if (!r.disabled && hot() !== i()) setHotSig(i()); }}
                   onClick={() => pick(i())}>
                   <span class="row" style={{ gap: '8px' }}>
-                    <span class="mico"><Show when={r.value === o().el.value}><svg viewBox={CHECK_GLYPH.vb} width="12" height="12" fill="currentColor"><path d={CHECK_GLYPH.d} /></svg></Show></span>
+                    <span class="mico"><Show when={r.value === o().value}><Glyph g={CHECK_GLYPH} size={12} /></Show></span>
                     <Show when={o().el.classList.contains('setlanguage')}><span class="language-flag" aria-hidden="true" data-flag={r.value} /></Show>
                     <span class="ell">{r.label}</span>
                   </span>

@@ -1,6 +1,6 @@
 // The keyboard logic of the select list (ui/SelectPopup.tsx), kept pure for tests.
 
-export interface Opt { kind: 'opt'; label: string; value: string; disabled: boolean }
+export interface Opt { kind: 'opt'; label: string; value: string; disabled: boolean; title?: string }
 export interface Grp { kind: 'grp'; label: string }
 export type Row = Opt | Grp;
 

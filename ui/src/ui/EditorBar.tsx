@@ -4,7 +4,7 @@
 import { For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 import { t } from '../lib/i18n';
-import { Icon } from './icons';
+import { DropdownArrow, Icon } from './icons';
 
 export interface BarTool<T extends string> { id: T; icon: string; title: string }
 
@@ -99,7 +99,7 @@ export function GridChip(props: GridChipProps) {
     <div class="toolmenu gridchip" ref={root} onKeyDown={key}>
       <button ref={chip} class={['chip', { on: open() }]} title={props.title} disabled={props.disabled} aria-haspopup="true" aria-expanded={open() ? 'true' : 'false'} onClick={() => setOpen(v => !v)}>
         {props.label}<b class="gcval">{shown()}</b>
-        <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
+        <DropdownArrow />
       </button>
       <Show when={open()}>
         <div class="gcpop" role="radiogroup" aria-label={props.label}>

@@ -62,3 +62,9 @@ export function FxTile(props: { type: FxKind; size: number; icon?: number; dim?:
       innerHTML={FX_ART[props.type] ?? ''} />
   );
 }
+
+export function DropdownArrow() {
+  return <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" style={{ flex: 'none' }}>
+    <path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" />
+  </svg>;
+}
