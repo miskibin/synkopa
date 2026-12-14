@@ -275,10 +275,9 @@ fn vocabulary(key: u8, minor: bool, offs: &[u8], style: HarmonyStyle) -> Vec<Can
                 push_cand(&mut out, key + 5, TRIAD_MIN, "m", Func::S, None, "iv".into());
                 push_cand(&mut out, key + 8, TRIAD_MAJ, "", Func::X, None, "bVI".into());
             }
-            for (deg, numeral) in
-                [(0usize, if minor { "i" } else { "I" }), (3, if minor { "iv" } else { "IV" }), (5, if minor { "VI" } else { "vi" })]
-            {
-                // the ninth over the scale's own triad, so minor degrees stay minor
+            for deg in [0usize, 3, 5] {
+                // the ninth over the scale's own triad, so minor degrees stay minor — and the
+                // numeral reads the same scale, not the key's major/minor (a dorian IV is major)
                 let (suffix, lower) = triad_quality(offs, deg);
                 if suffix == "dim" || suffix == "aug" {
                     continue;
@@ -296,7 +295,7 @@ fn vocabulary(key: u8, minor: bool, offs: &[u8], style: HarmonyStyle) -> Vec<Can
                     if lower { "madd9" } else { "add9" },
                     funcs[deg],
                     None,
-                    format!("{numeral}add9"),
+                    format!("{}add9", roman_deg(offs, deg, None)),
                 );
             }
             push_cand(&mut out, stack_root(4), TONES_SUS4, "sus4", Func::D, None, if minor { "vsus4" } else { "Vsus4" }.into());
@@ -416,7 +415,7 @@ fn position_cost(first: bool, last: bool, func: Func) -> f64 {
 /// `offsets` says which chords are diatonic. Slots are `bar_beats / density` long.
 pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: HarmonyStyle, density: u32, bar_beats: f64) -> Option<Plan> {
     let first = melody.iter().map(|n| n.start).fold(f64::MAX, f64::min);
-    let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max).min(f64::from(crate::model::TOTAL_BEATS));
+    let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max).min(crate::model::TOTAL_BEATS);
     if last <= first + 1e-9 {
         return None;
     }
@@ -526,7 +525,9 @@ fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[Mel
     for (s, &ci) in path.iter().enumerate() {
         let c = &cands[ci];
         let start = t0 + s as f64 * slot_len;
-        chords.push(PlanChord { start, len: slot_len, name: format!("{}{}", note_name(c.root, flats), c.suffix), roman: c.roman.clone() });
+        // the planner rounds the span up to whole slots: the last one clips at the arrangement
+        let len = (start + slot_len).min(crate::model::TOTAL_BEATS) - start;
+        chords.push(PlanChord { start, len, name: format!("{}{}", note_name(c.root, flats), c.suffix), roman: c.roman.clone() });
         let voiced = voice_tones(&c.tones, prev_uppers.as_deref());
         // keep the chord out of unison with what the melody holds there
         let sounding: Vec<u8> =
@@ -539,7 +540,7 @@ fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[Mel
             if sounding.contains(&key) {
                 continue;
             }
-            notes.push(PlanNote { key, step: start * 4.0, len: slot_len * 4.0, v: 0.8 });
+            notes.push(PlanNote { key, step: start * 4.0, len: len * 4.0, v: 0.8 });
         }
         prev_uppers = Some(voiced.into_iter().skip(1).collect());
     }
@@ -731,6 +732,7 @@ mod tests {
         let p = plan(&[n(0.0, 4.0, 71)], (9, true), &MINOR_OFFSETS, HarmonyStyle::Emotional, 1, 4.0).unwrap();
         let first = &p.alternatives[0].chords[0];
         assert!(first.name.starts_with("Amadd9"), "got {}", first.name);
+        assert_eq!(first.roman, "iadd9", "the numeral reads the minor triad");
         assert!(p.alternatives[0].notes.iter().any(|x| x.key % 12 == 0), "no C natural: {:?}", p.alternatives[0].notes);
         assert!(!p.alternatives[0].notes.iter().any(|x| x.key % 12 == 1), "major third in iadd9");
     }
@@ -758,9 +760,22 @@ mod tests {
         let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
         for alt in &p.alternatives {
             for x in &alt.notes {
-                assert!(x.step + x.len <= f64::from(crate::model::TOTAL_BEATS) * 4.0, "note past the arrangement: {x:?}");
+                assert!(x.step + x.len <= crate::model::TOTAL_BEATS * 4.0, "note past the arrangement: {x:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_last_slot_clips_at_the_arrangement_on_odd_bars() {
+        // a 3.5-beat bar rounds the final slot past 2048: the chord itself must clip
+        let melody = vec![n(2047.5, 0.5, 60)];
+        let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 3.5).unwrap();
+        for alt in &p.alternatives {
+            for x in &alt.notes {
+                assert!(x.step + x.len <= crate::model::TOTAL_BEATS * 4.0, "note past the arrangement: {x:?}");
+            }
+        }
+        assert!((p.alternatives[0].chords[0].len - 0.5).abs() < 1e-9, "final chord clipped to the limit");
     }
 
     #[test]

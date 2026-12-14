@@ -185,18 +185,22 @@ fn cases() -> Vec<Case> {
         // A-minor Emotional: add9 colour keeps the minor triads' quality
         Case {
             name: "a-minor-emotional",
-            melody: vec![
-                n(0.0, 1.0, 69),
-                n(1.0, 1.0, 72),
-                n(2.0, 1.0, 76),
-                n(3.0, 2.0, 69),
-                n(4.0, 1.0, 76),
-                n(5.0, 1.0, 72),
-                n(6.0, 2.0, 69),
-            ],
+            melody: vec![n(0.0, 4.0, 71)],
             key: (9, true),
             inferred: None,
             offsets: harmonize::MINOR_OFFSETS,
+            style: HarmonyStyle::Emotional,
+            density: 1,
+            bar_beats: 4.0,
+        },
+        // D dorian Emotional: the IVadd9 numeral reads the modal scale (a major IV), not the
+        // key's minor family
+        Case {
+            name: "d-dorian-emotional",
+            melody: vec![n(0.0, 1.0, 62), n(1.0, 1.0, 65), n(2.0, 1.0, 69), n(3.0, 2.0, 74), n(5.0, 1.0, 72), n(6.0, 1.0, 69), n(7.0, 2.0, 62)],
+            key: (2, true),
+            inferred: None,
+            offsets: [0, 2, 3, 5, 7, 9, 10],
             style: HarmonyStyle::Emotional,
             density: 1,
             bar_beats: 4.0,

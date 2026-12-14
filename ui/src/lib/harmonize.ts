@@ -108,14 +108,22 @@ function vocabulary(key: number, minor: boolean, offs: number[], style: HarmonyS
       push(key + 5, TRIAD_MIN, 'm', S, null, 'iv');
       push(key + 8, TRIAD_MAJ, '', X, null, 'bVI');
     }
-    for (const [deg, numeral] of [[0, minor ? 'i' : 'I'], [3, minor ? 'iv' : 'IV'], [5, minor ? 'VI' : 'vi']] as [number, string][]) {
-      // the ninth over the scale's own triad, so minor degrees stay minor
+    for (const deg of [0, 3, 5]) {
+      // the ninth over the scale's own triad, so minor degrees stay minor — and the
+      // numeral reads the same scale, not the key's major/minor (a dorian IV is major)
       const [suffix, lower] = triadQuality(offs, deg);
       if (suffix === 'dim' || suffix === 'aug') continue;
       const rel = suffix === 'm' ? TRIAD_MIN : TRIAD_MAJ;
       const root = stackRoot(deg);
       const tones = [...rel.map(i => (root + i) % 12), (root + 2) % 12];
-      out.push({ tones, root: ((root % 12) + 12) % 12, suffix: lower ? 'madd9' : 'add9', func: funcs[deg], target: null, roman: `${numeral}add9` });
+      out.push({
+        tones,
+        root: ((root % 12) + 12) % 12,
+        suffix: lower ? 'madd9' : 'add9',
+        func: funcs[deg],
+        target: null,
+        roman: `${romanDeg(offs, deg, null)}add9`,
+      });
     }
     push(stackRoot(4), TONES_SUS4, 'sus4', D, null, minor ? 'vsus4' : 'Vsus4');
   } else if (style === 'jazz') {
@@ -201,14 +209,17 @@ function realize(path: number[], cands: Cand[], t0: number, slotLen: number, mel
   for (const [s, ci] of path.entries()) {
     const c = cands[ci];
     const start = t0 + s * slotLen;
-    chords.push({ start, len: slotLen, name: names[((c.root % 12) + 12) % 12] + c.suffix, roman: c.roman });
+    // the planner rounds the span up to whole slots: the last one clips at the arrangement
+    const end = Math.min(start + slotLen, TOTAL_BEATS);
+    const len = end - start;
+    chords.push({ start, len, name: names[((c.root % 12) + 12) % 12] + c.suffix, roman: c.roman });
     const voiced = voiceTones(c.tones, prev);
     const sounding = melody.filter(n => n.start <= start + 1e-9 && start < n.start + n.len - 1e-9).map(n => n.key);
     voiced.forEach((k, i) => {
       let key = k;
       if (sounding.includes(key) && i > 0 && key >= 48) key -= 12;
       if (sounding.includes(key)) return;
-      notes.push({ key, step: start * 4, len: slotLen * 4, v: 0.8 });
+      notes.push({ key, step: start * 4, len: len * 4, v: 0.8 });
     });
     prev = voiced.slice(1);
   }

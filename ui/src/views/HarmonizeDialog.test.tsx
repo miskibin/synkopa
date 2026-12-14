@@ -132,6 +132,56 @@ describe('the Harmonize dialog', () => {
     expect(grown.notes.filter(n => n.ch === chId).length).toBeGreaterThan(0);
   });
 
+  it('issues unique preview tokens across dialog mounts and stops with them', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await waitRows();
+    const previewSpy = vi.spyOn(mock, 'harmonizePreview');
+    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    await syncEngine(mock, store, edit);
+    const firstToken = previewSpy.mock.calls[0][0].token;
+    expect(firstToken).toBeGreaterThan(0);
+    cleanup();
+    vi.restoreAllMocks();
+
+    // a second mount must not reuse the first token: the engine keeps stopped tokens and
+    // would reject the new preview as cancelled
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await waitRows();
+    const spy2 = vi.spyOn(mock, 'harmonizePreview');
+    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    await syncEngine(mock, store, edit);
+    const secondToken = spy2.mock.calls[0][0].token;
+    expect(secondToken).toBeGreaterThan(firstToken!);
+  });
+
+  it('a stopped preview owns nothing: a delayed stale response is silent', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await waitRows();
+    // hold the first response so it resolves only after the stop
+    let release: () => void = () => {};
+    const gate = new Promise<void>(r => { release = r; });
+    vi.spyOn(mock, 'harmonizePreview').mockImplementationOnce(() => gate.then(() => ({ beats: 8 })));
+    const stopSpy = vi.spyOn(mock, 'previewStop');
+    const saySpy = vi.spyOn(await import('../state/ui'), 'say').mockImplementation(() => {});
+    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    await syncEngine(mock, store, edit);
+    const stopsBefore = stopSpy.mock.calls.length;
+    // stopping (an option change here) cancels the pending request
+    (document.querySelectorAll('.harm-dlg .seg')[0]?.querySelectorAll('button')[1] as HTMLButtonElement).click();
+    await syncEngine(mock, store, edit);
+    expect(stopSpy.mock.calls.length).toBeGreaterThan(stopsBefore);
+    const stopsAfterChange = stopSpy.mock.calls.length;
+    // the stale response resolves afterwards: it must not publish, stop anything or speak
+    release();
+    await syncEngine(mock, store, edit);
+    expect(stopSpy.mock.calls.length).toBe(stopsAfterChange);
+    expect(saySpy).not.toHaveBeenCalled();
+  });
+
   it('says what is missing when the channel has no melody', async () => {
     const melodic = patternState.keysChannel(store.allocId());
     const empty = { id: store.allocId(), name: 'Empty', color: '#4f8ef7', len: 16, notes: [], bar: 4 };

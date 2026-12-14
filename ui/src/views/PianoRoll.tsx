@@ -880,6 +880,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   const moveSelToPattern = () => { const idx = [...sel()]; setSel(new Set<number>()); moveNotesToNewPattern(pt(), idx); };
   const onKey = (e: KeyboardEvent) => {
+    // an open dialog owns the keyboard (the harmonize dialog lives in this window): its keys
+    // must never edit the notes behind it — Escape/Tab stay with the modal helper
+    if ((e.target as Element | null)?.closest?.('.harm-dlg') != null) return;
     const tg = (e.target as HTMLElement).tagName;
     if (tg === 'INPUT' || tg === 'SELECT' || typingIn(e.target as HTMLElement)) return;
     const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;

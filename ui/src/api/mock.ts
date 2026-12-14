@@ -1762,10 +1762,11 @@ export class MockBackend implements Backend {
     const pt = this.p.patterns.find(x => x.id === a.pattern);
     if (!pt) throw new Error(`no pattern ${a.pattern}`);
     const chan = (this.p.channels ?? []).find(c => c.id === a.channel);
-    const all = pt.notes.filter(n => n.ch === a.channel && !n.muted && (n.v ?? 1) > 0);
-    // selection indices name the pattern's notes like `transformNotes` does; the melody is
-    // whatever of them plays on this channel
+    // the melody is whatever of the channel's notes plays on this channel (muted, slide and
+    // velocity-0 notes stay silent); selection indices name the pattern's notes like
+    // `transformNotes` does
     const sings = (n: Note) => n.ch === a.channel && !n.muted && !n.slide && (n.v ?? 1) > 0;
+    const all = pt.notes.filter(sings);
     let picked: Note[];
     if (!a.select) picked = all;
     else if (a.select.kind === 'indices') {

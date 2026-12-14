@@ -3,7 +3,7 @@
 // with it chord for chord); each alternative is auditioned through `harmonize_preview` (the
 // pattern loops with its chords on a temporary piano) and applied as an ordinary op batch — a
 // piano channel plus the melody pattern's notes, one undo step, the melody untouched.
-import { For, Show } from 'solid-js';
+import { For, Show, createRoot } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 
 import type { HarmonyAlternative, HarmonyKeyChoice, HarmonyPlan, HarmonyStyle } from '../api/types';
@@ -43,6 +43,24 @@ function storedHarmonyCh(path: string | null, patternId: number): number | null 
   if (!path) return null;
   return readHarmonyStore()[harmonyKey(path, patternId)] ?? null;
 }
+let previewSeq = 0;
+
+// A project harmonized before its first save has no path to key on (those entries stay
+// session-only). The save that gives it a path carries them over — but only into the store
+// when the saved project actually still contains the channel, so a different project taking
+// the path can never inherit a destination.
+createRoot(() => effect(() => {
+  const path = S.path;
+  if (!path) return;
+  for (const [key, chId] of [...harmonyCh.entries()]) {
+    if (!key.startsWith('null:')) continue;
+    const patternId = Number(key.slice(4));
+    harmonyCh.delete(key);
+    const owns = (S.project.channels ?? []).some(c => c.id === chId) && S.project.patterns.find(p => p.id === patternId)?.notes.some(n => n.ch === chId);
+    if (owns) rememberHarmonyCh(path, patternId, chId);
+  }
+}));
+
 function rememberHarmonyCh(path: string | null, patternId: number, chId: number) {
   harmonyCh.set(harmonyKey(path, patternId), chId);
   if (!path) return;
@@ -63,9 +81,9 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   const [density, setDensity] = createSignal(1);
   const [chosen, setChosen] = createSignal(0);
   const [playing, setPlaying] = createSignal<number | null>(null);
-  /** The audition request in flight or looping: its token cancels a pending render, and the
-   *  plain stop clears a running loop. Issued before each request, kept for the stop. */
-  let previewToken = 0;
+  /** The audition token allowed to publish or speak: a stop clears it, so a delayed stale
+   *  response does nothing (it cannot stop a newer preview or surface its own cancellation). */
+  let live = 0;
 
   const keyChoice = (): HarmonyKeyChoice => {
     const kind = keyKind();
@@ -105,10 +123,12 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   };
 
   /** Cancels a pending audition render and stops a looping one — always both, even when
-   *  nothing plays yet: the stop also covers a render still under way. */
+   *  nothing plays yet: the tokenized stop covers a render still under way, the plain one
+   *  clears a running loop. Ownership is dropped either way. */
   const stopPreview = () => {
-    if (previewToken > 0) void be().previewStop(previewToken);
+    if (live > 0) void be().previewStop(live);
     void be().previewStop();
+    live = 0;
     setPlaying(null);
   };
   onCleanup(stopPreview);
@@ -116,23 +136,29 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     if (busy()) return;
     if (playing() === i) { stopPreview(); return; }
     stopPreview();
-    const token = ++previewToken;
+    const token = ++previewSeq;
+    live = token;
     try {
       await be().harmonizePreview({ pattern: props.req.pattern, notes: alt.notes, exclude: targetCh(), token });
-      if (token === previewToken) setPlaying(i);
-      else void be().previewStop();
+      if (live === token) setPlaying(i);
     } catch (e) {
-      if (token === previewToken) say(String(e instanceof Error ? e.message : e));
+      if (live === token) say(String(e instanceof Error ? e.message : e));
     }
   };
 
-  const harmonyExists = (id: number) => id != null && (S.project.channels ?? []).some(c => c.id === id);
+  /** A remembered channel counts only while it exists and still carries this pattern's
+   *  chords — the strongest ownership signal, immune to another project's same ids. */
+  const harmonyYours = (id: number) => {
+    if (id == null || !(S.project.channels ?? []).some(c => c.id === id)) return false;
+    const pt = S.project.patterns.find(p => p.id === props.req.pattern);
+    return !!pt && pt.notes.some(n => n.ch === id);
+  };
   /** The channel this pattern's chords go to: the one a previous apply created (this project's
    *  path scopes the memory, so another project's same-id channels are never mistaken for it),
    *  else a new one. */
   const targetCh = () => {
     const old = harmonyCh.get(harmonyKey(S.path, props.req.pattern)) ?? storedHarmonyCh(S.path, props.req.pattern);
-    return old != null && harmonyExists(old) ? old : null;
+    return old != null && harmonyYours(old) ? old : null;
   };
   const destText = () => {
     const old = targetCh();
