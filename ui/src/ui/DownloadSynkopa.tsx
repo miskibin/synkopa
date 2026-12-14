@@ -2,8 +2,10 @@ import { REPO_URL } from '../lib/askLink';
 import { t } from '../lib/i18n';
 
 export function DownloadSynkopaLink(props: { class?: string; label?: string }) {
+  // Keep the native Enter activation; enclosing dialogs use Enter to submit.
   return (
-    <a class={props.class ?? 'demo-download-link'} href={`${REPO_URL}/releases/latest`} target="_blank" rel="noopener">
+    <a class={props.class ?? 'demo-download-link'} href={`${REPO_URL}/releases/latest`} target="_blank" rel="noopener"
+      onKeyDown={e => { if (e.key === 'Enter') e.stopPropagation(); }}>
       {props.label ?? t('d.web.download')}
     </a>
   );
