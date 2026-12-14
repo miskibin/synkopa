@@ -3907,3 +3907,10 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; }
 /* no window to close or dock, no mouse to right-click with, no keyboard to list shortcuts of */
 .mobshell .dockbtn, .mobshell .closebtn, .mobshell .pstatus .hintshort, .mobshell .pstatus .hintlink { display: none; }
 .mobshell .winhd { cursor: default; }
+.mobtabs { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg0); }
+.mobtab { height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--fg4); font: 600 13px var(--sans); cursor: pointer; white-space: nowrap; }
+.mobtab[aria-selected="true"] { background: var(--blue); color: var(--on-accent); }
+.mobmode { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg0); }
+.mobmode button { height: 32px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--fg5); font: 700 11px var(--mono); letter-spacing: .05em; cursor: pointer; }
+.mobmode .pat.on { background: var(--amber); color: var(--on-warm); }
+.mobmode .song.on { background: var(--green); color: var(--on-warm); }

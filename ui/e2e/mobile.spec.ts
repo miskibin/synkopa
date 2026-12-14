@@ -48,6 +48,39 @@ test('Phone view: only the transport bar and the Channel Rack; a tap lights a st
   expect(errors).toEqual([]);
 });
 
+test('Phone view: tabs switch between Channel rack, Playlist and Mixer; PAT / SONG sets what Play plays', async ({ page }) => {
+  await page.goto('/?mobile');
+  const shell = page.getByTestId('mobile-shell');
+  const tab = (name: string) => shell.getByRole('tab', { name, exact: true });
+  await expect(tab('Channel rack')).toHaveAttribute('aria-selected', 'true');
+  await expect(shell.locator('.rackwin')).toBeVisible();
+
+  await tab('Playlist').tap();
+  await expect(tab('Playlist')).toHaveAttribute('aria-selected', 'true');
+  await expect(shell.locator('.plwrap')).toBeVisible();
+  await expect(shell.locator('.rackwin')).toHaveCount(0);
+  const wrap = (await shell.locator('.plwrap').boundingBox())!;
+  expect(wrap.x + wrap.width).toBeLessThanOrEqual(844);
+  expect(wrap.y + wrap.height).toBeLessThanOrEqual(390);
+
+  await tab('Mixer').tap();
+  await expect(shell.locator('.mixdock')).toBeVisible();
+  await expect(shell.locator('.plwrap')).toHaveCount(0);
+  const mix = (await shell.locator('.mixdock').boundingBox())!;
+  expect(mix.x + mix.width).toBeLessThanOrEqual(844);
+  expect(mix.y + mix.height).toBeLessThanOrEqual(390);
+
+  await tab('Channel rack').tap();
+  await expect(shell.locator('.rackwin')).toBeVisible();
+
+  const song = shell.getByRole('button', { name: 'SONG', exact: true }), pat = shell.getByRole('button', { name: 'PAT', exact: true });
+  await song.tap();
+  await expect(song).toHaveAttribute('aria-pressed', 'true');
+  await expect(pat).toHaveAttribute('aria-pressed', 'false');
+  await pat.tap();
+  await expect(pat).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('Phone view: held upright it asks to turn the phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?mobile');

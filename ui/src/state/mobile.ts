@@ -6,6 +6,9 @@ import { createSignal } from '../lib/reactive';
 
 const asked = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('mobile');
 const [mobile, setMobile] = createSignal(asked());
+/** The panel the phone view shows: it has room for one. */
+export type MobileTab = 'rack' | 'list' | 'mix';
+export const [mobileTab, setMobileTab] = createSignal<MobileTab>('rack');
 export const isMobile = mobile;
 /** The page was opened as `…/?mobile`: no small-screen note first. */
 export const mobileLink = asked;
