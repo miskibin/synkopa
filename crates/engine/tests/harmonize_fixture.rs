@@ -193,8 +193,9 @@ fn cases() -> Vec<Case> {
             density: 1,
             bar_beats: 4.0,
         },
-        // D dorian Emotional: the IVadd9 numeral reads the modal scale (a major IV), not the
-        // key's minor family
+        // D dorian Emotional: a sustained G (the chord's root and the scale's fourth) makes the
+        // top suggestion Gadd9 as IVadd9 — a major numeral the minor-family key would have
+        // mislabeled `ivadd9`
         Case {
             name: "d-dorian-emotional",
             melody: vec![n(0.0, 1.0, 62), n(1.0, 1.0, 65), n(2.0, 1.0, 69), n(3.0, 2.0, 74), n(5.0, 1.0, 72), n(6.0, 1.0, 69), n(7.0, 2.0, 62)],

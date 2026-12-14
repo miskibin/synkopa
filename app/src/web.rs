@@ -585,9 +585,7 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
         "project_key" => return to_json(e.project_key()),
         "harmonize_plan" | "harmonize_preview" => {
             let _h = heavy(ss)?;
-            // the UI's command table names its payload `args` (the Tauri command's parameter)
-            let inner = a.get("args").cloned().unwrap_or_else(|| a.clone());
-            match crate::harmonize_actions::control(host, cmd, &inner, None) {
+            match crate::harmonize_actions::control(host, cmd, a, None) {
                 Some(r) => return to_json(r?),
                 None => return Err(format!("{cmd} is not available in the browser demo: download Synkopa for it")),
             }

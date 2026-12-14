@@ -37,6 +37,9 @@ struct PlanArgs {
 }
 
 pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) -> Option<R<Value>> {
+    // the browser transport delivers the UI's `{ args: … }` envelope (the Tauri command's
+    // parameter name), the app and CLI hand the payload directly — both shapes parse
+    let a = a.get("args").cloned().unwrap_or_else(|| a.clone());
     Some(match cmd {
         "harmonize_plan" => (|| {
             let e: &Engine = app.engine();
