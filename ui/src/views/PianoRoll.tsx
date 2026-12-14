@@ -19,7 +19,7 @@ import { clipOfPattern, patBeatAt, songBeatIn } from '../lib/patLoop';
 import { rgba, T, themeVersion } from '../ui/theme';
 import { curBeat, patRecState, patRecSteps } from '../state/telemetry';
 import { clamp, panText } from '../lib/format';
-import { autoRollSnap, barOf, duplicateRight, loop16Of, rotateRollNotes, barLenMap, keyOf, noteAt, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
+import { autoRollSnap, barOf, duplicateRight, loop16Of, rotateRollNotes, barLenMap, keyOf, noteContains, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
 import { noteName } from '../lib/pitch';
 import { scoreKeyAllowed } from './scoreKeys';
@@ -52,8 +52,9 @@ import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
 import { dprOf, winOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
+import { rollNotes } from './roll/notes';
 import { noteEndNear, onNoteEdge } from './roll/edge';
-import { patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
+import { patGeom, PatternChip, useSize } from './patternShared';
 import { drawScore, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, soundingEvents } from './scoreView';
 import { KeyBadge } from './KeyBadge';
 import { songKey } from '../state/songKey';
@@ -165,7 +166,6 @@ function Roll(props: { z: number; docked?: boolean }) {
     const y0 = e.clientY, h0 = laneH(), max = Math.max(LANE_MIN, laneRoom() - GRID_MIN);
     track(ev => setU('rollLaneH', clamp(Math.round(h0 - (ev.clientY - y0)), LANE_MIN, max)), null, 'row-resize');
   };
-  const data = useDataVersion(patternDataVersion);
   const layer = new Layer();
   const [sel, setSelRaw] = createSignal<Set<number>>(new Set(), { equals: (before, after) => {
     if (before.size !== after.size) return false;
@@ -290,11 +290,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     const rowH = clamp(Math.max(1, size().h) / r.len, rowMin(), ROW_MAX);
     setViewS(v => ({ ...v, rowH, sy: clamp(r.pos * rowH, 0, maxSyAt(rowH)) }));
   };
-  const chanNotes = createMemo(() => {
+  const roll = createMemo(() => {
     patternDataVersion();
-    const p = rawOf(pt()), id = ch().id;
-    return p.notes.map((n, i) => ({ n, i })).filter(x => x.n.ch === id);
+    return rollNotes(notesRaw(), rawOf(ch()));
   });
+  const chanNotes = () => roll().own;
   // ---- the Score view's notation: one read per change of the notes, the channel, the key or
   // the layout — the engine lays the notes out (`staff_view`), the view never re-derives them
   // per frame. The read also rides the engine's revision: an edit committed while the view is
@@ -312,9 +312,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   const [scoreNote, setScoreNote] = createSignal('');
   let scoreGen = 0;
   effect(() => {
-    const pat = pt(), c = ch(), lay = scoreLayout(), v = data();
-    void v;
+    const pat = pt(), c = ch(), lay = scoreLayout();
     if (!scoreMode()) { ++scoreGen; setScoreResult(null); setScorePending(false); setScoreNote(''); return; }
+    patternDataVersion();
     pk();
     void S.revision;
     const gen = ++scoreGen;
@@ -334,10 +334,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     });
   });
   onCleanup(() => { ++scoreGen; });
-    // keep the selection valid when the notes change underneath (undo, CLI)
-  effect(() => { const ok = new Set(chanNotes().map(x => x.i)); const s = sel(); if ([...s].some(i => !ok.has(i))) setSel(new Set([...s].filter(i => ok.has(i)))); });
-  // the popover's notes gone (undo, another channel): it closes rather than edit other notes
-  effect(() => { const p = propsFor(); if (!p) return; const ok = new Set(chanNotes().map(x => x.i)); if (p.some(i => !ok.has(i))) setPropsFor(null); });
+  // Undo or external edits may remove notes or change their channel.
+  effect(() => {
+    patternDataVersion();
+    const ns = notesRaw(), id = ch().id, s = sel(), props = propsFor();
+    const valid = (i: number) => ns[i]?.ch === id;
+    for (const i of s) if (!valid(i)) { setSel(new Set([...s].filter(valid))); break; }
+    if (props && !props.every(valid)) setPropsFor(null);
+  });
   // another pattern: the selection is note indices of the old one, they would point at random notes
   watch(patId, () => { setSel(new Set<number>()); setPropsFor(null); }, { defer: true });
   // initial vertical position: centred on the channel's notes (or its root)
@@ -345,9 +349,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   effect(() => {
     const h = size().h, id = ch()?.id; if (!h || centred === id) return;
     centred = id;
-    const ks = chanNotes().map(x => keyOf(x.n, ch()));
+    const { own, lo, hi } = roll();
     // an empty channel: the guided start's melody register, else the channel's root
-    const mid = ks.length ? (Math.min(...ks) + Math.max(...ks)) / 2 : (rollCentreHint(id) ?? ch().root);
+    const mid = own.length ? (lo + hi) / 2 : (rollCentreHint(id) ?? ch().root);
     setViewS(v => { const rh = Math.max(v.rowH, rowMin()); return { ...v, sy: clamp((127 - mid) * rh - h / 2, 0, maxSyAt(rh)) }; });
     setSel(new Set<number>());
   });
@@ -368,7 +372,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       return;
     }
     const lit = [...new Set([...typingHeld(), ...midiHeld()])];
-    drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
+    drawRoll(g, w, h, geo(), layer, { pt: rawOf(pt()), own: chanNotes(), ch: rawOf(ch()), chans: chansMap(), sel: sel(), ...shownKey(), grid: snapNow(), hoverKey: hoverKey(), lit, marquee: marq(), zoomBox: zbox(), stampGhost: stampGhost(), spb: Math.round(barOf(pt()) * 4) });
     // a pattern recording of this pattern: its notes as they are played, over the roll
     const st = patRecState, rec = st.active && st.pattern === pt().id;
     // how many it shows (the journeys read it: canvas pixels are not asserted)
@@ -382,11 +386,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     const g = laneCv.getContext('2d')!, dpr = dprOf(laneCv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const G = geo();
-    drawRollLane(g, w, h, { x0: KW, pps: G.pps, sx: G.sx, steps: G.steps, notes: chanNotes().filter(x => !x.n.slide), sel: sel(), muted: ch().mute, mode: lane() }); // a slide note has no level or pan of its own
+    drawRollLane(g, w, h, { x0: KW, pps: G.pps, sx: G.sx, steps: G.steps, notes: roll().lane, sel: sel(), muted: ch().mute, mode: lane() }); // a slide note has no level or pan of its own
   };
   let rafMain = 0, rafVel = 0;
   effect(() => {
-    data(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); midiHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
+    roll(); sel(); hoverKey(); marq(); zbox(); shownKey(); rollSnap(); themeVersion(); void fonts.epoch; size(); view(); typingHeld(); midiHeld(); ch(); pt().len; barOf(pt()); stampGhost(); recV();
     scoreMode(); scoreData(); scoreLayout(); scorePending();
     if (U.mixView) return; // repainted on the way back from the Mix view
     if (!rafMain) rafMain = requestAnimationFrame(() => { rafMain = 0; untrack(drawMain); });
@@ -394,7 +398,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   // the ghost belongs to the stamp tool: gone the moment another tool is picked
   effect(() => { if (rollTool() !== 'stamp') setStampGhost(null); });
   effect(() => {
-    data(); sel(); lane(); laneSize(); view(); size(); ch(); pt().len; themeVersion();
+    roll(); sel(); lane(); laneSize(); view(); size(); ch(); pt().len; themeVersion();
     if (U.mixView || scoreMode()) return; // the velocity lane is a Piano Roll surface
     if (!rafVel) rafVel = requestAnimationFrame(() => { rafVel = 0; untrack(drawVel); });
   });
@@ -565,18 +569,18 @@ function Roll(props: { z: number; docked?: boolean }) {
     const x = e.clientX - r.left, y = e.clientY - r.top;
     return { x, y, step: (x - G.kw + G.sx) / G.pps, key: clamp(127 - Math.floor((y + G.sy) / G.rowH), 0, 127) };
   };
-  const hitNote = (step: number, key: number) => noteAt(notesRaw(), ch().id, rawOf(ch()), step, key, geo().pps);
+  const hitNote = (step: number, key: number) => roll().hit(step, key, geo().pps);
   /** Index of another channel's note (a ghost) under (step, key), or −1. */
   const ghostAt = (step: number, key: number) => {
     const ns = notesRaw(), m = chansMap();
     for (let i = ns.length - 1; i >= 0; i--) {
       const n = ns[i]; if (n.ch === ch().id) continue;
-      if (keyOf(n, m.get(n.ch)) === key && step >= n.step - 1e-3 && step < n.step + noteWidth(n, geo().pps) / geo().pps) return i;
+      if (keyOf(n, m.get(n.ch)) === key && noteContains(n, step, geo().pps)) return i;
     }
     return -1;
   };
   const edgeHit = (i: number, x: number) => { const n = notesRaw()[i], G = geo(); return onNoteEdge(x, rollX(G, n.step), noteWidth(n, G.pps)); };
-  const edgeAfter = (key: number, x: number) => { const G = geo(); return noteEndNear(notesRaw(), ch().id, rawOf(ch()), key, x, s => rollX(G, s), G.pps); };
+  const edgeAfter = (key: number, x: number) => { const G = geo(); return noteEndNear(roll().row(key), x, s => rollX(G, s), G.pps); };
   const commitNotes = (notes: Note[], label: string) => commit([putNotes(pt(), notes)], label);
 
   /** Views to go back to (Ctrl+right-click), newest last. */
@@ -586,13 +590,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const fitView = () => {
     pushView();
     applyH(fitRange(0, stepsOf(pt()), hLimits()));
-    const keys = chanNotes().map(({ n }) => keyOf(n, ch()));
-    const root = ch().root;
-    let lo = root, hi = root;
-    if (keys.length) {
-      lo = keys.reduce((a, k) => Math.min(a, k), 127);
-      hi = keys.reduce((a, k) => Math.max(a, k), 0);
-    }
+    const { lo, hi } = roll();
     const mid = (lo + hi) / 2;
     const span = Math.max(12, hi - lo + 7);
     setV(fitRange(Math.max(0, 127 - mid - span / 2), Math.min(128, 128 - mid + span / 2), vLimits()));
@@ -818,7 +816,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   // selection, level with its middle; dragging it scales the selected notes in time (starts and
   // lengths) around the selection's start.
   const stretchSpan = createMemo(() => {
-    data(); const sl = sel(), ns = notesRaw(), sp = sl.size ? notesSpan(ns, sl) : null;
+    roll(); const sl = sel(), ns = notesRaw(), sp = sl.size ? notesSpan(ns, sl) : null;
     if (!sp) return null;
     let lo = 127, hi = 0;
     for (const i of sl) { const n = ns[i]; if (n) { const k = keyOf(n, ch()); lo = Math.min(lo, k); hi = Math.max(hi, k); } }
@@ -1313,7 +1311,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       <div class="rollgrid">
         <div class="ovrow" style={{ 'padding-left': KW + 'px' }}>
           <ZoomScrollbar orient="h" class="ov" range={hRange} limits={hLimits} onChange={setH} title={t('b.pr.hbarTip')}
-            paint={paintOverview} paintKey={() => [data(), ch().id, pt().len, chansMap()]} />
+            paint={paintOverview} paintKey={() => [roll(), themeVersion(), pt().len, chansMap()]} />
           <FitViewButton title={t('b.pr.fitViewTip')} onClick={el => { fitView(); backToRoll(el); }} />
         </div>
         <div class="rollruler">

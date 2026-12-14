@@ -581,3 +581,19 @@ describe('rawOf cache', () => {
     expect(store.rawOf(ui.c)).not.toBe(store.rawOf(clipById(11)));
   });
 });
+
+it('invalidates editor snapshots on note edits and engine undo, but not clip moves', () => {
+  store.replaceState(dto(project()));
+  const reads = runs(store.patternDataVersion);
+  try {
+    store.applyLocal([{ op: 'putClips', clips: [clip(10, { start: 16 })] }]);
+    settle();
+    expect(reads.n).toBe(1);
+    store.applyLocal([{ op: 'putPattern', pattern: { ...project().patterns[0], notes: [] } }]);
+    settle();
+    expect(reads.n).toBe(2);
+    store.replaceState(dto(project(), { revision: 3 }));
+    settle();
+    expect(reads.n).toBe(3);
+  } finally { reads.dispose(); }
+});

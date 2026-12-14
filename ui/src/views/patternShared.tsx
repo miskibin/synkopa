@@ -1,6 +1,6 @@
 // What the Channel Rack and the Piano roll windows share: sizing hooks, the window frame
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
-import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
+import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { openPluginStore } from '../state/pluginStore';
 import { t, tName } from '../lib/i18n';
 import type { Channel, LoopMode, Note, Pattern } from '../api/types';
@@ -16,12 +16,11 @@ import {
   deletePattern, gradientChannels, gradientPatterns, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, selectedChannels, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
-import { arrVersion, insName, plain, rawOf, S } from '../state/store';
+import { insName, plain, rawOf, S } from '../state/store';
 import { midiOutputs } from '../state/midi';
 import { openGradient, openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
 import { APP_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
 import { pluginDevice } from '../ui/deviceIcons';
-import { theme } from '../ui/theme';
 import { midiExport, midiImport, musicxmlImport } from '../state/actions';
 
 /** Size of an element, tracked. */
@@ -33,14 +32,6 @@ export function useSize(el: () => HTMLElement | undefined) {
     onCleanup(() => ro.disconnect());
   });
   return size;
-}
-
-/** Bumped when anything the canvases show changes (pattern notes, channels, theme). */
-export function useDataVersion(version = arrVersion) {
-  const [v, setV] = createSignal(0);
-  // The caller supplies the invalidation for its plain data, which avoids a deep walk on each edit.
-  effect(() => { version(); curPat(); channels(); theme.epoch; setV(x => x + 1); });
-  return v;
 }
 
 /**

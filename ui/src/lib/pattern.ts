@@ -602,13 +602,16 @@ export function isRollRow(notes: readonly Note[], c: Channel, u = 1): boolean {
  * row's next trigger comes sooner (a 16th triplet puts two in one cell).
  */
 export function stepSpans(notes: readonly Note[], u = 1): number[] {
-  const starts = notes.map(n => n.step).sort((a, b) => a - b);
-  return notes.map(n => {
-    // the first start after this one (binary search; starts within EPS are the same time)
-    let lo = 0, hi = starts.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m] <= n.step + EPS) lo = m + 1; else hi = m; }
-    return lo < starts.length ? Math.min(u, starts[lo] - n.step) : u;
-  });
+  // Keep the original order for painting. Advance once across simultaneous starts.
+  const order = notes.map((_, i) => i).sort((a, b) => notes[a].step - notes[b].step);
+  const spans = new Array<number>(notes.length);
+  let next = 0;
+  for (const i of order) {
+    const start = notes[i].step;
+    while (next < order.length && notes[order[next]].step <= start + EPS) next++;
+    spans[i] = next < order.length ? Math.min(u, notes[order[next]].step - start) : u;
+  }
+  return spans;
 }
 
 /** Set the key of the channel's notes that start in cell [s, s+u) (`root` = no key of its own). */
@@ -736,12 +739,14 @@ export function transpose(notes: readonly Note[], idx: readonly number[], semis:
 /** Width of a note in the Piano Roll, including a grab area for a zero-length trigger. */
 export const noteWidth = (n: Note, pps: number) => n.trig ? 7 : Math.max(3, n.len * pps - 1);
 
+export const noteContains = (n: Note, step: number, pps?: number) =>
+  step >= n.step - EPS && step < n.step + (pps ? noteWidth(n, pps) / pps : n.len);
+
 /** Index of the channel's note under (step, key), the topmost (latest) first. */
 export function noteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined, step: number, key: number, pps?: number): number {
   for (let i = notes.length - 1; i >= 0; i--) {
     const n = notes[i];
-    const width = pps ? noteWidth(n, pps) / pps : n.len;
-    if (n.ch === ch && keyOf(n, chan) === key && step >= n.step - EPS && step < n.step + width) return i;
+    if (n.ch === ch && keyOf(n, chan) === key && noteContains(n, step, pps)) return i;
   }
   return -1;
 }

@@ -1,11 +1,13 @@
 // Canvas rendering of the pattern windows: the Channel Rack step grid and graph editor, the
 // velocity lane and the piano roll. Static parts (cell backgrounds, key rows, grid lines, the keyboard) are cached
 // offscreen in `Layer`s keyed by geometry and theme; notes are drawn on top on change only.
+import type { IndexedNote } from './roll/notes';
+import type { RackRows } from '../lib/rack';
 import { shadeBands, shadeUnit } from '../lib/gridShade';
 import type { Channel, Id, Note, Pattern } from '../api/types';
 import { t } from '../lib/i18n';
 import { mix } from '../lib/color';
-import { BEAT_GAP, edgeX, gridW, inScale, keyOf, loop16Of, laneUnitOf, noteWidth, stepAt, stepSpans, stepX, panOf, velOf } from '../lib/pattern';
+import { BEAT_GAP, edgeX, gridW, inScale, keyOf, loop16Of, noteWidth, stepAt, stepX, panOf, velOf } from '../lib/pattern';
 import { isBlack, noteName } from '../lib/pitch';
 import type { Layer } from '../ui/frameLoop';
 import { dprOf } from '../ui/surfaces';
@@ -94,7 +96,7 @@ function laneCells(g: CanvasRenderingContext2D, W: number, G: RackGeo, y: number
   g.globalAlpha = 1;
 }
 
-export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, pt: Pattern, chans: Channel[], selCh: Id | null, roll: Set<Id>, anySolo: boolean, handle: LaneHandle | null = null, hints: Map<Id, number[]> | null = null) {
+export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, rows: RackRows, chans: Channel[], selCh: Id | null, anySolo: boolean, handle: LaneHandle | null = null, hints: Map<Id, number[]> | null = null) {
   g.clearRect(0, 0, W, H);
   const bg = layer.get(W, H, ['rack', G.cw, G.pad, G.sx, G.sy, G.rh, G.steps, G.end, G.rows].join('|'), (gg, w, h) => rackBg(gg, w, h, G), dprOf(g.canvas));
   g.drawImage(bg, 0, 0, W, H);
@@ -105,7 +107,9 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     const dim = c.mute || (anySolo && !c.solo);
     // a lane with its own step size (1/8T, 1/32 …): its cells are as wide as they last, so its
     // hits line up in time with every other row
-    const u = laneUnitOf(pt, c.id);
+    const lane = rows.get(c.id);
+    if (!lane) continue;
+    const { notes, unit: u, loop } = lane;
     if (Math.abs(u - 1) > 1e-6) laneCells(g, W, G, y, u);
     if (c.id === selCh) { g.fillStyle = rgba(T.blue, theme.light ? 0.07 : 0.06); g.fillRect(0, y, W, G.rh); }
     // a muted or solo-excluded row fades back as a whole: its beat groups flatten toward the
@@ -113,7 +117,6 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     if (dim) { g.fillStyle = rgba(T.bg2, 0.4); g.fillRect(0, y, W, G.rh); }
     // FL 20.1's channel looping: the tail dims and a line in the channel's colour marks the
     // loop's end, on every kind of row — steps, a mini roll, or an empty looped channel
-    const loop = loop16Of(pt, c.id);
     // the loop's end: one bright line (FL's looping channel), and the tiles past it greyed out —
     // they do not play; a step lit there stretches the loop to it
     const loopEnd = () => {
@@ -137,11 +140,15 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
         g.beginPath(); rr(g, x + G.pad + 1, y + vpad + 1, Math.max(3, G.cw - 2 * G.pad - 2), G.rh - 2 * vpad - 2, STEP_R); g.stroke();
       }
     }
-    const notes = pt.notes.filter(n => n.ch === c.id);
     if (!notes.length) continue;
-    if (roll.has(c.id)) {
+    if (lane.roll) {
       // more than steps (lengths, chords): a mini piano roll over the pattern; a click opens the Piano roll
-      const keys = notes.map(n => keyOf(n, c)), lo = Math.min(...keys), hi = Math.max(...keys);
+      let lo = Infinity, hi = -Infinity;
+      for (const n of notes) {
+        const key = keyOf(n, c);
+        lo = Math.min(lo, key);
+        hi = Math.max(hi, key);
+      }
       // the key range always fits the row: a wide range squeezes the keys, never spills into the next channel
       const span = hi - lo + 1, ih = G.rh - 2 * vpad, nh = Math.min(4, ih / span);
       const top = y + vpad + (ih - nh * span) / 2;
@@ -181,12 +188,11 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       continue;
     }
     // a trigger off the grid (a triplet) sits at its place inside the cell, as wide as the gap to the next one
-    const spans = stepSpans(notes, u);
-    const spanOf = new Map(notes.map((n, i) => [n, spans[i]]));
-    const drawStepAt = (n: Note, step: number, alpha = 1) => {
-      const x = stepX(step, G.cw) - G.sx, cw = G.cw * (spanOf.get(n) ?? u);
+    const spans = lane.spans();
+    notes.forEach((n, i) => {
+      const x = stepX(n.step, G.cw) - G.sx, cw = G.cw * spans[i];
       if (x > W || x + cw < 0) return;
-      g.globalAlpha = alpha;
+      g.globalAlpha = n.muted ? MUTED_ALPHA : 1;
       g.fillStyle = stepOn(velOf(n), dim);
       g.beginPath(); rr(g, x + G.pad, y + vpad, Math.max(3, cw - 2 * G.pad), G.rh - 2 * vpad, Math.min(STEP_R, cw / 4)); g.fill();
       // a step with its own key (graph editor): its note name, or a tick when the cell is narrow
@@ -196,8 +202,7 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
         else g.fillRect(x + cw / 2 - 1, y + G.rh - vpad - 4, 2, 2);
       }
       g.globalAlpha = 1;
-    };
-    notes.forEach(n => drawStepAt(n, n.step, n.muted ? MUTED_ALPHA : 1));
+    });
     // the tiles past a loop stay greyed out, as in FL: the yellow line says where the cell repeats
     // the hovered or dragged handle stays above the steps it sits between
     if (handle?.row === r) drawHandle(g, G, y, c.color, hx(), handle);
@@ -254,41 +259,42 @@ export function drawRackHead(g: CanvasRenderingContext2D, W: number, H: number, 
   }
 }
 
-/** One velocity bar per note of the selected channel. `x0`: where step 0 is (px), `cw` px per step. */
-export function drawLane(g: CanvasRenderingContext2D, W: number, H: number, o: {
-  x0: number; cw: number; sx: number; steps: number; notes: { n: Note; i: number }[]; color: string; sel?: Set<number>; cells: boolean; muted: boolean; beatGap?: boolean;
-  /** The cell width in steps (a Channel Rack lane's step size: 4/3 for 1/8T); default 1. */
-  unit?: number;
+interface RackGraph {
+  cw: number; sx: number; steps: number; notes: readonly Note[]; color: string; unit: number;
+  /** Absent on mini rolls, where bars follow note positions instead of cells. */
+  spans?: readonly number[];
+}
+
+export function drawLane(g: CanvasRenderingContext2D, W: number, H: number, o: RackGraph & {
+  muted: boolean;
   /** What a bar shows, 0..1 (default: the velocity); `bipolar` bars grow from the centre line (pan). */
   value?: (n: Note) => number; bipolar?: boolean;
 }) {
   g.clearRect(0, 0, W, H);
   const top = 6, bh = H - top - 3;
   const valueOf = o.value ?? velOf, mid = top + bh / 2;
-  const px = (s: number) => (o.beatGap ? stepX(s, o.cw) : s * o.cw);
-  const endX = Math.min(W, o.x0 + (o.beatGap ? gridW(o.steps, o.cw) : o.steps * o.cw) - o.sx);
+  const endX = Math.min(W, gridW(o.steps, o.cw) - o.sx);
   g.fillStyle = T.vizPanel; g.fillRect(0, 0, W, H);
-  g.fillStyle = T.viz; g.fillRect(o.x0, 0, endX - o.x0, H);
+  g.fillStyle = T.viz; g.fillRect(0, 0, endX, H);
   g.fillStyle = T.vizGrid2;
-  for (const f of [0.25, 0.5, 0.75]) g.fillRect(o.x0, Math.round(top + bh * (1 - f)) + 0.5, endX - o.x0, 1);
-  g.fillStyle = T.vizAxis; g.fillRect(o.x0, top, endX - o.x0, 1);
+  for (const f of [0.25, 0.5, 0.75]) g.fillRect(0, Math.round(top + bh * (1 - f)) + 0.5, endX, 1);
+  g.fillStyle = T.vizAxis; g.fillRect(0, top, endX, 1);
   if (o.bipolar) {
-    g.fillRect(o.x0, Math.round(mid) + 0.5, endX - o.x0, 1);
+    g.fillRect(0, Math.round(mid) + 0.5, endX, 1);
   }
-  const u = o.unit ?? 1;
-  const spans = o.cells ? stepSpans(o.notes.map(x => x.n), u) : [];
-  o.notes.forEach(({ n, i }, k) => {
+  const { unit: u, spans } = o;
+  const cap = mix(o.color, 60, T.fgHi), fill = rgba(o.color, o.muted ? 0.35 : 0.75);
+  o.notes.forEach((n, k) => {
+    const step = spans ? Math.floor(n.step / u + 1e-3) * u : n.step;
+    const x = stepX(step, o.cw) - o.sx, cw = o.cw * (spans?.[k] ?? u);
+    const w = spans ? Math.max(2, cw - 6) : Math.max(3, Math.min(8, n.len * o.cw - 2));
+    const bx = spans ? x + (cw - w) / 2 : x;
+    if (bx > W || bx + w < -4) return;
     const v = valueOf(n);
-    // in cells a bar stays in its step's column, wherever in the cell the note starts (its shift)
-    const x = o.x0 + px(o.cells ? Math.floor(n.step / u + 1e-3) * u : n.step) - o.sx, cw = o.cw * (spans[k] ?? u);
-    const w = o.cells ? Math.max(2, cw - 6) : Math.max(3, Math.min(8, n.len * o.cw - 2));
-    const bx = o.cells ? x + (cw - w) / 2 : x;
-    if (bx > W || bx + w < o.x0 - 4) return;
-    const sel = !!o.sel?.has(i);
     const y = top + bh * (1 - v), base = o.bipolar ? mid : top + bh;
-    g.fillStyle = rgba(o.color, (o.muted ? 0.35 : 0.75) * (sel ? 1.25 : 1));
+    g.fillStyle = fill;
     g.fillRect(bx, Math.min(y, base), w, Math.max(1, Math.abs(base - y)));
-    g.fillStyle = sel ? T.fgHi : mix(o.color, 60, T.fgHi);
+    g.fillStyle = cap;
     g.fillRect(bx, y - 1, w, 2);
   });
   // which way is which, over the bars (the first step's bar sits right under the labels)
@@ -345,11 +351,11 @@ export function drawRollLane(g: CanvasRenderingContext2D, W: number, H: number, 
 
 /**
  * The graph editor's key lane: one bar per step of the selected channel, its height the key
- * relative to the channel's root (the middle line), ± `span` semitones. `off`: the channel is a
+ * relative to the channel's root (the middle line), ± `span` semitones. Without spans the channel is a
  * melodic line (edit it in the piano roll) — the lane says so instead.
  */
-export function drawKeyGraph(g: CanvasRenderingContext2D, W: number, H: number, o: {
-  cw: number; sx: number; steps: number; notes: { n: Note; i: number }[]; color: string; root: number; span: number; off: boolean; unit?: number;
+export function drawKeyGraph(g: CanvasRenderingContext2D, W: number, H: number, o: RackGraph & {
+  root: number; span: number;
 }) {
   g.clearRect(0, 0, W, H);
   const top = 6, bh = H - top - 3, endX = Math.min(W, gridW(o.steps, o.cw) - o.sx);
@@ -359,15 +365,14 @@ export function drawKeyGraph(g: CanvasRenderingContext2D, W: number, H: number, 
   g.fillStyle = T.vizGrid2;
   for (const d of [-12, -7, -5, 5, 7, 12]) if (Math.abs(d) <= o.span) g.fillRect(0, Math.round(yOf(o.root + d)) + 0.5, endX, 1);
   g.fillStyle = T.vizAxis; g.fillRect(0, Math.round(yOf(o.root)) + 0.5, endX, 1);
-  if (o.off) {
+  if (!o.spans) {
     g.fillStyle = T.fg5; g.font = SANS10; g.textAlign = 'left'; g.textBaseline = 'middle';
     g.fillText(t('b.rk.keyOff'), 10, H / 2);
     return;
   }
   g.font = MONO8; g.textAlign = 'center'; g.textBaseline = 'bottom';
-  const spans = stepSpans(o.notes.map(x => x.n), o.unit ?? 1);
-  for (const [j, { n }] of o.notes.entries()) {
-    const k = n.p ?? o.root, cw = o.cw * spans[j];
+  for (const [j, n] of o.notes.entries()) {
+    const k = n.p ?? o.root, cw = o.cw * o.spans[j];
     const x = stepX(n.step, o.cw) - o.sx, w = Math.max(2, cw - 6), bx = x + (cw - w) / 2;
     if (bx > W || bx + w < 0) continue;
     const y0 = yOf(o.root), y = yOf(Math.max(o.root - o.span, Math.min(o.root + o.span, k)));
@@ -484,7 +489,7 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
 }
 
 export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, layer: Layer, o: {
-  pt: Pattern; ch: Channel; chans: Map<Id, Channel>; sel: Set<number>; root: number; mask: number;
+  pt: Pattern; own: IndexedNote[]; ch: Channel; chans: Map<Id, Channel>; sel: Set<number>; root: number; mask: number;
   /** Snap grid in steps: its lines are drawn (triplet grids get triplet lines). */
   grid: number; hoverKey: number | null; lit?: number[]; marquee: { x0: number; y0: number; x1: number; y1: number } | null;
   /** Steps in one bar of the pattern's own grid (the signature where it plays, 16 in 4/4). */
@@ -512,10 +517,13 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
   const loop = loop16Of(o.pt, o.ch.id);
   if (loop > 0) {
     const end = Math.round(o.pt.len * 4);
-    for (const n of o.pt.notes) {
-      if (n.ch !== o.ch.id || n.step >= loop - 1e-4) continue;
+    for (const { n } of o.own) {
+      if (n.step >= loop - 1e-4) continue;
       const y = rollY(G, keyOf(n, o.ch)), w = noteWidth(n, G.pps);
-      for (let k = 1; ; k++) {
+      if (y > H || y + G.rowH < 0) continue;
+      // Include a repeat starting left of the viewport when its tail is still visible.
+      const first = Math.max(1, Math.floor(((G.sx - w) / G.pps - n.step) / loop));
+      for (let k = first; ; k++) {
         const s = n.step + k * loop;
         if (s >= end) break;
         const x = rollX(G, s);
@@ -527,8 +535,7 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
     }
   }
   g.font = SANS10; g.textBaseline = 'middle'; g.textAlign = 'left';
-  o.pt.notes.forEach((n, i) => {
-    if (n.ch !== o.ch.id) return;
+  o.own.forEach(({ n, i }) => {
     const k = keyOf(n, o.ch), x = rollX(G, n.step), y = rollY(G, k), w = noteWidth(n, G.pps);
     if (x > W || x + w < G.kw || y > H || y + G.rowH < 0) return;
     const sel = o.sel.has(i), v = velOf(n);

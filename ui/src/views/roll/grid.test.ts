@@ -3,7 +3,8 @@
 // no DOM, no backend, exactly the seam the refactor (deep-5) was after.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel, Note, Op, Pattern } from '../../api/types';
-import { noteAt, noteWidth } from '../../lib/pattern';
+import { rollNotes } from './notes';
+import { noteWidth } from '../../lib/pattern';
 import { MAX_STEP } from '../../lib/rollEdit';
 import { chordPitches } from '../../lib/transforms';
 import { rollDown, rollMove } from './grid';
@@ -63,13 +64,13 @@ function makeCtx(notes: Note[], tool: Tool = 'draw') {
     pt: () => pat,
     ch: () => CH,
     notes: () => live,
-    chanNotes: () => live.map((n, i) => ({ n, i })).filter(x => x.n.ch === CH.id),
+    chanNotes: () => rollNotes(live, CH).own,
     chans: () => new Map([[CH.id, CH]]),
     geo: () => GEO,
     snap: () => 1,
-    hit: (s, k) => noteAt(live, CH.id, CH, s, k, GEO.pps),
+    hit: (s, k) => rollNotes(live, CH).hit(s, k, GEO.pps),
     edgeHit: (i, x) => onNoteEdge(x, GEO.kw + live[i].step * GEO.pps, noteWidth(live[i], GEO.pps)),
-    edgeAfter: (k, x) => noteEndNear(live, CH.id, CH, k, x, s => GEO.kw + s * GEO.pps, GEO.pps),
+    edgeAfter: (k, x) => noteEndNear(rollNotes(live, CH).row(k), x, s => GEO.kw + s * GEO.pps, GEO.pps),
     ghostAt: (s, k) => {
       for (let i = live.length - 1; i >= 0; i--) {
         const n = live[i]; if (n.ch === CH.id) continue;

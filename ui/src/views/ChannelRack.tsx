@@ -11,8 +11,8 @@ import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { loadErrorClause, TOTAL_BEATS, VOL_UNITY, type Channel, type Op } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
-import { barsText, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, posAt, stepAt, stepX, stepsIn, isRollRow, keyOf, laneStepsOf, loopModeOf, laneUnitOf, loop16Of, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
-import { moveIndex, rackMoveIndex, rackSnapWidth } from '../lib/rack';
+import { barsText, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, panOf, posAt, stepAt, stepX, stepsIn, keyOf, laneStepsOf, loopModeOf, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
+import { moveIndex, rackRows, rackMoveIndex, rackSnapWidth } from '../lib/rack';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
@@ -22,7 +22,7 @@ import {
   rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
-import { arrVersion, rawOf, S } from '../state/store';
+import { patternDataVersion, rawOf, S } from '../state/store';
 import { ensurePluginScan } from '../state/pluginScan';
 import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { edgeScroller, track } from '../ui/drag';
@@ -32,7 +32,7 @@ import { dprOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { cleanGroup, fullIndexFor, rackGroups } from '../lib/rackGroups';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
-import { T } from '../ui/theme';
+import { T, themeVersion } from '../ui/theme';
 import { ChannelIcon } from '../ui/ChannelIcon';
 import { MiniKnob, NumField, parseNum } from '../ui/Knob';
 import { PanelFrame, WinControls } from './PanelFrame';
@@ -43,7 +43,7 @@ import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
 import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
 import { rackHints } from '../state/guide';
 import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleShown, handleX, laneCellAt, type LaneHandle, type LaneRow, type RackGeo, laneColor } from './patternDraw';
-import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, loopAllMenu, patGeom, PatternChip, setLaneLength, toggleLoopAll, useDataVersion, useSize } from './patternShared';
+import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, loopAllMenu, patGeom, PatternChip, setLaneLength, toggleLoopAll, useSize } from './patternShared';
 
 const GRAPH_H = 92;
 const RACK_ICON = 'M4 5h4v4H4z M10 5h4v4h-4z M16 5h4v4h-4z M4 15h4v4H4z M10 15h4v4h-4z M16 15h4v4h-4z';
@@ -83,7 +83,6 @@ function Rack(props: { z: number; docked?: boolean }) {
   const selCh = () => selChan();
   const size = useSize(() => gridWrap);
   const graphSize = useSize(() => graphWrap);
-  const data = useDataVersion();
   const [scroll, setScroll] = createSignal({ x: 0, y: 0 });
   const [moveSlot, setMoveSlot] = createSignal<number | null>(null);
   const layer = new Layer();
@@ -104,36 +103,52 @@ function Rack(props: { z: number; docked?: boolean }) {
   const contentH = () => (chans().length + 1) * RACK_ROW;
   const maxScroll = () => { const G = geo(); return { x: Math.max(0, gridW(G.steps, G.cw) - size().w), y: Math.max(0, contentH() - size().h) }; };
   effect(() => { const m = maxScroll(), s = scroll(); if (s.x > m.x || s.y > m.y) setScroll({ x: Math.min(s.x, m.x), y: Math.min(s.y, m.y) }); });
-  const rollRowsM = createMemo(() => { arrVersion(); const p = rawOf(pt()), notes = p.notes; return new Set(rawOf(chans()).filter(c => isRollRow(notes, c, laneUnitOf(p, c.id))).map(c => c.id)); });
-  /** A row's lane step in 16ths (1 for 1/16, 4/3 for 1/8T). */
-  const unitOf = (ch: number) => laneUnitOf(rawOf(pt()), ch);
+  const rows = createMemo(() => {
+    patternDataVersion();
+    return rackRows(rawOf(pt()), rawOf(channels()));
+  });
+  const unitOf = (id: number) => rows().get(id)?.unit ?? 1;
+  const isRoll = (id: number) => rows().get(id)?.roll ?? false;
+  const laneRows = createMemo(() => {
+    const lanes: LaneRow[] = [], byId = rows();
+    chans().forEach((c, row) => {
+      const lane = byId.get(c.id);
+      if (lane && (lane.loop > 0 || Math.abs(lane.unit - 1) > 1e-6)) lanes.push({ row, loop: lane.loop, u: lane.unit });
+    });
+    return lanes;
+  });
   /** The lane-length handle under the pointer or being dragged (drawn over its row's end). */
   const [handle, setHandle] = createSignal<LaneHandle | null>(null);
-  const rollRows = () => rollRowsM();
   const graph = () => U.rackGraph;
 
   effect(() => {
-    data(); const G = geo(), { w, h } = size(); void fonts.epoch;
+    themeVersion(); const G = geo(), { w, h } = size(); void fonts.epoch;
     if (!w || !h || U.mixView) return; // repainted on the way back from the Mix view
     fitCanvas(cv, w, h); fitCanvas(head, w, h);
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRack(g, w, h, G, layer, rawOf(pt()), rawOf(chans()), selCh()?.id ?? null, rollRows(), chans().some(c => c.solo), handle(), rackHints(pt().id));
+    drawRack(g, w, h, G, layer, rows(), rawOf(chans()), selCh()?.id ?? null, chans().some(c => c.solo), handle(), rackHints(pt().id));
     lastHead = '';
   });
   effect(() => {
     const mode = graph(); if (!mode || U.mixView) return;
-    data(); const G = geo(), { w, h } = graphSize(), c = selCh();
+    themeVersion(); const G = geo(), { w, h } = graphSize(), c = selCh();
     if (!w || !h) return;
     fitCanvas(graphCv, w, h);
     const g = graphCv.getContext('2d')!, dpr = dprOf(graphCv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const p = rawOf(pt()), notes = c ? p.notes.map((n, i) => ({ n, i })).filter(x => x.n.ch === c.id) : [];
-    const roll = !!c && rollRows().has(c.id), unit = c ? laneUnitOf(p, c.id) : 1;
-    if (mode === 'vel') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: laneColor('vel'), cells: !roll, beatGap: true, muted: !!c?.mute, unit });
-    else if (mode === 'pan') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: laneColor('pan'), cells: !roll, beatGap: true, muted: !!c?.mute || !panPlays(), value: n => ((n.pan ?? 0) + 1) / 2, bipolar: true, unit });
-    else if (mode === 'shift') drawLane(g, w, h, { x0: 0, cw: G.cw, sx: G.sx, steps: G.steps, notes, color: T.amber, cells: true, beatGap: true, muted: !!c?.mute || roll, value: n => shiftOf(n, unit) / MAX_SHIFT, unit });
-    else drawKeyGraph(g, w, h, { cw: G.cw, sx: G.sx, steps: G.steps, notes, color: c?.color ?? '#4f8ef7', root: c?.root ?? 60, span: KEY_SPAN, off: roll, unit });
+    const lane = c && rows().get(c.id);
+    const base = { cw: G.cw, sx: G.sx, steps: G.steps, notes: lane?.notes ?? [], unit: lane?.unit ?? 1 };
+    const roll = !!lane?.roll, muted = !!c?.mute;
+    const spans = roll && mode !== 'shift' ? undefined : lane?.spans();
+    if (mode === 'key') {
+      drawKeyGraph(g, w, h, { ...base, spans, color: c?.color ?? '#4f8ef7', root: c?.root ?? 60, span: KEY_SPAN });
+      return;
+    }
+    const bars = { ...base, spans, muted };
+    if (mode === 'vel') drawLane(g, w, h, { ...bars, color: laneColor('vel') });
+    else if (mode === 'pan') drawLane(g, w, h, { ...bars, color: laneColor('pan'), muted: muted || !panPlays(), value: n => (panOf(n) + 1) / 2, bipolar: true });
+    else drawLane(g, w, h, { ...bars, color: T.amber, muted: muted || roll, value: n => shiftOf(n, base.unit) / MAX_SHIFT });
   });
   // playhead column: only when the step changes
   let lastHead = '';
@@ -141,18 +156,15 @@ function Rack(props: { z: number; docked?: boolean }) {
   onMount(ensurePluginScan);
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !head || U.mixView) return;
-    const pos = playPos(p), raw = rawOf(p);
-    // rows that play their own cell: looped, or a lane step size other than 1/16
-    const laneRows: LaneRow[] = [];
-    rawOf(chans()).forEach((c, row) => { const loop = loop16Of(raw, c.id), u = laneUnitOf(raw, c.id); if (loop > 0 || Math.abs(u - 1) > 1e-6) laneRows.push({ row, loop, u }); });
-    // repaint only when a highlighted cell changes
-    const key = pos < 0 ? '-' : Math.floor(pos + 1e-6) + laneRows.map(l => ':' + laneCellAt(pos, l)).join('');
+    const pos = playPos(p), lanes = laneRows();
+    let key = pos < 0 ? '-' : String(Math.floor(pos + 1e-6));
+    if (pos >= 0) for (const lane of lanes) key += ':' + laneCellAt(pos, lane);
     if (key === lastHead) return;
     lastHead = key;
     const { w, h } = size(); if (!w) return;
     const g = head.getContext('2d')!, dpr = dprOf(head);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRackHead(g, w, h, geo(), pos, laneRows);
+    drawRackHead(g, w, h, geo(), pos, lanes);
   })));
 
   const cellAt = (e: PointerEvent | MouseEvent) => {
@@ -176,7 +188,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   /** The lane-length handle the pointer is on (within a few px of a row's end), or null. */
   const handleHit = (e: PointerEvent | MouseEvent): LaneHandle | null => {
     const { row } = cellAt(e), c = chans()[row];
-    if (!c || rollRows().has(c.id)) return null;
+    if (!c || isRoll(c.id)) return null;
     const at = handleAt(c.id);
     // a row end scrolled past the right edge has no handle: grabbing a pinned one would jump the loop to the view
     if (!handleShown(at * unitOf(c.id), geo(), size().w)) return null;
@@ -222,7 +234,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     if (!c || step < 0 || step >= G.steps) return;
     selectChannel(c.id);
     if (e.button === 0) { const h = handleHit(e); if (h) { dragHandle(e, h); return; } }
-    if (rollRows().has(c.id) && step < G.end) {
+    if (isRoll(c.id) && step < G.end) {
       // a melodic line (lengths / chords): the steps cannot show it — the piano roll does (FL: click the mini roll)
       // stop here: the rack's own pointerdown would bring the rack back over the roll. Either
       // button opens it: a right press has nothing to clear on a row the steps cannot show
@@ -273,7 +285,7 @@ function Rack(props: { z: number; docked?: boolean }) {
         const cc = chans()[rr]; if (!cc) continue;
         const q = laneCell(rr, xx);
         if (q.s >= G.steps - 1e-4 || !grow(cc.id, q.k)) continue;
-        if (!rollRows().has(cc.id) || q.s >= G.end) notes = setStep(notes, cc.id, q.s, on, q.u);
+        if (!isRoll(cc.id) || q.s >= G.end) notes = setStep(notes, cc.id, q.s, on, q.u);
       }
       last = { row: r, x };
       put();
@@ -292,7 +304,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   const graphDown = (e: PointerEvent) => {
     const c = selCh(), mode = graph(); if (!c || !mode || e.button !== 0) return;
     e.preventDefault();
-    const roll = rollRows().has(c.id);
+    const roll = isRoll(c.id);
     if (mode === 'key' && roll) { say(t('b.rk.keyRoll', { name: c.name })); return; }
     if (mode === 'shift' && roll) { say(t('b.rk.shiftRoll', { name: c.name })); return; }
     if (mode === 'pan' && !panPlays()) { say(t('b.rk.panPlugin', { name: c.name })); return; }
@@ -427,7 +439,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     e.preventDefault();
     if (!isChannelSelected(c.id)) selectChannel(c.id);
     chanMenu(c, e.clientX, e.clientY, [
-      { t: 'item', label: t('b.rk.copyNotes'), kbd: 'Ctrl+C', disabled: !pt().notes.some(n => n.ch === c.id), act: () => editClipboard(c, 'c') },
+      { t: 'item', label: t('b.rk.copyNotes'), kbd: 'Ctrl+C', disabled: !rows().get(c.id)?.notes.length, act: () => editClipboard(c, 'c') },
       { t: 'item', label: t('b.rk.gestPaste'), kbd: 'Ctrl+V', disabled: rackClip == null, act: () => editClipboard(c, 'v') },
     ]);
   };
@@ -574,8 +586,8 @@ function Rack(props: { z: number; docked?: boolean }) {
     openMenu(x, y, items);
   };
   /** The loop button is lit while any channel of the pattern loops. */
-  const loopingAll = createMemo(() => { arrVersion(); return Object.keys(rawOf(pt()).channelLoops ?? {}).length > 0; });
-  const notesCount = createMemo(() => { arrVersion(); return rawOf(pt()).notes.length; });
+  const loopingAll = createMemo(() => { patternDataVersion(); return Object.keys(rawOf(pt()).channelLoops ?? {}).length > 0; });
+  const notesCount = createMemo(() => { patternDataVersion(); return rawOf(pt()).notes.length; });
   // Shift+wheel over the title bar: previous / next pattern (FL). A plain wheel does nothing here, so
   // scrolling the channel list and drifting onto the title bar no longer switches the pattern
   let headAcc = 0;

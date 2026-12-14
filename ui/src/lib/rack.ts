@@ -1,5 +1,6 @@
 // Channel Rack window logic: how wide the window wants to be, where a channel moves.
-import { gridW } from './pattern';
+import type { Channel, Id, Note, Pattern } from '../api/types';
+import { gridW, isRollRow, laneUnitOf, loop16Of, stepSpans } from './pattern';
 
 /**
  * The widest grid the window grows to on its own, in steps (16 bars). In practice the screen is
@@ -76,3 +77,21 @@ export function rackSampleDrop(offset: number, height: number): 'before' | 'afte
   if (offset >= height - edge) return 'after';
   return 'replace';
 }
+
+/** One snapshot per pattern edit. Scrolling and graph changes reuse the visible rows' widths. */
+export function rackRows(p: Pattern, channels: readonly Channel[]) {
+  const grouped = new Map<Id, Note[]>();
+  for (const n of p.notes) {
+    const row = grouped.get(n.ch);
+    if (row) row.push(n);
+    else grouped.set(n.ch, [n]);
+  }
+  return new Map(channels.map(c => {
+    const notes = grouped.get(c.id) ?? [], unit = laneUnitOf(p, c.id);
+    const roll = isRollRow(notes, c, unit);
+    let spans: number[] | undefined;
+    return [c.id, { notes, unit, roll, loop: loop16Of(p, c.id), spans: () => spans ??= stepSpans(notes, unit) }];
+  }));
+}
+
+export type RackRows = ReturnType<typeof rackRows>;

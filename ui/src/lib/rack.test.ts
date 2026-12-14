@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { samplerDefault, type Channel, type Note, type Project } from '../api/types';
 import { applyAll } from './applyOps';
 import { copyChannelNotes, gridW, pasteChannelNotes } from './pattern';
-import { fitOnScreen, moveIndex, RACK_DOCK_FIT_STEPS, RACK_FIT_STEPS, rackDockFitWidth, rackFitWidth, rackSnapWidth, rackMoveIndex, rackSampleDrop } from './rack';
+import { rackRows, fitOnScreen, moveIndex, RACK_DOCK_FIT_STEPS, RACK_FIT_STEPS, rackDockFitWidth, rackFitWidth, rackSnapWidth, rackMoveIndex, rackSampleDrop } from './rack';
 
 const geo = { left: 212, cw: 22, pad: 8, min: 480, room: 5000 };
 const ch = (id: number, name: string): Channel => ({ id, name, color: '#4f8ef7', kind: 'sample', source: 1, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
@@ -140,5 +140,31 @@ describe('Channel Rack resize snaps to the grid', () => {
     const w = rackSnapWidth(600, { ...o, min: 480, max: 490 });
     expect(w).toBeGreaterThanOrEqual(480);
     expect(w).toBeLessThanOrEqual(490);
+  });
+});
+
+describe('rack row snapshots', () => {
+  it('keeps unsorted triggers, empty channels and independent lane timing across edits', () => {
+    const p = project([
+      { ch: 10, step: 1, len: 1, trig: true },
+      { ch: 11, step: 0, len: 2 },
+      { ch: 10, step: 0.75, len: 1, trig: true },
+    ]);
+    const pat = p.patterns[0], channels = p.channels!;
+    pat.channelRates = { 10: 8 };
+    pat.channelLoops = { 10: 4 };
+    const rows = rackRows(pat, channels);
+    const kick = rows.get(10)!;
+    expect(kick).toMatchObject({ unit: 0.5, loop: 2, roll: false });
+    expect(kick.notes).toEqual([pat.notes[0], pat.notes[2]]);
+    expect(kick.spans()).toEqual([0.5, 0.25]);
+    expect(kick.spans()).toBe(kick.spans());
+    expect(rows.get(11)?.roll).toBe(true);
+    expect(rows.get(12)?.notes).toEqual([]);
+    pat.channelRates = {};
+    pat.notes = pat.notes.slice(0, 2);
+    const edited = rackRows(pat, channels).get(10)!;
+    expect(edited.loop).toBe(4);
+    expect(edited.spans()).toEqual([1]);
   });
 });

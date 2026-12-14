@@ -488,3 +488,12 @@ describe('channel loops (FL 20.1 channel looping)', () => {
     expect(out.patterns[0].channelLoops).toBeUndefined();
   });
 });
+
+it('step widths skip simultaneous starts relative to each trigger and preserve input order', () => {
+  const starts = [2, 0.0007, 0, 0.0014, 2, 0.75];
+  const notes = starts.map(step => ({ ch: KICK, step, len: 1 }));
+  const expected = starts.map(s => Math.min(1, ...starts.filter(t => t > s + 0.001).map(t => t - s)));
+  expect(stepSpans(notes)).toEqual(expected);
+  expect(notes.map(n => n.step)).toEqual(starts);
+  expect(stepSpans([])).toEqual([]);
+});
