@@ -375,7 +375,10 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     // a note joins `heads` on screen or not: a beam is laid out from its whole run, so it
     // keeps its shape as the run scrolls into view
     if (e.rest) {
-      // a whole-measure rest sits in the middle of its bar; the others stand at their onset
+      // a whole-measure rest sits in the middle of its bar; the others stand at their onset.
+      // A sub-smallest rest (the quantization's own residue, below a 32nd) carries timing for
+      // the file but nothing a musician reads: left undrawn
+      if (e.units < 3) continue;
       const rx = e.measureRest ? rollX(G, e.onset + (score.measures.find(m => m.index === e.measure)?.units ?? 0) / 24) : x;
       if (rx >= G.kw - GAP * 3 && rx <= W + GAP * 3) {
         const s = plane.staves.find(s => s.staff === e.staff);

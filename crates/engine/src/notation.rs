@@ -369,18 +369,26 @@ fn put_group(group: &[Seg], vi: usize, voices: &mut [Vec<Seg>; 2], end_of: &mut 
 }
 
 /// Merge neighboring pieces of one voice into longer values where that does not hide a
-/// strong beat. Notes merge only within one input note; rests merge freely.
+/// strong beat. Notes merge only within one input note; rests merge freely. A piece below
+/// a 32nd — the smallest values plus their triplet siblings — is absorbed by its neighbour
+/// wherever it falls: it would read as a stub with a flag stack, below notation's
+/// resolution. And pieces whose joined length nearly spells one value read as that value —
+/// one clean head where the chopped spelling would shatter (the same near-miss the length
+/// snap forgives, here for pieces a beat line forced apart).
 fn merge_spans(spans: Vec<Seg>, strong: &[u32], table: &[Value]) -> Vec<Seg> {
+    let spells =
+        |units: u32| exact_value(units, table).is_some() || table.iter().copied().any(|v| v.units <= units && units - v.units <= 6);
     let mut out: Vec<Seg> = Vec::with_capacity(spans.len());
     for s in spans {
         if let Some(last) = out.last_mut() {
-            if last.note_ix == s.note_ix && last.end == s.start && (!strong.contains(&s.start) || last.start == 0) {
-                let joined = last.end - last.start + (s.end - s.start);
-                if exact_value(joined, table).is_some() {
-                    last.end = s.end;
-                    last.tie_start = s.tie_start;
-                    continue;
-                }
+            let tiny = (s.end - s.start) < 5 || (last.end - last.start) < 5;
+            if last.note_ix == s.note_ix
+                && last.end == s.start
+                && (tiny || ((!strong.contains(&s.start) || last.start == 0) && spells(last.end - last.start + (s.end - s.start))))
+            {
+                last.end = s.end;
+                last.tie_start = s.tie_start;
+                continue;
             }
         }
         out.push(s);
@@ -510,11 +518,18 @@ fn emit_span(out: &mut Vec<Temp>, start: u32, end: u32, seg: Option<&Seg>, prefe
     let mut p = start;
     while p < end {
         let rem = end - p;
-        let v = table.iter().copied().find(|v| v.units <= rem).unwrap_or_else(|| {
+        let mut v = table.iter().copied().find(|v| v.units <= rem).unwrap_or_else(|| {
             let last = table.last().expect("value table never empty");
             // shorter than any value: a plain 64th of what is left, not a tuplet's
             Value { units: rem, type_ix: last.type_ix, dots: 0, tuplet: false }
         });
+        // A remainder of a 32nd or less would come out as a stub — a 32nd or a fake 64th
+        // with its flag stack tied to the head before it. The head absorbs it instead:
+        // one note at its spelled value, holding a hair longer (the file keeps the true
+        // duration).
+        if rem - v.units <= 6 && p + v.units < end {
+            v.units = rem;
+        }
         // Pieces past the first continue the note; pieces before the end continue into
         // the next piece (the last piece's start flag comes from the caller below).
         let tie_stop = p > start || (p == start && seg.is_some_and(|s| s.tie_stop));
@@ -688,6 +703,61 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
     }
     segs.sort_by_key(|s| (s.start, s.end, s.midi));
     segs.dedup_by(|a, b| a.midi == b.midi && a.start == b.start && a.end == b.end);
+    // A strum (or a recorded performance) spreads one chord across a few units — the
+    // Strum verb by half a 16th per pitch — and the score would show each member as its
+    // own stub-riddled line. Notes that sound together (their spans overlap), start
+    // within a 16th of the previous member, stay within a beat's third of the first, and
+    // hold roughly the same length (no long pad swallowing a late melody note) read as
+    // one chord: the earliest onset and the longest sustain carry them all. Notes that
+    // do not overlap — a deliberate arpeggio, a melody — keep their own times.
+    const STRUM_GAP: u32 = 12;
+    const STRUM_SPREAD: u32 = 36;
+    let mut i = 0;
+    while i < segs.len() {
+        let (mut start, mut end) = (segs[i].start, segs[i].end);
+        let mut j = i + 1;
+        while j < segs.len()
+            && segs[j].start <= start + STRUM_SPREAD
+            && segs[j].start - segs[j - 1].start <= STRUM_GAP
+            && segs[j].start < end
+            && (segs[j].end - segs[j].start).max(end - start) * 2 <= (segs[j].end - segs[j].start).min(end - start) * 3
+        {
+            start = start.min(segs[j].start);
+            end = end.max(segs[j].end);
+            j += 1;
+        }
+        if j > i + 1 {
+            for s in &mut segs[i..j] {
+                if s.start != start || s.end != end {
+                    score.quantized += 1;
+                }
+                (s.start, s.end) = (start, end);
+            }
+        }
+        i = j;
+    }
+    segs.sort_by_key(|s| (s.start, s.end, s.midi));
+    segs.dedup_by(|a, b| a.midi == b.midi && a.start == b.start && a.end == b.end);
+    // A note that practically ends on a barline — a hair past it or a hair short — reads
+    // as ending on it. The alternatives are a stub with a flag stack dangling alone across
+    // the line, or a chopped sliver filling the last stretch before it. Only when no value
+    // spells the length exactly (an exact length is intent, not drift), never back past
+    // the note's own start, and never over a later note's start.
+    for k in 0..segs.len() {
+        let into = segs[k].end % mu;
+        if into == 0 || exact_value(segs[k].end - segs[k].start, &table).is_some() {
+            continue;
+        }
+        let next = segs[k + 1..].iter().map(|s| s.start).find(|&st| st > segs[k].start).unwrap_or(u32::MAX);
+        let bar = segs[k].end - into + mu;
+        if into <= 8 && segs[k].end - into > segs[k].start {
+            segs[k].end -= into;
+            score.quantized += 1;
+        } else if mu - into <= 8 && next >= bar {
+            segs[k].end += mu - into;
+            score.quantized += 1;
+        }
+    }
     if segs.is_empty() {
         // An empty channel keeps the requested span: measure rests across it, on the
         // staves the layout draws (a one-sided split leaves its staff out entirely).
@@ -888,6 +958,41 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
                     continue;
                 }
                 voice.sort_by_key(|s| (s.start, s.end));
+                // A drawn length that no value spells exactly, but that reaches nearly to
+                // the next plain one — a drag at 7.25 steps under a chord a half-bar later
+                // — reads as that value: one clean notehead where the spelling would
+                // otherwise shatter into a chopped piece plus a sliver written as a 64th
+                // with its whole flag stack. Only upward, only to a straight undotted
+                // value, only within a sixth of a beat, and never across a following
+                // note's start in this voice or past the measure's end — a piece pushed
+                // over the barline would overlap the note's own continuation there. A
+                // deliberate gap, a syncopation, a length whose nearest plain value is a
+                // triplet stay exactly as drawn. The same quantization the onsets take;
+                // the notes themselves never move.
+                for k in 0..voice.len() {
+                    if tuplets.contains_key(&voice[k].note_ix) {
+                        continue;
+                    }
+                    let len = voice[k].end - voice[k].start;
+                    if exact_value(len, &table).is_some() {
+                        continue;
+                    }
+                    let Some(nearest) = table
+                        .iter()
+                        .copied()
+                        .filter(|v| v.dots == 0 && !v.tuplet && v.units > len)
+                        .min_by_key(|v| v.units - len)
+                        .filter(|&v| v.units - len <= 8)
+                    else {
+                        continue;
+                    };
+                    let limit = voice[k + 1..].iter().map(|s| s.start).find(|&s| s > voice[k].start).unwrap_or(mu);
+                    let snapped = voice[k].start + nearest.units;
+                    if snapped != voice[k].end && snapped <= limit {
+                        voice[k].end = snapped;
+                        score.quantized += 1;
+                    }
+                }
                 // Chop at beat lines, then merge back into the longest values the strong
                 // beats allow.
                 let mut pieces = Vec::new();
