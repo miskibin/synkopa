@@ -153,6 +153,8 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       const span = hi - lo + 1, ih = G.rh - 2 * vpad, nh = Math.min(4, ih / span);
       const top = y + vpad + (ih - nh * span) / 2;
       g.fillStyle = T.bg2; g.beginPath(); rr(g, -G.sx, y + vpad - 1, gridW(G.end, G.cw), G.rh - 2 * vpad + 2, 2); g.fill();
+      g.strokeStyle = T.line3; g.lineWidth = 1;
+      g.beginPath(); rr(g, .5 - G.sx, y + vpad - .5, gridW(G.end, G.cw) - 1, ih + 1, 3); g.stroke();
       // the mini roll's background painted over the row's early boundary: redraw the tail
       // dim and the loop line above it
       loopEnd();

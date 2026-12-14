@@ -24,7 +24,7 @@ import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
 import { commit, enqueue, resync } from './edit';
 import { planMoveNotes } from '../lib/moveNotes';
-import { allocId, plain, plainNotes, rawOf, S } from './store';
+import { allocId, anyTrackSolo, plain, plainNotes, rawOf, S } from './store';
 import { curBeat, tele } from './telemetry';
 import { loopSpan, type BeatRange } from '../lib/patLoop';
 import { detached, docked, say, setU, shiftTakesOpen, tucked, U } from './ui';
@@ -991,6 +991,8 @@ export function patPlayhead(pt: Pattern): number {
   const b = curBeat();
   for (const c of S.project.clips) {
     if (c.kind !== 'pat' || c.ref !== pt.id || c.muted || b < c.start || b >= c.start + c.len) continue;
+    const track = S.project.tracks[c.track];
+    if (!track || track.muted || (anyTrackSolo() && !track.solo)) continue;
     return mod(b - c.start + c.offset, pt.len);
   }
   return -1;

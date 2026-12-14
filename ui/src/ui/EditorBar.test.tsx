@@ -77,17 +77,17 @@ it('both Snap controls show the current Auto unit and keep independent choices',
   const options: [string, number][] = [['1/4', 1], ['1/8', 0.5]];
   const name = (u: number) => options.find(([, v]) => v === u)?.[0];
   render(() => <>
-    <SnapChip value={-1} auto={unit()} unitName={name} options={options} allowOff onChange={playlist} />
-    <SnapChip value={-1} auto={unit()} unitName={name} options={options} onChange={roll} />
+    <SnapChip value={-1} auto={unit()} unitName={name} options={options} triplets={[['1/12', 1 / 3]]} onChange={playlist} />
+    <SnapChip value={-1} auto={unit()} unitName={name} options={options} triplets={[['1/12', 1 / 3]]} onChange={roll} />
   </>);
   const chips = screen.getAllByRole('button', { name: /Snap/ });
-  for (const [i, chip] of chips.entries()) {
+  for (const chip of chips) {
     setUnit(1);
     fireEvent.click(chip); settle();
     expect(screen.getByRole('radio', { checked: true }).textContent).toContain('1/4');
     setUnit(0.5); settle();
     expect(screen.getByRole('radio', { checked: true }).textContent).toContain('1/8');
-    expect(screen.getAllByRole('radio')).toHaveLength(i === 0 ? 4 : 3);
+    expect(screen.getAllByRole('radio')).toHaveLength(5);
     fireEvent.click(screen.getByRole('radio', { name: '1/8' })); settle();
   }
   expect(playlist).toHaveBeenCalledExactlyOnceWith(0.5, chips[0]);

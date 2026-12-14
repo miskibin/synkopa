@@ -75,7 +75,7 @@ export function ChannelRack(props: { z: number; docked?: boolean }) {
 }
 
 function Rack(props: { z: number; docked?: boolean }) {
-  let gridWrap!: HTMLDivElement, cv!: HTMLCanvasElement, head!: HTMLCanvasElement, graphCv!: HTMLCanvasElement, graphWrap!: HTMLDivElement;
+  let labels!: HTMLDivElement, gridWrap!: HTMLDivElement, cv!: HTMLCanvasElement, head!: HTMLCanvasElement, graphCv!: HTMLCanvasElement, graphWrap!: HTMLDivElement;
   const ptM = createMemo(() => curPat()!);
   const pt = () => ptM();
   /** The rows the rack shows: every channel, or the group the filter picks. */
@@ -150,6 +150,29 @@ function Rack(props: { z: number; docked?: boolean }) {
     else if (mode === 'pan') drawLane(g, w, h, { ...bars, color: laneColor('pan'), muted: muted || !panPlays(), value: n => (panOf(n) + 1) / 2, bipolar: true });
     else drawLane(g, w, h, { ...bars, color: T.amber, muted: muted || roll, value: n => shiftOf(n, base.unit) / MAX_SHIFT });
   });
+  // Use the existing transport clock. Changes touch only the name buttons, never
+  // invalidate the note canvas or make the whole channel list reactive to playback.
+  let lit = new Set<Element>(), nextLit = new Set<Element>();
+  const visible = createMemo(() => {
+    const first = Math.floor(scroll().y / RACK_ROW);
+    const end = Math.ceil((scroll().y + size().h) / RACK_ROW);
+    return chans().slice(first, end).map((c, i) => ({ index: first + i, lane: rows().get(c.id) }));
+  });
+  const updateLights = (pos: number) => {
+    if (pos < 0 && !lit.size) return;
+    if (pos >= 0) for (const { index, lane } of visible()) {
+      if (!lane?.activeAt(pos)) continue;
+      const row = labels.children[index];
+      if (!row) continue;
+      if (!lit.has(row)) row.setAttribute('data-playing', '');
+      nextLit.add(row);
+    }
+    for (const row of lit) if (!nextLit.has(row)) row.removeAttribute('data-playing');
+    lit.clear();
+    const previous = lit;
+    lit = nextLit;
+    nextLit = previous;
+  };
   // playhead column: only when the step changes
   let lastHead = '';
   // the cached plugin list (opens no plugin), so "+" lists the VST3 instruments at once
@@ -157,6 +180,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !head || U.mixView) return;
     const pos = playPos(p), lanes = laneRows();
+    updateLights(pos);
     let key = pos < 0 ? '-' : String(Math.floor(pos + 1e-6));
     if (pos >= 0) for (const lane of lanes) key += ':' + laneCellAt(pos, lane);
     if (key === lastHead) return;
@@ -629,7 +653,7 @@ function Rack(props: { z: number; docked?: boolean }) {
       <div class="rack">
         <div class="rackbody" onWheel={wheel}>
           <div class="rackleft" style={{ width: RACK_LEFT + 'px' }}>
-            <div style={{ transform: `translateY(${-scroll().y}px)` }}>
+            <div ref={labels} style={{ transform: `translateY(${-scroll().y}px)` }}>
               {/* keyed by id: every engine state brings new channel objects, and a row rebuilt under a
                   knob drag drops the knob's pointer lock mid-drag (the knob jumped) */}
               <For each={chans()} keyed={c => c.id}>{c => <ChanRow c={c()} onMenu={openChannelMenu} onMove={startChannelMove} />}</For>

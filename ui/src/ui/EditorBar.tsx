@@ -134,8 +134,7 @@ export function SnapChip(props: {
   auto: number;
   unitName: (unit: number) => string | undefined;
   options: [string, number][];
-  triplets?: [string, number][];
-  allowOff?: boolean;
+  triplets: [string, number][];
   disabled?: boolean;
   onChange: (value: number, el: HTMLElement) => void;
 }) {
@@ -146,11 +145,11 @@ export function SnapChip(props: {
       title={props.disabled ? t('b.pr.scoreReadonly') : props.value < 0 ? t('a.tb.snapTipAuto', { unit: unit() }) : t('b.pe.snapTitle')}
       modes={[
         { label: 'auto', value: '-1', note: unit(), hint: t('a.snap.autoNow', { unit: unit() }) },
-        ...(props.allowOff ? [{ label: t('a.snap.offName'), value: '0' }] : []),
+        { label: t('a.snap.offName'), value: '0' },
       ]}
       sections={[
         { options: props.options.map(choices) },
-        ...(props.triplets ? [{ label: t('b.pe.snapTriplets'), options: props.triplets.map(choices) }] : []),
+        { label: t('b.pe.snapTriplets'), options: props.triplets.map(choices) },
       ]}
       implied={props.value < 0 ? String(props.auto) : undefined}
       onChange={(v, el) => props.onChange(Number(v), el)} />

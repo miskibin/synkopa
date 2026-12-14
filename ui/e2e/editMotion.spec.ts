@@ -58,10 +58,10 @@ test('Snap uses vertical choices and keeps triplets in their own keyboard column
   const pop = app.locator('.pltools .gcpop');
   await pop.getByRole('radio', { name: '1/8', exact: true }).click();
   await chip.click();
-  await app.keyboard.press('ArrowDown');
-  await expect(pop.getByRole('radio', { name: '1/12', exact: true })).toBeFocused();
+  await app.keyboard.press('ArrowRight');
+  await expect(pop.getByRole('radio', { name: '1/24', exact: true })).toBeFocused();
   await app.keyboard.press('Enter');
-  await expect(chip).toContainText('1/12');
+  await expect(chip).toContainText('1/24');
 
   await app.keyboard.press('F7');
   await app.locator('.rollwin .gridchip .chip').click();

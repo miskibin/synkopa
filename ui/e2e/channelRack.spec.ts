@@ -326,3 +326,14 @@ test('Channel rack loop button (FL): every channel loops at the next bar after i
   await expect.poll(async () => (await live()).channelLoops).toBeUndefined();
   expect((await live()).channelLoopModes).toBeUndefined();
 });
+
+test('Channel rack shows playing rows and clears them when playback stops', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const playing = app.locator('.rackwin .crow[data-playing]:not(.muted) .cname');
+  await expect(playing).toHaveCount(0);
+  const play = app.locator('[data-act="play"]');
+  await play.click();
+  await expect(playing.first()).toBeVisible();
+  await play.click();
+  await expect(playing).toHaveCount(0);
+});

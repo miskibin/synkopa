@@ -926,8 +926,9 @@ function Roll(props: { z: number; docked?: boolean }) {
       const idx = s.length ? s : chanNotes().map(x => x.i);
       if (!idx.length) return;
       if (k === 'q') {
-        const grid = rollSnapName(snapNow()) ?? '1/16';
-        const r = quantizeStarts(notesRaw(), idx, snapNow());
+        const unit = snapNow() || 1; // Explicit quantize still uses sixteenths with Snap off.
+        const grid = rollSnapName(unit) ?? '1/16';
+        const r = quantizeStarts(notesRaw(), idx, unit);
         if (!r.moved) return say(t('b.pr.onGrid', { grid }));
         commitNotes(r.notes, t('b.pr.quantize'));
         say(t('b.pr.quantized', { x: notesText(r.moved), grid }));
