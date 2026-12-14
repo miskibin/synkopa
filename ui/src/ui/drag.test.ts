@@ -42,6 +42,13 @@ describe('track', () => {
     expect(up).toHaveBeenCalledOnce();
     expect(root.classList.contains('dragcur')).toBe(false);
   });
+  it('the teardown without a pointer event clears a forced cursor too (a view closing under a drag)', () => {
+    const cancel = track(() => {}, null, 'not-allowed');
+    expect(root.classList.contains('dragcur')).toBe(true);
+    cancel();
+    expect(root.classList.contains('dragcur')).toBe(false);
+    expect(root.style.getPropertyValue('--drag-cursor')).toBe('');
+  });
 });
 
 describe('trackFrame', () => {

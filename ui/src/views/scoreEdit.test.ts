@@ -50,6 +50,7 @@ interface Rec {
   says: string[]; sels: number[][]; commits: { notes: Note[]; label: string }[]; gestures: RecGest[];
   held: number | null; cursors: (string | null)[]; previews: (ReadonlyMap<number, { dx: number; dy: number }> | undefined)[];
   carets: (number | undefined)[]; ghosts: ({ x: number; y: number } | undefined)[];
+  cancels: number;
 }
 
 /** The fake context (grid.test.ts's shape) plus the score env around it. */
@@ -60,6 +61,7 @@ function makeEnv(notes: Note[], fifths = 0) {
     says: [], sels: [], commits: [], gestures: [],
     held: null, cursors: [], previews: [],
     carets: [], ghosts: [],
+    cancels: 0,
   };
   const pat = { id: 7, name: 'P', color: '#fff', len: 64, notes } as unknown as Pattern;
   const live = notes.slice();
@@ -102,7 +104,7 @@ function makeEnv(notes: Note[], fifths = 0) {
     dbl: () => false, pan: () => false,
     setDragCursor: c => rec.cursors.push(c),
     setDragging: () => {},
-    beginDrag: (o, move, up) => { drag = { o, move, up }; return () => {}; },
+    beginDrag: (o, move, up) => { drag = { o, move, up }; return () => { rec.cancels++; }; },
     bindMods: () => () => {},
     autoScroll: () => ({ move: () => {}, stop: () => {} }),
   };
@@ -397,6 +399,7 @@ describe('review round: the gesture fixes', () => {
     const g = c.rec.gestures[0];
     endScoreGesture(); // the blur path
     expect(g.ended).toBe(1);
+    expect(c.rec.cancels).toBe(1); // the tracker tore down with it (its forced cursor too)
     const applied = g.opss.length;
     c.drag()?.move(mv(atEnv(c.env, 4, 30))); // a stray move after the blur: must not apply
     expect(g.opss.length).toBe(applied);
@@ -407,7 +410,7 @@ describe('review round: the gesture fixes', () => {
 });
 
   it('a right-press and a move at the same spot erase nothing (a stationary sample is not a sweep)', () => {
-    const c = makeEnv([note(0, 64), note(4, 67)]); // heads at staff positions 30 and 32
+    const c = makeEnv([note(0, 64), note(0, 67)]); // both heads on step 0, 8 px apart on one staff
     const midY = (yOf(c.env, 30) + yOf(c.env, 32)) / 2;
     const mid = { x: GEO.kw, y: midY, step: 0, key: 64 };
     scoreDown(c.env, ptr(mid, { button: 2 })); // the press takes the nearest head alone
@@ -416,6 +419,7 @@ describe('review round: the gesture fixes', () => {
     expect(c.live).toHaveLength(1);
     c.drag()?.up(mv(mid));
     expect(c.live).toHaveLength(1);
+    expect(c.rec.cancels).toBe(1); // the erase's finish tore the tracker down (its forced cursor with it)
   });
 
   it('a loop repeat has its erase and its length handle at the repeat', () => {
@@ -439,6 +443,36 @@ describe('review round: the gesture fixes', () => {
     c.drag()?.up(mv({ x: GEO.kw + 4 * GEO.pps, y: yOf(c.env, 28), step: 4, key: 60 }));
   });
 
+  it('a loop repeat has a length handle at every repeat (an earlier one resizes too)', () => {
+    const c = makeEnv([note(0, 60, 2)]);
+    (c.ctx.pt() as { channelLoops?: Record<string, number> }).channelLoops = { [CH.id]: 4 };
+    // a two-step note in a four-step loop: repeats at 0, 4 and 8, ending at 2, 6 and 10 —
+    // each end its own handle (the old single end kept only the last repeat's)
+    c.env.sp = () => ({
+      score: { ...scoreOf([c.live[0]]), events: [
+        ev({ onset: 0, lenSteps: 2, midi: 60, step: 0, octave: 4, noteIx: 0, staff: 1 }),
+        ev({ onset: 4, lenSteps: 2, midi: 60, step: 0, octave: 4, noteIx: 0, staff: 1 }),
+        ev({ onset: 8, lenSteps: 2, midi: 60, step: 0, octave: 4, noteIx: 0, staff: 1 }),
+      ] },
+      layout: 'grand' as const,
+    });
+    const endX = (step: number) => GEO.kw + step * GEO.pps;
+    expect(scoreHover(c.env, { clientX: endX(2), clientY: yOf(c.env, 28) })).toBe('ew-resize'); // the first repeat's end
+    expect(scoreHover(c.env, { clientX: endX(6), clientY: yOf(c.env, 28) })).toBe('ew-resize'); // the middle repeat's
+    expect(scoreHover(c.env, { clientX: endX(10), clientY: yOf(c.env, 28) })).toBe('ew-resize'); // the last's
+    expect(scoreHover(c.env, { clientX: endX(4), clientY: yOf(c.env, 28) })).toBe('grab'); // the next repeat's head: no handle of the one before
+    // a resize drag from the MIDDLE repeat's end — not the last — grows the one stored length
+    scoreDown(c.env, ptr({ x: endX(6), y: yOf(c.env, 28), step: 6, key: 60 }));
+    const g = c.rec.gestures[0];
+    expect(g.label).toBe('Note length');
+    c.drag()?.move(mv({ x: endX(10), y: yOf(c.env, 28), step: 10, key: 60 }));
+    expect(notesOf(g)[0].len).toBe(6); // +4 steps: the middle repeat then ends at 10
+    expect(c.rec.carets.at(-1)).toBe(endX(6)); // the caret reads the stored end (step 0 + len 6)
+    c.drag()?.up(mv({ x: endX(10), y: yOf(c.env, 28), step: 10, key: 60 }));
+    expect(c.live[0].len).toBe(6);
+    expect(c.rec.cancels).toBe(1);
+  });
+
   it('an outside edit releases the wheel binding instead of writing through a stale slot', () => {
     wheelCalls.length = 0;
     const c = makeEnv([note(0, 60)]);
@@ -447,4 +481,16 @@ describe('review round: the gesture fixes', () => {
     c.live.splice(0, c.live.length, note(0, 55)); // an outside rewrite: the slot holds a different note
     expect(wheel({})).toBe(false); // the binding released: the scroll keeps it
     expect(wheelCalls).toHaveLength(1); // no write through the stale slot
+  });
+
+  it('a same-pitch replacement shifted into the bound slot releases the binding', () => {
+    wheelCalls.length = 0;
+    const c = makeEnv([note(0, 60), note(4, 62)]);
+    const wheel = (over: Partial<WheelEvent>) => scoreWheel(c.env, ({ clientX: atEnv(c.env, 0, 28).x, clientY: atEnv(c.env, 0, 28).y, deltaY: -120, deltaX: 0, deltaMode: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...over } as unknown as WheelEvent));
+    expect(wheel({})).toBe(true); // C4 up a degree: D4, bound
+    c.live.splice(0, c.live.length, { ...c.live[0], p: 62 }, { ...c.live[1], p: 62 }); // the write landed: both notes hold D4
+    c.live.splice(0, 1); // an outside delete shifts the other D4 into the bound slot
+    expect(wheel({})).toBe(false); // the pitch check alone would pass: the fingerprint (the step) does not
+    expect(wheelCalls).toHaveLength(1); // no write through the stale slot
+    expect(c.live[0].p).toBe(62); // the survivor untouched
   });

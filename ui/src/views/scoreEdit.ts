@@ -198,10 +198,10 @@ function headDown(env: ScoreEnv, e: PointerEvent, p: ScorePt, i: number): void {
     } else if (!ctx.sel().has(i)) ctx.setSel(new Set([i]), true); // a selected group keeps itself
   }
   const idx = dragIdx(ctx, i);
-  // the length handle: the press within EDGE_PX of the head's ENGRAVED time end (a loop
-  // repeat's handle sits at the repeat, not at the stored step)
-  const engravedEnd = engravedHeads(env).get(i)?.end;
-  if (!shift && engravedEnd != null && Math.abs(p.x - rollX(env.geo(), engravedEnd)) <= EDGE_PX) return moveResize(env, e, idx);
+  // the length handle: the press within EDGE_PX of a repeat's ENGRAVED time end (a loop
+  // repeat's handle sits at the repeat, not at the stored step; every repeat has its own)
+  const hs = engravedHeads(env).get(i)?.heads;
+  if (!shift && hs && grabEnds(env, hs).some(r => Math.abs(p.x - rollX(env.geo(), r.end)) <= EDGE_PX)) return moveResize(env, e, idx);
   ctx.hold(keyOf(n, ch), n.v ?? 1);
   if (!shift) return scoreMove(env, scorePtr(env, e), idx);
   // Shift grabs copies: the drag clones (the roll's), the plain click toggled instead
@@ -300,12 +300,18 @@ function lenFollow(env: ScoreEnv, e: PointerEvent, g: RollGesture, i: number, st
   const cancel = ctx.beginDrag({ frame: true }, m => { if (done()) return; run(m); if (moved) es.move(m); }, finish);
 }
 
+/** One attack of a stored note as engraved: every drawn piece's position (tie pieces keep
+ *  their own heads) and the time end of the attack's last piece. */
+interface Repeat { at: { x: number; y: number }[]; end: number }
+
 /** The heads as engraved, keyed by the stored note each renders: the notation events' own
  *  positions — a chord-aware split can put a straddling dyad's upper head on the bass staff,
- *  and a loop repeat sits at its repeat, not its stored step. Notes nothing is drawn for
- *  (slides, muted, notes a loop keeps silent) are absent. */
-const engravedHeads = (env: ScoreEnv): Map<number, { at: { x: number; y: number }[]; end: number }> => {
-  const out = new Map<number, { at: { x: number; y: number }[]; end: number }>();
+ *  and a loop repeat sits at its repeat, not its stored step. Events of one attack group into
+ *  a repeat (a tie continues it: its head joins the positions, the end moves to the piece's
+ *  end); each repeat keeps its own end, so an earlier repeat's handle stands where it reads.
+ *  Notes nothing is drawn for (slides, muted, notes a loop keeps silent) are absent. */
+const engravedHeads = (env: ScoreEnv): Map<number, { heads: Repeat[] }> => {
+  const out = new Map<number, { heads: Repeat[] }>();
   const sp = env.sp();
   if (!sp) return out;
   const loop = loop16Of(env.ctx.pt(), env.ctx.ch().id);
@@ -313,22 +319,34 @@ const engravedHeads = (env: ScoreEnv): Map<number, { at: { x: number; y: number 
     if (ev.rest || ev.midi == null) continue;
     const ix = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), ev.midi, ev.onset, loop);
     if (ix < 0) continue;
-    const at = { ...scoreHead(env.geo(), env.plane(), ev), end: ev.onset + ev.lenSteps };
-    const e0 = out.get(ix);
-    if (e0) { e0.at.push({ x: at.x, y: at.y }); e0.end = at.end; } // the last piece carries the end
-    else out.set(ix, { at: [{ x: at.x, y: at.y }], end: at.end });
+    const at = scoreHead(env.geo(), env.plane(), ev);
+    const end = ev.onset + ev.lenSteps;
+    const open = out.get(ix)?.heads.at(-1);
+    // a tie continuation extends its attack (contiguity guards a stray flag); anything else —
+    // a loop repeat, a fresh note — starts one
+    if (open && ev.tieStop && Math.abs(open.end - ev.onset) < 1e-6) { open.at.push(at); open.end = end; continue; }
+    if (out.has(ix)) out.get(ix)!.heads.push({ at: [at], end });
+    else out.set(ix, { heads: [{ at: [at], end }] });
   }
   return out;
 };
 const HEAD_RX = GAP * 1.3, HEAD_RY = GAP * 1.1, HEAD_R = 10;
 
-/** The note whose length handle the point grabs: `atEnd`'s few px of its time end, on the
- *  head's row — the drawn score has no mark at the end (the notation is dots), so the hover
+/** The repeats the point can grab an end of: a repeat ending where another one attacks (a
+ *  length that meets the loop) keeps no handle of its own — the head there wins — and any
+ *  repeat's handle edits the one stored length, so nothing is lost. */
+const grabEnds = (env: ScoreEnv, hs: Repeat[]): Repeat[] =>
+  hs.filter(r => !hs.some(o => o.at.some(a => Math.abs(a.x - rollX(env.geo(), r.end)) <= EDGE_PX)));
+
+/** The note whose length handle the point grabs: `atEnd`'s few px of a repeat's time end, on
+ *  the head's row — the drawn score has no mark at the end (the notation is dots), so the hover
  *  cursor is the cue, as in the roll. */
 const endZoneHit = (env: ScoreEnv, x: number, y: number): number => {
   for (const [k, h] of engravedHeads(env)) {
-    if (Math.abs(x - rollX(env.geo(), h.end)) > EDGE_PX) continue;
-    if (h.at.some(a => Math.abs(y - a.y) <= HEAD_RY + 2)) return k;
+    for (const r of grabEnds(env, h.heads)) {
+      if (Math.abs(x - rollX(env.geo(), r.end)) > EDGE_PX) continue;
+      if (r.at.some(a => Math.abs(y - a.y) <= HEAD_RY + 2)) return k;
+    }
   }
   return -1;
 };
@@ -352,7 +370,7 @@ export function scoreErase(env: ScoreEnv, e: PointerEvent): void {
       let best = -1, bestD = Infinity;
       for (const [k, h] of heads) {
         if (dead.has(k)) continue;
-        for (const at of h.at) {
+        for (const r of h.heads) for (const at of r.at) {
           const d = Math.hypot(p.x - at.x, p.y - at.y);
           if (d <= HEAD_R && d < bestD) { bestD = d; best = k; }
         }
@@ -361,7 +379,7 @@ export function scoreErase(env: ScoreEnv, e: PointerEvent): void {
     } else {
       for (const [k, h] of heads) {
         if (dead.has(k)) continue;
-        for (const at of h.at) {
+        for (const r of h.heads) for (const at of r.at) {
           if (segmentHitsBox(a.x, a.y, p.x, p.y, at.x - HEAD_RX, at.y - HEAD_RY, at.x + HEAD_RX, at.y + HEAD_RY)) { dead.add(k); break; }
         }
       }
@@ -379,10 +397,18 @@ export function scoreErase(env: ScoreEnv, e: PointerEvent): void {
 }
 
 /** The wheel burst's binding: the drawn head the burst started on, the live slots it edits,
- *  and the pitches those slots were left at. A burst's later notches still see the pre-edit
- *  engraving (the re-read waits for the idle close), so the head resolves once — and the
- *  pitch check releases the binding when an outside edit changed what the slots hold. */
-let wheelBound: { head: { midi: number; onset: number }; idx: number[]; pitches: number[] } | null = null;
+ *  and a fingerprint of what those slots held at the last write — the whole note, not just
+ *  its pitch. A burst's later notches still see the pre-edit engraving (the re-read waits for
+ *  the idle close), so the head resolves once — and the fingerprint releases the binding when
+ *  an outside edit moved, changed or removed what a slot held (a same-pitch replacement too:
+ *  a deletion that shifts another note in fails on the step, a rewrite on any changed field). */
+let wheelBound: { head: { midi: number; onset: number }; idx: number[]; slots: Note[]; n: number } | null = null;
+
+/** The slot still holds the note the burst is editing: every field — a shifted-in or rewritten
+ *  note fails even at the same pitch. */
+const sameSlot = (a: Note | undefined, b: Note | undefined): boolean =>
+  !!a && !!b && a.ch === b.ch && a.p === b.p && a.step === b.step && a.len === b.len
+  && (a.v ?? 1) === (b.v ?? 1) && !!a.trig === !!b.trig && !!a.slide === !!b.slide && !!a.muted === !!b.muted;
 
 /** The down dispatch (the caller keeps the middle-button pan; the right button sweeps). */
 export function scoreDown(env: ScoreEnv, e: PointerEvent): void {
@@ -401,16 +427,16 @@ export function scoreDown(env: ScoreEnv, e: PointerEvent): void {
   }
 }
 
-/** The hover cursor: grab on a head, the length handle at its end, default elsewhere. */
+/** The hover cursor: grab on a head, the length handle at a repeat's end, default elsewhere. */
 export function scoreHover(env: ScoreEnv, e: { clientX: number; clientY: number }): string {
   if (!env.sp()) return 'default';
   const p = env.posOf(e);
   const i = hitNoteIx(env, p.x, p.y);
   const k = i >= 0 ? i : endZoneHit(env, p.x, p.y);
-  const h = k >= 0 ? engravedHeads(env).get(k) : undefined;
-  if (k < 0 || !h) return 'default';
-  return h.at.some(a => Math.abs(p.x - rollX(env.geo(), h.end)) <= EDGE_PX && Math.abs(p.y - a.y) <= HEAD_RY + 2)
-    ? 'ew-resize' : 'grab';
+  const hs = k >= 0 ? engravedHeads(env).get(k)?.heads : undefined;
+  if (k < 0 || !hs?.length) return 'default';
+  return grabEnds(env, hs).some(r => Math.abs(p.x - rollX(env.geo(), r.end)) <= EDGE_PX
+    && r.at.some(a => Math.abs(p.y - a.y) <= HEAD_RY + 2)) ? 'ew-resize' : 'grab';
 }
 
 /** The wheel over a notehead nudges its pitch — the selection's when it is in one — a degree
@@ -425,17 +451,16 @@ export function scoreWheel(env: ScoreEnv, e: WheelEvent): boolean {
   if (hit && wheelBound && wheelBound.head.midi === hit.midi && Math.abs(wheelBound.head.onset - hit.onset) < 0.26) {
     // the same drawn head as the burst's first notch: the deltas keep applying to its live
     // slots — unless an outside edit changed what they hold, which releases the binding
-    idx = wheelBound.idx.filter((k, j) => {
-      const n = ctx.notes()[k];
-      return n?.ch === ctx.ch().id && keyOf(n, ctx.ch()) === wheelBound!.pitches[j];
-    });
+    idx = ctx.notes().length === wheelBound.n
+      ? wheelBound.idx.filter((k, j) => sameSlot(ctx.notes()[k], wheelBound!.slots[j]))
+      : [];
     if (!idx.length) { wheelBound = null; return false; }
   } else {
     if (!hit) { wheelBound = null; return false; }
     const i = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset, loop16Of(env.ctx.pt(), env.ctx.ch().id));
     if (i < 0) { wheelBound = null; return false; }
     idx = ctx.sel().has(i) ? [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ctx.ch().id) : [i];
-    wheelBound = { head: { midi: hit.midi, onset: hit.onset }, idx, pitches: [] };
+    wheelBound = { head: { midi: hit.midi, onset: hit.onset }, idx, slots: idx.map(k => ctx.notes()[k]), n: ctx.notes().length };
   }
   const r = wheelNotches(env.wheelAcc, e.deltaY || e.deltaX, e.deltaMode === 1);
   env.wheelAcc = r.acc;
@@ -443,7 +468,7 @@ export function scoreWheel(env: ScoreEnv, e: WheelEvent): boolean {
   const notes = e.shiftKey
     ? transpose(ctx.notes(), idx, r.n, ctx.ch())
     : moveDiatonic(ctx.notes(), idx, 0, r.n, fifths(env), ctx.ch()).notes;
-  wheelBound = { head: { midi: hit.midi, onset: hit.onset }, idx, pitches: idx.map(k => keyOf(notes[k], ctx.ch())) };
+  wheelBound = { head: { midi: hit.midi, onset: hit.onset }, idx, slots: idx.map(k => notes[k]), n: notes.length };
   wheelEdit('scorePitch', t(e.shiftKey ? 'b.pe.transpose' : 'b.pr.scoreDia'), [putNotes(ctx.pt(), notes)]);
   const lead = notes[idx[idx.length - 1]];
   if (lead) ctx.audition(keyOf(lead, ctx.ch()), lead.v ?? 1);

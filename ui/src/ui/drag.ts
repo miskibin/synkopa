@@ -33,8 +33,9 @@ export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) =
     else move(ev);
   };
   offs.push(listenGesture('pointermove', m), listenGesture('pointerup', u), listenGesture('pointercancel', u));
-  // teardown without a pointer event (a view closing under a held drag)
-  return () => { for (const off of offs) off(); };
+  // teardown without a pointer event (a view closing under a held drag): the forced cursor
+  // goes too, or it would outlive the drag — nothing else clears it
+  return () => { for (const off of offs) off(); if (cursor) dragCursor(null); };
 }
 
 /** Move a fixed window by its header. */
@@ -192,7 +193,6 @@ export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => voi
 /** `track` with the moves coalesced to one per animation frame (high-rate mice and touchpads send
  * several pointermoves per frame; each one re-applied a whole pattern). The last move is flushed
  * before `up`. */
-<<<<<<< HEAD
 export function trackFrame(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number): () => void {
   let last: PointerEvent | null = null, raf = 0;
   const run = () => { raf = 0; const e = last; last = null; if (e) move(e); };
