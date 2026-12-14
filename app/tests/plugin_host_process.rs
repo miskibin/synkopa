@@ -139,19 +139,25 @@ fn a_clap_effect_loads_and_plays_in_its_own_process() {
     assert!(status.success(), "cc failed compiling the test CLAP plugin");
     let path = out.to_str().unwrap();
 
-    let (mut local, _h) = wave_clap::instantiate(path, "org.synkopa.test.gain", None, 48_000.0, 512).unwrap();
+    let (mut local, lh) = wave_clap::instantiate(path, "org.synkopa.test.gain", None, 48_000.0, 512).unwrap();
     let (host, IsolatedAudio::Effect(mut remote)) = Host::open(&spawn(), spec("clap", path, "org.synkopa.test.gain", false, 512)).unwrap()
     else {
         panic!("an effect was asked for")
     };
+    // away from the default gain of 1, so that audio passed through untouched fails: 0.25 of
+    // the 0..2 range halves it
+    lh.set_param(1, 0.25).unwrap();
+    host.set_param(1, 0.25).unwrap();
     for &n in &SIZES {
         let x: Vec<f32> = (0..n).map(|i| (i as f32 * 0.031).sin() * 0.5).collect();
         let (mut l1, mut r1) = (x.clone(), x.clone());
         let (mut l2, mut r2) = (x.clone(), x.clone());
         wave_engine::Processor::process(&mut *local, &mut l1, &mut r1, &ctx(0.0));
         wave_engine::Processor::process(&mut remote, &mut l2, &mut r2, &ctx(0.0));
-        assert_eq!(l1, l2, "at {n} frames");
-        assert_eq!(r1, r2, "at {n} frames");
+        let halved: Vec<f32> = x.iter().map(|v| v * 0.5).collect();
+        assert_eq!(l2, halved, "at {n} frames");
+        assert_eq!(r2, halved, "at {n} frames");
+        assert_eq!((l1, r1), (l2, r2), "at {n} frames");
     }
     assert_eq!(host.failure(), None);
     assert!(host.params().unwrap().as_array().is_some_and(|p| p.len() == 1));
