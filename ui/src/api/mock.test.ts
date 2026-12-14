@@ -877,3 +877,30 @@ describe('clean up recording in the mock', () => {
     expect(preview.cancelled).toBe(false);
   });
 });
+
+it('isolates transient clips and pattern length changes, including rejected frames and undo', async () => {
+  const be = new MockBackend();
+  try {
+    await be.projectOpen();
+    const before = (await be.getState()).project;
+    const c = before.clips.find(x => x.kind === 'pat')!;
+    const p = before.patterns.find(x => x.id === c.ref)!;
+    const moved = { ...c, start: 100, offset: 0, len: p.len };
+    await be.beginGesture('edit');
+    await be.applyOps([{ op: 'putClips', clips: [moved] }], { transient: true });
+    const movedState = await be.getState();
+    await expect(be.applyOps([{ op: 'putClips', clips: [{ ...moved, start: 120 }, { ...moved, len: -1 }] }], { transient: true })).rejects.toThrow();
+    expect((await be.getState()).project).toEqual(movedState.project);
+    const longer = { ...p, minLen: p.len + 4 };
+    await be.applyOps([{ op: 'putPattern', pattern: longer }], { transient: true });
+    const edited = await be.getState();
+    expect(edited.project.clips.find(x => x.id === c.id)!.len).toBeGreaterThan(p.len);
+    await be.applyOps([{ op: 'putPattern', pattern: longer }], { transient: true });
+    expect((await be.getState()).revision).toBe(edited.revision);
+    await be.endGesture();
+    await be.undo();
+    expect((await be.getState()).project).toEqual(before);
+    await be.redo();
+    expect((await be.getState()).project).toEqual(edited.project);
+  } finally { be.dispose(); }
+});

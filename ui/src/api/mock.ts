@@ -28,7 +28,7 @@ import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '..
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
-import { applyAll, cleanMeta, stripClipDefaults } from '../lib/applyOps';
+import { applyAll, applyOp, cleanMeta, stripClipDefaults } from '../lib/applyOps';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
@@ -77,6 +77,24 @@ import { candidate, rank, unambiguous } from '../lib/relink';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
 const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k / (SPEC_BANDS - 1)));
+/** A transient frame never goes on the undo stack. beginGesture already owns a deep
+ * snapshot. Copy just what applyOp can change here, keeping a failed frame atomic. */
+function gestureFrame(prev: Project, ops: Op[]): Project {
+  if (ops.length !== 1) return applyAll(prev, ops);
+  const op = ops[0];
+  if (op.op !== 'putClips' && op.op !== 'putPattern') return applyAll(prev, ops);
+  // putClips replaces slots. A resized pattern can also change the length of its clips.
+  const next = { ...prev, clips: prev.clips.slice() };
+  if (op.op === 'putPattern') {
+    next.patterns = prev.patterns.slice();
+    next.clips.forEach((c, i) => {
+      if (c.kind === 'pat' && c.ref === op.pattern.id) next.clips[i] = { ...c };
+    });
+  }
+  applyOp(next, op);
+  return next;
+}
+
 const delay = (ms = 0) => new Promise<void>(r => setTimeout(r, ms));
 /** The stem model download (crates/stems `MODEL_BYTES`). */
 const MOCK_CHORD_MODEL_BYTES = 17_080_550;
@@ -440,7 +458,7 @@ export class MockBackend implements Backend {
     }
     const prev = this.p;
     if (opts?.ifRevision != null && opts.ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
-    const next = applyAll(prev, ops); // throws (rejects) on an invalid batch
+    const next = opts?.transient && this.gesture ? gestureFrame(prev, ops) : applyAll(prev, ops);
     if (projectEq(prev as unknown as Json, next as unknown as Json)) {
       // like the engine (engine.rs apply): an unchanged batch is not an edit — no undo
       // step, no revision, no state event
