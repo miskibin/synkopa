@@ -15,6 +15,7 @@ import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Op, Project, ProjectMeta, 
 import { projectEq as same } from '../lib/projectEq';
 import { applyOp, cleanMeta, writeClips } from '../lib/applyOps';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
+import { copyClip } from '../lib/clipOps';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
 import { audibleInserts, forgetInsert } from '../lib/routing';
@@ -350,8 +351,8 @@ export function replaceMeta(dto: StateDto) {
 function putClips(draft: Project, clips: Clip[]) {
   writeClips(M.clips, clips, (clip, i) => {
     if (i < 0) {
-      draft.clips.push(clone(clip));
-      M.clips.push(clone(clip));
+      draft.clips.push(copyClip(clip));
+      M.clips.push(copyClip(clip));
     } else {
       const current = M.clips[i] as unknown as Obj, next = clip as unknown as Obj;
       const target = draft.clips[i] as unknown as Obj;

@@ -11,7 +11,7 @@ import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, ty
 import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeAt, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
-import { clipBounds, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
+import { clipBounds, copyClip, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
 import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapName, snapFloor, snapRes, snapRound } from '../lib/snap';
@@ -1016,7 +1016,7 @@ export function Playlist() {
     const ids = U.sel.includes(clip.id) ? [...U.sel] : [clip.id];
     const idSet = new Set(ids);
     const clips = rawOf(S.project).clips;
-    let orig = structuredClone(clips.filter(c => idSet.has(c.id)));
+    let orig = clips.filter(c => idSet.has(c.id)).map(copyClip);
     const lead = orig.findIndex(c => c.id === clip.id), bounds = clipBounds(orig);
     setU('sel', ids);
     // a clip with others hidden under it ("×N"): say so before the drag reveals them
@@ -1081,7 +1081,7 @@ export function Playlist() {
   function dragPeers(lead: Clip, accepts: (c: Clip) => boolean = () => true) {
     if (U.sel.length < 2 || !U.sel.includes(lead.id)) return [];
     const selected = new Set(U.sel);
-    return structuredClone(rawOf(S.project).clips.filter(c => c.id !== lead.id && selected.has(c.id) && accepts(c)));
+    return rawOf(S.project).clips.filter(c => c.id !== lead.id && selected.has(c.id) && accepts(c)).map(copyClip);
   }
 
   function resizeDrag(e: PointerEvent, clip: Clip, edge: 'l' | 'r') {
@@ -1299,7 +1299,7 @@ export function Playlist() {
       if (ev.type !== 'pointerup') return;
       if (!dragged) { if (id) splitClip(id, b, false); return; }
       if (t0 < 0) return;
-      const cut = sliceAcross(S.project.clips.map(plain), b, t0, t1, allocId);
+      const cut = sliceAcross(rawOf(S.project).clips, b, t0, t1, allocId).map(copyClip);
       if (!cut.length) return;
       commit([{ op: 'putClips', clips: cut }], tl('a.pl.sliceClips'));
       markCuts(cut, b);

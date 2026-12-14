@@ -551,3 +551,25 @@ describe('export range', () => {
     expect(fmtExportLen(75)).toBe('1:15');
   });
 });
+
+it('a project snapshot owns its clip edits, pattern notes and channel settings', () => {
+  const song = sketchProject(cat);
+  const clip = song.clips[0];
+  clip.tune = { notes: [], pencil: [[0, 0.3]] };
+  clip.warp = [{ at: 1, to: 2 }];
+  const pattern = song.patterns[0];
+  pattern.channelLoops = { 10: 4 };
+  pattern.channelLoopModes = { 10: 'beat' };
+  pattern.channelRates = { 10: 2 };
+  const before = structuredClone(song);
+  const copy = applyAll(song, []);
+  expect(copy).toEqual(before);
+  copy.clips[0].tune!.pencil![0][1] = 0;
+  copy.clips[0].warp![0].to = 1;
+  copy.clips[1].muted = true;
+  copy.patterns[0].notes[0].step = 1;
+  copy.patterns[0].channelLoops![10] = 8;
+  copy.patterns[0].channelRates![10] = 6;
+  copy.patterns[0].channelLoopModes![10] = 'bar';
+  expect(song).toEqual(before);
+});

@@ -27,7 +27,7 @@ import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '..
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
-import { applyAll, applyOp, cleanMeta, stripClipDefaults } from '../lib/applyOps';
+import { applyAll, applyOp, cleanMeta, copyProject, stripClipDefaults } from '../lib/applyOps';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
@@ -383,10 +383,10 @@ export class MockBackend implements Backend {
   // ---------- state ----------
   private dto(): StateDto {
     this.pruneCcAnchors();
-    return structuredClone({ project: this.p, revision: this.revision, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0,
+    return { project: copyProject(this.p), ...structuredClone({ revision: this.revision, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0,
       undoLabel: this.undoStack.at(-1)?.label ?? null, redoLabel: this.redoStack.at(-1)?.label ?? null,
       transport: this.tr, path: this.path, dirty: this.revision !== this.savedRev, replacedAt: this.replacedAt, audition: this.liveAudition(), missing: this.missing(), fxErrors: this.fxErrors(),
-      overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b) });
+      overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b) }) };
   }
   /**
    * Like the engine's `fx_errors`: LV2 slots whose plugin is not "installed" here, or cannot run, and plugin
@@ -499,7 +499,7 @@ export class MockBackend implements Backend {
     else { this.pushUndo(prev, opts?.label); this.changed(); }
     return { revision: this.revision };
   }
-  async beginGesture(label?: string) { this.gesture = structuredClone(this.p); this.gestureLabel = label; }
+  async beginGesture(label?: string) { this.gesture = copyProject(this.p); this.gestureLabel = label; }
   async endGesture() {
     const g = this.gesture; this.gesture = null;
     const unreported = this.gestureUnreported; this.gestureUnreported = false;

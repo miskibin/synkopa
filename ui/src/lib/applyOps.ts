@@ -4,11 +4,12 @@ import { tempoClipChanges } from './tempoFollow';
 // (`crates/engine/tests/ui_ops_fixture/main.rs`) pins both the resulting projects and the exact
 // error strings, and mockParity.test.ts fails when this port drifts.
 import { CC_CURVES, CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_META_LEN, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project, type ProjectMeta } from '../api/types';
+import { copyClip } from './clipOps';
 import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
 import { putMarker, removeMarker } from './markers';
-import { applyPatternOp, barOf, checkChannelLoops, fitAutoLoops, fitLenIn as fitPatternLenIn, followPatternLength, PatternOpError } from './pattern';
+import { applyPatternOp, copyPattern, barOf, checkChannelLoops, fitAutoLoops, fitLenIn as fitPatternLenIn, followPatternLength, PatternOpError } from './pattern';
 import { applyTransform } from './transforms';
 import { applyTuneEdit } from './pitch';
 
@@ -89,7 +90,7 @@ export function applyOp(p: Project, op: Op): void {
       }
       writeClips(p.clips, op.clips, (c, i) => {
         bump(p, c.id);
-        const nc = structuredClone(c);
+        const nc = copyClip(c);
         stripClipDefaults(nc);
         // the marker map is stored sorted (its meaning is order-independent)
         nc.warp?.sort((a, b) => a.at - b.at);
@@ -425,9 +426,14 @@ export function cleanMeta(v: string | undefined): string | undefined {
   return t.length ? t : undefined;
 }
 
+/** Detached engine snapshot. Most of a large song is flat clips and notes. */
+export function copyProject({ clips, patterns, ...rest }: Project): Project {
+  return { ...structuredClone(rest), clips: clips.map(copyClip), patterns: patterns.map(p => copyPattern(p)) };
+}
+
 /** All ops or none. Returns the new project (the input is not modified). */
 export function applyAll(p: Project, ops: Op[]): Project {
-  const work = structuredClone(p);
+  const work = copyProject(p);
   for (const op of ops) applyOp(work, op);
   return work;
 }

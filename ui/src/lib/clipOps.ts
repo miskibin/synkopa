@@ -13,6 +13,11 @@ export function newClip(id: Id, track: number, start: number, len: number, kind:
   return { id, track, start, len, offset: 0, kind, ref, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false };
 }
 
+/** A plain clip is flat unless it has pitch edits or warp markers. */
+export function copyClip(c: Clip): Clip {
+  return c.tune || c.warp ? structuredClone(c) : { ...c };
+}
+
 /** Shared by drag, nudge, duplicate and paste. Calculate once for the whole gesture. */
 export function clipBounds(orig: readonly Clip[]) {
   let minS = Infinity, maxE = -Infinity, minT = Infinity, maxT = -Infinity;

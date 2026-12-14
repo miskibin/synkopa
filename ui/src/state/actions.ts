@@ -8,7 +8,7 @@ import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
 import { copyPattern } from '../lib/pattern';
-import { clampMove, clipBounds, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
+import { clampMove, clipBounds, copyClip, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
 import { planSmartTracks } from '../lib/smartTrack';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
@@ -548,7 +548,7 @@ export function setLoop(loop: { a: number; b: number } | null, label = t('d.act.
 /** Detached in paint order. Clipboard contents must survive later edits to the source. */
 function selClips(ids: readonly Id[] = U.sel): Clip[] {
   const selected = new Set(ids);
-  return structuredClone(rawOf(S.project).clips.filter(c => selected.has(c.id)));
+  return rawOf(S.project).clips.filter(c => selected.has(c.id)).map(copyClip);
 }
 let clipboard: Clip[] = [];
 /** Where Ctrl+V puts the next copy: right after the copied block, then after each paste (chains like the piano roll). */
