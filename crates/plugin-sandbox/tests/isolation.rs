@@ -39,6 +39,8 @@ const HANG_IN_PROCESS: u32 = 98;
 const CRASH_IN_OWN_THREAD: u32 = 97;
 const CRASH_ON_MAIN: u32 = 96;
 const SLEEP_MS: u32 = 95;
+/// Prints to stdout, the way a chatty plugin does: here, what looks like a host event.
+const PRINT: u32 = 94;
 const LATENCY: usize = 32;
 
 fn crash() -> ! {
@@ -78,15 +80,22 @@ impl Processor for Gain {
                 });
             }
             SLEEP_MS => self.sleep_ms = v * 1000.0,
+            PRINT if v > 0.5 => {
+                use std::io::Write;
+                let mut out = std::io::stdout();
+                let _ = out.write_all(b"WAVE-HOST {\"event\":\"printed\"}\n").and_then(|_| out.flush());
+            }
             _ => {}
         }
     }
 }
 
 /// Writes each note-on's velocity at its offset (and the key into the right channel), and
-/// -1 for a note-off: the test sees exactly where every event landed.
+/// -1 for a note-off: the test sees exactly where every event landed. Counting, it writes
+/// instead how many note-offs (`l[0]`) and note-ons (`l[1]`) the block brought.
 struct Marks {
     sleep_ms: f32,
+    count: bool,
 }
 
 impl Instrument for Marks {
@@ -97,6 +106,11 @@ impl Instrument for Marks {
         }
         l.fill(0.0);
         r.fill(0.0);
+        if self.count {
+            l[0] = events.iter().filter(|e| matches!(e.msg, InstMsg::NoteOff { .. })).count() as f32;
+            l[1] = events.iter().filter(|e| matches!(e.msg, InstMsg::NoteOn { .. })).count() as f32;
+            return;
+        }
         for e in events {
             match e.msg {
                 InstMsg::NoteOn { key, vel, .. } => {
@@ -157,7 +171,12 @@ fn open_test_plugin(spec: &OpenSpec, state: Option<&[u8]>) -> Result<Loaded, Str
         "gain" => {
             Ok(Loaded { audio: Audio::Effect(Box::new(Gain { gain: gain.clone(), sleep_ms: 0.0 })), control: Box::new(GainControl(gain)) })
         }
-        "marks" => Ok(Loaded { audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0 })), control: Box::new(GainControl(gain)) }),
+        "marks" => {
+            Ok(Loaded { audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0, count: false })), control: Box::new(GainControl(gain)) })
+        }
+        "count" => {
+            Ok(Loaded { audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0, count: true })), control: Box::new(GainControl(gain)) })
+        }
         "crash-on-open" => crash(),
         other => Err(format!("no test plugin {other}")),
     }
@@ -338,6 +357,86 @@ fn a_note_released_during_a_skipped_block_still_ends() {
     assert_eq!(l.iter().filter(|x| **x != 0.0).count(), 2, "{l:?}");
     inst.process(&[], &mut l, &mut r, &ctx());
     assert!(l.iter().all(|x| *x == 0.0), "owed once, not again");
+}
+
+fn offs(range: std::ops::Range<usize>, offset: u32) -> Vec<InstEvent> {
+    range.map(|i| InstEvent { offset, msg: InstMsg::NoteOff { key: (i % 128) as u8, id: i as i32 } }).collect()
+}
+
+/// Every note the engine can have sounding is released after a skipped block, even when
+/// that is more than one block can carry, and the next block's own releases are not
+/// crowded out by them.
+#[test]
+fn every_release_of_a_full_skipped_block_reaches_the_plugin() {
+    const N: usize = 1024;
+    let max = wave_engine::MAX_INST_EVENTS;
+    let (_host, IsolatedAudio::Instrument(mut inst)) = Host::open(&spawn(), spec("count", true, N as u32)).unwrap() else { panic!() };
+    let (mut l, mut r) = (vec![0.0; N], vec![0.0; N]);
+    inst.process(&[], &mut l, &mut r, &ctx()); // warm
+    std::thread::sleep(Duration::from_millis(20));
+    inst.set_plugin_param(SLEEP_MS, 0.3);
+    inst.process(&[], &mut l, &mut r, &ctx());
+    // a stop while the host is busy: every sounding note is released in a skipped block
+    inst.process(&offs(0..max, 3), &mut l, &mut r, &ctx());
+    assert!(l.iter().all(|x| *x == 0.0), "skipped: silence");
+    inst.set_plugin_param(SLEEP_MS, 0.0);
+    std::thread::sleep(Duration::from_millis(500));
+    let mut got = 0.0;
+    inst.process(&offs(max..max + 5, 7), &mut l, &mut r, &ctx());
+    assert_eq!(l[0], max as f32, "a full block of owed releases");
+    got += l[0];
+    inst.process(&[], &mut l, &mut r, &ctx());
+    assert_eq!(l[0], 5.0, "this block's own releases, a block later");
+    got += l[0];
+    inst.process(&[], &mut l, &mut r, &ctx());
+    assert_eq!(l[0], 0.0, "owed once, not again");
+    assert_eq!(got, (max + 5) as f32);
+}
+
+/// A block longer than the host's buffers goes in pieces of at most 64 events: releases past
+/// that reach the plugin at the next piece's start.
+#[test]
+fn releases_past_a_split_pieces_room_land_in_the_next_piece() {
+    let (_host, IsolatedAudio::Instrument(mut inst)) = Host::open(&spawn(), spec("count", true, 128)).unwrap() else { panic!() };
+    let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+    let mut events = offs(0..100, 3);
+    events.push(InstEvent { offset: 5, msg: InstMsg::NoteOn { key: 1, vel: 1.0, id: 1000, tuning: 0.0 } });
+    events.sort_by_key(|e| e.offset);
+    inst.process(&events, &mut l, &mut r, &ctx());
+    assert_eq!((l[0], l[1]), (64.0, 0.0), "the first piece's room: releases at offset 3 first");
+    assert_eq!((l[128], l[129]), (36.0, 0.0), "the rest of the releases; a note-on past the room is not owed");
+}
+
+/// What a plugin prints cannot reach the control channel, also in a host started without
+/// a stderr (as from the release app on Windows, which has no console).
+#[cfg(unix)]
+#[test]
+fn a_plugin_printing_in_a_host_without_stderr_leaves_the_channel_alone() {
+    use std::os::unix::process::CommandExt;
+    let spawn = Spawn::Command(Arc::new(|| {
+        let mut c = Command::new(std::env::current_exe().unwrap());
+        c.args(["--exact", "host_entry", "--nocapture", "--test-threads=1"])
+            .env(wave_plugin_scan::worker::FORMAT_ENV, wave_plugin_sandbox::FORMAT)
+            .env(TEST_HOST, "1");
+        // SAFETY: only close(2) between fork and exec
+        unsafe {
+            c.pre_exec(|| {
+                libc::close(2);
+                Ok(())
+            });
+        }
+        c
+    }));
+    let (host, IsolatedAudio::Effect(mut fx)) = Host::open(&spawn, spec("gain", false, 64)).unwrap() else { panic!() };
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s2 = seen.clone();
+    host.set_event_handler(Arc::new(move |e| s2.lock().unwrap().push(e)));
+    fx.set_plugin_param(PRINT, 1.0);
+    let _ = run(&mut fx, 64, 0);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(host.state().unwrap(), 1.0f32.to_le_bytes(), "the next reply still reads");
+    assert!(seen.lock().unwrap().is_empty(), "printed text reached the channel: {:?}", seen.lock().unwrap());
+    assert!(host.failure().is_none());
 }
 
 #[test]

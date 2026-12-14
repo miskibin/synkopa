@@ -91,22 +91,38 @@ pub fn serve_if_requested(open: OpenFn, idle: fn() -> Duration) {
     if !requested() {
         return;
     }
-    let out = take_stdout();
+    let out = match take_stdout() {
+        Ok(out) => out,
+        Err(e) => {
+            // before the handshake: the parent reports a host that failed to start
+            eprintln!("plugin host: could not set the control channel apart from stdout: {e}");
+            std::process::exit(3);
+        }
+    };
     let code = serve(open, idle, out);
     std::process::exit(code);
 }
 
 /// The control channel's writing end: the process's original stdout. Fd/handle 1 is pointed
-/// at stderr so whatever the plugin prints cannot end up in the channel.
-fn take_stdout() -> std::fs::File {
+/// at stderr (or, with none, at the null device) so whatever the plugin prints cannot end up
+/// in the channel. `Err`: the channel could not be set apart, and the host must not start.
+fn take_stdout() -> std::io::Result<std::fs::File> {
     #[cfg(unix)]
     {
         use std::os::fd::FromRawFd;
         // SAFETY: plain descriptor juggling at start-up, before any plugin code runs
         unsafe {
+            // a host started without a stderr has one all the same: Rust's runtime opens the
+            // null device for a closed standard descriptor before `main`
             let fd = libc::dup(1);
-            libc::dup2(2, 1);
-            std::fs::File::from_raw_fd(fd)
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let ch = std::fs::File::from_raw_fd(fd);
+            if libc::dup2(2, 1) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(ch)
         }
     }
     #[cfg(windows)]
@@ -117,7 +133,10 @@ fn take_stdout() -> std::fs::File {
             // the C runtime's descriptor 1 was bound to the pipe at start-up, apart from the
             // Win32 handle: a plugin's printf through the shared C runtime goes there
             fn _dup2(from: i32, to: i32) -> i32;
+            fn _open(path: *const std::ffi::c_char, flags: i32, ...) -> i32;
+            fn _close(fd: i32) -> i32;
         }
+        const O_WRONLY: i32 = 1;
         use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS};
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
         // SAFETY: as above; the handle is the pipe the parent gave as stdout. The channel
@@ -128,13 +147,22 @@ fn take_stdout() -> std::fs::File {
             let mut own = h;
             let me = GetCurrentProcess();
             if DuplicateHandle(me, h, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) == 0 {
-                own = h;
+                return Err(std::io::Error::last_os_error());
             }
+            let ch = std::fs::File::from_raw_handle(own);
             SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));
-            if own != h {
-                _dup2(2, 1);
+            // the release app has no console: its hosts may have no descriptor 2 either
+            if _dup2(2, 1) != 0 {
+                let null = _open(c"NUL".as_ptr(), O_WRONLY);
+                let ok = null >= 0 && _dup2(null, 1) == 0;
+                if null >= 0 {
+                    _close(null);
+                }
+                if !ok {
+                    return Err(std::io::Error::other("the C runtime's stdout could not be pointed away from the control channel"));
+                }
             }
-            std::fs::File::from_raw_handle(own)
+            Ok(ch)
         }
     }
 }

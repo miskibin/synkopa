@@ -479,7 +479,9 @@ struct Rt {
 }
 
 const PENDING: usize = 1024;
-const OWED: usize = 128;
+/// Room for every note-off the engine can owe (it sounds at most [`MAX_INST_EVENTS`] notes)
+/// plus the latest value of each controller and the bend.
+const OWED: usize = MAX_INST_EVENTS + 256;
 
 impl Rt {
     fn new(shared: Arc<Shared>, conn: Arc<Conn>, capacity: usize, offline: bool, latency: usize) -> Self {
@@ -515,7 +517,7 @@ impl Rt {
     /// Keep what a block that is not sent carried and the plugin must not miss: note-offs (a
     /// note-on missed is a note not played; an off missed is one that never ends), and the
     /// latest value of each controller and of the bend. Bounded: past [`OWED`] it is dropped.
-    fn owe(&mut self, events: &[InstEvent]) {
+    fn owe<'a>(&mut self, events: impl IntoIterator<Item = &'a InstEvent>) {
         for e in events {
             let w = WireEvent { offset: 0, ..WireEvent::from_event(e) };
             let owed = &mut self.owed[..self.n_owed];
@@ -554,6 +556,7 @@ impl Rt {
         }
         self.late_since = None;
         let n = l.len().min(r.len()).min(self.block.capacity());
+        let sent_now;
         {
             // SAFETY: the host is idle (`done == sent`): the block is ours until `req` moves
             let h = unsafe { self.block.call_mut() };
@@ -579,11 +582,14 @@ impl Rt {
                 ne += 1;
             }
             h.n_events = ne as u32;
+            sent_now = ne - no;
             // SAFETY: as above; `h` is no longer used
             let (bl, br) = unsafe { self.block.audio_mut() };
             bl[..n].copy_from_slice(&l[..n]);
             br[..n].copy_from_slice(&r[..n]);
         }
+        // what did not fit behind the owed events is owed in turn, to the next block
+        self.owe(events.iter().filter(|e| (e.offset as usize) < n).skip(sent_now));
         self.sent = self.sent.wrapping_add(1);
         self.block.req().store(self.sent, Ordering::Release);
         self.shared.bell_req.ring(self.block.req());
@@ -639,7 +645,10 @@ impl Rt {
                     local[k] = InstEvent { offset: e.offset - start as u32, msg: e.msg };
                     k += 1;
                 }
-                self.run(&mut l[start..end], &mut r[start..end], &local[..k], &ctx)
+                let ok = self.run(&mut l[start..end], &mut r[start..end], &local[..k], &ctx);
+                // past the buffer: what must not be missed goes at the next piece's start
+                self.owe(events.iter().filter(|e| (start..end).contains(&(e.offset as usize))).skip(k));
+                ok
             };
             if !ok {
                 // silence, for an effect too: passing the dry input through a crashed
