@@ -37,6 +37,9 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     const chip = app.locator('.pltools .gridchip .chip');
     const arrow = chip.locator('svg');
     const pop = app.locator('.pltools .gcpop');
+    // Compare the same typeface before and after opening, even on a cold font cache.
+    await expect(chip).toBeVisible();
+    await app.evaluate(() => document.fonts.ready.then(() => undefined));
     const bounds = await chip.boundingBox();
     await expect(arrow).toHaveCSS('transform', 'none');
     await chip.click();
