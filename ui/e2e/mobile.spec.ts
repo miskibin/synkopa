@@ -33,6 +33,14 @@ test('Phone view: only the transport bar and the Channel Rack; a tap lights a st
   await page.touchscreen.tap(canvases.x + 16, row.y + row.height / 2);
   await expect.poll(stepsOf).toContain(0);
 
+  // a tap on a lit step puts it out (a finger has no right button); the Kick's first step is lit
+  const kick = s.project.channels!.find(c => c.name === 'Kick')!;
+  const kickSteps = async () => (await engine(page)).project.patterns.find(p => p.id === pat)!.notes.filter(n => n.ch === kick.id).map(n => n.step);
+  expect(await kickSteps()).toContain(0);
+  const kickRow = (await rack.getByRole('button', { name: 'Drums Kick' }).boundingBox())!;
+  await page.touchscreen.tap(canvases.x + 16, kickRow.y + kickRow.height / 2);
+  await expect.poll(kickSteps).not.toContain(0);
+
   const bpm = s.project.bpm;
   await shell.getByRole('button', { name: 'Tempo +1 BPM' }).tap();
   await pollEngine(page, st => st.project.bpm).toBe(Math.round(bpm) + 1);
@@ -87,4 +95,28 @@ test('Phone view: held upright it asks to turn the phone', async ({ page }) => {
   await expect(page.locator('.mobturn')).toBeVisible();
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator('.mobturn')).toBeHidden();
+});
+
+test('Phone view: swiping the channel list scrolls rows that do not fit; tapping a name plays it instead of opening a window', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 250 }); // five rows do not fit under the bar
+  await page.goto('/?mobile');
+  const rack = page.getByTestId('mobile-shell').locator('.rackwin');
+  await expect(rack).toBeVisible();
+  const list = rack.locator('.rackleft > div').first();
+  const offset = () => list.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42);
+  expect(await offset()).toBe(0);
+  const name = rack.locator('button.cname', { hasText: 'Bass' });
+  // a swipe: pointer events of a finger, up the list
+  await name.evaluate(el => {
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const ev = (type: string, dy: number) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y + dy });
+    el.dispatchEvent(ev('pointerdown', 0));
+    for (const dy of [-8, -20, -40]) window.dispatchEvent(ev('pointermove', dy));
+    window.dispatchEvent(ev('pointerup', -40));
+  });
+  await expect.poll(offset).toBeLessThan(0);
+  // no channel window, no Piano roll: the phone view has neither
+  await name.tap();
+  await expect(name).toHaveClass(/sel/);
+  await expect(page.locator('.chanwin, .rollwin')).toHaveCount(0);
 });

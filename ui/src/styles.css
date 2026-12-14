@@ -3914,3 +3914,4 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; }
 .mobmode button { height: 32px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--fg5); font: 700 11px var(--mono); letter-spacing: .05em; cursor: pointer; }
 .mobmode .pat.on { background: var(--amber); color: var(--on-warm); }
 .mobmode .song.on { background: var(--green); color: var(--on-warm); }
+.mobshell .rackleft { touch-action: none; }

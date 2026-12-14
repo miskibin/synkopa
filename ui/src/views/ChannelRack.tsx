@@ -27,6 +27,7 @@ import { patternDataVersion, rawOf, S } from '../state/store';
 import { ensurePluginScan } from '../state/pluginScan';
 import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { edgeScroller, track } from '../ui/drag';
+import { isMobile } from '../state/mobile';
 import { WindowBoundary } from '../ui/PanelBoundary';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
 import { dprOf } from '../ui/surfaces';
@@ -61,6 +62,9 @@ let rackClip: ChannelClip | null = null;
  * shortcut works while the rack is on screen, not only while the keyboard focus sits inside it.
  */
 export const rackKeys: { move: ((d: number) => void) | null } = { move: null };
+
+/** A swipe on the channel list moved the rows: the tap that ends it is not a tap on a name. */
+let panMoved = false;
 
 export function ChannelRack(props: { z: number; docked?: boolean }) {
   // a failure of the window itself (its title bar, its body) keeps a frame that moves and closes
@@ -302,13 +306,17 @@ function Rack(props: { z: number; docked?: boolean }) {
       // a melodic line (lengths / chords): the steps cannot show it — the piano roll does (FL: click the mini roll)
       // stop here: the rack's own pointerdown would bring the rack back over the roll. Either
       // button opens it: a right press has nothing to clear on a row the steps cannot show
-      e.stopPropagation(); openRoll(c.id);
+      e.stopPropagation();
+      if (isMobile()) say(t('d.web.mobile.noRoll')); // the phone view has no Piano roll
+      else openRoll(c.id);
       return;
     }
     // a looped row plays only its cell (FL's looping channel): a step lit past the loop's end
     // stretches the loop to take it in, as FL does; clearing past it has nothing to clear
     const cell = laneCell(row, gridX(e));
-    const on = e.button === 0;
+    // a fingertip has no right button: a tap on a lit step puts it out, and a drag from it clears a run
+    const lit = e.pointerType === 'touch' && e.button === 0 && setStep(rawOf(pt()).notes, c.id, cell.s, true, cell.u) === rawOf(pt()).notes;
+    const on = e.button === 0 && !lit;
     const loops: Record<string, number> = { ...(rawOf(pt()).channelLoops ?? {}) };
     const grow = (ch: number, k: number) => {
       const l = loops[String(ch)] ?? 0;
@@ -361,6 +369,18 @@ function Rack(props: { z: number; docked?: boolean }) {
     const horiz = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !m.y;
     const d = (e.deltaY || e.deltaX);
     setScroll(s => horiz ? { ...s, x: clamp(s.x + d, 0, m.x) } : { ...s, y: clamp(s.y + d * 0.6, 0, m.y) });
+  };
+  /** Phone view: swiping the channel list scrolls the rows (a touch has no wheel). A swipe that
+   *  starts on a knob or a button other than the name leaves that control its drag. */
+  const labelsPan = (e: PointerEvent) => {
+    if (!isMobile() || e.pointerType !== 'touch' || (e.target as HTMLElement).closest('.miniknob, .cins, .cled, .cstrip, .addrow, .rackresize')) return;
+    const y0 = e.clientY, s0 = scroll().y;
+    panMoved = false;
+    track(ev => {
+      if (!panMoved && Math.abs(ev.clientY - y0) < 6) return;
+      panMoved = true;
+      setScroll(s => ({ ...s, y: clamp(s0 - (ev.clientY - y0), 0, maxScroll().y) }));
+    }, null, 'grabbing');
   };
   /** The selected channel plays a note's own pan (plugin instruments do not). */
   const panPlays = () => selCh()?.kind !== 'plugin';
@@ -692,7 +712,7 @@ function Rack(props: { z: number; docked?: boolean }) {
       </>}>
       <div class="rack">
         <div class="rackbody" onWheel={wheel}>
-          <div class="rackleft" style={{ width: labelWidth() + 'px' }}>
+          <div class="rackleft" style={{ width: labelWidth() + 'px' }} onPointerDown={labelsPan}>
             <div ref={labels} style={{ transform: `translateY(${-scroll().y}px)` }}>
               {/* keyed by id: every engine state brings new channel objects, and a row rebuilt under a
                   knob drag drops the knob's pointer lock mid-drag (the knob jumped) */}
@@ -786,9 +806,11 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
   const volOp = (v: number) => chanOp(live(), { vol: Math.round(clamp(v, 0, 1) * 10000) / 10000 });
   const volT = () => ({ kind: 'chanVol' as const, id: c().id }), panT = () => ({ kind: 'chanPan' as const, id: c().id });
   const panOp = (v: number) => chanOp(live(), { pan: Math.round(clamp(v * 2 - 1, -1, 1) * 100) / 100 });
+  // the phone view has no channel window: a tap picks the channel and plays its sound
+  const nameTap = () => { if (!isMobile() || panMoved) return; selectChannel(c().id); audition(c().id, undefined, 0.8, true); };
   const nameDown = (e: PointerEvent) => {
     if (e.button === 2) { e.stopPropagation(); props.onMenu(c(), e); return; }
-    if (e.button !== 0) return;
+    if (e.button !== 0 || isMobile()) return; // the phone view acts on the tap (nameTap): a swipe on a name scrolls the list
     // Shift+click: a range of channels, Shift+Ctrl+click: one more or one less (to route them to the mixer, Ctrl+L)
     if (e.shiftKey) { e.stopPropagation(); return (e.ctrlKey || e.metaKey) ? toggleChannelSelected(c().id) : selectChannelRange(c().id); }
     selectChannel(c().id);
@@ -817,7 +839,7 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
         onWheel={e => wheelInsert(chanInsertChoice(c()), e)}>{insLabel(c())}</button>
       <button class={['cname', { sel: sel(), noicon: !prefs().rackIcons }]}
         title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: loadErrorClause(S.fxErrors[c().id]) }) : '')}
-        onPointerDown={nameDown}>
+        onPointerDown={nameDown} onClick={nameTap}>
         <Show when={prefs().rackIcons}><span class="cicon" style={{ color: c().color }}><ChannelIcon c={c()} size={11} deviceSize={15} /></span></Show>
         <span class="ell">{c().name}</span>
         {/* the icon and the tooltip already say what kind of channel this is: the name gets the room,

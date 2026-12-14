@@ -16,6 +16,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.web.mobile.rotate": "Поверните телефон горизонтально",
   "d.web.mobile.slower": "Темп −1 BPM",
   "d.web.mobile.faster": "Темп +1 BPM",
+  "d.web.mobile.noRoll": "Мелодические ноты правятся в Piano roll: откройте демо на компьютере.",
   "d.web.small.copied": "Ссылка скопирована: вставьте её на компьютере.",
   "d.web.small.copyBy": "Откройте этот адрес на компьютере:",
   "d.web.privacy": "Конфиденциальность",
