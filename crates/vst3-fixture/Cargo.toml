@@ -1,0 +1,14 @@
+[package]
+name = "wave-vst3-fixture"
+description = "Test-only VST3 effects shaped like plugins the host must handle: a DPF-style component that is its own controller, and a module that crashes while the process exits."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "wave_vst3_fixture"
+crate-type = ["cdylib"]
+
+[dependencies]
+vst3 = "0.3"

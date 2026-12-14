@@ -6506,6 +6506,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wave-vst3-fixture"
+version = "0.4.0"
+dependencies = [
+ "vst3",
+]
+
+[[package]]
 name = "web-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

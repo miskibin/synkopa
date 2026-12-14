@@ -242,6 +242,12 @@ impl Context {
         }
     }
 
+    /// A context with no run loop, for a module's factory: what `IPluginFactory3::setHostContext`
+    /// is given before its classes are read (see [`crate::module::Module::open`]).
+    pub(crate) fn for_factory() -> Self {
+        Self::Plain(ComWrapper::new(HostContext::make(Arc::default(), RunLoop::new())))
+    }
+
     /// The `FUnknown` a plugin's `initialize` is given.
     pub(crate) fn ptr(&self) -> *mut FUnknown {
         match self {

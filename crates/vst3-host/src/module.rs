@@ -9,6 +9,7 @@
 //!  load the library            LoadLibraryW / dlopen
 //!  InitDll() / ModuleEntry()   optional; false means "refused" (licence checks)
 //!  GetPluginFactory()          required: this is what makes it a VST3 module
+//!  setHostContext(host)        IPluginFactory3 only, before any class is read
 //! ```
 //!
 //! # Modules are never unloaded
@@ -32,7 +33,7 @@ use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 use vst3::ComPtr;
-use vst3::Steinberg::{char8, IPluginFactory, TUID};
+use vst3::Steinberg::{char8, IPluginFactory, IPluginFactory3, IPluginFactory3Trait, TUID};
 
 use crate::Vst3Error;
 
@@ -177,6 +178,8 @@ pub(crate) fn has_vst3_extension(path: &Path) -> bool {
 /// A loaded VST3 module and its plugin factory. Lives for the process.
 pub(crate) struct Module {
     factory: ComPtr<IPluginFactory>,
+    /// The host context the factory was given; outlives every use of the factory.
+    _context: crate::host::Context,
     // Never freed; see the module docs. Kept for diagnostics.
     _library: LibraryHandle,
     path: PathBuf,
@@ -225,10 +228,22 @@ impl Module {
             let get_factory = unsafe { library.symbol::<GetPluginFactoryFn>(b"GetPluginFactory\0") }
                 .ok_or_else(|| Vst3Error::NoEntryPoint { path: path.to_path_buf() })?;
             // An already-addRef'ed pointer the caller owns: `from_raw`'s contract.
-            unsafe { ComPtr::from_raw(get_factory()) }.ok_or_else(|| Vst3Error::NoFactory { path: path.to_path_buf() })
+            let factory: ComPtr<IPluginFactory> =
+                unsafe { ComPtr::from_raw(get_factory()) }.ok_or_else(|| Vst3Error::NoFactory { path: path.to_path_buf() })?;
+            // Before any class is read. Shell modules (Waves' WaveShell) list their plugins only
+            // once they know the host, which is why JUCE, too, sets the context before it looks
+            // classes up. An instance later sets its own context; this one lives as long as the
+            // module, so the factory never holds a dangling host.
+            let context = crate::host::Context::for_factory();
+            if let Some(factory3) = factory.cast::<IPluginFactory3>() {
+                report_stage("setHostContext");
+                let _ = unsafe { factory3.setHostContext(context.ptr()) };
+            }
+            Ok((factory, context))
         }))
         .map_err(|_| Vst3Error::Panicked { stage: "initialising its module" })??;
-        Ok(Self { factory: opened, _library: library, path: path.to_path_buf() })
+        let (factory, context) = opened;
+        Ok(Self { factory, _context: context, _library: library, path: path.to_path_buf() })
     }
 
     pub(crate) fn factory(&self) -> &ComPtr<IPluginFactory> {

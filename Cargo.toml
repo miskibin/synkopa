@@ -21,6 +21,7 @@ members = [
     "crates/keys-prep",
     "crates/stretch",
     "crates/demo-synth",
+    "crates/vst3-fixture",
     "crates/stems",
     "crates/cleanup",
     "crates/chords",
