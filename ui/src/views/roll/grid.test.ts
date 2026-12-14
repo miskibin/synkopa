@@ -121,7 +121,7 @@ function makeCtx(notes: Note[], tool: Tool = 'draw') {
     pan: () => false,
     setDragCursor: cursor => rec.cursors.push(cursor),
     setDragging: on => { if (on) rec.drags++; },
-    beginDrag: (o, move, up) => { drag = { o, move, up }; },
+    beginDrag: (o, move, up) => { drag = { o, move, up }; return () => {}; },
     bindMods: cb => { modCb = cb; return () => { modCb = null; }; },
     autoScroll: () => ({ move: () => {}, stop: () => {} }),
   };

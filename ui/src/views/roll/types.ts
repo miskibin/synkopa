@@ -121,7 +121,9 @@ export interface RollCtx {
   setDragCursor(cursor: string | null): void;
   /** Window-level drag: moves arrive as plain data, `frame` coalesces them per animation
    * frame, `cursor` is forced on the page while it lasts. */
-  beginDrag(o: { frame?: boolean; cursor?: string }, move: (m: RollMove) => void, up: (m: RollMove) => void): void;
+  /** Registers the drag; returns its cancel — teardown without a pointer event calls it, so
+   *  the tracker's listeners go away instead of firing into a finished gesture. */
+  beginDrag(o: { frame?: boolean; cursor?: string }, move: (m: RollMove) => void, up: (m: RollMove) => void): () => void;
   /** Modifier changes without a pointer move (a key pressed mid-drag); returns the unbind. */
   bindMods(cb: (m: Mods) => void): () => void;
   /** Edge auto-scroll for a drag: `replay` re-runs the drag after each scroll step. */

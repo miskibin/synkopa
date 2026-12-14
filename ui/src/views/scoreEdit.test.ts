@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Channel, Note, NotationEvent, NotationScore, Op, Pattern } from '../api/types';
 import { KW, type Mods, type Pt, type RollCtx, type RollMove } from './roll/types';
 import { scoreHeadW, scorePlane } from './scoreView';
-import { endScoreGesture, moveDiatonic, scoreDown, scoreErase, scoreGestureOpen, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
+import { endScoreGesture, moveDiatonic, scoreDown, scoreErase, scoreGestureOpen, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
 
 const wheelCalls: { key: string; label: string; ops: Op[] }[] = [];
 vi.mock('../state/edit', () => ({
@@ -102,7 +102,7 @@ function makeEnv(notes: Note[], fifths = 0) {
     dbl: () => false, pan: () => false,
     setDragCursor: c => rec.cursors.push(c),
     setDragging: () => {},
-    beginDrag: (o, move, up) => { drag = { o, move, up }; },
+    beginDrag: (o, move, up) => { drag = { o, move, up }; return () => {}; },
     bindMods: () => () => {},
     autoScroll: () => ({ move: () => {}, stop: () => {} }),
   };
@@ -287,8 +287,9 @@ describe('scoreWheel and scoreKey', () => {
     const ops = wheelCalls.at(-1)?.ops.at(0) as { op: string; pattern: { notes: Note[] } };
     expect(ops.pattern.notes[0].p).toBe(62);
     expect(wheelCalls.at(-1)?.label).toBe('Move by degree');
-    expect(wheel({ shiftKey: true })).toBe(true); // a semitone up (each call reads the live notes)
-    expect((wheelCalls.at(-1)?.ops.at(0) as { pattern: { notes: Note[] } }).pattern.notes[0].p).toBe(61);
+    c.live.splice(0, c.live.length, { ...c.live[0], p: 62 }); // the write landed: the next notch reads it
+    expect(wheel({ shiftKey: true })).toBe(true); // a semitone up from the live 62
+    expect((wheelCalls.at(-1)?.ops.at(0) as { pattern: { notes: Note[] } }).pattern.notes[0].p).toBe(63);
     expect(wheelCalls.at(-1)?.label).toBe('Transpose');
   });
   it('the bare arrows move a degree, Shift a semitone, Ctrl an octave — one commit each', () => {
@@ -404,3 +405,46 @@ describe('review round: the gesture fixes', () => {
     expect(scoreGestureOpen()).toBe(false);
   });
 });
+
+  it('a right-press and a move at the same spot erase nothing (a stationary sample is not a sweep)', () => {
+    const c = makeEnv([note(0, 64), note(4, 67)]); // heads at staff positions 30 and 32
+    const midY = (yOf(c.env, 30) + yOf(c.env, 32)) / 2;
+    const mid = { x: GEO.kw, y: midY, step: 0, key: 64 };
+    scoreDown(c.env, ptr(mid, { button: 2 })); // the press takes the nearest head alone
+    expect(c.live).toHaveLength(1);
+    c.drag()?.move(mv(mid)); // the same spot again: a zero-length segment must not sweep the twin
+    expect(c.live).toHaveLength(1);
+    c.drag()?.up(mv(mid));
+    expect(c.live).toHaveLength(1);
+  });
+
+  it('a loop repeat has its erase and its length handle at the repeat', () => {
+    const c = makeEnv([note(0, 60, 4)]);
+    (c.ctx.pt() as { channelLoops?: Record<string, number> }).channelLoops = { [CH.id]: 4 };
+    // the engine engraves the head at step 4 as a repeat of the stored step-0 note
+    const sp = () => ({
+      score: { ...scoreOf([c.live[0]]), events: [
+        ev({ onset: 0, lenSteps: 4, midi: 60, step: 0, octave: 4, noteIx: 0, staff: 1 }),
+        ev({ onset: 4, lenSteps: 4, midi: 60, step: 0, octave: 4, noteIx: 0, staff: 1 }),
+      ] },
+      layout: 'grand' as const,
+    });
+    c.env.sp = sp;
+    const repX = GEO.kw + 8 * GEO.pps; // the repeat's end: onset 4 + len 4 = step 8
+    expect(scoreHover(c.env, { clientX: repX, clientY: yOf(c.env, 28) })).toBe('ew-resize');
+    expect(scoreHover(c.env, { clientX: GEO.kw + 4 * GEO.pps, clientY: yOf(c.env, 28) })).toBe('grab'); // its start: no handle
+    // the erase at the repeat head resolves to the stored note
+    scoreDown(c.env, ptr({ x: GEO.kw + 4 * GEO.pps, y: yOf(c.env, 28), step: 4, key: 60 }, { button: 2 }));
+    expect(c.live).toHaveLength(0);
+    c.drag()?.up(mv({ x: GEO.kw + 4 * GEO.pps, y: yOf(c.env, 28), step: 4, key: 60 }));
+  });
+
+  it('an outside edit releases the wheel binding instead of writing through a stale slot', () => {
+    wheelCalls.length = 0;
+    const c = makeEnv([note(0, 60)]);
+    const wheel = (over: Partial<WheelEvent>) => scoreWheel(c.env, ({ clientX: atEnv(c.env, 0, 28).x, clientY: atEnv(c.env, 0, 28).y, deltaY: -120, deltaX: 0, deltaMode: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...over } as unknown as WheelEvent));
+    expect(wheel({})).toBe(true); // 60 up a degree, bound
+    c.live.splice(0, c.live.length, note(0, 55)); // an outside rewrite: the slot holds a different note
+    expect(wheel({})).toBe(false); // the binding released: the scroll keeps it
+    expect(wheelCalls).toHaveLength(1); // no write through the stale slot
+  });

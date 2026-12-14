@@ -14,7 +14,7 @@ export function dragCursor(cursor: string | null) {
   else { el.classList.remove('dragcur'); el.style.removeProperty('--drag-cursor'); }
 }
 
-export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number) {
+export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number): () => void {
   // on every window: a drag in a detached panel window sends its moves to that window
   const offs: (() => void)[] = [];
   const matches = (ev: PointerEvent) => primaryPointer == null || ev.pointerId === primaryPointer;
@@ -33,6 +33,8 @@ export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) =
     else move(ev);
   };
   offs.push(listenGesture('pointermove', m), listenGesture('pointerup', u), listenGesture('pointercancel', u));
+  // teardown without a pointer event (a view closing under a held drag)
+  return () => { for (const off of offs) off(); };
 }
 
 /** Move a fixed window by its header. */
@@ -190,10 +192,12 @@ export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => voi
 /** `track` with the moves coalesced to one per animation frame (high-rate mice and touchpads send
  * several pointermoves per frame; each one re-applied a whole pattern). The last move is flushed
  * before `up`. */
-export function trackFrame(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number) {
+<<<<<<< HEAD
+export function trackFrame(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number): () => void {
   let last: PointerEvent | null = null, raf = 0;
   const run = () => { raf = 0; const e = last; last = null; if (e) move(e); };
-  track(e => { last = e; if (!raf) raf = requestAnimationFrame(run); }, e => { if (raf) cancelAnimationFrame(raf); run(); up?.(e); }, cursor, primaryPointer);
+  const cancel = track(e => { last = e; if (!raf) raf = requestAnimationFrame(run); }, e => { if (raf) cancelAnimationFrame(raf); run(); up?.(e); }, cursor, primaryPointer);
+  return () => { if (raf) cancelAnimationFrame(raf); cancel(); };
 }
 
 /**
