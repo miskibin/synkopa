@@ -70,7 +70,10 @@ impl WetDucker {
         }
         let t = self.target;
         let k = if t < self.cur { self.k_att } else { self.k_rel };
-        self.cur += (t - self.cur) * k;
+        // Near unity a release step can round away forever in f32. Finish
+        // the release so processing silence and waking from park agree.
+        let next = self.cur + (t - self.cur) * k;
+        self.cur = if t == 1.0 && next == self.cur { 1.0 } else { next };
         self.cur
     }
 
@@ -90,6 +93,23 @@ impl WetDucker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_silence_releases_to_the_same_gain_as_parking() {
+        for sr in [24000, 44100, 48000, 96000] {
+            let mut d = WetDucker::default();
+            d.prepare(sr as f32);
+            d.set_depth_db(3.0);
+            for i in 0..sr {
+                d.tick(0.5, 0.5, i % 16 == 0);
+            }
+            assert!(d.gain() < 0.8);
+            for i in 0..sr * 5 {
+                d.tick(0.0, 0.0, i % 16 == 0);
+            }
+            assert_eq!(d.gain(), 1.0, "sample rate {sr}");
+        }
+    }
 
     #[test]
     fn off_is_unity_and_full_depth_reaches_the_setting() {
