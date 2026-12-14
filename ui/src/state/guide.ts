@@ -13,7 +13,7 @@ import { say, setU, U } from './ui';
 import { acceptReply, commit, enqueue } from './edit';
 import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from './actions';
 import { projectId as projectInstanceId } from './keySuggest';
-import { openRack, selectChannel, setGuidePanes, setGuidePattern, setPatMode, setRackFilter } from './pattern';
+import { openRack, selectChannel, setCurPattern, setGuidePanes, setGuidePattern, setPatMode, setRackFilter } from './pattern';
 import { scaleMask, snapNote } from '../lib/pitch';
 import { laneUnitOf } from '../lib/pattern';
 import { songKey } from './songKey';
@@ -142,7 +142,7 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
       setG({ genre, stage: 'drums', kit: p.kit, melodyCh: p.ch.melody, heard: { drums: false, melody: false }, exported: null,
         pat: { drums: p.drums.id, bass: p.bass?.id ?? null, chords: p.chords.id, melody: p.melody?.id ?? p.chords.id } });
       setPatMode(false);
-      setU('pat', p.drums.id);
+      setCurPattern(p.drums.id, true);
     });
     const first = p.kit.Kick;
     if (first != null) selectChannel(first);
@@ -180,16 +180,16 @@ export function goStage(stage: GuideStage) {
     if (!S.project.loop) void commit([{ op: 'setLoop', loop: { a: 0, b: LOOP_BEATS } }], t('g.loopOn'));
   }
   setG('stage', stage);
-  if (stage === 'drums') { setU('pat', G.pat!.drums); setRackFilter(DRUMS); openRack(); }
+  if (stage === 'drums') { setCurPattern(G.pat!.drums, true); setRackFilter(DRUMS); openRack(); }
   else setRackFilter(null);
   if (stage === 'melody') {
-    setU('pat', G.pat!.melody);
+    setCurPattern(G.pat!.melody, true);
     if (G.melodyCh != null) selectChannel(G.melodyCh);
     // the roll draws while it has a window; the guide docks it into its own frame
     if (!U.rollWin) setU('rollWin', { x: 0, y: 0, w: 960, h: 600, z: U.zTop + 1 });
   }
   // the playlist paints the picked block: start with the drums, not the fresh project's empty pattern
-  if (stage === 'arrange') setU('cur', { kind: 'pat', ref: G.pat!.drums, clipId: null });
+  if (stage === 'arrange') setCurPattern(G.pat!.drums, true);
   if (stage === 'export') setU('exportOpen', true);
 }
 

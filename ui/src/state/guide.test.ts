@@ -44,6 +44,9 @@ it('trap opens an empty two-bar beat with its kit, the 808 row, tempo, key and l
   expect(p.key).toBe(0);
   expect(p.loop).toEqual({ a: 0, b: 16 });
   const drums = p.patterns.find(x => x.id === guide.G.pat!.drums)!;
+  const { U } = await import('./ui');
+  expect(U.pat).toBe(drums.id);
+  expect(U.cur).toMatchObject({ kind: 'pat', ref: drums.id });
   expect(drums.len).toBe(8);
   expect(drums.notes.length).toBe(0);
   expect(guide.G.pat!.bass).toBeNull(); // the 808 is a row of the beat
@@ -196,4 +199,17 @@ it('leaving while the sounds load stops the start', async () => {
   expect(guide.G.open).toBe(false);
   expect(guide.G.stage).toBeNull();
   expect(guide.G.pat).toBeNull();
+});
+
+it('keeps the active editor and the playlist brush on the same pattern between steps', async () => {
+  guide.openGuide();
+  await guide.guideStart('trap');
+  const { U } = await import('./ui');
+  for (const stage of ['melody', 'drums', 'arrange'] as const) {
+    guide.goStage(stage);
+    await flush();
+    const id = stage === 'melody' ? guide.G.pat!.melody : guide.G.pat!.drums;
+    expect(U.pat).toBe(id);
+    expect(U.cur).toMatchObject({ kind: 'pat', ref: id });
+  }
 });
