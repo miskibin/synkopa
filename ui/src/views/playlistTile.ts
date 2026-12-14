@@ -55,12 +55,11 @@ export function planTile(prev: Tile | null, sx: number, sy: number, vw: number, 
     (s >= p + m / 3 || p <= 0) && (s + v <= p + size - m / 3 || p + size >= total - 0.5);
   const okX = okAxis(prev.x, w, sx, vw, mx, gw), okY = okAxis(prev.y, h, sy, vh, my, gh);
   if (okX && okY) return { tile: prev, full: false, dx: 0, dy: 0, strips: [] };
-  // Leave half a margin behind and more room ahead. A sustained scroll shifts
-  // fewer times, while a small reversal still fits inside the guard band.
-  const advance = (start: number, s: number, v: number, m: number, size: number, total: number) =>
-    place(s, s < start + m / 3 ? size - v - m / 2 : m / 2, size, total);
-  const x = okX ? prev.x : advance(prev.x, sx, vw, mx, w, gw);
-  const y = okY ? prev.y : advance(prev.y, sy, vh, my, h, gh);
+  // Keep horizontal strips narrow (they cut through all visible tracks).
+  // Vertically leave more room ahead to avoid shifting at every wheel step.
+  const x = okX ? prev.x : place(sx, mx, w, gw);
+  const behind = sy < prev.y + my / 3 ? h - vh - my / 2 : my / 2;
+  const y = okY ? prev.y : place(sy, behind, h, gh);
   const dx = prev.x - x, dy = prev.y - y;
   if (Math.abs(dx) >= w || Math.abs(dy) >= h) return { ...fresh(), tile: { x, y, w, h } };
   const strips: Rect[] = [];

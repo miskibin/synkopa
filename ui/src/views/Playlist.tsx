@@ -33,7 +33,7 @@ import { openAudioMidi } from '../state/audioMidi';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
 import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
-import { addFrameTask, fitCanvas, fonts, shiftCanvas } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
 import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
@@ -268,13 +268,8 @@ export function Playlist() {
    * repaints a few clips per frame instead of the whole view with every waveform in it.
    */
   let damage: Rect[] = [];
-  /**
-   * Zoom on a view too heavy to repaint within a frame: the tile (drawn at `tileBw` px per beat) is
-   * stretched to the new zoom on the compositor and repainted sharp once the zoom has settled, or
-   * as soon as the stretched tile no longer covers the view or is off by more than 2×. Without it
-   * every wheel step waited for a full paint of all the waveforms in view (a zoom at ~20 fps on a
-   * big song). Where a full paint fits in a frame nothing changes: every step is painted sharp.
-   */
+  // Paint a single zoom step sharply. During a burst, scale the opaque grid and
+  // its overlay together until the gesture settles or the tile stops covering the view.
   let zoomed = false, stretched = false, tileBw = 0, zoomAt = 0;
   /**
    * A zoom waiting for the next frame: zoom and scroll are applied together right before that
@@ -294,10 +289,6 @@ export function Playlist() {
     scrollEl.scrollLeft = v.x; scrollEl.scrollTop = v.y;
     setScroll({ x: scrollEl.scrollLeft, y: scrollEl.scrollTop });
   };
-  /** Frame intervals after the last full paints (ms): their median says whether a full paint fits in a frame. */
-  const paintGaps: number[] = [];
-  let lastDrawAt = 0, paintedFull = false;
-  const heavyPaint = () => paintGaps.length >= 2 && [...paintGaps].sort((a, b) => a - b)[paintGaps.length >> 1] > 24;
   const ZOOM_SETTLE_MS = 90;
   // Local to this Playlist. Clip moves and scrolling reuse the same source and preview data.
   let lookups: ReturnType<typeof gridLookups> | undefined;
@@ -485,8 +476,6 @@ export function Playlist() {
   const draw = (now: number) => {
     applyView();
     if (U.mixView) return; // under the Mix view: nothing to paint (following catches up on the way back)
-    if (paintedFull && lastDrawAt) { paintGaps.push(now - lastDrawAt); if (paintGaps.length > 5) paintGaps.shift(); }
-    lastDrawAt = now; paintedFull = false;
     const recActive = recState.active && tele.frame.playing;
     if (recActive && recState.version !== lastRecV) { dirtyGrid = true; lastRecV = recState.version; }
     else if (!recActive && lastRecV !== -1) { dirtyGrid = true; lastRecV = -1; }
@@ -509,8 +498,9 @@ export function Playlist() {
     follow(beat);
     const sx = scrollEl.scrollLeft, sy = scrollEl.scrollTop, W = cw(), H = ch();
     if (zoomed) {
+      const burst = zoomAt > 0 && now - zoomAt <= ZOOM_SETTLE_MS;
       zoomed = false; zoomAt = now;
-      if (tile && tileBw && !dirtyGrid && heavyPaint()) stretched = true; else dirtyGrid = true;
+      if (tile && tileBw && !dirtyGrid && burst) stretched = true; else dirtyGrid = true;
     }
     if (stretched && tile) {
       const k = U.bw / tileBw, x0 = tile.x * k, x1 = (tile.x + tile.w) * k;
@@ -535,12 +525,16 @@ export function Playlist() {
     if (full || moved || rects!.length) {
       const rec = recActive ? recState : null, v = frameView();
       if (full) fitCanvas(gridCv, t.w, t.h);
-      const g = gridCv.getContext('2d')!;
-      if (full) { paintGrid(g, v, t, { x: 0, y: 0, w: t.w, h: t.h }, dpr, rec); tileBw = U.bw; paintedFull = true; }
+      const g = gridCv.getContext('2d', { alpha: false })!;
+      if (full) { paintGrid(g, v, t, { x: 0, y: 0, w: t.w, h: t.h }, dpr, rec); tileBw = U.bw; }
       else {
         if (moved) {
-          // shift what is already drawn, then draw only the exposed strips
-          shiftCanvas(gridCv, Math.round(plan.dx * dpr), Math.round(plan.dy * dpr));
+          // The grid is opaque and paintGrid replaces the exposed strips. Use source-over:
+          // Chromium can clear the source before a self-blit with the "copy" operator.
+          g.save();
+          g.resetTransform();
+          g.drawImage(gridCv, Math.round(plan.dx * dpr), Math.round(plan.dy * dpr));
+          g.restore();
           for (const r of plan.strips) paintGrid(g, v, t, r, dpr, rec);
         }
         for (const r of rects!) paintGrid(g, v, t, r, dpr, rec);
@@ -577,7 +571,7 @@ export function Playlist() {
         const a = Math.floor(y * dpr), b = Math.ceil(end * dpr);
         g.save();
         g.setTransform(1, 0, 0, 1, 0, a);
-        g.beginPath(); g.rect(0, 0, fadeCv.width, b - a); g.clip();
+        if (a > 0 || b < fadeCv.height) { g.beginPath(); g.rect(0, 0, fadeCv.width, b - a); g.clip(); }
         g.clearRect(0, 0, fadeCv.width, b - a);
         g.scale(dpr, dpr);
         const fv = at(v, t, { x: 0, y: a / dpr, w: t.w, h: (b - a) / dpr });
