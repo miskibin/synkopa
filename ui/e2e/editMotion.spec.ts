@@ -51,3 +51,27 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await expect(arrow).toHaveCSS('transform', 'none');
   });
 }
+
+test('Snap uses vertical choices and keeps triplets in their own keyboard column', async ({ app }) => {
+  const chip = app.locator('.pltools .gridchip .chip');
+  await chip.click();
+  const pop = app.locator('.pltools .gcpop');
+  await pop.getByRole('radio', { name: '1/8', exact: true }).click();
+  await chip.click();
+  await app.keyboard.press('ArrowDown');
+  await expect(pop.getByRole('radio', { name: '1/12', exact: true })).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(chip).toContainText('1/12');
+
+  await app.keyboard.press('F7');
+  await app.locator('.rollwin .gridchip .chip').click();
+  const roll = app.locator('.rollwin .gcpop');
+  await roll.getByRole('radio', { name: '1/16', exact: true }).focus();
+  await app.keyboard.press('ArrowRight');
+  const triplet = roll.getByRole('radio', { name: '1/48', exact: true });
+  await expect(triplet).toBeFocused();
+  await app.keyboard.press('ArrowDown');
+  await expect(triplet).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.rollwin .gridchip .chip')).toContainText('1/48');
+});

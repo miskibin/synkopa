@@ -9,13 +9,14 @@ import { ICONS } from '../ui/icons';
 import { TOOL_HINT, TOOLS } from './Toolbar';
 
 export function PlaylistTools() {
+  const autoUnit = () => snapName(autoSnap(U.bw));
   return (
     <div class="pltools" style={{ 'min-width': U.headW + 'px' }} onPointerDown={e => e.stopPropagation()}>
       <ToolSeg label={t('a.pl.toolsLabel')} size={15} sw={1.9} value={U.tool} onPick={id => setU('tool', id)}
         tools={TOOLS.map(([id, key, title]) => ({ id, icon: ICONS[id], title: t(title) + ' (' + key + ') — ' + t(TOOL_HINT[id]) }))} />
       {/* the chip names the setting only ("Snap auto"); what auto resolves to is in its tooltip and the status line */}
-      <GridChip label="Snap" title={U.snap < 0 ? t('a.tb.snapTipAuto', { unit: snapName(autoSnap(U.bw)) }) : t('a.tb.snapTip')} value={String(U.snap)}
-        modes={[{ label: 'auto', value: '-1', note: t('a.snap.autoNow', { unit: snapName(autoSnap(U.bw)) }) }, { label: t('a.snap.offName'), value: '0' }]}
+      <GridChip label="Snap" title={U.snap < 0 ? t('a.tb.snapTipAuto', { unit: autoUnit() }) : t('a.tb.snapTip')} value={String(U.snap)}
+        modes={[{ label: 'auto', value: '-1', note: autoUnit(), hint: t('a.snap.autoNow', { unit: autoUnit() }) }, { label: t('a.snap.offName'), value: '0' }]}
         sections={[{ options: SNAPS.filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([label, v]): ChipOption => [label.replace(/^Snap: /, ''), String(v)]) }]}
         implied={U.snap < 0 ? String(autoSnap(U.bw)) : undefined} onChange={v => A.setSnap(parseFloat(v))} />
       {/* what dragging a clip edge does (FL's stretch switch, Shift+M) */}
