@@ -61,7 +61,7 @@ import { rollNotes } from './roll/notes';
 import { noteEndNear, onNoteEdge } from './roll/edge';
 import { patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
 import { drawScore, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, soundingEvents } from './scoreView';
-import { scoreDown, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
+import { endScoreGesture, scoreDown, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
 import { KeyBadge } from './KeyBadge';
 import { songKey } from '../state/songKey';
 import { PanelFrame, WinControls } from './PanelFrame';
@@ -483,7 +483,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       setScoreNote(String(err));
     });
   });
-  onCleanup(() => { ++scoreGen; });
+  onCleanup(() => { ++scoreGen; endScoreGesture(); });
   // Undo or external edits may remove notes or change their channel.
   effect(() => {
     patternDataVersion();
@@ -513,11 +513,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const sp = scoreMode() ? scoreData() : null;
-    if (sp) {
-      // the Score view: the same canvas, the engine's notation over the same time axis — drawn
-      // with the layout its own answer named, so a layout switch never meets the old score
-      drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id), preview: scorePrev(), caret: scoreCaret(), ghost: scoreGhost() });
-
+    cv.dataset.scoreState = scoreMode() ? (sp && !scorePending() ? 'ready' : scorePending() ? 'loading' : 'error') : 'roll';
+    if (scoreMode()) {
+      // A pending or failed read must not silently display the editable piano-roll grid.
+      if (sp) drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id), preview: scorePrev(), caret: scoreCaret(), ghost: scoreGhost() });
+      else g.clearRect(0, 0, w, h);
       cv.dataset.recNotes = '0';
       return;
     }
@@ -779,6 +779,9 @@ function Roll(props: { z: number; docked?: boolean }) {
       notePointer = null;
       setPointerNote(null);
       setHoverKey(null);
+      // A release over another app never reaches this window; a blur must also finish an
+      // open score drag (its pointerup may never come, and an open drag blocks the read).
+      endScoreGesture();
     };
     const up = (e: PointerEvent) => {
       if (notePointer == null || e.pointerId === notePointer) end();
