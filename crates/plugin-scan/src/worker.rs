@@ -32,7 +32,8 @@
 //! }, stdout = pipe)
 //!                                               prints one line to stdout:
 //!                                               WAVE-SCAN-RESULT {"status":...}
-//!                                               exit(0)
+//!                                               exit(0), skipping the modules'
+//!                                               unload code (`leave_now`)
 //! read stdout until exit or deadline
 //! kill on deadline
 //! ```
@@ -219,7 +220,39 @@ pub fn run_worker_if_requested(handlers: &[WorkerHandler]) {
     // Not `return`: a worker has done its whole job, and running the DAW's
     // start-up after having loaded a stranger's DLL is exactly what this
     // process exists to avoid.
-    std::process::exit(0);
+    leave_now(0);
+}
+
+/// End the process at once, without running the teardown of the modules it
+/// loaded.
+///
+/// A normal exit runs every loaded library's unload code (`DLL_PROCESS_DETACH`,
+/// static destructors, `atexit`). Some plugins crash there although they scan
+/// fine: Waves' WaveShell VST3 modules die with an access violation and
+/// JS_Inflator with a fail-fast (0xC0000409) *after* the answer is written
+/// (issue #631). The worker has nothing left to clean up -- its answer is on the
+/// pipe and the OS reclaims the rest -- so it skips that code instead of
+/// letting a crash in it turn a good scan into a blocked module. Synkopa never
+/// unloads a module while it runs, so this is not code the app would run
+/// either, except once at quit, after it has saved everything.
+fn leave_now(code: u32) -> ! {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    #[cfg(windows)]
+    // SAFETY: the pseudo-handle of this process is always valid; terminating
+    // ourselves does not return.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), code);
+    }
+    #[cfg(unix)]
+    // SAFETY: `_exit` takes no pointers and does not return.
+    unsafe {
+        libc::_exit(code as i32);
+    }
+    #[allow(unreachable_code)]
+    std::process::exit(code as i32)
 }
 
 /// Run one handler, turning a panic into a message rather than an abort.
@@ -502,8 +535,9 @@ fn interpret_with_stage(output: &str, success: bool, code: Option<i32>, stage: &
         }
         Some(Ok(WorkerReport::Error { message, .. })) if success => WorkerOutcome::Refused(message),
         // An answer *and* a bad exit code: the module was read, then something
-        // took the process down on the way out. Treat it as a crash -- a module
-        // that cannot be unloaded safely is one to stop opening.
+        // took the process down before the worker could leave. The worker skips
+        // module teardown (`leave_now`), so this is a crash of the module's own,
+        // not of its unload code: treat it as one.
         Some(_) => WorkerOutcome::Crashed(with_stage(exit_description(code), stage)),
         None if success => WorkerOutcome::Crashed(with_stage(
             "the scan worker exited without reporting a result; the module most likely took it \

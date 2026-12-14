@@ -8,6 +8,8 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- VST3 plugins built with DPF, such as the NULL JSFX collection, now show their own window and their parameters. They used to load with "No plugin window" and "No parameters".
+- Waves plugins (WaveShell VST3) and JS_Inflator are found by the plugin scan again. They crashed only as the scanner closed, after reading them, and were blocked for it. If they are listed under Scan problems, click Retry beside them once.
 - On Linux with an NVIDIA graphics card, the AppImage is smooth again. Its built-in web engine turned off graphics-card drawing on NVIDIA, so the interface ran slowly and used a full CPU core even when stopped. The .deb was not affected.
 
 ## 0.9.57 — 2026-12-13

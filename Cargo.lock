@@ -6370,10 +6370,12 @@ dependencies = [
 name = "wave-plugin-scan"
 version = "0.4.0"
 dependencies = [
+ "libc",
  "log",
  "parking_lot",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

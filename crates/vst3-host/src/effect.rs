@@ -7,9 +7,9 @@
 //!  factory->setHostContext(host)                   [IPluginFactory3 only]
 //!  factory->createInstance(cid, IComponent)
 //!  component->initialize(host)
-//!  component->getControllerClassId(&ccid)
-//!      ccid == cid or none  -> single component: query IEditController off it
-//!      otherwise            -> createInstance(ccid) + initialize + connect the two IConnectionPoints
+//!  component is an IEditController?  -> single component: use it (the SDK's PlugProvider order)
+//!  otherwise component->getControllerClassId(&ccid)
+//!      -> createInstance(ccid) + initialize + connect the two IConnectionPoints
 //!  controller->setComponentHandler(host)
 //!  state given?   component->setState, controller->setComponentState + setState
 //!  otherwise      component->getState -> controller->setComponentState   (editor shows real values)
@@ -293,34 +293,28 @@ impl Instance {
             }
             instance.component_initialized = true;
 
-            let mut controller_tuid: TUID = [0; 16];
-            let separate = component.getControllerClassId(&mut controller_tuid) == kResultOk
-                && controller_tuid != [0; 16]
-                && ClassId::from_tuid(&controller_tuid) != cid;
-            if separate {
-                instance.single_component = false;
-                let mut raw: *mut std::ffi::c_void = std::ptr::null_mut();
-                let result = factory.createInstance(controller_tuid.as_ptr(), vst3::Steinberg::Vst::IEditController_iid.as_ptr(), &mut raw);
-                if let Some(controller) = ComPtr::<IEditController>::from_raw(raw.cast()).filter(|_| result == kResultOk) {
-                    if controller.initialize(context_ptr) == kResultOk {
-                        instance.controller_initialized = true;
-                        instance.controller = Some(controller);
-                    } else {
+            match attach_controller(&component, factory, context_ptr, cid) {
+                AttachedController::Single(controller) => instance.controller = Some(controller),
+                AttachedController::Separate { controller, initialized } => {
+                    instance.single_component = false;
+                    instance.controller_initialized = initialized;
+                    if !initialized {
                         // Costs the editor and the parameter list, not the audio.
                         log::warn!("VST3 plugin '{name}': its controller refused to initialise");
                     }
+                    if let (true, Some(from_component), Some(from_controller)) =
+                        (initialized, component.cast::<IConnectionPoint>(), controller.cast::<IConnectionPoint>())
+                    {
+                        let _ = from_component.connect(from_controller.as_ptr());
+                        let _ = from_controller.connect(from_component.as_ptr());
+                        instance.component_connection = Some(from_component);
+                        instance.controller_connection = Some(from_controller);
+                    }
+                    if initialized {
+                        instance.controller = Some(controller);
+                    }
                 }
-                if let (Some(from_component), Some(from_controller)) =
-                    (component.cast::<IConnectionPoint>(), instance.controller.as_ref().and_then(ComPtr::cast::<IConnectionPoint>))
-                {
-                    let _ = from_component.connect(from_controller.as_ptr());
-                    let _ = from_controller.connect(from_component.as_ptr());
-                    instance.component_connection = Some(from_component);
-                    instance.controller_connection = Some(from_controller);
-                }
-            } else {
-                // The controller *is* the component (already initialised).
-                instance.controller = component.cast::<IEditController>();
+                AttachedController::None => log::warn!("VST3 plugin '{name}': no edit controller, so no editor or parameter list"),
             }
             if let Some(controller) = instance.controller.as_ref() {
                 let handler = instance.context.handler();
@@ -609,6 +603,52 @@ fn process_mode(offline: bool) -> i32 {
         ProcessModes_::kOffline as i32
     } else {
         ProcessModes_::kRealtime as i32
+    }
+}
+
+/// How a component's edit controller was found.
+enum AttachedController {
+    /// The component is its own controller (already initialised with it).
+    Single(ComPtr<IEditController>),
+    /// A separate controller class; `initialized` is whether it accepted the host.
+    Separate { controller: ComPtr<IEditController>, initialized: bool },
+    /// Neither: no editor and no parameter list, audio still works.
+    None,
+}
+
+/// Find the component's edit controller the way the VST3 SDK's `PlugProvider` does: the
+/// component itself first, then the class `getControllerClassId` names.
+///
+/// The order matters. DPF plugins (the NULL JSFX family, issue #631) implement
+/// `IEditController` on the component, yet report a controller class id their factory
+/// will not create. Asking the factory first left them with no editor and no parameters.
+///
+/// # Safety
+/// `component` is initialised with `context`, which outlives the returned controller.
+unsafe fn attach_controller(
+    component: &ComPtr<IComponent>,
+    factory: &ComPtr<vst3::Steinberg::IPluginFactory>,
+    context: *mut vst3::Steinberg::FUnknown,
+    cid: ClassId,
+) -> AttachedController {
+    if let Some(controller) = component.cast::<IEditController>() {
+        return AttachedController::Single(controller);
+    }
+    let mut controller_tuid: TUID = [0; 16];
+    if component.getControllerClassId(&mut controller_tuid) != kResultOk
+        || controller_tuid == [0; 16]
+        || ClassId::from_tuid(&controller_tuid) == cid
+    {
+        return AttachedController::None;
+    }
+    let mut raw: *mut std::ffi::c_void = std::ptr::null_mut();
+    let result = factory.createInstance(controller_tuid.as_ptr(), vst3::Steinberg::Vst::IEditController_iid.as_ptr(), &mut raw);
+    match ComPtr::<IEditController>::from_raw(raw.cast()) {
+        Some(controller) if result == kResultOk => {
+            let initialized = controller.initialize(context) == kResultOk;
+            AttachedController::Separate { controller, initialized }
+        }
+        _ => AttachedController::None,
     }
 }
 
@@ -1550,6 +1590,10 @@ pub fn instantiate_instrument(
     };
     Ok((Box::new(instrument), Vst3Handle { shared: parts.shared }))
 }
+
+#[cfg(test)]
+#[path = "effect_controller_tests.rs"]
+mod controller_tests;
 
 #[cfg(test)]
 mod tests {

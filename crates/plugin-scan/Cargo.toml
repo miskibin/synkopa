@@ -11,3 +11,15 @@ serde.workspace = true
 serde_json.workspace = true
 log.workspace = true
 parking_lot.workspace = true
+
+# The worker leaves without running loaded modules' teardown (see `worker::leave_now`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# tests/worker_exit.rs is its own scan worker (it re-executes itself), so it needs its own main.
+[[test]]
+name = "worker_exit"
+harness = false
