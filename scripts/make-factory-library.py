@@ -1011,6 +1011,7 @@ def write_ogg(dst, y, mono, tag):
 # Finished edits from the Night Tram session. Keep the committed audio intact on
 # library rebuilds: the piano's filtering and the guitar's cut are part of the song.
 SESSION_FILES = [
+    ("vox-ooh-em.flac", "Ooh Em", "Tonal", 59, "true", 1.9, 1),
     ("loop-guitar-lowkey-b-91-emin.ogg", "Guitar Low Key B 91 Em", "Loops", 60, "false", 232615 / SR, 2),
     ("upright-c4-pp.flac", "Upright C4 pp", "Tonal", 60, "true", 4.2, 2),
     ("upright-c5-mf.flac", "Upright C5 mf", "Tonal", 72, "true", 4.2, 2),
@@ -1042,6 +1043,7 @@ def credits(picks):
             lines.append(f"* `{out}`: `{rel.rsplit('/', 1)[-1]}` by {who} "
                          f"([source](https://github.com/{repo}/blob/{commit}/{urllib.parse.quote(rel)})), [{lic}]({LICENSE_URL[lic]})")
     lines.append('* `loop-guitar-lowkey-b-91-emin.ogg`: "Em 91-bpm Low Key Guitar Groove B.wav" by tmog.762 on [Freesound](https://freesound.org/s/277041/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/)')
+    lines.append('* `vox-ooh-em.flac`: trimmed and filtered "Ooh-aha" by ellenmentor on [Freesound](https://freesound.org/s/419161/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (via [sample.cloud](https://sample.cloud/sounds/ast_01M8Z7Y02RF6T8556K52R7A71S))')
     for piano in ("upright-c4-pp.flac", "upright-c5-mf.flac"):
         lines.append(f"* `{piano}`: edited Upright No. 1 from [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901d) by Versilian Studios (CC0-1.0)")
     return "\n".join(lines)

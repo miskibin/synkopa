@@ -3624,6 +3624,16 @@ pub(super) const FILES: &[FactoryFile] = &[
         bytes: include_bytes!("../library/loop-guitar-jazz-140.ogg"),
     },
     FactoryFile {
+        file: "vox-ooh-em.flac",
+        name: "Ooh Em",
+        group: "Tonal",
+        root: 59,
+        pitched: true,
+        dur: 1.9000,
+        ch: 1,
+        bytes: include_bytes!("../library/vox-ooh-em.flac"),
+    },
+    FactoryFile {
         file: "loop-guitar-lowkey-b-91-emin.ogg",
         name: "Guitar Low Key B 91 Em",
         group: "Loops",
