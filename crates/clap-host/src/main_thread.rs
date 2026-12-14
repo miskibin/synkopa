@@ -12,7 +12,11 @@ use std::sync::OnceLock;
 /// A one-shot job for the UI thread.
 pub type MainThreadJob = Box<dyn FnOnce() + Send + 'static>;
 
-type Executor = Box<dyn Fn(MainThreadJob) + Send + Sync + 'static>;
+struct Executor {
+    /// The thread the executor posts to: the one that installed it.
+    thread: std::thread::ThreadId,
+    post: Box<dyn Fn(MainThreadJob) + Send + Sync + 'static>,
+}
 
 static EXECUTOR: OnceLock<Executor> = OnceLock::new();
 
@@ -24,9 +28,10 @@ thread_local! {
 }
 
 /// Register the application's UI-thread dispatcher (e.g. `app.run_on_main_thread`).
+/// **Call from the UI thread**: work asked for on it runs inline, not through `post`.
 /// Returns `false` if already installed.
 pub fn set_main_thread_executor(post: impl Fn(MainThreadJob) + Send + Sync + 'static) -> bool {
-    EXECUTOR.set(Box::new(post)).is_ok()
+    EXECUTOR.set(Executor { thread: std::thread::current().id(), post: Box::new(post) }).is_ok()
 }
 
 /// Mark the current thread as the audio thread for the duration of `f` (used by
@@ -51,10 +56,7 @@ pub(crate) fn is_main_thread() -> bool {
     if ON_AUDIO.with(|c| c.get()) {
         return false;
     }
-    if EXECUTOR.get().is_none() {
-        return true;
-    }
-    ON_MAIN.with(|c| c.get())
+    ON_MAIN.with(|c| c.get()) || EXECUTOR.get().is_none_or(|e| e.thread == std::thread::current().id())
 }
 
 /// Run `f` on the UI thread and wait for its result. If already on the main
@@ -63,7 +65,10 @@ pub fn on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static)
     if ON_MAIN.with(|c| c.get()) {
         return f();
     }
-    let Some(post) = EXECUTOR.get() else {
+    // On the UI thread outside a posted job (a plugin host process's own main thread), posting
+    // to it and waiting would wait for itself.
+    let post = EXECUTOR.get().filter(|e| e.thread != std::thread::current().id());
+    let Some(Executor { post, .. }) = post else {
         let prev = ON_MAIN.with(|c| c.replace(true));
         struct Guard(bool);
         impl Drop for Guard {
@@ -133,7 +138,7 @@ pub(crate) fn post_main_thread(f: impl FnOnce() + Send + 'static) {
         DEFERRED_POSTS.with(|q| q.borrow_mut().push_back(Box::new(f)));
         return;
     }
-    if let Some(post) = EXECUTOR.get() {
+    if let Some(Executor { post, .. }) = EXECUTOR.get() {
         post(Box::new(move || run_posted_on_main(Box::new(f))));
     } else if !is_audio_thread() {
         run_posted_on_main(Box::new(f));

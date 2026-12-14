@@ -126,6 +126,38 @@ fn an_lv2_effect_sounds_the_same_in_its_own_process() {
     assert_eq!(lh.get_state().unwrap(), host.state().unwrap(), "the same settings, the same state");
 }
 
+/// CLAP asks for its main thread from the main thread of the host process itself; posting that
+/// work to its own queue hung every CLAP plugin on load.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_clap_effect_loads_and_plays_in_its_own_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let (src, out) = (dir.path().join("test_plugin.c"), dir.path().join("test_plugin.clap"));
+    std::fs::write(&src, include_str!("../../crates/clap-host/tests/test_plugin.c")).unwrap();
+    let link_mode = if cfg!(target_os = "macos") { "-dynamiclib" } else { "-shared" };
+    let status = Command::new("cc").args([link_mode, "-fPIC", "-O2", "-o"]).arg(&out).arg(&src).arg("-lm").status().unwrap();
+    assert!(status.success(), "cc failed compiling the test CLAP plugin");
+    let path = out.to_str().unwrap();
+
+    let (mut local, _h) = wave_clap::instantiate(path, "org.synkopa.test.gain", None, 48_000.0, 512).unwrap();
+    let (host, IsolatedAudio::Effect(mut remote)) = Host::open(&spawn(), spec("clap", path, "org.synkopa.test.gain", false, 512)).unwrap()
+    else {
+        panic!("an effect was asked for")
+    };
+    for &n in &SIZES {
+        let x: Vec<f32> = (0..n).map(|i| (i as f32 * 0.031).sin() * 0.5).collect();
+        let (mut l1, mut r1) = (x.clone(), x.clone());
+        let (mut l2, mut r2) = (x.clone(), x.clone());
+        wave_engine::Processor::process(&mut *local, &mut l1, &mut r1, &ctx(0.0));
+        wave_engine::Processor::process(&mut remote, &mut l2, &mut r2, &ctx(0.0));
+        assert_eq!(l1, l2, "at {n} frames");
+        assert_eq!(r1, r2, "at {n} frames");
+    }
+    assert_eq!(host.failure(), None);
+    assert!(host.params().unwrap().as_array().is_some_and(|p| p.len() == 1));
+    assert!(!host.state().unwrap().is_empty());
+}
+
 /// The plugin's own window in its host process, under a real X server (CI: Xvfb): DISTRHO's
 /// Nekobi (`dpf-plugins-vst3`, as `crates/vst3-host/tests/editor_gui.rs`). The window belongs to
 /// the host, its header's gear reaches the parent, the header calls go there, and the window
