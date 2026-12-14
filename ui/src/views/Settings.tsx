@@ -1,3 +1,4 @@
+import { DemoMessage, DownloadSynkopaLink } from '../ui/DownloadSynkopa';
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
@@ -92,7 +93,7 @@ function SettingsDialog() {
               <span>{t(x.label)}</span>
             </button>
           )}</For>
-          <Show when={isWebDemo()}><p class="setwebnote">{t('d.web.title')}. {t('d.web.settingsNote')} <a href="https://miskibin.github.io/synkopa/" target="_blank" rel="noopener">{t('d.web.website')}</a> · {t('d.web.sponsored')} <a href="https://www.simafri.com/en/managed-vps/" target="_blank" rel="noopener">Simafri</a> · <a href="privacy.html" target="_blank" rel="noopener">{t('d.web.privacy')}</a></p></Show>
+          <Show when={isWebDemo()}><p class="setwebnote">{t('d.web.title')}. {t('d.web.settingsNote')} <DownloadSynkopaLink /> · <a href="https://miskibin.github.io/synkopa/" target="_blank" rel="noopener">{t('d.web.website')}</a> · {t('d.web.sponsored')} <a href="https://www.simafri.com/en/managed-vps/" target="_blank" rel="noopener">Simafri</a> · <a href="privacy.html" target="_blank" rel="noopener">{t('d.web.privacy')}</a></p></Show>
         </nav>
         <div class="setmain">
           <header class="setph">
@@ -108,7 +109,7 @@ function SettingsDialog() {
             <Show when={tab() === 'look'}><LookSection /></Show>
             <Show when={tab() === 'updates'}><UpdatesSettings OnOff={OnOff} /></Show>
             <Show when={tab() === 'audio'}>
-        <Show when={st()} fallback={<span class="note">{err() ?? t('d.set.loading')}</span>}>
+        <Show when={st()} fallback={<span class="note"><DemoMessage text={err() ?? t('d.set.loading')} /></span>}>
           {s => (
             <>
             <SettingsHeading icon="device" label={t('d.set.sec.device')} />
@@ -180,7 +181,7 @@ function SettingsDialog() {
                 ? t('d.audio.wasapi.nooutput') : s().error}</span></Show>
               <Show when={s().inputError}>{e => <><span /><span class="note warn">{t('d.audio.inputLost', { err: e() })}</span></>}</Show>
               <Show when={s().note}><span /><span class="note">{s().note}</span></Show>
-              <Show when={audioApplyError() ?? err()}>{error => <><span /><span class="note err">{error()}</span></>}</Show>
+              <Show when={audioApplyError() ?? err()}>{error => <><span /><span class="note err"><DemoMessage text={error()} /></span></>}</Show>
             </div>
             <SettingsHeading icon="rec" label={t('d.set.sec.rec')} />
             <div class="form">
@@ -475,7 +476,7 @@ function MidiSection() {
           </Show>
           <Show when={st()?.lastNote}>{n => <span>{t('d.set.last', { key: keyName(n().key), vel: n().on ? ' v' + n().velocity : '' })}</span>}</Show>
         </span>
-        <Show when={st()?.error || err()}><span /><span class="note err">{st()?.error ?? err()}</span></Show>
+        <Show when={st()?.error || err()}><span /><span class="note err"><DemoMessage text={st()?.error ?? err()} /></span></Show>
       </div>
     </>
   );
@@ -508,7 +509,7 @@ function PluginPickerDialog(props: { insId: number }) {
             onKeyDown={e => { const first = shown().find(p => !p.unsupported); if (e.key === 'Enter' && first) pick(first); }} />
           <button class="smallbtn" style={{ height: '26px' }} onClick={() => scan(true)} title={t('d.set.rescan.tip')}>{t('d.set.rescan')}</button>
         </div>
-        <Show when={err()}><span class="note err">{err()}</span></Show>
+        <Show when={err()}><span class="note err"><DemoMessage text={err()} /></span></Show>
         <For each={Object.values(res()?.unavailable ?? {})}>{s => <span class="note" title={s}>{s}</span>}</For>
         <div class="plist" style={{ height: '300px' }}>
           <Show when={res()} fallback={<span class="note">{t('d.set.scanning')}</span>}>

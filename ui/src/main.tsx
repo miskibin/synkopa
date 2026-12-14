@@ -14,6 +14,7 @@ import './state/patternFollow';
 import { say, setU } from './state/ui';
 import { watchAudio } from './state/audioWatch';
 import { App } from './App';
+import { DemoMessage } from './ui/DownloadSynkopa';
 import { AppBoundary } from './ui/PanelBoundary';
 import { initTheme } from './ui/theme';
 import { initPrefs, prefs } from './state/prefs';
@@ -95,6 +96,7 @@ boot().catch(e => {
   console.error(e);
   const pre = document.createElement('pre');
   pre.style.cssText = 'color:#e8607a;padding:20px;font:12px monospace';
-  pre.textContent = t('startup.failed', { error: String(e?.stack ?? e) });
+  const message = t('startup.failed', { error: String(e?.stack ?? e) });
   document.getElementById('root')!.replaceChildren(pre);
+  render(() => <DemoMessage text={message} />, pre);
 });

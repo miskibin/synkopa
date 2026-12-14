@@ -87,6 +87,21 @@ describe('Convert to MIDI dialog', () => {
     expect(document.querySelector('[data-a2m-error]')!.getAttribute('role')).toBe('alert');
   });
 
+  it('lets Enter follow the desktop download instead of triggering Convert', async () => {
+    vi.spyOn(mock, 'audioToMidi').mockRejectedValue(
+      new Error('audio_to_midi is not available in the browser demo: download Synkopa for it'),
+    );
+    await open();
+    const link = () => document.querySelector<HTMLAnchorElement>('[data-a2m-error] a');
+    await waitFor(() => { expect(link()).not.toBeNull(); });
+    const target = link()!;
+    target.focus();
+    expect(document.activeElement).toBe(target);
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    expect(target.dispatchEvent(enter)).toBe(true);
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
   it('a preview with no notes in range says so and keeps Convert disabled', async () => {
     const spy = vi.spyOn(mock, 'audioToMidi').mockImplementation(async a => ({
       clipId: a.clipId, count: 0, notes: [], start: 0, takeRange: null, low: null, high: null,

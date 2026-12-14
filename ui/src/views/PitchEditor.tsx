@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // Note-based pitch editor of an audio clip. The engine analyses the source (`pitch_analyze`)
 // and renders `clip.tune` offline; here the user sees notes as blobs (thickness = level) at their
 // edited pitch with the original (faint) and edited (bright) pitch curve through them, and edits
@@ -861,7 +862,7 @@ function PitchBody(props: { clipId: number }) {
           onPointerDown={down} onPointerMove={move} onPointerLeave={() => setHover(null)} onWheel={wheel} onContextMenu={e => e.preventDefault()} />
         <div ref={phead} class="pphead" />
         <Show when={!an() && !err()}><div class="pstate"><span class="spin" />{t('d.pitch.analyzing')}</div></Show>
-        <Show when={err()}><div class="pstate err">{t('d.pitch.anfail', { err: err()! })} <button class="smallbtn" onClick={load}>{t('d.pitch.retry')}</button></div></Show>
+        <Show when={err()}><div class="pstate err"><DemoMessage text={t('d.pitch.anfail', { err: err()! })} /> <button class="smallbtn" onClick={load}>{t('d.pitch.retry')}</button></div></Show>
         <Show when={asked()}>{m => (
           <div class="pstate">
             <div class="consent">

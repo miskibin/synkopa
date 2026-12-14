@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { createMemo, For, Show } from 'solid-js';
 import { Portal, type JSX } from '@solidjs/web';
 import type { Clip } from '../api/types';
@@ -209,12 +210,12 @@ function GenerateWindow({ session }: { session: GenerateSession }) {
                 <span>{preparing() ? t('gen.preparing') : t('gen.varRendering', { n: renderNumber() })}</span></div></Show>
             </div></Show>
             <p class="gen-hint gen-fine">{t('gen.varNote')}</p>
-            <Show when={variationSetup.error}><p class="stems-box err" role="alert">{variationSetup.error}</p></Show>
+            <Show when={variationSetup.error}><p class="stems-box err" role="alert"><DemoMessage text={variationSetup.error} /></p></Show>
           </div>
         </>}</Show>
       </Show>
 
-      <Show when={error()}><div class="stems-box err gen-err" role="alert">{error()}</div></Show>
+      <Show when={error()}><div class="stems-box err gen-err" role="alert"><DemoMessage text={error()} /></div></Show>
 
       <div class="gen-foot">
         <Show when={mode() === 'loop' && loopReady()}>

@@ -1,3 +1,4 @@
+import { DemoMessage } from '../../ui/DownloadSynkopa';
 // The Chords effect's window: the chord sounding now and the one coming next, each with how to play it on piano
 // (the engine's voicing: root in the left hand, the chord close together in the right, moving as little as possible
 // from the chord before) and guitar (a found shape, optionally with a capo), a countdown to the change, and a strip of
@@ -98,14 +99,14 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
 
   return (
     <div class="coach" data-chords-coach>
-      <Show when={err()}><div class="note err" role="alert">{err()}</div></Show>
+      <Show when={err()}><div class="note err" role="alert"><DemoMessage text={err()} /></div></Show>
       <Show when={res()} fallback={<Show when={loading()}><div class="coach-msg"><div class="spin" />{t('c.coach.reading')}</div></Show>}>
         <Show when={res()!.needsModel}>
           <div class="chords-box coach-model">
             <span>{t('c.coach.model', { size: size() })}</span>
             <Show when={CHORDS.download != null} fallback={
               <div class="row" style={{ 'justify-content': 'flex-end', gap: '8px' }}>
-                <Show when={CHORDS.error}><span class="chords-err" role="alert">{CHORDS.error}</span></Show>
+                <Show when={CHORDS.error}><span class="chords-err" role="alert"><DemoMessage text={CHORDS.error} /></span></Show>
                 <button class="smallbtn primary" data-chords-download onClick={() => void installChordModel().then(ok => { if (ok) setInstalled(n => n + 1); })}>
                   {CHORDS.error ? t('d.stems.retry') : t('d.chords.download', { size: size() })}
                 </button>

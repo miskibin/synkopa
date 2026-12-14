@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // Help ▸ Get free plugins…: browse the awesome-free-vst catalog, see how each plugin did in
 // Synkopa's plugin check on this OS, install with one click, open the developer's site or
 // source code. The state (catalog, the one running install) lives in state/pluginStore.ts.
@@ -174,12 +175,12 @@ export function PluginStore() {
               </div>
             </div>
             <Show when={STORE.cat && STORE.error} fallback={<Show when={STORE.cat?.offline}><div class="pstore-offline" role="status">{t('d.store.offline')}</div></Show>}>
-              <div class="pstore-offline" role="status">{STORE.error}</div>
+              <div class="pstore-offline" role="status"><DemoMessage text={STORE.error} /></div>
             </Show>
             <Show when={STORE.cat} fallback={
               <div class="pstore-empty" data-store-empty>
                 <Show when={STORE.error} fallback={<span>{t('d.store.loading')}</span>}>
-                  <span class="pstore-err">{STORE.error}</span>
+                  <span class="pstore-err"><DemoMessage text={STORE.error} /></span>
                   <button class="smallbtn" onClick={() => void loadStore(true)}>{t('d.store.retry')}</button>
                 </Show>
               </div>

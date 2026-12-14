@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Import MusicXML": the parts of a score with how full each is, chosen with checkboxes;
 // optionally the score's musical time — its key, its meters and its tempo marks (one opt-in
 // covers all three: the meters arrive as the score's signature points). Imports as one new
@@ -177,7 +178,7 @@ export function MusicXmlImport() {
               </>
             )}
           </Show>
-          <Show when={err()}><div class="note err" style={{ 'margin-top': '8px' }}>{err()}</div></Show>
+          <Show when={err()}><div class="note err" style={{ 'margin-top': '8px' }}><DemoMessage text={err()} /></div></Show>
           <div class="dlgfoot">
             <button class="smallbtn" disabled={busy()} onClick={close}>{t('d.xml.cancel')}</button>
             {/* once the import has gone through, Import gives way to the state-refresh retry:

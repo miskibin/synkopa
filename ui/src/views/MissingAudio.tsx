@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Missing audio": the sources of the open project whose files were moved, renamed or deleted
 // (they play silence). Search a folder (relinks every unambiguous match at once), locate one
 // file, or pick among several found. Every relink is an undo step of the engine.
@@ -104,7 +105,7 @@ export function MissingAudio() {
               <Show when={status()}>
                 {st => (
                   <span class={['note missstatus', { warn: st().kind === 'warn', err: st().kind === 'err' }]} role="status" title={st().text}>
-                    <Show when={st().kind === 'busy'}><span class="spin" /></Show>{st().text}
+                    <Show when={st().kind === 'busy'}><span class="spin" /></Show><DemoMessage text={st().text} />
                   </span>
                 )}
               </Show>

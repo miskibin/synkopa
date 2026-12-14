@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Synkopa did not exit cleanly": offered once at start.
 // - A project that closed Synkopa while it was opening is not reopened at start: it is offered
 //   back here, without its plugins (each slot then offers Load anyway), with its plugins, or later.
@@ -107,7 +108,7 @@ export function PluginCrash() {
               </For>
             </ul>
           </Show>
-          <Show when={err()}><p class="note warn" role="alert">{err()}</p></Show>
+          <Show when={err()}><p class="note warn" role="alert"><DemoMessage text={err()} /></p></Show>
           <div class="dlgfoot">
             <Show when={opening() != null} fallback={
               <button class="smallbtn primary" data-autofocus onClick={done}>{t('d.pcrash.dismiss')}</button>

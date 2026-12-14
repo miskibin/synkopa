@@ -1,3 +1,4 @@
+import { DemoMessage } from './DownloadSynkopa';
 // Error boundaries for the app's surfaces (Solid 2's `<Errored>`).
 //
 // In Solid 2 an error thrown while rendering — in a JSX binding, a component body or a memo —
@@ -77,7 +78,7 @@ function Failure(props: { name: string; err: () => unknown; reset: () => void; c
     <div class="panelerr" role="alert">
       <b>{t('d.ui.panelFailed', { name: props.name })}</b>
       <span>{t(props.dialog ? 'd.ui.dialogFailed.body' : 'd.ui.panelFailed.body')}</span>
-      <code class="mono" title={message(props.err())}>{message(props.err())}</code>
+      <code class="mono" title={message(props.err())}><DemoMessage text={message(props.err())} /></code>
       <div class="acts">
         <button class="smallbtn primary" onClick={() => props.reset()}>{t('d.ui.panelFailed.retry')}</button>
         <Show when={props.close}>{close => <button class="smallbtn" onClick={() => close()()}>{t('d.ui.panelFailed.close')}</button>}</Show>
@@ -189,7 +190,7 @@ export function PopupBoundary(props: { name: string; x: number; y: number; close
           onPointerDown={e => e.stopPropagation()}>
           <div class="panelerr small" role="alert">
             <b>{t('d.ui.partFailed', { name: props.name })}</b>
-            <code class="mono" title={message(err())}>{message(err())}</code>
+            <code class="mono" title={message(err())}><DemoMessage text={message(err())} /></code>
             <div class="acts">
               <button class="smallbtn primary" onClick={reset}>{t('d.ui.panelFailed.retry')}</button>
               <button class="smallbtn" onClick={() => props.close()}>{t('d.ui.panelFailed.close')}</button>
@@ -231,7 +232,7 @@ export function AppBoundary(props: { children: JSX.Element }) {
         <div class="panelerr apperr" role="alert">
           <b>{t('d.ui.appFailed')}</b>
           <span>{t('d.ui.appFailed.body')}</span>
-          <code class="mono" title={message(err())}>{message(err())}</code>
+          <code class="mono" title={message(err())}><DemoMessage text={message(err())} /></code>
           <div class="acts">
             <button class="smallbtn primary" onClick={reset}>{t('d.ui.panelFailed.retry')}</button>
             <button class="smallbtn" onClick={() => location.reload()}>{t('d.ui.appFailed.reload')}</button>

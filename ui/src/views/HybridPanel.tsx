@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // The Hybrid's page in the channel window, on the Prism faceplate: a synth and a sample layer
 // (an instrument's recordings, a built-in texture or the user's own sample, played straight or as
 // grains). Two views, one click apart. Play: the preset browser, the four named macros and an XY
@@ -325,7 +326,7 @@ function SourcePicker(props: { ctx: Ctx; hc: HybridCatalog; play?: boolean }) {
         <div class="hyb-src-body" ref={el => { body = el; }}>
           <Show when={tab() === 'inst'}>
             <div class="hyb-chips" role="listbox" aria-label={t('b.hx.src.inst')}>
-              <For each={all().length ? all() : []} fallback={<span class="hyb-hint">{err() ?? t('b.hy.loading')}</span>}>{i => (
+              <For each={all().length ? all() : []} fallback={<span class="hyb-hint"><DemoMessage text={err() ?? t('b.hy.loading')} /></span>}>{i => (
                 <button role="option" aria-selected={kind() === 'inst' && h().instrument === i.id ? 'true' : 'false'} class={['hyb-chip', { on: kind() === 'inst' && h().instrument === i.id }]}
                   data-inst={i.id} title={i.installed ? i.description : t('b.hx.inst.notHere', { mb: Math.max(1, Math.round(i.bytes / 1e6)) })}
                   onClick={() => hybridInstrument(ch(), i.id)}>
@@ -387,12 +388,12 @@ function SourcePicker(props: { ctx: Ctx; hc: HybridCatalog; play?: boolean }) {
           </Show>
           <Show when={busy() == null && i().installed && i().state === 'loading'}><span>{t('b.hy.loading')}</span></Show>
           <Show when={busy() == null && i().state === 'error'}>
-            <span class="hyb-warn">{i().error ?? t('b.hy.failed')}</span>
+            <span class="hyb-warn"><DemoMessage text={i().error ?? t('b.hy.failed')} /></span>
             <button class="smallbtn" onClick={retry}>{t('b.kp.retry')}</button>
           </Show>
         </div>
       )}</Show>
-      <Show when={dlErr()}>{m => <div class="hyb-src-state"><span class="hyb-warn">{m()}</span></div>}</Show>
+      <Show when={dlErr()}>{m => <div class="hyb-src-state"><span class="hyb-warn"><DemoMessage text={m()} /></span></div>}</Show>
     </section>
   );
 }

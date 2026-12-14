@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { settleSelection } from '../ui/editMotion';
 // Export: what to render (pattern, song or the ruler selection, drawn as a small overview with the
 // tail), as one mix or stems, how the tail ends, and one quality slider from MP3 128 kbps to WAV
@@ -390,7 +391,7 @@ function ExportDialog() {
               </div>
             </Show>
             <Show when={!songEmpty() && stems() && nFiles() === 0}><div class="note err">{t('a.ex.stemsNone')}</div></Show>
-            <Show when={err()}><div class="note err">{err()}</div></Show>
+            <Show when={err()}><div class="note err"><DemoMessage text={err()} /></div></Show>
           </div>
           <div class="dlgfoot exfoot">
             <span class="exfile mono" title={stems() ? stemNames().join(', ') : songName()}>{stems() ? t('a.ex.sumFiles', { n: nFiles() }) : songName()}</span>

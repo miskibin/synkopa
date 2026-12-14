@@ -137,6 +137,21 @@ describe('Hybrid window', () => {
     expect(back.macro2 ?? 0).toBe(before.hybrid.params.macro2 ?? 0);
   });
 
+  it('links to the desktop download when the demo cannot list sampled instruments', async () => {
+    const keysStatus = vi.spyOn(mock, 'keysStatus').mockRejectedValue(
+      new Error('keys_status is not available in the browser demo: download Synkopa for it'),
+    );
+    try {
+      await open();
+      fireEvent.click($('.hyb-toggle'));
+      fireEvent.click($('[data-src-tab="inst"]'));
+      settle();
+      const link = $<HTMLAnchorElement>('.hyb-hint a');
+      expect(link.textContent).toBe('download Synkopa');
+      expect(link.href).toBe('https://github.com/miskibin/synkopa/releases/latest');
+    } finally { keysStatus.mockRestore(); }
+  });
+
   it('the source picker plays an instrument, a texture, or a sample of the project', async () => {
     await open();
     expect($('.hyb-toggle').getAttribute('aria-expanded')).toBe('false');
