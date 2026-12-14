@@ -11,6 +11,7 @@ import {Annotated} from './Annotated'
 import {AISection} from './AISection'
 import {repo, docs, download, overview, workflow, plugins, inventory} from './content'
 
+const browserDemo = 'https://synkopa.vps3.simafri.cloud'
 const url = p => import.meta.env.BASE_URL + p
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const smooth = () => (reducedMotion() ? 'auto' : 'smooth')
@@ -183,6 +184,10 @@ function Header({mode, onMode}) {
   )
 }
 
+function BrowserPreview() {
+  return <div className="browser-preview"><Guide href={browserDemo}>Try in browser (Early Preview)</Guide><p>Not all features work yet. Download the desktop app for the full experience.</p></div>
+}
+
 function Hero({onAI}) {
   return (
     <section className="hero page" id="top">
@@ -191,6 +196,7 @@ function Hero({onAI}) {
         <h1>Make a whole song in one free DAW<span>.</span></h1>
         <p className="lead">Program beats, record takes, arrange, mix and master in a workflow that will feel familiar if you know FL Studio. No account, no paid tiers.</p>
         <div className="actions"><Download /><Guide href={repo}>Source on GitHub</Guide></div>
+        <BrowserPreview />
         <button type="button" className="ai-teaser" onClick={onAI}>
           <span className="ai-teaser-label">AI mode</span>
           <span>Stems, audio to MIDI, pitch editing, mix and master assistants</span>
@@ -436,7 +442,7 @@ function App() {
         {mode === 'traditional' ? <Traditional onAI={target => switchMode('ai', target)} /> : <AISection AB={AB} />}
         <section className="final page">
           <h2>Start your next track tonight<span>.</span></h2>
-          <div id="download"><Download /><p>Windows · macOS · Linux · AGPL-3.0</p></div>
+          <div id="download"><Download /><p>Windows · macOS · Linux · AGPL-3.0</p><BrowserPreview /></div>
         </section>
       </main>
       <footer className="page">
