@@ -727,7 +727,8 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
     // A strum (or a recorded performance) spreads one chord across a few units — the
     // Strum verb by half a 16th per pitch — and the score would show each member as its
     // own stub-riddled line. Notes that sound together (their spans overlap), start
-    // within a 16th of the previous member, stay within a beat's third of the first, and
+    // within a 16th of the previous member, stay within three quarters of a beat of the
+    // first (36 units, the spread cap), and
     // hold roughly the same length (no long pad swallowing a late melody note) read as
     // one chord: the earliest onset and the longest sustain carry them all. Three things
     // stay out by hand: notes that do not overlap (a deliberate arpeggio, a melody keep

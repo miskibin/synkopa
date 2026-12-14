@@ -102,14 +102,21 @@ fn exact_lengths_are_never_snapped() {
     for e in heads(&score) {
         assert_eq!((e.note_type.as_str(), e.dots), ("16th", 1), "an exact dotted length stays dotted");
     }
-    // a chord voiced as a quarter against a dotted quarter at one onset: the strum ratio
-    // passes at exactly 2:3, but two exact written durations are written rhythm — each
-    // keeps its own length (and its own MusicXML duration)
+    // a chord voiced as a quarter against a dotted quarter: the strum ratio passes at
+    // exactly 2:3, but two exact written durations are written rhythm — each keeps its
+    // own length (and its own MusicXML duration), on a half-step offset ...
     let mixed = [n(60, 0.0, 4.0), n(64, 0.5, 6.0)];
     let score = notate_split(&mixed, 4.0, 16.0, Some(0), 1, 60);
     for (midi, units) in [(60u8, 48u32), (64, 72)] {
         let total: u32 = heads(&score).iter().filter(|e| e.midi == Some(midi)).map(|e| e.units).sum();
         assert_eq!(total, units, "midi {midi} keeps its exact written duration");
+    }
+    // ... and at a truly shared onset
+    let shared = [n(60, 0.0, 4.0), n(64, 0.0, 6.0)];
+    let score = notate_split(&shared, 4.0, 16.0, Some(0), 1, 60);
+    for (midi, units) in [(60u8, 48u32), (64, 72)] {
+        let total: u32 = heads(&score).iter().filter(|e| e.midi == Some(midi)).map(|e| e.units).sum();
+        assert_eq!(total, units, "shared onset: midi {midi} keeps its exact written duration");
     }
 }
 
