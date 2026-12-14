@@ -52,6 +52,8 @@ import { NewProjectDialog } from './views/NewProjectDialog';
 import { GuidePicker, GuideShell } from './views/Guide';
 import { WebDemoNotice } from './views/WebDemoNotice';
 import { G, guiding } from './state/guide';
+import { isMobile } from './state/mobile';
+import { MobileShell } from './views/MobileShell';
 import { StemsDialog } from './views/StemsDialog';
 import { PluginStore } from './views/PluginStore';
 import { CleanupDialog } from './views/CleanupDialog';
@@ -457,10 +459,11 @@ export function App() {
   return (
     <>
     <div class="app" inert={U.openingProject} onContextMenu={e => e.preventDefault()}>
-      <Show when={G.open}>
+      <Show when={G.open && !isMobile()}>
         <Show when={G.stage} fallback={<GuidePicker />}><GuideShell /></Show>
       </Show>
-      <Show when={!guiding()}>
+      <Show when={isMobile()}><MobileShell /></Show>
+      <Show when={!guiding() && !isMobile()}>
       <Toolbar />
       <div class="stage">
         <Workspace />
@@ -473,6 +476,7 @@ export function App() {
           too; its Channel Rack and Piano roll are its own, docked into its frame */}
       {/* the editors float outside the window layer (own z order, see outerZ); F5 tucks them away too */}
       {/* each window steps behind the workspace on its own (`tucked`): it stays mounted, only not drawn */}
+      <Show when={!isMobile()}>
       <div class="outerwins">
         <div class={['tuck', { hidden: tucked(U.editor?.z) }]}><SampleEditor /></div>
         <div class={['tuck', { hidden: tucked(win()?.z) }]}><ChannelWindow /></div>
@@ -499,6 +503,7 @@ export function App() {
           </div>
         </Show>
       </div>
+      </Show>
       <Show when={!guiding()}><DockGuides /></Show>
       <DetachedPanes />
       <NotebookHost />

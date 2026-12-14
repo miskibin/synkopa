@@ -3888,3 +3888,22 @@ button.chip { color: var(--fg); }
   .win > .winhd { transition: box-shadow 90ms ease-out; }
 }
 @keyframes fx-picked { from { opacity: .6; scale: .85; } }
+
+/* the browser demo's phone view (views/MobileShell.tsx): a transport bar over the docked Channel Rack, sideways */
+html[data-mobile], html[data-mobile] body { overscroll-behavior: none; }
+.mobshell { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--bg1); touch-action: manipulation; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
+.mobbar { flex: none; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg5); border-bottom: 1px solid var(--sep); }
+.mobbtn { min-width: 44px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--line); color: var(--fg); font: 600 18px var(--sans); cursor: pointer; }
+.mobbtn.play { background: var(--green); color: var(--on-warm); }
+.mobbpm { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.mobbpm .bpm { flex: none; min-width: 5ch; text-align: center; font: 600 16px var(--mono); color: var(--blue); }
+.mobbpm .bpm small { margin-left: 4px; font: 500 10px var(--mono); color: var(--fg5); letter-spacing: .05em; }
+.mobbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mobempty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--fg4); }
+.mobempty p { margin: 0; }
+.mobempty .smallbtn { height: 36px; padding: 0 16px; font-size: 14px; }
+.mobturn { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; padding: 24px; text-align: center; background: var(--bg1); color: var(--fg-hi); font: 600 17px var(--sans); }
+@media (orientation: portrait) { .mobturn { display: flex; } }
+/* no window to close or dock, no mouse to right-click with, no keyboard to list shortcuts of */
+.mobshell .dockbtn, .mobshell .closebtn, .mobshell .pstatus .hintshort, .mobshell .pstatus .hintlink { display: none; }
+.mobshell .winhd { cursor: default; }

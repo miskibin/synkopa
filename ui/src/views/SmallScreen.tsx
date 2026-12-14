@@ -4,6 +4,7 @@
 import { Show, createSignal, onCleanup } from 'solid-js';
 import { render } from '@solidjs/web';
 import { t } from '../lib/i18n';
+import { enterMobile, mobileLink } from '../state/mobile';
 
 /** The desktop window's own minimum (app/tauri.conf.json is 960 × 600), less some height for
  *  the browser's bars on a small laptop. */
@@ -13,7 +14,7 @@ export const tooSmall = (w: number, h: number) => w < MIN_W || h < MIN_H;
 
 const SITE = 'https://miskibin.github.io/synkopa/';
 
-export function SmallScreen(props: { onOpen: (anyway: boolean) => void }) {
+export function SmallScreen(props: { onOpen: (anyway: boolean, mobile?: boolean) => void }) {
   const [sent, setSent] = createSignal<'copied' | 'failed' | null>(null);
   const roomy = () => { if (!tooSmall(innerWidth, innerHeight)) props.onOpen(false); };
   addEventListener('resize', roomy);
@@ -34,8 +35,9 @@ export function SmallScreen(props: { onOpen: (anyway: boolean) => void }) {
       <p>{t('d.web.small.body', { w: MIN_W })}</p>
       <p>{t('d.web.title')} · {t('d.web.sponsored')} <a href="https://www.simafri.com/en/managed-vps/" target="_blank" rel="noopener">Simafri</a></p>
       <div class="smallscreenbtns">
-        <button class="smallbtn primary" onClick={() => void send()}>{t('d.web.small.send')}</button>
+        <button class="smallbtn" onClick={() => void send()}>{t('d.web.small.send')}</button>
         <a class="smallbtn" href={SITE}>{t('d.web.small.site')}</a>
+        <button class="smallbtn primary" data-testid="show-mobile" onClick={() => { enterMobile(); props.onOpen(true, true); }}>{t('d.web.mobile.show')}</button>
         <button class="smallbtn" onClick={() => props.onOpen(true)}>{t('d.web.small.anyway')}</button>
       </div>
       <Show when={sent() === 'copied'}><p class="smallscreennote" role="status">{t('d.web.small.copied')}</p></Show>
@@ -46,18 +48,18 @@ export function SmallScreen(props: { onOpen: (anyway: boolean) => void }) {
 
 /** Resolves at once on a big enough screen; otherwise once the visitor opens the demo anyway
  *  or makes the window big enough. */
-export function waitForRoom(root: HTMLElement, opened?: (anyway: boolean) => void): Promise<void> {
-  if (!tooSmall(innerWidth, innerHeight)) return Promise.resolve();
+export function waitForRoom(root: HTMLElement, opened?: (anyway: boolean, mobile?: boolean) => void): Promise<void> {
+  if (!tooSmall(innerWidth, innerHeight) || mobileLink()) return Promise.resolve();
   return new Promise(res => {
     const loading = [...root.childNodes];
     let dispose = () => {};
     let done = false;
-    const open = (anyway: boolean) => {
+    const open = (anyway: boolean, mobile?: boolean) => {
       if (done) return;
       done = true;
       dispose();
       root.replaceChildren(...loading); // the loading bar again while the engine connects
-      opened?.(anyway);
+      if (mobile) opened?.(anyway, true); else opened?.(anyway);
       res();
     };
     root.replaceChildren();

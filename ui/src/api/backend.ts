@@ -1,5 +1,6 @@
 // Typed wrappers over the Tauri commands/events in docs/architecture.md.
 // When `window.__TAURI_INTERNALS__` is absent (plain browser) the in-browser mock is used.
+import { mobileLink } from '../state/mobile';
 import type { AskService } from '../lib/askLink';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -721,11 +722,11 @@ export function getBackend(): Promise<Backend> {
       // Here, not in main.tsx, so nothing that awaits the backend at startup (a saved UI scale)
       // connects before the visitor chose to open it
       const { waitForRoom, tooSmall } = await import('../views/SmallScreen');
-      if (tooSmall(innerWidth, innerHeight)) {
+      if (tooSmall(innerWidth, innerHeight) && !mobileLink()) {
         const analytics = await import('./analytics');
         analytics.startAnalytics();
         analytics.trackFeature('small_screen');
-        await waitForRoom(document.getElementById('root')!, anyway => analytics.trackFeature(anyway ? 'small_screen_open_anyway' : 'small_screen_widened'));
+        await waitForRoom(document.getElementById('root')!, (anyway, mobile) => analytics.trackFeature(mobile ? 'small_screen_mobile' : anyway ? 'small_screen_open_anyway' : 'small_screen_widened'));
       }
       instance = await web.webBackend(web.engineUrl()!);
       webDemo = true;

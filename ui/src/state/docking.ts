@@ -18,6 +18,7 @@ import { addDetached, bindPanes, removeDetached } from './detach';
 import { rackDockFitWidth } from '../lib/rack';
 import { prefs, setPref } from './prefs';
 import { stepsOf } from '../lib/pattern';
+import { isMobile } from './mobile';
 
 const NAME: Record<PaneId, TranslationKey> = { rack: 'a.mn.rack', roll: 'a.mn.roll', mix: 'a.mn.mixer' };
 const WHERE: Record<Edge, TranslationKey> = { left: 'b.dk.atLeft', right: 'b.dk.atRight', bottom: 'b.dk.atBottom' };
@@ -162,7 +163,7 @@ function floatGeo(id: PaneId) {
  */
 export function paneHeadDown(e: PointerEvent, id: PaneId) {
   // a detached window moves with the system's title bar (to another monitor too)
-  if (detached(id)) return;
+  if (detached(id) || isMobile()) return; // the phone view has no dock to drag a panel to
   if (e.button !== 0 || (e.target as HTMLElement).closest('button,select,input,.miniknob,.numf,.seg')) return;
   e.preventDefault();
   const sx = e.clientX, sy = e.clientY, head = (e.currentTarget as HTMLElement).getBoundingClientRect();

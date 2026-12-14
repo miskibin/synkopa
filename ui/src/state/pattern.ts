@@ -28,6 +28,7 @@ import { allocId, anyTrackSolo, plain, plainNotes, rawOf, S } from './store';
 import { curBeat, tele } from './telemetry';
 import { loopSpan, type BeatRange } from '../lib/patLoop';
 import { detached, docked, say, setU, shiftTakesOpen, tucked, U } from './ui';
+import { isMobile } from './mobile';
 import { focusDetached } from './detach';
 import { query } from '../ui/surfaces';
 import { warnIfNoAudio } from './audioWatch';
@@ -52,7 +53,8 @@ export const RACK_FRAME_X = RACK_PAD_X + RACK_SEL_W + 2;
  */
 export const RACK_SPACINGS = { normal: { cw: 20, pad: 2 }, roomy: { cw: 24, pad: 4 }, wide: { cw: 28, pad: 6 } } as const;
 export type RackSpacing = keyof typeof RACK_SPACINGS;
-const spacing = () => RACK_SPACINGS[prefs().rackSpacing] ?? RACK_SPACINGS.normal;
+// the phone view takes the widest cells: a fingertip, not a pointer (state/mobile.ts)
+const spacing = () => (isMobile() ? RACK_SPACINGS.wide : RACK_SPACINGS[prefs().rackSpacing] ?? RACK_SPACINGS.normal);
 /** Step cell width in the Channel Rack (px). */
 export const stepW = () => spacing().cw;
 /** Inset of a step button inside its cell (px): half the gap between two buttons. */

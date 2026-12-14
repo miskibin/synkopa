@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { tooSmall, waitForRoom } from './SmallScreen';
+import { isMobile } from '../state/mobile';
 
 const size = (w: number, h: number) => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
@@ -33,6 +34,21 @@ describe('the demo on a small screen', () => {
     [...root.querySelectorAll('button')].at(-1)!.click();
     await done;
     expect(opened).toHaveBeenCalledWith(true);
+    expect(isMobile()).toBe(false); // "open anyway" is still the desktop window, squashed
+    expect(root.innerHTML).toBe('<i>loading</i>');
+  });
+
+  it('opens the phone view from its own button, with the loading bar back', async () => {
+    size(844, 390);
+    const root = document.createElement('div');
+    root.innerHTML = '<i>loading</i>';
+    const opened = vi.fn();
+    const done = waitForRoom(root, opened);
+    (root.querySelector('[data-testid="show-mobile"]') as HTMLButtonElement).click();
+    await done;
+    expect(opened).toHaveBeenCalledWith(true, true);
+    expect(isMobile()).toBe(true);
+    expect(document.documentElement.dataset.mobile).toBeDefined();
     expect(root.innerHTML).toBe('<i>loading</i>');
   });
 
