@@ -132,6 +132,47 @@ describe('the Harmonize dialog', () => {
     expect(grown.notes.filter(n => n.ch === chId).length).toBeGreaterThan(0);
   });
 
+  it('a reloaded project reapplies onto its harmony channel through the dialog, stacking nothing', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await syncEngine(mock, store, edit);
+    await waitRows();
+    const apply = [...document.querySelectorAll('button')].find(b => b.textContent === t('b.pr.harm.apply'))!;
+    apply.click();
+    await syncEngine(mock, store, edit);
+    cleanup();
+
+    // SAVE: the project as the file stores it. RELOAD: the mock holds the loaded project and
+    // the store receives it the way an open arrives (the state event through replaceState) —
+    // the dialog's channel selection must read the association from that loaded project.
+    const saved = JSON.parse(JSON.stringify(store.S.project));
+    const raw = mock as unknown as { p: unknown; undoStack: unknown[]; redoStack: unknown[] };
+    raw.p = saved;
+    raw.undoStack = [];
+    raw.redoStack = [];
+    store.replaceState(await mock.getState());
+    const harmony = (store.S.project.channels ?? []).find(c => c.harmonyOf === ptId)!;
+    expect(harmony).toBeTruthy();
+    const chansBefore = (store.S.project.channels ?? []).length;
+
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await syncEngine(mock, store, edit);
+    await waitRows();
+    const apply2 = [...document.querySelectorAll('button')].find(b => b.textContent === t('b.pr.harm.apply'))!;
+    apply2.click();
+    await syncEngine(mock, store, edit);
+    // the dialog selected the reloaded channel itself: no second Harmony channel exists
+    expect((store.S.project.channels ?? []).length).toBe(chansBefore);
+    const again = (store.S.project.channels ?? []).filter(c => c.harmonyOf === ptId);
+    expect(again).toHaveLength(1);
+    expect(again[0].id).toBe(harmony.id);
+    const grown = store.S.project.patterns.find(x => x.id === ptId)!;
+    const onHarmony = grown.notes.filter(n => n.ch === harmony.id);
+    expect(onHarmony.length).toBeGreaterThan(0);
+    expect(grown.notes.filter(n => n.ch === chId).length).toBe(8);
+  });
+
   it('issues unique preview tokens across dialog mounts and stops with them', async () => {
     const { ptId, chId } = melodyPattern();
     await syncEngine(mock, store, edit);

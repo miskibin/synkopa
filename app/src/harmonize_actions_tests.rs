@@ -66,9 +66,15 @@ fn a_melody_without_notes_refuses_truthfully_through_the_envelope() {
     assert!(e.contains("melody notes"), "got {e}");
 }
 
-/// The apply the dialog performs: a keys channel marked `harmonyOf` with the melody pattern,
-/// and the pattern carrying the melody plus the plan's chords on that channel.
-fn apply_like_the_dialog(doc: &dyn wave_cli::Doc, pat: u64, melody_ch: u64, harm_ch: u64) -> Value {
+/// The channel id the dialog would allocate for a pattern's first harmonization.
+const HARM_CH: u64 = 5004;
+
+/// The apply the dialog performs. Like the dialog's own channel selection, the destination is
+/// looked up from the project — the channel marked `harmonyOf` with the melody pattern — and
+/// only a fresh apply creates one (the id the dialog would allocate). Returns the channel used.
+fn apply_like_the_dialog(doc: &dyn wave_cli::Doc, pat: u64, melody_ch: u64) -> u64 {
+    let channels = doc.call("channels", &json!({}), None).unwrap().as_array().unwrap().clone();
+    let harm_ch = channels.iter().find(|c| c["harmonyOf"].as_u64() == Some(pat)).and_then(|c| c["id"].as_u64()).unwrap_or(HARM_CH);
     let plan = doc
         .call(
             "harmonize_plan",
@@ -93,16 +99,17 @@ fn apply_like_the_dialog(doc: &dyn wave_cli::Doc, pat: u64, melody_ch: u64, harm
     .clone();
     let mut all_notes = melody;
     all_notes.extend(chords);
-    doc.call(
-        "apply",
-        &json!({ "ops": [
-            { "op": "putChannel", "channel": { "id": harm_ch, "name": "Chords", "color": "#e0a44a", "kind": "keys", "keys": { "instrument": "grand-piano" }, "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": 0, "root": 60, "harmonyOf": pat } },
-            { "op": "putPattern", "pattern": { "id": pat, "name": "Melody", "color": "#4f8ef7", "len": 16.0, "bar": 4.0, "notes": all_notes } },
-        ] }),
-        None,
-    )
-    .unwrap();
-    plan
+    let fresh = channels.iter().all(|c| c["harmonyOf"].as_u64() != Some(pat));
+    let mut ops = vec![json!({
+        "op": "putPattern", "pattern": { "id": pat, "name": "Melody", "color": "#4f8ef7", "len": 16.0, "bar": 4.0, "notes": all_notes }
+    })];
+    if fresh {
+        ops.insert(0, json!({
+            "op": "putChannel", "channel": { "id": harm_ch, "name": "Chords", "color": "#e0a44a", "kind": "keys", "keys": { "instrument": "grand-piano" }, "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": 0, "root": 60, "harmonyOf": pat }
+        }));
+    }
+    doc.call("apply", &json!({ "ops": ops }), None).unwrap();
+    harm_ch
 }
 
 /// The association and the reuse are facts of the project: they survive first save, reload and
@@ -111,7 +118,6 @@ fn apply_like_the_dialog(doc: &dyn wave_cli::Doc, pat: u64, melody_ch: u64, harm
 fn the_harmony_channel_survives_save_reload_save_as_and_is_reused() {
     let files = Files;
     let (doc, pat, melody_ch) = seed();
-    let harm_ch = 5004u64;
     let dir = std::env::temp_dir().join(format!("harmonize-save-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let saved = dir.join("first.synkopa");
@@ -124,13 +130,17 @@ fn the_harmony_channel_survives_save_reload_save_as_and_is_reused() {
     let harmony_channel =
         |d: &dyn wave_cli::Doc| -> Option<Value> { channels(d).iter().find(|c| c["harmonyOf"].as_u64() == Some(pat)).cloned() };
     let reapply = |d: &dyn wave_cli::Doc| {
-        apply_like_the_dialog(d, pat, melody_ch, harm_ch);
-        assert_eq!(harmony_channel(d).unwrap()["id"].as_u64(), Some(harm_ch), "the same channel is reused");
+        let before = channels(d).len();
+        let harm_ch = apply_like_the_dialog(d, pat, melody_ch);
+        assert_eq!(channels(d).len(), before, "no second Harmony channel is created");
+        assert_eq!(channels(d).iter().filter(|c| c["harmonyOf"].as_u64() == Some(pat)).count(), 1, "exactly one harmony channel");
+        assert_eq!(harmony_channel(d).unwrap()["id"].as_u64(), Some(harm_ch), "the looked-up channel is the one reused");
         assert!(chord_count(d, harm_ch) > 0, "the chords are on it");
         assert_eq!(chord_count(d, melody_ch), 4, "the melody is untouched");
     };
 
-    apply_like_the_dialog(&*doc, pat, melody_ch, harm_ch);
+    let harm_ch = apply_like_the_dialog(&*doc, pat, melody_ch);
+    assert_eq!(harm_ch, HARM_CH);
     assert_eq!(harmony_channel(&*doc).unwrap()["harmonyOf"].as_u64(), Some(pat));
 
     // first save, reload: the mark and the chords come back with the file
