@@ -2462,6 +2462,11 @@ fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
         "mute": c.mute, "solo": c.solo, "insert": c.insert, "root": c.root, "group": c.group,
         "notes": p.patterns.iter().map(|pt| pt.notes.iter().filter(|n| n.ch == c.id).count()).sum::<usize>(),
     });
+    if let Some(hp) = c.harmony_of {
+        if let Value::Object(m) = &mut v {
+            m.insert("harmonyOf".into(), json!(hp));
+        }
+    }
     if let (Value::Object(m), Value::Object(w)) = (&mut v, what) {
         m.extend(w);
     }

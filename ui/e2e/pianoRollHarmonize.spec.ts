@@ -85,6 +85,8 @@ test('keys aimed at the dialog leave the melody alone', async ({ app }) => {
     ui.setU('pat', pattern);
     p.selectChannel(channel);
   }, { pattern, channel });
+  // a real selection exists before the dialog opens (Ctrl+A selects the channel's notes)
+  await app.keyboard.press(`${MOD}+KeyA`);
   await app.keyboard.press('Alt+KeyH');
   const dialog = app.locator('.harm-dlg');
   await expect(dialog).toBeVisible();
@@ -94,7 +96,10 @@ test('keys aimed at the dialog leave the melody alone', async ({ app }) => {
   await app.keyboard.press('ArrowUp');
   await app.keyboard.press('Shift+ArrowLeft');
   await app.keyboard.press(`${MOD}+ArrowUp`);
+  // Tab stays inside the dialog: focus never escapes to the roll window
   await app.keyboard.press('Tab');
+  const focusInside = await app.evaluate(() => (document.activeElement?.closest?.('.harm-dlg') != null));
+  expect(focusInside).toBe(true);
   // Escape still closes the dialog itself
   await app.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
@@ -102,6 +107,13 @@ test('keys aimed at the dialog leave the melody alone', async ({ app }) => {
   const after = await engine(app);
   expect(after.revision).toBe(before.revision);
   expect(after.project.patterns.find(p => p.id === pattern)!.notes.filter(n => n.ch === channel)).toHaveLength(8);
+  // and the selection survived the dialog: Delete removes the still-selected notes
+  // (an empty selection is refused with a toast and deletes nothing)
+  await app.keyboard.press('Delete');
+  await pollEngine(app, async s => s.project.patterns.find(p => p.id === pattern)!.notes.filter(n => n.ch === channel).length).toBe(0);
+  // one undo brings them back
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, async s => s.project.patterns.find(p => p.id === pattern)!.notes.filter(n => n.ch === channel).length).toBe(8);
   // and the dialog still works afterwards
   await app.keyboard.press('Alt+KeyH');
   await expect(app.locator('.harm-dlg .harm-alt').first()).toBeVisible();

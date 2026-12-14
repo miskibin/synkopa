@@ -65,3 +65,88 @@ fn a_melody_without_notes_refuses_truthfully_through_the_envelope() {
     let e = doc.call("harmonize_plan", &json!({ "args": { "pattern": empty, "channel": 5001 } }), None).unwrap_err();
     assert!(e.contains("melody notes"), "got {e}");
 }
+
+/// The apply the dialog performs: a keys channel marked `harmonyOf` with the melody pattern,
+/// and the pattern carrying the melody plus the plan's chords on that channel.
+fn apply_like_the_dialog(doc: &dyn wave_cli::Doc, pat: u64, melody_ch: u64, harm_ch: u64) -> Value {
+    let plan = doc
+        .call(
+            "harmonize_plan",
+            &json!({ "pattern": pat, "channel": melody_ch, "keyChoice": { "kind": "pick", "root": 0, "minor": false } }),
+            None,
+        )
+        .unwrap();
+    let chords: Vec<Value> = plan["alternatives"][0]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| json!({ "ch": harm_ch, "step": n["step"], "len": n["len"], "p": n["key"], "v": n["v"] }))
+        .collect();
+    let melody: Vec<Value> = json!([
+        { "ch": melody_ch, "step": 0, "len": 4, "p": 60, "v": 0.9 },
+        { "ch": melody_ch, "step": 4, "len": 4, "p": 64, "v": 0.9 },
+        { "ch": melody_ch, "step": 8, "len": 4, "p": 67, "v": 0.9 },
+        { "ch": melody_ch, "step": 12, "len": 4, "p": 72, "v": 0.9 }
+    ])
+    .as_array()
+    .unwrap()
+    .clone();
+    let mut all_notes = melody;
+    all_notes.extend(chords);
+    doc.call(
+        "apply",
+        &json!({ "ops": [
+            { "op": "putChannel", "channel": { "id": harm_ch, "name": "Chords", "color": "#e0a44a", "kind": "keys", "keys": { "instrument": "grand-piano" }, "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": 0, "root": 60, "harmonyOf": pat } },
+            { "op": "putPattern", "pattern": { "id": pat, "name": "Melody", "color": "#4f8ef7", "len": 16.0, "bar": 4.0, "notes": all_notes } },
+        ] }),
+        None,
+    )
+    .unwrap();
+    plan
+}
+
+/// The association and the reuse are facts of the project: they survive first save, reload and
+/// Save As, and a re-apply on any of them replaces the same channel instead of stacking one.
+#[test]
+fn the_harmony_channel_survives_save_reload_save_as_and_is_reused() {
+    let files = Files;
+    let (doc, pat, melody_ch) = seed();
+    let harm_ch = 5004u64;
+    let dir = std::env::temp_dir().join(format!("harmonize-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let saved = dir.join("first.synkopa");
+    let save_as = dir.join("renamed.synkopa");
+
+    let channels = |d: &dyn wave_cli::Doc| -> Vec<Value> { d.call("channels", &json!({}), None).unwrap().as_array().unwrap().clone() };
+    let chord_count = |d: &dyn wave_cli::Doc, id: u64| -> usize {
+        channels(d).iter().find(|c| c["id"].as_u64() == Some(id)).map(|c| c["notes"].as_u64().unwrap_or(0) as usize).unwrap_or(0)
+    };
+    let harmony_channel =
+        |d: &dyn wave_cli::Doc| -> Option<Value> { channels(d).iter().find(|c| c["harmonyOf"].as_u64() == Some(pat)).cloned() };
+    let reapply = |d: &dyn wave_cli::Doc| {
+        apply_like_the_dialog(d, pat, melody_ch, harm_ch);
+        assert_eq!(harmony_channel(d).unwrap()["id"].as_u64(), Some(harm_ch), "the same channel is reused");
+        assert!(chord_count(d, harm_ch) > 0, "the chords are on it");
+        assert_eq!(chord_count(d, melody_ch), 4, "the melody is untouched");
+    };
+
+    apply_like_the_dialog(&*doc, pat, melody_ch, harm_ch);
+    assert_eq!(harmony_channel(&*doc).unwrap()["harmonyOf"].as_u64(), Some(pat));
+
+    // first save, reload: the mark and the chords come back with the file
+    doc.save(&saved).unwrap();
+    let (reloaded, warnings) = files.open(&saved).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(harmony_channel(&*reloaded).unwrap()["harmonyOf"].as_u64(), Some(pat));
+    assert_eq!(chord_count(&*reloaded, harm_ch), chord_count(&*doc, harm_ch));
+    reapply(&*reloaded);
+
+    // Save As (the reloaded project under a new name): nothing is path-dependent
+    reloaded.save(&save_as).unwrap();
+    let (moved, warnings) = files.open(&save_as).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(harmony_channel(&*moved).unwrap()["harmonyOf"].as_u64(), Some(pat));
+    reapply(&*moved);
+
+    std::fs::remove_dir_all(&dir).ok();
+}
