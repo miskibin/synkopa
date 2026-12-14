@@ -696,7 +696,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .patwin .bars > button:hover:not(:disabled) { color: var(--fg-hi); background: var(--line); }
 .patwin .bars > button:disabled { opacity: .35; cursor: default; }
 .patwin .chsel { max-width: 180px; font-weight: 600; }
-.crow.addrow { border-bottom: 0; padding-left: 8px; }
+.crow.addrow { border-bottom: 0; padding-left: 12px; }
 .crow.addrow .addch { height: 20px; display: flex; align-items: center; gap: 4px; }
 .graphtabs > button { width: auto; padding: 0 8px; font: 600 10px var(--sans); color: var(--fg3); }
 .patselbox { display: flex; align-items: center; gap: 1px; }
