@@ -21,6 +21,7 @@ import { APP_GLYPH } from '../ui/menuIcons';
 import factory from '../api/factory.json';
 import { watch, createSignal, onMount } from '../lib/reactive';
 
+const openSource = () => void be().openSourceCode().catch(e => notify(t('a.about.sourceFailed', { error: String(e) })));
 const discord = () => void be().openDiscord().catch(e => notify(t('a.mn.discordFailed', { error: String(e) })));
 
 /** A miniature of the actual bundled arrangement, measured in beats. */
@@ -98,7 +99,12 @@ export function GuidePicker() {
               {t('g.full')} <Icon d="M5 12h14m-6-6 6 6-6 6" size={16} />
             </button>
           </div>
-          <div class="ghelp"><Show when={busy()}><span role="status">{t('g.pick.loading')}</span></Show><span class="gspacer" /><HelpButtons /></div>
+          <div class="ghelp">
+            <Show when={busy()}><span role="status">{t('g.pick.loading')}</span></Show>
+            <span class="gspacer" />
+            <HelpButtons />
+            <button class="smallbtn" title={t('a.about.sourceTip')} onClick={openSource}>GitHub</button>
+          </div>
         </section>
       </main>
     </div>
