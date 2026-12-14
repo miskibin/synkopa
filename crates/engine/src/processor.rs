@@ -13,6 +13,83 @@ pub struct ProcessCtx {
     pub playing: bool,
 }
 
+/// The live device callback's deadline, for processors that wait on something outside this
+/// process (a plugin running in its own process, `wave-plugin-sandbox`): every such wait in one
+/// callback ends by the same instant, so several isolated plugins cannot add their waits up
+/// past the period. Nanoseconds since [`deadline_epoch`], 0 = none set.
+static CALLBACK_DEADLINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn deadline_epoch() -> std::time::Instant {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *EPOCH.get_or_init(std::time::Instant::now)
+}
+
+/// Called by the live device callback as it starts (`Rt::process` with a live stream): the
+/// moment by which the whole callback must be done.
+pub fn set_callback_deadline(deadline: std::time::Instant) {
+    let ns = deadline.saturating_duration_since(deadline_epoch()).as_nanos().max(1) as u64;
+    CALLBACK_DEADLINE.store(ns, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Time left until the current live callback's deadline: `Some(ZERO)` when it has just
+/// passed, `None` when no live callback is running (none set, or the last one ended more than
+/// 20 ms ago: an offline render or a preview, which keep their own limits).
+pub fn callback_time_left() -> Option<std::time::Duration> {
+    let ns = CALLBACK_DEADLINE.load(std::sync::atomic::Ordering::Relaxed);
+    if ns == 0 {
+        return None;
+    }
+    let deadline = deadline_epoch() + std::time::Duration::from_nanos(ns);
+    let now = std::time::Instant::now();
+    if now > deadline + std::time::Duration::from_millis(20) {
+        return None;
+    }
+    Some(deadline.saturating_duration_since(now))
+}
+
+type FailureProbe = Box<dyn Fn() -> Option<String>>;
+
+std::thread_local! {
+    /// The failure probes registered while the offline render on this thread built its graph.
+    static OFFLINE_PROBES: std::cell::RefCell<Option<Vec<FailureProbe>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// For a plugin factory whose offline instance can fail away from its caller (a plugin in a
+/// process of its own, which then renders silence): `probe` names the failure, if any. An
+/// offline render building its graph on this thread asks it as it goes, and a failure is the
+/// render's error instead of a file with silence in it. Outside a render it is not kept.
+pub fn watch_offline_failure(probe: impl Fn() -> Option<String> + 'static) {
+    OFFLINE_PROBES.with(|p| {
+        if let Some(list) = p.borrow_mut().as_mut() {
+            list.push(Box::new(probe));
+        }
+    });
+}
+
+/// One offline render's probes ([`watch_offline_failure`]), collected on the thread that
+/// builds it, from [`OfflineWatch::start`] until the watch is dropped.
+pub(crate) struct OfflineWatch {
+    outer: Option<Vec<FailureProbe>>,
+}
+
+impl OfflineWatch {
+    pub(crate) fn start() -> Self {
+        OfflineWatch { outer: OFFLINE_PROBES.with(|p| p.borrow_mut().replace(Vec::new())) }
+    }
+
+    /// The first failure a probe reports.
+    pub(crate) fn failure(&self) -> Option<String> {
+        OFFLINE_PROBES.with(|p| p.borrow().as_ref().and_then(|list| list.iter().find_map(|probe| probe())))
+    }
+}
+
+impl Drop for OfflineWatch {
+    fn drop(&mut self) {
+        let outer = self.outer.take();
+        OFFLINE_PROBES.with(|p| *p.borrow_mut() = outer);
+    }
+}
+
 /// Variable-size data for a processor, built off the audio thread (Warp's maps). The audio
 /// thread only moves the box; the one it replaces goes back to be dropped off-thread.
 pub type FxData = Box<dyn std::any::Any + Send>;

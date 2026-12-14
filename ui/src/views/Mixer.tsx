@@ -3,7 +3,7 @@ import { AudibilityLight } from '../ui/AudibilityLight';
 import { motionOK } from '../ui/reorderMotion';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { PLUGIN_FORMAT_LABEL, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
+import { PLUGIN_FORMAT_LABEL, loadErrorText, stoppedReason, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
 import { clamp, panText, volText, widthText as widText } from '../lib/format';
 import { stripLabel } from '../lib/mixer';
 import { t as tr, tName } from '../lib/i18n';
@@ -645,7 +645,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
         <Show when={S.fxErrors[f().id]} fallback={
           <span class="ell mono" style={{ 'font-size': '10px', color: 'var(--fg4)' }}>{f().type === 'plugin' ? (f().plugin?.vendor || PLUGIN_FORMAT_LABEL[f().plugin?.format ?? 'vst3'] || 'Plugin') : tName(info().name) + (info().mod ? ' *' : '')}</span>
         }>
-          {e => <span class="ell mono" style={{ 'font-size': '10px', color: 'var(--red)' }} title={unsafeReason(e()) ?? e()}>{tr(unsafeReason(e()) ? 'c.mix.pluginUnsafe' : 'c.mix.pluginNotLoaded')}</span>}
+          {e => <span class="ell mono" style={{ 'font-size': '10px', color: 'var(--red)' }} title={loadErrorText(e())}>{tr(stoppedReason(e()) ? 'c.mix.pluginStopped' : unsafeReason(e()) ? 'c.mix.pluginUnsafe' : 'c.mix.pluginNotLoaded')}</span>}
         </Show>
       </div>
       <Show when={f().type !== 'plugin'}>

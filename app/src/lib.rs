@@ -30,6 +30,8 @@ mod open_guard;
 mod pitch_actions;
 mod plugin_folders;
 mod plugin_header;
+pub mod plugin_host;
+mod plugin_isolation;
 #[cfg(target_os = "linux")]
 mod plugin_loop;
 pub mod plugin_probe;
@@ -2107,9 +2109,20 @@ async fn plugin_editor(
 /// plugin window too (`plugin-key`), unless that window sends its keys to the plugin.
 /// `scale`: the song scale layout, whose middle letter row plays too.
 #[tauri::command]
-fn plugin_typing_keys(on: bool, scale: Option<bool>) {
+fn plugin_typing_keys(app: St<'_>, on: bool, scale: Option<bool>) {
+    let scale = scale.unwrap_or(false);
     wave_plugin_windows::set_typing_keyboard(on);
-    wave_plugin_windows::set_scale_layout(scale.unwrap_or(false));
+    wave_plugin_windows::set_scale_layout(scale);
+    // plugins in separate processes answer keys in their own windows: off the caller's thread,
+    // so a stuck host holds up nothing
+    let hosts = app.plugins.isolated_hosts();
+    if !hosts.is_empty() {
+        std::thread::spawn(move || {
+            for h in hosts {
+                let _ = h.ui(json!({ "op": "keys", "typing": on, "scale": scale }), plugins::WINDOW_CALL_TIMEOUT);
+            }
+        });
+    }
 }
 
 /// "Load anyway": the effect or plugin channel `fx_id` loads although Synkopa's safety check
@@ -2117,6 +2130,34 @@ fn plugin_typing_keys(on: bool, scale: Option<bool>) {
 #[tauri::command]
 async fn plugin_load_anyway(app: St<'_>, fx_id: u64) -> R<()> {
     actions::plugin_load_anyway(&**app, fx_id)
+}
+
+/// "Run in a separate process" for the plugin of effect or plugin channel `fx_id`, or for a
+/// plugin named by `format`/`cid`/`path` (the crash dialog's suspects): the choice in effect,
+/// changed to `isolated` when given (see `actions::plugin_isolation`).
+#[tauri::command]
+async fn plugin_isolation(
+    app: St<'_>,
+    fx_id: Option<u64>,
+    format: Option<String>,
+    cid: Option<String>,
+    path: Option<String>,
+    isolated: Option<bool>,
+) -> R<bool> {
+    let who = match (fx_id, format.as_deref()) {
+        (Some(id), _) => actions::PluginWho::Slot(id),
+        (None, Some(format)) => {
+            actions::PluginWho::Named { format, cid: cid.as_deref().unwrap_or(""), path: path.as_deref().unwrap_or("") }
+        }
+        (None, None) => return Err("`fxId`, or `format` and `cid`, is required".into()),
+    };
+    actions::plugin_isolation(&**app, who, isolated)
+}
+
+/// A new instance of the plugin of effect or plugin channel `fx_id`, from its latest state.
+#[tauri::command]
+async fn plugin_reload(app: St<'_>, fx_id: u64) -> R<()> {
+    actions::plugin_reload(&**app, fx_id)
 }
 
 #[tauri::command]
@@ -2127,23 +2168,23 @@ async fn plugin_editor_open(app: St<'_>, fx_id: u64) -> R<bool> {
 /// What the strip in the header of the plugin window of `fx_id` shows (`null`: none): the UI
 /// pushes it whenever the channel or effect changes. Answers `plugin-chan`.
 #[tauri::command]
-async fn plugin_header_state(handle: AppHandle, fx_id: u64, state: Option<plugin_header::StripDto>) -> R<()> {
-    plugin_header::set_state(&handle, fx_id, state)
+async fn plugin_header_state(app: St<'_>, handle: AppHandle, fx_id: u64, state: Option<plugin_header::StripDto>) -> R<()> {
+    plugin_header::set_state(&handle, fx_id, state, app.plugins.isolated_host(fx_id))
 }
 
 /// The plugin window of `fx_id` in the main window's logical client coordinates (`rect`), and
 /// that area's logical size (`view`); `null` when it is not open.
 #[tauri::command]
-async fn plugin_editor_rect(handle: AppHandle, fx_id: u64) -> R<Option<Value>> {
-    plugin_header::editor_rect(&handle, fx_id)
+async fn plugin_editor_rect(app: St<'_>, handle: AppHandle, fx_id: u64) -> R<Option<Value>> {
+    plugin_header::editor_rect(&handle, fx_id, app.plugins.isolated_host(fx_id))
 }
 
 /// Hide the plugin window of `fx_id` (it stays open) or show it again, first moved to (`x`, `y`)
 /// (the main window's logical client coordinates): the header's gear flips between it and
 /// Synkopa's settings window. Whether the window is open.
 #[tauri::command]
-async fn plugin_editor_show(handle: AppHandle, fx_id: u64, visible: bool, x: Option<f64>, y: Option<f64>) -> R<bool> {
-    plugin_header::editor_show(&handle, fx_id, visible, x.zip(y))
+async fn plugin_editor_show(app: St<'_>, handle: AppHandle, fx_id: u64, visible: bool, x: Option<f64>, y: Option<f64>) -> R<bool> {
+    plugin_header::editor_show(&handle, fx_id, visible, x.zip(y), app.plugins.isolated_host(fx_id))
 }
 
 /// The plugins that were loaded when the last session ended without exiting: the UI asks
@@ -2434,6 +2475,8 @@ pub fn ensure_c_numeric_locale() {
 }
 
 pub fn run(project_arg: Option<&str>) {
+    // before any plugin loads: a crash in one is named at the next start
+    plugins::record_crashes();
     // plugin windows are X11: keep them above Synkopa's window under Wayland too
     #[cfg(target_os = "linux")]
     plugin_loop::prefer_x11();
@@ -2681,6 +2724,8 @@ pub fn run(project_arg: Option<&str>) {
             opening_crash_dismiss,
             plugin_block,
             plugin_load_anyway,
+            plugin_isolation,
+            plugin_reload,
             plugin_params,
             plugin_state,
             plugin_set_param,

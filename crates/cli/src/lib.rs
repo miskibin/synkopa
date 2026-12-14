@@ -292,6 +292,12 @@ PLUGINS  (VST3 everywhere, LV2 on Linux)
   plugin-set --fx ID --id PARAM --value 0..1
   plugin-load-anyway --fx ID               load a plugin Synkopa's safety check refused (it crashed or hung
                                            when tried in a separate process); from now on, every project
+  plugin-isolate --fx ID | --format F --cid C [--path P]
+                                           run a plugin in a separate process from now on (on this computer):
+                                           a crash or hang stops only that plugin; its open slots reload now
+  plugin-in-process --fx ID | ...          run it inside Synkopa again; with --status either one only reports
+  plugin-reload --fx ID                    a new instance of a slot's plugin from its latest state
+                                           (after its separate process stopped)
   vst3 [--rescan] | vst3-add | vst3-params | vst3-set    the same, VST3 only (older names)
   auto-add [--fx ID --param ID | --target mix --fx ID | --target insertVol|insertPan|insertWidth|trackVol|chanVol|chanPan --id ID] [--points "0:0.2,4:0.8" | --value V] [--track N --name TEXT]
                                            automate a hosted plugin parameter (adds the playlist clip too)
@@ -1403,6 +1409,21 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
         ),
         "plugin-load-anyway" => {
             send(cx, a, "plugin_load_anyway", json!({"fxId": a.num("fx").map_err(u)?.ok_or_else(|| u("missing --fx".into()))? as u64}))
+        }
+        "plugin-isolate" | "plugin-in-process" => {
+            let mut v = match a.num("fx").map_err(u)? {
+                Some(fx) => json!({"fxId": fx as u64}),
+                None => {
+                    json!({"format": a.need("format").map_err(u)?, "cid": a.need("cid").map_err(u)?, "path": a.get("path").unwrap_or("")})
+                }
+            };
+            if !a.has("status") {
+                v["isolated"] = json!(cmd == "plugin-isolate");
+            }
+            send(cx, a, "plugin_isolation", v)
+        }
+        "plugin-reload" => {
+            send(cx, a, "plugin_reload", json!({"fxId": a.num("fx").map_err(u)?.ok_or_else(|| u("missing --fx".into()))? as u64}))
         }
         "vst3" => send(cx, a, "vst3_scan", json!({"rescan": a.has("rescan")})),
         "vst3-add" => send(

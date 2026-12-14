@@ -190,11 +190,25 @@ impl Safety {
         hold.all || hold.slots.get(&id) == Some(req)
     }
 
+    /// Lift "Open without plugins" from slot `id` alone, trusting nothing: the plugin runs in
+    /// a separate process ("Separate process instead"), where it cannot close Synkopa. `true`
+    /// when the slot was held.
+    pub fn release_hold(&self, id: u64) -> bool {
+        self.held.lock().slots.remove(&id).is_some()
+    }
+
     pub fn check_slot(&self, id: u64, req: &Request) -> Result<(), String> {
-        if self.is_held(id, req) {
-            return Err(held());
-        }
+        self.check_hold(id, req)?;
         self.check(req)
+    }
+
+    /// `Err` with the slot's sentence while "Open without plugins" holds `req` in slot `id`.
+    pub fn check_hold(&self, id: u64, req: &Request) -> Result<(), String> {
+        if self.is_held(id, req) {
+            Err(held())
+        } else {
+            Ok(())
+        }
     }
 
     /// `Ok` when the plugin may be loaded into Synkopa: it passed (now or before), the user

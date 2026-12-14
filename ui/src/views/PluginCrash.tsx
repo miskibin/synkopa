@@ -10,6 +10,7 @@ import type { PluginCrashSuspect } from '../api/types';
 import { t } from '../lib/i18n';
 import { projectOpen } from '../state/actions';
 import { say } from '../state/ui';
+import { setPluginIsolation } from '../state/pluginWindows';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
@@ -50,6 +51,17 @@ export function PluginCrash() {
       setErr(String(e));
     }
   };
+  const [isolated, setIsolated] = createSignal<string[]>([]);
+  /** The safer answer than Block: the plugin keeps working, and a crash of its own no longer closes Synkopa. */
+  const isolate = async (s: PluginCrashSuspect) => {
+    try {
+      await setPluginIsolation({ format: s.format, cid: s.cid, path: s.path }, true);
+      setIsolated(b => [...b, s.cid]);
+      say(t('d.pcrash.isolated', { name: s.name }));
+    } catch (e) {
+      setErr(String(e));
+    }
+  };
   const fileName = (p: string) => p.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') ?? p;
   return (
     <Show when={suspects().length > 0 || opening() != null}>
@@ -64,7 +76,15 @@ export function PluginCrash() {
             {p => <p class="note" title={p()}>{t('d.ocrash.intro', { name: fileName(p()) })}</p>}
           </Show>
           <Show when={suspects().length}>
-            <p class="note">{t('d.pcrash.intro')}</p>
+            <Show when={suspects()[0].cause} fallback={<p class="note">{t('d.pcrash.intro')}</p>}>
+              {c => (
+                <p class="note" role="status">
+                  {t(c().certain ? 'd.pcrash.culprit' : 'd.pcrash.likely', { name: suspects()[0].name, what: c().what })}
+                  {c().thread ? ' ' + t('d.pcrash.thread', { thread: c().thread! }) : ''}
+                  {' ' + t('d.pcrash.culpritAdvice')}
+                </p>
+              )}
+            </Show>
             <ul class="misslist">
               <For each={suspects()}>
                 {s => (
@@ -72,8 +92,12 @@ export function PluginCrash() {
                     <div class="row misshd">
                       <span class="missname" title={s.name}>{s.name}</span>
                       <span class="tag9">{s.format.toUpperCase()}</span>
+                      <Show when={s.cause}>{c => <span class="tag9 err">{t(c().certain ? 'd.pcrash.tagCrashed' : 'd.pcrash.tagLikely')}</span>}</Show>
                       <div style={{ flex: 1 }} />
                       <Show when={!blocked().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isBlocked')}</span>}>
+                        <Show when={!isolated().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isIsolated')}</span>}>
+                          <button class={['smallbtn', { primary: !!s.cause }]} onClick={() => void isolate(s)} title={t('d.pcrash.isolateTip')}>{t('d.pcrash.isolate')}</button>
+                        </Show>
                         <button class="smallbtn" onClick={() => void block(s)} title={s.path}>{t('d.pcrash.block')}</button>
                       </Show>
                     </div>

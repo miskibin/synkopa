@@ -881,6 +881,10 @@ synkopa plugin-params --fx 1210 --query freq
                 # steps,toggle,integer,log,options}: id is the control port index
 synkopa plugin-set --fx 1210 --id 42 --value 0.3   # normalised 0..1 (LV2: over the port's range)
 synkopa plugin-load-anyway --fx 1210               # load a plugin Synkopa's safety check refused (it crashed or hung in a test process)
+synkopa plugin-isolate --fx 1210                   # run it in a separate process from now on: a crash or hang stops only the plugin
+synkopa plugin-in-process --fx 1210                # back inside Synkopa; --status with either only reports {isolated}
+synkopa plugin-isolate --format vst3 --cid 72C4DB… --path "C:\…\Pro-Q 3.vst3"   # a plugin in no slot
+synkopa plugin-reload --fx 1210                    # a new instance from its latest state, after its process stopped
                 # vst3, vst3-add, vst3-params, vst3-set: the older names, VST3 only
 synkopa auto-add --fx 1210 --param 42 --points "0:0.2,8:0.8" --name "Reverb decay"
                 # automate a hosted plugin parameter: an envelope plus the

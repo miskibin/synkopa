@@ -200,6 +200,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "plugin_params",
     "plugin_set_param",
     "plugin_load_anyway",
+    "plugin_isolation",
+    "plugin_reload",
     "store",
     "store_install",
     "store_uninstall",
@@ -1107,21 +1109,91 @@ pub fn preset(app: &dyn Host, fx_id: u64, index: usize) -> R<u64> {
     app.engine().apply(&[Op::PutFx { insert_id: m.id, fx: f, index: None }], false, None).map_err(|e| e.to_string())
 }
 
+/// The plugin effect or plugin channel `id` hosts, and whether it is an instrument.
+fn hosted_plugin(app: &dyn Host, id: u64) -> R<(PluginRef, bool)> {
+    let p = app.engine().project();
+    match p.find_fx(id) {
+        Some((_, f)) => Ok((f.plugin.clone().ok_or("that effect is not a hosted plugin")?, false)),
+        None => match p.channel(id).and_then(wave_engine::Channel::plugin) {
+            Some(pl) => Ok((pl.clone(), true)),
+            None => Err(format!("no plugin effect or plugin channel has id {id}")),
+        },
+    }
+}
+
 /// "Load anyway": the effect or plugin channel `id` (and every other use of the same plugin)
 /// loads although Synkopa's safety check refused it, from now on. Not an edit (no undo step).
 pub fn plugin_load_anyway(app: &dyn Host, id: u64) -> R<()> {
-    let p = app.engine().project();
-    let (plugin, instrument) = match p.find_fx(id) {
-        Some((_, f)) => (f.plugin.clone().ok_or("that effect is not a hosted plugin")?, false),
-        None => match p.channel(id).and_then(wave_engine::Channel::plugin) {
-            Some(pl) => (pl.clone(), true),
-            None => return Err(format!("no plugin effect or plugin channel has id {id}")),
-        },
-    };
+    let (plugin, instrument) = hosted_plugin(app, id)?;
     app.plugins().trust(id, &plugin, instrument);
     app.ensure_live_plugins();
     app.engine().retry_plugins();
     Ok(())
+}
+
+/// Which plugin [`plugin_isolation`] is about: one a slot hosts, or one named outright (a
+/// crash suspect, which may be in no slot of the open project).
+pub enum PluginWho<'a> {
+    Slot(u64),
+    Named { format: &'a str, cid: &'a str, path: &'a str },
+}
+
+/// "Run in a separate process": whether a plugin runs in a process of its own, where a crash
+/// or hang stops only that plugin; with `isolated`, the choice from now on, for every use of
+/// that plugin on this computer. Every slot of the open project with that plugin is reloaded
+/// at once, from its current state (a slot whose new instance does not start keeps its error,
+/// silent). Returns the choice in effect. Not an edit (no undo step).
+pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) -> R<bool> {
+    let slot = match who {
+        PluginWho::Slot(id) => Some(id),
+        PluginWho::Named { .. } => None,
+    };
+    let plugin = match who {
+        PluginWho::Slot(id) => hosted_plugin(app, id)?.0,
+        PluginWho::Named { format, cid, path } => {
+            if format != PluginRef::VST3 && format != PluginRef::CLAP && format != PluginRef::LV2 {
+                return Err(format!("unknown plugin format `{format}` (vst3, clap, lv2)"));
+            }
+            if cid.is_empty() {
+                return Err("`cid` is required".into());
+            }
+            PluginRef { format: format.into(), path: path.into(), cid: cid.into(), name: String::new(), vendor: String::new(), state: None }
+        }
+    };
+    let plugins = app.plugins();
+    let was = plugins.is_isolated(&plugin);
+    // "Separate process instead" on a slot held by "Open without plugins": the user's go-ahead
+    // to load that slot's plugin where it cannot close Synkopa (not in Synkopa itself)
+    let released = isolated == Some(true) && slot.is_some_and(|id| plugins.release_hold(id));
+    let Some(want) = isolated.filter(|w| *w != was) else {
+        if let (true, Some(id)) = (released, slot) {
+            app.ensure_live_plugins();
+            app.engine().reload_plugin(id)?;
+        }
+        return Ok(was);
+    };
+    plugins.set_isolated(&plugin, want)?;
+    app.ensure_live_plugins();
+    let same = |p: &PluginRef| plugins.same_plugin(p, &plugin);
+    let project = app.engine().project();
+    let fx = project.inserts.iter().flat_map(|m| &m.fx).filter(|f| f.plugin.as_ref().is_some_and(same)).map(|f| f.id);
+    let channels = project.channels.iter().filter(|c| c.plugin().is_some_and(same)).map(|c| c.id);
+    for id in fx.chain(channels).collect::<Vec<_>>() {
+        // the choice is in effect either way: a slot whose new instance does not start shows
+        // why, and every other slot is still reloaded
+        if let Err(e) = app.engine().reload_plugin(id) {
+            log::warn!("plugin slot {id} did not start after the hosting choice changed: {e}");
+        }
+    }
+    Ok(want)
+}
+
+/// "Reload": a new instance of the plugin of effect or plugin channel `id`, from its most
+/// recent state (its separate process stopped, or it misbehaves). Not an edit (no undo step).
+pub fn plugin_reload(app: &dyn Host, id: u64) -> R<()> {
+    hosted_plugin(app, id)?;
+    app.ensure_live_plugins();
+    app.engine().reload_plugin(id)
 }
 
 /// Put a scanned plugin (`format` `vst3`, `clap`, or `lv2`; LV2 plugins are found by `cid`,
@@ -3667,6 +3739,22 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         }
         "plugin_load_anyway" => {
             plugin_load_anyway(app, need_u64(a, "fxId")?)?;
+            Ok(json!({}))
+        }
+        "plugin_isolation" => {
+            let isolated = arg(a, "isolated").and_then(Value::as_bool);
+            let who = match arg(a, "fxId") {
+                Some(_) => PluginWho::Slot(need_u64(a, "fxId")?),
+                None => PluginWho::Named {
+                    format: arg(a, "format").and_then(Value::as_str).ok_or("`fxId`, or `format` and `cid`, is required")?,
+                    cid: arg(a, "cid").and_then(Value::as_str).unwrap_or(""),
+                    path: arg(a, "path").and_then(Value::as_str).unwrap_or(""),
+                },
+            };
+            Ok(json!({ "isolated": plugin_isolation(app, who, isolated)? }))
+        }
+        "plugin_reload" => {
+            plugin_reload(app, need_u64(a, "fxId")?)?;
             Ok(json!({}))
         }
         "plugin_set_param" | "vst3_set_param" => {

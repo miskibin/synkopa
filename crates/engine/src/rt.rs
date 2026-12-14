@@ -328,6 +328,10 @@ pub struct FxSlot {
     dly_fade: f32,
     /// `None` = "take the running processor with this id from the current graph".
     pub proc: Option<Box<dyn Processor>>,
+    /// The slot's instance was replaced (a plugin reloaded): `proc` plays as it is, and the
+    /// running processor with this id is not carried over, not even when `proc` is `None`
+    /// (the new instance did not start: the slot is silent).
+    pub fresh: bool,
     pub params: Option<ParamBlock>,
     /// Delays the dry path by the effect's latency, so dry/wet blends line up.
     dly_l: Vec<f32>,
@@ -357,6 +361,7 @@ impl FxSlot {
             fade: if bypass { 0.0 } else { 1.0 },
             dly_fade: if bypass { 0.0 } else { 1.0 },
             proc,
+            fresh: false,
             params,
             dly_l: vec![0.0; latency],
             dly_r: vec![0.0; latency],
@@ -2271,7 +2276,9 @@ impl Rt {
                             });
                             if let Some((st, old)) = found {
                                 let mut took = false;
-                                if slot.proc.is_none() {
+                                if slot.fresh {
+                                    // a reloaded instance: the old processor goes with the old graph
+                                } else if slot.proc.is_none() {
                                     // "take the running processor with this id" — but a kind
                                     // change under the same id is a different effect: the fresh
                                     // one must play (a carried Comp would process a Fet slot)
@@ -3137,6 +3144,11 @@ impl Rt {
         // entry (the ring is FIFO-full: this pass stops, the next callback retries).
         self.mout_release(n);
         let period = n as f32 / self.sr;
+        if self.instant.is_some() {
+            // a live stream: what waits on another process (an isolated plugin) waits no
+            // longer than the callback may take (most of the period: the rest is the device's)
+            crate::processor::set_callback_deadline(t0 + std::time::Duration::from_secs_f32(period * 0.9));
+        }
         let pre = self.pre_roll(t0, n, period as f64);
         let mut pos = 0;
         let own = Instant::now();

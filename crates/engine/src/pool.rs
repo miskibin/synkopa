@@ -283,8 +283,9 @@ pub fn pro_audio_thread() -> bool {
 }
 
 /// Audio workers run at the audio thread's priority: a worker preempted mid-job makes the
-/// callback wait for it.
-fn boost_priority() {
+/// callback wait for it. Public for the other threads the audio callback waits on (a plugin
+/// host process's audio thread, `wave-plugin-sandbox`).
+pub fn boost_priority() {
     #[cfg(windows)]
     unsafe {
         // THREAD_PRIORITY_TIME_CRITICAL, then MMCSS "Pro Audio" as the callback thread has

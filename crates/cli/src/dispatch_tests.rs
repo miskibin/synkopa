@@ -339,6 +339,18 @@ fn plugin_and_zip_verbs_demand_their_ids() {
     assert_eq!(usage_of(&["plugin-params"]), "missing --fx");
     assert_eq!(usage_of(&["plugin-set", "--fx", "4", "--value", "1"]), "missing --id");
     assert_eq!(usage_of(&["plugin-load-anyway"]), "missing --fx");
+    let (c, v) = sent_for(&["plugin-isolate", "--fx", "4"]);
+    assert_eq!(c, "plugin_isolation");
+    assert_eq!(v, json!({ "fxId": 4, "isolated": true }));
+    let (_, v) = sent_for(&["plugin-in-process", "--format", "vst3", "--cid", "abc", "--path", "p.vst3"]);
+    assert_eq!(v, json!({ "format": "vst3", "cid": "abc", "path": "p.vst3", "isolated": false }));
+    let (_, v) = sent_for(&["plugin-isolate", "--fx", "4", "--status"]);
+    assert_eq!(v, json!({ "fxId": 4 }), "--status only asks");
+    assert_eq!(usage_of(&["plugin-isolate", "--format", "lv2"]), "missing --cid");
+    let (c, v) = sent_for(&["plugin-reload", "--fx", "4"]);
+    assert_eq!(c, "plugin_reload");
+    assert_eq!(v, json!({ "fxId": 4 }));
+    assert_eq!(usage_of(&["plugin-reload"]), "missing --fx");
     // export-project: --dry-run is refused here (a ZIP cannot be a dry run)
     let spy = Spy::new();
     match run(&cx(&spy), "export-project", &args(&["export-project", "--out", "s.zip", "--dry-run"])) {

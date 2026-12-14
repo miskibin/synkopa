@@ -60,6 +60,7 @@
 
 pub mod event_loop;
 pub mod header;
+pub mod host_process;
 pub mod keys;
 
 #[cfg(target_os = "macos")]

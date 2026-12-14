@@ -105,6 +105,19 @@ pub trait PluginFactory: Send + Sync {
     fn latency(&self, _fx_id: Id) -> Option<usize> {
         None
     }
+    /// Live hosted plugins that stopped since the last call (a plugin running in its own
+    /// process that crashed or hung): `(fx or channel id, the sentence for its slot)`. Each
+    /// stop is reported once. Called from the housekeeping thread with the engine lock held,
+    /// so that no reload replaces an instance in between: it must not call back into the
+    /// engine, and must stay quick.
+    fn failures(&self) -> Vec<(Id, String)> {
+        Vec::new()
+    }
+    /// The most recent state read from a live instance (base64), kept by the factory so a
+    /// slot whose plugin stopped can be reloaded from it rather than from the last save.
+    fn last_state(&self, _fx_id: Id) -> Option<String> {
+        None
+    }
 }
 
 pub struct NoPlugins;
@@ -479,6 +492,12 @@ pub(crate) struct Core {
     /// Effect ids the audio thread currently holds a processor for, with their kind: a kind
     /// change under the same id is a different effect, and its processor must be rebuilt.
     live_fx: HashMap<Id, FxKind>,
+    /// Effect ids reloaded since the last graph sent: their new instance (or none) replaces
+    /// the one the audio thread runs instead of being swapped for it.
+    replace_fx: HashSet<Id>,
+    /// Reloads per plugin slot: a reload whose state read was overtaken by another reload of
+    /// the same slot gives up rather than apply the older state (`reload_plugin`).
+    reloads: HashMap<Id, u64>,
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
@@ -733,6 +752,8 @@ impl Engine {
                     rec_auto_latch: false,
                 },
                 live_fx: HashMap::new(),
+                replace_fx: HashSet::new(),
+                reloads: HashMap::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
                 sent_clip_audio: HashMap::new(),
@@ -2026,6 +2047,10 @@ impl Engine {
         // a plugin may change its latency (a look-ahead switch): re-plan the compensation
         if tick % 30 == 15 {
             self.refresh_plugin_latency();
+        }
+        // a plugin running in its own process that crashed: its slot says so
+        if tick % 15 == 7 {
+            self.poll_plugin_failures();
         }
         let shared = self.shared();
         self.track_pat_take();

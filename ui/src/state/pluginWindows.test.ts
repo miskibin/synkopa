@@ -92,6 +92,37 @@ describe('plugin windows (FL wrapper)', () => {
     expect(fell).toBe(true);
   });
 
+  it('a plugin in a separate process opens its own window there; switching it closes the old instance\'s window', async () => {
+    const m = insert();
+    A.addPlugin(m.id, vst3('Surge XT'));
+    await sync();
+    const f = store.S.project.inserts.find(x => x.id === m.id)!.fx.at(-1)!;
+    await vi.waitFor(() => expect(pw.editorOpen(f.id)).toBe(true));
+    // the instance it belonged to is replaced: the window is gone, and Synkopa notices
+    await mock.pluginIsolation({ fxId: f.id }, true);
+    await sync();
+    await vi.waitFor(() => expect(pw.editorOpen(f.id)).toBe(false), { timeout: 3000 });
+    await pw.showPlugin(f.id, () => { throw new Error('no fallback expected'); });
+    expect(pw.editorOpen(f.id)).toBe(true);
+    expect(pw.knownWithoutEditor(f.plugin)).toBe(false);
+    // its process stops: so does its window
+    mock.mockPluginStop(f.id);
+    await vi.waitFor(() => expect(pw.editorOpen(f.id)).toBe(false), { timeout: 3000 });
+  });
+
+  it('a change of where a plugin runs, made from any view, tells every view showing that choice', async () => {
+    const m = insert();
+    A.addPlugin(m.id, vst3('Surge XT'));
+    await sync();
+    const f = store.S.project.inserts.find(x => x.id === m.id)!.fx.at(-1)!;
+    const before = pw.isolationChanged();
+    expect(await pw.setPluginIsolation({ fxId: f.id }, true)).toBe(true);
+    expect(pw.isolationChanged()).toBe(before + 1);
+    // a refused change too: the views read the choice again rather than trust their own
+    await expect(pw.setPluginIsolation({ fxId: 987654 }, true)).rejects.toThrow();
+    expect(pw.isolationChanged()).toBe(before + 2);
+  });
+
   it('a plugin instrument\'s header names the channel', async () => {
     const pattern = await import('./pattern');
     pattern.addPlugin(vst3('Nekobi'));

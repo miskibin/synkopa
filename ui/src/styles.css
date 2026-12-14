@@ -64,6 +64,7 @@ a { color: var(--blue); }
 .tapbtn:hover { background: var(--line); color: var(--fg-hi); }
 .tapbtn.on { background: var(--on-bg); color: var(--blue-hi); border-color: var(--blue); }
 .tag9 { font: 500 10px var(--mono); color: var(--fg4); letter-spacing: .08em; }
+.tag9.err { color: var(--red); }
 .sel:hover { border-color: var(--line2); }
 .sel { height: 28px; background: var(--bg0); color: var(--fg); border: 1px solid transparent; border-radius: 6px; padding: 0 6px; font: 500 11px var(--sans); cursor: pointer; }
 .tbtn { height: 26px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); cursor: pointer; display: flex; align-items: center; gap: 5px; font: 500 11px var(--sans); }
@@ -115,6 +116,8 @@ a { color: var(--blue); }
 .smallbtn.primary { background: var(--blue); color: var(--on-accent); }
 .smallbtn:disabled { opacity: .45; cursor: default; }
 .smallbtn.playing { background: var(--green); color: var(--on-accent); }
+/* a small two-state button: pressed reads as on (a blue edge and tint), not as an action */
+.smallbtn.isoproc.on { background: color-mix(in srgb, var(--blue) 22%, var(--line)); color: var(--fg-hi); box-shadow: inset 0 0 0 1px var(--blue); }
 .prog { height: 4px; border-radius: 2px; background: var(--bg0); overflow: hidden; }
 .prog > div { height: 100%; background: var(--blue); }
 .prog.busy > div { width: 40%; animation: prog-indeterminate 1.1s ease-in-out infinite; }

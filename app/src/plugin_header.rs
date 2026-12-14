@@ -12,11 +12,14 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+use wave_plugin_sandbox::Host;
+
+use crate::plugins::WINDOW_CALL_TIMEOUT;
 use wave_plugin_windows::{ChanEvent, Ctl, InsertView, KnobView, Service, Strip};
 
 /// A strip as the UI sends it (`plugin_header_state`).
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StripDto {
     #[serde(default)]
@@ -27,7 +30,7 @@ pub struct StripDto {
     pub insert: Option<InsertDto>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct KnobDto {
     /// `pan`, `vol` or `mix`.
@@ -39,7 +42,7 @@ pub struct KnobDto {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct InsertDto {
     pub label: String,
@@ -137,6 +140,61 @@ pub fn chan_payload(id: u64, e: &ChanEvent, main: Option<MainArea>, window: Opti
     }
 }
 
+/// What a plugin host's window reports (`plugin_host`'s events), turned into the events an
+/// in-process window sends. Runs on the host's reader thread.
+pub fn host_events(app: AppHandle) -> wave_plugin_sandbox::EventHandler {
+    std::sync::Arc::new(move |e: Value| {
+        let focus_main = || {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_focus();
+            }
+        };
+        let id = e["id"].clone();
+        match e["kind"].as_str().unwrap_or("") {
+            "settings" => {
+                focus_main();
+                let _ = app.emit("plugin-settings", json!({ "id": id }));
+            }
+            "pin" => {
+                let _ = app.emit("plugin-pin", json!({ "id": id, "pinned": e["pinned"] }));
+            }
+            "keys" => {
+                let _ = app.emit("plugin-keys", json!({ "id": id, "toPlugin": e["toPlugin"] }));
+            }
+            "key" => {
+                let mut k = e.clone();
+                if let Some(o) = k.as_object_mut() {
+                    o.remove("kind");
+                }
+                let _ = app.emit("plugin-key", k);
+            }
+            "chan" => {
+                let mut payload = e["payload"].clone();
+                if payload["what"] == "insertMenu" {
+                    focus_main();
+                    host_insert_menu(&mut payload, &e, MainArea::of(&app));
+                }
+                let _ = app.emit("plugin-chan", payload);
+            }
+            _ => {}
+        }
+    })
+}
+
+/// The insert list's place for a click in another process's window: `at` (the box) and
+/// `window` there are screen pixels, as in Synkopa's own windows.
+fn host_insert_menu(payload: &mut Value, e: &Value, main: Option<MainArea>) {
+    let rect = |v: &Value| -> Option<[i32; 4]> { serde_json::from_value(v.clone()).ok() };
+    let Some(m) = main else { return };
+    if let Some(at) = rect(&e["at"]) {
+        payload["box"] = json!(m.to_logical(at[0], at[1], at[2] - at[0], at[3] - at[1]));
+    }
+    if let Some([x, y, w, h]) = rect(&e["window"]) {
+        payload["window"] = json!(m.to_logical(x, y, w, h));
+    }
+    payload["view"] = json!({ "w": m.w, "h": m.h });
+}
+
 /// Run `f` on the UI thread (where the plugin windows live) and wait for its answer.
 pub fn on_ui<T: Send + 'static>(h: &AppHandle, f: impl FnOnce(&AppHandle) -> T + Send + 'static) -> Result<T, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -150,7 +208,14 @@ pub fn on_ui<T: Send + 'static>(h: &AppHandle, f: impl FnOnce(&AppHandle) -> T +
 
 /// What the plugin window rect command answers: the window in the main window's logical client
 /// coordinates, and that area's logical size (the UI's zoom is `innerWidth / view.w`).
-pub fn editor_rect(h: &AppHandle, id: u64) -> Result<Option<Value>, String> {
+pub fn editor_rect(h: &AppHandle, id: u64, host: Option<Host>) -> Result<Option<Value>, String> {
+    if let Some(host) = host {
+        let r: Option<[i32; 4]> = serde_json::from_value(host.ui(json!({ "op": "rect", "tag": id }), WINDOW_CALL_TIMEOUT)?).ok();
+        return Ok(r.and_then(|[x, y, w, hh]| {
+            let main = on_ui(h, MainArea::of).ok()??;
+            Some(json!({ "rect": main.to_logical(x, y, w, hh), "view": { "w": main.w, "h": main.h } }))
+        }));
+    }
     on_ui(h, move |a| {
         let main = MainArea::of(a)?;
         let (x, y, w, hh) = a.state::<Service>().window_rect(id)?;
@@ -160,7 +225,15 @@ pub fn editor_rect(h: &AppHandle, id: u64) -> Result<Option<Value>, String> {
 
 /// Show (`visible`) or hide the plugin window of `id`, its top-left corner first moved to `at`
 /// (the main window's logical client coordinates). Whether such a window is open.
-pub fn editor_show(h: &AppHandle, id: u64, visible: bool, at: Option<(f64, f64)>) -> Result<bool, String> {
+pub fn editor_show(h: &AppHandle, id: u64, visible: bool, at: Option<(f64, f64)>, host: Option<Host>) -> Result<bool, String> {
+    if let Some(host) = host {
+        let screen = match at {
+            Some((x, y)) => on_ui(h, move |a| MainArea::of(a).map(|m| m.to_screen(x, y)))?,
+            None => None,
+        };
+        let v = host.ui(json!({ "op": "show", "tag": id, "visible": visible, "at": screen.map(|(x, y)| [x, y]) }), WINDOW_CALL_TIMEOUT)?;
+        return Ok(v.as_bool() == Some(true));
+    }
     on_ui(h, move |a| {
         let screen = at.and_then(|(x, y)| Some(MainArea::of(a)?.to_screen(x, y)));
         a.state::<Service>().set_visible(id, visible, screen).map_err(|e| e.to_string())
@@ -168,7 +241,10 @@ pub fn editor_show(h: &AppHandle, id: u64, visible: bool, at: Option<(f64, f64)>
 }
 
 /// The strip the plugin window of `id` shows (`None`: none).
-pub fn set_state(h: &AppHandle, id: u64, strip: Option<StripDto>) -> Result<(), String> {
+pub fn set_state(h: &AppHandle, id: u64, strip: Option<StripDto>, host: Option<Host>) -> Result<(), String> {
+    if let Some(host) = host {
+        return host.ui(json!({ "op": "strip", "tag": id, "strip": strip }), WINDOW_CALL_TIMEOUT).map(|_| ());
+    }
     on_ui(h, move |a| a.state::<Service>().set_strip(id, strip.map(StripDto::into_strip)).map_err(|e| e.to_string()))?
 }
 

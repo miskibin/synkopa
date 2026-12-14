@@ -6142,12 +6142,14 @@ dependencies = [
  "wave-clap",
  "wave-cleanup",
  "wave-cli",
+ "wave-crash-record",
  "wave-engine",
  "wave-game",
  "wave-loop-sketchpad",
  "wave-lv2",
  "wave-midi-in",
  "wave-midi-out",
+ "wave-plugin-sandbox",
  "wave-plugin-scan",
  "wave-plugin-windows",
  "wave-rmvpe",
@@ -6159,6 +6161,7 @@ dependencies = [
  "wave-vst3",
  "webkit2gtk",
  "windows-sys 0.61.2",
+ "x11rb",
  "xz2",
  "zip",
 ]
@@ -6241,6 +6244,15 @@ dependencies = [
  "wave-game",
  "wave-rmvpe",
  "wave-session",
+]
+
+[[package]]
+name = "wave-crash-record"
+version = "0.4.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6364,6 +6376,21 @@ dependencies = [
  "wave-vst3",
  "windows-sys 0.61.2",
  "x11rb",
+]
+
+[[package]]
+name = "wave-plugin-sandbox"
+version = "0.4.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "wave-engine",
+ "wave-plugin-scan",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

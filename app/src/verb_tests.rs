@@ -301,6 +301,30 @@ fn load_anyway_needs_a_hosted_plugin_to_trust() {
     assert_eq!(e, "`fxId` (whole number) is required", "{e}");
 }
 
+/// Setting the choice is covered with a throwaway store in `plugins::tests` (here it would
+/// write this computer's real `plugin-isolation.json`): this checks what is refused, and asking.
+#[test]
+fn isolation_and_reload_need_a_hosted_plugin() {
+    let (h, fx_id, _) = with_an_fx();
+    for verb in ["plugin_isolation", "plugin_reload"] {
+        let e = control(&h, verb, &json!({ "fxId": fx_id }), None, None).unwrap_err();
+        assert_eq!(e, "that effect is not a hosted plugin", "{verb}: {e}");
+        let e = control(&h, verb, &json!({ "fxId": 4242, "isolated": true }), None, None).unwrap_err();
+        assert_eq!(e, "no plugin effect or plugin channel has id 4242", "{verb}: {e}");
+    }
+    let e = control(&h, "plugin_reload", &json!({}), None, None).unwrap_err();
+    assert_eq!(e, "`fxId` (whole number) is required", "{e}");
+    let e = control(&h, "plugin_isolation", &json!({}), None, None).unwrap_err();
+    assert_eq!(e, "`fxId`, or `format` and `cid`, is required", "{e}");
+    let e = control(&h, "plugin_isolation", &json!({ "format": "au", "cid": "x", "isolated": true }), None, None).unwrap_err();
+    assert_eq!(e, "unknown plugin format `au` (vst3, clap, lv2)", "{e}");
+    let e = control(&h, "plugin_isolation", &json!({ "format": "vst3", "isolated": true }), None, None).unwrap_err();
+    assert_eq!(e, "`cid` is required", "{e}");
+    // asking changes nothing
+    let r = control(&h, "plugin_isolation", &json!({ "format": "lv2", "cid": "urn:wave:never-chosen" }), None, None).unwrap();
+    assert_eq!(r, json!({ "isolated": false }));
+}
+
 // ---------------------------------------------------------------- export formats
 
 #[test]

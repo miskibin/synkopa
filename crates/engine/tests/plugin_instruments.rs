@@ -62,6 +62,8 @@ struct Factory {
     events: Arc<Mutex<Vec<InstMsg>>>,
     editor_key: Arc<AtomicBool>,
     params: Arc<Mutex<Vec<(u32, f32)>>>,
+    /// New instances no longer start (as a plugin whose separate process cannot start).
+    broken: AtomicBool,
 }
 
 impl PluginFactory for Factory {
@@ -71,6 +73,9 @@ impl PluginFactory for Factory {
     fn create_instrument(&self, _: Id, p: &PluginRef, _: f32, _: usize, live: bool) -> Result<Box<dyn Instrument>, String> {
         if p.cid == "missing" {
             return Err(format!("{} is not installed", p.name));
+        }
+        if self.broken.load(Relaxed) {
+            return Err(format!("{}: the plugin process could not start", p.name));
         }
         let level = p.state.as_deref().and_then(|s| s.strip_prefix("level=")).and_then(|v| v.parse().ok()).unwrap_or(1.0);
         if live { &self.live } else { &self.offline }.fetch_add(1, Relaxed);
@@ -352,6 +357,37 @@ fn a_plugin_that_does_not_load_is_reported_by_channel_and_kept_intact() {
     e.apply(&[Op::RemoveChannel { id }], false, None).unwrap();
     assert!(!e.state().fx_errors.contains_key(&id));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A reload whose new instance does not start (another hosting choice, a crashed process)
+/// leaves the channel silent with its error and says so: the old instance does not play on.
+#[test]
+fn a_reload_that_cannot_start_the_new_instance_silences_the_old_one() {
+    let (p, id) = song(None, &[], 4.0);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.midi_configure(Some(id), true);
+    e.midi_event(MidiMsg::NoteOn { ch: 0, key: 60, vel: 127 });
+    assert!(run(&mut rt, BLOCK * 2).iter().any(|v| *v > 0.9), "the held key sounds");
+    // a working reload keeps the channel and makes one new instance
+    e.reload_plugin(id).unwrap();
+    assert_eq!(f.live.load(Relaxed), 2);
+    assert_eq!(f.released.lock().unwrap().as_slice(), &[id], "the old instance's handle is let go");
+    f.broken.store(true, Relaxed);
+    e.midi_event(MidiMsg::NoteOn { ch: 0, key: 62, vel: 127 });
+    run(&mut rt, BLOCK);
+    let err = e.reload_plugin(id).expect_err("the reload reports that the new instance did not start");
+    assert!(err.contains("could not start"), "{err}");
+    assert_eq!(e.state().fx_errors.get(&id), Some(&err));
+    assert!(first_sound(&run(&mut rt, BLOCK * 4)).is_none(), "the old instance stopped playing");
+    assert!(e.project().channel(id).is_some(), "the channel stays");
+    // once it starts again, Reload brings it back
+    f.broken.store(false, Relaxed);
+    e.reload_plugin(id).unwrap();
+    assert!(!e.state().fx_errors.contains_key(&id));
+    e.midi_event(MidiMsg::NoteOn { ch: 0, key: 64, vel: 127 });
+    assert!(run(&mut rt, BLOCK * 2).iter().any(|v| *v > 0.9), "the new instance sounds");
 }
 
 #[test]
