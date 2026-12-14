@@ -354,10 +354,15 @@ impl Rider {
         }
         let pf = s / self.wf as f64;
         let lf = (10.0 * (pf + P_MIN).log10()) as f32;
-        let (floor, target, act_thr) = if self.auto {
+        let (floor, act_thr) = if self.auto {
             if lf > SILENCE_DB {
                 let e = &mut self.est;
-                if lf > e.top {
+                // Seed from the recording before applying relative thresholds.
+                // A fixed initial peak can reject quiet voices for seconds.
+                if e.observations == 0 {
+                    e.top = lf;
+                    e.target = lf;
+                } else if lf > e.top {
                     e.top += 0.3 * (lf - e.top);
                 } else {
                     e.top -= 0.02;
@@ -369,9 +374,9 @@ impl Rider {
                 }
             }
             let floor = self.est.floor.min(self.est.top - 35.0);
-            (floor, self.est.target, self.est.top - 30.0)
+            (floor, (self.est.top - 30.0).max(SILENCE_DB))
         } else {
-            (self.floor, self.target, self.gate)
+            (self.floor, self.gate)
         };
         let u = ((lf - floor - 6.0) / 8.0).clamp(0.0, 1.0);
         // A trailing word can still be loud well into a gap. Check the last
@@ -423,6 +428,7 @@ impl Rider {
         let level = if live { fq.lf.max(recent - 1.5) } else { fq.lf };
         let e = lp - level;
         let db = e.signum() * (e.abs() - DEADBAND_DB).max(0.0);
+        let target = if self.auto { self.est.target } else { self.target };
         let mut g = self.amount * db + self.phrase * (target - lp);
         if g > 0.0 {
             if live && self.auto {
@@ -752,6 +758,24 @@ mod tests {
         // the middle of the noise stretch (away from the slews at its edges)
         let max = log[(n0 / h + 60)..(n1 / h - 60)].iter().fold(f32::MIN, |m, f| m.max(f[0]));
         assert!(max < 0.25, "noise lifted by up to {max:.2} dB");
+    }
+
+    #[test]
+    fn auto_target_starts_at_the_recorded_level_even_on_quiet_vocals() {
+        let mut rider = Rider::default();
+        rider.prepare(SR, 512);
+        rider.set_params(&catalog::param_block(&catalog::new_fx(1, FxKind::Rider, 120.0)));
+        for _ in 0..20 {
+            rider.push_frame(0.0);
+        }
+        assert_eq!(rider.est.observations, 0);
+        for i in 0..200 {
+            rider.push_frame(1e-5); // steady −50 dB K-weighted power
+            if i >= 50 {
+                assert!(rider.fw_state.abs() < 0.25, "frame {i}: {} dB", rider.fw_state);
+            }
+        }
+        assert!((rider.est.target + 50.0).abs() < 0.1);
     }
 
     #[test]
