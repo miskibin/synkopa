@@ -13,15 +13,21 @@ export function newClip(id: Id, track: number, start: number, len: number, kind:
   return { id, track, start, len, offset: 0, kind, ref, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false };
 }
 
-/** Clamp a group move so clips stay on existing tracks and cannot increase existing timeline overflow. */
-export function clampMove(orig: Clip[], d: number, dt: number, nTracks: number): [number, number] {
-  if (!orig.length) return [0, 0];
+/** Shared by drag, nudge, duplicate and paste. Calculate once for the whole gesture. */
+export function clipBounds(orig: readonly Clip[]) {
   let minS = Infinity, maxE = -Infinity, minT = Infinity, maxT = -Infinity;
   for (const c of orig) {
     minS = Math.min(minS, c.start); maxE = Math.max(maxE, c.start + c.len);
     minT = Math.min(minT, c.track); maxT = Math.max(maxT, c.track);
   }
-  return [clamp(d, -minS, Math.max(0, TOTAL - maxE)), clamp(dt, -minT, nTracks - 1 - maxT)];
+  return { start: minS, end: maxE, top: minT, bottom: maxT };
+}
+
+/** Keep clips on existing tracks without increasing existing timeline overflow. */
+export function clampMove(orig: Clip[], d: number, dt: number, nTracks: number): [number, number] {
+  if (!orig.length) return [0, 0];
+  const b = clipBounds(orig);
+  return [clamp(d, -b.start, Math.max(0, TOTAL - b.end)), clamp(dt, -b.top, nTracks - 1 - b.bottom)];
 }
 
 export function moveClips(orig: Clip[], d: number, dt: number): Clip[] {
@@ -198,13 +204,13 @@ export function quantizeWarp(c: Clip, pairs: Float32Array, dur: number, bpm: num
 
 /** Span to shift a duplicate by: the selection length rounded up to the snap unit. */
 export function duplicateSpan(cs: Clip[], unit: number): number {
-  const a = Math.min(...cs.map(c => c.start)), b = Math.max(...cs.map(c => c.start + c.len));
+  const { start: a, end: b } = clipBounds(cs);
   const u = unit || 1;
   return Math.ceil((b - a) / u - 1e-6) * u;
 }
 
 export function pasteClips(cb: Clip[], beat: number, track: number | null, nTracks: number, alloc: () => number): Clip[] {
-  const a = Math.min(...cb.map(c => c.start)), t0 = Math.min(...cb.map(c => c.track));
+  const { start: a, top: t0 } = clipBounds(cb);
   const dt = track == null ? 0 : track - t0;
   return cb.map(c => ({
     ...c, id: alloc(),

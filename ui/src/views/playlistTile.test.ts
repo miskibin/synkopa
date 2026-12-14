@@ -128,3 +128,20 @@ describe('playlist damage', () => {
     expect(damageRects([], tile, 1)).toEqual([]);
   });
 });
+
+it('keeps the viewport covered and reuses pixels through sustained scrolling in both directions', () => {
+  for (const dpr of [1, 1.25, 2]) {
+    let tile = planTile(null, 0, 0, 1200, 640, GW, GH, dpr).tile;
+    let shifts = 0;
+    for (let i = 0; i <= 48; i++) {
+      const y = 120 * Math.min(i, 48 - i);
+      const plan = planTile(tile, 0, y, 1200, 640, GW, GH, dpr);
+      expect(plan.full).toBe(false);
+      if (plan.dy) shifts++;
+      tile = plan.tile;
+      expect(tile.y).toBeLessThanOrEqual(y);
+      expect(tile.y + tile.h).toBeGreaterThanOrEqual(y + 640);
+    }
+    expect(shifts).toBeLessThan(24);
+  }
+});

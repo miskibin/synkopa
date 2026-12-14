@@ -184,3 +184,24 @@ describe('deleteAutoPoints', () => {
     void lib;
   });
 });
+
+it('Make unique isolates later note edits and restores the original link on undo', async () => {
+  const clip = store.S.project.clips.find(c => c.kind === 'pat')!;
+  const ref = clip.ref, id = clip.id;
+  const original = store.plain(store.S.project.patterns.find(p => p.id === ref)!);
+  A.makeUnique(clip);
+  await sync();
+  const copy = store.S.project.clips.find(c => c.id === id)!.ref;
+  expect(copy).not.toBe(ref);
+  const pattern = store.plain(store.S.project.patterns.find(p => p.id === copy)!);
+  expect(pattern.notes).toEqual(original.notes);
+  expect(pattern.notes.length).toBeGreaterThan(0);
+  await edit.commit([{ op: 'putPattern', pattern: { ...pattern, notes: [] } }], 'Clear copy');
+  await sync();
+  expect(store.S.project.patterns.find(p => p.id === ref)!.notes).toEqual(original.notes);
+  await mock.undo();
+  await mock.undo();
+  await sync();
+  expect(store.S.project.clips.find(c => c.id === id)!.ref).toBe(ref);
+  expect(store.S.project.patterns.some(p => p.id === copy)).toBe(false);
+});

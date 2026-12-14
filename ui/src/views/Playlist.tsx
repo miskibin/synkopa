@@ -11,7 +11,7 @@ import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, ty
 import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeAt, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
-import { clampMove, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
+import { clipBounds, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
 import { EDGE_MAGNET_PX, edgeIndex, magnetEdge, magnetMove, snapName, snapFloor, snapRes, snapRound } from '../lib/snap';
@@ -43,7 +43,7 @@ import { PlaylistTools } from './PlaylistTools';
 import { playlistRightDown, type PlRightEv } from './playlistRight';
 import type { ZRange } from '../lib/zoomBar';
 import { OverlapCache } from '../lib/overlaps';
-import { damageRects, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
+import { damageRects, MAX_DAMAGE_RECTS, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
 import { autoDisplay, autoTweak, generateLfo, isAutomated, paramMenu } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
@@ -136,7 +136,7 @@ function sameDrawnTrack(a: Track | undefined, b: Track): boolean {
 }
 /** Same for a channel: pattern clips show its notes' rows (kind, root) and an icon (name, instrument), not its knobs. */
 function sameDrawnChannel(a: Channel | undefined, b: Channel): boolean {
-  return !!a && a.name === b.name && a.kind === b.kind && a.root === b.root;
+  return !!a && a.name === b.name && a.kind === b.kind && a.root === b.root && (a.kind !== 'sample' || (b.kind === 'sample' && a.source === b.source));
 }
 
 /** `cb`: a comp region boundary (`bnd` = its index in `boundaries(comp.regions)`). */
@@ -442,9 +442,11 @@ export function Playlist() {
    * through a clip's rounded corner antialiases a few levels off a full paint, an edge on the
    * lane background never does.
    */
-  const closeOverClips = (rs: Rect[]): Rect[] => {
+  const closeOverClips = (rs: Rect[], tile: Tile): Rect[] => {
     const P = rawOf(S.project), t = tops(), bw = U.bw;
-    const out = rs.map(r => ({ ...r }));
+    // Only visible damage needs expanding. Large selections already require a full paint.
+    const out = rs.filter(r => r.x < tile.x + tile.w && r.x + r.w > tile.x && r.y < tile.y + tile.h && r.y + r.h > tile.y);
+    if (out.length > MAX_DAMAGE_RECTS || !out.length) return out;
     for (let pass = 0; pass < 4; pass++) {
       let grew = false;
       for (const c of P.clips) {
@@ -520,7 +522,7 @@ export function Playlist() {
     }
     const plan = planTile(dirtyGrid ? null : tile, sx, sy, W, H, gridW(), gridH(), dpr);
     const t = plan.tile, moved = !tile || t.x !== tile.x || t.y !== tile.y || t.w !== tile.w || t.h !== tile.h;
-    const rects = plan.full ? [] : damageRects(damage.length ? closeOverClips(damage) : damage, t, dpr);
+    const rects = plan.full ? [] : damageRects(damage.length ? closeOverClips(damage, t) : damage, t, dpr);
     const full = plan.full || rects === null;
     damage = [];
     if (full || moved || rects!.length) {
@@ -993,7 +995,7 @@ export function Playlist() {
     const idSet = new Set(ids);
     const clips = rawOf(S.project).clips;
     let orig = structuredClone(clips.filter(c => idSet.has(c.id)));
-    let lead = clip.id;
+    const lead = orig.findIndex(c => c.id === clip.id), bounds = clipBounds(orig);
     setU('sel', ids);
     // a clip with others hidden under it ("×N"): say so before the drag reveals them
     const hidden = overlaps.read(rawOf(S.project).clips).covers.get(clip.id);
@@ -1011,28 +1013,27 @@ export function Playlist() {
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 3) return;
       if (moved && overRack(ev)) {
         // over the rack the clip stays where it was: the drop adds a channel, it moves nothing
-        putBack(); lastD = NaN;
+        putBack();
         say(tl('a.pl.dropToSampler'));
         return;
       }
       if (!moved && clone) {
         const copies = orig.map(c => ({ ...c, id: allocId() }));
-        lead = copies[orig.findIndex(c => c.id === clip.id)].id;
         orig = copies;
         g.update([{ op: 'putClips', clips: copies }]);
         setU('sel', copies.map(c => c.id));
       }
       moved = true;
-      const o = orig.find(c => c.id === lead)!;
+      const o = orig[lead];
       const raw = (ev.clientX - gridLeft() - gx0) / U.bw;
       const dt0 = trackAtYClamped(ev.clientY - gridEl.getBoundingClientRect().top) - t0;
       // an edge a few pixels from a neighbour's edge lands on it, off the grid too (Alt: free);
       // otherwise snap the distance moved, not the start: a clip placed off the grid keeps its offset (as FL Studio does)
       // the tracks the group can really move first: the magnet looks on the tracks the clips land on
-      const dtc = clampMove(orig, 0, dt0, n)[1];
-      const mag = ev.altKey ? null : magnetMove(orig, edges, raw, dtc, EDGE_MAGNET_PX / U.bw);
+      const dt = clamp(dt0, -bounds.top, n - 1 - bounds.bottom);
+      const mag = ev.altKey ? null : magnetMove(orig, edges, raw, dt, EDGE_MAGNET_PX / U.bw);
       const d0 = mag ?? snapAt(raw, ev.altKey);
-      const [d, dt] = clampMove(orig, d0, dtc, n);
+      const d = clamp(d0, -bounds.start, Math.max(0, TOTAL - bounds.end));
       const butted = mag != null && d === mag;
       // most pointer moves land on the same snapped place: nothing to apply, send or repaint
       // (but the magnet taking hold or letting go at the same place is news for the status line)

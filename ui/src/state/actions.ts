@@ -7,7 +7,8 @@ import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
-import { clampMove, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
+import { copyPattern } from '../lib/pattern';
+import { clampMove, clipBounds, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
 import { planSmartTracks } from '../lib/smartTrack';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
@@ -25,7 +26,7 @@ import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevis
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
-import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, S, setTransport } from './store';
+import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
@@ -544,7 +545,11 @@ export function setLoop(loop: { a: number; b: number } | null, label = t('d.act.
 }
 
 // ---------- selection & clips ----------
-export const selClips = (): Clip[] => { const s = new Set(U.sel); return S.project.clips.filter(c => s.has(c.id)); };
+/** Detached in paint order. Clipboard contents must survive later edits to the source. */
+function selClips(ids: readonly Id[] = U.sel): Clip[] {
+  const selected = new Set(ids);
+  return structuredClone(rawOf(S.project).clips.filter(c => selected.has(c.id)));
+}
 let clipboard: Clip[] = [];
 /** Where Ctrl+V puts the next copy: right after the copied block, then after each paste (chains like the piano roll). */
 let pasteAt: number | null = null;
@@ -570,19 +575,19 @@ export function delIds(ids: Id[]) {
 export function duplicate() {
   const cs = selClips(); if (!cs.length) return;
   const span = duplicateSpan(cs, snapUnit());
-  if (Math.max(...cs.map(c => c.start + c.len)) + span > TOTAL) return say(t('d.act.nospace'));
-  const copies = cs.map(c => ({ ...plain(c), id: allocId(), start: c.start + span }));
+  if (clipBounds(cs).end + span > TOTAL) return say(t('d.act.nospace'));
+  const copies = cs.map(c => ({ ...c, id: allocId(), start: c.start + span }));
   commit([{ op: 'putClips', clips: copies }], t('d.act.op.dup'));
   setU('sel', copies.map(c => c.id));
   say(t('d.act.duplicated', { n: copies.length }));
 }
-export function copy() { const cs = selClips(); if (!cs.length) return; clipboard = cs.map(plain); pasteAt = Math.max(...clipboard.map(c => c.start + c.len)); say(t('d.act.copied', { n: cs.length })); }
+export function copy() { const cs = selClips(); if (!cs.length) return; clipboard = cs; pasteAt = clipBounds(cs).end; say(t('d.act.copied', { n: cs.length })); }
 export function cut() { copy(); delIds(U.sel); }
 export function paste(at?: { beat: number; track: number }) {
   if (!clipboard.length) return;
   const beat = at ? at.beat : pasteAt ?? U.start;
   const copies = pasteClips(clipboard, beat, at ? at.track : null, S.project.tracks.length, allocId);
-  if (!at) pasteAt = Math.max(...copies.map(c => c.start + c.len));
+  if (!at) pasteAt = clipBounds(copies).end;
   commit([{ op: 'putClips', clips: copies }], t('d.act.op.paste'));
   setU('sel', copies.map(c => c.id));
   say(t('d.act.pasted', { n: copies.length, pos: fmtPos(beat, sigs()) }));
@@ -595,16 +600,16 @@ export function toggleStretchMode() {
 /** How the selected audio clips (or `c`) stretch: keeping pitch, or resampled (speed and pitch together). */
 export function setStretchMethod(c: Clip, resample: boolean) {
   const ids = U.sel.includes(c.id) ? U.sel : [c.id];
-  const cs = S.project.clips.filter(x => ids.includes(x.id) && x.kind === 'audio' && !!x.resample !== resample).map(plain);
+  const cs = selClips(ids).filter(x => x.kind === 'audio' && !!x.resample !== resample);
   if (!cs.length) return;
   commit([{ op: 'putClips', clips: cs.map(x => ({ ...x, resample })) }], t(resample ? 'a.pl.resampleOp' : 'a.pl.keepPitchOp'));
 }
 export function toggleMuteSel() {
   const cs = selClips(); if (!cs.length) return;
-  commit(muteOps(cs.map(plain), !cs.every(c => c.muted)), t('d.act.op.muteclips'));
+  commit(muteOps(cs, !cs.every(c => c.muted)), t('d.act.op.muteclips'));
 }
 export function nudge(db: number, dt: number) {
-  const cs = selClips().map(plain); if (!cs.length) return;
+  const cs = selClips(); if (!cs.length) return;
   const [d, dtr] = clampMove(cs, db, dt, S.project.tracks.length);
   if (!d && !dtr) return;
   commit([{ op: 'putClips', clips: moveClips(cs, d, dtr) }], t('d.act.op.move'));
@@ -612,13 +617,13 @@ export function nudge(db: number, dt: number) {
 /** Split clip `id` at beat `b`; with `withSel`, when it is part of the selection, every selected clip that crosses `b` (one undo step). */
 export function sliceAt(id: Id, b: number, withSel = true) {
   const ids = withSel && U.sel.includes(id) ? U.sel : [id];
-  const r = S.project.clips.filter(x => ids.includes(x.id)).flatMap(c => sliceClip(plain(c), b, allocId()) ?? []);
+  const r = selClips(ids).flatMap(c => sliceClip(c, b, allocId()) ?? []);
   if (!r.length) return r;
   commit([{ op: 'putClips', clips: r }], t('d.act.op.split'));
   say(t('d.act.cut', { pos: fmtPos(b, sigs()) }));
   return r;
 }
-export function selectAll() { setU('sel', S.project.clips.map(c => c.id)); }
+export function selectAll() { setU('sel', rawOf(S.project).clips.map(c => c.id)); }
 /** Bakes a pattern clip's lyrics into a sung vocal clip (DiffSinger): the phrase renders
  *  offline and the clip swaps `pattern → audio`; the pattern (notes + lyrics) stays, so the
  *  clip can be edited and re-baked from a duplicate any time. Slow: seconds of CPU. */
@@ -654,7 +659,7 @@ export function makeUnique(clip: Clip) {
   const p = S.project.patterns.find(x => x.id === clip.ref); if (!p) return;
   const baseName = p.name.replace(/ #\d+$/, '');
   const count = S.project.patterns.filter(x => x.name.startsWith(baseName)).length;
-  const np = { ...plain(p), id: allocId(), name: baseName + ' #' + (count + 1) };
+  const np = { ...copyPattern(rawOf(p)), id: allocId(), name: baseName + ' #' + (count + 1) };
   commit([{ op: 'putPattern', pattern: np }, { op: 'putClips', clips: [{ ...plain(clip), ref: np.id }] }], 'Make unique');
   setU('cur', { kind: 'pat', ref: np.id, clipId: null });
   say(t('d.act.newpat', { name: np.name }));
@@ -733,7 +738,7 @@ export function setSrcProp(clip: Clip, patch: { name?: string; color?: string })
   if (clip.kind === 'auto') {
     const a = S.project.automations?.find(x => x.id === clip.ref); if (a) commit([{ op: 'putAutomation', automation: { ...plain(a), ...patch } }], t('d.act.op.auto'));
   } else if (clip.kind === 'pat') {
-    const p = S.project.patterns.find(x => x.id === clip.ref); if (p) commit([{ op: 'putPattern', pattern: { ...plain(p), ...patch } }], 'Pattern');
+    const p = S.project.patterns.find(x => x.id === clip.ref); if (p) commit([{ op: 'putPattern', pattern: { ...copyPattern(rawOf(p)), ...patch } }], 'Pattern');
   } else {
     const s = S.project.sources.find(x => x.id === clip.ref); if (s) commit([{ op: 'putSource', source: { ...plain(s), ...patch } }], t('d.act.op.source'));
   }
@@ -823,7 +828,7 @@ export function removeTrack(id: number) {
 
 /** Smart track naming & colour synchronisation (#559): one undoable batch. */
 export function smartOrganizeTracks(indices?: readonly number[]) {
-  const plan = planSmartTracks(plain(S.project), indices);
+  const plan = planSmartTracks(rawOf(S.project), indices);
   if (!plan.ops.length) { say(t('a.pl.smartNone')); return; }
   commit(plan.ops, t('a.pl.smartUndo'));
   say(t('a.pl.smartDone', { tracks: plan.tracks, inserts: plan.inserts }));
@@ -854,7 +859,7 @@ export function gradientClips(ids: readonly Id[], colors: readonly string[]) {
     if (!color) return;
     if (tg.kind === 'pat') {
       const p = S.project.patterns.find(x => x.id === tg.ref);
-      if (p) ops.push({ op: 'putPattern', pattern: { ...plain(p), color } });
+      if (p) ops.push({ op: 'putPattern', pattern: { ...copyPattern(rawOf(p)), color } });
     } else if (tg.kind === 'audio') {
       const s = S.project.sources.find(x => x.id === tg.ref);
       if (s) ops.push({ op: 'putSource', source: { ...plain(s), color } });
@@ -868,13 +873,13 @@ export function gradientClips(ids: readonly Id[], colors: readonly string[]) {
 
 export function insertTrack(i: number) {
   const ids = S.project.tracks.map(t => t.id), movedId = allocId();
-  commit(insertTrackOps(plain(S.project), i, movedId), t('d.act.op.addtrack'));
+  commit(insertTrackOps(rawOf(S.project), i, movedId), t('d.act.op.addtrack'));
   shiftTakesOpen(ids, i, movedId);
 }
 export const addTrack = () => insertTrack(S.project.tracks.length);
 /** Move lane `i` one place up (`d` −1) or down (+1), with its clips. */
 export function moveTrack(i: number, d: -1 | 1) {
-  const ops = swapTrackOps(plain(S.project), i, i + d);
+  const ops = swapTrackOps(rawOf(S.project), i, i + d);
   if (!ops.length) return;
   const a = S.project.tracks[i].id, b = S.project.tracks[i + d].id, open = { a: U.takesOpen[a], b: U.takesOpen[b] };
   commit(ops, t('d.act.op.movetrack'));
@@ -885,7 +890,7 @@ export function moveTrack(i: number, d: -1 | 1) {
 
 /** Drag a lane header: lane `from` goes to index `to`, with its clips (one undo step). */
 export function moveTrackTo(from: number, to: number) {
-  const ops = moveTrackOps(plain(S.project), from, to);
+  const ops = moveTrackOps(rawOf(S.project), from, to);
   if (!ops.length) return;
   const ids = S.project.tracks.map(tr => tr.id), name = S.project.tracks[from].name;
   // what is keyed by a slot's id follows the lanes: the open take lanes

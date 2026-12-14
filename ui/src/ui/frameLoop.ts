@@ -84,16 +84,18 @@ let scratch: HTMLCanvasElement | null = null;
  * strips after a scroll. One scratch canvas, sized to the largest canvas shifted (a playlist tile).
  */
 export function shiftCanvas(cv: HTMLCanvasElement, dx: number, dy: number) {
+  // Only the intersection survives. The scratch surface keeps reads and writes separate.
+  const w = cv.width - Math.abs(dx), h = cv.height - Math.abs(dy);
   const s = scratch ??= document.createElement('canvas');
   if (s.width < cv.width || s.height < cv.height) { s.width = Math.max(s.width, cv.width); s.height = Math.max(s.height, cv.height); }
   const sg = s.getContext('2d')!, g = cv.getContext('2d')!;
   sg.setTransform(1, 0, 0, 1, 0, 0);
   sg.globalCompositeOperation = 'copy';
-  sg.drawImage(cv, 0, 0);
+  if (w > 0 && h > 0) sg.drawImage(cv, Math.max(0, -dx), Math.max(0, -dy), w, h, 0, 0, w, h);
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, cv.width, cv.height);
-  g.drawImage(s, 0, 0, cv.width, cv.height, dx, dy, cv.width, cv.height);
+  if (w > 0 && h > 0) g.drawImage(s, 0, 0, w, h, Math.max(0, dx), Math.max(0, dy), w, h);
   g.restore();
 }
 
