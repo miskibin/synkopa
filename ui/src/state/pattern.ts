@@ -7,7 +7,7 @@ import { createSignal, watch } from '../lib/reactive';
 import { inFilter, liveFilter, type RackFilter } from '../lib/rackGroups';
 import { topFloating } from './winOrder';
 import { t, tName } from '../lib/i18n';
-import { HYBRID_DEFAULT_INSTRUMENT, hybridView, newHybridChannel, newSynthChannel } from '../lib/synth';
+import { HYBRID_DEFAULT_INSTRUMENT, hybridLayerName, hybridView, newHybridChannel, newSynthChannel } from '../lib/synth';
 import { resonatorDefault } from '../lib/resonator';
 import { nextRoleColor } from '../lib/color';
 import { guessIcon, sampleIcon } from '../ui/instIcons';
@@ -636,6 +636,36 @@ export function replaceWithSource(c: Channel, id: Id, root?: number) {
 }
 
 /**
+ * A Hybrid's sample layer plays project source `id` (the user's own recording, root key C4)
+ * instead of its instrument or texture. One undo step (with the import before it, if any).
+ */
+export function hybridSampleSource(c: Channel, id: Id) {
+  const live = chanById(c.id) ?? c, src = S.project.sources.find(s => s.id === id);
+  if (live.kind !== 'hybrid' || !src || live.hybrid.sample === id) return;
+  commit([chanOp(live, { hybrid: plain({ ...live.hybrid, sample: id, preset: null }) } as Partial<Channel>)], t('b.hx.src.ownUndo'));
+  say(t('b.hx.src.ownSay', { name: src.name }));
+}
+/** A Hybrid's sample layer plays an audio file: a library file, a dropped one, or the first one
+ *  picked in the file dialog. The import and the edit are one undo step. */
+export async function hybridSampleFile(c: Channel, file?: SampleFile) {
+  try {
+    const path = file?.path ?? (await be().pickAudioFiles())?.[0];
+    if (!path) return;
+    const [id] = await importSources([file ?? { path }]);
+    if (id == null) { say(t('b.hx.src.importErr', { err: baseName(path) })); return; }
+    hybridSampleSource(c, id);
+  } catch (e) { say(t('b.hx.src.importErr', { err: String(e) })); }
+}
+/** A Hybrid's sample layer plays a Synkopa Instruments instrument or a texture (`tex:` + id)
+ *  again: the user's own recording, if any, gives way. */
+export function hybridInstrument(c: Channel, instrument: string) {
+  const live = chanById(c.id) ?? c;
+  if (live.kind !== 'hybrid' || (live.hybrid.instrument === instrument && live.hybrid.sample == null)) return;
+  const { sample: _own, ...rest } = live.hybrid;
+  commit([chanOp(live, { hybrid: plain({ ...rest, instrument, preset: null }) } as Partial<Channel>)], t('b.hx.src.instUndo'));
+}
+
+/**
  * The sampler channel whose window is showing (the sample editor opened on a channel), else null.
  * A window tucked behind the workspace does not count: the user cannot see what it would load.
  */
@@ -875,7 +905,7 @@ export const chanSource = (c: Channel) => (c.kind === 'sample' ? S.project.sourc
 export const chanKindLabel = (c: Channel) => {
   switch (c.kind) {
     case 'synth': return t('b.st.kindSynth', { name: c.synth.preset ? tName(c.synth.preset) : t('b.st.kindCustom') });
-    case 'hybrid': return t('b.st.kindHybrid', { name: c.hybrid.preset ? tName(c.hybrid.preset) : keysInstrument(c.hybrid.instrument)?.name ?? c.hybrid.instrument });
+    case 'hybrid': return t('b.st.kindHybrid', { name: c.hybrid.preset ? tName(c.hybrid.preset) : hybridLayerName(c.hybrid, S.project.sources) });
     case 'keys': return t('b.st.kindKeys');
     case 'musicbox': return t('b.st.kindMusicBox');
     case 'resonator': return t('b.st.kindResonator', { name: c.resonator.preset ?? t('b.st.kindCustom') });

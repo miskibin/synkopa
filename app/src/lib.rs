@@ -479,7 +479,7 @@ async fn auto_vocal_plan(
     .map_err(es)?
 }
 
-/// Renders the Vocal Rider (`params`, e.g. a plan's `riderBake.params`) into an audio clip's
+/// Renders the Vocal Leveler (`params`, e.g. a plan's `riderBake.params`) into an audio clip's
 /// audio as a new source and swaps the clip onto it (one undo step; the original source stays).
 #[tauri::command]
 async fn bake_rider(app: St<'_>, clip_id: u64, params: std::collections::BTreeMap<String, f64>) -> R<Value> {

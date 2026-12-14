@@ -716,11 +716,24 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     if !v.is_finite() {
                         return Err(OpError::Invalid(format!("synth parameter `{k}` must be a number")));
                     }
+                    // the matrix's Hybrid destinations (layer, grains, balance) are a Hybrid's own
+                    if !layer && k.starts_with('m') && k.ends_with("_dst") && *v >= crate::poly::params::HYBRID_DESTS as f64 {
+                        return Err(OpError::Invalid(format!("synth matrix target {v} is a Hybrid's own (`{k}`)")));
+                    }
                 }
             }
             if let ChannelSrc::Hybrid { hybrid } = &c.src {
-                if crate::keys::instrument(&hybrid.instrument).is_none() {
-                    return Err(OpError::Invalid(format!("Synkopa Instruments has no instrument `{}`", hybrid.instrument)));
+                let texture = crate::poly::textures::from_instrument(&hybrid.instrument).is_some();
+                if !texture && crate::keys::instrument(&hybrid.instrument).is_none() {
+                    return Err(OpError::Invalid(format!("Hybrid has no instrument or texture `{}`", hybrid.instrument)));
+                }
+                if let Some(id) = hybrid.sample {
+                    if !p.sources.iter().any(|s| s.id == id) {
+                        return Err(OpError::Missing { what: "source", id });
+                    }
+                }
+                if hybrid.macros.len() > 4 || hybrid.macros.iter().any(|m| m.chars().count() > 24) {
+                    return Err(OpError::Invalid("Hybrid macro names: at most 4, each at most 24 characters".into()));
                 }
             }
             if let ChannelSrc::Keys { keys } = &c.src {
@@ -815,7 +828,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         // a Resonator's knobs ride the fast path (Cmd::ResParams), so held notes follow
                         (ChannelSrc::Resonator { .. }, ChannelSrc::Resonator { .. }) => true,
                         // a Hybrid's recordings are in the channel table, which the timeline carries
-                        (ChannelSrc::Hybrid { hybrid: a }, ChannelSrc::Hybrid { hybrid: b }) => a.instrument == b.instrument,
+                        (ChannelSrc::Hybrid { hybrid: a }, ChannelSrc::Hybrid { hybrid: b }) => a.layer_source() == b.layer_source(),
                         // a plugin's saved state is not what its notes play: the live instance is
                         (ChannelSrc::Plugin { plugin: a }, ChannelSrc::Plugin { plugin: b }) => a.same_class(b),
                         _ => false,
@@ -863,6 +876,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         }
         Op::RemoveSource { id } => {
             p.sources.retain(|s| s.id != *id);
+            // a Hybrid playing it goes back to its instrument or texture
+            for c in p.channels.iter_mut() {
+                if let ChannelSrc::Hybrid { hybrid } = &mut c.src {
+                    if hybrid.sample == Some(*id) {
+                        hybrid.sample = None;
+                    }
+                }
+            }
             // sampler channels playing it go, with their notes
             let gone: Vec<Id> = p.channels.iter().filter(|c| c.sample_source() == Some(*id)).map(|c| c.id).collect();
             p.channels.retain(|c| !gone.contains(&c.id));

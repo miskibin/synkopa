@@ -91,7 +91,13 @@ pub struct Bank {
     harm: Vec<usize>,
     data: Vec<f32>,
     pub hb: [f32; HB_TAPS],
+    /// Grain windows over 0..1 ([`WIN`] + 1 points): a Hann and a narrow Gaussian.
+    pub hann: [f32; WIN + 1],
+    pub gauss: [f32; WIN + 1],
 }
+
+/// Points of a grain window table.
+pub const WIN: usize = 1024;
 
 static BANK: OnceLock<Bank> = OnceLock::new();
 
@@ -441,7 +447,18 @@ impl Bank {
                 }
             }
         }
-        Bank { levels, first, harm, data, hb: kaiser_halfband() }
+        let hann = std::array::from_fn(|i| {
+            let u = i as f64 / WIN as f64;
+            (0.5 - 0.5 * (std::f64::consts::TAU * u).cos()) as f32
+        });
+        // σ = 0.15 of the grain: soft, airy grains with almost no edge
+        let gauss = std::array::from_fn(|i| {
+            let u = i as f64 / WIN as f64;
+            let g = (-0.5 * ((u - 0.5) / 0.15).powi(2)).exp();
+            let edge = (-0.5f64 * (0.5 / 0.15f64).powi(2)).exp();
+            ((g - edge) / (1.0 - edge)).max(0.0) as f32
+        });
+        Bank { levels, first, harm, data, hb: kaiser_halfband(), hann, gauss }
     }
 
     pub fn levels(&self) -> usize {

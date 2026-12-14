@@ -1,8 +1,10 @@
 // The built-in synth's channel data: presets, parameter values and new channels. Pure logic over
 // the catalog (`Catalog.synth`, served by the engine; the mock serves the generated copy in
 // api/synthCatalog.ts). Mirrors crates/engine/src/poly/params.rs.
-import { VOL_UNITY, type Catalog, type Channel, type HybridCatalog, type HybridPreset, type Id, type ParamDef, type SynthCatalog, type SynthPreset, type SynthState } from '../api/types';
+import { HYBRID_MACRO_MAX, HYBRID_TEX, VOL_UNITY, type Catalog, type Channel, type HybridCatalog, type HybridPreset, type HybridState, type HybridTexture, type Id, type ParamDef, type SynthCatalog, type SynthPreset, type SynthState } from '../api/types';
 import { tName } from './i18n';
+import { keysInstrument } from './keysCatalog';
+import { HYBRID_CATALOG } from '../api/hybridCatalog';
 
 /** Every parameter definition, in panel order. */
 export const synthParams = (cat: SynthCatalog): ParamDef[] => cat.sections.flatMap(s => s.params);
@@ -46,8 +48,9 @@ export const synthOf = (c: Channel): SynthState | null => (c.kind === 'synth' ? 
 const hybridViews = new WeakMap<HybridCatalog, SynthCatalog>();
 /**
  * A Hybrid's parameters and presets as a synth catalog: the synth's sections with the Hybrid's
- * starting values, then the sample layer's section; the Hybrid's own categories and presets.
- * One object per catalog, so it can be a component's stable input.
+ * starting values, then the Hybrid's own sections (sample layer, layer filter, layer envelope,
+ * granular, sculpt); the Hybrid's own categories and presets. One object per catalog, so it can
+ * be a component's stable input.
  */
 export function hybridView(synth: SynthCatalog, h: HybridCatalog): SynthCatalog {
   let v = hybridViews.get(h);
@@ -55,7 +58,7 @@ export function hybridView(synth: SynthCatalog, h: HybridCatalog): SynthCatalog 
     const based = (d: ParamDef): ParamDef => (d.id in h.base ? { ...d, def: h.base[d.id] } : d);
     v = {
       ...synth,
-      sections: [...synth.sections, h.layer].map(s => ({ ...s, params: s.params.map(based) })),
+      sections: [...synth.sections, ...h.sections].map(s => ({ ...s, params: s.params.map(based) })),
       categories: h.categories,
       presets: h.presets,
     };
@@ -67,8 +70,41 @@ export function hybridView(synth: SynthCatalog, h: HybridCatalog): SynthCatalog 
 /** The catalog a channel's patch is read against: the synth's, or the Hybrid's view of it. */
 export const catalogFor = (cat: Catalog, c: Pick<Channel, 'kind'>): SynthCatalog => (c.kind === 'hybrid' ? hybridView(cat.synth, cat.hybrid) : cat.synth);
 
+/**
+ * The mod matrix destinations a channel offers: a synth channel stops before the Hybrid's own
+ * (`HybridCatalog.hybridDests`), a Hybrid has them all. `all` is the catalog's option list.
+ */
+export function matrixDests(all: string[], kind: Channel['kind'], hybridDests: number | undefined): string[] {
+  return kind === 'hybrid' || hybridDests == null ? all : all.slice(0, hybridDests);
+}
+
 /** The instrument a Hybrid plays when it names none (`keys::DEFAULT_INSTRUMENT`). */
 export const HYBRID_DEFAULT_INSTRUMENT = 'grand-piano';
+
+/** The built-in texture a Hybrid instrument id names (`tex:` + id), else undefined. */
+export function hybridTexture(h: Pick<HybridCatalog, 'textures'>, instrument: string): HybridTexture | undefined {
+  return instrument.startsWith(HYBRID_TEX) ? h.textures.find(x => x.id === instrument.slice(HYBRID_TEX.length)) : undefined;
+}
+
+/** What a Hybrid's sample layer plays, by name: the user's own recording (a project source),
+ *  a texture, or an instrument (its id when the catalogs do not know it). */
+export function hybridLayerName(h: Pick<HybridState, 'instrument' | 'sample'>, sources: readonly { id: Id; name: string }[], textures: Pick<HybridCatalog, 'textures'> = HYBRID_CATALOG): string {
+  if (h.sample != null) return sources.find(s => s.id === h.sample)?.name ?? `#${h.sample}`;
+  return hybridTexture(textures, h.instrument)?.name ?? keysInstrument(h.instrument)?.name ?? h.instrument;
+}
+
+/** The names a Hybrid shows on its four macros: its own, else "Macro 1".."Macro 4". */
+export function macroNames(s: Pick<HybridState, 'macros'>): string[] {
+  return [0, 1, 2, 3].map(i => s.macros?.[i]?.trim() || `Macro ${i + 1}`);
+}
+
+/** The macro names to store after renaming Macro `n` (1..4) to `name`: trimmed and cut to
+ *  24 characters, an empty name is the default again, and four defaults are stored as none. */
+export function withMacroName(s: Pick<HybridState, 'macros'>, n: number, name: string): string[] {
+  const names = macroNames(s);
+  names[n - 1] = [...name.trim()].slice(0, HYBRID_MACRO_MAX).join('') || `Macro ${n}`;
+  return names.every((x, i) => x === `Macro ${i + 1}`) ? [] : names;
+}
 
 /**
  * A new Hybrid channel playing preset `name`, or the grand piano's recordings alone. `cat` is
@@ -78,7 +114,7 @@ export function newHybridChannel(cat: SynthCatalog, id: Id, name: string | null,
   const p = name ? (synthPreset(cat, name) as HybridPreset | undefined) : undefined;
   return {
     id, name: p ? tName(p.name) : 'Hybrid', color, kind: 'hybrid',
-    hybrid: { instrument: p?.instrument ?? HYBRID_DEFAULT_INSTRUMENT, ...presetState(cat, p?.name ?? null) },
+    hybrid: { instrument: p?.instrument ?? HYBRID_DEFAULT_INSTRUMENT, ...(p?.macros?.length ? { macros: [...p.macros] } : {}), ...presetState(cat, p?.name ?? null) },
     vol: VOL_UNITY, pan: 0, mute: false, solo: false, insert: null, root: 60,
   };
 }
@@ -106,17 +142,24 @@ export function withSynthParam(cat: SynthCatalog, c: Channel, id: string, v: num
 export function withSynthPreset(cat: SynthCatalog, c: Channel, name: string): Channel {
   const p = synthPreset(cat, name);
   if (!p) return c;
-  // a Hybrid preset brings the instrument of its sample layer
-  if (c.kind === 'hybrid') return { ...c, hybrid: { instrument: (p as HybridPreset).instrument ?? c.hybrid.instrument, ...presetState(cat, name) } };
+  // a Hybrid preset brings what its sample layer plays (the user's own recording gives way, as
+  // in the engine's `preset_state`) and the names of its macros
+  if (c.kind === 'hybrid') {
+    const hp = p as HybridPreset;
+    return { ...c, hybrid: { instrument: hp.instrument ?? c.hybrid.instrument, ...(hp.macros?.length ? { macros: [...hp.macros] } : {}), ...presetState(cat, name) } };
+  }
   if (c.kind !== 'synth') return c;
   return { ...c, synth: presetState(cat, name) };
 }
 
-/** Engine validation of a synth state (`ops.rs` PutChannel): null when valid, else the error. */
-export function synthError(cat: SynthCatalog, s: SynthState): string | null {
+/** Engine validation of a synth state (`ops.rs` PutChannel): null when valid, else the error.
+ * `hybridDests` (a synth channel's state only): the matrix destinations from there on are a
+ * Hybrid's own. */
+export function synthError(cat: SynthCatalog, s: SynthState, hybridDests?: number): string | null {
   for (const [k, v] of Object.entries(s.params ?? {})) {
     if (!synthParam(cat, k)) return `synth has no parameter \`${k}\``;
     if (typeof v !== 'number' || !isFinite(v)) return `synth parameter \`${k}\` must be a number`;
+    if (hybridDests != null && /^m.*_dst$/.test(k) && v >= hybridDests) return `synth matrix target ${v} is a Hybrid's own (\`${k}\`)`;
   }
   return null;
 }

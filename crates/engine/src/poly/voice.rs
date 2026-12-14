@@ -5,9 +5,9 @@ use std::f32::consts::{FRAC_PI_4, PI, SQRT_2};
 
 use super::analog::{self, Analog};
 use super::params::{ix, Patch, DEST_SCALE, SLOTS};
-use super::tables::{self, Bank, HB_TAPS, SAW, SINE, SQUARE};
+use super::tables::{self, Bank, HB_TAPS, SAW, SINE, SQUARE, WIN};
 use crate::dsp::saturate_tanh;
-use crate::keys::KeysBank;
+use crate::keys::{KeysBank, Pcm, Zone};
 use crate::sfz::LoopMode;
 
 pub const MAX_UNI: usize = 7;
@@ -42,7 +42,14 @@ pub mod dst {
     pub const NOISE: usize = 13;
     pub const WARP1: usize = 14;
     pub const WARP2: usize = 15;
-    pub const N: usize = 16;
+    // a Hybrid's own
+    pub const LAYER_LEVEL: usize = 16;
+    pub const LAYER_CUTOFF: usize = 17;
+    pub const GRAIN_POS: usize = 18;
+    pub const GRAIN_SIZE: usize = 19;
+    pub const GRAIN_DENSITY: usize = 20;
+    pub const BALANCE: usize = 21;
+    pub const N: usize = 22;
 }
 
 // ---------------------------------------------------------------- envelope
@@ -394,6 +401,8 @@ pub struct Ctx<'a> {
     pub bend: f32,
     pub amp: EnvCoef,
     pub menv: EnvCoef,
+    /// The sample layer's own envelope (a Hybrid whose layer takes its own path).
+    pub lenv: EnvCoef,
     /// Macro 1..4, 0..1.
     pub macros: [f32; 4],
     /// Active matrix slots: (source, destination, amount in destination units).
@@ -419,8 +428,213 @@ pub struct Layer {
     /// Frames per output sample when the voice sounds A4 (the note's pitch scales it, so glide,
     /// bend and pitch modulation move the recording with the oscillators).
     rate: f64,
+    /// Frames of the recording per output sample at its own speed (the grain playhead's scan).
+    sr_ratio: f64,
     gl: f32,
     gr: f32,
+}
+
+/// Grain slots per voice, and how many of them sound at once (a spawn waits for a free one).
+pub const GRAINS: usize = 16;
+const GRAIN_LIMIT: usize = 12;
+
+/// One grain: where it reads, how fast (negative = backwards), where it is in its window.
+#[derive(Clone, Copy, Default)]
+struct Grain {
+    on: bool,
+    pos: f64,
+    inc: f64,
+    ph: f32,
+    dph: f32,
+    gl: f32,
+    gr: f32,
+}
+
+/// A voice's grain cloud: a playhead moving through the recording (or frozen), a clock that
+/// starts grains around it, and the grains sounding. Every grain keeps the pitch, size, pan and
+/// direction it started with, so turning a knob never clicks a grain halfway.
+#[derive(Clone, Copy)]
+pub struct Grains {
+    grains: [Grain; GRAINS],
+    /// Playhead, frames of the recording (< 0: not placed yet).
+    head: f64,
+    /// The Position it was last placed at: moving the knob (or its automation) while a note
+    /// holds moves the playhead for the grains still to start.
+    pos: f32,
+    /// Samples until the next grain.
+    clock: f32,
+    /// Level normalization (follows 1/√ of the overlapping windows' energy).
+    norm: f32,
+    rng: u32,
+}
+
+impl Default for Grains {
+    fn default() -> Self {
+        Self { grains: [Grain::default(); GRAINS], head: -1.0, pos: 0.0, clock: 0.0, norm: 1.0, rng: 0x2545_F491 }
+    }
+}
+
+/// The granular knobs for one control chunk.
+pub struct GrainCtl {
+    sr: f32,
+    pos: f32,
+    scan: f64,
+    size_ms: f32,
+    density: f32,
+    spray: f32,
+    jitter: f32,
+    pitch: f32,
+    steps: u8,
+    reverse: f32,
+    spread: f32,
+    shape: f32,
+    norm_a: f32,
+}
+
+impl GrainCtl {
+    fn new(p: &Patch, sr: f32) -> Self {
+        let frozen = p[ix::GR_FREEZE] > 0.5;
+        Self {
+            sr,
+            pos: p[ix::GR_POS] * 0.01,
+            scan: if frozen { 0.0 } else { p[ix::GR_SCAN] as f64 * 0.01 },
+            size_ms: p[ix::GR_SIZE],
+            density: p[ix::GR_DENSITY],
+            spray: (p[ix::GR_SPRAY] * 0.01).powi(2),
+            jitter: p[ix::GR_JITTER] * 0.01,
+            pitch: p[ix::GR_PITCH],
+            steps: p[ix::GR_STEPS] as u8,
+            reverse: p[ix::GR_REVERSE] * 0.01,
+            spread: p[ix::GR_SPREAD] * 0.01,
+            shape: p[ix::GR_SHAPE] * 0.01,
+            norm_a: 1.0 - (-1.0 / (0.02 * sr)).exp(),
+        }
+    }
+}
+
+/// Grain window at `ph` (0..1): below 50 % Shape it morphs a narrow Gaussian (soft, airy) into
+/// a Hann; above, the Hann opens into a flat top (a Tukey window: punchy, the source's attack
+/// survives).
+#[inline(always)]
+fn window(b: &Bank, ph: f32, shape: f32) -> f32 {
+    let look = |t: &[f32; WIN + 1], u: f32| {
+        let x = u.clamp(0.0, 1.0) * WIN as f32;
+        let i = (x as usize).min(WIN - 1);
+        t[i] + (t[i + 1] - t[i]) * (x - i as f32)
+    };
+    if shape <= 0.5 {
+        let h = look(&b.hann, ph);
+        let g = look(&b.gauss, ph);
+        g + (h - g) * shape * 2.0
+    } else {
+        let flat = (shape - 0.5) * 1.7;
+        let taper = (1.0 - flat) * 0.5;
+        let u = if ph < taper {
+            ph / taper * 0.5
+        } else if ph > 1.0 - taper {
+            0.5 + (ph - (1.0 - taper)) / taper * 0.5
+        } else {
+            0.5
+        };
+        look(&b.hann, u)
+    }
+}
+
+/// Pitch scatter `s` semitones snapped to the steps: octaves, fifths and octaves, semitones.
+fn snap(s: f32, steps: u8) -> f32 {
+    match steps {
+        1 => (s / 12.0).round() * 12.0,
+        2 => {
+            let a = s.abs();
+            let q = [0.0f32, 7.0, 12.0, 19.0, 24.0].into_iter().fold(0.0f32, |b, x| if (x - a).abs() < (b - a).abs() { x } else { b });
+            q * s.signum()
+        }
+        3 => s.round(),
+        _ => s,
+    }
+}
+
+impl Grains {
+    #[inline]
+    fn rand(&mut self) -> f32 {
+        xorshift(&mut self.rng)
+    }
+
+    /// One output sample of the cloud reading `z`. `step`: the note's pitch in frames per
+    /// sample per [`Layer::rate`] unit; `dpos`/`dsize`/`ddens`: matrix modulation (position in
+    /// fractions of the recording, size and density in octaves).
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn tick(
+        &mut self,
+        k: &GrainCtl,
+        b: &Bank,
+        z: &Zone,
+        pcm: &Pcm,
+        ly: &Layer,
+        step: f64,
+        dpos: f32,
+        dsize: f32,
+        ddens: f32,
+    ) -> (f32, f32) {
+        let (lo, hi) = (z.offset, z.end.max(z.offset + 2.0));
+        let len = hi - lo;
+        let wrap = |mut x: f64| {
+            if x >= hi || x < lo {
+                x = lo + (x - lo).rem_euclid(len);
+            }
+            x
+        };
+        if self.head < 0.0 || k.pos != self.pos {
+            self.head = lo + k.pos as f64 * len;
+            self.pos = k.pos;
+        }
+        self.head = wrap(self.head + k.scan * ly.sr_ratio);
+        self.clock -= 1.0;
+        if self.clock <= 0.0 {
+            let rate = (k.density * ddens.exp2()).clamp(0.25, 240.0);
+            self.clock += k.sr / rate * (1.0 + k.jitter * 0.9 * self.rand());
+            if let Some(slot) = self.grains[..GRAIN_LIMIT].iter().position(|g| !g.on) {
+                // spray scatters around the playhead but stays inside the recording: wrapping
+                // would read its far end (a decayed tail) for grains near the start
+                let spray = k.spray as f64 * 0.5 * pcm.sr as f64 * self.rand() as f64;
+                let mut pos = (wrap(self.head + dpos as f64 * len) + spray).clamp(lo, hi - 1.0);
+                let semis = snap(k.pitch * self.rand(), k.steps);
+                let mut inc = ly.rate * step * ((semis / 12.0) as f64).exp2();
+                let size = (k.size_ms * dsize.exp2()).clamp(2.0, 2000.0) * 0.001 * k.sr;
+                if k.reverse > 0.0 && self.rand() * 0.5 + 0.5 < k.reverse {
+                    // the same stretch of the recording, played from its end back to `pos`
+                    pos = wrap(pos + inc * size as f64);
+                    inc = -inc;
+                }
+                let th = (k.spread * self.rand() + 1.0) * FRAC_PI_4;
+                self.grains[slot] = Grain {
+                    on: true,
+                    pos,
+                    inc,
+                    ph: 0.0,
+                    dph: 1.0 / size.max(1.0),
+                    gl: th.cos() * SQRT_2 * ly.gl,
+                    gr: th.sin() * SQRT_2 * ly.gr,
+                };
+            }
+        }
+        let (mut al, mut ar, mut energy) = (0.0f32, 0.0f32, 0.0f32);
+        for g in self.grains.iter_mut().filter(|g| g.on) {
+            let w = window(b, g.ph, k.shape);
+            let (a, c) = pcm.sample(g.pos);
+            al += a * w * g.gl;
+            ar += c * w * g.gr;
+            energy += w * w;
+            g.pos = wrap(g.pos + g.inc);
+            g.ph += g.dph;
+            if g.ph >= 1.0 {
+                g.on = false;
+            }
+        }
+        self.norm += (1.0 / energy.max(1.0).sqrt() - self.norm) * k.norm_a;
+        (al * self.norm, ar * self.norm)
+    }
 }
 
 #[derive(Clone)]
@@ -497,6 +711,14 @@ pub struct Voice {
     fin: f32,
     fin_step: f32,
     pub layers: [Layer; LAYERS],
+    /// The sample layer takes its own path (filter, envelope, pan) instead of the synth's
+    /// filter; captured at the note's start, like the play mode and the layer's filter type.
+    own: bool,
+    granular: bool,
+    ltype: u8,
+    lsvf: [[Svf; 2]; 2],
+    pub lenv: Env,
+    grains: Grains,
 }
 
 impl Default for Voice {
@@ -560,6 +782,12 @@ impl Default for Voice {
             fin: 1.0,
             fin_step: 0.0,
             layers: [Layer::default(); LAYERS],
+            own: false,
+            granular: false,
+            ltype: 0,
+            lsvf: [[Svf::default(); 2]; 2],
+            lenv: Env::default(),
+            grains: Grains::default(),
         }
     }
 }
@@ -695,6 +923,10 @@ impl Voice {
             drive_on: p[ix::FLT_DRIVE] > 0.0 || drive_mod,
             noise_mode: p[ix::NOISE_MODE] as u8,
             vlfo_mode: [p[ix::L1_MODE] as u8, p[ix::L2_MODE] as u8],
+            own: p[ix::SMP_ROUTE] > 0.5,
+            granular: p[ix::SMP_PLAY] > 0.5,
+            ltype: p[ix::LF_TYPE] as u8,
+            grains: Grains { rng: seed.rotate_left(9) ^ 0x2545_F491 | 1, ..Grains::default() },
             ..Voice::default()
         };
         let free = p[ix::AN_PHASE] > 0.5;
@@ -750,16 +982,20 @@ impl Voice {
         self.set_glide(glide_samples * (card[5] * var * VAR_TIME_OCT).exp2());
         self.amp.gate();
         self.menv.gate();
+        self.lenv.gate();
     }
 
     /// After [`Self::start`]: recording `zone` of the sample layer starts at frame `pos`, read at
     /// `rate` frames per sample on the struck key, at `gain` and `pan` (-1..1).
-    pub fn set_layer(&mut self, i: usize, zone: u16, pos: f64, rate: f64, gain: f32, pan: f32) {
+    /// `sr_ratio`: the recording's sample rate over the output's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_layer(&mut self, i: usize, zone: u16, pos: f64, rate: f64, sr_ratio: f64, gain: f32, pan: f32) {
         let th = (pan.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
         self.layers[i] = Layer {
             on: true,
             zone,
             pos,
+            sr_ratio,
             rate: rate / ((self.key as f64 - 69.0) / 12.0).exp2(),
             gl: th.cos() * SQRT_2 * gain,
             gr: th.sin() * SQRT_2 * gain,
@@ -769,6 +1005,7 @@ impl Voice {
     /// The sample layer stops (its recordings were replaced).
     pub fn clear_layers(&mut self) {
         self.layers = [Layer::default(); LAYERS];
+        self.grains = Grains { rng: self.grains.rng, ..Grains::default() };
     }
 
     /// After [`Self::start`]: take over from a voice that is still sounding (mono retrigger).
@@ -812,6 +1049,7 @@ impl Voice {
     pub fn release(&mut self) {
         self.amp.release();
         self.menv.release();
+        self.lenv.release();
     }
 
     pub fn released(&self) -> bool {
@@ -841,8 +1079,9 @@ impl Voice {
         let c2 = p[ix::O2_COARSE] + p[ix::O2_FINE] * 0.01 + var * VAR_ST * cd[1] + drift * DRIFT_ST * self.drift[1];
         let (amp_c, menv_c) = if var > 0.0 {
             let s = (cd[3] * var * VAR_TIME_OCT).exp2();
+            let es = super::env_scale(p);
             (
-                EnvCoef::new(p[ix::AMP_A] * s, p[ix::AMP_D] * s, p[ix::AMP_S] * 0.01, p[ix::AMP_R] * s, c.sr),
+                EnvCoef::new(p[ix::AMP_A] * s * es, p[ix::AMP_D] * s, p[ix::AMP_S] * 0.01, p[ix::AMP_R] * s * es, c.sr),
                 EnvCoef::new(p[ix::MOD_A] * s, p[ix::MOD_D] * s, p[ix::MOD_S] * 0.01, p[ix::MOD_R] * s, c.sr),
             )
         } else {
@@ -971,6 +1210,21 @@ impl Voice {
         // a Hybrid's oscillators can come in under the recording's attack: a struck string or bar
         // takes 10-20 ms to speak, an oscillator none, and the ear hears the two as a flam
         let osc_fade = p[ix::SMP_OSCFADE] * 0.001 * c.sr;
+        // the layer's own path: its filter, pan and envelope, after the synth's filter
+        let own = self.own && layered;
+        let gran = self.granular && layered && self.layers[0].on;
+        let gk = if gran { Some(GrainCtl::new(p, c.sr)) } else { None };
+        let lvl_mod = c.slots[..c.nslots].iter().any(|s| s.1 == dst::LAYER_LEVEL);
+        let bal0 = p[ix::HY_BALANCE] * 0.01;
+        let bal_mod = c.slots[..c.nslots].iter().any(|s| s.1 == dst::BALANCE);
+        let lcut_oct = p[ix::LF_CUTOFF].log2();
+        let lres = p[ix::LF_RES] * 0.01;
+        let lenv_amt = p[ix::LF_ENV];
+        let lkey = p[ix::LF_KEY] * 0.01;
+        let ltype = self.ltype;
+        let lk = damp(lres, ltype == 2);
+        let lp = (p[ix::SMP_PAN] * 0.01).clamp(-1.0, 1.0);
+        let (lpl, lpr) = (if lp > 0.0 { 1.0 - lp } else { 1.0 }, if lp < 0.0 { 1.0 + lp } else { 1.0 });
 
         for i in 0..l.len() {
             self.t = self.t.saturating_add(1);
@@ -1117,26 +1371,47 @@ impl Voice {
                 xl *= g;
                 xr *= g;
             }
+            // balance: -1 = the oscillators alone, +1 = the sample layer alone, 0 = both in full
+            let bal = if bal_mod { (bal0 + d[dst::BALANCE]).clamp(-1.0, 1.0) } else { bal0 };
+            let (syn_g, lay_g) = (1.0 - bal.max(0.0), 1.0 + bal.min(0.0));
+            xl *= syn_g;
+            xr *= syn_g;
+            let (mut yl, mut yr) = (0.0f32, 0.0f32);
             if layered {
                 // the recording follows the note's pitch: glide, bend and pitch modulation
                 let step = dt_note as f64 * smp_tune;
-                let held = self.amp.st != RELEASE;
-                for (ly, z) in self.layers.iter_mut().zip(zones.iter()) {
-                    let Some((z, pcm)) = z else { continue };
-                    if !ly.on {
-                        continue;
+                if let (Some(k), Some((z, pcm))) = (&gk, zones[0]) {
+                    let (a, b) =
+                        self.grains.tick(k, b, z, pcm, &self.layers[0], step, d[dst::GRAIN_POS], d[dst::GRAIN_SIZE], d[dst::GRAIN_DENSITY]);
+                    yl += a;
+                    yr += b;
+                } else {
+                    let held = if own { self.lenv.st != RELEASE } else { self.amp.st != RELEASE };
+                    for (ly, z) in self.layers.iter_mut().zip(zones.iter()) {
+                        let Some((z, pcm)) = z else { continue };
+                        if !ly.on {
+                            continue;
+                        }
+                        if z.loop_len > 0.0 && (held || z.loop_mode == LoopMode::Continuous) && ly.pos >= z.loop_start + z.loop_len {
+                            ly.pos -= z.loop_len * ((ly.pos - z.loop_start) / z.loop_len).floor();
+                        }
+                        if ly.pos >= z.end {
+                            ly.on = false;
+                            continue;
+                        }
+                        let (a, b) = pcm.sample(ly.pos);
+                        yl += a * ly.gl;
+                        yr += b * ly.gr;
+                        ly.pos += ly.rate * step;
                     }
-                    if z.loop_len > 0.0 && (held || z.loop_mode == LoopMode::Continuous) && ly.pos >= z.loop_start + z.loop_len {
-                        ly.pos -= z.loop_len * ((ly.pos - z.loop_start) / z.loop_len).floor();
-                    }
-                    if ly.pos >= z.end {
-                        ly.on = false;
-                        continue;
-                    }
-                    let (a, b) = pcm.sample(ly.pos);
-                    xl += a * ly.gl * smp;
-                    xr += b * ly.gr * smp;
-                    ly.pos += ly.rate * step;
+                }
+                let g = if lvl_mod { (smp + d[dst::LAYER_LEVEL]).clamp(0.0, 2.0) } else { smp } * lay_g;
+                yl *= g;
+                yr *= g;
+                if !own {
+                    // Hybrid 1's routing: the recording goes into the synth's filter and envelope
+                    xl += yl;
+                    xr += yr;
                 }
             }
 
@@ -1189,14 +1464,15 @@ impl Voice {
             }
 
             // amp, pan
-            let mut a = ae * velg * (1.0 + d[dst::AMP]).max(0.0);
+            let amt = (1.0 + d[dst::AMP]).max(0.0);
+            let mut vg = 1.0;
             if self.fin_step > 0.0 {
                 self.fin += self.fin_step;
                 if self.fin >= 1.0 {
                     self.fin = 1.0;
                     self.fin_step = 0.0;
                 }
-                a *= smooth(self.fin);
+                vg *= smooth(self.fin);
             }
             if self.fade_step > 0.0 {
                 self.fade -= self.fade_step;
@@ -1204,12 +1480,44 @@ impl Voice {
                     self.on = false;
                     break;
                 }
-                a *= smooth(self.fade);
+                vg *= smooth(self.fade);
             }
+            let a = ae * velg * amt * vg;
             let pan = (d[dst::PAN] + self.npan).clamp(-1.0, 1.0);
             let (pl, pr) = (if pan > 0.0 { 1.0 - pan } else { 1.0 }, if pan < 0.0 { 1.0 + pan } else { 1.0 });
             l[i] += xl * a * pl;
             r[i] += xr * a * pr;
+            if own {
+                // the layer's own path: filter (cutoff from its knob, the mod env, the key and the
+                // matrix), its envelope, its pan
+                let le = self.lenv.tick(&c.lenv);
+                if ltype != 0 {
+                    let oct = lcut_oct + lenv_amt * me + lkey * (note - 60.0) / 12.0 + d[dst::LAYER_CUTOFF];
+                    let g = (PI * oct.exp2().clamp(16.0, max_fc) * inv_sr).tan();
+                    let [s0, s1] = &mut self.lsvf;
+                    match ltype {
+                        2 => {
+                            let ca = SvfCoef::new(g, 1.0 / 0.5412);
+                            let cb = SvfCoef::new(g, lk);
+                            yl = s1[0].tick(s0[0].tick(yl, &ca, LP12), &cb, LP12);
+                            yr = s1[1].tick(s0[1].tick(yr, &ca, LP12), &cb, LP12);
+                        }
+                        t => {
+                            let mode = match t {
+                                3 => BP,
+                                4 => HP,
+                                _ => LP12,
+                            };
+                            let cf = SvfCoef::new(g, lk);
+                            yl = s0[0].tick(yl, &cf, mode);
+                            yr = s0[1].tick(yr, &cf, mode);
+                        }
+                    }
+                }
+                let la = le * velg * amt * vg;
+                l[i] += yl * la * pl * lpl;
+                r[i] += yr * la * pr * lpr;
+            }
         }
         for s in self.svf.iter_mut().flatten() {
             s.flush();
@@ -1224,8 +1532,17 @@ impl Voice {
                 *s = 0.0;
             }
         }
+        for s in self.lsvf.iter_mut().flatten() {
+            s.flush();
+        }
         let silent_sustain = self.amp.st == SUSTAIN && c.amp.sus < 1e-4 && self.amp.v < 1e-4;
-        if self.amp.st == IDLE || silent_sustain {
+        // a layer on its own path keeps the voice alive while its envelope (and a recording or
+        // the grain cloud) still sounds
+        let layer_live = self.own
+            && self.layers.iter().any(|ly| ly.on)
+            && self.lenv.st != IDLE
+            && !(self.lenv.st == SUSTAIN && c.lenv.sus < 1e-4 && self.lenv.v < 1e-4);
+        if (self.amp.st == IDLE || silent_sustain) && !layer_live {
             self.on = false;
         }
     }

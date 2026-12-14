@@ -38,6 +38,16 @@ impl Engine {
     /// Pushes the project to the audio thread.
     pub(crate) fn sync(&self, c: &mut Core, d: Dirty) {
         if d.timeline {
+            // Evict before building the timeline and before the app checks has_keys_bank
+            // to schedule a background reload. Source ids can survive relinks and project swaps.
+            c.layer_audio.retain(|key, (id, built)| {
+                let source = c.sources.get(*id);
+                let fresh = source.is_some_and(|a| Arc::as_ptr(a) == built.as_ptr());
+                if !fresh {
+                    c.keys.remove(key);
+                }
+                fresh
+            });
             // the bindings may have changed. An anchor is the position of ONE binding: one
             // whose binding is gone or changed (removed, re-learned, undone away) is forgotten
             // here, at every project change, so neither a rebuilt stream nor a later undo can
@@ -726,7 +736,7 @@ fn build_patterns(
                 smp,
                 slices,
                 keys: match &c.src {
-                    ChannelSrc::Hybrid { hybrid } => keys.get(&hybrid.instrument).cloned(),
+                    ChannelSrc::Hybrid { hybrid } => keys.get(&hybrid.layer_source()).cloned(),
                     _ => ks.and_then(|k| keys.get(&k.instrument).cloned()),
                 },
                 keys_sw: ks.and_then(|k| k.articulation),
@@ -1443,7 +1453,7 @@ mod swap_tests {
         let mut tl = timeline(&p, &b);
         mark_swaps(&mut tl, &p, &mut sent);
         assert!(tl.clips[0].swap.as_ref().is_some_and(|s| Arc::ptr_eq(&s.audio, &a)));
-        // the same clip id now plays another source (Apply Vocal Rider): no crossfade from
+        // the same clip id now plays another source (Apply Vocal Leveler): no crossfade from
         // the old material read at the new mapping
         p.clips[0].source = 2;
         let mut tl = timeline(&p, &other);

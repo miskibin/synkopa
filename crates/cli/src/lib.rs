@@ -131,8 +131,10 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --resonator                     add Resonator, the physical-modeling instrument
   channels --plugin "NAME|CID"             add a scanned VST3 instrument (name, start of a name, or class id)
   channels --synth "PRESET"                add a synth channel ("" = blank patch); --ch C --preset NAME loads one
-  channels --hybrid "PRESET"               add a Hybrid: an instrument's recordings layered with the synth ("" = the grand
-                                           piano alone; --instrument ID: another instrument's recordings; presets in `catalog`)
+  channels --hybrid "PRESET"               add a Hybrid: a sample layer (an instrument, a built-in texture or your own
+                                           recording) with the synth ("" = the grand piano alone; --instrument ID: an
+                                           instrument or texture; presets and textures in `catalog`)
+  channels --ch C --sample SOURCE|none     a Hybrid's sample layer plays a source of the project (your own recording)
   channels --ch C --param ID --value V     one knob of a synth (ids in `catalog`), of Synkopa Instruments (release ms, 0 = the
                                            instrument's; dynamics %)
                                            or of the Music Box (ring, brightness, body, mechanical, spread %; release ms)
@@ -1019,8 +1021,13 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             if let Some(k) = a.get("add") {
                 args["add"] = json!(k);
             }
-            if let Some(s) = a.num("sample").map_err(u)? {
-                args["sample"] = json!(s as u64);
+            // a source id (a new Sampler, or a Hybrid's layer with --ch), or a source's name / `none`
+            if let Some(s) = a.get("sample") {
+                args["sample"] = match s.parse::<u64>() {
+                    Ok(n) => json!(n),
+                    Err(_) if a.has("ch") => json!(s),
+                    Err(_) => return Err(u(format!("--sample takes a source id (a name or `none` only with --ch), not `{s}`"))),
+                };
             }
             if let Some(r) = a.get("remove") {
                 args["remove"] = id_or_name(r);

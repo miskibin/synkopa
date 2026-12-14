@@ -681,6 +681,24 @@ impl KeysBank {
         Ok(Self { zones, samples, attack, release, sw_range: inst.sw_range, sw_default: inst.sw_default })
     }
 
+    /// One recording played across the whole keyboard, its own pitch at C4: a Hybrid's texture
+    /// or the user's own sample. `looped`: the whole recording loops while the key is held
+    /// (the recording must loop without a seam, as the textures do). Velocity does not pick or
+    /// scale it (the Hybrid's voice applies its own velocity curve).
+    pub fn single(a: &Audio, looped: bool) -> Self {
+        let pcm = Pcm::from_audio(a);
+        let frames = pcm.frames;
+        let region = sfz::Region {
+            sample: "s".into(),
+            amp_veltrack: 0.0,
+            loop_mode: if looped && frames > 1 { LoopMode::Continuous } else { LoopMode::NoLoop },
+            loop_end: if looped && frames > 1 { Some(frames as u64 - 1) } else { None },
+            ..Default::default()
+        };
+        let inst = sfz::Instrument { regions: vec![region], sw_range: None, sw_default: None, ignored: vec![] };
+        Self::build(inst, vec![pcm], |_| Some(0)).expect("one region over one recording")
+    }
+
     /// Loads a catalog instrument whose recordings are in `dir`.
     pub fn load_instrument(info: &InstrumentInfo, dir: &Path) -> Result<Self, String> {
         let inst = sfz::parse(info.sfz, dir)?;

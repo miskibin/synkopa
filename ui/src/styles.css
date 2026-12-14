@@ -3388,6 +3388,181 @@ button.chip { color: var(--fg); }
   --amber: #f0b44c; --blue: #9cc2ff;
 }
 
+/* Hybrid keeps its dark instrument surface in both app themes. */
+.face-prism {
+  --hy-source: #75dfc8; --hy-macro: #ffba79;
+  --face-bg: #171b20;
+  --face-ink: #f0f3f5; --face-ink2: #b7c1ca; --face-ink3: #98a5af; --face-paper: #101418; --face-accent: var(--hy-macro);
+  --face-rule: #323940; --face-rule2: #404951;
+  --face-sec-bg: #20262c; --face-well: #14191e; --face-bevel: transparent;
+  --face-band: transparent; --face-band-rule: 0px; --face-band-ink: #eff3f5; --face-band-ink2: #b7c1ca;
+  --face-track: #424b52; --face-tick: #87949e;
+  --face-cap: #333c44; --face-cap-edge: 0 0 0 1px #505b63, 0 2px 3px #101418; --face-ptr: #f3f7fa;
+  --face-seg-on: #101418; --face-auto: #ffc14d;
+  --face-lcd: #101519; --face-lcd-ink: #75dfc8; --face-lcd-hi: #e0e8eb; --face-lcd-dim: #9dabb6; --face-lcd-grid: #29333a;
+  --bg0: #101418; --bg1: #171b20; --bg2: #20262c; --bg3: #262d34; --bg4: #20262c; --bg7: #293139;
+  --tone1: #ffffff0d; --tone2: #ffffff18; --sel-bg: #254741; --sep: #384149;
+  --amber: #ffba79; --blue: #75dfc8; --dialog-bg: #20262c;
+  color-scheme: dark;
+}
+.face-prism .syn-card.dim .syn-lcd { opacity: .45; }
+.face-prism .syn-preset .name { background: var(--face-lcd); border: 1px solid var(--face-rule2); color: var(--face-lcd-hi); }
+.face-prism .syn-preset .arrow { background: var(--face-well); border-color: var(--face-rule2); color: var(--face-ink); }
+.face-prism .syn-sel { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink); }
+.face-prism .syn-init { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink2); }
+.face-prism .syn-init:hover { background: var(--tone2); color: var(--face-ink); }
+.face-prism .syn-amt { background: var(--face-well); border: 1px solid var(--face-rule); }
+.face-prism .syn-amt .fill { background: var(--hy-macro); }
+.face-prism .syn-arpbar { grid-column: 1 / -1; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 14px; padding: 5px 12px; }
+.face-prism .syn-arp-hd .fsec-hd { margin: 0; padding: 0; border-bottom: 0; background: none; }
+.face-prism .synb-row.on { box-shadow: inset 2px 0 0 var(--hy-macro); }
+.face-prism .synb-row .tag.cat { color: var(--hy-source); }
+.face-prism .fxp-search { background: var(--face-lcd); border-color: var(--face-rule); }
+.face-prism .fxp-search:focus-within { border-color: var(--hy-source); }
+.face-prism .fxp-rail button.on { box-shadow: inset 2px 0 0 var(--hy-source); }
+
+/* the Hybrid's page (views/HybridPanel.tsx) */
+/* one height in both views, so the window does not jump on the switch: Play fills it, Edit scrolls under the top bar */
+.hyb { display: flex; flex-direction: column; height: 486px; }
+.hyb:has(> .hyb-top) { height: 530px; }
+.hyb-top { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; background: var(--face-sec-bg); flex-shrink: 0; overflow-x: auto; }
+.hyb-host { min-width: 0; flex: 1; }
+.win.chanwin > .winhd:has(.hyb-host) { gap: 5px; }
+.winhd:has(.hyb-host) .title { max-width: 90px; }
+.winhd:has(.hyb-host) :is(.title,.sub):empty { display: none; }
+.hyb-host .hyb-top { height: 40px; padding: 0; background: transparent; gap: 7px; }
+.hyb-host .hyb-plate { color: var(--fg-hi); padding-left: 3px; }
+.hyb-host .hyb-top .knob.hd .lab { color: var(--fg4); }
+.hyb-host .hyb-top .knob.hd .val { color: var(--fg-hi); }
+.hyb-top .syn-preset .name { width: clamp(110px, 12vw, 160px); }
+.hyb-top .syn-preset .name .ell { max-width: 100%; }
+.hyb-voice { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.hyb-voice .syn-kwrap { padding: 0; }
+.hyb-voice .knob.hd { padding: 0; }
+.hyb-voice .syn-sel { width: 75px; height: 26px; }
+.hyb-top .knob.hd .lab { color: var(--face-ink2); }
+.hyb-top .knob.hd .val { color: var(--face-ink); }
+.hyb-top .knob.hd { padding-inline: 1px; column-gap: 3px; }
+.hyb-plate { flex: none; font: 750 17px var(--sans); letter-spacing: -.03em; color: var(--face-ink); }
+.hyb-plate::before { content: ''; display: inline-block; width: 5px; height: 14px; margin-right: 10px; transform: skew(-18deg); background: var(--hy-source); box-shadow: 6px 0 var(--hy-macro); }
+.hyb-views { display: flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--face-well); border: 1px solid var(--face-rule2); }
+.hyb-views button { min-width: 48px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: var(--face-ink2); font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.hyb-views button:hover { color: var(--face-ink); background: var(--tone1); }
+.hyb-views button.on { background: var(--face-ink); color: var(--face-seg-on); }
+.hyb-topk { margin-left: auto; display: flex; align-items: center; gap: 5px; }
+
+.hyb-play { display: grid; grid-template-columns: minmax(272px, 26%) minmax(340px, 1fr) minmax(280px, 30%); gap: 12px; overflow: auto; padding: 10px 12px 12px; flex: 1; min-height: 0; }
+.hyb-play > * { min-height: 0; }
+.hyb-browse { padding: 0; gap: 0; }
+.hyb-browse .synb { height: 100%; }
+.synb.embedded .synb-hd { padding: 7px; gap: 6px; }
+.synb.embedded .synb-hd .fxp-search { max-width: none; height: 28px; }
+.synb.embedded .synb-hd .fxp-search input { font-size: 12.5px; }
+.synb.embedded .fxp-rail { width: 124px; padding: 5px 3px; }
+.synb.embedded .fxp-rail button { flex: none; height: 26px; padding: 0 6px; gap: 4px; font-size: 11.5px; }
+.synb.embedded .fxp-rail button > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.synb.embedded .fxp-rail .n { flex: none; min-width: 2ch; text-align: right; }
+.synb.embedded .synb-list { padding: 4px; }
+.synb.embedded .synb-row { height: 26px; padding: 0 28px 0 8px; font-size: 12px; }
+.synb.embedded .synb-row .tags { display: none; }
+.synb.embedded .synb-row .fxp-star { top: 1px; right: 3px; }
+.hyb-mid, .hyb-perf { display: grid; grid-template-rows: minmax(0, 1fr) 154px; gap: 12px; min-width: 0; }
+.hyb-play .fsec { border: 0; border-radius: 7px; padding: 12px; gap: 10px; }
+.hyb-play .hyb-browse { padding: 0; }
+.hyb-play .fsec-hd { margin: 0; padding: 0; border: 0; min-height: 28px; align-items: center; }
+.hyb-play .fsec-t { color: var(--sec); font-size: 11px; }
+.hyb-play .fknobs { flex: 1; align-items: center; }
+.hyb-play .hyb-src-body { height: auto; flex: 1; min-height: 0; }
+.hyb-play .hyb-tabs { align-self: flex-start; }
+.hyb-src-state:empty { display: none; }
+.hyb-toggle { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; padding: 4px 8px; background: var(--face-well); color: var(--sec); border: 1px solid var(--face-rule2); border-radius: 4px; cursor: pointer; text-align: left; }
+.hyb-toggle:hover, .hyb-toggle[aria-expanded=true] { border-color: var(--sec); }
+.hyb-play .hyb-macro.free .lab { color: var(--face-ink3); }
+.hyb-top > * { flex-shrink: 0; }
+.hyb-top .syn-preset { min-width: 175px; flex-shrink: 1; }
+.hyb-top .syn-preset .name { min-width: 0; flex-shrink: 1; }
+.hyb-top .syn-preset .arrow, .hyb-top .syn-init { flex: none; }
+@media (max-width: 1120px) {
+  .hyb-host .hyb-plate { display: none; }
+  .hyb-host .hyb-views button { min-width: 40px; }
+}
+.hyb-play .hyb-xy, .hyb-play .hyb-disp { box-shadow: none; border-radius: 4px; }
+
+.hyb-src { gap: 6px; flex: none; }
+.hyb-src > .fsec-hd { align-items: center; }
+.hyb-src-now { flex: 1; min-width: 0; font: 600 12px var(--sans); color: var(--face-ink); }
+.hyb-tabs { flex: none; display: flex; gap: 2px; padding: 1px; border-radius: 4px; background: var(--face-well); border: 1px solid var(--face-rule); }
+.hyb-tabs button { position: relative; height: 20px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--face-ink2); font: 600 10.5px var(--sans); cursor: pointer; white-space: nowrap; }
+.hyb-tabs button:hover { color: var(--face-ink); }
+.hyb-tabs button.on { background: var(--sec); color: var(--face-seg-on); }
+/* the tab whose source plays now, while another is shown */
+.hyb-tabs button.cur:not(.on)::after { content: ''; position: absolute; top: 3px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--sec); }
+.hyb-src-body { position: relative; height: 108px; overflow-y: auto; padding-right: 2px; }
+.hyb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.hyb-src-body > .hyb-chips[role="listbox"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+.hyb-chip { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; height: 24px; min-width: 0; max-width: 100%; padding: 0 8px; border: 1px solid var(--face-rule2); border-radius: 4px;
+  background: var(--face-well); color: var(--face-ink); font: 500 11.5px var(--sans); cursor: pointer; text-align: left; }
+.hyb-chip:hover { border-color: var(--sec); }
+.hyb-chip.on { background: color-mix(in srgb, var(--sec) 28%, var(--face-well)); border-color: var(--sec); color: #ffffff; font-weight: 600; }
+.hyb-chip .dl { flex: none; color: var(--face-ink2); font-size: 10px; }
+.hyb-texg { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
+.hyb-texg-t { flex: none; width: 88px; padding-top: 5px; font: 700 10px var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--face-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hyb-texg .hyb-chips { flex: 1; min-width: 0; }
+.hyb-own { display: flex; flex-direction: column; gap: 6px; }
+.hyb-own > .hyb-texg-t { width: auto; padding: 0; }
+.hyb-own-act { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hyb-own-act .smallbtn { height: 24px; padding: 0 12px; font-weight: 600; }
+.hyb-hint { font: 400 11px var(--sans); color: var(--face-ink2); }
+.hyb-warn { font: 500 11px var(--sans); color: #ffc56b; }
+.hyb-src-state { display: flex; align-items: center; gap: 8px; min-height: 22px; font: 500 11px var(--sans); color: var(--face-ink2); }
+.hyb-src-state .smallbtn { height: 22px; }
+
+.hyb-disp { flex: 1 1 112px; min-height: 112px; }
+.hyb-disp canvas { display: block; width: 100%; height: 100%; cursor: ew-resize; touch-action: none; }
+.hyb-sculpt { flex: none; }
+.hyb-sculpt .fknobs { align-items: center; }
+
+.hyb-macros .fknobs { gap: 4px 2px; }
+.hyb-macro { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; min-width: 0; }
+.hyb-macro .syn-kwrap { width: 100%; justify-content: center; }
+.hyb-macro .knob { width: 100%; min-width: 0; }
+.hyb-macro .knob .lab { max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-transform: none; font-size: 11.5px; letter-spacing: .01em; cursor: text; }
+.hyb-mname { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; padding: 0 4px; border: 1px solid var(--hy-macro); border-radius: 3px; outline: none;
+  background: var(--face-lcd); color: var(--face-ink); font: 600 11.5px var(--sans); text-align: center; }
+.hyb-xysec { flex: 1; min-height: 0; }
+.hyb-xy { position: relative; flex: 1; min-height: 140px; cursor: crosshair; touch-action: none; }
+.hyb-xy-in { position: absolute; inset: 22px 12px 22px 12px; }
+.hyb-xy svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.hyb-xy .grid { stroke: var(--face-lcd-grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.hyb-xy .cross { stroke: var(--hy-macro); stroke-opacity: .65; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.hyb-xy-dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; pointer-events: none;
+  background: var(--hy-macro); border: 3px solid var(--face-lcd); box-shadow: 0 0 0 1px var(--hy-macro); }
+.hyb-xy-ax { position: absolute; max-width: 62%; font: 500 10px var(--mono); color: var(--face-lcd-hi); pointer-events: none; }
+.hyb-xy-ax { line-height: 14px; }
+.hyb-xy-ax.x { right: 12px; bottom: 4px; }
+.hyb-xy-ax.y { left: 12px; top: 4px; }
+
+.hyb-edit { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
+.hyb-modbar { flex-wrap: wrap; gap: 5px; }
+.hyb-modbar .syn-mchip { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 18px; }
+.hyb-sides { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 10px; padding: 10px 12px 0; }
+.hyb-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hyb-sgrid .syn-chd .syn-sel { max-width: 84px; }
+.hyb-fltk { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* the modulation dot beside the dial, not at the far edge of a wide cell */
+.hyb .syn-kgrid .syn-moddot, .hyb .fknobs .syn-moddot { right: auto; left: calc(50% + 15px); }
+.hyb-sgrid .syn-chd { flex-wrap: wrap; row-gap: 4px; }
+.hyb-sgrid .syn-chd-ctl { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+.hyb-sgrid, .hyb-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.hyb .syn-chd { min-height: 34px; align-items: center; }
+.hyb-gate { display: flex; flex-direction: column; min-width: 0; }
+.hyb-gate > .syn-card { flex: 1; }
+/* out of use in this mode: the controls fade, the header (and its reason) stays readable */
+.hyb-gate.off .syn-card > :not(header) { opacity: .38; }
+.hyb-need { font: 600 10.5px var(--sans); color: var(--face-ink); background: var(--face-well); border: 1px solid var(--face-rule2); padding: 1px 6px; border-radius: 3px; white-space: nowrap; letter-spacing: 0; text-transform: none; }
+.hyb-edit .syn-grid.mod, .hyb-edit .syn-grid.fx { padding-bottom: 0; }
+.hyb-arp { padding-top: 8px; }
+
 /* Vocoder faceplate: matte warm charcoal rack panel (VP-330 / VSM-201 inspired), crisp off-white
    silkscreen lettering, dark bakelite knobs with cream pointer, and a single restrained amber accent. */
 .face-vocoder {

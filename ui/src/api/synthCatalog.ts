@@ -748,7 +748,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m1_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 7.0,
           "unit": "",
           "log": false,
@@ -768,7 +768,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {
@@ -808,7 +814,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m2_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 0.0,
           "unit": "",
           "log": false,
@@ -828,7 +834,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {
@@ -868,7 +880,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m3_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 3.0,
           "unit": "",
           "log": false,
@@ -888,7 +900,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {
@@ -928,7 +946,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m4_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 9.0,
           "unit": "",
           "log": false,
@@ -948,7 +966,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {
@@ -988,7 +1012,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m5_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 7.0,
           "unit": "",
           "log": false,
@@ -1008,7 +1032,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {
@@ -1048,7 +1078,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m6_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 7.0,
           "unit": "",
           "log": false,
@@ -1068,7 +1098,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {
@@ -1108,7 +1144,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m7_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 7.0,
           "unit": "",
           "log": false,
@@ -1128,7 +1164,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {
@@ -1168,7 +1210,7 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "id": "m8_dst",
           "label": "Target",
           "min": 0.0,
-          "max": 15.0,
+          "max": 21.0,
           "def": 7.0,
           "unit": "",
           "log": false,
@@ -1188,7 +1230,13 @@ export const SYNTH_CATALOG: SynthCatalog = {
             "Amp",
             "Noise",
             "Osc 1 warp",
-            "Osc 2 warp"
+            "Osc 2 warp",
+            "Layer level",
+            "Layer cutoff",
+            "Grain position",
+            "Grain size",
+            "Grain density",
+            "Balance"
           ]
         },
         {

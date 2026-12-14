@@ -1437,10 +1437,29 @@ pub struct SynthState {
 /// (`crate::poly::params::HYBRID_BASE`: the sample layer up, oscillator 1 down).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HybridState {
+    /// What the sample layer plays: a Synkopa Instruments catalog id, or a built-in texture
+    /// (`tex:` and its id, see `crate::poly::textures`). Ignored while `sample` is set.
     #[serde(default = "hybrid_instrument")]
     pub instrument: String,
+    /// A source of the project (the user's own recording) the sample layer plays instead,
+    /// root key C4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<Id>,
+    /// The names of Macro 1..4 (a preset's, or the user's); empty = "Macro 1".."Macro 4".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macros: Vec<String>,
     #[serde(flatten)]
     pub synth: SynthState,
+}
+
+impl HybridState {
+    /// The key the sample layer's recordings are loaded under (`Engine::keys_instruments`).
+    pub fn layer_source(&self) -> String {
+        match self.sample {
+            Some(id) => format!("smp:{id}"),
+            None => self.instrument.clone(),
+        }
+    }
 }
 
 fn hybrid_instrument() -> String {
@@ -1449,7 +1468,7 @@ fn hybrid_instrument() -> String {
 
 impl Default for HybridState {
     fn default() -> Self {
-        Self { instrument: hybrid_instrument(), synth: SynthState::default() }
+        Self { instrument: hybrid_instrument(), sample: None, macros: Vec::new(), synth: SynthState::default() }
     }
 }
 

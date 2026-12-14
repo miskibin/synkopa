@@ -87,9 +87,20 @@ pub const DESTS: &[&str] = &[
     "Noise",
     "Osc 1 warp",
     "Osc 2 warp",
+    // a Hybrid's own (see `HYBRID_DESTS`): a synth channel does not offer them
+    "Layer level",
+    "Layer cutoff",
+    "Grain position",
+    "Grain size",
+    "Grain density",
+    "Balance",
 ];
-/// What ±100 % of a matrix slot means for each destination (semitones, octaves, or 0..1 units).
-pub const DEST_SCALE: [f32; 16] = [48.0, 48.0, 48.0, 1.0, 1.0, 1.0, 1.0, 8.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+/// The first destination that only a Hybrid channel has.
+pub const HYBRID_DESTS: usize = 16;
+/// What ±100 % of a matrix slot means for each destination (semitones, octaves, or 0..1 units;
+/// grain size and density in octaves, balance across its whole range).
+pub const DEST_SCALE: [f32; 22] =
+    [48.0, 48.0, 48.0, 1.0, 1.0, 1.0, 1.0, 8.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 8.0, 1.0, 3.0, 3.0, 2.0];
 /// Mod matrix slots.
 pub const SLOTS: usize = 8;
 pub const FILTERS: &[&str] = &["LP 12", "LP 24", "BP", "HP", "Notch"];
@@ -108,6 +119,15 @@ pub const ARP_OCTS: &[&str] = &["1 oct", "2 oct", "3 oct"];
 /// High pass at or below this (its minimum, 20 Hz) is off: the voices' sum is untouched.
 pub const HPF_OFF: f32 = 20.5;
 pub const MODES: &[&str] = &["Poly", "Mono", "Legato"];
+/// Where a Hybrid's sample layer goes: into the synth's filter and envelope with the oscillators
+/// (Hybrid 1's routing, the default so older projects sound the same), or its own filter,
+/// envelope and pan, summed after the synth's.
+pub const ROUTES: &[&str] = &["Synth filter", "Own path"];
+/// How the sample layer reads its recording: straight through, or as a cloud of grains.
+pub const PLAYS: &[&str] = &["Sample", "Granular"];
+pub const LAYER_FILTERS: &[&str] = &["Off", "LP 12", "LP 24", "BP", "HP"];
+/// Pitch scatter of grains: free, or quantized to octaves, fifths and octaves, or semitones.
+pub const SCATTER_STEPS: &[&str] = &["Free", "Octaves", "Fifths", "Semitones"];
 pub const DELAY_TIMES: &[&str] = &["1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2"];
 pub const DELAY_BEATS: [f32; 7] = [0.25, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.5, 2.0];
 
@@ -232,6 +252,34 @@ params! {
     SMP_FINE = p("smp_fine", "Fine", -100.0, 100.0, 0.0, "ct", false);
     SMP_START = p("smp_start", "Start", 0.0, 500.0, 0.0, "ms", false);
     SMP_OSCFADE = p("smp_oscfade", "Osc fade-in", 0.0, 2000.0, 0.0, "ms", false);
+    SMP_ROUTE = choice("smp_route", "Route", 0.0, ROUTES);
+    SMP_PAN = p("smp_pan", "Pan", -100.0, 100.0, 0.0, "%", false);
+    SMP_PLAY = choice("smp_play", "Play", 0.0, PLAYS);
+    LF_TYPE = choice("lf_type", "Filter", 0.0, LAYER_FILTERS);
+    LF_CUTOFF = p("lf_cutoff", "Cutoff", 20.0, 20000.0, 20000.0, "Hz", true);
+    LF_RES = p("lf_res", "Resonance", 0.0, 100.0, 10.0, "%", false);
+    LF_ENV = p("lf_env", "Mod env", -8.0, 8.0, 0.0, "oct", false);
+    LF_KEY = p("lf_key", "Key track", 0.0, 100.0, 0.0, "%", false);
+    LA_A = p("la_a", "Attack", 0.5, 10000.0, 1.0, "ms", true);
+    LA_D = p("la_d", "Decay", 1.0, 10000.0, 600.0, "ms", true);
+    LA_S = p("la_s", "Sustain", 0.0, 100.0, 100.0, "%", false);
+    LA_R = p("la_r", "Release", 1.0, 10000.0, 300.0, "ms", true);
+    GR_POS = p("gr_pos", "Position", 0.0, 100.0, 15.0, "%", false);
+    GR_SCAN = p("gr_scan", "Scan", -200.0, 200.0, 100.0, "%", false);
+    GR_FREEZE = choice("gr_freeze", "Freeze", 0.0, &["Off", "On"]);
+    GR_SIZE = p("gr_size", "Size", 5.0, 500.0, 80.0, "ms", true);
+    GR_DENSITY = p("gr_density", "Density", 1.0, 60.0, 16.0, "Hz", true);
+    GR_SPRAY = p("gr_spray", "Spray", 0.0, 100.0, 4.0, "%", false);
+    GR_JITTER = p("gr_jitter", "Timing", 0.0, 100.0, 15.0, "%", false);
+    GR_PITCH = p("gr_pitch", "Pitch scatter", 0.0, 24.0, 0.0, "st", false);
+    GR_STEPS = choice("gr_steps", "Scatter steps", 0.0, SCATTER_STEPS);
+    GR_REVERSE = p("gr_reverse", "Reverse", 0.0, 100.0, 0.0, "%", false);
+    GR_SPREAD = p("gr_spread", "Spread", 0.0, 100.0, 25.0, "%", false);
+    GR_SHAPE = p("gr_shape", "Window", 0.0, 100.0, 50.0, "%", false);
+    HY_BALANCE = p("hy_balance", "Balance", -100.0, 100.0, 0.0, "%", false);
+    HY_TONE = p("hy_tone", "Tone", -100.0, 100.0, 0.0, "%", false);
+    HY_SPACE = p("hy_space", "Space", 0.0, 200.0, 100.0, "%", false);
+    HY_ENV = p("hy_env", "Envelope", -100.0, 100.0, 0.0, "%", false);
 }
 
 pub const COUNT: usize = ix::COUNT;
@@ -249,7 +297,7 @@ pub struct SectionDef {
 }
 
 /// (id, name, first param, last param + 1): the layout of the synth panel.
-const SECTIONS: [(&str, &str, usize, usize); 16] = [
+const SECTIONS: [(&str, &str, usize, usize); 20] = [
     ("osc1", "Osc 1", ix::O1_WAVE, ix::O2_WAVE),
     ("osc2", "Osc 2", ix::O2_WAVE, ix::SUB_LEVEL),
     ("subnoise", "Sub / Noise", ix::SUB_LEVEL, ix::UNI_VOICES),
@@ -266,22 +314,29 @@ const SECTIONS: [(&str, &str, usize, usize); 16] = [
     ("macros", "Macros", ix::MACRO1, ix::ARP_MODE),
     ("arp", "Arpeggiator", ix::ARP_MODE, ix::SMP_LEVEL),
     // the sample layer of a Hybrid channel (see `voice::Layer`): a plain synth channel has none
-    ("layer", "Sample layer", ix::SMP_LEVEL, ix::COUNT),
+    ("layer", "Sample layer", ix::SMP_LEVEL, ix::LF_TYPE),
+    ("lfilter", "Layer filter", ix::LF_TYPE, ix::LA_A),
+    ("lenv", "Layer env", ix::LA_A, ix::GR_POS),
+    ("grain", "Granular", ix::GR_POS, ix::HY_BALANCE),
+    ("sculpt", "Sculpt", ix::HY_BALANCE, ix::COUNT),
 ];
 
-/// Every section, the sample layer's last.
+/// Sections a Hybrid has and a synth channel does not.
+const HYBRID_SECTIONS: [&str; 5] = ["layer", "lfilter", "lenv", "grain", "sculpt"];
+
+/// Every section, the Hybrid's own last.
 pub fn sections() -> Vec<SectionDef> {
     SECTIONS.iter().map(|&(id, name, a, b)| SectionDef { id, name, params: &PARAMS[a..b] }).collect()
 }
 
-/// The sections of a synth channel: all but the sample layer.
+/// The sections of a synth channel: all but the Hybrid's own.
 pub fn synth_sections() -> Vec<SectionDef> {
-    sections().into_iter().filter(|s| s.id != "layer").collect()
+    sections().into_iter().filter(|s| !HYBRID_SECTIONS.contains(&s.id)).collect()
 }
 
-/// The sample layer's section (a Hybrid channel's alone).
-pub fn layer_section() -> SectionDef {
-    sections().pop().expect("the layer section is last")
+/// The Hybrid's own sections: sample layer, its filter and envelope, granular, sculpt.
+pub fn layer_sections() -> Vec<SectionDef> {
+    sections().into_iter().filter(|s| HYBRID_SECTIONS.contains(&s.id)).collect()
 }
 
 pub fn index_of(id: &str) -> Option<usize> {
@@ -343,7 +398,23 @@ pub fn smoothed(i: usize) -> bool {
     d.options.is_none()
         && !matches!(
             i,
-            ix::V_GLIDE | ix::AMP_A | ix::AMP_D | ix::AMP_R | ix::MOD_A | ix::MOD_D | ix::MOD_R | ix::L1_RATE | ix::L2_RATE | ix::FX_RSIZE
+            ix::V_GLIDE
+                | ix::AMP_A
+                | ix::AMP_D
+                | ix::AMP_R
+                | ix::MOD_A
+                | ix::MOD_D
+                | ix::MOD_R
+                | ix::L1_RATE
+                | ix::L2_RATE
+                | ix::FX_RSIZE
+                | ix::LA_A
+                | ix::LA_D
+                | ix::LA_R
+                | ix::HY_ENV
+                // the grain clock and the size of grains to come: a grain keeps what it started with
+                | ix::GR_DENSITY
+                | ix::GR_SIZE
         )
 }
 

@@ -1,19 +1,12 @@
-//! Vocal rider: evens out words toward the level of their phrase, before any compressor.
+//! Vocal Leveler: evens out words toward the level of their phrase, before any compressor.
 //!
-//! Port of the auto-vocal research rider (`research/auto_vocal/av/mix.py::rider_curve`,
-//! branch `auto-vocal`), validated there on 50 degraded MUSDB songs and 40 real Vocadito
-//! takes. Every 10 ms, on K-weighted (ITU-R BS.1770) power:
-//!
-//! * `L_word`: level over ~200 ms (sung) / ~110 ms (rap), centred on the frame;
-//! * `L_phrase`: level over 2 s / 1 s, averaged over confident vocal frames only;
-//! * desired gain = `amount · deadband(L_phrase − L_word, ±0.6 dB) + phrase · (T − L_phrase)`,
-//!   with `T` the take's typical sung level (`target`). Words move toward their phrase;
-//!   phrases are only nudged toward the take, so verse/chorus dynamics survive.
-//! * Vocal confidence (`smoothstep(SNR 6 → 14 dB over the noise floor)` × activity) can
-//!   block a *boost* but never a *cut*, and idle frames glide back to 0 dB: breaths and
-//!   room noise are not lifted.
-//! * Range `+boost / −cut`; asymmetric slew (80 ms toward cut, 300 ms toward boost), run
-//!   forwards and — over the look-ahead — backwards, and averaged, as the offline version.
+//! Every 10 ms, compare K-weighted word level with a confidence-weighted
+//! phrase reference. Amount controls that difference (0.6 dB dead band),
+//! Phrase moves the reference toward the take's auto or manual target.
+//! Live uses a 60/40 ms trailing window (singing/rap), a 20 ms onset and
+//! activity check, and averages word levels in dB. Look-ahead modes use
+//! centred 200/110 ms words and average power as in the offline analysis.
+//! Positive gain is confidence-limited. Idle frames return toward unity.
 //!
 //! Patent note (kept from the research): this is a local-vs-phrase error with
 //! confidence-limited positive gain. It deliberately avoids the "activity detector →
@@ -27,8 +20,8 @@
 //! backward slew (≈ 0.3 s latency). "Live" (the default) adds no latency at all: word and
 //! phrase windows trail the audio, the gain is slewed forwards only and applied
 //! [`LIVE_LAG_HOPS`] frames behind the analysis (a 20 ms lag of a curve that slews over
-//! 30–100 ms), so the mix is never delayed. It reacts later than the look-ahead modes and
-//! evens words less (≈ 3 dB of a 10 dB spread on the test phrase).
+//! 15–55 ms). A stereo peak follower limits live boosts to available
+//! sample headroom before the user output trim. It cannot fix clipped input.
 //!
 //! Meters: `[0]` gain applied dB, `[1]` word level dB, `[2]` phrase level dB,
 //! `[3]` vocal confidence 0..1 (all at the moment being heard).
@@ -58,8 +51,8 @@ const DEADBAND_DB: f32 = 0.6;
 const CUT_MS: f32 = 80.0;
 const BOOST_MS: f32 = 300.0;
 /// Live mode slews (no backward pass to soften them; tuned on `live_mode_evens_words_without_delay`).
-const LIVE_CUT_MS: f32 = 30.0;
-const LIVE_BOOST_MS: f32 = 100.0;
+const LIVE_CUT_MS: f32 = 15.0;
+const LIVE_BOOST_MS: f32 = 55.0;
 /// Frames whose word level is below this are digital silence: auto estimates ignore them.
 const SILENCE_DB: f32 = -100.0;
 const P_MIN: f64 = 1e-14;
@@ -172,12 +165,12 @@ struct AutoEst {
     top: f32,
     floor: f32,
     target: f32,
-    seeded: bool,
+    observations: u16,
 }
 
 impl Default for AutoEst {
     fn default() -> Self {
-        Self { top: -30.0, floor: -80.0, target: -36.0, seeded: false }
+        Self { top: -30.0, floor: -80.0, target: -36.0, observations: 0 }
     }
 }
 
@@ -219,6 +212,8 @@ pub struct Rider {
     /// samples output since the canonical state (index of the input sample being heard)
     out_pos: usize,
     fw_state: f32,
+    peak: f32,
+    peak_release: f32,
     est: AutoEst,
     quiet: usize,
     dormant: bool,
@@ -237,8 +232,8 @@ impl Default for Rider {
             hop: 480,
             kl: KWeight::default(),
             kr: KWeight::default(),
-            amount: 0.5,
-            phrase: 0.2,
+            amount: 0.75,
+            phrase: 0.45,
             up: 5.0,
             down: 6.0,
             speed: 0,
@@ -265,6 +260,8 @@ impl Default for Rider {
             w: 0,
             out_pos: 0,
             fw_state: 0.0,
+            peak: 0.0,
+            peak_release: 0.0,
             est: AutoEst::default(),
             quiet: 0,
             dormant: true,
@@ -312,9 +309,7 @@ impl Rider {
         self.latency = latency_samples(self.speed as f32, self.mode as f32, self.sr);
         let live = self.mode == look::LIVE;
         if live {
-            // a trailing window lags by its whole length: half of the centred one, and
-            // faster slews, so a word is still caught while it lasts
-            self.wf = (self.wf / 2).max(2);
+            self.wf = if self.speed == 1 { 4 } else { 6 };
         }
         self.a_cut = (-10.0 / if live { LIVE_CUT_MS } else { CUT_MS }).exp();
         self.a_boost = (-10.0 / if live { LIVE_BOOST_MS } else { BOOST_MS }).exp();
@@ -331,6 +326,7 @@ impl Rider {
         self.w = 0;
         self.out_pos = 0;
         self.fw_state = 0.0;
+        self.peak = 0.0;
         self.kl.reset();
         self.kr.reset();
         self.quiet = 0;
@@ -358,10 +354,15 @@ impl Rider {
         }
         let pf = s / self.wf as f64;
         let lf = (10.0 * (pf + P_MIN).log10()) as f32;
-        let (floor, target, act_thr) = if self.auto {
+        let (floor, act_thr) = if self.auto {
             if lf > SILENCE_DB {
                 let e = &mut self.est;
-                if lf > e.top {
+                // Seed from the recording before applying relative thresholds.
+                // A fixed initial peak can reject quiet voices for seconds.
+                if e.observations == 0 {
+                    e.top = lf;
+                    e.target = lf;
+                } else if lf > e.top {
                     e.top += 0.3 * (lf - e.top);
                 } else {
                     e.top -= 0.02;
@@ -373,20 +374,26 @@ impl Rider {
                 }
             }
             let floor = self.est.floor.min(self.est.top - 35.0);
-            (floor, self.est.target, self.est.top - 30.0)
+            (floor, (self.est.top - 30.0).max(SILENCE_DB))
         } else {
-            (self.floor, self.target, self.gate)
+            (self.floor, self.gate)
         };
         let u = ((lf - floor - 6.0) / 8.0).clamp(0.0, 1.0);
-        let active = lf > act_thr;
+        // A trailing word can still be loud well into a gap. Check the last
+        // 20 ms independently so a fading vowel cannot lift the following room tone.
+        let recent = (10.0 * (0.5 * (self.fr(m).pk + self.fr(m - 1).pk) + P_MIN).log10()) as f32;
+        let live = self.mode == look::LIVE;
+        let active = lf > act_thr && (!live || recent > act_thr);
         let conf = if active { u * u * (3.0 - 2.0 * u) } else { 0.0 };
         if self.auto && lf > SILENCE_DB && conf > 0.5 {
             let e = &mut self.est;
-            if e.seeded {
-                e.target += 0.002 * (lf - e.target);
-            } else {
-                e.target = lf;
-                e.seeded = true;
+            // Start with an actual mean instead of anchoring several seconds
+            // of gain to the first partial frame. Reject weak tails and adapt
+            // quickly when a voice arrives after a long, quiet lead-in.
+            if lf >= e.top - 18.0 {
+                e.observations = (e.observations + 1).min(500);
+                e.target += (lf - e.target) / e.observations as f32;
+                e.target = e.target.max(e.top - 12.0);
             }
         }
         {
@@ -403,16 +410,30 @@ impl Rider {
         let (mut num, mut den) = (0.0f64, 0.0f64);
         for k in lo..=m {
             let f = self.fr(k);
-            num += f.pk * f.conf as f64;
+            // In Live, average word dB so a single loud attack cannot
+            // drag up the whole phrase. Keep the offline power reference.
+            num += (if live { f.lf as f64 } else { f.pk }) * f.conf as f64;
             den += f.conf as f64;
         }
         let fq = *self.fr(q);
-        let p_phrase = if den / self.wp as f64 > 1e-3 { num / den.max(1e-9) } else { fq.pf };
-        let lp = (10.0 * (p_phrase + P_MIN).log10()) as f32;
-        let e = lp - fq.lf;
+        let lp = if den / self.wp as f64 <= 1e-3 {
+            fq.lf
+        } else if live {
+            (num / den) as f32
+        } else {
+            (10.0 * (num / den + P_MIN).log10()) as f32
+        };
+        // A short onset detector cancels leftover boost before the
+        // trailing window fills, without following each waveform peak.
+        let level = if live { fq.lf.max(recent - 1.5) } else { fq.lf };
+        let e = lp - level;
         let db = e.signum() * (e.abs() - DEADBAND_DB).max(0.0);
+        let target = if self.auto { self.est.target } else { self.target };
         let mut g = self.amount * db + self.phrase * (target - lp);
         if g > 0.0 {
+            if live && self.auto {
+                g *= ((recent - act_thr - 6.0) / 8.0).clamp(0.0, 1.0);
+            }
             g *= fq.conf; // low confidence blocks a boost, never a cut
         }
         if !fq.active {
@@ -499,6 +520,7 @@ impl Rider {
 impl Processor for Rider {
     fn prepare(&mut self, sr: f32, _max: usize) {
         self.sr = sr;
+        self.peak_release = (-1.0 / (0.15 * sr)).exp();
         self.configure();
         self.frames = vec![Frame::default(); RING];
         let cap = latency_samples(0.0, 1.0, sr).max(latency_samples(1.0, 1.0, sr)) + 1;
@@ -522,7 +544,7 @@ impl Processor for Rider {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32], _c: &ProcessCtx) {
-        if self.dl.is_empty() {
+        if self.dl.is_empty() || l.is_empty() {
             return;
         }
         // Dormancy (as in `vocal::Tune`): once the look-ahead holds nothing but silence the
@@ -549,6 +571,7 @@ impl Processor for Rider {
             self.dormant = false;
         }
         let n = self.dl.len();
+        let mut gain = 1.0;
         for i in 0..l.len() {
             let (a, b) = (l[i], r[i]);
             let (ka, kb) = (self.kl.tick(a), self.kr.tick(b));
@@ -565,21 +588,27 @@ impl Processor for Rider {
             // the sample `latency` behind the input
             let rd = (self.w + n - self.latency) % n;
             self.w = (self.w + 1) % n;
-            let g = if self.out_pos >= self.latency {
-                let s = self.out_pos - self.latency;
-                crate::dsp::db_to_gain(self.heard_gain(s)) * self.out
-            } else {
-                self.out
-            };
+            gain = if self.out_pos >= self.latency { crate::dsp::db_to_gain(self.heard_gain(self.out_pos - self.latency)) } else { 1.0 };
+            if self.mode == look::LIVE {
+                // A consonant can arrive while a quiet word is still being
+                // boosted. Reserve headroom on both channels and release it
+                // gradually. Never introduce a cut or alter unity gain.
+                self.peak = (self.peak * self.peak_release).max(a.abs()).max(b.abs());
+                if gain > 1.0 && gain * self.peak > 0.95 {
+                    gain = (0.95 / self.peak).max(1.0);
+                }
+            }
+            let g = gain * self.out;
             l[i] = self.dl[rd] * g;
             r[i] = self.dr[rd] * g;
             self.out_pos += 1;
         }
         if self.out_pos > self.latency {
             let s = self.out_pos - 1 - self.latency;
-            let q = (s as isize - self.hop as isize / 2).max(0) / self.hop as isize;
+            let delayed = if self.mode == look::LIVE { s.saturating_sub(LIVE_LAG_HOPS * self.hop) } else { s };
+            let q = (delayed as isize - self.hop as isize / 2).max(0) / self.hop as isize;
             let f = self.fr(q);
-            self.m = [self.heard_gain(s), f.lf, f.lp, f.conf];
+            self.m = [crate::dsp::gain_to_db(gain), f.lf, f.lp, f.conf];
         }
     }
 
@@ -729,6 +758,53 @@ mod tests {
         // the middle of the noise stretch (away from the slews at its edges)
         let max = log[(n0 / h + 60)..(n1 / h - 60)].iter().fold(f32::MIN, |m, f| m.max(f[0]));
         assert!(max < 0.25, "noise lifted by up to {max:.2} dB");
+    }
+
+    #[test]
+    fn auto_target_starts_at_the_recorded_level_even_on_quiet_vocals() {
+        let mut rider = Rider::default();
+        rider.prepare(SR, 512);
+        rider.set_params(&catalog::param_block(&catalog::new_fx(1, FxKind::Rider, 120.0)));
+        for _ in 0..20 {
+            rider.push_frame(0.0);
+        }
+        assert_eq!(rider.est.observations, 0);
+        for i in 0..200 {
+            rider.push_frame(1e-5); // steady −50 dB K-weighted power
+            if i >= 50 {
+                assert!(rider.fw_state.abs() < 0.25, "frame {i}: {} dB", rider.fw_state);
+            }
+        }
+        assert!((rider.est.target + 50.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn live_defaults_level_short_words_and_leave_room_tone_alone() {
+        let levels: Vec<_> = (0..32).map(|i| if i % 2 == 0 { -14.0 } else { -26.0 }).collect();
+        let mut x = words(&levels, 0.24, 0.06);
+        let end = x.len();
+        let mut nz = noise(9);
+        x.extend((0..SR as usize).map(|_| 0.002 * nz()));
+        let y = render(FxKind::Rider, &params(&[]), &x, SR);
+        let segs = metrics::words(&x[..end], SR);
+        let (_, before, _) = metrics::m2(&x[..end], SR, &segs);
+        let (_, after, _) = metrics::m2(&y[..end], SR, &segs);
+        assert!(before - after > 4.0 && after > 2.0, "spread {before} -> {after}");
+        for i in end + SR as usize / 2..x.len() {
+            assert!(y[i].abs() <= x[i].abs() * 1.01);
+        }
+    }
+
+    #[test]
+    fn live_boost_respects_stereo_headroom() {
+        let mut x = words(&[-14.0, -14.0, -26.0], 0.4, 0.05);
+        let i = x.len() - (0.15 * SR) as usize;
+        let mut right = x.clone();
+        x[i] = 0.49;
+        right[i] = -0.98;
+        let (l, r) = crate::autovocal::render_stereo(FxKind::Rider, &params(&[]), &x, &right, SR);
+        assert!(l[i - 1].abs() > 1.1 * x[i - 1].abs());
+        assert_eq!((l[i], r[i]), (0.49, -0.98));
     }
 
     #[test]

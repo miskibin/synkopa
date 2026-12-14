@@ -131,12 +131,20 @@ export const SAMPLE_ROOT = 60;
  */
 export interface SynthState { preset: string | null; params: Record<string, number> }
 /**
- * A Hybrid channel's sound: the Synkopa Instruments instrument whose recordings are its sample
- * layer (`KeysInstrument.id`) and the synth patch they play through. The parameters are the
- * synth's plus the layer's (`Catalog.hybrid.layer`); a missing id plays `Catalog.hybrid.base`'s
- * value, else the synth's default.
+ * A Hybrid channel's sound: the synth patch plus a sample layer. `instrument` is what the layer
+ * plays: a Synkopa Instruments catalog id (`KeysInstrument.id`) or a built-in texture
+ * (`tex:` + `HybridTexture.id`, rendered by the engine, always available). `sample`, when set,
+ * overrides it: a project source (the user's own recording, root key C4); removing that source
+ * clears it. `macros`: the names of Macro 1..4 (a preset's or the user's; absent or empty =
+ * "Macro 1".."Macro 4", each at most 24 characters). The parameters are the synth's plus the
+ * Hybrid's own sections (`Catalog.hybrid.sections`); a missing id plays `Catalog.hybrid.base`'s
+ * value, else its default.
  */
-export interface HybridState extends SynthState { instrument: string }
+export interface HybridState extends SynthState { instrument: string; sample?: Id; macros?: string[] }
+/** The prefix of a built-in texture in `HybridState.instrument`. */
+export const HYBRID_TEX = 'tex:';
+/** Most characters in a Hybrid macro name (ops.rs). */
+export const HYBRID_MACRO_MAX = 24;
 /**
  * Synkopa Instruments (sampled instruments, crates/engine/src/keys.rs): `instrument` = a catalog id
  * (`KeysInstrument.id`; absent in old projects = the grand piano); `release` = how long a note
@@ -786,7 +794,7 @@ export type AutoTarget =
   /** A Channel Rack channel's fader position and pan. */
   | { kind: 'chanVol'; id: Id }
   | { kind: 'chanPan'; id: Id }
-  /** A synth or Hybrid channel's parameter (`Catalog.synth` id; a Hybrid's also `Catalog.hybrid.layer`'s). */
+  /** A synth or Hybrid channel's parameter (`Catalog.synth` id; a Hybrid's also `Catalog.hybrid.sections`'). */
   | { kind: 'synth'; chanId: Id; param: string }
   /** A Synkopa Instruments channel's release (ms, log) or dynamics (%). */
   | { kind: 'keys'; chanId: Id; param: KeysParam }
@@ -997,13 +1005,23 @@ export interface Preset { name: string; params: Record<string, number>; bands?: 
 export interface SynthSection { id: string; name: string; params: ParamDef[] }
 /** A factory synth preset: `params` is the complete parameter set (every id). */
 export interface SynthPreset { name: string; category: string; params: Record<string, number> }
-/** A factory Hybrid preset: its complete parameter set and the instrument of its sample layer. */
-export interface HybridPreset extends SynthPreset { instrument: string }
+/** A factory Hybrid preset: its complete parameter set, what its sample layer plays (an instrument
+ *  id or `tex:` + a texture id) and the names of its four macros. */
+export interface HybridPreset extends SynthPreset { instrument: string; macros: string[] }
+/** A texture the engine renders for a Hybrid's sample layer: `held` sustains while the key is
+ *  down (else a one-shot attack), `pitched` follows the keyboard. */
+export interface HybridTexture { id: string; name: string; group: string; held: boolean; pitched: boolean }
 /**
- * The Hybrid's part of the catalog: the sample layer's section, the values a Hybrid starts from
- * where they differ from the synth's defaults (`base`, by parameter id) and its presets.
+ * The Hybrid's part of the catalog: its own sections (sample layer `layer`, layer filter `lfilter`,
+ * layer envelope `lenv`, granular `grain`, sculpt `sculpt`), the values a Hybrid starts from where
+ * they differ from the defaults (`base`, by parameter id), its preset categories, the built-in
+ * textures (in `textureGroups` order) and presets. `hybridDests`: the first mod matrix destination
+ * only a Hybrid has (a synth channel does not offer it or any after it).
  */
-export interface HybridCatalog { layer: SynthSection; base: Record<string, number>; categories: string[]; presets: HybridPreset[] }
+export interface HybridCatalog {
+  sections: SynthSection[]; base: Record<string, number>; categories: string[];
+  textures: HybridTexture[]; textureGroups: string[]; hybridDests: number; presets: HybridPreset[];
+}
 export interface SynthCatalog {
   sections: SynthSection[]; categories: string[]; presets: SynthPreset[];
   /** One cycle of every frame of every oscillator wave, `[wave][frame][point]` (peak 1): what the panel draws. */

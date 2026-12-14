@@ -552,6 +552,10 @@ pub(crate) struct Core {
     plugs: HashMap<Id, PluginRef>,
     /// Synkopa Instruments instruments the app has loaded, by catalog id.
     keys: HashMap<String, Arc<crate::keys::KeysBank>>,
+    /// Hybrid sources being built off the audio thread.
+    layer_loads: HashSet<String>,
+    /// Identity of installed sample banks. A weak reference prevents address reuse without retaining the audio.
+    layer_audio: HashMap<String, (Id, std::sync::Weak<Audio>)>,
 }
 
 /// Live MIDI input state kept under the core lock (see [`Engine::midi_configure`]).
@@ -782,6 +786,8 @@ impl Engine {
                 res_retry: false,
                 plugs: HashMap::new(),
                 keys: HashMap::new(),
+                layer_loads: HashSet::new(),
+                layer_audio: HashMap::new(),
             }),
             shared: Mutex::new(Arc::new(Shared::new())),
             factory,
@@ -1984,6 +1990,7 @@ impl Engine {
     /// silent without it; with it they play at once.
     pub fn set_keys_bank(&self, instrument: &str, bank: Option<Arc<crate::keys::KeysBank>>) {
         let mut c = self.core.lock();
+        c.layer_audio.remove(instrument);
         match bank {
             Some(b) => c.keys.insert(instrument.to_string(), b),
             None => c.keys.remove(instrument),
@@ -2011,7 +2018,7 @@ impl Engine {
             .iter()
             .filter_map(|ch| match &ch.src {
                 ChannelSrc::Keys { keys } => Some(keys.instrument.clone()),
-                ChannelSrc::Hybrid { hybrid } => Some(hybrid.instrument.clone()),
+                ChannelSrc::Hybrid { hybrid } => Some(hybrid.layer_source()),
                 _ => None,
             })
             .collect();
@@ -2020,10 +2027,100 @@ impl Engine {
         v
     }
 
+    /// Builds the recordings of every Hybrid layer source the project plays that is not loaded:
+    /// a built-in texture (`tex:`, rendered here) or a source of the project (`smp:`, the user's
+    /// own recording). Call it off the audio thread; a source another call is building is left
+    /// to that call. Errors name the sources that could not be built.
+    pub fn load_layer_banks(&self) -> Result<(), String> {
+        let mut errors = vec![];
+        for key in self.keys_instruments().into_iter().filter(|k| is_layer_source(k)) {
+            let sample = key.strip_prefix("smp:").and_then(|n| n.parse::<Id>().ok());
+            let mut audio = {
+                let mut c = self.core.lock();
+                if c.keys.contains_key(&key) || !c.layer_loads.insert(key.clone()) {
+                    continue;
+                }
+                sample.and_then(|id| c.sources.get(id).cloned())
+            };
+            loop {
+                let bank = if let Some(id) = key.strip_prefix(crate::poly::textures::PREFIX) {
+                    crate::poly::textures::info(id)
+                        .zip(crate::poly::textures::render(id))
+                        .map(|(t, a)| crate::keys::KeysBank::single(&a, t.held))
+                        .ok_or_else(|| format!("no texture `{id}`"))
+                } else {
+                    audio
+                        .as_ref()
+                        .map(|a| crate::keys::KeysBank::single(&layer_cut(a), false))
+                        .ok_or_else(|| format!("no source for {key}"))
+                };
+                // Validate and publish under the same lock. If a relink raced the build, its
+                // loader may already have skipped this busy key, so take over the replacement.
+                let mut c = self.core.lock();
+                let wanted =
+                    c.project.channels.iter().any(|ch| matches!(&ch.src, ChannelSrc::Hybrid { hybrid } if hybrid.layer_source() == key));
+                if !wanted {
+                    c.layer_loads.remove(&key);
+                    break;
+                }
+                let current = sample.and_then(|id| c.sources.get(id));
+                if current.map(Arc::as_ptr) != audio.as_ref().map(Arc::as_ptr) {
+                    let replacement = current.cloned();
+                    drop(c);
+                    audio = replacement;
+                    continue;
+                }
+                c.layer_loads.remove(&key);
+                match bank {
+                    Ok(b) => {
+                        if let (Some(id), Some(a)) = (sample, &audio) {
+                            c.layer_audio.insert(key.clone(), (id, Arc::downgrade(a)));
+                        }
+                        c.keys.insert(key, Arc::new(b));
+                        self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+                    }
+                    Err(e) => errors.push(e),
+                }
+                break;
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+
     /// True when a channel of the project plays Synkopa Instruments recordings.
     pub fn uses_keys(&self) -> bool {
         self.core.lock().project.channels.iter().any(|c| matches!(c.src, ChannelSrc::Keys { .. } | ChannelSrc::Hybrid { .. }))
     }
+}
+
+/// True for a Hybrid layer source that is not a catalog instrument: a texture or the user's
+/// own recording (`Engine::load_layer_banks` builds those).
+pub fn is_layer_source(key: &str) -> bool {
+    key.starts_with(crate::poly::textures::PREFIX) || key.starts_with("smp:")
+}
+
+/// The longest stretch of a user's recording a Hybrid layer keeps (a granular source longer
+/// than this is rarely useful, and the recording stays in memory as 16-bit PCM).
+const LAYER_MAX_S: f64 = 60.0;
+
+fn layer_cut(a: &Audio) -> Audio {
+    let max = (LAYER_MAX_S * a.sr as f64) as usize;
+    let n = a.frames.min(max);
+    let mut data = a.content()[..n * 2].to_vec();
+    if a.frames <= max {
+        return Audio::from_stereo(data, a.sr, a.channels);
+    }
+    let fade = (0.05 * a.sr as f64) as usize;
+    for i in 0..fade {
+        let g = i as f32 / fade as f32;
+        data[(max - 1 - i) * 2] *= g;
+        data[(max - 1 - i) * 2 + 1] *= g;
+    }
+    Audio::from_stereo(data, a.sr, a.channels)
 }
 
 impl Engine {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="When and how to use EQ, Compressor, FET, Gate, De-esser, Vocal Rider, Multiband and Limiter, with quick starts and plain explanations of every control.">
+  <meta name="description" content="When and how to use EQ, Compressor, FET, Gate, De-esser, Vocal Leveler, Multiband and Limiter, with quick starts and plain explanations of every control.">
   <title>EQ &amp; dynamics · Synkopa Docs</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -83,7 +83,7 @@
         <a href="#gate">Gate</a>
         <a href="#pump">Pump</a>
         <a href="#de-esser">De-esser</a>
-        <a href="#vocal-rider">Vocal Rider</a>
+        <a href="#vocal-rider">Vocal Leveler</a>
         <a href="#multiband">Multiband</a>
         <a href="#limiter">Limiter</a>
       </nav>
@@ -369,11 +369,11 @@
         </section>
 
         <section>
-          <h2 id="vocal-rider" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#rider"></use></svg>Vocal Rider</h2>
+          <h2 id="vocal-rider" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#rider"></use></svg>Vocal Leveler</h2>
           <p><strong>Use it when</strong> some words in a vocal are much quieter than others. It works like an engineer riding the fader: it raises quiet words and lowers loud ones toward the level of their phrase, slowly enough to sound natural. It does not catch fast peaks, so a compressor after it is still useful.</p>
           <h3>Quick start</h3>
           <ol>
-            <li>Add <strong>Vocal Rider</strong> to the vocal, before any compressor, and loop a phrase that changes level.</li>
+            <li>Add <strong>Vocal Leveler</strong> to the vocal, before any compressor, and loop a phrase that changes level.</li>
             <li>Set <strong>Speed</strong> to <strong>Singing</strong> or <strong>Rap</strong>.</li>
             <li>Raise <strong>Amount</strong> until the words sit more evenly.<span class="result">The green line shows the rider turning the vocal up or down.</span></li>
             <li>Compare with and without it.<span class="result">Quiet words are easier to follow, without breaths jumping forward.</span></li>
@@ -381,19 +381,19 @@
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Amount</dt>
-            <dd>How much each word is moved toward the level of its phrase.</dd>
+            <dd>How much each word moves toward its phrase. Start at 75% and lower it if accents sound too even.</dd>
             <dt>Phrase</dt>
-            <dd>How much whole phrases are also nudged toward the take's usual level. Keep it low to preserve verse and chorus dynamics.</dd>
+            <dd>How much whole phrases move toward the usual vocal level (45% by default). Keep it low to preserve verse and chorus dynamics.</dd>
             <dt>Max boost, Max cut</dt>
             <dd>The furthest it may turn a word up or down. Lower <strong>Max boost</strong> if breaths get too loud.</dd>
             <dt>Look-ahead</dt>
-            <dd>How far ahead it listens. <strong>Short +0.3 s</strong> and <strong>Long +1.6 s</strong> ride more accurately but delay the sound — about 0.3 s or 1–1.6 s, following the <strong>Speed</strong> setting. <strong>Live</strong> adds no delay, for recording and monitoring.</dd>
+            <dd>How far ahead it listens. <strong>Short +0.3 s</strong> and <strong>Long +1.6 s</strong> ride more accurately but delay the sound — about 0.3 s or 1–1.6 s, following the <strong>Speed</strong> setting. <strong>Live</strong> adds no delay, for recording and monitoring. Live reduces boosts near full scale, before Output trim. It cannot repair clipped input.</dd>
             <dt>Advanced</dt>
-            <dd><strong>Auto target</strong> (on by default) finds the take's level for you; <strong>Noise floor</strong> and <strong>Gate</strong> keep it from lifting breaths and room noise; <strong>Output</strong> sets the final level.</dd>
+            <dd><strong>Auto target</strong> learns the level during playback. Switch to manual to set <strong>Target</strong>, <strong>Noise floor</strong> and <strong>Gate</strong> yourself. Lower <strong>Output</strong> if peaks exceed 0 dBFS.</dd>
           </dl>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-rider.webp"><img src="images/plugin-rider.webp" width="580" height="483" alt="Vocal Rider with a gain history and bounds for upward and downward moves." loading="lazy"></a>
+              <a class="shot" href="images/plugin-rider.webp"><img src="images/plugin-rider.webp" width="580" height="495" alt="Vocal Leveler with a gain history and bounds for upward and downward moves." loading="lazy"></a>
               <span class="shot-pin" style="--x: 9.3%; --y: 65%" aria-hidden="true">1</span>
             </div>
             <figcaption>

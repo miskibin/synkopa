@@ -229,19 +229,14 @@ impl Engine {
             let source = c.sources.get(clip.source).ok_or_else(|| EngineError::Msg("audio not loaded".into()))?;
             let (instrument, needs_bank) = match span.channel {
                 Some(id) => match &melodic_channel(&c.project, id)?.src {
-                    ChannelSrc::Keys { keys } => (Some(keys.instrument.as_str()), true),
-                    ChannelSrc::Hybrid { hybrid } => (Some(hybrid.instrument.as_str()), false),
+                    ChannelSrc::Keys { keys } => (Some(keys.instrument.clone()), true),
+                    ChannelSrc::Hybrid { hybrid } => (Some(hybrid.layer_source()), false),
                     _ => (None, false),
                 },
-                None => (Some(crate::keys::DEFAULT_INSTRUMENT), true),
+                None => (Some(crate::keys::DEFAULT_INSTRUMENT.to_owned()), true),
             };
-            (
-                c.project.clone(),
-                Arc::downgrade(source),
-                instrument.map(str::to_owned),
-                instrument.and_then(|id| c.keys.get(id).cloned()),
-                needs_bank,
-            )
+            let bank = instrument.as_ref().and_then(|id| c.keys.get(id).cloned());
+            (c.project.clone(), Arc::downgrade(source), instrument, bank, needs_bank)
         };
         if !span.from.is_finite()
             || !span.to.is_finite()

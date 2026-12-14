@@ -440,7 +440,7 @@ fn chain_ops(e: &Engine, insert: u64, plan: &wave_engine::autovocal::AutoVocalPl
 }
 
 /// "Auto Vocal" as one action — the whole journey the app's button and `synkopa auto-vocal`
-/// share: measure the clip (the beat clip joins the key analysis), bake the Vocal Rider into
+/// share: measure the clip (the beat clip joins the key analysis), bake the Vocal Leveler into
 /// the audio unless it is already there or `no_bake`, and put the calibrated chain on the
 /// clip's insert (same-kind effects are replaced, an EQ in front stays). The bake and the
 /// chain are two undo steps; `label` names the chain's step (the bake keeps the engine's
@@ -668,7 +668,7 @@ pub fn plugin_set_param(app: &dyn Host, fx: u64, id: u32, value: f64) -> Result<
     Ok(())
 }
 
-/// Renders the Vocal Rider into an audio clip's audio as a new source and swaps the clip onto
+/// Renders the Vocal Leveler into an audio clip's audio as a new source and swaps the clip onto
 /// it (one undo step; the original source stays). The button's journey step and `synkopa
 /// bake-rider` share it.
 pub fn bake_rider(app: &dyn Host, clip: u64, params: &std::collections::BTreeMap<String, f64>, if_revision: Option<u64>) -> R<Value> {
@@ -2360,6 +2360,35 @@ fn keys_instrument(s: &str) -> R<&'static wave_engine::keys::InstrumentInfo> {
     })
 }
 
+/// What a Hybrid's sample layer plays, from a CLI name: a Synkopa Instruments instrument or a
+/// built-in texture (by id, `tex:` id or name), as stored in `HybridState::instrument`.
+fn hybrid_source(s: &str) -> R<String> {
+    use wave_engine::poly::textures::{PREFIX, TEXTURES};
+    // an instrument wins over a texture of the same name; `tex:` asks for the texture
+    let bare = s.strip_prefix(PREFIX);
+    if bare.is_none() {
+        if let Ok(i) = keys_instrument(s) {
+            return Ok(i.id.to_owned());
+        }
+    }
+    let bare = bare.unwrap_or(s);
+    TEXTURES
+        .iter()
+        .find(|t| t.id.eq_ignore_ascii_case(bare) || t.name.eq_ignore_ascii_case(bare))
+        .map(|t| format!("{PREFIX}{}", t.id))
+        .ok_or_else(|| {
+            let ids: Vec<&str> = wave_engine::keys::CATALOG.iter().map(|i| i.id).chain(TEXTURES.iter().map(|t| t.id)).collect();
+            format!("Hybrid has no instrument or texture `{s}` ({})", ids.join(", "))
+        })
+}
+
+/// A Hybrid layer source's display name: the instrument's or the texture's.
+fn hybrid_source_name(instrument: &str) -> Option<&'static str> {
+    wave_engine::poly::textures::from_instrument(instrument)
+        .map(|t| t.name)
+        .or_else(|| wave_engine::keys::instrument(instrument).map(|i| i.name))
+}
+
 fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
     use wave_engine::ChannelSrc;
     let g = c.gain();
@@ -2373,7 +2402,10 @@ fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
             "hybrid",
             json!({
                 "instrument": hybrid.instrument,
-                "instrumentName": wave_engine::keys::instrument(&hybrid.instrument).map(|i| i.name),
+                "instrumentName": hybrid_source_name(&hybrid.instrument),
+                "sample": hybrid.sample,
+                "sampleName": hybrid.sample.and_then(|id| p.sources.iter().find(|s| s.id == id)).map(|s| s.name.clone()),
+                "macros": hybrid.macros,
                 "preset": hybrid.synth.preset,
             }),
         ),
@@ -2562,7 +2594,8 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
         added = Some(ch.id);
         ops.push(Op::PutChannel { channel: ch, index: None });
     }
-    if let Some(src) = arg(a, "sample").and_then(as_index) {
+    // `--sample N` alone adds a Sampler; with `--ch` it sets a Hybrid's sample layer (below)
+    if let Some(src) = arg(a, "sample").filter(|_| arg(a, "ch").is_none()).and_then(as_index) {
         let s = p.sources.iter().find(|s| s.id == src).ok_or(format!("no source {src} (see `synkopa context`)"))?;
         let id = p.next_id + ops.len() as u64;
         let ch = Channel::sampler(id, &s.name, &s.color, src);
@@ -2636,7 +2669,8 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                 return Err(format!("channel `{}` is a Hybrid: its sample layer plays the instrument's first articulation", c.name));
             }
             if let Some(i) = arg(a, "instrument").and_then(Value::as_str) {
-                hybrid.instrument = keys_instrument(i)?.id.into();
+                hybrid.instrument = hybrid_source(i)?;
+                hybrid.sample = None;
                 hybrid.synth.preset = None;
             }
         } else {
@@ -2669,6 +2703,31 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
         }
         ops.push(Op::PutChannel { channel: c, index: None });
     }
+    if let (Some(v), Some(smp)) = (arg(a, "ch"), arg(a, "sample")) {
+        // a Hybrid's sample layer plays a source of the project (the user's own recording);
+        // `--sample none` goes back to its instrument or texture
+        let mut c = edited_channel(&p, &ops, v)?;
+        let ChannelSrc::Hybrid { hybrid } = &mut c.src else { return Err(format!("channel `{}` is not a Hybrid", c.name)) };
+        hybrid.sample = match smp {
+            Value::String(s) if s.eq_ignore_ascii_case("none") => None,
+            Value::String(s) => Some(
+                p.sources
+                    .iter()
+                    .find(|x| x.name.eq_ignore_ascii_case(s) || x.id.to_string() == *s)
+                    .ok_or_else(|| format!("no source `{s}` (see `synkopa sources`)"))?
+                    .id,
+            ),
+            Value::Number(n) => {
+                let id = n.as_u64().ok_or("`sample` is a source id")?;
+                p.sources.iter().find(|x| x.id == id).ok_or(format!("no source {id} (see `synkopa sources`)"))?;
+                Some(id)
+            }
+            _ => return Err("`sample` is a source id or name".into()),
+        };
+        // another recording is no longer the factory preset (as in the window)
+        hybrid.synth.preset = None;
+        ops.push(Op::PutChannel { channel: c, index: None });
+    }
     let hybrid_preset = match arg(a, "hybrid") {
         Some(Value::String(s)) => Some(s.as_str()),
         Some(Value::Bool(true)) => Some(""),
@@ -2684,7 +2743,7 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
             wave_engine::poly::hybrid::preset_state(name).ok_or(format!("no Hybrid preset `{name}` (see `synkopa catalog`)"))?
         };
         if let Some(i) = arg(a, "instrument").and_then(Value::as_str) {
-            hybrid.instrument = keys_instrument(i)?.id.into();
+            hybrid.instrument = hybrid_source(i)?;
             hybrid.synth.preset = None;
         }
         let label = if name.is_empty() { "Hybrid" } else { name };
@@ -2718,7 +2777,7 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                 let mut hybrid =
                     wave_engine::poly::hybrid::preset_state(name).ok_or(format!("no Hybrid preset `{name}` (see `synkopa catalog`)"))?;
                 if let Some(i) = arg(a, "instrument").and_then(Value::as_str) {
-                    hybrid.instrument = keys_instrument(i)?.id.into();
+                    hybrid.instrument = hybrid_source(i)?;
                     hybrid.synth.preset = None;
                 }
                 ChannelSrc::Hybrid { hybrid }

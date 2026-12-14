@@ -793,7 +793,7 @@ starting in the clip sings to its full length. Rendering uses English g2p only �
 
 One call that does what the app's Auto vocal button does: measures the take (loudness,
 sibilance, key, how much of it is sung), then puts a calibrated chain on the clip's mixer
-insert — pitch correction, vocal rider, FET compressor, slow compressor, de-esser, reverb,
+insert — pitch correction, Vocal Leveler, FET compressor, slow compressor, de-esser, reverb,
 limiter — tuned to that measurement. On the Playlist the clip must sit on a lane routed to its
 own insert (a lane that plays into the master is refused; route it in the mixer first).
 

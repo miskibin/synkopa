@@ -443,7 +443,15 @@ fn a_hybrid_channel_is_added_and_switches_instruments_but_takes_no_articulation(
     let e = control(&h, "channels", &json!({ "ch": id, "articulation": "Fall" }), None, None).unwrap_err();
     assert_eq!(e, "channel `Hybrid` is a Hybrid: its sample layer plays the instrument's first articulation", "{e}");
     let e = control(&h, "channels", &json!({ "ch": id, "instrument": "zzz-nope" }), None, None).unwrap_err();
-    assert!(e.starts_with("Synkopa Instruments has no instrument `zzz-nope` ("), "{e}");
+    assert!(e.starts_with("Hybrid has no instrument or texture `zzz-nope` ("), "{e}");
+    // a built-in texture by id, `tex:` id or name; an instrument wins over a texture's name
+    for (arg, want) in
+        [("glass-rim", "tex:glass-rim"), ("tex:choir-oo", "tex:choir-oo"), ("Bowed Strings", "tex:bowed-strings"), ("strings", "strings")]
+    {
+        control(&h, "channels", &json!({ "ch": id, "instrument": arg }), None, None).unwrap();
+        let wave_engine::ChannelSrc::Hybrid { hybrid } = &chan(&h, id).src else { panic!("not a Hybrid") };
+        assert_eq!(hybrid.instrument, want, "{arg}");
+    }
 }
 
 #[test]
@@ -827,4 +835,38 @@ fn an_unknown_command_is_refused_with_the_catalog_hint() {
     let h = Headless::new(Project::empty());
     let e = control(&h, "zzz", &json!({}), None, None).unwrap_err();
     assert_eq!(e, "UNKNOWN_COMMAND: `zzz` (see `synkopa catalog`)", "{e}");
+}
+
+#[test]
+fn a_hybrid_plays_a_source_of_the_project_and_lets_it_go() {
+    let mut p = Project::empty();
+    p.sources.push(wave_engine::Source {
+        id: 77,
+        name: "my loop".into(),
+        color: "#fff".into(),
+        path: "my-loop.wav".into(),
+        dur: 2.0,
+        sr: 48000,
+        ch: 2,
+        peak_db: -3.0,
+    });
+    let h = Headless::new(p);
+    let id = control(&h, "channels", &json!({ "hybrid": "Glass Bell" }), None, None).unwrap()["added"].as_u64().unwrap();
+    let r = control(&h, "channels", &json!({ "ch": id, "sample": "My Loop" }), None, None).unwrap();
+    let wave_engine::ChannelSrc::Hybrid { hybrid } = &chan(&h, id).src else { panic!("not a Hybrid") };
+    assert_eq!(hybrid.sample, Some(77), "{r}");
+    assert_eq!(hybrid.synth.preset, None, "another recording is no longer the factory preset");
+    let e = control(&h, "channels", &json!({ "ch": id, "sample": "nope" }), None, None).unwrap_err();
+    assert!(e.starts_with("no source `nope`"), "{e}");
+    // a source id sets the layer too, and adds no Sampler next to it
+    let before = h.engine().project().channels.len();
+    control(&h, "channels", &json!({ "ch": id, "sample": 77 }), None, None).unwrap();
+    assert_eq!(h.engine().project().channels.len(), before);
+    assert!(control(&h, "channels", &json!({ "ch": id, "sample": 78 }), None, None).unwrap_err().starts_with("no source 78"));
+    control(&h, "channels", &json!({ "ch": id, "sample": "none" }), None, None).unwrap();
+    let wave_engine::ChannelSrc::Hybrid { hybrid } = &chan(&h, id).src else { panic!("not a Hybrid") };
+    assert_eq!(hybrid.sample, None);
+    // only a Hybrid has a sample layer
+    let s = control(&h, "channels", &json!({ "synth": "" }), None, None).unwrap()["added"].as_u64().unwrap();
+    assert!(control(&h, "channels", &json!({ "ch": s, "sample": "my loop" }), None, None).unwrap_err().contains("is not a Hybrid"));
 }

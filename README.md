@@ -32,6 +32,11 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="https://synkopa.vps3.simafri.cloud"><b>Try Synkopa in your browser (Early Preview)</b></a><br>
+  Not all features work in the browser yet. For the full experience, download the desktop app.
+</p>
+
 ## Install
 
 Get the package for your system from the [latest release](https://github.com/miskibin/synkopa/releases/latest):
@@ -180,7 +185,7 @@ Special thanks to [@rebizu](https://github.com/rebizu) for architectural reviews
 
 Hosting sponsored by [Simafri](https://www.simafri.com/en/managed-vps/) (managed VPS)
 
-The VPS will host Synkopa’s public browser demo.
+The VPS hosts [Synkopa’s public browser demo](https://synkopa.vps3.simafri.cloud).
 
 Third-party components and sample credits are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). FL Studio is a trademark of Image-Line; Synkopa is not affiliated with it.
 

@@ -172,7 +172,7 @@ export interface Backend {
    *  insert chain. Read-only; takes a few seconds per minute of audio. `bakeRider`: the rider is left out of
    *  `chain` and returned as `riderBake` — pass its params to `bakeRider` (no live look-ahead delay on the insert). */
   autoVocalPlan(args: { clipId: Id; beatClipId?: Id; style?: AutoVocalStyle; bakeRider?: boolean }): Promise<AutoVocalPlan>;
-  /** Renders the Vocal Rider (`params`: catalog ids, e.g. `plan.riderBake.params`) into an audio clip's audio
+  /** Renders the Vocal Leveler (`params`: catalog ids, e.g. `plan.riderBake.params`) into an audio clip's audio
    *  (region, clip gain, norm/rev/pitch edits; fades stay) as a new source; the clip (same id) plays it with gain
    *  0 dB. One undo step; the original source stays in the project. Slow: seconds per minute of audio. */
   bakeRider(args: { clipId: Id; params: Record<string, number> }): Promise<{ sourceId: Id; clipId: Id }>;

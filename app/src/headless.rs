@@ -116,7 +116,11 @@ impl Host for Headless {
         *self.model.lock() = Some(e);
     }
     fn wait_keys(&self) -> R<()> {
+        self.engine.load_layer_banks()?;
         for id in self.engine.keys_instruments() {
+            if wave_engine::engine::is_layer_source(&id) {
+                continue;
+            }
             let Some(info) = wave_engine::keys::instrument(&id) else { return Err(crate::keys::unknown_msg(&id)) };
             // each instrument is loaded once per command-line session (a failure is remembered)
             let mut done = self.keys.lock();

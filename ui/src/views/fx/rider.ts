@@ -1,4 +1,4 @@
-// Vocal rider: scrolling history of the word level (fill), the phrase level it rides towards
+// Vocal Leveler: scrolling history of the word level (fill), the phrase level it rides towards
 // (amber line) and the gain it applies (green, ±12 dB band at the bottom). Meters: [gain dB,
 // word level dB, phrase level dB, confidence 0..1] (crates/engine/src/rider.rs).
 import type { Fx } from '../../api/types';
@@ -67,8 +67,8 @@ export class RiderViz implements Viz {
 
   private label(g: CanvasRenderingContext2D, W: number) {
     g.font = MONO10; g.textAlign = 'right';
-    g.fillStyle = T.post; g.fillText(tr('c.viz.words'), W - 120, 16);
-    g.fillStyle = T.amber; g.fillText(tr('c.viz.phrase'), W - 70, 16);
+    g.fillStyle = T.post; g.fillText(tr('c.viz.words'), W - 180, 16);
+    g.fillStyle = T.amber; g.fillText(tr('c.viz.phrase'), W - 100, 16);
     g.fillStyle = T.green; g.fillText(tr('c.viz.correction'), W - 8, 16);
     g.textAlign = 'left';
   }
