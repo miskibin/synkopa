@@ -1,4 +1,4 @@
-import type { Automation, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonyPlan, ImportResult, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -9,6 +9,9 @@ import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
 import { loop16Of } from '../lib/pattern';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
+import { inferKey, MAJOR_OFFSETS, MINOR_OFFSETS } from '../lib/harmonize';
+import type { MelodyNote } from '../lib/harmonize';
+import { plan as harmonizePlanOf } from '../lib/harmonize';
 import { chordsOfNotes, feeds, finishChords, soundingNotes, uncovered } from '../lib/chordCoach';
 import { audibleInserts } from '../lib/routing';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
@@ -1753,8 +1756,68 @@ export class MockBackend implements Backend {
     });
     return { ...made, chords: segs.length };
   }
+  /** The engine's `harmonize_plan` (crates/engine/src/engine/analysis.rs) on the mock's project: chord
+   *  progression alternatives under the melody notes of `channel` in `pattern`. Read-only. */
+  async harmonizePlan(a: HarmonizePlanArgs): Promise<HarmonyPlan> {
+    const pt = this.p.patterns.find(x => x.id === a.pattern);
+    if (!pt) throw new Error(`no pattern ${a.pattern}`);
+    const chan = (this.p.channels ?? []).find(c => c.id === a.channel);
+    const all = pt.notes.filter(n => n.ch === a.channel && !n.muted && (n.v ?? 1) > 0);
+    // selection indices name the pattern's notes like `transformNotes` does; the melody is
+    // whatever of them plays on this channel
+    const sings = (n: Note) => n.ch === a.channel && !n.muted && (n.v ?? 1) > 0;
+    let picked: Note[];
+    if (!a.select) picked = all;
+    else if (a.select.kind === 'indices') {
+      if (a.select.indices.some(i => i >= pt.notes.length)) throw new Error('harmonize: a note index is out of range');
+      picked = a.select.indices.map(i => pt.notes[i]).filter(sings);
+    } else {
+      const from = Math.min(a.select.from, a.select.to), to = Math.max(a.select.from, a.select.to);
+      const sel = a.select;
+      picked = sel.kind === 'range' ? all.filter(n => n.step >= from && n.step < to && (sel.ch == null || sel.ch === a.channel)) : all;
+    }
+    const melody: MelodyNote[] = picked.map(n => {
+      return { start: n.step / 4, len: Math.max(n.len, 1) / 4, key: n.p ?? chan?.root ?? 60, vel: Math.max(n.v ?? 1, 0.05) };
+    });
+    if (!melody.length) throw new Error('harmonize needs melody notes on the channel');
+    // the scale's own chords: a seven-note scale keeps them, a narrower one borrows its family's full scale
+    const bits = Array.from({ length: 12 }, (_, k) => (scaleMask(this.p.scale ?? 1) & (1 << k)) !== 0 ? k : -1).filter(k => k >= 0);
+    const scaleOk = bits.length === 7;
+    const family = modeOf(this.p.scale ?? 1);
+    let key: { root: number; minor: boolean };
+    let inferred = false;
+    const choice = a.keyChoice ?? { kind: 'project' };
+    if (choice.kind === 'pick') key = { root: choice.root % 12, minor: choice.minor };
+    else if (choice.kind === 'project' && this.p.key != null) key = { root: this.p.key % 12, minor: family ?? false };
+    else {
+      const k = inferKey(melody);
+      if (!k) throw new Error("harmonize: the melody's key is unclear — pick one");
+      key = k;
+      inferred = true;
+    }
+    const offsets = choice.kind === 'project' && !inferred
+      ? (scaleOk ? bits : family === true ? MINOR_OFFSETS : MAJOR_OFFSETS)
+      : key.minor ? MINOR_OFFSETS : MAJOR_OFFSETS;
+    const plan = harmonizePlanOf(melody, key, offsets, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4);
+    if (!plan) throw new Error('harmonize: the melody is too short to chord');
+    plan.inferred = inferred;
+    return plan;
+  }
+
+  /** The engine's `harmonize_preview`: a looping preview of the pattern with the alternative's chords on a
+   *  temporary piano. The mock has no audio to render, so it plays nothing, but the preview state matches. */
+  async harmonizePreview(a: HarmonizePreviewArgs): Promise<{ beats: number }> {
+    const pt = this.p.patterns.find(x => x.id === a.pattern);
+    if (!pt) throw new Error(`no pattern ${a.pattern}`);
+    if (!a.notes.length) throw new Error('the harmonization has no chords to audition');
+    this.previewGeneration++;
+    this.preview = { t0: performance.now(), dur: Infinity, off: 0 };
+    return { beats: Math.max(pt.len, pt.bar ?? 4) };
+  }
+
   /** The engine's `put_pattern_under_clip` (app/src/chords_actions.rs): a pattern from bar beat `start` to at least `end`
    *  on `channel` (else a new Synkopa Keys piano), its clip on the first free track below the audio, one undo step. */
+
   private putPatternUnderClip(
     pl: { clipId: Id; channel: Id | null; name: string; color: string; start: number; end: number; clipLen?: number | null; label: string },
     notesFor: (ch: Id) => Note[],

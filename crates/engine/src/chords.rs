@@ -157,10 +157,15 @@ pub struct ChordAnalysis {
 const SHARPS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLATS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 
+/// A pitch class in the key's spelling: "C", "Eb", "F#".
+pub fn note_name(pc: u8, flats: bool) -> String {
+    let names = if flats { &FLATS } else { &SHARPS };
+    names[pc as usize % 12].to_owned()
+}
+
 /// A chord symbol: "C", "Ebm7", "F#sus4".
 pub fn chord_name(root: u8, q: Quality, flats: bool) -> String {
-    let names = if flats { &FLATS } else { &SHARPS };
-    format!("{}{}", names[root as usize % 12], q.suffix())
+    format!("{}{}", note_name(root, flats), q.suffix())
 }
 
 /// Whether a key is written with flats (F, Bb, Eb, Ab, Db, Gb major; their relative minors).
@@ -326,9 +331,15 @@ const UPPER_HIGH: u8 = 76;
 /// One chord's notes (MIDI keys), the bass first. `prev`: the previous chord's upper voices
 /// (the inversion nearest them is chosen).
 pub fn voice(root: u8, q: Quality, prev: Option<&[u8]>) -> Vec<u8> {
-    let root = root % 12;
-    let bass = BASS_LOW + (root + 12 - BASS_LOW % 12) % 12;
     let tones: Vec<u8> = q.intervals().iter().map(|i| (root + i) % 12).collect();
+    voice_tones(&tones, prev)
+}
+
+/// [`voice`] for an explicit pitch-class tone set (root first): voicings chords that live
+/// outside the model's [`Quality`] vocabulary (add9, minor sevenths with a major sixth, …).
+pub fn voice_tones(tones: &[u8], prev: Option<&[u8]>) -> Vec<u8> {
+    let root = tones[0];
+    let bass = BASS_LOW + (root + 12 - BASS_LOW % 12) % 12;
     // every inversion in close position whose top stays in range
     let mut best: Option<(f32, Vec<u8>)> = None;
     for start in UPPER_LOW..UPPER_LOW + 12 {

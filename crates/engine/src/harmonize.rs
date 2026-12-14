@@ -1,0 +1,700 @@
+//! Offline melody harmonization: chord progressions under a recorded or drawn melody.
+//!
+//! The melody is cut into slots (one chord per bar, or per half bar), every slot gets a
+//! candidate vocabulary (diatonic chords of the key's scale, plus borrowed chords and color
+//! tones depending on the style), and a Viterbi pass over melody fit and functional-harmony
+//! transition costs picks the best progressions. The best few become alternatives the user
+//! can audition; each is realized as editable MIDI below the melody (`chords::voice_tones`
+//! voicing, inversions smooth the bass). Purely rule-based: no model weights, no dataset —
+//! the transition table is hand-written functional harmony, so results are deterministic.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::chords::{key_uses_flats, note_name, voice_tones};
+
+/// How many slots a plan may cover (the melody is cut at that point).
+pub const MAX_SLOTS: usize = 512;
+/// Progressions offered per plan (may be fewer for a very short melody).
+pub const ALTERNATIVES: usize = 3;
+
+/// A chord's job in the progression. X marks a borrowed chord whose own resolution
+/// (`target`) decides its cost.
+#[derive(Clone, Copy, PartialEq)]
+enum Func {
+    T,
+    S,
+    D,
+    X,
+}
+
+impl Func {
+    fn idx(self) -> usize {
+        match self {
+            Func::T => 0,
+            Func::S => 1,
+            Func::D => 2,
+            Func::X => 3,
+        }
+    }
+}
+
+/// Cost of moving from one function to the next, rows = from. Hand-tuned functional
+/// harmony: a dominant resolves to the tonic, a subdominant wants a dominant, the
+/// deceptive D→S turn is expensive, and everything tolerates staying in the family.
+const TRANSITION: [[f64; 4]; 4] = [
+    //    T     S     D     X
+    [0.15, 0.10, 0.10, 0.25], // T
+    [0.15, 0.20, 0.05, 0.25], // S
+    [0.00, 0.90, 0.30, 0.60], // D
+    [0.20, 0.15, 0.20, 0.40], // X
+];
+
+const SAME_CHORD: f64 = 0.0;
+const RETROGRADE: f64 = 0.90;
+/// A secondary dominant that lands on its target costs nothing; anywhere else is a detour.
+const DOMINANT_HIT: f64 = 0.0;
+const DOMINANT_MISS: f64 = 1.40;
+
+/// Melody fit dominates the transition table: a chord that carries the tune is worth a
+/// slightly awkward approach.
+const FIT_WEIGHT: f64 = 1.4;
+/// An empty slot neither helps nor hurts a chord (progression context decides there).
+const EMPTY_FIT: f64 = 0.35;
+const CHROMATIC_PENALTY: f64 = 0.25;
+const ROOT_BONUS: f64 = 0.15;
+const THIRD_BONUS: f64 = 0.06;
+
+/// One melody note, pattern-local beats.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MelodyNote {
+    pub start: f64,
+    pub len: f64,
+    pub key: u8,
+    #[serde(default = "one")]
+    pub vel: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+/// The scale's seven semitone offsets from the tonic: the scale's own chords stay diatonic,
+/// so a modal scale keeps them.
+pub const MAJOR_OFFSETS: [u8; 7] = [0, 2, 4, 5, 7, 9, 11];
+pub const MINOR_OFFSETS: [u8; 7] = [0, 2, 3, 5, 7, 8, 10];
+
+/// Where the harmonization's key comes from.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum KeyChoice {
+    /// The project's key and scale; inferred from the melody when the project has none.
+    Project,
+    /// Always inferred from the melody (major or minor).
+    Infer,
+    /// A key the user picked.
+    Pick { root: u8, minor: bool },
+}
+
+/// Styles, from plainest to most colorful.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HarmonyStyle {
+    /// Diatonic triads, functional harmony.
+    Basic,
+    /// Diatonic triads plus borrowed chords (bVII, iv, bVI in major; V and IV in minor)
+    /// and add9 / sus colour tones.
+    Emotional,
+    /// Sevenths everywhere, secondary dominants (V/V, V/ii), the backdoor bVII7 and the
+    /// tritone sub bII7.
+    Jazz,
+}
+
+/// A chord candidate in the slots' vocabulary.
+struct Cand {
+    /// Absolute pitch class.
+    root: u8,
+    /// Absolute pitch classes of the chord tones, the root first.
+    tones: Vec<u8>,
+    /// Chord symbol suffix after the note name.
+    suffix: &'static str,
+    func: Func,
+    /// The root this chord resolves to, for secondary dominants.
+    target: Option<u8>,
+    roman: String,
+}
+
+/// One chord of a plan, in beats for display.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanChord {
+    pub start: f64,
+    pub len: f64,
+    /// "F#m7" (spelled by the key).
+    pub name: String,
+    /// "V/V", "iv", "bII7".
+    pub roman: String,
+}
+
+/// One realized chord note, in 16th steps like [`crate::model::Note`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanNote {
+    pub key: u8,
+    pub step: f64,
+    pub len: f64,
+    pub v: f64,
+}
+
+/// One progression the user can audition and apply.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Alternative {
+    /// The whole progression as roman numerals, capped.
+    pub roman: String,
+    pub chords: Vec<PlanChord>,
+    /// The editable MIDI the apply writes (bass first per chord, melody untouched).
+    pub notes: Vec<PlanNote>,
+}
+
+/// A harmonization plan: the key that was used and the alternatives.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Plan {
+    /// Tonic pitch class.
+    pub root: u8,
+    pub minor: bool,
+    /// Set by the caller when the key was inferred rather than given.
+    #[serde(default)]
+    pub inferred: bool,
+    pub alternatives: Vec<Alternative>,
+}
+
+/// The key of a melody, from its duration- and velocity-weighted pitch profile (the same
+/// Krumhansl profile correlation the project key suggestion uses).
+pub fn infer_key(melody: &[MelodyNote]) -> Option<(u8, bool)> {
+    let mut chroma = [0f32; 12];
+    for n in melody {
+        chroma[(n.key % 12) as usize] += (n.vel * n.len) as f32;
+    }
+    let est = crate::music::estimate_key(&chroma, 0.0)?;
+    Some((est.root, est.minor))
+}
+
+const ROMAN: [&str; 7] = ["I", "II", "III", "IV", "V", "VI", "VII"];
+
+/// The triad a diatonic stack on degree `deg` spells: (suffix, is-minor-third).
+fn triad_quality(offs: &[u8], deg: usize) -> (&'static str, bool) {
+    let n = offs.len();
+    let pick = |i: usize| offs[i % n] + 12 * (i / n) as u8;
+    let third = pick(deg + 2) - pick(deg);
+    let fifth = pick(deg + 4) - pick(deg);
+    match (third, fifth) {
+        (4, 7) => ("", false),
+        (3, 7) => ("m", true),
+        (3, 6) => ("dim", true),
+        // a raised fifth (an augmented stack): read as major
+        _ => ("", false),
+    }
+}
+
+/// The seventh chord a diatonic stack on degree `deg` spells, `None` when it is none of
+/// the four shapes (e.g. a minor-major seventh on a harmonic-minor tonic).
+fn seventh_quality(offs: &[u8], deg: usize) -> Option<(&'static str, &'static [u8])> {
+    let n = offs.len();
+    let pick = |i: usize| offs[i % n] + 12 * (i / n) as u8;
+    let root = pick(deg);
+    let iv = [pick(deg + 2) - root, pick(deg + 4) - root, pick(deg + 6) - root];
+    match iv.as_slice() {
+        [4, 7, 11] => Some(("maj7", SEVENTH_MAJ)),
+        [4, 7, 10] => Some(("7", SEVENTH_DOM)),
+        [3, 7, 10] => Some(("m7", SEVENTH_MIN)),
+        [3, 6, 10] => Some(("m7♭5", SEVENTH_M7B5)),
+        _ => None,
+    }
+}
+
+fn tones_above(root: u8, rel: &[u8]) -> Vec<u8> {
+    rel.iter().map(|&i| (root + i) % 12).collect()
+}
+
+/// Roman numeral of a diatonic chord on degree `deg`: case and ° from the triad's quality,
+/// seventh suffixes appended (`Imaj7`, `ii7`, `V7`, `iiø7`).
+fn roman_deg(offs: &[u8], deg: usize, seventh: Option<&str>) -> String {
+    let (q, lower) = triad_quality(offs, deg);
+    let word = ROMAN[deg];
+    let mut base = if lower || q == "m" || q == "dim" { word.to_ascii_lowercase() } else { word.to_owned() };
+    if q == "dim" && seventh.is_none() {
+        base.push('°');
+    }
+    let tail = match seventh {
+        None => String::new(),
+        Some("maj7") => "maj7".to_owned(),
+        Some("m7♭5") => "ø7".to_owned(),
+        Some(_) => "7".to_owned(),
+    };
+    format!("{base}{tail}")
+}
+
+fn vocabulary(key: u8, minor: bool, offs: &[u8], style: HarmonyStyle) -> Vec<Cand> {
+    let stack_root = |deg: usize| -> u8 { (key + offs[deg % 7]) % 12 };
+    let funcs = [Func::T, Func::S, Func::T, Func::S, Func::D, Func::T, Func::D];
+    let mut out: Vec<Cand> = Vec::new();
+    // diatonic triads
+    for (deg, &func) in funcs.iter().enumerate() {
+        let (suffix, _) = triad_quality(offs, deg);
+        let rel: &[u8] = match suffix {
+            "m" => TRIAD_MIN,
+            "dim" => TRIAD_DIM,
+            _ => TRIAD_MAJ,
+        };
+        let root = stack_root(deg);
+        out.push(Cand { tones: tones_above(root, rel), root, suffix, func, target: None, roman: roman_deg(offs, deg, None) });
+    }
+    let mut push = |root: u8, rel: &'static [u8], suffix: &'static str, func: Func, target: Option<u8>, roman: String| {
+        out.push(Cand { tones: tones_above(root, rel), root: root % 12, suffix, func, target, roman });
+    };
+    match style {
+        HarmonyStyle::Basic => {}
+        HarmonyStyle::Emotional => {
+            if minor {
+                push(key + 7, TRIAD_MAJ, "", Func::D, None, "V".into());
+                push(key + 5, TRIAD_MAJ, "", Func::S, None, "IV".into());
+            } else {
+                push(key + 10, TRIAD_MAJ, "", Func::X, None, "bVII".into());
+                push(key + 5, TRIAD_MIN, "m", Func::S, None, "iv".into());
+                push(key + 8, TRIAD_MAJ, "", Func::X, None, "bVI".into());
+            }
+            for (deg, numeral) in
+                [(0usize, if minor { "i" } else { "I" }), (3, if minor { "iv" } else { "IV" }), (5, if minor { "VI" } else { "vi" })]
+            {
+                push(stack_root(deg), TONES_ADD9, "add9", funcs[deg], None, format!("{numeral}add9"));
+            }
+            push(stack_root(4), TONES_SUS4, "sus4", Func::D, None, if minor { "vsus4" } else { "Vsus4" }.into());
+        }
+        HarmonyStyle::Jazz => {
+            for (deg, &func) in funcs.iter().enumerate() {
+                if let Some((suffix, rel)) = seventh_quality(offs, deg) {
+                    push(stack_root(deg), rel, suffix, func, None, roman_deg(offs, deg, Some(suffix)));
+                }
+            }
+            if minor {
+                push(key + 7, SEVENTH_DOM, "7", Func::D, Some(key), "V7".into());
+                push(key + 5, SEVENTH_MAJ, "maj7", Func::S, None, "IVmaj7".into());
+                push(key + 10, SEVENTH_DOM, "7", Func::X, Some(key + 5), "bVII7".into());
+            } else {
+                push(key + 2, SEVENTH_DOM, "7", Func::X, Some(key + 7), "V/V".into());
+                push(key + 9, SEVENTH_DOM, "7", Func::X, Some(key + 2), "V/ii".into());
+                push(key + 10, SEVENTH_DOM, "7", Func::X, Some(key + 5), "bVII7".into());
+                push(key + 1, SEVENTH_DOM, "7", Func::X, Some(key), "bII7".into());
+            }
+        }
+    }
+    out
+}
+
+const TRIAD_MAJ: &[u8] = &[0, 4, 7];
+const TRIAD_MIN: &[u8] = &[0, 3, 7];
+const TRIAD_DIM: &[u8] = &[0, 3, 6];
+const TONES_ADD9: &[u8] = &[0, 2, 4, 7];
+const TONES_SUS4: &[u8] = &[0, 5, 7];
+const SEVENTH_MAJ: &[u8] = &[0, 4, 7, 11];
+const SEVENTH_DOM: &[u8] = &[0, 4, 7, 10];
+const SEVENTH_MIN: &[u8] = &[0, 3, 7, 10];
+const SEVENTH_M7B5: &[u8] = &[0, 3, 6, 10];
+
+/// Metric weight of a note by where it starts in the bar: the downbeat carries a chord
+/// choice, off-beat passing material hardly does.
+fn metric_weight(start: f64, bar_beats: f64) -> f64 {
+    let pos = start.rem_euclid(bar_beats.max(1.0));
+    if pos < 1e-6 {
+        1.0
+    } else if pos.rem_euclid(1.0) < 1e-6 {
+        0.7
+    } else {
+        0.45
+    }
+}
+
+/// How well one chord carries the melody in one slot: the weighted share of chord tones,
+/// minus chromatic clash, plus a root-note bonus. An empty slot is neutral.
+fn fit(notes: &[(f64, u8)], tones: &[u8], scale_pcs: &[u8], root: u8) -> f64 {
+    let total: f64 = notes.iter().map(|(w, _)| *w).sum();
+    if total <= 0.0 {
+        return EMPTY_FIT;
+    }
+    let mut hit = 0.0;
+    let mut chromatic = 0.0;
+    for (w, k) in notes {
+        if tones.contains(&(k % 12)) {
+            hit += w;
+        } else if !scale_pcs.contains(&(k % 12)) {
+            chromatic += w;
+        }
+    }
+    let mut score = hit / total - CHROMATIC_PENALTY * chromatic / total;
+    if let Some((_, k)) = notes.iter().copied().max_by(|a, b| a.0.total_cmp(&b.0)) {
+        let pc = k % 12;
+        // the melody's strongest note defining the chord's root or third leans the choice
+        if pc == root {
+            score += ROOT_BONUS;
+        } else if tones.len() > 1 && pc == tones[1] {
+            score += THIRD_BONUS;
+        }
+    }
+    score.clamp(-0.2, 1.1)
+}
+
+fn transition(prev: &Cand, cur: &Cand) -> f64 {
+    if prev.root == cur.root && prev.suffix == cur.suffix {
+        return SAME_CHORD;
+    }
+    let mut cost = match prev.target {
+        Some(t) if cur.root == t => DOMINANT_HIT,
+        Some(_) => DOMINANT_MISS,
+        None => TRANSITION[prev.func.idx()][cur.func.idx()],
+    };
+    if cur.target == Some(prev.root) {
+        cost += RETROGRADE;
+    } else if prev.root == cur.root {
+        cost += 0.1;
+    }
+    cost
+}
+
+fn position_cost(first: bool, last: bool, func: Func) -> f64 {
+    let mut cost = 0.0;
+    if first {
+        cost += match func {
+            Func::T => -0.35,
+            Func::S => 0.0,
+            Func::D => 0.50,
+            Func::X => 0.30,
+        };
+    }
+    if last {
+        cost += match func {
+            Func::T => -0.50,
+            Func::S => 0.10,
+            Func::D => 0.90,
+            Func::X => 0.60,
+        };
+    }
+    cost
+}
+
+/// Chords under the melody. `key` is the resolved tonic (infer with [`infer_key`]);
+/// `offsets` says which chords are diatonic. Slots are `bar_beats / density` long.
+pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: HarmonyStyle, density: u32, bar_beats: f64) -> Option<Plan> {
+    let first = melody.iter().map(|n| n.start).fold(f64::MAX, f64::min);
+    let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max);
+    if last <= first + 1e-9 {
+        return None;
+    }
+    let density = density.clamp(1, 2);
+    let slot_len = (bar_beats / density as f64).max(0.5);
+    let t0 = (first / slot_len).floor() * slot_len;
+    let slot_count = (((last - t0) / slot_len).ceil() as usize).clamp(1, MAX_SLOTS);
+    let span_end = t0 + slot_count as f64 * slot_len;
+
+    // per slot: (weight, key) of every melody piece sounding in it
+    let mut slot_notes: Vec<Vec<(f64, u8)>> = vec![Vec::new(); slot_count];
+    for n in melody {
+        let a = n.start.max(t0);
+        let b = (n.start + n.len).min(span_end);
+        if b <= a {
+            continue;
+        }
+        let w0 = metric_weight(n.start, bar_beats) * n.vel;
+        let s0 = (((a - t0) / slot_len).floor() as usize).min(slot_count - 1);
+        let s1 = (((b - t0) / slot_len).ceil() as usize).max(s0 + 1).min(slot_count);
+        for (s, slot) in slot_notes[s0..s1].iter_mut().enumerate() {
+            let sa = t0 + (s + s0) as f64 * slot_len;
+            let overlap = (b.min(sa + slot_len) - a.max(sa)).max(0.0);
+            if overlap > 1e-9 {
+                slot.push((w0 * overlap, n.key));
+            }
+        }
+    }
+
+    let cands = vocabulary(key.0, key.1, offsets, style);
+    let scale_pcs: Vec<u8> = (0..7u8).map(|d| (key.0 + offsets[d as usize]) % 12).collect();
+    let fits: Vec<Vec<f64>> =
+        slot_notes.iter().map(|notes| cands.iter().map(|c| fit(notes, &c.tones, &scale_pcs, c.root)).collect()).collect();
+
+    // list Viterbi: the K best partial paths per (slot, candidate)
+    const K: usize = 6;
+    #[derive(Clone)]
+    struct Entry {
+        cost: f64,
+        prev: Option<(u16, u8)>,
+    }
+    let mut dp: Vec<Vec<Vec<Entry>>> = Vec::with_capacity(slot_count);
+    for s in 0..slot_count {
+        let mut row: Vec<Vec<Entry>> = Vec::with_capacity(cands.len());
+        for (ci, c) in cands.iter().enumerate() {
+            let entries: Vec<Entry> = if s == 0 {
+                vec![Entry { cost: FIT_WEIGHT * (1.0 - fits[0][ci]) + position_cost(true, slot_count == 1, c.func), prev: None }]
+            } else {
+                let mut list: Vec<Entry> = Vec::new();
+                for (pi, p) in cands.iter().enumerate() {
+                    let step = FIT_WEIGHT * (1.0 - fits[s][ci]) + transition(p, c) + position_cost(false, s == slot_count - 1, c.func);
+                    for (k, e) in dp[s - 1][pi].iter().enumerate() {
+                        list.push(Entry { cost: e.cost + step, prev: Some((pi as u16, k as u8)) });
+                    }
+                }
+                list.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+                list.truncate(K);
+                list
+            };
+            row.push(entries);
+        }
+        dp.push(row);
+    }
+
+    // the best distinct progressions
+    let mut ends: Vec<(f64, u16, u8)> =
+        (0..cands.len()).flat_map(|ci| dp[slot_count - 1][ci].iter().enumerate().map(move |(k, e)| (e.cost, ci as u16, k as u8))).collect();
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let flats = key_uses_flats(key.0, key.1);
+    let mut alternatives: Vec<Alternative> = Vec::new();
+    let mut seen: HashSet<Vec<(u8, &'static str)>> = HashSet::new();
+    for (_, ci, k) in ends {
+        if alternatives.len() >= ALTERNATIVES {
+            break;
+        }
+        let mut path: Vec<usize> = Vec::with_capacity(slot_count);
+        let mut cur = (ci as usize, k as usize);
+        for s in (0..slot_count).rev() {
+            path.push(cur.0);
+            match dp[s][cur.0][cur.1].prev {
+                Some((p, pk)) => cur = (p as usize, pk as usize),
+                None => break,
+            }
+        }
+        path.reverse();
+        if path.len() != slot_count {
+            continue;
+        }
+        let signature: Vec<(u8, &'static str)> = path.iter().map(|&i| (cands[i].root, cands[i].suffix)).collect();
+        if !seen.insert(signature) {
+            continue;
+        }
+        alternatives.push(realize(&path, &cands, t0, slot_len, melody, flats));
+    }
+    if alternatives.is_empty() {
+        return None;
+    }
+    Some(Plan { root: key.0, minor: key.1, inferred: false, alternatives })
+}
+
+/// Turns a DP path into displayable chords and playable MIDI.
+fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[MelodyNote], flats: bool) -> Alternative {
+    let mut chords = Vec::with_capacity(path.len());
+    let mut notes: Vec<PlanNote> = Vec::with_capacity(path.len() * 4);
+    let mut prev_uppers: Option<Vec<u8>> = None;
+    for (s, &ci) in path.iter().enumerate() {
+        let c = &cands[ci];
+        let start = t0 + s as f64 * slot_len;
+        chords.push(PlanChord { start, len: slot_len, name: format!("{}{}", note_name(c.root, flats), c.suffix), roman: c.roman.clone() });
+        let voiced = voice_tones(&c.tones, prev_uppers.as_deref());
+        // keep the chord out of unison with what the melody holds there
+        let sounding: Vec<u8> =
+            melody.iter().filter(|n| n.start <= start + 1e-9 && start < n.start + n.len - 1e-9).map(|n| n.key).collect();
+        for (i, &k) in voiced.iter().enumerate() {
+            let mut key = k;
+            if sounding.contains(&key) && i > 0 && key >= 48 {
+                key -= 12;
+            }
+            if sounding.contains(&key) {
+                continue;
+            }
+            notes.push(PlanNote { key, step: start * 4.0, len: slot_len * 4.0, v: 0.8 });
+        }
+        prev_uppers = Some(voiced.into_iter().skip(1).collect());
+    }
+    let joined = chords.iter().map(|c| c.roman.as_str()).collect::<Vec<_>>().join("–");
+    let roman = if chords.len() > 8 {
+        let keep: Vec<&str> = chords.iter().take(8).map(|c| c.roman.as_str()).collect();
+        format!("{}–…", keep.join("–"))
+    } else {
+        joined
+    };
+    Alternative { roman, chords, notes }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn n(start: f64, len: f64, key: u8) -> MelodyNote {
+        MelodyNote { start, len, key, vel: 1.0 }
+    }
+
+    /// "Twinkle": C C G G | A A G– | F F E E | D D C–  (four bars)
+    fn twinkle() -> Vec<MelodyNote> {
+        let mut v = vec![];
+        let mut t = 0.0;
+        for (keys, len) in [
+            (vec![60, 60, 67, 67], 1.0),
+            (vec![69, 69], 1.0),
+            (vec![67], 2.0),
+            (vec![65, 65, 64, 64], 1.0),
+            (vec![62, 62], 1.0),
+            (vec![60], 2.0),
+        ] {
+            for k in keys {
+                v.push(n(t, len, k));
+                t += len;
+            }
+        }
+        v
+    }
+
+    fn basic(melody: &[MelodyNote]) -> Plan {
+        plan(melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap()
+    }
+
+    #[test]
+    fn twinkle_starts_and_ends_on_the_tonic() {
+        let p = basic(&twinkle());
+        let first = &p.alternatives[0];
+        assert_eq!(first.chords.first().unwrap().roman, "I");
+        assert_eq!(first.chords.last().unwrap().roman, "I");
+        assert_eq!(first.chords.len(), 4);
+        assert!((first.chords[0].start - 0.0).abs() < 1e-9);
+        assert!((first.chords[1].start - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn chords_fill_every_slot_including_rests() {
+        // bar 1 sings, bar 2 rests, bar 3 sings again
+        let melody = vec![n(0.0, 4.0, 60), n(8.0, 4.0, 64)];
+        let alt = &basic(&melody).alternatives[0];
+        assert_eq!(alt.chords.len(), 3);
+        // the silent middle bar still gets a chord, and its slot carries notes
+        assert!((alt.chords[1].start - 4.0).abs() < 1e-9);
+        assert!(alt.notes.iter().any(|x| (x.step as f64 - 16.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn a_passing_note_does_not_derail_the_harmony() {
+        // Twinkle with a quick chromatic F# slip, off the beat, inside bar 2
+        let mut melody = twinkle();
+        melody.push(n(6.5, 0.25, 66));
+        let alt = &basic(&melody).alternatives[0];
+        assert_eq!(alt.chords.len(), 4);
+        assert_eq!(alt.chords[0].roman, "I", "the slip must not move the opening chord");
+    }
+
+    #[test]
+    fn jazz_style_picks_sevenths_where_they_fit() {
+        let p = plan(&twinkle(), (0, false), &MAJOR_OFFSETS, HarmonyStyle::Jazz, 1, 4.0).unwrap();
+        let alt = &p.alternatives[0];
+        // bar 3 is F F E E: Fmaj7 carries both tones where an F triad misses the E
+        assert!(alt.chords.iter().any(|c| c.name.contains('7')), "no seventh in the jazz plan: {:?}", alt.chords);
+    }
+
+    #[test]
+    fn alternatives_are_distinct() {
+        let p = basic(&twinkle());
+        let alts = &p.alternatives;
+        assert_eq!(alts.len(), ALTERNATIVES);
+        for i in 0..alts.len() {
+            for j in (i + 1)..alts.len() {
+                let a: Vec<String> = alts[i].chords.iter().map(|c| c.name.clone()).collect();
+                let b: Vec<String> = alts[j].chords.iter().map(|c| c.name.clone()).collect();
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn plans_are_deterministic() {
+        let a = basic(&twinkle());
+        let b = basic(&twinkle());
+        assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
+    }
+
+    #[test]
+    fn chord_notes_avoid_the_melody_and_doubling() {
+        let melody = twinkle();
+        let p = basic(&melody);
+        for alt in &p.alternatives {
+            for note in &alt.notes {
+                assert!((36..=76).contains(&note.key), "voicing out of the piano register: {note:?}");
+            }
+            for c in &alt.chords {
+                let slot: Vec<PlanNote> = alt.notes.iter().filter(|x| (x.step as f64 - c.start * 4.0).abs() < 1e-6).cloned().collect();
+                assert!(!slot.is_empty(), "slot {} has no notes", c.start);
+                for m in melody.iter().filter(|m| m.start <= c.start && c.start < m.start + m.len) {
+                    assert!(!slot.iter().any(|x| x.key == m.key), "chord doubles the melody key {} in slot {}", m.key, c.start);
+                }
+                // the upper voices spell the chord without doubling a tone
+                let mut pcs: Vec<u8> = slot.iter().skip(1).map(|x| x.key % 12).collect();
+                pcs.sort();
+                pcs.dedup();
+                assert_eq!(pcs.len(), slot.len() - 1, "doubled upper tones in slot {}", c.start);
+            }
+        }
+    }
+
+    #[test]
+    fn plan_notes_use_sixteenth_steps() {
+        let p = basic(&twinkle());
+        for x in &p.alternatives[0].notes {
+            assert!((x.step % 1.0).abs() < 1e-6);
+            assert!((x.len - 16.0).abs() < 1e-6, "slot notes carry the slot length, got {}", x.len);
+        }
+    }
+
+    #[test]
+    fn half_bar_density_doubles_the_slots() {
+        let p = plan(&twinkle(), (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0).unwrap();
+        assert_eq!(p.alternatives[0].chords.len(), 8);
+        assert!((p.alternatives[0].chords[1].start - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_minor_melody_infers_minor_and_harmonizes_on_i() {
+        // Am arpeggio, then a stepwise close around the tonic
+        let melody =
+            vec![n(0.0, 1.0, 69), n(1.0, 1.0, 72), n(2.0, 1.0, 76), n(3.0, 2.0, 69), n(4.0, 1.0, 76), n(5.0, 1.0, 72), n(6.0, 2.0, 69)];
+        let key = infer_key(&melody).unwrap();
+        assert_eq!(key, (9, true), "an A-minor outline infers A minor, got {:?}", key);
+        let p = plan(&melody, key, &MINOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        assert_eq!(p.alternatives[0].chords.first().unwrap().roman, "i");
+        assert!(p.alternatives[0].chords[0].name.starts_with("Am"), "got {}", p.alternatives[0].chords[0].name);
+    }
+
+    #[test]
+    fn infer_key_reads_a_major_outline() {
+        let melody =
+            vec![n(0.0, 1.0, 60), n(1.0, 1.0, 64), n(2.0, 1.0, 67), n(3.0, 2.0, 72), n(5.0, 2.0, 67), n(7.0, 2.0, 64), n(9.0, 2.0, 60)];
+        assert_eq!(infer_key(&melody).unwrap(), (0, false), "a C-major outline infers C major");
+        assert!(infer_key(&[]).is_none());
+    }
+
+    #[test]
+    fn a_long_melody_stays_bounded() {
+        let melody: Vec<MelodyNote> = (0..2000).map(|b| n(b as f64 * 4.0, 4.0, 60 + (b % 5) as u8)).collect();
+        let p = basic(&melody);
+        assert_eq!(p.alternatives[0].chords.len(), MAX_SLOTS);
+    }
+
+    #[test]
+    fn empty_and_single_note_melodies() {
+        assert!(plan(&[], (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).is_none());
+        let alt = &basic(&[n(0.0, 4.0, 64)]).alternatives[0];
+        assert_eq!(alt.chords.len(), 1);
+        assert!(!alt.notes.is_empty());
+    }
+
+    #[test]
+    fn flat_keys_spell_flats() {
+        // F major: the Bb melody note stays in scale, chords spell with flats, never sharps
+        let melody = vec![n(0.0, 2.0, 65), n(2.0, 2.0, 70), n(4.0, 2.0, 65), n(6.0, 2.0, 67)];
+        let p = plan(&melody, (5, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        for c in &p.alternatives[0].chords {
+            assert!(!c.name.contains('#'), "F major spells with flats: {}", c.name);
+        }
+    }
+}

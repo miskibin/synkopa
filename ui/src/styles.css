@@ -466,6 +466,20 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .lfo-dlg .lfo-val { color: var(--fg-hi); min-width: 38px; text-align: right; }
 .lfo-dlg input[type="range"] { flex: 1 1 80px; min-width: 0; }
 .lfo-dlg .seg svg { display: block; }
+/* the Harmonize dialog (issue #570): alternatives as pickable rows with a preview button each */
+.harm-dlg { width: min(560px, calc(100vw / var(--ui-zoom, 1) - 48px)); }
+.harm-dlg .form { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin-top: 8px; }
+.harm-dlg .form label { font: 500 11px var(--sans); color: var(--fg3); white-space: nowrap; }
+.harm-dlg .form .row { display: flex; align-items: center; }
+.harm-note { color: var(--fg3); font: 400 11px var(--sans); margin: 8px 2px 0; }
+.harm-alts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.harm-alt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--bg4); }
+.harm-alt.on { border-color: var(--accent, var(--blue)); background: var(--bg3); }
+.harm-alt-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.harm-alt-main b { font: 600 12px var(--sans); color: var(--fg-hi); }
+.harm-alt-main span { font: 400 11px var(--sans); color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.harm-alt .smallbtn { flex: none; min-width: 28px; }
+.harm-dlg .seg > button { width: auto; height: 26px; padding: 0 10px; white-space: nowrap; font: 500 11px var(--sans); }
 /* shortcuts: the search stays put while the list scrolls under it */
 .helpdlg { width: min(760px, 92vw); max-height: 90vh; display: flex; flex-direction: column; }
 .helplist { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); column-gap: 28px; align-content: start; padding: 0 12px 0 8px; margin: 0 -8px; }

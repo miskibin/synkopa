@@ -13,6 +13,9 @@ import type { MidiMap, ProjectMeta, MidiTransportConfig, MidiTransportEvent,
   AudioToMidiArgs, AudioToMidiResult, RenderVoiceResult, VoiceBanksResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult,
+  ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult,
+  HarmonyPlan, HarmonizePlanArgs, HarmonizePreviewArgs,
+
 } from './types';
 
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
@@ -169,6 +172,12 @@ export interface Backend {
   /** Nebula: hear a factory instrument on the selected channel's notes (see `SoundAuditionArgs`). Not an edit. */
   soundAudition(args: SoundAuditionArgs): Promise<SoundAuditionResult>;
   chordsToPattern(args: ChordsToPatternArgs): Promise<ChordsToPatternResult>;
+  /** "Harmonize" (issue #570): chord progression alternatives under the melody notes of `channel` in `pattern`
+   *  (a `select` narrows them; key from the project, inferred or picked). Read-only; the alternatives' `notes`
+   *  are what Apply writes. */
+  harmonizePlan(args: HarmonizePlanArgs): Promise<HarmonyPlan>;
+  /** Hear an alternative: loops the pattern with its chords on a temporary piano. Not an edit; `previewStop` stops it. */
+  harmonizePreview(args: HarmonizePreviewArgs): Promise<{ beats: number }>;
   /** Convert to MIDI (melody): the clip's notes as a new pattern under it in one undo step; `preview` changes nothing. */
   audioToMidi(args: AudioToMidiArgs): Promise<AudioToMidiResult>;
   /** "Auto wokal": measures a vocal clip (key from `beatClipId`, else from the other tracks) and returns the calibrated

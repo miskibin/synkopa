@@ -3523,6 +3523,9 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
     if let Some(r) = crate::cleanup_actions::control(app, cmd, a, if_revision) {
         return r;
     }
+    if let Some(r) = crate::harmonize_actions::control(app, cmd, a, if_revision) {
+        return r;
+    }
     if let Some(r) = crate::chords_actions::control(app, cmd, a, if_revision) {
         return r;
     }

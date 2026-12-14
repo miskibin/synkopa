@@ -25,6 +25,7 @@ import { autoRollSnap, barOf, duplicateRight, loop16Of, rotateRollNotes, barLenM
 import { compiledSig } from '../lib/signatures';
 import { noteName } from '../lib/pitch';
 import { scoreKeyAllowed } from './scoreKeys';
+import { HarmonizeDialog, type HarmonizeRequest } from './HarmonizeDialog';
 
 /** The project key/scale as a setKey op (the roll header's key selectors commit it). */
 import {
@@ -198,6 +199,13 @@ function Roll(props: { z: number; docked?: boolean }) {
   const [toolSeed, setToolSeed] = createSignal('');
   // the note tools (humanize, strum, ...) live in a popover: used now and then, they do not hold toolbar space
   const [pop, setPop] = createSignal<'tools' | null>(null);
+  // the Harmonize dialog works on a snapshot of the selection at the moment it opened
+  const [harmReq, setHarmReq] = createSignal<HarmonizeRequest | null>(null);
+  const openHarmonize = () => {
+    if (scoreMode()) return;
+    const ids = [...sel()].filter(i => notesRaw()[i]?.ch === ch().id).sort((a, b) => a - b);
+    setHarmReq({ pattern: pt().id, channel: ch().id, sel: ids.length ? ids : null });
+  };
   const toolsOpen = () => pop() === 'tools', setToolsOpen = (f: boolean | ((v: boolean) => boolean)) => setPop((typeof f === 'function' ? f(toolsOpen()) : f) ? 'tools' : null);
   let toolMenu!: HTMLDivElement;
   effect(() => {
@@ -965,6 +973,12 @@ function Roll(props: { z: number; docked?: boolean }) {
       setToolsOpen(true);
       return;
     }
+    // Alt+H: harmonize the melody (Tools → Harmonize…)
+    if (e.altKey && !m && !e.shiftKey && k === 'h') {
+      stop();
+      openHarmonize();
+      return;
+    }
     // FL: Alt+M mutes the selection (every note of the channel when none is selected; all of
     // them muted already: unmutes them, as Alt+M does to clips), Alt+Shift+M unmutes it
     if (e.altKey && !m && e.code === 'KeyM') {
@@ -1273,6 +1287,10 @@ function Roll(props: { z: number; docked?: boolean }) {
                   </button>
                 )}</For>
               </div>
+              <button class="smallbtn" style={{ width: '100%', 'margin-top': '2px' }} title={t('b.pr.tool.harmonizeTip')}
+                onClick={e => { setToolsOpen(false); openHarmonize(); backToRoll(e.currentTarget); }}>
+                {t('b.pr.tool.harmonize')}
+              </button>
               <For each={TOOL_META[toolId()].fields}>{(f, i) => f.kind === 'num' ? (
                 // a number is a slider over its useful range, the value beside its name
                 <label class="tpslide" title={t(f.label)}>
@@ -1362,6 +1380,9 @@ function Roll(props: { z: number; docked?: boolean }) {
         <button class="hintlink" title={t('b.pr.keysTip')} onClick={() => setU('help', true)}>{t('a.mn.shortcuts')}</button>
       </div>
     </div>
+    <Show when={harmReq()}>
+      <HarmonizeDialog req={harmReq()!} onClose={() => setHarmReq(null)} />
+    </Show>
     </PanelFrame>
   );
 }

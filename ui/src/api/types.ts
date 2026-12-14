@@ -643,6 +643,20 @@ export interface ChordLoop {
 }
 /** `chords_to_pattern`: `from..to` (project beats, default the whole clip), or `loop` = an index into `loops`. */
 export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; loop?: number | null; detail?: ChordDetail; channel?: Id | null; structure?: boolean }
+
+/** `harmonize_plan` (crates/engine/src/harmonize.rs): chord progressions under a melody. `keyChoice` says where
+ *  the key comes from (the project's, inferred from the melody, or picked); the plan reports the one used. */
+export type HarmonyStyle = 'basic' | 'emotional' | 'jazz';
+export type HarmonyKeyChoice = { kind: 'project' } | { kind: 'infer' } | { kind: 'pick'; root: number; minor: boolean };
+export interface HarmonyPlanNote { key: number; step: number; len: number; v: number }
+export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string }
+export interface HarmonyAlternative { roman: string; chords: HarmonyPlanChord[]; notes: HarmonyPlanNote[] }
+export interface HarmonyPlan { root: number; minor: boolean; inferred: boolean; alternatives: HarmonyAlternative[] }
+export interface HarmonizePlanArgs {
+  pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
+}
+/** `harmonize_preview`: loops the pattern with an alternative's chords on a temporary piano. Not an edit. */
+export interface HarmonizePreviewArgs { pattern: Id; notes: HarmonyPlanNote[] }
 /** One chord of a Chords effect's timeline (crates/engine/src/chord_coach.rs): `keys` = how a pianist plays it
  *  (the root in the bass, then close voicing nearest the chord before), `from` = where it was read. */
 export interface CoachChord {

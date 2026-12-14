@@ -1,0 +1,146 @@
+// The Harmonize dialog (issue #570): the roll's Tools → Harmonize opens it on the melody
+// channel, the engine's alternatives are listed and previewable, and "Write chords" lands
+// the chords on a new piano channel of the melody's pattern in one undo step — the mock's
+// port agrees with the engine chord for chord (lib/harmonize.test.ts covers the numbers).
+import { cleanup, render } from '@solidjs/testing-library';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockBackend } from '../api/mock';
+import { t } from '../lib/i18n';
+import { syncEngine } from '../test/engine';
+import { settle } from '../test/settle';
+
+let mock: MockBackend;
+let store: typeof import('../state/store');
+let edit: typeof import('../state/edit');
+let A: typeof import('../state/actions');
+let patternState: typeof import('../state/pattern');
+let HarmonizeDialog: typeof import('./HarmonizeDialog').HarmonizeDialog;
+
+beforeEach(async () => {
+  const backend = await import('../api/backend');
+  mock = (await backend.getBackend()) as MockBackend;
+  store = await import('../state/store');
+  edit = await import('../state/edit');
+  A = await import('../state/actions');
+  patternState = await import('../state/pattern');
+  ({ HarmonizeDialog } = await import('./HarmonizeDialog'));
+  await syncEngine(mock, store, edit);
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+/** A fresh pattern of quarter-note melody on a fresh keys channel: C D E C | G G A G. */
+function melodyPattern() {
+  const melodic = patternState.keysChannel(store.allocId());
+  const notes = [60, 62, 64, 60, 67, 67, 69, 67].map(p => ({ ch: melodic.id, step: 0, len: 4, p }));
+  notes.forEach((n, i) => { n.step = i * 4; });
+  const pt = { id: store.allocId(), name: `Melody ${melodic.id}`, color: '#4f8ef7', len: 32, notes, bar: 4 };
+  edit.commit([...patternState.addChannelOps([melodic]), patternState.putNotes(pt as never, notes as never)], 'test melody');
+  return { ptId: pt.id, chId: melodic.id };
+}
+
+async function waitRows() {
+  await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+}
+
+describe('the Harmonize dialog', () => {
+  it('lists the alternatives and writes the chosen chords to a new piano channel in one undo step', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    settle();
+    await syncEngine(mock, store, edit);
+    await waitRows();
+
+    const rows = [...document.querySelectorAll('.harm-alt')];
+    expect(rows.length).toBeGreaterThan(0);
+    // the first alternative starts on the tonic of the inferred/project key
+    expect(rows[0].querySelector('b')!.textContent).toMatch(/I/);
+
+    const chansBefore = (store.S.project.channels ?? []).length;
+    const notesBefore = store.S.project.patterns.find(x => x.id === ptId)!.notes.length;
+    const apply = [...document.querySelectorAll('button')].find(b => b.textContent === t('b.pr.harm.apply'))!;
+    apply.click();
+    await syncEngine(mock, store, edit);
+
+    const harmony = (store.S.project.channels ?? []).find(c => c.name === t('b.pr.harm.chordCh'));
+    expect(harmony).toBeDefined();
+    expect(harmony!.kind).toBe('keys');
+    expect((store.S.project.channels ?? []).length).toBe(chansBefore + 1);
+    const grown = store.S.project.patterns.find(x => x.id === ptId)!;
+    expect(grown.notes.length).toBeGreaterThan(notesBefore);
+    // the melody's own notes are untouched: the first eight are still the melody's
+    expect(grown.notes.filter(n => n.ch === chId).length).toBe(notesBefore);
+    // the chord notes sit in the same pattern, on the new channel
+    expect(grown.notes.filter(n => n.ch === harmony!.id).length).toBeGreaterThan(0);
+
+    // one undo step takes channel and chords back
+    await A.undo();
+    await syncEngine(mock, store, edit);
+    const undone = store.S.project.patterns.find(x => x.id === ptId)!;
+    expect(undone.notes.length).toBe(notesBefore);
+    expect((store.S.project.channels ?? []).some(c => c.id === harmony!.id)).toBe(false);
+  });
+
+  it('previews the chosen alternative through harmonizePreview and stops it on close', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await syncEngine(mock, store, edit);
+    await waitRows();
+    const previewSpy = vi.spyOn(mock, 'harmonizePreview');
+    const stopSpy = vi.spyOn(mock, 'previewStop');
+    const first = document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement;
+    first.click();
+    await syncEngine(mock, store, edit);
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+    expect(previewSpy.mock.calls[0][0].pattern).toBe(ptId);
+    expect(previewSpy.mock.calls[0][0].notes.length).toBeGreaterThan(0);
+    const close = document.querySelector('.harm-dlg .hd button') as HTMLButtonElement;
+    close.click();
+    expect(stopSpy).toHaveBeenCalled();
+  });
+
+  it('replaces an earlier harmonization instead of stacking another channel', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await syncEngine(mock, store, edit);
+    await waitRows();
+    const apply = [...document.querySelectorAll('button')].find(b => b.textContent === t('b.pr.harm.apply'))!;
+    apply.click();
+    await syncEngine(mock, store, edit);
+    cleanup();
+
+    // the dialog remembers the harmony channel per pattern: a second apply replaces its notes
+    const harmony = (store.S.project.channels ?? []).find(c => c.name === t('b.pr.harm.chordCh'))!;
+    const onHarmonyBefore = store.S.project.patterns.find(x => x.id === ptId)!.notes.filter(n => n.ch === harmony.id).length;
+    expect(onHarmonyBefore).toBeGreaterThan(0);
+
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await syncEngine(mock, store, edit);
+    await waitRows();
+    const chansBefore = (store.S.project.channels ?? []).length;
+    const apply2 = [...document.querySelectorAll('button')].find(b => b.textContent === t('b.pr.harm.apply'))!;
+    apply2.click();
+    await syncEngine(mock, store, edit);
+    expect((store.S.project.channels ?? []).length).toBe(chansBefore);
+    const grown = store.S.project.patterns.find(x => x.id === ptId)!;
+    const onHarmony = grown.notes.filter(n => n.ch === harmony.id);
+    // replaced, not stacked: the same chord set lives on the same channel
+    expect(onHarmony.length).toBe(onHarmonyBefore);
+    // and the melody is still untouched
+    expect(grown.notes.filter(n => n.ch === chId).length).toBeGreaterThan(0);
+  });
+
+  it('says what is missing when the channel has no melody', async () => {
+    const melodic = patternState.keysChannel(store.allocId());
+    const empty = { id: store.allocId(), name: 'Empty', color: '#4f8ef7', len: 16, notes: [], bar: 4 };
+    edit.commit([...patternState.addChannelOps([melodic]), patternState.putNotes(empty as never, [])], 'test empty');
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: empty.id, channel: melodic.id, sel: null }} onClose={() => {}} />);
+    await syncEngine(mock, store, edit);
+    await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).toBeTruthy());
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(t('b.pr.harm.noNotes'));
+    expect([...document.querySelectorAll('button')].some(b => b.textContent === t('b.pr.harm.apply'))).toBe(false);
+  });
+});
