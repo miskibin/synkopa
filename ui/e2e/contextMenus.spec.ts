@@ -117,3 +117,26 @@ test('Audio clip menu: rename the source and split at either position', async ({
   await starts().toEqual([start, start + 4]);
   await pollEngine(app, s => s.project.clips.find(c => c.id === clipId)?.len).toBe(4);
 });
+
+test('Channel Rack fits a large plugin collection on a laptop and adds the last instrument', async ({ app }) => {
+  await app.setViewportSize({ width: 1366, height: 768 });
+  await app.evaluate(async () => {
+    const mock = (window as unknown as MockWindow).__waveMock;
+    const scan = await mock.pluginScan(false);
+    scan.instruments = Array.from({ length: 64 }, (_, i) => ({
+      ...scan.instruments![0], name: 'Synth ' + i, cid: 'id' + i,
+    }));
+    mock.pluginScan = async () => scan;
+    const modulePath = '/src/state/pluginScan.ts';
+    await (await import(/* @vite-ignore */ modulePath)).runPluginScan(true);
+  });
+  await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
+  await app.locator('.addch').click();
+  const menu = app.locator(contextMenu);
+  await expect(menu.getByText('Rescan plugins')).toBeInViewport({ ratio: 1 });
+  await menu.getByRole('menuitem', { name: /Synth 54 – Synth 63/ }).hover();
+  const last = app.locator('.ctxmenu.submenu').getByRole('menuitem', { name: 'Synth 63', exact: true });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await last.click();
+  await pollEngine(app, s => s.project.channels?.some(c => c.kind === 'plugin' && c.name === 'Synth 63')).toBe(true);
+});

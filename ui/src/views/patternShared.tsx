@@ -291,12 +291,11 @@ function presetItems(kind: 'synth' | 'hybrid', pick: (p: InstrumentPick) => void
   return items;
 }
 
-/** Replace also needs the audio sources that can take over an existing channel. */
-/** Most instruments listed directly; more are grouped by vendor. */
-const FLAT_PLUGINS = 12;
+/** Leave room for stock instruments and scan actions on laptop screens. */
+const MAX_GROUPS = 12;
+const PAGE_SIZE = 18;
 
-/** The scanned VST3 instruments (FL's generators), and a rescan for new ones. */
-function pluginItems(pick: (p: InstrumentPick) => void, groupByVendor: boolean): MenuItem[] {
+function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
   const r = pluginScan();
   if (!r) return [{ t: 'item', label: t('b.pe.menuPluginsScanning'), disabled: true, act: () => {} }];
   const list = r.instruments ?? [];
@@ -306,11 +305,24 @@ function pluginItems(pick: (p: InstrumentPick) => void, groupByVendor: boolean):
   });
   const items: MenuItem[] = [];
   if (!list.length) items.push({ t: 'item', label: t('b.pe.menuPluginsNone'), title: t('b.pe.menuPluginsNoneTip'), disabled: true, act: () => {} });
-  else if (!groupByVendor || list.length <= FLAT_PLUGINS) items.push(...list.map(item));
+  else if (list.length <= PAGE_SIZE) items.push(...list.map(item));
   else {
-    const vendors = new Map<string, typeof list>();
-    for (const p of list) { const v = p.vendor || '—'; vendors.set(v, [...(vendors.get(v) ?? []), p]); }
-    for (const [v, ps] of [...vendors].sort((a, b) => a[0].localeCompare(b[0]))) items.push({ t: 'sub', label: v, device: { t: 'plugin', instrument: true, name: v }, items: ps.map(item) });
+    // Name ranges also work for one huge vendor or hundreds of different vendors.
+    const order = new Intl.Collator(undefined, { numeric: true });
+    const sorted = [...list].sort((a, b) => order.compare(a.name, b.name));
+    function ranges(plugins: typeof sorted): MenuItem[] {
+      const size = Math.max(PAGE_SIZE, Math.ceil(plugins.length / MAX_GROUPS));
+      const groups: MenuItem[] = [];
+      for (let i = 0; i < plugins.length; i += size) {
+        const group = plugins.slice(i, i + size);
+        const first = group[0].name;
+        const last = group[group.length - 1].name;
+        groups.push({ t: 'sub', label: first === last ? first : `${first} – ${last}`,
+          items: group.length <= PAGE_SIZE ? group.map(item) : ranges(group) });
+      }
+      return groups;
+    }
+    items.push(...ranges(sorted));
   }
   items.push({ t: 'item', label: t('d.store.menu'), title: t('d.store.menuTip'), act: () => openPluginStore('instrument') });
   items.push({ t: 'item', label: t('b.pe.menuRescan'), title: t('b.pe.menuRescanTip'), act: () => {
@@ -341,7 +353,7 @@ function stockInstrumentItems(pick: (p: InstrumentPick) => void): MenuItem[] {
 }
 function instrumentItems(pick: (p: InstrumentPick) => void): MenuItem[] {
   ensurePluginScan();
-  return [...stockInstrumentItems(pick), ...pluginItems(pick, false)];
+  return [...stockInstrumentItems(pick), ...pluginItems(pick)];
 }
 
 export function addChannelMenu(x: number, y: number) {
@@ -357,12 +369,12 @@ export function addChannelMenu(x: number, y: number) {
     if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
   };
   const stock = stockInstrumentItems(add);
-  openMenu(x, y, [...stock, ...pluginItems(add, false)], 0);
+  openMenu(x, y, [...stock, ...pluginItems(add)], 0);
   const menu = U.menu;
   if (!pluginScan()) {
     // The rack starts scanning on mount. Keep this menu open and update it when that scan arrives.
     void runPluginScan(false).then(() => {
-      if (menu && U.menu === menu) setU('menu', 'items', [...stock, ...pluginItems(add, false)]);
+      if (menu && U.menu === menu) setU('menu', 'items', [...stock, ...pluginItems(add)]);
     });
   }
 }
