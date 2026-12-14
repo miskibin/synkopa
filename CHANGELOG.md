@@ -4,9 +4,23 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.58 — 2026-12-14
+
+### Added
+
+- **Hybrid 2.0.** Layer the synth with your own sample, a Synkopa instrument or one of 24 built-in textures. Play the recording straight or turn it into a cloud of grains, then shape both layers with the XY pad.
+- **Plugin isolation.** Choose **Run in a separate process** for a troublesome plugin to help keep your session running if it crashes. Synkopa remembers the choice on this computer.
+- **Night Tram** is the new demo song, with guitar and rock drums at 91 BPM. Both Night Tram and OBSIDIAN 2093 are under File → Open recent. Help → Guided start walks you through your first beat.
+
+### Changed
+
+- Vocal Leveler follows changes in singing volume more closely, including quiet entries after a pause. The Voice effect is now called Pitch & Formant.
+- The Playlist, Channel Rack and Piano Roll redraw less during edits. The Channel Rack makes long instrument lists easier to browse on smaller screens.
 
 ### Fixed
+
+- CLAP plugins could hang while loading in a separate process.
+- Ducking and saturation now resume correctly after silence. Short Shift-drags and overlap indicators in the Playlist work more reliably.
 
 - VST3 plugins built with DPF, such as the NULL JSFX collection, now show their own window and their parameters. They used to load with "No plugin window" and "No parameters".
 - Waves plugins (WaveShell VST3) and JS_Inflator are found by the plugin scan again. They crashed only as the scanner closed, after reading them, and were blocked for it. If they are listed under Scan problems, click Retry beside them once.
