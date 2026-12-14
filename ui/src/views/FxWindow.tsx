@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { FX_FACE, onScreen } from '../ui/faceplate';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -1302,10 +1303,10 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
           onClick={() => isolate(!isolated())}>{t('c.fx.isolate')}</button>
       </div>
       <input class="textin" placeholder={t('c.fx.searchParam')} value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.stopPropagation()} />
-      <Show when={guiErr()}>{e => <span class="note err">{e()}</span>}</Show>
+      <Show when={guiErr()}>{e => <span class="note err"><DemoMessage text={e()} /></span>}</Show>
       <Show when={unsafeReason(loadErr())} fallback={
         <Show when={stoppedReason(loadErr())} fallback={
-          <Show when={loadErr() ?? err()}>{e => <span class="note err">{loadErr() ? t(props.instrument ? 'c.fx.instNotLoaded' : 'c.fx.pluginNotLoaded', { e: e() }) : e()}</span>}</Show>
+          <Show when={loadErr() ?? err()}>{e => <span class="note err"><DemoMessage text={loadErr() ? t(props.instrument ? 'c.fx.instNotLoaded' : 'c.fx.pluginNotLoaded', { e: e() }) : e()} /></span>}</Show>
         }>
           {why => (
             <div class="unsafe">

@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { createMemo, For, Show } from 'solid-js';
 import { be } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type PluginFolders, type PluginInfo, type PluginScanProblem } from '../api/types';
@@ -63,7 +64,7 @@ export function PluginSettings() {
   });
   onMount(() => { void load(); });
   return <>
-    <Show when={error()}><p class="note err" role="alert">{error()}</p></Show>
+    <Show when={error()}><p class="note err" role="alert"><DemoMessage text={error()} /></p></Show>
     <Show when={feedback()}><p class="note" role="status">{feedback()}</p></Show>
     <Show when={folders()} fallback={
       <Show when={error()} fallback={<span class="note">{t('d.set.loading')}</span>}>

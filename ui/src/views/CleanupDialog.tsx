@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Clean up recording…" dialog: shows whole-take analysis (noise floor, SNR, mains hum, clicks,
 // speech vs. music), lets the musician pick repairs and strength, A/B preview Original vs. Cleaned,
 // download DeepFilterNet3 on demand for speech, and apply as a new WAV in one undo step.
@@ -277,7 +278,7 @@ export function CleanupDialog() {
               </Show>
 
               <Show when={CLEANUP.error}>
-                <div class="stems-box err" role="alert" data-cleanup-error>{CLEANUP.error}</div>
+                <div class="stems-box err" role="alert" data-cleanup-error><DemoMessage text={CLEANUP.error} /></div>
               </Show>
 
               <div class="stems-foot dlgfoot">

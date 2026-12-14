@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // The sampler's Slice page (FL Slicex / Fruity Slicer, Ableton Simpler's Slice mode, MPC chop):
 // cut the sample at its transients or into equal parts, adjust the markers on the waveform,
 // play slices from the keys (the root key is slice 1) and write them into the pattern.
@@ -137,7 +138,7 @@ export function SlicePanel(props: { channel: () => SampleChannel; source: () => 
     <SliceWave channel={c} source={props.source} slices={slices} op={op} />
     <div class="slhint">
       <Show when={busy()}>{t('d.sl.analyzing')} · </Show>
-      <Show when={err()}>{e => <span class="err">{e()} · </span>}</Show>
+      <Show when={err()}>{e => <span class="err"><DemoMessage text={e()} /> · </span>}</Show>
       {slices().length ? t('d.sl.hint') + ' · ' + t('d.sl.keys', { range: keyRange() }) : t('d.sl.empty')}
     </div>
     <Show when={slices().length}>

@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // Synkopa Instruments: the sampled-instrument player in the channel window. Two views share the panel,
 // as in the library players musicians know (Kontakt's library, Arturia's and Spitfire's tile
 // browsers, FL's preset arrows):
@@ -253,7 +254,7 @@ export function KeysPanel(props: { c: KeysChannel }) {
           </Show>
           <Show when={state() === 'loading' && busy() == null}><div class="keysmsg"><span>{t('b.kp.loading')}</span></div></Show>
           <Show when={failed()}>
-            {m => <div class="keysmsg bad"><span>{m()}</span><button class="smallbtn" onClick={retry}>{t('b.kp.retry')}</button></div>}
+            {m => <div class="keysmsg bad"><span><DemoMessage text={m()} /></span><button class="smallbtn" onClick={retry}>{t('b.kp.retry')}</button></div>}
           </Show>
           <Show when={st() != null && !err() && state() === 'idle' && all().length === 0}>
             <div class="keysmsg"><span>{t('b.kp.libEmpty')}</span></div>
@@ -349,7 +350,7 @@ export function KeysPanel(props: { c: KeysChannel }) {
           <Show when={st() != null && !err() && all().length === 0}>
             <div class="keysmsg">{t('b.kp.libEmpty')}</div>
           </Show>
-          <Show when={err()}>{m => <div class="keysmsg bad klib-err"><span>{m()}</span></div>}</Show>
+          <Show when={err()}>{m => <div class="keysmsg bad klib-err"><span><DemoMessage text={m()} /></span></div>}</Show>
         </section>
       </Show>
     </div>

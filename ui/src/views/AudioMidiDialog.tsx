@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Convert to MIDI…" (Playlist audio clip menu): the clip's melody as Piano roll notes. The preview draws the
 // sung pitch and the notes Convert will write, and follows every setting at once; Convert puts them in a new
 // pattern under the clip (on a new piano or the picked channel) and opens it in the Piano roll — one undo step.
@@ -100,7 +101,7 @@ export function AudioMidiDialog() {
                 {keyField('low')}
                 {keyField('high')}
               </div>
-              <Show when={AMIDI.error}><div class="stems-box err" role="alert" data-a2m-error>{AMIDI.error}</div></Show>
+              <Show when={AMIDI.error}><div class="stems-box err" role="alert" data-a2m-error><DemoMessage text={AMIDI.error} /></div></Show>
               <div class="stems-foot a2m-foot">
                 <span class="a2m-stat" data-a2m-count>
                   <Show when={pv()} fallback={<span class="note">{t('d.a2m.finding')}</span>}>

@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
 import { openPluginStore } from '../state/pluginStore';
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
@@ -299,7 +300,7 @@ export function Toolbar() {
           <ChipBoundary name={t('d.ui.pn.menus')}>
             <span class="hled" style={{ background: S.transport.rec && U.playing ? 'var(--red)' : U.playing ? 'var(--green)' : 'var(--fg6)' }} />
             <Show when={shownPreview()} fallback={<>
-              <span class="readout" data-readout title={U.readout}>{U.readout}</span>
+              <span class="readout" data-readout title={U.readout}><DemoMessage text={U.readout} /></span>
             </>}>
               <PreviewLine />
             </Show>

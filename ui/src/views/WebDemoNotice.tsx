@@ -2,7 +2,7 @@
 // so a delay or a refused command reads as a known limit, not a broken product.
 import { Show, createSignal } from 'solid-js';
 import { isWebDemo } from '../api/backend';
-import { REPO_URL } from '../lib/askLink';
+import { DownloadSynkopaLink } from '../ui/DownloadSynkopa';
 import { t } from '../lib/i18n';
 
 const KEY = 'synkopa.webDemoNotice.v2';
@@ -22,7 +22,7 @@ export function WebDemoNotice() {
         <p><a href="https://miskibin.github.io/synkopa/" target="_blank" rel="noopener">{t('d.web.website')}</a> · {t('d.web.sponsored')} <a href="https://www.simafri.com/en/managed-vps/" target="_blank" rel="noopener">Simafri</a></p>
         <div class="webnoticebtns">
           <a class="webnoticelink" href="privacy.html" target="_blank" rel="noopener">{t('d.web.privacy')}</a>
-          <a class="smallbtn primary" href={`${REPO_URL}/releases/latest`} target="_blank" rel="noopener">{t('d.web.download')}</a>
+          <DownloadSynkopaLink class="smallbtn primary" />
           <button class="smallbtn" onClick={close}>{t('d.web.ok')}</button>
         </div>
       </aside>

@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { openGenerate } from '../state/generate';
 import { recentSamples, rememberSample } from '../state/recentSamples';
 import { favs, isFav, toggleFav } from '../state/browserFavs';
@@ -896,7 +897,7 @@ function FileList(props: { k: string }) {
     <div class="flist" ref={el}>
       <Show when={all()} fallback={
         <Show when={lib.errs[props.k]} fallback={<div class="fnote">{t('d.br.loading')}</div>}>
-          {err => <div class="fnote err">{t('d.br.liberr', { err: err() })} <button class="linkbtn" onClick={() => void ensure(props.k)}>{t('d.br.retry')}</button></div>}
+          {err => <div class="fnote err"><DemoMessage text={t('d.br.liberr', { err: err() })} /> <button class="linkbtn" onClick={() => void ensure(props.k)}>{t('d.br.retry')}</button></div>}
         </Show>
       }>
         <Show when={groups().length} fallback={<div class="fnote">{searching() ? t('d.br.nomatch', { q: lib.q.trim() }) : filtering() ? t('d.br.f.none') : t('d.br.nofiles')}</div>}>
@@ -1142,7 +1143,7 @@ function LibraryTab() {
           )}
         </Show>
         <div ref={contentEl} style={{ display: lib.similar ? 'none' : undefined }}>
-        <Show when={lib.error}><div class="bnote" style={{ color: 'var(--danger)' }}>{lib.error}</div></Show>
+        <Show when={lib.error}><div class="bnote" style={{ color: 'var(--danger)' }}><DemoMessage text={lib.error} /></div></Show>
         <Show when={nothing()}><div class="bnote">{searching() ? t('d.br.nomatch', { q: lib.q.trim() }) : t('d.br.f.none')}</div></Show>
         <Show when={searchTruncated()}><div class="bnote">{t('d.br.searchtrunc', { n: Math.max(0, ...lib.folders.filter(f => lib.trunc['f:' + f]).map(f => lib.files['f:' + f]?.length ?? 0)).toLocaleString() })}</div></Show>
         <Show when={!narrowed() && favs().length}>

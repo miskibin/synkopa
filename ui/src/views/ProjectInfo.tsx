@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // File ▸ Project info: the song's title, creator and license — the tags exported audio (MP3)
 // and video files carry. One op, one undo step; the fields clamp exactly like the engine clamps
 // them, so an unchanged dialog never lands in the undo history. "Use for new projects" keeps
@@ -124,7 +125,7 @@ function ProjectInfoDialog() {
               onChange={e => setUseDefault(e.currentTarget.checked)} />{t('a.pi.useDefault')}
           </label>
           <Show when={defsErr()}>
-            <span class="note pierr" role="status">{t('a.pi.defaultsUnavailable', { err: defsErr() })}</span>
+            <span class="note pierr" role="status"><DemoMessage text={t('a.pi.defaultsUnavailable', { err: defsErr() })} /></span>
           </Show>
         </div>
         <div class="dlgfoot">

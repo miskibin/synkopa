@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { settleSelection } from '../ui/editMotion';
 // ExportVideo: the video export's own dialog — what to render (pattern, song or the ruler
 // selection, drawn as a small overview with the tail) and how the visualizer looks: the layout
@@ -303,7 +304,7 @@ function ExportVideoDialog() {
                 <Show when={pat()}><button class="smallbtn" onClick={() => setKind('pattern')}>{t('a.ex.usePattern', { name: pat()!.name })}</button></Show>
               </div>
             </Show>
-            <Show when={err()}><div class="note err">{err()}</div></Show>
+            <Show when={err()}><div class="note err"><DemoMessage text={err()} /></div></Show>
           </div>
           <div class="dlgfoot exfoot">
             <span class="exfile mono" title={vName()}>{vName()}</span>

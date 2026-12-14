@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { For, Show } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -89,7 +90,7 @@ export function MusicDialog() {
             </div>
           </Show>
           <Show when={err()}>
-            <div class="note err" style={{ padding: '12px 0' }}>{err()}</div>
+            <div class="note err" style={{ padding: '12px 0' }}><DemoMessage text={err()} /></div>
           </Show>
           <Show when={!loading() && !err() && res()}>
             {r => (

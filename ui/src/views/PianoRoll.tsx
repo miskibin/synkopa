@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { editMark } from '../ui/editMotion';
 // The Piano roll (F7), as in FL Studio: a floating window, or a panel docked under the Playlist, that edits the selected channel's
 // notes in the current pattern — every channel, drums included (built-in drums and samplers
@@ -1180,7 +1181,7 @@ function Roll(props: { z: number; docked?: boolean }) {
           <button class="smallbtn" type="button" title={t('b.pr.pResetTip')} disabled={!changed()} onClick={reset}>{t('b.pr.pReset')}</button>
           <button class="smallbtn primary" type="button" title={t('b.pr.pAcceptTip')} onClick={accept}>{t('b.pr.pAccept')}</button>
         </div>
-        <div class={['rpfoot', { err: !!err() }]}>{err() || t('b.pr.pFoot')}</div>
+        <div class={['rpfoot', { err: !!err() }]}><DemoMessage text={err() || t('b.pr.pFoot')} /></div>
       </div>
     );
   }

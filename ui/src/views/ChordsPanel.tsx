@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // The tempo and key dialog's Chords section (an audio clip). What a musician usually wants is the progression the
 // song cycles, so that leads: the loops the engine found (verse, chorus…) as cards with their chords in time, how
 // often and where they play, one picked; "Send to piano roll" writes the picked loop as a pattern of its own length
@@ -422,7 +423,7 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
           <span class="mono sel-text chords-lic ell" title={CHORDS.model?.licenseNote}>{t('d.stems.license')}: {CHORDS.model?.licenseUrl?.replace(/^https?:\/\//, '')}</span>
           <Show when={CHORDS.download != null} fallback={
             <div class="row" style={{ 'justify-content': 'flex-end', gap: '8px' }}>
-              <Show when={CHORDS.error}><span class="chords-err" role="alert">{CHORDS.error}</span></Show>
+              <Show when={CHORDS.error}><span class="chords-err" role="alert"><DemoMessage text={CHORDS.error} /></span></Show>
               <button class="smallbtn primary" data-chords-download onClick={() => void installChordModel().then(ok => { if (ok) setInstalled(n => n + 1); })}>
                 {CHORDS.error ? t('d.stems.retry') : t('d.chords.download', { size: size() })}
               </button>
@@ -439,7 +440,7 @@ export function ChordsPanel(props: { clipId: Id; keyRoot?: number | null; minor?
         <div class="row" style={{ gap: '8px', color: 'var(--fg3)', padding: '6px 0' }}><div class="spin" /><span>{t('d.chords.analyzing')}</span></div>
       </Show>
       <Show when={err()}>
-        <div class="note err">{err()}</div>
+        <div class="note err"><DemoMessage text={err()} /></div>
       </Show>
 
       <Show when={shown()}>

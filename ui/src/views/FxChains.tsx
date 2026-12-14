@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // FX chain presets (issue #70): save a mixer insert's effects by name to the user's library and
 // load them onto any insert of any project. Loading onto an insert that has effects asks
 // Replace (the default) or Append; either is one undo step and never touches volume, pan,
@@ -195,7 +196,7 @@ function FxChainLoader(props: { insId: Id; x: number; y: number }) {
             </Show>
           </Show>
         </div>
-        <Show when={err()}><div class="note err fxcl-err">{err()}</div></Show>
+        <Show when={err()}><div class="note err fxcl-err"><DemoMessage text={err()} /></div></Show>
         <div class="fxcl-ft">
           <Show when={hasFx()} fallback={
             <>

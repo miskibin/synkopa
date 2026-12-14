@@ -3774,6 +3774,7 @@ button.chip { color: var(--fg); }
 
 /* the browser demo's note (views/WebDemoNotice.tsx): above the guide, below dialogs */
 .webnotice { position: fixed; left: 16px; bottom: 16px; z-index: 45; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line2); border-left: 3px solid var(--amber); border-radius: 8px; background: var(--dialog-bg); color: var(--fg2); box-shadow: 0 8px 24px var(--shadow); font: 12px/1.45 var(--sans); }
+.demo-download-link { color: inherit; text-decoration: underline; }
 .webnotice b { color: var(--fg-hi); font-size: 13px; }
 .webnotice p { margin: 0; }
 .smallscreen { position: fixed; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px 24px; box-sizing: border-box; background: var(--bg1); color: var(--fg2); text-align: center; font: 15px/1.5 var(--sans); }

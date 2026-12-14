@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Import MIDI": the parts of a .mid file (track × channel) with what each becomes in Synkopa,
 // chosen with checkboxes; optionally the file's musical time — its tempo and its meter map
 // (one opt-in covers both: the meters arrive as the file's signature points). Imports as one
@@ -193,7 +194,7 @@ const into = () => U.midiWin?.into ?? null;
               </>
             )}
           </Show>
-          <Show when={err()}><div class="note err" style={{ 'margin-top': '8px' }}>{err()}</div></Show>
+          <Show when={err()}><div class="note err" style={{ 'margin-top': '8px' }}><DemoMessage text={err()} /></div></Show>
           <div class="dlgfoot">
             <button class="smallbtn" disabled={busy()} onClick={close}>{t('d.midi.cancel')}</button>
             {/* once the import has gone through, Import gives way to the state-refresh retry:

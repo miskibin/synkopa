@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 import { For, Show } from 'solid-js';
 import { be } from '../api/backend';
 import type { MidiDevice, MidiTransportAction } from '../api/types';
@@ -81,7 +82,7 @@ export function MidiTransportMappings() {
           <For each={ports()}>{d => <option value={d.id}>{d.name}</option>}</For>
         </select>
       </label>
-      <div class="mt-status" role="status">{status()?.error ?? (connected() ? connected()?.name : t('d.mt.disconnected'))}</div>
+      <div class="mt-status" role="status"><DemoMessage text={status()?.error ?? (connected() ? connected()?.name : t('d.mt.disconnected'))} /></div>
       <div class="mt-hint">{t('d.mt.hint')}</div>
       <Show when={akai()}>{device => <div class="mt-preset">
         <span>{t('d.mt.akaiPort')}</span>

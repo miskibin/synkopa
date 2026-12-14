@@ -1,3 +1,4 @@
+import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Extract stems…" (Playlist audio clip menu): pick the stems, see what will happen and how long it
 // takes, download the model on first use, then follow the background job here or as a chip in the
 // corner while working on. The job itself lives in state/stems.ts.
@@ -100,7 +101,7 @@ export function StemsDialog() {
                 </div>
               </Show>
               <Show when={failed()}>
-                <div class="stems-box err" role="alert" data-stems-error>{STEMS.error}</div>
+                <div class="stems-box err" role="alert" data-stems-error><DemoMessage text={STEMS.error} /></div>
               </Show>
               <div class="stems-foot dlgfoot">
                 <Show when={mine()} fallback={
