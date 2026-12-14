@@ -194,7 +194,7 @@ export function ModPage(props: { id: string; name: () => string; s: () => Sample
                 onClick={() => { const n = (lfoOf(s(), l.key).shape + 1) % SHAPES.length; set({ [LFO_KEY[l.key]]: { ...lfoOf(s(), l.key), shape: n } }, 'b.mod.shape', t(SHAPES[n].label)); }}>
                 <svg width="16" height="10" viewBox="0 0 16 10" aria-hidden="true"><path d={SHAPES[lfoOf(s(), l.key).shape].path} fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
               </button>
-              <select value={String(lfoOf(s(), l.key).rate)} aria-label={t('b.mod.speed')}
+              <select class="sel" value={String(lfoOf(s(), l.key).rate)} aria-label={t('b.mod.speed')}
                 onChange={e => set({ [LFO_KEY[l.key]]: { ...lfoOf(s(), l.key), rate: +e.currentTarget.value } }, 'b.mod.speed', RATES[+e.currentTarget.value].label)}>
                 <For each={RATES}>{(r, i) => <option value={String(i())}>{r.label}</option>}</For>
               </select>

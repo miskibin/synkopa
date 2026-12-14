@@ -1370,7 +1370,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
                     <input type="checkbox" style={{ 'justify-self': 'start' }} checked={p().value >= 0.5} onChange={e => set(id, e.currentTarget.checked ? 1 : 0)} aria-label={p().name} />
                   </Show>
                 }>
-                  <select class="textin" style={{ height: '22px', 'padding-left': '4px' }} aria-label={p().name}
+                  <select class="sel" style={{ height: '22px', 'padding-left': '4px' }} aria-label={p().name}
                     value={String(nearestOption(p()))} onChange={e => set(id, p().options![+e.currentTarget.value].value)} onKeyDown={e => e.stopPropagation()}>
                     <For each={p().options} keyed={false}>{(o, oi) => <option value={String(oi)}>{o().label}</option>}</For>
                   </select>

@@ -494,7 +494,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 /* WebKitGTK paints native selects white; draw our own */
 select.sel { border-color: var(--control-edge); border-radius: var(--control-radius); }
 select.sel:where(:enabled:hover) { border-color: var(--line3); }
-select.sel, select.textin, select {
+select.sel, select {
   -webkit-appearance: none;
   appearance: none;
   background-color: var(--bg0);
@@ -2735,7 +2735,7 @@ button.chip { color: var(--fg); }
 .mt-section summary span, .mt-binding small, .mt-status, .mt-hint { color: var(--fg3); }
 .mt-controls { padding: 6px 8px; }
 .mt-controls label { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); align-items: center; gap: 8px; }
-.mt-port { min-width: 0; padding: 4px 22px 4px 6px; background-color: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+.mt-port { min-width: 0; height: 24px; }
 .mt-preset { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .mt-preset button { flex: none; }
 .mt-status, .mt-hint, .mt-error { margin-top: 5px; overflow-wrap: anywhere; }
@@ -3062,7 +3062,7 @@ button.chip { color: var(--fg); }
 .smptog.shenv { height: 24px; justify-self: start; }
 .shrate { display: flex; align-items: center; gap: 2px; }
 .shrate.dim { opacity: .45; }
-.shrate select { height: 22px; min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 4px; background-color: var(--bg1); color: var(--fg2); font: 500 11px var(--mono); }
+.shrate select { height: 22px; min-width: 0; flex: 1; font-variant-numeric: tabular-nums; }
 /* a channel's Functions page: cards with a picture of what happens to the notes */
 .fnpage { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; }
 .fncards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

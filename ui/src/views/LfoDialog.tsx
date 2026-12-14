@@ -184,7 +184,7 @@ export function LfoDialog() {
               </Show>
             </div>
             <label>{t('a.au.lfoRate')}</label>
-            <select value={String(rate())} onChange={e => setRate(+e.currentTarget.value || 1)}>
+            <select class="sel" aria-label={t('a.au.lfoRate')} value={String(rate())} onChange={e => setRate(+e.currentTarget.value || 1)}>
               {LFO_RATES.map(r => <option value={String(r.b)}>{r.note}{fmtCycles(len(), r.b)}</option>)}
             </select>
             <label>{t('a.au.lfoRange')}</label>

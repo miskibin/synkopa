@@ -75,7 +75,7 @@ export function MidiTransportMappings() {
     <summary>{t('d.mt.title')} <span>· {t('d.mt.global')}</span></summary>
     <div class="mt-controls">
       <label>{t('d.mt.input')}
-        <select class="mt-port" value={displayedInput()} disabled={!transportConfig() || transportBusy()}
+        <select class="sel mt-port" value={displayedInput()} disabled={!transportConfig() || transportBusy()}
           onFocus={refresh} onChange={e => selectTransportInput(deviceFor(e.currentTarget.value))}>
           <option value="">{t('d.mt.keyboard')}</option>
           <Show when={input() && !deviceFor(displayedInput())}><option value={displayedInput()}>{input()?.name}</option></Show>
