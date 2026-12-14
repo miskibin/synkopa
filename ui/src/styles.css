@@ -3928,6 +3928,9 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .mobmode button { height: 38px; padding: 0 18px; border: 0; border-radius: 6px; background: none; color: var(--fg5); font: 700 14px var(--mono); letter-spacing: .05em; cursor: pointer; }
 .mobmode .pat.on { background: var(--amber); color: var(--on-warm); }
 .mobmode .song.on { background: var(--green); color: var(--on-warm); }
+/* MIX shown: PAT or SONG stays lit as what Play plays, dimmed under the Mixer */
+.mobmode:has(.mix.shown) .on { opacity: .45; }
+.mobmode .mix.shown { background: var(--blue); color: var(--on-accent); }
 .mobshell .rackleft { touch-action: none; }
 /* no resizing on a phone: a drag meant to scroll caught the name-column and track-header edges */
 .mobshell .rackdivider, .mobshell .hsplit { display: none; }
@@ -3941,3 +3944,11 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .mobshell .hbar > div { top: 3px; height: 16px; border-radius: 8px; background: var(--fg5); }
 .rackvbar { flex: none; position: relative; width: 30px; margin: 0 2px 0 4px; border-radius: 6px; background: var(--bg3); touch-action: none; }
 .rackvbar > div { position: absolute; left: 4px; right: 4px; border-radius: 8px; background: var(--fg5); }
+/* only what a beat on a phone needs: the pattern, its length, mute and name; Draw and Delete in the
+   Playlist; faders, meters and mutes in the Mixer. The rest (knobs, routing, swing, graph, effects,
+   status hints, drag handles) waits for a computer */
+.mobshell .rackwin .winhd :is(.tile, .wintitle, .groupchip, .iconbtn, div:has(> .numf)),
+.mobshell .crow :is(.cstrip, .miniknob, .cins), .mobshell .racksel, .mobshell .pstatus,
+.mobshell .lane :is(.cins, .lvol, .lresize),
+.mobshell .mixhd, .mobshell .fxchain, .mobshell .routelane, .mobshell .addIns, .mobshell .strip :is(.kn, .fxn, .route, .rtport) { display: none; }
+.mobshell .crow .cname { flex: 1; }

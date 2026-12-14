@@ -20,6 +20,11 @@ test('Phone view: only the transport bar and the Channel Rack; a tap lights a st
   await expect(page.locator('.stage')).toHaveCount(0);
   const rack = shell.locator('.rackwin');
   await expect(rack).toBeVisible();
+  // the pattern and its length, mute and name: no knobs, swing, graph or status hints
+  await expect(rack.locator('.miniknob').first()).toBeHidden();
+  await expect(rack.locator('.numf')).toBeHidden();
+  await expect(rack.locator('.pstatus')).toBeHidden();
+  await expect(rack.locator('.patname')).toBeVisible();
   // the rack fills the width and stays inside the screen
   const box = (await rack.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -61,15 +66,14 @@ test('Phone view: only the transport bar and the Channel Rack; a tap lights a st
   expect(errors).toEqual([]);
 });
 
-test('Phone view: PAT shows the Channel rack, SONG the Playlist, and each sets what Play plays', async ({ page }) => {
+test('Phone view: PAT shows the Channel rack, SONG the Playlist, MIX the Mixer; PAT / SONG set what Play plays', async ({ page }) => {
   await page.goto('/?mobile');
   const shell = page.getByTestId('mobile-shell');
   const pat = shell.getByRole('tab', { name: 'Channel rack' }), song = shell.getByRole('tab', { name: 'Playlist' });
   await expect(pat).toHaveAttribute('aria-selected', 'true');
   await expect(shell.locator('.rackwin')).toBeVisible();
-  // one switch: no separate panel tabs, no Mixer
-  await expect(shell.getByRole('tab')).toHaveCount(2);
-  await expect(shell.locator('.mixdock')).toHaveCount(0);
+  // one switch: PAT, SONG and MIX
+  await expect(shell.getByRole('tab')).toHaveCount(3);
 
   await song.tap();
   await expect(song).toHaveAttribute('aria-selected', 'true');
@@ -79,6 +83,9 @@ test('Phone view: PAT shows the Channel rack, SONG the Playlist, and each sets w
   const wrap = (await shell.locator('.plwrap').boundingBox())!;
   expect(wrap.x + wrap.width).toBeLessThanOrEqual(844);
   expect(wrap.y + wrap.height).toBeLessThanOrEqual(390);
+  // only Draw and Delete; no Snap or edge mode
+  await expect(shell.locator('.pltools .seg button')).toHaveCount(2);
+  await expect(shell.locator('.pltools .gridchip')).toHaveCount(0);
   // Play plays the song now
   const play = shell.locator('[data-act="play"]');
   await play.tap();
@@ -86,10 +93,25 @@ test('Phone view: PAT shows the Channel rack, SONG the Playlist, and each sets w
   await play.tap();
   await pollEngine(page, st => st.transport.playing).toBe(false);
 
+  // MIX shows the Mixer and keeps SONG as what Play plays; PAT goes back to the rack
+  const mix = shell.getByRole('tab', { name: 'Mixer' });
+  await mix.tap();
+  await expect(mix).toHaveAttribute('aria-selected', 'true');
+  await expect(shell.locator('.mixdock')).toBeVisible();
+  await expect(shell.locator('.plwrap')).toHaveCount(0);
+  const m = (await shell.locator('.mixdock').boundingBox())!;
+  expect(m.x + m.width).toBeLessThanOrEqual(844);
+  expect(m.y + m.height).toBeLessThanOrEqual(390);
+  await expect(song).toHaveClass(/\bon\b/);
+  // faders and mutes only: no effects chain, routing or knobs
+  await expect(shell.locator('.fxchain')).toBeHidden();
+  await expect(shell.locator('.routelane')).toBeHidden();
+  await expect(shell.locator('.strip .kn').first()).toBeHidden();
+
   await pat.tap();
   await expect(pat).toHaveAttribute('aria-selected', 'true');
   await expect(shell.locator('.rackwin')).toBeVisible();
-  await expect(shell.locator('.plwrap')).toHaveCount(0);
+  await expect(shell.locator('.plwrap, .mixdock')).toHaveCount(0);
 });
 
 test('Phone view: the Playlist scrollbars scroll but do not zoom, and nothing resizes', async ({ page }) => {
