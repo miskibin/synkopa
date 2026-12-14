@@ -173,6 +173,11 @@ fn channels_args_marshall_every_kind_of_channel_edit() {
     assert_eq!(v["remove"], json!(12), "a whole number travels as an id");
     // a bad number is a usage error, not a truncation
     assert!(!usage_of(&["channels", "--sample", "x"]).is_empty(), "a bad sample id is a usage error");
+    // with --ch, a Hybrid's sample layer takes a source's name or `none`
+    let (_, v) = sent_for(&["channels", "--ch", "Pad", "--sample", "my loop"]);
+    assert_eq!(v["sample"], "my loop");
+    let (_, v) = sent_for(&["channels", "--ch", "Pad", "--sample", "none"]);
+    assert_eq!(v["sample"], "none");
 }
 
 #[test]

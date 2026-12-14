@@ -857,6 +857,11 @@ fn a_hybrid_plays_a_source_of_the_project_and_lets_it_go() {
     assert_eq!(hybrid.sample, Some(77), "{r}");
     let e = control(&h, "channels", &json!({ "ch": id, "sample": "nope" }), None, None).unwrap_err();
     assert!(e.starts_with("no source `nope`"), "{e}");
+    // a source id sets the layer too, and adds no Sampler next to it
+    let before = h.engine().project().channels.len();
+    control(&h, "channels", &json!({ "ch": id, "sample": 77 }), None, None).unwrap();
+    assert_eq!(h.engine().project().channels.len(), before);
+    assert!(control(&h, "channels", &json!({ "ch": id, "sample": 78 }), None, None).unwrap_err().starts_with("no source 78"));
     control(&h, "channels", &json!({ "ch": id, "sample": "none" }), None, None).unwrap();
     let wave_engine::ChannelSrc::Hybrid { hybrid } = &chan(&h, id).src else { panic!("not a Hybrid") };
     assert_eq!(hybrid.sample, None);

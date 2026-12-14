@@ -2594,7 +2594,8 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
         added = Some(ch.id);
         ops.push(Op::PutChannel { channel: ch, index: None });
     }
-    if let Some(src) = arg(a, "sample").and_then(as_index) {
+    // `--sample N` alone adds a Sampler; with `--ch` it sets a Hybrid's sample layer (below)
+    if let Some(src) = arg(a, "sample").filter(|_| arg(a, "ch").is_none()).and_then(as_index) {
         let s = p.sources.iter().find(|s| s.id == src).ok_or(format!("no source {src} (see `synkopa context`)"))?;
         let id = p.next_id + ops.len() as u64;
         let ch = Channel::sampler(id, &s.name, &s.color, src);
@@ -2716,7 +2717,11 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                     .ok_or_else(|| format!("no source `{s}` (see `synkopa sources`)"))?
                     .id,
             ),
-            Value::Number(n) => Some(n.as_u64().ok_or("`sample` is a source id")?),
+            Value::Number(n) => {
+                let id = n.as_u64().ok_or("`sample` is a source id")?;
+                p.sources.iter().find(|x| x.id == id).ok_or(format!("no source {id} (see `synkopa sources`)"))?;
+                Some(id)
+            }
             _ => return Err("`sample` is a source id or name".into()),
         };
         ops.push(Op::PutChannel { channel: c, index: None });

@@ -1021,8 +1021,13 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             if let Some(k) = a.get("add") {
                 args["add"] = json!(k);
             }
-            if let Some(s) = a.num("sample").map_err(u)? {
-                args["sample"] = json!(s as u64);
+            // a source id (a new Sampler, or a Hybrid's layer with --ch), or a source's name / `none`
+            if let Some(s) = a.get("sample") {
+                args["sample"] = match s.parse::<u64>() {
+                    Ok(n) => json!(n),
+                    Err(_) if a.has("ch") => json!(s),
+                    Err(_) => return Err(u(format!("--sample takes a source id (a name or `none` only with --ch), not `{s}`"))),
+                };
             }
             if let Some(r) = a.get("remove") {
                 args["remove"] = id_or_name(r);
@@ -1051,7 +1056,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             if a.has("group") {
                 args["group"] = json!(a.get("group").unwrap_or(""));
             }
-            for k in ["preset", "param", "instrument", "articulation", "sample"] {
+            for k in ["preset", "param", "instrument", "articulation"] {
                 if let Some(v) = a.get(k) {
                     args[k] = json!(v);
                 }
