@@ -3627,13 +3627,13 @@ export class MockBackend implements Backend {
       this.drafts.delete(oldest);
     }
   }
-  async projectNew(demo?: boolean) {
+  async projectNew(demo?: boolean | 'obsidian') {
     // like the engine: a refused reset (recording) keeps the project and its recovery copy
     if (this.rec || this.patRec) throw new Error('recording: stop it first');
     await this.draftKeep();
     this.activeDraft = undefined;
     this.held.clear();
-    this.resetTo(demo ? demoProject() : this.freshProject(), null); this.recovery = null; return this.dto();
+    this.resetTo(demo ? demoProject(demo) : this.freshProject(), null); this.recovery = null; return this.dto();
   }
   // the user's templates: named snapshots of whole projects (a same-name save replaces)
   private templates = new Map<string, { savedMs: number; project: Project }>();

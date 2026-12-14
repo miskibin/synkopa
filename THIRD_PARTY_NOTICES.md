@@ -258,6 +258,9 @@ from Freesound's public high-quality MP3 previews and stored as Ogg Vorbis (loop
 * `loop-guitar-lowkey-91-emin.ogg`: "Em 91-bpm Low Key Guitar Groove A.wav" by tmog.762 on [Freesound](https://freesound.org/s/277042/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (from its high-quality preview)
 * `loop-keys-progression-120.ogg`: "120bpmchodrprogrssion.wav" by deep into perspectives on [Freesound](https://freesound.org/s/411660/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (from its high-quality preview)
 * `loop-guitar-jazz-140.ogg`: "Jazz01-140bpm.wav" by FullMetalJedi on [Freesound](https://freesound.org/s/339982/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (from its high-quality preview)
+* `loop-guitar-lowkey-b-91-emin.ogg`: "Em 91-bpm Low Key Guitar Groove B.wav" by tmog.762 on [Freesound](https://freesound.org/s/277041/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+* `upright-c4-pp.flac`: edited Upright No. 1 from [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901d) by Versilian Studios (CC0-1.0)
+* `upright-c5-mf.flac`: edited Upright No. 1 from [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901d) by Versilian Studios (CC0-1.0)
 <!-- factory-credits:end -->
 
 ## Salamander Grand Piano (Synkopa Instruments)

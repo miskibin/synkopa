@@ -206,7 +206,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     librarySimilar: (path, among, n) => invoke('library_similar', { path, among, n: n ?? null }),
     libraryAddFolder: () => invoke('library_add_folder'),
     libraryRemoveFolder: path => invoke('library_remove_folder', { path }),
-    projectNew: demo => invoke('project_new', { demo: !!demo }),
+    projectNew: demo => invoke('project_new', { demo: demo ?? false }),
     draftList: () => invoke('draft_list'),
     draftKeep: () => invoke('draft_keep'),
     templateList: () => invoke('template_list'),

@@ -31,7 +31,8 @@ impl wave_cli::Files for Files {
             "empty" => Project::empty(),
             "sketch" => Project::sketch(),
             "demo" => Project::demo(),
-            t => return Err(format!("unknown template `{t}` (empty, sketch, demo)")),
+            "obsidian" => wave_engine::demo::obsidian_project(),
+            t => return Err(format!("unknown template `{t}` (empty, sketch, demo, obsidian)")),
         };
         Ok(Box::new(Headless::new(p)))
     }
@@ -423,7 +424,9 @@ mod tests {
         let (reopened, warnings) = Files.open(&path).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         let ctx = reopened.call("context", &json!({}), None).unwrap();
-        assert_eq!(ctx["bpm"], 136.0);
+        assert_eq!(ctx["bpm"], 91.0);
+        let other = Files.create("obsidian").unwrap();
+        assert_eq!(other.call("context", &json!({}), None).unwrap()["bpm"], 136.0);
         let out = d.join("preview.wav");
         let r = reopened.call("render", &json!({"out": out.display().to_string(), "from": 16.0, "to": 24.0, "tail": 0.0}), None).unwrap();
         assert_eq!(r["stats"]["silent"], false, "{r}");

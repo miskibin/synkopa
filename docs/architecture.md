@@ -496,7 +496,7 @@ kits resolve to `<data>/WAVE/Library/<kit>/`. Importing a library file twice giv
 source: a sampler channel and audio clips of one sample share it. The app also writes the
 standard library into `<data>/WAVE/Library/Standard` (`factory::install`) so the browser
 lists, previews and drags it like any downloaded kit. `ui/src/api/factory.json` (the file
-table, the empty project and the demo project `demo::demo_project`, for the in-browser mock)
+table, the empty project and both demo songs, for the in-browser mock)
 is generated from the engine; `tests/sampler.rs` fails when it is stale and says how to
 regenerate it.
 
@@ -965,7 +965,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `library_install` | `{id}` | – ; progress as event `library-progress {id,done,total,error?}` |
 | `library_files` | `{kit?}` or `{folder?}` | `{files: [{name, path, group, root?, pitched?}], truncated}`; kit `Standard` = the standard library (always installed); `root` = the key a sampler made from the file is rooted at, when the library knows it; `pitched` = the file plays a note there (drums and noises do not); `truncated` = the folder was bigger than the walk's 5000-file cap and the list says so |
 | `library_add_folder` / `library_remove_folder` | – (native dialog) / `{path}` | updated `folders` |
-| `project_new` / `project_open` / `project_save` | `{demo?}` (`true` = the demo project) / `{path?, ifRevision?}` / `{saveAs?}` | `StateDto` / `{state: StateDto, warnings}` or `{cancelled}` / `{path}` or `{cancelled}`. Open checks the approved revision before replacing the project. A save first keeps the file it replaces as `<name> (backup).synkopa` |
+| `project_new` / `project_open` / `project_save` | `{demo?}` (`true` = Night Tram, `"obsidian"` = OBSIDIAN 2093) / `{path?, ifRevision?}` / `{saveAs?}` | `StateDto` / `{state: StateDto, warnings}` or `{cancelled}` / `{path}` or `{cancelled}`. Open checks the approved revision before replacing the project. A save first keeps the file it replaces as `<name> (backup).synkopa` |
 | `take_project_open_requests` | – | `string[]`; drains project paths supplied at startup or forwarded to the running Windows instance. The `project-open-requested` event tells the UI to drain again and use its normal guarded open workflow. |
 | `recovery_write` | – | `bool`; the autosave tick for a project with no file: writes its crash-recovery copy (`<data>/WAVE/Recovery/<session>.synkopa`), or removes it once the project has a file or nothing unsaved |
 | `recovery_list` / `recovery_restore` / `recovery_discard` | – / `{id}` / `{id}` | `[{id, savedMs}]` newest first (copies of sessions that did not exit normally) / `{state, warnings}` (opened as an unsaved project) / – |

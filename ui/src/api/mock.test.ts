@@ -48,9 +48,11 @@ describe('standard library in the mock', () => {
     expect(empty.channels!.map(c => c.name)).toEqual(['Kick', 'Clap', 'Hat', 'Snare']);
     const demo = (await be.projectNew(true)).project;
     expect(demo).toEqual(demoProject());
-    expect(demo.bpm).toBe(136);
+    expect(demo.bpm).toBe(91);
+    const other = (await be.projectNew('obsidian')).project;
+    expect(other.bpm).toBe(136);
     expect(demo.sources.every(s => s.path.startsWith('lib:Standard/'))).toBe(true);
-    for (const p of [empty, demo]) { const q = structuredClone(p); migrateProject(q); expect(q).toEqual(p); }
+    for (const p of [empty, demo, other]) { const q = structuredClone(p); migrateProject(q); expect(q).toEqual(p); }
   });
 });
 

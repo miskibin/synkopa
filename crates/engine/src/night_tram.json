@@ -1,0 +1,5910 @@
+{
+ "automations": [
+  {
+   "color": "#4fbda5",
+   "id": 1273,
+   "name": "Guitar tone",
+   "points": [
+    {
+     "t": 0.0,
+     "v": 0.9700000286102295
+    },
+    {
+     "t": 6.0,
+     "v": 1.0
+    },
+    {
+     "t": 7.65,
+     "v": 0.6800000071525574
+    },
+    {
+     "t": 8.0,
+     "v": 1.0
+    },
+    {
+     "t": 38.0,
+     "v": 1.0
+    },
+    {
+     "t": 40.0,
+     "v": 0.6200000047683716
+    },
+    {
+     "t": 50.0,
+     "v": 0.6600000262260437
+    },
+    {
+     "t": 55.0,
+     "v": 1.0
+    },
+    {
+     "t": 88.0,
+     "v": 1.0
+    },
+    {
+     "t": 96.0,
+     "v": 0.49000000953674316
+    }
+   ],
+   "target": {
+    "fxId": 1202,
+    "kind": "fx",
+    "param": "band:6:f"
+   }
+  },
+  {
+   "color": "#947cf2",
+   "id": 1438,
+   "name": "Tape echo",
+   "points": [
+    {
+     "t": 0,
+     "v": 0.18
+    },
+    {
+     "t": 37.9,
+     "v": 0.18
+    },
+    {
+     "t": 39.4,
+     "v": 0.34
+    },
+    {
+     "t": 41,
+     "v": 0.18
+    },
+    {
+     "t": 51,
+     "v": 0.18
+    },
+    {
+     "t": 54.6,
+     "v": 0.32
+    },
+    {
+     "t": 56,
+     "v": 0.18
+    },
+    {
+     "t": 85.9,
+     "v": 0.18
+    },
+    {
+     "t": 87.5,
+     "v": 0.31
+    },
+    {
+     "t": 89,
+     "v": 0.18
+    },
+    {
+     "t": 92,
+     "v": 0.2
+    },
+    {
+     "t": 94,
+     "v": 0.33
+    },
+    {
+     "t": 96,
+     "v": 0.2
+    }
+   ],
+   "target": {
+    "fxId": 1204,
+    "kind": "fx",
+    "param": "mix"
+   }
+  }
+ ],
+ "bpm": 91.0,
+ "channels": [
+  {
+   "color": "#f7aa51",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1215,
+   "insert": 5,
+   "kind": "sample",
+   "mute": false,
+   "name": "Drive",
+   "pan": 0.0,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1214,
+   "vol": 0.735060453414917
+  },
+  {
+   "color": "#f18a5a",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1217,
+   "insert": 6,
+   "kind": "sample",
+   "mute": false,
+   "name": "Cut",
+   "pan": 0.0,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1216,
+   "vol": 0.7073858976364136
+  },
+  {
+   "color": "#f18a5a",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1219,
+   "insert": 6,
+   "kind": "sample",
+   "mute": false,
+   "name": "Cross stick",
+   "pan": -0.15000000596046448,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1218,
+   "vol": 0.561896562576294
+  },
+  {
+   "color": "#f18a5a",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1221,
+   "insert": 6,
+   "kind": "sample",
+   "mute": false,
+   "name": "Hands",
+   "pan": 0.18000000715255737,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1220,
+   "vol": 0.48193639516830444
+  },
+  {
+   "color": "#f1c562",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1223,
+   "insert": 7,
+   "kind": "sample",
+   "mute": false,
+   "name": "Closed",
+   "pan": 0.25999999046325684,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 1,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1222,
+   "vol": 0.561896562576294
+  },
+  {
+   "color": "#f1c562",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1225,
+   "insert": 7,
+   "kind": "sample",
+   "mute": false,
+   "name": "Open",
+   "pan": 0.23999999463558197,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 1,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1224,
+   "vol": 0.44633030891418457
+  },
+  {
+   "color": "#d69d70",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1229,
+   "insert": 8,
+   "kind": "sample",
+   "mute": false,
+   "name": "Rack",
+   "pan": -0.3100000023841858,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1228,
+   "vol": 0.6067219376564026
+  },
+  {
+   "color": "#d69d70",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1231,
+   "insert": 8,
+   "kind": "sample",
+   "mute": false,
+   "name": "Floor",
+   "pan": 0.3199999928474426,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1230,
+   "vol": 0.6067219376564026
+  },
+  {
+   "color": "#73cacc",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1233,
+   "insert": 11,
+   "kind": "sample",
+   "mute": false,
+   "name": "Crash",
+   "pan": -0.20999999344348907,
+   "root": 60,
+   "sampler": {
+    "attack": 0.0,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": false,
+    "fadeInMs": 0.0,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 170.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1232,
+   "vol": 0.4295262396335602
+  },
+  {
+   "color": "#687cfa",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1234,
+   "insert": 4,
+   "kind": "synth",
+   "mute": false,
+   "name": "Velvet bass",
+   "pan": 0.0,
+   "root": 60,
+   "solo": false,
+   "synth": {
+    "params": {
+     "amp_a": 5.0,
+     "amp_d": 210.0,
+     "amp_r": 90.0,
+     "amp_s": 78.0,
+     "flt_cutoff": 285.0,
+     "flt_drive": 55.0,
+     "flt_env": 0.0,
+     "flt_key": 0.0,
+     "flt_res": 5.0,
+     "flt_type": 1.0,
+     "fx_chorus": 0.0,
+     "fx_delay": 0.0,
+     "fx_dfb": 35.0,
+     "fx_drive": 30.0,
+     "fx_dtime": 3.0,
+     "fx_out": -9.0,
+     "fx_reverb": 0.0,
+     "fx_rsize": 1.8,
+     "l1_rate": 0.25,
+     "l1_sync": 0.0,
+     "l1_wave": 0.0,
+     "l2_rate": 0.5,
+     "l2_sync": 0.0,
+     "l2_wave": 0.0,
+     "m1_amt": 0.0,
+     "m1_dst": 7.0,
+     "m1_src": 2.0,
+     "m2_amt": 0.0,
+     "m2_dst": 0.0,
+     "m2_src": 0.0,
+     "m3_amt": 0.0,
+     "m3_dst": 3.0,
+     "m3_src": 0.0,
+     "m4_amt": 0.0,
+     "m4_dst": 9.0,
+     "m4_src": 0.0,
+     "mod_a": 1.0,
+     "mod_d": 300.0,
+     "mod_r": 200.0,
+     "mod_s": 0.0,
+     "noise_color": 0.0,
+     "noise_level": 0.0,
+     "o1_coarse": 0.0,
+     "o1_level": 70.0,
+     "o1_shape": 0.0,
+     "o1_wave": 2.0,
+     "o2_coarse": 0.0,
+     "o2_fine": 1.0,
+     "o2_level": 24.0,
+     "o2_shape": 0.0,
+     "o2_wave": 2.0,
+     "sub_level": 12.0,
+     "sub_oct": 0.0,
+     "uni_detune": 38.0,
+     "uni_voices": 0.0,
+     "uni_width": 70.0,
+     "v_glide": 39.0,
+     "v_mode": 2.0
+    },
+    "preset": null
+   },
+   "vol": 0.680753231048584
+  },
+  {
+   "color": "#63a1e6",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1396,
+   "insert": 9,
+   "kind": "sample",
+   "mute": false,
+   "name": "Upright C4 pp",
+   "pan": -0.019999999552965164,
+   "root": 60,
+   "sampler": {
+    "attack": 1.399999976158142,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": true,
+    "fadeInMs": 0.5,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 440.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1395,
+   "vol": 0.38999998569488525
+  },
+  {
+   "color": "#ef7097",
+   "func": {
+    "arp": {
+     "gate": 0.5,
+     "mode": 0,
+     "range": 1,
+     "rate": 6
+    },
+    "echo": {
+     "fade": 0.5,
+     "on": false,
+     "rate": 5,
+     "times": 3
+    },
+    "glide": 0.0,
+    "keyHi": 127,
+    "keyLo": 0,
+    "mono": false,
+    "swing": 0.0
+   },
+   "id": 1398,
+   "insert": 9,
+   "kind": "sample",
+   "mute": false,
+   "name": "Upright C5 mf",
+   "pan": 0.054999999701976776,
+   "root": 72,
+   "sampler": {
+    "attack": 1.399999976158142,
+    "attackTension": 0.0,
+    "cut": 0,
+    "cutoff": 20000.0,
+    "decay": 0.0,
+    "decayTension": 0.0,
+    "delay": 0.0,
+    "end": 1.0,
+    "env": true,
+    "fadeInMs": 0.5,
+    "fadeOutMs": 5.0,
+    "filterEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "filterLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "filterType": 0,
+    "fine": 0.0,
+    "hold": 0.0,
+    "keepPitch": false,
+    "length": 0.0,
+    "loopEnd": 1.0,
+    "loopMode": 0,
+    "loopStart": 0.0,
+    "loopXfadeMs": 0.0,
+    "norm": false,
+    "panEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "panLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "pitchEnv": {
+     "amount": 0.5,
+     "attack": 0.0,
+     "decay": 300.0,
+     "hold": 0.0,
+     "on": false,
+     "release": 100.0,
+     "sustain": 0.0
+    },
+    "pitchLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    },
+    "polarity": false,
+    "release": 330.0,
+    "releaseTension": 0.0,
+    "res": 0.0,
+    "reverse": false,
+    "semi": 0,
+    "start": 0.0,
+    "sustain": 1.0,
+    "swapStereo": false,
+    "volLfo": {
+     "amount": 0.5,
+     "delayMs": 0.0,
+     "on": false,
+     "rate": 4,
+     "shape": 0
+    }
+   },
+   "solo": false,
+   "source": 1397,
+   "vol": 0.3930000066757202
+  }
+ ],
+ "clips": [
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.03999999910593033,
+   "gain": -2.700000047683716,
+   "id": 1417,
+   "kind": "audio",
+   "len": 3.98,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.10999999940395355,
+   "ref": 1212,
+   "rev": false,
+   "start": 0.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.03999999910593033,
+   "gain": -3.299999952316284,
+   "id": 1418,
+   "kind": "audio",
+   "len": 1.98,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.10999999940395355,
+   "ref": 1213,
+   "rev": false,
+   "start": 4.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.03999999910593033,
+   "gain": -3.799999952316284,
+   "id": 1419,
+   "kind": "audio",
+   "len": 0.48,
+   "muted": false,
+   "norm": false,
+   "offset": 2.25,
+   "pan": -0.10999999940395355,
+   "ref": 1212,
+   "rev": false,
+   "start": 6.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.03999999910593033,
+   "gain": -5.5,
+   "id": 1420,
+   "kind": "audio",
+   "len": 0.46,
+   "muted": false,
+   "norm": false,
+   "offset": 2.25,
+   "pan": 0.18000000715255737,
+   "ref": 1212,
+   "rev": false,
+   "start": 6.5,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -3.0,
+   "id": 1248,
+   "kind": "audio",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1212,
+   "rev": false,
+   "start": 8.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -4.5,
+   "id": 1249,
+   "kind": "audio",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1213,
+   "rev": false,
+   "start": 16.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -2.75,
+   "id": 1250,
+   "kind": "audio",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1212,
+   "rev": false,
+   "start": 24.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -2.75,
+   "id": 1251,
+   "kind": "audio",
+   "len": 7.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1213,
+   "rev": false,
+   "start": 32.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -3.0,
+   "id": 1256,
+   "kind": "audio",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 4.0,
+   "pan": -0.1599999964237213,
+   "ref": 1212,
+   "rev": false,
+   "start": 40.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.05000000074505806,
+   "gain": -5.400000095367432,
+   "id": 1437,
+   "kind": "audio",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1213,
+   "rev": false,
+   "start": 44.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -6.0,
+   "id": 1257,
+   "kind": "audio",
+   "len": 3.8,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1212,
+   "rev": false,
+   "start": 48.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -3.0,
+   "id": 1252,
+   "kind": "audio",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1212,
+   "rev": false,
+   "start": 56.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -4.5,
+   "id": 1253,
+   "kind": "audio",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1213,
+   "rev": false,
+   "start": 64.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -2.75,
+   "id": 1254,
+   "kind": "audio",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1212,
+   "rev": false,
+   "start": 72.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 0.04699999839067459,
+   "gain": -2.75,
+   "id": 1255,
+   "kind": "audio",
+   "len": 7.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1213,
+   "rev": false,
+   "start": 80.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.007000000216066837,
+   "fadeOut": 1.7000000476837158,
+   "gain": -5.0,
+   "id": 1258,
+   "kind": "audio",
+   "len": 6.65,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": -0.1599999964237213,
+   "ref": 1212,
+   "rev": false,
+   "start": 88.0,
+   "track": 0
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -14.0,
+   "id": 1260,
+   "kind": "audio",
+   "len": 1.46,
+   "muted": false,
+   "norm": false,
+   "offset": 1.5,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 22.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -14.0,
+   "id": 1261,
+   "kind": "audio",
+   "len": 1.46,
+   "muted": false,
+   "norm": false,
+   "offset": 1.5,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 38.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -14.0,
+   "id": 1266,
+   "kind": "audio",
+   "len": 1.46,
+   "muted": false,
+   "norm": false,
+   "offset": 1.5,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 50.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -4.0,
+   "id": 1267,
+   "kind": "audio",
+   "len": 1.0,
+   "muted": false,
+   "norm": false,
+   "offset": 1.5,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 52.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -4.0,
+   "id": 1268,
+   "kind": "audio",
+   "len": 0.48,
+   "muted": false,
+   "norm": false,
+   "offset": 2.0,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": false,
+   "start": 53.5,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -4.0,
+   "id": 1269,
+   "kind": "audio",
+   "len": 1.5,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 54.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -14.0,
+   "id": 1270,
+   "kind": "audio",
+   "len": 1.46,
+   "muted": false,
+   "norm": false,
+   "offset": 1.5,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 70.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -14.0,
+   "id": 1271,
+   "kind": "audio",
+   "len": 1.46,
+   "muted": false,
+   "norm": false,
+   "offset": 1.5,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 86.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.11999999731779099,
+   "fadeOut": 0.12999999523162842,
+   "gain": -6.0,
+   "id": 1272,
+   "kind": "audio",
+   "len": 2.4,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.44999998807907104,
+   "ref": 1212,
+   "rev": true,
+   "start": 92.0,
+   "track": 1
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1428,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1427,
+   "rev": false,
+   "start": 0.0,
+   "track": 2
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1348,
+   "kind": "pat",
+   "len": 16.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1347,
+   "rev": false,
+   "start": 8.0,
+   "track": 2
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1351,
+   "kind": "pat",
+   "len": 16.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1350,
+   "rev": false,
+   "start": 24.0,
+   "track": 2
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1354,
+   "kind": "pat",
+   "len": 16.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1353,
+   "rev": false,
+   "start": 40.0,
+   "track": 2
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1349,
+   "kind": "pat",
+   "len": 16.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1347,
+   "rev": false,
+   "start": 56.0,
+   "track": 2
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1352,
+   "kind": "pat",
+   "len": 16.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1350,
+   "rev": false,
+   "start": 72.0,
+   "track": 2
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1356,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1355,
+   "rev": false,
+   "start": 88.0,
+   "track": 2
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1422,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1421,
+   "rev": false,
+   "start": 0.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1276,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1275,
+   "rev": false,
+   "start": 8.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1282,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1281,
+   "rev": false,
+   "start": 16.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1288,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1287,
+   "rev": false,
+   "start": 24.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1294,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1293,
+   "rev": false,
+   "start": 32.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1300,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1299,
+   "rev": false,
+   "start": 48.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1277,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1275,
+   "rev": false,
+   "start": 56.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1283,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1281,
+   "rev": false,
+   "start": 64.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1289,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1287,
+   "rev": false,
+   "start": 72.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1295,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1293,
+   "rev": false,
+   "start": 80.0,
+   "track": 3
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1424,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1423,
+   "rev": false,
+   "start": 0.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1279,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1278,
+   "rev": false,
+   "start": 8.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1285,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1284,
+   "rev": false,
+   "start": 16.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1291,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1290,
+   "rev": false,
+   "start": 24.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1297,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1296,
+   "rev": false,
+   "start": 32.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1373,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1372,
+   "rev": false,
+   "start": 44.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1302,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1301,
+   "rev": false,
+   "start": 48.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1280,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1278,
+   "rev": false,
+   "start": 56.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1286,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1284,
+   "rev": false,
+   "start": 64.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1292,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1290,
+   "rev": false,
+   "start": 72.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1298,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1296,
+   "rev": false,
+   "start": 80.0,
+   "track": 4
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1426,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1425,
+   "rev": false,
+   "start": 0.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1306,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1305,
+   "rev": false,
+   "start": 8.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1307,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1305,
+   "rev": false,
+   "start": 16.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1311,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1310,
+   "rev": false,
+   "start": 24.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1314,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1313,
+   "rev": false,
+   "start": 32.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1317,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1316,
+   "rev": false,
+   "start": 48.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1308,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1305,
+   "rev": false,
+   "start": 56.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1309,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1305,
+   "rev": false,
+   "start": 64.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1312,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1310,
+   "rev": false,
+   "start": 72.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1315,
+   "kind": "pat",
+   "len": 8.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1313,
+   "rev": false,
+   "start": 80.0,
+   "track": 5
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1326,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1325,
+   "rev": false,
+   "start": 20.0,
+   "track": 6
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1330,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1329,
+   "rev": false,
+   "start": 36.0,
+   "track": 6
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1327,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1325,
+   "rev": false,
+   "start": 52.0,
+   "track": 6
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1328,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1325,
+   "rev": false,
+   "start": 68.0,
+   "track": 6
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1331,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1329,
+   "rev": false,
+   "start": 84.0,
+   "track": 6
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1430,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1429,
+   "rev": false,
+   "start": 20.0,
+   "track": 7
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1432,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1431,
+   "rev": false,
+   "start": 44.0,
+   "track": 7
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1434,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1433,
+   "rev": false,
+   "start": 68.0,
+   "track": 7
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1436,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1435,
+   "rev": false,
+   "start": 88.0,
+   "track": 7
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1333,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1332,
+   "rev": false,
+   "start": 8.0,
+   "track": 8
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1334,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1332,
+   "rev": false,
+   "start": 24.0,
+   "track": 8
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1335,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1332,
+   "rev": false,
+   "start": 56.0,
+   "track": 8
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1336,
+   "kind": "pat",
+   "len": 4.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1332,
+   "rev": false,
+   "start": 72.0,
+   "track": 8
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1274,
+   "kind": "auto",
+   "len": 96.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1273,
+   "rev": false,
+   "start": 0.0,
+   "track": 9
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1439,
+   "kind": "auto",
+   "len": 96.0,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1438,
+   "rev": false,
+   "start": 0.0,
+   "track": 10
+  }
+ ],
+ "comps": [],
+ "inserts": [
+  {
+   "color": "#ccd1dc",
+   "fx": [
+    {
+     "bypass": false,
+     "id": 1200,
+     "mix": 1.0,
+     "params": {
+      "auto": 1.0,
+      "drive": 6.0,
+      "highcut": 18000.0,
+      "hq": 0.0,
+      "lowcut": 10.0,
+      "mix": 16.0,
+      "out": 0.0,
+      "punish": 0.0,
+      "steep": 0.0,
+      "style": 0.0,
+      "thump": 0.0,
+      "tone": 0.0
+     },
+     "preset": 8,
+     "type": "sat"
+    },
+    {
+     "bypass": false,
+     "id": 1201,
+     "mix": 1.0,
+     "params": {
+      "auto": 1.0,
+      "ceil": -1.1,
+      "gain": 4.0,
+      "link": 100.0,
+      "look": 1.5,
+      "out": 0.0,
+      "rel": 35.0
+     },
+     "preset": 1,
+     "type": "limit"
+    }
+   ],
+   "id": 0,
+   "muted": false,
+   "name": "Master",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#40c3aa",
+   "fx": [
+    {
+     "bands": [
+      {
+       "f": 114.0,
+       "g": 0.0,
+       "on": true,
+       "place": "stereo",
+       "q": 0.71,
+       "slope": 12,
+       "type": "lowcut"
+      },
+      {
+       "f": 90.0,
+       "g": 0.0,
+       "on": false,
+       "place": "stereo",
+       "q": 0.71,
+       "slope": 12,
+       "type": "lowshelf"
+      },
+      {
+       "f": 285,
+       "g": -1.35,
+       "on": true,
+       "place": "stereo",
+       "q": 0.86,
+       "slope": 12,
+       "type": "peak"
+      },
+      {
+       "f": 1000.0,
+       "g": 0.0,
+       "on": false,
+       "place": "stereo",
+       "q": 1.0,
+       "slope": 12,
+       "type": "peak"
+      },
+      {
+       "f": 3500.0,
+       "g": 0.0,
+       "on": false,
+       "place": "stereo",
+       "q": 1.0,
+       "slope": 12,
+       "type": "peak"
+      },
+      {
+       "f": 9000.0,
+       "g": 0.0,
+       "on": false,
+       "place": "stereo",
+       "q": 0.71,
+       "slope": 12,
+       "type": "highshelf"
+      },
+      {
+       "f": 20000.0,
+       "g": 0.0,
+       "on": true,
+       "place": "stereo",
+       "q": 0.82,
+       "slope": 24,
+       "type": "highcut"
+      }
+     ],
+     "bypass": false,
+     "id": 1202,
+     "mix": 1.0,
+     "params": {
+      "out": 0.0
+     },
+     "preset": 0,
+     "type": "eq"
+    },
+    {
+     "bypass": false,
+     "id": 1203,
+     "mix": 1.0,
+     "params": {
+      "bass": 0.8,
+      "duck": 4.5,
+      "early": 50.0,
+      "hi": 5600,
+      "lo": 380,
+      "mix": 11,
+      "mod": 50.0,
+      "pre": 25.0,
+      "size": 0.8,
+      "space": 0.0,
+      "tone": 0.0,
+      "width": 100.0
+     },
+     "preset": 0,
+     "type": "reverb"
+    }
+   ],
+   "id": 1,
+   "muted": false,
+   "name": "Guitar",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#947cf2",
+   "fx": [
+    {
+     "bypass": false,
+     "id": 1204,
+     "mix": 1.0,
+     "params": {
+      "beats": 0.75,
+      "bits": 24.0,
+      "cutoff": 3600,
+      "diff": 0.0,
+      "dist": 1.0,
+      "dry": 0.0,
+      "dspread": 50.0,
+      "fb": 31.0,
+      "ftype": 1.0,
+      "input": 100.0,
+      "keep": 0.0,
+      "knee": 50.0,
+      "level": 0.0,
+      "mcut": 0.0,
+      "mix": 23.0,
+      "model": 1.0,
+      "mtime": 0.0,
+      "offset": 0.0,
+      "pan": -25,
+      "rate": 0.5,
+      "res": 0.0,
+      "smooth": 40.0,
+      "spread": 100.0,
+      "srate": 48000.0,
+      "sym": 0.0,
+      "sync": 0.0,
+      "time": 494.0,
+      "tone": 25.0
+     },
+     "preset": 8,
+     "type": "delay"
+    },
+    {
+     "bypass": false,
+     "id": 1205,
+     "mix": 1.0,
+     "params": {
+      "bass": 0.8,
+      "duck": 4.5,
+      "early": 50.0,
+      "hi": 7000.0,
+      "lo": 300.0,
+      "mix": 23,
+      "mod": 50.0,
+      "pre": 25.0,
+      "size": 1.6,
+      "space": 0.0,
+      "tone": 0.0,
+      "width": 100.0
+     },
+     "preset": 0,
+     "type": "reverb"
+    }
+   ],
+   "id": 2,
+   "muted": false,
+   "name": "Tape cuts",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#687cfa",
+   "fx": [
+    {
+     "bypass": false,
+     "id": 1208,
+     "mix": 1.0,
+     "params": {
+      "auto": 1.0,
+      "drive": 9.0,
+      "highcut": 18000.0,
+      "hq": 0.0,
+      "lowcut": 10.0,
+      "mix": 21.0,
+      "out": 0.0,
+      "punish": 0.0,
+      "steep": 0.0,
+      "style": 0.0,
+      "thump": 0.0,
+      "tone": 0.0
+     },
+     "preset": 8,
+     "type": "sat"
+    }
+   ],
+   "id": 4,
+   "muted": false,
+   "name": "Bass",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#f7aa51",
+   "fx": [],
+   "id": 5,
+   "muted": false,
+   "name": "Kick",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#f18a5a",
+   "fx": [
+    {
+     "bypass": false,
+     "id": 1209,
+     "mix": 1.0,
+     "params": {
+      "bass": 0.8,
+      "duck": 4.5,
+      "early": 50.0,
+      "hi": 7000.0,
+      "lo": 300.0,
+      "mix": 6.0,
+      "mod": 50.0,
+      "pre": 14.0,
+      "size": 0.47,
+      "space": 0.0,
+      "tone": 0.0,
+      "width": 100.0
+     },
+     "preset": 0,
+     "type": "reverb"
+    }
+   ],
+   "id": 6,
+   "muted": false,
+   "name": "Snare",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#f1c562",
+   "fx": [],
+   "id": 7,
+   "muted": false,
+   "name": "Hats",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#d69d70",
+   "fx": [],
+   "id": 8,
+   "muted": false,
+   "name": "Percussion",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  },
+  {
+   "color": "#ef7097",
+   "fx": [
+    {
+     "bands": [
+      {
+       "f": 170.0,
+       "g": 0.0,
+       "on": true,
+       "place": "stereo",
+       "q": 0.71,
+       "slope": 12,
+       "type": "lowcut"
+      },
+      {
+       "f": 90.0,
+       "g": 0.0,
+       "on": false,
+       "place": "stereo",
+       "q": 0.71,
+       "slope": 12,
+       "type": "lowshelf"
+      },
+      {
+       "f": 355.0,
+       "g": -2.3,
+       "on": true,
+       "place": "stereo",
+       "q": 1.0,
+       "slope": 12,
+       "type": "peak"
+      },
+      {
+       "f": 1000.0,
+       "g": 0.0,
+       "on": false,
+       "place": "stereo",
+       "q": 1.0,
+       "slope": 12,
+       "type": "peak"
+      },
+      {
+       "f": 2900.0,
+       "g": -1.3,
+       "on": true,
+       "place": "stereo",
+       "q": 1.0,
+       "slope": 12,
+       "type": "peak"
+      },
+      {
+       "f": 9000.0,
+       "g": 0.0,
+       "on": false,
+       "place": "stereo",
+       "q": 0.71,
+       "slope": 12,
+       "type": "highshelf"
+      },
+      {
+       "f": 6200.0,
+       "g": 0.0,
+       "on": true,
+       "place": "stereo",
+       "q": 0.82,
+       "slope": 24,
+       "type": "highcut"
+      }
+     ],
+     "bypass": false,
+     "id": 1389,
+     "mix": 1.0,
+     "params": {
+      "out": 0.0
+     },
+     "preset": 0,
+     "type": "eq"
+    },
+    {
+     "bypass": false,
+     "id": 1390,
+     "mix": 1.0,
+     "params": {
+      "att": 25.0,
+      "det": 0.0,
+      "gain": 1.0,
+      "ratio": 1.8,
+      "rel": 140.0,
+      "thr": -22.0
+     },
+     "preset": 2,
+     "type": "comp"
+    },
+    {
+     "bypass": false,
+     "id": 1391,
+     "mix": 1.0,
+     "params": {
+      "beats": 0.75,
+      "bits": 24.0,
+      "cutoff": 4100.0,
+      "diff": 0.0,
+      "dist": 1.0,
+      "dry": 100.0,
+      "dspread": 50.0,
+      "fb": 18.0,
+      "ftype": 1.0,
+      "input": 100.0,
+      "keep": 0.0,
+      "knee": 50.0,
+      "level": 0.0,
+      "mcut": 0.0,
+      "mix": 6.0,
+      "model": 1.0,
+      "mtime": 0.0,
+      "offset": 0.0,
+      "pan": 25.0,
+      "rate": 0.5,
+      "res": 0.0,
+      "smooth": 40.0,
+      "spread": 100.0,
+      "srate": 48000.0,
+      "sym": 0.0,
+      "sync": 0.0,
+      "time": 494.5,
+      "tone": 25.0
+     },
+     "preset": 8,
+     "type": "delay"
+    },
+    {
+     "bypass": false,
+     "id": 1392,
+     "mix": 1.0,
+     "params": {
+      "bass": 0.8,
+      "duck": 4.5,
+      "early": 50.0,
+      "hi": 7100.0,
+      "lo": 420,
+      "mix": 19,
+      "mod": 50.0,
+      "pre": 24.0,
+      "size": 1.35,
+      "space": 0.0,
+      "tone": 0.0,
+      "width": 100.0
+     },
+     "preset": 0,
+     "type": "reverb"
+    }
+   ],
+   "id": 9,
+   "muted": false,
+   "name": "Piano",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7699999809265137,
+   "width": 1.0
+  },
+  {
+   "color": "#73cacc",
+   "fx": [],
+   "id": 11,
+   "muted": false,
+   "name": "Transitions",
+   "pan": 0.0,
+   "solo": false,
+   "vol": 0.7936999797821045,
+   "width": 1.0
+  }
+ ],
+ "key": 4,
+ "loop": null,
+ "markers": [
+  {
+   "at": 0.0,
+   "id": 1240,
+   "name": "Downbeat"
+  },
+  {
+   "at": 8.0,
+   "id": 1241,
+   "name": "Pocket"
+  },
+  {
+   "at": 24.0,
+   "id": 1242,
+   "name": "Hook"
+  },
+  {
+   "at": 40.0,
+   "id": 1243,
+   "name": "Break"
+  },
+  {
+   "at": 56.0,
+   "id": 1244,
+   "name": "Return"
+  },
+  {
+   "at": 72.0,
+   "id": 1245,
+   "name": "Lift"
+  },
+  {
+   "at": 88.0,
+   "id": 1246,
+   "name": "Last stop"
+  }
+ ],
+ "meta": {
+  "title": "Night Tram"
+ },
+ "nextId": 1440,
+ "notebook": {
+  "pages": [
+   {
+    "id": 990,
+    "name": "Night Tram",
+    "startBar": 1,
+    "text": "91 BPM  •  E minor\n\nGuitar A + B — Low Key Guitar Groove by tmog.762 on Freesound (CC0).\nhttps://freesound.org/s/277042/\nhttps://freesound.org/s/277041/\n\nDrums — Synkopa Rock Kick Drive and Rock Snare Cut.\nOpen the amber patterns to edit ghost notes and fills.\nBass — Synkopa Synth.\nUpright No. 1 — Versilian Studios, VSCO 2 CE (CC0), trimmed and filtered samples.\nPiano answers the guitar in four short phrases.\nThe violet clips cut and reverse parts of Guitar A.\n\nAll sounds travel with this project."
+   }
+  ]
+ },
+ "patterns": [
+  {
+   "color": "#f7aa51",
+   "id": 1275,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Pocket",
+   "notes": [
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 6.099999904632568,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 15.100000381469727,
+     "trig": true,
+     "v": 0.6700000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 19.100000381469727,
+     "trig": true,
+     "v": 0.6700000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.100000381469727,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    }
+   ]
+  },
+  {
+   "color": "#f18a5a",
+   "id": 1278,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Backbeat",
+   "notes": [
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.074999809265137,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.090000152587891,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.074999809265137,
+     "trig": true,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.075000762939453,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 23.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.075000762939453,
+     "trig": true,
+     "v": 0.9599999785423279
+    }
+   ]
+  },
+  {
+   "color": "#f7aa51",
+   "id": 1281,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Push",
+   "notes": [
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 3.0999999046325684,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.150000095367432,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 14.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.100000381469727,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 24.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 27.149999618530273,
+     "trig": true,
+     "v": 0.9200000166893005
+    }
+   ]
+  },
+  {
+   "color": "#f18a5a",
+   "id": 1284,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Ghost notes",
+   "notes": [
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.074999809265137,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.090000152587891,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.074999809265137,
+     "trig": true,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.075000762939453,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 23.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.075000762939453,
+     "trig": true,
+     "v": 0.9599999785423279
+    }
+   ]
+  },
+  {
+   "color": "#f7aa51",
+   "id": 1287,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Bounce",
+   "notes": [
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 6.099999904632568,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 8.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 15.100000381469727,
+     "trig": true,
+     "v": 0.6700000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 19.100000381469727,
+     "trig": true,
+     "v": 0.6700000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.100000381469727,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 30.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    }
+   ]
+  },
+  {
+   "color": "#f18a5a",
+   "id": 1290,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Wide hands",
+   "notes": [
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.074999809265137,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.119999885559082,
+     "trig": true,
+     "v": 0.8600000143051147
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.090000152587891,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.074999809265137,
+     "trig": true,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.149999618530273,
+     "trig": true,
+     "v": 0.8500000238418579
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.075000762939453,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.1200008392334,
+     "trig": true,
+     "v": 0.8600000143051147
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 23.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.075000762939453,
+     "trig": true,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.1299991607666,
+     "trig": true,
+     "v": 0.9700000286102295
+    }
+   ]
+  },
+  {
+   "color": "#f7aa51",
+   "id": 1293,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Turn",
+   "notes": [
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 3.0999999046325684,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.150000095367432,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 14.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.100000381469727,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 24.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 27.149999618530273,
+     "trig": true,
+     "v": 0.9200000166893005
+    }
+   ]
+  },
+  {
+   "color": "#f18a5a",
+   "id": 1296,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Clap turn",
+   "notes": [
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.074999809265137,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.119999885559082,
+     "trig": true,
+     "v": 0.8600000143051147
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.090000152587891,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.074999809265137,
+     "trig": true,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.149999618530273,
+     "trig": true,
+     "v": 0.8500000238418579
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.075000762939453,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.1200008392334,
+     "trig": true,
+     "v": 0.8600000143051147
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 23.09000015258789,
+     "trig": true,
+     "v": 0.25999999046325684
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.075000762939453,
+     "trig": true,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.1299991607666,
+     "trig": true,
+     "v": 0.9700000286102295
+    }
+   ]
+  },
+  {
+   "color": "#f7aa51",
+   "id": 1299,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Sparse",
+   "notes": [
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.100000381469727,
+     "trig": true,
+     "v": 0.9200000166893005
+    }
+   ]
+  },
+  {
+   "color": "#f18a5a",
+   "id": 1301,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Build",
+   "notes": [
+    {
+     "ch": 1219,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.0,
+     "trig": true,
+     "v": 0.8600000143051147
+    },
+    {
+     "ch": 1219,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.0,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1219,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.0,
+     "trig": true,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.0,
+     "trig": true,
+     "v": 0.3499999940395355
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 27.0,
+     "trig": true,
+     "v": 0.46000000834465027
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.0,
+     "trig": true,
+     "v": 0.8700000047683716
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 29.0,
+     "trig": true,
+     "v": 0.550000011920929
+    }
+   ]
+  },
+  {
+   "color": "#f1c562",
+   "id": 1305,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Skip",
+   "notes": [
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.02500000037252903,
+     "trig": true,
+     "v": 0.8613643050193787
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 2.0250000953674316,
+     "trig": true,
+     "v": 0.5938937664031982
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.025000095367432,
+     "trig": true,
+     "v": 0.8183022737503052
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 6.025000095367432,
+     "trig": true,
+     "v": 0.588038980960846
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 7.105000019073486,
+     "trig": true,
+     "v": 0.29300716519355774
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 8.024999618530273,
+     "trig": true,
+     "v": 0.8082097172737122
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.024999618530273,
+     "trig": true,
+     "v": 0.6223738789558411
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 12.024999618530273,
+     "trig": true,
+     "v": 0.8195664882659912
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 60,
+     "step": 14.024999618530273,
+     "trig": true,
+     "v": 0.5952844619750977
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 16.024999618530273,
+     "trig": true,
+     "v": 0.8242116570472717
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.024999618530273,
+     "trig": true,
+     "v": 0.5793271064758301
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.024999618530273,
+     "trig": true,
+     "v": 0.7973150014877319
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 22.024999618530273,
+     "trig": true,
+     "v": 0.5596756935119629
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 23.104999542236328,
+     "trig": true,
+     "v": 0.2861153781414032
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 24.024999618530273,
+     "trig": true,
+     "v": 0.8684222102165222
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.024999618530273,
+     "trig": true,
+     "v": 0.6397622227668762
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.024999618530273,
+     "trig": true,
+     "v": 0.8377205729484558
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 30.024999618530273,
+     "trig": true,
+     "v": 0.5765804648399353
+    }
+   ]
+  },
+  {
+   "color": "#f1c562",
+   "id": 1310,
+   "len": 12.0,
+   "minLen": 8.0,
+   "name": "Open",
+   "notes": [
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.02500000037252903,
+     "trig": true,
+     "v": 0.8427953124046326
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 2.0250000953674316,
+     "trig": true,
+     "v": 0.6392430067062378
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 3.1050000190734863,
+     "trig": true,
+     "v": 0.348184734582901
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.025000095367432,
+     "trig": true,
+     "v": 0.7942751049995422
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 60,
+     "step": 6.025000095367432,
+     "trig": true,
+     "v": 0.6200448870658875
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.105000019073486,
+     "trig": true,
+     "v": 0.2980469763278961
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 8.024999618530273,
+     "trig": true,
+     "v": 0.8682887554168701
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 9.104999542236328,
+     "trig": true,
+     "v": 0.28445154428482056
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.024999618530273,
+     "trig": true,
+     "v": 0.5516031980514526
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.024999618530273,
+     "trig": true,
+     "v": 0.8256978988647461
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 60,
+     "step": 14.024999618530273,
+     "trig": true,
+     "v": 0.6466435790061951
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 15.104999542236328,
+     "trig": true,
+     "v": 0.3027079105377197
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.024999618530273,
+     "trig": true,
+     "v": 0.82512366771698
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.024999618530273,
+     "trig": true,
+     "v": 0.6422917246818542
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 19.104999542236328,
+     "trig": true,
+     "v": 0.2894976735115051
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.024999618530273,
+     "trig": true,
+     "v": 0.8183982372283936
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.024999618530273,
+     "trig": true,
+     "v": 0.5581225156784058
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 24.024999618530273,
+     "trig": true,
+     "v": 0.8356015682220459
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 25.104999542236328,
+     "trig": true,
+     "v": 0.2829914093017578
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.024999618530273,
+     "trig": true,
+     "v": 0.6407332420349121
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 27.104999542236328,
+     "trig": true,
+     "v": 0.31912994384765625
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.024999618530273,
+     "trig": true,
+     "v": 0.8004780411720276
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 30.024999618530273,
+     "trig": true,
+     "v": 0.6269741058349609
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 31.104999542236328,
+     "trig": true,
+     "v": 0.35311222076416016
+    }
+   ]
+  },
+  {
+   "color": "#f1c562",
+   "id": 1313,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Hat stop",
+   "notes": [
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.02500000037252903,
+     "trig": true,
+     "v": 0.8019400238990784
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 2.0250000953674316,
+     "trig": true,
+     "v": 0.5921140313148499
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 3.1050000190734863,
+     "trig": true,
+     "v": 0.30299198627471924
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 4.025000095367432,
+     "trig": true,
+     "v": 0.818492591381073
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 60,
+     "step": 6.025000095367432,
+     "trig": true,
+     "v": 0.6077811121940613
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 7.105000019073486,
+     "trig": true,
+     "v": 0.2740817368030548
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 8.024999618530273,
+     "trig": true,
+     "v": 0.8039538264274597
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 9.104999542236328,
+     "trig": true,
+     "v": 0.31953099370002747
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.024999618530273,
+     "trig": true,
+     "v": 0.5632035136222839
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.024999618530273,
+     "trig": true,
+     "v": 0.79788738489151
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 61,
+     "step": 14.024999618530273,
+     "trig": true,
+     "v": 0.627300500869751
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 15.104999542236328,
+     "trig": true,
+     "v": 0.33032798767089844
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.024999618530273,
+     "trig": true,
+     "v": 0.8399124145507812
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.024999618530273,
+     "trig": true,
+     "v": 0.5966115593910217
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 19.104999542236328,
+     "trig": true,
+     "v": 0.3591826856136322
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.024999618530273,
+     "trig": true,
+     "v": 0.7822975516319275
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.024999618530273,
+     "trig": true,
+     "v": 0.6394123435020447
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 24.024999618530273,
+     "trig": true,
+     "v": 0.8258406519889832
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 25.104999542236328,
+     "trig": true,
+     "v": 0.27902817726135254
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.024999618530273,
+     "trig": true,
+     "v": 0.6243575215339661
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 27.104999542236328,
+     "trig": true,
+     "v": 0.2919759154319763
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.024999618530273,
+     "trig": true,
+     "v": 0.850409984588623
+    }
+   ]
+  },
+  {
+   "color": "#f1c562",
+   "id": 1316,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Count",
+   "notes": [
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 0.02500000037252903,
+     "trig": true,
+     "v": 0.8284474611282349
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.025000095367432,
+     "trig": true,
+     "v": 0.8527836799621582
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 8.024999618530273,
+     "trig": true,
+     "v": 0.7704240679740906
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.024999618530273,
+     "trig": true,
+     "v": 0.8492636680603027
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.024999618530273,
+     "trig": true,
+     "v": 0.8569719791412354
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.024999618530273,
+     "trig": true,
+     "v": 0.8589478135108948
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 24.024999618530273,
+     "trig": true,
+     "v": 0.8035852313041687
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 61,
+     "step": 28.024999618530273,
+     "trig": true,
+     "v": 0.7927496433258057
+    }
+   ]
+  },
+  {
+   "color": "#d69d70",
+   "id": 1325,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "Round the kit",
+   "notes": [
+    {
+     "ch": 1229,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.699999988079071
+    },
+    {
+     "ch": 1229,
+     "len": 1.0,
+     "p": 60,
+     "step": 11.100000381469727,
+     "trig": true,
+     "v": 0.5
+    },
+    {
+     "ch": 1229,
+     "len": 1.0,
+     "p": 60,
+     "step": 13.0,
+     "trig": true,
+     "v": 0.699999988079071
+    },
+    {
+     "ch": 1231,
+     "len": 1.0,
+     "p": 60,
+     "step": 14.0,
+     "trig": true,
+     "v": 0.8600000143051147
+    },
+    {
+     "ch": 1231,
+     "len": 1.0,
+     "p": 60,
+     "step": 15.0,
+     "trig": true,
+     "v": 0.6600000262260437
+    }
+   ]
+  },
+  {
+   "color": "#d69d70",
+   "id": 1329,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "Cut off",
+   "notes": [
+    {
+     "ch": 1229,
+     "len": 1.0,
+     "p": 60,
+     "step": 8.0,
+     "trig": true,
+     "v": 0.5199999809265137
+    },
+    {
+     "ch": 1229,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.6499999761581421
+    },
+    {
+     "ch": 1231,
+     "len": 1.0,
+     "p": 60,
+     "step": 11.0,
+     "trig": true,
+     "v": 0.800000011920929
+    }
+   ]
+  },
+  {
+   "color": "#73cacc",
+   "id": 1332,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "Brass",
+   "notes": [
+    {
+     "ch": 1233,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.0,
+     "trig": true,
+     "v": 0.8600000143051147
+    }
+   ]
+  },
+  {
+   "color": "#687cfa",
+   "id": 1347,
+   "len": 16.0,
+   "minLen": 16.0,
+   "name": "Low road",
+   "notes": [
+    {
+     "ch": 1234,
+     "len": 6.0,
+     "p": 28,
+     "step": 0.15000000596046448,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.799999952316284,
+     "p": 40,
+     "step": 6.230000019073486,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.700000047683716,
+     "p": 28,
+     "step": 10.100000381469727,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.350000023841858,
+     "p": 35,
+     "step": 14.199999809265137,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 6.0,
+     "p": 36,
+     "step": 16.149999618530273,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.799999952316284,
+     "p": 48,
+     "step": 22.229999542236328,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.700000047683716,
+     "p": 36,
+     "step": 26.100000381469727,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.350000023841858,
+     "p": 33,
+     "step": 30.200000762939453,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 6.0,
+     "p": 35,
+     "step": 32.150001525878906,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.799999952316284,
+     "p": 47,
+     "step": 38.22999954223633,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.700000047683716,
+     "p": 35,
+     "step": 42.099998474121094,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.350000023841858,
+     "p": 37,
+     "step": 46.20000076293945,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 6.0,
+     "p": 38,
+     "step": 48.150001525878906,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.799999952316284,
+     "p": 50,
+     "step": 54.22999954223633,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.700000047683716,
+     "p": 38,
+     "step": 58.099998474121094,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.350000023841858,
+     "p": 30,
+     "step": 62.20000076293945,
+     "trig": false,
+     "v": 0.7799999713897705
+    }
+   ]
+  },
+  {
+   "color": "#687cfa",
+   "id": 1350,
+   "len": 16.0,
+   "minLen": 16.0,
+   "name": "Octaves",
+   "notes": [
+    {
+     "ch": 1234,
+     "len": 6.0,
+     "p": 28,
+     "step": 0.15000000596046448,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.799999952316284,
+     "p": 40,
+     "step": 6.230000019073486,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.700000047683716,
+     "p": 28,
+     "step": 10.100000381469727,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.350000023841858,
+     "p": 35,
+     "step": 14.199999809265137,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.0,
+     "p": 36,
+     "step": 16.139999389648438,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.0,
+     "p": 43,
+     "step": 19.219999313354492,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.0,
+     "p": 36,
+     "step": 22.200000762939453,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.399999976158142,
+     "p": 48,
+     "step": 26.0,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.100000023841858,
+     "p": 46,
+     "step": 27.549999237060547,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.5,
+     "p": 43,
+     "step": 29.0,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 6.0,
+     "p": 35,
+     "step": 32.150001525878906,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.799999952316284,
+     "p": 47,
+     "step": 38.22999954223633,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 3.700000047683716,
+     "p": 35,
+     "step": 42.099998474121094,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.350000023841858,
+     "p": 37,
+     "step": 46.20000076293945,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 5.0,
+     "p": 38,
+     "step": 48.099998474121094,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.0,
+     "p": 33,
+     "step": 54.20000076293945,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 2.0,
+     "p": 35,
+     "step": 57.0,
+     "trig": false,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1234,
+     "len": 1.0,
+     "p": 30,
+     "step": 59.0,
+     "trig": false,
+     "v": 0.7799999713897705
+    }
+   ]
+  },
+  {
+   "color": "#687cfa",
+   "id": 1353,
+   "len": 16.0,
+   "minLen": 16.0,
+   "name": "Held bass",
+   "notes": [
+    {
+     "ch": 1234,
+     "len": 15.100000381469727,
+     "p": 28,
+     "step": 0.07999999821186066,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 14.5,
+     "p": 36,
+     "step": 16.079999923706055,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 12.0,
+     "p": 35,
+     "step": 32.08000183105469,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 12.0,
+     "p": 38,
+     "step": 48.08000183105469,
+     "trig": false,
+     "v": 0.9599999785423279
+    }
+   ]
+  },
+  {
+   "color": "#687cfa",
+   "id": 1355,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Home",
+   "notes": [
+    {
+     "ch": 1234,
+     "len": 21.0,
+     "p": 28,
+     "step": 0.0,
+     "trig": false,
+     "v": 0.8399999737739563
+    }
+   ]
+  },
+  {
+   "color": "#f18a5a",
+   "id": 1372,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "Ghost pickup",
+   "notes": [
+    {
+     "ch": 1219,
+     "len": 1.0,
+     "p": 60,
+     "step": 2.130000114440918,
+     "trig": true,
+     "v": 0.2800000011920929
+    },
+    {
+     "ch": 1219,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.070000171661377,
+     "trig": true,
+     "v": 0.8600000143051147
+    },
+    {
+     "ch": 1219,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.09000015258789,
+     "trig": true,
+     "v": 0.3700000047683716
+    },
+    {
+     "ch": 1219,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.069999694824219,
+     "trig": true,
+     "v": 0.8500000238418579
+    }
+   ]
+  },
+  {
+   "color": "#f7aa51",
+   "id": 1421,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Downbeat",
+   "notes": [
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.0,
+     "trig": true
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 3.0999999046325684,
+     "trig": true,
+     "v": 0.6800000071525574
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 7.130000114440918,
+     "trig": true,
+     "v": 0.9100000262260437
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.0,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.0,
+     "trig": true,
+     "v": 0.9700000286102295
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 19.1299991607666,
+     "trig": true,
+     "v": 0.7799999713897705
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.079999923706055,
+     "trig": true,
+     "v": 0.8700000047683716
+    },
+    {
+     "ch": 1215,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.0,
+     "trig": true,
+     "v": 0.9300000071525574
+    }
+   ]
+  },
+  {
+   "color": "#f18a5a",
+   "id": 1423,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Snap",
+   "notes": [
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.070000171661377,
+     "trig": true,
+     "v": 0.9399999976158142
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.079999923706055,
+     "trig": true,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.149999618530273,
+     "trig": true,
+     "v": 0.8399999737739563
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 15.100000381469727,
+     "trig": true,
+     "v": 0.25
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.06999969482422,
+     "trig": true,
+     "v": 0.9399999976158142
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 23.100000381469727,
+     "trig": true,
+     "v": 0.25
+    },
+    {
+     "ch": 1217,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.0,
+     "trig": true
+    },
+    {
+     "ch": 1221,
+     "len": 1.0,
+     "p": 60,
+     "step": 28.079999923706055,
+     "trig": true,
+     "v": 0.8799999952316284
+    }
+   ]
+  },
+  {
+   "color": "#f1c562",
+   "id": 1425,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "Pickup hats",
+   "notes": [
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 0.029999999329447746,
+     "trig": true,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 2.0299999713897705,
+     "trig": true,
+     "v": 0.47999998927116394
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 4.03000020980835,
+     "trig": true,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 6.03000020980835,
+     "trig": true,
+     "v": 0.47999998927116394
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 8.029999732971191,
+     "trig": true,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 10.029999732971191,
+     "trig": true,
+     "v": 0.47999998927116394
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 12.029999732971191,
+     "trig": true,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1225,
+     "len": 1.0,
+     "p": 60,
+     "step": 14.0,
+     "trig": true,
+     "v": 0.5799999833106995
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 16.030000686645508,
+     "trig": true,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 18.030000686645508,
+     "trig": true,
+     "v": 0.47999998927116394
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 20.030000686645508,
+     "trig": true,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 22.030000686645508,
+     "trig": true,
+     "v": 0.47999998927116394
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 24.030000686645508,
+     "trig": true,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1223,
+     "len": 1.0,
+     "p": 60,
+     "step": 26.030000686645508,
+     "trig": true,
+     "v": 0.47999998927116394
+    }
+   ]
+  },
+  {
+   "color": "#687cfa",
+   "id": 1427,
+   "len": 8.0,
+   "minLen": 8.0,
+   "name": "First stop",
+   "notes": [
+    {
+     "ch": 1234,
+     "len": 5.5,
+     "p": 28,
+     "step": 0.11999999731779099,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 2.0,
+     "p": 40,
+     "step": 7.150000095367432,
+     "trig": false,
+     "v": 0.75
+    },
+    {
+     "ch": 1234,
+     "len": 2.700000047683716,
+     "p": 28,
+     "step": 10.100000381469727,
+     "trig": false,
+     "v": 0.9200000166893005
+    },
+    {
+     "ch": 1234,
+     "len": 2.5999999046325684,
+     "p": 38,
+     "step": 13.0,
+     "trig": false,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1234,
+     "len": 5.0,
+     "p": 36,
+     "step": 16.1200008392334,
+     "trig": false,
+     "v": 0.9599999785423279
+    },
+    {
+     "ch": 1234,
+     "len": 3.0,
+     "p": 35,
+     "step": 22.100000381469727,
+     "trig": false,
+     "v": 0.8999999761581421
+    },
+    {
+     "ch": 1234,
+     "len": 1.649999976158142,
+     "p": 33,
+     "step": 26.0,
+     "trig": false,
+     "v": 0.7799999713897705
+    }
+   ]
+  },
+  {
+   "color": "#ef7097",
+   "id": 1429,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "Answer",
+   "notes": [
+    {
+     "ch": 1398,
+     "len": 0.550000011920929,
+     "p": 69,
+     "step": 3.700000047683716,
+     "trig": false,
+     "v": 0.4399999976158142
+    },
+    {
+     "ch": 1398,
+     "len": 1.899999976158142,
+     "p": 71,
+     "step": 4.329999923706055,
+     "trig": false,
+     "v": 0.800000011920929
+    },
+    {
+     "ch": 1398,
+     "len": 1.5199999809265137,
+     "p": 74,
+     "step": 7.099999904632568,
+     "trig": false,
+     "v": 0.6800000071525574
+    },
+    {
+     "ch": 1398,
+     "len": 1.600000023841858,
+     "p": 71,
+     "step": 9.100000381469727,
+     "trig": false,
+     "v": 0.6399999856948853
+    }
+   ]
+  },
+  {
+   "color": "#ef7097",
+   "id": 1431,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "In the clear",
+   "notes": [
+    {
+     "ch": 1398,
+     "len": 3.0,
+     "p": 67,
+     "step": 2.04,
+     "trig": false,
+     "v": 0.52
+    },
+    {
+     "ch": 1398,
+     "len": 2.799999952316284,
+     "p": 71,
+     "step": 2.1,
+     "trig": false,
+     "v": 0.56
+    },
+    {
+     "ch": 1398,
+     "len": 0.6100000143051147,
+     "p": 69,
+     "step": 6.03,
+     "trig": false,
+     "v": 0.36
+    },
+    {
+     "ch": 1398,
+     "len": 3.2,
+     "p": 71,
+     "step": 8.05,
+     "trig": false,
+     "v": 0.53
+    }
+   ]
+  },
+  {
+   "color": "#ef7097",
+   "id": 1433,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "Flick",
+   "notes": [
+    {
+     "ch": 1398,
+     "len": 0.5600000023841858,
+     "p": 74,
+     "step": 3.5,
+     "trig": false,
+     "v": 0.44999998807907104
+    },
+    {
+     "ch": 1398,
+     "len": 1.899999976158142,
+     "p": 76,
+     "step": 4.159999847412109,
+     "trig": false,
+     "v": 0.7200000286102295
+    },
+    {
+     "ch": 1398,
+     "len": 2.25,
+     "p": 71,
+     "step": 7.179999828338623,
+     "trig": false,
+     "v": 0.6800000071525574
+    }
+   ]
+  },
+  {
+   "color": "#ef7097",
+   "id": 1435,
+   "len": 4.0,
+   "minLen": 4.0,
+   "name": "Last word",
+   "notes": [
+    {
+     "ch": 1398,
+     "len": 1.600000023841858,
+     "p": 67,
+     "step": 5.099999904632568,
+     "trig": false,
+     "v": 0.6200000047683716
+    },
+    {
+     "ch": 1396,
+     "len": 1.350000023841858,
+     "p": 66,
+     "step": 7.199999809265137,
+     "trig": false,
+     "v": 0.5299999713897705
+    },
+    {
+     "ch": 1396,
+     "len": 5.099999904632568,
+     "p": 64,
+     "step": 9.100000381469727,
+     "trig": false,
+     "v": 0.7799999713897705
+    }
+   ]
+  }
+ ],
+ "scale": 2,
+ "sources": [
+  {
+   "ch": 2,
+   "color": "#40c3aa",
+   "dur": 5.274716553287982,
+   "id": 1212,
+   "name": "Guitar A",
+   "path": "lib:Standard/loop-guitar-lowkey-91-emin.ogg",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#40c3aa",
+   "dur": 5.274716553287982,
+   "id": 1213,
+   "name": "Guitar B",
+   "path": "lib:Standard/loop-guitar-lowkey-b-91-emin.ogg",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#f7aa51",
+   "dur": 0.2104,
+   "id": 1214,
+   "name": "Drive",
+   "path": "lib:Standard/kick-rock-drive.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#f18a5a",
+   "dur": 0.2684,
+   "id": 1216,
+   "name": "Cut",
+   "path": "lib:Standard/snare-rock-cut.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#f18a5a",
+   "dur": 0.9,
+   "id": 1218,
+   "name": "Cross stick",
+   "path": "lib:Standard/crossstick-rock.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#f18a5a",
+   "dur": 0.4402,
+   "id": 1220,
+   "name": "Hands",
+   "path": "lib:Standard/clap-group.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#f1c562",
+   "dur": 0.3787,
+   "id": 1222,
+   "name": "Closed",
+   "path": "lib:Standard/hat-rock-edge.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#f1c562",
+   "dur": 1.6,
+   "id": 1224,
+   "name": "Open",
+   "path": "lib:Standard/hat-rock-open-soft.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#d69d70",
+   "dur": 1.1769,
+   "id": 1228,
+   "name": "Rack",
+   "path": "lib:Standard/tom-rock-rack.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#d69d70",
+   "dur": 0.8961,
+   "id": 1230,
+   "name": "Floor",
+   "path": "lib:Standard/tom-rock-floor-tight.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#73cacc",
+   "dur": 4.0,
+   "id": 1232,
+   "name": "Crash",
+   "path": "lib:Standard/crash-rock-16-hard.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#63a1e6",
+   "dur": 4.2,
+   "id": 1395,
+   "name": "Upright C4 pp",
+   "path": "lib:Standard/upright-c4-pp.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  },
+  {
+   "ch": 2,
+   "color": "#ef7097",
+   "dur": 4.2,
+   "id": 1397,
+   "name": "Upright C5 mf",
+   "path": "lib:Standard/upright-c5-mf.flac",
+   "peakDb": -1.0,
+   "sr": 44100
+  }
+ ],
+ "tracks": [
+  {
+   "arm": false,
+   "color": "#40c3aa",
+   "h": 48.0,
+   "id": 1,
+   "insert": 1,
+   "muted": false,
+   "name": "Guitar",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#947cf2",
+   "h": 48.0,
+   "id": 2,
+   "insert": 2,
+   "muted": false,
+   "name": "Tape cuts",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#687cfa",
+   "h": 48.0,
+   "id": 4,
+   "insert": 4,
+   "muted": false,
+   "name": "Bass",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#f7aa51",
+   "h": 48.0,
+   "id": 5,
+   "insert": 5,
+   "muted": false,
+   "name": "Kick",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#f18a5a",
+   "h": 48.0,
+   "id": 6,
+   "insert": 6,
+   "muted": false,
+   "name": "Snare",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#f1c562",
+   "h": 48.0,
+   "id": 7,
+   "insert": 7,
+   "muted": false,
+   "name": "Hats",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#d69d70",
+   "h": 48.0,
+   "id": 8,
+   "insert": 8,
+   "muted": false,
+   "name": "Percussion",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#ef7097",
+   "h": 48.0,
+   "id": 9,
+   "insert": 9,
+   "muted": false,
+   "name": "Piano",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#73cacc",
+   "h": 48.0,
+   "id": 11,
+   "insert": 11,
+   "muted": false,
+   "name": "Transitions",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#4fbda5",
+   "h": 48.0,
+   "id": 12,
+   "insert": 1,
+   "muted": false,
+   "name": "Filter",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#947cf2",
+   "h": 48.0,
+   "id": 13,
+   "insert": 2,
+   "muted": false,
+   "name": "Tape echo",
+   "solo": false,
+   "vol": 0.7936999797821045
+  }
+ ],
+ "version": 9
+}

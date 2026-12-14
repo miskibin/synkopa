@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use wave_engine::catalog::{load_preset, new_fx, param_block, presets};
-use wave_engine::demo::demo_project;
+use wave_engine::demo::obsidian_project;
 use wave_engine::dsp::create;
 use wave_engine::ops::Op;
 use wave_engine::processor::METERS;
@@ -33,7 +33,7 @@ fn fx_with(kind: FxKind, id: u64, preset: &str, edit: &[(&str, f64)]) -> wave_en
 
 /// Interleaved stereo render of the demo with `fx` appended to `insert` (master when None).
 fn render(fx: &[(Option<&str>, wave_engine::Fx)]) -> Vec<f32> {
-    let p: Project = demo_project();
+    let p: Project = obsidian_project();
     let e = Engine::new(p, Arc::new(NoPlugins));
     let mut ops = vec![];
     for (ins, f) in fx {
@@ -145,7 +145,7 @@ fn main() {
 /// Slicer check on real drums: the demo's drum stem, sliced at its transients; prints where the
 /// slices fall against the 16th grid, and writes the loop then a re-chopped version.
 fn slicer_demo(out: &Path) {
-    let e = Engine::new(demo_project(), Arc::new(NoPlugins));
+    let e = Engine::new(obsidian_project(), Arc::new(NoPlugins));
     let p = e.project();
     let names: Vec<String> = p.inserts.iter().map(|m| m.name.clone()).collect();
     println!("inserts: {names:?}");

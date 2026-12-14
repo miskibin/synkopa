@@ -3623,6 +3623,36 @@ pub(super) const FILES: &[FactoryFile] = &[
         ch: 2,
         bytes: include_bytes!("../library/loop-guitar-jazz-140.ogg"),
     },
+    FactoryFile {
+        file: "loop-guitar-lowkey-b-91-emin.ogg",
+        name: "Guitar Low Key B 91 Em",
+        group: "Loops",
+        root: 60,
+        pitched: false,
+        dur: 5.2747,
+        ch: 2,
+        bytes: include_bytes!("../library/loop-guitar-lowkey-b-91-emin.ogg"),
+    },
+    FactoryFile {
+        file: "upright-c4-pp.flac",
+        name: "Upright C4 pp",
+        group: "Tonal",
+        root: 60,
+        pitched: true,
+        dur: 4.2000,
+        ch: 2,
+        bytes: include_bytes!("../library/upright-c4-pp.flac"),
+    },
+    FactoryFile {
+        file: "upright-c5-mf.flac",
+        name: "Upright C5 mf",
+        group: "Tonal",
+        root: 72,
+        pitched: true,
+        dur: 4.2000,
+        ch: 2,
+        bytes: include_bytes!("../library/upright-c5-mf.flac"),
+    },
 ];
 
 pub(super) const UNLISTED: &[&str] = &[

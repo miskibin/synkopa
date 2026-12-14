@@ -206,7 +206,7 @@ fn the_fix_ducks_the_808_only_while_the_kick_hits() {
 /// through the engine (the graph orders the key before the 808) and keeps working in a stem.
 #[test]
 fn the_demo_songs_808_masks_its_kick_and_the_fix_ducks_it() {
-    let p = wave_engine::demo::demo_project();
+    let p = wave_engine::demo::obsidian_project();
     let (kick, b808) = (insert_id(&p, "Kick"), insert_id(&p, "808"));
     let e = engine(p);
     // 16 bars where both play
@@ -331,7 +331,7 @@ fn an_eq_takes_the_standard_sidechain() {
 /// what arrives, and the engine reports it; switched off, nothing is reported or tapped.
 #[test]
 fn a_live_stream_reports_what_it_played_and_stops_when_switched_off() {
-    let p = wave_engine::demo::demo_project();
+    let p = wave_engine::demo::obsidian_project();
     let (kick, b808) = (insert_id(&p, "Kick"), insert_id(&p, "808"));
     let e = engine(p);
     let mut rt = e.create_rt(48000.0, 512);
@@ -394,7 +394,7 @@ fn write_before_after_renders() {
     write("loop-before.wav", &before);
     write("loop-after.wav", &after);
     // the demo song
-    let p = wave_engine::demo::demo_project();
+    let p = wave_engine::demo::obsidian_project();
     let (kick, b808) = (insert_id(&p, "Kick"), insert_id(&p, "808"));
     let e = engine(p);
     let (from, to) = (64.0, 128.0);

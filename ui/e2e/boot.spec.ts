@@ -21,6 +21,7 @@ test('a fresh start offers the demo song, and opening it replaces the sketch', a
   await expect(welcome).toBeHidden();
   await expect.poll(async () => (await engine(page)).project.clips.length).toBeGreaterThan(sketch.project.clips.length);
   const demo = (await engine(page)).project;
+  expect(demo.bpm).toBe(91);
   await expect(page.getByText(`${demo.patterns.length} patterns`)).toBeVisible();
   expect((await engine(page)).canUndo).toBe(false); // a new project starts its own history
 });

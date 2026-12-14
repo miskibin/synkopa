@@ -22,7 +22,7 @@ Commands below are written as shell lines; with the tools, each word is one arra
 - **The open app** (default): edits the project the musician sees. Every command is one undo
   step for them (`Ctrl+Z`). Nothing is saved until they save.
 - **A file** (`-p /abs/song.synkopa`, or the tools' `project`): loads the file, runs, saves it
-  back. No app needed. `synkopa new /abs/song.synkopa --template empty|sketch|demo` creates one.
+  back. No app needed. `synkopa new /abs/song.synkopa --template empty|sketch|demo|obsidian` creates one.
   `play`, `stop`, `undo` and `redo` need the app (`NEEDS_APP`); a file the app has open is
   refused (`FILE_OPEN`): edit it through the app instead.
 

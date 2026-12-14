@@ -528,7 +528,9 @@ function MenuBar() {
       { t: 'sub', label: t('a.mn.openRecent'), glyph: G.open, items: [
         ...recentItems(),
         { t: 'sep' },
-        { t: 'item', label: t('a.mn.demo'), title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew(true) },
+        { t: 'sec', label: t('a.mn.demo') },
+        { t: 'item', label: 'Night Tram', title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew(true) },
+        { t: 'item', label: 'OBSIDIAN 2093', title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew('obsidian') },
       ] },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.save'), glyph: G.save, kbd: 'Ctrl+S', act: () => void A.projectSave(false) },

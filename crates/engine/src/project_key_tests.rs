@@ -135,7 +135,7 @@ fn a_pitch_correct_key_is_the_current_one_when_none_is_set() {
 /// The demo song (OBSIDIAN 2093) is set to D# minor; its own notes agree, so no update shows.
 #[test]
 fn the_demo_song_is_not_told_to_change_its_key() {
-    let p = crate::demo::demo_project();
+    let p = crate::demo::obsidian_project();
     let k = guess(&p);
     let est = k.key.as_ref().expect("the demo has melodies");
     eprintln!("demo: set {:?} {} found {} {} conf {:.2} notes {}", p.key, p.scale, est.root, est.minor, est.confidence, k.notes);

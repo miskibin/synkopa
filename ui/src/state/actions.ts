@@ -263,7 +263,7 @@ export async function guardUnsaved(what: string, { archiveDraft = true } = {}): 
   return true;
 }
 /** A new empty project, or with `demo` the built-in demo project (asks about unsaved changes first). */
-export async function projectNew(demo = false): Promise<boolean> {
+export async function projectNew(demo: boolean | 'obsidian' = false): Promise<boolean> {
   endWheelGestures();
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   if (!(await guardUnsaved(t(demo ? 'd.act.guard.demo' : 'd.act.guard.new'), { archiveDraft: false }))) return false;
@@ -273,7 +273,7 @@ export async function projectNew(demo = false): Promise<boolean> {
     await refreshRecent();
     if (demo) setPatMode(false);
     else if (!S.project.clips.length) openRack();
-    say(t(demo ? 'd.act.demoproj' : 'd.act.newproj'));
+    say(demo ? t('d.act.demoproj', { song: demo === 'obsidian' ? 'OBSIDIAN 2093 · 136 BPM · D#m' : 'Night Tram · 91 BPM · Em' }) : t('d.act.newproj'));
     return true;
   } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
 }

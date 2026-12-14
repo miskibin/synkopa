@@ -1,8 +1,8 @@
 //! The projects the program ships with: the empty project it starts on (eight tracks, the
-//! starter kit in the Channel Rack), the finished 2026 trap demo project (`demo_project`), and
+//! starter kit in the Channel Rack), the Night Tram and OBSIDIAN 2093 demos, and
 //! the small fixed song tests and benchmarks build on (`sketch_project`).
 //!
-//! The demo is a project made in the program itself and kept as `demo_project.json`. To change
+//! The demo is a project made in the program itself and kept as `night_tram.json`. To change
 //! it, edit it in Synkopa, save it, and run `python scripts/update-demo.py <file.synkopa>`.
 
 use crate::catalog::{load_preset, new_fx};
@@ -263,21 +263,21 @@ pub fn sketch_project() -> Project {
     p
 }
 
-/// Beats per minute of the 2026 trap demo ("OBSIDIAN 2093").
-pub const DEMO_BPM: f64 = 136.0;
+pub const DEMO_BPM: f64 = 91.0;
 
-/// The demo project: 40 bars (160 beats) of dark trap in D# minor at 136 BPM, arranged and mixed
-/// in Synkopa itself (`demo_project.json`, see the module comment).
-///
-/// Every sample is a standard-library file (`lib:Standard/…`) and every instrument and effect
-/// is built in, so it opens and plays the same on every computer without a download: layered
-/// drums and an 808, two stretched loops, three synths, a Beat Bus whose Half-Speed, reverb and
-/// low-pass are automated across the arrangement, a ready vocal chain and a bar-synced Notebook.
+/// Night Tram, the default demo: 24 bars of guitar and rock drums in E minor.
 pub fn demo_project() -> Project {
-    let file = serde_json::from_str(include_str!("demo_project.json")).expect("demo_project.json is JSON");
-    // read like any project file, so one saved by an older version still opens — and what the
-    // demo() constructors hand out is this build's format (migrate is idempotent)
-    let mut p = Project::from_json(file).expect("demo_project.json is a valid project");
+    load_demo(include_str!("night_tram.json"))
+}
+
+/// OBSIDIAN 2093, the original 40-bar trap arrangement in D# minor.
+pub fn obsidian_project() -> Project {
+    load_demo(include_str!("obsidian.json"))
+}
+
+fn load_demo(data: &str) -> Project {
+    let file = serde_json::from_str(data).expect("bundled demo is JSON");
+    let mut p = Project::from_json(file).expect("bundled demo is a valid project");
     p.migrate();
     p
 }
