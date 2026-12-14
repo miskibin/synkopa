@@ -1,12 +1,14 @@
 import type { en } from './en';
 
 export const de: Record<keyof typeof en, string> = {
-  "d.web.title": "Browser-Demo",
+  "d.web.title": "Browser-Demo (frühe Vorschau)",
+  "d.web.website": "Synkopa-Website",
+  "d.web.sponsored": "Hosting gesponsert von",
   "d.web.body": "Der Klang entsteht auf unserem Server und wird zu dir gestreamt, daher reagiert er etwas später als in der App. Aufnahme, Plugins, Audio- und MIDI-Geräte brauchen die Desktop-App, und manches funktioniert hier vielleicht noch nicht.",
   "d.web.download": "Synkopa herunterladen",
   "d.web.ok": "Verstanden",
   "d.web.small.title": "Synkopa braucht einen größeren Bildschirm",
-  "d.web.small.body": "Die Browser-Demo ist die vollständige Desktop-App und braucht ein Fenster von mindestens {w} Pixeln Breite. Öffne diese Seite auf einem Computer oder vergrößere das Fenster.",
+  "d.web.small.body": "Die Browser-Demo nutzt die Desktop-Oberfläche und braucht ein Fenster von mindestens {w} Pixeln Breite. Öffne diese Seite auf einem Computer oder vergrößere das Fenster.",
   "d.web.small.send": "Link an meinen Computer senden",
   "d.web.small.site": "Auf der Website ansehen",
   "d.web.small.anyway": "Trotzdem öffnen",
