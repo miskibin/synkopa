@@ -246,12 +246,19 @@ impl Engine {
     /// error when the new instance does not start (the slot is silent then).
     pub fn reload_plugin(&self, id: Id) -> Result<(), String> {
         // the state is read without the lock (a separate process may take a while to answer):
-        // a project opened meanwhile may reuse the id, and must not get this one's state
-        let epoch = self.core.lock().replaced_at;
+        // a project opened meanwhile may reuse the id, and must not get this one's state; a
+        // reload that finished meanwhile replaced the instance this state came from
+        let (epoch, reloads) = {
+            let c = self.core.lock();
+            (c.replaced_at, c.reloads.get(&id).copied())
+        };
         let last = self.factory.state(id).or_else(|| self.factory.last_state(id));
         let mut c = self.core.lock();
         if c.replaced_at != epoch {
             return Err("another project was opened while the plugin was being reloaded".into());
+        }
+        if c.reloads.get(&id).copied() != reloads {
+            return Err("the plugin was reloaded again meanwhile; try again".into());
         }
         let project = &mut c.project;
         let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
@@ -268,6 +275,7 @@ impl Engine {
         if let Some(st) = last {
             plugin.state = Some(st);
         }
+        *c.reloads.entry(id).or_default() += 1;
         c.plugin_gen += 1;
         // the old instance goes whether or not the new one starts: a replacement that fails
         // leaves the slot silent with its error, not the old instance playing on

@@ -128,40 +128,54 @@ fn take_stdout() -> std::io::Result<std::fs::File> {
     #[cfg(windows)]
     {
         use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
         unsafe extern "C" {
             // the C runtime's descriptor 1 was bound to the pipe at start-up, apart from the
             // Win32 handle: a plugin's printf through the shared C runtime goes there
             fn _dup2(from: i32, to: i32) -> i32;
             fn _open(path: *const std::ffi::c_char, flags: i32, ...) -> i32;
+            fn _open_osfhandle(handle: isize, flags: i32) -> i32;
             fn _close(fd: i32) -> i32;
         }
         const O_WRONLY: i32 = 1;
-        use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS};
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        let usable = |h: HANDLE| !h.is_null() && h != INVALID_HANDLE_VALUE;
         // SAFETY: as above; the handle is the pipe the parent gave as stdout. The channel
         // keeps a duplicate of it: re-pointing descriptor 1 closes the handle it held, which
         // the C runtime may share with the Win32 standard handle.
         unsafe {
+            let me = GetCurrentProcess();
             let h = GetStdHandle(STD_OUTPUT_HANDLE);
             let mut own = h;
-            let me = GetCurrentProcess();
-            if DuplicateHandle(me, h, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) == 0 {
+            if !usable(h) || DuplicateHandle(me, h, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) == 0 {
                 return Err(std::io::Error::last_os_error());
             }
             let ch = std::fs::File::from_raw_handle(own);
-            SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));
-            // the release app has no console: its hosts may have no descriptor 2 either
-            if _dup2(2, 1) != 0 {
-                let null = _open(c"NUL".as_ptr(), O_WRONLY);
-                let ok = null >= 0 && _dup2(null, 1) == 0;
-                if null >= 0 {
-                    _close(null);
-                }
-                if !ok {
-                    return Err(std::io::Error::other("the C runtime's stdout could not be pointed away from the control channel"));
+            // descriptor 1 gets a descriptor of its own for stderr's handle, or for the null
+            // device when there is none (the release app has no console). Never descriptor 2
+            // itself: the C runtime stops the process on a descriptor that is not open.
+            let err = GetStdHandle(STD_ERROR_HANDLE);
+            let mut fd = -1;
+            let mut copy: HANDLE = std::ptr::null_mut();
+            if usable(err) && DuplicateHandle(me, err, me, &mut copy, 0, 0, DUPLICATE_SAME_ACCESS) != 0 {
+                fd = _open_osfhandle(copy as isize, 0);
+                if fd < 0 {
+                    windows_sys::Win32::Foundation::CloseHandle(copy);
                 }
             }
+            if fd < 0 {
+                fd = _open(c"NUL".as_ptr(), O_WRONLY);
+            }
+            if fd < 0 {
+                return Err(std::io::Error::other("the null device could not be opened"));
+            }
+            let moved = _dup2(fd, 1) == 0;
+            _close(fd);
+            if !moved {
+                return Err(std::io::Error::other("the C runtime's stdout could not be pointed away from the control channel"));
+            }
+            SetStdHandle(STD_OUTPUT_HANDLE, if usable(err) { err } else { std::ptr::null_mut() });
             Ok(ch)
         }
     }

@@ -2,7 +2,7 @@
 //! that misbehave on demand: the parent must keep running, go silent for that slot, and say why.
 
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -41,6 +41,9 @@ const CRASH_ON_MAIN: u32 = 96;
 const SLEEP_MS: u32 = 95;
 /// Prints to stdout, the way a chatty plugin does: here, what looks like a host event.
 const PRINT: u32 = 94;
+/// Control parameters: the latency the plugin reports, and a stuck main thread (seconds).
+const SET_LATENCY: u32 = 93;
+const HANG_ON_MAIN: u32 = 92;
 const LATENCY: usize = 32;
 
 fn crash() -> ! {
@@ -132,7 +135,8 @@ impl Instrument for Marks {
     }
 }
 
-struct GainControl(Arc<AtomicU32>);
+/// The gain, and the latency it reports (changed through [`SET_LATENCY`]).
+struct GainControl(Arc<AtomicU32>, AtomicUsize);
 
 impl Control for GainControl {
     fn state(&self) -> Result<Vec<u8>, String> {
@@ -145,12 +149,15 @@ impl Control for GainControl {
         match id {
             GAIN => self.0.store((value as f32).to_bits(), Ordering::Relaxed),
             CRASH_ON_MAIN => crash(),
+            SET_LATENCY => self.1.store(value as usize, Ordering::Relaxed),
+            // its main thread stuck (a modal dialog, a deadlock), its audio thread fine
+            HANG_ON_MAIN => std::thread::sleep(Duration::from_secs_f64(value)),
             _ => return Err(format!("no parameter {id}")),
         }
         Ok(())
     }
     fn latency(&self) -> usize {
-        LATENCY
+        self.1.load(Ordering::Relaxed)
     }
     /// The window calls: `echo` answers with its value and also sends it back unasked, the
     /// way a click in the plugin's window reaches the parent.
@@ -168,15 +175,18 @@ impl Control for GainControl {
 fn open_test_plugin(spec: &OpenSpec, state: Option<&[u8]>) -> Result<Loaded, String> {
     let gain = Arc::new(AtomicU32::new(state.and_then(|s| s.try_into().ok()).map(u32::from_le_bytes).unwrap_or(1.0f32.to_bits())));
     match spec.cid.as_str() {
-        "gain" => {
-            Ok(Loaded { audio: Audio::Effect(Box::new(Gain { gain: gain.clone(), sleep_ms: 0.0 })), control: Box::new(GainControl(gain)) })
-        }
-        "marks" => {
-            Ok(Loaded { audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0, count: false })), control: Box::new(GainControl(gain)) })
-        }
-        "count" => {
-            Ok(Loaded { audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0, count: true })), control: Box::new(GainControl(gain)) })
-        }
+        "gain" => Ok(Loaded {
+            audio: Audio::Effect(Box::new(Gain { gain: gain.clone(), sleep_ms: 0.0 })),
+            control: Box::new(GainControl(gain, AtomicUsize::new(LATENCY))),
+        }),
+        "marks" => Ok(Loaded {
+            audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0, count: false })),
+            control: Box::new(GainControl(gain, AtomicUsize::new(LATENCY))),
+        }),
+        "count" => Ok(Loaded {
+            audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0, count: true })),
+            control: Box::new(GainControl(gain, AtomicUsize::new(LATENCY))),
+        }),
         "crash-on-open" => crash(),
         other => Err(format!("no test plugin {other}")),
     }
@@ -393,6 +403,43 @@ fn every_release_of_a_full_skipped_block_reaches_the_plugin() {
     assert_eq!(got, (max + 5) as f32);
 }
 
+/// Short notes that came and went while the host was busy (none of them played) take no
+/// room: the release of a note that is sounding still reaches the plugin after them.
+#[test]
+fn notes_missed_whole_while_the_host_is_busy_do_not_crowd_out_a_release() {
+    const N: usize = 1024;
+    let (_host, IsolatedAudio::Instrument(mut inst)) = Host::open(&spawn(), spec("marks", true, N as u32)).unwrap() else { panic!() };
+    let (mut l, mut r) = (vec![0.0; N], vec![0.0; N]);
+    inst.process(&[], &mut l, &mut r, &ctx()); // warm
+    std::thread::sleep(Duration::from_millis(20));
+    inst.process(&[InstEvent { offset: 0, msg: InstMsg::NoteOn { key: 60, vel: 0.8, id: 1, tuning: 0.0 } }], &mut l, &mut r, &ctx());
+    assert_eq!((l[0], r[0]), (0.8, 60.0));
+    inst.set_plugin_param(SLEEP_MS, 0.3);
+    inst.process(&[], &mut l, &mut r, &ctx());
+    // 1500 short notes in skipped blocks: more releases than any buffer for them holds
+    for b in 0..6 {
+        let notes: Vec<InstEvent> = (0..250)
+            .flat_map(|i| {
+                let id = 1000 + b * 250 + i;
+                let key = (i % 100) as u8;
+                [
+                    InstEvent { offset: 2 * i as u32, msg: InstMsg::NoteOn { key, vel: 0.5, id, tuning: 0.0 } },
+                    InstEvent { offset: 2 * i as u32 + 1, msg: InstMsg::NoteOff { key, id } },
+                ]
+            })
+            .collect();
+        inst.process(&notes, &mut l, &mut r, &ctx());
+        assert!(l.iter().all(|x| *x == 0.0), "skipped: silence");
+    }
+    // and then the held note is released, still while the host is busy
+    inst.process(&[InstEvent { offset: 4, msg: InstMsg::NoteOff { key: 60, id: 1 } }], &mut l, &mut r, &ctx());
+    inst.set_plugin_param(SLEEP_MS, 0.0);
+    std::thread::sleep(Duration::from_millis(500));
+    inst.process(&[], &mut l, &mut r, &ctx());
+    assert_eq!((l[0], r[0]), (-1.0, 60.0), "the sounding note's release");
+    assert_eq!(l.iter().filter(|x| **x != 0.0).count(), 1, "and nothing of the notes that never played");
+}
+
 /// A block longer than the host's buffers goes in pieces of at most 64 events: releases past
 /// that reach the plugin at the next piece's start.
 #[test]
@@ -437,6 +484,42 @@ fn a_plugin_printing_in_a_host_without_stderr_leaves_the_channel_alone() {
     assert_eq!(host.state().unwrap(), 1.0f32.to_le_bytes(), "the next reply still reads");
     assert!(seen.lock().unwrap().is_empty(), "printed text reached the channel: {:?}", seen.lock().unwrap());
     assert!(host.failure().is_none());
+}
+
+/// The engine asks for the latency twice a second on a thread with other work: the answer
+/// never waits for the plugin, follows a change, and stays the last value while the plugin's
+/// main thread is stuck.
+#[test]
+fn the_latency_is_read_without_waiting_and_follows_the_plugin() {
+    let (host, _fx) = effect("gain", 64);
+    assert_eq!(host.latency(), LATENCY);
+    host.set_param(SET_LATENCY, 100.0).unwrap();
+    let t0 = Instant::now();
+    while host.latency() != 100 {
+        assert!(t0.elapsed() < Duration::from_secs(5), "the new latency never arrived");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let host = Arc::new(host);
+    let stuck = std::thread::spawn({
+        let host = host.clone();
+        move || {
+            let _ = host.set_param(HANG_ON_MAIN, 1.5);
+        }
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    for _ in 0..10 {
+        let t = Instant::now();
+        assert_eq!(host.latency(), 100, "the last value while it is stuck");
+        assert!(t.elapsed() < Duration::from_millis(50), "waited {:?}", t.elapsed());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    stuck.join().unwrap();
+    host.set_param(SET_LATENCY, 7.0).unwrap();
+    let t0 = Instant::now();
+    while host.latency() != 7 {
+        assert!(t0.elapsed() < Duration::from_secs(5), "the latency stopped following after the stall");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]

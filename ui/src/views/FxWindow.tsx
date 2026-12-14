@@ -20,7 +20,7 @@ import { findFx, insName, plain, S } from '../state/store';
 import { onFxFrame, tele } from '../state/telemetry';
 import { openMenu, say, U, type PlugWin } from '../state/ui';
 import { keyMenu } from '../state/sidechain';
-import { closeEditor, editorOpen, isNoEditor, knownWithoutEditor, openEditor } from '../state/pluginWindows';
+import { closeEditor, editorOpen, isNoEditor, isolationChanged, knownWithoutEditor, openEditor, setPluginIsolation } from '../state/pluginWindows';
 import { dblCheck, moveWindow, track } from '../ui/drag';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
 import { FXMETA } from '../ui/icons';
@@ -1263,9 +1263,11 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
   };
   const isolate = (on: boolean) => {
     if (on && editorOpen(props.id)) closeEditor(props.id);
-    reloading(() => be().pluginIsolation({ fxId: props.id }, on).then(setIsolated));
+    reloading(() => setPluginIsolation({ fxId: props.id }, on).then(setIsolated));
   };
-  onMount(() => { void be().pluginIsolation({ fxId: props.id }).then(setIsolated, () => {}); });
+  // the choice belongs to the plugin, not this window: another window, the crash dialog or a
+  // reload (also from the CLI, which changes the slot's error) may have changed it
+  effect(() => { void isolationChanged(); void S.fxErrors[props.id]; void be().pluginIsolation({ fxId: props.id }).then(setIsolated, () => {}); });
   onMount(() => { load(); be().appInfo().then(i => { setEditors(i.pluginEditors); setEditorsWhy(i.pluginEditorsWhy ?? null); }).catch(() => {}); });
   // a window opened with the slot is asked before the engine has the instance: ask again once it does
   effect(() => { void S.revision; if (err() && !loadErr()) load(); });

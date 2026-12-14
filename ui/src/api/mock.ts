@@ -398,9 +398,9 @@ export class MockBackend implements Backend {
     }
     // the engine refuses a held plugin before anything else is tried, so its reason wins
     const heldMsg = (name: string) => `${name}: ${UNSAFE_PLUGIN}not loaded: Synkopa closed while it was opening this project, so it was opened without plugins. Load anyway to try this one.`;
-    // a plugin in a separate process cannot close Synkopa: it is never held
-    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && !this.isolated.has(this.isoKey(c.plugin)) && this.held.has(this.heldKey(c.id, c.plugin, true))) out[c.id] = heldMsg(c.plugin.name);
-    for (const f of this.p.inserts.flatMap(m => m.fx)) if (f.type === 'plugin' && f.plugin && !this.isolated.has(this.isoKey(f.plugin)) && this.held.has(this.heldKey(f.id, f.plugin, false))) out[f.id] = heldMsg(f.plugin.name);
+    // held in a separate process too ("Open without plugins" leaves every saved plugin unloaded)
+    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && this.held.has(this.heldKey(c.id, c.plugin, true))) out[c.id] = heldMsg(c.plugin.name);
+    for (const f of this.p.inserts.flatMap(m => m.fx)) if (f.type === 'plugin' && f.plugin && this.held.has(this.heldKey(f.id, f.plugin, false))) out[f.id] = heldMsg(f.plugin.name);
     // a separate process that stopped: the engine reports it on the slot until it is reloaded
     const slots = new Set<Id>([...this.p.inserts.flatMap(m => m.fx).map(f => f.id), ...(this.p.channels ?? []).map(c => c.id)]);
     for (const [id, name] of this.stopped) if (slots.has(id)) out[id] = `${name}: ${PLUGIN_STOPPED}it crashed (segmentation fault, signal 11) in its separate process. Synkopa kept running; the slot is silent until you reload the plugin.`;
@@ -4132,13 +4132,24 @@ export class MockBackend implements Backend {
     const plugin = 'fxId' in who ? this.slotPlugin(who.fxId) : who;
     if (!['vst3', 'clap', 'lv2'].includes(plugin.format)) throw new Error(`unknown plugin format \`${plugin.format}\` (vst3, clap, lv2)`);
     const key = this.isoKey(plugin);
-    if (isolated == null || isolated === this.isolated.has(key)) return this.isolated.has(key);
+    // "Separate process instead" on a slot held by "Open without plugins" lifts that slot's
+    // hold alone (trusting nothing): its plugin loads where it cannot close Synkopa
+    let released = false;
+    if (isolated && 'fxId' in who) {
+      const inst = !this.p.inserts.some(m => m.fx.some(f => f.id === who.fxId));
+      released = this.held.delete(this.heldKey(who.fxId, this.slotPlugin(who.fxId), inst));
+    }
+    if (isolated == null || isolated === this.isolated.has(key)) {
+      if (released) { this.stopped.delete((who as { fxId: Id }).fxId); this.emit('state', this.dto()); }
+      return this.isolated.has(key);
+    }
     if (isolated) this.isolated.add(key); else this.isolated.delete(key);
-    // every slot with the plugin reloads now: a fresh instance, nothing stopped or held
+    // every slot with the plugin reloads now: a fresh instance, nothing stopped (a slot still
+    // held stays held)
     const same = (p?: PluginRef) => !!p && this.isoKey(p) === key;
     // (the old instance's window goes with it, as the engine's does)
-    for (const f of this.p.inserts.flatMap(m => m.fx)) if (same(f.plugin)) { this.stopped.delete(f.id); this.editors.delete(f.id); this.held.delete(this.heldKey(f.id, f.plugin!, false)); }
-    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && same(c.plugin)) { this.stopped.delete(c.id); this.editors.delete(c.id); this.held.delete(this.heldKey(c.id, c.plugin, true)); }
+    for (const f of this.p.inserts.flatMap(m => m.fx)) if (same(f.plugin)) { this.stopped.delete(f.id); this.editors.delete(f.id); }
+    for (const c of this.p.channels ?? []) if (c.kind === 'plugin' && same(c.plugin)) { this.stopped.delete(c.id); this.editors.delete(c.id); }
     this.emit('state', this.dto());
     return isolated;
   }

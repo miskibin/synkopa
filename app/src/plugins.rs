@@ -706,6 +706,12 @@ impl Plugins {
         crate::plugin_probe::Request::of(p, path, instrument)
     }
 
+    /// Slot `id` is no longer held by "Open without plugins", and its plugin is trusted no
+    /// more than before (see [`crate::plugin_probe::Safety::release_hold`]).
+    pub fn release_hold(&self, id: Id) -> bool {
+        self.safety.release_hold(id)
+    }
+
     /// Load `p` from now on although the safety check refused it.
     pub fn trust(&self, id: Id, p: &PluginRef, instrument: bool) {
         self.safety.trust(id, &self.request(p, instrument));
@@ -1080,13 +1086,29 @@ mod tests {
         // once it is open: its own slots stay held
         let mut project = wave_engine::Project::empty();
         project.channels.push(wave_engine::Channel::new(2, "Held", "#ffffff", wave_engine::ChannelSrc::Plugin { plugin: inst.clone() }));
+        project.channels.push(wave_engine::Channel::new(
+            3,
+            "Held too",
+            "#ffffff",
+            wave_engine::ChannelSrc::Plugin { plugin: inst.clone() },
+        ));
         plugins.hold_project(&project);
         held(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true));
+        held(plugins.open_isolated(3, &inst, true, 48_000.0, 256, true));
         assert_eq!(started.load(Ordering::SeqCst), 0, "a host process was started for a held plugin");
-        // "Load anyway" lifts the hold: now the host is started (and fails to, here)
+        // "Separate process instead" lifts the hold of its own slot only, trusting nothing:
+        // the host is started (and fails to, here)
+        assert!(plugins.release_hold(3));
+        assert!(
+            matches!(plugins.open_isolated(3, &inst, true, 48_000.0, 256, true), Some(Err(e)) if !e.contains("opened without plugins"))
+        );
+        assert_eq!(started.load(Ordering::SeqCst), 1);
+        held(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true));
+        assert!(plugins.safety.verdict(&plugins.request(&inst, true)).is_none(), "not trusted to load in Synkopa");
+        // "Load anyway" lifts the hold too
         plugins.trust(2, &inst, true);
         assert!(matches!(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true), Some(Err(_))));
-        assert_eq!(started.load(Ordering::SeqCst), 1);
+        assert_eq!(started.load(Ordering::SeqCst), 2);
     }
 
     /// An LV2 plugin is named by its URI alone: `plugin-isolate --format lv2 --cid URI`

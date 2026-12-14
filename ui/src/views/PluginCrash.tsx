@@ -10,6 +10,7 @@ import type { PluginCrashSuspect } from '../api/types';
 import { t } from '../lib/i18n';
 import { projectOpen } from '../state/actions';
 import { say } from '../state/ui';
+import { setPluginIsolation } from '../state/pluginWindows';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
@@ -54,7 +55,7 @@ export function PluginCrash() {
   /** The safer answer than Block: the plugin keeps working, and a crash of its own no longer closes Synkopa. */
   const isolate = async (s: PluginCrashSuspect) => {
     try {
-      await be().pluginIsolation({ format: s.format, cid: s.cid, path: s.path }, true);
+      await setPluginIsolation({ format: s.format, cid: s.cid, path: s.path }, true);
       setIsolated(b => [...b, s.cid]);
       say(t('d.pcrash.isolated', { name: s.name }));
     } catch (e) {

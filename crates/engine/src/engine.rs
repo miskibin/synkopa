@@ -495,6 +495,9 @@ pub(crate) struct Core {
     /// Effect ids reloaded since the last graph sent: their new instance (or none) replaces
     /// the one the audio thread runs instead of being swapped for it.
     replace_fx: HashSet<Id>,
+    /// Reloads per plugin slot: a reload whose state read was overtaken by another reload of
+    /// the same slot gives up rather than apply the older state (`reload_plugin`).
+    reloads: HashMap<Id, u64>,
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
@@ -750,6 +753,7 @@ impl Engine {
                 },
                 live_fx: HashMap::new(),
                 replace_fx: HashSet::new(),
+                reloads: HashMap::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
                 sent_clip_audio: HashMap::new(),

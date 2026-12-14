@@ -12,6 +12,18 @@ import { chanById } from './pattern';
 import { findFx, insName, S } from './store';
 import { say } from './ui';
 
+const [isolationEpoch, setIsolationEpoch] = createSignal(0);
+/** Moves whenever this window changes where a plugin runs: every view showing that choice reads it again. */
+export const isolationChanged = () => isolationEpoch();
+/** "Run in a separate process" for a slot's plugin or a named one; every view showing the choice follows. */
+export async function setPluginIsolation(who: Parameters<ReturnType<typeof be>['pluginIsolation']>[0], on: boolean): Promise<boolean> {
+  try {
+    return await be().pluginIsolation(who, on);
+  } finally {
+    setIsolationEpoch(n => n + 1);
+  }
+}
+
 /** The error of a plugin without a window of its own (plugins.rs `NO_EDITOR`). */
 export const isNoEditor = (e: unknown) => String(e).replace(/^Error: /, '').startsWith(ERR_NO_EDITOR);
 

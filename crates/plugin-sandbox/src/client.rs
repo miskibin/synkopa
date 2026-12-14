@@ -106,6 +106,9 @@ impl Life {
 }
 
 type Waiter = mpsc::SyncSender<Result<serde_json::Value, String>>;
+type Answer = mpsc::Receiver<Result<serde_json::Value, String>>;
+/// The latency last reported, and the question still out (its id, its answer, when asked).
+type LastLatency = (usize, Option<(u64, Answer, Instant)>);
 /// What the parent does with a host's [`protocol::Event`]s; runs on the host's reader thread.
 pub type EventHandler = Arc<dyn Fn(serde_json::Value) + Send + Sync>;
 type Events = Arc<Mutex<Option<EventHandler>>>;
@@ -122,7 +125,8 @@ struct Conn {
 }
 
 impl Conn {
-    fn request(&self, req: Request, timeout: Duration) -> Result<serde_json::Value, String> {
+    /// Sends `req` without waiting: its answer comes on the receiver (see [`Self::request`]).
+    fn send(&self, req: Request) -> Result<(u64, Answer), String> {
         if let Some(why) = self.life.why() {
             return Err(format!("{} is not running: {why}", self.name));
         }
@@ -137,6 +141,11 @@ impl Conn {
             self.waiting.lock().remove(&id);
             return Err(format!("{} is not running: {}", self.name, self.life.why().unwrap_or_else(|| "it stopped".into())));
         }
+        Ok((id, rx))
+    }
+
+    fn request(&self, req: Request, timeout: Duration) -> Result<serde_json::Value, String> {
+        let (id, rx) = self.send(req)?;
         let start = Instant::now();
         loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
@@ -188,6 +197,8 @@ struct Shared {
 pub struct Host {
     conn: Arc<Conn>,
     latency: usize,
+    /// The latency last reported, and the question still out (its id, its answer, when asked).
+    last_latency: Arc<Mutex<LastLatency>>,
 }
 
 /// The audio object [`Host::open`] returns with the host.
@@ -246,7 +257,7 @@ impl Host {
         }
         let shared = Arc::new(Shared { region, bell_req, bell_done });
         let rt = Rt::new(shared, conn.clone(), capacity, offline, opened.latency);
-        let host = Host { conn, latency: opened.latency };
+        let host = Host { conn, latency: opened.latency, last_latency: Arc::new(Mutex::new((opened.latency, None))) };
         let audio = if instrument { Audio::Instrument(IsolatedInstrument { rt }) } else { Audio::Effect(IsolatedEffect { rt }) };
         Ok((host, audio))
     }
@@ -283,13 +294,32 @@ impl Host {
         self.conn.request(Request::SetParam { param: id, value }, CONTROL_TIMEOUT).map(|_| ())
     }
 
-    /// The latency the plugin reports now; the last known value when the host is gone or
-    /// slow to answer (this is asked about twice a second).
+    /// The latency the plugin last reported, without waiting (the engine asks twice a second,
+    /// on a thread with other work): each call takes the answer to the previous one's question
+    /// and asks again. A host that is gone or slow to answer keeps the last value.
     pub fn latency(&self) -> usize {
-        if self.conn.life.is_dead() {
-            return self.latency;
+        let mut l = self.last_latency.lock();
+        if let Some((id, answer, asked)) = l.1.take() {
+            match answer.try_recv() {
+                Ok(r) => {
+                    if let Some(v) = r.ok().and_then(|v| v.as_u64()) {
+                        l.0 = v as usize;
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) if asked.elapsed() < LATENCY_PATIENCE => {
+                    l.1 = Some((id, answer, asked));
+                    return l.0;
+                }
+                // unanswered for long (its main thread is stuck): ask afresh
+                Err(_) => {
+                    self.conn.waiting.lock().remove(&id);
+                }
+            }
         }
-        self.conn.request(Request::Latency, Duration::from_secs(2)).ok().and_then(|v| v.as_u64()).map_or(self.latency, |v| v as usize)
+        if !self.conn.life.is_dead() {
+            l.1 = self.conn.send(Request::Latency).ok().map(|(id, answer)| (id, answer, Instant::now()));
+        }
+        l.0
     }
 
     /// The latency reported when the plugin was loaded.
@@ -479,9 +509,14 @@ struct Rt {
 }
 
 const PENDING: usize = 1024;
-/// Room for every note-off the engine can owe (it sounds at most [`MAX_INST_EVENTS`] notes)
-/// plus the latest value of each controller and the bend.
-const OWED: usize = MAX_INST_EVENTS + 256;
+/// How long a latency question may stay unanswered before it is asked again.
+const LATENCY_PATIENCE: Duration = Duration::from_secs(10);
+/// Room for a note-off and a missed note-on's marker for every note the engine can have
+/// sounding (at most [`MAX_INST_EVENTS`]), plus the latest value of each controller and the bend.
+const OWED: usize = 2 * MAX_INST_EVENTS + 256;
+/// [`WireEvent::kind`]s.
+const NOTE_ON: u32 = 0;
+const NOTE_OFF: u32 = 1;
 
 impl Rt {
     fn new(shared: Arc<Shared>, conn: Arc<Conn>, capacity: usize, offline: bool, latency: usize) -> Self {
@@ -516,15 +551,27 @@ impl Rt {
 
     /// Keep what a block that is not sent carried and the plugin must not miss: note-offs (a
     /// note-on missed is a note not played; an off missed is one that never ends), and the
-    /// latest value of each controller and of the bend. Bounded: past [`OWED`] it is dropped.
+    /// latest value of each controller and of the bend. A note-on missed is kept as a marker,
+    /// never sent, that its own note-off cancels: short notes that came and went while the
+    /// host was busy take no room. Bounded: [`OWED`] holds a marker or a note-off for every
+    /// note the engine can have sounding, so a release is not crowded out.
     fn owe<'a>(&mut self, events: impl IntoIterator<Item = &'a InstEvent>) {
         for e in events {
             let w = WireEvent { offset: 0, ..WireEvent::from_event(e) };
-            let owed = &mut self.owed[..self.n_owed];
+            let owed = &self.owed[..self.n_owed];
+            let at = |kind: u32, id: bool| owed.iter().position(|o| o.kind == kind && o.key == w.key && (!id || o.id == w.id));
             let same = match e.msg {
-                InstMsg::NoteOn { .. } => continue,
-                InstMsg::NoteOff { .. } => owed.iter().position(|o| o.kind == w.kind && o.key == w.key && o.id == w.id),
-                InstMsg::Control { .. } | InstMsg::Bend(_) => owed.iter().position(|o| o.kind == w.kind && o.key == w.key),
+                // a marker: this note never reached the plugin
+                InstMsg::NoteOn { .. } => None,
+                InstMsg::NoteOff { .. } => {
+                    if let Some(i) = at(NOTE_ON, true) {
+                        self.owed.copy_within(i + 1..self.n_owed, i);
+                        self.n_owed -= 1;
+                        continue;
+                    }
+                    at(NOTE_OFF, true)
+                }
+                InstMsg::Control { .. } | InstMsg::Bend(_) => at(w.kind, false),
             };
             match same {
                 Some(i) => self.owed[i] = w,
@@ -572,10 +619,22 @@ impl Rt {
             self.n_pending -= np;
             // what skipped blocks owe first, at the block's start: a key released then and
             // pressed again now is off before it is on
-            let no = self.n_owed.min(MAX_INST_EVENTS);
-            h.events[..no].copy_from_slice(&self.owed[..no]);
-            self.owed.copy_within(no..self.n_owed, 0);
-            self.n_owed -= no;
+            // (a missed note-on's marker goes: that note never plays, so nothing ends it)
+            let (mut no, mut kept) = (0, 0);
+            for i in 0..self.n_owed {
+                let w = self.owed[i];
+                if w.kind == NOTE_ON {
+                    continue;
+                }
+                if no < MAX_INST_EVENTS {
+                    h.events[no] = w;
+                    no += 1;
+                } else {
+                    self.owed[kept] = w;
+                    kept += 1;
+                }
+            }
+            self.n_owed = kept;
             let mut ne = no;
             for e in events.iter().filter(|e| (e.offset as usize) < n).take(MAX_INST_EVENTS - no) {
                 h.events[ne] = WireEvent::from_event(e);

@@ -55,6 +55,21 @@ describe('plugins in a separate process', () => {
     expect((await be.getState()).fxErrors?.[a]).toBeUndefined();
   });
 
+  it('"Separate process instead" on a slot held by "Open without plugins" loads that slot alone', async () => {
+    const { be, ids: [a, b] } = await withCrashy(2);
+    (be as unknown as { holdProject(): void }).holdProject(); // what opening the project without plugins leaves
+    const held = (e?: string) => expect(unsafeReason(e)).toContain('opened without plugins');
+    let s = await be.getState();
+    held(s.fxErrors?.[a]);
+    held(s.fxErrors?.[b]);
+    expect(await be.pluginIsolation({ fxId: a }, true)).toBe(true);
+    s = await be.getState();
+    expect(s.fxErrors?.[a]).toBeUndefined();
+    held(s.fxErrors?.[b]); // isolated now, but still held: its own click lifts it
+    expect(await be.pluginIsolation({ fxId: b }, true)).toBe(true);
+    expect((await be.getState()).fxErrors?.[b]).toBeUndefined();
+  });
+
   it('refuses what is not a hosted plugin', async () => {
     const be = new MockBackend();
     await expect(be.pluginIsolation({ fxId: 999999 }, true)).rejects.toThrow('no plugin effect or plugin channel has id 999999');

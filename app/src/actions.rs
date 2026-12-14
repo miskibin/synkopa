@@ -1144,6 +1144,10 @@ pub enum PluginWho<'a> {
 /// at once, from its current state (a slot whose new instance does not start keeps its error,
 /// silent). Returns the choice in effect. Not an edit (no undo step).
 pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) -> R<bool> {
+    let slot = match who {
+        PluginWho::Slot(id) => Some(id),
+        PluginWho::Named { .. } => None,
+    };
     let plugin = match who {
         PluginWho::Slot(id) => hosted_plugin(app, id)?.0,
         PluginWho::Named { format, cid, path } => {
@@ -1158,7 +1162,14 @@ pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) 
     };
     let plugins = app.plugins();
     let was = plugins.is_isolated(&plugin);
+    // "Separate process instead" on a slot held by "Open without plugins": the user's go-ahead
+    // to load that slot's plugin where it cannot close Synkopa (not in Synkopa itself)
+    let released = isolated == Some(true) && slot.is_some_and(|id| plugins.release_hold(id));
     let Some(want) = isolated.filter(|w| *w != was) else {
+        if let (true, Some(id)) = (released, slot) {
+            app.ensure_live_plugins();
+            app.engine().reload_plugin(id)?;
+        }
         return Ok(was);
     };
     plugins.set_isolated(&plugin, want)?;

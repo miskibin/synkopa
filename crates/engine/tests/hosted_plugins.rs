@@ -400,3 +400,61 @@ fn a_reloaded_effect_plays_its_new_instance_and_a_failed_one_none() {
     run(&mut rt);
     assert_eq!(count(1), second);
 }
+
+/// Once armed, answers each state read with the read's number; the first read waits until the test lets
+/// it go, the way a slow plugin process does.
+struct SlowState {
+    armed: std::sync::atomic::AtomicBool,
+    reads: AtomicUsize,
+    first_read: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    go: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+impl PluginFactory for SlowState {
+    fn create(&self, _fx_id: Id, _p: &PluginRef, _sr: f32, _max_block: usize, _live: bool) -> Result<Box<dyn Processor>, String> {
+        Ok(Box::new(Counted(Arc::new(AtomicUsize::new(0)))))
+    }
+    fn state(&self, _fx_id: Id) -> Option<String> {
+        if !self.armed.load(Relaxed) {
+            return None;
+        }
+        let n = self.reads.fetch_add(1, Relaxed) + 1;
+        if n == 1 {
+            let go = self.go.lock().unwrap().take().unwrap();
+            self.first_read.lock().unwrap().take().unwrap().send(()).unwrap();
+            go.recv().unwrap();
+        }
+        Some(format!("read {n}"))
+    }
+}
+
+/// Two reloads of one slot at once: the one whose state read was overtaken by the other's
+/// whole reload gives up, instead of putting the older state back over the newer instance.
+#[test]
+fn a_reload_overtaken_by_another_keeps_the_newer_state() {
+    let (read_tx, read_rx) = std::sync::mpsc::channel();
+    let (go_tx, go_rx) = std::sync::mpsc::channel();
+    let f = Arc::new(SlowState {
+        armed: Default::default(),
+        reads: AtomicUsize::new(0),
+        first_read: Mutex::new(Some(read_tx)),
+        go: Mutex::new(Some(go_rx)),
+    });
+    let e = Arc::new(Engine::new(Project::empty(), f.clone()));
+    e.apply(&[Op::PutFx { insert_id: 0, fx: plugin_fx(7400, "lv2", "urn:test:slow", None), index: Some(0) }], false, None).unwrap();
+    let _rt = e.create_rt(SR as f32, BLOCK);
+    f.armed.store(true, Relaxed);
+    let first = std::thread::spawn({
+        let e = e.clone();
+        move || e.reload_plugin(7400)
+    });
+    read_rx.recv().unwrap(); // the first reload has read its state and waits
+    e.reload_plugin(7400).unwrap();
+    go_tx.send(()).unwrap();
+    let err = first.join().unwrap().expect_err("the overtaken reload gives up");
+    assert!(err.contains("reloaded again"), "{err}");
+    let state = |e: &Engine| e.project().inserts[0].fx[0].plugin.as_ref().unwrap().state.clone();
+    assert_eq!(state(&e).as_deref(), Some("read 2"), "the newer reload's state stays");
+    // and a reload after both goes through
+    e.reload_plugin(7400).unwrap();
+    assert_eq!(state(&e).as_deref(), Some("read 3"));
+}

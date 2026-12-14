@@ -45,10 +45,27 @@ pub fn install(file: &Path) -> Option<Record> {
     let previous = std::fs::read_to_string(file).ok().and_then(|t| parse(&t));
     #[cfg(target_os = "macos")]
     let previous = previous.map(|r| if r.crashed() { r } else { macos::from_reports(r.pid).unwrap_or(r) });
-    if std::fs::write(file, format!("pid {}\n", std::process::id())).is_ok() {
+    if write_private(file, format!("pid {}\n", std::process::id()).as_bytes()).is_ok() {
         platform::arm(file);
     }
     previous
+}
+
+/// Writes `file` readable by its owner alone: a crash appends raw stack words to it, which can
+/// hold any of the process's data. A file left by an older version is narrowed first.
+fn write_private(file: &Path, text: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        o.mode(0o600);
+        if file.exists() {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    o.open(file)?.write_all(text)
 }
 
 /// Reads a record file (see the crate docs).
@@ -568,6 +585,27 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_record_file_is_readable_by_its_owner_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("crash-record-perm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mode = |f: &Path| std::fs::metadata(f).unwrap().permissions().mode() & 0o777;
+        let fresh = dir.join("fresh.txt");
+        let _ = std::fs::remove_file(&fresh);
+        write_private(&fresh, b"pid 1\n").unwrap();
+        assert_eq!(mode(&fresh), 0o600);
+        // one an older version left world-readable is narrowed
+        let old = dir.join("old.txt");
+        std::fs::write(&old, "pid 2\n--- crash\n").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&old, b"pid 3\n").unwrap();
+        assert_eq!(mode(&old), 0o600);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "pid 3\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_linux_record_names_the_module_of_the_faulting_address_and_the_callers() {
