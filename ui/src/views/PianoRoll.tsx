@@ -752,7 +752,9 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     // the drawn onset is the notation's quantized one: match it against the stored notes with
     // the quantization slack, not the roll's exact-hit epsilon
-    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset, loop16Of(pt(), ch().id));
+    // the head carries the step its note started at (strum grouping moves drawn onsets):
+    // selection matches through it, falling back to the drawn onset where it is absent
+    const i = scoreNoteAt(notesRaw(), ch().id, rawOf(ch()), hit.midi, hit.onset, loop16Of(pt(), ch().id), hit.src);
     if (i < 0) {
       // an unquantized straggler whose head is gone: a plain click clears, a modified one keeps
       if (!add) setSel(new Set<number>());

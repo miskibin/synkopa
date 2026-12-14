@@ -90,6 +90,16 @@ pub struct NotEvent {
     /// came from (tie pieces share one index). `None` for rests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_ix: Option<u32>,
+    /// The stored pattern step this note started at, before strum grouping or grid
+    /// rounding moved the drawn onset: a drawn head matches selection against this, not
+    /// against `onset`. `None` for rests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src_step: Option<f32>,
+    /// The head absorbed a near-miss remainder (see `emit_span`): it is written under a
+    /// tuplet's glyph but not played under its ratio, so the file carries its `units`
+    /// instead of the ratio's share.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub absorbed: bool,
 }
 
 /// One measure of the layout.
@@ -299,6 +309,9 @@ struct Seg {
     end: u32,
     midi: u8,
     note_ix: u32,
+    /// The input note's raw step: where the note began before any notation normalization
+    /// moved the drawn onset, so a drawn head still traces to its note.
+    src: f32,
     tie_stop: bool,
     tie_start: bool,
 }
@@ -525,20 +538,24 @@ fn emit_span(out: &mut Vec<Temp>, start: u32, end: u32, seg: Option<&Seg>, prefe
         });
         // A remainder of a 32nd or less would come out as a stub — a 32nd or a fake 64th
         // with its flag stack tied to the head before it. The head absorbs it instead:
-        // one note at its spelled value, holding a hair longer (the file keeps the true
-        // duration).
+        // one note at its spelled value, holding a hair longer. The file keeps the true
+        // duration: `absorbed` tells the exporter the glyph's ratio is not the played one.
+        let mut absorbed = false;
         if rem - v.units <= 6 && p + v.units < end {
             v.units = rem;
+            absorbed = true;
         }
         // Pieces past the first continue the note; pieces before the end continue into
         // the next piece (the last piece's start flag comes from the caller below).
         let tie_stop = p > start || (p == start && seg.is_some_and(|s| s.tie_stop));
         let tie_start = p + v.units < end;
-        out.push(if let Some(s) = seg {
+        let mut t = if let Some(s) = seg {
             note_event(s, v, v.tuplet.then_some((3, 2)), p, (tie_start, tie_stop), prefer_flats, measure)
         } else {
             Temp::rest(measure, p, v)
-        });
+        };
+        t.ev.absorbed = absorbed;
+        out.push(t);
         p += v.units;
     }
     if seg.is_some() {
@@ -574,6 +591,8 @@ fn note_event(s: &Seg, v: Value, ratio: Option<(u8, u8)>, start: u32, ties: (boo
             len_steps: v.units as f32 / UNITS_PER_STEP as f32,
             midi: Some(s.midi),
             note_ix: Some(s.note_ix),
+            src_step: Some(s.src),
+            absorbed: false,
         },
     }
 }
@@ -602,6 +621,8 @@ impl Temp {
                 len_steps: v.units as f32 / UNITS_PER_STEP as f32,
                 midi: None,
                 note_ix: None,
+                src_step: None,
+                absorbed: false,
             },
         }
     }
@@ -626,7 +647,7 @@ fn fill_rests(out: &mut Vec<Temp>, start: u32, end: u32, lay: &Layout, measure: 
     let mut cur = start;
     while cur < end {
         let cut = ((cur / lay.region + 1) * lay.region).min(end);
-        spans.push(Seg { start: cur, end: cut, midi: 0, note_ix: u32::MAX, tie_stop: false, tie_start: false });
+        spans.push(Seg { start: cur, end: cut, midi: 0, note_ix: u32::MAX, src: 0.0, tie_stop: false, tie_start: false });
         cur = cut;
     }
     for s in merge_spans(spans, lay.strong, lay.table) {
@@ -699,7 +720,7 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
         if start % 12 != 0 || end % 12 != 0 {
             score.quantized += 1;
         }
-        segs.push(InputSeg { start, end, midi: n.midi, note_ix: ix as u32 });
+        segs.push(InputSeg { start, end, midi: n.midi, note_ix: ix as u32, src: n.step });
     }
     segs.sort_by_key(|s| (s.start, s.end, s.midi));
     segs.dedup_by(|a, b| a.midi == b.midi && a.start == b.start && a.end == b.end);
@@ -708,22 +729,32 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
     // own stub-riddled line. Notes that sound together (their spans overlap), start
     // within a 16th of the previous member, stay within a beat's third of the first, and
     // hold roughly the same length (no long pad swallowing a late melody note) read as
-    // one chord: the earliest onset and the longest sustain carry them all. Notes that
-    // do not overlap — a deliberate arpeggio, a melody — keep their own times.
+    // one chord: the earliest onset and the longest sustain carry them all. Three things
+    // stay out by hand: notes that do not overlap (a deliberate arpeggio, a melody keep
+    // their own times), a second attack on a pitch already in the group (an overlap of
+    // one pitch is a retrigger — two attacks the score and the file must both keep), and
+    // members whose lengths both spell exactly but differ (a chord voiced as a quarter
+    // against a dotted quarter is written rhythm, not drift).
     const STRUM_GAP: u32 = 12;
     const STRUM_SPREAD: u32 = 36;
     let mut i = 0;
     while i < segs.len() {
         let (mut start, mut end) = (segs[i].start, segs[i].end);
+        let mut pitches = vec![segs[i].midi];
         let mut j = i + 1;
         while j < segs.len()
             && segs[j].start <= start + STRUM_SPREAD
             && segs[j].start - segs[j - 1].start <= STRUM_GAP
             && segs[j].start < end
+            && !pitches.contains(&segs[j].midi)
+            && !(exact_value(segs[j].end - segs[j].start, &table).is_some()
+                && exact_value(end - start, &table).is_some()
+                && segs[j].end - segs[j].start != end - start)
             && (segs[j].end - segs[j].start).max(end - start) * 2 <= (segs[j].end - segs[j].start).min(end - start) * 3
         {
             start = start.min(segs[j].start);
             end = end.max(segs[j].end);
+            pitches.push(segs[j].midi);
             j += 1;
         }
         if j > i + 1 {
@@ -794,6 +825,7 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
                 end: cut - m * mu,
                 midi: s.midi,
                 note_ix: s.note_ix,
+                src: s.src,
                 tie_stop: cur > s.start,
                 tie_start: cut < s.end,
             });
@@ -1075,6 +1107,7 @@ struct InputSeg {
     end: u32,
     midi: u8,
     note_ix: u32,
+    src: f32, // the input note's raw step
 }
 
 // -------------------------------------------------------------- tests

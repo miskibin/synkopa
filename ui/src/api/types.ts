@@ -1347,6 +1347,13 @@ export interface NotationEvent {
   midi?: number;
   /** Index into the notated notes (tie pieces share one); null on a rest. */
   noteIx?: number | null;
+  /** The stored step this note started at, before strum grouping or grid rounding moved
+   *  the drawn onset: selection matches against this, not against `onset`. Absent on a
+   *  rest and in the mock's notation. */
+  srcStep?: number;
+  /** The head absorbed a near-miss remainder: written under a tuplet's glyph, played at
+   *  its own length. Absent unless set. */
+  absorbed?: boolean;
 }
 /** One measure of a staff view layout (notation.rs `NotMeasure`). */
 export interface NotationMeasure { index: number; units: number }

@@ -78,23 +78,28 @@ export const scoreHead = (G: RollGeo, P: ScorePlane, e: NotationEvent) => {
  *  exact-hit epsilon (an Alt-placed note at step 0.21875 notates at 0.25 and would not be
  *  found by `noteAt`, which the click and the selection colouring share). */
 const QUANT_SLACK = 0.26;
-export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined, midi: number, onset: number, loop?: number): number {
+export function scoreNoteAt(notes: readonly Note[], ch: Id, chan: Channel | undefined, midi: number, onset: number, loop?: number, src?: number): number {
+  // A strum group draws every member on the chord's earliest onset, so a drawn head can
+  // sit steps away from its stored note — far beyond any slack. Events carry the step the
+  // note started at before normalization (`srcStep`); when present it, not the drawn
+  // onset, is what matches selection.
+  const at = src ?? onset;
   // a channel loop's repeats are played notes without their own pattern note: a head at
   // step 4 of a four-step loop is the stored note at step 0, so the fold maps clicks and
   // selection colour back to the source. The notation grid can round a repeat across the
   // loop's boundary (a repeat at 7.99 lands on 8), so the folded tries also reach a
   // quantization slack to each side of the fold.
-  const fold = (at: number, span: number) => ((at % span) + span) % span;
-  for (const at of loop && onset >= loop
-    ? [onset, fold(onset, loop), fold(onset - QUANT_SLACK, loop), fold(onset + QUANT_SLACK, loop)]
-    : [onset]) {
+  const fold = (t: number, span: number) => ((t % span) + span) % span;
+  for (const t of loop && at >= loop
+    ? [at, fold(at, loop), fold(at - QUANT_SLACK, loop), fold(at + QUANT_SLACK, loop)]
+    : [at]) {
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i];
       // Only notes which can produce a score event are eligible for selection.
       if (n.ch !== ch || n.muted || n.slide || (loop != null && loop > 0 && n.step >= loop - 1e-4)) continue;
       const start = keyOf(n, chan) === midi ? n.step : -1;
       if (start < 0) continue;
-      if (at >= start - QUANT_SLACK && at < start + Math.max(n.len, QUANT_SLACK)) return i;
+      if (t >= start - QUANT_SLACK && t < start + Math.max(n.len, QUANT_SLACK)) return i;
     }
   }
   return -1;
@@ -126,15 +131,15 @@ export function soundingEvents(score: NotationScore, step: number): NotationEven
 }
 
 /** The notehead nearest (x, y) within reach, for click-to-select. */
-export function scoreHit(G: RollGeo, P: ScorePlane, score: NotationScore, x: number, y: number): { onset: number; midi: number; noteIx: number | null } | null {
+export function scoreHit(G: RollGeo, P: ScorePlane, score: NotationScore, x: number, y: number): { onset: number; midi: number; noteIx: number | null; src?: number } | null {
   // The fixed clef/key header covers scrolled notes and is not a notehead hit area.
   if (x < G.kw) return null;
-  let best: { onset: number; midi: number; noteIx: number | null } | null = null, bestD = 18 * 18;
+  let best: { onset: number; midi: number; noteIx: number | null; src?: number } | null = null, bestD = 18 * 18;
   for (const e of score.events) {
     if (e.rest || e.step == null) continue;
     const h = scoreHead(G, P, e), dx = x - h.x, dy = y - h.y, d = dx * dx + dy * dy;
     if (h.x < G.kw) continue;
-    if (d < bestD) { bestD = d; best = { onset: e.onset, midi: e.midi ?? 60, noteIx: e.noteIx ?? null }; }
+    if (d < bestD) { bestD = d; best = { onset: e.onset, midi: e.midi ?? 60, noteIx: e.noteIx ?? null, src: e.srcStep }; }
   }
   return best;
 }
@@ -333,8 +338,8 @@ export interface ScoreOpts {
 
 /** The pattern note an event notates (see `scoreNoteAt`), over the source-note list projected
  *  once per draw: −1 when the note is gone (an edit raced the notation) — drawn unselected. */
-const patternIx = (src: ScoreOpts['notes'][number]['n'][], o: ScoreOpts, e: NotationEvent) =>
-  e.midi == null ? -1 : scoreNoteAt(src, o.ch.id, o.ch, e.midi, e.onset, o.loop);
+const patternIx = (srcNotes: ScoreOpts['notes'][number]['n'][], o: ScoreOpts, e: NotationEvent) =>
+  e.midi == null ? -1 : scoreNoteAt(srcNotes, o.ch.id, o.ch, e.midi, e.onset, o.loop, e.srcStep);
 
 /**
  * Draws the score over `W`×`H`. `G.kw` must be the keyboard column PLUS the header width

@@ -117,6 +117,18 @@ describe('scoreHit and soundingEvents', () => {
     const late = [{ ch: CH.id, p: 60, step: 3.99, len: 1, v: 0.9, trig: false }];
     expect(scoreNoteAt(late, CH.id, chan, 60, 8, 4)).toBe(0);
   });
+
+  it('a strum-grouped head matches selection through its source step, not its drawn onset', () => {
+    // E4 stored at 0.5 is clustered into a chord drawn at 0: the drawn onset misses the
+    // stored step by more than the slack, so only the event's srcStep can map it back.
+    // A click on the head selects the note, and the same lookup colours it.
+    const chan = { ...CH, root: 60 } as unknown as Channel;
+    const src: Note[] = [{ ch: CH.id, p: 64, step: 0.5, len: 7.25, v: 0.9, trig: false }];
+    expect(scoreNoteAt(src, CH.id, chan, 64, 0, undefined, 0.5)).toBe(0);
+    expect(scoreNoteAt(src, CH.id, chan, 64, 0)).toBe(-1); // without srcStep the old miss stands
+    // a loop repeat's srcStep is the played position: it folds to the source as before
+    expect(scoreNoteAt(src, CH.id, chan, 64, 4, 4, 4.5)).toBe(0);
+  });
 });
 
 describe('scoreHeadW', () => {

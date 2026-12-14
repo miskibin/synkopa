@@ -246,16 +246,19 @@ fn divisions_of(score: &Score) -> u64 {
     divisions * scale
 }
 
-/// An event's `<duration>` at `scale` divisions per unit: its units, except a tuplet member's,
-/// which is the exact share of its written value — so the tuplet sums to its span. The
-/// product runs in `u128`: even a bounded scale keeps a member's full share far above u64.
+/// An event's `<duration>` at `scale` divisions per unit: its units, except a tuplet
+/// member's, which is the exact share of its written value — so the tuplet sums to its
+/// span. A head that absorbed a near-miss remainder keeps its `units` instead: it is
+/// written under a tuplet's glyph but not played under its ratio, and its file duration
+/// is the truth. The product runs in `u128`: even a bounded scale keeps a member's full
+/// share far above u64.
 fn duration_of(ev: &crate::notation::NotEvent, scale: u64) -> u64 {
     match ev.tuplet {
-        Some((actual, normal)) => {
+        Some((actual, normal)) if !ev.absorbed => {
             let units = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u128;
             ((units * normal as u128 * scale as u128 / actual as u128) as u64).max(1)
         }
-        None => ((ev.units as u128 * scale as u128) as u64).max(1),
+        _ => ((ev.units as u128 * scale as u128) as u64).max(1),
     }
 }
 
@@ -1631,6 +1634,21 @@ mod tests {
     }
 
     #[test]
+    fn an_absorbed_near_miss_keeps_its_duration_in_the_file() {
+        // A 2.75-step drag spells as a triplet quarter that absorbed its 2-unit remainder:
+        // the glyph says triplet, but the file must carry the played 34 units, not the
+        // ratio's 32 — the absorbed head is written under a tuplet's glyph, not played
+        // under its ratio.
+        let at = |units: u32| (units as f64 / 12.0) as f32;
+        let notes = [n(60, at(0), at(34))];
+        let score = crate::notation::notate(&notes, 4.0, 3.0, Some(0), 1);
+        let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
+        let f = parse(xml.as_bytes()).expect("parse");
+        let got: Vec<(u8, u32, u32)> = strip_rests(join_ties(&f.parts[0].measures[0].notes));
+        assert_eq!(got, vec![(60, 0, 34)], "the absorbed head exports its true units: {got:?}");
+    }
+
+    #[test]
     fn a_scale_at_the_bound_keeps_every_duration_exact() {
         // The bound question from the review: a scale that still fits `divisions * scale`
         // could overflow a big span's duration. The limit now divides by the score's own
@@ -1656,6 +1674,8 @@ mod tests {
             len_steps: 1.0,
             midi: Some(60),
             note_ix: Some(0),
+            src_step: None,
+            absorbed: false,
         };
         let rest = crate::notation::NotEvent {
             measure: 0,
@@ -1677,6 +1697,8 @@ mod tests {
             len_steps: 16.0,
             midi: None,
             note_ix: None,
+            src_step: None,
+            absorbed: false,
         };
         let score = crate::notation::Score {
             divisions: 48,
@@ -1761,6 +1783,8 @@ mod tests {
             len_steps: 1.0,
             midi: Some(60),
             note_ix: Some(0),
+            src_step: None,
+            absorbed: false,
         };
         let member = |actual: u8| crate::notation::NotEvent {
             measure: 1,
@@ -1782,6 +1806,8 @@ mod tests {
             len_steps: 1.0,
             midi: Some(60),
             note_ix: Some(0),
+            src_step: None,
+            absorbed: false,
         };
         let mut events = Vec::new();
         for i in 0..16 {
