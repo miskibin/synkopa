@@ -148,6 +148,23 @@ fn the_layer_rings_on_after_the_synth_envelope() {
 }
 
 #[test]
+fn crystal_bells_has_a_struck_attack_and_a_separate_grain_tail() {
+    let solo = |balance: f64| {
+        let mut h = poly::hybrid::preset_state("Crystal Bells").unwrap();
+        h.synth.params.insert("hy_balance".into(), balance);
+        h.synth.params.insert("hy_space".into(), 0.0);
+        let e = Engine::new(project(held(), h), Arc::new(NoPlugins));
+        e.load_layer_banks().unwrap();
+        e.render(0.0, 2.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect::<Vec<_>>()
+    };
+    let attack = solo(-100.0);
+    let grains = solo(100.0);
+    assert!(db(rms(&attack[..100 * MS])) > -55.0);
+    assert!(db(rms(&grains[150 * MS..350 * MS])) > -60.0);
+    assert!(rms(&attack[500 * MS..700 * MS]) < 0.01 * rms(&attack[..100 * MS]));
+}
+
+#[test]
 fn balance_moves_between_the_synth_and_the_layer() {
     // osc 1 sine at 0 st (C4), the recording at 2 kHz
     let both = [("o1_wave", 0.0), ("o1_level", 80.0), ("smp_route", 1.0)];

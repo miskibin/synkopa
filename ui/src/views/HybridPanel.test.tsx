@@ -121,6 +121,10 @@ describe('Hybrid window', () => {
 
   it('the source picker plays an instrument, a texture, or a sample of the project', async () => {
     await open();
+    expect($('.hyb-toggle').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click($('.hyb-toggle'));
+    settle();
+    expect($('.hyb-toggle').getAttribute('aria-expanded')).toBe('true');
     fireEvent.click($('[data-inst="upright-piano"]'));
     await land();
     expect((await engineHyb()).hybrid.instrument).toBe('upright-piano');
@@ -146,6 +150,10 @@ describe('Hybrid window', () => {
     fireEvent.click($('[data-inst="grand-piano"]'));
     await land();
     expect((await engineHyb()).hybrid).toMatchObject({ instrument: 'grand-piano' });
+    fireEvent.keyDown($('[data-inst="grand-piano"]'), { key: 'Escape' });
+    settle();
+    expect($('.hyb-toggle').getAttribute('aria-expanded')).toBe('false');
+    expect($('.hyb-disp canvas')).toBeTruthy();
     expect((await engineHyb()).hybrid.sample).toBeUndefined();
   });
 

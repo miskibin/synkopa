@@ -529,7 +529,7 @@ export function FilterPlot(props: { ctx: Ctx }) {
   );
 }
 
-export function AdsrPlot(props: { ctx: Ctx; k: 'amp' | 'mod' }) {
+export function AdsrPlot(props: { ctx: Ctx; k: 'amp' | 'mod' | 'la' }) {
   const c = props.ctx;
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -851,7 +851,7 @@ function drawFilter(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx) {
   if (hpf > 20.5) { g.fillStyle = rgba(C_FLT, 0.6); g.beginPath(); g.arc(fx(hpf), ydb(0), 3, 0, Math.PI * 2); g.fill(); }
 }
 
-function drawAdsr(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx, k: 'amp' | 'mod') {
+function drawAdsr(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx, k: 'amp' | 'mod' | 'la') {
   grid(g, w, h, 8, 4);
   const a = c.v(k + '_a'), d = c.v(k + '_d'), s = c.v(k + '_s') / 100, r = c.v(k + '_r');
   const lw = (t: number) => Math.log10(1 + t);

@@ -30,8 +30,8 @@ type HyCh = Channel & { kind: 'hybrid' };
 type View = 'play' | 'edit';
 type SrcTab = 'inst' | 'tex' | 'own';
 
-/** Prism's section colours: the iridescent run from cyan to violet (styles.css `.face-prism`). */
-const C_SRC = 'var(--hy-cyan)', C_MAC = 'var(--hy-violet)', C_SCULPT = 'var(--hy-azure)', C_LAYER = 'var(--hy-cyan)', C_GRAIN = 'var(--hy-orchid)';
+/** Hybrid section accents (styles.css `.face-prism`). */
+const C_SRC = 'var(--hy-source)', C_MAC = 'var(--hy-macro)', C_SCULPT = 'var(--hy-source)', C_LAYER = 'var(--hy-source)', C_GRAIN = 'var(--hy-macro)';
 
 const [view, setView] = createSignal<View>('play');
 /** The shown view (tests, Locate). */
@@ -90,21 +90,20 @@ function Panel(props: { cat: SynthCatalog; hc: HybridCatalog; c: Channel; side?:
             <SynthBrowser cat={props.cat} current={pr.presetName()} load={pr.browseLoad} close={() => {}} embedded />
           </section>
           <div class="hyb-mid">
-            <SourcePicker ctx={ctx} hc={props.hc} />
-            <LayerDisplay ctx={ctx} />
+            <SourcePicker ctx={ctx} hc={props.hc} play />
             <section class="fsec hyb-sculpt" style={{ '--sec': C_SCULPT }}>
-              <header class="fsec-hd"><span class="fsec-t">{t('b.hx.sculpt')}</span><span class="fsec-s">{t('b.hx.sculptSub')}</span></header>
+              <header class="fsec-hd"><span class="fsec-t">{t('b.hx.sculpt')}</span></header>
               <div class="fknobs fknobs-4">
-                <K ctx={ctx} id="hy_tone" label={t('b.hx.tone')} color={C_SCULPT} size="md" hint={t('b.hx.toneTip')} ends={[t('b.hx.dark'), t('b.hx.bright')]} />
-                <K ctx={ctx} id="hy_space" label={t('b.hx.space')} color={C_SCULPT} size="md" hint={t('b.hx.spaceTip')} ends={[t('b.hx.dry'), t('b.hx.wide')]} />
-                <K ctx={ctx} id="hy_env" label={t('b.hx.env')} color={C_SCULPT} size="md" hint={t('b.hx.envTip')} ends={[t('b.hx.tight'), t('b.hx.slow')]} />
-                <K ctx={ctx} id="hy_balance" label={t('b.hx.balance')} color={C_SCULPT} size="md" hint={t('b.hx.balanceTip')} ends={['◂ ' + t('b.hx.balSynth'), t('b.hx.balSample') + ' ▸']} />
+                <K ctx={ctx} id="hy_tone" label={t('b.hx.tone')} color={C_SCULPT} size="lg" hint={t('b.hx.toneTip')} />
+                <K ctx={ctx} id="hy_space" label={t('b.hx.space')} color={C_SCULPT} size="lg" hint={t('b.hx.spaceTip')} />
+                <K ctx={ctx} id="hy_env" label={t('b.hx.env')} color={C_SCULPT} size="lg" hint={t('b.hx.envTip')} />
+                <K ctx={ctx} id="hy_balance" label={t('b.hx.balance')} color={C_SCULPT} size="lg" hint={t('b.hx.balanceTip')} />
               </div>
             </section>
           </div>
           <div class="hyb-perf">
-            <Macros ctx={ctx} ch={ch} />
             <XyPad ctx={ctx} ch={ch} />
+            <Macros ctx={ctx} ch={ch} />
           </div>
         </div>
       </Show>
@@ -131,7 +130,7 @@ function macroTargets(c: Ctx, n: number): string[] {
 function Macros(props: { ctx: Ctx; ch: () => HyCh }) {
   return (
     <section class="fsec hyb-macros" style={{ '--sec': C_MAC }}>
-      <header class="fsec-hd"><span class="fsec-t">{t('b.hx.macros')}</span><span class="fsec-s">{t('b.hx.macroRename')}</span></header>
+      <header class="fsec-hd"><span class="fsec-t">{t('b.hx.macros')}</span></header>
       <div class="fknobs fknobs-4">
         <For each={[1, 2, 3, 4]}>{n => <MacroKnob ctx={props.ctx} ch={props.ch} n={n} />}</For>
       </div>
@@ -158,7 +157,6 @@ function MacroKnob(props: { ctx: Ctx; ch: () => HyCh; n: number }) {
       onDblClick={e => { if ((e.target as HTMLElement).closest('.lab')) start(); }}>
       <K ctx={props.ctx} id={`macro${props.n}`} label={name()} color={C_MAC} size="lg"
         hint={(targets().length ? t('b.hx.macroTo', { list: targets().join(', ') }) : t('b.hx.macroFree')) + '\n' + t('b.hx.macroRename')} />
-      <span class="hyb-mto">{targets().length ? <><For each={targets().slice(0, 2)}>{x => <span>→ {x}</span>}</For><Show when={targets().length > 2}><span>+{targets().length - 2}</span></Show></> : t('b.hx.macroNone')}</span>
       <Show when={editing()}>
         <input ref={el => { input = el; }} class="hyb-mname" maxlength={HYBRID_MACRO_MAX} value={name()} aria-label={t('b.hx.macroRenameUndo')} spellcheck={false}
           onKeyDown={e => {
@@ -209,7 +207,7 @@ function XyPad(props: { ctx: Ctx; ch: () => HyCh }) {
   };
   return (
     <section class="fsec hyb-xysec" style={{ '--sec': C_MAC }}>
-      <header class="fsec-hd"><span class="fsec-t">XY</span><span class="fsec-s ell">X {n1()} · Y {n2()}</span></header>
+      <header class="fsec-hd"><span class="fsec-t">XY</span></header>
       <div class="hyb-xy flcd" role="group" aria-label={t('b.hx.xyLabel', { x: n1(), y: n2() })} title={t('b.hx.xyTip', { x: n1(), y: n2() })}
         onPointerDown={down} onContextMenu={e => e.preventDefault()}>
         <div class="hyb-xy-in">
@@ -235,7 +233,9 @@ function XyPad(props: { ctx: Ctx; ch: () => HyCh }) {
  * recording (a file picked here or dropped from the Browser onto the window, or audio already in
  * the project).
  */
-function SourcePicker(props: { ctx: Ctx; hc: HybridCatalog }) {
+function SourcePicker(props: { ctx: Ctx; hc: HybridCatalog; play?: boolean }) {
+  const [expanded, setExpanded] = createSignal(!props.play);
+  let trigger: HTMLButtonElement | undefined;
   const ch = () => props.ctx.ch() as HyCh;
   const h = () => ch().hybrid;
   const kind = (): SrcTab => (h().sample != null ? 'own' : h().instrument.startsWith(HYBRID_TEX) ? 'tex' : 'inst');
@@ -279,13 +279,29 @@ function SourcePicker(props: { ctx: Ctx; hc: HybridCatalog }) {
   const tabs: [SrcTab, string][] = [['inst', 'b.hx.src.inst'], ['tex', 'b.hx.src.tex'], ['own', 'b.hx.src.own']];
   // the playing source in view when its tab shows (a list longer than the box)
   let body: HTMLDivElement | undefined;
-  effect(() => { tab(); h().instrument; h().sample; all(); queueMicrotask(() => { const on = body?.querySelector<HTMLElement>('.hyb-chip.on'); if (on && body) body.scrollTop = Math.max(0, on.offsetTop - 30); }); });
+  effect(() => { expanded(); tab(); h().instrument; h().sample; all(); queueMicrotask(() => { const on = body?.querySelector<HTMLElement>('.hyb-chip.on'); if (on && body) body.scrollTop = Math.max(0, on.offsetTop - 30); }); });
   const ownMissing = () => (h().sample != null ? S.missing[String(h().sample)] : undefined);
   return (
-    <section class="fsec hyb-src" style={{ '--sec': C_SRC }}>
+    <section class="fsec hyb-src" style={{ '--sec': C_SRC }}
+      onKeyDown={e => {
+        if (props.play && expanded() && e.key === 'Escape') {
+          e.stopPropagation();
+          setExpanded(false);
+          trigger?.focus();
+        }
+      }}>
       <header class="fsec-hd">
         <span class="fsec-t">{t('b.hx.src')}</span>
-        <span class="hyb-src-now ell" title={nowKind() + ': ' + now()}><i>{nowKind()}</i> {now()}</span>
+        <Show when={props.play} fallback={<span class="hyb-src-now ell" title={now()}>{now()}</span>}>
+          <button ref={el => { trigger = el; }} class="hyb-toggle" aria-expanded={expanded() ? 'true' : 'false'}
+            title={nowKind() + ': ' + now()} onClick={() => setExpanded(!expanded())}>
+            <span class="hyb-src-now ell">{now()}</span>
+            <span aria-hidden="true">{expanded() ? '▴' : '▾'}</span>
+          </button>
+          <Choice ctx={props.ctx} id="smp_play" title={t('b.hx.playTip')} labels={[t('b.hx.play.sample'), t('b.hx.play.grain')]} />
+        </Show>
+      </header>
+      <Show when={expanded()} fallback={<LayerDisplay ctx={props.ctx} />}>
         <div class="hyb-tabs" role="tablist" aria-label={t('b.hx.src')}>
           <For each={tabs}>{([id, k]) => (
             <button role="tab" aria-selected={tab() === id ? 'true' : 'false'} class={{ on: tab() === id, cur: kind() === id }} data-src-tab={id} onClick={() => setTab(id)}>
@@ -293,61 +309,61 @@ function SourcePicker(props: { ctx: Ctx; hc: HybridCatalog }) {
             </button>
           )}</For>
         </div>
-      </header>
-      <div class="hyb-src-body" ref={el => { body = el; }}>
-        <Show when={tab() === 'inst'}>
-          <div class="hyb-chips" role="listbox" aria-label={t('b.hx.src.inst')}>
-            <For each={all().length ? all() : []} fallback={<span class="hyb-hint">{err() ?? t('b.hy.loading')}</span>}>{i => (
-              <button role="option" aria-selected={kind() === 'inst' && h().instrument === i.id ? 'true' : 'false'} class={['hyb-chip', { on: kind() === 'inst' && h().instrument === i.id }]}
-                data-inst={i.id} title={i.installed ? i.description : t('b.hx.inst.notHere', { mb: Math.max(1, Math.round(i.bytes / 1e6)) })}
-                onClick={() => hybridInstrument(ch(), i.id)}>
-                <span class="ell">{i.name}</span><Show when={!i.installed}><span class="dl" aria-hidden="true">↓</span></Show>
-              </button>
-            )}</For>
-          </div>
-        </Show>
-        <Show when={tab() === 'tex'}>
-          <div class="hyb-texgroups">
-            <For each={props.hc.textureGroups}>{g => (
-              <div class="hyb-texg">
-                <span class="hyb-texg-t">{tName(g)}</span>
-                <div class="hyb-chips">
-                  <For each={props.hc.textures.filter(x => x.group === g)}>{x => {
-                    const id = HYBRID_TEX + x.id;
-                    const on = () => kind() === 'tex' && h().instrument === id;
-                    return (
-                      <button class={['hyb-chip', { on: on(), shot: !x.held }]} data-tex={x.id} aria-pressed={on() ? 'true' : 'false'} title={texTip(x)}
-                        onClick={() => hybridInstrument(ch(), id)}>
-                        <span class="ell">{x.name}</span><Show when={!x.held}><span class="dl" aria-hidden="true">•</span></Show>
-                      </button>
-                    );
-                  }}</For>
-                </div>
-              </div>
-            )}</For>
-          </div>
-        </Show>
-        <Show when={tab() === 'own'}>
-          <div class="hyb-own">
-            <div class="hyb-own-act">
-              <button class="smallbtn" data-choose-file onClick={() => void hybridSampleFile(ch())}>{t('b.hx.src.choose')}</button>
-              <span class="hyb-hint">{t('b.hx.src.drop')}</span>
+        <div class="hyb-src-body" ref={el => { body = el; }}>
+          <Show when={tab() === 'inst'}>
+            <div class="hyb-chips" role="listbox" aria-label={t('b.hx.src.inst')}>
+              <For each={all().length ? all() : []} fallback={<span class="hyb-hint">{err() ?? t('b.hy.loading')}</span>}>{i => (
+                <button role="option" aria-selected={kind() === 'inst' && h().instrument === i.id ? 'true' : 'false'} class={['hyb-chip', { on: kind() === 'inst' && h().instrument === i.id }]}
+                  data-inst={i.id} title={i.installed ? i.description : t('b.hx.inst.notHere', { mb: Math.max(1, Math.round(i.bytes / 1e6)) })}
+                  onClick={() => hybridInstrument(ch(), i.id)}>
+                  <span class="ell">{i.name}</span><Show when={!i.installed}><span class="dl" aria-hidden="true">↓</span></Show>
+                </button>
+              )}</For>
             </div>
-            <Show when={ownMissing()}>{m => <span class="hyb-warn">{t('b.hx.src.ownMissing', { why: m() })}</span>}</Show>
-            <Show when={S.project.sources.length} fallback={<span class="hyb-hint">{t('b.hx.src.noAudio')}</span>}>
-              <span class="hyb-texg-t">{t('b.hx.src.project')}</span>
-              <div class="hyb-chips">
-                <For each={S.project.sources}>{s => (
-                  <button class={['hyb-chip', { on: h().sample === s.id }]} data-source={s.id} aria-pressed={h().sample === s.id ? 'true' : 'false'} title={s.path}
-                    onClick={() => hybridSampleSource(ch(), s.id)}>
-                    <span class="ell">{s.name}</span>
-                  </button>
-                )}</For>
+          </Show>
+          <Show when={tab() === 'tex'}>
+            <div class="hyb-texgroups">
+              <For each={props.hc.textureGroups}>{g => (
+                <div class="hyb-texg">
+                  <span class="hyb-texg-t">{tName(g)}</span>
+                  <div class="hyb-chips">
+                    <For each={props.hc.textures.filter(x => x.group === g)}>{x => {
+                      const id = HYBRID_TEX + x.id;
+                      const on = () => kind() === 'tex' && h().instrument === id;
+                      return (
+                        <button class={['hyb-chip', { on: on(), shot: !x.held }]} data-tex={x.id} aria-pressed={on() ? 'true' : 'false'} title={texTip(x)}
+                          onClick={() => hybridInstrument(ch(), id)}>
+                          <span class="ell">{x.name}</span><Show when={!x.held}><span class="dl" aria-hidden="true">•</span></Show>
+                        </button>
+                      );
+                    }}</For>
+                  </div>
+                </div>
+              )}</For>
+            </div>
+          </Show>
+          <Show when={tab() === 'own'}>
+            <div class="hyb-own">
+              <div class="hyb-own-act">
+                <button class="smallbtn" data-choose-file onClick={() => void hybridSampleFile(ch())}>{t('b.hx.src.choose')}</button>
+                <span class="hyb-hint">{t('b.hx.src.drop')}</span>
               </div>
-            </Show>
-          </div>
-        </Show>
-      </div>
+              <Show when={ownMissing()}>{m => <span class="hyb-warn">{t('b.hx.src.ownMissing', { why: m() })}</span>}</Show>
+              <Show when={S.project.sources.length} fallback={<span class="hyb-hint">{t('b.hx.src.noAudio')}</span>}>
+                <span class="hyb-texg-t">{t('b.hx.src.project')}</span>
+                <div class="hyb-chips">
+                  <For each={S.project.sources}>{s => (
+                    <button class={['hyb-chip', { on: h().sample === s.id }]} data-source={s.id} aria-pressed={h().sample === s.id ? 'true' : 'false'} title={s.path}
+                      onClick={() => hybridSampleSource(ch(), s.id)}>
+                      <span class="ell">{s.name}</span>
+                    </button>
+                  )}</For>
+                </div>
+              </Show>
+            </div>
+          </Show>
+        </div>
+      </Show>
       {/* the instrument's state on this computer: one click from its download */}
       <Show when={kind() === 'inst' && curInst()}>{i => (
         <div class="hyb-src-state">
@@ -410,7 +426,7 @@ function LayerDisplay(props: { ctx: Ctx }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, hh);
     const css = getComputedStyle(cv), col = (k: string, f: string) => css.getPropertyValue(k).trim() || f;
-    const C = { bg: col('--face-lcd', '#070a1c'), ink: col('--face-lcd-ink', '#7fdcff'), hi: col('--face-lcd-hi', '#ece8ff'), dim: col('--face-lcd-dim', '#8f96c8'), grid: col('--face-lcd-grid', '#1d2350'), alt: col('--hy-violet', '#b28cff') };
+    const C = { bg: col('--face-lcd', '#070a1c'), ink: col('--face-lcd-ink', '#7fdcff'), hi: col('--face-lcd-hi', '#ece8ff'), dim: col('--face-lcd-dim', '#8f96c8'), grid: col('--face-lcd-grid', '#1d2350'), alt: col('--hy-macro', '#b28cff') };
     g.fillStyle = C.bg; g.fillRect(0, 0, w, hh);
     g.font = '10px ' + (css.getPropertyValue('--mono').trim() || 'monospace');
     if (grain()) drawGrains(g, w, hh, c, C); else drawSample(g, w, hh, c, C);
@@ -438,9 +454,14 @@ function LayerDisplay(props: { ctx: Ctx }) {
   };
   const tip = () => t(grain() ? 'b.hx.disp.grainTip' : 'b.hx.disp.sampleTip');
   return (
-    <div class="flcd hyb-disp" title={tip()}>
-      <canvas ref={cv} role="img" aria-label={t('b.hx.disp.label')} onPointerDown={down} />
-    </div>
+    <>
+      <div class="flcd hyb-disp" title={tip()}>
+        <canvas ref={cv} role="img" aria-label={t('b.hx.disp.label')} onPointerDown={down} />
+      </div>
+      <Show when={!grain()}>
+        <AdsrPlot ctx={c} k={Math.round(c.v('smp_route')) === 1 ? 'la' : 'amp'} />
+      </Show>
+    </>
   );
 }
 
@@ -471,9 +492,10 @@ function drawGrains(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx, C
     g.fillStyle = C.ink; g.beginPath(); g.moveTo(px + dir * (len + 6), ay); g.lineTo(px + dir * len, ay - 4); g.lineTo(px + dir * len, ay + 4); g.closePath(); g.fill();
   }
   g.fillStyle = C.hi; const rt = `${right} · ${frozen ? t('b.hx.disp.frozen') : t('b.hx.disp.scan', { pct: Math.round(scan) })} · ${t('b.hx.disp.spray', { ms: Math.round(spray) })}`;
-  g.fillText(rt, Math.max(x0 + 70, x1 - g.measureText(rt).width), 12);
+  const room = Math.max(1, W - g.measureText(t('b.hx.disp.recording')).width - 10);
+  g.fillText(rt, x1 - Math.min(room, g.measureText(rt).width), 12, room);
   // lane 2: half a second of grains (time →), each window's height and shape, raised by its pitch
-  const top = ly + lh + 18, bot = h - 16, mid = (top + bot) / 2, half = (bot - top) / 2;
+  const top = ly + lh + 18, bot = h - 16, mid = pitch > 0 ? (top + bot) / 2 : bot - 5, half = mid - top;
   const span = 500, tx = (ms: number) => x0 + (ms / span) * W;
   g.fillStyle = C.dim; g.fillText(t('b.hx.disp.stream'), x0, top - 5);
   g.strokeStyle = C.grid; g.lineWidth = 1; g.beginPath();
@@ -485,20 +507,21 @@ function drawGrains(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx, C
   g.save(); g.beginPath(); g.rect(x0, top - 2, W, bot - top + 4); g.clip();
   while (at < span && n < 400) {
     const st = snapScatter(pitch * rnd(), steps), back = rnd() * 0.5 + 0.5 < rev;
-    const yOff = pitch > 0 ? -(st / 24) * half * 0.45 : 0, amp = half * 0.55;
+    const yOff = pitch > 0 ? -(st / 24) * half * 0.45 : 0, amp = half * (pitch > 0 ? 0.55 : 0.9);
     g.beginPath();
     for (let i = 0; i <= 24; i++) {
       const ph = i / 24, x = tx(at + ph * size), y = mid + yOff - grainWindow(ph, shape) * amp;
       i ? g.lineTo(x, y) : g.moveTo(x, y);
     }
-    g.strokeStyle = back ? C.alt : C.ink; g.globalAlpha = 0.85; g.lineWidth = 1.4; g.stroke(); g.globalAlpha = 1;
+    const color = back ? C.alt : C.ink;
+    g.fillStyle = color; g.globalAlpha = 0.14; g.fill();
+    g.strokeStyle = color; g.globalAlpha = 0.9; g.lineWidth = 1.4; g.stroke(); g.globalAlpha = 1;
     at += (1000 / dens) * (1 + jit * 0.9 * rnd()); n++;
   }
   g.restore();
   const overlap = (size * dens) / 1000;
   const meta = t('b.hx.disp.grains', { size: Math.round(size), n: dens >= 10 ? Math.round(dens) : dens.toFixed(1), o: overlap.toFixed(1) }) + (rev > 0 ? ' · ' + t('b.hx.disp.reverse', { pct: Math.round(rev * 100) }) : '');
-  g.fillStyle = C.hi; g.fillText(meta, x0, h - 4);
-  g.fillStyle = C.dim; const sp = '0.5 s'; g.fillText(sp, x1 - g.measureText(sp).width, h - 4);
+  g.fillStyle = C.hi; g.fillText(meta, x0, h - 4, W);
 }
 
 function drawSample(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx, C: Pal) {
@@ -537,7 +560,7 @@ function drawSample(g: CanvasRenderingContext2D, w: number, h: number, c: Ctx, C
   const key = (color: string, mark: string, text: string) => { g.fillStyle = color; g.fillText(mark, x, h - 6); x += g.measureText(mark).width + 4; g.fillStyle = C.hi; g.fillText(text, x, h - 6); x += g.measureText(text).width + 12; };
   key(C.ink, '━', t('b.hx.disp.layer'));
   key(C.alt, '┅', t('b.hx.disp.osc'));
-  g.fillStyle = C.ink; g.fillText(route, Math.max(x, x1 - g.measureText(route).width), h - 6);
+  g.fillStyle = C.ink; g.fillText(route, Math.max(x, x1 - g.measureText(route).width), h - 6, Math.max(1, x1 - x));
 }
 
 // ------------------------------------------------------------------ the Edit view
@@ -566,7 +589,7 @@ function EditView(props: { ctx: Ctx; hc: HybridCatalog }) {
         <ModChip src={2} label="LFO 1" color={C_LFO} />
         <ModChip src={3} label="LFO 2" color={C_LFO} />
         <ModChip src={4} label="VEL" color={C_FLT} />
-        <For each={[1, 2, 3, 4]}>{n => <span title={macroLabel(ch(), n)}><ModChip src={8 + n} label={'M' + n + ' ' + macroLabel(ch(), n)} color="#b28cff" /></span>}</For>
+        <For each={[1, 2, 3, 4]}>{n => <span title={macroLabel(ch(), n)}><ModChip src={8 + n} label={'M' + n + ' ' + macroLabel(ch(), n)} color={C_MAC} /></span>}</For>
       </div>
       <div class="hyb-sides">
         <div class="hyb-side">
@@ -643,6 +666,7 @@ function EditView(props: { ctx: Ctx; hc: HybridCatalog }) {
             </Gate>
             <Gate off={!own()} why={t('b.hx.needOwn')}>
               <Card title={t('b.hx.lenv')} color={C_LAYER} head={<Show when={!own()}><span class="hyb-need">{t('b.hx.needOwn')}</span></Show>}>
+                <AdsrPlot ctx={c} k="la" />
                 <div class="syn-kgrid syn-k4">
                   <K ctx={c} id="la_a" label={t('b.sp.attack')} color={C_LAYER} />
                   <K ctx={c} id="la_d" label={t('b.sp.decay')} color={C_LAYER} />
