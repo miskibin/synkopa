@@ -32,6 +32,7 @@ export function SmallScreen(props: { onOpen: (anyway: boolean) => void }) {
       <svg viewBox="298 268 658 796" aria-hidden="true"><g fill="#FDB400"><rect x="502" y="268" width="454" height="96"/><rect x="298" y="408" width="578" height="96"/><rect x="378" y="828" width="578" height="96"/><rect x="298" y="968" width="436" height="96"/></g><g fill="#D0D0D0"><rect x="298" y="548" width="329" height="96"/><rect x="598" y="688" width="358" height="96"/></g></svg>
       <h1>{t('d.web.small.title')}</h1>
       <p>{t('d.web.small.body', { w: MIN_W })}</p>
+      <p>{t('d.web.title')} · {t('d.web.sponsored')} <a href="https://www.simafri.com/en/managed-vps/" target="_blank" rel="noopener">Simafri</a></p>
       <div class="smallscreenbtns">
         <button class="smallbtn primary" onClick={() => void send()}>{t('d.web.small.send')}</button>
         <a class="smallbtn" href={SITE}>{t('d.web.small.site')}</a>
