@@ -268,8 +268,7 @@ export function Playlist() {
    * repaints a few clips per frame instead of the whole view with every waveform in it.
    */
   let damage: Rect[] = [];
-  // Paint a single zoom step sharply. During a burst, scale the opaque grid and
-  // its overlay together until the gesture settles or the tile stops covering the view.
+  // Scale grid and overlay together until zoom settles or the tile no longer covers the view.
   let zoomed = false, stretched = false, tileBw = 0, zoomAt = 0;
   /**
    * A zoom waiting for the next frame: zoom and scroll are applied together right before that
@@ -498,9 +497,8 @@ export function Playlist() {
     follow(beat);
     const sx = scrollEl.scrollLeft, sy = scrollEl.scrollTop, W = cw(), H = ch();
     if (zoomed) {
-      const burst = zoomAt > 0 && now - zoomAt <= ZOOM_SETTLE_MS;
       zoomed = false; zoomAt = now;
-      if (tile && tileBw && !dirtyGrid && burst) stretched = true; else dirtyGrid = true;
+      if (tile && tileBw && !dirtyGrid) stretched = true; else dirtyGrid = true;
     }
     if (stretched && tile) {
       const k = U.bw / tileBw, x0 = tile.x * k, x1 = (tile.x + tile.w) * k;
@@ -525,7 +523,7 @@ export function Playlist() {
     if (full || moved || rects!.length) {
       const rec = recActive ? recState : null, v = frameView();
       if (full) fitCanvas(gridCv, t.w, t.h);
-      const g = gridCv.getContext('2d', { alpha: false })!;
+      const g = gridCv.getContext('2d')!;
       if (full) { paintGrid(g, v, t, { x: 0, y: 0, w: t.w, h: t.h }, dpr, rec); tileBw = U.bw; }
       else {
         if (moved) {
