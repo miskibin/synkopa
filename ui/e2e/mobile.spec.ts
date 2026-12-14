@@ -103,8 +103,8 @@ test('Phone view: PAT shows the Channel rack, SONG the Playlist, MIX the Mixer; 
   expect(m.x + m.width).toBeLessThanOrEqual(844);
   expect(m.y + m.height).toBeLessThanOrEqual(390);
   await expect(song).toHaveClass(/\bon\b/);
-  // faders and mutes only: no effects chain, routing or knobs
-  await expect(shell.locator('.fxchain')).toBeHidden();
+  // faders, mutes and the effects: no presets, routing or knobs
+  await expect(shell.locator('.fxchain .chainbtn')).toBeHidden();
   await expect(shell.locator('.routelane')).toBeHidden();
   await expect(shell.locator('.strip .kn').first()).toBeHidden();
 
@@ -163,7 +163,7 @@ test('Phone view: held upright it asks to turn the phone', async ({ page }) => {
   await expect(page.locator('.mobturn')).toBeHidden();
 });
 
-test('Phone view: swiping the channel list scrolls rows that do not fit; tapping a name plays it instead of opening a window', async ({ page }) => {
+test('Phone view: swiping the channel list scrolls rows that do not fit; tapping a name opens its window over the whole screen', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 250 }); // five rows do not fit under the bar
   await page.goto('/?mobile');
   const rack = page.getByTestId('mobile-shell').locator('.rackwin');
@@ -181,10 +181,35 @@ test('Phone view: swiping the channel list scrolls rows that do not fit; tapping
     window.dispatchEvent(ev('pointerup', -40));
   });
   await expect.poll(offset).toBeLessThan(0);
-  // no channel window, no Piano roll: the phone view has neither
+  // FL: a tap on the name opens the channel's window, here over the whole screen; no Piano roll
   await name.tap();
   await expect(name).toHaveClass(/sel/);
-  await expect(page.locator('.chanwin, .rollwin')).toHaveCount(0);
+  const w = page.locator('.mobwins .win.chanwin');
+  await expect(w).toBeVisible();
+  const r = (await w.boundingBox())!;
+  expect(r.x).toBe(0); expect(r.y).toBe(0); expect(r.width).toBe(844); expect(r.height).toBe(250);
+  await expect(page.locator('.rollwin')).toHaveCount(0);
+  // what does not fit the phone's height scrolls inside the window
+  expect(await w.evaluate(el => { const b = el.querySelector(':scope > :not(.winhd)') as HTMLElement; return getComputedStyle(b).overflowY; })).toBe('auto');
+  await w.locator('.closebtn').first().tap();
+  await expect(page.locator('.mobwins .win')).toHaveCount(0);
+});
+
+test('Phone view: an effect in the Mixer opens over the whole screen, one window at a time', async ({ page }) => {
+  await page.goto('/?mobile');
+  const shell = page.getByTestId('mobile-shell');
+  await shell.getByRole('tab', { name: 'Mixer' }).tap();
+  // the demo's Vocal strip has an effect on it
+  await shell.locator('.strip .nm', { hasText: 'Vocal' }).first().tap();
+  const slot = shell.locator('.fxchain .slot:not(.addslot)').first();
+  await expect(slot).toBeVisible();
+  await slot.locator('.fxart').tap();
+  const fx = page.locator('.mobwins .win.fxwin');
+  await expect(fx).toBeVisible();
+  const r = (await fx.boundingBox())!;
+  expect(r.x).toBe(0); expect(r.width).toBe(844);
+  await page.evaluate(() => (document.querySelector('.mobwins .fxwin .closebtn') as HTMLElement).click());
+  await expect(page.locator('.mobwins .win')).toHaveCount(0);
 });
 
 test.describe('on a phone', () => {

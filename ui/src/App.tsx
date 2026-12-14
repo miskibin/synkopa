@@ -53,7 +53,7 @@ import { GuidePicker, GuideShell } from './views/Guide';
 import { WebDemoNotice } from './views/WebDemoNotice';
 import { G, guiding } from './state/guide';
 import { isMobile } from './state/mobile';
-import { MobileShell } from './views/MobileShell';
+import { MobileShell, MobileWindows } from './views/MobileShell';
 import { StemsDialog } from './views/StemsDialog';
 import { PluginStore } from './views/PluginStore';
 import { CleanupDialog } from './views/CleanupDialog';
@@ -462,7 +462,7 @@ export function App() {
       <Show when={G.open && !isMobile()}>
         <Show when={G.stage} fallback={<GuidePicker />}><GuideShell /></Show>
       </Show>
-      <Show when={isMobile()}><MobileShell /></Show>
+      <Show when={isMobile()}><MobileShell /><MobileWindows /></Show>
       <Show when={!guiding() && !isMobile()}>
       <Toolbar />
       <div class="stage">

@@ -3950,5 +3950,14 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .mobshell .rackwin .winhd :is(.tile, .wintitle, .groupchip, .iconbtn, div:has(> .numf)),
 .mobshell .crow :is(.cstrip, .miniknob, .cins), .mobshell .racksel, .mobshell .pstatus,
 .mobshell .lane :is(.cins, .lvol, .lresize),
-.mobshell .mixhd, .mobshell .fxchain, .mobshell .routelane, .mobshell .addIns, .mobshell .strip :is(.kn, .fxn, .route, .rtport) { display: none; }
+.mobshell .mixhd, .mobshell .routelane, .mobshell .fxchain :is(.chainbtn, .grip, .slotmix, .eqpanel), .mobshell .addIns, .mobshell .strip :is(.kn, .fxn, .route, .rtport) { display: none; }
 .mobshell .crow .cname { flex: 1; }
+/* a plugin (channel window, sample editor, effect) on a phone: its desktop window over the whole
+   screen, one at a time (MobileWindows); what does not fit the height scrolls */
+.mobwins .win { position: fixed !important; inset: 0 !important; width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
+  z-index: 40 !important; border-radius: 0; display: flex; flex-direction: column; overflow: hidden; touch-action: pan-x pan-y;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
+.mobwins .win > :not(.winhd) { flex: 1; min-height: 0; overflow: auto; }
+.mobwins .winhd { flex: none; cursor: default; }
+.mobwins .closebtn { min-width: 44px; height: 36px; font-size: 22px; }
+.mobwins :is(.dockbtn, .detachbtn) { display: none; }

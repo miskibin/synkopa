@@ -3,9 +3,10 @@
 // plays is also the view, so there is no separate switch to find (FL ties them the same way when
 // a click in the Playlist turns SONG on). MIX shows the Mixer over either and leaves the mode as
 // it is; PAT or SONG goes back. They are the desktop panels, docked into the whole screen; the
-// Piano roll, Browser, menus and windows stay out.
-import { Show } from 'solid-js';
-import { createSignal, effect } from '../lib/reactive';
+// Piano roll, Browser and menus stay out. A channel's instrument (tap its name) and an effect (tap
+// it in the Mixer) open as their desktop windows, one at a time, over the whole screen.
+import { For, Show } from 'solid-js';
+import { createSignal, effect, watch } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import * as A from '../state/actions';
 import { commit } from '../state/edit';
@@ -13,7 +14,11 @@ import { curPat, newPattern, openRack, patMode } from '../state/pattern';
 import { S } from '../state/store';
 import { setU, U } from '../state/ui';
 import { clamp } from '../lib/format';
-import { PanelBoundary } from '../ui/PanelBoundary';
+import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
+import { setWin, win } from '../state/winOrder';
+import { ChannelWindow } from './ChannelWindow';
+import { FxWindow } from './FxWindow';
+import { SampleEditor } from './SampleEditor';
 import { ChannelRack } from './ChannelRack';
 import { MixDockPane } from './Mixer';
 import { Playlist } from './Playlist';
@@ -59,6 +64,32 @@ export function MobileShell() {
         </Show>
       </div>
       <div class="mobturn" role="status">{t('d.web.mobile.rotate')}</div>
+    </div>
+  );
+}
+
+/** The plugin windows of the phone view (App.tsx renders them only on a computer): the channel
+ *  window, the sample editor and the effect windows, the last one opened alone over the screen. */
+export function MobileWindows() {
+  // opening one closes the others: there is room for one, and a stack hidden under it is a trap
+  watch(() => win()?.id, id => { if (id != null) { if (U.plugs.length) setU('plugs', []); if (U.editor) A.closeEditor(); } });
+  watch(() => U.editor?.z, z => { if (z != null) { if (U.plugs.length) setU('plugs', []); } });
+  watch(() => U.plugs.length, (n, prev) => {
+    if (!n || n <= (prev ?? 0)) return;
+    if (n > 1) setU('plugs', [U.plugs[n - 1]]);
+    if (win()) setWin(null);
+    if (U.editor) A.closeEditor();
+  });
+  return (
+    <div class="mobwins">
+      <SampleEditor />
+      <ChannelWindow />
+      <For each={U.plugs}>{pw => (
+        <WindowBoundary name={t('d.ui.pn.fx')} class="fxwin" geom={() => pw} z={1} front={() => A.plugFront(pw.fxId)} close={() => A.closePlug(pw.fxId)}
+          closeTip={t('c.fx.close')} move={() => {}}>
+          <FxWindow pw={pw} z={1} />
+        </WindowBoundary>
+      )}</For>
     </div>
   );
 }

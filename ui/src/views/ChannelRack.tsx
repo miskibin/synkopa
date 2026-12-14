@@ -827,7 +827,8 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
   const volT = () => ({ kind: 'chanVol' as const, id: c().id }), panT = () => ({ kind: 'chanPan' as const, id: c().id });
   const panOp = (v: number) => chanOp(live(), { pan: Math.round(clamp(v * 2 - 1, -1, 1) * 100) / 100 });
   // the phone view has no channel window: a tap picks the channel and plays its sound
-  const nameTap = () => { if (!isMobile() || panMoved) return; selectChannel(c().id); audition(c().id, undefined, 0.8, true); };
+  // phone view: a tap opens the channel's window over the whole screen (FL: a click on the name opens it)
+  const nameTap = () => { if (!isMobile() || panMoved) return; selectChannel(c().id); toggleChannelWindow(c().id); };
   const nameDown = (e: PointerEvent) => {
     if (e.button === 2) { e.stopPropagation(); props.onMenu(c(), e); return; }
     if (e.button !== 0 || isMobile()) return; // the phone view acts on the tap (nameTap): a swipe on a name scrolls the list
