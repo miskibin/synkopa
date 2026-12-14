@@ -119,6 +119,38 @@
     "kind": "fx",
     "param": "mix"
    }
+  },
+  {
+   "color": "#dba35e",
+   "id": 1461,
+   "name": "Tape intro",
+   "points": [
+    {
+     "t": 0,
+     "v": 0.9
+    },
+    {
+     "t": 1.95,
+     "v": 0.86
+    },
+    {
+     "t": 3.1,
+     "v": 0.56
+    },
+    {
+     "t": 3.87,
+     "v": 0
+    },
+    {
+     "t": 4,
+     "v": 0
+    }
+   ],
+   "target": {
+    "fxId": 1460,
+    "kind": "fx",
+    "param": "amount"
+   }
   }
  ],
  "bpm": 91.0,
@@ -3196,6 +3228,22 @@
    "rev": false,
    "start": 48,
    "track": 6
+  },
+  {
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "gain": 0.0,
+   "id": 1462,
+   "kind": "auto",
+   "len": 4,
+   "muted": false,
+   "norm": false,
+   "offset": 0.0,
+   "pan": 0.0,
+   "ref": 1461,
+   "rev": false,
+   "start": 0.0,
+   "track": 12
   }
  ],
  "comps": [],
@@ -3329,6 +3377,42 @@
     },
     {
      "bypass": false,
+     "id": 1460,
+     "mix": 1.0,
+     "params": {
+      "amount": 0,
+      "bits": 12,
+      "dhigh": 20000,
+      "digital": 0,
+      "dlow": 20,
+      "drive": 28,
+      "drops": 0,
+      "dsmooth": 40,
+      "dstereo": 0,
+      "dstyle": 0,
+      "flutter": 15,
+      "highcut": 5700,
+      "lowcut": 120,
+      "nfollow": 0,
+      "noise": 0,
+      "nroute": 0,
+      "ntone": 0,
+      "ntype": 3,
+      "out": 0,
+      "srate": 12000,
+      "tape": 0,
+      "tone": -18,
+      "wander": 12,
+      "wear": 30,
+      "width": 66,
+      "wobble": 12,
+      "wrate": 0.72,
+      "wstereo": 0
+     },
+     "type": "patina"
+    },
+    {
+     "bypass": false,
      "id": 1203,
      "mix": 1.0,
      "params": {
@@ -3450,6 +3534,26 @@
      },
      "preset": 8,
      "type": "sat"
+    },
+    {
+     "bypass": false,
+     "id": 1459,
+     "key": 5,
+     "mix": 1.0,
+     "params": {
+      "curve": 6,
+      "hi": 0,
+      "hold": 85,
+      "len": 0,
+      "lo": 100,
+      "mix": 20,
+      "slope": -8,
+      "split": 0,
+      "thr": -25,
+      "trig": 1,
+      "xover": 150
+     },
+     "type": "pump"
     }
    ],
    "id": 4,
@@ -3960,14 +4064,14 @@
  "meta": {
   "title": "Night Tram"
  },
- "nextId": 1459,
+ "nextId": 1463,
  "notebook": {
   "pages": [
    {
     "id": 990,
     "name": "Night Tram",
     "startBar": 1,
-    "text": "91 BPM  •  E minor\n\nGuitar A + B — Low Key Guitar Groove by tmog.762 on Freesound (CC0).\nhttps://freesound.org/s/277042/\nhttps://freesound.org/s/277041/\n\nDrums — Synkopa Rock Kick Drive and Rock Snare Cut.\nOpen the amber patterns to edit ghost notes and fills.\nBass — Synkopa Synth.\nUpright No. 1 — Versilian Studios, VSCO 2 CE (CC0), trimmed and filtered samples.\nPiano answers the guitar in four short phrases.\nVox — Ooh-aha by ellenmentor (CC0), https://freesound.org/s/419161/\nBreak — the Offbeat patterns on Percussion feed the Hand drums insert.\nThe violet clips cut and reverse parts of Guitar A.\n\nAll sounds travel with this project."
+    "text": "91 BPM  •  E minor\n\nGuitar A + B — Low Key Guitar Groove by tmog.762 on Freesound (CC0).\nhttps://freesound.org/s/277042/\nhttps://freesound.org/s/277041/\n\nTape intro — the Patina automation on Guitar fades out before the first kick.\nDrums — Synkopa Rock Kick Drive and Rock Snare Cut.\nOpen the amber patterns to edit ghost notes and fills.\nBass — Synkopa Synth. On the Bass insert, bypass Pump to hear how the kick makes room for itself. Audio trigger follows the Kick insert, including the offbeats.\nUpright No. 1 — Versilian Studios, VSCO 2 CE (CC0), trimmed and filtered samples.\nPiano answers the guitar in four short phrases.\nVox — Ooh-aha by ellenmentor (CC0), https://freesound.org/s/419161/\nBreak — the Offbeat patterns on Percussion feed the Hand drums insert.\nThe violet clips cut and reverse parts of Guitar A.\n\nAll sounds travel with this project."
    }
   ]
  },
@@ -6929,6 +7033,17 @@
    "insert": 2,
    "muted": false,
    "name": "Tape echo",
+   "solo": false,
+   "vol": 0.7936999797821045
+  },
+  {
+   "arm": false,
+   "color": "#dba35e",
+   "h": 48.0,
+   "id": 15,
+   "insert": 1,
+   "muted": false,
+   "name": "Tape intro",
    "solo": false,
    "vol": 0.7936999797821045
   }
