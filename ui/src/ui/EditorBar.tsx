@@ -3,6 +3,7 @@
 // (Snap) whose choices open as a compact menu.
 import { For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
+import { t } from '../lib/i18n';
 import { Icon } from './icons';
 
 export interface BarTool<T extends string> { id: T; icon: string; title: string }
@@ -124,5 +125,34 @@ export function GridChip(props: GridChipProps) {
         </div>
       </Show>
     </div>
+  );
+}
+
+/** Editors supply their own grid units and keep their selection independent. */
+export function SnapChip(props: {
+  value: number;
+  auto: number;
+  unitName: (unit: number) => string | undefined;
+  options: [string, number][];
+  triplets?: [string, number][];
+  allowOff?: boolean;
+  disabled?: boolean;
+  onChange: (value: number, el: HTMLElement) => void;
+}) {
+  const unit = () => props.unitName(props.auto) ?? '';
+  const choices = ([label, value]: [string, number]): ChipOption => [label, String(value)];
+  return (
+    <GridChip label="Snap" value={String(props.value)} disabled={props.disabled}
+      title={props.disabled ? t('b.pr.scoreReadonly') : props.value < 0 ? t('a.tb.snapTipAuto', { unit: unit() }) : t('b.pe.snapTitle')}
+      modes={[
+        { label: 'auto', value: '-1', note: unit(), hint: t('a.snap.autoNow', { unit: unit() }) },
+        ...(props.allowOff ? [{ label: t('a.snap.offName'), value: '0' }] : []),
+      ]}
+      sections={[
+        { options: props.options.map(choices) },
+        ...(props.triplets ? [{ label: t('b.pe.snapTriplets'), options: props.triplets.map(choices) }] : []),
+      ]}
+      implied={props.value < 0 ? String(props.auto) : undefined}
+      onChange={(v, el) => props.onChange(Number(v), el)} />
   );
 }

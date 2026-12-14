@@ -38,7 +38,7 @@ import { audition, chanKindLabel, channels, closeRoll, curPat, moveNotesToNewPat
 import { projectEq } from '../lib/projectEq';
 import { patternDataVersion, rawOf, S } from '../state/store';
 import { openMenu, say, setU, U } from '../state/ui';
-import { GridChip, ToolSeg, type ChipOption } from '../ui/EditorBar';
+import { SnapChip, ToolSeg } from '../ui/EditorBar';
 import { Knob } from '../ui/Knob';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
@@ -229,7 +229,6 @@ function Roll(props: { z: number; docked?: boolean }) {
   const numText = (v: number, step: number) => v.toFixed(step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
   /** The grid in steps: the chosen one, or (auto) the finest that is still comfortably wide at this zoom. */
   const snapNow = () => (rollSnap() < 0 ? autoRollSnap(geo().pps) : rollSnap());
-  const autoUnit = () => rollSnapName(autoRollSnap(geo().pps)) ?? '';
   /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   const backToRoll = (el: HTMLElement) => el.closest<HTMLElement>('.win')?.focus({ preventScroll: true });
   /** The Score view's header (brace, clef, key and time signature) widens the keyboard column:
@@ -1228,11 +1227,9 @@ function Roll(props: { z: number; docked?: boolean }) {
           </div>
           <div class="vsep" />
         </Show>
-        <GridChip label="Snap" disabled={scoreMode()} title={scoreMode() ? t('b.pr.scoreReadonly') : rollSnap() < 0 ? t('a.tb.snapTipAuto', { unit: rollSnapName(snapNow()) ?? '' }) : t('b.pe.snapTitle')} value={String(rollSnap())}
-          modes={[{ label: 'auto', value: '-1', note: autoUnit(), hint: t('a.snap.autoNow', { unit: autoUnit() }) }]}
-          sections={[{ options: ROLL_SNAPS.map(([l, v]): ChipOption => [l, String(v)]) }, { label: t('b.pe.snapTriplets'), options: ROLL_SNAPS_TRIPLET.map(([l, v]): ChipOption => [l, String(v)]) }]}
-          implied={rollSnap() < 0 ? String(snapNow()) : undefined}
-          onChange={(v, el) => { setRollSnap(+v); backToRoll(el); }} />
+        <SnapChip value={rollSnap()} auto={autoRollSnap(geo().pps)} unitName={rollSnapName} disabled={scoreMode()}
+          options={ROLL_SNAPS} triplets={ROLL_SNAPS_TRIPLET}
+          onChange={(v, el) => { setRollSnap(v); backToRoll(el); }} />
         <Show when={scoreMode()}>
           {/* which staves the notation spreads over (the engine's split point) */}
           <select class="sel" title={t('b.pr.staffLayoutTip')} value={scoreLayout()}
