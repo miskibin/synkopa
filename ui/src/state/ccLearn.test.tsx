@@ -26,6 +26,9 @@ const tick = async () => {
 };
 /** A fixed short wait, for a test that holds the queue on purpose. */
 const fixedTick = async () => { await new Promise(r => setTimeout(r, 10)); settle(); };
+/** A global learn or remove runs on ccLearn's own queue, not the edit queue `tick` waits for:
+ *  wait for its outcome instead (bounded like `tick`). */
+const until = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 10 });
 
 beforeEach(async () => {
   localStorage.clear();
@@ -542,6 +545,7 @@ describe('MIDI learn', () => {
     learn.armCcLearn({ kind: 'insertVol', id: 0 }, 'Master volume', undefined, 'global');
     mock.sendMidiCc(20, 100);
     await tick();
+    await until(() => expect(store.S.globalMaps.some(m => m.cc === 20)).toBe(true));
     expect(setSpy).toHaveBeenCalledTimes(1);
     const sent = setSpy.mock.calls[0][0];
     expect(sent.some(m => m.cc === 20 && m.target.kind === 'insertVol')).toBe(true);
@@ -556,12 +560,12 @@ describe('MIDI learn', () => {
     learn.armCcLearn({ kind: 'selChanVol' }, 'Selected volume', undefined, 'global');
     mock.sendMidiCc(21, 90);
     await tick();
-    expect(store.S.globalMaps.some(m => m.cc === 21 && m.target.kind === 'selChanVol')).toBe(true);
+    await until(() => expect(store.S.globalMaps.some(m => m.cc === 21 && m.target.kind === 'selChanVol')).toBe(true));
     const setSpy = vi.spyOn(mock, 'setGlobalMidiMaps');
     learn.removeCcMapGlobal({ kind: 'selChanVol' }, 'Selected volume');
     await tick();
+    await until(() => expect(store.S.globalMaps.some(m => m.cc === 21)).toBe(false));
     expect(setSpy).toHaveBeenCalled();
-    expect(store.S.globalMaps.some(m => m.cc === 21)).toBe(false);
   });
 
   it('globalLearnTarget converts what can be global and refuses the rest', () => {
@@ -590,6 +594,7 @@ describe('MIDI learn', () => {
     learn.armCcLearn({ kind: 'insertVol', id: 0 }, 'Master volume', undefined, 'global');
     mock.sendMidiCc(22, 100);
     await tick();
+    await until(() => expect(store.S.globalMaps.some(m => m.cc === 22)).toBe(true));
     paramMenu(10, 10, { kind: 'insertVol', id: 0 }, null);
     expect((ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.ccTagGlobal', { cc: 22 }))).toBe(true);
     ui.setU('menu', null);
