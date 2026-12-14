@@ -11,7 +11,8 @@ silence before the hit and the dead tail, fades the end, normalises the peak to 
 writes 16-bit FLAC without the 8 KiB of padding ffmpeg reserves (it is embedded in the app). A loop (option `loop`) is instead cut to a whole number of bars at its
 tempo, from its first sample and without fades, so it repeats in time, and stored as Ogg
 Vorbis: the Freesound loops are lossy previews already, and FLAC would make them five times
-bigger for nothing. A pick can also be a list of layers, each tuned to a key and mixed (the
+bigger for nothing. A drum edit uses a tuple of two earlier factory files.
+A pick can also be a list of layers, each tuned to a key and mixed (the
 orchestra hits). It also writes the table the engine embeds
 (crates/engine/src/factory_files.rs) and the credits of the files by other authors than
 Versilian and the TR-808 set (THIRD_PARTY_NOTICES.md, between the `factory-credits` marks).
@@ -375,6 +376,12 @@ PICKS = [
     ("kick-rock-modern.flac", "Rock Kick Modern", "Kicks", "fs:646154", 0.8, 60, g(8, "Crisp, punchy modern pop-rock kick drum")),
     ("kick-rock-muted.flac", "Rock Kick Muted", "Kicks", "fs:529544", 0.8, 60, g(7, "Warm dark muted kick, soft beater thump")),
     ("kick-rock-room.flac", "Rock Kick Room", "Kicks", "fs:756782", 0.8, 60, g(7, "Resonant acoustic rock kick with room sustain")),
+    ("kick-rock-drive.flac", "Rock Kick Drive", "Kicks", ("kick-rock-thump.flac", "kick-rock-snappy.flac"), 0.26, 60, {
+        "eq": "highpass=f=28,equalizer=f=65:t=q:w=1:g=2,equalizer=f=240:t=q:w=0.9:g=-3,"
+              "equalizer=f=3500:t=q:w=0.7:g=3,equalizer=f=8200:t=q:w=0.8:g=2",
+        "envelope": [(0, 1.5), (9, 1.5), (25, 0), (75, 1), (110, -1), (170, -12), (255, -70)],
+        "saturation": (0.30, 2.2), "attack": (1400, 0.48, 0.023),
+    }),
     ("snare-808.flac", "808 Snare", "Snares", "808-kit/snare-tone50-snap75.wav", 0.5, 60),
     ("snare-808-bright.flac", "808 Snare Bright", "Snares", "808-kit/snare-tone100-snap75.wav", 0.5, 60),
     ("snare-808-dark.flac", "808 Snare Dark", "Snares", "808-kit/snare-tone00-snap75.wav", 0.5, 60),
@@ -427,6 +434,12 @@ PICKS = [
     ("snare-rock-room.flac", "Rock Snare Room", "Snares", "fs:529542", 0.9, 60, g(8, "Punchy acoustic rock snare with natural room")),
     ("snare-rock-warm.flac", "Rock Snare Warm", "Snares", "fs:84890", 0.9, 60, g(8, "Warm full-bodied acoustic snare with clean decay")),
     ("snare-rock-mid.flac", "Rock Snare Mid", "Snares", "fs:556182", 0.9, 60, g(8, "Natural mid-tuned acoustic snare, clean wire decay")),
+    ("snare-rock-cut.flac", "Rock Snare Cut", "Snares", ("snare-rock-mid.flac", "snare-rock-balanced.flac"), 0.36, 60, {
+        "eq": "highpass=f=76,equalizer=f=185:t=q:w=1.7:g=1,equalizer=f=510:t=q:w=1.1:g=-4,"
+              "equalizer=f=2200:t=q:w=0.9:g=2.3,equalizer=f=7400:t=q:w=0.7:g=5",
+        "envelope": [(0, 0), (10, 0), (38, 1.3), (70, 0), (125, -3), (200, -11), (350, -65)],
+        "saturation": (0.43, 3.1), "attack": (2450, 0.62, 0.08),
+    }),
     ("clap-808.flac", "808 Clap", "Claps", "808-kit/clap.wav", 1.0, 60),
     ("clap-hand.flac", "Hand Clap", "Claps", "percussion-fx/clap-v4.wav", 0.45, 60),
     ("clap-hand-soft.flac", "Hand Clap Soft", "Claps", "percussion-fx/clap-v3.wav", 0.6, 60),
@@ -870,6 +883,33 @@ def centre(x, key):
     return float((keys * mag[j]).sum() / mag[j].sum()) - key, float(mag[j].sum())
 
 
+def filter_stereo(x, graph):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2",
+                          "-i", "-", "-af", graph, "-f", "f32le", "-"],
+                         input=x.astype("<f4").tobytes(), stdout=subprocess.PIPE, check=True).stdout
+    return np.frombuffer(raw, dtype="<f4").reshape(-1, 2).astype(float)
+
+
+def drum_edit(main, accent, *, eq, envelope, saturation, attack):
+    """Shape a previously rendered hit and add just the high end of a second hit."""
+    x = read(os.path.join(OUT, main))
+    y = filter_stereo(x, eq)
+    # Both channels follow the same gain envelope (ms, dB).
+    ms, db = zip(*envelope)
+    t = np.arange(len(y)) / SR
+    y *= 10 ** (np.interp(t * 1000, ms, db)[:, None] / 20)
+    mix_amount, drive = saturation
+    y /= np.abs(y).max()
+    y = (1 - mix_amount) * y + mix_amount * np.tanh(drive * y) / np.tanh(drive)
+    y /= np.abs(y).max()
+
+    cutoff, gain, decay = attack
+    z = filter_stereo(read(os.path.join(OUT, accent)), f"highpass=f={cutoff}:p=2")[:len(y)]
+    z *= np.exp(-t[:len(z), None] / decay)
+    y[:len(z)] += z * (gain / np.abs(z).max())
+    return y
+
+
 def prepare(x, max_s, soft=False):
     env = np.abs(x).max(axis=1)
     peak = env.max()
@@ -972,6 +1012,9 @@ def credits(picks):
     """Markdown list of the files by other authors than the notices' text names."""
     lines = []
     for out, name, group, src, *_ in picks:
+        if isinstance(src, tuple):
+            lines.append(f"* `{out}`: edited from `{src[0]}` and `{src[1]}` credited above (CC0-1.0)")
+            continue
         if isinstance(src, dict):
             repo, commit, lic, who = SOURCES["vd"]
             lines.append(f"* `{out}`: `{src['hit']}` ({src['blend']} microphones) by {who} "
@@ -1015,7 +1058,11 @@ def main():
     for out, name, group, src, max_s, root, *rest in PICKS:
         opt = rest[0] if rest else {}
         pitched = group in ("808", "Tonal") or isinstance(src, list) or bool(opt.get("tune") or opt.get("pitched"))
-        if isinstance(src, dict):
+        if isinstance(src, tuple):
+            if not set(src).issubset({row[0] for row in rows}):
+                raise ValueError(f"{out}: drum sources must precede the edit")
+            x = drum_edit(*src, **opt)
+        elif isinstance(src, dict):
             x = mix(fetch, src["mix"])
         elif isinstance(src, list):
             x = layers(fetch, src)

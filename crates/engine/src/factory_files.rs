@@ -444,6 +444,16 @@ pub(super) const FILES: &[FactoryFile] = &[
         bytes: include_bytes!("../library/kick-rock-room.flac"),
     },
     FactoryFile {
+        file: "kick-rock-drive.flac",
+        name: "Rock Kick Drive",
+        group: "Kicks",
+        root: 60,
+        pitched: false,
+        dur: 0.2104,
+        ch: 2,
+        bytes: include_bytes!("../library/kick-rock-drive.flac"),
+    },
+    FactoryFile {
         file: "snare-808.flac",
         name: "808 Snare",
         group: "Snares",
@@ -962,6 +972,16 @@ pub(super) const FILES: &[FactoryFile] = &[
         dur: 0.7363,
         ch: 1,
         bytes: include_bytes!("../library/snare-rock-mid.flac"),
+    },
+    FactoryFile {
+        file: "snare-rock-cut.flac",
+        name: "Rock Snare Cut",
+        group: "Snares",
+        root: 60,
+        pitched: false,
+        dur: 0.2684,
+        ch: 2,
+        bytes: include_bytes!("../library/snare-rock-cut.flac"),
     },
     FactoryFile {
         file: "clap-808.flac",
