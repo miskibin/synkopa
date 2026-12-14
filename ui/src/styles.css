@@ -798,7 +798,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .cname.noicon { justify-content: center; text-align: center; }
 .cname.noicon .ckind { margin-left: 4px; }
 .hbar { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: color-mix(in srgb, var(--bg0) 50%, transparent); }
-.hbar > div { position: absolute; top: 1px; height: 4px; border-radius: 2px; background: var(--fg6); cursor: grab; }
+.hbar > div { position: absolute; top: 1px; height: 4px; border-radius: 2px; background: var(--fg5); cursor: grab; }
 .lanerow { flex: none; display: flex; border-bottom: 1px solid var(--sep); }
 .lanelab { flex: none; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 8px; box-sizing: border-box; background: var(--bg3); border-right: 1px solid var(--sep); }
 .lanetitle { display: flex; align-items: baseline; gap: 6px; min-width: 0; font: 600 11px var(--sans); }
@@ -849,10 +849,10 @@ select option { background: var(--bg4); color: var(--fg); }
 .rollprops .rpfoot.err { color: var(--danger); font-family: var(--sans); white-space: normal; }
 /* zoom scrollbar (ui/ZoomScrollbar): drag the thumb = scroll, drag an end of it = zoom */
 .zbar { position: relative; min-width: 0; min-height: 0; border-radius: 4px; background: var(--bg3); touch-action: none; cursor: pointer; }
-.zthumb { position: absolute; border-radius: 4px; cursor: grab; background: color-mix(in srgb, var(--fg-hi) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-hi) 20%, transparent); }
+.zthumb { position: absolute; border-radius: 4px; cursor: grab; background: color-mix(in srgb, var(--fg-hi) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-hi) 45%, transparent); }
 .zbar.h .zthumb { top: 0; bottom: 0; }
 .zbar.v .zthumb { left: 0; right: 0; }
-.zbar:hover .zthumb { background: color-mix(in srgb, var(--fg-hi) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-hi) 34%, transparent); }
+.zbar:hover .zthumb { background: color-mix(in srgb, var(--fg-hi) 26%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-hi) 62%, transparent); }
 .zgrip { position: absolute; }
 /* overview bar: a zoom scrollbar over a minimap of the whole content (Playlist, Piano roll, Pitch editor) */
 .zbar.ov { height: 24px; overflow: hidden; }
@@ -3906,11 +3906,11 @@ button.chip { color: var(--fg); }
 }
 @keyframes fx-picked { from { opacity: .6; scale: .85; } }
 
-/* the browser demo's phone view (views/MobileShell.tsx): a transport bar over the docked Channel Rack, sideways */
-html[data-mobile], html[data-mobile] body { overscroll-behavior: none; }
-.mobshell { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--bg1); touch-action: manipulation; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
-.mobbar { flex: none; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg5); border-bottom: 1px solid var(--sep); }
-.mobbtn { min-width: 44px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--line); color: var(--fg); font: 600 18px var(--sans); cursor: pointer; }
+/* the browser demo's phone view (views/MobileShell.tsx): a transport bar over the docked Channel Rack (PAT) or Playlist (SONG), sideways */
+html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow: hidden; }
+.mobshell { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--bg1); touch-action: pan-x pan-y; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
+.mobbar { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg5); border-bottom: 1px solid var(--sep); }
+.mobbtn { min-width: 48px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--line); color: var(--fg); font: 600 18px var(--sans); cursor: pointer; }
 .mobbtn.play { background: var(--green); color: var(--on-warm); }
 .mobbpm { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .mobbpm .bpm { flex: none; min-width: 5ch; text-align: center; font: 600 16px var(--mono); color: var(--blue); }
@@ -3924,11 +3924,20 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; }
 /* no window to close or dock, no mouse to right-click with, no keyboard to list shortcuts of */
 .mobshell .dockbtn, .mobshell .closebtn, .mobshell .pstatus .hintshort, .mobshell .pstatus .hintlink { display: none; }
 .mobshell .winhd { cursor: default; }
-.mobtabs { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg0); }
-.mobtab { height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--fg4); font: 600 13px var(--sans); cursor: pointer; white-space: nowrap; }
-.mobtab[aria-selected="true"] { background: var(--blue); color: var(--on-accent); }
 .mobmode { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg0); }
-.mobmode button { height: 32px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--fg5); font: 700 11px var(--mono); letter-spacing: .05em; cursor: pointer; }
+.mobmode button { height: 38px; padding: 0 18px; border: 0; border-radius: 6px; background: none; color: var(--fg5); font: 700 14px var(--mono); letter-spacing: .05em; cursor: pointer; }
 .mobmode .pat.on { background: var(--amber); color: var(--on-warm); }
 .mobmode .song.on { background: var(--green); color: var(--on-warm); }
 .mobshell .rackleft { touch-action: none; }
+/* no resizing on a phone: a drag meant to scroll caught the name-column and track-header edges */
+.mobshell .rackdivider, .mobshell .hsplit { display: none; }
+/* scrollbars a thumb can hold, that only scroll (ui/ZoomScrollbar has no zoom ends here) */
+.mobshell .zgrip { display: none; }
+.mobshell .zthumb { background: color-mix(in srgb, var(--fg-hi) 30%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg-hi) 65%, transparent); }
+.mobshell .plwrap { --editor-vbar: 32px; }
+.mobshell .plwrap > .ovrow { height: 40px; }
+.mobshell .plwrap .zbar.ov, .mobshell .ovrow .fitview { height: 34px; }
+.mobshell .hbar { height: 22px; }
+.mobshell .hbar > div { top: 3px; height: 16px; border-radius: 8px; background: var(--fg5); }
+.rackvbar { flex: none; position: relative; width: 30px; margin: 0 2px 0 4px; border-radius: 6px; background: var(--bg3); touch-action: none; }
+.rackvbar > div { position: absolute; left: 4px; right: 4px; border-radius: 8px; background: var(--fg5); }

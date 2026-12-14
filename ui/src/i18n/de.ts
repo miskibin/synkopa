@@ -1800,6 +1800,7 @@ export const de: Record<keyof typeof en, string> = {
   "b.rk.keyGest": "Schritt-Tonhöhe",
   "b.rk.groupTip": "Filtergruppen (FL): jeden Kanal, eine Gruppe oder die unsortierten anzeigen; ausgeblendete Kanäle spielen weiter",
   "b.rk.groupAll": "Alle",
+  "b.rk.scrollRows": "Kanäle scrollen",
   "b.rk.groupNone": "Unsortiert",
   "b.rk.groupAllN": "Alle Kanäle ({n})",
   "b.rk.groupNoneN": "Unsortiert ({n})",

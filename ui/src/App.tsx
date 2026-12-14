@@ -520,7 +520,8 @@ export function App() {
       <Export />
       <ExportVideo />
       <Settings />
-      <WebDemoNotice />
+      {/* a phone has no room for it over the rack: the phone view is kept bare */}
+      <Show when={!isMobile()}><WebDemoNotice /></Show>
       <Updates />
       <About />
       <ProjectInfo />

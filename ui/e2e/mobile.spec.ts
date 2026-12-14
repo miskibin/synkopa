@@ -3,6 +3,11 @@ import { engine, expect, pollEngine, test as base } from './fixtures';
 // the browser demo's phone view: opened as `?mobile`, sideways on a phone
 const test = base.extend({});
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+// the first tap asks for full screen (state/mobile.ts): a test browser that took it cannot be
+// resized by the next test, so the request is refused here like a browser without full screen
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error('no full screen in tests')); });
+});
 
 test('Phone view: only the transport bar and the Channel Rack; a tap lights a step, tempo and play work', async ({ page }) => {
   const errors: string[] = [];
@@ -56,37 +61,76 @@ test('Phone view: only the transport bar and the Channel Rack; a tap lights a st
   expect(errors).toEqual([]);
 });
 
-test('Phone view: tabs switch between Channel rack, Playlist and Mixer; PAT / SONG sets what Play plays', async ({ page }) => {
+test('Phone view: PAT shows the Channel rack, SONG the Playlist, and each sets what Play plays', async ({ page }) => {
   await page.goto('/?mobile');
   const shell = page.getByTestId('mobile-shell');
-  const tab = (name: string) => shell.getByRole('tab', { name, exact: true });
-  await expect(tab('Channel rack')).toHaveAttribute('aria-selected', 'true');
+  const pat = shell.getByRole('tab', { name: 'Channel rack' }), song = shell.getByRole('tab', { name: 'Playlist' });
+  await expect(pat).toHaveAttribute('aria-selected', 'true');
   await expect(shell.locator('.rackwin')).toBeVisible();
+  // one switch: no separate panel tabs, no Mixer
+  await expect(shell.getByRole('tab')).toHaveCount(2);
+  await expect(shell.locator('.mixdock')).toHaveCount(0);
 
-  await tab('Playlist').tap();
-  await expect(tab('Playlist')).toHaveAttribute('aria-selected', 'true');
+  await song.tap();
+  await expect(song).toHaveAttribute('aria-selected', 'true');
+  await expect(pat).toHaveAttribute('aria-selected', 'false');
   await expect(shell.locator('.plwrap')).toBeVisible();
   await expect(shell.locator('.rackwin')).toHaveCount(0);
   const wrap = (await shell.locator('.plwrap').boundingBox())!;
   expect(wrap.x + wrap.width).toBeLessThanOrEqual(844);
   expect(wrap.y + wrap.height).toBeLessThanOrEqual(390);
+  // Play plays the song now
+  const play = shell.locator('[data-act="play"]');
+  await play.tap();
+  await pollEngine(page, st => st.transport.playing).toBe(true);
+  await play.tap();
+  await pollEngine(page, st => st.transport.playing).toBe(false);
 
-  await tab('Mixer').tap();
-  await expect(shell.locator('.mixdock')).toBeVisible();
-  await expect(shell.locator('.plwrap')).toHaveCount(0);
-  const mix = (await shell.locator('.mixdock').boundingBox())!;
-  expect(mix.x + mix.width).toBeLessThanOrEqual(844);
-  expect(mix.y + mix.height).toBeLessThanOrEqual(390);
-
-  await tab('Channel rack').tap();
-  await expect(shell.locator('.rackwin')).toBeVisible();
-
-  const song = shell.getByRole('button', { name: 'SONG', exact: true }), pat = shell.getByRole('button', { name: 'PAT', exact: true });
-  await song.tap();
-  await expect(song).toHaveAttribute('aria-pressed', 'true');
-  await expect(pat).toHaveAttribute('aria-pressed', 'false');
   await pat.tap();
-  await expect(pat).toHaveAttribute('aria-pressed', 'true');
+  await expect(pat).toHaveAttribute('aria-selected', 'true');
+  await expect(shell.locator('.rackwin')).toBeVisible();
+  await expect(shell.locator('.plwrap')).toHaveCount(0);
+});
+
+test('Phone view: the Playlist scrollbars scroll but do not zoom, and nothing resizes', async ({ page }) => {
+  await page.goto('/?mobile');
+  const shell = page.getByTestId('mobile-shell');
+  await shell.getByRole('tab', { name: 'Playlist' }).tap();
+  const bar = shell.locator('.zbar.plv'), thumb = bar.locator('.zthumb');
+  await expect(bar).toBeVisible();
+  // a finger-wide bar
+  expect((await bar.boundingBox())!.width).toBeGreaterThanOrEqual(30);
+  await expect(shell.locator('.zgrip').first()).toBeHidden();
+  await expect(shell.locator('.hsplit')).toBeHidden();
+  const before = (await thumb.boundingBox())!;
+  // a drag from the very top of the thumb, where the zoom end is on a desktop: it scrolls, the thumb keeps its size
+  await bar.evaluate((el, b) => {
+    const x = b.x + b.width / 2;
+    const grip = el.querySelector('.zgrip.lo') as HTMLElement;
+    const ev = (type: string, y: number) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 3, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y });
+    grip.dispatchEvent(ev('pointerdown', b.y + 1));
+    for (const dy of [10, 30, 60]) window.dispatchEvent(ev('pointermove', b.y + 1 + dy));
+    window.dispatchEvent(ev('pointerup', b.y + 61));
+  }, before);
+  const after = (await thumb.boundingBox())!;
+  expect(Math.abs(after.height - before.height)).toBeLessThan(1);
+  expect(after.y).toBeGreaterThan(before.y);
+});
+
+test('Phone view: rows that do not fit get a wide scrollbar beside the rack', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 250 }); // five rows do not fit under the bar
+  await page.goto('/?mobile');
+  const rack = page.getByTestId('mobile-shell').locator('.rackwin');
+  await expect(rack).toBeVisible();
+  await expect(rack.locator('.rackdivider')).toBeHidden(); // the name column does not resize
+  const list = rack.locator('.rackleft > div').first();
+  const offset = () => list.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42);
+  const bar = rack.getByRole('scrollbar', { name: 'Scroll the channels' });
+  const b = (await bar.boundingBox())!;
+  expect(b.width).toBeGreaterThanOrEqual(28);
+  // a tap low on the track jumps there
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height - 4);
+  await expect.poll(offset).toBeLessThan(0);
 });
 
 test('Phone view: held upright it asks to turn the phone', async ({ page }) => {
@@ -119,4 +163,16 @@ test('Phone view: swiping the channel list scrolls rows that do not fit; tapping
   await name.tap();
   await expect(name).toHaveClass(/sel/);
   await expect(page.locator('.chanwin, .rollwin')).toHaveCount(0);
+});
+
+test.describe('on a phone', () => {
+  test.use({ isMobile: true });
+  test('opens straight into the phone view, without the guided start', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('mobile-shell')).toBeVisible();
+    await expect(page.locator('.toolbar')).toHaveCount(0);
+    await expect(page.locator('.guide')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.dataset.mobile)).toBe('');
+    expect(await page.evaluate(() => document.querySelector('meta[name="viewport"]')!.getAttribute('content'))).toContain('user-scalable=no');
+  });
 });

@@ -1803,6 +1803,7 @@ export const ru: Record<keyof typeof en, string> = {
   "b.rk.keyGest": "Высота шага",
   "b.rk.groupTip": "Группы фильтра (FL): показать все каналы, одну группу или каналы без группы; скрытые каналы продолжают звучать",
   "b.rk.groupAll": "Все",
+  "b.rk.scrollRows": "Прокрутить каналы",
   "b.rk.groupNone": "Без группы",
   "b.rk.groupAllN": "Все каналы ({n})",
   "b.rk.groupNoneN": "Без группы ({n})",

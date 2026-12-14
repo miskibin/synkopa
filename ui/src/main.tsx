@@ -21,6 +21,7 @@ import { initPrefs, prefs } from './state/prefs';
 import { setFullscreen, watchFullscreen } from './state/fullscreen';
 import { closeWelcome, initUpdates, offerWelcome, upd } from './state/updates';
 import { openGuide } from './state/guide';
+import { isMobile } from './state/mobile';
 import { t } from './lib/i18n';
 import { loadStdLib } from './state/library';
 import { offerRecovery, projectOpen } from './state/actions';
@@ -88,7 +89,8 @@ async function boot() {
   // — as the guided start (state/guide.ts): genre, beat, melody, song, export
   void Promise.all([updatesReady, projectOpens]).then(() => {
     offerWelcome(!S.path && !S.dirty);
-    if (upd().welcome) { closeWelcome(); openGuide(); }
+    // the phone view is the studio itself: no guided start or demo picker on a phone
+    if (upd().welcome) { closeWelcome(); if (!isMobile()) openGuide(); }
   });
 }
 

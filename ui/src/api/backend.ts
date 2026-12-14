@@ -1,6 +1,6 @@
 // Typed wrappers over the Tauri commands/events in docs/architecture.md.
 // When `window.__TAURI_INTERNALS__` is absent (plain browser) the in-browser mock is used.
-import { mobileLink } from '../state/mobile';
+import { autoMobile } from '../state/mobile';
 import type { AskService } from '../lib/askLink';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -718,11 +718,15 @@ export function getBackend(): Promise<Backend> {
     else if (typeof location !== 'undefined' && (await import('./webBackend')).engineUrl()) {
       // the browser demo: the real engine on a server (app/src/web.rs)
       const web = await import('./webBackend');
-      // a phone: a note instead of a squashed studio, and no server engine taken until it opens.
-      // Here, not in main.tsx, so nothing that awaits the backend at startup (a saved UI scale)
-      // connects before the visitor chose to open it
+      // a phone: the phone view straight away (state/mobile.ts). A narrow desktop window: a note
+      // instead of a squashed studio, and no server engine taken until it opens. Here, not in
+      // main.tsx, so nothing that awaits the backend at startup (a saved UI scale) connects
+      // before the visitor chose to open it
       const { waitForRoom, tooSmall } = await import('../views/SmallScreen');
-      if (tooSmall(innerWidth, innerHeight) && !mobileLink()) {
+      const small = tooSmall(innerWidth, innerHeight);
+      const phone = autoMobile(small);
+      if (phone) { const a = await import('./analytics'); a.startAnalytics(); a.trackFeature('phone_view'); }
+      else if (small) {
         const analytics = await import('./analytics');
         analytics.startAnalytics();
         analytics.trackFeature('small_screen');
@@ -732,6 +736,7 @@ export function getBackend(): Promise<Backend> {
       webDemo = true;
       (await import('./analytics')).startAnalytics();
     } else {
+      if (typeof innerWidth === 'number') autoMobile((await import('../views/SmallScreen')).tooSmall(innerWidth, innerHeight));
       const { MockBackend } = await import('./mock');
       instance = new MockBackend();
     }

@@ -3,10 +3,12 @@
 // beside the thumb centres the view there (and keeps dragging); the wheel over the bar scrolls,
 // Ctrl+wheel zooms. Works in content units; the owner maps them to its own scroll and zoom.
 // With `paint` it is an overview bar (the Playlist's, the Piano roll's, the Pitch editor's): a
-// minimap of the whole content under the thumb, painted by the owner.
+// minimap of the whole content under the thumb, painted by the owner. The phone view has no
+// zoom ends: a finger on the thumb only scrolls (an end grabbed by mistake zoomed the view).
 import { createMemo, untrack } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { centreAt, clampPos, dragEdge, dragThumb, spanOf, thumbOf, zoomAround, type ZLimits, type ZRange } from '../lib/zoomBar';
+import { isMobile } from '../state/mobile';
 import { track } from './drag';
 import { fitCanvas } from './frameLoop';
 import { dprOf } from './surfaces';
@@ -66,12 +68,13 @@ export function ZoomScrollbar(props: {
     e.preventDefault(); e.stopPropagation();
     const part = (e.target as HTMLElement).dataset.z, lim = props.limits(), W = L();
     let r0 = props.range(), p0 = at(e);
-    if (part === 'lo' || part === 'hi') {
+    const onThumb = part === 'thumb' || ((part === 'lo' || part === 'hi') && isMobile());
+    if (!onThumb && (part === 'lo' || part === 'hi')) {
       const edge = part;
       track(ev => props.onChange(dragEdge(r0, edge, lim, W, at(ev) - p0)), null, vert ? 'ns-resize' : 'ew-resize');
       return;
     }
-    if (part !== 'thumb') { r0 = centreAt(r0, lim.total, W, p0); props.onChange(r0); p0 = at(e); }
+    if (!onThumb) { r0 = centreAt(r0, lim.total, W, p0); props.onChange(r0); p0 = at(e); }
     track(ev => props.onChange(dragThumb(r0, lim.total, W, at(ev) - p0, MIN_THUMB)), null, 'grabbing');
   };
   const wheel = (e: WheelEvent) => {
