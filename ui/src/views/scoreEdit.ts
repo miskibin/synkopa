@@ -332,11 +332,13 @@ const engravedHeads = (env: ScoreEnv): Map<number, { heads: Repeat[] }> => {
 };
 const HEAD_RX = GAP * 1.3, HEAD_RY = GAP * 1.1, HEAD_R = 10;
 
-/** The repeats the point can grab an end of: a repeat ending where another one attacks (a
+/** The repeats the point can grab an end of: a repeat ending where ANOTHER one attacks (a
  *  length that meets the loop) keeps no handle of its own — the head there wins — and any
- *  repeat's handle edits the one stored length, so nothing is lost. */
+ *  repeat's handle edits the one stored length, so nothing is lost. A repeat's own head does
+ *  not cover its end: a short note's end may sit within the handle's few px of its own head,
+ *  and the handle must survive (the press there resizes, as the roll's edge zone does). */
 const grabEnds = (env: ScoreEnv, hs: Repeat[]): Repeat[] =>
-  hs.filter(r => !hs.some(o => o.at.some(a => Math.abs(a.x - rollX(env.geo(), r.end)) <= EDGE_PX)));
+  hs.filter(r => !hs.some(o => o !== r && o.at.some(a => Math.abs(a.x - rollX(env.geo(), r.end)) <= EDGE_PX)));
 
 /** The note whose length handle the point grabs: `atEnd`'s few px of a repeat's time end, on
  *  the head's row — the drawn score has no mark at the end (the notation is dots), so the hover

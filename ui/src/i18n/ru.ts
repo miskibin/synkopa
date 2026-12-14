@@ -1178,6 +1178,8 @@ export const ru: Record<keyof typeof en, string> = {
   "b.pe.cloning": "Клонирование: {x}",
   "b.pe.selHint": "Выбрано: {x} · Ctrl+C: копировать · Ctrl+V: вставить · Del: удалить · перетаскивание: переместить",
   "b.pe.noSel": "Нет выделения",
+  "b.pe.noFit": "Эта длина не помещается",
+  "b.pr.scoreReadonly": "Нотация только для чтения: щелчок по головке ноты выделяет её — правка остаётся в Piano Roll",
   "b.pe.selCopy": "Выбрано: {x} · Ctrl+C копирует",
   "b.pe.selected": "Выбрано: {x}",
   "b.pe.gestPaint": "Рисовать ноты",

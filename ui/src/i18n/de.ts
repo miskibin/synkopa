@@ -1175,6 +1175,8 @@ export const de: Record<keyof typeof en, string> = {
   "b.pe.cloning": "Klonen: {x}",
   "b.pe.selHint": "{x} ausgewählt · Strg+C kopieren · Strg+V einfügen · Entf löschen · Ziehen = verschieben",
   "b.pe.noSel": "Keine Auswahl",
+  "b.pe.noFit": "Diese Länge passt nicht",
+  "b.pr.scoreReadonly": "Die Notation liest: Klick auf einen Notenkopf wählt aus — bearbeitet wird im Piano Roll",
   "b.pe.selCopy": "{x} ausgewählt · Strg+C kopieren",
   "b.pe.selected": "{x} ausgewählt",
   "b.pe.gestPaint": "Noten malen",

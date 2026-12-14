@@ -473,6 +473,22 @@ describe('review round: the gesture fixes', () => {
     expect(c.rec.cancels).toBe(1);
   });
 
+  it('a short note keeps its length handle even where the end sits on its own head', () => {
+    const c = makeEnv([note(0, 60, 0.25)]);
+    // at pps 16 the end is 4 px from the head: inside the handle's few px of its OWN attack —
+    // only ANOTHER repeat's head covers an end (a length that meets the loop)
+    const endX = GEO.kw + 0.25 * GEO.pps;
+    expect(scoreHover(c.env, { clientX: endX, clientY: yOf(c.env, 28) })).toBe('ew-resize');
+    // the press lands on the head, whose whole body is the end zone: it resizes
+    scoreDown(c.env, ptr({ x: GEO.kw + 2, y: yOf(c.env, 28), step: 0.125, key: 60 }));
+    const g = c.rec.gestures[0];
+    expect(g.label).toBe('Note length');
+    c.drag()?.move(mv({ x: GEO.kw + 5.25 * GEO.pps, y: yOf(c.env, 28), step: 5.25, key: 60 }));
+    expect(notesOf(g)[0].len).toBe(5); // the end snaps to the grid (5.25 → 5)
+    c.drag()?.up(mv({ x: endX, y: yOf(c.env, 28), step: 0.25, key: 60 }));
+    expect(c.live[0].len).toBe(5);
+  });
+
   it('an outside edit releases the wheel binding instead of writing through a stale slot', () => {
     wheelCalls.length = 0;
     const c = makeEnv([note(0, 60)]);

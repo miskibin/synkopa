@@ -59,8 +59,8 @@ import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
 import { rollNotes } from './roll/notes';
 import { noteEndNear, onNoteEdge } from './roll/edge';
-import { patGeom, PatternChip, useDataVersion, useSize } from './patternShared';
-import { drawScore, scoreHead, scoreHeadW, scoreHit, scoreNoteAt, scorePlane, soundingEvents } from './scoreView';
+import { patGeom, PatternChip, useSize } from './patternShared';
+import { drawScore, scoreHead, scoreHeadW, scorePlane, soundingEvents } from './scoreView';
 import { endScoreGesture, scoreDown, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
 import { KeyBadge } from './KeyBadge';
 import { songKey } from '../state/songKey';
@@ -455,6 +455,8 @@ function Roll(props: { z: number; docked?: boolean }) {
   // a gesture's preview: the heads it moves (px offsets by pattern index), the length caret of
   // a resize and the clone's ghost head — all on the already-drawn score, cleared on release
   const [scorePrev, setScorePrev] = createSignal<ReadonlyMap<number, { dx: number; dy: number }> | undefined>();
+  const [scoreSrc, setScoreSrc] = createSignal<Note[] | undefined>();
+  const setPreview = (p: ReadonlyMap<number, { dx: number; dy: number }> | undefined, src?: Note[]) => { setScorePrev(p); setScoreSrc(src); };
   const [scoreCaret, setScoreCaret] = createSignal<number | undefined>();
   const [scoreGhost, setScoreGhost] = createSignal<{ x: number; y: number } | undefined>();
   let scoreGen = 0;
@@ -464,7 +466,17 @@ function Roll(props: { z: number; docked?: boolean }) {
     patternDataVersion();
     // a drag applies its ops locally per frame, so the version bumps every frame while it is
     // open — the notation read waits for the gesture to close, then re-reads once
-    if (gestureDepth()) return;
+    if (gestureDepth()) {
+      // the identity may change under a held drag (a channel switch): the stale answer must
+      // not survive it — dropped here, the release's read starts from nothing
+      const r = scoreResult();
+      if (r && (r.pattern !== pat.id || r.ch !== c.id || r.layout !== lay)) {
+        ++scoreGen;
+        setScoreResult(null);
+        setScorePending(false);
+      }
+      return;
+    }
     pk();
     void S.revision;
     const gen = ++scoreGen;
@@ -516,7 +528,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     cv.dataset.scoreState = scoreMode() ? (sp && !scorePending() ? 'ready' : scorePending() ? 'loading' : 'error') : 'roll';
     if (scoreMode()) {
       // A pending or failed read must not silently display the editable piano-roll grid.
-      if (sp) drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id), preview: scorePrev(), caret: scoreCaret(), ghost: scoreGhost() });
+      if (sp) drawScore(g, w, h, sp.score, geo(), { layout: sp.layout, ch: rawOf(ch()), notes: chanNotes(), sel: sel(), barSteps: barOf(pt()) * 4, loop: loop16Of(pt(), ch().id), preview: scorePrev(), src: scoreSrc(), caret: scoreCaret(), ghost: scoreGhost() });
       else g.clearRect(0, 0, w, h);
       cv.dataset.recNotes = '0';
       return;
@@ -862,7 +874,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     ctx, posOf: pos, geo,
     sp: () => scoreData(),
     plane: () => scorePlane(size().h, scoreData()!.layout, scoreData()!.score),
-    setPreview: setScorePrev, setCaret: setScoreCaret, setGhost: setScoreGhost,
+    setPreview, setCaret: setScoreCaret, setGhost: setScoreGhost,
     wheelAcc: 0,
   };
   /** Hover: the tool's cursor and its previews (roll/grid.ts), nothing while a drag is open.
@@ -1400,7 +1412,8 @@ function Roll(props: { z: number; docked?: boolean }) {
           </div>
           <div class="vsep" />
         </Show>
-        <SnapChip value={rollSnap()} auto={autoRollSnap(geo().pps)} unitName={rollSnapName} disabled={scoreMode()}
+        {/* the score edits and its drags land on the grid: the control stays live */}
+        <SnapChip value={rollSnap()} auto={autoRollSnap(geo().pps)} unitName={rollSnapName}
           options={ROLL_SNAPS} triplets={ROLL_SNAPS_TRIPLET}
           onChange={(v, el) => { setRollSnap(v); backToRoll(el); }} />
         <Show when={scoreMode()}>
