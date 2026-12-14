@@ -3,7 +3,7 @@
 // (cut, new pattern, paste lands elsewhere; a playlist slice made unique keeps every note), and
 // doing it by hand silently drops the part from every place the pattern is used.
 import type { Clip, Id, Note, Op, Pattern, Project } from '../api/types';
-import { barOf, laneFieldsOf, minLenOfIn } from './pattern';
+import { barOf, copyPattern, laneFieldsOf, minLenOfIn } from './pattern';
 import { newTrack } from './clipOps';
 
 const EPS = 1e-6;
@@ -45,7 +45,7 @@ export function planMoveNotes(p: Project, src: Pattern, idx: readonly number[], 
   const modes = { ...(src.channelLoopModes ?? {}) };
   for (const id of movedChs) delete modes[String(id)];
   const ops: Op[] = [
-    { op: 'putPattern', pattern: { ...src, minLen, notes: kept, channelLoopModes: Object.keys(modes).length ? modes : undefined } },
+    { op: 'putPattern', pattern: { ...copyPattern(src, kept), minLen, channelLoopModes: Object.keys(modes).length ? modes : undefined } },
     { op: 'putPattern', pattern },
   ];
   // ---- playlist: a clip of the new pattern beside every clip of the source

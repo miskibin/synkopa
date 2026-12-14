@@ -4,7 +4,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import fixture from '../lib/__fixtures__/ops.json';
 import { close } from '../lib/closeCompare';
-import { projectEq, type Json } from '../lib/projectEq';
+import { projectEq } from '../lib/projectEq';
 import { MockBackend } from './mock';
 import type { Op, Project } from './types';
 
@@ -134,7 +134,7 @@ describe('MockBackend parity with the engine (ops.json)', () => {
       const st = await be.getState();
       expect(st.revision).toBe(revision);
       close(st.project, row.result);
-      const changed = !projectEq(bases[row.base] as unknown as Json, row.result as unknown as Json);
+      const changed = !projectEq(bases[row.base], row.result);
       expect(st.revision).toBe(changed ? 2 : 1);
       expect(st.canUndo).toBe(changed);
     });

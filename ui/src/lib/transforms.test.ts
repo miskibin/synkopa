@@ -55,7 +55,7 @@ describe('transformNotes (TS mirror)', () => {
     applyTransform(m2, { kind: 'melody', ch: 1, bars: 1, density: 0.5, repeat: 1 }, 3, null, roots, 0, 1, 16);
     expect(m1).toEqual(m2);
     // a bad index still fails
-    expect(() => applyTransform(notes(), { kind: 'euclidFill', ch: 1, k: 3, n: 8 }, 0, { kind: 'indices', indices: [9] }, roots, null, 1, 16)).toThrow(/out of range/);
+    for (const i of [9, -1, 0.5]) expect(() => applyTransform(notes(), { kind: 'euclidFill', ch: 1, k: 3, n: 8 }, 0, { kind: 'indices', indices: [i] }, roots, null, 1, 16)).toThrow(/out of range/);
   });
 
   it('applying a melody twice equals applying it once', () => {

@@ -18,7 +18,7 @@ import { keysInstrument } from '../lib/keysCatalog';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type LoopMode } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
-import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
+import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, fitAutoLoops, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
@@ -352,19 +352,18 @@ export function routeSelectedChannels(insId: Id, spread: boolean) {
 
 /** The pattern with other notes. Copies only the new notes (once per frame of a drag: the old ones are dropped anyway). */
 export const putNotes = (pt: Pattern, notes: Note[]): Op => {
-  const { notes: _old, ...rest } = rawOf(pt);
-  return { op: 'putPattern', pattern: guidePattern({ ...plain(rest), notes: plainNotes(notes) }) };
+  return { op: 'putPattern', pattern: guidePattern(copyPattern(rawOf(pt), plainNotes(notes))) };
 };
 /** The guided start's limits on a pattern written from here (state/guide.ts registers them):
  *  its melody keeps to the key and inside the loop, whatever wrote it (notes, bars, lane step
  *  sizes, loops). Notes are adjusted, never dropped, so the editors' note indices stay valid. */
 let guidePattern: (pt: Pattern) => Pattern = pt => pt;
 export function setGuidePattern(f: (pt: Pattern) => Pattern) { guidePattern = f; }
-export const patOp = (pt: Pattern, patch: Partial<Pattern>): Op => ({ op: 'putPattern', pattern: guidePattern({ ...plain(pt), ...plain(patch) }) });
+export const patOp = (pt: Pattern, patch: Partial<Pattern>): Op => ({ op: 'putPattern', pattern: guidePattern(copyPattern({ ...rawOf(pt), ...patch })) });
 /** The channel's loop set/clear (`loop` steps, 0 clears — FL 20.1's channel looping). */
-export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 'putPattern', pattern: guidePattern(plain(setChannelLoop(rawOf(pt), ch, loop))) });
+export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 'putPattern', pattern: guidePattern(copyPattern(setChannelLoop(rawOf(pt), ch, loop))) });
 /** The channel's loop burned into steps: every repeat a real step, loop gone (FL's "Burn to pattern"). */
-export const putBurnLoop = (pt: Pattern, ch: Id): Op => ({ op: 'putPattern', pattern: guidePattern(plain(burnChannelLoop(rawOf(pt), ch))) });
+export const putBurnLoop = (pt: Pattern, ch: Id): Op => ({ op: 'putPattern', pattern: guidePattern(copyPattern(burnChannelLoop(rawOf(pt), ch))) });
 
 const freshName = (base: string) => {
   const names = new Set(S.project.patterns.map(p => p.name));
@@ -384,7 +383,7 @@ export function newPattern() {
 /** Shift+Ctrl+C (FL "Clone"): a copy of the pattern right after it, made current. */
 export function clonePattern(pt = curPat()) {
   if (!pt) return;
-  const np: Pattern = { ...plain(pt), id: allocId(), name: freshName(pt.name) };
+  const np: Pattern = { ...copyPattern(rawOf(pt)), id: allocId(), name: freshName(pt.name) };
   commit([{ op: 'putPattern', pattern: np }], t('b.st.clonePat'));
   setCurPattern(np.id, true);
   say(t('b.st.clonedPat', { name: pt.name, to: np.name }));
@@ -423,7 +422,7 @@ export function gradientChannels(ids: readonly Id[], colors: readonly string[]) 
 export function splitByChannel(pt = curPat()) {
   if (!pt) return;
   const beforeIds = S.project.tracks.map(tr => tr.id);
-  const plan = planSplitByChannel(plain(S.project), plain(pt), allocId);
+  const plan = planSplitByChannel(rawOf(S.project), rawOf(pt), allocId);
   if (!plan) { say(t('b.st.splitOne')); return; }
   commit(plan.ops, t('b.st.splitPat'));
   let ids = [...beforeIds];
@@ -444,7 +443,7 @@ export function moveNotesToNewPattern(pt: Pattern, idx: readonly number[]) {
   const ch = chs.size === 1 ? channels().find(c => chs.has(c.id)) : undefined;
   const name = freshName(src.name + ' – ' + (ch?.name ?? t('b.st.movePart')));
   const color = ch?.color ?? PCOLORS[P.patterns.length % PCOLORS.length];
-  const plan = planMoveNotes(plain(P), plain(src), idx, name, color, allocId);
+  const plan = planMoveNotes(P, src, idx, name, color, allocId);
   if (!plan) { say(t('b.pe.noSel')); return; }
   commit(plan.ops, t('b.st.moveNotes'));
   setCurPattern(plan.pattern.id, true);
@@ -970,19 +969,26 @@ export const playStep = (pt: Pattern) => { const b = patPlayhead(pt); return b <
 /** Where the pattern plays, in 16ths (fractional), -1 when it does not: lanes of other step sizes need more than the 16th. */
 export const playPos = (pt: Pattern) => { const b = patPlayhead(pt); return b < 0 ? -1 : (b * 4) % stepsOf(pt); };
 /** Gives the channel an automatic loop (FL's Bar / Beat / Step loop point), or none. */
-export const putLoopMode = (pt: Pattern, ch: Id, mode: LoopMode | null): Op => ({ op: 'putPattern', pattern: plain(setLoopMode(rawOf(pt), ch, mode)) });
+export const putLoopMode = (pt: Pattern, ch: Id, mode: LoopMode | null): Op => ({ op: 'putPattern', pattern: copyPattern(setLoopMode(rawOf(pt), ch, mode)) });
 /**
  * FL's Channel Rack loop button: every channel with notes in the pattern loops at the next
  * `mode` unit after its last note — or, with null, no channel loops any more.
  */
 export function putLoopAll(pt: Pattern, mode: LoopMode | null): Op {
-  let p = rawOf(pt);
-  if (mode) for (const ch of new Set(p.notes.map(n => n.ch))) p = setLoopMode(p, ch, mode);
-  else p = { ...p, channelLoops: undefined, channelLoopModes: undefined };
-  return { op: 'putPattern', pattern: plain(p) };
+  const pattern = copyPattern(rawOf(pt));
+  if (mode) {
+    const modes = pattern.channelLoopModes ?? {};
+    for (const n of pattern.notes) modes[n.ch] = mode;
+    if (pattern.notes.length) pattern.channelLoopModes = modes;
+    fitAutoLoops(pattern);
+  } else {
+    delete pattern.channelLoops;
+    delete pattern.channelLoopModes;
+  }
+  return { op: 'putPattern', pattern };
 }
 /** Sets the channel's lane step size in this pattern (its steps keep their numbers, the notes stretch), one undo step. */
-export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: guidePattern(plain(setLaneRate(rawOf(pt), ch, rate))) });
+export const putLaneRate = (pt: Pattern, ch: Id, rate: number): Op => ({ op: 'putPattern', pattern: guidePattern(copyPattern(setLaneRate(rawOf(pt), ch, rate))) });
 
 // The Channel Rack grows with its channels (a new channel and the "+ Channel" row used to land
 // below the window's edge), and both pattern windows stay reachable when the app window shrinks.

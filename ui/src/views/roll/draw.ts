@@ -2,7 +2,7 @@
 // locks), painting many notes in one sweep, and the empty-grid create that starts every note.
 import { t } from '../../lib/i18n';
 import { cloneNotes } from '../../lib/noteClone';
-import { keyOf, moveNotes, notesText, resizeNotes, snapStep, transpose } from '../../lib/pattern';
+import { keyOf, moveNotes, notesText, resizeNotes, snapStep } from '../../lib/pattern';
 import { MAX_STEP } from '../../lib/rollEdit';
 import type { Note } from '../../api/types';
 import { noteShape, velProp, unitOf, grewSay, type Mods, type Pt, type RollCtx, type RollGesture, type RollPtr, type RollMove, type RollTool } from './types';
@@ -17,6 +17,8 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
   const p0 = e.p, lead = orig[idx[idx.length - 1]] ?? orig[idx[0]];
   let gest = clone ? null : g ?? ctx.gest(mode === 'move' ? t('b.pe.gestMove') : t('b.pe.gestLen'));
   let lastKey = keyOf(lead, ctx.ch()), moved = false;
+  let lastStep = 0, lastPitch = 0;
+  let lastResize = orig;
   // Axis lock (FL): Shift pressed after the drag started = time only, Ctrl = pitch only. Held
   // at pointer-down they keep their meaning (clone / select) and lock nothing.
   const shift0 = e.shift, ctrl0 = e.ctrl;
@@ -27,7 +29,7 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
     if (!moved && Math.hypot(q.x - p0.x, q.y - p0.y) < 3) return;
     if (!moved && clone) {
       const r = cloneNotes(orig, idx);
-      orig = r.notes; idx = r.idx;
+      orig = lastResize = r.notes; idx = r.idx;
       gest = ctx.gest(t('b.pe.gestClone'));
       gest.update([ctx.notesOp(orig)]);
       ctx.setSel(new Set(idx), drawn); // after the copies exist: the selection drops indices that do not
@@ -41,9 +43,21 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
     if (lock && lock !== lockSaid) ctx.say(t(lockTime ? 'b.pr.lockTime' : 'b.pr.lockPitch'));
     lockSaid = lock;
     const dKey = lockPitch ? 0 : q.key - p0.key;
-    const notes = mode === 'move'
-      ? (lockTime ? transpose(orig, idx, dKey, ctx.ch()) : moveNotes(orig, idx, q.step - p0.step, dKey, unitOf(ctx, m), ctx.ch()))
-      : resizeNotes(orig, idx, q.step - p0.step, unitOf(ctx, m));
+    const unit = unitOf(ctx, m), delta = lockTime ? 0 : q.step - p0.step;
+    let notes: Note[];
+    if (mode === 'move') {
+      // Pointer events and auto-scroll ticks inside a snap cell need no new pattern.
+      const step = snapStep(delta, unit);
+      if (step === lastStep && dKey === lastPitch) return;
+      lastStep = step;
+      lastPitch = dKey;
+      notes = moveNotes(orig, idx, delta, dKey, unit, ctx.ch());
+    } else {
+      // Ends snap independently. An off-grid chord can change even if the lead didn't.
+      notes = resizeNotes(orig, idx, delta, unit);
+      if (idx.every(i => notes[i].len === lastResize[i].len && notes[i].trig === lastResize[i].trig)) return;
+      lastResize = notes;
+    }
     gest.update([ctx.notesOp(notes)]);
     const ln = notes[idx[idx.length - 1]];
     if (ln) ctx.setLastLen(ln.len, !!ln.trig);
@@ -148,6 +162,7 @@ function lenFollowDrag(ctx: RollCtx, e: RollPtr, g: RollGesture, i: number, star
     const u = unitOf(ctx, m), min = u || 0.25;
     const end = Math.max(snapStep(q.step, u), start + min);
     const len = Math.min(end - start, MAX_STEP - start);
+    if (len === notes[i].len) return;
     notes = notes.slice();
     notes[i] = { ...notes[i], len };
     g.update([ctx.notesOp(notes)]);

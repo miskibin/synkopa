@@ -14,10 +14,17 @@ import { applyTuneEdit } from './pitch';
 
 export class OpError extends Error {}
 
-/** Patterns whose bar grid may have changed (their clips moved or the signature map did):
- *  refit each to whole bars of the signature where it now plays and let its clips follow
- *  the length change — the mirror of `ops.rs` `refit_patterns_after_clip_change`, so an
- *  accepted project does not change shape on reload. */
+/** Resolve a batch in paint order. The writer appends a missing clip immediately,
+ * so a second edit of its id in the same batch targets the new slot. */
+export function writeClips(current: Clip[], edits: Clip[], write: (clip: Clip, slot: number) => void) {
+  const index = edits.length > 1 ? new Map(current.map((c, i) => [c.id, i])) : null;
+  for (const clip of edits) {
+    const i = index ? index.get(clip.id) ?? -1 : current.findIndex(c => c.id === clip.id);
+    if (i < 0) index?.set(clip.id, current.length);
+    write(clip, i);
+  }
+}
+
 const bump = (p: Project, id: Id) => { if (id >= p.nextId) p.nextId = id + 1; };
 
 /** Drops the fields the engine's serde omits on write (stretch 1, not resampled, no pitch, no markers). */
@@ -80,18 +87,21 @@ export function applyOp(p: Project, op: Op): void {
           if ((r.octave != null && (r.octave % 12 !== 0 || Math.abs(r.octave) > 36)) || (r.key ?? 0) > 11 || (r.scale ?? 0) > 11) throw new OpError(`clip ${c.id}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..11`);
         }
       }
-      for (const c of op.clips) {
+      writeClips(p.clips, op.clips, (c, i) => {
         bump(p, c.id);
         const nc = structuredClone(c);
         stripClipDefaults(nc);
         // the marker map is stored sorted (its meaning is order-independent)
         nc.warp?.sort((a, b) => a.at - b.at);
-        const i = p.clips.findIndex(x => x.id === c.id);
         if (i >= 0) p.clips[i] = nc; else p.clips.push(nc);
-      }
+      });
       return;
     }
-    case 'removeClips': p.clips = p.clips.filter(c => !op.ids.includes(c.id)); return;
+    case 'removeClips': {
+      const removed = new Set(op.ids);
+      p.clips = p.clips.filter(c => !removed.has(c.id));
+      return;
+    }
     case 'putTrack': {
       if (!p.inserts.some(m => m.id === op.track.insert)) throw new OpError(`no insert with id ${op.track.insert}`);
       bump(p, op.track.id);
@@ -319,7 +329,7 @@ export function applyOp(p: Project, op: Op): void {
         if ((v.phase !== undefined && !Number.isFinite(v.phase)) || (v.fade !== undefined && !Number.isFinite(v.fade))) throw new OpError('lfo phase and fade must be numbers');
       }
       const roots = (p.channels ?? []).map(c => ({ id: c.id, root: c.root ?? 60 }));
-      const notes = structuredClone(pt.notes);
+      const notes = pt.notes.map(n => ({ ...n }));
       // generator bars are bars of the signature where the pattern plays (steps per bar is
       // always a whole number: the den ladder keeps bars on the step grid)
       const spb = Math.max(1, Math.round(barOf(pt) * 4));
@@ -334,13 +344,11 @@ export function applyOp(p: Project, op: Op): void {
       }
       const known = new Set((p.channels ?? []).map(c => c.id));
       if (notes.some(n => !known.has(n.ch))) throw new OpError(`pattern ${op.pattern}: a note refers to a missing channel`);
+      // Validate before publishing. The optimistic mirror must survive a rejected transform too.
+      const next = fitAutoLoops(fitPatternLenIn({ ...pt, notes }, barOf(pt)));
+      checkChannelLoops(p, next);
       const oldLen = pt.len;
-      pt.notes = notes;
-      // the engine's fit_len: the length, then the automatic channel loops
-      fitAutoLoops(fitPatternLenIn(pt, barOf(pt)));
-      // a longer pattern (or rewritten channels) re-validates the loops' bounds, like the engine
-      checkChannelLoops(p, pt, true);
-      // a generator can push notes past the pattern's end: whole-pass clips follow, like putPattern
+      Object.assign(pt, next);
       if (Math.abs(oldLen - pt.len) > 1e-9) followPatternLength(p, op.pattern, oldLen, pt.len);
       return;
     }

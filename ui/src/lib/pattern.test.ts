@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { samplerDefault, TOTAL_BEATS, type Channel, type Note, type Pattern, type Project, type SamplerState } from '../api/types';
 import { applyAll } from './applyOps';
 import {
-  followChanges, migrateSamplerEnvelope,
+  followChanges, followPatternLength, migrateSamplerEnvelope,
   BEAT_GAP, burnChannelLoop, cellStep, channelStepsOf, cellsBetween, fitCw, fitLen, gridW, stepAt, stepsIn, stepX, contentLen, duplicateRight, rotateRollNotes, fillEvery, isRollRow, isStepOn, migrateProject, moveNotes, noteAt, resizeNotes,
   rotate, samplerError, setChannelLoop, setKeyAt, setPanAt, setShiftAt, shiftOf, MAX_SHIFT, setStep, setVelAt, snapStep, stepSpans, swingOffset, transpose,
 } from './pattern';
@@ -496,4 +496,14 @@ it('step widths skip simultaneous starts relative to each trigger and preserve i
   expect(stepSpans(notes)).toEqual(expected);
   expect(notes.map(n => n.step)).toEqual(starts);
   expect(stepSpans([])).toEqual([]);
+});
+
+it('bounds repeated pattern growth by the next distinct start on the same lane without reordering clips', () => {
+  const clips = [12, 0, 0.0000001, 6, 5, 16].map((start, id) => ({
+    id, start, track: id === 4 ? 1 : 0, ref: id === 3 ? 2 : 1, offset: 0, len: 4, kind: 'pat' as const,
+    muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false,
+  }));
+  followPatternLength({ clips } as Project, 1, 4, 8);
+  expect(clips.map(c => c.id)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(clips.map(c => c.len)).toEqual([4, 6, 6 - 0.0000001, 4, 8, 8]);
 });

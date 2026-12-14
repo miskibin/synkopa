@@ -808,3 +808,12 @@ describe('Alt+M / Alt+Shift+M on notes (muteNotes)', () => {
     expect(r.notes[0]).toBe(ns[0]);
   });
 });
+
+it('only sends note moves when the snapped time or key changes, including a return to the start', () => {
+  const c = makeCtx([note(4, 60)]);
+  down(c, 0, at(5, 60));
+  for (const x of [6, 6.1, 6.3]) c.drag()?.move(mv(c, at(x, 60)));
+  c.drag()?.move(mv(c, at(6.3, 61)));
+  c.drag()?.move(mv(c, at(5, 60)));
+  expect(c.rec.gestures[0].opss.map(([n]) => [n.step, n.p])).toEqual([[5, 60], [5, 61], [4, 60]]);
+});

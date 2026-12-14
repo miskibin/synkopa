@@ -9,7 +9,7 @@ import { migrateSatParams } from './saturator';
 import { mod } from './format';
 import { keysRange } from './keysKnobs';
 import { keysInstrument } from './keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Id, type LoopMode, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_RELEASE, RATES, SAMPLE_ROOT, SAMPLER, samplerDefault, type ChanFunc, TOTAL_BEATS, type Channel, type Clip, type Id, type LoopMode, type Note, type Op, type Pattern, type Project, type SamplerState, type SigPoint } from '../api/types';
 
 import { addStarterKit } from './factory';
 import { SYNTH_CATALOG } from '../api/synthCatalog';
@@ -134,10 +134,14 @@ export const loopModeOf = (p: Pattern, ch: Id): LoopMode | null => p.channelLoop
  * none, never past the pattern.
  */
 export function autoLoop(p: Pattern, ch: Id, mode: LoopMode): number {
+  let last: number | undefined;
+  for (const n of p.notes) if (n.ch === ch) last = Math.max(last ?? 0, n.step);
+  return loopEnd(p, ch, mode, last);
+}
+function loopEnd(p: Pattern, ch: Id, mode: LoopMode, step: number | undefined): number {
   const rate = laneRateOf(p, ch);
   const unit = mode === 'step' ? 1 : mode === 'beat' ? rate : Math.max(1, Math.round(barOf(p) * rate));
-  let last = -1;
-  for (const n of p.notes) if (n.ch === ch) last = Math.max(last, Math.max(0, Math.floor(n.step * rate / 4 + 1e-3)));
+  const last = step === undefined ? -1 : Math.max(0, Math.floor(step * rate / 4 + 1e-3));
   const want = last < 0 ? unit : (Math.floor(last / unit) + 1) * unit;
   return Math.min(want, laneStepsOf(p, ch));
 }
@@ -145,7 +149,9 @@ export function autoLoop(p: Pattern, ch: Id, mode: LoopMode): number {
 export function fitAutoLoops(p: Pattern): Pattern {
   const modes = p.channelLoopModes; if (!modes) return p;
   const loops: Record<string, number> = { ...(p.channelLoops ?? {}) };
-  for (const [k, m] of Object.entries(modes)) loops[k] = autoLoop(p, Number(k), m);
+  const last = new Map<Id, number>();
+  for (const n of p.notes) last.set(n.ch, Math.max(last.get(n.ch) ?? 0, n.step));
+  for (const [k, m] of Object.entries(modes)) loops[k] = loopEnd(p, Number(k), m, last.get(Number(k)));
   p.channelLoops = loops;
   return p;
 }
@@ -311,14 +317,34 @@ export function migrateProject(p: Project) {
  */
 export function followPatternLength(p: Project, id: Id, oldLen: number, len: number) {
   const EPS = 1e-6;
+  // Only a growing pattern needs neighbours. Build a lane once even if it has hundreds
+  // of instances, preserving the project's paint order and ignoring simultaneous starts.
+  let starts: Map<number, number[]> | undefined;
+  const nextStart = (c: Clip) => {
+    if (!starts) {
+      starts = new Map();
+      for (const o of p.clips) {
+        const lane = starts.get(o.track);
+        if (lane) lane.push(o.start);
+        else starts.set(o.track, [o.start]);
+      }
+      for (const lane of starts.values()) lane.sort((a, b) => a - b);
+    }
+    const lane = starts.get(c.track)!;
+    let lo = 0, hi = lane.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lane[mid] <= c.start + EPS) lo = mid + 1;
+      else hi = mid;
+    }
+    return lane[lo] ?? Infinity;
+  };
   for (const c of p.clips) {
     if (c.kind !== 'pat' || c.ref !== id) continue;
     let to: number;
     if (len > oldLen) {
       if (Math.abs(c.offset) >= 1e-9 || Math.abs(c.len - oldLen) >= EPS) continue;
-      let next = Infinity;
-      for (const o of p.clips) if (o.id !== c.id && o.track === c.track && o.start > c.start + EPS && o.start < next) next = o.start;
-      to = Math.max(c.len, Math.min(len, next - c.start));
+      to = Math.max(c.len, Math.min(len, nextStart(c) - c.start));
     } else {
       const end = c.offset + c.len;
       if (end > oldLen + EPS || end <= len + EPS || c.offset >= len - EPS) continue;
@@ -328,24 +354,28 @@ export function followPatternLength(p: Project, id: Id, oldLen: number, len: num
   }
 }
 
-/** The engine's `check_channel_loops` (throws when `strict`): each entry names a channel, sits
+/** The engine's `check_channel_loops`: each entry names a channel, sits
  * inside the pattern, and the repeats of all entries together stay bounded. */
-export function checkChannelLoops(p: Project, pt: Pattern, strict: boolean): void {
-  const fail = (m: string) => { if (strict) throw new PatternOpError(m); };
+export function checkChannelLoops(p: Project, pt: Pattern): void {
+  const fail = (m: string) => { throw new PatternOpError(m); };
+  if (!pt.channelRates && !pt.channelLoopModes && !pt.channelLoops && pt.notes.length <= MAX_LOOP_NOTES) return;
+  const known = new Set(p.channels?.map(c => c.id));
   let extra = 0;
   for (const [k, r] of Object.entries(pt.channelRates ?? {})) {
     const ch = Number(k);
-    if (strict && !(p.channels ?? []).some(c => c.id === ch)) fail(`no channel with id ${ch}`);
+    if (!known.has(ch)) fail(`no channel with id ${ch}`);
     if (!(LANE_RATES as readonly number[]).includes(r) || r === DEFAULT_LANE_RATE)
       fail(`pattern ${pt.id}: a lane step size is one of 2, 3, 6, 8 steps per beat (1/8, 1/8 triplet, 1/16 triplet, 1/32; 1/16 is the default, left out)`);
   }
-  for (const k of Object.keys(pt.channelLoopModes ?? {})) if (strict && !(p.channels ?? []).some(c => c.id === Number(k))) fail(`no channel with id ${k}`);
+  for (const k of Object.keys(pt.channelLoopModes ?? {})) if (!known.has(Number(k))) fail(`no channel with id ${k}`);
+  const counts = new Map<Id, number>();
+  if (pt.channelLoops) for (const n of pt.notes) counts.set(n.ch, (counts.get(n.ch) ?? 0) + 1);
   for (const [k, l] of Object.entries(pt.channelLoops ?? {})) {
     const ch = Number(k);
-    if (strict && !(p.channels ?? []).some(c => c.id === ch)) fail(`no channel with id ${ch}`);
+    if (!known.has(ch)) fail(`no channel with id ${ch}`);
     const steps = laneStepsOf(pt, ch);
     if (!(l >= 1 && l <= steps && Number.isInteger(l))) fail(`pattern ${pt.id}: a channel loop must be 1..=${steps} steps`);
-    const cell = pt.notes.filter(n => n.ch === ch).length;
+    const cell = counts.get(ch) ?? 0;
     // repeats over the whole pattern, as playback counts them (engine/graph.rs): a bar that
     // ends between lane steps (7/8 in 1/8 triplets) still plays the part step
     const reps = Math.max(0, Math.ceil(pt.len * laneRateOf(pt, ch) / l - 1e-9) - 1);
@@ -386,34 +416,41 @@ export function followChanges(lens: ReadonlyMap<Id, number>, before: ReadonlyMap
   return out;
 }
 
-/**
- * Applies a pattern/channel op in place (`putPattern`, `putChannel`, `removeChannel`, and the
- * channel side of `removeSource`). `strict` validates like the engine and throws; the
- * optimistic store applies without checks. Returns false for ops it does not handle.
- * `copy` makes the pattern's private copy put in the project (the store applies every edit twice,
- * see state/store.ts, and passes a faster one than `structuredClone` for a pattern's flat notes).
- */
-export function applyPatternOp(p: Project, op: Op, strict: boolean, copy: (pt: Pattern) => Pattern = structuredClone): boolean {
+/** Note fields are scalar. Detach lane settings too, since fitting and edits mutate them. */
+export function copyPattern(pt: Pattern, notes = pt.notes.map(n => ({ ...n }))): Pattern {
+  const copy = { ...pt, notes };
+  if (pt.channelLoops) copy.channelLoops = { ...pt.channelLoops };
+  if (pt.channelRates) copy.channelRates = { ...pt.channelRates };
+  if (pt.channelLoopModes) copy.channelLoopModes = { ...pt.channelLoopModes };
+  return copy;
+}
+
+/** Apply in place. The optimistic store leaves rejection to the engine. */
+export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
   const fail = (m: string) => { if (strict) throw new PatternOpError(m); };
   switch (op.op) {
     case 'putPattern': {
-      const pt: Pattern = copy(op.pattern);
-      if (!((pt.swing ?? 0) >= 0 && (pt.swing ?? 0) <= 1)) fail('swing must be 0..1');
-      for (const n of pt.notes) {
-        if (!(n.step >= 0 && n.len > 0 && isFinite(n.step) && isFinite(n.len))) fail(`pattern ${pt.id}: a note has an invalid step/len`);
-        if ((n.step + n.len) > TOTAL_BEATS * 4) fail(`pattern ${pt.id}: notes must end within ${TOTAL_BEATS} beats`);
-        if (n.v != null && !(n.v >= 0 && n.v <= 1)) fail('note velocity `v` must be 0..1');
-        if (n.pan != null && !(n.pan >= -1 && n.pan <= 1)) fail('note pan `pan` must be -1..1');
-        if (n.fine != null && !(n.fine >= -1200 && n.fine <= 1200)) fail('note fine pitch `fine` must be -1200..1200 cents');
-        if (n.p != null && !(n.p >= 0 && n.p <= 127)) fail('note key `p` must be 0..127');
-        if (n.trig != null && typeof n.trig !== 'boolean') fail('note `trig` must be a boolean');
-        if (!n.ch) fail('every note needs `ch`');
+      const pt = copyPattern(op.pattern);
+      if (strict) {
+        if (!((pt.swing ?? 0) >= 0 && (pt.swing ?? 0) <= 1)) fail('swing must be 0..1');
+        for (const n of pt.notes) {
+          if (!(n.step >= 0 && n.len > 0 && isFinite(n.step) && isFinite(n.len))) fail(`pattern ${pt.id}: a note has an invalid step/len`);
+          if ((n.step + n.len) > TOTAL_BEATS * 4) fail(`pattern ${pt.id}: notes must end within ${TOTAL_BEATS} beats`);
+          if (n.v != null && !(n.v >= 0 && n.v <= 1)) fail('note velocity `v` must be 0..1');
+          if (n.pan != null && !(n.pan >= -1 && n.pan <= 1)) fail('note pan `pan` must be -1..1');
+          if (n.fine != null && !(n.fine >= -1200 && n.fine <= 1200)) fail('note fine pitch `fine` must be -1200..1200 cents');
+          if (n.p != null && !(n.p >= 0 && n.p <= 127)) fail('note key `p` must be 0..127');
+          if (n.trig != null && typeof n.trig !== 'boolean') fail('note `trig` must be a boolean');
+          if (!n.ch) fail('every note needs `ch`');
+        }
+        const known = new Set(p.channels?.map(c => c.id));
+        const bad = pt.notes.find(n => !known.has(n.ch));
+        if (bad) fail(`no channel with id ${bad.ch}`);
       }
-      if (strict) { const bad = pt.notes.find(n => !(p.channels ?? []).some(c => c.id === n.ch)); if (bad) fail(`no channel with id ${bad.ch}`); }
       stripPatternDefaults(pt);
       // the engine fits on the pattern's own bar (model.rs `fit_len`): a 7/8 pattern is 3.5 beats
       fitAutoLoops(fitLenIn(pt, barOf(pt)));
-      checkChannelLoops(p, pt, strict);
+      if (strict) checkChannelLoops(p, pt);
       bump(p, pt.id);
       const i = p.patterns.findIndex(x => x.id === pt.id);
       if (i >= 0) {
@@ -690,12 +727,15 @@ export function snapStep(x: number, unit: number, floor = false): number {
  * straight up or down never shifts its timing. Clamped at 0; keys stay within 0..127.
  */
 export function moveNotes(orig: readonly Note[], idx: readonly number[], dStep: number, dKey: number, unit: number, chan: Channel | undefined): Note[] {
-  const sel = idx.map(i => orig[i]);
-  const first = Math.min(...sel.map(n => n.step));
-  let d = snapStep(dStep, unit);
-  d = Math.max(d, -first);
-  const keys = sel.map(n => keyOf(n, chan));
-  const dk = Math.max(-Math.min(...keys), Math.min(127 - Math.max(...keys), dKey));
+  let first = Infinity, low = 127, high = 0;
+  for (const i of idx) {
+    const n = orig[i], key = keyOf(n, chan);
+    first = Math.min(first, n.step);
+    low = Math.min(low, key);
+    high = Math.max(high, key);
+  }
+  const d = Math.max(snapStep(dStep, unit), -first);
+  const dk = Math.max(-low, Math.min(127 - high, dKey));
   const out = orig.slice();
   for (const i of idx) { const n = orig[i]; out[i] = { ...n, step: n.step + d, p: keyOf(n, chan) + dk }; }
   return out;
@@ -729,11 +769,7 @@ export function duplicateRight(notes: readonly Note[], idx: readonly number[]): 
 /** Transpose notes `idx` by `semis` (blocked at 0..127 as a group). */
 export function transpose(notes: readonly Note[], idx: readonly number[], semis: number, chan: Channel | undefined): Note[] {
   if (!idx.length) return notes as Note[];
-  const keys = idx.map(i => keyOf(notes[i], chan));
-  const d = Math.max(-Math.min(...keys), Math.min(127 - Math.max(...keys), semis));
-  const out = notes.slice();
-  for (const i of idx) out[i] = { ...notes[i], p: keyOf(notes[i], chan) + d };
-  return out;
+  return moveNotes(notes, idx, 0, semis, 1, chan);
 }
 
 /** Width of a note in the Piano Roll, including a grab area for a zero-length trigger. */

@@ -597,3 +597,61 @@ it('invalidates editor snapshots on note edits and engine undo, but not clip mov
     expect(reads.n).toBe(3);
   } finally { reads.dispose(); }
 });
+
+it('keeps the pattern live while notes, loop settings and following clips change independently', () => {
+  store.replaceState(dto(project()));
+  const held = store.S.project.patterns[0];
+  const names = runs(() => store.S.project.patterns[0].name);
+  const pattern = { ...project().patterns[0], channelRates: { 11: 2 }, notes: [{ ch: 10, step: 18, len: 1 }] };
+  store.applyLocal([{ op: 'putPattern', pattern }]);
+  pattern.channelRates[11] = 4;
+  pattern.notes[0].step = 0;
+  settle();
+  expect(store.S.project.patterns[0]).toBe(held);
+  expect(names.n).toBe(1);
+  expect(held.notes[0].step).toBe(18);
+  expect(held.channelRates?.[11]).toBe(2);
+  expect(snapshot(held)).toEqual(store.rawOf(held));
+  expect(clipById(10).len).toBe(8);
+  store.applyLocal([{ op: 'putPattern', pattern: project().patterns[0] }]);
+  settle();
+  expect(held.channelRates).toBeUndefined();
+  expect(clipById(10).len).toBe(4);
+  expect(snapshot(store.S.project)).toEqual(store.rawOf(store.S.project));
+  names.dispose();
+});
+
+it('applies repeated clip IDs in order, detaches warp points and clears omitted fields', () => {
+  store.replaceState(dto(project()));
+  const warp = [{ at: 1, to: 2 }];
+  const a = clip(110, { kind: 'audio', ref: 50 });
+  store.applyLocal([{ op: 'putClips', clips: [a, { ...a, start: 3, warp }] }]);
+  warp[0].to = 9;
+  settle();
+  const held = clipById(110);
+  expect(held.start).toBe(3);
+  expect(held.warp?.[0].to).toBe(2);
+  expect(store.rawOf(held).warp?.[0].to).toBe(2);
+  expect(store.S.project.nextId).toBe(111);
+  store.applyLocal([{ op: 'putClips', clips: [a] }]);
+  settle();
+  expect(held.warp).toBeUndefined();
+  expect(store.S.project.clips).toHaveLength(4);
+  expect(snapshot(store.S.project)).toEqual(store.rawOf(store.S.project));
+});
+
+it('transforms the latest pattern in a batch and leaves both copies intact on rejection', () => {
+  const p = project({ channels: [{ id: 10, name: 'Lead', color: '#888', kind: 'synth', synth: { preset: null, params: {} },
+    vol: 1, pan: 0, mute: false, solo: false, insert: null, root: 60 }] });
+  store.replaceState(dto(p));
+  const pattern = { ...p.patterns[0], notes: [{ ch: 10, step: 0, len: 4, trig: false }] };
+  store.applyLocal([{ op: 'putPattern', pattern }, { op: 'transformNotes', pattern: 1, verb: { kind: 'chop', len: 1 } }]);
+  settle();
+  const pt = store.S.project.patterns[0];
+  expect(pt.notes.map(n => n.step)).toEqual([0, 1, 2, 3]);
+  const before = store.plain(pt);
+  store.applyLocal([{ op: 'transformNotes', pattern: 1, verb: { kind: 'euclidFill', ch: 99, k: 3, n: 8 } }]);
+  settle();
+  expect(snapshot(pt)).toEqual(before);
+  expect(store.rawOf(pt)).toEqual(before);
+});

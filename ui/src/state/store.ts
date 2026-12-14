@@ -11,8 +11,9 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 // reference stays live (Solid 2's `reconcile` swaps in the engine's objects instead: a reference
 // taken before reads stale data afterwards). `M` never shares an object with the store.
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
-import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Note, Op, Pattern, Project, ProjectMeta, StateDto, TransportDto } from '../api/types';
-import { cleanMeta } from '../lib/applyOps';
+import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Op, Project, ProjectMeta, StateDto, TransportDto } from '../api/types';
+import { projectEq as same } from '../lib/projectEq';
+import { applyOp, cleanMeta, writeClips } from '../lib/applyOps';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
@@ -20,9 +21,8 @@ import { audibleInserts, forgetInsert } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { applyNotebookOp } from '../lib/notebook';
 import { putMarker, removeMarker } from '../lib/markers';
-import { applyPatternOp, barOf, fitAutoLoops, fitLenIn as fitPatternLenIn, followChanges, followPatternLength, type FollowReport } from '../lib/pattern';
+import { applyPatternOp, copyPattern, followChanges, type FollowReport } from '../lib/pattern';
 import { applyTuneEdit } from '../lib/pitch';
-import { applyTransform } from '../lib/transforms';
 import { dropSourcePeaks } from './peaks';
 
 export interface EngineState {
@@ -284,21 +284,6 @@ function mergeInto(d: Obj, key: string | number, prev: unknown, next: unknown): 
   for (const k of Object.keys(next)) { const a = prev[k], b = next[k]; if (a !== b && !same(a, b)) mergeInto(draft(), k, a, b); }
   for (const k of Object.keys(prev)) if (next[k] === undefined && prev[k] !== undefined) delete draft()[k];
 }
-/** Deep equality of plain JSON data (an equal subtree is skipped without touching the draft). */
-function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!isObj(a) || !isObj(b) || Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const bb = b as unknown as unknown[];
-    if (a.length !== bb.length) return false;
-    for (let i = 0; i < a.length; i++) if (!same(a[i], bb[i])) return false;
-    return true;
-  }
-  let na = 0, nb = 0;
-  for (const k in a) { if (a[k] === undefined) continue; na++; if (!same(a[k], b[k])) return false; }
-  for (const k in b) if (b[k] !== undefined) nb++;
-  return na === nb;
-}
 /** Replace the transport or a live-only map (`audition`, `missing`, ...) in place, its removed keys too. */
 function setLive<K extends 'transport' | 'audition' | 'stretching' | 'missing' | 'fxErrors' | 'overriddenAutos'>(key: K, next: EngineState[K]) {
   const prev = untrack(() => snapshot(S[key]));
@@ -360,17 +345,51 @@ export function replaceMeta(dto: StateDto) {
 }
 
 // ---- optimistic local application (mutates in place so identities and signals stay fine-grained) ----
-function assignClip(dst: Clip, src: Clip) {
-  for (const k of Object.keys(src) as (keyof Clip)[]) {
-    if (k === 'tune') { if (JSON.stringify(dst.tune ?? null) !== JSON.stringify(src.tune ?? null)) dst.tune = src.tune ? structuredClone(src.tune) : null; continue; }
-    if (dst[k] !== src[k]) (dst as unknown as Record<string, unknown>)[k] = src[k];
-  }
-  if (!('tune' in src) && dst.tune) dst.tune = null;
-  // the engine leaves the defaults out (stretch 1, not resampled)
-  if (!('stretch' in src) && dst.stretch !== undefined) delete dst.stretch;
-  if (!('resample' in src) && dst.resample !== undefined) delete dst.resample;
-  if (!('followTempo' in src) && dst.followTempo !== undefined) delete dst.followTempo;
+/** Resolve each edited clip once against the plain mirror. Only write changed fields
+ * through Solid, including deletions when an edit resets an optional property. */
+function putClips(draft: Project, clips: Clip[]) {
+  writeClips(M.clips, clips, (clip, i) => {
+    if (i < 0) {
+      draft.clips.push(clone(clip));
+      M.clips.push(clone(clip));
+    } else {
+      const current = M.clips[i] as unknown as Obj, next = clip as unknown as Obj;
+      const target = draft.clips[i] as unknown as Obj;
+      for (const k in current) if (!(k in next)) { delete target[k]; delete current[k]; }
+      for (const k in next) if (!same(current[k], next[k])) {
+        target[k] = own(next[k]);
+        current[k] = own(next[k]);
+      }
+    }
+    if (clip.id >= M.nextId) draft.nextId = M.nextId = clip.id + 1;
+  });
 }
+
+type NoteOp = Extract<Op, { op: 'putPattern' | 'transformNotes' }>;
+
+/** Fit, transform and follow clips once on plain data. The draft gets its own detached
+ * notes while the pattern object and unchanged metadata stay live for Browser rows. */
+function editPattern(draft: Project, op: NoteOp) {
+  const id = op.op === 'putPattern' ? op.pattern.id : op.pattern;
+  const i = M.patterns.findIndex(p => p.id === id);
+  const { notes: _oldNotes, ...before } = M.patterns[i] ?? {};
+  if (op.op === 'putPattern') applyPatternOp(M, op, false);
+  else {
+    try { applyOp(M, op); } catch { return; } // the engine reports a refused transform
+  }
+  if (draft.nextId !== M.nextId) draft.nextId = M.nextId;
+  if (i < 0) {
+    draft.patterns.push(copyPattern(M.patterns[M.patterns.length - 1]));
+    return;
+  }
+  const { notes, ...after } = M.patterns[i];
+  draft.patterns[i].notes = notes.map(n => ({ ...n }));
+  mergeInto(draft.patterns as unknown as Obj, i, before, after);
+  if (before.len !== after.len) M.clips.forEach((c, j) => {
+    if (c.kind === 'pat' && c.ref === id) draft.clips[j].len = c.len;
+  });
+}
+
 function assignFx(dst: Fx, src: Fx) {
   if (dst.bypass !== src.bypass) dst.bypass = src.bypass;
   if ((dst.mix ?? 1) !== (src.mix ?? 1)) dst.mix = src.mix ?? 1;
@@ -392,26 +411,11 @@ function assignFx(dst: Fx, src: Fx) {
   if (src.maps && JSON.stringify(dst.maps ?? null) !== JSON.stringify(src.maps)) dst.maps = structuredClone(src.maps);
 }
 const clone = <T,>(v: T): T => structuredClone(v);
-/** `structuredClone` of a pattern, ~5× faster for its notes (flat objects; a 2000-note piano-roll drag copies them per frame). */
-const copyPattern = (pt: Pattern): Pattern => {
-  const out = { ...pt } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(pt)) if (v !== null && typeof v === 'object') out[k] = k === 'notes' ? (v as Note[]).map(n => ({ ...n })) : structuredClone(v);
-  return out as unknown as Pattern;
-};
 
-/** Apply `op` to `p` in place: the store's draft, or `M`. `raw` is `M` as it is before the op (plain). */
-function applyInPlace(p: Project, op: Op, raw: Project = p) {
+type OtherOp = Exclude<Op, NoteOp | { op: 'putClips' }>;
+/** Other ops run on each project in order, first the draft and then the plain mirror. */
+function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
   switch (op.op) {
-    case 'putClips': {
-      // positions from the plain copy (the same as the draft's): no proxy read per clip
-      const idx = new Map<Id, number>(); raw.clips.forEach((c, i) => idx.set(c.id, i));
-      for (const c of op.clips) {
-        const i = idx.get(c.id);
-        if (i != null) assignClip(p.clips[i], c); else { p.clips.push(clone(c)); idx.set(c.id, p.clips.length - 1); }
-        if (c.id >= p.nextId) p.nextId = c.id + 1;
-      }
-      return;
-    }
     case 'removeClips': { const s = new Set(op.ids); p.clips = p.clips.filter(c => !s.has(c.id)); return; }
     case 'putTrack': {
       const t = p.tracks.find(x => x.id === op.track.id);
@@ -466,7 +470,7 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
       const [f] = m.fx.splice(i, 1); m.fx.splice(to, 0, f);
       return;
     }
-    case 'putPattern': case 'putChannel': case 'removeChannel': applyPatternOp(p, op, false, copyPattern); return;
+    case 'putChannel': case 'removeChannel': applyPatternOp(p, op, false); return;
     case 'putSource': { const s = p.sources.find(x => x.id === op.source.id); if (s) { s.name = op.source.name; s.color = op.source.color; } return; }
     case 'putComp': case 'removeComp': applyCompOp(p, op, false); return;
     case 'removeSource':
@@ -538,26 +542,6 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
       p.automations = (p.automations ?? []).filter(a => a.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'auto' && c.ref === op.id));
       return;
-    case 'transformNotes': {
-      // like the engine's transform path (applyOps ported): an edit it would refuse is left to its reply to undo
-      const pt = p.patterns.find(x => x.id === op.pattern); if (!pt) return;
-      const roots = (p.channels ?? []).map(c => ({ id: c.id, root: c.root ?? 60 }));
-      // a plain copy, from `M` (`p` may be a Solid draft, whose proxies do not survive structuredClone)
-      const notes: Note[] = JSON.parse(JSON.stringify(raw.patterns.find(x => x.id === op.pattern)?.notes ?? []));
-      // generator sizes the engine refuses (bounded in ops.rs before anything allocates):
-      // refuse them here too, before the optimistic transform allocates per slot
-      const sizeOk = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= 1 && x <= 512;
-      if (op.verb.kind === 'euclidFill' && (!sizeOk(op.verb.k) || !sizeOk(op.verb.n))) return;
-      if (op.verb.kind === 'euclidDrums' && op.verb.voices.some(v => !sizeOk(v.k) || !sizeOk(v.n))) return;
-      const spb = Math.max(1, Math.round(barOf(pt) * 4));
-      try { applyTransform(notes, op.verb, op.seed ?? 0, op.select ?? null, roots, p.key ?? null, p.scale ?? 1, Math.max(spb, Math.round(pt.len * 4)), spb); } catch { return; }
-      pt.notes = notes;
-      const oldLen = pt.len;
-      fitAutoLoops(fitPatternLenIn(pt, barOf(pt)));
-      // a generator can push notes past the pattern's end: whole-pass clips follow, like putPattern
-      if (Math.abs(oldLen - pt.len) > 1e-9) followPatternLength(p, op.pattern, oldLen, pt.len);
-      return;
-    }
     case 'editTune': {
       // the engine's own semantics (tune_edit.rs, ported): an edit it would refuse is left to its reply to undo
       const c = p.clips.find(x => x.id === op.clip); if (!c || c.kind !== 'audio') return;
@@ -608,8 +592,8 @@ function applyInPlace(p: Project, op: Op, raw: Project = p) {
 }
 
 /** Ops whose application copies everything it keeps (the others are copied for the store: `M` must not share objects with it). */
-const SELF_COPYING = new Set<Op['op']>(['putClips', 'removeClips', 'removeTrack', 'putPattern', 'putChannel', 'removeChannel', 'removeInsert', 'moveInsert', 'removeFx', 'moveFx', 'removeSource', 'removeComp', 'removePattern', 'removeAutomation', 'setBpm', 'setTempoPoints', 'setSigPoints', 'setCcMaps', 'setLoop', 'setKey', 'putAutomation', 'transformNotes', 'putMarker', 'removeMarker']);
-const copyOp = (op: Op): Op => {
+const SELF_COPYING = new Set<Op['op']>(['removeClips', 'removeTrack', 'putChannel', 'removeChannel', 'removeInsert', 'moveInsert', 'removeFx', 'moveFx', 'removeSource', 'removeComp', 'removePattern', 'removeAutomation', 'setBpm', 'setTempoPoints', 'setSigPoints', 'setCcMaps', 'setLoop', 'setKey', 'putAutomation', 'putMarker', 'removeMarker']);
+const copyOp = (op: OtherOp): OtherOp => {
   if (SELF_COPYING.has(op.op)) return op;
   try { return structuredClone(op); } catch { return plain(op); } // an op holding store proxies
 };
@@ -642,12 +626,19 @@ export function applyLocal(ops: Op[]) {
   // the length of the clips of edited patterns, to say which ones the edit resized
   const lens = followListeners.size ? patternLens(ops) : null;
   const clipLens = lens && new Map(M.clips.filter(c => c.kind === 'pat' && lens.has(c.ref)).map(c => [c.id, c.len]));
-  const forStore = ops.map(copyOp);
   // one batch: memos that follow `arrVersion` are current before any effect of the edit runs
   batch(() => {
     mChanged();
-    // op by op, the store's draft first and then `M`: each op sees `M` as the draft is before it
-    setS(d => { ops.forEach((op, i) => { applyInPlace(d.project, forStore[i], M); applyInPlace(M, op); }); });
+    setS(d => {
+      for (const op of ops) {
+        if (op.op === 'putClips') putClips(d.project, op.clips);
+        else if (op.op === 'putPattern' || op.op === 'transformNotes') editPattern(d.project, op);
+        else {
+          applyInPlace(d.project, copyOp(op), M);
+          applyInPlace(M, op);
+        }
+      }
+    });
     mChanged(); // nothing cached while the edit was half applied
     bumpProject(arrangement, ops.some(op => PATTERN_DATA_OPS.has(op.op)));
     setS('dirty', true);

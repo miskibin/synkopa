@@ -16,7 +16,6 @@ import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
 import { patTakeNotes, type PlayedNote } from '../lib/patTake';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
-import type { Json } from '../lib/projectEq';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
 import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHEME, libPath } from '../lib/factory';
@@ -459,7 +458,7 @@ export class MockBackend implements Backend {
     const prev = this.p;
     if (opts?.ifRevision != null && opts.ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
     const next = opts?.transient && this.gesture ? gestureFrame(prev, ops) : applyAll(prev, ops);
-    if (projectEq(prev as unknown as Json, next as unknown as Json)) {
+    if (projectEq(prev, next)) {
       // like the engine (engine.rs apply): an unchanged batch is not an edit — no undo
       // step, no revision, no state event
       return { revision: this.revision };
@@ -468,14 +467,14 @@ export class MockBackend implements Backend {
     // like the engine (engine.rs only_track_heights): lane heights are view state — no undo step, and
     // the history takes the new heights so undoing an older edit keeps the lanes as they are now
     const heightsOnly = ops.every(op => op.op === 'putTrack') && prev.tracks.length === next.tracks.length
-      && prev.tracks.every((t, i) => projectEq({ ...t, h: next.tracks[i].h } as unknown as Json, next.tracks[i] as unknown as Json));
+      && prev.tracks.every((t, i) => projectEq({ ...t, h: next.tracks[i].h }, next.tracks[i]));
     if (heightsOnly) {
       // only the lanes that changed, and only into the same track (ids stay with their slots when lanes
       // swap): like the engine (carry_height) the history is walked from now, nearest state first, and the
       // carry stops where the lane at that id became another track (a rename keeps it the same track)
       const changed = next.tracks.filter((t, i) => prev.tracks[i].h !== t.h);
       const sameLane = (a: Track, b: Track) => a.name === b.name
-        || projectEq({ ...a, name: b.name, h: b.h } as unknown as Json, b as unknown as Json);
+        || projectEq({ ...a, name: b.name, h: b.h }, b);
       const carry = (states: { p: Project; label?: string }[]) => {
         for (const now of changed) {
           let last: Track = now;
@@ -504,11 +503,12 @@ export class MockBackend implements Backend {
   async endGesture() {
     const g = this.gesture; this.gesture = null;
     const unreported = this.gestureUnreported; this.gestureUnreported = false;
-    if (g && JSON.stringify(g) !== JSON.stringify(this.p)) {
+    if (g && !projectEq(g, this.p)) {
       this.pushUndo(g, this.gestureLabel);
       this.gestureLabel = undefined;
       // pitch edits are rendered offline at the end of a gesture: the state event comes after the render
-      const tuned = this.p.clips.some(c => { const o = g.clips.find(x => x.id === c.id); return JSON.stringify(o?.tune ?? null) !== JSON.stringify(c.tune ?? null); });
+      const oldTune = new Map(g.clips.filter(c => c.tune).map(c => [c.id, c.tune]));
+      const tuned = this.p.clips.some(c => !projectEq(oldTune.get(c.id) ?? null, c.tune ?? null));
       if (tuned) { this.revision++; this.renderReady = performance.now() + 380; setTimeout(() => this.emit('state', this.dto()), 380); } else this.changed();
     } else if (g && unreported) {
       // like the engine (end_gesture, gesture_unreported): nothing to undo — dragged and back, or lane

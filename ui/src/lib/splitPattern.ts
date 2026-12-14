@@ -35,21 +35,18 @@ function isReusableEmptyLane(p: Project, idx: number, ignorePatId: Id): boolean 
 /** Applies a minimal subset of track/clip/automation ops to our local working copy during planning. */
 function applyLocalInsert(p: Project, at: number, newId: Id): Op[] {
   const ops = insertTrackOps(p, at, newId);
-  // Mirror the exact same state change on `p` so subsequent insertions see updated indices & ids.
-  const ts = p.tracks, n = ts.length;
-  const contents = [...ts.slice(0, at), newTrack(0, n), ...ts.slice(at)];
-  for (let j = at; j < n; j++) {
-    const src = contents[j];
-    p.tracks[j] = { ...src, id: ts[j].id, name: j === at ? 'Track ' + (n + 1) : src.name };
-  }
-  p.tracks.push({ ...contents[n], id: newId });
-  for (const c of p.clips) if (c.track >= at) c.track += 1;
-  for (const au of p.automations ?? []) {
-    const tgt = au.target;
-    if (tgt.kind !== 'trackVol') continue;
-    const old = ts.findIndex(tr => tr.id === tgt.id);
-    if (old < at) continue;
-    au.target = { kind: 'trackVol', id: old + 1 < n ? ts[old + 1].id : newId };
+  // Use the very ops that will be committed. Never mutate an earlier op or the source project.
+  let slot = at;
+  for (const op of ops) {
+    if (op.op === 'putTrack') p.tracks[slot++] = op.track;
+    if (op.op === 'putClips') {
+      const moved = new Map(op.clips.map(c => [c.id, c]));
+      p.clips = p.clips.map(c => moved.get(c.id) ?? c);
+    }
+    if (op.op === 'putAutomation' && p.automations) {
+      const i = p.automations.findIndex(a => a.id === op.automation.id);
+      if (i >= 0) p.automations[i] = op.automation;
+    }
   }
   return ops;
 }
@@ -59,11 +56,17 @@ export function planSplitByChannel(
   pt: Pattern,
   allocId: () => Id,
 ): SplitPlan | null {
-  const used = (project.channels ?? []).filter(c => pt.notes.some(n => n.ch === c.id));
+  const byChannel = new Map<Id, Pattern['notes']>();
+  for (const n of pt.notes) {
+    const row = byChannel.get(n.ch);
+    if (row) row.push({ ...n });
+    else byChannel.set(n.ch, [{ ...n }]);
+  }
+  const used = (project.channels ?? []).filter(c => byChannel.has(c.id));
   if (used.length < 2) return null;
 
-  // Deep clone the parts we mutate locally during planning.
-  const work: Project = JSON.parse(JSON.stringify(project)) as Project;
+  // Only these two arrays change in place. Clip moves replace the array.
+  const work = { ...project, tracks: project.tracks.slice(), automations: project.automations?.slice() };
   const srcs = new Map(work.sources.map(s => [s.id, s]));
   const srcOf: SourceOf = id => srcs.get(id);
 
@@ -87,7 +90,7 @@ export function planSplitByChannel(
       minLen: pt.minLen ?? barOf(pt),
       bar: barOf(pt),
       swing: pt.swing,
-      notes: pt.notes.filter(n => n.ch === c.id).map(n => ({ ...n })),
+      notes: byChannel.get(c.id)!,
       ...laneFieldsOf(pt, c.id),
     };
     made.push(np);

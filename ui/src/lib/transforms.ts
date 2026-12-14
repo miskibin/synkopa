@@ -301,16 +301,14 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
   // target channel under the new ones); it is still validated, like the engine does
   const generative = verb.kind === 'euclidFill' || verb.kind === 'euclidDrums' || verb.kind === 'melody' || verb.kind === 'progression';
   // the notes the verb sees — the engine builds the same index list
-  const selIdx = !select
+  if (select?.kind === 'indices' && select.indices.some(i => !Number.isInteger(i) || i < 0 || i >= notes.length))
+    throw new Error('select: a note index is out of range');
+  const idx = generative || !select
     ? notes.map((_, i) => i)
-    : select.kind === 'indices'
-      ? (select.indices.some(i => i >= notes.length)
-        ? (() => { throw new Error('select: a note index is out of range'); })()
-        : [...select.indices])
+    : select.kind === 'indices' ? [...select.indices]
       : notes.map((n, i) => (n.step >= Math.min(select.from, select.to) && n.step < Math.max(select.from, select.to) && (!select.ch || n.ch === select.ch) ? i : -1))
           .filter(i => i >= 0);
-  const idx = generative ? notes.map((_, i) => i) : selIdx;
-  let target: Note[] = idx.map(i => structuredClone(notes[i]));
+  let target: Note[] = idx.map(i => ({ ...notes[i] }));
   if (verb.kind === 'chop' && !(Number.isFinite(verb.len ?? 1) && (verb.len ?? 1) >= MIN_PIECE)) throw new Error('chop len must be at least 0.25 steps (a 64th)');
   if (verb.kind === 'arpeggiate') {
     if (!(ARP_MODES as readonly string[]).includes(verb.mode ?? 'up')) throw new Error(`arpeggiate mode must be one of ${ARP_MODES.join(', ')}`);

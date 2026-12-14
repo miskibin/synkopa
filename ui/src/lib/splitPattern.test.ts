@@ -50,10 +50,14 @@ describe('planSplitByChannel', () => {
       ],
     );
 
+    p.automations = [{ id: 401, name: 'Vocals', color: '#888', target: { kind: 'trackVol', id: 102 }, points: [] }];
+    const before = structuredClone(p);
     let nextId = 500;
     const plan = planSplitByChannel(p, beat, () => nextId++);
     expect(plan).not.toBeNull();
+    expect(p).toEqual(before);
     const after = applyAll(p, plan!.ops);
+    expect(after.automations?.[0].target).toEqual({ kind: 'trackVol', id: after.tracks[3].id });
 
     // 3 original tracks + 2 inserted = 5 tracks
     expect(after.tracks).toHaveLength(5);

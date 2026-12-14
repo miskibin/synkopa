@@ -3,16 +3,21 @@
 // state event; the mock needs the same call). Object key order does not matter, array
 // order does, numbers compare exactly (both sides hold TS numbers here).
 
-export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object';
 
-const isObj = (v: Json): v is { [k: string]: Json } => v != null && typeof v === 'object' && !Array.isArray(v);
-
-export function projectEq(a: Json, b: Json): boolean {
+/** Deep equality of plain JSON data (an equal subtree is skipped without touching the draft). */
+export function projectEq(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => projectEq(x, b[i]));
-  if (isObj(a) && isObj(b)) {
-    const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();
-    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && projectEq(a[k], b[kb[i]]));
+  if (!isObj(a) || !isObj(b)) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!projectEq(a[i], b[i])) return false;
+    return true;
   }
-  return false;
+  if (Array.isArray(b)) return false;
+  // Optional fields set to undefined are absent on the wire.
+  let na = 0, nb = 0;
+  for (const k in a) { if (a[k] === undefined) continue; na++; if (!projectEq(a[k], b[k])) return false; }
+  for (const k in b) if (b[k] !== undefined) nb++;
+  return na === nb;
 }
