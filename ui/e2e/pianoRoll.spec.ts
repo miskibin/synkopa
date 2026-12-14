@@ -511,3 +511,65 @@ test('Start for me: Next variations, then the bar\'s Undo takes every variation 
   await expect(bar).toHaveCount(0);
   await expect.poll(async () => (await notesOf(app, PAT, BASS)).length).toBe(0);
 });
+
+test('Score: a blur mid-erase finishes the drag — the forced cursor clears, the undo step closes', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const roll = app.locator('.rollwin');
+  const s0 = await engine(app);
+  const pattern = s0.project.patterns[0];
+  const pat = pattern.id;
+  const chName = await roll.getByRole('combobox', { name: /Channel being edited/ }).locator('option:checked').textContent();
+  const ch = s0.project.channels!.find(c => c.name === chName)!.id;
+  // a note to aim at: draw one in the roll first (a pattern without notes notates rests only)
+  const canvas = roll.locator('.parea > canvas');
+  const grid = (await canvas.boundingBox())!;
+  const keyboardWidth = (await roll.locator('.rollruler .corner').boundingBox())!.width;
+  const stepWidth = Math.max(6, Math.min(48, (grid.width - keyboardWidth) / (pattern.len * 4)));
+  const pre = await notesOf(app, pat, ch);
+  await app.mouse.click(grid.x + keyboardWidth + 5.25 * stepWidth, grid.y + grid.height * 0.3);
+  const before = await notesOf(app, pat, ch);
+  const drawn = before.find(n => !pre.some(same(n)))!;
+  expect(drawn).toBeTruthy();
+
+  await roll.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-score-state', 'ready');
+
+  // the drawn note's head in page coordinates, through the app's own geometry (no zoom, no scroll)
+  const [stepAt, pitchAt] = [drawn.step ?? -1, drawn.p ?? -1];
+  const head = await app.evaluate(async ([pat, ch, step, p]) => {
+    const svPath = '/src/views/scoreView.ts', typesPath = '/src/views/roll/types.ts';
+    const sv = await import(/* @vite-ignore */ svPath) as { scoreHeadW(f: number): number; scoreHead(g: unknown, pl: unknown, e: unknown): { x: number; y: number }; scorePlane(h: number, l: string, s: unknown): unknown };
+    const { KW } = await import(/* @vite-ignore */ typesPath) as { KW: number };
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    const { score } = await mock.staffView({ pattern: pat, ch, layout: 'grand' });
+    const cv = document.querySelector('.parea > canvas')!;
+    const box = cv.getBoundingClientRect();
+    const kw = KW + sv.scoreHeadW(score.fifths ?? 0);
+    const pps = Math.max(6, Math.min(48, (box.width - kw) / Math.max(1, Math.round((await mock.getState()).project.patterns.find(p2 => p2.id === pat)!.len * 4))));
+    const G = { kw, pps, sx: 0, sy: 0, rowH: 18, steps: 64 };
+    const ev = score.events.find(e => !e.rest && e.midi === p && Math.abs(e.onset - step) < 0.3)!;
+    const { x, y } = sv.scoreHead(G, sv.scorePlane(box.height, 'grand', score), ev);
+    return { x: box.left + x, y: box.top + y };
+  }, [pat, ch, stepAt, pitchAt]);
+
+  const dragcur = () => app.evaluate(() => document.documentElement.classList.contains('dragcur'));
+  // the right press opens the erase drag: the head goes at once, the page carries the forced cursor
+  await app.mouse.move(head.x, head.y);
+  await app.mouse.down({ button: 'right' });
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === pat)!.notes.filter(n => n.ch === ch)).not.toContainEqual(drawn);
+  await expect.poll(dragcur).toBe(true);
+
+  // a release over another app never arrives: the blur must finish the drag — cursor off the
+  // page and the undo step CLOSED (an open gesture stashes state events: undo would bail)
+  await app.evaluate(() => window.dispatchEvent(new Event('blur')));
+
+  await expect.poll(dragcur).toBe(false);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === pat)!.notes.filter(n => n.ch === ch)).toContainEqual(drawn);
+
+  // the lost release lands anyway: the finished gesture's tracker is gone, the move is inert
+  await app.mouse.move(head.x + 40, head.y + 20);
+  await app.mouse.up({ button: 'right' });
+  await expect.poll(async () => (await notesOf(app, pat, ch)).every(n => before.some(same(n)))).toBe(true);
+  expect(await notesOf(app, pat, ch)).toHaveLength(before.length);
+});
