@@ -353,7 +353,7 @@ describe('crash recovery (the autosave)', () => {
 
     answer = 'discard';
     expect(await A.projectNew(true)).toBe(true);
-    expect(store.S.project.bpm).toBe(136);
+    expect(store.S.project.bpm).toBe(91);
     expect(store.S.path).toBeNull();
     expect(store.S.dirty).toBe(false);
     expect(pat.patMode()).toBe(false);

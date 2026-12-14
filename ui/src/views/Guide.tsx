@@ -88,7 +88,7 @@ export function GuidePicker() {
                 <Icon d="M6 4l13 8-13 8z" size={17} />
               </button>
               <button class="groute" aria-label={t('g.pick.demo')} disabled={busy()} onClick={() => void demo(false)}>
-                <span class="gname">{t('g.pick.demo')}<small>OBSIDIAN 2093 · {factory.demo.bpm} BPM</small></span>
+                <span class="gname">{t('g.pick.demo')}<small>{factory.demo.meta.title} · {factory.demo.bpm} BPM</small></span>
                 <DemoArrangement />
                 <Icon d="M5 12h14m-6-6 6 6-6 6" size={16} />
               </button>

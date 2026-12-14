@@ -16,11 +16,13 @@ test('a fresh start offers the demo song, and opening it replaces the sketch', a
   await page.goto('/');
   const welcome = page.getByRole('dialog', { name: 'Make your first beat' });
   await expect(welcome).toBeVisible(); // offered once the project has opened
+  await expect(welcome.getByText('Night Tram · 91 BPM')).toBeVisible();
   const sketch = await engine(page);
   await welcome.getByRole('button', { name: 'Open demo project' }).click();
   await expect(welcome).toBeHidden();
   await expect.poll(async () => (await engine(page)).project.clips.length).toBeGreaterThan(sketch.project.clips.length);
   const demo = (await engine(page)).project;
+  expect(demo.bpm).toBe(91);
   await expect(page.getByText(`${demo.patterns.length} patterns`)).toBeVisible();
   expect((await engine(page)).canUndo).toBe(false); // a new project starts its own history
 });

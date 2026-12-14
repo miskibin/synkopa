@@ -1,3 +1,4 @@
+import { openChoice } from '../../ui/SelectPopup';
 // Bloom's controls: not a grid of knobs. The four macros live on a pad (Motion × Density) and two
 // ribbons (Pitch, Space); each stage is one row — its name switches it, a bar sets how much of it
 // you hear, scrub fields set its details (drag up/down or sideways, wheel, arrows, double-click
@@ -16,7 +17,7 @@ import { commit, Gesture } from '../../state/edit';
 import { findFx, plain, S } from '../../state/store';
 import { openMenu, say } from '../../state/ui';
 import { dblCheck, track } from '../../ui/drag';
-import { FXMETA } from '../../ui/icons';
+import { DropdownArrow, FXMETA } from '../../ui/icons';
 import { Knob } from '../../ui/Knob';
 import { BLOOM_COLORS } from './bloom';
 
@@ -125,14 +126,13 @@ function Chip(props: { fx: Fx; id: string; labels?: string[]; title?: string; ta
       const labels = () => (props.labels ?? pd().options!).map(s => (s.startsWith('c.') ? L(s) : tName(s)));
       const i = () => clamp(Math.round(valOf(props.fx.id, pd())), 0, labels().length - 1);
       return (
-        <button class="bl-chip" data-param={pd().id} title={props.title ?? tName(pd().label)}
+        <button aria-haspopup="listbox" class="bl-chip" data-param={pd().id} title={props.title ?? tName(pd().label)}
           onClick={e => {
-            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            openMenu(r.left, r.bottom + 4, [{ t: 'title', label: tName(pd().label) }, ...labels().map((label, k) => ({ t: 'item' as const, label, checked: k === i(),
-              act: () => { const op = put(props.fx.id, { [pd().id]: k }); if (op) commit([op], tName(pd().label)); say(tName(pd().label) + ': ' + label); } }))], 200);
+            openChoice(e, [{ t: 'title', label: tName(pd().label) }, ...labels().map((label, k) => ({ t: 'item' as const, label, checked: k === i(),
+              act: () => { const op = put(props.fx.id, { [pd().id]: k }); if (op) commit([op], tName(pd().label)); say(tName(pd().label) + ': ' + label); } }))]);
           }}
           onContextMenu={e => { e.preventDefault(); paramMenu(e.clientX, e.clientY, target(props.fx.id, pd().id), () => reset(props.fx.id, pd(), tName(pd().label)), FXMETA.bloom.color); }}>
-          <Show when={props.tag}><span class="bl-ctag">{props.tag}</span></Show>{labels()[i()]}<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6" /></svg>
+          <Show when={props.tag}><span class="bl-ctag">{props.tag}</span></Show>{labels()[i()]}<DropdownArrow />
         </button>
       );
     }}</Show>

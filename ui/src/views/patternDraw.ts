@@ -36,7 +36,7 @@ const STEP_VPAD = 5, STEP_R = 3;
 /** Unlit step colours: alternating groups of four (beats), like FL's. */
 function stepOff(s: number) {
   // the two beat groups stay visibly apart, but not as stripes: the old gap read as even and odd bars
-  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 18 : 13) : (theme.light ? 32 : 29), T.bg2);
+  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 16 : 12) : (theme.light ? 28 : 25), T.bg2);
 }
 /** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
  *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex
@@ -157,6 +157,8 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       const span = hi - lo + 1, ih = G.rh - 2 * vpad, nh = Math.min(4, ih / span);
       const top = y + vpad + (ih - nh * span) / 2;
       g.fillStyle = T.bg2; g.beginPath(); rr(g, -G.sx, y + vpad - 1, gridW(G.end, G.cw), G.rh - 2 * vpad + 2, 2); g.fill();
+      g.strokeStyle = rgba(T.line3, 0.62); g.lineWidth = 1;
+      g.beginPath(); rr(g, .5 - G.sx, y + vpad - .5, gridW(G.end, G.cw) - 1, ih + 1, 3); g.stroke();
       // the mini roll's background painted over the row's early boundary: redraw the tail
       // dim and the loop line above it
       loopEnd();

@@ -669,7 +669,39 @@ fn a_new_project_does_not_inherit_audio_from_the_previous_one() {
 fn the_demo_project_is_self_contained_and_every_section_sounds() {
     let p = Project::demo();
     assert_eq!(p.bpm, wave_engine::demo::DEMO_BPM);
+    assert_eq!(p.key, Some(4));
+    assert_eq!(p.song_end(), 96.0);
+    check_demo(
+        p,
+        &[
+            ("intro", 0., 8.),
+            ("pocket", 8., 24.),
+            ("hook", 24., 40.),
+            ("break", 40., 56.),
+            ("return", 56., 72.),
+            ("lift", 72., 88.),
+            ("outro", 88., 96.),
+        ],
+    );
+
+    let p = wave_engine::demo::obsidian_project();
+    assert_eq!(p.bpm, 136.);
     assert_eq!(p.key, Some(3));
+    assert_eq!(p.song_end(), 160.);
+    check_demo(p, OBSIDIAN_SECTIONS);
+}
+
+const OBSIDIAN_SECTIONS: &[(&str, f64, f64)] = &[
+    ("intro", 0.0, 16.0),
+    ("act 1 hook", 16.0, 48.0),
+    ("verse", 48.0, 80.0),
+    ("bridge", 80.0, 94.0),
+    ("act 2 drop", 96.0, 128.0),
+    ("climax", 128.0, 144.0),
+    ("outro", 144.0, 156.0),
+];
+
+fn check_demo(p: Project, sections: &[(&str, f64, f64)]) {
     assert_eq!(p.scale, 2);
     assert!(p.sources.iter().all(|s| factory::embedded(&s.path).is_some()));
     for c in &p.clips {
@@ -716,7 +748,6 @@ fn the_demo_project_is_self_contained_and_every_section_sounds() {
         "channel, source and automation",
     );
     assert!(p.next_id > top);
-    assert_eq!(p.song_end(), 160.0);
 
     let mut again = p.clone();
     again.migrate();
@@ -732,26 +763,20 @@ fn the_demo_project_is_self_contained_and_every_section_sounds() {
     assert_eq!(reopened.project(), p);
     let _ = std::fs::remove_dir_all(&dir);
 
-    let out = e.render(0.0, 160.0, 2.0, SR).unwrap();
-    let frames_per_beat = 60.0 / wave_engine::demo::DEMO_BPM * SR as f64;
+    let out = e.render(0.0, p.song_end(), 2.0, SR).unwrap();
+    let frames_per_beat = 60.0 / p.bpm * SR as f64;
     let rms = |a: f64, b: f64| {
         let s = &out[(a * frames_per_beat) as usize * 2..(b * frames_per_beat) as usize * 2];
         (s.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / s.len() as f64).sqrt()
     };
-    for (name, a, b) in [
-        ("intro", 0.0, 16.0),
-        ("act 1 hook", 16.0, 48.0),
-        ("verse", 48.0, 80.0),
-        ("bridge", 80.0, 94.0),
-        ("act 2 drop", 96.0, 128.0),
-        ("climax", 128.0, 144.0),
-        ("outro", 144.0, 156.0),
-    ] {
+    for &(name, a, b) in sections {
         let v = rms(a, b);
         assert!(v > 0.02, "{name} is silent ({v})");
     }
-    // pre-drop vacuum cuts cleanly to silence right before Act II
-    assert!(rms(95.25, 95.85) < 1e-4, "switch vacuum leaked: {}", rms(95.25, 95.85));
+    if p.song_end() == 160.0 {
+        // pre-drop vacuum cuts cleanly to silence right before Act II
+        assert!(rms(95.25, 95.85) < 1e-4, "switch vacuum leaked: {}", rms(95.25, 95.85));
+    }
     let pk = peak(&out);
     assert!(pk <= 1.0, "the demo clips: {pk}");
     assert!(peak(&out[out.len() - SR as usize / 2..]) < 0.02, "outro tail did not fade out");
@@ -768,7 +793,7 @@ fn the_mock_fixture_matches_the_engine() {
         .map(|f| serde_json::json!({ "file": f.file, "name": f.name, "group": f.group, "root": f.root, "pitched": f.pitched, "dur": f.dur, "ch": f.ch, "bytes": f.bytes.len(), "color": factory::color(f) }))
         .collect();
     let unlisted: Vec<_> = factory::files().iter().filter(|f| !f.is_listed()).map(|f| f.file).collect();
-    let want = serde_json::json!({ "kit": factory::KIT, "files": files, "unlisted": unlisted, "empty": Project::empty(), "demo": Project::demo() });
+    let want = serde_json::json!({ "kit": factory::KIT, "files": files, "unlisted": unlisted, "empty": Project::empty(), "demo": Project::demo(), "obsidian": wave_engine::demo::obsidian_project() });
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/api/factory.json");
     if std::env::var_os("WAVE_UPDATE_FIXTURES").is_some() {
         std::fs::write(path, serde_json::to_string(&want).unwrap() + "\n").unwrap();

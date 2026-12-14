@@ -1,3 +1,5 @@
+import { DropdownArrow } from '../../ui/icons';
+import { openChoice } from '../../ui/SelectPopup';
 // Pump's two bar controls that replace Trigger + Source and Bands + amounts:
 // * Follow ▾: "Tempo" (Sync), or the insert whose kick starts each duck. Picking an insert also
 //   picks how Pump hears it: its notes (MIDI, exact timing) when channels play notes into it,
@@ -11,9 +13,8 @@ import * as A from '../../state/actions';
 import { commit } from '../../state/edit';
 import { keyBlock } from '../../state/sidechain';
 import { findFx, insName, plain, S } from '../../state/store';
-import { openMenu, say, type MenuItem } from '../../state/ui';
+import { say, type MenuItem } from '../../state/ui';
 
-const caret = <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>;
 
 function put(fx: Fx, ch: { key?: Id | null; params?: Record<string, number> }, label: string) {
   const f = findFx(fx.id)?.f; if (!f) return;
@@ -26,7 +27,7 @@ export function PumpFollow(props: { fx: Fx }) {
   const trig = () => Math.round(props.fx.params.trig ?? 0);
   const src = () => (props.fx.key == null ? undefined : S.project.inserts.find(m => m.id === props.fx.key));
   const open = (e: MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), ff = findFx(props.fx.id); if (!ff) return;
+    const ff = findFx(props.fx.id); if (!ff) return;
     const own = ff.m.id, lab = t('c.fx.pump.follow');
     const others = S.project.inserts.filter(m => m.id !== 0 && m.id !== own);
     const items: MenuItem[] = [
@@ -43,18 +44,18 @@ export function PumpFollow(props: { fx: Fx }) {
       { t: 'sep' },
       { t: 'item', label: t('c.fx.pump.ownSound'), checked: trig() === 1 && props.fx.key == null, act: () => put(props.fx, { key: null, params: { trig: 1 } }, lab) },
     ];
-    openMenu(r.left, r.bottom + 4, items, 120 + others.length * 26);
+    openChoice(e, items);
   };
   const how = () => (trig() === 2 ? t('c.fx.pump.byNotes') : t('c.fx.pump.bySound'));
   return (
-    <button class={['smallbtn fxdd', { warn: trig() === 2 && !src() }]} data-pump-follow title={t('c.fx.pump.followTip')} onClick={open}>
+    <button class={['smallbtn fxdd', { warn: trig() === 2 && !src() }]} aria-haspopup="listbox" data-pump-follow title={t('c.fx.pump.followTip')} onClick={open}>
       <span class="lab">{t('c.fx.pump.follow')}</span>
       <Show when={trig() > 0} fallback={<span class="v">{t('c.fx.pump.tempo')}</span>}>
         <Show when={src()} fallback={<span class="v">{trig() === 2 ? t('c.sc.pickSource') : t('c.fx.pump.ownSound')}</span>}>
           {m => <><span class="scdot" style={{ background: m().color }} /><span class="v ell">{insName(m())}</span><span class="lab">{how()}</span></>}
         </Show>
       </Show>
-      {caret}
+      <DropdownArrow />
     </button>
   );
 }

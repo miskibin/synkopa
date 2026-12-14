@@ -1,3 +1,4 @@
+import { PanelIcon } from '../ui/PanelIcon';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { editMark } from '../ui/editMotion';
 // The Piano roll (F7), as in FL Studio: a floating window, or a panel docked under the Playlist, that edits the selected channel's
@@ -37,7 +38,7 @@ import { audition, chanKindLabel, channels, closeRoll, curPat, moveNotesToNewPat
 import { projectEq } from '../lib/projectEq';
 import { patternDataVersion, rawOf, S } from '../state/store';
 import { openMenu, say, setU, U } from '../state/ui';
-import { GridChip, ToolSeg, type ChipOption } from '../ui/EditorBar';
+import { SnapChip, ToolSeg } from '../ui/EditorBar';
 import { Knob } from '../ui/Knob';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
@@ -86,7 +87,6 @@ const ROOM = 64;
 const ROW_H = 18, ROW_MIN = 6, ROW_MAX = 40;
 /** Time zoom limits, relative to the fit-the-pattern width. */
 const Z_MIN = 0.5, Z_MAX = 8;
-const ROLL_ICON = 'M4 4h16v16H4z M4 9h16 M4 14h16 M9 4v5 M15 14v6';
 const TOOLS: { id: Tool; key: string; label: Parameters<typeof t>[0]; icon: string; tip: Parameters<typeof t>[0] }[] = [
   { id: 'draw', key: 'p', label: 'b.pe.tool.draw', icon: 'M4 20l4.5-1L19 8.5 15.5 5 5 15.5z M13.5 7l3.5 3.5', tip: 'b.pe.tool.draw.tip' },
   { id: 'paint', key: 'b', label: 'b.pe.tool.paint', icon: 'M18 3l3 3-9 9-3-3z M9 12c-3 0-4 2-4 4s-1 3-2 4c4 0 8-1 8-5', tip: 'b.pe.tool.paint.tip' },
@@ -926,8 +926,9 @@ function Roll(props: { z: number; docked?: boolean }) {
       const idx = s.length ? s : chanNotes().map(x => x.i);
       if (!idx.length) return;
       if (k === 'q') {
-        const grid = rollSnapName(snapNow()) ?? '1/16';
-        const r = quantizeStarts(notesRaw(), idx, snapNow());
+        const unit = snapNow() || 1; // Explicit quantize still uses sixteenths with Snap off.
+        const grid = rollSnapName(unit) ?? '1/16';
+        const r = quantizeStarts(notesRaw(), idx, unit);
         if (!r.moved) return say(t('b.pr.onGrid', { grid }));
         commitNotes(r.notes, t('b.pr.quantize'));
         say(t('b.pr.quantized', { x: notesText(r.moved), grid }));
@@ -1190,7 +1191,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       controls={<WinControls dock={paneDock('roll')} max={props.docked ? undefined : { on: U.rollMax, toggle: toggleRollMax }}
         close={{ tip: t(props.docked ? 'b.dk.closeRoll' : 'b.pe.close'), act: closeRoll }} />}
       head={<>
-        <span class="tile" style={{ width: '20px', height: '20px', background: ch().color + '2e', color: ch().color }}><Icon d={ROLL_ICON} size={12} /></span>
+        <span class="tile" style={{ width: '20px', height: '20px', background: ch().color + '2e', color: ch().color }}><PanelIcon name="roll" size={16} /></span>
         <span class="wintitle">Piano roll</span>
         <select class="sel chsel" title={t('b.pr.chTitle')} value={String(ch().id)} style={{ color: ch().color }} onChange={e => { selectChannel(+e.currentTarget.value); backToRoll(e.currentTarget); }}>
           <For each={channels()}>{c => <option value={String(c.id)}>{c.name}</option>}</For>
@@ -1227,11 +1228,9 @@ function Roll(props: { z: number; docked?: boolean }) {
           </div>
           <div class="vsep" />
         </Show>
-        <GridChip label="Snap" disabled={scoreMode()} title={scoreMode() ? t('b.pr.scoreReadonly') : rollSnap() < 0 ? t('a.tb.snapTipAuto', { unit: rollSnapName(snapNow()) ?? '' }) : t('b.pe.snapTitle')} value={String(rollSnap())}
-          modes={[{ label: 'auto', value: '-1', note: t('a.snap.autoNow', { unit: rollSnapName(autoRollSnap(geo().pps)) ?? '' }) }]}
-          sections={[{ options: ROLL_SNAPS.map(([l, v]): ChipOption => [l, String(v)]) }, { label: t('b.pe.snapTriplets'), options: ROLL_SNAPS_TRIPLET.map(([l, v]): ChipOption => [l, String(v)]) }]}
-          implied={rollSnap() < 0 ? String(snapNow()) : undefined}
-          onChange={(v, el) => { setRollSnap(+v); backToRoll(el); }} />
+        <SnapChip value={rollSnap()} auto={autoRollSnap(geo().pps)} unitName={rollSnapName} disabled={scoreMode()}
+          options={ROLL_SNAPS} triplets={ROLL_SNAPS_TRIPLET}
+          onChange={(v, el) => { setRollSnap(v); backToRoll(el); }} />
         <Show when={scoreMode()}>
           {/* which staves the notation spreads over (the engine's split point) */}
           <select class="sel" title={t('b.pr.staffLayoutTip')} value={scoreLayout()}
@@ -1253,7 +1252,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         {/* the two lenses of the pattern editor: the roll grid and the engine's notation */}
         <div class="seg tools" role="radiogroup" aria-label={t('b.pr.modeLabel')}>
           <button class={['chip', { on: !scoreMode() }]} aria-pressed={!scoreMode() ? 'true' : 'false'} title={t('b.pr.toRollTip')} aria-label={t('b.pr.toRoll')}
-            onClick={e => { setScoreMode(false); backToRoll(e.currentTarget); }}><Icon d={ROLL_ICON} size={14} /></button>
+            onClick={e => { setScoreMode(false); backToRoll(e.currentTarget); }}><PanelIcon name="roll" size={16} /></button>
           <button class={['chip', { on: scoreMode() }]} aria-pressed={scoreMode() ? 'true' : 'false'} title={t('b.pr.toScoreTip')} aria-label={t('b.pr.toScore')}
             onClick={e => { setScoreMode(true); backToRoll(e.currentTarget); }}><Icon d={SCORE_ICON} size={14} /></button>
         </div>

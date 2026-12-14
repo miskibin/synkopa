@@ -4,7 +4,7 @@
 // Units: pattern `len` in beats; note `step`/`len` in 16ths ("steps"); `p` MIDI key
 // (absent = the channel's root); `v` velocity 0..1 (absent = 1).
 import { pluralForm, t, type TranslationKey } from './i18n';
-import { freeRound } from './snap';
+import { freeRound, SNAP_DIVISIONS, SNAP_TRIPLETS } from './snap';
 import { migrateSatParams } from './saturator';
 import { mod } from './format';
 import { keysRange } from './keysKnobs';
@@ -719,10 +719,9 @@ export function setShiftAt(notes: readonly Note[], ch: Id, s: number, shift: num
  * grids split a straight value in three where it splits in two: 1/6 = a quarter-note triplet
  * (three in the time of two quarters), 1/12 = eighth triplet, 1/24 = 16th triplet, 1/48 = 32nd.
  */
-export const ROLL_SNAPS: [string, number][] = [
-  ['1/1', 16], ['1/2', 8], ['1/4', 4], ['1/8', 2], ['1/16', 1], ['1/32', 0.5], ['1/64', 0.25],
-];
-export const ROLL_SNAPS_TRIPLET: [string, number][] = [['1/6', 8 / 3], ['1/12', 4 / 3], ['1/24', 2 / 3], ['1/48', 1 / 3]];
+const inSteps = ([label, beats]: [string, number]): [string, number] => [label === 'bar' ? '1/1' : label, beats * 4];
+export const ROLL_SNAPS = SNAP_DIVISIONS.map(inSteps);
+export const ROLL_SNAPS_TRIPLET = SNAP_TRIPLETS.map(inSteps);
 /** The grid's name ('1/16', '1/12'), or undefined when `steps` is not one of the snap choices. */
 export const rollSnapName = (steps: number) => [...ROLL_SNAPS, ...ROLL_SNAPS_TRIPLET].find(x => Math.abs(x[1] - steps) < 1e-4)?.[0];
 /** The "auto" grid, in steps: the finest of 1/64 … 1/1 whose cell is at least 24 px wide at `pps` px a step. */

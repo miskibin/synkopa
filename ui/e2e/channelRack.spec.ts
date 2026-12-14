@@ -326,3 +326,58 @@ test('Channel rack loop button (FL): every channel loops at the next bar after i
   await expect.poll(async () => (await live()).channelLoops).toBeUndefined();
   expect((await live()).channelLoopModes).toBeUndefined();
 });
+
+test('Channel rack shows playing rows and clears them when playback stops', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const playing = app.locator('.rackwin .crow[data-playing]:not(.muted) .cname');
+  await expect(playing).toHaveCount(0);
+  const play = app.locator('[data-act="play"]');
+  await play.click();
+  await expect(playing.first()).toBeVisible();
+  await play.click();
+  await expect(playing).toHaveCount(0);
+});
+
+test('Channel rack stays inside the viewport when the studio narrows', async ({ app }) => {
+  await app.setViewportSize({ width: 1600, height: 900 });
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const rack = app.locator('.rackwin');
+  await expect(rack).toBeVisible();
+  await app.setViewportSize({ width: 1024, height: 680 });
+  await expect.poll(() => rack.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(1024);
+  expect(await rack.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
+});
+
+test('Channel rack divider previews without resizing the grid, remembers the width and resets', async ({ app }) => {
+  const toggle = app.getByRole('button', { name: 'Channel rack' });
+  await toggle.click();
+  const rack = app.locator('.rackwin');
+  const divider = rack.locator('.rackdivider');
+  const grid = rack.locator('.rackgrid');
+  const width = () => rack.locator('.rackleft').evaluate(el => el.clientWidth);
+  const start = await width();
+  const x = (await grid.boundingBox())!.x;
+  const grip = await centre(divider);
+  await app.mouse.move(grip.x, grip.y);
+  await app.mouse.down();
+  await app.mouse.move(grip.x + 48, grip.y, { steps: 12 });
+  expect((await grid.boundingBox())!.x).toBe(x);
+  expect((await centre(divider)).x).toBe(grip.x + 48);
+  await app.mouse.up();
+  await expect.poll(width).toBe(start + 48);
+  expect((await grid.boundingBox())!.x).toBe(x + 48);
+
+  const pat = (await engine(app)).project.patterns[0].id;
+  const snare = (await engine(app)).project.channels!.find(c => c.name === 'Snare')!;
+  const row = await centre(rack.getByRole('button', { name: 'Drums Snare' }));
+  await app.mouse.click(x + 48 + 6, row.y);
+  await expect.poll(() => stepsOf(app, pat, snare.id)).toContain(0);
+
+  await toggle.click();
+  await toggle.click();
+  await expect.poll(width).toBe(start + 48);
+  await divider.press('ArrowLeft');
+  await expect.poll(width).toBe(start + 40);
+  await divider.dblclick();
+  await expect.poll(width).toBe(start);
+});

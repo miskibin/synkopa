@@ -1,3 +1,4 @@
+import { PanelIcon, panels } from '../ui/PanelIcon';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
 import { openPluginStore } from '../state/pluginStore';
@@ -285,7 +286,7 @@ export function Toolbar() {
           <ChipBoundary name={t('d.ui.pn.menus')}>
             <MenuBar />
             <button class="cmdbtn" title={t('a.cmd.title') + ' (Ctrl+K)'} aria-label={t('a.cmd.title')} onClick={() => setPaletteOpen(true)}>
-              <Icon d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M20 20l-4-4" size={13} /><kbd>Ctrl K</kbd>
+              <Icon d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6" size={13} sw={1.9} /><kbd>Ctrl K</kbd>
             </button>
             {/* turned off, the button keeps its room (an empty slot of its width), so the status line under the menus stays as wide;
                 when the bar runs out of room it gives the room up with the button (f5) */}
@@ -366,16 +367,16 @@ export function Toolbar() {
         <div class="tbc tbtoggles">
           <ChipBoundary name={t('d.ui.pn.transport')}>
             <button title={t('a.tb.monTip')} class={['tsw monbtn', { on: T().monitor }]} aria-pressed={T().monitor ? 'true' : 'false'} onClick={A.toggleMonitor}>
-              <Icon d="M4 15v-3a8 8 0 0 1 16 0v3 M3 14h4v7H3z M17 14h4v7h-4z" size={13} />
+              <Icon d="M3 16v-4a9 9 0 0 1 18 0v4 M3 14h3q2 0 2 2v3q0 2-2 2H5q-2 0-2-2z M21 14h-3q-2 0-2 2v3q0 2 2 2h1q2 0 2-2z" size={13} sw={1.9} />
             </button>
             <button title={t('a.tb.metroTip')} class={['tsw metrobtn', { on: T().metro }]} aria-pressed={T().metro ? 'true' : 'false'} onClick={() => void A.setTransportFlag('metro', !T().metro)} onContextMenu={metroMenu}>
-              <Icon d="M9 3h6l4 18H5z M12 16l6-9" size={13} />
+              <Icon d="M16 7l-1-4H9L4 21h16l-2-8 M11 17l9-13 M6 16h12" size={13} sw={1.9} />
             </button>
             <button class={['tsw count', { on: T().countIn }]} aria-pressed={T().countIn ? 'true' : 'false'} title={t('a.tb.countTip')} onClick={() => void A.setTransportFlag('countIn', !T().countIn)}>1 BAR</button>
             {/* an input mode, like record and monitor: with the transport's switches */}
             <button class={['tsw typkb', { on: typingOn() }]} aria-pressed={typingOn() ? 'true' : 'false'} title={!typingOn() ? t('a.tb.typOff') : typingLayout() === 'scale' ? t('a.tb.typOnScale', { scale: scaleText(), z: noteName(typingZ()), q: noteName(typingQ()) }) : t('a.tb.typOn', { z: noteName(typingBase()), q: noteName(typingBase() + 12) })}
               onClick={() => setTypingOn(!typingOn())} onContextMenu={typingMenu}>
-              <Icon d="M3 6h18v12H3z M7 6v7 M11 6v7 M15 6v7 M19 6v7 M3 13h18" size={13} />
+              <Icon d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Z M7 5v8 M12 5v8 M17 5v8" size={13} sw={1.9} />
               <span class="lbl">{t('a.tb.typLabel')}</span>
               <Show when={typingOn()}><span class="mono typoct">{noteName(typingZ())}</span></Show>
             </button>
@@ -395,26 +396,26 @@ export function Toolbar() {
             <Show when={wins()}>
               <button class={['tbtn icon winsbtn', { on: !anyTucked() }]} onClick={() => (anyTucked() ? A.showPlugs() : A.playlistFront())}
                 title={anyTucked() ? t('a.tb.showWins', { n: wins() }) : t('a.tb.hideWins')} aria-label={t('a.tb.windows', { n: wins() })}>
-                <Icon d="M4 7h12v12H4z M8 3h12v12" size={14} /><span class="cnt mono">{wins()}</span>
+                <PanelIcon name="windows" /><span class="cnt mono">{wins()}</span>
               </button>
             </Show>
             {/* FL's window buttons: what is open is lit; a click brings a closed (or buried) window back. The Piano
                 roll button opens the selected channel's notes (the last one played or picked), like F7 */}
             <div class="panelstrip">
               <button class={['tbtn icon panelbtn', { on: U.pickOpen }]} onClick={() => setU('pickOpen', !U.pickOpen)} title={t('a.tb.browserTip')} aria-label={t('a.mn.browser')} aria-pressed={U.pickOpen ? 'true' : 'false'}>
-                <Icon d="M3 5h18v14H3z M9 5v14 M5 9h2 M5 12h2 M5 15h2" size={14} />
+                <PanelIcon name="browser" />
                 <span class="lbl">{t('a.mn.browser')}</span>
               </button>
               <button class={['tbtn icon panelbtn rollbtn', { on: !!U.rollWin }]} onClick={toggleRollShown} title={t('a.tb.rollTip')} aria-label={t('a.mn.roll')} aria-pressed={U.rollWin ? 'true' : 'false'}>
-                <Icon d="M3 4h18v16H3z M3 9h4 M3 14h4 M7 4v16 M10 7h5 M12 12h6 M10 17h4" size={14} />
+                <PanelIcon name="roll" />
                 <span class="lbl">{t('a.mn.roll')}</span>
               </button>
               <button class={['tbtn icon panelbtn', { on: !!U.rackWin }]} onClick={toggleRackShown} title={t('a.tb.rackTip')} aria-label={t('a.mn.rack')} aria-pressed={U.rackWin ? 'true' : 'false'}>
-                <Icon d="M3 5h4v4H3z M10 5h4v4h-4z M17 5h4v4h-4z M3 15h4v4H3z M10 15h4v4h-4z M17 15h4v4h-4z" size={14} />
+                <PanelIcon name="rack" />
                 <span class="lbl">{t('a.mn.rack')}</span>
               </button>
               <button class={['tbtn icon panelbtn', { on: !U.mixMin }]} onClick={toggleMixer} title={t('a.tb.mixerTip')} aria-label={t('a.mn.mixer')} aria-pressed={!U.mixMin ? 'true' : 'false'}>
-                <Icon d="M5 21v-7M5 10V3M12 21v-9M12 8V3M19 21v-5M19 12V3M2 14h6M9 8h6M16 16h6" size={14} />
+                <PanelIcon name="mixer" />
                 <span class="lbl">{t('a.mn.mixer')}</span>
               </button>
             </div>
@@ -528,7 +529,9 @@ function MenuBar() {
       { t: 'sub', label: t('a.mn.openRecent'), glyph: G.open, items: [
         ...recentItems(),
         { t: 'sep' },
-        { t: 'item', label: t('a.mn.demo'), title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew(true) },
+        { t: 'sec', label: t('a.mn.demo') },
+        { t: 'item', label: 'Night Tram', title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew(true) },
+        { t: 'item', label: 'OBSIDIAN 2093', title: t('a.mn.openDemoTip'), disabled: U.openingProject, act: () => void A.projectNew('obsidian') },
       ] },
       { t: 'sep' },
       { t: 'item', label: t('a.mn.save'), glyph: G.save, kbd: 'Ctrl+S', act: () => void A.projectSave(false) },
@@ -576,19 +579,19 @@ function MenuBar() {
       { t: 'sub', label: t('a.mk.menu'), items: markerItems() },
     ]],
     ['a.mn.view', () => [
-      { t: 'item', label: t('a.mn.browser'), kbd: 'Alt+F8', checked: U.pickOpen, act: () => setU('pickOpen', !U.pickOpen) },
-      { t: 'item', label: t('a.mn.mixer'), kbd: 'F9', checked: !U.mixMin, act: toggleMixer },
+      { t: 'item', label: t('a.mn.browser'), glyph: panels.browser, kbd: 'Alt+F8', checked: U.pickOpen, act: () => setU('pickOpen', !U.pickOpen) },
+      { t: 'item', label: t('a.mn.mixer'), glyph: panels.mixer, kbd: 'F9', checked: !U.mixMin, act: toggleMixer },
       { t: 'item', label: t('a.mn.mixMax'), checked: U.mixView, title: t('a.mn.mixMaxTip'), act: toggleMixView },
-      { t: 'item', label: t('a.mn.rack'), kbd: 'F6', checked: !!U.rackWin, act: toggleRackShown },
-      { t: 'item', label: t('a.mn.roll'), kbd: 'F7', checked: !!U.rollWin, act: toggleRollShown },
-      { t: 'sub', label: t('a.mn.layout'), glyph: G.windows, items: [
+      { t: 'item', label: t('a.mn.rack'), glyph: panels.rack, kbd: 'F6', checked: !!U.rackWin, act: toggleRackShown },
+      { t: 'item', label: t('a.mn.roll'), glyph: panels.roll, kbd: 'F7', checked: !!U.rollWin, act: toggleRollShown },
+      { t: 'sub', label: t('a.mn.layout'), glyph: panels.windows, items: [
         { t: 'sec', label: t('a.mn.rack') }, ...dockMenu('rack'),
         { t: 'sec', label: t('a.mn.roll') }, ...dockMenu('roll'),
         { t: 'sec', label: t('a.mn.mixer') }, ...dockMenu('mix'),
         { t: 'sep' },
         { t: 'item', label: t('a.mn.layoutReset'), title: t('a.mn.layoutResetTip'), act: resetLayout },
       ] },
-      { t: 'item', label: t(anyTucked() ? 'a.mn.winsShow' : 'a.mn.winsHide'), glyph: G.windows, kbd: 'F5', disabled: !wins(), act: () => (anyTucked() ? A.showPlugs() : A.playlistFront()) },
+      { t: 'item', label: t(anyTucked() ? 'a.mn.winsShow' : 'a.mn.winsHide'), glyph: panels.windows, kbd: 'F5', disabled: !wins(), act: () => (anyTucked() ? A.showPlugs() : A.playlistFront()) },
       { t: 'sep' },
       // the transport toggles the toolbar hides first on a narrow window
       { t: 'item', label: t('a.mn.metro'), kbd: 'Ctrl+M', checked: S.transport.metro, act: () => void A.setTransportFlag('metro', !S.transport.metro) },

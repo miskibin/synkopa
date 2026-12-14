@@ -14,6 +14,20 @@ const clipsOn = (page: Page, track: number) => engine(page).then(s => s.project.
 const only = (cs: Clip[]) => cs.map(c => ({ start: c.start, kind: c.kind }));
 
 test.describe('Playlist', () => {
+  test('all four triplet choices place clips on their musical subdivision', async ({ app }) => {
+    const track = 6;
+    for (const denominator of [6, 12, 24, 48]) {
+      await app.locator('.pltools .gridchip .chip').click();
+      await app.locator('.pltools .gcpop').getByRole('radio', { name: '1/' + denominator, exact: true }).click();
+      const unit = 4 / denominator;
+      const point = await at(app, track, 8 + 1.4 * unit);
+      await app.mouse.click(point.x, point.y);
+      await expect.poll(async () => (await clipsOn(app, track))[0]?.start).toBeCloseTo(8 + unit, 5);
+      await app.keyboard.press(MOD + '+z');
+      await expect.poll(() => clipsOn(app, track)).toHaveLength(0);
+    }
+  });
+
   test('a trimmed warp pin follows 7/8 bars, Alt and Snap off', async ({ app }) => {
     const track = 6;
     await app.evaluate(async track => {

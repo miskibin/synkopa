@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn unmask_adds_one_keyed_eq_in_one_undo_step() {
-        let e = Engine::new(wave_engine::demo::demo_project(), std::sync::Arc::new(wave_engine::NoPlugins));
+        let e = Engine::new(wave_engine::demo::obsidian_project(), std::sync::Arc::new(wave_engine::NoPlugins));
         let p = e.project();
         let (kick, b808) =
             (p.inserts.iter().find(|m| m.name == "Kick").unwrap().id, p.inserts.iter().find(|m| m.name == "808").unwrap().id);

@@ -103,6 +103,7 @@ describe('EqStrips', () => {
   it('a wheel notch on the gain fader steps half a decibel', async () => {
     await open();
     fireEvent.wheel(strip(1).querySelector('.eqfader') as HTMLElement, { deltaY: -100 });
+    edit.endWheelGestures(); // Flush the buffered wheel edit before checking engine state.
     await tick();
     expect((await engineFx()).bands![1].g).toBeCloseTo(0.5, 6);
   });

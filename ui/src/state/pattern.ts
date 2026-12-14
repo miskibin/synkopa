@@ -24,7 +24,7 @@ import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
 import { commit, enqueue, resync } from './edit';
 import { planMoveNotes } from '../lib/moveNotes';
-import { allocId, plain, plainNotes, rawOf, S } from './store';
+import { allocId, anyTrackSolo, plain, plainNotes, rawOf, S } from './store';
 import { curBeat, tele } from './telemetry';
 import { loopSpan, type BeatRange } from '../lib/patLoop';
 import { detached, docked, say, setU, shiftTakesOpen, tucked, U } from './ui';
@@ -36,7 +36,8 @@ import { leaveMixView } from './mixView';
 import { planRoute, rangeSelect, routeNewChannels, toggleSelect } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
-export const RACK_LEFT = 212, RACK_HEAD = 34, RACK_ROW = 32;
+export const rackLeft = () => prefs().rackLabelWidth;
+export const RACK_HEAD = 34, RACK_ROW = 32;
 /** Frame around the step grid (px): left of the first step and right of the last; above and below the rows. */
 export const RACK_PAD_X = 10, RACK_PAD_Y = 8;
 /** The column of select lights right of the step grid (FL), px. */
@@ -184,7 +185,7 @@ const focusSoon = (k: WinKey) => requestAnimationFrame(() => { if (detached(pane
  * The Channel Rack's width for a pattern of `steps` steps at window position `x`: the pattern and
  * its greyed extra bar at the comfortable step width, up to ~4 bars and the screen's right edge.
  */
-export const rackWidthFor = (steps: number, x: number) => rackFitWidth(steps, { left: RACK_LEFT, cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, room: window.innerWidth - x - 10 });
+export const rackWidthFor = (steps: number, x: number) => rackFitWidth(steps, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, room: window.innerWidth - x - 10 });
 /** The rack's place and width for `steps` steps: as wide as the pattern needs, sliding left before it would scroll (the screen is the only limit). */
 export const rackPlaceFor = (steps: number, x: number) => fitOnScreen(x, rackWidthFor(steps, 10), window.innerWidth);
 /** F6: open the Channel Rack (or bring it to the front). */
@@ -991,6 +992,8 @@ export function patPlayhead(pt: Pattern): number {
   const b = curBeat();
   for (const c of S.project.clips) {
     if (c.kind !== 'pat' || c.ref !== pt.id || c.muted || b < c.start || b >= c.start + c.len) continue;
+    const track = S.project.tracks[c.track];
+    if (!track || track.muted || (anyTrackSolo() && !track.solo)) continue;
     return mod(b - c.start + c.offset, pt.len);
   }
   return -1;
@@ -1036,7 +1039,9 @@ function keepOnScreen() {
   if (U.rollWin && U.rollMax) { const a = fullArea(); setU('rollWin', v => v && { ...v, ...a }); }
   for (const k of ['rackWin', 'rollWin'] as const) {
     const w = U[k]; if (!w) continue;
-    const x = clamp(w.x, 0, Math.max(0, window.innerWidth - 120)), y = clamp(w.y, 0, Math.max(0, window.innerHeight - 80));
-    if (x !== w.x || y !== w.y) setU(k, v => v && { ...v, x, y });
+    if (dockOf(k)) continue;
+    const { x, w: width } = fitOnScreen(w.x, w.w, window.innerWidth, 0);
+    const y = clamp(w.y, 0, Math.max(0, window.innerHeight - 80));
+    if (x !== w.x || y !== w.y || width !== w.w) setU(k, v => v && { ...v, x, y, w: width });
   }
 }

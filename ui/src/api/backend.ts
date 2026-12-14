@@ -401,7 +401,7 @@ export interface Backend {
   libraryAddFolder(): Promise<string[]>;
   libraryRemoveFolder(path: string): Promise<string[]>;
   /** A new project: empty (eight tracks, the starter kit in the Channel Rack), or with `demo` the built-in demo project. */
-  projectNew(demo?: boolean): Promise<StateDto>;
+  projectNew(demo?: boolean | 'obsidian'): Promise<StateDto>;
   /** The file dialog when `path` is omitted. */
   /** `withoutPlugins`: every plugin of the project stays unloaded (its slot offers Load anyway) — a project that closed Synkopa while opening. */
   projectOpen(path?: string, ifRevision?: number, draftId?: string, withoutPlugins?: boolean): Promise<OpenResult>;

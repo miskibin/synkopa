@@ -37,7 +37,7 @@ test('File opens the demo only after confirming unsaved changes', async ({ app }
   const openDemo = async () => {
     await app.getByRole('menuitem', { name: 'File', exact: true }).click();
     await app.getByRole('menuitem', { name: 'Open recent', exact: true }).hover();
-    await app.getByRole('menuitem', { name: 'Demo project', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Night Tram', exact: true }).click();
     await expect(app.getByText(/Save before opening the demo project/)).toBeVisible();
   };
   await openDemo();
@@ -47,7 +47,11 @@ test('File opens the demo only after confirming unsaved changes', async ({ app }
 
   await openDemo();
   await app.getByRole('button', { name: "Don't save", exact: true }).click();
-  await pollEngine(app, s => s.project.clips.length).toBeGreaterThan(original.clips.length);
+  await pollEngine(app, s => s.project.bpm).toBe(91);
+  await app.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await app.getByRole('menuitem', { name: 'Open recent', exact: true }).hover();
+  await app.getByRole('menuitem', { name: 'OBSIDIAN 2093', exact: true }).click();
+  await pollEngine(app, s => s.project.bpm).toBe(136);
 });
 
 test('Plugin settings remember an extra search folder across tab switches and remove it', async ({ app }) => {

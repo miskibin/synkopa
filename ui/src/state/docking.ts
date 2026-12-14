@@ -13,7 +13,7 @@ import { track } from '../ui/drag';
 import type { MenuItem } from './ui';
 import { detached, docked, openMenu, say, setU, U } from './ui';
 import { hideMixer, leaveMixView, mixFloated, mixFront, showMixer } from './mixView';
-import { closeRack, closeRoll, curPat, openRack, openRoll, patWinFloated, RACK_LEFT, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
+import { closeRack, closeRoll, curPat, openRack, openRoll, patWinFloated, rackLeft, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
 import { addDetached, bindPanes, removeDetached } from './detach';
 import { rackDockFitWidth } from '../lib/rack';
 import { prefs, setPref } from './prefs';
@@ -143,7 +143,7 @@ function readGuides(id: PaneId): Guide[] {
   }
   // a rack docked at its automatic width (0) is as wide as the pattern's steps (PatDock)
   const want = { ...U.paneSize[id] };
-  if (id === 'rack' && !want.w) { const pt = curPat(); want.w = rackDockFitWidth(pt ? stepsOf(pt) : 16, { left: RACK_LEFT, cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W }); }
+  if (id === 'rack' && !want.w) { const pt = curPat(); want.w = rackDockFitWidth(pt ? stepsOf(pt) : 16, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W }); }
   return dockGuides(stage, center, panes, { row, col, drag: id, want });
 }
 

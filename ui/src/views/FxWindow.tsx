@@ -1,3 +1,4 @@
+import { openChoice } from '../ui/SelectPopup';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { FX_FACE, onScreen } from '../ui/faceplate';
 import { createMemo, For, Show, untrack } from 'solid-js';
@@ -24,7 +25,7 @@ import { keyMenu } from '../state/sidechain';
 import { closeEditor, editorOpen, isNoEditor, isolationChanged, knownWithoutEditor, openEditor, setPluginIsolation } from '../state/pluginWindows';
 import { dblCheck, moveWindow, track } from '../ui/drag';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
-import { FXMETA } from '../ui/icons';
+import { DropdownArrow, FXMETA } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { Knob, MiniKnob, Segmented, type KnobSize } from '../ui/Knob';
 import { PanelBoundary } from '../ui/PanelBoundary';
@@ -161,7 +162,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                   <button class={['name', { mod: info().mod }]} title={t('c.fx.presets')} data-preset-name
                     onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openPresetMenu(fx().id, r.left, r.bottom + 4); }}>
                     <span class="ell" style={{ flex: 1, 'min-width': 0 }}>{tName(info().name)}{info().mod ? ' *' : ''}</span>
-                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>
+                    <DropdownArrow />
                   </button>
                   <button class="arrow" title={t('c.fx.presetNext')} onClick={() => A.stepPreset(fx().id, 1)}>›</button>
                 </div>
@@ -625,16 +626,15 @@ function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: str
     say(A.fxName(props.fx) + ' · ' + label() + ': ' + names()[i]);
   };
   const open = (e: MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, names().map((n, i) => ({ t: 'item' as const, label: n, checked: i === val(), act: () => pick(i) })), 40 + names().length * 26);
+    openChoice(e, names().map((n, i) => ({ t: 'item' as const, label: n, checked: i === val(), act: () => pick(i) })));
   };
   return (
     <Show when={p()}>
-      <button class={['smallbtn fxdd', { warn: props.danger != null && val() >= props.danger, auto: isAutomated(target()) }]} data-fx-dd={props.id}
+      <button class={['smallbtn fxdd', { warn: props.danger != null && val() >= props.danger, auto: isAutomated(target()) }]} aria-haspopup="listbox" data-fx-dd={props.id}
         title={label()} onClick={open}
         onContextMenu={e => { e.preventDefault(); fxParamMenu(e.clientX, e.clientY, props.fx, p()!, target(), () => pick(p()!.def), FXMETA[props.fx.type].color); }}>
         <span class="lab">{label()}</span><span class="v">{names()[val()] ?? ''}</span>
-        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>
+        <DropdownArrow />
       </button>
     </Show>
   );
@@ -722,28 +722,28 @@ function keyText(fx: Fx): { tip: TranslationKey; on: TranslationKey } {
 /** A sidechain picker (Compressor, Gate, Filter, EQ): what its detector hears (its own input, or another insert's sound). */
 function KeyPicker(props: { fx: Fx; compact?: boolean }) {
   const src = () => (props.fx.key == null ? undefined : S.project.inserts.find(m => m.id === props.fx.key));
-  const open = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4, keyMenu(props.fx.id), 260); };
+  const open = (e: MouseEvent) => { openChoice(e, keyMenu(props.fx.id)); };
   // a dropdown in a one-row bar (Pump): "Source  Kick ▾"; MIDI has no own input to fall back to
   if (props.compact) {
     const none = () => (props.fx.type === 'pump' && Math.round(props.fx.params.trig ?? 0) === 2 ? t('c.sc.pickSource') : t('c.sc.own'));
     return (
-      <button class={['smallbtn fxdd', { warn: !src() && none() === t('c.sc.pickSource') }]} data-sidechain title={t(keyText(props.fx).tip)} onClick={open}>
+      <button class={['smallbtn fxdd', { warn: !src() && none() === t('c.sc.pickSource') }]} aria-haspopup="listbox" data-sidechain title={t(keyText(props.fx).tip)} onClick={open}>
         <span class="lab">{t('c.sc.source')}</span>
         <Show when={src()} fallback={<span class="v">{none()}</span>}>
           {m => <><span class="scdot" style={{ background: m().color }} /><span class="v ell">{insName(m())}</span></>}
         </Show>
-        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>
+        <DropdownArrow />
       </button>
     );
   }
   return (
     <div class="scpick">
-      <button class={['smallbtn', { on: !!src() }]} data-sidechain title={t(keyText(props.fx).tip)}
-        onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4, keyMenu(props.fx.id), 260); }}>
+      <button class={['smallbtn', { on: !!src() }]} aria-haspopup="listbox" data-sidechain title={t(keyText(props.fx).tip)}
+        onClick={open}>
         <Show when={src()} fallback={<span class="ell">{t('c.sc.own')}</span>}>
           {m => <><span class="scdot" style={{ background: m().color }} /><span class="ell">{insName(m())}</span></>}
         </Show>
-        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>
+        <DropdownArrow />
       </button>
       <span class="sclab">{src() ? t(keyText(props.fx).on) : t('c.sc.ownHint')}</span>
     </div>
@@ -1370,7 +1370,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
                     <input type="checkbox" style={{ 'justify-self': 'start' }} checked={p().value >= 0.5} onChange={e => set(id, e.currentTarget.checked ? 1 : 0)} aria-label={p().name} />
                   </Show>
                 }>
-                  <select class="textin" style={{ height: '22px', padding: '0 4px' }} aria-label={p().name}
+                  <select class="textin" style={{ height: '22px', 'padding-left': '4px' }} aria-label={p().name}
                     value={String(nearestOption(p()))} onChange={e => set(id, p().options![+e.currentTarget.value].value)} onKeyDown={e => e.stopPropagation()}>
                     <For each={p().options} keyed={false}>{(o, oi) => <option value={String(oi)}>{o().label}</option>}</For>
                   </select>

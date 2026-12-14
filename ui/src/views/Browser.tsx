@@ -1,3 +1,4 @@
+import { Glyph } from '../ui/Glyph';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { openGenerate } from '../state/generate';
 import { recentSamples, rememberSample } from '../state/recentSamples';
@@ -28,7 +29,7 @@ import { browserSources, FACTORY_FILES } from '../lib/factory';
 import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, TREE_INDENT, windowRange, type FlatItem, type TreeGroup } from '../lib/libraryView';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { noteName } from '../lib/pitch';
-import { libFileGlyph, libGroupGlyph, type MenuGlyph } from '../ui/menuIcons';
+import { libFileGlyph, libGroupGlyph } from '../ui/menuIcons';
 import { patternItemMenu } from './patternShared';
 import { InstIcon, patternIcon, sampleIcon } from '../ui/instIcons';
 import { PanelBoundary } from '../ui/PanelBoundary';
@@ -779,9 +780,6 @@ export function osDrop(paths: string[], x: number, y: number, alt: boolean, doc:
 
 const Chev = (props: { open: boolean }) => (
   <svg class={['chev', { open: props.open }]} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-);
-const Glyph = (props: { g: MenuGlyph; size: number }) => (
-  <svg width={props.size} height={props.size} viewBox={props.g.vb} fill="currentColor" aria-hidden="true"><path fill-rule={props.g.eo ? 'evenodd' : 'nonzero'} d={props.g.d} /></svg>
 );
 
 /** FL's "Send to selected channel": the middle-click's target, named in the tooltip; disabled with the reason when there is none. */

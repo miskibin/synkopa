@@ -4,7 +4,7 @@
     python scripts/update-demo.py path/to/demo.synkopa
 
 Save the edited demo with File -> Save (or its zip export, unpacked), then run this. It writes
-crates/engine/src/demo_project.json: the project with every sample named by its standard-library
+crates/engine/src/night_tram.json: the project with every sample named by its standard-library
 path (`lib:Standard/<file>`), so the demo opens on any computer. A sample that is not in the
 standard library is an error: the demo ships no files of its own.
 
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "crates" / "engine" / "library"
-OUT = ROOT / "crates" / "engine" / "src" / "demo_project.json"
+OUT = ROOT / "crates" / "engine" / "src" / "night_tram.json"
 
 
 def library_file(path: str) -> str:

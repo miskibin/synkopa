@@ -598,7 +598,8 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             serde_json::to_value(sound.unwrap_or_default()).map_err(es)?
         }
         "project_new" => {
-            e.new_project(if b(a, "demo").unwrap_or(false) { Project::demo() } else { Project::empty() }).map_err(es)?;
+            let demo = arg(a, "demo").cloned().map(serde_json::from_value).transpose().map_err(es)?;
+            e.new_project(demo.and_then(crate::DemoChoice::project).unwrap_or_else(Project::empty)).map_err(es)?;
             serde_json::to_value(e.state()).map_err(es)?
         }
         "app_info" => json!({ "version": env!("CARGO_PKG_VERSION"), "web": true }),

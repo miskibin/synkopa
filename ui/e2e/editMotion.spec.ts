@@ -30,3 +30,48 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await expect(grid.locator('.edit-mark')).toHaveCount(0);
   });
 }
+
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`Snap reflects its open state with motion set to ${reducedMotion}`, async ({ app }) => {
+    await app.emulateMedia({ reducedMotion });
+    const chip = app.locator('.pltools .gridchip .chip');
+    const arrow = chip.locator('svg');
+    const pop = app.locator('.pltools .gcpop');
+    const bounds = await chip.boundingBox();
+    await expect(arrow).toHaveCSS('transform', 'none');
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-expanded', 'true');
+    await expect(pop).toHaveCSS('animation-name', reducedMotion === 'reduce' ? 'none' : 'editor-pop');
+    await expect(arrow).toHaveCSS('transition-duration', reducedMotion === 'reduce' ? '0s' : '0.11s');
+    await expect(arrow).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)');
+    expect(await chip.boundingBox()).toEqual(bounds);
+    await app.keyboard.press('Escape');
+    await expect(pop).toHaveCount(0);
+    await expect(chip).toBeFocused();
+    await expect(arrow).toHaveCSS('transform', 'none');
+  });
+}
+
+test('Snap uses vertical choices and keeps triplets in their own keyboard column', async ({ app }) => {
+  const chip = app.locator('.pltools .gridchip .chip');
+  await chip.click();
+  const pop = app.locator('.pltools .gcpop');
+  await pop.getByRole('radio', { name: '1/8', exact: true }).click();
+  await chip.click();
+  await app.keyboard.press('ArrowRight');
+  await expect(pop.getByRole('radio', { name: '1/24', exact: true })).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(chip).toContainText('1/24');
+
+  await app.keyboard.press('F7');
+  await app.locator('.rollwin .gridchip .chip').click();
+  const roll = app.locator('.rollwin .gcpop');
+  await roll.getByRole('radio', { name: '1/16', exact: true }).focus();
+  await app.keyboard.press('ArrowRight');
+  const triplet = roll.getByRole('radio', { name: '1/48', exact: true });
+  await expect(triplet).toBeFocused();
+  await app.keyboard.press('ArrowDown');
+  await expect(triplet).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.rollwin .gridchip .chip')).toContainText('1/48');
+});

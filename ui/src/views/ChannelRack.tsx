@@ -1,3 +1,4 @@
+import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 import { motionOK, rowPreview } from '../ui/reorderMotion';
 // The Channel Rack (F6), as in FL Studio: one row per channel of the project — mute LED, pan,
@@ -18,7 +19,7 @@ import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu
 import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
-  addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, RACK_LEFT, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
+  addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
   rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
@@ -38,7 +39,7 @@ import { MiniKnob, NumField, parseNum } from '../ui/Knob';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { paneDock } from '../state/docking';
 import { findPane, PANE_MIN } from '../lib/dock';
-import { prefs } from '../state/prefs';
+import { prefs, RACK_LABELS, setPref } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
 import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
 import { rackHints } from '../state/guide';
@@ -46,8 +47,7 @@ import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleShown, handleX, l
 import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, loopAllMenu, patGeom, PatternChip, setLaneLength, toggleLoopAll, useSize } from './patternShared';
 
 const GRAPH_H = 92;
-const RACK_ICON = 'M4 5h4v4H4z M10 5h4v4h-4z M16 5h4v4h-4z M4 15h4v4H4z M10 15h4v4h-4z M16 15h4v4h-4z';
-const GRAPH_ICON = 'M4 20V10 M9 20V4 M14 20v-7 M19 20V8';
+const GRAPH_ICON = 'M3 20V9 M9 20V4 M15 20v-7 M21 20V7';
 /** FL's loop button: two arrows chasing each other. */
 const LOOP_ICON = 'M17 2l4 4-4 4 M3 11V9a3 3 0 0 1 3-3h15 M7 22l-4-4 4-4 M21 13v2a3 3 0 0 1-3 3H3';
 /** Key graph range around the channel's root (FL's note pitch graph: ± one octave). */
@@ -75,13 +75,39 @@ export function ChannelRack(props: { z: number; docked?: boolean }) {
 }
 
 function Rack(props: { z: number; docked?: boolean }) {
-  let gridWrap!: HTMLDivElement, cv!: HTMLCanvasElement, head!: HTMLCanvasElement, graphCv!: HTMLCanvasElement, graphWrap!: HTMLDivElement;
+  let labels!: HTMLDivElement, gridWrap!: HTMLDivElement, cv!: HTMLCanvasElement, head!: HTMLCanvasElement, graphCv!: HTMLCanvasElement, graphWrap!: HTMLDivElement;
   const ptM = createMemo(() => curPat()!);
   const pt = () => ptM();
   /** The rows the rack shows: every channel, or the group the filter picks. */
   const chans = () => rackChannels();
   const selCh = () => selChan();
   const size = useSize(() => gridWrap);
+  // Preserve a few steps in narrow shared docks without overwriting the preferred width.
+  const bodySize = useSize(() => gridWrap.parentElement ?? undefined);
+  const labelMax = () => clamp((bodySize().w || RACK_MIN_W) - RACK_FRAME_X - 80, RACK_LABELS.min, RACK_LABELS.max);
+  const labelWidth = () => Math.min(rackLeft(), labelMax());
+  const resizeLabels = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const handle = e.currentTarget as HTMLElement;
+    const start = labelWidth(), max = labelMax();
+    const widthAt = (ev: PointerEvent) => clamp(start + Math.round(ev.clientX - e.clientX), RACK_LABELS.min, max);
+    // Only move the guide during the gesture. Resize the canvases and persist once on release.
+    handle.classList.add('drag');
+    track(ev => {
+      handle.style.transform = 'translateX(' + (widthAt(ev) - start) + 'px)';
+    }, ev => {
+      handle.style.transform = '';
+      handle.classList.remove('drag');
+      if (ev.type === 'pointerup' && handle.isConnected && widthAt(ev) !== start) setPref('rackLabelWidth', widthAt(ev));
+    }, 'col-resize');
+  };
+  const labelKey = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = clamp(labelWidth() + (e.key === 'ArrowLeft' ? -8 : 8), RACK_LABELS.min, labelMax());
+    if (next !== labelWidth()) setPref('rackLabelWidth', next);
+  };
   const graphSize = useSize(() => graphWrap);
   const [scroll, setScroll] = createSignal({ x: 0, y: 0 });
   const [moveSlot, setMoveSlot] = createSignal<number | null>(null);
@@ -164,6 +190,29 @@ function Rack(props: { z: number; docked?: boolean }) {
     else if (mode === 'pan') drawLane(g, w, h, { ...bars, color: laneColor('pan'), muted: muted || !panPlays(), value: n => (panOf(n) + 1) / 2, bipolar: true });
     else drawLane(g, w, h, { ...bars, color: T.amber, muted: muted || roll, value: n => shiftOf(n, base.unit) / MAX_SHIFT });
   });
+  // Use the existing transport clock. Changes touch only the name buttons, never
+  // invalidate the note canvas or make the whole channel list reactive to playback.
+  let lit = new Set<Element>(), nextLit = new Set<Element>();
+  const visible = createMemo(() => {
+    const first = Math.floor(scroll().y / RACK_ROW);
+    const end = Math.ceil((scroll().y + size().h) / RACK_ROW);
+    return chans().slice(first, end).map((c, i) => ({ index: first + i, lane: rows().get(c.id) }));
+  });
+  const updateLights = (pos: number) => {
+    if (pos < 0 && !lit.size) return;
+    if (pos >= 0) for (const { index, lane } of visible()) {
+      if (!lane?.activeAt(pos)) continue;
+      const row = labels.children[index];
+      if (!row) continue;
+      if (!lit.has(row)) row.setAttribute('data-playing', '');
+      nextLit.add(row);
+    }
+    for (const row of lit) if (!nextLit.has(row)) row.removeAttribute('data-playing');
+    lit.clear();
+    const previous = lit;
+    lit = nextLit;
+    nextLit = previous;
+  };
   // playhead column: only when the step changes
   let lastHead = '';
   // the cached plugin list (opens no plugin), so "+" lists the VST3 instruments at once
@@ -171,6 +220,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !head || U.mixView) return;
     const pos = playPos(p), lanes = laneRows();
+    updateLights(pos);
     let key = pos < 0 ? '-' : String(Math.floor(pos + 1e-6));
     if (pos >= 0) for (const lane of lanes) key += ':' + laneCellAt(pos, lane);
     if (key === lastHead) return;
@@ -615,15 +665,15 @@ function Rack(props: { z: number; docked?: boolean }) {
   };
   return (
     <PanelFrame name={t('a.mn.rack')} {...patGeom('rackWin')} z={props.z} class="rackwin" minW={RACK_MIN_W} minH={200} compactH={230}
-      snapW={w => rackSnapWidth(w, { left: RACK_LEFT, cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, max: window.innerWidth - (U.rackWin?.x ?? 0) - 10 })} fixedH={() => prefs().rackAutoH} docked={props.docked} dockId="rack" front={rackFront} onKey={onKey} onHeadWheel={headWheel}
+      snapW={w => rackSnapWidth(w, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, max: window.innerWidth - (U.rackWin?.x ?? 0) - 10 })} fixedH={() => prefs().rackAutoH} docked={props.docked} dockId="rack" front={rackFront} onKey={onKey} onHeadWheel={headWheel}
       controls={<WinControls dock={paneDock('rack')} close={{ tip: t(props.docked ? 'b.dk.closeRack' : 'b.pe.close'), act: closeRack }} />}
       head={<>
-        <span class="tile" style={{ width: '20px', height: '20px', background: pt().color + '2e', color: pt().color }}><Icon d={RACK_ICON} size={12} /></span>
+        <span class="tile" style={{ width: '20px', height: '20px', background: pt().color + '2e', color: pt().color }}><PanelIcon name="rack" size={16} /></span>
         <span class="wintitle">Channel rack</span>
         <PatternChip pat={pt()} />
         <button class={['chip groupchip', { on: rackFilter() != null }]} title={t('b.rk.groupTip')} aria-haspopup="menu"
           onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); groupFilterMenu(r.left, r.bottom + 4); }}>
-          <Icon d="M3 5h18l-7 8v6l-4 2v-8z" size={11} />
+          <Icon d="M3 4h18l-7 9v6l-4 2v-8Z" size={13} />
           <span>{rackFilter() == null ? t('b.rk.groupAll') : rackFilter() === '' ? t('b.rk.groupNone') : rackFilter()}</span>
           <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
         </button>
@@ -637,13 +687,13 @@ function Rack(props: { z: number; docked?: boolean }) {
             drag={(v, d) => clamp(Math.round(v + d * 0.5), 0, 100)} apply={applySwing} title={t('b.pe.swingTitle')} />
         </div>
         <button class={['iconbtn', { on: loopingAll() }]} title={t('b.rk.loopAllTip')} aria-pressed={loopingAll() ? 'true' : 'false'}
-          onClick={() => toggleLoopAll(pt())} onContextMenu={e => { e.preventDefault(); loopAllMenu(pt(), e.clientX, e.clientY); }}><Icon d={LOOP_ICON} size={13} /></button>
-        <button class={['iconbtn', { on: !!graph() }]} title={t('b.rk.graphTitle')} onClick={toggleGraph}><Icon d={GRAPH_ICON} size={13} /></button>
+          onClick={() => toggleLoopAll(pt())} onContextMenu={e => { e.preventDefault(); loopAllMenu(pt(), e.clientX, e.clientY); }}><Icon d={LOOP_ICON} size={15} /></button>
+        <button class={['iconbtn', { on: !!graph() }]} title={t('b.rk.graphTitle')} onClick={toggleGraph}><Icon d={GRAPH_ICON} size={15} sw={2.6} /></button>
       </>}>
       <div class="rack">
         <div class="rackbody" onWheel={wheel}>
-          <div class="rackleft" style={{ width: RACK_LEFT + 'px' }}>
-            <div style={{ transform: `translateY(${-scroll().y}px)` }}>
+          <div class="rackleft" style={{ width: labelWidth() + 'px' }}>
+            <div ref={labels} style={{ transform: `translateY(${-scroll().y}px)` }}>
               {/* keyed by id: every engine state brings new channel objects, and a row rebuilt under a
                   knob drag drops the knob's pointer lock mid-drag (the knob jumped) */}
               <For each={chans()} keyed={c => c.id}>{c => <ChanRow c={c()} onMenu={openChannelMenu} onMove={startChannelMove} />}</For>
@@ -655,6 +705,10 @@ function Rack(props: { z: number; docked?: boolean }) {
               </div>
             </div>
           </div>
+          <div class="rackdivider" role="separator" aria-orientation="vertical" tabindex={0}
+            aria-label={t('b.rk.resizeLabels')} title={t('b.rk.resizeLabels')} style={{ left: labelWidth() + 'px' }}
+            aria-valuemin={RACK_LABELS.min} aria-valuemax={labelMax()} aria-valuenow={labelWidth()}
+            onPointerDown={resizeLabels} onKeyDown={labelKey} onDblClick={() => setPref('rackLabelWidth', RACK_LABELS.initial)} />
           <div ref={gridWrap} class="rackgrid">
             <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none', cursor: 'pointer' }}
               onPointerDown={gridDown} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
@@ -675,7 +729,7 @@ function Rack(props: { z: number; docked?: boolean }) {
         </div>
         {/* always mounted (hidden when off) so its size is observed from the start */}
         <div class="lanerow" style={{ height: GRAPH_H + 'px', display: graph() ? 'flex' : 'none' }}>
-            <div class="lanelab" style={{ width: RACK_LEFT + 'px' }}>
+            <div class="lanelab" style={{ width: labelWidth() + 'px' }}>
               <LaneSwitch row label={t('b.rk.graphTitle')} value={graph() ?? 'vel'} onPick={id => setU('rackGraph', id)} items={[
                 { id: 'vel', cls: 'vel', label: t('b.pr.laneVel'), icon: LANE_ICONS.vel, tip: t('b.rk.velTip') },
                 { id: 'key', cls: 'key', label: t('b.rk.key'), icon: LANE_ICONS.key, tip: t('b.rk.keyTip') },

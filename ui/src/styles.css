@@ -91,6 +91,7 @@ a { color: var(--blue); }
 .linkbtn:hover { color: var(--blue-hi); }
 .btabs { height: 30px; flex: none; display: flex; border-bottom: 1px solid var(--sep); background: var(--bg5); }
 .btabs > button { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--fg4); font: 600 10px var(--sans); letter-spacing: .08em; cursor: pointer; border-bottom: 2px solid transparent; }
+.btabs > button:hover { color: var(--fg2); }
 .btabs > button.on { color: var(--fg-hi); border-bottom-color: var(--blue); }
 /* patterns: coloured blocks (FL's picker panel), drag one onto the playlist */
 .plist { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; }
@@ -148,7 +149,7 @@ a { color: var(--blue); }
 .flist { padding: 3px 0 5px; }
 .flist.in { margin: 4px -10px -6px; }
 /* open / closed mark of a group, kit or folder: points right, turns down when open */
-.chev { flex: none; color: var(--fg3); transition: transform .12s; }
+.chev { flex: none; color: var(--fg3); }
 .chev.open { transform: rotate(90deg); }
 .grow { height: 26px; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px; font: 500 12px var(--sans); color: var(--fg2); cursor: pointer; }
 .grow:hover { background: var(--bg6); color: var(--fg-hi); }
@@ -478,27 +479,27 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .vparam input[type=range] { width: 100%; accent-color: var(--blue); }
 
 /* WebKitGTK paints native selects white; draw our own */
-select.sel, select {
+select.sel, select.textin, select {
   -webkit-appearance: none;
   appearance: none;
   background-color: var(--bg0);
   color: var(--fg);
   padding-right: 22px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--fg4) 50%), linear-gradient(135deg, var(--fg4) 50%, transparent 50%);
-  background-position: calc(100% - 12px) 50%, calc(100% - 8px) 50%;
-  background-size: 4px 4px, 4px 4px;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M1 2.5l3 3 3-3' fill='none' stroke='%238a93a3' stroke-width='1.3'/%3E%3C/svg%3E");
+  background-image: var(--select-arrow);
+  background-position: right 7px center;
   background-repeat: no-repeat;
 }
 select option { background: var(--bg4); color: var(--fg); }
 /* the list every select opens (ui/SelectPopup.tsx): the menu's look, above dialogs */
 .backdrop.selpop-veil { z-index: 90; }
 .menu.selpop { z-index: 91; min-width: 0; max-width: min(420px, calc(100vw - 8px)); }
-.menu.selpop .mi { justify-content: flex-start; height: 24px; gap: 0; }
-.menu.selpop .mi.hot { background: var(--line2); }
-.menu.selpop .mi:hover:not(.hot) { background: transparent; }
-.menu.selpop .mi.cur { color: var(--blue-hi); }
+.menu.selpop .mi { justify-content: flex-start; gap: 0; }
+.menu.selpop .mi.hot:not(.cur) { background: var(--bg6); color: var(--fg-hi); }
+.menu.selpop .mi:hover:not(.hot, .cur) { background: transparent; }
+
 .menu.selpop .mi.cur .mico { color: var(--blue-hi); }
-.menu.selpop .mi.dis { color: var(--fg5); }
+
 .menu.selpop .mi .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu.selpop .msec { flex: none; }
 
@@ -684,8 +685,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .detached-pane { flex: 1; }
 .detached-app .win.docked > .winhd, .detached-app .mixdock > .mixhd { cursor: default; }
 /* which docked panel has the keyboard (F6 / F7 hide it only then; otherwise they give it the keyboard) */
-.win.docked:focus-within > .winhd { box-shadow: inset 0 2px 0 var(--blue); }
-.win.docked:focus-within > .winhd .wintitle { color: var(--fg-hi); }
+.win:focus-within > .winhd { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--blue-hi) 55%, transparent); }
+.win:focus-within > .winhd .wintitle { color: var(--fg-hi); }
 .dockempty { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; font: 500 12px var(--sans); color: var(--fg3); background: var(--bg2); }
 .patname { height: 24px; max-width: 220px; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 4px; background: var(--bg1); color: var(--fg-hi); font: 600 11px var(--sans); cursor: pointer; }
 .patname:hover { border-color: var(--line3); }
@@ -696,7 +697,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .patwin .bars > button:hover:not(:disabled) { color: var(--fg-hi); background: var(--line); }
 .patwin .bars > button:disabled { opacity: .35; cursor: default; }
 .patwin .chsel { max-width: 180px; font-weight: 600; }
-.crow.addrow { border-bottom: 0; padding-left: 8px; }
+.crow.addrow { border-bottom: 0; padding-left: 12px; }
 .crow.addrow .addch { height: 20px; display: flex; align-items: center; gap: 4px; }
 .graphtabs > button { width: auto; padding: 0 8px; font: 600 10px var(--sans); color: var(--fg3); }
 .patselbox { display: flex; align-items: center; gap: 1px; }
@@ -718,6 +719,8 @@ select option { background: var(--bg4); color: var(--fg); }
 /* room around the rows and the steps: the rack read as squeezed into its frame */
 .rackbody { --rack-padding: 8px; position: relative; overflow: hidden; padding: var(--rack-padding) 0; }
 .rackbody > .rackleft { margin: calc(-1 * var(--rack-padding)) 0; padding: var(--rack-padding) 0; }
+.rackdivider { position: absolute; z-index: 3; inset-block: 0; width: 10px; cursor: col-resize; touch-action: none; }
+.rackdivider:is(:hover, :focus-visible, .drag)::after { content: ''; position: absolute; inset: 0 4px; background: var(--blue-hi); opacity: .65; }
 .rackbody > .rackgrid { margin: 0 0 0 10px; }
 .rackbody > .racksel { margin: calc(-1 * var(--rack-padding)) 0; padding: var(--rack-padding) 0; }
 .rack .lanerow > .lanecv { margin: 0 10px; }
@@ -768,6 +771,11 @@ select option { background: var(--bg4); color: var(--fg); }
 .cname { flex: 1; min-width: 0; height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 3px; background: var(--bg6); color: var(--fg); font: 500 11px var(--sans); text-align: left; cursor: pointer; }
 .cname:hover { background: var(--line2); color: var(--fg-hi); }
 .cname.sel { background: var(--on-bg); color: var(--blue-hi); }
+/* Pattern activity is independent of selection and never overrides mute/solo. */
+.crow:not(.muted)[data-playing] .cname { box-shadow: inset 0 0 0 20px color-mix(in srgb, var(--fg-hi) 8%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .crow:not([data-playing]) .cname { transition: box-shadow 65ms ease-out; }
+}
 .crow.muted .cname { color: var(--fg5); }
 .cname .ckind { flex: none; margin-left: auto; font: 600 10px var(--mono); letter-spacing: .06em; color: var(--fg4); }
 .cname .ckind.err { color: var(--danger); }
@@ -1256,7 +1264,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .setswitch[aria-checked="true"] { background: var(--blue); }
 .setswitch[aria-checked="true"]::before { transform: translateX(14px); background: var(--on-accent); }
 .setswitch:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-.setdlg .setpane .form .sel { height: 30px; max-width: 360px; background: var(--bg1); border-color: var(--line2); border-radius: 6px; font-size: 12px; padding: 0 8px; }
+.setdlg .setpane .form .sel { height: 30px; max-width: 360px; background-color: var(--bg1); border-color: var(--line2); border-radius: 6px; font-size: 12px; padding: 0 8px; }
 .setdlg .setpane .form .sel:hover:not(:disabled) { border-color: var(--line3); }
 .setdlg .setpane .form .sel:focus { outline: none; border-color: var(--blue); }
 .setdlg .setpane .form .sel:disabled { opacity: .55; cursor: default; }
@@ -1706,7 +1714,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .face-synth .syn-top { background: rgba(0, 0, 0, .28); border-bottom: 1px solid var(--face-rule2); }
 .face-synth .syn-preset .name { background: var(--face-well); border: 1px solid var(--face-rule2); }
 .face-synth .syn-tabs { background: var(--face-well); border: 1px solid var(--face-rule); }
-.face-synth .syn-sel { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink); }
+.face-synth .syn-sel { background-color: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink); }
 .face-synth .syn-init { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink2); }
 .face-synth .syn-init:hover { background: var(--tone2); color: var(--face-ink); }
 .face-synth .syn-amt { background: var(--face-well); border: 1px solid var(--face-rule); }
@@ -1989,7 +1997,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .chip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fg4); font: 500 11.5px var(--sans); white-space: nowrap; cursor: pointer; transition: background .12s; }
 .chip:hover, .chip:focus-within, .chip.on { background: var(--bg5); }
 button.chip { color: var(--fg); }
-.chip select { appearance: none; -webkit-appearance: none; height: 24px; padding: 0 13px 0 0; border: 0; outline: 0; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M1 2.5l3 3 3-3' fill='none' stroke='%238a93a3' stroke-width='1.3'/%3E%3C/svg%3E") right center no-repeat; color: var(--fg-hi); font: 600 11.5px var(--sans); cursor: pointer; }
+.chip select { appearance: none; -webkit-appearance: none; height: 24px; padding: 0 13px 0 0; border: 0; outline: 0; background: transparent var(--select-arrow) right center no-repeat; color: var(--fg-hi); font: 600 11.5px var(--sans); cursor: pointer; }
 .chip select { field-sizing: content; }
 .chip select + select { margin-left: 2px; }
 .chip select option, .chip select optgroup { background: var(--bg4); color: var(--fg); }
@@ -2058,20 +2066,41 @@ button.chip { color: var(--fg); }
 .gridchip .chip { gap: 6px; }
 .gridchip .chip .gcval { font-weight: 600; color: var(--fg-hi); }
 .gridchip .chip svg { color: var(--fg5); margin-left: -1px; }
-.gcpop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 6px; padding: 8px;
-  width: max-content; background: var(--bg4); border: 1px solid var(--line2); border-radius: 9px; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
-.gcpop button { height: 26px; border: 0; border-radius: 5px; background: var(--bg2); color: var(--fg3); font: 600 11px var(--mono, var(--sans)); cursor: pointer; padding: 0 6px; outline: 0; }
-.gcpop button:hover, .gcpop button:focus-visible { background: var(--bg6); color: var(--fg-hi); }
-.gcpop button:focus-visible { box-shadow: 0 0 0 1px var(--line3); }
-.gcpop button.on { background: color-mix(in srgb, var(--blue) 28%, var(--bg4)); color: var(--blue-hi); }
-/* what auto resolves to right now */
-.gcpop button.implied { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 55%, transparent); color: var(--fg-hi); }
-.gcmodes { display: flex; gap: 4px; }
-.gcmodes button { flex: 1; display: flex; align-items: baseline; justify-content: center; gap: 6px; font-family: var(--sans); padding: 0 10px; white-space: nowrap; }
-.gcmodes button small { font: 500 10px var(--sans); color: var(--fg5); }
-.gcmodes button.on small { color: color-mix(in srgb, var(--blue-hi) 70%, var(--fg5)); }
-.gcgrid { display: grid; grid-template-columns: repeat(var(--cols), minmax(36px, 1fr)); gap: 3px; }
-.gccap { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg5); margin: 2px 0 -2px 2px; }
+.gridchip .chip[aria-expanded="true"] > svg { transform: rotate(180deg); }
+
+/* Keep pointer targets fixed. Only animate the glyph or the opening surface. */
+@media (prefers-reduced-motion: no-preference) {
+  .gridchip .chip > svg { transition: transform 110ms ease-out; }
+  .toolbar .panelbtn > svg, .seg.tools > button > svg { transition: scale 105ms cubic-bezier(.2,.8,.3,1.3); }
+  .toolbar .panelbtn:active > svg, .seg.tools > button:enabled:active > svg {
+    scale: .82;
+    transition-duration: 45ms;
+  }
+  .gcpop, .toolpop, .menu.selpop { animation: editor-pop 105ms cubic-bezier(.2,.8,.25,1); }
+  .ctxmenu, .fxpick { animation: menu-reveal 85ms ease-out; }
+}
+@keyframes editor-pop { from { opacity: .5; translate: 0 -3px; } }
+@keyframes menu-reveal { from { opacity: .65; } }
+.gcpop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: max-content; min-width: 128px;
+  max-height: min(60vh, 300px); overflow-y: auto; }
+.gcpop, .menu.selpop { padding: 5px; background: var(--bg4); border: 1px solid var(--line2);
+  border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); }
+.gcpop button { width: 100%; gap: 9px; }
+.gcpop button, .menu.selpop .mi { height: 27px; padding: 0 10px; display: flex; align-items: center;
+  border: 0; border-radius: 5px; background: transparent; color: var(--fg2); font: 500 12px var(--sans);
+  font-variant-numeric: tabular-nums; cursor: pointer; }
+.gcpop button::before { content: ''; width: 5px; height: 9px; border: solid transparent; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); }
+.gcpop button.on::before { border-color: currentColor; }
+.gcpop button.implied { color: var(--blue-hi); }
+.menu.selpop .mi.dis { color: var(--fg5); cursor: default; }
+.menu.selpop .mi.cur, .gcpop button.on { background: var(--on-bg); color: var(--blue-hi); }
+.gcpop button:not(.on):hover { background: var(--bg6); color: var(--fg-hi); }
+.gcpop button:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
+.gcmodes button span, .gcgrid button { text-transform: capitalize; }
+.gcmodes small { margin-left: auto; font-size: 11px; color: var(--fg3); }
+.gcsections { display: flex; gap: 4px; padding-top: 4px; margin-top: 4px; border-top: 1px solid var(--line2); }
+.gcgrid { flex: 1; min-width: 86px; }
+.gccap { display: flex; align-items: center; height: 27px; padding: 0 10px; color: var(--fg4); font: 500 11px var(--sans); }
 
 /* shared editor bar pieces in the Playlist header */
 .pltools .chip { height: 24px; padding: 0 6px 0 7px; font-size: 11px; }
@@ -2142,7 +2171,7 @@ button.chip { color: var(--fg); }
 
 /* round 7: window-bar controls are chips like the editor bars (no boxes until hovered) */
 .patwin .winhd .patname, .patwin .winhd .chsel, .patwin .winhd .bars, .patwin .winhd .numf { border-color: transparent; background: transparent; transition: background .12s; }
-.patwin .winhd .patname:hover, .patwin .winhd .chsel:hover, .patwin .winhd .bars:hover, .patwin .winhd .numf:hover { background: var(--bg4); border-color: transparent; }
+.patwin .winhd .patname:hover, .patwin .winhd .chsel:hover, .patwin .winhd .bars:hover, .patwin .winhd .numf:hover { background-color: var(--bg4); border-color: transparent; }
 .patwin .winhd .numf { flex-direction: row; align-items: center; gap: 6px; height: 24px; box-sizing: border-box; padding: 0 8px; width: auto !important; }
 .patwin .winhd .numf .lab { display: inline-block; font: 500 11px var(--sans); letter-spacing: 0; color: var(--fg4); text-transform: lowercase; }
 .patwin .winhd .numf .lab::first-letter { text-transform: uppercase; }
@@ -2152,7 +2181,7 @@ button.chip { color: var(--fg); }
 /* mixer effect rows: the slot number, mix value and remove button appear with the pointer */
 .slot .n, .slot .slotmix .mono, .slot .xdel { opacity: 0; transition: opacity .12s; }
 .slot:hover .n, .slot.on .n, .slot:hover .slotmix .mono, .slot:hover .xdel, .slot.on .xdel { opacity: 1; }
-.patwin .winhd .chsel { appearance: none; -webkit-appearance: none; field-sizing: content; padding: 0 20px 0 8px; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M1 2.5l3 3 3-3' fill='none' stroke='%238a93a3' stroke-width='1.3'/%3E%3C/svg%3E") right 7px center no-repeat; }
+.patwin .winhd .chsel { appearance: none; -webkit-appearance: none; field-sizing: content; padding: 0 20px 0 8px; background: transparent var(--select-arrow) right 7px center no-repeat; }
 .patwin .winhd .chsel:hover { background-color: var(--bg4); }
 .patwin .winhd .chsel option { background: var(--bg4); color: var(--fg); }
 
@@ -2313,7 +2342,8 @@ button.chip { color: var(--fg); }
 .mixer .strips { gap: 2px; }
 .mixer .strips .strip { width: calc(var(--strip-w, 86px) - 2px); }
 .strip { border-right: 0; border-radius: 0 0 6px 6px; }
-.strip.on { box-shadow: none; background: color-mix(in srgb, var(--blue) 9%, var(--bg6)); }
+.strip.on { box-shadow: none; background: color-mix(in srgb, var(--blue) 12%, var(--bg6)); }
+.strip.on .nmrow :is(.nm, .num) { color: var(--blue-hi); }
 .strip.multi { box-shadow: none; }
 .strip[data-ins="0"] { box-shadow: none; }
 .fxchain { border-left: 0; background: var(--bg5); box-shadow: -6px 0 12px -6px var(--shadow2); }
@@ -2687,7 +2717,7 @@ button.chip { color: var(--fg); }
 .mt-section summary span, .mt-binding small, .mt-status, .mt-hint { color: var(--fg3); }
 .mt-controls { padding: 6px 8px; }
 .mt-controls label { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); align-items: center; gap: 8px; }
-.mt-port { min-width: 0; padding: 4px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+.mt-port { min-width: 0; padding: 4px 22px 4px 6px; background-color: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
 .mt-preset { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .mt-preset button { flex: none; }
 .mt-status, .mt-hint, .mt-error { margin-top: 5px; overflow-wrap: anywhere; }
@@ -2913,11 +2943,11 @@ button.chip { color: var(--fg); }
 .strips.novals.sw-wide .strip .sctl.k-full { height: 30px; }
 /* strips are told apart by their edges: the same soft shade running into both sides (no boxes) */
 .mixer .strips .strip { position: relative; }
-.mixer .strips .strip[data-ins]::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 0 0 6px 6px; --sh: color-mix(in srgb, #000 20%, transparent);
-  background: linear-gradient(to right, var(--sh), transparent) left / 10px 100% no-repeat, linear-gradient(to left, var(--sh), transparent) right / 10px 100% no-repeat; }
+.mixer .strips .strip[data-ins]::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 0 0 6px 6px; --sh: color-mix(in srgb, #000 12%, transparent);
+  background: linear-gradient(to right, var(--sh), transparent) left / 5px 100% no-repeat, linear-gradient(to left, var(--sh), transparent) right / 5px 100% no-repeat; }
 :root[data-theme="light"] .mixer .strips .strip[data-ins]::after { --sh: color-mix(in srgb, #000 7%, transparent); }
 /* the master stands apart from the inserts: a lit edge, and a shade it casts over the strips that scroll under it */
-.mixer .strips .strip[data-ins="0"] { box-shadow: 1px 0 0 var(--line2), 10px 0 14px -6px color-mix(in srgb, #000 55%, transparent); }
+.mixer .strips .strip[data-ins="0"] { box-shadow: 1px 0 0 var(--line2), 7px 0 12px -6px color-mix(in srgb, #000 32%, transparent); }
 .mixer .strips .strip[data-ins="0"]::after { content: none; }
 :root[data-theme="light"] .mixer .strips .strip[data-ins="0"] { box-shadow: 1px 0 0 var(--line2), 10px 0 14px -6px color-mix(in srgb, #000 18%, transparent); }
 /* the meters are the strip's main reading: wide enough to follow at a glance, wider still on a wide strip and when the mixer is faders only */
@@ -3013,7 +3043,7 @@ button.chip { color: var(--fg); }
 .smptog.shenv { height: 24px; justify-self: start; }
 .shrate { display: flex; align-items: center; gap: 2px; }
 .shrate.dim { opacity: .45; }
-.shrate select { height: 22px; min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 4px; background: var(--bg1); color: var(--fg2); font: 500 11px var(--mono); }
+.shrate select { height: 22px; min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 4px; background-color: var(--bg1); color: var(--fg2); font: 500 11px var(--mono); }
 /* a channel's Functions page: cards with a picture of what happens to the notes */
 .fnpage { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; }
 .fncards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -3408,7 +3438,7 @@ button.chip { color: var(--fg); }
 .face-prism .syn-card.dim .syn-lcd { opacity: .45; }
 .face-prism .syn-preset .name { background: var(--face-lcd); border: 1px solid var(--face-rule2); color: var(--face-lcd-hi); }
 .face-prism .syn-preset .arrow { background: var(--face-well); border-color: var(--face-rule2); color: var(--face-ink); }
-.face-prism .syn-sel { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink); }
+.face-prism .syn-sel { background-color: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink); }
 .face-prism .syn-init { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink2); }
 .face-prism .syn-init:hover { background: var(--tone2); color: var(--face-ink); }
 .face-prism .syn-amt { background: var(--face-well); border: 1px solid var(--face-rule); }
@@ -3834,3 +3864,27 @@ button.chip { color: var(--fg); }
 .webnoticebtns .smallbtn { height: 24px; display: inline-flex; align-items: center; text-decoration: none; }
 .setdlg .setwebnote { margin: auto 0 0; padding: 12px 10px 0; color: var(--fg4); font: 12px/1.45 var(--sans); }
 .setdlg .setwebnote a { color: var(--fg3); }
+
+.toolbar .askbtn:not(:hover) { color: var(--fg3); }
+.toolbar .clockbox .bpm:not(:hover):not(:focus) { color: var(--fg-hi); }
+.mixer .strip .nmrow { background: transparent; }
+.mixer .strip .nmrow .micon { color: var(--fg2); }
+.mixer .strip .fxn:not(.off):not(:hover) { color: var(--fg3); }
+.mixer .strip .fxn:not(.off):not(:hover) .fxdot { background: currentColor; }
+.mixer .audibility-light.on:not(.solo) > span, .lane .audibility-light.on:not(.solo) > span { box-shadow: none; }
+.toolbar :is(.cmdbtn, .monbtn, .metrobtn, .typkb, .panelbtn) > svg { transform: scale(1.12); }
+
+/* Studio feedback stays on the control, never on a scrollable canvas or meter. */
+:is(.toolbar .tbtn, .iconbtn, .smallbtn, .btabs > button, .seg.tools > button, button.chip):enabled:active {
+  box-shadow: inset 0 0 0 32px color-mix(in srgb, var(--fg-hi) 8%, transparent);
+}
+:is(.toolbar .tbtn, .iconbtn, .smallbtn, .btabs > button, .seg.tools > button, button.chip, .sel):focus-visible,
+.chip:has(select:focus-visible) { outline: 1px solid var(--blue-hi); outline-offset: -1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .btabs > button { transition: color 85ms ease-out, border-color 105ms ease-out; }
+  .browser .chev { transition: transform 105ms ease-out; }
+  .browser .bhead[aria-expanded="true"] + .flist { animation: menu-reveal 95ms ease-out; }
+  .fxchain .slot.on:not(.drag) > :is(.fxart, .devicon) { animation: fx-picked 120ms ease-out; }
+  .win > .winhd { transition: box-shadow 90ms ease-out; }
+}
+@keyframes fx-picked { from { opacity: .6; scale: .85; } }

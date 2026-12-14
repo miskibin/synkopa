@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { describe, expect, it, vi } from 'vitest';
 import { createSignal } from '../lib/reactive';
 import { settle } from '../test/settle';
-import { GridChip } from './EditorBar';
+import { GridChip, SnapChip } from './EditorBar';
 
 function snap(initial = '1') {
   const [v, setV] = createSignal(initial);
@@ -69,4 +69,27 @@ describe('GridChip', () => {
     fireEvent.pointerDown(document.body); settle();
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
+});
+
+it('both Snap controls show the current Auto unit and keep independent choices', () => {
+  const [unit, setUnit] = createSignal(1);
+  const playlist = vi.fn(), roll = vi.fn();
+  const options: [string, number][] = [['1/4', 1], ['1/8', 0.5]];
+  const name = (u: number) => options.find(([, v]) => v === u)?.[0];
+  render(() => <>
+    <SnapChip value={-1} auto={unit()} unitName={name} options={options} triplets={[['1/12', 1 / 3]]} onChange={playlist} />
+    <SnapChip value={-1} auto={unit()} unitName={name} options={options} triplets={[['1/12', 1 / 3]]} onChange={roll} />
+  </>);
+  const chips = screen.getAllByRole('button', { name: /Snap/ });
+  for (const chip of chips) {
+    setUnit(1);
+    fireEvent.click(chip); settle();
+    expect(screen.getByRole('radio', { checked: true }).textContent).toContain('1/4');
+    setUnit(0.5); settle();
+    expect(screen.getByRole('radio', { checked: true }).textContent).toContain('1/8');
+    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    fireEvent.click(screen.getByRole('radio', { name: '1/8' })); settle();
+  }
+  expect(playlist).toHaveBeenCalledExactlyOnceWith(0.5, chips[0]);
+  expect(roll).toHaveBeenCalledExactlyOnceWith(0.5, chips[1]);
 });

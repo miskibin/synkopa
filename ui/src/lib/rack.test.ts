@@ -168,3 +168,24 @@ describe('rack row snapshots', () => {
     expect(edited.spans()).toEqual([1]);
   });
 });
+
+describe('rack playback activity', () => {
+  it('keeps held notes lit through overlaps and skips slides, muted notes and rests', () => {
+    const p = project([
+      { ch: 10, step: 2, len: 1 }, { ch: 10, step: 0, len: 4 },
+      { ch: 10, step: 4, len: 1, muted: true }, { ch: 10, step: 5, len: 1, slide: true },
+      { ch: 10, step: 6, len: 1, v: 0 },
+    ]);
+    const lanes = rackRows(p.patterns[0], p.channels!);
+    const active = lanes.get(10)!.activeAt;
+    expect([-1, 0, 3.5, 4, 5, 6].map(active)).toEqual([false, true, true, false, false, false]);
+    expect(lanes.get(11)!.activeAt(0)).toBe(false);
+  });
+
+  it('repeats short trigger pulses on the channel loop, respecting swing', () => {
+    const p = project([{ ch: 10, step: 1, len: 1, trig: true }]);
+    const pat = { ...p.patterns[0], swing: 0.5, channelLoops: { 10: 4 } };
+    const active = rackRows(pat, p.channels!).get(10)!.activeAt;
+    expect([1, 1.25, 1.95, 5, 5.25].map(active)).toEqual([false, true, false, false, true]);
+  });
+});

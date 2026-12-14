@@ -1466,10 +1466,29 @@ fn take_project_open_requests(requests: State<'_, ProjectOpenRequests>) -> Vec<S
     std::mem::take(&mut *requests.0.lock())
 }
 
+/// Keep the original boolean command valid for existing clients.
+#[derive(serde::Deserialize)]
+enum DemoChoice {
+    #[serde(rename = "obsidian")]
+    Obsidian,
+    #[serde(untagged)]
+    Enabled(bool),
+}
+
+impl DemoChoice {
+    fn project(self) -> Option<Project> {
+        match self {
+            Self::Enabled(false) => None,
+            Self::Enabled(true) => Some(Project::demo()),
+            Self::Obsidian => Some(wave_engine::demo::obsidian_project()),
+        }
+    }
+}
+
 #[tauri::command]
-async fn project_new(app: St<'_>, demo: Option<bool>) -> R<StateDto> {
+async fn project_new(app: St<'_>, demo: Option<DemoChoice>) -> R<StateDto> {
     // an empty project starts with the user's creator and license; the demo is someone else's song
-    let fresh = if demo.unwrap_or(false) { Project::demo() } else { app.settings.lock().new_project() };
+    let fresh = demo.and_then(DemoChoice::project).unwrap_or_else(|| app.settings.lock().new_project());
     // clear crash recovery only once the reset really happened: a refused reset (recording)
     // must keep the still-unsaved project's recovery copy, like open/save do
     let a = app.inner().clone();

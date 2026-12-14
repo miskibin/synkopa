@@ -48,7 +48,7 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]
     await app.setViewportSize(size);
     await app.getByRole('menuitem', { name: 'File', exact: true }).click();
     await app.getByRole('menuitem', { name: 'Open recent', exact: true }).hover();
-    await app.getByRole('menuitem', { name: 'Demo project', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Night Tram', exact: true }).click();
     await expect(app.locator('.lane').first()).toBeVisible();
     for (const view of ['playlist', 'F6', 'F7']) {
       if (view !== 'playlist') await app.keyboard.press(view);

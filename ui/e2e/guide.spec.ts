@@ -103,4 +103,5 @@ base('the demo play shortcut opens the arranged song in playback', async ({ page
   await page.getByRole('button', { name: 'Open and play demo project' }).click();
   await expect(page.getByRole('menubar')).toBeVisible();
   await expect.poll(async () => (await engine(page)).transport.playing).toBe(true);
+  expect((await engine(page)).project.bpm).toBe(91);
 });
