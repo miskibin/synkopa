@@ -15,8 +15,8 @@ export interface LaneOverlaps {
 /**
  * Overlaps per track. Clips are drawn in array order, so a later clip is on top of an earlier
  * one (and is the one a click picks). A hidden clip counts for the topmost clip that covers it.
- * Sorted sweep per track: O(n log n) for an arrangement whose clips follow each other; a long clip
- * spanning many others adds a backward scan for each clip it may cover.
+ * After sorting, compare each clip only with those active at its start (including the
+ * tolerance for near-equal starts). Fully stacked clips still take quadratic time.
  */
 export function laneOverlaps(clips: readonly Clip[]): LaneOverlaps {
   const covers = new Map<Id, number>();
@@ -43,20 +43,23 @@ export function laneOverlaps(clips: readonly Clip[]): LaneOverlaps {
       }
     }
     // ---- fully hidden clips: covered by a clip drawn later that starts no later and ends no earlier
-    list.sort((x, y) => x.c.start - y.c.start || y.c.len - x.c.len);
-    let reach = -Infinity; // the latest end among the clips before i: below hEnd nothing earlier covers i
-    for (let i = 0; i < list.length; i++) {
-      const h = list[i], hEnd = h.c.start + h.c.len;
-      let top: { c: Clip; z: number } | null = null;
-      const consider = (o: { c: Clip; z: number }) => {
-        if (o.z > h.z && o.c.start + o.c.len >= hEnd - EPS && (!top || o.z > top.z)) top = o;
-      };
-      if (reach >= hEnd - EPS) for (let j = i - 1; j >= 0; j--) consider(list[j]);
-      // equal starts sorted after h (no longer than h: only one of equal length covers it)
-      for (let j = i + 1; j < list.length && list[j].c.start - h.c.start <= EPS; j++) consider(list[j]);
-      reach = Math.max(reach, hEnd);
-      const t = top as { c: Clip; z: number } | null;
-      if (t) covers.set(t.c.id, (covers.get(t.c.id) ?? 0) + 1);
+    list.sort((x, y) => x.c.start - y.c.start);
+    const active: typeof list = [];
+    let next = 0, count = 0;
+    for (const h of list) {
+      // Include later clips starting at the same beat, regardless of length or draw order.
+      while (next < list.length && list[next].c.start - h.c.start <= EPS) active[count++] = list[next++];
+      const end = h.c.start + h.c.len - EPS;
+      let top = h, keep = 0;
+      for (let i = 0; i < count; i++) {
+        const o = active[i];
+        const until = o.c.start + o.c.len;
+        if (until < h.c.start - EPS) continue;
+        active[keep++] = o;
+        if (o.z > top.z && until >= end) top = o;
+      }
+      count = keep;
+      if (top !== h) covers.set(top.c.id, (covers.get(top.c.id) ?? 0) + 1);
     }
   }
   return { covers, spans };

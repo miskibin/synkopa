@@ -37,6 +37,12 @@ describe('overlapping clips on a track', () => {
     const o = laneOverlaps([clip(0, 0, 4), clip(0, 2, 4), clip(0, 3, 4), clip(1, 0, 2), clip(1, 1, 2)]);
     expect(o.spans).toEqual([{ track: 0, a: 2, b: 6 }, { track: 1, a: 1, b: 2 }]);
   });
+  it('keeps a long cover across expired clips and chooses the topmost near-equal start', () => {
+    const short = clip(0, 8, 1), bed = clip(0, 0, 16), top = clip(0, 8 + 5e-7, 1);
+    const late = clip(0, 8 + 2e-6, 2);
+    const o = laneOverlaps([clip(0, 1, 1), clip(0, 4, 1), short, clip(0, 12, 1), bed, top, late]);
+    expect(o.covers).toEqual(new Map([[bed.id, 3], [top.id, 1]]));
+  });
   it('ignores clips of no length', () => {
     expect(laneOverlaps([clip(0, 0, 0), clip(0, 0, 4)]).spans).toEqual([]);
   });
