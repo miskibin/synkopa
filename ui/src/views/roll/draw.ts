@@ -162,11 +162,11 @@ function lenFollowDrag(ctx: RollCtx, e: RollPtr, g: RollGesture, i: number, star
     const u = unitOf(ctx, m), min = u || 0.25;
     const end = Math.max(snapStep(q.step, u), start + min);
     const len = Math.min(end - start, MAX_STEP - start);
+    ctx.setLastLen(len, false);
     if (len === notes[i].len) return;
     notes = notes.slice();
     notes[i] = { ...notes[i], len };
     g.update([ctx.notesOp(notes)]);
-    ctx.setLastLen(len, false);
   };
   const es = ctx.autoScroll(run, { x: true });
   ctx.beginDrag({ frame: true }, m => { run(m); if (moved) es.move(m); }, () => {

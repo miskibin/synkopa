@@ -319,6 +319,17 @@ describe('Shift-draw on empty grid (Draw tool, FL)', () => {
     expect(c.live[1]).toMatchObject({ step: 20, len: 5, p: 64 });
   });
 
+  it('remembers a one-step Shift drag without writing the same note twice', () => {
+    const c = makeCtx([]);
+    down(c, 0, at(4.4, 60), { shift: true });
+    c.drag()?.move(mv(c, at(4.8, 60)));
+    c.drag()?.up(mv(c, at(4.8, 60)));
+    expect(c.rec.gestures[0].opss).toHaveLength(1);
+    down(c, 0, at(20.4, 64));
+    c.drag()?.up(mv(c, at(20.4, 64)));
+    expect(c.live[1]).toMatchObject({ len: 1, p: 64 });
+  });
+
   it('Shift+click (no drag) leaves a one-step note and leaves the last length alone', () => {
     const c = makeCtx([]); // the fake's last length is 2
     down(c, 0, at(16.4, 62), { shift: true });

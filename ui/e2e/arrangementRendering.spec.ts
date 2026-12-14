@@ -110,3 +110,38 @@ test('selection refreshes fade grips and a move between lanes leaves no stale ov
   }, dto);
   expect(result).toEqual([true, true, true]);
 });
+
+test('a pattern length round trip before one paint updates the stack badge', async ({ app }) => {
+  const dto = await engine(app);
+  const clip = dto.project.clips.find(c => c.kind === 'pat')!;
+  const pat = dto.project.patterns.find(p => p.id === clip.ref)!;
+  Object.assign(pat, { len: 4, minLen: 4, notes: [] });
+  Object.assign(clip, { start: 0, offset: 0, track: 0, len: 8 });
+  dto.project.clips = [clip, { ...clip, id: dto.project.nextId++, kind: 'audio', ref: dto.project.sources[0].id, len: 6 }];
+  const result = await app.evaluate(async ({ state, pattern }) => {
+    const url = '/src/state/store.ts';
+    const { applyLocal, replaceState, S } = await import(/* @vite-ignore */ url);
+    const ui = '/src/state/ui.ts';
+    const { U } = await import(/* @vite-ignore */ ui);
+    const overlay = async () => {
+      await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      const cv = document.querySelector<HTMLCanvasElement>('.gridOverlay')!;
+      // Only the upper clip's last beat, outside the lower clip's resize flash.
+      const beat = U.bw * devicePixelRatio;
+      return cv.getContext('2d')!.getImageData(5 * beat, 0, beat, 18 * devicePixelRatio).data;
+    };
+    await document.fonts.ready;
+    replaceState(structuredClone(state));
+    const before = await overlay();
+    applyLocal([{ op: 'putPattern', pattern: { ...pattern, minLen: 8 } }]);
+    applyLocal([{ op: 'putPattern', pattern }]);
+    const len = S.project.clips[0].len;
+    const after = await overlay();
+    state.project.clips[0].len = 4;
+    state.project.bpm++;
+    replaceState(state);
+    const full = await overlay();
+    return { len, changed: after.some((v, i) => v !== before[i]), matches: after.every((v, i) => v === full[i]) };
+  }, { state: dto, pattern: pat });
+  expect(result).toEqual({ len: 4, changed: true, matches: true });
+});

@@ -356,7 +356,7 @@ export function Playlist() {
    * the clips that show the pattern (their boxes change only when its length does: checked in `draw`,
    * after the edit is applied) instead of every clip in view on each frame of a piano-roll drag.
    */
-  const editedPats = new Map<Id, number>();
+  const editedPats = new Map<Id, number | null>();
   // clip edits: the old and the new box of each clip; pattern edits: the clips of that pattern;
   // edits of fields the grid does not draw (a fader, a channel's knobs): nothing; anything else redraws the view
   onCleanup(onArrangementChange((ops, before, changedClips) => {
@@ -384,7 +384,11 @@ export function Playlist() {
         lookups = undefined;
         const was = before.patterns.find(x => x.id === op.pattern.id);
         if (!was) continue; // a new pattern: no clip shows it yet
-        if (!editedPats.has(was.id)) editedPats.set(was.id, was.len);
+        // A 4 → 8 → 4 round trip can trim an eight-beat loop. Keep a null
+        // marker once lengths diverge, or a batch hides intermediate lengths.
+        const first = editedPats.get(was.id);
+        if (first === undefined) editedPats.set(was.id, was.len);
+        else if (first !== was.len || ops.length > 1) editedPats.set(was.id, null);
         for (const c of before.clips) if (c.kind === 'pat' && c.ref === was.id) damageClip(c, before);
       }
       else if (op.op === 'putTrack' && sameDrawnTrack(before.tracks.find(x => x.id === op.track.id), op.track)) continue;
