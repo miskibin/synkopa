@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Clip } from '../api/types';
-import { laneOverlaps } from './overlaps';
+import { laneOverlaps, OverlapCache } from './overlaps';
 
 let nextId = 1;
 const clip = (track: number, start: number, len: number, id = nextId++): Clip =>
@@ -47,5 +47,40 @@ describe('overlapping clips on a track', () => {
     const o = laneOverlaps(cs);
     expect(o.covers.get(cs[1].id)).toBeUndefined();
     expect(o.spans.length).toBe(1);
+  });
+});
+
+describe('Playlist overlap invalidation', () => {
+  it('updates both tracks, including multiple moves and a removal before paint', () => {
+    const cache = new OverlapCache();
+    const clips = [clip(0, 0, 4), clip(0, 0, 4), clip(1, 1, 3), clip(2, 4, 2), clip(2, 5, 3)];
+    const check = () => {
+      const expected = laneOverlaps(clips), actual = cache.read(clips);
+      expect(actual.covers).toEqual(expected.covers);
+      expect([...actual.spans].sort((a, b) => a.track - b.track)).toEqual(expected.spans.sort((a, b) => a.track - b.track));
+    };
+    check();
+    const first = cache.read(clips);
+    cache.change(clips[0], { ...clips[0], gain: 0.2 });
+    expect(cache.read(clips)).toBe(first);
+    const move = (track: number) => {
+      const next = { ...clips[1], track };
+      cache.change(clips[1], next);
+      clips[1] = next;
+    };
+    move(1);
+    check();
+    expect(cache.read(clips).spans.find(s => s.track === 2)).toBe(first.spans.find(s => s.track === 2));
+    move(2);
+    move(0);
+    cache.change(clips.pop());
+    check();
+    const copy = { ...clips[3], id: 10000 };
+    cache.change(undefined, copy);
+    clips.push(copy);
+    check();
+    cache.clear();
+    clips.reverse();
+    check();
   });
 });

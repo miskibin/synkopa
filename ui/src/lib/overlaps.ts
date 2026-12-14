@@ -61,3 +61,43 @@ export function laneOverlaps(clips: readonly Clip[]): LaneOverlaps {
   }
   return { covers, spans };
 }
+
+/** One Playlist's overlay. Retain only the geometry for the current song, never Clip objects.
+ * Mark both lanes before a move, even if several edits arrive before the next paint. */
+export class OverlapCache {
+  private lanes = new Map<number, LaneOverlaps>();
+  private dirty = new Set<number>();
+  private result?: LaneOverlaps;
+
+  clear() {
+    this.lanes.clear();
+    this.dirty.clear();
+    this.result = undefined;
+  }
+
+  change(before?: Clip, after?: Clip) {
+    if (!this.result || (before && after && before.track === after.track && before.start === after.start && before.len === after.len)) return;
+    if (before) this.dirty.add(before.track);
+    if (after) this.dirty.add(after.track);
+  }
+
+  read(clips: readonly Clip[]): LaneOverlaps {
+    if (this.result && !this.dirty.size) return this.result;
+    const groups = new Map<number, Clip[]>();
+    for (const c of clips) {
+      if (this.result && !this.dirty.has(c.track)) continue;
+      const group = groups.get(c.track);
+      if (group) group.push(c);
+      else groups.set(c.track, [c]);
+    }
+    for (const track of this.dirty) this.lanes.delete(track);
+    this.dirty.clear();
+    for (const [track, group] of groups) if (group.length > 1) this.lanes.set(track, laneOverlaps(group));
+    const result: LaneOverlaps = { spans: [], covers: new Map() };
+    for (const lane of this.lanes.values()) {
+      for (const span of lane.spans) result.spans.push(span);
+      for (const [id, count] of lane.covers) result.covers.set(id, count);
+    }
+    return this.result = result;
+  }
+}

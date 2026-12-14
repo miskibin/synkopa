@@ -43,29 +43,22 @@ export interface View {
   compSel?: { clipId: number; from: number; to: number } | null;
   /** comp boundary under the pointer: clip id + boundary index */
   bndHover?: { clipId: number; i: number } | null;
-  /** arrangement version (`arrVersion`): the lookup tables of `drawGrid` are kept while it holds
-   *  (the grid is drawn in several strips per frame when it scrolls) */
-  ver?: number;
   /** device pixels per CSS pixel of the canvas: waveforms draw one column per device pixel */
   dpr?: number;
   compTempo?: ReturnType<typeof tempoClock>;
 }
 
-interface Lookups { ver: number; pats: Map<Id, Pattern>; chans: Map<Id, Channel>; sigs: Map<Id, string>; srcs: Map<Id, Source>; autos: Map<Id, Automation>; comps: Map<Id, Comp>; patIcons: Map<number, string | null> }
-let lookups: Lookups | null = null;
-function lookupsOf(p: Project, ver: number | undefined): Lookups {
-  if (lookups && ver != null && lookups.ver === ver) return lookups;
-  const chans = new Map((p.channels ?? []).map(c => [c.id, c]));
-  lookups = {
-    ver: ver ?? -1, chans,
+/** Owned by one Playlist and discarded when sources, patterns or channel order change. */
+export function gridLookups(p: Project) {
+  return {
+    chans: new Map((p.channels ?? []).map(c => [c.id, c])),
+    previews: new Map<string, Float32Array>(),
     pats: new Map(p.patterns.map(x => [x.id, x])),
-    sigs: new Map(p.patterns.map(x => [x.id, patSig(x, chans)])),
     srcs: new Map(p.sources.map(x => [x.id, x])),
     autos: new Map((p.automations ?? []).map(x => [x.id, x])),
     comps: new Map((p.comps ?? []).map(x => [x.id, x])),
-    patIcons: new Map(),
+    patIcons: new Map<Id, string | null>(),
   };
-  return lookups;
 }
 
 const FONT = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
@@ -81,7 +74,6 @@ export const autoClipDeleteLeft = (width: number) => width >= 48
   ? Math.max(CLIP_MENU_W, autoClipDeleteRight(width) - AUTO_CLIP_DELETE_W)
   : null;
 
-const patCache = new Map<string, Float32Array>();
 type PreviewPattern = Pick<Pattern, 'id' | 'len' | 'notes'>;
 /** Channels that play more than one key in the pattern (a bass line, chords): the others are one-note parts, i.e. drums. */
 function melodic(p: PreviewPattern, chans: Map<Id, Channel>): Set<Id> {
@@ -94,52 +86,35 @@ function melodic(p: PreviewPattern, chans: Map<Id, Channel>): Set<Id> {
 }
 /** Row of a note in the clip preview: one row per key of a melodic channel, one row per channel for the rest. */
 const rowKey = (n: Note, chans: Map<Id, Channel>, multi: Set<Id>) => (multi.has(n.ch) ? 'p' + keyOf(n, chans.get(n.ch)) : 'c' + n.ch);
-function patSig(p: PreviewPattern, chans: Map<Id, Channel>): string {
-  const multi = melodic(p, chans);
-  const notes = p.notes.map(n => rowKey(n, chans, multi) + '@' + n.step + ':' + n.len + (n.muted ? 'm' : ''));
-  // Drum rows follow channel order even when their notes stay the same.
-  return [...chans.keys()].join(',') + '|' + notes.join(',');
-}
-let curChans = new Map<Id, Channel>();
-/** Note rectangles [beat, y, lenBeats, h]* of a pattern clip body, cached by geometry (zoom-independent). */
-function patRects(p: PreviewPattern, sig: string, offset: number, len: number, h: number, chans = curChans): Float32Array {
-  const key = p.id + '|' + offset + '|' + len + '|' + h + '|' + p.len + '|' + sig;
-  let r = patCache.get(key);
-  if (r) return r;
+/** Zoom-independent note rectangles [beat, y, lenBeats, h] for one visible clip. */
+function patRects(p: PreviewPattern, chans: Map<Id, Channel>, offset: number, len: number, h: number): Float32Array {
   // notes past the pattern end are kept in the project but hidden (and silent); muted notes
   // stay in the Piano roll only: the clip shows what plays
   const notes = p.notes.filter(n => n.step < p.len * 4 - 1e-4 && !n.muted);
   const order = [...chans.keys()], multi = melodic(p, chans);
   const drums = [...new Set(notes.map(n => rowKey(n, chans, multi)).filter(k => k[0] === 'c'))].sort((a, b) => order.indexOf(+a.slice(1)) - order.indexOf(+b.slice(1)));
   const pitches = [...new Set(notes.map(n => rowKey(n, chans, multi)).filter(k => k[0] === 'p'))].sort((a, b) => +b.slice(1) - +a.slice(1));
-  const rows = [...drums.reverse(), ...pitches];
-  const nr = Math.max(rows.length, 3), rh = Math.max(1.5, Math.min(5, (h - 6) / nr));
+  const rows = new Map([...drums.reverse(), ...pitches].map((key, i) => [key, i]));
+  const nr = Math.max(rows.size, 3), rh = Math.max(1.5, Math.min(5, (h - 6) / nr));
   const top = (h - nr * rh) / 2, out: number[] = [];
   for (let k = Math.floor(offset / p.len) - 1; k <= Math.ceil((offset + len) / p.len); k++) {
     for (const n of notes) {
       const b = k * p.len + n.step / 4 - offset;
       if (b < 0 || b >= len) continue;
-      const ri = rows.indexOf(rowKey(n, chans, multi));
+      const ri = rows.get(rowKey(n, chans, multi))!;
       out.push(b, top + ri * rh, Math.min(n.len / 4, len - b), Math.max(1, rh - 1));
     }
     if (out.length > 6000) break;
   }
-  if (patCache.size > 600) patCache.clear();
-  r = Float32Array.from(out);
-  patCache.set(key, r);
-  return r;
+  return Float32Array.from(out);
 }
 
-/**
- * One pass of a pattern as the Playlist draws it in a clip, for previews outside the Playlist
- * (the Project tab's pattern list): note rectangles [beat, y, lenBeats, h]* in a box `h` px
- * tall and `p.len` beats wide. Cached with the clip previews (same key, same invalidation).
- */
+/** Browser previews already have a per-row memo tracking their notes and channel order. */
 export function patternPreview(p: PreviewPattern, chans: Map<Id, Channel>, h: number): Float32Array {
-  return patRects(p, patSig(p, chans), 0, p.len, h, chans);
+  return patRects(p, chans, 0, p.len, h);
 }
 
-export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: null | { track: number; clipStart: number; seconds: number; peaks: Float32Array; nPeaks: number; pass?: number }) {
+export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: null | { track: number; clipStart: number; seconds: number; peaks: Float32Array; nPeaks: number; pass?: number }, lookups = gridLookups(p)) {
   const { offX, offY, W, H, bw, tops } = v;
   const map: SigPoint[] = compiledSig(p.sigPoints);
   g.save();
@@ -179,11 +154,10 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
   for (const { beat } of barLines(map, b0, b1)) g.fillRect(Math.round(beat * bw), y0, 1, gridBottom - y0);
   // (the loop range is shaded on the playlist's overlay canvas: moving it repaints no clip)
   // clips
-  const { pats, chans, sigs, srcs, autos, comps, patIcons } = lookupsOf(p, v.ver);
-  curChans = chans;
+  const { pats, chans, srcs, autos, comps, patIcons } = lookups;
   const iconOf = (c: Clip, tr: Track, src: Pattern | Source | Automation): string | null => {
     if (c.kind === 'auto' || !prefs().clipIcons) return null;
-    if (c.kind === 'pat') { let i = patIcons.get(c.ref); if (i === undefined) { i = patternIcon(src as Pattern, curChans, id => srcs.get(id)); patIcons.set(c.ref, i); } return i; }
+    if (c.kind === 'pat') { let i = patIcons.get(c.ref); if (i === undefined) { i = patternIcon(src as Pattern, chans, id => srcs.get(id)); patIcons.set(c.ref, i); } return i; }
     return trackIcon(tr) ?? (c.kind === 'audio' ? sampleIcon(src as Source) : guessIcon(src.name));
   };
   const anySolo = p.tracks.some(t => t.solo);
@@ -196,7 +170,7 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
     if (c.kind === 'comp') { const cp = comps.get(c.ref); if (cp) drawComp(g, v, c, cp, tr.color, cx, cy, cw, ch, x0, x1); continue; }
     const src = c.kind === 'pat' ? pats.get(c.ref) : c.kind === 'auto' ? autos.get(c.ref) : srcs.get(c.ref);
     if (!src) continue;
-    drawClip(g, v, c, src, sigs.get(c.ref) ?? '', cx, cy, cw, ch, x0, x1, iconOf(c, tr, src));
+    drawClip(g, v, c, src, lookups, cx, cy, cw, ch, x0, x1, iconOf(c, tr, src));
   }
   g.globalAlpha = 1;
   p.tracks.forEach((t, i) => { const row = v.rows?.[i]; if (row) drawTakeLanes(g, v, row.clip, row.comp, t, tops[i] + t.h, x0, x1, y0, y1); });
@@ -445,7 +419,7 @@ export function drawFollowFlash(g: CanvasRenderingContext2D, v: View, p: Project
   g.restore();
 }
 
-function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | Source | Automation, sig: string, cx: number, cy: number, cw: number, ch: number, vx0: number, vx1: number, icon: string | null = null) {
+function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | Source | Automation, lookups: ReturnType<typeof gridLookups>, cx: number, cy: number, cw: number, ch: number, vx0: number, vx1: number, icon: string | null = null) {
   const sel = v.sel.has(c.id), color = src.color, bh = ch - 15, prevAlpha = g.globalAlpha;
   g.save();
   if (c.muted) g.globalAlpha = 0.38;
@@ -515,7 +489,14 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     drawEnvelope(g, v, c, src as Automation, cx, by, cw, bh, vis0, vis1, color, ink);
   } else if (!isAudio) {
     const pat = src as Pattern;
-    const r = patRects(pat, sig, mod(c.offset, pat.len), c.len, bh), bw = v.bw;
+    const offset = mod(c.offset, pat.len), bw = v.bw;
+    const key = [pat.id, offset, c.len, bh].join('|');
+    let r = lookups.previews.get(key);
+    if (!r) {
+      r = patRects(pat, lookups.chans, offset, c.len, bh);
+      if (lookups.previews.size >= 600) lookups.previews.clear();
+      lookups.previews.set(key, r);
+    }
     g.fillStyle = ink; g.beginPath();
     for (let i = 0; i < r.length; i += 4) {
       const x = cx + r[i] * bw, w = Math.max(1.5, r[i + 2] * bw - (r[i + 2] * bw < (c.len - r[i]) * bw ? 1 : 0));
