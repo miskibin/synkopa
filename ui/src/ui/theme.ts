@@ -40,13 +40,13 @@ export interface Tokens {
 
 export const DARK: Tokens = {
   // three clear elevations: the grid well (bg2), panels (bg3–bg5), raised items (bg6–bg7), 1px lines between
-  bg0: '#0d0f13', bg1: '#111318', bg2: '#13161c', bg3: '#191c23', bg4: '#1a1e26', bg5: '#1c2028', bg6: '#242a34', bg7: '#2a303b',
-  line: '#2a303b', line2: '#343b47', line3: '#3c4452',
-  fg: '#dde1e8', fgHi: '#f4f6f9', fg2: '#c0c6cf', fg3: '#a8b0bb', fg4: '#98a1ae', fg5: '#808a99', fg6: '#687282',
+  bg0: '#101114', bg1: '#141619', bg2: '#17191d', bg3: '#1c1e23', bg4: '#1e2026', bg5: '#202329', bg6: '#292c33', bg7: '#30343c',
+  line: '#30343c', line2: '#3a3f48', line3: '#444a54',
+  fg: '#dde1e8', fgHi: '#f4f6f9', fg2: '#c0c6cf', fg3: '#a8b0bb', fg4: '#9fa7b2', fg5: '#87909d', fg6: '#687282',
   blue: '#4f8ef7', blueHi: '#8fb6ff', green: '#4ec08a', amber: '#e0a44a', pan: '#b18cf5', red: '#e05263', onBg: '#2c3a52',
   viz: '#0f1115', vizPanel: '#13161b', vizGrid: '#1a1e25', vizGrid2: '#242a33', vizAxis: '#303743', vizLabel: '#566070',
   ink: '#f4f6f9', pre: '#a8b0bb', post: '#8fb6ff', playhead: '#eef1f5', onFill: '#0b1220',
-  grid: '#13161c', gridBar: '#2b323d', gridBeat: '#1d222a', laneAlt: '#16191f', rulerBg: '#191c23', rulerText: '#8d96a3', clipBody: '#12151a',
+  grid: '#17191d', gridBar: '#30353e', gridBeat: '#21252b', laneAlt: '#1a1c21', rulerBg: '#1c1e23', rulerText: '#949da9', clipBody: '#12151a',
   shade: 'rgba(0,0,0,.55)',
   keyW: '#9aa1ad', keyB: '#1d2128', keyWText: '#1a1e24', keyBText: '#e6e9ee', onBand: '#0b1220', tint: 1,
   clipBase: '#12151a', clipBodyPct: 18, clipHeadPct: 50, clipHeadSelPct: 75, clipHeadSelTo: '#ffffff',

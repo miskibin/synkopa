@@ -1,12 +1,18 @@
 :root {
-  --bg0: #0d0f13; --bg1: #111318; --bg2: #13161c; --bg3: #191c23; --bg4: #1a1e26; --bg5: #1c2028; --bg6: #242a34; --bg7: #2a303b;
-  --line: #2a303b; --line2: #343b47; --line3: #3c4452;
-  --fg: #dde1e8; --fg-hi: #f4f6f9; --fg2: #c0c6cf; --fg3: #a8b0bb; --fg4: #98a1ae; --fg5: #808a99; --fg6: #687282;
+  --bg0: #101114; --bg1: #141619; --bg2: #17191d; --bg3: #1c1e23; --bg4: #1e2026; --bg5: #202329; --bg6: #292c33; --bg7: #30343c;
+  --line: #30343c; --line2: #3a3f48; --line3: #444a54;
+  --fg: #dde1e8; --fg-hi: #f4f6f9; --fg2: #c0c6cf; --fg3: #a8b0bb; --fg4: #9fa7b2; --fg5: #87909d; --fg6: #687282;
   --blue: #4f8ef7; --blue-hi: #8fb6ff; --green: #4ec08a; --amber: #e0a44a; --pan: #b18cf5; --red: #e05263; --on-bg: #2c3a52; --meter-clip: #ff2638;
-  --sel-bg: #283040; --sel-bg2: #222936; --sel-ring: #45526a; --drag-bg: #2f394a; --mixer-bg: #13161c; --dialog-bg: #1f242d;
+  --sel-bg: #283040; --sel-bg2: #222936; --sel-ring: #45526a; --drag-bg: #2f394a; --mixer-bg: #17191d; --dialog-bg: #24272e;
   --on-accent: #0b1220; --on-warm: #12151a; --danger: #e8607a; --arm-bg: #241c22; --playhead: #eef1f5;
-  --knob-track: #343b47; --knob-cap: #343b47; --knob-ptr: #f4f6f9; --fader-cap: #d0d5dc; --shadow: rgba(0,0,0,.55); --shadow2: rgba(0,0,0,.4);
+  --knob-track: #3a3f48; --knob-cap: #3a3f48; --knob-ptr: #f4f6f9; --fader-cap: #d0d5dc; --shadow: rgba(0,0,0,.55); --shadow2: rgba(0,0,0,.4);
   --viz: #0f1115; --win-close: #c42b1c; --on-band: #0b1220;
+  /* Low-contrast rims let adjacent controls keep their existing hit areas. */
+  --control-radius: 5px;
+  --control-edge: color-mix(in srgb, var(--fg) 9%, transparent);
+  --control-hover: color-mix(in srgb, var(--fg) 13%, transparent);
+  --control-fill: color-mix(in srgb, var(--fg) 6%, transparent);
+  --control-rim: inset 0 0 0 1px var(--control-edge);
   color-scheme: dark;
   --sans: 'Geist Variable', Geist, system-ui, sans-serif;
   --mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
@@ -112,8 +118,8 @@ a { color: var(--blue); }
 .kit .nm { flex: 1; font: 500 12px var(--sans); color: var(--fg-hi); }
 .kit .desc { font: 11px var(--sans); color: var(--fg4); }
 .kit .meta { font: 500 10px var(--mono); color: var(--fg5); }
-.smallbtn { height: 20px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--line); color: var(--fg); font: 500 11px var(--sans); cursor: pointer; white-space: nowrap; }
-.smallbtn:hover { background: var(--line2); }
+.smallbtn { height: 20px; padding: 0 8px; border: 0; border-radius: var(--control-radius); background: var(--tone2); color: var(--fg); font: 500 11px var(--sans); cursor: pointer; white-space: nowrap; }
+.smallbtn:where(:hover:not(:disabled)) { background: var(--control-hover); }
 .smallbtn.primary { background: var(--blue); color: var(--on-accent); }
 .smallbtn:disabled { opacity: .45; cursor: default; }
 .smallbtn.playing { background: var(--green); color: var(--on-accent); }
@@ -206,10 +212,10 @@ a { color: var(--blue); }
 .lane.armrec { background: var(--arm-bg); }
 .lane .stripe { width: 4px; flex: none; }
 .lane .body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 0 6px 0 7px; }
-.lane .num { width: 14px; flex: none; font: 500 10px var(--mono); color: var(--fg5); }
+.lane .num { width: 14px; flex: none; font: 500 10px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg5); }
 .lane .nm { flex: 1; min-width: 0; font: 500 12px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini { height: 16px; min-width: 18px; padding: 0; border: 0; border-radius: 3px; background: var(--line2); color: var(--fg2); font: 600 10px var(--mono); cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.mini.route { min-width: 24px; padding: 0 4px; background: var(--bg1); color: var(--blue-hi); font-weight: 500; }
+.mini.route { min-width: 24px; padding: 0 4px; background: var(--bg1); color: var(--blue-hi); font: 500 10px var(--sans); font-variant-numeric: tabular-nums; }
 .mini.s.on { background: var(--amber); color: var(--on-warm); }
 .mini.r { color: var(--red); }
 .mini.r.on { background: var(--red); color: var(--on-warm); }
@@ -291,34 +297,41 @@ a { color: var(--blue); }
 .strip.on { background: var(--sel-bg2); box-shadow: inset 0 0 0 1px var(--sel-ring); }
 /* also selected (Ctrl+Shift+click): part of the group, without being the strip whose effects are shown */
 .strip.multi { background: var(--sel-bg2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-ring) 55%, transparent); }
-.strip .bar { height: 3px; margin: 0 -6px; }
-/* the name row sits on a tint of the insert's colour (--c), so a strip is found by colour as well as by reading */
 .striprow.reordering > .strip.lifted { position: relative; z-index: 3; box-shadow: 0 6px 18px -4px rgb(0 0 0 / 45%); }
 .striprow.reordering.animate > .strip:not(.lifted) { transition: translate .14s cubic-bezier(.2, .7, .3, 1); }
 .strip:not([data-ins="0"]) .nmrow { cursor: grab; }
-.strip .nmrow { display: flex; align-items: center; gap: 3px; min-width: 0; height: 21px; margin: -6px -6px 0; padding: 0 6px; background: color-mix(in srgb, var(--c, transparent) 20%, transparent); }
-.strip .nmrow .num { flex: none; font: 500 10px var(--mono); color: var(--fg3); }
-.strip .nmrow .num.only { flex: 1; font: 600 11px var(--sans); color: var(--fg2); }
+/* One row, including the 8px gap counted by stripLayout. */
+.strip .nmrow {
+  display: flex; gap: 4px; align-items: center; flex: none; box-sizing: border-box;
+  height: 26px; margin: 0 -6px -8px; padding: 0 4px 0 5px;
+  border-top: 2px solid var(--c); color: var(--fg-hi);
+}
+.strip .nmrow .num { flex: none; font: 500 10px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg3); }
+.strip .nmrow .num.only { font: 600 11px var(--sans); color: var(--fg2); }
 .strip.dimmed .nmrow .num.only { color: var(--fg4); }
-.strip .nmrow .nm { flex: 1; min-width: 0; text-align: left; }
-.strip .fxn { flex: none; align-self: center; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 500 10px var(--mono); color: var(--blue-hi); white-space: nowrap; padding: 3px; margin-right: -3px; border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
-.strip .fxn .fxdot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue-hi); }
-.strip .fxn.off .fxdot { background: transparent; box-shadow: inset 0 0 0 1px var(--fg5); }
-.strip .fxn { gap: 3px; }
-.strip .fxn .fxw { display: none; }
-.mixer.full .strip .fxn .fxdot { display: none; }
-.mixer.full .strip .fxn .fxw { display: inline; }
+.strip .nmrow .nm { min-width: 0; text-align: left; }
+.strip .nmrow .maskdot, .strip .nmrow .fxn { margin-left: auto; }
+.strip .fxn { flex: none; display: inline-flex; height: 19px; align-items: center; justify-content: center; gap: 3px; font: 500 10px var(--sans); font-variant-numeric: tabular-nums; color: var(--blue-hi); padding: 0 2px; border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
+.strip .fxn.off { color: var(--fg4); text-decoration: line-through; }
+.strip:not([data-ins="0"]) .k-full .ledg { display: grid; grid-template-columns: repeat(2, 1fr); justify-items: center; gap: 0; }
+.strips.sw-wide .strip:not([data-ins="0"]) .k-full .ledg { grid-template-columns: 1fr; grid-template-rows: 19px 19px; height: 38px; }
 .strip .nmrow .nm.src { font: 500 10px var(--sans); color: var(--fg4); }
 .strip .fxn:hover { background: var(--bg6); }
 /* mix assistant: this insert covers another (Mixer.tsx openMaskMenu) — a badge in the name row,
-   before the effect count, only while it does (the name gives way) */
+   beside the effect count while masking is active */
 .strip .maskdot { flex: none; width: 15px; height: 15px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; display: grid; place-items: center; }
 .strip .maskdot::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--bg4); }
 .strip .maskdot:hover::before { box-shadow: 0 0 0 2px var(--bg4), 0 0 0 4px color-mix(in srgb, var(--amber) 35%, transparent); }
-.strip .fxn.off { color: var(--fg5); text-decoration: line-through; }
 .strip .nm { font: 500 11px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-.strip .pantxt { font: 500 10px var(--mono); color: var(--fg3); }
-.strip .db { font: 500 10px var(--mono); color: var(--fg); text-align: center; }
+.strip .pantxt { font: 500 10px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg3); }
+/* Keep the meter travel fixed as the value changes and the instrument appears. */
+/* Centre the visible strokes of top-heavy symbols against the dB digits. */
+.strip .micon svg { stroke-width: 1.9; }
+.strip .micon[data-icon="bass"] svg, .strip .micon[data-icon="vocal"] svg { position: relative; top: 1px; }
+.strip .micon { display: flex; color: color-mix(in srgb, var(--c) 64%, var(--fg3)); }
+.strip.dimmed .micon { color: var(--fg5); }
+.strip .strip-readout { display: flex; align-items: center; justify-content: space-between; height: 14px; flex: none; }
+.strip .db { white-space: nowrap; font: 500 11px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg); text-align: center; }
 .strip .route { font: 500 10px var(--sans); color: var(--fg5); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .mute { width: 22px; }
 .meter { position: relative; width: 4px; border-radius: 1px; overflow: hidden; background: var(--bg1); }
@@ -479,13 +492,15 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .vparam input[type=range] { width: 100%; accent-color: var(--blue); }
 
 /* WebKitGTK paints native selects white; draw our own */
+select.sel { border-color: var(--control-edge); border-radius: var(--control-radius); }
+select.sel:where(:enabled:hover) { border-color: var(--line3); }
 select.sel, select.textin, select {
   -webkit-appearance: none;
   appearance: none;
   background-color: var(--bg0);
   color: var(--fg);
   padding-right: 22px;
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M1 2.5l3 3 3-3' fill='none' stroke='%238a93a3' stroke-width='1.3'/%3E%3C/svg%3E");
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M1 2.5l3 3 3-3' fill='none' stroke='%23929baa' stroke-width='1.3'/%3E%3C/svg%3E");
   background-image: var(--select-arrow);
   background-position: right 7px center;
   background-repeat: no-repeat;
@@ -568,7 +583,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .presetbar .name { color: var(--fg); }
 .mixctl { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 4px; height: 24px; border-radius: 4px; background: var(--bg1); border: 1px solid var(--line); }
 .mixctl .lab { font: 600 10px var(--sans); color: var(--fg4); letter-spacing: .06em; }
-.mixctl .v { width: 30px; font: 500 10px var(--mono); color: var(--fg-hi); text-align: right; }
+.mixctl .v { width: 30px; font: 500 10px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg-hi); text-align: right; }
 .vizcv { background: var(--viz); }
 .eqmain { display: flex; height: 300px; background: var(--viz); }
 .eqgraph { flex: 1; min-width: 0; }
@@ -739,7 +754,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .led { width: 10px; height: 10px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--line2); cursor: pointer; margin-left: 2px; }
 .led.on { background: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
 .led.solo { background: var(--amber); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 28%, transparent); }
-.cins { width: 24px; height: 17px; flex: none; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--bg1); color: var(--blue-hi); font: 600 10px var(--mono); cursor: pointer; }
+.cins { width: 24px; height: 17px; flex: none; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--bg1); color: var(--blue-hi); font: 600 10px var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; }
 .cins.auto { color: var(--fg5); }
 .cins:hover { border-color: var(--line3); color: var(--fg-hi); }
 /* instrument, sample and effect window headers: taller bar so header knobs and buttons are comfortable to grab */
@@ -1223,10 +1238,9 @@ select option { background: var(--bg4); color: var(--fg); }
 
 
 /* automatic instrument icons (ui/instIcons guessIcon) */
-.pitem .picon, .sitem .picon, .cname .cicon, .strip .micon { display: inline-flex; flex: none; opacity: .9; }
+.pitem .picon, .sitem .picon, .cname .cicon { display: inline-flex; flex: none; opacity: .9; }
 .pitem .picon, .sitem .picon { width: 12px; justify-content: center; }
 .cname .cicon { margin-right: 4px; }
-.strip .micon { margin-right: 3px; vertical-align: -1px; }
 
 /* settings dialog (views/Settings): category navigation and a flat list of preferences */
 .dialog.setdlg { width: min(1020px, 96vw); height: min(710px, 92vh); max-height: none; padding: 0; display: flex; overflow: hidden; border-radius: 12px; }
@@ -1994,7 +2008,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .lane .lvol .track { height: 2px; }
 
 /* piano roll bar: settings are quiet chips (dim name + value), not boxed form fields */
-.chip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fg4); font: 500 11.5px var(--sans); white-space: nowrap; cursor: pointer; transition: background .12s; }
+.chip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 9px; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--fg4); font: 500 11.5px var(--sans); white-space: nowrap; cursor: pointer; transition: background .12s; }
 .chip:hover, .chip:focus-within, .chip.on { background: var(--bg5); }
 button.chip { color: var(--fg); }
 .chip select { appearance: none; -webkit-appearance: none; height: 24px; padding: 0 13px 0 0; border: 0; outline: 0; background: transparent var(--select-arrow) right center no-repeat; color: var(--fg-hi); font: 600 11.5px var(--sans); cursor: pointer; }
@@ -2065,7 +2079,7 @@ button.chip { color: var(--fg); }
 /* the grid chip (Snap): every value in view as a small grid, coarse → fine */
 .gridchip .chip { gap: 6px; }
 .gridchip .chip .gcval { font-weight: 600; color: var(--fg-hi); }
-.gridchip .chip svg { color: var(--fg5); margin-left: -1px; }
+.gridchip .chip svg { color: var(--fg4); margin-left: -1px; }
 .gridchip .chip[aria-expanded="true"] > svg { transform: rotate(180deg); }
 
 /* Keep pointer targets fixed. Only animate the glyph or the opening surface. */
@@ -2170,8 +2184,7 @@ button.chip { color: var(--fg); }
 .laneswitch.row { position: static; flex-direction: row; gap: 4px; }
 
 /* round 7: window-bar controls are chips like the editor bars (no boxes until hovered) */
-.patwin .winhd .patname, .patwin .winhd .chsel, .patwin .winhd .bars, .patwin .winhd .numf { border-color: transparent; background: transparent; transition: background .12s; }
-.patwin .winhd .patname:hover, .patwin .winhd .chsel:hover, .patwin .winhd .bars:hover, .patwin .winhd .numf:hover { background-color: var(--bg4); border-color: transparent; }
+.patwin .winhd :is(.patname, .chsel, .bars, .numf) { transition: background-color .12s; }
 .patwin .winhd .numf { flex-direction: row; align-items: center; gap: 6px; height: 24px; box-sizing: border-box; padding: 0 8px; width: auto !important; }
 .patwin .winhd .numf .lab { display: inline-block; font: 500 11px var(--sans); letter-spacing: 0; color: var(--fg4); text-transform: lowercase; }
 .patwin .winhd .numf .lab::first-letter { text-transform: uppercase; }
@@ -2182,7 +2195,6 @@ button.chip { color: var(--fg); }
 .slot .n, .slot .slotmix .mono, .slot .xdel { opacity: 0; transition: opacity .12s; }
 .slot:hover .n, .slot.on .n, .slot:hover .slotmix .mono, .slot:hover .xdel, .slot.on .xdel { opacity: 1; }
 .patwin .winhd .chsel { appearance: none; -webkit-appearance: none; field-sizing: content; padding: 0 20px 0 8px; background: transparent var(--select-arrow) right 7px center no-repeat; }
-.patwin .winhd .chsel:hover { background-color: var(--bg4); }
 .patwin .winhd .chsel option { background: var(--bg4); color: var(--fg); }
 
 /* round 7b */
@@ -2195,8 +2207,13 @@ button.chip { color: var(--fg); }
 .strip .pantxt { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); white-space: nowrap; line-height: 12px; }
 .strip .clipcap { margin: 0; }
 /* anything clickable shows it at rest: a faint fill, stronger under the pointer */
-.chip, .patwin .winhd .patname, .patwin .winhd .chsel, .patwin .winhd .bars, .patwin .winhd .numf, .laneswitch button:not(.on):not(:disabled), .lane .mini.route, .bmore .plus { background-color: color-mix(in srgb, var(--fg) 6%, transparent); }
-.chip:hover, .chip:focus-within, .chip.on, .patwin .winhd .patname:hover, .patwin .winhd .chsel:hover, .patwin .winhd .bars:hover, .patwin .winhd .numf:hover, .lane .mini.route:hover { background-color: color-mix(in srgb, var(--fg) 13%, transparent); }
+.patwin .winhd :is(.patname, .chsel, .bars, .numf) { border-radius: var(--control-radius); border-color: var(--control-edge); }
+.chip, .ptools .keybadge, .toolbar .patselbox {
+  border-radius: var(--control-radius);
+  box-shadow: var(--control-rim);
+}
+.chip, .patwin .winhd :is(.patname, .chsel, .bars, .numf), .laneswitch button:not(.on):not(:disabled), .lane .mini.route, .bmore .plus { background-color: var(--control-fill); }
+.chip:hover, .chip:focus-within, .chip.on, .patwin .winhd :is(.patname, .chsel, .bars, .numf):hover, .lane .mini.route:hover { background-color: var(--control-hover); }
 .patwin .winhd .numf { cursor: ns-resize; }
 
 /* command palette */
@@ -2287,8 +2304,8 @@ button.chip { color: var(--fg); }
 .rksel.on > span { background: var(--blue); }
 .rksel:focus-visible { outline: 1px solid var(--blue); outline-offset: -2px; }
 /* one look for "add": a quiet chip with a plus */
-.linkbtn.add, .smallbtn.addch, .addTrack { display: inline-flex; align-items: center; width: auto; height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg2); font: 500 11.5px var(--sans); cursor: pointer; }
-.linkbtn.add:hover, .smallbtn.addch:hover, .addTrack:hover { background: color-mix(in srgb, var(--fg) 13%, transparent); color: var(--fg-hi); }
+.linkbtn.add, .smallbtn.addch, .addTrack { display: inline-flex; align-items: center; width: auto; height: 22px; padding: 0 9px; border: 0; border-radius: var(--control-radius); background: var(--control-fill); color: var(--fg2); font: 500 11.5px var(--sans); cursor: pointer; }
+.linkbtn.add:hover, .smallbtn.addch:hover, .addTrack:hover { background: var(--control-hover); color: var(--fg-hi); }
 .linkbtn.add::before { content: '+'; margin-right: 5px; font-weight: 400; }
 .addTrack { margin: 4px 8px; }
 /* one look for key caps: filled, no outline */
@@ -2330,9 +2347,10 @@ button.chip { color: var(--fg); }
    Lines stay only where they carry data (grid, meters, focus rings, drop targets). */
 :root { --sep: transparent; --tone1: color-mix(in srgb, var(--fg) 5%, transparent); --tone2: color-mix(in srgb, var(--fg) 9%, transparent); --lift: 0 1px 0 color-mix(in srgb, #fff 4%, transparent) inset; }
 :root[data-theme="light"] { --lift: 0 1px 0 color-mix(in srgb, #fff 70%, transparent) inset; }
-/* app bar and panel heads: a soft shadow onto what is below, no rule */
-.toolbar { border-bottom: 0; box-shadow: 0 1px 8px var(--shadow2); position: relative; z-index: 7; }
+/* Separate the transport and editor tools without changing layout. */
+.toolbar { border-bottom: 0; box-shadow: inset 0 -1px var(--control-edge), 0 2px 5px var(--shadow2); position: relative; z-index: 7; }
 .btabs, .ptools, .fxchain .hd, .winhd { border-bottom: 0; }
+.ptools, .btabs, .fxchain .hd { box-shadow: inset 0 -1px var(--control-edge); }
 .btabs { background: transparent; }
 /* playlist: the header column is one tone lighter than the grid and casts onto it; tracks are blocks with a hair of the darker ground between */
 .lanesCol { border-right: 0; background: var(--bg2); box-shadow: 4px 0 10px -4px var(--shadow2); }
@@ -2360,8 +2378,8 @@ button.chip { color: var(--fg); }
 .lane .mini.m:not(.on), .lane .mini.s:not(.on), .strip .mini.m:not(.on), .strip .mini.s:not(.on) { background: var(--tone2); box-shadow: none; }
 .fxchain .hd .chainbtn { border: 0; height: 20px; padding: 0 8px; border-radius: 5px; background: var(--tone1); color: var(--fg2); }
 .fxchain .hd .chainbtn:hover { background: var(--tone2); }
-.ptools .keybadge { border: 0; background: var(--tone1); }
-.ptools .keybadge:hover, .ptools .keybadge.on { background: var(--tone2); }
+.ptools .keybadge { border: 0; background: var(--control-fill); }
+.ptools .keybadge:hover, .ptools .keybadge.on { background: var(--control-hover); }
 .chanwin .smptog { border: 0; background: var(--tone1); color: var(--fg2); }
 .chanwin .smptog:hover { background: var(--tone2); }
 .textin { border-color: transparent; }
@@ -2489,9 +2507,9 @@ button.chip { color: var(--fg); }
 .laneDropLine { position: absolute; left: 0; height: 2px; background: var(--blue); box-shadow: 0 0 0 1px rgba(79, 142, 247, .35); z-index: 6; pointer-events: none; }
 .graphtabs button.off { opacity: .45; }
 /* the Channel Rack's group filter (FL's filter groups), a chip in the window bar */
-.patwin .winhd .groupchip { display: flex; align-items: center; gap: 5px; height: 24px; max-width: 160px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--fg3); font: 600 11px var(--sans); cursor: pointer; }
+.patwin .winhd .groupchip { display: flex; align-items: center; gap: 5px; height: 24px; max-width: 160px; padding: 0 8px; border: 0; border-radius: var(--control-radius); background: var(--control-fill); color: var(--fg3); font: 600 11px var(--sans); cursor: pointer; }
 .patwin .winhd .groupchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.patwin .winhd .groupchip:hover { background: var(--bg4); color: var(--fg-hi); }
+.patwin .winhd .groupchip:hover { background: var(--control-hover); color: var(--fg-hi); }
 .patwin .winhd .groupchip.on { color: var(--blue-hi); background: color-mix(in srgb, var(--blue) 16%, transparent); }
 
 /* the tempo and key dialog's Chords section (ChordsPanel) */
@@ -2863,10 +2881,11 @@ button.chip { color: var(--fg); }
 
 /* ---- strip sizes (Mixer title bar menu): compact strips shrink the knobs and leave the EQ out */
 .strips.sw-compact .strip { padding: 0 4px 8px; }
-.strips.sw-compact .strip .bar, .strips.sw-compact .strip .nmrow { margin-left: -4px; margin-right: -4px; padding: 0 4px; }
+.strips.sw-compact .strip .nmrow { margin-left: -4px; margin-right: -4px; padding: 0 4px; }
+.strips.sw-compact .strip .nmrow .fxn span { display: none; }
+.strips.sw-compact .strip .nmrow .fxn { padding: 0; }
 .strips.sw-compact .strip .pandial { transform: scale(.8); margin: -3px; }
 .strips.sw-compact .strip .pantxt { letter-spacing: -.03em; }
-.strips.sw-compact .strip .fxn .fxt { display: none; }
 
 /* ---- the strip EQ on a strip: its light and curve; on wide strips a knob per band and filter */
 .strip .seq { flex: none; display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
@@ -2875,7 +2894,7 @@ button.chip { color: var(--fg); }
 .strip .seqk { display: flex; justify-content: space-between; }
 .strip .seqkn { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .strip .seqkn .miniknob { transform: scale(.82); margin: -2px; }
-.strip .seql { font: 600 10px/11px var(--mono); color: var(--fg5); letter-spacing: -.04em; }
+.strip .seql { font: 600 10px/11px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg5); letter-spacing: -.04em; }
 .eqled { flex: none; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; border-radius: 3px; }
 .eqled > span { width: 6px; height: 6px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1px var(--fg5); }
 .eqled.on > span { background: var(--green); box-shadow: none; }
@@ -2961,7 +2980,7 @@ button.chip { color: var(--fg); }
 /* the level's scale, left of the meters: numbers on the master and on the strip under the pointer */
 .strip .mscale { position: absolute; right: 100%; top: 0; bottom: 0; width: 16px; margin-right: 3px; display: none; pointer-events: none; }
 .strip[data-ins="0"] .mscale, .strip:hover .mscale { display: block; }
-.strip .mscale span { position: absolute; right: 0; margin-top: -5px; font: 500 10px/10px var(--mono); color: var(--fg5); }
+.strip .mscale span { position: absolute; right: 0; margin-top: -5px; font: 500 10px/10px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg5); }
 .strip .mscale span.u { color: var(--fg3); }
 /* a compact strip has the scale's room only on one side: its meters and fader sit to the right */
 .strips.sw-compact .strip .fwrap { justify-content: flex-end; }
@@ -3505,7 +3524,8 @@ button.chip { color: var(--fg); }
 .hyb-play .hyb-src-body { height: auto; flex: 1; min-height: 0; }
 .hyb-play .hyb-tabs { align-self: flex-start; }
 .hyb-src-state:empty { display: none; }
-.hyb-toggle { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; padding: 4px 8px; background: var(--face-well); color: var(--sec); border: 1px solid var(--face-rule2); border-radius: 4px; cursor: pointer; text-align: left; }
+.hyb-toggle { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; padding: 4px 8px; background: var(--face-well); color: var(--sec); border: 1px solid var(--face-rule2); border-radius: var(--control-radius); cursor: pointer; text-align: left; }
+.hyb-toggle[aria-expanded=true] > svg { transform: rotate(180deg); }
 .hyb-toggle:hover, .hyb-toggle[aria-expanded=true] { border-color: var(--sec); }
 .hyb-play .hyb-macro.free .lab { color: var(--face-ink3); }
 .hyb-top > * { flex-shrink: 0; }
@@ -3867,12 +3887,9 @@ button.chip { color: var(--fg); }
 
 .toolbar .askbtn:not(:hover) { color: var(--fg3); }
 .toolbar .clockbox .bpm:not(:hover):not(:focus) { color: var(--fg-hi); }
-.mixer .strip .nmrow { background: transparent; }
-.mixer .strip .nmrow .micon { color: var(--fg2); }
 .mixer .strip .fxn:not(.off):not(:hover) { color: var(--fg3); }
-.mixer .strip .fxn:not(.off):not(:hover) .fxdot { background: currentColor; }
 .mixer .audibility-light.on:not(.solo) > span, .lane .audibility-light.on:not(.solo) > span { box-shadow: none; }
-.toolbar :is(.cmdbtn, .monbtn, .metrobtn, .typkb, .panelbtn) > svg { transform: scale(1.12); }
+.toolbar :is(.cmdbtn, .monbtn, .metrobtn, .typkb) > svg { transform: scale(1.12); }
 
 /* Studio feedback stays on the control, never on a scrollable canvas or meter. */
 :is(.toolbar .tbtn, .iconbtn, .smallbtn, .btabs > button, .seg.tools > button, button.chip):enabled:active {

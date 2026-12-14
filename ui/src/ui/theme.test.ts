@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { THEMES } from './theme';
+import { DARK, THEMES } from './theme';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const lum = (hex: string) => {
   const n = parseInt(hex.replace('#', ''), 16);
@@ -9,6 +11,16 @@ const lum = (hex: string) => {
 const contrast = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 describe('themes', () => {
+  it('uses the same default surfaces and labels in canvas and CSS', () => {
+    const styles = readFileSync(join(__dirname, '../styles.css'), 'utf8');
+    const root = styles.match(/:root\s*\{([^}]*)\}/)?.[1] ?? '';
+    const vars = new Map(Array.from(root.matchAll(/--([\w-]+):\s*([^;]+);/g), m => [m[1], m[2].trim()]));
+    for (const [key, value] of Object.entries(DARK)) {
+      if (/^(bg\d|line\d?|fg(Hi|\d)?)$/.test(key)) {
+        expect(vars.get(key === 'fgHi' ? 'fg-hi' : key), key).toBe(value);
+      }
+    }
+  });
   it('have unique ids', () => {
     expect(new Set(THEMES.map(t => t.id)).size).toBe(THEMES.length);
   });

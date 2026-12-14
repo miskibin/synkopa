@@ -1,3 +1,4 @@
+import { channelIcon, guessIcon, InstIcon, trackIcon } from '../ui/instIcons';
 import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 import { AudibilityLight } from '../ui/AudibilityLight';
@@ -29,7 +30,6 @@ import { dragCursor, edgeScroller, escCancels, KNOB_TRAVEL, knobDblPress, knobDr
 import { addFrameTask } from '../ui/frameLoop';
 import { FXMETA, Icon, ICONS } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
-import { guessIcon, InstIcon, trackIcon } from '../ui/instIcons';
 import { openFxPicker } from './FxPicker';
 import { openFxChains, saveFxChain } from './FxChains';
 import { useSize } from './patternShared';
@@ -406,14 +406,20 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
     else { const v = clamp(shownVol() + n * 0.015 * f, 0, 1); autoWheel(volT(), 'vol' + m().id, tr('c.mix.volume'), v, nv => [put({ vol: nv })]); say(tName(m().name) + ' · ' + volText(v)); }
   };
   const stop = (e: Event) => e.stopPropagation();
-  const icon = () => { if (m().id === 0) return null; const t = S.project.tracks.find(x => x.insert === m().id); return guessIcon(m().name) ?? (t ? trackIcon(t) : null); };
   const label = () => stripLabel(m().name, props.idx);
-  // the instrument icon gives way when the name would be cut off (it is decoration; the name is the information)
-  let nmEl: HTMLSpanElement | undefined, nmText: HTMLSpanElement | undefined;
-  const [tight, setTight] = createSignal(false);
-  const measure = () => { if (nmEl && nmText) setTight(nmText.getBoundingClientRect().width + ICON_W > nmEl.clientWidth); };
-  effect(() => { label(); icon(); U.mixView; m().fx.length; requestAnimationFrame(measure); });
-  onMount(() => { void document.fonts?.ready.then(measure); });
+  const icon = createMemo(() => {
+    if (!lay().foot || prefs().mixStrip === 'compact') return;
+    const insert = m();
+    if (insert.id === 0) return { id: 'bus' };
+    const track = S.project.tracks.find(t => t.insert === insert.id);
+    if (track?.icon) return { id: track.icon };
+    const named = guessIcon(insert.name);
+    if (named) return { id: named, name: insert.name };
+    const routed = track && trackIcon(track);
+    if (routed) return { id: routed, name: track.name };
+    const channel = channels().find(c => c.insert === insert.id);
+    return channel && { id: channelIcon(channel), name: channel.name };
+  });
   const rename = (e: MouseEvent) => openRename(e.clientX, e.clientY, m().name, v => A.setInsert(m().id, { name: v }, tr('c.mix.undoName')));
   // a send being dragged over this strip: would it be taken?
   const dropHere = () => { const d = routeDrag(); return d && d.over === m().id && d.from !== m().id ? (canSend(S.project, d.from, m().id) ? 'ok' : 'no') : null; };
@@ -438,11 +444,21 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
       else sendTo(from, d.over);
     }, 'copy');
   };
+  // Master needs the clip light, and short strips have no separate controls row.
+  const fxByLight = () => m().id !== 0 && lay().knobs === 'full';
+  const FxToggle = () => (
+    <Show when={m().fx.length}>
+      <button class={['fxn', { off: m().fx.every(f => f.bypass) }]} onPointerDown={stop} onDblClick={stop} onClick={() => A.toggleInsertFx(m().id)}
+        title={tr('c.mix.fxCountTip', { n: m().fx.length }) + ' · ' + tr('c.mix.fxToggleTip')} aria-label={tr('c.mix.fxCountTip', { n: m().fx.length })}
+        aria-pressed={m().fx.some(f => !f.bypass) ? 'true' : 'false'}>
+        FX<span>{m().fx.length}</span>
+      </button>
+    </Show>
+  );
   return (
     <div data-ins={m().id} style={{ '--c': m().color }} onPointerDown={select}
       class={['strip', { on: U.mixSel === m().id, multi: U.mixSel !== m().id && A.selectedInserts().includes(m().id), dimmed: !audible(), 'rt-ok': dropHere() === 'ok', 'rt-no': dropHere() === 'no', 'rt-to': sendsHere() }]}>
-      <div class="bar" style={{ background: m().color }} />
-      {/* one row: the insert's number and name (a default "Insert 7" is just its number), the effect count on the right */}
+      {/* The header stays the same height with or without a warning or FX count. */}
       <div class="nmrow" title={tName(label().full) + ' — ' + tr(m().id === 0 ? 'c.mix.nameTipMaster' : 'c.mix.nameTip')} onDblClick={rename}
         onPointerDown={e => { if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && m().id !== 0) startInsertDrag(e, m().id); }}>
         <Show when={label().num}><span class={['num', { only: !label().name && (props.full || !sources()) }]}>{label().num}</span></Show>
@@ -451,21 +467,14 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
           <span class="nm src" title={sources()}>{sources()}</span>
         </Show>
         <Show when={label().name}>
-          <span ref={nmEl} class="nm" style={{ color: audible() ? 'var(--fg-hi)' : 'var(--fg4)' }}>
-            <Show when={!tight() && !maskedBy(m().id).length && icon()}>{id => <span class="micon"><InstIcon id={id()} size={11} /></span>}</Show><span ref={nmText}>{tName(label().name)}</span></span>
+          <span class="nm" style={{ color: audible() ? 'var(--fg-hi)' : 'var(--fg4)' }}>{tName(label().name)}</span>
         </Show>
-        {/* the mix assistant: this insert covers another one (only while it does; it takes the instrument icon's room) */}
         <Show when={maskedBy(m().id).length}>
           <button class="maskdot" onPointerDown={stop} onDblClick={stop}
             onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openMaskMenu(r.left, r.bottom + 2, m().id); }}
             title={maskedBy(m().id).map(collisionText).join('\n') + ' — ' + tr('c.mask.dotTip')} aria-label={tr('c.mask.title')} />
         </Show>
-        <Show when={m().fx.length}>
-          {/* docked: a dot and the count; the wider Mix view strips spell out "3 FX" */}
-          <button class={['fxn', { off: m().fx.every(f => f.bypass) }]} onPointerDown={stop} onDblClick={stop} onClick={() => A.toggleInsertFx(m().id)}
-            title={tr('c.mix.fxCountTip', { n: m().fx.length }) + ' · ' + tr('c.mix.fxToggleTip')} aria-label={tr('c.mix.fxCountTip', { n: m().fx.length })}>
-            <span class="fxdot" /><span class="fxt">{m().fx.length}<span class="fxw"> FX</span></span></button>
-        </Show>
+        <Show when={!fxByLight()}><FxToggle /></Show>
       </div>
       <Show when={lay().fx}><StripFx m={m()} full={props.full} rows={props.fxRows} /></Show>
       <Show when={lay().eq !== 'none'}>
@@ -479,6 +488,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
         <div class="ledg">
           <AudibilityLight class="mixled" name={insName(m())} audible={audible()} muted={m().muted} solo={m().solo}
             onToggle={() => A.toggleInsertLed(m().id)} onSolo={m().id === 0 ? undefined : () => A.soloInsertLed(m().id)} />
+          <Show when={fxByLight()}><FxToggle /></Show>
           {/* the master's clip LED: latched over 0 dBFS, where an export clips */}
           <Show when={m().id === 0}>
             <button class={['clipcap', { on: !!masterClip() }]} onPointerDown={stop}
@@ -536,7 +546,14 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
           <div class="cap" style={{ top: `calc(${1 - shownVol()} * (100% - 14px))` }}><div /></div>
         </div>
       </div>
-      <Show when={lay().foot}><span class={['db', { unity: Math.abs(shownVol() - VOL_UNITY) < 1e-4 }]}>{volText(shownVol())}</span></Show>
+      <Show when={lay().foot}>
+        <div class="strip-readout">
+          <span class={['db', { unity: Math.abs(shownVol() - VOL_UNITY) < 1e-4 }]}>{volText(shownVol())}</span>
+          <Show when={icon()}>
+            {symbol => <span class="micon" data-icon={symbol().id} aria-hidden="true"><InstIcon id={symbol().id} name={symbol().name} size={wide() ? 18 : 16} /></span>}
+          </Show>
+        </div>
+      </Show>
       <Show when={props.full}><span class="route" title={route()}>{route()}</span></Show>
       {/* routing (the cables below the strips): drag the dot onto another strip = a send, onto the
           Master = its output back into the master. Always maximized; docked while the cable lane
@@ -685,7 +702,7 @@ export interface StripShow { fx: boolean; eq: boolean; vals: boolean; foot: bool
 const SHOW_ALL: StripShow = { fx: true, eq: true, vals: true, foot: true, routing: true };
 const stripShow = (): StripShow => { const p = prefs(); return { fx: p.mixFxRows, eq: p.mixStripEq, vals: p.mixKnobVals, foot: p.mixDbFoot, routing: p.mixRouting }; };
 /** Heights (px) the layout counts with; they match styles.css (`.strip`, `.sctl`, `.seq`). `knobsBare`: full knobs without their values; `route` / `port`: the Mix view's foot (what plays into the insert; the send dot and "M"). */
-const LAY = { gap: 8, head: 26, pad: 8, mini: 24, foot: 12, knobs: 42, knobsBare: 30, led: 19, eqLine: 24, eqKnobs: 32, route: 20, port: 26 };
+const LAY = { gap: 8, head: 18, pad: 8, mini: 24, foot: 12, knobs: 42, knobsBare: 30, led: 19, eqLine: 24, eqKnobs: 32, route: 20, port: 26 };
 /**
  * The strip's layout for a strip row `h` px tall (0 = not measured yet: everything). One list in
  * the order a mix needs it: the fader always; then, each only while the fader keeps a good
@@ -1121,9 +1138,6 @@ function MixBar(props: { docked?: boolean }) {
     </div>
   );
 }
-
-/** The instrument icon's width in a strip's name, its margin included (px). */
-const ICON_W = 14;
 
 /**
  * The Mixer docked (in a strip of the main window, `PatDock.tsx` sizes it): its title bar floats,

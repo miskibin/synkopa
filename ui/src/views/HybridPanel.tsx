@@ -1,3 +1,4 @@
+import { DropdownArrow } from '../ui/icons';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 // The Hybrid's page in the channel window, on the Prism faceplate: a synth and a sample layer
 // (an instrument's recordings, a built-in texture or the user's own sample, played straight or as
@@ -310,7 +311,7 @@ function SourcePicker(props: { ctx: Ctx; hc: HybridCatalog; play?: boolean }) {
           <button ref={el => { trigger = el; }} class="hyb-toggle" aria-expanded={expanded() ? 'true' : 'false'}
             title={nowKind() + ': ' + now()} onClick={() => setExpanded(!expanded())}>
             <span class="hyb-src-now ell">{now()}</span>
-            <span aria-hidden="true">{expanded() ? '▴' : '▾'}</span>
+            <DropdownArrow />
           </button>
           <Choice ctx={props.ctx} id="smp_play" title={t('b.hx.playTip')} labels={[t('b.hx.play.sample'), t('b.hx.play.grain')]} />
         </Show>

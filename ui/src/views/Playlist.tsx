@@ -2361,7 +2361,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null }) {
           {/* FL: double-click on a track's icon shows the mixer insert it plays into */}
           <Show when={icon()}>
             <span class="laneicon" style={{ color: t().color }} title={tl('a.pl.trackTip', { n: props.i + 1 }) + ' · ' + tl('a.pl.numTip')}
-              onDblClick={() => showInsert(t().insert ?? 0)}><InstIcon id={icon()} size={13} /></span>
+              onDblClick={() => showInsert(t().insert ?? 0)}><InstIcon id={icon()} name={t().icon ? undefined : t().name} size={13} /></span>
           </Show>
           <span class="nm" style={{ color: audible() ? 'var(--fg-hi)' : 'var(--fg4)' }} title={tl('a.pl.nameTip')}
             onDblClick={e => openRename(e.clientX, e.clientY, t().name, v => A.setTrack(props.i, { name: v }, tl('a.pl.trackName')))}>{t().name}</span>

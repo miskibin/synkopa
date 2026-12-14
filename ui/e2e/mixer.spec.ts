@@ -144,6 +144,45 @@ test.describe('Mixer', () => {
     await expect(app.locator('.strip[data-ins="3"] .seq .eqcurve')).toHaveClass(/\bflat\b/);
   });
 
+  test('mixer numbers align beside names and instrument icons sit beside dB except in Compact', async ({ app }) => {
+    await app.getByRole('menuitem', { name: 'File', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Open recent', exact: true }).hover();
+    await app.getByRole('menuitem', { name: 'Night Tram', exact: true }).click();
+    const mixer = app.locator('.mixer');
+    const strip = mixer.locator('.strip[data-ins="1"]');
+    await expect(strip.locator('.nmrow .nm')).toHaveText('Guitar');
+    const drums = await Promise.all(['Kick', 'Snare', 'Hats'].map(name =>
+      mixer.locator('.strip').filter({ has: app.locator('.nmrow').getByText(name, { exact: true }) }).locator('.micon path').getAttribute('d')));
+    expect(new Set(drums).size).toBe(3);
+    const fx = strip.locator('.fxn');
+    for (const width of ['Normal', 'Wide', 'Compact']) {
+      if (width !== 'Normal') {
+        await app.locator('.mixhd').click({ button: 'right', position: { x: 700, y: 12 } });
+        await app.getByRole('menuitemcheckbox', { name: new RegExp(width) }).click();
+        await expect(mixer.locator('.sw-' + width.toLowerCase())).toBeVisible();
+      }
+      const num = (await strip.locator('.nmrow .num').boundingBox())!;
+      const name = (await strip.locator('.nmrow .nm').boundingBox())!;
+      expect(name.x).toBeGreaterThan(num.x + num.width);
+      expect(name.y + name.height / 2).toBeCloseTo(num.y + num.height / 2, 0);
+      expect(await strip.locator('.nm').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await expect(strip.locator('.ledg .fxn')).toBeVisible();
+      await expect(strip.locator('.nmrow .micon')).toHaveCount(0);
+      if (width === 'Compact') {
+        await expect(mixer.locator('.micon')).toHaveCount(0);
+      } else {
+        const icon = (await strip.locator('.micon').boundingBox())!;
+        const db = (await strip.locator('.db').boundingBox())!;
+        expect(icon.x).toBeGreaterThan(db.x + db.width);
+        expect(icon.y + icon.height / 2).toBeCloseTo(db.y + db.height / 2, 0);
+      }
+    }
+    await fx.click();
+    await expect(fx).toHaveClass(/off/);
+    await app.keyboard.press(`${MOD}+z`);
+    await expect(fx).not.toHaveClass(/off/);
+  });
+
   test('track width from the Mixer title bar: compact hides the EQ, wide shows its knobs', async ({ app }) => {
     const strip = app.locator('.strip[data-ins="1"]');
     const w0 = (await strip.boundingBox())!.width;
@@ -211,6 +250,7 @@ test.describe('Mixer', () => {
     await sw('Pan and stereo values');
     await expect(strip.locator('.pantxt').first()).toBeHidden();
     await sw('Volume in dB');
+    await expect(app.locator('.strip .micon')).toHaveCount(0);
     await expect(strip.locator('.db')).toHaveCount(0);
     // a strip's own menu offers the same switches, and they survive a reload
     await strip.locator('.nmrow').click({ button: 'right' });

@@ -45,12 +45,20 @@ const outlines: Record<string, string> = {
   other: 'M9 17V6l12-3v12 M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0 M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
 };
 
-export function InstIcon(props: { id?: string | null; size?: number }) {
+// Distinguish neighbouring drum lanes without introducing new project icon IDs.
+function drumOutline(name: string) {
+  if (/\b(kicks?|stopa)\b/i.test(name)) return 'M21 11a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z M6 18l-2 4 M18 18l2 4 M12 20v-6 M10 13h4';
+  if (/\b(snares?|werbel)\b/i.test(name)) return 'M3 9h18v9H3z M3 12h18 M7 12v6 M17 12v6 M5 3l8 4 M19 3l-5 3';
+  if (/\b((hi[- ]?)?hats?|cymbals?|talerz)\b/i.test(name)) return 'M12 2v3 M3 10Q12 4 21 10Z M3 14h18 M12 14v7 M8 22l4-3 4 3';
+  return outlines.drums;
+}
+
+export function InstIcon(props: { id?: string | null; size?: number; name?: string }) {
   const g = () => props.id ? INST_ICONS[props.id] : undefined;
   return <>{g() && (
     <svg class="insticon" width={props.size ?? 14} height={props.size ?? 14} viewBox="0 0 24 24"
       fill="none" stroke="currentColor" stroke-width={2.2} stroke-linejoin="round" stroke-linecap="round" aria-label={g()!.label}>
-      <path d={outlines[props.id!]} />
+      <path d={props.id === 'drums' && props.name ? drumOutline(props.name) : outlines[props.id!]} />
     </svg>
   )}</>;
 }
@@ -68,7 +76,7 @@ const RULES: [RegExp, string][] = [
   [/guit|gitar/i, 'guitar'],
   [/synth|syntez|lead|\bpad|pluck|arp|chord|akord|string|smycz|bell/i, 'synth'],
   [/\bfx\b|riser|sweep|impact|noise|efekt|transition|whoosh/i, 'fx'],
-  [/loop|sampl|vinyl|chop|p[ęe]tl/i, 'sample'],
+  [/loop|sampl|vinyl|chop|p[ęe]tl|\btape\b/i, 'sample'],
   [/\bbus\b|send|grup|odsłuch|reverb|delay|pog[łl]os/i, 'bus'],
 ];
 

@@ -129,11 +129,11 @@ describe('a strip shows less in a shorter mixer', () => {
     expect(stripLayout('normal', 370, false, all).fx).toBe(false);
     expect(stripLayout('normal', 370, false, { ...all, eq: false }).fx).toBe(true);
     // no dB readout: the full knobs do not wait for it, and come 20 px sooner
-    expect(stripLayout('normal', 236, false, all)).toMatchObject({ knobs: 'mini', foot: true });
-    expect(stripLayout('normal', 236, false, { ...all, foot: false })).toMatchObject({ knobs: 'full', foot: false });
+    expect(stripLayout('normal', 228, false, all)).toMatchObject({ knobs: 'mini', foot: true });
+    expect(stripLayout('normal', 228, false, { ...all, foot: false })).toMatchObject({ knobs: 'full', foot: false });
     // knobs without their values are 12 px lower
-    expect(stripLayout('normal', 240, false, all).knobs).toBe('mini');
-    expect(stripLayout('normal', 240, false, { ...all, vals: false }).knobs).toBe('full');
+    expect(stripLayout('normal', 232, false, all).knobs).toBe('mini');
+    expect(stripLayout('normal', 232, false, { ...all, vals: false }).knobs).toBe('full');
     // the maximized mixer always keeps its send dots: the docked cables switch does not free that row
     expect(stripLayout('normal', 450, true, all).fx).toBe(false);
     expect(stripLayout('normal', 450, true, { ...all, routing: false }).fx).toBe(false);
