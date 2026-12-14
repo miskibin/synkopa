@@ -61,7 +61,7 @@ largest because it also carries its own WebKit and GTK.
 
 ## Statistics and retention
 
-`.github/workflows/release-stats.yml` runs once a day (03:17 UTC, or by hand):
+`.github/workflows/release-stats.yml` runs once a day (03:17 UTC), by hand, or after changes to the statistics code:
 
 1. It writes stars, forks and every release's download counters to the `stats` branch
    (`node scripts/release-admin.mjs stats <dir>`; the branch's README explains the files and
@@ -76,7 +76,13 @@ largest because it also carries its own WebKit and GTK.
    in that day's snapshot, and is logged with its final counts in `deletions.csv`, so its
    numbers survive in `history.json`.
 
-Scheduled runs delete; a run by hand only prints the plan unless `retention` is set to `apply`.
+Scheduled runs apply retention. A run by hand only prints the plan unless `retention` is set
+to `apply`; pushes that change the statistics code take a snapshot only.
+
+The README badge uses the lifetime total in `stats/history.json`, not the live list of releases.
+It includes every tracked release file (including updater packages, manifests, signatures and
+models), so it is not an install count. Downloads lost before the first snapshot cannot be
+recovered. For installer counts, see the separate `manual` and `shared` channels.
 `"enabled": false` in the policy turns deletion off. Add a tag to `milestones` to keep a
 release for good.
 

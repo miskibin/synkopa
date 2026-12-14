@@ -172,7 +172,9 @@ export function mergeHistory(history, snap) {
   const all = Object.values(releases).map(r => ({
     assets: Object.entries(r.assets).map(([name, a]) => ({ name, ...a })),
   }));
-  return { updated: snap.date, repo: snap.repo, lifetime: totals(all), releases };
+  const lifetime = totals(all);
+  const release_asset_downloads = Object.values(lifetime).reduce((sum, channel) => sum + channel.total, 0);
+  return { updated: snap.date, repo: snap.repo, release_asset_downloads, lifetime, releases };
 }
 
 /** Rows of downloads.csv: cumulative downloads per release, channel and platform on a day. */

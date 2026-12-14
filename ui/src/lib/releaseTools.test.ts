@@ -100,6 +100,9 @@ describe('statistics', () => {
     expect(h2.releases['v0.9.41'].assets['latest.json'].downloads).toBe(300);
     expect(h2.lifetime.shared.total).toBe(12);
     expect(h2.lifetime.manual.total).toBe(9);
+    expect(h1.release_asset_downloads).toBe(364);
+    expect(h2.release_asset_downloads).toBe(369);
+    expect(mergeHistory(h2, snapshot('2026-12-03', repo, [])).release_asset_downloads).toBe(369);
     expect(h2.releases['v0.9.41'].first_seen).toBe('2026-12-01');
     // a deletion date is recorded once
     expect(mergeHistory(h2, { ...day2, date: '2026-12-03' }).releases['v0.9.9'].deleted_at).toBe('2026-12-02');

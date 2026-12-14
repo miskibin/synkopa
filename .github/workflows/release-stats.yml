@@ -6,6 +6,9 @@ name: Release statistics
 # in history.json and deletions.csv. Nothing is collected from the app: these are GitHub's own
 # public counters. See docs/releasing.md.
 on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/release-stats.yml", "scripts/release-admin.mjs", "scripts/release-tools.mjs"]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -51,6 +54,7 @@ jobs:
           git diff --cached --quiet || git commit -q -m "Statistics $(date -u +%F)"
           git push origin stats
       - name: Release retention
+        if: github.event_name != 'push'
         run: |
           mode="${{ github.event_name == 'schedule' && 'apply' || inputs.retention }}"
           node scripts/release-admin.mjs retention .github/release-retention.json stats-data $([ "$mode" = apply ] && echo --apply)
