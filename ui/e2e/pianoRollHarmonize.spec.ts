@@ -58,7 +58,7 @@ test('Harmonize writes auditionable chords to their own channel, one undo step',
 
   // write the chords: a new piano channel in the melody's pattern, melody untouched
   await dialog.getByRole('button', { name: applyLabel }).click();
-  await pollEngine(app, async s => harmonyChans(s).length);
+  await pollEngine(app, async s => harmonyChans(s).length).toBe(1);
   const after = await engine(app);
   const harmony = harmonyChans(after)[0];
   expect(harmony).toBeTruthy();
@@ -70,7 +70,7 @@ test('Harmonize writes auditionable chords to their own channel, one undo step',
 
   // one undo step takes the chords and the channel back
   await app.keyboard.press(`${MOD}+z`);
-  await pollEngine(app, async s => harmonyChans(s).filter(c => c.id === harmony!.id).length);
+  await pollEngine(app, async s => harmonyChans(s).filter(c => c.id === harmony!.id).length).toBe(0);
   const undone = await engine(app);
   expect(harmonyChans(undone).filter(c => c.id === harmony!.id)).toHaveLength(0);
   expect(undone.project.patterns.find(p => p.id === pattern)!.notes).toHaveLength(8);

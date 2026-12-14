@@ -163,6 +163,44 @@ fn cases() -> Vec<Case> {
             density: 1,
             bar_beats: 4.0,
         },
+        // G major jazz: secondary-dominant targets must normalize (V/V = A7 resolving to D)
+        Case {
+            name: "g-major-jazz",
+            melody: vec![
+                n(0.0, 1.0, 67),
+                n(1.0, 1.0, 69),
+                n(2.0, 1.0, 71),
+                n(3.0, 2.0, 74),
+                n(5.0, 1.0, 72),
+                n(6.0, 1.0, 69),
+                n(7.0, 2.0, 67),
+            ],
+            key: (7, false),
+            inferred: None,
+            offsets: harmonize::MAJOR_OFFSETS,
+            style: HarmonyStyle::Jazz,
+            density: 1,
+            bar_beats: 4.0,
+        },
+        // A-minor Emotional: add9 colour keeps the minor triads' quality
+        Case {
+            name: "a-minor-emotional",
+            melody: vec![
+                n(0.0, 1.0, 69),
+                n(1.0, 1.0, 72),
+                n(2.0, 1.0, 76),
+                n(3.0, 2.0, 69),
+                n(4.0, 1.0, 76),
+                n(5.0, 1.0, 72),
+                n(6.0, 2.0, 69),
+            ],
+            key: (9, true),
+            inferred: None,
+            offsets: harmonize::MINOR_OFFSETS,
+            style: HarmonyStyle::Emotional,
+            density: 1,
+            bar_beats: 4.0,
+        },
         // F major spells with flats
         Case {
             name: "f-major",

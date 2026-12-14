@@ -190,7 +190,8 @@ fn triad_quality(offs: &[u8], deg: usize) -> (&'static str, bool) {
         (4, 7) => ("", false),
         (3, 7) => ("m", true),
         (3, 6) => ("dim", true),
-        // a raised fifth (an augmented stack): read as major
+        // a raised fifth (harmonic minor's III+): keep the augmented stack diatonic
+        (4, 8) => ("aug", false),
         _ => ("", false),
     }
 }
@@ -223,6 +224,8 @@ fn roman_deg(offs: &[u8], deg: usize, seventh: Option<&str>) -> String {
     let mut base = if lower || q == "m" || q == "dim" { word.to_ascii_lowercase() } else { word.to_owned() };
     if q == "dim" && seventh.is_none() {
         base.push('°');
+    } else if q == "aug" && seventh.is_none() {
+        base.push('+');
     }
     let tail = match seventh {
         None => String::new(),
@@ -231,6 +234,17 @@ fn roman_deg(offs: &[u8], deg: usize, seventh: Option<&str>) -> String {
         Some(_) => "7".to_owned(),
     };
     format!("{base}{tail}")
+}
+
+/// One borrowed-chord candidate, its resolution normalized to a pitch class.
+fn push_cand(out: &mut Vec<Cand>, root: u8, rel: &[u8], suffix: &'static str, func: Func, target: Option<u8>, roman: String) {
+    push_tones(out, root, tones_above(root, rel), suffix, func, target, roman);
+}
+
+/// [`push_cand`] for an explicit tone set (the add9 colour builds its own).
+#[allow(clippy::too_many_arguments)]
+fn push_tones(out: &mut Vec<Cand>, root: u8, tones: Vec<u8>, suffix: &'static str, func: Func, target: Option<u8>, roman: String) {
+    out.push(Cand { tones, root: root % 12, suffix, func, target: target.map(|t| t % 12), roman });
 }
 
 fn vocabulary(key: u8, minor: bool, offs: &[u8], style: HarmonyStyle) -> Vec<Cand> {
@@ -243,47 +257,65 @@ fn vocabulary(key: u8, minor: bool, offs: &[u8], style: HarmonyStyle) -> Vec<Can
         let rel: &[u8] = match suffix {
             "m" => TRIAD_MIN,
             "dim" => TRIAD_DIM,
+            "aug" => TRIAD_AUG,
             _ => TRIAD_MAJ,
         };
         let root = stack_root(deg);
         out.push(Cand { tones: tones_above(root, rel), root, suffix, func, target: None, roman: roman_deg(offs, deg, None) });
     }
-    let mut push = |root: u8, rel: &'static [u8], suffix: &'static str, func: Func, target: Option<u8>, roman: String| {
-        out.push(Cand { tones: tones_above(root, rel), root: root % 12, suffix, func, target, roman });
-    };
+
     match style {
         HarmonyStyle::Basic => {}
         HarmonyStyle::Emotional => {
             if minor {
-                push(key + 7, TRIAD_MAJ, "", Func::D, None, "V".into());
-                push(key + 5, TRIAD_MAJ, "", Func::S, None, "IV".into());
+                push_cand(&mut out, key + 7, TRIAD_MAJ, "", Func::D, None, "V".into());
+                push_cand(&mut out, key + 5, TRIAD_MAJ, "", Func::S, None, "IV".into());
             } else {
-                push(key + 10, TRIAD_MAJ, "", Func::X, None, "bVII".into());
-                push(key + 5, TRIAD_MIN, "m", Func::S, None, "iv".into());
-                push(key + 8, TRIAD_MAJ, "", Func::X, None, "bVI".into());
+                push_cand(&mut out, key + 10, TRIAD_MAJ, "", Func::X, None, "bVII".into());
+                push_cand(&mut out, key + 5, TRIAD_MIN, "m", Func::S, None, "iv".into());
+                push_cand(&mut out, key + 8, TRIAD_MAJ, "", Func::X, None, "bVI".into());
             }
             for (deg, numeral) in
                 [(0usize, if minor { "i" } else { "I" }), (3, if minor { "iv" } else { "IV" }), (5, if minor { "VI" } else { "vi" })]
             {
-                push(stack_root(deg), TONES_ADD9, "add9", funcs[deg], None, format!("{numeral}add9"));
+                // the ninth over the scale's own triad, so minor degrees stay minor
+                let (suffix, lower) = triad_quality(offs, deg);
+                if suffix == "dim" || suffix == "aug" {
+                    continue;
+                }
+                let rel = match suffix {
+                    "m" => TRIAD_MIN,
+                    _ => TRIAD_MAJ,
+                };
+                let mut tones = tones_above(stack_root(deg), rel);
+                tones.push((stack_root(deg) + 2) % 12);
+                push_tones(
+                    &mut out,
+                    stack_root(deg),
+                    tones,
+                    if lower { "madd9" } else { "add9" },
+                    funcs[deg],
+                    None,
+                    format!("{numeral}add9"),
+                );
             }
-            push(stack_root(4), TONES_SUS4, "sus4", Func::D, None, if minor { "vsus4" } else { "Vsus4" }.into());
+            push_cand(&mut out, stack_root(4), TONES_SUS4, "sus4", Func::D, None, if minor { "vsus4" } else { "Vsus4" }.into());
         }
         HarmonyStyle::Jazz => {
             for (deg, &func) in funcs.iter().enumerate() {
                 if let Some((suffix, rel)) = seventh_quality(offs, deg) {
-                    push(stack_root(deg), rel, suffix, func, None, roman_deg(offs, deg, Some(suffix)));
+                    push_cand(&mut out, stack_root(deg), rel, suffix, func, None, roman_deg(offs, deg, Some(suffix)));
                 }
             }
             if minor {
-                push(key + 7, SEVENTH_DOM, "7", Func::D, Some(key), "V7".into());
-                push(key + 5, SEVENTH_MAJ, "maj7", Func::S, None, "IVmaj7".into());
-                push(key + 10, SEVENTH_DOM, "7", Func::X, Some(key + 5), "bVII7".into());
+                push_cand(&mut out, key + 7, SEVENTH_DOM, "7", Func::D, Some(key), "V7".into());
+                push_cand(&mut out, key + 5, SEVENTH_MAJ, "maj7", Func::S, None, "IVmaj7".into());
+                push_cand(&mut out, key + 10, SEVENTH_DOM, "7", Func::X, Some(key + 5), "bVII7".into());
             } else {
-                push(key + 2, SEVENTH_DOM, "7", Func::X, Some(key + 7), "V/V".into());
-                push(key + 9, SEVENTH_DOM, "7", Func::X, Some(key + 2), "V/ii".into());
-                push(key + 10, SEVENTH_DOM, "7", Func::X, Some(key + 5), "bVII7".into());
-                push(key + 1, SEVENTH_DOM, "7", Func::X, Some(key), "bII7".into());
+                push_cand(&mut out, key + 2, SEVENTH_DOM, "7", Func::X, Some(key + 7), "V/V".into());
+                push_cand(&mut out, key + 9, SEVENTH_DOM, "7", Func::X, Some(key + 2), "V/ii".into());
+                push_cand(&mut out, key + 10, SEVENTH_DOM, "7", Func::X, Some(key + 5), "bVII7".into());
+                push_cand(&mut out, key + 1, SEVENTH_DOM, "7", Func::X, Some(key), "bII7".into());
             }
         }
     }
@@ -293,7 +325,7 @@ fn vocabulary(key: u8, minor: bool, offs: &[u8], style: HarmonyStyle) -> Vec<Can
 const TRIAD_MAJ: &[u8] = &[0, 4, 7];
 const TRIAD_MIN: &[u8] = &[0, 3, 7];
 const TRIAD_DIM: &[u8] = &[0, 3, 6];
-const TONES_ADD9: &[u8] = &[0, 2, 4, 7];
+const TRIAD_AUG: &[u8] = &[0, 4, 8];
 const TONES_SUS4: &[u8] = &[0, 5, 7];
 const SEVENTH_MAJ: &[u8] = &[0, 4, 7, 11];
 const SEVENTH_DOM: &[u8] = &[0, 4, 7, 10];
@@ -384,12 +416,12 @@ fn position_cost(first: bool, last: bool, func: Func) -> f64 {
 /// `offsets` says which chords are diatonic. Slots are `bar_beats / density` long.
 pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: HarmonyStyle, density: u32, bar_beats: f64) -> Option<Plan> {
     let first = melody.iter().map(|n| n.start).fold(f64::MAX, f64::min);
-    let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max);
+    let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max).min(f64::from(crate::model::TOTAL_BEATS));
     if last <= first + 1e-9 {
         return None;
     }
     let density = density.clamp(1, 2);
-    let slot_len = (bar_beats / density as f64).max(0.5);
+    let slot_len = bar_beats / density as f64;
     let t0 = (first / slot_len).floor() * slot_len;
     let slot_count = (((last - t0) / slot_len).ceil() as usize).clamp(1, MAX_SLOTS);
     let span_end = t0 + slot_count as f64 * slot_len;
@@ -572,7 +604,7 @@ mod tests {
         assert_eq!(alt.chords.len(), 3);
         // the silent middle bar still gets a chord, and its slot carries notes
         assert!((alt.chords[1].start - 4.0).abs() < 1e-9);
-        assert!(alt.notes.iter().any(|x| (x.step as f64 - 16.0).abs() < 1e-6));
+        assert!(alt.notes.iter().any(|x| (x.step - 16.0).abs() < 1e-6));
     }
 
     #[test]
@@ -623,7 +655,7 @@ mod tests {
                 assert!((36..=76).contains(&note.key), "voicing out of the piano register: {note:?}");
             }
             for c in &alt.chords {
-                let slot: Vec<PlanNote> = alt.notes.iter().filter(|x| (x.step as f64 - c.start * 4.0).abs() < 1e-6).cloned().collect();
+                let slot: Vec<PlanNote> = alt.notes.iter().filter(|x| (x.step - c.start * 4.0).abs() < 1e-6).cloned().collect();
                 assert!(!slot.is_empty(), "slot {} has no notes", c.start);
                 for m in melody.iter().filter(|m| m.start <= c.start && c.start < m.start + m.len) {
                     assert!(!slot.iter().any(|x| x.key == m.key), "chord doubles the melody key {} in slot {}", m.key, c.start);
@@ -678,6 +710,57 @@ mod tests {
         let melody: Vec<MelodyNote> = (0..2000).map(|b| n(b as f64 * 4.0, 4.0, 60 + (b % 5) as u8)).collect();
         let p = basic(&melody);
         assert_eq!(p.alternatives[0].chords.len(), MAX_SLOTS);
+    }
+
+    #[test]
+    fn harmonic_minor_keeps_its_augmented_third_chord() {
+        // C harmonic minor's III is Eb–G–B: an augmented stack that stays diatonic
+        let offs: [u8; 7] = [0, 2, 3, 5, 7, 8, 11];
+        let p = plan(&[n(0.0, 4.0, 63)], (0, false), &offs, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let first = &p.alternatives[0].chords[0];
+        assert!(first.name.ends_with("aug"), "got {}", first.name);
+        assert_eq!(first.roman, "III+");
+        // the generated MIDI carries B (11 above Eb... pc 11), never Bb (10)
+        assert!(p.alternatives[0].notes.iter().any(|x| x.key % 12 == 11), "no B natural: {:?}", p.alternatives[0].notes);
+        assert!(!p.alternatives[0].notes.iter().any(|x| x.key % 12 == 10));
+    }
+
+    #[test]
+    fn add9_keeps_the_minor_triads_quality() {
+        // a sustained B is the ninth of Am: the Emotional pick must be Amadd9 (C natural), not A add9
+        let p = plan(&[n(0.0, 4.0, 71)], (9, true), &MINOR_OFFSETS, HarmonyStyle::Emotional, 1, 4.0).unwrap();
+        let first = &p.alternatives[0].chords[0];
+        assert!(first.name.starts_with("Amadd9"), "got {}", first.name);
+        assert!(p.alternatives[0].notes.iter().any(|x| x.key % 12 == 0), "no C natural: {:?}", p.alternatives[0].notes);
+        assert!(!p.alternatives[0].notes.iter().any(|x| x.key % 12 == 1), "major third in iadd9");
+    }
+
+    #[test]
+    fn a_short_bar_keeps_its_density() {
+        // a legal 0.5-beat bar at density 2 = 0.25-beat slots, not a floored half beat
+        let p = plan(
+            &[n(0.0, 0.5, 60), n(0.5, 0.5, 62), n(1.0, 0.5, 64), n(1.5, 0.5, 65)],
+            (0, false),
+            &MAJOR_OFFSETS,
+            HarmonyStyle::Basic,
+            2,
+            0.5,
+        )
+        .unwrap();
+        // 2 beats of melody at 0.25-beat slots
+        assert_eq!(p.alternatives[0].chords.len(), 8);
+    }
+
+    #[test]
+    fn notes_stay_inside_the_arrangement() {
+        // a melody ending near the arrangement limit cannot push chords past TOTAL_BEATS
+        let melody = vec![n(2046.0, 2.0, 60), n(2047.0, 1.0, 64)];
+        let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        for alt in &p.alternatives {
+            for x in &alt.notes {
+                assert!(x.step + x.len <= f64::from(crate::model::TOTAL_BEATS) * 4.0, "note past the arrangement: {x:?}");
+            }
+        }
     }
 
     #[test]

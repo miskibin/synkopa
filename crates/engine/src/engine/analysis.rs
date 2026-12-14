@@ -254,7 +254,8 @@ impl Engine {
         let melody: Vec<crate::harmonize::MelodyNote> = {
             // selection indices name the pattern's notes like `transformNotes` does; the melody
             // is whatever of them plays on this channel (muted and velocity-0 notes stay silent)
-            let sings = |n: &crate::model::Note| n.ch == channel && !n.muted && n.v > 0.0;
+            // slide notes start no sound of their own: they glide other notes
+            let sings = |n: &crate::model::Note| n.ch == channel && !n.muted && !n.slide && n.v > 0.0;
             let picked: Vec<&crate::model::Note> = match &select {
                 None => pat.notes.iter().filter(|n| sings(n)).collect(),
                 Some(crate::ops::TransformSelect::Indices { indices }) => {
@@ -271,9 +272,10 @@ impl Engine {
             picked
                 .into_iter()
                 .map(|n| crate::harmonize::MelodyNote {
-                    // notes are 16th steps; the harmonizer speaks beats
+                    // notes are 16th steps; the harmonizer speaks beats. A fractional length
+                    // stays as it is: clamping it up would move the melody's analyzed end.
                     start: f64::from(n.step) / 4.0,
-                    len: f64::from(n.len.max(1.0)) / 4.0,
+                    len: f64::from(if n.len > 0.0 { n.len } else { 1.0 }) / 4.0,
                     key: n.p.unwrap_or_else(|| p.channels.iter().find(|c| c.id == channel).map_or(60, |c| c.root)),
                     vel: f64::from(n.v).max(0.05),
                 })

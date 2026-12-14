@@ -1765,7 +1765,7 @@ export class MockBackend implements Backend {
     const all = pt.notes.filter(n => n.ch === a.channel && !n.muted && (n.v ?? 1) > 0);
     // selection indices name the pattern's notes like `transformNotes` does; the melody is
     // whatever of them plays on this channel
-    const sings = (n: Note) => n.ch === a.channel && !n.muted && (n.v ?? 1) > 0;
+    const sings = (n: Note) => n.ch === a.channel && !n.muted && !n.slide && (n.v ?? 1) > 0;
     let picked: Note[];
     if (!a.select) picked = all;
     else if (a.select.kind === 'indices') {
@@ -1777,7 +1777,7 @@ export class MockBackend implements Backend {
       picked = sel.kind === 'range' ? all.filter(n => n.step >= from && n.step < to && (sel.ch == null || sel.ch === a.channel)) : all;
     }
     const melody: MelodyNote[] = picked.map(n => {
-      return { start: n.step / 4, len: Math.max(n.len, 1) / 4, key: n.p ?? chan?.root ?? 60, vel: Math.max(n.v ?? 1, 0.05) };
+      return { start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60, vel: Math.max(n.v ?? 1, 0.05) };
     });
     if (!melody.length) throw new Error('harmonize needs melody notes on the channel');
     // the scale's own chords: a seven-note scale keeps them, a narrower one borrows its family's full scale
@@ -1811,6 +1811,7 @@ export class MockBackend implements Backend {
     if (!pt) throw new Error(`no pattern ${a.pattern}`);
     if (!a.notes.length) throw new Error('the harmonization has no chords to audition');
     this.previewGeneration++;
+    this.pendingChordToken = a.token;
     this.preview = { t0: performance.now(), dur: Infinity, off: 0 };
     return { beats: Math.max(pt.len, pt.bar ?? 4) };
   }

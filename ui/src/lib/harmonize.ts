@@ -3,6 +3,7 @@
 // table and Viterbi pass, so both agree chord for chord — `harmonize.test.ts` is their
 // contract, against the engine-generated `__fixtures__/harmonize.json`.
 import type { HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle } from '../api/types';
+import { TOTAL_BEATS } from '../api/types';
 import { estimateKey } from './projectKey';
 import { FLATS, keyUsesFlats, SHARPS, voiceTones } from './chords';
 
@@ -21,8 +22,8 @@ export const ALTERNATIVES = 3;
 export const MAJOR_OFFSETS = [0, 2, 4, 5, 7, 9, 11];
 export const MINOR_OFFSETS = [0, 2, 3, 5, 7, 8, 10];
 
-const TRIAD_MAJ = [0, 4, 7], TRIAD_MIN = [0, 3, 7], TRIAD_DIM = [0, 3, 6];
-const TONES_ADD9 = [0, 2, 4, 7], TONES_SUS4 = [0, 5, 7];
+const TRIAD_MAJ = [0, 4, 7], TRIAD_MIN = [0, 3, 7], TRIAD_DIM = [0, 3, 6], TRIAD_AUG = [0, 4, 8];
+const TONES_SUS4 = [0, 5, 7];
 const SEVENTH_MAJ = [0, 4, 7, 11], SEVENTH_DOM = [0, 4, 7, 10], SEVENTH_MIN = [0, 3, 7, 10], SEVENTH_M7B5 = [0, 3, 6, 10];
 
 type Func = 0 | 1 | 2 | 3; // T, S, D, X
@@ -57,7 +58,8 @@ function triadQuality(offs: number[], deg: number): [string, boolean] {
   if (third === 4 && fifth === 7) return ['', false];
   if (third === 3 && fifth === 7) return ['m', true];
   if (third === 3 && fifth === 6) return ['dim', true];
-  return ['', false]; // a raised fifth reads as major
+  if (third === 4 && fifth === 8) return ['aug', false]; // harmonic minor's III+ stays diatonic
+  return ['', false];
 }
 
 /** The seventh a diatonic stack spells, null when it is none of the four shapes. */
@@ -78,6 +80,7 @@ function romanDeg(offs: number[], deg: number, seventh: string | null): string {
   const [q, lower] = triadQuality(offs, deg);
   let base = lower || q === 'm' || q === 'dim' ? ROMAN[deg].toLowerCase() : ROMAN[deg];
   if (q === 'dim' && !seventh) base += '°';
+  else if (q === 'aug' && !seventh) base += '+';
   const tail = !seventh ? '' : seventh === 'maj7' ? 'maj7' : seventh === 'm7♭5' ? 'ø7' : '7';
   return base + tail;
 }
@@ -90,12 +93,12 @@ function vocabulary(key: number, minor: boolean, offs: number[], style: HarmonyS
   // diatonic triads
   for (let deg = 0; deg < 7; deg++) {
     const [suffix] = triadQuality(offs, deg);
-    const rel = suffix === 'm' ? TRIAD_MIN : suffix === 'dim' ? TRIAD_DIM : TRIAD_MAJ;
+    const rel = suffix === 'm' ? TRIAD_MIN : suffix === 'dim' ? TRIAD_DIM : suffix === 'aug' ? TRIAD_AUG : TRIAD_MAJ;
     const root = stackRoot(deg);
     out.push({ tones: above(root, rel), root, suffix, func: funcs[deg], target: null, roman: romanDeg(offs, deg, null) });
   }
   const push = (root: number, rel: number[], suffix: string, func: Func, target: number | null, roman: string) =>
-    out.push({ tones: above(root, rel), root: ((root % 12) + 12) % 12, suffix, func, target, roman });
+    out.push({ tones: above(root, rel), root: ((root % 12) + 12) % 12, suffix, func, target: target == null ? null : ((target % 12) + 12) % 12, roman });
   if (style === 'emotional') {
     if (minor) {
       push(key + 7, TRIAD_MAJ, '', D, null, 'V');
@@ -106,7 +109,13 @@ function vocabulary(key: number, minor: boolean, offs: number[], style: HarmonyS
       push(key + 8, TRIAD_MAJ, '', X, null, 'bVI');
     }
     for (const [deg, numeral] of [[0, minor ? 'i' : 'I'], [3, minor ? 'iv' : 'IV'], [5, minor ? 'VI' : 'vi']] as [number, string][]) {
-      push(stackRoot(deg), TONES_ADD9, 'add9', funcs[deg], null, `${numeral}add9`);
+      // the ninth over the scale's own triad, so minor degrees stay minor
+      const [suffix, lower] = triadQuality(offs, deg);
+      if (suffix === 'dim' || suffix === 'aug') continue;
+      const rel = suffix === 'm' ? TRIAD_MIN : TRIAD_MAJ;
+      const root = stackRoot(deg);
+      const tones = [...rel.map(i => (root + i) % 12), (root + 2) % 12];
+      out.push({ tones, root: ((root % 12) + 12) % 12, suffix: lower ? 'madd9' : 'add9', func: funcs[deg], target: null, roman: `${numeral}add9` });
     }
     push(stackRoot(4), TONES_SUS4, 'sus4', D, null, minor ? 'vsus4' : 'Vsus4');
   } else if (style === 'jazz') {
@@ -212,10 +221,10 @@ function realize(path: number[], cands: Cand[], t0: number, slotLen: number, mel
  *  says which chords are diatonic. Slots are `barBeats / density` long. */
 export function plan(melody: MelodyNote[], key: { root: number; minor: boolean }, offsets: number[], style: HarmonyStyle, density: number, barBeats: number): HarmonyPlan | null {
   const first = Math.min(...melody.map(n => n.start));
-  const last = Math.max(...melody.map(n => n.start + n.len));
+  const last = Math.min(Math.max(...melody.map(n => n.start + n.len)), TOTAL_BEATS);
   if (!(last > first + 1e-9)) return null;
   const d = Math.min(2, Math.max(1, Math.round(density) || 1));
-  const slotLen = Math.max(0.5, barBeats / d);
+  const slotLen = barBeats / d;
   const t0 = Math.floor(first / slotLen) * slotLen;
   const slotCount = Math.min(MAX_SLOTS, Math.max(1, Math.ceil((last - t0) / slotLen)));
   const spanEnd = t0 + slotCount * slotLen;

@@ -4,13 +4,13 @@
 // pattern loops with its chords on a temporary piano) and applied as an ordinary op batch — a
 // piano channel plus the melody pattern's notes, one undo step, the melody untouched.
 import { For, Show } from 'solid-js';
-import { createSignal, effect } from '../lib/reactive';
+import { createSignal, effect, onCleanup } from '../lib/reactive';
 
 import type { HarmonyAlternative, HarmonyKeyChoice, HarmonyPlan, HarmonyStyle } from '../api/types';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
-import { commit } from '../state/edit';
+import { commit, settled } from '../state/edit';
 import { addChannelOps, keysChannel, putNotes } from '../state/pattern';
 import { allocId, S } from '../state/store';
 import { say } from '../state/ui';
@@ -25,8 +25,33 @@ const STYLE_KEY: Record<HarmonyStyle, 'b.pr.harm.styleBasic' | 'b.pr.harm.styleE
   jazz: 'b.pr.harm.styleJazz',
 };
 
-/** The piano channel each pattern's applied harmonization lives on, while it exists. */
-const harmonyCh = new Map<number, number>();
+/** The piano channel each pattern's applied harmonization lives on, keyed by the project's file
+ *  path so another open project with the same ids never inherits it, and persisted (the same
+ *  store the key suggestion uses) so a saved project keeps replacing its Harmony channel after
+ *  a restart. A pattern never opened before reads straight from the store. */
+const HARMONY_STORE = 'wave.harmonyCh';
+const harmonyCh = new Map<string, number>();
+const harmonyKey = (path: string | null, patternId: number) => `${path}:${patternId}`;
+function readHarmonyStore(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(HARMONY_STORE) ?? '{}') as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+function storedHarmonyCh(path: string | null, patternId: number): number | null {
+  if (!path) return null;
+  return readHarmonyStore()[harmonyKey(path, patternId)] ?? null;
+}
+function rememberHarmonyCh(path: string | null, patternId: number, chId: number) {
+  harmonyCh.set(harmonyKey(path, patternId), chId);
+  if (!path) return;
+  try {
+    const all = readHarmonyStore();
+    all[harmonyKey(path, patternId)] = chId;
+    localStorage.setItem(HARMONY_STORE, JSON.stringify(all));
+  } catch { /* a full or unavailable store only costs the restart persistence */ }
+}
 
 const keyLabel = (root: number, minor: boolean) => `${NOTE_NAMES[root % 12]} ${t(minor ? 'b.pr.harm.minor' : 'b.pr.harm.major')}`;
 
@@ -38,6 +63,9 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   const [density, setDensity] = createSignal(1);
   const [chosen, setChosen] = createSignal(0);
   const [playing, setPlaying] = createSignal<number | null>(null);
+  /** The audition request in flight or looping: its token cancels a pending render, and the
+   *  plain stop clears a running loop. Issued before each request, kept for the stop. */
+  let previewToken = 0;
 
   const keyChoice = (): HarmonyKeyChoice => {
     const kind = keyKind();
@@ -46,7 +74,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   const [plan, setPlan] = createSignal<HarmonyPlan | null>(null);
   const [err, setErr] = createSignal('');
   const [busy, setBusy] = createSignal(false);
-  // one plan per option set; the fetch is bounded and idempotent, so a plain re-run is enough
+  // one plan per option set; the read queues behind preceding edits (the roll snapshots its
+  // selection from optimistic notes) and stays idempotent, so a plain re-run is enough
   effect(() => {
     const args = { pattern: props.req.pattern, channel: props.req.channel, select: props.req.sel, keyChoice: keyChoice(), style: style(), density: density() };
     void fetchPlan(args);
@@ -57,6 +86,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     setBusy(true);
     setErr('');
     try {
+      await settled();
       const got = await be().harmonizePlan({
         pattern: args.pattern, channel: args.channel,
         select: args.select ? { kind: 'indices', indices: args.select } : null,
@@ -74,22 +104,34 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     }
   };
 
-  const stopPreview = () => { if (playing() != null) { void be().previewStop(); setPlaying(null); } };
+  /** Cancels a pending audition render and stops a looping one — always both, even when
+   *  nothing plays yet: the stop also covers a render still under way. */
+  const stopPreview = () => {
+    if (previewToken > 0) void be().previewStop(previewToken);
+    void be().previewStop();
+    setPlaying(null);
+  };
+  onCleanup(stopPreview);
   const preview = async (alt: HarmonyAlternative, i: number) => {
+    if (busy()) return;
     if (playing() === i) { stopPreview(); return; }
     stopPreview();
+    const token = ++previewToken;
     try {
-      await be().harmonizePreview({ pattern: props.req.pattern, notes: alt.notes });
-      setPlaying(i);
+      await be().harmonizePreview({ pattern: props.req.pattern, notes: alt.notes, exclude: targetCh(), token });
+      if (token === previewToken) setPlaying(i);
+      else void be().previewStop();
     } catch (e) {
-      say(String(e instanceof Error ? e.message : e));
+      if (token === previewToken) say(String(e instanceof Error ? e.message : e));
     }
   };
 
   const harmonyExists = (id: number) => id != null && (S.project.channels ?? []).some(c => c.id === id);
-  /** The channel this pattern's chords go to: the one a previous apply created, else a new one. */
+  /** The channel this pattern's chords go to: the one a previous apply created (this project's
+   *  path scopes the memory, so another project's same-id channels are never mistaken for it),
+   *  else a new one. */
   const targetCh = () => {
-    const old = harmonyCh.get(props.req.pattern);
+    const old = harmonyCh.get(harmonyKey(S.path, props.req.pattern)) ?? storedHarmonyCh(S.path, props.req.pattern);
     return old != null && harmonyExists(old) ? old : null;
   };
   const destText = () => {
@@ -100,6 +142,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   };
 
   const apply = (alt: HarmonyAlternative) => {
+    if (busy()) return;
     const pt = S.project.patterns.find(p => p.id === props.req.pattern);
     if (!pt) return;
     stopPreview();
@@ -115,7 +158,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
       const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh') };
       const notes = alt.notes.map(n => ({ ch: id, step: n.step, len: n.len, p: n.key, v: n.v }));
       commit([...addChannelOps([chan]), putNotes(pt, [...pt.notes, ...notes])], t('b.pr.harm.title'));
-      harmonyCh.set(props.req.pattern, id);
+      rememberHarmonyCh(S.path, props.req.pattern, id);
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: chan.name }));
     }
     props.onClose();
@@ -137,7 +180,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
 
   return (
     <div class="overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <div class="dialog harm-dlg" role="dialog" aria-modal="true" ref={el => modal(el, { close })}>
+      <div class="dialog harm-dlg" role="dialog" aria-modal="true" onKeyDown={e => { if (e.key !== 'Escape') e.stopPropagation(); }}
+        ref={el => modal(el, { close })}>
         <div class="hd"><span>{t('b.pr.harm.title')}</span><button onClick={close}>×</button></div>
         <div class="form">
           <label>{t('b.pr.harm.key')}</label>
@@ -177,9 +221,10 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
               <div class="harm-note">{usedKey()}</div>
               <div class="harm-alts" role="listbox" aria-label={t('b.pr.harm.alts')}>
                 <For each={p().alternatives}>{(alt, i) => (
-                  <div class={['harm-alt', { on: chosen() === i() }]} role="option" aria-selected={chosen() === i() ? 'true' : 'false'} tabindex={0 as unknown as number}
-                    onClick={() => setChosen(i())} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setChosen(i()); } }}>
-                    <button class="smallbtn" title={playing() === i() ? t('b.pe.previewStop') : t('b.pr.harm.previewTip')}
+                  <div class={['harm-alt', { on: chosen() === i() && !busy(), stale: busy() }]} role="option" aria-selected={chosen() === i() ? 'true' : 'false'} aria-disabled={busy() ? 'true' : 'false'}
+                    tabindex={busy() ? -1 : (0 as unknown as number)}
+                    onClick={() => { if (!busy()) setChosen(i()); }} onKeyDown={e => { if (e.key === 'Enter' && !busy()) { e.preventDefault(); setChosen(i()); } }}>
+                    <button class="smallbtn" disabled={busy()} title={playing() === i() ? t('b.pe.previewStop') : t('b.pr.harm.previewTip')}
                       onClick={e => { e.stopPropagation(); void preview(alt, i()); }}>
                       <Show when={playing() === i()} fallback="▶">■</Show>
                     </button>
@@ -193,7 +238,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
               <div class="harm-note">{destText()}</div>
               <div style={{ display: 'flex', 'justify-content': 'flex-end', gap: '8px' }}>
                 <button class="smallbtn" onClick={close}>{t('a.pl.cancel')}</button>
-                <button class="smallbtn primary" disabled={!p().alternatives[chosen()]} onClick={() => { const alt = p().alternatives[chosen()]; if (alt) apply(alt); }}>{t('b.pr.harm.apply')}</button>
+                <button class="smallbtn primary" disabled={busy() || !p().alternatives[chosen()]} onClick={() => { const alt = p().alternatives[chosen()]; if (alt) apply(alt); }}>{t('b.pr.harm.apply')}</button>
               </div>
             </>
           )}

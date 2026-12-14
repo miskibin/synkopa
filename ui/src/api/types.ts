@@ -655,8 +655,10 @@ export interface HarmonyPlan { root: number; minor: boolean; inferred: boolean; 
 export interface HarmonizePlanArgs {
   pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
 }
-/** `harmonize_preview`: loops the pattern with an alternative's chords on a temporary piano. Not an edit. */
-export interface HarmonizePreviewArgs { pattern: Id; notes: HarmonyPlanNote[] }
+/** `harmonize_preview`: loops the pattern with an alternative's chords on a temporary piano. Not an edit.
+ *  `exclude` names the channel Apply will replace, so the audition hears the replacement alone; `token`
+ *  cancels the request (previewStop with the same token stops a pending render, without it a running loop). */
+export interface HarmonizePreviewArgs { pattern: Id; notes: HarmonyPlanNote[]; exclude?: Id | null; token?: number }
 /** One chord of a Chords effect's timeline (crates/engine/src/chord_coach.rs): `keys` = how a pianist plays it
  *  (the root in the bass, then close voicing nearest the chord before), `from` = where it was read. */
 export interface CoachChord {

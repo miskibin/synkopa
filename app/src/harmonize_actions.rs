@@ -48,12 +48,16 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) 
             #[derive(Deserialize)]
             struct PreviewArgs {
                 pattern: u64,
+                #[serde(default)]
+                exclude: Option<u64>,
                 notes: Vec<wave_engine::harmonize::PlanNote>,
+                #[serde(default)]
+                token: Option<u64>,
             }
             let e: &Engine = app.engine();
             let a: PreviewArgs = serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
             let beats = e
-                .harmonize_preview(a.pattern, &a.notes, |id| app.audition_keys(id).map_err(EngineError::Msg))
+                .harmonize_preview(a.token, a.pattern, a.exclude, &a.notes, |id| app.audition_keys(id).map_err(EngineError::Msg))
                 .map_err(|e| e.to_string())?;
             Ok(json!({ "beats": beats }))
         })(),

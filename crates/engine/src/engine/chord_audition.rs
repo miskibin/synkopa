@@ -161,14 +161,22 @@ impl Engine {
     /// Loops a pattern as it plays on its own, plus the harmonization's chord notes on a
     /// temporary grand piano: the Harmonize dialog's audition. Nothing is edited — the
     /// chords arrive as plan notes and are rendered straight into a looping preview.
+    /// `exclude` names the channel the apply will replace: its old chords stay out of the
+    /// render, so the audition hears the replacement, not both progressions. The render
+    /// reserves an audition request like [`Self::audition_chords`]: a stop or a newer
+    /// preview cancels it between blocks, and a cancelled one publishes nothing.
     pub fn harmonize_preview(
         &self,
+        token: Option<u64>,
         pattern: Id,
+        exclude: Option<Id>,
         notes: &[crate::harmonize::PlanNote],
         load_keys: impl FnOnce(&str) -> Result<Arc<crate::keys::KeysBank>, EngineError>,
     ) -> Result<f64, EngineError> {
+        let request = self.begin_chord_audition(token, false)?;
         let (mut standalone, beats) = {
             let c = self.core.lock();
+            request.check(&c)?;
             let pat =
                 c.project.patterns.iter().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg(format!("no pattern {pattern}")))?;
             if notes.is_empty() {
@@ -182,6 +190,10 @@ impl Engine {
         piano.root = 60;
         standalone.channels.push(piano);
         let pat = standalone.patterns.iter_mut().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg("no pattern".into()))?;
+        // the progression the apply will replace does not sound in the audition
+        if let Some(xc) = exclude {
+            pat.notes.retain(|n| n.ch != xc);
+        }
         pat.notes.extend(notes.iter().map(|n| {
             let mut note = crate::model::Note::new(id, n.step as f32, n.len as f32, Some(n.key));
             note.v = if n.v > 0.0 { n.v as f32 } else { 0.8 };
@@ -196,15 +208,16 @@ impl Engine {
             beats,
             RenderTail::Seconds(0.2),
             RATE,
-            &AtomicBool::new(false),
+            &request.cancel,
             &mut |_| {},
             None,
             true,
         )?;
+        request.check(&self.core.lock())?;
         let audio = Arc::new(Audio::from_stereo(pcm, RATE, 2));
         let end = audio.frames as f64;
         let mut c = self.core.lock();
-        c.preview_generation += 1;
+        request.check(&c)?;
         send(
             &mut c,
             Cmd::LoopPreview(

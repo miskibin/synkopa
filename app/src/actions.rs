@@ -93,6 +93,8 @@ pub const LIVE_ONLY: &[&str] = &[
     "comp_audition",
     "note_audition",
     "chords_audition",
+    "harmonize_plan",
+    "harmonize_preview",
     "preview_stop",
     "undo",
     "redo",
