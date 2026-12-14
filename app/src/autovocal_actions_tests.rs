@@ -312,7 +312,7 @@ fn the_chain_step_carries_the_callers_label_and_the_stages_are_reported() {
 
     // one undo takes the chain off: the step below is the bake, with the engine's own name
     h.engine().undo();
-    assert_eq!(h.engine().state().undo_label.as_deref(), Some("Apply Vocal Rider"), "{:?}", h.engine().state().undo_label);
+    assert_eq!(h.engine().state().undo_label.as_deref(), Some("Apply Vocal Leveler"), "{:?}", h.engine().state().undo_label);
 
     // a second run is past the bake: no bake stage, no second render
     let seen2: Mutex<Vec<String>> = Mutex::new(Vec::new());

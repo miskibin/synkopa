@@ -1009,7 +1009,7 @@ cancelled bounce comes back as the error `"cancelled"`), `bake_rider`, `make_uni
 `flatten_comp`, and the reads that need a guard (`pitch_analyze`, `pitch_target`,
 `auto_vocal_plan`, `plugin_params` and its family ensure the model or live plugins through the
 host). Callers name the undo step: a Tauri command takes `label`, the session passes its
-`label`, and the engine's own steps keep their names ("Apply Vocal Rider"). Adapters keep their
+`label`, and the engine's own steps keep their names ("Apply Vocal Leveler"). Adapters keep their
 own reply shapes (the CLI's are documented here); where the app's reply grew the fields the CLI
 already carried, that is additive. `ui/src/state/actions.ts` keeps only what the UI owns — the
 call, the resync, the menus, the readout. Pure pass-throughs (undo, redo, auditions, pattern

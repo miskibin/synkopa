@@ -440,7 +440,7 @@ fn chain_ops(e: &Engine, insert: u64, plan: &wave_engine::autovocal::AutoVocalPl
 }
 
 /// "Auto Vocal" as one action — the whole journey the app's button and `synkopa auto-vocal`
-/// share: measure the clip (the beat clip joins the key analysis), bake the Vocal Rider into
+/// share: measure the clip (the beat clip joins the key analysis), bake the Vocal Leveler into
 /// the audio unless it is already there or `no_bake`, and put the calibrated chain on the
 /// clip's insert (same-kind effects are replaced, an EQ in front stays). The bake and the
 /// chain are two undo steps; `label` names the chain's step (the bake keeps the engine's
@@ -668,7 +668,7 @@ pub fn plugin_set_param(app: &dyn Host, fx: u64, id: u32, value: f64) -> Result<
     Ok(())
 }
 
-/// Renders the Vocal Rider into an audio clip's audio as a new source and swaps the clip onto
+/// Renders the Vocal Leveler into an audio clip's audio as a new source and swaps the clip onto
 /// it (one undo step; the original source stays). The button's journey step and `synkopa
 /// bake-rider` share it.
 pub fn bake_rider(app: &dyn Host, clip: u64, params: &std::collections::BTreeMap<String, f64>, if_revision: Option<u64>) -> R<Value> {

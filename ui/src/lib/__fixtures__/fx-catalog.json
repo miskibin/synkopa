@@ -3327,11 +3327,11 @@
       {
         "name": "Wokal — śpiew",
         "params": {
-          "amount": 50.0,
+          "amount": 75.0,
           "auto": 1.0,
           "down": 6.0,
           "look": 2.0,
-          "phrase": 20.0,
+          "phrase": 45.0,
           "speed": 0.0,
           "up": 5.0
         }
@@ -3339,11 +3339,11 @@
       {
         "name": "Rap",
         "params": {
-          "amount": 50.0,
+          "amount": 75.0,
           "auto": 1.0,
           "down": 6.0,
           "look": 2.0,
-          "phrase": 20.0,
+          "phrase": 45.0,
           "speed": 1.0,
           "up": 5.0
         }
@@ -6711,10 +6711,10 @@
       ]
     },
     "rider": {
-      "name": "Vocal Rider",
+      "name": "Vocal Leveler",
       "params": [
         {
-          "def": 50.0,
+          "def": 75.0,
           "id": "amount",
           "label": "Amount",
           "log": false,
@@ -6723,7 +6723,7 @@
           "unit": "%"
         },
         {
-          "def": 20.0,
+          "def": 45.0,
           "id": "phrase",
           "label": "Phrase",
           "log": false,
@@ -7522,7 +7522,7 @@
       ]
     },
     "voice": {
-      "name": "Voice",
+      "name": "Pitch & Formant",
       "params": [
         {
           "def": 0.0,

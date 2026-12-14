@@ -188,8 +188,8 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
     // order = rider::idx. Target/floor are what "Auto wokal" measures on the take; with
     // Auto target on, the rider estimates them while playing
     const RIDER: &[ParamDef] = &[
-        p("amount", "Amount", 0.0, 100.0, 50.0, "%", false),
-        p("phrase", "Phrase", 0.0, 100.0, 20.0, "%", false),
+        p("amount", "Amount", 0.0, 100.0, 75.0, "%", false),
+        p("phrase", "Phrase", 0.0, 100.0, 45.0, "%", false),
         p("up", "Max boost", 0.0, 12.0, 5.0, "dB", false),
         p("down", "Max cut", 0.0, 12.0, 6.0, "dB", false),
         choice("speed", "Speed", 0.0, &["Sung", "Rap"]),
@@ -540,8 +540,8 @@ pub fn type_name(kind: FxKind) -> &'static str {
         FxKind::Deess => "De-esser",
         FxKind::Tune => "Pitch Correct",
         FxKind::Denoise => "Denoiser",
-        FxKind::Voice => "Voice",
-        FxKind::Rider => "Vocal Rider",
+        FxKind::Voice => "Pitch & Formant",
+        FxKind::Rider => "Vocal Leveler",
         FxKind::Half => "Half-Speed",
         FxKind::Warp => "Warp",
         FxKind::Pump => "Pump",
@@ -946,9 +946,9 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
         FxKind::Rider => vec![
             pr(
                 "Wokal — śpiew",
-                &[("amount", 50.0), ("phrase", 20.0), ("up", 5.0), ("down", 6.0), ("speed", 0.0), ("auto", 1.0), ("look", 2.0)],
+                &[("amount", 75.0), ("phrase", 45.0), ("up", 5.0), ("down", 6.0), ("speed", 0.0), ("auto", 1.0), ("look", 2.0)],
             ),
-            pr("Rap", &[("amount", 50.0), ("phrase", 20.0), ("up", 5.0), ("down", 6.0), ("speed", 1.0), ("auto", 1.0), ("look", 2.0)]),
+            pr("Rap", &[("amount", 75.0), ("phrase", 45.0), ("up", 5.0), ("down", 6.0), ("speed", 1.0), ("auto", 1.0), ("look", 2.0)]),
             pr(
                 "Delikatnie",
                 &[("amount", 30.0), ("phrase", 10.0), ("up", 3.0), ("down", 4.0), ("speed", 0.0), ("auto", 1.0), ("look", 2.0)],

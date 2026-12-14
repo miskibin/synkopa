@@ -10,6 +10,8 @@ const DOCS: [string, SearchDoc][] = [
   builtin('pump', 'Pump', 'sidechain ducking'),
   builtin('half', 'Half-time'),
   builtin('tune', 'Pitch Correct', 'autotune pitch'),
+  builtin('voice', 'Pitch & Formant'),
+  builtin('rider', 'Vocal Leveler'),
   builtin('phaser', 'Phaser'),
   builtin('patina', 'Patina', 'lofi vinyl'),
   builtin('multiband', 'Multiband'),
@@ -84,4 +86,9 @@ describe('aliases', () => {
   it('cover every built-in effect', () => {
     for (const [k, list] of Object.entries(FX_ALIASES)) expect(list.length, k).toBeGreaterThan(0);
   });
+});
+
+it('finds renamed effects under their original names', () => {
+  expect(search('voice')[0]).toBe('voice');
+  expect(search('vocal rider')[0]).toBe('rider');
 });

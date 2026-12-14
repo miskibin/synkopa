@@ -1443,7 +1443,7 @@ mod swap_tests {
         let mut tl = timeline(&p, &b);
         mark_swaps(&mut tl, &p, &mut sent);
         assert!(tl.clips[0].swap.as_ref().is_some_and(|s| Arc::ptr_eq(&s.audio, &a)));
-        // the same clip id now plays another source (Apply Vocal Rider): no crossfade from
+        // the same clip id now plays another source (Apply Vocal Leveler): no crossfade from
         // the old material read at the new mapping
         p.clips[0].source = 2;
         let mut tl = timeline(&p, &other);

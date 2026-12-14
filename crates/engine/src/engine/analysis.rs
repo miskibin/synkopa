@@ -631,7 +631,7 @@ impl Engine {
     }
 
     /// Renders what an audio clip plays (its region, clip gain, normalise/reverse and pitch
-    /// edits; not its fades, which stay on the clip) through the Vocal Rider offline, as
+    /// edits; not its fades, which stay on the clip) through the Vocal Leveler offline, as
     /// `autovocal::render` does — the rider's latency removed, sample-aligned, any
     /// look-ahead — into a new source, and points the clip at it (gain 0 dB, no
     /// norm/rev/pitch edits, the region's sub-sample start kept as the offset). The original
@@ -758,7 +758,7 @@ impl Engine {
             let fade_out = if bake_out { 0.0 } else { clip.fade_out };
             *x = Clip { source: id, offset, gain: 0.0, norm: false, rev: false, tune: None, stretch, resample, fade_in, fade_out, ..clip };
         }
-        push_undo(&mut c, before, Some("Apply Vocal Rider".into()));
+        push_undo(&mut c, before, Some("Apply Vocal Leveler".into()));
         c.revision += 1;
         self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
         self.changed(c);
