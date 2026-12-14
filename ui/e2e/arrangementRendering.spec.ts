@@ -76,3 +76,37 @@ test('reordering drum channels updates the rows of an otherwise unchanged Browse
   await apply();
   await expect(preview).toHaveAttribute('src', original!);
 });
+
+test('selection refreshes fade grips and a move between lanes leaves no stale overlay', async ({ app }) => {
+  const dto = await engine(app);
+  const a = { ...dto.project.clips[0], kind: 'audio' as const, ref: dto.project.sources[0].id, track: 0, start: 1, len: 8 };
+  dto.project.clips = [a, { ...a, id: dto.project.nextId++, track: 2, start: 3, fadeIn: 0.1 }];
+  dto.project.loop = { a: 2, b: 5 };
+  const result = await app.evaluate(async (state: StateDto) => {
+    const store = '/src/state/store.ts', ui = '/src/state/ui.ts';
+    const { applyLocal, replaceState } = await import(/* @vite-ignore */ store);
+    const { setU } = await import(/* @vite-ignore */ ui);
+    const pixels = async () => {
+      await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      const cv = document.querySelector<HTMLCanvasElement>('.gridArea .gridOverlay')!;
+      return cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data;
+    };
+    await document.fonts.ready;
+    setU('tool', 'draw');
+    setU('sel', []);
+    replaceState(structuredClone(state));
+    const before = await pixels();
+    const clip = state.project.clips[0];
+    setU('sel', [clip.id]);
+    const selected = await pixels();
+    applyLocal([{ op: 'putClips', clips: [{ ...clip, track: 2 }] }]);
+    const moved = await pixels();
+    applyLocal([{ op: 'setBpm', bpm: state.project.bpm + 1 }]);
+    await pixels();
+    applyLocal([{ op: 'setBpm', bpm: state.project.bpm }]);
+    const full = await pixels();
+    return [selected.some((v, j) => v !== before[j]), moved.some((v, j) => v !== selected[j]),
+      full.every((v, j) => Math.abs(v - moved[j]) <= 1)];
+  }, dto);
+  expect(result).toEqual([true, true, true]);
+});

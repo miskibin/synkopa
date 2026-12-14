@@ -7,7 +7,7 @@ import { t as tl } from '../lib/i18n';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { InstIcon, laneAutoIcons, trackIcon } from '../ui/instIcons';
-import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, type Comp, type CurveShape, type Id, type Marker, type Op, type Take, type Track } from '../api/types';
+import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, type Comp, type CurveShape, type Id, type Marker, type Op, type Project, type Take, type Track } from '../api/types';
 import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeAt, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
@@ -334,6 +334,17 @@ export function Playlist() {
     const r = clipBox(c, P);
     if (r) damage.push(r); else dirtyGrid = true;
   };
+  // A move can change stacking badges anywhere on the same lane. Repaint the full
+  // width of affected lanes, even when the moved clip itself is outside the tile.
+  const overlaps = new OverlapCache();
+  const fadeTracks = new Set<number>();
+  const damageMove = (prev: Clip | undefined, next: Clip | undefined, p: Project) => {
+    overlaps.change(prev, next);
+    if (prev) fadeTracks.add(prev.track);
+    if (next) fadeTracks.add(next.track);
+    damageClip(prev, p);
+    damageClip(next, p);
+  };
   // selection: only the clips whose state changed are repainted
   let drawnSel = new Set<Id>();
   effect(() => {
@@ -345,7 +356,10 @@ export function Playlist() {
     if (!changed.length) return;
     if (changed.length > 64) { dirtyGrid = true; return; }
     const P = rawOf(S.project), ids = new Set(changed);
-    for (const c of P.clips) if (ids.has(c.id)) damageClip(c, P);
+    for (const c of P.clips) if (ids.has(c.id)) {
+      damageClip(c, P);
+      if (c.kind === 'audio' || c.kind === 'comp') fadeTracks.add(c.track);
+    }
   });
   /**
    * Patterns edited since the last frame → their length before the edit. A note edit repaints only
@@ -355,15 +369,10 @@ export function Playlist() {
   const editedPats = new Map<Id, number>();
   // clip edits: the old and the new box of each clip; pattern edits: the clips of that pattern;
   // edits of fields the grid does not draw (a fader, a channel's knobs): nothing; anything else redraws the view
-  const overlaps = new OverlapCache();
   onCleanup(onArrangementChange((ops, before, changedClips) => {
     if (changedClips) {
-      dirtyFade = dirtyOv = true;
-      for (const clip of changedClips) {
-        overlaps.change(clip.before, clip.after);
-        damageClip(clip.before, before);
-        damageClip(clip.after, before);
-      }
+      dirtyOv = true;
+      for (const clip of changedClips) damageMove(clip.before, clip.after, before);
       return;
     }
     if (!ops) { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; editedPats.clear(); return; }
@@ -371,13 +380,11 @@ export function Playlist() {
     let byId: Map<Id, Clip> | undefined;
     const change = (id: Id, next?: Clip) => {
       const prev = byId ? byId.get(id) : before.clips.find(c => c.id === id);
-      overlaps.change(prev, next);
-      damageClip(prev, before);
-      damageClip(next, before);
+      damageMove(prev, next, before);
     };
     for (const op of ops) {
       if (op.op === 'putClips' || op.op === 'removeClips') {
-        dirtyFade = dirtyOv = true;
+        dirtyOv = true;
         if ((op.op === 'putClips' ? op.clips : op.ids).length > 1 || ops.length > 1)
           byId ??= new Map(before.clips.map(c => [c.id, c]));
         if (op.op === 'putClips') for (const c of op.clips) change(c.id, c);
@@ -550,21 +557,36 @@ export function Playlist() {
     // clips a pattern-length change resized (#245): the overlay fades their outline out
     const fl = followFlash(), flashK = fl ? 1 - (now - fl.at) / FOLLOW_FLASH_MS : 0;
     if (flashK > 0 || flashOn) { dirtyFade = true; flashOn = flashK > 0; }
-    // fades and the loop range: an overlay, so dragging them repaints no clip
-    if (dirtyFade) {
+    if (dirtyFade || fadeTracks.size) {
+      const P = rawOf(S.project), v = frameView();
+      let y = 0, end = t.h;
+      if (!dirtyFade) {
+        y = t.h; end = 0;
+        for (const i of fadeTracks) {
+          const top = v.tops[i], track = P.tracks[i];
+          if (!track || top == null) { y = 0; end = t.h; break; }
+          y = Math.min(y, Math.max(0, top - t.y));
+          end = Math.max(end, Math.min(t.h, top + track.h - t.y));
+        }
+      }
       dirtyFade = false;
-      fitCanvas(fadeCv, t.w, t.h);
-      const g = fadeCv.getContext('2d')!;
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, fadeCv.width, fadeCv.height);
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const P = rawOf(S.project);
-      if (P.loop) { g.fillStyle = rgba(T.green, 0.05); g.fillRect(P.loop.a * U.bw - t.x, 0, (P.loop.b - P.loop.a) * U.bw, Math.min(t.h, gridH() - t.y)); }
-      const fv = at(frameView(), t, { x: 0, y: 0, w: t.w, h: t.h });
-      drawFades(g, fv, P);
-      // Stacking is in project coordinates and survives scrolling and zooming.
-      drawOverlaps(g, fv, P, overlaps.read(P.clips));
-      if (fl && flashK > 0) drawFollowFlash(g, fv, P, fl.ids, fl.stopped, Math.min(1, flashK * 1.5));
+      fadeTracks.clear();
+      if (end > y) {
+        fitCanvas(fadeCv, t.w, t.h);
+        const g = fadeCv.getContext('2d')!;
+        const a = Math.floor(y * dpr), b = Math.ceil(end * dpr);
+        g.save();
+        g.setTransform(1, 0, 0, 1, 0, a);
+        g.beginPath(); g.rect(0, 0, fadeCv.width, b - a); g.clip();
+        g.clearRect(0, 0, fadeCv.width, b - a);
+        g.scale(dpr, dpr);
+        const fv = at(v, t, { x: 0, y: a / dpr, w: t.w, h: (b - a) / dpr });
+        if (P.loop) { g.fillStyle = rgba(T.green, 0.05); g.fillRect(P.loop.a * U.bw - t.x, 0, (P.loop.b - P.loop.a) * U.bw, Math.min(fv.H, gridH() - fv.offY)); }
+        drawFades(g, fv, P);
+        drawOverlaps(g, fv, P, overlaps.read(P.clips));
+        if (fl && flashK > 0) drawFollowFlash(g, fv, P, fl.ids, fl.stopped, Math.min(1, flashK * 1.5));
+        g.restore();
+      }
     }
     // the ruler is cheap: redrawn whole whenever its tile moves
     if (dirtyRuler || !rulerTile || rulerTile.x !== t.x || rulerTile.w !== t.w) paintRuler(t, dpr);
