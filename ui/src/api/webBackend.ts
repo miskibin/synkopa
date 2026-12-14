@@ -79,6 +79,14 @@ class Player {
   flush() { this.node?.port.postMessage('flush'); }
 }
 
+// App.tsx sets the title to the project basename, an optional dirty marker and the app name.
+export function downloadStem(title: string): string {
+  return title.replace(/(?: •)? — Synkopa$/, '')
+    .replace(/\.(?:synkopa|zip)$/i, '')
+    .replace(/[^\p{L}\p{M}\p{N}_ —.-]+/gu, '')
+    .trim().replace(/[. ]+$/, '') || 'Song';
+}
+
 function download(bytes: Uint8Array<ArrayBuffer>, name: string, type: string) {
   const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = document.createElement('a');
@@ -123,6 +131,28 @@ export function engineUrlFrom(env: string | undefined): string | null {
   if (!env) return null;
   if (env.startsWith('ws')) return env;
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${env}`;
+}
+
+// Match MAX_JOBS and the inline commands in app/src/web.rs. Startup and waveform
+// requests can arrive in a burst. Never hold playback or cancellation behind them.
+const inline = new Set(['telemetry_subscribe', 'typing_note', 'note_audition', 'transport_play',
+  'transport_stop', 'preview_stop', 'export_cancel', 'get_state']);
+
+export function webJobs() {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(command: string, send: () => Promise<T>): Promise<T> => {
+    if (inline.has(command)) return send();
+    if (active < 4) active++;
+    else await new Promise<void>(resolve => waiting.push(resolve));
+    try {
+      return await send();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
 }
 
 export async function webBackend(url: string): Promise<Backend> {
@@ -182,7 +212,8 @@ export async function webBackend(url: string): Promise<Backend> {
     closed.catch(rej);
   });
 
-  const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+  const run = webJobs();
+  const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> => run<T>(command, () => {
     if (ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('the connection to the Synkopa engine was lost: reload the page'));
     trackCommand(command, args);
     const id = next++;
@@ -190,7 +221,7 @@ export async function webBackend(url: string): Promise<Backend> {
       pending.set(id, { ok: ok as (v: unknown) => void, err });
       ws.send(JSON.stringify({ id, cmd: command, args: args ?? {} }));
     });
-  };
+  });
   const listen = async <T>(event: string, receive: (payload: T) => void) => {
     let s = listeners.get(event);
     if (!s) listeners.set(event, s = new Set());
@@ -243,7 +274,7 @@ export async function webBackend(url: string): Promise<Backend> {
       // [kind][file]: 0 = a .synkopa, 1 = a project ZIP carrying the audio you imported
       const buf = await invoke<ArrayBuffer>('web_project_save');
       const zip = new Uint8Array(buf, 0, 1)[0] === 1;
-      const stem = (document.title.split(/ [—-] /)[0] || 'Song').replace(/[^\w .-]+/g, '').trim() || 'Song';
+      const stem = downloadStem(document.title);
       const name = `${stem}.${zip ? 'zip' : 'synkopa'}`;
       download(new Uint8Array(buf.slice(1)), name, zip ? 'application/zip' : 'application/json');
       return { path: name } as SaveResult;
@@ -257,7 +288,7 @@ export async function webBackend(url: string): Promise<Backend> {
       const len = new DataView(buf).getUint32(0, true);
       const report = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as Record<string, unknown>;
       const ext = (opts as { format?: string }).format ?? 'wav';
-      const name = `Song.${ext}`;
+      const name = `${downloadStem(document.title)}.${ext}`;
       download(new Uint8Array(buf.slice(4 + len)), name, ext === 'mp3' ? 'audio/mpeg' : ext === 'flac' ? 'audio/flac' : 'audio/wav');
       return { ...report, out: name } as ExportResult;
     },
