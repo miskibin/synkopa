@@ -21,3 +21,40 @@ describe('engineUrlFrom', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('web download names', () => {
+  it.each([
+    ['Żółć - take 2.synkopa • — Synkopa', 'Żółć - take 2'],
+    ['Lato — noc.ZIP — Synkopa', 'Lato — noc'],
+    ['Song.synkopa — Synkopa', 'Song'],
+    ['ビート.v2 — Synkopa', 'ビート.v2'],
+    ['...?.zip — Synkopa', 'Song'],
+  ])('uses the project name from %s only once', async (title, stem) => {
+    const { downloadStem } = await import('./webBackend');
+    expect(downloadStem(title)).toBe(stem);
+  });
+});
+
+it('queues burst requests in order, releases failed jobs and lets transport through', async () => {
+  const { webJobs } = await import('./webBackend');
+  const run = webJobs();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started: number[] = [];
+  const jobs = Array.from({ length: 6 }, (_, i) => run('source_peaks', async () => {
+    started.push(i);
+    if (i === 0) throw new Error('missing source');
+    if (i < 4) await gate;
+    return i;
+  }));
+  expect(started).toEqual([0, 1, 2, 3]);
+  const play = vi.fn(async () => true);
+  void run('transport_play', play);
+  void run('transport_stop', play);
+  expect(play).toHaveBeenCalledTimes(2);
+  await expect(jobs[0]).rejects.toThrow('missing source');
+  await expect(Promise.all(jobs.slice(4))).resolves.toEqual([4, 5]);
+  expect(started).toEqual([0, 1, 2, 3, 4, 5]);
+  release();
+  await Promise.all(jobs.slice(1));
+});
