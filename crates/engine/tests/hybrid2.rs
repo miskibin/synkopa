@@ -341,6 +341,7 @@ fn the_users_own_recording_plays_and_goes_when_its_source_goes() {
     // relinked to other audio: the layer is rebuilt from it, not left on the old recording
     let other = tone("other.wav", 440.0);
     e.relink_sources(&[wave_engine::Relink { source_id: src, path: other.to_string_lossy().into() }]).unwrap();
+    assert!(!e.has_keys_bank(&format!("smp:{src}")), "the app must see a missing bank to schedule the reload");
     e.load_layer_banks().unwrap();
     let x: Vec<f32> = e.render(0.0, 8.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect();
     assert!((freq(&x[100 * MS..900 * MS]) - 440.0).abs() < 10.0, "the relinked recording plays");
