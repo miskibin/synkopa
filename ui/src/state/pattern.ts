@@ -36,7 +36,8 @@ import { leaveMixView } from './mixView';
 import { planRoute, rangeSelect, routeNewChannels, toggleSelect } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
-export const RACK_LEFT = 248, RACK_HEAD = 34, RACK_ROW = 32;
+export const rackLeft = () => prefs().rackLabelWidth;
+export const RACK_HEAD = 34, RACK_ROW = 32;
 /** Frame around the step grid (px): left of the first step and right of the last; above and below the rows. */
 export const RACK_PAD_X = 10, RACK_PAD_Y = 8;
 /** The column of select lights right of the step grid (FL), px. */
@@ -184,7 +185,7 @@ const focusSoon = (k: WinKey) => requestAnimationFrame(() => { if (detached(pane
  * The Channel Rack's width for a pattern of `steps` steps at window position `x`: the pattern and
  * its greyed extra bar at the comfortable step width, up to ~4 bars and the screen's right edge.
  */
-export const rackWidthFor = (steps: number, x: number) => rackFitWidth(steps, { left: RACK_LEFT, cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, room: window.innerWidth - x - 10 });
+export const rackWidthFor = (steps: number, x: number) => rackFitWidth(steps, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, room: window.innerWidth - x - 10 });
 /** The rack's place and width for `steps` steps: as wide as the pattern needs, sliding left before it would scroll (the screen is the only limit). */
 export const rackPlaceFor = (steps: number, x: number) => fitOnScreen(x, rackWidthFor(steps, 10), window.innerWidth);
 /** F6: open the Channel Rack (or bring it to the front). */

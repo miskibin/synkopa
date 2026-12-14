@@ -719,6 +719,8 @@ select option { background: var(--bg4); color: var(--fg); }
 /* room around the rows and the steps: the rack read as squeezed into its frame */
 .rackbody { --rack-padding: 8px; position: relative; overflow: hidden; padding: var(--rack-padding) 0; }
 .rackbody > .rackleft { margin: calc(-1 * var(--rack-padding)) 0; padding: var(--rack-padding) 0; }
+.rackdivider { position: absolute; z-index: 3; inset-block: 0; width: 10px; cursor: col-resize; touch-action: none; }
+.rackdivider:is(:hover, :focus-visible, .drag)::after { content: ''; position: absolute; inset: 0 4px; background: var(--blue-hi); opacity: .65; }
 .rackbody > .rackgrid { margin: 0 0 0 10px; }
 .rackbody > .racksel { margin: calc(-1 * var(--rack-padding)) 0; padding: var(--rack-padding) 0; }
 .rack .lanerow > .lanecv { margin: 0 10px; }

@@ -8,6 +8,8 @@ import { U } from './ui';
 import { setFullscreen } from './fullscreen';
 import { setAssistant } from './mixAssist';
 
+export const RACK_LABELS = { min: 200, initial: 248, max: 336 } as const;
+
 export interface Prefs {
   variationModel: string;
   variationDevice: string;
@@ -34,6 +36,7 @@ export interface Prefs {
   /** open the app in full screen (F11 toggles it any time) */
   startFullscreen: boolean;
   /** room between the Channel Rack's step buttons (state/pattern.ts RACK_SPACINGS) */
+  rackLabelWidth: number;
   rackSpacing: 'normal' | 'roomy' | 'wide';
   /** FL's Channel Rack "Auto resize: Minimum height": the rack is as tall as its channels need
    *  (floating, or alone in a bottom dock strip), up to the room there is */
@@ -89,10 +92,14 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false };
+const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false };
 
 function load(): Prefs {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return { ...DEFAULTS, ...v, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    const rackLabelWidth = Number.isInteger(v.rackLabelWidth) && v.rackLabelWidth >= RACK_LABELS.min && v.rackLabelWidth <= RACK_LABELS.max
+    ? v.rackLabelWidth : RACK_LABELS.initial;
+    return { ...DEFAULTS, ...v, rackLabelWidth, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);

@@ -19,7 +19,7 @@ import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu
 import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
-  addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, RACK_LEFT, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
+  addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
   rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
@@ -39,7 +39,7 @@ import { MiniKnob, NumField, parseNum } from '../ui/Knob';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { paneDock } from '../state/docking';
 import { findPane, PANE_MIN } from '../lib/dock';
-import { prefs } from '../state/prefs';
+import { prefs, RACK_LABELS, setPref } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
 import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
 import { rackHints } from '../state/guide';
@@ -82,6 +82,32 @@ function Rack(props: { z: number; docked?: boolean }) {
   const chans = () => rackChannels();
   const selCh = () => selChan();
   const size = useSize(() => gridWrap);
+  // Preserve a few steps in narrow shared docks without overwriting the preferred width.
+  const bodySize = useSize(() => gridWrap.parentElement ?? undefined);
+  const labelMax = () => clamp((bodySize().w || RACK_MIN_W) - RACK_FRAME_X - 80, RACK_LABELS.min, RACK_LABELS.max);
+  const labelWidth = () => Math.min(rackLeft(), labelMax());
+  const resizeLabels = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const handle = e.currentTarget as HTMLElement;
+    const start = labelWidth(), max = labelMax();
+    const widthAt = (ev: PointerEvent) => clamp(start + Math.round(ev.clientX - e.clientX), RACK_LABELS.min, max);
+    // Only move the guide during the gesture. Resize the canvases and persist once on release.
+    handle.classList.add('drag');
+    track(ev => {
+      handle.style.transform = 'translateX(' + (widthAt(ev) - start) + 'px)';
+    }, ev => {
+      handle.style.transform = '';
+      handle.classList.remove('drag');
+      if (ev.type === 'pointerup' && handle.isConnected && widthAt(ev) !== start) setPref('rackLabelWidth', widthAt(ev));
+    }, 'col-resize');
+  };
+  const labelKey = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = clamp(labelWidth() + (e.key === 'ArrowLeft' ? -8 : 8), RACK_LABELS.min, labelMax());
+    if (next !== labelWidth()) setPref('rackLabelWidth', next);
+  };
   const graphSize = useSize(() => graphWrap);
   const [scroll, setScroll] = createSignal({ x: 0, y: 0 });
   const [moveSlot, setMoveSlot] = createSignal<number | null>(null);
@@ -625,7 +651,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   };
   return (
     <PanelFrame name={t('a.mn.rack')} {...patGeom('rackWin')} z={props.z} class="rackwin" minW={RACK_MIN_W} minH={200} compactH={230}
-      snapW={w => rackSnapWidth(w, { left: RACK_LEFT, cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, max: window.innerWidth - (U.rackWin?.x ?? 0) - 10 })} fixedH={() => prefs().rackAutoH} docked={props.docked} dockId="rack" front={rackFront} onKey={onKey} onHeadWheel={headWheel}
+      snapW={w => rackSnapWidth(w, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, max: window.innerWidth - (U.rackWin?.x ?? 0) - 10 })} fixedH={() => prefs().rackAutoH} docked={props.docked} dockId="rack" front={rackFront} onKey={onKey} onHeadWheel={headWheel}
       controls={<WinControls dock={paneDock('rack')} close={{ tip: t(props.docked ? 'b.dk.closeRack' : 'b.pe.close'), act: closeRack }} />}
       head={<>
         <span class="tile" style={{ width: '20px', height: '20px', background: pt().color + '2e', color: pt().color }}><PanelIcon name="rack" size={16} /></span>
@@ -652,7 +678,7 @@ function Rack(props: { z: number; docked?: boolean }) {
       </>}>
       <div class="rack">
         <div class="rackbody" onWheel={wheel}>
-          <div class="rackleft" style={{ width: RACK_LEFT + 'px' }}>
+          <div class="rackleft" style={{ width: labelWidth() + 'px' }}>
             <div ref={labels} style={{ transform: `translateY(${-scroll().y}px)` }}>
               {/* keyed by id: every engine state brings new channel objects, and a row rebuilt under a
                   knob drag drops the knob's pointer lock mid-drag (the knob jumped) */}
@@ -665,6 +691,10 @@ function Rack(props: { z: number; docked?: boolean }) {
               </div>
             </div>
           </div>
+          <div class="rackdivider" role="separator" aria-orientation="vertical" tabindex={0}
+            aria-label={t('b.rk.resizeLabels')} title={t('b.rk.resizeLabels')} style={{ left: labelWidth() + 'px' }}
+            aria-valuemin={RACK_LABELS.min} aria-valuemax={labelMax()} aria-valuenow={labelWidth()}
+            onPointerDown={resizeLabels} onKeyDown={labelKey} onDblClick={() => setPref('rackLabelWidth', RACK_LABELS.initial)} />
           <div ref={gridWrap} class="rackgrid">
             <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none', cursor: 'pointer' }}
               onPointerDown={gridDown} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
@@ -685,7 +715,7 @@ function Rack(props: { z: number; docked?: boolean }) {
         </div>
         {/* always mounted (hidden when off) so its size is observed from the start */}
         <div class="lanerow" style={{ height: GRAPH_H + 'px', display: graph() ? 'flex' : 'none' }}>
-            <div class="lanelab" style={{ width: RACK_LEFT + 'px' }}>
+            <div class="lanelab" style={{ width: labelWidth() + 'px' }}>
               <LaneSwitch row label={t('b.rk.graphTitle')} value={graph() ?? 'vel'} onPick={id => setU('rackGraph', id)} items={[
                 { id: 'vel', cls: 'vel', label: t('b.pr.laneVel'), icon: LANE_ICONS.vel, tip: t('b.rk.velTip') },
                 { id: 'key', cls: 'key', label: t('b.rk.key'), icon: LANE_ICONS.key, tip: t('b.rk.keyTip') },

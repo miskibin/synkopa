@@ -1029,6 +1029,7 @@ export const de: Record<keyof typeof en, string> = {
   "b.dk.restore": "Fenstergröße wiederherstellen (oder Doppelklick auf die Titelleiste)",
   "b.dk.closeRack": "Ausblenden (F6)",
   "b.dk.closeRoll": "Ausblenden (F7)",
+  "b.rk.resizeLabels": "Breite der Kanalnamen durch Ziehen oder mit Pfeiltasten ändern · Doppelklick zum Zurücksetzen",
   "b.dk.resizeRack": "Ziehen, um die Größe des Channel Rack zu ändern · Doppelklick: an das Pattern anpassen",
   "b.dk.noPattern": "Kein Pattern zum Anzeigen",
   "b.dk.newPattern": "Neues Pattern",

@@ -1032,6 +1032,7 @@ export const ru: Record<keyof typeof en, string> = {
   "b.dk.restore": "Восстановить размер окна (или двойной щелчок по заголовку)",
   "b.dk.closeRack": "Скрыть (F6)",
   "b.dk.closeRoll": "Скрыть (F7)",
+  "b.rk.resizeLabels": "Измените ширину названий каналов мышью или стрелками · двойной щелчок для сброса",
   "b.dk.resizeRack": "Перетащите для изменения размера Channel Rack · двойной щелчок: вписать паттерн",
   "b.dk.noPattern": "Нет паттерна для отображения",
   "b.dk.newPattern": "Новый паттерн",
