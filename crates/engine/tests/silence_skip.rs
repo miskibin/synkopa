@@ -89,23 +89,7 @@ fn skipping_wakes_up_on_new_signal() {
     e.set_silence_skip(false);
     let off = e.render(0.0, to, 2.0, SR).unwrap();
     let d = max_diff(&on, &off);
-    if d >= 1e-6 {
-        let peak = on.iter().zip(&off).position(|(a, b)| (a - b).abs() == d).unwrap() / 2;
-        // Only on failure, narrow the divergence to a section of the chain on this platform.
-        for last in [FxKind::Rider, FxKind::Sat, FxKind::Delay, FxKind::Reverb, FxKind::Deess, FxKind::Fet] {
-            let mut probe = e.project();
-            for ins in probe.inserts.iter_mut().skip(1).take(4) {
-                let keep = ins.fx.iter().position(|fx| fx.kind == last).map_or(0, |i| i + 1);
-                ins.fx.truncate(keep);
-            }
-            let engine = Engine::new(probe, Arc::new(NoPlugins));
-            let a = engine.render(0.0, to, 2.0, SR).unwrap();
-            engine.set_silence_skip(false);
-            let b = engine.render(0.0, to, 2.0, SR).unwrap();
-            eprintln!("through {last:?}: {}", max_diff(&a, &b));
-        }
-        panic!("skipping changed the render by {d} at sample {peak}");
-    }
+    assert!(d < 1e-6, "skipping changed the render by {d}");
     assert!(rms(&off[off.len() - 2 * SR as usize..]) > 1e-4, "the second burst must sound");
 }
 
