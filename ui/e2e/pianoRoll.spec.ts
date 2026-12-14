@@ -267,6 +267,8 @@ test('Piano roll: the note properties box — knobs act at once, typed text surv
   // Reset puts the velocity back, keeps the box open
   await reset.click();
   await expect.poll(vel).toBe(1);
+  await expect(knob.locator('.val')).toHaveText('100%');
+  await expect(reset).toBeDisabled();
   await expect(box).toBeVisible();
 
   // Accept applies the typed start and closes

@@ -33,6 +33,7 @@ import { commit, Gesture, wheelEdit } from '../state/edit';
 import { audition, chanKindLabel, channels, closeRoll, curPat, moveNotesToNewPattern, patFrom, patLoopOf, patMode, patPlayhead, putNotes, rollFront, selChan,
   selectChannel, setPatLoop, setPatStart, toggleRollMax,
 } from '../state/pattern';
+import { projectEq } from '../lib/projectEq';
 import { patternDataVersion, rawOf, S } from '../state/store';
 import { openMenu, say, setU, U } from '../state/ui';
 import { GridChip, ToolSeg, type ChipOption } from '../ui/EditorBar';
@@ -145,8 +146,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   // memos: every read was a find() through the store (thousands per redraw of a big pattern)
   const ptM = createMemo(() => curPat()!), chM = createMemo(() => selChan()!);
   const pt = () => ptM(), ch = () => chM();
-  /** The notes as plain data (canvas drawing and hit tests). */
-  const notesRaw = () => rawOf(pt()).notes;
+  // The pattern stays mounted across edits. Subscribe to its plain note array so
+  // property controls update without tracking every note through the store.
+  const notesRaw = createMemo(() => { patternDataVersion(); return rawOf(pt()).notes; });
   const size = useSize(() => wrap);
   const laneSize = useSize(() => laneWrap);
   // grid + lane together stay the same height whether the lane shows or not, so this does not flip back and forth
@@ -1094,7 +1096,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     };
     // the window takes the keyboard back (found before the popover leaves the DOM)
     const close = () => { const w = box.closest<HTMLElement>('.win'); setPropsFor(null); w?.focus({ preventScroll: true }); };
-    const changed = () => notesRaw().length !== orig.length || notesRaw().some((n, i) => n !== orig[i]);
+    const changed = () => pp.idx.some(i => !projectEq(notesRaw()[i], orig[i]));
     const reset = () => { if (changed()) { commitNotes(orig.slice(), t('b.pr.pReset')); say(t('b.pr.pResetDone')); } setErr(''); };
     const cancel = () => { reset(); close(); };
     const accept = () => {
