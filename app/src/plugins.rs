@@ -218,6 +218,9 @@ pub struct Plugins {
     /// The most recent state read from each live instance (base64): what a slot whose plugin
     /// stopped is reloaded from.
     states: Mutex<HashMap<Id, String>>,
+    /// Which instance each live slot has (a number per instance made): a state read that
+    /// finishes after its instance was replaced is not kept for the new one.
+    instances: Mutex<HashMap<Id, u64>>,
     /// Slots whose stopped plugin was already reported (cleared when the slot is made again).
     reported: Mutex<std::collections::HashSet<Id>>,
 }
@@ -402,17 +405,18 @@ impl PluginFactory for Factory {
     }
     fn release(&self, fx_id: Id) {
         self.0.handles.lock().remove(&fx_id);
+        self.0.instances.lock().remove(&fx_id);
         self.0.states.lock().remove(&fx_id);
         self.0.reported.lock().remove(&fx_id);
         self.0.live_released(fx_id);
     }
     fn state(&self, fx_id: Id) -> Option<String> {
+        let instance = self.0.instances.lock().get(&fx_id).copied();
         let h = self.0.handles.lock().get(&fx_id).cloned()?;
         match h.state() {
             Ok(b) => {
                 let st = base64::engine::general_purpose::STANDARD.encode(b);
-                self.0.states.lock().insert(fx_id, st.clone());
-                Some(st)
+                self.0.keep_state(fx_id, instance, &st).then_some(st)
             }
             Err(e) => {
                 log::warn!("plugin {fx_id}: its state could not be saved ({e}); the last saved state is kept");
@@ -503,6 +507,7 @@ impl Plugins {
             isolation: crate::plugin_isolation::Isolation::load(),
             spawn: wave_plugin_sandbox::Spawn::Auto,
             states: Mutex::new(HashMap::new()),
+            instances: Mutex::new(HashMap::new()),
             reported: Mutex::new(Default::default()),
         }
     }
@@ -543,9 +548,23 @@ impl Plugins {
         }
     }
 
+    /// Keep `st`, read from slot `id`'s instance `instance`, as its most recent state, unless
+    /// the slot has another instance by now: a slow read (a separate process) may end after a
+    /// reload or another project replaced it, and its state is not the new instance's.
+    fn keep_state(&self, id: Id, instance: Option<u64>, st: &str) -> bool {
+        let instances = self.instances.lock();
+        if instance.is_none() || instances.get(&id).copied() != instance {
+            return false;
+        }
+        self.states.lock().insert(id, st.to_owned());
+        true
+    }
+
     /// A slot was made from `p`: what it started from is its most recent known state, and a
     /// stop of the new instance is news again.
     fn made_live(&self, id: Id, p: &PluginRef) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.instances.lock().insert(id, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         match &p.state {
             Some(st) => self.states.lock().insert(id, st.clone()),
             None => self.states.lock().remove(&id),
@@ -1089,6 +1108,33 @@ mod tests {
         assert!(plugins.same_plugin(&named, &slot));
         let other = PluginRef { cid: "urn:test:other".into(), ..slot.clone() };
         assert!(!plugins.is_isolated(&other) && !plugins.same_plugin(&other, &slot));
+    }
+
+    /// A state read that ends after its slot got a new instance (a reload, a project opened
+    /// meanwhile that reuses the id) is not kept as the new instance's state.
+    #[test]
+    fn a_state_read_from_a_replaced_instance_is_not_kept() {
+        let plugins = Plugins::for_tests(wave_plugin_sandbox::Spawn::Command(Arc::new(|| std::process::Command::new("unused"))));
+        let p = |state: &str| PluginRef {
+            format: PluginRef::VST3.into(),
+            path: "/vst3/X.vst3".into(),
+            cid: "0123456789ABCDEF0123456789ABCDEF".into(),
+            name: "X".into(),
+            vendor: String::new(),
+            state: Some(state.into()),
+        };
+        plugins.made_live(7, &p("A"));
+        let old = plugins.instances.lock().get(&7).copied();
+        assert!(plugins.keep_state(7, old, "A2"), "the same instance keeps its newer state");
+        // the read of the old instance is still running when a new one takes the slot
+        plugins.made_live(7, &p("B"));
+        assert!(!plugins.keep_state(7, old, "A3"));
+        assert_eq!(plugins.states.lock().get(&7).map(String::as_str), Some("B"));
+        // and after the slot is released nothing is kept for it
+        let now = plugins.instances.lock().get(&7).copied();
+        Factory(Arc::clone(&plugins)).release(7);
+        assert!(!plugins.keep_state(7, now, "B2"));
+        assert!(plugins.states.lock().get(&7).is_none());
     }
 
     /// A CLI command neither reads nor rewrites the GUI's marker: the GUI may be running.
