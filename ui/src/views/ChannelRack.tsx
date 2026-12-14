@@ -1,3 +1,4 @@
+import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 import { motionOK, rowPreview } from '../ui/reorderMotion';
 // The Channel Rack (F6), as in FL Studio: one row per channel of the project — mute LED, pan,
@@ -46,8 +47,7 @@ import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleShown, handleX, l
 import { addChannelMenu, chanMenu, chanInsertChoice, insertMenu, insLabel, insTitle, loopAllMenu, patGeom, PatternChip, setLaneLength, toggleLoopAll, useSize } from './patternShared';
 
 const GRAPH_H = 92;
-const RACK_ICON = 'M4 5h4v4H4z M10 5h4v4h-4z M16 5h4v4h-4z M4 15h4v4H4z M10 15h4v4h-4z M16 15h4v4h-4z';
-const GRAPH_ICON = 'M4 20V10 M9 20V4 M14 20v-7 M19 20V8';
+const GRAPH_ICON = 'M3 20V9 M9 20V4 M15 20v-7 M21 20V7';
 /** FL's loop button: two arrows chasing each other. */
 const LOOP_ICON = 'M17 2l4 4-4 4 M3 11V9a3 3 0 0 1 3-3h15 M7 22l-4-4 4-4 M21 13v2a3 3 0 0 1-3 3H3';
 /** Key graph range around the channel's root (FL's note pitch graph: ± one octave). */
@@ -604,12 +604,12 @@ function Rack(props: { z: number; docked?: boolean }) {
       snapW={w => rackSnapWidth(w, { left: RACK_LEFT, cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, max: window.innerWidth - (U.rackWin?.x ?? 0) - 10 })} fixedH={() => prefs().rackAutoH} docked={props.docked} dockId="rack" front={rackFront} onKey={onKey} onHeadWheel={headWheel}
       controls={<WinControls dock={paneDock('rack')} close={{ tip: t(props.docked ? 'b.dk.closeRack' : 'b.pe.close'), act: closeRack }} />}
       head={<>
-        <span class="tile" style={{ width: '20px', height: '20px', background: pt().color + '2e', color: pt().color }}><Icon d={RACK_ICON} size={12} /></span>
+        <span class="tile" style={{ width: '20px', height: '20px', background: pt().color + '2e', color: pt().color }}><PanelIcon name="rack" size={16} /></span>
         <span class="wintitle">Channel rack</span>
         <PatternChip pat={pt()} />
         <button class={['chip groupchip', { on: rackFilter() != null }]} title={t('b.rk.groupTip')} aria-haspopup="menu"
           onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); groupFilterMenu(r.left, r.bottom + 4); }}>
-          <Icon d="M3 5h18l-7 8v6l-4 2v-8z" size={11} />
+          <Icon d="M3 4h18l-7 9v6l-4 2v-8Z" size={13} />
           <span>{rackFilter() == null ? t('b.rk.groupAll') : rackFilter() === '' ? t('b.rk.groupNone') : rackFilter()}</span>
           <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
         </button>
@@ -623,8 +623,8 @@ function Rack(props: { z: number; docked?: boolean }) {
             drag={(v, d) => clamp(Math.round(v + d * 0.5), 0, 100)} apply={applySwing} title={t('b.pe.swingTitle')} />
         </div>
         <button class={['iconbtn', { on: loopingAll() }]} title={t('b.rk.loopAllTip')} aria-pressed={loopingAll() ? 'true' : 'false'}
-          onClick={() => toggleLoopAll(pt())} onContextMenu={e => { e.preventDefault(); loopAllMenu(pt(), e.clientX, e.clientY); }}><Icon d={LOOP_ICON} size={13} /></button>
-        <button class={['iconbtn', { on: !!graph() }]} title={t('b.rk.graphTitle')} onClick={toggleGraph}><Icon d={GRAPH_ICON} size={13} /></button>
+          onClick={() => toggleLoopAll(pt())} onContextMenu={e => { e.preventDefault(); loopAllMenu(pt(), e.clientX, e.clientY); }}><Icon d={LOOP_ICON} size={15} /></button>
+        <button class={['iconbtn', { on: !!graph() }]} title={t('b.rk.graphTitle')} onClick={toggleGraph}><Icon d={GRAPH_ICON} size={15} sw={2.6} /></button>
       </>}>
       <div class="rack">
         <div class="rackbody" onWheel={wheel}>

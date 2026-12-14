@@ -1,3 +1,4 @@
+import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 import { AudibilityLight } from '../ui/AudibilityLight';
 import { motionOK } from '../ui/reorderMotion';
@@ -451,7 +452,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
         </Show>
         <Show when={label().name}>
           <span ref={nmEl} class="nm" style={{ color: audible() ? 'var(--fg-hi)' : 'var(--fg4)' }}>
-            <Show when={!tight() && !maskedBy(m().id).length && icon()}>{id => <span class="micon" style={{ color: m().color }}><InstIcon id={id()} size={11} /></span>}</Show><span ref={nmText}>{tName(label().name)}</span></span>
+            <Show when={!tight() && !maskedBy(m().id).length && icon()}>{id => <span class="micon"><InstIcon id={id()} size={11} /></span>}</Show><span ref={nmText}>{tName(label().name)}</span></span>
         </Show>
         {/* the mix assistant: this insert covers another one (only while it does; it takes the instrument icon's room) */}
         <Show when={maskedBy(m().id).length}>
@@ -1065,7 +1066,6 @@ function FxChain() {
 }
 
 
-const MIX_ICON = 'M6 4v16 M12 4v16 M18 4v16 M4 14h4 M10 8h4 M16 12h4';
 /** Height of the Mixer's title bar (px). */
 const MIXHD_H = 28;
 
@@ -1077,7 +1077,7 @@ function MixHead() {
   const n = () => selectedChannels().length;
   return (
     <>
-      <span class="tile" style={{ width: '20px', height: '20px', background: 'var(--line)', color: 'var(--fg2)' }}><Icon d={MIX_ICON} size={12} /></span>
+      <span class="tile" style={{ width: '20px', height: '20px', background: 'var(--line)', color: 'var(--fg2)' }}><PanelIcon name="mixer" size={16} /></span>
       <span class="wintitle">{tr('c.mv.mixer')}</span>
       {/* the cable lane docked and floating: the same "Cables in docked Mixer" switch as the Show menu, one click closer */}
       <Show when={!U.mixView}>

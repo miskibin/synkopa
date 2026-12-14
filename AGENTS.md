@@ -13,6 +13,8 @@
 
 ## UI
 
+- Use [Impeccable](https://impeccable.style/) for visual critique and polish when available. Check suggestions against Synkopa’s compact DAW layout, real project data and keyboard workflows. Keep feedback brief and respect reduced motion.
+
 - Reuse existing components, tokens, terminology and interaction patterns. Extend shared components instead of restyling or duplicating them locally.
 - Every visible control must earn its space and work, or be disabled with a truthful explanation. Prefer useful visuals over decoration.
 - Check discoverability, density, mouse/keyboard/focus, selection, drag, undo/redo, contrast and scaling; use realistic projects, long names and relevant empty/loading/error/disabled/partial states.

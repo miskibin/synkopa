@@ -163,7 +163,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
     }
     previous = p;
   };
-  const glyph = (it: { label: string; glyph?: MenuGlyph; checked?: boolean }) => it.checked != null ? (it.checked ? CHECK_GLYPH : null) : it.glyph ?? menuGlyph(it.label);
+  const glyph = (it: { label: string; glyph?: MenuGlyph; checked?: boolean }) => it.glyph ?? (it.checked != null ? (it.checked ? CHECK_GLYPH : null) : menuGlyph(it.label));
   return (
     <>
           <div ref={node => { el = node; props.panelRef?.(node); }} onPointerEnter={() => props.onEnter?.()} onPointerMove={trackAim} class={['menu ctxmenu', { submenu: !!props.sub }]} style={{ left: pos().x + 'px', top: pos().y + 'px' }} onPointerDown={e => e.stopPropagation()}>
@@ -211,6 +211,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
                             </span>
                           </Show>
                           <span>{i().label}</span>
+                          <Show when={i().glyph && i().checked}><MenuIco g={CHECK_GLYPH} /></Show>
                         </span>
                         <span class="kbd">{i().kbd ?? ''}</span>
                       </button>
@@ -293,7 +294,13 @@ function MenuDev(props: { d: DeviceRef }) {
 function MenuIco(props: { g: MenuGlyph | null }) {
   return (
     <span class="mico">
-      <Show when={props.g}>{g => <svg viewBox={g().vb} width="12" height="12" fill="currentColor"><path fill-rule={g().eo ? 'evenodd' : 'nonzero'} d={g().d} /></svg>}</Show>
+      <Show when={props.g}>{g => (
+        <svg viewBox={g().vb} width="12" height="12" aria-hidden="true"
+          fill={g().strokeWidth ? 'none' : 'currentColor'} stroke={g().strokeWidth ? 'currentColor' : 'none'}
+          stroke-width={g().strokeWidth} stroke-linecap="round" stroke-linejoin="round">
+          <path fill-rule={g().eo ? 'evenodd' : 'nonzero'} d={g().d} />
+        </svg>
+      )}</Show>
     </span>
   );
 }

@@ -30,3 +30,24 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await expect(grid.locator('.edit-mark')).toHaveCount(0);
   });
 }
+
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`Snap reflects its open state with motion set to ${reducedMotion}`, async ({ app }) => {
+    await app.emulateMedia({ reducedMotion });
+    const chip = app.locator('.pltools .gridchip .chip');
+    const arrow = chip.locator('svg');
+    const pop = app.locator('.pltools .gcpop');
+    const bounds = await chip.boundingBox();
+    await expect(arrow).toHaveCSS('transform', 'none');
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-expanded', 'true');
+    await expect(pop).toHaveCSS('animation-name', reducedMotion === 'reduce' ? 'none' : 'editor-pop');
+    await expect(arrow).toHaveCSS('transition-duration', reducedMotion === 'reduce' ? '0s' : '0.11s');
+    await expect(arrow).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)');
+    expect(await chip.boundingBox()).toEqual(bounds);
+    await app.keyboard.press('Escape');
+    await expect(pop).toHaveCount(0);
+    await expect(chip).toBeFocused();
+    await expect(arrow).toHaveCSS('transform', 'none');
+  });
+}

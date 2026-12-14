@@ -467,7 +467,7 @@ function EntryIcon(p: { e: Entry; size: number }) {
   return (
     <Show when={p.e.builtin} fallback={
       <Show when={p.e.plugin} fallback={
-        <span class="tile" style={{ width: p.size + 'px', height: p.size + 'px', background: 'color-mix(in srgb, var(--blue) 18%, transparent)', color: 'var(--blue)' }}><Icon d={NOTEBOOK_ICON} size={Math.round(p.size / 2)} /></span>
+        <span style={{ display: "inline-flex", color: "var(--blue-hi)" }}><Icon d={NOTEBOOK_ICON} size={p.size} /></span>
       }>{pl => <DeviceIcon d={pluginDevice(pl(), false)} size={p.size} />}</Show>
     }>{b => <FxTile type={b()} size={p.size} />}</Show>
   );

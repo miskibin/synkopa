@@ -31,15 +31,28 @@ export const INST_ICONS: Record<string, Glyph> = {
   other: fa(faMusic, 'b.ii.other'),
 };
 
+// Small stroke symbols for controls. Keep the filled glyphs for tiny canvas previews.
+const outlines: Record<string, string> = {
+  vocal: 'M8 6a4 4 0 0 1 8 0v5a4 4 0 0 1-8 0Z M4 10v1a8 8 0 0 0 16 0v-1 M12 19v3',
+  drums: 'M3 10q9-4 18 0v9q-9 4-18 0Z M3 10q9 4 18 0 M8 12v8 M16 12v8 M5 2l6 4 M20 2l-5 3',
+  synth: 'M2 12h3l3-9 5 18 3-14 3 5h3',
+  bass: 'M4 7c7-8 17 0 10 8l-7 6 M6 11a2 2 0 1 1 0-4 2 2 0 1 1 0 4 M20 8v.4 M20 13v.4',
+  piano: 'M3 4h18v16H3z M9 4v16 M15 4v16 M7 5v7 M13 5v7',
+  sample: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  guitar: 'M12 9c-2-2-4-1-5 2-5 0-6 5-3 8s8 2 8-3c3-1 4-3 2-5Z M10 13l10-10 M18 3h3v3',
+  bus: 'M3 15v-3a9 9 0 0 1 18 0v3 M3 14h5v6H3z M16 14h5v6h-5z',
+  fx: 'M10 4l2 7 7 2-7 2-2 7-2-7-6-2 6-2Z M19 2v6 M16 5h6',
+  other: 'M9 17V6l12-3v12 M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0 M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
+};
+
 export function InstIcon(props: { id?: string | null; size?: number }) {
-  const g = () => (props.id ? INST_ICONS[props.id] : undefined);
-  return (
-    <>{g() && (
-      <svg class="insticon" width={props.size ?? 14} height={props.size ?? 14} viewBox={g()!.vb} fill="currentColor" aria-label={g()!.label}>
-        <path fill-rule={g()!.eo ? 'evenodd' : 'nonzero'} d={g()!.d} />
-      </svg>
-    )}</>
-  );
+  const g = () => props.id ? INST_ICONS[props.id] : undefined;
+  return <>{g() && (
+    <svg class="insticon" width={props.size ?? 14} height={props.size ?? 14} viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" stroke-width={2.2} stroke-linejoin="round" stroke-linecap="round" aria-label={g()!.label}>
+      <path d={outlines[props.id!]} />
+    </svg>
+  )}</>;
 }
 
 // ---------------------------------------------------------------- automatic icons

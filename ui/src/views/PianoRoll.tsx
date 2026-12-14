@@ -1,3 +1,4 @@
+import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 // The Piano roll (F7), as in FL Studio: a floating window, or a panel docked under the Playlist, that edits the selected channel's
 // notes in the current pattern — every channel, drums included (built-in drums and samplers
@@ -85,7 +86,6 @@ const ROOM = 64;
 const ROW_H = 18, ROW_MIN = 6, ROW_MAX = 40;
 /** Time zoom limits, relative to the fit-the-pattern width. */
 const Z_MIN = 0.5, Z_MAX = 8;
-const ROLL_ICON = 'M4 4h16v16H4z M4 9h16 M4 14h16 M9 4v5 M15 14v6';
 const TOOLS: { id: Tool; key: string; label: Parameters<typeof t>[0]; icon: string; tip: Parameters<typeof t>[0] }[] = [
   { id: 'draw', key: 'p', label: 'b.pe.tool.draw', icon: 'M4 20l4.5-1L19 8.5 15.5 5 5 15.5z M13.5 7l3.5 3.5', tip: 'b.pe.tool.draw.tip' },
   { id: 'paint', key: 'b', label: 'b.pe.tool.paint', icon: 'M18 3l3 3-9 9-3-3z M9 12c-3 0-4 2-4 4s-1 3-2 4c4 0 8-1 8-5', tip: 'b.pe.tool.paint.tip' },
@@ -1189,7 +1189,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       controls={<WinControls dock={paneDock('roll')} max={props.docked ? undefined : { on: U.rollMax, toggle: toggleRollMax }}
         close={{ tip: t(props.docked ? 'b.dk.closeRoll' : 'b.pe.close'), act: closeRoll }} />}
       head={<>
-        <span class="tile" style={{ width: '20px', height: '20px', background: ch().color + '2e', color: ch().color }}><Icon d={ROLL_ICON} size={12} /></span>
+        <span class="tile" style={{ width: '20px', height: '20px', background: ch().color + '2e', color: ch().color }}><PanelIcon name="roll" size={16} /></span>
         <span class="wintitle">Piano roll</span>
         <select class="sel chsel" title={t('b.pr.chTitle')} value={String(ch().id)} style={{ color: ch().color }} onChange={e => { selectChannel(+e.currentTarget.value); backToRoll(e.currentTarget); }}>
           <For each={channels()}>{c => <option value={String(c.id)}>{c.name}</option>}</For>
@@ -1252,7 +1252,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         {/* the two lenses of the pattern editor: the roll grid and the engine's notation */}
         <div class="seg tools" role="radiogroup" aria-label={t('b.pr.modeLabel')}>
           <button class={['chip', { on: !scoreMode() }]} aria-pressed={!scoreMode() ? 'true' : 'false'} title={t('b.pr.toRollTip')} aria-label={t('b.pr.toRoll')}
-            onClick={e => { setScoreMode(false); backToRoll(e.currentTarget); }}><Icon d={ROLL_ICON} size={14} /></button>
+            onClick={e => { setScoreMode(false); backToRoll(e.currentTarget); }}><PanelIcon name="roll" size={16} /></button>
           <button class={['chip', { on: scoreMode() }]} aria-pressed={scoreMode() ? 'true' : 'false'} title={t('b.pr.toScoreTip')} aria-label={t('b.pr.toScore')}
             onClick={e => { setScoreMode(true); backToRoll(e.currentTarget); }}><Icon d={SCORE_ICON} size={14} /></button>
         </div>

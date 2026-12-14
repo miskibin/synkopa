@@ -15,7 +15,7 @@ import {
 import { INST_ICONS } from './instIcons';
 
 /** `eo`: the path uses the even-odd fill rule (our own 24×24 instrument drawings). */
-export type MenuGlyph = { vb: string; d: string; eo?: boolean };
+export type MenuGlyph = { vb: string; d: string; eo?: boolean; strokeWidth?: number };
 const g = (i: IconDefinition): MenuGlyph => {
   const [w, h, , , d] = i.icon;
   return { vb: `0 0 ${w} ${h}`, d: Array.isArray(d) ? d.join(' ') : d };

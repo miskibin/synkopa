@@ -1,217 +1,37 @@
-// Coloured flat effect icons (viewBox 0 0 100 100, no background). Most come from the
-// owner's set (2026-11-09); reverb, fet, deess, denoise, voice and hosted plugins are drawn in the same
-// style. Rendered via innerHTML by FxTile, so keep them static markup without ids.
+// Two stroke colours, transparent background. Static paths only, shared by every FxTile.
 import type { FxKind } from '../api/types';
 
-const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" width="100%" height="100%">${body}</svg>`;
+function mark(ink: string, light: string, main: string, accent: string) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="${ink}" d="${main}"/><path stroke="${light}" d="${accent}"/></svg>`;
+}
 
 export const FX_ART: Record<FxKind, string> = {
-  pump: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FFEDD5"/>
-  <path d="M18 70c8 0 9-40 16-40h0c-1 0 0 40 0 40c8 0 9-40 16-40c0 0 0 40 0 40c8 0 9-40 16-40v40" stroke="#C2410C" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M18 30h66" stroke="#FDBA74" stroke-width="3" stroke-linecap="round"/>`),
-  stereo: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FCE7F3"/>
-  <circle cx="40" cy="50" r="20" fill="#F9A8D4" opacity=".75"/>
-  <circle cx="60" cy="50" r="20" fill="#DB2777" opacity=".55"/>
-  <path d="M50 30v40" stroke="#831843" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M22 50h-6 M84 50h-6 M20 45l-5 5 5 5 M80 45l5 5-5 5" stroke="#BE185D" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`),
-  multiband: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FFEDD5"/>
-  <rect x="20" y="44" width="14" height="30" rx="3" fill="#FDBA74"/>
-  <rect x="43" y="30" width="14" height="44" rx="3" fill="#F97316"/>
-  <rect x="66" y="40" width="14" height="34" rx="3" fill="#C2410C"/>
-  <path d="M17 38h20 M40 26h20 M63 34h20" stroke="#7C2D12" stroke-width="3.5" stroke-linecap="round"/>`),
-  patina: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FFEDD5"/>
-  <path d="M16 56c6-12 10-12 16 0s10 12 16 0 10-12 16 0 8 10 18 0" stroke="#C2410C" stroke-width="5" stroke-linecap="round" fill="none"/>
-  <path d="M16 56c6-12 10-12 16 0s10 12 16 0 10-12 16 0 8 10 18 0" stroke="#FDBA74" stroke-width="2" stroke-linecap="round" fill="none" transform="translate(0 6)" opacity=".8"/>
-  <circle cx="24" cy="32" r="2.5" fill="#9A3412"/><circle cx="41" cy="27" r="2" fill="#9A3412"/><circle cx="63" cy="33" r="2.5" fill="#9A3412"/><circle cx="76" cy="26" r="1.8" fill="#9A3412"/>`),
-  bloom: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FFE4EC"/>
-  <ellipse cx="50" cy="35" rx="7" ry="13" fill="#FDA4AF"/>
-  <ellipse cx="50" cy="65" rx="7" ry="13" fill="#FB7185"/>
-  <ellipse cx="35" cy="50" rx="13" ry="7" fill="#F9A8D4"/>
-  <ellipse cx="65" cy="50" rx="13" ry="7" fill="#E11D48" opacity=".7"/>
-  <circle cx="50" cy="50" r="7" fill="#9F1239"/>
-  <circle cx="24" cy="28" r="2.2" fill="#BE123C"/><circle cx="78" cy="30" r="1.8" fill="#BE123C"/><circle cx="76" cy="72" r="2.4" fill="#BE123C"/><circle cx="23" cy="70" r="1.6" fill="#BE123C"/>`),
-  vocoder: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#CFFAFE"/>
-  <rect x="20" y="48" width="7" height="24" rx="3" fill="#0891B2"/>
-  <rect x="31" y="34" width="7" height="38" rx="3" fill="#7C3AED"/>
-  <rect x="42" y="42" width="7" height="30" rx="3" fill="#0891B2"/>
-  <rect x="53" y="28" width="7" height="44" rx="3" fill="#7C3AED"/>
-  <rect x="64" y="44" width="7" height="28" rx="3" fill="#0891B2"/>
-  <rect x="75" y="38" width="7" height="34" rx="3" fill="#7C3AED"/>
-  <path d="M18 46c8-10 14-14 24-6s12-16 20-8 10 8 20 2" stroke="#164E63" stroke-width="3" stroke-linecap="round" fill="none" opacity=".7"/>`),
-  master: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FEF3C7"/>
-  <path d="M16 66c8-2 10-14 18-14s8 8 16 8 10-22 18-22 8 6 16 6" stroke="#B45309" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M16 30h68" stroke="#F59E0B" stroke-width="3.5" stroke-linecap="round"/>
-  <rect x="22" y="70" width="10" height="6" rx="2" fill="#FBBF24"/><rect x="45" y="70" width="10" height="6" rx="2" fill="#F59E0B"/><rect x="68" y="70" width="10" height="6" rx="2" fill="#D97706"/>`),
-  chords: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#D1FAE5"/>
-  <path d="M30 28v46 M42 28v46 M54 28v46 M66 28v46 M30 28h36 M30 40h36 M30 52h36 M30 64h36" stroke="#047857" stroke-width="3" stroke-linecap="round" fill="none"/>
-  <circle cx="42" cy="46" r="5" fill="#059669"/><circle cx="54" cy="58" r="5" fill="#059669"/><circle cx="66" cy="46" r="5" fill="#10B981"/>`),
-  analyzer: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#E2E8F0"/>
-  <path d="M16 70c6-4 8-30 14-30s7 18 12 18 8-28 14-28 8 22 14 26 6 6 14 6" stroke="#334155" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M16 70c6-4 8-30 14-30s7 18 12 18 8-28 14-28 8 22 14 26 6 6 14 6V76H16z" fill="#94A3B8" opacity=".45"/>
-  <path d="M18 34h64" stroke="#EF4444" stroke-width="2.5" stroke-dasharray="4 4" stroke-linecap="round"/>`),
-  chorus: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#E0F2FE"/>
-  <path d="M16 38c6-12 12-12 18 0s12 12 18 0 12-12 18 0 9-6 14 0" stroke="#7DD3FC" stroke-width="4" stroke-linecap="round" fill="none"/>
-  <path d="M16 50c6-12 12-12 18 0s12 12 18 0 12-12 18 0 9-6 14 0" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-  <path d="M16 62c6-12 12-12 18 0s12 12 18 0 12-12 18 0 9-6 14 0" stroke="#0369A1" stroke-width="5" stroke-linecap="round" fill="none"/>`),
-  gate: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FEF9C3"/>
-  <path d="M16 66h12V34h22v32h8V34h26" stroke="#A16207" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M16 46h68" stroke="#EAB308" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="6 6"/>`),
-  filter: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#FFEDD5"/>
-  <path d="M16 42h34c8 0 10-10 15 0s8 28 19 28" stroke="#C2410C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M40 72h30 M64 67l6 5-6 5" stroke="#FB923C" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`),
-  phaser: svg(`
-  <rect x="10" y="18" width="80" height="64" rx="12" fill="#F3E8FF"/>
-  <path d="M16 36h10c4 0 5 30 9 30s5-30 9-30 5 30 9 30 5-30 9-30h22" stroke="#7E22CE" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M30 74h40" stroke="#C084FC" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M64 69l6 5-6 5 M36 69l-6 5 6 5" stroke="#C084FC" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`),
-  warp: svg(`
-  <rect x="10" y="16" width="80" height="68" rx="12" fill="#CCFBF1"/>
-  <path d="M18 28h16v14h12l14 24v-38l14 18" stroke="#0F766E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <path d="M18 72h16v-6h16v6h16v-6h8" stroke="#14B8A6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".8"/>
-  <rect x="57" y="20" width="3" height="60" rx="1.5" fill="#0D9488" opacity=".5"/>`),
-  half: svg(`
-  <rect x="10" y="22" width="80" height="56" rx="12" fill="#ECFCCB"/>
-  <path d="M16 50c3-12 6-12 9 0s6 12 9 0 6-12 9 0" stroke="#84CC16" stroke-width="3.5" stroke-linecap="round" fill="none"/>
-  <path d="M44 50c7-24 14-24 21 0s14 24 21 0" stroke="#3F6212" stroke-width="5" stroke-linecap="round" fill="none"/>
-  <rect x="42" y="26" width="3" height="48" rx="1.5" fill="#65A30D" opacity=".55"/>`),
-  reverb: svg(`
-  <polygon points="50,12 86,32 50,52 14,32" fill="#38BDF8"/>
-  <polygon points="14,32 50,52 50,88 14,68" fill="#0284C7"/>
-  <polygon points="50,52 86,32 86,68 50,88" fill="#0369A1"/>
-  <polygon points="50,12 86,32 86,68 50,88 14,68 14,32" stroke="#7DD3FC" stroke-width="3.5" stroke-linejoin="round"/>
-  <polyline points="14,32 50,52 86,32" stroke="#7DD3FC" stroke-width="2.5" stroke-linejoin="round"/>
-  <line x1="50" y1="52" x2="50" y2="88" stroke="#7DD3FC" stroke-width="2.5"/>
-  <circle cx="50" cy="52" r="22" stroke="#BAE6FD" stroke-width="2.5" stroke-opacity="0.5"/>
-  <circle cx="50" cy="52" r="13" stroke="#E0F2FE" stroke-width="3" stroke-opacity="0.85"/>
-  <circle cx="50" cy="52" r="5" fill="#FFFFFF"/>`),
-  delay: svg(`
-  <circle cx="67" cy="41" r="21" fill="#BCEAD5" stroke="#59B889" stroke-width="2" stroke-dasharray="3 3"/>
-  <polyline points="67,29 67,41 75,45" stroke="#59B889" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="53" cy="46" r="24" fill="#74C69D" stroke="#2D6A4F" stroke-width="2"/>
-  <polyline points="53,32 53,46 63,51" stroke="#1B4332" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="36" cy="52" r="27" fill="#2DC653" stroke="#1B4332" stroke-width="3"/>
-  <circle cx="36" cy="52" r="22" stroke="#208B3A" stroke-width="2"/>
-  <line x1="36" y1="29" x2="36" y2="33" stroke="#10451D" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="36" y1="71" x2="36" y2="75" stroke="#10451D" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="13" y1="52" x2="17" y2="52" stroke="#10451D" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="55" y1="52" x2="59" y2="52" stroke="#10451D" stroke-width="2.5" stroke-linecap="round"/>
-  <polyline points="36,36 36,52 47,58" stroke="#10451D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="36" cy="52" r="3" fill="#10451D"/>`),
-  eq: svg(`
-  <polygon points="20,48 40,34 60,62 80,38 80,82 20,82" fill="#FDE68A"/>
-  <rect x="17" y="14" width="6" height="72" rx="3" fill="#B48A1E"/>
-  <rect x="37" y="14" width="6" height="72" rx="3" fill="#B48A1E"/>
-  <rect x="57" y="14" width="6" height="72" rx="3" fill="#B48A1E"/>
-  <rect x="77" y="14" width="6" height="72" rx="3" fill="#B48A1E"/>
-  <polyline points="20,48 40,34 60,62 80,38" stroke="#1E1E24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="20,48 40,34 60,62 80,38" stroke="#FACC15" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="20" cy="48" r="7" fill="#FACC15" stroke="#1E1E24" stroke-width="2"/>
-  <circle cx="40" cy="34" r="7" fill="#FACC15" stroke="#1E1E24" stroke-width="2"/>
-  <circle cx="60" cy="62" r="7" fill="#FACC15" stroke="#1E1E24" stroke-width="2"/>
-  <circle cx="80" cy="38" r="7" fill="#FACC15" stroke="#1E1E24" stroke-width="2"/>`),
-  comp: svg(`
-  <polygon points="45,12 55,12 55,24 62,24 50,38 38,24 45,24" fill="#F97316"/>
-  <polygon points="45,88 55,88 55,76 62,76 50,62 38,76 45,76" fill="#F97316"/>
-  <polygon points="10,45 10,55 22,55 22,62 36,50 22,38 22,45" fill="#F97316"/>
-  <polygon points="90,45 90,55 78,55 78,62 64,50 78,38 78,45" fill="#F97316"/>
-  <polygon points="37,50 40,44 42,56 45,40 48,60 50,37 52,63 55,40 58,56 60,44 63,50 60,53 58,48 55,58 52,42 50,61 48,42 45,58 42,48 40,53" fill="#FB923C" stroke="#F97316" stroke-width="2" stroke-linejoin="round"/>`),
-  sat: svg(`
-  <polygon points="14,52 19,28 31,28 36,52" fill="#DC2626"/>
-  <polygon points="36,52 41,76 53,76 58,52" fill="#DC2626"/>
-  <polygon points="58,52 63,28 75,28 80,52" fill="#DC2626"/>
-  <polygon points="80,52 85,76 92,76 95,52" fill="#DC2626"/>
-  <polyline points="14,52 19,28 31,28 41,76 53,76 63,28 75,28 85,76 92,76 95,52" stroke="#EF4444" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <polygon points="46,12 41,22 46,22 44,30 51,19 46,19" fill="#FACC15"/>
-  <polygon points="78,10 70,22 76,22 72,31 83,18 77,18" fill="#FACC15"/>
-  <polygon points="28,8 24,17 28,17 26,23 32,14 28,14" fill="#EF4444"/>
-  <polygon points="84,26 79,32 83,33 80,38 88,30 84,29" fill="#EF4444"/>
-  <polygon points="16,66 24,70 21,73 27,76 18,74 20,71" fill="#EF4444"/>
-  <polygon points="32,72 24,84 30,84 26,93 37,80 31,80" fill="#FACC15"/>
-  <polygon points="62,76 58,85 62,85 60,92 66,82 62,82" fill="#FACC15"/>
-  <polygon points="74,80 71,88 75,88 73,94 79,85 75,85" fill="#EF4444"/>`),
-  tune: svg(`
-  <line x1="10" y1="22" x2="90" y2="22" stroke="#F472B6" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="10" y1="36" x2="90" y2="36" stroke="#DB2777" stroke-width="2" stroke-linecap="round"/>
-  <line x1="10" y1="50" x2="90" y2="50" stroke="#DB2777" stroke-width="2" stroke-linecap="round"/>
-  <line x1="10" y1="64" x2="66" y2="64" stroke="#DB2777" stroke-width="2" stroke-linecap="round"/>
-  <line x1="84" y1="64" x2="90" y2="64" stroke="#DB2777" stroke-width="2" stroke-linecap="round"/>
-  <line x1="10" y1="78" x2="90" y2="78" stroke="#F472B6" stroke-width="2.5" stroke-linecap="round"/>
-  <circle cx="18" cy="43" r="4.5" fill="#BE185D"/>
-  <path d="M 18,43 C 18,32 32,32 32,45 C 32,58 20,66 13,71" stroke="#BE185D" stroke-width="4.5" stroke-linecap="round"/>
-  <circle cx="38" cy="40" r="2.5" fill="#BE185D"/>
-  <circle cx="38" cy="52" r="2.5" fill="#BE185D"/>
-  <ellipse cx="47" cy="73" rx="9" ry="6.5" transform="rotate(-20 47 73)" fill="#EC4899"/>
-  <rect x="52" y="25" width="4.5" height="46" rx="2" fill="#EC4899"/>
-  <path d="M 55,26 C 65,30 69,38 66,50 C 64,41 60,36 55,34 Z" fill="#EC4899"/>
-  <polygon points="78,25 71,36 75,36 75,47 81,47 81,36 85,36" fill="#EC4899"/>
-  <polygon points="78,75 71,64 75,64 75,53 81,53 81,64 85,64" fill="#EC4899"/>`),
-  limit: svg(`
-  <rect x="10" y="14" width="80" height="10" fill="#EF4444"/>
-  <rect x="10" y="24" width="80" height="5" fill="#991B1B"/>
-  <path d="M 10,60 Q 13,52 16,60 T 22,58 Q 25,40 28,62 Q 31,74 34,54 Q 38,28 41,58 Q 44,82 47,48 Q 50,24 53,55 Q 56,88 59,45 Q 62,28 65,60 Q 68,80 71,52 Q 74,38 77,62 Q 80,72 83,56 Q 86,48 90,60" stroke="#D97706" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <polygon points="10,58 14,52 18,62 22,50 26,65 30,42 35,72 40,34 44,78 49,31 51,31 55,84 60,34 65,76 70,42 75,68 80,50 85,63 90,56 90,60 85,67 80,54 75,72 70,46 65,80 60,38 55,88 50,35 44,82 40,38 35,76 30,46 26,69 22,54 18,66 14,56 10,60" fill="#FACC15" stroke="#F59E0B" stroke-width="3" stroke-linejoin="round"/>`),
-  voice: svg(`
-  <path d="M 46,80 L 90,80 C 90,69 78,66 74,61 C 71,57 72,53 75,49 C 79,44 81,36 78,28 C 75,20 65,18 58,22 L 58,80 Z" fill="#F48FB1" stroke="#1E1E24" stroke-width="2.5" stroke-linejoin="round"/>
-  <path d="M 30,80 L 76,80 C 76,69 64,66 60,61 C 57,57 58,53 61,49 C 65,44 67,36 64,28 C 61,20 51,18 44,22 L 30,80 Z" fill="#BA68C8" stroke="#1E1E24" stroke-width="2.5" stroke-linejoin="round"/>
-  <path d="M 12,80 C 12,69 24,66 28,61 C 31,57 30,53 27,49 C 23,44 21,36 24,28 C 27,22 33,19 38,19 C 43,19 49,22 52,28 C 55,36 53,44 49,49 C 46,53 45,57 48,61 C 52,66 64,69 64,80 Z" fill="#7B2CBF" stroke="#1E1E24" stroke-width="2.5" stroke-linejoin="round"/>`),
-  fet: svg(`
-  <rect x="8" y="18" width="84" height="64" rx="8" fill="#C2410C"/>
-  <rect x="15" y="25" width="70" height="44" rx="4" fill="#FFEDD5"/>
-  <path d="M 24,58 A 30,30 0 0 1 76,58" stroke="#9A3412" stroke-width="2.5"/>
-  <path d="M 64,40 A 30,30 0 0 1 76,58" stroke="#EF4444" stroke-width="4"/>
-  <line x1="27" y1="47" x2="31" y2="50" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="50" y1="33" x2="50" y2="38" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="73" y1="47" x2="69" y2="50" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="50" y1="64" x2="36" y2="36" stroke="#1E1E24" stroke-width="3.5" stroke-linecap="round"/>
-  <circle cx="50" cy="64" r="4.5" fill="#1E1E24"/>
-  <circle cx="22" cy="76" r="3" fill="#FDBA74"/>
-  <circle cx="78" cy="76" r="3" fill="#FDBA74"/>`),
-  deess: svg(`
-  <path d="M 70,24 C 64,15 55,12 47,12 C 33,12 24,20 24,31 C 24,57 76,45 76,70 C 76,82 65,89 51,89 C 40,89 31,85 25,76" stroke="#0891B2" stroke-width="15" stroke-linecap="round"/>
-  <path d="M 70,24 C 64,15 55,12 47,12 C 33,12 24,20 24,31 C 24,57 76,45 76,70 C 76,82 65,89 51,89 C 40,89 31,85 25,76" stroke="#67E8F9" stroke-width="7" stroke-linecap="round"/>
-  <rect x="6" y="46" width="88" height="9" rx="4.5" fill="#1E1E24"/>
-  <rect x="9" y="48.5" width="82" height="4" rx="2" fill="#F43F5E"/>`),
-  denoise: svg(`
-  <path d="M 8,50 C 14,30 20,30 26,50 C 32,70 38,70 44,50 C 48,38 52,38 54,50" stroke="#3B82F6" stroke-width="7" stroke-linecap="round"/>
-  <path d="M 8,50 C 14,30 20,30 26,50 C 32,70 38,70 44,50 C 48,38 52,38 54,50" stroke="#BFDBFE" stroke-width="2.5" stroke-linecap="round"/>
-  <circle cx="62" cy="40" r="4" fill="#93C5FD"/>
-  <circle cx="66" cy="60" r="3.5" fill="#93C5FD"/>
-  <circle cx="74" cy="30" r="3" fill="#BFDBFE"/>
-  <circle cx="76" cy="50" r="3" fill="#BFDBFE"/>
-  <circle cx="80" cy="70" r="2.5" fill="#DBEAFE"/>
-  <circle cx="86" cy="40" r="2" fill="#DBEAFE"/>
-  <circle cx="90" cy="58" r="2" fill="#DBEAFE"/>
-  <circle cx="70" cy="76" r="2" fill="#BFDBFE"/>
-  <circle cx="84" cy="22" r="1.8" fill="#DBEAFE"/>`),
-  rider: svg(`
-  <rect x="44" y="10" width="12" height="80" rx="6" fill="#78350F"/>
-  <rect x="49" y="14" width="2" height="72" rx="1" fill="#1E1E24"/>
-  <path d="M 6,58 L 14,40 L 20,70 L 26,30 L 32,64 L 38,48" stroke="#FCD34D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M 62,50 L 68,42 L 74,58 L 80,42 L 86,58 L 94,50" stroke="#FBBF24" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="36" y="40" width="28" height="18" rx="4" fill="#F59E0B" stroke="#1E1E24" stroke-width="2.5"/>
-  <line x1="40" y1="49" x2="60" y2="49" stroke="#1E1E24" stroke-width="2.5" stroke-linecap="round"/>
-  <polygon points="50,2 44,10 56,10" fill="#FCD34D"/>
-  <polygon points="50,98 44,90 56,90" fill="#FCD34D"/>`),
-  plugin: svg(`
-  <rect x="14" y="26" width="72" height="58" rx="8" fill="#7C3AED" stroke="#1E1E24" stroke-width="2.5"/>
-  <rect x="32" y="10" width="9" height="18" rx="2" fill="#A78BFA" stroke="#1E1E24" stroke-width="2.5"/>
-  <rect x="59" y="10" width="9" height="18" rx="2" fill="#A78BFA" stroke="#1E1E24" stroke-width="2.5"/>
-  <circle cx="34" cy="55" r="9" fill="#C4B5FD"/>
-  <line x1="34" y1="55" x2="34" y2="47" stroke="#4C1D95" stroke-width="3" stroke-linecap="round"/>
-  <rect x="52" y="44" width="5" height="26" rx="2.5" fill="#C4B5FD"/>
-  <rect x="64" y="44" width="5" height="26" rx="2.5" fill="#C4B5FD"/>
-  <rect x="49" y="58" width="11" height="6" rx="2" fill="#EDE9FE"/>
-  <rect x="61" y="50" width="11" height="6" rx="2" fill="#EDE9FE"/>`),
+  comp: mark('#ff894e', '#ffd69e', 'M12 2v6 M8 5l4 4 4-4 M12 22v-6 M8 19l4-4 4 4', 'M3 9v6 M7 12h10 M21 9v6'),
+  gate: mark('#ffa755', '#ffdf98', 'M3 18h5V6h8v12h5', 'M3 11h1 M20 11h1'),
+  pump: mark('#ff784f', '#ffcea3', 'M3 5v14C9 19 6 6 12 6v13c6 0 3-13 9-13', 'M3 3h4 M12 3h4'),
+  multiband: mark('#ff9753', '#ffe4ac', 'M5 19v-7 M12 19V7 M19 19v-5', 'M3 8h4 M10 3h4 M17 10h4'),
+  limit: mark('#ff536e', '#ffc49e', 'M2 19h2L7 9h3l3 10 3-10h3l3 10', 'M3 5h18'),
+  master: mark('#f7ab37', '#fff1aa', 'M3 18V9l5 4 4-9 4 9 5-4v9Z', 'M5 21h14'),
+  fet: mark('#ff8c59', '#ffdfab', 'M2 17a10 10 0 0 1 20 0 M5 17h14', 'M12 17l5-8 M6 12l1 1 M11 8v1'),
+  eq: mark('#ffba37', '#fff0a1', 'M2 17h3c4 0 3-11 7-11s3 11 7 11h3', 'M3 21h18 M10 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0'),
+  filter: mark('#ffac50', '#ffe199', 'M2 8h7q5-6 7 2l4 10', 'M3 13v6 M8 13v6 M13 16v3'),
+  sat: mark('#ff586e', '#ffb68f', 'M2 12c2 0 1-7 5-7h1c5 0 3 14 8 14h1c4 0 3-7 5-7', 'M3 19h5 M16 5h5'),
+  patina: mark('#ea985f', '#ffdb91', 'M3 14a9 9 0 1 1 18 0v5H3z', 'M8 11a1 1 0 1 0 .1 0 M16 11a1 1 0 1 0 .1 0 M9 16h6'),
+  reverb: mark('#439cff', '#86e4ff', 'M3 9v6 M7.5 5v14 M12 3v18', 'M16.5 6v12 M21 9v6'),
+  delay: mark('#49c3b0', '#99efce', 'M15 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0 M9 9v3l2 1', 'M16 5a8 8 0 0 1 0 14 M20 3q5 9 0 18'),
+  half: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="#a2da60" d="M12 2a10 10 0 0 0 0 20Z"/><path fill="#e3fcab" d="M12 2a10 10 0 0 1 0 20v-2.5a7.5 7.5 0 0 0 0-15Z"/></svg>',
+  warp: mark('#27c7bd', '#91ffea', 'M2 13h4l3-9 5 16 3-8h5', 'M3 7V3h3 M18 21h3v-4'),
+  bloom: mark('#f478b8', '#ffc5df', 'M12 12C-1 7 8-2 12 9c4-11 13-2 0 3C25 17 16 26 12 15 8 26-1 17 12 12Z', 'M4 12h2 M18 12h2'),
+  chorus: mark('#589aff', '#a2e8ff', 'M2 9q5-7 10 0t10 0', 'M2 15q5-7 10 0t10 0'),
+  phaser: mark('#ac82ff', '#e1caff', 'M2 12C6-6 18 30 22 12', 'M2 12C6 30 18-6 22 12'),
+  tune: mark('#f2549c', '#ffc2e4', 'M3 18h6v-6h6V6h6', 'M3 13q5 0 5-5t6-5'),
+  voice: mark('#c77af5', '#f1cbff', 'M6 5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0Z M2 11q1 6 7 6t7-6 M9 17v4', 'M19 3v6 M16 6h6'),
+  vocoder: mark('#59acff', '#c4a4ff', 'M3 9v6 M7.5 5v14 M12 8v8 M16.5 3v18 M21 7v10', 'M3 12h18'),
+  deess: mark('#38c8e8', '#a4f2ff', 'M17 5C9-2 1 8 12 12s3 14-5 7', 'M3 12h18'),
+  rider: mark('#f9b74e', '#fff2b0', 'M3 5v14 M21 8v8 M8 9v6 M16 6v12', 'M12 2v20 M9 9h6v5H9Z'),
+  denoise: mark('#619ef5', '#a5dcff', 'M2 12h2l2-5 3 10 3-10 2 5h8', 'M16 5h5 M16 19h5'),
+  stereo: mark('#d97bbe', '#fdc4e6', 'M15 12a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0', 'M22 12a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0'),
+  analyzer: mark('#73acfb', '#c6dcff', 'M2 15l4-6 3 4 5-9 3 10 4-4', 'M3 20h18'),
+  chords: mark('#50cd95', '#acffcc', 'M3 5h18v14H3Z M9 5v14 M15 5v14', 'M7 5v7 M13 5v7'),
+  plugin: mark('#a686f7', '#ddcaff', 'M5 9h14v3a7 7 0 0 1-14 0Z M12 19v3', 'M8 3v6 M16 3v6'),
 };

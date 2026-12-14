@@ -11,7 +11,7 @@ import { TOOL_HINT, TOOLS } from './Toolbar';
 export function PlaylistTools() {
   return (
     <div class="pltools" style={{ 'min-width': U.headW + 'px' }} onPointerDown={e => e.stopPropagation()}>
-      <ToolSeg label={t('a.pl.toolsLabel')} size={13} sw={1.9} value={U.tool} onPick={id => setU('tool', id)}
+      <ToolSeg label={t('a.pl.toolsLabel')} size={15} sw={1.9} value={U.tool} onPick={id => setU('tool', id)}
         tools={TOOLS.map(([id, key, title]) => ({ id, icon: ICONS[id], title: t(title) + ' (' + key + ') — ' + t(TOOL_HINT[id]) }))} />
       {/* the chip names the setting only ("Snap auto"); what auto resolves to is in its tooltip and the status line */}
       <GridChip label="Snap" title={U.snap < 0 ? t('a.tb.snapTipAuto', { unit: snapName(autoSnap(U.bw)) }) : t('a.tb.snapTip')} value={String(U.snap)}
