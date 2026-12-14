@@ -1,36 +1,36 @@
 {
   "date": "2026-12-14",
   "repo": {
-    "stars": 330,
+    "stars": 334,
     "forks": 25
   },
   "totals": {
     "manifest": {
-      "total": 2699,
+      "total": 1958,
       "platforms": {}
     },
     "manual": {
-      "total": 1440,
+      "total": 1162,
       "platforms": {
-        "macos": 131,
-        "linux-appimage": 254,
-        "linux-deb": 181,
-        "windows": 803,
-        "linux-rpm": 71
+        "macos": 101,
+        "linux-appimage": 218,
+        "linux-deb": 148,
+        "windows": 633,
+        "linux-rpm": 62
       }
     },
     "signature": {
-      "total": 125,
+      "total": 101,
       "platforms": {}
     },
     "update": {
-      "total": 1095,
+      "total": 878,
       "platforms": {
-        "macos": 86,
-        "linux-appimage": 293,
-        "linux-deb": 87,
-        "windows": 595,
-        "linux-rpm": 34
+        "macos": 77,
+        "linux-appimage": 193,
+        "linux-deb": 86,
+        "windows": 493,
+        "linux-rpm": 29
       }
     },
     "shared": {
@@ -43,7 +43,7 @@
       }
     },
     "resource": {
-      "total": 803,
+      "total": 812,
       "platforms": {}
     }
   },
@@ -58,19 +58,19 @@
           "name": "latest.json",
           "channel": "manifest",
           "platform": null,
-          "downloads": 9
+          "downloads": 53
         },
         {
           "name": "Synkopa_0.9.58_aarch64.dmg",
           "channel": "manual",
           "platform": "macos",
-          "downloads": 2
+          "downloads": 3
         },
         {
           "name": "Synkopa_0.9.58_amd64.AppImage",
           "channel": "manual",
           "platform": "linux-appimage",
-          "downloads": 3
+          "downloads": 4
         },
         {
           "name": "Synkopa_0.9.58_amd64.AppImage.sig",
@@ -82,7 +82,7 @@
           "name": "Synkopa_0.9.58_amd64.deb",
           "channel": "manual",
           "platform": "linux-deb",
-          "downloads": 5
+          "downloads": 6
         },
         {
           "name": "Synkopa_0.9.58_amd64.deb.sig",
@@ -94,19 +94,19 @@
           "name": "Synkopa_0.9.58_x64-setup.exe",
           "channel": "manual",
           "platform": "windows",
-          "downloads": 14
+          "downloads": 32
         },
         {
           "name": "Synkopa_0.9.58_x64-setup.exe.sig",
           "channel": "signature",
           "platform": null,
-          "downloads": 1
+          "downloads": 4
         },
         {
           "name": "Synkopa_aarch64.app.tar.gz",
           "channel": "update",
           "platform": "macos",
-          "downloads": 1
+          "downloads": 2
         },
         {
           "name": "Synkopa_aarch64.app.tar.gz.sig",
@@ -118,7 +118,7 @@
           "name": "Synkopa-0.9.58-1.x86_64.rpm",
           "channel": "manual",
           "platform": "linux-rpm",
-          "downloads": 2
+          "downloads": 3
         },
         {
           "name": "Synkopa-0.9.58-1.x86_64.rpm.sig",
@@ -130,19 +130,19 @@
           "name": "updater-Synkopa_0.9.58_amd64.AppImage",
           "channel": "update",
           "platform": "linux-appimage",
-          "downloads": 0
+          "downloads": 3
         },
         {
           "name": "updater-Synkopa_0.9.58_amd64.deb",
           "channel": "update",
           "platform": "linux-deb",
-          "downloads": 0
+          "downloads": 8
         },
         {
           "name": "updater-Synkopa_0.9.58_x64-setup.exe",
           "channel": "update",
           "platform": "windows",
-          "downloads": 1
+          "downloads": 11
         },
         {
           "name": "updater-Synkopa-0.9.58-1.x86_64.rpm",
@@ -186,7 +186,7 @@
           "name": "Synkopa_0.9.57_amd64.deb",
           "channel": "manual",
           "platform": "linux-deb",
-          "downloads": 24
+          "downloads": 25
         },
         {
           "name": "Synkopa_0.9.57_amd64.deb.sig",
@@ -1089,110 +1089,6 @@
       ]
     },
     {
-      "tag": "v0.9.48",
-      "published_at": "2026-12-04T16:31:54Z",
-      "prerelease": false,
-      "kind": "app",
-      "assets": [
-        {
-          "name": "latest.json",
-          "channel": "manifest",
-          "platform": null,
-          "downloads": 785
-        },
-        {
-          "name": "Synkopa_0.9.48_aarch64.dmg",
-          "channel": "manual",
-          "platform": "macos",
-          "downloads": 31
-        },
-        {
-          "name": "Synkopa_0.9.48_amd64.AppImage",
-          "channel": "manual",
-          "platform": "linux-appimage",
-          "downloads": 37
-        },
-        {
-          "name": "Synkopa_0.9.48_amd64.AppImage.sig",
-          "channel": "signature",
-          "platform": null,
-          "downloads": 5
-        },
-        {
-          "name": "Synkopa_0.9.48_amd64.deb",
-          "channel": "manual",
-          "platform": "linux-deb",
-          "downloads": 35
-        },
-        {
-          "name": "Synkopa_0.9.48_amd64.deb.sig",
-          "channel": "signature",
-          "platform": null,
-          "downloads": 5
-        },
-        {
-          "name": "Synkopa_0.9.48_x64-setup.exe",
-          "channel": "manual",
-          "platform": "windows",
-          "downloads": 188
-        },
-        {
-          "name": "Synkopa_0.9.48_x64-setup.exe.sig",
-          "channel": "signature",
-          "platform": null,
-          "downloads": 9
-        },
-        {
-          "name": "Synkopa_aarch64.app.tar.gz",
-          "channel": "update",
-          "platform": "macos",
-          "downloads": 10
-        },
-        {
-          "name": "Synkopa_aarch64.app.tar.gz.sig",
-          "channel": "signature",
-          "platform": null,
-          "downloads": 3
-        },
-        {
-          "name": "Synkopa-0.9.48-1.x86_64.rpm",
-          "channel": "manual",
-          "platform": "linux-rpm",
-          "downloads": 10
-        },
-        {
-          "name": "Synkopa-0.9.48-1.x86_64.rpm.sig",
-          "channel": "signature",
-          "platform": null,
-          "downloads": 5
-        },
-        {
-          "name": "updater-Synkopa_0.9.48_amd64.AppImage",
-          "channel": "update",
-          "platform": "linux-appimage",
-          "downloads": 103
-        },
-        {
-          "name": "updater-Synkopa_0.9.48_amd64.deb",
-          "channel": "update",
-          "platform": "linux-deb",
-          "downloads": 9
-        },
-        {
-          "name": "updater-Synkopa_0.9.48_x64-setup.exe",
-          "channel": "update",
-          "platform": "windows",
-          "downloads": 112
-        },
-        {
-          "name": "updater-Synkopa-0.9.48-1.x86_64.rpm",
-          "channel": "update",
-          "platform": "linux-rpm",
-          "downloads": 5
-        }
-      ]
-    },
-    {
       "tag": "v0.9.22",
       "published_at": "2026-11-17T15:44:55Z",
       "prerelease": false,
@@ -1278,7 +1174,7 @@
           "name": "allin1.onnx",
           "channel": "resource",
           "platform": null,
-          "downloads": 689
+          "downloads": 698
         }
       ]
     }
