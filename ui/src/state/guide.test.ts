@@ -34,7 +34,7 @@ afterEach(() => { mock.dispose(); });
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0)); };
 const undone = (st: Parameters<typeof guide.tasks>[0]) => guide.tasks(st).filter(x => !x.done).map(x => x.id);
 
-it('trap opens an empty two-bar beat with its kit, the 808 row, tempo, key and loop', async () => {
+it('trap opens a two-bar backing with its kit, the 808 row, tempo, key and loop', async () => {
   guide.openGuide();
   expect(await guide.guideStart('trap')).toBe(true);
   await flush();
@@ -48,10 +48,12 @@ it('trap opens an empty two-bar beat with its kit, the 808 row, tempo, key and l
   expect(U.pat).toBe(drums.id);
   expect(U.cur).toMatchObject({ kind: 'pat', ref: drums.id });
   expect(drums.len).toBe(8);
-  expect(drums.notes.length).toBe(0);
+  expect(new Set(drums.notes.map(n => n.ch))).toEqual(new Set([guide.G.kit.Hat, guide.G.kit.Snare]));
+  guide.guideHeard(); // listening to the starter alone does not count
+  expect(guide.G.heard.drums).toBe(false);
   expect(guide.G.pat!.bass).toBeNull(); // the 808 is a row of the beat
-  expect(p.patterns.filter(x => guide.G.pat && Object.values(guide.G.pat).includes(x.id)).every(x => x.notes.length === 0)).toBe(true);
-  expect(undone('drums')).toEqual(['Kick', 'Clap', 'Hat', 'Snare', '808', 'listen']); // the rack's row order
+  expect(p.patterns.filter(x => x.id !== drums.id && guide.G.pat && Object.values(guide.G.pat).includes(x.id)).every(x => x.notes.length === 0)).toBe(true);
+  expect(undone('drums')).toEqual(['Kick', 'Clap', '808', 'listen']); // the rack's row order
   // playlist rows close up: drums, chords, melody
   expect(p.clips.filter(c => c.kind === 'pat').map(c => c.track).sort()).toEqual([0, 0, 1, 2]);
 });
@@ -69,9 +71,10 @@ it('the fill writes the drums but leaves the 808 and the melody to the user', as
   // the user's 808 hits (plain rack steps, the sample's root) survive a second fill
   const pt = store.S.project.patterns.find(x => x.id === guide.G.pat!.drums)!;
   const hit = (step: number) => ({ ch: b808, step, len: 1, v: 0.8, trig: true, pan: 0, fine: 0, slide: false, muted: false });
-  await edit.commit([{ op: 'putPattern', pattern: { ...store.plain(pt), notes: [...store.plain(pt).notes, ...[0, 9, 16, 30].map(hit)] } }], 'test');
+  await edit.commit([{ op: 'putPattern', pattern: { ...store.plain(pt), notes: [...store.plain(pt).notes, ...[0, 9, 16, 30].map(hit), { ...hit(3), ch: guide.G.kit.Kick! }] } }], 'test');
   await guide.guideFill('drums');
   await flush();
+  expect(store.S.project.patterns.find(x => x.id === pt.id)!.notes).toContainEqual(expect.objectContaining({ ch: guide.G.kit.Kick, step: 3 }));
   expect(undone('drums')).toEqual(['listen']);
 });
 

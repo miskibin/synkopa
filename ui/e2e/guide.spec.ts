@@ -18,6 +18,8 @@ base('guided Trap: fill the drums, click the four 808 steps, draw a melody that 
   await page.getByTestId('guide-genre-trap').click();
   const coach = page.locator('.gcoach');
   await expect(coach.getByRole('heading', { name: 'Drums' })).toBeVisible();
+  await expect(page.getByTestId('guide-play')).toHaveText('Stop');
+  await expect(coach.locator('progress')).toHaveAttribute('value', '0');
   await coach.getByRole('button', { name: 'Fill the beat for me' }).click();
 
   // the fill leaves the 808 to the user: its task is the one still open
@@ -36,7 +38,7 @@ base('guided Trap: fill the drums, click the four 808 steps, draw a melody that 
   await expect(coach.locator('.gtasks li', { hasText: '808' })).toHaveClass(/done/);
 
   await page.getByTestId('guide-next').click();
-  await expect(coach.getByRole('heading', { name: 'Melody' })).toBeVisible();
+  await expect(coach.getByRole('heading', { name: 'Melody' })).toBeFocused();
   await expect(coach).toContainText('Added for you: Pad Dark');
   await expect(coach).toContainText('Guide mode only: notes snap to C minor and stay inside the 4-bar loop');
 
@@ -63,7 +65,7 @@ base('guided start separates the studio shortcuts and keeps navigation reversibl
   await coach.locator('summary').click();
   await expect(coach.locator('.gtasks li.cur')).toBeVisible();
   await page.getByTestId('guide-next').click();
-  await expect(coach.getByRole('heading', { name: 'Melody' })).toBeVisible();
+  await expect(coach.getByRole('heading', { name: 'Melody' })).toBeFocused();
   await coach.getByRole('button', { name: 'Back' }).click();
   await expect(coach.getByRole('heading', { name: 'Drums' })).toBeVisible();
   await page.locator('.gstep').last().click();
@@ -74,7 +76,7 @@ base('guided start separates the studio shortcuts and keeps navigation reversibl
 });
 
 base('guided Trap brings the next numbered hit into view on a narrow screen', async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.setViewportSize({ width: 760, height: 640 });
   await page.goto('/');
   await page.getByTestId('guide-genre-trap').click();
   const rack = page.locator('.gwork .rackgrid');
@@ -94,4 +96,11 @@ base('guided Trap brings the next numbered hit into view on a narrow screen', as
   }
   await expect(page.locator('.gcurrent')).toContainText('Clap');
   await expect.poll(offset).toBeLessThan(90);
+});
+
+base('the demo play shortcut opens the arranged song in playback', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open and play demo project' }).click();
+  await expect(page.getByRole('menubar')).toBeVisible();
+  await expect.poll(async () => (await engine(page)).transport.playing).toBe(true);
 });

@@ -113,8 +113,8 @@ export function guideBackToPicker() { startToken++; if (U.playing) void stop(); 
 /** BEAT: one-bar drums, the lanes' playlist clips laid over four bars, looped. */
 const LOOP_BEATS = 16;
 
-/** A fresh project for `genre`: its kit and instruments, tempo and key, an empty one-bar
- *  drum pattern and empty lanes, all in one undo step. */
+/** A fresh project for `genre`: its kit and instruments, tempo and key, a drum pattern
+ *  with hats and snare and empty lanes, all in one undo step. */
 export async function guideStart(genre: StarterId): Promise<boolean> {
   if (G.busy || U.openingProject) return false;
   setG('busy', true);
@@ -129,7 +129,9 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
     const src = await importStarterFiles(genre);
     if (!src || projectInstanceId() !== mine || !live()) return false;
     const p = starterPlan(S.project, genre, STARTER_CANON_SEED, src, starterStyle(genre).drumLoop ?? 1);
-    const pats = planLanes(p).map(pt => ({ ...pt, notes: [] }));
+    // A real backing on the first click. Leave the kick, clap and bass for the player.
+    const hits = p.drums.notes.filter(n => n.ch === p.kit.Hat || n.ch === p.kit.Snare);
+    const pats = planLanes(p).map(pt => ({ ...pt, notes: pt.id === p.drums.id ? hits : [] }));
     const ops: Op[] = [
       ...p.setup,
       ...pats.map(pt => ({ op: 'putPattern', pattern: pt } as Op)),
@@ -164,7 +166,7 @@ export function guidePlay() {
 export function guideHeard() {
   if (!G.open || !G.pat || !ours()) return;
   const st = G.stage;
-  if (st === 'drums' && (patOf(S.project, G.pat.drums)?.notes.length ?? 0) > 0) setG('heard', 'drums', true);
+  if (st === 'drums' && patOf(S.project, G.pat.drums)?.notes.some(n => n.ch === G.kit.Kick && !n.muted)) setG('heard', 'drums', true);
   if (st === 'melody' && melodyNotes().length >= 4) setG('heard', 'melody', true);
 }
 const melodyNotes = () => patOf(S.project, G.pat!.melody)?.notes.filter(n => n.ch === G.melodyCh) ?? [];
@@ -218,9 +220,10 @@ export async function guideFill(stage: GuideStage) {
   if (!plan || !ours()) return;
   if (stage === 'drums') {
     const ch808 = G.kit['808'];
-    const mine = (patOf(S.project, plan.drums.id)?.notes ?? []).filter(n => n.ch === ch808).map(n => plain(n));
-    const notes = [...plan.drums.notes.filter(n => n.ch !== ch808), ...mine];
-    await commit([{ op: 'putPattern', pattern: { ...plan.drums, notes } }], t('g.fillDrums'));
+    const current = patOf(S.project, plan.drums.id);
+    if (!current) return;
+    const missing = plan.drums.notes.filter(n => n.ch !== ch808 && !current.notes.some(m => m.ch === n.ch && m.step === n.step));
+    await commit([{ op: 'putPattern', pattern: { ...plain(current), notes: [...plain(current.notes), ...missing] } }], t('g.fillDrums'));
   }
   if (stage === 'arrange') await commit(arrangement(), t('g.fillArrange'));
 }
@@ -278,16 +281,18 @@ export function tasks(stage: GuideStage): GuideTask[] {
     const teach = style.drums.filter(v => KIT_KEY[v.kit]).sort((a, b) => row(a.kit) - row(b.kit));
     const out: GuideTask[] = teach.map(v => {
       const ch = G.kit[v.kit]!;
-      const have = new Set((pt?.notes ?? []).filter(n => n.ch === ch && n.step < 16 * loop).map(n => Math.round(n.step)));
+      const have = new Set((pt?.notes ?? []).filter(n => !n.muted && n.ch === ch && n.step < 16 * loop).map(n => Math.round(n.step)));
       const want = teachSteps(v.kit, v.steps, loop);
       const left = want.filter(s => !have.has(s));
       const name = t(`g.kit.${KIT_KEY[v.kit]}` as TranslationKey);
       // the 808 is the bass: it lands with the kick, so the step says so
-      const label = v.kit === '808' ? t('g.t.808', { steps: stepsText(want) })
-        : want.length === 8 * loop && want.every((s, k) => s === k * 2) ? t('g.t.drumEighths', { name, last: 16 * loop - 1 })
-        : want.length === 1 ? t('g.t.drumOne', { name, step: want[0] + 1 }) : t('g.t.drum', { name, steps: stepsText(want) });
+      const remaining = left.length ? left : want;
+      const label = v.kit === '808' ? t('g.t.808', { steps: stepsText(remaining) })
+        : left.length === want.length && want.length === 8 * loop && want.every((s, k) => s === k * 2) ? t('g.t.drumEighths', { name, last: 16 * loop - 1 })
+        : remaining.length === 1 ? t('g.t.drumOne', { name, step: remaining[0] + 1 }) : t('g.t.drum', { name, steps: stepsText(remaining) });
       return { id: v.kit, label, done: left.length === 0, hint: { ch, steps: left } };
-    });
+    // The starter backing earns no progress. If deleted, teach the missing hits too.
+    }).filter(task => !task.done || (task.id !== 'Snare' && task.id !== 'Hat'));
     out.push({ id: 'listen', label: t('g.t.listen'), done: G.heard.drums });
     return out;
   }
