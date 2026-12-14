@@ -338,10 +338,14 @@ impl Shaper {
             if !self.primed {
                 // the operating point silence leaves (a parked chain wakes up identically)
                 self.x1 = s.bias as f64;
+                // Seed the cached offset at rest too. Otherwise the first small
+                // input after parking can bypass the bias deadband below.
+                self.bq = s.bias;
+            } else {
+                self.bq = b;
             }
             self.f1 = c.big_f(self.x1);
-            self.fb = c.f(b as f64);
-            self.bq = b;
+            self.fb = c.f(self.bq as f64);
             self.gen = s.gen;
             self.primed = true;
         }
@@ -1159,6 +1163,24 @@ mod tests {
             im += s as f64 * ph.sin();
         }
         ((re * re + im * im).sqrt() * 2.0 / y.len() as f64) as f32
+    }
+
+    #[test]
+    fn first_sample_after_parking_uses_the_silent_bias() {
+        let sk = ShapeK {
+            curve: Curve { wt: 1.0, k: 1.0, ..Default::default() },
+            bias: 0.06,
+            benv: 0.22,
+            ka: 0.004,
+            adaa: true,
+            ..Default::default()
+        };
+        let mut parked = Shaper::default();
+        let mut running = Shaper::default();
+        running.tick(0.0, &sk);
+        for x in [0.01, 0.02, -0.02, 0.1] {
+            assert_eq!(parked.tick(x, &sk), running.tick(x, &sk));
+        }
     }
 
     #[test]
