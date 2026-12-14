@@ -42,13 +42,14 @@ const usable = (el: Element | null): el is HTMLSelectElement =>
 function openFor(el: HTMLSelectElement) {
   const rows = selectRows(el);
   if (!rows.some(r => r.kind === 'opt')) return;
-  const r = el.getBoundingClientRect(), vh = winOf(el).innerHeight;
+  // A chip is one visual control. Anchor the list to its label and value together.
+  const r = (el.closest('.chip') ?? el).getBoundingClientRect(), vh = winOf(el).innerHeight;
   const below = vh - r.bottom - 8, above = r.top - 8;
   // below unless it would need to scroll there and has more room above (native lists do the same)
-  const want = rows.length * 26 + 10;
+  const want = rows.length * 27 + 12;
   const up = below < Math.min(want, 240) && above > below;
   el.focus({ preventScroll: true });
-  setOpen({ el, rows, x: r.left, y: up ? r.top - 3 : r.bottom + 3, w: r.width, maxH: Math.max(120, up ? above : below), up });
+  setOpen({ el, rows, x: r.left, y: up ? r.top - 6 : r.bottom + 6, w: Math.min(Math.max(128, r.width), winOf(el).innerWidth - 8), maxH: Math.max(120, up ? above : below), up });
   setHot(rows.findIndex(x => x.kind === 'opt' && x.value === el.value));
 }
 
@@ -140,8 +141,8 @@ export function SelectPopup() {
         <OnSurface win={w()}>
         <PopupBoundary name={t('d.ui.pn.list')} x={o().x} y={o().y} close={close} class="selpop">
           <div class="backdrop selpop-veil" onPointerDown={e => { e.preventDefault(); closeSelectPopup(); }} onContextMenu={e => e.preventDefault()} />
-          <div ref={el => { listEl = el; }} class={['menu selpop', { 'settings-menu': !!o().el.closest('.setdlg') }]} role="listbox" style={{
-            left: Math.max(4, Math.min(o().x, w().innerWidth - Math.max(o().w, 120) - 4)) + 'px',
+          <div ref={el => { listEl = el; }} class="menu selpop" role="listbox" style={{
+            left: Math.max(4, Math.min(o().x, w().innerWidth - o().w - 4)) + 'px',
             ...(o().up ? { bottom: w().innerHeight - o().y + 'px' } : { top: o().y + 'px' }),
             'min-width': o().w + 'px', 'max-height': o().maxH + 'px',
           }} onPointerDown={e => e.preventDefault()}>

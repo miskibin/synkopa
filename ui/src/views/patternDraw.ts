@@ -36,7 +36,7 @@ const STEP_VPAD = 5, STEP_R = 3;
 /** Unlit step colours: alternating groups of four (beats), like FL's. */
 function stepOff(s: number) {
   // the two beat groups stay visibly apart, but not as stripes: the old gap read as even and odd bars
-  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 18 : 13) : (theme.light ? 32 : 29), T.bg2);
+  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 16 : 12) : (theme.light ? 28 : 25), T.bg2);
 }
 /** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
  *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex

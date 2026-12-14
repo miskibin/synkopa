@@ -337,3 +337,13 @@ test('Channel rack shows playing rows and clears them when playback stops', asyn
   await play.click();
   await expect(playing).toHaveCount(0);
 });
+
+test('Channel rack stays inside the viewport when the studio narrows', async ({ app }) => {
+  await app.setViewportSize({ width: 1600, height: 900 });
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const rack = app.locator('.rackwin');
+  await expect(rack).toBeVisible();
+  await app.setViewportSize({ width: 1024, height: 680 });
+  await expect.poll(() => rack.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(1024);
+  expect(await rack.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
+});

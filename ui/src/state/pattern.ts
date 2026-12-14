@@ -36,7 +36,7 @@ import { leaveMixView } from './mixView';
 import { planRoute, rangeSelect, routeNewChannels, toggleSelect } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
-export const RACK_LEFT = 212, RACK_HEAD = 34, RACK_ROW = 32;
+export const RACK_LEFT = 248, RACK_HEAD = 34, RACK_ROW = 32;
 /** Frame around the step grid (px): left of the first step and right of the last; above and below the rows. */
 export const RACK_PAD_X = 10, RACK_PAD_Y = 8;
 /** The column of select lights right of the step grid (FL), px. */
@@ -1038,7 +1038,9 @@ function keepOnScreen() {
   if (U.rollWin && U.rollMax) { const a = fullArea(); setU('rollWin', v => v && { ...v, ...a }); }
   for (const k of ['rackWin', 'rollWin'] as const) {
     const w = U[k]; if (!w) continue;
-    const x = clamp(w.x, 0, Math.max(0, window.innerWidth - 120)), y = clamp(w.y, 0, Math.max(0, window.innerHeight - 80));
-    if (x !== w.x || y !== w.y) setU(k, v => v && { ...v, x, y });
+    if (dockOf(k)) continue;
+    const { x, w: width } = fitOnScreen(w.x, w.w, window.innerWidth, 0);
+    const y = clamp(w.y, 0, Math.max(0, window.innerHeight - 80));
+    if (x !== w.x || y !== w.y || width !== w.w) setU(k, v => v && { ...v, x, y, w: width });
   }
 }
