@@ -71,6 +71,19 @@ describe('Hybrid window', () => {
     expect(root.dataset.hybridView).toBe('play');
   }, 30_000); // the first render builds both views' modules under a loaded worker
 
+  it('mounts a single toolbar in the channel header and keeps view switching live', async () => {
+    const host = document.createElement('div');
+    const panel = render(() => <HP.HybridPanel c={hyb()} toolbar={host} />);
+    await land();
+    expect(document.querySelector('.hyb .hyb-top')).toBeNull();
+    expect(host.querySelectorAll('.hyb-top')).toHaveLength(1);
+    fireEvent.click(host.querySelector('.hyb-views button:last-child')!);
+    settle();
+    expect($('.hyb-edit .hyb-voice')).toBeTruthy();
+    panel.unmount();
+    expect(host.querySelector('.hyb-top')).toBeNull();
+  });
+
   it('a double-click on a macro name renames it: stored in `macros`, one undo step', async () => {
     await open();
     const lab = $('[data-macro="3"] .lab');

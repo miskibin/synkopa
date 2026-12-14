@@ -3407,7 +3407,6 @@ button.chip { color: var(--fg); }
 }
 .face-prism .syn-card.dim .syn-lcd { opacity: .45; }
 .face-prism .syn-preset .name { background: var(--face-lcd); border: 1px solid var(--face-rule2); color: var(--face-lcd-hi); }
-.face-prism .syn-preset .name .cat { color: var(--hy-source); }
 .face-prism .syn-preset .arrow { background: var(--face-well); border-color: var(--face-rule2); color: var(--face-ink); }
 .face-prism .syn-sel { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink); }
 .face-prism .syn-init { background: var(--face-well); border: 1px solid var(--face-rule2); color: var(--face-ink2); }
@@ -3424,16 +3423,33 @@ button.chip { color: var(--fg); }
 
 /* the Hybrid's page (views/HybridPanel.tsx) */
 /* one height in both views, so the window does not jump on the switch: Play fills it, Edit scrolls under the top bar */
-.hyb { display: flex; flex-direction: column; height: 560px; }
-.hyb-top { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--face-sec-bg); border-bottom: 1px solid var(--face-rule2); min-height: 48px; }
+.hyb { display: flex; flex-direction: column; height: 486px; }
+.hyb:has(> .hyb-top) { height: 530px; }
+.hyb-top { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; background: var(--face-sec-bg); flex-shrink: 0; overflow-x: auto; }
+.hyb-host { min-width: 0; flex: 1; }
+.win.chanwin > .winhd:has(.hyb-host) { gap: 5px; }
+.winhd:has(.hyb-host) .title { max-width: 90px; }
+.winhd:has(.hyb-host) :is(.title,.sub):empty { display: none; }
+.hyb-host .hyb-top { height: 40px; padding: 0; background: transparent; gap: 7px; }
+.hyb-host .hyb-plate { color: var(--fg-hi); padding-left: 3px; }
+.hyb-host .hyb-top .knob.hd .lab { color: var(--fg4); }
+.hyb-host .hyb-top .knob.hd .val { color: var(--fg-hi); }
+.hyb-top .syn-preset .name { width: clamp(110px, 12vw, 160px); }
+.hyb-top .syn-preset .name .ell { max-width: 100%; }
+.hyb-voice { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.hyb-voice .syn-kwrap { padding: 0; }
+.hyb-voice .knob.hd { padding: 0; }
+.hyb-voice .syn-sel { width: 75px; height: 26px; }
+.hyb-top .knob.hd .lab { color: var(--face-ink2); }
+.hyb-top .knob.hd .val { color: var(--face-ink); }
+.hyb-top .knob.hd { padding-inline: 1px; column-gap: 3px; }
 .hyb-plate { flex: none; font: 750 17px var(--sans); letter-spacing: -.03em; color: var(--face-ink); }
 .hyb-plate::before { content: ''; display: inline-block; width: 5px; height: 14px; margin-right: 10px; transform: skew(-18deg); background: var(--hy-source); box-shadow: 6px 0 var(--hy-macro); }
 .hyb-views { display: flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--face-well); border: 1px solid var(--face-rule2); }
-.hyb-views button { min-width: 64px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: var(--face-ink2); font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.hyb-views button { min-width: 48px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: var(--face-ink2); font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
 .hyb-views button:hover { color: var(--face-ink); background: var(--tone1); }
 .hyb-views button.on { background: var(--face-ink); color: var(--face-seg-on); }
-.hyb-topk { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-.hyb-topk .syn-kwrap .knob .dial, .hyb-topk > .knob .dial { width: 28px !important; height: 28px !important; }
+.hyb-topk { margin-left: auto; display: flex; align-items: center; gap: 5px; }
 
 .hyb-play { display: grid; grid-template-columns: minmax(272px, 26%) minmax(340px, 1fr) minmax(280px, 30%); gap: 12px; overflow: auto; padding: 10px 12px 12px; flex: 1; min-height: 0; }
 .hyb-play > * { min-height: 0; }
@@ -3462,8 +3478,14 @@ button.chip { color: var(--fg); }
 .hyb-toggle { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; padding: 4px 8px; background: var(--face-well); color: var(--sec); border: 1px solid var(--face-rule2); border-radius: 4px; cursor: pointer; text-align: left; }
 .hyb-toggle:hover, .hyb-toggle[aria-expanded=true] { border-color: var(--sec); }
 .hyb-play .hyb-macro.free .lab { color: var(--face-ink3); }
-.hyb-top { overflow-x: auto; flex-shrink: 0; }
 .hyb-top > * { flex-shrink: 0; }
+.hyb-top .syn-preset { min-width: 175px; flex-shrink: 1; }
+.hyb-top .syn-preset .name { min-width: 0; flex-shrink: 1; }
+.hyb-top .syn-preset .arrow, .hyb-top .syn-init { flex: none; }
+@media (max-width: 1120px) {
+  .hyb-host .hyb-plate { display: none; }
+  .hyb-host .hyb-views button { min-width: 40px; }
+}
 .hyb-play .hyb-xy, .hyb-play .hyb-disp { box-shadow: none; border-radius: 4px; }
 
 .hyb-src { gap: 6px; flex: none; }
@@ -3525,7 +3547,6 @@ button.chip { color: var(--fg); }
 .hyb-modbar .syn-mchip { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 18px; }
 .hyb-sides { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 10px; padding: 10px 12px 0; }
 .hyb-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.hyb-sidehd { margin: 0; font: 800 11px var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--face-ink2); }
 .hyb-sgrid .syn-chd .syn-sel { max-width: 84px; }
 .hyb-fltk { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 /* the modulation dot beside the dial, not at the far edge of a wide cell */

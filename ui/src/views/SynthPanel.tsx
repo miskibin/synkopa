@@ -600,7 +600,7 @@ export function Card(props: { title: string; color: string; class?: string; head
   );
 }
 
-export function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 'sm' | 'md' | 'lg'; hint?: string; offAt?: number; ends?: [string, string] }) {
+export function K(props: { ctx: Ctx; id: string; label: string; color?: string; size?: 'sm' | 'md' | 'lg' | 'hd'; hint?: string; offAt?: number; ends?: [string, string] }) {
   const d = () => props.ctx.def(props.id);
   const fmt = (p: ParamDef, v: number) => (props.offAt != null && v <= props.offAt ? t('b.sp.off') : pFmt(p, v));
   let g: Tweak | null = null;

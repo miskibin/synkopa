@@ -6,7 +6,7 @@
 // beside the sample side, then modulation, effects and the arpeggiator. Every control is a
 // parameter of the channel, so edits are `putChannel` ops (undo, automation, menus as on the Synth).
 import { For, Show } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import { Portal, type JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
 import { HYBRID_MACRO_MAX, HYBRID_TEX, type Channel, type HybridCatalog, type KeysStatus, type SynthCatalog } from '../api/types';
@@ -40,7 +40,7 @@ export const setHybridPanelView = setView;
 
 /** Parameters only the Play view shows (macros, Sculpt). */
 const PLAY_ONLY = /^(macro[1-4]|hy_(balance|tone|space|env))$/;
-/** Parameters of the top bar, shown in both views. */
+/** Parameters shown in both views. */
 const BOTH = /^(v_glide|fx_out|v_mode)$/;
 /** Locate: bring up the view that shows the parameter; one in both views keeps the current one. */
 export function showHybridParam(param: string): void {
@@ -48,45 +48,55 @@ export function showHybridParam(param: string): void {
   setView(PLAY_ONLY.test(param) ? 'play' : 'edit');
 }
 
-/** `side`: the channel's root knob, beside Glide and Output in the top bar. */
-export function HybridPanel(props: { c: Channel; side?: JSX.Element }) {
+/** `side`: the channel's root knob, beside Output in the top bar. */
+export function HybridPanel(props: { c: Channel; toolbar?: HTMLDivElement; side?: JSX.Element }) {
   const cat = () => (S.catalog?.hybrid ? catalogFor(S.catalog, props.c) : undefined);
   return (
     <Show when={cat()} fallback={<div class="note" style={{ padding: '14px' }}>{t('b.sp.unavailable')}</div>}>
-      {c => <Panel cat={c()} hc={S.catalog!.hybrid} c={props.c} side={props.side} />}
+      {c => <Panel cat={c()} hc={S.catalog!.hybrid} c={props.c} toolbar={props.toolbar} side={props.side} />}
     </Show>
   );
 }
 
-function Panel(props: { cat: SynthCatalog; hc: HybridCatalog; c: Channel; side?: JSX.Element }) {
+function VoiceMode(props: { ctx: Ctx }) {
+  return (
+    <div class="hyb-voice">
+      <Choice ctx={props.ctx} id="v_mode" select />
+      <K ctx={props.ctx} id="v_glide" label="Glide" color={C_SCULPT} size="hd" />
+    </div>
+  );
+}
+
+function Panel(props: { cat: SynthCatalog; hc: HybridCatalog; c: Channel; toolbar?: HTMLDivElement; side?: JSX.Element }) {
   const ctx = synthCtx(props);
   const ch = () => ctx.ch() as HyCh;
   const pr = synthPresets(props.cat, ctx.ch);
-  const category = () => props.cat.presets.find(p => p.name === pr.presetName())?.category;
+  const Toolbar = () => (
+    <div class="hyb-top face-prism" onDblClick={e => e.stopPropagation()}>
+      <span class="hyb-plate" aria-hidden="true">Hybrid</span>
+      <div class="syn-preset">
+        <button class="arrow" title={t('b.sp.prev')} onClick={() => pr.step(-1)}>‹</button>
+        <button class="name" title={t('b.hx.presetTip')} onClick={() => { setView('play'); queueMicrotask(() => document.querySelector<HTMLInputElement>('.hyb-browse .fxp-search input')?.focus()); }}>
+          <span class="ell">{pr.presetName() ? tName(pr.presetName()!) : t('b.sp.custom')}</span>
+        </button>
+        <button class="arrow" title={t('b.sp.next')} onClick={() => pr.step(1)}>›</button>
+        <button class="syn-init" title={t('b.hx.initTip')} onClick={pr.initPatch}>{t('b.sp.init')}</button>
+      </div>
+      <div class="hyb-views" role="tablist" aria-label={t('b.hx.viewTip')} title={t('b.hx.viewTip')}>
+        <button role="tab" aria-selected={view() === 'play' ? 'true' : 'false'} class={{ on: view() === 'play' }} onClick={() => setView('play')}>{t('b.hx.view.play')}</button>
+        <button role="tab" aria-selected={view() === 'edit' ? 'true' : 'false'} class={{ on: view() === 'edit' }} onClick={() => setView('edit')}>{t('b.hx.view.edit')}</button>
+      </div>
+      <div class="hyb-topk">
+        <K ctx={ctx} id="fx_out" label={t('b.sp.output')} color={C_SCULPT} size="hd" />
+        <Show when={props.side}>{props.side}</Show>
+      </div>
+    </div>
+  );
   return (
     <div class={['hyb face face-prism', { 'syn-dragging': dragSrc() != null }]} data-hybrid-view={view()}>
-      <div class="hyb-top">
-        <span class="hyb-plate" aria-hidden="true">Hybrid</span>
-        <div class="syn-preset">
-          <button class="arrow" title={t('b.sp.prev')} onClick={() => pr.step(-1)}>‹</button>
-          <button class="name" title={t('b.hx.presetTip')} onClick={() => { setView('play'); queueMicrotask(() => document.querySelector<HTMLInputElement>('.hyb-browse .fxp-search input')?.focus()); }}>
-            <span class="ell">{pr.presetName() ? tName(pr.presetName()!) : t('b.sp.custom')}</span>
-            <span class="cat">{category() ? tName(category()!) : t('b.sp.edited')}</span>
-          </button>
-          <button class="arrow" title={t('b.sp.next')} onClick={() => pr.step(1)}>›</button>
-          <button class="syn-init" title={t('b.hx.initTip')} onClick={pr.initPatch}>{t('b.sp.init')}</button>
-        </div>
-        <div class="hyb-views" role="tablist" aria-label={t('b.hx.viewTip')} title={t('b.hx.viewTip')}>
-          <button role="tab" aria-selected={view() === 'play' ? 'true' : 'false'} class={{ on: view() === 'play' }} onClick={() => setView('play')}>{t('b.hx.view.play')}</button>
-          <button role="tab" aria-selected={view() === 'edit' ? 'true' : 'false'} class={{ on: view() === 'edit' }} onClick={() => setView('edit')}>{t('b.hx.view.edit')}</button>
-        </div>
-        <div class="hyb-topk">
-          <Choice ctx={ctx} id="v_mode" />
-          <K ctx={ctx} id="v_glide" label="Glide" color={C_SCULPT} />
-          <K ctx={ctx} id="fx_out" label={t('b.sp.output')} color={C_SCULPT} />
-          <Show when={props.side}>{props.side}</Show>
-        </div>
-      </div>
+      <Show when={props.toolbar} fallback={<Toolbar />}>
+        {host => <Portal mount={host()}><Toolbar /></Portal>}
+      </Show>
       <Show when={view() === 'play'} fallback={<EditView ctx={ctx} hc={props.hc} />}>
         <div class="hyb-play">
           <section class="fsec hyb-browse" style={{ '--sec': C_MAC }}>
@@ -95,7 +105,7 @@ function Panel(props: { cat: SynthCatalog; hc: HybridCatalog; c: Channel; side?:
           <div class="hyb-mid">
             <SourcePicker ctx={ctx} hc={props.hc} play />
             <section class="fsec hyb-sculpt" style={{ '--sec': C_SCULPT }}>
-              <header class="fsec-hd"><span class="fsec-t">{t('b.hx.sculpt')}</span></header>
+              <header class="fsec-hd"><span class="fsec-t">{t('b.hx.sculpt')}</span><VoiceMode ctx={ctx} /></header>
               <div class="fknobs fknobs-4">
                 <K ctx={ctx} id="hy_tone" label={t('b.hx.tone')} color={C_SCULPT} size="lg" hint={t('b.hx.toneTip')} />
                 <K ctx={ctx} id="hy_space" label={t('b.hx.space')} color={C_SCULPT} size="lg" hint={t('b.hx.spaceTip')} />
@@ -593,10 +603,10 @@ function EditView(props: { ctx: Ctx; hc: HybridCatalog }) {
         <ModChip src={3} label="LFO 2" color={C_LFO} />
         <ModChip src={4} label="VEL" color={C_FLT} />
         <For each={[1, 2, 3, 4]}>{n => <span title={macroLabel(ch(), n)}><ModChip src={8 + n} label={'M' + n + ' ' + macroLabel(ch(), n)} color={C_MAC} /></span>}</For>
+        <VoiceMode ctx={c} />
       </div>
       <div class="hyb-sides">
-        <div class="hyb-side">
-          <h3 class="hyb-sidehd">{t('b.hx.synthSide')}</h3>
+        <div class="hyb-side" role="group" aria-label={t('b.hx.synthSide')}>
           <div class="hyb-sgrid">
             <Osc ctx={c} n={1} />
             <Osc ctx={c} n={2} />
@@ -638,8 +648,7 @@ function EditView(props: { ctx: Ctx; hc: HybridCatalog }) {
             </Card>
           </div>
         </div>
-        <div class="hyb-side">
-          <h3 class="hyb-sidehd">{t('b.hx.sampleSide')}</h3>
+        <div class="hyb-side" role="group" aria-label={t('b.hx.sampleSide')}>
           <SourcePicker ctx={c} hc={props.hc} />
           <Card title={t('b.hx.layer')} color={C_LAYER} head={<>
             <span title={t('b.hx.routeTip')}><Choice ctx={c} id="smp_route" title={t('b.hx.routeTip')} labels={[t('b.hx.route.synth'), t('b.hx.route.own')]} /></span>

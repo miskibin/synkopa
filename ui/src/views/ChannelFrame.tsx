@@ -28,6 +28,8 @@ export function ChannelFrame(props: {
   color: string;
   name: string;
   description: string;
+  /** Optional instrument controls next to the channel name. */
+  toolbar?: JSX.Element;
   /** A double-click on the title bar shows the insert the sound is heard through. */
   showInsert: () => void;
   /** First in the title bar, before the icon (an instrument's Functions gear). */
@@ -59,7 +61,7 @@ export function ChannelFrame(props: {
         <span class="chicon" style={{ color: props.color }}>{props.icon}</span>
         <span class="title ell" style={{ 'min-width': '0', flex: '0 1 auto' }} title={props.name}>{props.name}</span>
         <span class="sub ell">{props.description}</span>
-        <div style={{ flex: 1 }} />
+        <div style={{ flex: 1, 'min-width': '0' }}>{props.toolbar}</div>
         <div class="winstrip">{props.strip}</div>
         {props.actions}
         <button class="iconbtn" aria-label={t('b.cw.previewTitle')} title={t('b.cw.previewTitle')} disabled={props.preview.disabled?.()}

@@ -4,7 +4,7 @@ import { AudibilityLight } from '../ui/AudibilityLight';
 // pan, root key, mixer routing and a keyboard to play it.
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { effect } from '../lib/reactive';
+import { createSignal, effect } from '../lib/reactive';
 import { VOL_UNITY, type AutoTarget, type Channel, type Id } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
@@ -31,7 +31,6 @@ import { closeEditor, openSampleEditor } from '../state/actions';
 import { togglePlugin } from '../state/pluginWindows';
 import { canShowPlugin, flipToPlugin } from '../state/pluginHeader';
 import { WindowBoundary } from '../ui/PanelBoundary';
-import { createSignal } from '../lib/reactive';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
 import { ChannelFrame } from './ChannelFrame';
 import { ICONS } from '../ui/icons';
@@ -141,12 +140,19 @@ export function ChannelWindow() {
 function Body(props: { w: Win; c: Channel }) {
   const c = () => chanById(props.c.id) ?? props.c;
   const live = () => chanById(props.c.id)!;
+  const [toolbar, setToolbar] = createSignal<HTMLDivElement | undefined>(undefined);
+  const inlineHybrid = () => c().kind === 'hybrid' && props.w.w >= 980 && chPage() !== 'func';
+  const channelTitle = () => {
+    const ch = c();
+    return inlineHybrid() && ch.kind === 'hybrid' && ch.name === ch.hybrid.preset ? '' : ch.name;
+  };
   const setPos = (x: number, y: number) => setWin(v => v && { ...v, x, y });
   const plugin = () => { const x = c(); return x.kind === 'plugin' ? x.plugin : undefined; };
   return (
     <ChannelFrame geom={() => props.w} front={chanFront} move={setPos} close={closeChannelWindow} closeTip={t('b.cw.close')} channelId={c().id}
-      icon={<ChannelIcon c={c()} size={14} deviceSize={18} />} color={c().color} name={c().name}
-      description={t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : 'b.cw.kKeys')}
+      icon={<ChannelIcon c={c()} size={14} deviceSize={18} />} color={c().color} name={channelTitle()}
+      toolbar={<Show when={inlineHybrid()}><div class="hyb-host" ref={el => { setToolbar(el); }} /></Show>}
+      description={inlineHybrid() ? '' : t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : 'b.cw.kKeys')}
       showInsert={() => showInsert(chanHeardInsert(c()) ?? 0)}
       // first in the title bar, where FL has its wrench: the instrument fills the body, the gear swaps it for what the channel does to its notes
       lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}
@@ -170,7 +176,7 @@ function Body(props: { w: Win; c: Channel }) {
         <Show when={chPage() === 'func'}><FunctionsPage channel={c} /></Show>
         <div style={{ display: chPage() === 'func' ? 'none' : 'contents' }}>
         <Show when={c().kind === 'synth'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} size="sm" />} /></Show>
-        <Show when={c().kind === 'hybrid'}><HybridPanel c={c()} side={<ChannelRootKnob channel={c()} size="sm" />} /></Show>
+        <Show when={c().kind === 'hybrid'}><HybridPanel c={c()} toolbar={inlineHybrid() ? toolbar() : undefined} side={<ChannelRootKnob channel={c()} head />} /></Show>
         <Show when={c().kind === 'keys' && c()}>{k => <KeysPanel c={k() as Extract<Channel, { kind: 'keys' }>} />}</Show>
         <Show when={c().kind === 'musicbox' && c()}>{k => <MusicBoxPanel c={k() as Extract<Channel, { kind: 'musicbox' }>} />}</Show>
         <Show when={c().kind === 'resonator' && c()}>{k => <ResonatorPanel c={k() as Extract<Channel, { kind: 'resonator' }>} />}</Show>
