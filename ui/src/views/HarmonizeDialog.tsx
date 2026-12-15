@@ -14,7 +14,6 @@ import type { Clip, HarmonyAlternative, HarmonyKeyChoice, HarmonyPlan, HarmonySt
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
-import { freeTrack } from '../lib/recTarget';
 import { barAt, barBeatsAt, beatAtBar, compiledSig } from '../lib/signatures';
 import { insertTrackOps, newClip } from '../lib/clipOps';
 import { commit, settled } from '../state/edit';
@@ -51,7 +50,8 @@ export function songChords(r: SongRequest): { ch: number; pattern: Pattern } | n
     if (c.harmonyOf == null) continue;
     const pt = S.project.patterns.find(p => p.id === c.harmonyOf);
     if (!pt || pt.notes.some(n => n.ch !== c.id)) continue;
-    const exact = S.project.clips.some(cl => cl.kind === 'pat' && cl.ref === pt.id && Math.abs(cl.start - r.from) < 1e-6 && Math.abs(cl.len - (r.to - r.from)) < 1e-6);
+    // an untrimmed clip: one trimmed at its start reads from later in the pattern than new notes are written
+    const exact = S.project.clips.some(cl => cl.kind === 'pat' && cl.ref === pt.id && Math.abs(cl.offset) < 1e-6 && Math.abs(cl.start - r.from) < 1e-6 && Math.abs(cl.len - (r.to - r.from)) < 1e-6);
     if (exact) return { ch: c.id, pattern: pt };
   }
   return null;
@@ -212,7 +212,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     }
     const proj = rawOf(S.project);
     const ch = allocId(), pid = allocId(), len = r.to - r.from;
-    const chan = { ...keysChannel(ch), name: t('b.pr.harm.chordCh') };
+    // beside a soloed channel the chord channel is soloed too, so it is heard
+    const chan = { ...keysChannel(ch), name: t('b.pr.harm.chordCh'), solo: (proj.channels ?? []).some(c => c.solo) };
     const made = addChannelOps([chan]);
     // the pattern is as long as the range (its length is the notes' end rounded up to a bar, at least
     // `minLen`), with the bars of the signature where it starts
@@ -221,14 +222,22 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
       id: pid, name: t('b.pr.harm.chordCh'), color: '#e0a44a', len, minLen: len, bar,
       notes: alt.notes.map(n => ({ ch, step: n.step, len: n.len, p: n.key, v: n.v })),
     };
-    let track = freeTrack(proj, r.from, r.to);
+    // a free track that plays: not muted, and soloed when another track is
+    const trackSolo = proj.tracks.some(tr => tr.solo);
+    const plays = (i: number) => !proj.tracks[i].muted && (!trackSolo || proj.tracks[i].solo);
+    const busy = (i: number) => proj.clips.some(c => c.track === i && c.start < r.to - 1e-9 && c.start + c.len > r.from + 1e-9);
+    let track = proj.tracks.findIndex((_, i) => plays(i) && !busy(i));
     const ops: Op[] = [...made, { op: 'putPattern', pattern }];
     // the channel can name its pattern only once the pattern exists
     const last = made[made.length - 1];
     if (last?.op === 'putChannel') ops.push({ op: 'putChannel', channel: { ...last.channel, harmonyOf: pid } });
     if (track < 0) {
       track = proj.tracks.length;
-      ops.push(...insertTrackOps(proj, track, allocId()));
+      const add = insertTrackOps(proj, track, allocId());
+      ops.push(...add);
+      // beside a soloed track the new one is soloed too, so the chords are heard
+      const made = add[add.length - 1];
+      if (trackSolo && made?.op === 'putTrack') ops.push({ op: 'putTrack', track: { ...made.track, solo: true } });
     }
     const clip: Clip = newClip(allocId(), track, r.from, len, 'pat', pid);
     ops.push({ op: 'putClips', clips: [clip] });
@@ -259,6 +268,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     const msg = err();
     if (!msg) return '';
     if (songOf(props.req) && msg.includes('nothing melodic')) return t('b.pl.autoChordsNone');
+    const long = songOf(props.req) && /too long — at most (\d+) bars/.exec(msg);
+    if (long) return t('b.pl.autoChordsTooLong', { n: long[1] });
     return msg.includes('melody notes') || msg.includes('unclear') ? `${msg} ${t('b.pr.harm.noNotes')}` : msg;
   };
 

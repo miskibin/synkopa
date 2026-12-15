@@ -9,6 +9,8 @@ use crate::harmonize::{HarmonyStyle, KeyChoice, MelodyNote, Plan, PlanNote};
 /// The audition's render rate (as the other chord auditions).
 const RATE: u32 = 48_000;
 
+/// Seconds rendered past the range's end (releases), outside the audition's loop.
+const TAIL_S: f64 = 0.2;
 /// A pitch class counts in an audio frame from this share of the frame's strongest one.
 const AUDIO_CLASS: f32 = 0.5;
 /// Frames with more clear pitch classes than this are noise or drums, not notes.
@@ -16,8 +18,6 @@ const AUDIO_MAX_CLASSES: usize = 4;
 /// Audio has no octave in its pitch classes: its notes are placed from C5, so the chords
 /// stay in their usual register under them.
 const AUDIO_OCTAVE: u8 = 72;
-/// Most beats a range may cover (the harmonizer's slot cap covers the rest).
-const MAX_RANGE_BEATS: f64 = 2048.0;
 
 impl Engine {
     /// The melody heard between song beats `from..to`, in beats from `from`: every audible
@@ -52,7 +52,8 @@ impl Engine {
                             }
                             let Some(key) = crate::project_key::sounding_key(&p, ch, n.p.unwrap_or(ch.root)) else { continue };
                             let start = c.start + at - c.offset.max(0.0) - from;
-                            let len = (f64::from(if n.len > 0.0 { n.len } else { 1.0 }) / 4.0).min(to - from - start);
+                            // playback cuts a note at its clip's end
+                            let len = (f64::from(if n.len > 0.0 { n.len } else { 1.0 }) / 4.0).min(to.min(c.start + c.len) - from - start);
                             out.push(MelodyNote { start, len, key, vel: f64::from(n.v).max(0.05) });
                         }
                         k += 1.0;
@@ -64,17 +65,22 @@ impl Engine {
                     if b <= a || m.chroma_rate <= 0.0 {
                         continue;
                     }
-                    // source seconds to song beats, along the clip
-                    let beats_per_sec = c.len / (b - a);
-                    let frame = beats_per_sec / m.chroma_rate;
-                    let semis = c.pitch.round() as i32;
+                    // source seconds to song beats, through the warp map when one shapes the clip
+                    let spb = 60.0 / p.bpm.max(1.0);
+                    let dur = if c.warp_active() { self.core.lock().sources.get(c.source).map(|a| a.seconds()) } else { None };
+                    let beat_of = |s: f64| c.start - c.offset + dur.map_or(s * c.stretch, |d| c.warped_to(s, d)) / spb;
+                    let clip_end = to.min(c.start + c.len);
+                    // a resampled clip is heard at its read rate's pitch as well as its transposition
+                    let rate_semis = if c.resample { 12.0 * c.rendered_rate().log2() } else { 0.0 };
+                    let semis = (f64::from(c.pitch) + rate_semis).round() as i32;
                     let i0 = (a * m.chroma_rate).floor().max(0.0) as usize;
                     let i1 = ((b * m.chroma_rate).ceil() as usize).min(m.chroma.len());
                     for (i, f) in m.chroma.iter().enumerate().take(i1).skip(i0) {
-                        let at = c.start + (i as f64 / m.chroma_rate - a) * beats_per_sec;
-                        if at < from || at >= to {
+                        let at = beat_of(i as f64 / m.chroma_rate);
+                        if at < from || at >= clip_end {
                             continue;
                         }
+                        let frame = beat_of((i + 1) as f64 / m.chroma_rate) - at;
                         let clear: Vec<usize> = (0..12).filter(|&k| f[k] >= AUDIO_CLASS).collect();
                         if clear.is_empty() || clear.len() > AUDIO_MAX_CLASSES {
                             continue;
@@ -83,7 +89,7 @@ impl Engine {
                             let pc = (k as i32 + semis).rem_euclid(12) as u8;
                             out.push(MelodyNote {
                                 start: at - from,
-                                len: frame.min(to - at),
+                                len: frame.min(clip_end - at),
                                 key: AUDIO_OCTAVE + pc,
                                 vel: f64::from(f[k]),
                             });
@@ -115,15 +121,23 @@ impl Engine {
         if !(from.is_finite() && to.is_finite() && from >= 0.0 && to > from) {
             return Err(EngineError::Msg("auto chords: the range must run forward from beat 0".into()));
         }
-        let to = to.min(from + MAX_RANGE_BEATS);
+        let p = self.project();
+        let bar = p.sig_map().bar_beats_at(from);
+        // the harmonizer plans at most MAX_SLOTS chords: a longer range is refused, not cut short
+        let slot = bar / f64::from(density);
+        if ((to - from) / slot).ceil() > crate::harmonize::MAX_SLOTS as f64 {
+            let bars = (crate::harmonize::MAX_SLOTS as f64 * slot / bar).floor();
+            return Err(EngineError::Msg(format!("auto chords: the range is too long — at most {bars} bars at a time")));
+        }
         let melody = self.song_melody(from, to);
         if melody.is_empty() {
             return Err(EngineError::Msg("auto chords: nothing melodic plays in that range".into()));
         }
-        let p = self.project();
-        let heard = matches!(key_choice, KeyChoice::Project).then(|| self.project_key().key.map(|k| (k.root, k.minor))).flatten();
+        // the song is listened to only when it has no key set (a set key is used as it is)
+        let heard = (matches!(key_choice, KeyChoice::Project) && p.key.is_none())
+            .then(|| self.project_key().key.map(|k| (k.root, k.minor)))
+            .flatten();
         let (key, offsets, inferred) = super::analysis::harmony_key(&p, key_choice, &melody, heard)?;
-        let bar = p.sig_map().bar_beats_at(from);
         let mut plan = crate::harmonize::plan(&melody, key, &offsets, style, density, bar)
             .ok_or_else(|| EngineError::Msg("auto chords: the melody is too short to chord".into()))?;
         plan.inferred = inferred;
@@ -159,6 +173,8 @@ impl Engine {
         let ch = standalone.alloc_id();
         let mut piano = crate::model::Channel::new(ch, "Chords", "#e0a44a", crate::model::ChannelSrc::Keys { keys: Default::default() });
         piano.root = 60;
+        // heard beside a soloed backing: the song plays as it is, the chords on top of it
+        piano.solo = standalone.channels.iter().any(|c| c.solo);
         standalone.channels.push(piano);
         if let Some(x) = exclude.and_then(|x| standalone.channels.iter_mut().find(|c| c.id == x)) {
             x.mute = true;
@@ -187,7 +203,9 @@ impl Engine {
         });
         let track = standalone.tracks.len() as u32;
         let tid = standalone.alloc_id();
-        standalone.tracks.push(crate::model::Track::new(tid, "Chords", "#e0a44a", 0));
+        let mut chords_track = crate::model::Track::new(tid, "Chords", "#e0a44a", 0);
+        chords_track.solo = standalone.tracks.iter().any(|t| t.solo);
+        standalone.tracks.push(chords_track);
         let cid = standalone.alloc_id();
         standalone.clips.push(Clip {
             id: cid,
@@ -224,7 +242,7 @@ impl Engine {
             },
             from,
             to,
-            RenderTail::Seconds(0.2),
+            RenderTail::Seconds(TAIL_S),
             RATE,
             &request.cancel,
             &mut |_| {},
@@ -233,7 +251,8 @@ impl Engine {
         )?;
         request.check(&self.core.lock())?;
         let audio = Arc::new(Audio::from_stereo(pcm, RATE, 2));
-        let end = audio.frames as f64;
+        // the loop repeats the range exactly; the release tail after it is not part of the period
+        let end = (audio.frames as f64 - TAIL_S * f64::from(RATE)).max(1.0);
         let mut c = self.core.lock();
         request.check(&c)?;
         send(

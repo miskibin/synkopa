@@ -1862,7 +1862,16 @@ export class MockBackend implements Backend {
    *  the mock reads no audio). Beats count from `from`. */
   async harmonizeSong(a: HarmonizeSongArgs): Promise<HarmonyPlan> {
     if (!(a.from >= 0) || !(a.to > a.from)) throw new Error('auto chords: the range must run forward from beat 0');
-    const to = Math.min(a.to, a.from + 2048); // the engine's MAX_RANGE_BEATS
+    const to = a.to;
+    // the engine's harmonizer plans at most MAX_SLOTS (512) chords; a longer range is refused
+    const slot = 4 / (a.density ?? 1);
+    if (Math.ceil((to - a.from) / slot) > 512) throw new Error(`auto chords: the range is too long — at most ${Math.floor((512 * slot) / 4)} bars at a time`);
+    // a clip on a muted track, or on an unsoloed one while a track is soloed, is not heard
+    const trackSolo = this.p.tracks.some(t => t.solo);
+    const trackHeard = (i: number) => {
+      const t = this.p.tracks[i];
+      return !!t && !t.muted && (!trackSolo || t.solo);
+    };
     const chans = new Map((this.p.channels ?? []).map(c => [c.id, c]));
     const solo = (this.p.channels ?? []).some(c => c.solo);
     const sings = (id: Id) => {
@@ -1881,7 +1890,7 @@ export class MockBackend implements Backend {
     };
     const melody: { start: number; len: number; key: number }[] = [];
     for (const cl of this.p.clips) {
-      if (cl.kind !== 'pat' || cl.muted || cl.start >= to || cl.start + cl.len <= a.from) continue;
+      if (cl.kind !== 'pat' || cl.muted || !trackHeard(cl.track) || cl.start >= to || cl.start + cl.len <= a.from) continue;
       const pt = this.p.patterns.find(x => x.id === cl.ref);
       if (!pt || !(pt.len > 0)) continue;
       for (const n of pt.notes) {
@@ -1889,7 +1898,8 @@ export class MockBackend implements Backend {
         // the pattern repeats over the clip, like the engine's played notes
         for (let rep = Math.floor(cl.offset / pt.len) * pt.len; rep < cl.offset + cl.len; rep += pt.len) {
           const at = cl.start + rep + n.step / 4 - cl.offset;
-          const len = (n.len > 0 ? n.len : 1) / 4;
+          // playback cuts a note at its clip's end
+          const len = Math.min((n.len > 0 ? n.len : 1) / 4, cl.start + cl.len - at);
           if (at < cl.start || at >= cl.start + cl.len || at >= to || at + len <= a.from) continue;
           const key = sounding(n.ch, n.p ?? chans.get(n.ch)?.root ?? 60);
           if (key != null) melody.push({ start: Math.max(at, a.from) - a.from, len, key });

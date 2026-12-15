@@ -2026,6 +2026,7 @@ export const de: Record<keyof typeof en, string> = {
 "b.pl.autoChordsMenu": "Auto-Akkorde…",
 "b.pl.autoChordsTip": "Akkordfolgen unter dem, was im Loop-Bereich (oder in den Takten dieses Clips) spielt, Audio-Loops eingeschlossen",
 "b.pl.autoChordsPreviewTip": "Den Songbereich mit diesen Akkorden auf einem Klavier loopen",
+"b.pl.autoChordsTooLong": "Der Bereich ist zu lang: Lege einen Loop-Bereich von höchstens {n} Takten fest.",
 "b.pl.autoChordsNone": "Dort spielt nichts Melodisches: Schalte eine Melodie, einen Bass oder einen tonalen Loop ein oder lege den Loop-Bereich darüber.",
 "b.pr.harm.songDest": "Die Akkorde landen auf einem neuen Klavierkanal „Harmonie“, als Pattern-Clip auf einer freien Spur am Anfang des Bereichs. Ein Undo-Schritt.",
   "b.pr.toolsTip": "Deterministische Noten-Transformationen (gleicher Seed, gleiches Ergebnis). Ein Rückgängig-Schritt.",

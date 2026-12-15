@@ -123,4 +123,55 @@ describe('the Auto chords dialog', () => {
     await vi.waitFor(() => expect(document.querySelector('[role=alert]')?.textContent).toBe(t('b.pl.autoChordsNone')));
     expect(document.querySelector('.harm-alt')).toBeNull();
   });
+
+  it('hears only what plays: a melody on a muted track is not heard', async () => {
+    await melodyClip();
+    const t0 = store.S.project.tracks[0];
+    edit.commit([{ op: 'putTrack', track: { ...t0, muted: true } }], 'mute');
+    await syncEngine(mock, store, edit);
+    await openSong(AT, AT + 8);
+    await vi.waitFor(() => expect(document.querySelector('[role=alert]')?.textContent).toBe(t('b.pl.autoChordsNone')));
+    // the mock is shared by the file's tests
+    await A.undo();
+    await syncEngine(mock, store, edit);
+  });
+
+  it('writes the chords where they are heard when a track is soloed', async () => {
+    await melodyClip(AT + 128);
+    const t0 = store.S.project.tracks[0];
+    edit.commit([{ op: 'putTrack', track: { ...t0, solo: true } }], 'solo');
+    await syncEngine(mock, store, edit);
+    await openSong(AT + 128, AT + 136);
+    await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+    applyBtn().click();
+    await syncEngine(mock, store, edit);
+    const cclip = store.S.project.clips.find(c => c.kind === 'pat' && c.start === AT + 128 && c.track !== 0)!;
+    // the soloed track holds the melody there, so the chords get a new track, soloed beside it
+    expect(store.S.project.tracks[cclip.track]).toMatchObject({ solo: true, muted: false });
+    expect(cclip.track).not.toBe(0);
+    await A.undo();
+    await A.undo();
+    await syncEngine(mock, store, edit);
+  });
+
+  it('does not rewrite chords whose clip was trimmed at its start', async () => {
+    await melodyClip(AT + 256);
+    await openSong(AT + 256, AT + 264);
+    await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+    applyBtn().click();
+    await syncEngine(mock, store, edit);
+    const cclip = store.S.project.clips.find(c => c.kind === 'pat' && c.start === AT + 256 && c.track !== 0)!;
+    const chords = (store.S.project.channels ?? []).find(c => c.harmonyOf === cclip.ref)!;
+    expect(dlg.songChords({ kind: 'song', from: AT + 256, to: AT + 264 })?.ch).toBe(chords.id);
+    // the first bar trimmed away: the clip reads the pattern's second bar
+    edit.commit([{ op: 'putClips', clips: [{ ...cclip, start: AT + 260, len: 4, offset: 4 }] }], 'trim');
+    await syncEngine(mock, store, edit);
+    expect(dlg.songChords({ kind: 'song', from: AT + 260, to: AT + 264 })).toBeNull();
+  });
+
+  it('says how long a range may be', async () => {
+    await melodyClip();
+    await openSong(AT, AT + 4 * 513);
+    await vi.waitFor(() => expect(document.querySelector('[role=alert]')?.textContent).toBe(t('b.pl.autoChordsTooLong', { n: '512' })));
+  });
 });
