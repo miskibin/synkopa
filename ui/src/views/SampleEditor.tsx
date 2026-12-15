@@ -36,6 +36,7 @@ import { ChannelFrame } from './ChannelFrame';
 import { outerZ } from '../state/winOrder';
 import { SlicePanel } from './SlicePanel';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
+import { cutActive, cutByOf, withCut, withCutBy } from '../lib/cutGroups';
 import { ModPage, targetOn } from './SamplerMod';
 import { WindowBoundary } from '../ui/PanelBoundary';
 
@@ -1027,13 +1028,13 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
     </>}
     envelope={{ on: () => (['vol', 'flt', 'pit', 'pan'] as const).some(k => targetOn(s(), k)),
       page: () => <ModPage id={id} name={() => c().name} s={s} put={put} volume={() => <EnvelopePanel id={id} name={() => c().name} color={() => c().color} s={s} put={put} />} /> }}
-    functions={{ on: () => funcActive(c()) || s().cut > 0, page: () => <FunctionsPage channel={c} cut={
-      <div class="fnpick fncutg" role="radiogroup" aria-label={t('b.sm.cut')}>
-        <For each={Array.from({ length: SAMPLER.cutGroups + 1 }, (_, i) => i)}>{n => (
-          <button role="radio" aria-checked={s().cut === n ? 'true' : 'false'} class={{ on: s().cut === n }} title={n ? t('b.sm.cutSay', { n }) : t('b.sm.cutNone')}
-            onClick={() => set({ cut: n }, 'b.sm.cut', n ? t('b.sm.cutSay', { n }) : t('b.sm.cutNoneSay'))}>{n || '—'}</button>
-        )}</For>
-      </div>} /> }}
+    functions={{ on: () => funcActive(c()) || cutActive(s()), page: () => <FunctionsPage channel={c} cut={<>
+      <CutRow label="b.sm.cutLabel" tip="b.sm.cutTip" value={() => s().cut}
+        pick={n => set(withCut(s(), n), 'b.sm.cut', n ? t('b.sm.cutSay', { n }) : t('b.sm.cutNoneSay'))} />
+      <CutRow label="b.sm.cutByLabel" tip="b.sm.cutByTip" value={() => cutByOf(s())}
+        pick={n => set(withCutBy(s(), n), 'b.sm.cutBy', n ? t('b.sm.cutBySay', { n }) : t('b.sm.cutByNoneSay'))} />
+      <span class="fncutsum" aria-live="polite">{cutSummary(s())}</span>
+    </>} /> }}
     slices={{ on: () => !!c().slices?.length, page: () => <SlicePanel channel={c} source={src} /> }}
     keys={{
       player: { ch: c().id },
@@ -1163,4 +1164,29 @@ function EnvelopePanel(props: { id: string; name: () => string; color: () => str
       <div class="smpgrp">{bendKnob('attack')}{bendKnob('decay')}{bendKnob('release')}</div>
     </div>
   </>;
+}
+
+/** One of the sampler's two cut pickers (FL's Cut / Cut by): none or a group 1..8. */
+function CutRow(props: { label: TranslationKey; tip: TranslationKey; value: () => number; pick: (n: number) => void }) {
+  return (
+    <div class="fncutrow" title={t(props.tip)}>
+      <span class="fncutl">{t(props.label)}</span>
+      <div class="fnpick fncutg" role="radiogroup" aria-label={t(props.label)}>
+        <For each={Array.from({ length: SAMPLER.cutGroups + 1 }, (_, i) => i)}>{n => (
+          <button role="radio" aria-checked={props.value() === n ? 'true' : 'false'} class={{ on: props.value() === n }}
+            title={n ? t('b.sm.groupN', { n }) : t('b.sm.cutNone')} onClick={() => props.pick(n)}>{n || '—'}</button>
+        )}</For>
+      </div>
+    </div>
+  );
+}
+
+/** What the two pickers do together, in words. */
+function cutSummary(s: SamplerState): string {
+  const cut = s.cut, by = cutByOf(s);
+  if (!cut && !by) return t('b.sm.cutSumNone');
+  if (cut && cut === by) return t('b.sm.cutSumSelf', { n: cut });
+  const a = cut ? t('b.sm.cutSumCuts', { n: cut }) : '';
+  const b = by ? t('b.sm.cutSumBy', { n: by }) : '';
+  return [a, b].filter(Boolean).join(' · ');
 }

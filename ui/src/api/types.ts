@@ -259,8 +259,9 @@ export const RES_SPACE = { min: 0, max: 100, def: 22 } as const;
  * (cents) transpose on top of the note. For keys, auditions and legacy notes, `gate` switches
  * between one-shot and fading over `release` ms after note-off. Explicit Piano Roll notes always
  * stop at their set length. `attack`/`decay`
- * in ms, `sustain` 0..1 (0 = the decay is the whole sound). `cut` 0 = none, 1..8 = a cut group:
- * a new note silences every sounding note of the group's channels.
+ * in ms, `sustain` 0..1 (0 = the decay is the whole sound). FL's Cut / Cut by: `cut` 0 = none, 1..8 = a
+ * group whose channels this channel's new notes silence — those whose `cutBy` is that group; `cutBy` 0..8,
+ * absent = the same as `cut` (linked: the channel also cuts itself). See `lib/cutGroups.ts`.
  */
 /** `Backend.clipSample`: what a sampler channel made from an audio clip plays; `vol` (fader position) and `pan` are the
  *  new channel's, the clip's gain and pan (gain past the fader's +6 dB is rendered into the file). */
@@ -275,7 +276,7 @@ export interface SamplerState {
    */
   env: boolean; delay: number; attack: number; hold: number; decay: number; sustain: number; release: number;
   attackTension: number; decayTension: number; releaseTension: number;
-  cut: number;
+  cut: number; cutBy?: number;
   fadeInMs?: number; fadeOutMs?: number;
   /** While a note is held: 0 = once, 1 = forward loop, 2 = ping-pong, between `loopStart` and
    *  `loopEnd` (fractions of the file); `loopXfadeMs` crossfades the seam of a forward loop. */

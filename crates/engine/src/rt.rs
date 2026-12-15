@@ -963,7 +963,10 @@ pub struct SmpRt {
     pub attack_bend: f32,
     pub decay_bend: f32,
     pub release_bend: f32,
+    /// FL's Cut (the group this channel's notes silence) and Cut by (the group that silences
+    /// this channel's notes); 0 = none.
     pub cut: u8,
+    pub cut_by: u8,
     pub fade_in: f64,
     pub fade_out: f64,
     /// Whether the part starts / ends inside the file (its edges are declicked). Kept apart
@@ -1191,6 +1194,7 @@ impl SmpRt {
             decay_bend: crate::synth::bend(s.decay_tension),
             release_bend: crate::synth::bend(s.release_tension),
             cut: s.cut,
+            cut_by: s.cut_by_group(),
             fade_in: s.fade_in_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
             fade_out: s.fade_out_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
             edge_in: s.start > 0.0,

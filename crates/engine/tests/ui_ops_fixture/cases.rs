@@ -599,6 +599,36 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "putChannel keeps a sampler's Cut and Cut by apart",
+        vec![Op::PutChannel {
+            channel: chan(Channel::new(
+                33,
+                "Open hat",
+                "#d9678f",
+                ChannelSrc::Sample {
+                    source: 10,
+                    sampler: SamplerState { cut: 0, cut_by: Some(1), ..SamplerState::default() },
+                    slices: vec![],
+                },
+            )),
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel refuses a Cut by group past 8",
+        vec![Op::PutChannel {
+            channel: chan(Channel::new(
+                33,
+                "Open hat",
+                "#d9678f",
+                ChannelSrc::Sample { source: 10, sampler: SamplerState { cut_by: Some(9), ..SamplerState::default() }, slices: vec![] },
+            )),
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
         "putChannel refuses an unknown synth parameter",
         vec![Op::PutChannel {
             channel: chan(Channel::new(
