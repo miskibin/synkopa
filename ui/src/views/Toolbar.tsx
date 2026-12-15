@@ -81,7 +81,7 @@ function LastTweakedChip() {
   const lt = () => lastTweaked();
   // the item is the issue's "shows which control" answer: its label, at its current value
   const label = () => lt() ? targetLabel(S.project, S.catalog, lt()!.target, lt()!.paramLabel) : '';
-  const alive = () => !!lt() && targetAlive(S.project, lt()!.target);
+  const alive = () => !!lt() && targetAlive(S.project, lt()!.target, S.catalog);
   const value = () => {
     const l = lt();
     if (!l) return '';

@@ -129,6 +129,25 @@ describe('targetAlive', () => {
     const anyOther = p.channels!.find(c => c.kind !== 'resonator');
     expect(lib.targetAlive(p, { kind: 'resonator', chanId: anyOther!.id, param: 'decay' })).toBe(false);
   });
+
+  it('a synth target wants the parameter to exist on the channel that Replace left behind', async () => {
+    const synth = await import('../lib/synth');
+    const pattern = await import('./pattern');
+    const cat = store.S.catalog;
+    const hybrid = pattern.pickedChannel({ kind: 'hybrid', preset: null });
+    const plainSynth = pattern.pickedChannel({ kind: 'synth', preset: null });
+    if (!cat?.hybrid || !hybrid || !plainSynth) return; // the mock catalog carries both sides; guard anyway
+    const p = store.rawOf(store.S.project);
+    // a Hybrid-only section parameter (smp_level) exists on the Hybrid, not on the plain Synth
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: hybrid.id, param: 'smp_level' }, cat)).toBe(true);
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: plainSynth.id, param: 'smp_level' }, cat)).toBe(false);
+    // a core synth parameter exists on both
+    const core = Object.keys(synth.synthDefaults(cat.synth))[0];
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: plainSynth.id, param: core }, cat)).toBe(true);
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: hybrid.id, param: core }, cat)).toBe(true);
+    // without the catalog the family check still answers
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: plainSynth.id, param: 'smp_level' })).toBe(true);
+  });
 });
 
 describe('create from the last tweaked control', () => {

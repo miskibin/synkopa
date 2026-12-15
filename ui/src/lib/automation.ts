@@ -117,18 +117,23 @@ function fxOf(p: Project, id: Id) {
   return null;
 }
 
-/** Whether every project item a target names still exists: automation made for a control whose
- * channel, effect, insert, track or clip was deleted since must refuse, not dangle (the "Last
- * tweaked" item judges its record with this before it creates). */
-export function targetAlive(p: Project, t: AutoTarget): boolean {
+/** Whether every project item a target names still exists, and still plays what the target names:
+ * automation made for a control whose channel, effect, insert, track or clip was deleted since must
+ * refuse, not dangle — and a channel that Replace re-homed to another instrument must not keep an
+ * envelope for the instrument it played before (the "Last tweaked" item judges its record with
+ * this before it creates; `cat` refines the synth case, when the catalog is around). */
+export function targetAlive(p: Project, t: AutoTarget, cat?: Catalog | null): boolean {
   switch (t.kind) {
     case 'fx': case 'mix': case 'plugin': return !!fxOf(p, t.fxId);
     case 'insertVol': case 'insertPan': case 'insertEq': case 'insertWidth': return p.inserts.some(m => m.id === t.id);
     case 'trackVol': return p.tracks.some(x => x.id === t.id);
     case 'chanVol': case 'chanPan': return (p.channels ?? []).some(c => c.id === t.id);
-    // an instrument target wants a channel that still plays that instrument: Replace keeps the
-    // channel's id while swapping what it plays, and an envelope for the old instrument would dangle
-    case 'synth': return (p.channels ?? []).some(c => c.id === t.chanId && (c.kind === 'synth' || c.kind === 'hybrid'));
+    // a Hybrid plays the synth's parameters plus its own sections; a plain Synth has no section
+    // parameters — the channel's own catalog decides whether `t.param` exists on it
+    case 'synth': {
+      const c = (p.channels ?? []).find(c => c.id === t.chanId && (c.kind === 'synth' || c.kind === 'hybrid'));
+      return !!c && (!cat || synthParam(catalogFor(cat, c), t.param) != null);
+    }
     case 'keys': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'keys');
     case 'musicBox': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'musicbox');
     case 'resonator': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'resonator');

@@ -89,7 +89,7 @@ export async function automateLastTweaked(): Promise<void> {
   const lt = lastTweaked();
   if (!lt) { say(tl('a.au.lastNone')); return; }
   const label = targetLabel(S.project, S.catalog, lt.target, lt.paramLabel);
-  if (!targetAlive(S.project, lt.target)) {
+  if (!targetAlive(S.project, lt.target, S.catalog)) {
     clearLastTweaked();
     say(tl('a.au.lastGone', { name: label }));
     return;
