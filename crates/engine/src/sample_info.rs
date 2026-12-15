@@ -274,6 +274,21 @@ pub fn name_tags(stem: &str, folder: &str) -> NameTags {
             }
         }
     }
+    if tags.key.is_none() {
+        // a lone capital note in brackets beside the tempo is a major key: `Late Night (94, G)`
+        for group in stem.split(['(', '[']).skip(1).filter_map(|g| g.split([')', ']']).next()) {
+            if !group.contains(',') {
+                continue;
+            }
+            for part in group.split(',').map(str::trim) {
+                let mut ch = part.chars();
+                let lone_note = ch.next().is_some_and(|c| matches!(c, 'A'..='G')) && matches!(ch.as_str(), "" | "#" | "b");
+                if lone_note {
+                    tags.key = key_word(part, Some("major"));
+                }
+            }
+        }
+    }
     if tags.kind.is_none() {
         // the innermost folder: `Loops/`, `One Shots/`, `Drum Hits/`
         let fw: Vec<String> = words(folder).iter().map(|s| s.to_ascii_lowercase()).collect();

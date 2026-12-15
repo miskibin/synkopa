@@ -555,7 +555,13 @@ impl Engine {
             if n == 0 {
                 (cs, _) = m.chroma_sum(0.0, 1e9);
             }
-            let key = crate::music::estimate_key(&cs, m.tuning_cents);
+            let mut key = crate::music::estimate_key(&cs, m.tuning_cents);
+            if let Some((root, minor)) = self.named_key(clip.source) {
+                // the key the name states, still showing the pitch classes heard
+                let named = crate::music::key_chroma(root, minor, cs.iter().sum::<f32>().max(1.0));
+                key = crate::music::estimate_key(&named, m.tuning_cents)
+                    .map(|k| crate::music::KeyEstimate { chroma: key.map_or(k.chroma, |h| h.chroma), ..k });
+            }
             return Ok(crate::music::MusicAnalysis { tempo: m.tempo.clone(), key });
         }
 
@@ -588,7 +594,10 @@ impl Engine {
         for cl in chosen {
             let Some(m) = self.source_music(cl.source, cl.norm, cl.rev) else { continue };
             let (a, b) = self.heard_span(&cl, bpm);
-            let (cs, n) = m.chroma_sum(a, b);
+            let (mut cs, n) = m.chroma_sum(a, b);
+            if let Some((root, minor)) = self.named_key(cl.source).filter(|_| n > 0) {
+                cs = crate::music::key_chroma(root, minor, cs.iter().sum());
+            }
             if n > 0 {
                 for k in 0..12 {
                     total_chroma[k] += cs[k];
@@ -625,9 +634,12 @@ impl Engine {
             }
             let Some(m) = self.source_music(cl.source, cl.norm, cl.rev) else { continue };
             let (a, b) = self.heard_span(cl, p.bpm);
-            let (cs, n) = m.chroma_sum(a, b);
+            let (mut cs, n) = m.chroma_sum(a, b);
             if n == 0 {
                 continue;
+            }
+            if let Some((root, minor)) = self.named_key(cl.source) {
+                cs = crate::music::key_chroma(root, minor, cs.iter().sum());
             }
             clips += 1;
             frames += n;
@@ -641,6 +653,20 @@ impl Engine {
         }
         let tuning = if tw > 0.0 { tuning / tw } else { 0.0 };
         crate::project_key::decide(&p, notes, (chroma, frames, clips), tuning)
+    }
+
+    /// The key a source's file name states (`Pluck 140 Am`, read as the Library reads it,
+    /// [`crate::sample_info::name_tags`]): sample packs label their loops, and that label is
+    /// right where hearing the audio can mistake a key for its relative or its fifth. The file
+    /// name first, then the source's name.
+    fn named_key(&self, source: Id) -> Option<(u8, bool)> {
+        let c = self.core.lock();
+        let s = c.project.sources.iter().find(|s| s.id == source)?;
+        let stem = |n: &str| {
+            let file = n.rsplit(['/', '\\']).next().unwrap_or(n).to_string();
+            file.rsplit_once('.').map_or(file.clone(), |(s, _)| s.to_string())
+        };
+        crate::sample_info::name_tags(&stem(&s.path), "").key.or_else(|| crate::sample_info::name_tags(&stem(&s.name), "").key)
     }
 
     /// The part of its source an audio clip plays, in source seconds, through its warp map
