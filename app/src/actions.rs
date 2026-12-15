@@ -2186,7 +2186,7 @@ fn db_string(g: f32) -> String {
 pub fn context(app: &dyn Host, full: bool) -> Value {
     let st = app.engine().state();
     if full {
-        return json!({ "revision": st.revision, "project": st.project, "transport": st.transport, "path": st.path, "fxErrors": st.fx_errors });
+        return json!({ "revision": st.revision, "project": st.project, "transport": st.transport, "path": st.path, "fxErrors": st.fx_errors, "fxSidechain": st.fx_sidechain });
     }
     let p = &st.project;
     let db = |t: f32| db_string(wave_engine::fader_gain(t));
@@ -2212,7 +2212,9 @@ pub fn context(app: &dyn Host, full: bool) -> Value {
             "fx": m.fx.iter().map(|f| json!({
                 "id": f.id, "type": f.kind, "name": f.plugin.as_ref().map(|x| x.name.clone()).unwrap_or_else(|| catalog::type_name(f.kind).into()),
                 "bypass": f.bypass, "preset": f.preset.and_then(|i| catalog::presets(f.kind).get(i as usize).map(|p| p.name)),
-                "params": f.params, "error": st.fx_errors.get(&f.id),
+                "params": f.params, "error": st.fx_errors.get(&f.id), "key": f.key,
+                // a hosted plugin whose loaded instance has a sidechain input (`sidechain --fx`)
+                "sidechainInput": (f.kind == FxKind::Plugin).then(|| st.fx_sidechain.contains(&f.id)),
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "patterns": p.patterns.iter().map(|x| json!({"id": x.id, "name": x.name, "lenBeats": x.len, "swing": x.swing, "notes": x.notes.len()})).collect::<Vec<_>>(),

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::Serialize;
-use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor};
+use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor, Sidechain};
 use wave_plugin_windows::event_loop::{self, SourceKey};
 use wave_plugin_windows::{Label, Service};
 
@@ -27,13 +27,13 @@ use crate::sys::{
     clap_host_posix_fd_support, clap_host_state, clap_host_thread_check, clap_host_timer_support, clap_id, clap_input_events, clap_istream,
     clap_note_port_info, clap_ostream, clap_output_events, clap_param_info, clap_plugin, clap_plugin_audio_ports, clap_plugin_gui,
     clap_plugin_latency, clap_plugin_note_ports, clap_plugin_params, clap_plugin_posix_fd_support, clap_plugin_state,
-    clap_plugin_timer_support, clap_process, CLAP_BEATTIME_FACTOR, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_EXPRESSION,
-    CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_TRANSPORT, CLAP_EXT_AUDIO_PORTS, CLAP_EXT_GUI,
-    CLAP_EXT_LATENCY, CLAP_EXT_LOG, CLAP_EXT_NOTE_PORTS, CLAP_EXT_PARAMS, CLAP_EXT_POSIX_FD_SUPPORT, CLAP_EXT_STATE, CLAP_EXT_THREAD_CHECK,
-    CLAP_EXT_TIMER_SUPPORT, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_EXPRESSION_TUNING, CLAP_PARAM_IS_BYPASS,
-    CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_POSIX_FD_READ, CLAP_PROCESS_ERROR, CLAP_SECTIME_FACTOR,
-    CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE, CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE,
-    CLAP_TRANSPORT_IS_PLAYING, CLAP_VERSION,
+    clap_plugin_timer_support, clap_process, CLAP_AUDIO_PORT_IS_MAIN, CLAP_BEATTIME_FACTOR, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI,
+    CLAP_EVENT_NOTE_EXPRESSION, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_TRANSPORT,
+    CLAP_EXT_AUDIO_PORTS, CLAP_EXT_GUI, CLAP_EXT_LATENCY, CLAP_EXT_LOG, CLAP_EXT_NOTE_PORTS, CLAP_EXT_PARAMS, CLAP_EXT_POSIX_FD_SUPPORT,
+    CLAP_EXT_STATE, CLAP_EXT_THREAD_CHECK, CLAP_EXT_TIMER_SUPPORT, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_MIDI,
+    CLAP_NOTE_EXPRESSION_TUNING, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_POSIX_FD_READ,
+    CLAP_PROCESS_ERROR, CLAP_SECTIME_FACTOR, CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
+    CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING, CLAP_VERSION,
 };
 
 /// Maximum state blob accepted from a plugin (64 MiB, matching `wave-vst3`).
@@ -1134,6 +1134,25 @@ impl PortBuffers {
         }
     }
 
+    /// A sidechain port's block: `key` (left, right) on its first two channels (a mono port
+    /// hears the sum), silence on the rest; silence everywhere without a key. Copies only.
+    fn feed_key(&mut self, key: Option<(&[f32], &[f32])>, frames: usize) {
+        self.zero(frames);
+        let Some((l, r)) = key.filter(|(l, r)| l.len() >= frames && r.len() >= frames) else { return };
+        match self.channels.as_mut_slice() {
+            [] => {}
+            [mono] => {
+                for ((m, a), b) in mono[..frames].iter_mut().zip(&l[..frames]).zip(&r[..frames]) {
+                    *m = 0.5 * (a + b);
+                }
+            }
+            [left, right, ..] => {
+                left[..frames].copy_from_slice(&l[..frames]);
+                right[..frames].copy_from_slice(&r[..frames]);
+            }
+        }
+    }
+
     fn as_clap_buffer(&mut self) -> clap_audio_buffer {
         clap_audio_buffer {
             data32: self.ptrs.as_mut_ptr(),
@@ -1156,6 +1175,8 @@ struct RtRunner {
     rt_param_gen: u32,
     rt_params: Vec<RtParamEntry>,
     in_ports: Vec<PortBuffers>,
+    /// The input port fed the sidechain (`Fx::key`): an effect's first non-main input port.
+    side_port: Option<usize>,
     out_ports: Vec<PortBuffers>,
     clap_in: Vec<clap_audio_buffer>,
     clap_out: Vec<clap_audio_buffer>,
@@ -1178,6 +1199,7 @@ impl RtRunner {
         rt_table_rx: rtrb::Consumer<(u32, Vec<RtParamEntry>)>,
         rt_table_garbage_tx: rtrb::Producer<Vec<RtParamEntry>>,
         in_port_channels: &[usize],
+        side_port: Option<usize>,
         out_port_channels: &[usize],
         note_mode: NoteMode,
         max_block: usize,
@@ -1198,6 +1220,7 @@ impl RtRunner {
             rt_table_garbage_tx,
             rt_param_gen: 0,
             rt_params,
+            side_port: side_port.filter(|i| *i < in_ports.len()),
             in_ports,
             out_ports,
             clap_in,
@@ -1413,7 +1436,45 @@ impl Processor for ClapEffect {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
-        let frames = l.len().min(r.len()).min(self.runner.max_block);
+        self.run(l, r, None, ctx);
+    }
+
+    fn process_sidechain(&mut self, l: &mut [f32], r: &mut [f32], key: Sidechain<'_>, ctx: &ProcessCtx) {
+        self.run(l, r, Some(key), ctx);
+    }
+
+    fn has_sidechain_input(&self) -> bool {
+        self.runner.side_port.is_some()
+    }
+
+    fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
+        self.runner.push_param_normalized(param_id, f64::from(normalized));
+    }
+
+    fn latency_samples(&self) -> usize {
+        self.runner.shared.latency.load(Ordering::Acquire) as usize
+    }
+}
+
+impl ClapEffect {
+    /// The block in chunks of at most the activated maximum, the key cut the same way.
+    fn run(&mut self, l: &mut [f32], r: &mut [f32], key: Option<Sidechain<'_>>, ctx: &ProcessCtx) {
+        let frames = l.len().min(r.len());
+        let key = key.filter(|k| k.l.len() >= frames && k.r.len() >= frames);
+        let max = self.runner.max_block.max(1);
+        let mut done = 0;
+        let mut ctx = *ctx;
+        while done < frames {
+            let chunk = (frames - done).min(max);
+            let key_chunk = key.map(|k| (&k.l[done..done + chunk], &k.r[done..done + chunk]));
+            self.run_block(&mut l[done..done + chunk], &mut r[done..done + chunk], key_chunk, &ctx);
+            ctx.beat += chunk as f64 / f64::from(ctx.sample_rate.max(1.0)) * ctx.bpm / 60.0;
+            done += chunk;
+        }
+    }
+
+    fn run_block(&mut self, l: &mut [f32], r: &mut [f32], key: Option<(&[f32], &[f32])>, ctx: &ProcessCtx) {
+        let frames = l.len().min(r.len());
         if frames == 0 {
             return;
         }
@@ -1432,8 +1493,13 @@ impl Processor for ClapEffect {
                 }
             }
         }
-        for aux in self.runner.in_ports.iter_mut().skip(1) {
-            aux.zero(frames);
+        let side = self.runner.side_port;
+        for (index, aux) in self.runner.in_ports.iter_mut().enumerate().skip(1) {
+            if Some(index) == side {
+                aux.feed_key(key, frames);
+            } else {
+                aux.zero(frames);
+            }
         }
         if !self.runner.run_block(frames, ctx) {
             return;
@@ -1454,14 +1520,6 @@ impl Processor for ClapEffect {
                 }
             }
         }
-    }
-
-    fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
-        self.runner.push_param_normalized(param_id, f64::from(normalized));
-    }
-
-    fn latency_samples(&self) -> usize {
-        self.runner.shared.latency.load(Ordering::Acquire) as usize
     }
 }
 
@@ -1681,7 +1739,7 @@ fn create_core(
         }
 
         // Query audio ports (preserving declared inputs even on instruments).
-        let (in_channels, out_channels) = query_audio_ports(plugin, audio_ports_ext, instrument);
+        let (in_channels, side_port, out_channels) = query_audio_ports(plugin, audio_ports_ext, instrument);
         if out_channels.is_empty() {
             cleanup_failed(Some(plugin), host, host_state);
             return Err(ClapError::NoAudioOutput);
@@ -1745,6 +1803,7 @@ fn create_core(
             rt_table_rx,
             rt_table_garbage_tx,
             &in_channels,
+            side_port,
             &out_channels,
             note_mode,
             max_block,
@@ -1753,25 +1812,41 @@ fn create_core(
     })
 }
 
-fn query_audio_ports(plugin: *const clap_plugin, ext: *const clap_plugin_audio_ports, instrument: bool) -> (Vec<usize>, Vec<usize>) {
+/// Channel counts of the input ports, an effect's sidechain port among them
+/// ([`sidechain_port`]), and the output ports' channel counts.
+fn query_audio_ports(
+    plugin: *const clap_plugin,
+    ext: *const clap_plugin_audio_ports,
+    instrument: bool,
+) -> (Vec<usize>, Option<usize>, Vec<usize>) {
     if ext.is_null() {
-        return (if instrument { Vec::new() } else { vec![2] }, vec![2]);
+        return (if instrument { Vec::new() } else { vec![2] }, None, vec![2]);
     }
     let ap = unsafe { &*ext };
-    let read_dir = |is_input: bool| -> Vec<usize> {
+    // (channels, flags) per port
+    let read_dir = |is_input: bool| -> Vec<(usize, u32)> {
         let count = ap.count.map_or(0, |f| unsafe { f(plugin, is_input) }).min(MAX_PORTS as u32);
         let mut ports = Vec::with_capacity(count as usize);
         for i in 0..count {
             let mut info: clap_audio_port_info = unsafe { std::mem::zeroed() };
             if ap.get.is_some_and(|f| unsafe { f(plugin, i, is_input, &mut info) }) {
-                ports.push((info.channel_count as usize).max(1));
+                ports.push(((info.channel_count as usize).max(1), info.flags));
             }
         }
         ports
     };
     let inputs = read_dir(true);
+    let side = if instrument { None } else { sidechain_port(&inputs) };
     let outputs = read_dir(false);
-    (inputs, outputs)
+    (inputs.into_iter().map(|(ch, _)| ch).collect(), side, outputs.into_iter().map(|(ch, _)| ch).collect())
+}
+
+/// An effect's sidechain input among its input ports (channels, flags): the first port after
+/// port 0 (the one Synkopa feeds the insert) that is not flagged main. CLAP's audio-ports
+/// extension: "only one port of each direction may be main"; the others are auxiliary, a
+/// sidechain being the common case.
+fn sidechain_port(inputs: &[(usize, u32)]) -> Option<usize> {
+    inputs.iter().enumerate().skip(1).find(|(_, (channels, flags))| *channels > 0 && flags & CLAP_AUDIO_PORT_IS_MAIN == 0).map(|(i, _)| i)
 }
 
 fn query_note_mode(plugin: *const clap_plugin, ext: *const clap_plugin_note_ports) -> NoteMode {
@@ -1842,4 +1917,37 @@ pub fn instantiate_instrument(
 ) -> Result<(Box<dyn Instrument>, ClapHandle), ClapError> {
     let (runner, handle) = create_core(path, cid, state, sample_rate, max_block, true)?;
     Ok((Box::new(ClapInstrument { runner }), handle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_non_main_input_port_is_the_sidechain() {
+        let main = CLAP_AUDIO_PORT_IS_MAIN;
+        assert_eq!(sidechain_port(&[(2, main)]), None);
+        assert_eq!(sidechain_port(&[(2, main), (2, 0)]), Some(1));
+        assert_eq!(sidechain_port(&[(2, main), (2, main), (1, 0)]), Some(2), "a port flagged main is not a sidechain");
+        assert_eq!(sidechain_port(&[(2, 0), (2, 0)]), Some(1), "port 0 is the insert's, whatever its flags");
+    }
+
+    #[test]
+    fn a_sidechain_port_gets_the_key_in_stereo_or_summed_and_silence_without_one() {
+        let (l, r) = ([1.0f32, 0.5, 0.25, 0.0], [-1.0f32, 0.5, 0.75, 0.0]);
+        let mut stereo = PortBuffers::new(3, 8);
+        stereo.channels[2][0] = 9.0;
+        stereo.feed_key(Some((&l, &r)), 4);
+        assert_eq!(&stereo.channels[0][..4], &l);
+        assert_eq!(&stereo.channels[1][..4], &r);
+        assert_eq!(stereo.channels[2][0], 0.0, "a third channel is silent");
+        let mut mono = PortBuffers::new(1, 8);
+        mono.feed_key(Some((&l, &r)), 4);
+        assert_eq!(&mono.channels[0][..4], &[0.0, 0.5, 0.5, 0.0]);
+        stereo.feed_key(None, 4);
+        assert!(stereo.channels.iter().all(|c| c[..4].iter().all(|x| *x == 0.0)), "no key: silence, not the last block's");
+        // a key shorter than the block is not read past its end
+        mono.feed_key(Some((&l[..2], &r[..2])), 4);
+        assert!(mono.channels[0][..4].iter().all(|x| *x == 0.0));
+    }
 }

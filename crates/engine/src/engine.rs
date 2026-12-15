@@ -175,6 +175,10 @@ pub struct StateDto {
     pub replaced_at: u64,
     /// Effects that failed to load (plugin missing etc.): fx id → message.
     pub fx_errors: HashMap<Id, String>,
+    /// Hosted plugin effects (VST3, CLAP) whose loaded instance has a sidechain input (a VST3
+    /// aux input bus, a CLAP non-main input port), sorted: the UI offers a sidechain source
+    /// (`Fx::key`) for these. Live only.
+    pub fx_sidechain: Vec<Id>,
     /// Comp id → take being auditioned (played instead of the comp). Live only.
     pub audition: HashMap<Id, Id>,
     /// Audio clips whose time-stretch is being rendered; they play resampled until it is.
@@ -509,6 +513,9 @@ pub(crate) struct Core {
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
+    /// The live hosted plugin effects whose instance has a sidechain input
+    /// (`Processor::has_sidechain_input`): what `StateDto::fx_sidechain` reports.
+    plugin_side: HashSet<Id>,
     /// Bumped whenever hosted-plugin instances may have been replaced (a mixer rebuild, a
     /// retry, a stream rebuild): a latency report collected before it is stale.
     plugin_gen: u64,
@@ -766,6 +773,7 @@ impl Engine {
                 sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
+                plugin_side: HashSet::new(),
                 plugin_gen: 0,
                 source_errors: HashMap::new(),
                 wires: None,
@@ -1000,6 +1008,7 @@ impl Engine {
             self.factory.release(id);
         }
         c.plugin_lat.clear();
+        c.plugin_side.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
         c.sent_clip_audio.clear();
@@ -1147,6 +1156,11 @@ impl Engine {
             dirty: c.revision != c.saved_revision,
             replaced_at: c.replaced_at,
             fx_errors: c.fx_errors.clone(),
+            fx_sidechain: {
+                let mut v: Vec<Id> = c.plugin_side.iter().copied().collect();
+                v.sort_unstable();
+                v
+            },
             audition: live_audition(c),
             stretching,
             stretch_errors,

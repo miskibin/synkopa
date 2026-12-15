@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use wave_engine::catalog::new_fx;
 use wave_engine::model::*;
-use wave_engine::{Engine, NoPlugins, Op, Rt};
+use wave_engine::{Engine, NoPlugins, Op, PluginFactory, ProcessCtx, Processor, Rt, Sidechain};
 
 const SR: u32 = 48000;
 
@@ -224,4 +224,132 @@ fn export_in_place_keeps_the_sidechain_its_selection_listens_to() {
     let (on, off) = ducking(&dry, &keyed, bpm);
     assert!(on < -12.0, "the exported bass is ducked on every kick: {on:.1} dB");
     assert!(off > -3.0, "and comes back between kicks: {off:.1} dB");
+}
+
+// ------------------------------------------------------------------ hosted plugins
+
+/// A hosted plugin with a sidechain input that plays only what that input hears (its left on
+/// the left, its right on the right): silence without a key. `cid` "plain" has no sidechain
+/// input, like most plugins.
+struct SideTap;
+
+impl Processor for SideTap {
+    fn prepare(&mut self, _: f32, _: usize) {}
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], _: &ProcessCtx) {
+        l.fill(0.0);
+        r.fill(0.0);
+    }
+    fn process_sidechain(&mut self, l: &mut [f32], r: &mut [f32], key: Sidechain<'_>, _: &ProcessCtx) {
+        l.copy_from_slice(key.l);
+        r.copy_from_slice(key.r);
+    }
+    fn has_sidechain_input(&self) -> bool {
+        true
+    }
+}
+
+struct Plain;
+impl Processor for Plain {
+    fn prepare(&mut self, _: f32, _: usize) {}
+    fn process(&mut self, _: &mut [f32], _: &mut [f32], _: &ProcessCtx) {}
+}
+
+struct TapPlugins;
+impl PluginFactory for TapPlugins {
+    fn create(&self, _: Id, p: &PluginRef, _: f32, _: usize, _: bool) -> Result<Box<dyn Processor>, String> {
+        Ok(if p.cid == "plain" { Box::new(Plain) } else { Box::new(SideTap) })
+    }
+}
+
+fn plugin(id: Id, format: &str, cid: &str, key: Option<Id>) -> Fx {
+    let mut f = new_fx(id, FxKind::Plugin, 120.0);
+    f.plugin = Some(PluginRef {
+        format: format.into(),
+        path: String::new(),
+        cid: cid.into(),
+        name: "Pro-C 2".into(),
+        vendor: "Test".into(),
+        state: None,
+    });
+    f.key = key;
+    f
+}
+
+/// Left and right energy (dB) of the interleaved stereo `x`.
+fn sides_db(x: &[f32]) -> (f32, f32) {
+    let (mut l, mut r) = (0f64, 0f64);
+    for c in x.chunks(2) {
+        l += (c[0] as f64).powi(2);
+        r += (c[1] as f64).powi(2);
+    }
+    let db = |e: f64| 10.0 * (e / (x.len() / 2).max(1) as f64).max(1e-20).log10() as f32;
+    (db(l), db(r))
+}
+
+/// The drums panned hard left: a plugin's sidechain input hears them on its left only, so
+/// the key reaches it in stereo, not as the mono sum built-in detectors listen to.
+fn panned_sketch() -> (Project, Id, Id) {
+    let (mut p, drums, bass) = sketch();
+    p.inserts.iter_mut().find(|m| m.id == drums).unwrap().pan = -1.0;
+    (p, drums, bass)
+}
+
+#[test]
+fn a_plugin_with_a_sidechain_input_hears_the_key_insert_in_stereo_in_a_stem() {
+    let (p, drums, bass) = panned_sketch();
+    let e = Engine::new(p, Arc::new(TapPlugins));
+    let cancel = AtomicBool::new(false);
+    put(&e, bass, plugin(7001, "vst3", "tap", None));
+    let unkeyed = e.render_stem(bass, 0.0, 4.0, 0.0, SR, &cancel).unwrap();
+    assert!(unkeyed.iter().all(|x| *x == 0.0), "no key: the sidechain input hears silence");
+    put(&e, bass, plugin(7001, "vst3", "tap", Some(drums)));
+    let keyed = e.render_stem(bass, 0.0, 4.0, 0.0, SR, &cancel).unwrap();
+    let (l, r) = sides_db(&keyed);
+    assert!(l > -40.0, "the drums reach the plugin: {l:.1} dB");
+    assert!(l - r > 30.0, "hard left stays left: {l:.1} / {r:.1} dB");
+}
+
+#[test]
+fn a_plugin_sidechain_plays_live_single_and_multi_threaded_and_the_ui_learns_which_plugins_have_one() {
+    for workers in [1, 4] {
+        let (p, drums, bass) = panned_sketch();
+        let bpm = p.bpm;
+        let e = Engine::new(p, Arc::new(TapPlugins));
+        e.set_render_workers(workers);
+        let mut rt = e.create_rt(SR as f32, 256);
+        put(&e, bass, plugin(7001, "clap", "tap", Some(drums)));
+        put(&e, drums, plugin(7002, "vst3", "plain", None));
+        assert_eq!(e.state().fx_sidechain, vec![7001], "only the instance with a sidechain input is reported");
+        // only the plugin's output reaches the master from the bass; mute the drums' own
+        // path so what is heard is the key through the plugin
+        let mut d = e.project().insert(drums).unwrap().clone();
+        d.master = false;
+        e.apply(&[Op::PutInsert { insert: d }], false, None).unwrap();
+        run(&mut rt, 10);
+        e.play(0.0);
+        let blocks = (4.0 * 60.0 / bpm * SR as f64 / 256.0) as usize;
+        let out = run(&mut rt, blocks);
+        let (l, r) = sides_db(&out);
+        assert!(l > -40.0, "{workers} workers: the plugin plays its key: {l:.1} dB");
+        assert!(l - r > 20.0, "{workers} workers: in stereo: {l:.1} / {r:.1} dB");
+        // the slot removed: no longer reported
+        e.apply(&[Op::RemoveFx { fx_id: 7001 }], false, None).unwrap();
+        assert!(e.state().fx_sidechain.is_empty());
+    }
+}
+
+#[test]
+fn only_vst3_and_clap_plugins_take_a_sidechain_and_the_routing_stays_a_dag() {
+    let (p, drums, bass) = sketch();
+    let e = Engine::new(p, Arc::new(TapPlugins));
+    let refused = |on: Id, f: Fx| e.apply(&[Op::PutFx { insert_id: on, fx: f, index: None }], false, None).err().map(|e| e.to_string());
+    let lv2 = refused(bass, plugin(7001, "lv2", "urn:x", Some(drums))).expect("an LV2 plugin is refused a key");
+    assert!(lv2.contains("LV2"), "{lv2}");
+    assert_eq!(refused(bass, plugin(7001, "vst3", "tap", Some(drums))), None);
+    assert_eq!(refused(bass, plugin(7002, "clap", "tap", Some(drums))), None);
+    assert!(refused(drums, plugin(7003, "vst3", "tap", Some(bass))).is_some(), "a key loop through a plugin");
+    // a plugin's key round-trips through the project file
+    let json = serde_json::to_string(&e.project()).unwrap();
+    let back: Project = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.find_fx(7001).unwrap().1.key, Some(drums));
 }

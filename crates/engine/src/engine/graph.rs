@@ -87,7 +87,8 @@ impl Engine {
             }
             let mut errs = std::mem::take(&mut c.fx_errors);
             let mut hosted = std::mem::take(&mut c.plugin_lat);
-            let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted);
+            let mut side = std::mem::take(&mut c.plugin_side);
+            let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted, &mut side);
             graph.monitor_track = monitor_of(c);
             for s in graph.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
                 s.fresh = c.replace_fx.contains(&s.id);
@@ -95,6 +96,7 @@ impl Engine {
             c.replace_fx.clear();
             c.fx_errors = errs;
             c.plugin_lat = hosted;
+            c.plugin_side = side;
             c.live_fx = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
             c.sent_params = c.project.inserts.iter().flat_map(|m| m.fx.iter()).map(|f| (f.id, fx_send(f, &c.project))).collect();
             // fresh processors got their maps in `build_graph`; carried ones keep what they had
@@ -855,6 +857,9 @@ fn build_patterns(
 /// `live` (they keep running, and so keep the latency they had), written for the ones
 /// created here (what the new processor reports), pruned of effects that are gone. Plugin
 /// delay compensation uses it the way it uses `catalog::latency` for built-in effects.
+///
+/// `side`: the hosted plugin effects whose instance has a sidechain input
+/// ([`Processor::has_sidechain_input`]), kept the same way as `hosted`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_graph(
     p: &Project,
@@ -865,6 +870,7 @@ pub(crate) fn build_graph(
     live_instances: bool,
     errs: &mut HashMap<Id, String>,
     hosted: &mut HashMap<Id, usize>,
+    side: &mut HashSet<Id>,
 ) -> Graph {
     let ins_state = audible_inserts(p);
     // processors first: a hosted plugin's latency is only known once it exists
@@ -884,11 +890,17 @@ pub(crate) fn build_graph(
                             Ok(p) => {
                                 errs.remove(&f.id);
                                 hosted.insert(f.id, p.latency_samples());
+                                if p.has_sidechain_input() {
+                                    side.insert(f.id);
+                                } else {
+                                    side.remove(&f.id);
+                                }
                                 Some(p)
                             }
                             Err(e) => {
                                 errs.insert(f.id, e);
                                 hosted.remove(&f.id);
+                                side.remove(&f.id);
                                 None
                             }
                         }
@@ -906,6 +918,7 @@ pub(crate) fn build_graph(
         })
         .collect();
     hosted.retain(|id, _| p.find_fx(*id).is_some_and(|(_, f)| f.kind == FxKind::Plugin));
+    side.retain(|id| hosted.contains_key(id));
     let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
     let order = crate::routing::order(p);
     let routes = crate::routing::latency(p, &order, &lat);

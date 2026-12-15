@@ -380,6 +380,10 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .scpick > .smallbtn > .ell { flex: 1; min-width: 0; }
 .scdot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
 .sclab { font-size: 10px; color: var(--fg4); }
+/* a plugin window's sidechain row: inside the padded plugin body, so no extra inset */
+.ctlrow.plugsc { padding: 8px 0 0; align-items: flex-start; gap: 12px; }
+.ctlrow.plugsc > .note.err { flex: 1; min-width: 160px; align-self: center; }
+.ctlrow.plugsc .scpick { max-width: 320px; }
 .presetbar { display: flex; align-items: center; gap: 1px; flex: none; padding: 1px; background: var(--bg1); border: 1px solid var(--line); border-radius: 4px; }
 .presetbar > button { height: 20px; border: 0; border-radius: 3px; background: transparent; color: var(--fg3); cursor: pointer; padding: 0; }
 .presetbar > button:hover { background: var(--line); color: var(--fg-hi); }

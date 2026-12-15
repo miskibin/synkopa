@@ -15,6 +15,8 @@
 //!  otherwise      component->getState -> controller->setComponentState   (editor shows real values)
 //!  check: IAudioProcessor, 32-bit float, stereo main in + out
 //!  setBusArrangements(stereo) -> setupProcessing -> activateBus -> setActive(1) -> setProcessing(1)
+//!  (an effect's first aux input bus is activated with its main pair: the sidechain input,
+//!   fed the `Fx::key` insert in stereo, silence without one)
 //! ```
 //!
 //! # Threading
@@ -39,17 +41,17 @@ use std::sync::{Arc, Weak};
 use parking_lot::Mutex;
 use serde::Serialize;
 use vst3::Steinberg::Vst::{
-    AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, Event, Event_::EventTypes_, IAudioProcessor, IAudioProcessorTrait,
-    IComponent, IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait, IEventList, IMidiMapping,
-    IMidiMappingTrait, IParameterChanges, MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo, ParameterInfo_::ParameterFlags_,
-    ProcessContext, ProcessContext_, ProcessData, ProcessModes_, ProcessSetup, SpeakerArr, SpeakerArrangement, String128,
-    SymbolicSampleSizes_,
+    AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, BusTypes_, Event, Event_::EventTypes_, IAudioProcessor,
+    IAudioProcessorTrait, IComponent, IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait,
+    IEventList, IMidiMapping, IMidiMappingTrait, IParameterChanges, MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, ProcessContext, ProcessContext_, ProcessData, ProcessModes_, ProcessSetup, SpeakerArr,
+    SpeakerArrangement, String128, SymbolicSampleSizes_,
 };
 use vst3::Steinberg::{
     kNotImplemented, kResultOk, kResultTrue, IBStream, IPluginBaseTrait, IPluginFactory3, IPluginFactory3Trait, IPluginFactoryTrait, TUID,
 };
 use vst3::{ComPtr, ComWrapper};
-use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor, MAX_INST_EVENTS};
+use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor, Sidechain, MAX_INST_EVENTS};
 
 use crate::editor::EditorSession;
 use crate::host::{Context, Counters, EmptyEventList, GuiRequests, HostFlags, MemoryStream, NoteEventList, ParamMailbox, ParameterChanges};
@@ -58,8 +60,9 @@ use crate::run_loop::RunLoop;
 use crate::scan::{read_classes, PluginInfo};
 use crate::{main_thread, Vst3Error};
 
-/// Audio buses of one direction a plugin may declare (sidechains etc.); only
-/// bus 0 carries audio, the others get silence / a scratch sink.
+/// Audio buses of one direction a plugin may declare (sidechains etc.); bus 0 carries
+/// audio, an effect's first aux input bus its sidechain, the others get silence / a
+/// scratch sink.
 const MAX_BUSES: usize = 128;
 /// Channels one of those extra buses may declare.
 const MAX_BUS_CHANNELS: u32 = 64;
@@ -99,6 +102,9 @@ pub(crate) struct BusLayout {
     pub(crate) outputs: Vec<u32>,
     /// Event input buses (notes reach bus 0).
     pub(crate) event_inputs: u32,
+    /// An effect's sidechain input: its first aux (`kAux`) audio input bus after the main
+    /// one, with at least one channel. Activated with the main pair and fed the key.
+    pub(crate) side: Option<usize>,
 }
 
 impl BusLayout {
@@ -156,26 +162,41 @@ impl BusLayout {
 }
 
 // Keep an overflow sentinel so validation rejects oversized declarations instead of silently truncating them.
-fn read_audio_buses(count: i32, channels: impl FnMut(i32) -> u32) -> Vec<u32> {
+fn read_audio_buses<T>(count: i32, channels: impl FnMut(i32) -> T) -> Vec<T> {
     (0..count.clamp(0, MAX_BUSES as i32 + 1)).map(channels).collect()
+}
+
+/// The sidechain input among `inputs` (channels, bus type): the first aux bus after the main
+/// one that has channels. VST3 marks side-chain inputs as `kAux` buses (Steinberg's "Bus
+/// Arrangements" docs); a second `kMain` input is not one.
+fn sidechain_bus(inputs: &[(u32, i32)]) -> Option<usize> {
+    inputs.iter().enumerate().skip(1).find(|(_, (channels, kind))| *channels > 0 && *kind == BusTypes_::kAux as i32).map(|(index, _)| index)
 }
 
 fn read_bus_layout(component: &ComPtr<IComponent>) -> BusLayout {
     // SAFETY: live, initialised component; scalar arguments and a live
     // out-parameter. Nonsense answers produce a layout that is then refused.
     unsafe {
-        let read = |direction: i32| -> Vec<u32> {
+        // (channels, bus type) of every audio bus of one direction
+        let read = |direction: i32| -> Vec<(u32, i32)> {
             read_audio_buses(component.getBusCount(MediaTypes_::kAudio as i32, direction), |index| {
                 let mut info: BusInfo = std::mem::zeroed();
                 if component.getBusInfo(MediaTypes_::kAudio as i32, direction, index, &mut info) == kResultOk {
-                    u32::try_from(info.channelCount).unwrap_or(0)
+                    (u32::try_from(info.channelCount).unwrap_or(0), info.busType as i32)
                 } else {
-                    0
+                    (0, BusTypes_::kMain as i32)
                 }
             })
         };
         let event_inputs = component.getBusCount(MediaTypes_::kEvent as i32, BusDirections_::kInput as i32).clamp(0, 64) as u32;
-        BusLayout { inputs: read(BusDirections_::kInput as i32), outputs: read(BusDirections_::kOutput as i32), event_inputs }
+        let inputs = read(BusDirections_::kInput as i32);
+        let side = sidechain_bus(&inputs);
+        BusLayout {
+            inputs: inputs.into_iter().map(|(channels, _)| channels).collect(),
+            outputs: read(BusDirections_::kOutput as i32).into_iter().map(|(channels, _)| channels).collect(),
+            event_inputs,
+            side,
+        }
     }
 }
 
@@ -473,14 +494,19 @@ impl Instance {
             if result != kResultOk {
                 return Err(refused("setting up processing", result));
             }
-            // Buses default to inactive unless flagged otherwise; only the
-            // main pair carries audio.
+            // Buses default to inactive unless flagged otherwise; the main pair carries audio,
+            // and an effect's sidechain bus its key. It is activated whether or not a key is
+            // set: bus activation may only change while the plugin is inactive (UI-thread
+            // work that would interrupt it), so a key chosen later reaches it at once.
+            let side = if self.role == Role::Effect { layout.side } else { None };
             for (direction, count) in
                 [(BusDirections_::kInput as i32, layout.inputs.len()), (BusDirections_::kOutput as i32, layout.outputs.len())]
             {
                 for index in 0..count {
-                    let main = index == 0 && (self.role == Role::Effect || direction == BusDirections_::kOutput as i32);
-                    let _ = component.activateBus(MediaTypes_::kAudio as i32, direction, index as i32, u8::from(main));
+                    let input = direction == BusDirections_::kInput as i32;
+                    let main = index == 0 && (self.role == Role::Effect || !input);
+                    let on = main || (input && side == Some(index));
+                    let _ = component.activateBus(MediaTypes_::kAudio as i32, direction, index as i32, u8::from(on));
                 }
             }
             if self.role == Role::Instrument {
@@ -768,6 +794,12 @@ struct Io {
     /// What extra input buses read (re-zeroed each block: a plugin may write
     /// into its inputs).
     silence: Vec<f32>,
+    /// The sidechain bus's left and right (a mono bus reads the sum from `side[0]`),
+    /// refilled each block from the key, or zeroed without one.
+    side: [Vec<f32>; 2],
+    /// The input bus `side` feeds ([`BusLayout::side`]); `None` for an instrument or a
+    /// plugin without one.
+    side_bus: Option<usize>,
     /// Where extra output buses write; discarded.
     sink: Vec<f32>,
     in_channels: Vec<u32>,
@@ -780,6 +812,16 @@ struct Io {
 
 impl Io {
     fn new(layout: &BusLayout, max_block: usize) -> Self {
+        Self::with_side(layout, layout.side, max_block)
+    }
+
+    /// Without a sidechain bus (an instrument: its side inputs read silence).
+    fn without_side(layout: &BusLayout, max_block: usize) -> Self {
+        Self::with_side(layout, None, max_block)
+    }
+
+    fn with_side(layout: &BusLayout, side_bus: Option<usize>, max_block: usize) -> Self {
+        let side_bus = side_bus.filter(|index| layout.inputs.get(*index).is_some_and(|channels| *channels > 0));
         let total = |channels: &[u32]| channels.iter().map(|count| *count as usize).sum::<usize>();
         let bus = |channels: u32| AudioBusBuffers {
             numChannels: channels as i32,
@@ -790,6 +832,8 @@ impl Io {
             main_in: [vec![0.0; max_block], vec![0.0; max_block]],
             main_out: [vec![0.0; max_block], vec![0.0; max_block]],
             silence: vec![0.0; max_block],
+            side: if side_bus.is_some() { [vec![0.0; max_block], vec![0.0; max_block]] } else { [Vec::new(), Vec::new()] },
+            side_bus,
             sink: vec![0.0; max_block],
             in_ptrs: vec![std::ptr::null_mut(); total(&layout.inputs)],
             out_ptrs: vec![std::ptr::null_mut(); total(&layout.outputs)],
@@ -809,6 +853,7 @@ impl Io {
             for channel in 0..*channels as usize {
                 self.in_ptrs[cursor] = match (index, channel) {
                     (0, 0 | 1) => self.main_in[channel].as_mut_ptr(),
+                    (bus, 0 | 1) if Some(bus) == self.side_bus => self.side[channel].as_mut_ptr(),
                     _ => self.silence.as_mut_ptr(),
                 };
                 cursor += 1;
@@ -835,6 +880,31 @@ impl Io {
 
     fn has_extra_inputs(&self) -> bool {
         self.in_channels.len() > 1
+    }
+
+    /// Fill the sidechain bus for `frames` frames from `key` (left, right), or with silence
+    /// without one. A mono bus hears the sum of both sides. Audio thread: copies only.
+    fn feed_side(&mut self, key: Option<(&[f32], &[f32])>, frames: usize) {
+        let Some(bus) = self.side_bus else { return };
+        let mono = self.in_channels.get(bus).is_some_and(|channels| *channels == 1);
+        let [side_l, side_r] = &mut self.side;
+        let (side_l, side_r) = (&mut side_l[..frames], &mut side_r[..frames]);
+        match key {
+            Some((l, r)) if l.len() >= frames && r.len() >= frames => {
+                if mono {
+                    for ((m, a), b) in side_l.iter_mut().zip(&l[..frames]).zip(&r[..frames]) {
+                        *m = 0.5 * (a + b);
+                    }
+                } else {
+                    side_l.copy_from_slice(&l[..frames]);
+                    side_r.copy_from_slice(&r[..frames]);
+                }
+            }
+            _ => {
+                side_l.fill(0.0);
+                side_r.fill(0.0);
+            }
+        }
     }
 }
 
@@ -882,7 +952,25 @@ pub struct Vst3Effect {
 unsafe impl Send for Vst3Effect {}
 
 impl Vst3Effect {
-    fn run_block(&mut self, l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx, offset: usize) {
+    /// The block in chunks of at most the activated maximum; the key (when given, as long
+    /// as the block) is cut into the same chunks.
+    fn run(&mut self, l: &mut [f32], r: &mut [f32], key: Option<Sidechain<'_>>, ctx: &ProcessCtx) {
+        if self.failed || self.max_block == 0 {
+            return;
+        }
+        let frames = l.len().min(r.len());
+        let key = key.filter(|k| k.l.len() >= frames && k.r.len() >= frames);
+        let mut done = 0;
+        while done < frames {
+            let chunk = (frames - done).min(self.max_block);
+            let (l_chunk, r_chunk) = (&mut l[done..done + chunk], &mut r[done..done + chunk]);
+            let key_chunk = key.map(|k| (&k.l[done..done + chunk], &k.r[done..done + chunk]));
+            self.run_block(l_chunk, r_chunk, key_chunk, ctx, done);
+            done += chunk;
+        }
+    }
+
+    fn run_block(&mut self, l: &mut [f32], r: &mut [f32], key: Option<(&[f32], &[f32])>, ctx: &ProcessCtx, offset: usize) {
         let frames = l.len();
         if self.io.in_channels.first().is_some_and(|channels| *channels == 1) {
             // a mono input hears both sides
@@ -896,6 +984,7 @@ impl Vst3Effect {
         if self.io.has_extra_inputs() {
             self.io.silence[..frames].fill(0.0);
         }
+        self.io.feed_side(key, frames);
         self.io.wire();
         self.input_changes.fill(&self.shared.inbox, &mut self.unlisted);
         self.output_changes.clear();
@@ -1008,17 +1097,15 @@ impl Processor for Vst3Effect {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
-        if self.failed || self.max_block == 0 {
-            return;
-        }
-        let frames = l.len().min(r.len());
-        let mut done = 0;
-        while done < frames {
-            let chunk = (frames - done).min(self.max_block);
-            let (l_chunk, r_chunk) = (&mut l[done..done + chunk], &mut r[done..done + chunk]);
-            self.run_block(l_chunk, r_chunk, ctx, done);
-            done += chunk;
-        }
+        self.run(l, r, None, ctx);
+    }
+
+    fn process_sidechain(&mut self, l: &mut [f32], r: &mut [f32], key: Sidechain<'_>, ctx: &ProcessCtx) {
+        self.run(l, r, Some(key), ctx);
+    }
+
+    fn has_sidechain_input(&self) -> bool {
+        self.io.side_bus.is_some()
     }
 
     fn latency_samples(&self) -> usize {
@@ -1503,7 +1590,7 @@ impl Instrument for Vst3Instrument {
         .and_then(|result| result);
         match activated {
             Ok(layout) => {
-                self.io = Io::new(&layout, max_block);
+                self.io = Io::without_side(&layout, max_block);
                 self.sample_rate = sample_rate;
                 self.max_block = max_block;
                 self.failed = false;
@@ -1575,7 +1662,7 @@ pub fn instantiate_instrument(
     let parts = create_parts(path, cid, state, sample_rate, max_block, Role::Instrument, offline)?;
     let instrument = Vst3Instrument {
         processor: parts.processor,
-        io: Io::new(&parts.layout, max_block),
+        io: Io::without_side(&parts.layout, max_block),
         input_changes: ParameterChanges::new(),
         output_changes: ParameterChanges::new(),
         events: NoteEventList::new(MAX_INST_EVENTS),
@@ -1600,53 +1687,53 @@ mod tests {
     use super::*;
 
     fn stereo() -> BusLayout {
-        BusLayout { inputs: vec![2], outputs: vec![2], event_inputs: 0 }
+        BusLayout { inputs: vec![2], outputs: vec![2], event_inputs: 0, side: None }
     }
 
     #[test]
     fn mono_or_stereo_main_buses_make_an_insert_effect() {
         assert!(stereo().check_stereo_effect().is_ok());
-        let sidechain = BusLayout { inputs: vec![2, 2], outputs: vec![2], event_inputs: 0 };
+        let sidechain = BusLayout { inputs: vec![2, 2], outputs: vec![2], event_inputs: 0, side: None };
         assert!(sidechain.check_stereo_effect().is_ok(), "a side-chain bus is fed silence");
 
-        let instrument = BusLayout { inputs: vec![], outputs: vec![2], event_inputs: 0 };
+        let instrument = BusLayout { inputs: vec![], outputs: vec![2], event_inputs: 0, side: None };
         let err = instrument.check_stereo_effect().unwrap_err();
         assert!(err.contains("no audio input"), "{err}");
         for (i, o) in [(1, 1), (1, 2), (2, 1)] {
-            let mono = BusLayout { inputs: vec![i], outputs: vec![o], event_inputs: 0 };
+            let mono = BusLayout { inputs: vec![i], outputs: vec![o], event_inputs: 0, side: None };
             assert!(mono.check_stereo_effect().is_ok(), "{i} in, {o} out: a mono bus is wired to both sides");
         }
-        let surround = BusLayout { inputs: vec![6], outputs: vec![6], event_inputs: 0 };
+        let surround = BusLayout { inputs: vec![6], outputs: vec![6], event_inputs: 0, side: None };
         assert!(surround.check_stereo_effect().unwrap_err().contains("6 channel"));
-        let sink = BusLayout { inputs: vec![2], outputs: vec![], event_inputs: 0 };
+        let sink = BusLayout { inputs: vec![2], outputs: vec![], event_inputs: 0, side: None };
         assert!(sink.check_stereo_effect().is_err());
-        let absurd = BusLayout { inputs: vec![2; MAX_BUSES + 1], outputs: vec![2], event_inputs: 0 };
+        let absurd = BusLayout { inputs: vec![2; MAX_BUSES + 1], outputs: vec![2], event_inputs: 0, side: None };
         assert!(absurd.check_stereo_effect().is_err());
     }
 
     #[test]
     fn an_instrument_needs_an_event_input_and_a_mono_or_stereo_output() {
-        let synth = BusLayout { inputs: vec![], outputs: vec![2], event_inputs: 1 };
+        let synth = BusLayout { inputs: vec![], outputs: vec![2], event_inputs: 1, side: None };
         assert!(synth.check(Role::Instrument).is_ok());
         assert!(synth.check(Role::Effect).is_err(), "and it is not an insert effect");
-        let mono = BusLayout { inputs: vec![], outputs: vec![1], event_inputs: 1 };
+        let mono = BusLayout { inputs: vec![], outputs: vec![1], event_inputs: 1, side: None };
         assert!(mono.check_instrument().is_ok(), "a mono output is copied to both sides");
-        let sidechained = BusLayout { inputs: vec![2], outputs: vec![2, 2, 2], event_inputs: 2 };
+        let sidechained = BusLayout { inputs: vec![2], outputs: vec![2, 2, 2], event_inputs: 2, side: None };
         assert!(sidechained.check_instrument().is_ok());
         // Drum samplers and multitimbral instruments commonly expose dozens of outputs.
-        let multi = BusLayout { inputs: vec![], outputs: vec![2; 64], event_inputs: 1 };
+        let multi = BusLayout { inputs: vec![], outputs: vec![2; 64], event_inputs: 1, side: None };
         assert!(multi.check_instrument().is_ok());
         let mut io = Io::new(&multi, 128);
         io.wire();
         assert_eq!(io.out_buses.len(), 64);
         assert_eq!(io.out_ptrs.len(), 128);
-        let oversized = BusLayout { inputs: vec![], outputs: vec![2; MAX_BUSES + 1], event_inputs: 1 };
+        let oversized = BusLayout { inputs: vec![], outputs: vec![2; MAX_BUSES + 1], event_inputs: 1, side: None };
         assert!(oversized.check_instrument().is_err());
-        let deaf = BusLayout { inputs: vec![2], outputs: vec![2], event_inputs: 0 };
+        let deaf = BusLayout { inputs: vec![2], outputs: vec![2], event_inputs: 0, side: None };
         assert!(deaf.check_instrument().unwrap_err().contains("no notes"));
-        let mute = BusLayout { inputs: vec![], outputs: vec![], event_inputs: 1 };
+        let mute = BusLayout { inputs: vec![], outputs: vec![], event_inputs: 1, side: None };
         assert!(mute.check_instrument().unwrap_err().contains("no audio output"));
-        let surround = BusLayout { inputs: vec![], outputs: vec![6], event_inputs: 1 };
+        let surround = BusLayout { inputs: vec![], outputs: vec![6], event_inputs: 1, side: None };
         assert!(surround.check_instrument().unwrap_err().contains("6 channels"));
     }
 
@@ -1655,7 +1742,7 @@ mod tests {
         for count in [0, 64, 128, 129, i32::MAX, -1] {
             let outputs = read_audio_buses(count, |_| 2);
             assert_eq!(outputs.len(), count.clamp(0, 129) as usize);
-            let layout = BusLayout { inputs: vec![], outputs, event_inputs: 1 };
+            let layout = BusLayout { inputs: vec![], outputs, event_inputs: 1, side: None };
             assert_eq!(layout.check_instrument().is_ok(), (1..=128).contains(&count));
         }
     }
@@ -1683,7 +1770,7 @@ mod tests {
 
     #[test]
     fn io_wires_the_main_pair_to_real_buffers_and_extras_to_silence_and_a_sink() {
-        let layout = BusLayout { inputs: vec![2, 1], outputs: vec![2, 2], event_inputs: 0 };
+        let layout = BusLayout { inputs: vec![2, 1], outputs: vec![2, 2], event_inputs: 0, side: None };
         let mut io = Io::new(&layout, 64);
         io.wire();
         assert_eq!(io.in_buses.len(), 2);
@@ -1701,6 +1788,46 @@ mod tests {
             assert_eq!(*extra_out.add(1), io.sink.as_mut_ptr());
         }
         assert!(io.has_extra_inputs());
+    }
+
+    #[test]
+    fn the_first_aux_input_is_the_sidechain_and_reads_the_key() {
+        let (main, aux) = (BusTypes_::kMain as i32, BusTypes_::kAux as i32);
+        assert_eq!(sidechain_bus(&[(2, main)]), None);
+        assert_eq!(sidechain_bus(&[(2, main), (2, aux)]), Some(1));
+        assert_eq!(
+            sidechain_bus(&[(2, main), (2, main), (0, aux), (1, aux), (2, aux)]),
+            Some(3),
+            "a second main bus or an empty one is not it"
+        );
+
+        let layout = BusLayout { inputs: vec![2, 2, 2], outputs: vec![2], event_inputs: 0, side: Some(1) };
+        let mut io = Io::new(&layout, 64);
+        let (l, r): (Vec<f32>, Vec<f32>) = ((0..64).map(|i| i as f32).collect(), (0..64).map(|i| -(i as f32)).collect());
+        io.feed_side(Some((&l, &r)), 64);
+        io.wire();
+        // SAFETY: `wire` pointed every bus at `io`'s own pointer arrays; each holds 64 frames.
+        unsafe {
+            let side = io.in_buses[1].__field0.channelBuffers32;
+            assert_eq!(std::slice::from_raw_parts(*side, 64), &l[..]);
+            assert_eq!(std::slice::from_raw_parts(*side.add(1), 64), &r[..]);
+            assert_eq!(*io.in_buses[2].__field0.channelBuffers32, io.silence.as_mut_ptr(), "other extra inputs stay silent");
+        }
+        // no key: the bus reads silence, not the last block's key
+        io.feed_side(None, 64);
+        assert!(io.side.iter().all(|c| c.iter().all(|x| *x == 0.0)));
+
+        // a mono sidechain bus hears the sum
+        let mono = BusLayout { inputs: vec![2, 1], outputs: vec![2], event_inputs: 0, side: Some(1) };
+        let mut io = Io::new(&mono, 8);
+        io.feed_side(Some((&[1.0; 8], &[0.5; 8])), 8);
+        io.wire();
+        // SAFETY: as above
+        unsafe { assert_eq!(std::slice::from_raw_parts(*io.in_buses[1].__field0.channelBuffers32, 8), &[0.75; 8]) };
+
+        // an instrument's side inputs keep reading silence
+        let io = Io::without_side(&layout, 8);
+        assert_eq!(io.side_bus, None);
     }
 
     #[test]

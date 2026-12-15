@@ -46,6 +46,8 @@ export interface EngineState {
   missing: Record<string, string>;
   /** Fx id → why its hosted plugin did not load (the slot passes audio through; its data is kept). */
   fxErrors: Record<string, string>;
+  /** Plugin effects whose loaded instance has a sidechain input (`StateDto.fxSidechain`). Live only. */
+  fxSidechain: Id[];
   /** Automation ids a manual tweak overrode while playing (knobs show the override; re-enable or stop clears). */
   overriddenAutos: Id[];
   /** The app-level global MIDI links (they survive projects; `global-midi-maps.json`).
@@ -58,7 +60,7 @@ const emptyProject = (): Project => ({ version: 2, bpm: 128, tracks: [], inserts
 export const [S, setS] = createStore<EngineState>({
   ready: false, project: emptyProject(), revision: 0, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null,
   transport: { playing: false, rec: false, monitor: false, metro: false, countIn: true, startBeat: 0, recAudio: true, recNotes: true, recQuantize: 0, recAutomation: true, recAutoLatch: false },
-  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, overriddenAutos: [], globalMaps: [],
+  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, fxSidechain: [], overriddenAutos: [], globalMaps: [],
 });
 
 /** The project as plain objects, equal to `S.project` (see the header). Read only: never mutate it. */
@@ -286,7 +288,7 @@ function mergeInto(d: Obj, key: string | number, prev: unknown, next: unknown): 
   for (const k of Object.keys(prev)) if (next[k] === undefined && prev[k] !== undefined) delete draft()[k];
 }
 /** Replace the transport or a live-only map (`audition`, `missing`, ...) in place, its removed keys too. */
-function setLive<K extends 'transport' | 'audition' | 'stretching' | 'missing' | 'fxErrors' | 'overriddenAutos'>(key: K, next: EngineState[K]) {
+function setLive<K extends 'transport' | 'audition' | 'stretching' | 'missing' | 'fxErrors' | 'fxSidechain' | 'overriddenAutos'>(key: K, next: EngineState[K]) {
   const prev = untrack(() => snapshot(S[key]));
   if (!same(prev, next)) setS(d => { mergeInto(d as unknown as Obj, key, prev, next); });
 }
@@ -297,6 +299,7 @@ function setMeta(dto: StateDto) {
   setLive('stretching', stretchStatus(dto));
   setLive('missing', dto.missing ?? {});
   setLive('fxErrors', dto.fxErrors ?? {});
+  setLive('fxSidechain', dto.fxSidechain ?? []);
   setLive('overriddenAutos', dto.overriddenAutos ?? []);
 }
 

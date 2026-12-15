@@ -317,6 +317,22 @@
               </ol>
             </figcaption>
           </figure>
+          <h3 id="sidechain-plugin">Sidechain into a plugin (Pro-C 2, Trackspacer)</h3>
+          <p>Third-party VST3 and CLAP effects with a sidechain input — compressors such as FabFilter Pro-C 2, Trackspacer, soothe2, dynamic EQs — can listen to another insert too. Synkopa feeds that insert's sound, after its fader, to the plugin's sidechain input in stereo.</p>
+          <ol>
+            <li>Add the plugin to the bass insert (<strong>Add effect…</strong> → <strong>Plugins</strong>).</li>
+            <li>Right-click the kick's strip and choose <strong>Sidechain to</strong>.<span class="result">Under <strong>Plugin sidechain inputs</strong> the menu lists every plugin with a sidechain input on the other inserts, such as <strong>Pro-C 2 on Bass</strong>.</span></li>
+            <li>Click the plugin.<span class="result">A tick marks it, and a sidechain cable is drawn from the kick to the bass. Click it again to stop feeding the plugin.</span></li>
+            <li>Inside the plugin, switch its sidechain to external. In Pro-C 2: open the side chain section with its <strong>Side Chain</strong> expert button and click <strong>Ext</strong> (the setting only counts while that section is shown). Trackspacer always listens to its sidechain.</li>
+          </ol>
+          <p>You can also pick the source in the plugin's own Synkopa window (click its slot in the mixer, or the gear in its header): the <strong>Sidechain</strong> row under the plugin's name lists the inserts, and <strong>None</strong> feeds it silence. A plugin without a sidechain input says <strong>No sidechain input</strong> there and is not listed in <strong>Sidechain to</strong>. From the command line: <code>synkopa sidechain --fx ID --from INSERT</code> (and <code>--off</code>).</p>
+          <p>Limitations:</p>
+          <ul>
+            <li>Only VST3 and CLAP plugins: an LV2 plugin's side inputs stay silent.</li>
+            <li>The first sidechain input is fed (a VST3 plugin's first aux input bus, a CLAP plugin's first auxiliary input port). A mono sidechain input gets the left and right channels mixed together; extra side inputs stay silent.</li>
+            <li>Synkopa turns a plugin's sidechain input on when it loads the plugin, and feeds it silence until you pick a source.</li>
+            <li>The sidechain is not delay-compensated: a plugin with look-ahead or other latency on the kick's insert, or before this plugin on the bass's insert, makes the kick reach the sidechain that many samples early or late. Keep look-ahead plugins after the sidechained one when the timing matters.</li>
+          </ul>
         </section>
       </article>
     </main>

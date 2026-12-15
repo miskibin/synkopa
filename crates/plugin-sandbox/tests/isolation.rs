@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor};
+use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor, Sidechain};
 use wave_plugin_sandbox::{Audio, Control, Host, IsolatedAudio, IsolatedEffect, Loaded, OpenSpec, Spawn};
 
 const TEST_HOST: &str = "WAVE_SANDBOX_TEST_HOST";
@@ -90,6 +90,26 @@ impl Processor for Gain {
             }
             _ => {}
         }
+    }
+}
+
+/// An effect with a sidechain input: its output is its input plus the key's left on the left
+/// and the key's right on the right (nothing without one).
+struct SideAdd;
+
+impl Processor for SideAdd {
+    fn prepare(&mut self, _: f32, _: usize) {}
+    fn process(&mut self, _: &mut [f32], _: &mut [f32], _: &ProcessCtx) {}
+    fn process_sidechain(&mut self, l: &mut [f32], r: &mut [f32], key: Sidechain<'_>, _: &ProcessCtx) {
+        for (x, k) in l.iter_mut().zip(key.l) {
+            *x += k;
+        }
+        for (x, k) in r.iter_mut().zip(key.r) {
+            *x += k;
+        }
+    }
+    fn has_sidechain_input(&self) -> bool {
+        true
     }
 }
 
@@ -179,6 +199,7 @@ fn open_test_plugin(spec: &OpenSpec, state: Option<&[u8]>) -> Result<Loaded, Str
             audio: Audio::Effect(Box::new(Gain { gain: gain.clone(), sleep_ms: 0.0 })),
             control: Box::new(GainControl(gain, AtomicUsize::new(LATENCY))),
         }),
+        "side" => Ok(Loaded { audio: Audio::Effect(Box::new(SideAdd)), control: Box::new(GainControl(gain, AtomicUsize::new(0))) }),
         "marks" => Ok(Loaded {
             audio: Audio::Instrument(Box::new(Marks { sleep_ms: 0.0, count: false })),
             control: Box::new(GainControl(gain, AtomicUsize::new(LATENCY))),
@@ -269,6 +290,28 @@ fn a_block_longer_than_the_plugin_was_prepared_for_is_split() {
     let (l, _) = run(&mut fx, 1000, 3);
     let want: Vec<f32> = signal(1000, 3).iter().map(|x| x * 0.25).collect();
     assert_eq!(l, want);
+}
+
+#[test]
+fn a_sidechain_reaches_an_isolated_plugin_in_stereo_also_in_split_blocks() {
+    let (_host, fx) = effect("gain", 64);
+    assert!(!fx.has_sidechain_input(), "a plugin without one says so through the open answer");
+    let (_host, mut fx) = effect("side", 64);
+    assert!(fx.has_sidechain_input());
+    // warm up (a host just started may miss its first block)
+    let _ = run(&mut fx, 64, 0);
+    std::thread::sleep(Duration::from_millis(20));
+    let n = 200;
+    let (kl, kr) = (signal(n, 7), signal(n, 11));
+    let mono: Vec<f32> = kl.iter().zip(&kr).map(|(a, b)| 0.5 * (a + b)).collect();
+    let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+    fx.process_sidechain(&mut l, &mut r, Sidechain { mono: &mono, l: &kl, r: &kr }, &ctx());
+    assert_eq!(l, kl, "the key's left, every piece of a split block at its own offset");
+    assert_eq!(r, kr);
+    // without a key the plugin is not handed the last one again
+    let (mut l, mut r) = (vec![0.25; 64], vec![0.25; 64]);
+    fx.process(&mut l, &mut r, &ctx());
+    assert!(l.iter().chain(&r).all(|x| *x == 0.25));
 }
 
 #[test]

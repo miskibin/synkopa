@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor, MAX_INST_EVENTS};
+use wave_engine::{InstEvent, InstMsg, Instrument, ProcessCtx, Processor, Sidechain, MAX_INST_EVENTS};
 
 use crate::block::{self, Block, WireEvent, WireParam, MAX_BLOCK_PARAMS};
 use crate::doorbell::Doorbell;
@@ -256,7 +256,7 @@ impl Host {
             return Err(format!("{name}: the plugin process speaks protocol {} (expected {})", opened.protocol, protocol::PROTOCOL));
         }
         let shared = Arc::new(Shared { region, bell_req, bell_done });
-        let rt = Rt::new(shared, conn.clone(), capacity, offline, opened.latency);
+        let rt = Rt::new(shared, conn.clone(), capacity, offline, opened.latency, opened.sidechain);
         let host = Host { conn, latency: opened.latency, last_latency: Arc::new(Mutex::new((opened.latency, None))) };
         let audio = if instrument { Audio::Instrument(IsolatedInstrument { rt }) } else { Audio::Effect(IsolatedEffect { rt }) };
         Ok((host, audio))
@@ -504,6 +504,8 @@ struct Rt {
     offline: bool,
     /// The latency the plugin reported when it was loaded.
     latency: usize,
+    /// The plugin (an effect) has a sidechain input.
+    sidechain: bool,
     /// Keeps the host process alive while the audio object exists.
     _conn: Arc<Conn>,
 }
@@ -519,7 +521,7 @@ const NOTE_ON: u32 = 0;
 const NOTE_OFF: u32 = 1;
 
 impl Rt {
-    fn new(shared: Arc<Shared>, conn: Arc<Conn>, capacity: usize, offline: bool, latency: usize) -> Self {
+    fn new(shared: Arc<Shared>, conn: Arc<Conn>, capacity: usize, offline: bool, latency: usize, sidechain: bool) -> Self {
         // SAFETY: the region holds a block of `capacity` frames (created in Host::open)
         let block = unsafe { Block::new(shared.region.as_ptr(), capacity) };
         let sent = block.req().load(Ordering::Acquire);
@@ -535,6 +537,7 @@ impl Rt {
             n_owed: 0,
             offline,
             latency,
+            sidechain,
             _conn: conn,
         }
     }
@@ -595,7 +598,8 @@ impl Rt {
 
     /// One call of up to `capacity` frames. Returns whether `l`/`r` hold the plugin's output;
     /// when not, the caller writes silence.
-    fn run(&mut self, l: &mut [f32], r: &mut [f32], events: &[InstEvent], ctx: &ProcessCtx) -> bool {
+    /// `key`: an effect's sidechain (left, right) for these frames, or `None`.
+    fn run(&mut self, l: &mut [f32], r: &mut [f32], key: Option<(&[f32], &[f32])>, events: &[InstEvent], ctx: &ProcessCtx) -> bool {
         if self.life.is_dead() {
             return false;
         }
@@ -655,6 +659,15 @@ impl Rt {
             let (bl, br) = unsafe { self.block.audio_mut() };
             bl[..n].copy_from_slice(&l[..n]);
             br[..n].copy_from_slice(&r[..n]);
+            let key = key.filter(|(kl, kr)| kl.len() >= n && kr.len() >= n);
+            if let Some((kl, kr)) = key {
+                // SAFETY: as above
+                let (bkl, bkr) = unsafe { self.block.key_mut() };
+                bkl[..n].copy_from_slice(&kl[..n]);
+                bkr[..n].copy_from_slice(&kr[..n]);
+            }
+            // SAFETY: as above
+            unsafe { self.block.call_mut() }.side = u32::from(key.is_some());
         }
         // what did not fit behind the owed events is owed in turn, to the next block
         self.owe(events.iter().filter(|e| (e.offset as usize) < n).skip(sent_now));
@@ -695,7 +708,7 @@ impl Rt {
     }
 
     /// `run` over blocks longer than the shared buffers, in pieces (events re-based).
-    fn process(&mut self, l: &mut [f32], r: &mut [f32], events: &[InstEvent], ctx: &ProcessCtx) {
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], key: Option<Sidechain<'_>>, events: &[InstEvent], ctx: &ProcessCtx) {
         let n = l.len().min(r.len());
         let cap = self.block.capacity();
         let mut start = 0;
@@ -704,7 +717,7 @@ impl Rt {
         while start < n {
             let end = (start + cap).min(n);
             let ok = if start == 0 && end == n {
-                self.run(&mut l[..n], &mut r[..n], events, &ctx)
+                self.run(&mut l[..n], &mut r[..n], key.map(|k| (k.l, k.r)), events, &ctx)
             } else {
                 // a split block (longer than the plugin was prepared for): rare, so events
                 // go through a small fixed buffer, 64 per piece
@@ -713,7 +726,8 @@ impl Rt {
                     local[k] = InstEvent { offset: e.offset - start as u32, msg: e.msg };
                     k += 1;
                 }
-                let ok = self.run(&mut l[start..end], &mut r[start..end], &local[..k], &ctx);
+                let key = key.filter(|k| k.l.len() >= end && k.r.len() >= end).map(|k| (&k.l[start..end], &k.r[start..end]));
+                let ok = self.run(&mut l[start..end], &mut r[start..end], key, &local[..k], &ctx);
                 // past the buffer: what must not be missed goes at the next piece's start
                 self.owe(events.iter().filter(|e| (start..end).contains(&(e.offset as usize))).skip(k));
                 ok
@@ -752,7 +766,15 @@ impl Processor for IsolatedEffect {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
-        self.rt.process(l, r, &[], ctx);
+        self.rt.process(l, r, None, &[], ctx);
+    }
+
+    fn process_sidechain(&mut self, l: &mut [f32], r: &mut [f32], key: Sidechain<'_>, ctx: &ProcessCtx) {
+        self.rt.process(l, r, Some(key), &[], ctx);
+    }
+
+    fn has_sidechain_input(&self) -> bool {
+        self.rt.sidechain
     }
 
     fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
@@ -774,7 +796,7 @@ impl Instrument for IsolatedInstrument {
     fn prepare(&mut self, _sample_rate: f32, _max_block: usize) {}
 
     fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
-        self.rt.process(l, r, events, ctx);
+        self.rt.process(l, r, None, events, ctx);
     }
 
     fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {

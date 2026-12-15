@@ -90,6 +90,23 @@ impl Drop for OfflineWatch {
     }
 }
 
+/// One block of a sidechain (`Fx::key`): another insert's post-fader output, as a mono sum
+/// (`0.5 * (l + r)`, what built-in detectors listen to) and in stereo (what a hosted plugin's
+/// sidechain input is fed). All three have the block's length.
+#[derive(Clone, Copy, Debug)]
+pub struct Sidechain<'a> {
+    pub mono: &'a [f32],
+    pub l: &'a [f32],
+    pub r: &'a [f32],
+}
+
+impl<'a> Sidechain<'a> {
+    /// Frames `from..to` of the block (a host splitting a block into chunks).
+    pub fn slice(&self, from: usize, to: usize) -> Sidechain<'a> {
+        Sidechain { mono: &self.mono[from..to], l: &self.l[from..to], r: &self.r[from..to] }
+    }
+}
+
 /// Variable-size data for a processor, built off the audio thread (Warp's maps). The audio
 /// thread only moves the box; the one it replaces goes back to be dropped off-thread.
 pub type FxData = Box<dyn std::any::Any + Send>;
@@ -112,6 +129,22 @@ pub trait Processor: Send {
     /// support ignore it. Same real-time contract as `process`.
     fn process_keyed(&mut self, l: &mut [f32], r: &mut [f32], _key: &[f32], ctx: &ProcessCtx) {
         self.process(l, r, ctx);
+    }
+
+    /// Like [`Processor::process_keyed`], with the key also in stereo: what the engine calls
+    /// for an effect with a sidechain. Hosted plugins override it and feed `key.l` / `key.r`
+    /// to their sidechain input (a VST3 aux bus, a CLAP non-main port); everything else
+    /// defaults to `process_keyed` with the mono key. Same real-time contract as `process`.
+    fn process_sidechain(&mut self, l: &mut [f32], r: &mut [f32], key: Sidechain<'_>, ctx: &ProcessCtx) {
+        self.process_keyed(l, r, key.mono, ctx);
+    }
+
+    /// Whether this instance has a sidechain input [`Processor::process_sidechain`] feeds: a
+    /// hosted plugin with a VST3 aux input bus or a CLAP non-main input port. Built-in effects
+    /// say no here (they report theirs through `FxKind::takes_key`). Called off the audio
+    /// thread, right after creation.
+    fn has_sidechain_input(&self) -> bool {
+        false
     }
 
     /// Apply a parameter set (built-in effects). Called on the audio thread,

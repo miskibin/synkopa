@@ -230,6 +230,9 @@ function vocalSpec(s: VocalSample, out: Float32Array) {
 const mockVst3 = (name: string, vendor: string, category: string): PluginInfo => ({ format: 'vst3', name, vendor, category, path: 'C:\\Program Files\\Common Files\\VST3\\' + name + '.vst3', cid: hash(name).toString(16).padStart(32, '0') });
 /** A CLAP plugin the mock reports as installed. */
 const mockClap = (name: string, vendor: string, category: string, cid: string): PluginInfo => ({ format: 'clap', name, vendor, category, path: '/usr/lib/clap/' + name + '.clap', cid });
+/** Mock effects whose instance has a sidechain input (a VST3 aux bus / CLAP non-main port), like the real Pro-C 2 and
+ *  Pro-Q 3: the engine reports them in `fxSidechain` once loaded. The others (a reverb, a saturator) have none. */
+const MOCK_SIDECHAIN = new Set(['Pro-C 2', 'Pro-Q 3']);
 /** The VST3 instruments the mock's scan finds: name, vendor, category. */
 const MOCK_INSTRUMENTS: [string, string, string][] = [['Serum', 'Xfer Records', 'Instrument|Synth'], ['Analog Lab V', 'Arturia', 'Instrument|Synth'], ['Kontakt 7', 'Native Instruments', 'Instrument|Sampler'], ['Vital', 'Vital Audio', 'Instrument|Synth']];
 /** The CLAP instruments the mock's scan finds. */
@@ -386,7 +389,14 @@ export class MockBackend implements Backend {
     return { project: copyProject(this.p), ...structuredClone({ revision: this.revision, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0,
       undoLabel: this.undoStack.at(-1)?.label ?? null, redoLabel: this.redoStack.at(-1)?.label ?? null,
       transport: this.tr, path: this.path, dirty: this.revision !== this.savedRev, replacedAt: this.replacedAt, audition: this.liveAudition(), missing: this.missing(), fxErrors: this.fxErrors(),
-      overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b) }) };
+      fxSidechain: this.fxSidechain(), overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b) }) };
+  }
+  /** Like the engine's `fx_sidechain`: loaded VST3 / CLAP effect slots whose plugin has a sidechain input (`MOCK_SIDECHAIN`). */
+  private fxSidechain(): Id[] {
+    const errors = this.fxErrors();
+    return this.p.inserts.flatMap(m => m.fx)
+      .filter(f => f.type === 'plugin' && f.plugin && (f.plugin.format === 'vst3' || f.plugin.format === 'clap') && MOCK_SIDECHAIN.has(f.plugin.name) && !errors[f.id])
+      .map(f => f.id).sort((a, b) => a - b);
   }
   /**
    * Like the engine's `fx_errors`: LV2 slots whose plugin is not "installed" here, or cannot run, and plugin
