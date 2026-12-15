@@ -33,6 +33,7 @@ import { openVariation } from '../state/variation';
 import { openStems } from '../state/stems';
 import { openCleanup } from '../state/cleanup';
 import { openAudioMidi } from '../state/audioMidi';
+import { autoChordsRange, HarmonizeDialog, type HarmonizeRequest } from './HarmonizeDialog';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
 import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
@@ -1758,6 +1759,8 @@ export function Playlist() {
       { label: tl('a.pl.splitAtHead'), act: () => splitClip(c.id, curBeat()) },
     ];
     const selectSource: MenuItem = { t: 'item', label: tl('a.pl.selAllSource'), act: all };
+    // Auto chords: chords under what plays in the loop region (or this clip's bars), audio loops included
+    const autoChords: MenuItem = { t: 'item', label: tl('b.pl.autoChordsMenu'), title: tl('b.pl.autoChordsTip'), act: () => setAutoChords({ kind: 'song', ...autoChordsRange(S.project, c) }) };
     const exportsInPlace: MenuItem[] = [
       { t: 'item', label: tl('a.pl.inPlace'), kbd: 'Ctrl+Alt+E', title: tl('a.pl.inPlaceTip'), act: () => void A.exportInPlace(c) },
       ...(S.project.loop ? [{ t: 'item', label: tl('a.pl.inPlaceRange'), title: tl('a.pl.inPlaceRangeTip'), disabled: !A.rangeInPlaceClips().length, act: () => void A.exportRangeInPlace() } as MenuItem] : []),
@@ -1795,6 +1798,7 @@ export function Playlist() {
           ];
         })()),
         { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
+        autoChords,
         // the voice bake: the pattern's lyrics become a sung audio clip; the pattern stays
         ...((() => {
           const hasLyric = S.project.patterns.find(x => x.id === c.ref)?.notes.some(n => n.lyric != null);
@@ -1810,6 +1814,7 @@ export function Playlist() {
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,
+          autoChords,
           { t: 'sub', label: tl('a.pl.audioTools'), items: [
             { t: 'item', label: tl('a.pl.extractStems'), title: tl('a.pl.extractStemsTip'), act: () => openStems(c.id) },
             { t: 'item', label: tl('a.pl.cleanup'), title: tl('a.pl.cleanupTip'), disabled: c.ref in S.missing, act: () => openCleanup(c.id) },
@@ -2319,6 +2324,7 @@ export function Playlist() {
       </div>
         <ZoomScrollbar orient="v" class="plv" range={vRange} limits={vLimits} onChange={setV} title={tl('a.pl.vbarTip')} />
       </div>
+      <Show when={autoChordsReq()}>{r => <HarmonizeDialog req={r()} onClose={() => setAutoChords(null)} />}</Show>
       <Show when={U.dragOver}>
         <div class="dropHint"><span>{tl(U.dragProject ? 'a.pl.dropProject' : 'a.pl.dropHint')}</span></div>
       </Show>
@@ -2410,6 +2416,8 @@ function consolidateItems(i: number): MenuItem[] {
 
 /** Set by the Playlist: a press on a lane header that may become a drag to reorder (FL / every DAW). */
 let laneDragStart: ((e: PointerEvent, from: number) => void) | null = null;
+/** The open Auto chords dialog's range (the clip menu opens it). */
+const [autoChordsReq, setAutoChords] = createSignal<HarmonizeRequest | null>(null);
 const [laneDrag, setLaneDrag] = createSignal<{ from: number; to: number; y: number } | null>(null);
 
 function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number; grp?: LaneGroup }) {

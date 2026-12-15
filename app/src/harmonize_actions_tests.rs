@@ -160,3 +160,25 @@ fn the_harmony_channel_survives_save_reload_save_as_and_is_reused() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Auto chords through the shared action: the seeded melody placed on the Playlist at bar 2 is
+/// planned from the range, its beats counting from the range start; an empty range refuses.
+#[test]
+fn auto_chords_plan_what_the_playlist_plays_in_a_range() {
+    let (doc, pat, _ch) = seed();
+    doc.call(
+        "apply",
+        &json!({ "ops": [{ "op": "putClips", "clips": [
+        { "id": 6002, "track": 0, "start": 4.0, "len": 16.0, "offset": 0.0, "kind": "pat", "ref": pat, "muted": false, "gain": 0.0 }
+    ] }] }),
+        None,
+    )
+    .unwrap();
+    let args = json!({ "from": 4.0, "to": 20.0, "keyChoice": { "kind": "pick", "root": 0, "minor": false } });
+    let plan = doc.call("harmonize_song", &json!({ "args": args.clone() }), None).unwrap();
+    assert_eq!(plan, doc.call("harmonize_song", &args, None).unwrap(), "both transports parse the same plan");
+    assert_eq!(romans(&plan).first().map(String::as_str), Some("I"), "{plan:#}");
+    assert_eq!(plan["alternatives"][0]["chords"][0]["start"], 0.0);
+    let err = doc.call("harmonize_song", &json!({ "from": 64.0, "to": 80.0 }), None).unwrap_err();
+    assert!(err.to_string().contains("nothing melodic"), "{err}");
+}

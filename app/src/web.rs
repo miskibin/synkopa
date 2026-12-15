@@ -583,7 +583,7 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
         }
         "flatten_comp" => actions::flatten_comp(host, u(a, "clipId")?)?,
         "project_key" => return to_json(e.project_key()),
-        "harmonize_plan" | "harmonize_preview" => {
+        "harmonize_plan" | "harmonize_preview" | "harmonize_song" | "harmonize_song_preview" => {
             let _h = heavy(ss)?;
             match crate::harmonize_actions::control(host, cmd, a, None) {
                 Some(r) => return to_json(r?),

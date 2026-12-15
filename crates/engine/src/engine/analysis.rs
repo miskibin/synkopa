@@ -290,45 +290,7 @@ impl Engine {
         if melody.is_empty() {
             return Err(EngineError::Msg("harmonize needs melody notes on the channel".into()));
         }
-        // the scale's own chords: a seven-note scale keeps them, a narrower one (pentatonic,
-        // blues) borrows its family's full scale; chromatic falls back to major
-        let mask = crate::pitch::scale_mask(p.scale);
-        let seven: [u8; 7] = std::array::from_fn(|d| {
-            (0..12u16).filter(|k| mask & (1 << k) != 0).nth(d).map(|k| k as u8).unwrap_or(crate::harmonize::MAJOR_OFFSETS[d])
-        });
-        let seven_count = (0..12u16).filter(|k| mask & (1 << k) != 0).count();
-        let family = crate::project_key::mode_of(p.scale);
-        let scale_ok = seven_count == 7;
-
-        let (key, inferred) = match key_choice {
-            crate::harmonize::KeyChoice::Pick { root, minor } => ((root % 12, minor), false),
-            crate::harmonize::KeyChoice::Project if p.key.is_some() => ((p.key.unwrap(), family.unwrap_or(false)), false),
-            _ => {
-                let k = crate::harmonize::infer_key(&melody)
-                    .ok_or_else(|| EngineError::Msg("harmonize: the melody's key is unclear — pick one".into()))?;
-                (k, true)
-            }
-        };
-        // the diatonic offsets follow the resolved key: a modal project scale keeps its own
-        // chords only when the key came from the project; an inferred or picked key is
-        // major/minor
-        let offsets: [u8; 7] = match (key_choice, inferred) {
-            (crate::harmonize::KeyChoice::Project, false) if scale_ok => seven,
-            (crate::harmonize::KeyChoice::Project, false) => {
-                if family == Some(true) {
-                    crate::harmonize::MINOR_OFFSETS
-                } else {
-                    crate::harmonize::MAJOR_OFFSETS
-                }
-            }
-            _ => {
-                if key.1 {
-                    crate::harmonize::MINOR_OFFSETS
-                } else {
-                    crate::harmonize::MAJOR_OFFSETS
-                }
-            }
-        };
+        let (key, offsets, inferred) = harmony_key(&p, key_choice, &melody, None)?;
         let mut plan = crate::harmonize::plan(&melody, key, &offsets, style, density, pat.bar_beats())
             .ok_or_else(|| EngineError::Msg("harmonize: the melody is too short to chord".into()))?;
         plan.inferred = inferred;
@@ -522,7 +484,7 @@ impl Engine {
         })
     }
 
-    fn source_music(&self, id: Id, norm: bool, rev: bool) -> Option<Arc<crate::music::SourceMusic>> {
+    pub(super) fn source_music(&self, id: Id, norm: bool, rev: bool) -> Option<Arc<crate::music::SourceMusic>> {
         if let Some(m) = self.core.lock().sources.cached_music(id, norm, rev) {
             return Some(m);
         }
@@ -683,7 +645,7 @@ impl Engine {
 
     /// The part of its source an audio clip plays, in source seconds, through its warp map
     /// (a marker moves what is heard, not only when).
-    fn heard_span(&self, clip: &crate::model::Clip, bpm: f64) -> (f64, f64) {
+    pub(super) fn heard_span(&self, clip: &crate::model::Clip, bpm: f64) -> (f64, f64) {
         if clip.warp.is_empty() {
             return clip.source_span(bpm);
         }
@@ -1386,4 +1348,39 @@ mod structure_bar_tests {
         assert_eq!(actual, [(1.25, 4.25), (5.5, 4.0), (9.5, 3.75)]);
         assert!(super::downbeat_bars(&[1.25]).is_empty());
     }
+}
+
+/// (key root and minor, the scale's seven offsets, whether the key was inferred)
+pub(super) type HarmonyKey = ((u8, bool), [u8; 7], bool);
+
+/// The key a harmonization uses and the scale whose chords are diatonic: a picked key; else the
+/// project's key and scale (a modal scale keeps its own chords; a narrower scale, pentatonic or
+/// blues, borrows its family's full one); else `heard` (what the song sounds in), else the
+/// melody's own key. The last is true when the key was not given (picked or set).
+pub(super) fn harmony_key(
+    p: &Project,
+    key_choice: crate::harmonize::KeyChoice,
+    melody: &[crate::harmonize::MelodyNote],
+    heard: Option<(u8, bool)>,
+) -> Result<HarmonyKey, EngineError> {
+    use crate::harmonize::{KeyChoice, MAJOR_OFFSETS, MINOR_OFFSETS};
+    let mask = crate::pitch::scale_mask(p.scale);
+    let seven: [u8; 7] =
+        std::array::from_fn(|d| (0..12u16).filter(|k| mask & (1 << k) != 0).nth(d).map(|k| k as u8).unwrap_or(MAJOR_OFFSETS[d]));
+    let scale_ok = (0..12u16).filter(|k| mask & (1 << k) != 0).count() == 7;
+    let family = crate::project_key::mode_of(p.scale);
+    let plain = |minor: bool| if minor { MINOR_OFFSETS } else { MAJOR_OFFSETS };
+    Ok(match (key_choice, p.key) {
+        (KeyChoice::Pick { root, minor }, _) => ((root % 12, minor), plain(minor), false),
+        (KeyChoice::Project, Some(root)) => {
+            let minor = family.unwrap_or(false);
+            ((root % 12, minor), if scale_ok { seven } else { plain(minor) }, false)
+        }
+        _ => {
+            let k = heard
+                .or_else(|| crate::harmonize::infer_key(melody))
+                .ok_or_else(|| EngineError::Msg("harmonize: the melody's key is unclear — pick one".into()))?;
+            (k, plain(k.1), true)
+        }
+    })
 }

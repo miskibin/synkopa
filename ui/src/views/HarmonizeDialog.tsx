@@ -3,20 +3,59 @@
 // with it chord for chord); each alternative is auditioned through `harmonize_preview` (the
 // pattern loops with its chords on a temporary piano) and applied as an ordinary op batch — a
 // piano channel plus the melody pattern's notes, one undo step, the melody untouched.
+//
+// Auto chords (a `song` request) runs the same dialog on what the Playlist plays between two beats
+// (`harmonize_song`, audio loops included): Apply writes a Chords channel, a chord pattern and its
+// Playlist clip at the range start, one undo step; a re-run over the same range replaces those chords.
 import { For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 
-import type { HarmonyAlternative, HarmonyKeyChoice, HarmonyPlan, HarmonyStyle } from '../api/types';
+import type { Clip, HarmonyAlternative, HarmonyKeyChoice, HarmonyPlan, HarmonyStyle, Op, Pattern, Project } from '../api/types';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
+import { freeTrack } from '../lib/recTarget';
+import { barAt, barBeatsAt, beatAtBar, compiledSig } from '../lib/signatures';
+import { insertTrackOps, newClip } from '../lib/clipOps';
 import { commit, settled } from '../state/edit';
 import { addChannelOps, keysChannel, putNotes } from '../state/pattern';
-import { allocId, S } from '../state/store';
+import { allocId, rawOf, S } from '../state/store';
 import { say } from '../state/ui';
 import { modal } from '../ui/modal';
 
-export type HarmonizeRequest = { pattern: number; channel: number; sel: number[] | null };
+/** A pattern's melody (the Piano roll's Harmonize), or what the Playlist plays from beat `from` to `to`
+ *  (Auto chords). */
+export type HarmonizeRequest =
+  | { kind?: 'pattern'; pattern: number; channel: number; sel: number[] | null }
+  | { kind: 'song'; from: number; to: number };
+type SongRequest = Extract<HarmonizeRequest, { kind: 'song' }>;
+type PatternRequest = Exclude<HarmonizeRequest, SongRequest>;
+const songOf = (r: HarmonizeRequest): SongRequest | null => (r.kind === 'song' ? r : null);
+
+/** The range Auto chords harmonizes from a Playlist clip: the loop region when it overlaps the clip, else the
+ *  clip's span — widened to whole bars either way, so the chords sit on the bar grid. */
+export function autoChordsRange(p: Pick<Project, 'loop' | 'sigPoints'>, clip: Pick<Clip, 'start' | 'len'>): { from: number; to: number } {
+  const map = compiledSig(p.sigPoints);
+  const l = p.loop;
+  const [a, b] = l && l.b > l.a && l.a < clip.start + clip.len && l.b > clip.start ? [l.a, l.b] : [clip.start, clip.start + clip.len];
+  const from = beatAtBar(map, barAt(map, Math.max(0, a)));
+  let to = beatAtBar(map, barAt(map, b));
+  if (to < b - 1e-6) to = beatAtBar(map, barAt(map, b) + 1);
+  return { from, to: Math.max(to, beatAtBar(map, barAt(map, from) + 1)) };
+}
+
+/** The chords a previous Auto chords run wrote for this range: a channel marked `harmonyOf` its own chord
+ *  pattern (notes on that channel only) whose Playlist clip covers exactly `from..to`. */
+export function songChords(r: SongRequest): { ch: number; pattern: Pattern } | null {
+  for (const c of S.project.channels ?? []) {
+    if (c.harmonyOf == null) continue;
+    const pt = S.project.patterns.find(p => p.id === c.harmonyOf);
+    if (!pt || pt.notes.some(n => n.ch !== c.id)) continue;
+    const exact = S.project.clips.some(cl => cl.kind === 'pat' && cl.ref === pt.id && Math.abs(cl.start - r.from) < 1e-6 && Math.abs(cl.len - (r.to - r.from)) < 1e-6);
+    if (exact) return { ch: c.id, pattern: pt };
+  }
+  return null;
+}
 
 const STYLES: HarmonyStyle[] = ['basic', 'emotional', 'jazz'];
 const KEY_KINDS = ['project', 'infer', 'pick'] as const;
@@ -63,21 +102,23 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   // one plan per option set; the read queues behind preceding edits (the roll snapshots its
   // selection from optimistic notes) and stays idempotent, so a plain re-run is enough
   effect(() => {
-    const args = { pattern: props.req.pattern, channel: props.req.channel, select: props.req.sel, keyChoice: keyChoice(), style: style(), density: density() };
-    void fetchPlan(args);
+    void fetchPlan(props.req, { keyChoice: keyChoice(), style: style(), density: density() });
   });
   let run = 0;
-  const fetchPlan = async (args: { pattern: number; channel: number; select: number[] | null; keyChoice: HarmonyKeyChoice; style: HarmonyStyle; density: number }) => {
+  const fetchPlan = async (req: HarmonizeRequest, opts: { keyChoice: HarmonyKeyChoice; style: HarmonyStyle; density: number }) => {
     const mine = ++run;
     setBusy(true);
     setErr('');
     try {
       await settled();
-      const got = await be().harmonizePlan({
-        pattern: args.pattern, channel: args.channel,
-        select: args.select ? { kind: 'indices', indices: args.select } : null,
-        keyChoice: args.keyChoice, style: args.style, density: args.density,
-      });
+      const song = songOf(req);
+      const got = song
+        ? await be().harmonizeSong({ from: song.from, to: song.to, ...opts })
+        : await be().harmonizePlan({
+          pattern: (req as PatternRequest).pattern, channel: (req as PatternRequest).channel,
+          select: (req as PatternRequest).sel ? { kind: 'indices', indices: (req as PatternRequest).sel! } : null,
+          ...opts,
+        });
       if (mine !== run) return;
       setChosen(0);
       setPlan(got);
@@ -107,7 +148,9 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     const token = ++previewSeq;
     live = token;
     try {
-      await be().harmonizePreview({ pattern: props.req.pattern, notes: alt.notes, exclude: targetCh(), token });
+      const song = songOf(props.req);
+      if (song) await be().harmonizeSongPreview({ from: song.from, to: song.to, notes: alt.notes, exclude: targetCh(), token });
+      else await be().harmonizePreview({ pattern: (props.req as PatternRequest).pattern, notes: alt.notes, exclude: targetCh(), token });
       if (live === token) setPlaying(i);
     } catch (e) {
       if (live === token) say(String(e instanceof Error ? e.message : e));
@@ -116,17 +159,24 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
 
   /** The channel this pattern's chords go to: the one a previous apply created and marked
    *  `harmonyOf` with this pattern (a fact of the project), else a new one. */
-  const targetCh = () => (S.project.channels ?? []).find(c => c.harmonyOf === props.req.pattern)?.id ?? null;
+  const targetCh = () => {
+    const song = songOf(props.req);
+    if (song) return songChords(song)?.ch ?? null;
+    const pattern = (props.req as PatternRequest).pattern;
+    return (S.project.channels ?? []).find(c => c.harmonyOf === pattern)?.id ?? null;
+  };
   const destText = () => {
     const old = targetCh();
-    if (old == null) return t('b.pr.harm.dest');
+    if (old == null) return t(songOf(props.req) ? 'b.pr.harm.songDest' : 'b.pr.harm.dest');
     const name = (S.project.channels ?? []).find(c => c.id === old)?.name ?? '';
     return t('b.pr.harm.destReplace', { name });
   };
 
   const apply = (alt: HarmonyAlternative) => {
     if (busy()) return;
-    const pt = S.project.patterns.find(p => p.id === props.req.pattern);
+    const song = songOf(props.req);
+    if (song) { applySong(song, alt); return; }
+    const pt = S.project.patterns.find(p => p.id === (props.req as PatternRequest).pattern);
     if (!pt) return;
     stopPreview();
     const old = targetCh();
@@ -138,11 +188,52 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: (S.project.channels ?? []).find(c => c.id === old)?.name ?? '' }));
     } else {
       const id = allocId();
-      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh'), harmonyOf: props.req.pattern };
+      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh'), harmonyOf: pt.id };
       const notes = alt.notes.map(n => ({ ch: id, step: n.step, len: n.len, p: n.key, v: n.v }));
       commit([...addChannelOps([chan]), putNotes(pt, [...pt.notes, ...notes])], t('b.pr.harm.title'));
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: chan.name }));
     }
+    props.onClose();
+  };
+
+  /** Auto chords' apply: the chords of `alt` as a pattern from the range start, on the first track with room
+   *  (else a new one at the bottom), played by a new Chords channel marked `harmonyOf` that pattern — or, on a
+   *  re-run over the same range, the notes of the chords written before replaced. One undo step. */
+  const applySong = (r: SongRequest, alt: HarmonyAlternative) => {
+    stopPreview();
+    const prev = songChords(r);
+    const name = () => (S.project.channels ?? []).find(c => c.id === (prev?.ch ?? -1))?.name ?? t('b.pr.harm.chordCh');
+    if (prev) {
+      const notes = alt.notes.map(n => ({ ch: prev.ch, step: n.step, len: n.len, p: n.key, v: n.v }));
+      commit([putNotes(prev.pattern, notes)], t('b.pl.autoChords'));
+      say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: name() }));
+      props.onClose();
+      return;
+    }
+    const proj = rawOf(S.project);
+    const ch = allocId(), pid = allocId(), len = r.to - r.from;
+    const chan = { ...keysChannel(ch), name: t('b.pr.harm.chordCh') };
+    const made = addChannelOps([chan]);
+    // the pattern is as long as the range (its length is the notes' end rounded up to a bar, at least
+    // `minLen`), with the bars of the signature where it starts
+    const bar = barBeatsAt(compiledSig(S.project.sigPoints), r.from);
+    const pattern: Pattern = {
+      id: pid, name: t('b.pr.harm.chordCh'), color: '#e0a44a', len, minLen: len, bar,
+      notes: alt.notes.map(n => ({ ch, step: n.step, len: n.len, p: n.key, v: n.v })),
+    };
+    let track = freeTrack(proj, r.from, r.to);
+    const ops: Op[] = [...made, { op: 'putPattern', pattern }];
+    // the channel can name its pattern only once the pattern exists
+    const last = made[made.length - 1];
+    if (last?.op === 'putChannel') ops.push({ op: 'putChannel', channel: { ...last.channel, harmonyOf: pid } });
+    if (track < 0) {
+      track = proj.tracks.length;
+      ops.push(...insertTrackOps(proj, track, allocId()));
+    }
+    const clip: Clip = newClip(allocId(), track, r.from, len, 'pat', pid);
+    ops.push({ op: 'putClips', clips: [clip] });
+    commit(ops, t('b.pl.autoChords'));
+    say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: chan.name }));
     props.onClose();
   };
 
@@ -167,6 +258,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   const planError = () => {
     const msg = err();
     if (!msg) return '';
+    if (songOf(props.req) && msg.includes('nothing melodic')) return t('b.pl.autoChordsNone');
     return msg.includes('melody notes') || msg.includes('unclear') ? `${msg} ${t('b.pr.harm.noNotes')}` : msg;
   };
 
@@ -180,7 +272,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
           if (e.key === 'Escape') { e.preventDefault(); close(); }
         }}
         ref={el => modal(el, { close }, document.activeElement as HTMLElement)}>
-        <div class="hd"><span>{t('b.pr.harm.title')}</span><button onClick={close}>×</button></div>
+        <div class="hd"><span>{songOf(props.req) ? t('b.pl.autoChords') : t('b.pr.harm.title')}</span><button onClick={close}>×</button></div>
         <div class="form">
           <label>{t('b.pr.harm.key')}</label>
           <div class="seg" role="radiogroup" aria-label={t('b.pr.harm.key')}>
@@ -222,7 +314,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
                   <div class={['harm-alt', { on: chosen() === i() && !busy(), stale: busy() }]} role="option" aria-selected={chosen() === i() ? 'true' : 'false'} aria-disabled={busy() ? 'true' : 'false'}
                     tabindex={busy() ? -1 : (0 as unknown as number)}
                     onClick={() => { if (!busy()) setChosen(i()); }} onKeyDown={e => { if (e.key === 'Enter' && !busy()) { e.preventDefault(); setChosen(i()); } }}>
-                    <button class="smallbtn" disabled={busy()} title={playing() === i() ? t('b.pe.previewStop') : t('b.pr.harm.previewTip')}
+                    <button class="smallbtn" disabled={busy()} title={playing() === i() ? t('b.pe.previewStop') : t(songOf(props.req) ? 'b.pl.autoChordsPreviewTip' : 'b.pr.harm.previewTip')}
                       onClick={e => { e.stopPropagation(); void preview(alt, i()); }}>
                       <Show when={playing() === i()} fallback="▶">■</Show>
                     </button>

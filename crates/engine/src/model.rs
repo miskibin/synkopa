@@ -1591,7 +1591,9 @@ pub struct Channel {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub frozen: bool,
     /// The pattern whose melody this channel harmonizes (the Piano roll's Harmonize writes
-    /// its chords here and replaces them there on a re-run); `None` = an ordinary channel.
+    /// its chords here and replaces them there on a re-run); for Auto chords, the chord
+    /// pattern it plays in the Playlist. Either way a harmonizer does not hear its notes.
+    /// `None` = an ordinary channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harmony_of: Option<Id>,
 }

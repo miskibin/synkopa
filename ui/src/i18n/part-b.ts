@@ -1050,6 +1050,12 @@ export const en = {
 'b.pr.harm.applied': 'Harmonized: {n} chords on {name}',
 'b.pr.harm.chordCh': 'Harmony',
 'b.pr.harm.busy': 'Listening to the melody…',
+'b.pl.autoChords': 'Auto chords',
+'b.pl.autoChordsMenu': 'Auto chords…',
+'b.pl.autoChordsTip': 'Chord progressions under what plays in the loop region (or this clip’s bars), audio loops included',
+'b.pl.autoChordsPreviewTip': 'Loop the song range with these chords on a piano',
+'b.pl.autoChordsNone': 'Nothing melodic plays there: unmute a melody, bass or pitched loop, or set the loop region over one.',
+'b.pr.harm.songDest': 'The chords land on a new Harmony piano channel, as a pattern clip on a free track at the start of the range. One undo step.',
 'b.pr.tool.euclid': 'Euclidean fill',
 'b.pr.tool.strum': 'Strum',
 'b.pr.tool.drums': 'Drum generator',
@@ -2657,6 +2663,12 @@ export const pl: Record<keyof typeof en, string> = {
 'b.pr.harm.applied': 'Zharmonizowano: {n} akordów na {name}',
 'b.pr.harm.chordCh': 'Harmonia',
 'b.pr.harm.busy': 'Analizuję melodię…',
+'b.pl.autoChords': 'Auto akordy',
+'b.pl.autoChordsMenu': 'Auto akordy…',
+'b.pl.autoChordsTip': 'Progresje akordów pod tym, co gra w zakresie pętli (albo w taktach tego klipu), łącznie z pętlami audio',
+'b.pl.autoChordsPreviewTip': 'Zapętl ten fragment utworu z tymi akordami na pianinie',
+'b.pl.autoChordsNone': 'Nic melodycznego tam nie gra: włącz melodię, bas albo pętlę z wysokością dźwięku lub ustaw nad nią zakres pętli.',
+'b.pr.harm.songDest': 'Akordy trafią na nowy kanał pianina Harmonia, jako klip patternu na wolnej ścieżce na początku zakresu. Jeden krok cofania.',
 
 
 };

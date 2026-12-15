@@ -23,6 +23,7 @@ use crate::synth::MetronomeSound;
 
 mod analysis;
 mod chord_audition;
+mod song_harmony;
 pub use chord_audition::{AuditionMix, AuditionRequest, AuditionSpan};
 mod sound_audition;
 pub use sound_audition::{SoundAudition, SoundFallback, SoundMode, SoundPlayed};

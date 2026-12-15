@@ -1,4 +1,4 @@
-import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, ImportResult, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -1832,6 +1832,77 @@ export class MockBackend implements Backend {
     return { ...made, chords: segs.length };
   }
 
+  /** The key a harmonization uses: the picked one, the project's, else a cheap chroma-histogram guess
+   *  (the engine's estimate_key is the real one). */
+  private harmonyKey(melody: { len: number; key: number }[], keyChoice?: HarmonyKeyChoice): { key: { root: number; minor: boolean }; inferred: boolean } {
+    let key: { root: number; minor: boolean };
+    let inferred = false;
+    const choice = keyChoice ?? { kind: 'project' };
+    if (choice.kind === 'pick') key = { root: choice.root % 12, minor: choice.minor };
+    else if (choice.kind === 'project' && this.p.key != null) key = { root: this.p.key % 12, minor: modeOf(this.p.scale ?? 1) ?? false };
+    else {
+      // a cheap chroma-histogram guess (the engine's estimate_key is the real one)
+      const bins = new Array(12).fill(0);
+      for (const n of melody) bins[((n.key % 12) + 12) % 12] += n.len;
+      const best = (root: number) => [0, 2, 4, 5, 7, 9, 11].reduce((t, o) => t + bins[(root + o) % 12], 0)
+        + 0.5 * bins[(root + 1) % 12] + 0.5 * bins[(root + 6) % 12];
+      let root = 0;
+      for (let r = 1; r < 12; r++) if (best(r) > best(root)) root = r;
+      const minorMass = bins[(root + 3) % 12] + bins[(root + 8) % 12], majorMass = bins[(root + 4) % 12] + bins[(root + 9) % 12];
+      if (best(root) <= 0) throw new Error("harmonize: the melody's key is unclear — pick one");
+      key = { root, minor: minorMass > majorMass };
+      inferred = true;
+    }
+    return { key, inferred };
+  }
+
+  /** The engine's `harmonize_song` (crates/engine/src/engine/song_harmony.rs): the melody is the notes of the
+   *  pattern clips playing from `from` to `to` (muted and drum-sample channels and chord channels left out;
+   *  the mock reads no audio). Beats count from `from`. */
+  async harmonizeSong(a: HarmonizeSongArgs): Promise<HarmonyPlan> {
+    if (!(a.from >= 0) || !(a.to > a.from)) throw new Error('auto chords: the range must run forward from beat 0');
+    const to = Math.min(a.to, a.from + 2048); // the engine's MAX_RANGE_BEATS
+    const chans = new Map((this.p.channels ?? []).map(c => [c.id, c]));
+    const solo = (this.p.channels ?? []).some(c => c.solo);
+    const sings = (id: Id) => {
+      const c = chans.get(id);
+      return !!c && !c.mute && (!solo || c.solo) && c.harmonyOf == null && c.kind !== 'sample';
+    };
+    const melody: { start: number; len: number; key: number }[] = [];
+    for (const cl of this.p.clips) {
+      if (cl.kind !== 'pat' || cl.muted || cl.start >= to || cl.start + cl.len <= a.from) continue;
+      const pt = this.p.patterns.find(x => x.id === cl.ref);
+      if (!pt || !(pt.len > 0)) continue;
+      for (const n of pt.notes) {
+        if (!sings(n.ch) || n.muted || n.slide || (n.v ?? 1) <= 0) continue;
+        // the pattern repeats over the clip, like the engine's played notes
+        for (let rep = Math.floor(cl.offset / pt.len) * pt.len; rep < cl.offset + cl.len; rep += pt.len) {
+          const at = cl.start + rep + n.step / 4 - cl.offset;
+          const len = (n.len > 0 ? n.len : 1) / 4;
+          if (at < cl.start || at >= cl.start + cl.len || at >= to || at + len <= a.from) continue;
+          melody.push({ start: Math.max(at, a.from) - a.from, len, key: n.p ?? chans.get(n.ch)?.root ?? 60 });
+        }
+      }
+    }
+    if (!melody.length) throw new Error('auto chords: nothing melodic plays in that range');
+    melody.sort((x, y) => x.start - y.start);
+    const { key, inferred } = this.harmonyKey(melody, a.keyChoice);
+    const plan = cannedPlan(melody, key, a.style ?? 'basic', a.density ?? 1, 4, inferred);
+    // the plan covers the range, not just up to the last note
+    const end = (to - a.from) * 4;
+    for (const alt of plan.alternatives) alt.notes = alt.notes.filter(n => n.step < end).map(n => ({ ...n, len: Math.min(n.len, end - n.step) }));
+    return plan;
+  }
+
+  /** The engine's `harmonize_song_preview`: the Playlist range with the chords, looped. No audio in the mock. */
+  async harmonizeSongPreview(a: HarmonizeSongPreviewArgs): Promise<{ beats: number }> {
+    if (!a.notes.length) throw new Error('the harmonization has no chords to audition');
+    this.previewGeneration++;
+    this.pendingChordToken = a.token;
+    this.preview = { t0: performance.now(), dur: Infinity, off: 0 };
+    return { beats: a.to - a.from };
+  }
+
   /** The engine's `harmonize_plan` (crates/engine/src/engine/analysis.rs) on the mock's project: chord
    *  progression alternatives under the melody notes of `channel` in `pattern`. Read-only. */
   async harmonizePlan(a: HarmonizePlanArgs): Promise<HarmonyPlan> {
@@ -1855,24 +1926,7 @@ export class MockBackend implements Backend {
     }
     const melody = picked.map(n => ({ start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60 }));
     if (!melody.length) throw new Error('harmonize needs melody notes on the channel');
-    let key: { root: number; minor: boolean };
-    let inferred = false;
-    const choice = a.keyChoice ?? { kind: 'project' };
-    if (choice.kind === 'pick') key = { root: choice.root % 12, minor: choice.minor };
-    else if (choice.kind === 'project' && this.p.key != null) key = { root: this.p.key % 12, minor: modeOf(this.p.scale ?? 1) ?? false };
-    else {
-      // a cheap chroma-histogram guess (the engine's estimate_key is the real one)
-      const bins = new Array(12).fill(0);
-      for (const n of melody) bins[((n.key % 12) + 12) % 12] += n.len;
-      const best = (root: number) => [0, 2, 4, 5, 7, 9, 11].reduce((t, o) => t + bins[(root + o) % 12], 0)
-        + 0.5 * bins[(root + 1) % 12] + 0.5 * bins[(root + 6) % 12];
-      let root = 0;
-      for (let r = 1; r < 12; r++) if (best(r) > best(root)) root = r;
-      const minorMass = bins[(root + 3) % 12] + bins[(root + 8) % 12], majorMass = bins[(root + 4) % 12] + bins[(root + 9) % 12];
-      if (best(root) <= 0) throw new Error("harmonize: the melody's key is unclear — pick one");
-      key = { root, minor: minorMass > majorMass };
-      inferred = true;
-    }
+    const { key, inferred } = this.harmonyKey(melody, a.keyChoice);
     // the dev mock serves a canned plan (the public demo runs the real engine; the Rust tests
     // cover the algorithm): same shape and refusals as `harmonize_plan`, no second implementation
     return cannedPlan(melody, key, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4, inferred);

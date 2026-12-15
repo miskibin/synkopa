@@ -69,10 +69,10 @@ fn current_key(p: &Project) -> Option<(u8, Option<bool>, u32)> {
     )
 }
 
-/// The sounding pitch class of a note on a channel, when the channel plays pitches: synths,
-/// instruments and plugins play the key; a sampler only when its sample is a pitched one of
-/// the standard library (its own note is known); drum and unknown samples say nothing.
-fn pitch_class(p: &Project, ch: &crate::model::Channel, key: u8) -> Option<u8> {
+/// The key a note on a channel sounds, when the channel plays pitches: synths, instruments and
+/// plugins play the key; a sampler only when its sample is a pitched one of the standard
+/// library (its own note is known); drum and unknown samples say nothing.
+pub fn sounding_key(p: &Project, ch: &crate::model::Channel, key: u8) -> Option<u8> {
     match &ch.src {
         ChannelSrc::Sample { source, sampler, slices } => {
             if !slices.is_empty() {
@@ -80,10 +80,15 @@ fn pitch_class(p: &Project, ch: &crate::model::Channel, key: u8) -> Option<u8> {
             }
             let src = p.sources.iter().find(|s| s.id == *source)?;
             let f = crate::factory::embedded(&src.path).filter(|f| f.pitched)?;
-            Some(((f.root as i32 + key as i32 - ch.root as i32 + sampler.semi as i32).rem_euclid(12)) as u8)
+            Some((f.root as i32 + key as i32 - ch.root as i32 + sampler.semi as i32).clamp(0, 127) as u8)
         }
-        _ => Some(key % 12),
+        _ => Some(key),
     }
+}
+
+/// [`sounding_key`]'s pitch class.
+fn pitch_class(p: &Project, ch: &crate::model::Channel, key: u8) -> Option<u8> {
+    sounding_key(p, ch, key).map(|k| k % 12)
 }
 
 /// Most pattern repeats counted per clip (a 1-step pattern under a 512-bar clip would

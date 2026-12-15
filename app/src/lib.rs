@@ -936,6 +936,20 @@ async fn harmonize_preview(app: St<'_>, args: Value) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_preview", &args, None, None)).await.map_err(es)?
 }
 
+/// Auto chords: progression alternatives for what the Playlist plays in a range. Read-only.
+#[tauri::command]
+async fn harmonize_song(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_song", &args, None, None)).await.map_err(es)?
+}
+
+/// Loops the Playlist range with an alternative's chords on a temporary piano. Not an edit.
+#[tauri::command]
+async fn harmonize_song_preview(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_song_preview", &args, None, None)).await.map_err(es)?
+}
+
 #[tauri::command]
 fn sketch_open(app: St<'_>, id: String) -> R<Value> {
     sketchpad::open(&**app, id, sketchpad::bundled(&app))
@@ -2733,6 +2747,8 @@ pub fn run(project_arg: Option<&str>) {
             sound_audition,
             harmonize_plan,
             harmonize_preview,
+            harmonize_song,
+            harmonize_song_preview,
             sketch_open,
             sketch_close,
             sketch_cancel,

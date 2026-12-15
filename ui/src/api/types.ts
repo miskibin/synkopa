@@ -377,7 +377,8 @@ export type Channel = {
    *  pattern clip that plays the channel unfreezes it in the same edit (engine `ops::thaw_played`). */
   frozen?: boolean;
   /** The pattern whose melody this channel harmonizes (the Piano roll's Harmonize writes its chords here
-   * and replaces them there on a re-run); absent = an ordinary channel. */
+   * and replaces them there on a re-run); for Auto chords, the chord pattern it plays in the Playlist.
+   * Either way its notes are left out of what a harmonizer hears. Absent = an ordinary channel. */
   harmonyOf?: Id;
 } & ChannelSrc;
 /**
@@ -680,6 +681,13 @@ export interface HarmonizePlanArgs {
  *  `exclude` names the channel Apply will replace, so the audition hears the replacement alone; `token`
  *  cancels the request (previewStop with the same token stops a pending render, without it a running loop). */
 export interface HarmonizePreviewArgs { pattern: Id; notes: HarmonyPlanNote[]; exclude?: Id | null; token?: number }
+/** Auto chords (`harmonize_song`): chord progressions under what the Playlist plays from beat `from` to `to`
+ *  (pattern clips and the pitched audio loops, muted and drum channels left out). The plan's beats and steps
+ *  count from `from`. */
+export interface HarmonizeSongArgs { from: number; to: number; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number }
+/** `harmonize_song_preview`: the Playlist from `from` to `to` with the chords on a temporary piano, looped.
+ *  `exclude` mutes the chord channel Apply will replace. Not an edit. */
+export interface HarmonizeSongPreviewArgs { from: number; to: number; notes: HarmonyPlanNote[]; exclude?: Id | null; token?: number }
 /** One chord of a Chords effect's timeline (crates/engine/src/chord_coach.rs): `keys` = how a pianist plays it
  *  (the root in the bass, then close voicing nearest the chord before), `from` = where it was read. */
 export interface CoachChord {
