@@ -95,6 +95,7 @@ fn project() -> Project {
         p.channels.push(Channel {
             func: Default::default(),
             midi_out: None,
+            frozen: false,
             id,
             name: name.into(),
             color: "#9b7cf8".into(),

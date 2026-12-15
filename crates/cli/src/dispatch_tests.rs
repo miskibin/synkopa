@@ -257,6 +257,16 @@ fn clip_verbs_take_comma_lists_and_demand_their_ids() {
     assert_eq!(v, json!({ "clipIds": [1, 2] }));
     let (_, v) = sent_for(&["export-in-place", "--from", "0", "--to", "8"]);
     assert_eq!(v, json!({ "fromBeat": 0.0, "toBeat": 8.0 }));
+    // consolidate / unfreeze name the track as the Playlist numbers it
+    let (c, v) = sent_for(&["consolidate", "--track", "3"]);
+    assert_eq!(c, "consolidate_track");
+    assert_eq!(v, json!({ "track": 2, "fromSongStart": false }));
+    let (_, v) = sent_for(&["consolidate", "--track", "1", "--from-song-start"]);
+    assert_eq!(v, json!({ "track": 0, "fromSongStart": true }));
+    assert_eq!(usage_of(&["consolidate"]), "missing --track");
+    let (c, v) = sent_for(&["unfreeze", "--track", "2"]);
+    assert_eq!(c, "unfreeze_track");
+    assert_eq!(v, json!({ "track": 1 }));
     // half a range is refused, not half-applied
     assert_eq!(usage_of(&["export-in-place"]), "export-in-place needs --clip, or --from and --to");
     assert_eq!(usage_of(&["export-in-place", "--from", "1"]), "--from and --to go together");

@@ -79,6 +79,8 @@ export interface EventMap {
   'structure-progress': StructureProgress;
   /** A stem export (`exportStems`) started the next file. */
   'export-progress': ExportProgress;
+  /** *Consolidate this track* rendering: `frac` 0..1 (at most once per whole percent). */
+  'consolidate-progress': { frac: number };
   /** The update installer is downloading (`updateDownload`). `total` is 0 when the size is unknown. */
   'update-progress': UpdateProgress;
   'audio-status': AudioStatus;
@@ -230,6 +232,15 @@ export interface Backend {
    *  it, or with none given every clip that plays there; a clip crossing an edge is split and only its inside part muted.
    *  One undo step. Rejects a selection that renders silent; `exportCancel` stops it (`cancelled`). */
   exportInPlace(clipIds: Id[], range?: [number, number]): Promise<{ sourceId: Id; clipId: Id; track: number } | { cancelled: true }>;
+  /** FL's *Consolidate this track* with Ableton's Freeze: every clip that plays on `track` rendered like
+   *  `exportInPlace` into one audio clip on a new track right below (from the track's first clip, or from bar 1 with
+   *  `fromSongStart`); the clips are muted and the channels no unmuted clip plays any more are frozen (`frozen`): a
+   *  plugin instrument is unloaded, so the track stops costing CPU. The new track's `consolidated` remembers what it
+   *  replaced. One undo step; rejects a track where nothing plays; `exportCancel` stops it (`cancelled`). */
+  consolidateTrack(track: number, fromSongStart: boolean): Promise<{ sourceId: Id; clipId: Id; track: number; frozen: Id[] } | { cancelled: true }>;
+  /** *Unfreeze*: `track` (the consolidated track or the one it was made from) back as it was — its clips unmuted, its
+   *  channels unfrozen, the consolidated track and its audio gone (`lib/consolidate.ts` `unfreezeOps`). One undo step. */
+  unfreezeTrack(track: number): Promise<{ revision: number }>;
   /** The stem separation model (HTDemucs): size, licence, whether it is installed. */
   stemsModelStatus(): Promise<StemModelStatus>;
   /** Downloads the stem model (progress: `model-progress` with id `htdemucs`), SHA-256 checked. `stemsCancel` stops it. */

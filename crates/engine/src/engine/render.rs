@@ -485,7 +485,8 @@ impl Engine {
             let _ = cmd_tx.push(Cmd::SynthAdd(Box::new(crate::poly::SynthInst::new(ch.id, patch, sr))));
         }
         // plugin instruments: the render's own instances, from the saved state, in offline mode
-        for ch in &project.channels {
+        // (a frozen channel plays nothing: its consolidated clip is what is heard)
+        for ch in project.channels.iter().filter(|c| !c.frozen) {
             if let ChannelSrc::Plugin { plugin } = &ch.src {
                 match self.factory.create_instrument(ch.id, plugin, sr, block, false) {
                     Ok(inst) => {
@@ -675,6 +676,60 @@ impl Engine {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
     ) -> Result<InPlace, EngineError> {
+        self.bounce_in_place(clip_ids, range, None, sample_rate, cancel, progress)
+    }
+
+    /// FL's *Consolidate this track* with Ableton's Freeze: every clip that plays on track
+    /// `track` (not muted, not automation) rendered — through the mixer inserts and effects,
+    /// automation active, without the master's — into one audio clip on a new track right
+    /// below, routed to the master; the clips are muted, and every channel that now plays from
+    /// no unmuted clip anywhere is frozen ([`crate::model::Channel::frozen`]): it plays no notes
+    /// and a plugin instrument is unloaded, so the frozen track stops costing CPU. The new track
+    /// remembers what it replaced ([`crate::model::Consolidated`]) for [`Self::unfreeze_track`].
+    /// One undo step. `from_song_start`: the clip starts at the start of the song (bar 1, FL's
+    /// "from song start", for stems), else at the track's first clip.
+    pub fn consolidate_track(
+        &self,
+        track: u32,
+        from_song_start: bool,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+    ) -> Result<InPlace, EngineError> {
+        let (ids, track_id) = {
+            let c = self.core.lock();
+            let t = c.project.tracks.get(track as usize).ok_or_else(|| EngineError::Msg(format!("there is no track {}", track + 1)))?;
+            let ids = consolidate_clips(&c.project, track);
+            if ids.is_empty() {
+                return Err(EngineError::Msg(format!("nothing plays on track '{}' to consolidate", t.name)));
+            }
+            (ids, t.id)
+        };
+        self.bounce_in_place(&ids, None, Some((track_id, from_song_start)), sample_rate, cancel, progress)
+    }
+
+    /// *Unfreeze* of a consolidated track: `track` is the consolidated track or the track it
+    /// was made from. The clips it muted play again, the channels it froze (and any other frozen
+    /// channel those clips play) are unfrozen — a plugin instrument loads again from its saved
+    /// state — and the consolidated track goes, with its audio when nothing else uses it.
+    /// One undo step.
+    pub fn unfreeze_track(&self, track: u32) -> Result<u64, EngineError> {
+        let ops = unfreeze_ops(&self.project(), track).map_err(EngineError::Msg)?;
+        self.apply_labeled(&ops, false, None, Some("Unfreeze track"))
+    }
+
+    /// [`Self::export_in_place`], or with `freeze` (the source track's id and "from song
+    /// start") [`Self::consolidate_track`].
+    #[allow(clippy::too_many_arguments)]
+    fn bounce_in_place(
+        &self,
+        clip_ids: &[Id],
+        range: Option<(f64, f64)>,
+        freeze: Option<(Id, bool)>,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+    ) -> Result<InPlace, EngineError> {
         let err = |m: &str| EngineError::Msg(m.into());
         if let Some((a, b)) = range {
             if !a.is_finite() || !b.is_finite() || b - a < 1e-6 || a < 0.0 {
@@ -706,6 +761,10 @@ impl Engine {
             if let Some((a, b)) = range {
                 from = from.max(a);
                 to = to.min(b);
+            }
+            // FL's "from song start": the clip lines up with bar 1, for stems
+            if freeze.is_some_and(|f| f.1) {
+                from = 0.0;
             }
             (picked, from, to, p.tempo_map(), c.revision)
         };
@@ -777,11 +836,20 @@ impl Engine {
         }
         let first = picked.iter().min_by(|a, b| a.track.cmp(&b.track).then(a.start.total_cmp(&b.start))).unwrap();
         let low = picked.iter().map(|x| x.track).max().unwrap();
-        let name = match &picked[..] {
-            [one] => format!("{} (in place)", clip_name(&c.project, one)),
+        let from_track = freeze.and_then(|(id, _)| c.project.tracks.iter().find(|t| t.id == id)).cloned();
+        if freeze.is_some() && from_track.as_ref().is_none_or(|t| c.project.tracks.get(low as usize).is_none_or(|u| u.id != t.id)) {
+            return Err(err("the track changed while it was rendered; consolidate it again"));
+        }
+        let name = match (&from_track, &picked[..]) {
+            (Some(t), _) => format!("{} (consolidated)", t.name),
+            (None, [one]) => format!("{} (in place)", clip_name(&c.project, one)),
             _ => format!("{} + {} (in place)", clip_name(&c.project, first), picked.len() - 1),
         };
-        let color = clip_color(&c.project, first);
+        let color = from_track.as_ref().map_or_else(|| clip_color(&c.project, first), |t| t.color.clone());
+        if freeze.is_some() {
+            // a plugin about to be unloaded keeps what its editor changed: saved into the channel first
+            self.snapshot_plugin_states(&mut c.project);
+        }
         let path = fresh_path(&audio_dir(&c), &sanitize(&name));
         write_wav(&path, &data, sample_rate)?;
         let before = c.project.clone();
@@ -801,7 +869,8 @@ impl Engine {
         let at = (low + 1).min(c.project.tracks.len() as u32);
         let h = c.project.tracks.get(low as usize).map_or(60.0, |t| t.h);
         let track_id = c.project.alloc_id();
-        c.project.tracks.insert(at as usize, Track { h, ..Track::new(track_id, name.clone(), color.clone(), 0) });
+        let icon = from_track.as_ref().and_then(|t| t.icon.clone());
+        c.project.tracks.insert(at as usize, Track { h, icon, ..Track::new(track_id, name.clone(), color.clone(), 0) });
         let mut outside = vec![];
         for x in c.project.clips.iter_mut() {
             if x.track >= at {
@@ -858,12 +927,96 @@ impl Engine {
             polarity: false,
             swap_stereo: false,
         });
-        push_undo(&mut c, before, Some("Export in place".into()));
+        // the freeze: channels that play from no unmuted clip any more stop playing, so their
+        // instruments (a plugin is unloaded) and the inserts only they fed cost no CPU
+        let mut frozen = vec![];
+        if let Some(t) = &from_track {
+            frozen = freezable_channels(&c.project, &picked);
+            for ch in c.project.channels.iter_mut().filter(|ch| frozen.contains(&ch.id)) {
+                ch.frozen = true;
+            }
+            c.project.tracks[at as usize].consolidated =
+                Some(crate::model::Consolidated { track: t.id, clips: picked.iter().map(|x| x.id).collect(), channels: frozen.clone() });
+        }
+        push_undo(&mut c, before, Some(if freeze.is_some() { "Consolidate track" } else { "Export in place" }.into()));
         c.revision += 1;
         self.sync(&mut c, Dirty { timeline: true, mixer: true, ..Default::default() });
         self.changed(c);
-        Ok(InPlace { source_id, clip_id, track: at })
+        Ok(InPlace { source_id, clip_id, track: at, frozen })
     }
+}
+
+/// The clips *Consolidate track* renders on track `track`: those that play there (not muted,
+/// not automation — automation still moves its targets in the render).
+pub fn consolidate_clips(p: &Project, track: u32) -> Vec<Id> {
+    p.clips.iter().filter(|x| x.track == track && !x.muted && x.kind != ClipKind::Auto).map(|x| x.id).collect()
+}
+
+/// The channels a consolidate of `picked` (already muted in `p`) freezes: those with notes in
+/// a picked pattern clip that no unmuted pattern clip plays any more, not frozen already.
+fn freezable_channels(p: &Project, picked: &[Clip]) -> Vec<Id> {
+    let notes_of = |pid: Id| p.patterns.iter().find(|pt| pt.id == pid).map(|pt| pt.notes.as_slice()).unwrap_or(&[]);
+    let plays = |ch: Id| {
+        p.clips.iter().any(|x| {
+            x.kind == ClipKind::Pat && !x.muted && p.tracks.get(x.track as usize).is_some() && notes_of(x.source).iter().any(|n| n.ch == ch)
+        })
+    };
+    let mut out: Vec<Id> = vec![];
+    for x in picked.iter().filter(|x| x.kind == ClipKind::Pat) {
+        for n in notes_of(x.source) {
+            if !out.contains(&n.ch) && p.channel(n.ch).is_some_and(|c| !c.frozen) && !plays(n.ch) {
+                out.push(n.ch);
+            }
+        }
+    }
+    out
+}
+
+/// The consolidated track `track` stands for: itself when it is one, else the last track
+/// consolidated from it.
+pub fn consolidated_track(p: &Project, track: u32) -> Option<usize> {
+    let t = p.tracks.get(track as usize)?;
+    if t.consolidated.is_some() {
+        return Some(track as usize);
+    }
+    p.tracks.iter().rposition(|u| u.consolidated.as_ref().is_some_and(|c| c.track == t.id))
+}
+
+/// The edit [`Engine::unfreeze_track`] applies (the UI mock mirrors it).
+pub fn unfreeze_ops(p: &Project, track: u32) -> Result<Vec<Op>, String> {
+    let name = p.tracks.get(track as usize).map(|t| t.name.clone()).ok_or_else(|| format!("there is no track {}", track + 1))?;
+    let k = consolidated_track(p, track).ok_or_else(|| format!("track '{name}' was not consolidated: nothing to unfreeze"))?;
+    let t = &p.tracks[k];
+    let rec = t.consolidated.as_ref().expect("a consolidated track");
+    let back: Vec<Clip> =
+        p.clips.iter().filter(|x| rec.clips.contains(&x.id) && x.muted).map(|x| Clip { muted: false, ..x.clone() }).collect();
+    // a channel those clips play cannot stay frozen: it would be silent with its clips unmuted
+    let notes_of = |pid: Id| p.patterns.iter().find(|pt| pt.id == pid).map(|pt| pt.notes.as_slice()).unwrap_or(&[]);
+    let plays = |ch: Id| back.iter().any(|x| x.kind == ClipKind::Pat && notes_of(x.source).iter().any(|n| n.ch == ch));
+    let thaw: Vec<Op> = p
+        .channels
+        .iter()
+        .filter(|c| c.frozen && (rec.channels.contains(&c.id) || plays(c.id)))
+        .map(|c| Op::PutChannel { channel: Channel { frozen: false, ..c.clone() }, index: None })
+        .collect();
+    let mut ops = vec![];
+    if !back.is_empty() {
+        ops.push(Op::PutClips { clips: back });
+    }
+    ops.extend(thaw);
+    ops.push(Op::RemoveTrack { id: t.id });
+    // its audio goes too when nothing else plays it (a copy of the clip elsewhere keeps it)
+    let k32 = k as u32;
+    let mine: Vec<Id> = p.clips.iter().filter(|x| x.track == k32 && x.kind == ClipKind::Audio).map(|x| x.source).collect();
+    for sid in mine.iter().copied().collect::<HashSet<Id>>() {
+        let elsewhere = p.clips.iter().any(|x| x.track != k32 && x.kind == ClipKind::Audio && x.source == sid)
+            || p.channels.iter().any(|c| c.sample_source() == Some(sid))
+            || p.comps.iter().any(|cp| cp.takes.iter().any(|tk| tk.source == sid));
+        if !elsewhere {
+            ops.push(Op::RemoveSource { id: sid });
+        }
+    }
+    Ok(ops)
 }
 
 /// Longest effect tail [`Engine::export_in_place`] keeps after the selection (a feedback
@@ -956,6 +1109,8 @@ pub struct InPlace {
     pub source_id: Id,
     pub clip_id: Id,
     pub track: u32,
+    /// Channels *Consolidate track* froze (empty for *Export in place*).
+    pub frozen: Vec<Id>,
 }
 
 /// Longest region "Extract stems" separates: what [`Audio::load`] decodes again when the project

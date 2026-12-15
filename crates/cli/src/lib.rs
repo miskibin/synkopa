@@ -108,6 +108,12 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
   export-in-place --from B --to B [--clip ID[,ID...]]
                                            only that time selection: the given clips, or every clip that plays
                                            there; clips crossing its edges are split, the inside part muted
+  consolidate --track N [--from-song-start]
+                                           FL's Consolidate this track (freeze): what plays on the track rendered
+                                           to one audio clip on a new track below; its clips are muted and the
+                                           channels only they played are frozen (no CPU) (one undo step)
+  unfreeze --track N                       undo a consolidate: the clips play again, the channels are unfrozen
+                                           and the consolidated track goes (N: either track; one undo step)
   stems --clip ID [--only drums,bass,other,vocals]
                                            extract stems (HTDemucs) from an audio clip: one new track per
                                            stem right below it, same place and length; the clip is muted
@@ -1184,6 +1190,11 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             send(cx, a, "export_in_place", args)
         }
+        "consolidate" => {
+            let track = a.track().map_err(u)?.ok_or_else(|| u("missing --track".into()))?;
+            send(cx, a, "consolidate_track", json!({ "track": track, "fromSongStart": a.has("from-song-start") }))
+        }
+        "unfreeze" => send(cx, a, "unfreeze_track", json!({ "track": a.track().map_err(u)?.ok_or_else(|| u("missing --track".into()))? })),
         "structure-model" if a.has("install") => send(cx, a, "structure_model_install", json!({})),
         "structure-model" => send(cx, a, "structure_model", json!({})),
         "chords" if a.has("install") => {

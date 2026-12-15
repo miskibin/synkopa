@@ -840,7 +840,7 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
     toggleChannelWindow(c().id);
   };
   return (
-    <div class={['crow', { sel: sel(), muted: !audible() }]} data-ch={c().id} style={{ height: RACK_ROW + 'px' }}
+    <div class={['crow', { sel: sel(), muted: !audible(), frozen: !!c().frozen }]} data-ch={c().id} style={{ height: RACK_ROW + 'px' }}
       onPointerDown={e => { if (e.button === 0 && !e.shiftKey) selectChannel(c().id); }}
       onContextMenu={e => props.onMenu(c(), e)}>
       <span class="cstrip" style={{ color: c().color }} title={t('b.rk.dragChannel')} onPointerDown={e => props.onMove(c(), e)} />
@@ -859,13 +859,16 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
         onPointerDown={insertBoxDown(() => chanInsertChoice(live()))} onClick={insClick}
         onWheel={e => wheelInsert(chanInsertChoice(c()), e)}>{insLabel(c())}</button>
       <button class={['cname', { sel: sel(), noicon: !prefs().rackIcons }]}
-        title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: loadErrorClause(S.fxErrors[c().id]) }) : '')}
+        title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: loadErrorClause(S.fxErrors[c().id]) }) : '')
+          + (c().frozen ? '\n' + t('b.pe.frozenTip') : '')}
         onPointerDown={nameDown} onClick={nameTap}>
         <Show when={prefs().rackIcons}><span class="cicon" style={{ color: c().color }}><ChannelIcon c={c()} size={11} deviceSize={15} /></span></Show>
         <span class="ell">{c().name}</span>
         {/* the icon and the tooltip already say what kind of channel this is: the name gets the room,
             and only a plugin that failed to load is flagged */}
         <Show when={S.fxErrors[c().id]}><span class="ckind err" aria-label={t('c.fx.instNotLoaded', { e: loadErrorClause(S.fxErrors[c().id]) })}>!</span></Show>
+        {/* frozen by Consolidate track: it plays nothing until it is unfrozen (right-click) */}
+        <Show when={c().frozen}><span class="ckind frz" aria-label={t('b.pe.frozen')}>{'\u2744'}</span></Show>
       </button>
     </div>
   );

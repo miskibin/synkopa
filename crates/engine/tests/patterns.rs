@@ -234,6 +234,7 @@ fn sampler_channel_plays_its_sample_at_the_note_pitch() {
     let ch = Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: "A440".into(),
         color: "#47b8a8".into(),
@@ -457,6 +458,7 @@ fn save_and_open_round_trip() {
     let ch = Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: "Tone".into(),
         color: "#47b8a8".into(),
@@ -1260,6 +1262,7 @@ fn a_held_note_ends_where_its_beats_really_are() {
     let ch = Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id: cid,
         name: "Hold".into(),
         color: "#47b8a8".into(),

@@ -76,6 +76,7 @@ fn base(names: &[&str], ins_names: &[&str]) -> Project {
             h: 56.0,
             insert: i as Id + 1,
             icon: None,
+            consolidated: None,
         });
     }
     let limiter = new_fx(900, FxKind::Limit, p.bpm);
@@ -135,6 +136,7 @@ pub fn empty_project() -> Project {
             h: 56.0,
             insert: 0,
             icon: None,
+            consolidated: None,
         });
     }
     let kit: Vec<(Id, String)> = p.channels.iter().take(STARTER_KIT.len()).map(|c| (c.id, c.name.clone())).collect();

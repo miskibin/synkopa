@@ -573,9 +573,9 @@ fn a_project_from_before_cut_by_keeps_its_symmetric_choke_groups() {
     let old: SamplerState = serde_json::from_value(serde_json::json!({ "cut": 3 })).unwrap();
     assert_eq!((old.cut, old.cut_by, old.cut_by_group()), (3, None, 3));
     // and saving it writes no cutBy, so an older Synkopa reads what it always read
-    assert!(serde_json::to_value(&old).unwrap().get("cutBy").is_none());
+    assert!(serde_json::to_value(old).unwrap().get("cutBy").is_none());
     let apart = SamplerState { cut: 1, cut_by: Some(0), ..Default::default() };
-    assert_eq!(serde_json::to_value(&apart).unwrap()["cutBy"], 0);
+    assert_eq!(serde_json::to_value(apart).unwrap()["cutBy"], 0);
     // setting Cut moves a linked Cut by along; one set apart stays
     let mut s = SamplerState { cut: 1, ..Default::default() };
     s.set_cut(4);

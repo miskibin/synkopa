@@ -5,6 +5,7 @@ import { tempoClipChanges } from './tempoFollow';
 // error strings, and mockParity.test.ts fails when this port drifts.
 import { CC_CURVES, CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_META_LEN, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project, type ProjectMeta } from '../api/types';
 import { copyClip } from './clipOps';
+import { thawPlayed } from './consolidate';
 import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
@@ -435,5 +436,6 @@ export function copyProject({ clips, patterns, ...rest }: Project): Project {
 export function applyAll(p: Project, ops: Op[]): Project {
   const work = copyProject(p);
   for (const op of ops) applyOp(work, op);
+  thawPlayed(work);
   return work;
 }

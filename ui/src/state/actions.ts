@@ -10,6 +10,7 @@ import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, t
 import { copyPattern } from '../lib/pattern';
 import { clampMove, clipBounds, copyClip, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
 import { planSmartTracks } from '../lib/smartTrack';
+import { consolidateClips, consolidatedTrack } from '../lib/consolidate';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
@@ -28,7 +29,7 @@ import { clearPeaks } from './peaks';
 import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
-import { notify } from './notice';
+import { dismissNotice, notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
 import { midiStatus } from './midi';
 import { typingOn } from './typingKeys';
@@ -731,6 +732,49 @@ async function runInPlace(ids: Id[], range: [number, number] | undefined, busy: 
     say(t('d.act.inPlaceDone', { name: S.project.sources.find(s => s.id === r.sourceId)?.name ?? '' }));
   } catch (e) {
     say(t('d.act.inPlaceFail', { err: String(e) }));
+    void resync();
+  }
+}
+/**
+ * FL's *Consolidate this track* (freezing): what plays on track `i` rendered to one audio clip on a new track right
+ * below (from the track's first clip, or from bar 1 with `fromSongStart`); its clips are muted and the channels only
+ * they played are frozen, so a heavy plugin stops costing CPU. One undo step; *Unfreeze* brings it all back.
+ */
+export async function consolidateTrack(i: number, fromSongStart = false) {
+  const tr = S.project.tracks[i]; if (!tr) return;
+  const n = consolidateClips(S.project, i).length;
+  if (!n) { say(t('d.act.consNone', { name: tr.name })); return; }
+  endWheelGestures();
+  // the render runs off the UI thread: a notice shows its progress with a Cancel button
+  const busy = t('d.act.consBusy', { name: tr.name, n });
+  const cancel = [{ label: t('a.pl.cancel'), act: () => void be().exportCancel() }];
+  const show = (frac: number) => notify(busy + ' ' + Math.round(frac * 100) + '%', cancel, 120_000);
+  show(0);
+  const off = await be().on('consolidate-progress', ({ frac }) => show(frac));
+  try {
+    const r = await enqueue(() => be().consolidateTrack(i, fromSongStart));
+    off(); dismissNotice();
+    if ('cancelled' in r) { say(t('d.act.consCancelled')); return; }
+    await resync();
+    setU({ sel: [r.clipId], cur: { kind: 'audio', ref: r.sourceId, clipId: null } });
+    say(t(r.frozen.length ? 'd.act.consDoneFrozen' : 'd.act.consDone', { name: tr.name, n: r.frozen.length }));
+  } catch (e) {
+    off(); dismissNotice();
+    say(t('d.act.consFail', { err: String(e) }));
+    void resync();
+  }
+}
+/** *Unfreeze* of a consolidated track (`i`: it, or the track it was made from): see `lib/consolidate.ts`. */
+export async function unfreezeTrack(i: number) {
+  const k = consolidatedTrack(S.project, i); if (k === null) return;
+  const name = S.project.tracks[k].name;
+  endWheelGestures();
+  try {
+    await enqueue(() => be().unfreezeTrack(i));
+    await resync();
+    say(t('d.act.unfreezeDone', { name }));
+  } catch (e) {
+    say(t('d.act.unfreezeFail', { err: String(e) }));
     void resync();
   }
 }

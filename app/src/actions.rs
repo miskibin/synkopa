@@ -177,6 +177,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "make_unique",
     "sampler_from_clip",
     "export_in_place",
+    "consolidate_track",
+    "unfreeze_track",
     "stems_model",
     "stems_model_install",
     "extract_stems",
@@ -1023,6 +1025,29 @@ pub fn export_in_place(
     app.wait_keys()?;
     let r = app.engine().export_in_place(ids, range, IN_PLACE_RATE, cancel, progress).map_err(|x| x.to_string())?;
     Ok(json!({ "sourceId": r.source_id, "clipId": r.clip_id, "track": r.track, "revision": app.engine().revision() }))
+}
+
+/// FL's *Consolidate this track* with Ableton's Freeze: what plays on `track` (0-based) rendered
+/// to one audio clip on a new track below it, the clips muted and the channels only they played
+/// frozen (a plugin instrument is unloaded, so the track stops costing CPU). One undo step.
+/// `from_song_start`: the clip starts at bar 1 (stems), else at the track's first clip.
+pub fn consolidate_track(
+    app: &dyn Host,
+    track: u32,
+    from_song_start: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(wave_engine::RenderProgress),
+) -> R<Value> {
+    app.wait_keys()?;
+    let r = app.engine().consolidate_track(track, from_song_start, IN_PLACE_RATE, cancel, progress).map_err(|x| x.to_string())?;
+    Ok(json!({ "sourceId": r.source_id, "clipId": r.clip_id, "track": r.track, "frozen": r.frozen, "revision": app.engine().revision() }))
+}
+
+/// *Unfreeze* of a consolidated track (`track`: it, or the track it was made from): its clips
+/// play again, its channels are unfrozen and the consolidated track goes. One undo step.
+pub fn unfreeze_track(app: &dyn Host, track: u32) -> R<Value> {
+    let rev = app.engine().unfreeze_track(track).map_err(|x| x.to_string())?;
+    Ok(json!({ "revision": rev }))
 }
 
 /// FL's *Make unique*: the clips get their own copy of their source on a new track right below
@@ -3663,6 +3688,12 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             };
             export_in_place(app, &ids, range, &std::sync::atomic::AtomicBool::new(false), &mut |_| {})
         }
+        "consolidate_track" => {
+            let track = need_u64(a, "track")? as u32;
+            let from_song_start = arg(a, "fromSongStart").and_then(Value::as_bool).unwrap_or(false);
+            consolidate_track(app, track, from_song_start, &std::sync::atomic::AtomicBool::new(false), &mut |_| {})
+        }
+        "unfreeze_track" => unfreeze_track(app, need_u64(a, "track")? as u32),
         "flatten_comp" => flatten_comp(app, comp_clip(&e.project(), a)?.id),
         "generate_variation" => {
             let options = serde_json::from_value(a.get("options").cloned().unwrap_or_else(|| json!({}))).map_err(|e| e.to_string())?;

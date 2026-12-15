@@ -743,6 +743,43 @@ async fn export_in_place(app: St<'_>, clip_ids: Vec<u64>, range: Option<(f64, f6
     }
 }
 
+/// FL's *Consolidate this track* (freezing): see [`actions::consolidate_track`]. Off the IPC
+/// thread; `export_cancel` stops it, and a cancelled one changes nothing.
+#[tauri::command]
+async fn consolidate_track(app: St<'_>, handle: AppHandle, track: u32, from_song_start: bool) -> R<Value> {
+    app.export_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        // `consolidate-progress` {frac 0..1}, at most once per whole percent
+        let mut last = -1i32;
+        let mut progress = |p: wave_engine::RenderProgress| {
+            let frac = match p {
+                wave_engine::RenderProgress::Preparing { .. } => 0.0,
+                wave_engine::RenderProgress::Rendering { done, total, .. } => (done as f64 / total.max(1) as f64).min(1.0),
+            };
+            let pc = (frac * 100.0) as i32;
+            if pc != last {
+                last = pc;
+                let _ = handle.emit("consolidate-progress", json!({ "frac": frac }));
+            }
+        };
+        actions::consolidate_track(&*a, track, from_song_start, &a.export_cancel, &mut progress)
+    })
+    .await
+    .map_err(es)?;
+    match r {
+        Ok(v) => Ok(v),
+        Err(e) if e == wave_engine::errors::ERR_CANCELLED => Ok(json!({ "cancelled": true })),
+        Err(e) => Err(e),
+    }
+}
+
+#[tauri::command]
+async fn unfreeze_track(app: St<'_>, track: u32) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::unfreeze_track(&*a, track)).await.map_err(es)?
+}
+
 #[tauri::command]
 async fn chords_model_status() -> R<chords_actions::ChordModelStatus> {
     Ok(chords_actions::status())
@@ -2698,6 +2735,8 @@ pub fn run(project_arg: Option<&str>) {
             mix_assist,
             flatten_comp,
             export_in_place,
+            consolidate_track,
+            unfreeze_track,
             comp_audition,
             preview_clip,
             preview_clip_key,

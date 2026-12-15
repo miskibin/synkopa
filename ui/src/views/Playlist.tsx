@@ -3,6 +3,7 @@ import { editMark } from '../ui/editMotion';
 import { motionOK, rowPreview } from '../ui/reorderMotion';
 import { prefs } from '../state/prefs';
 import { segmentHitsBox } from '../lib/segment';
+import { consolidateClips, consolidatedTrack } from '../lib/consolidate';
 import { t as tl } from '../lib/i18n';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
@@ -2280,6 +2281,7 @@ function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | n
     { t: 'item', label: t.arm ? tl('a.pl.disarm') : tl('a.pl.arm'), act: () => A.armTrack(i) },
     { t: 'sub', label: tl('a.pl.routeItem'), items: routeItems(i) },
     { t: 'item', label: tl('a.pl.selTrackClips'), act: () => setU('sel', S.project.clips.filter(c => c.track === i).map(c => c.id)) },
+    ...consolidateItems(i),
     ...(CA.activeComp(i) ? [
       { t: 'item', label: U.takesOpen[t.id] ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: CA.takesLabel(CA.activeComp(i)!.comp.takes.length), act: () => CA.toggleTakes(i) } as MenuItem,
       { t: 'item', label: tl('a.pl.flattenComp'), title: tl('a.pl.flattenTip'), act: () => CA.flatten(CA.activeComp(i)!.clip.id) } as MenuItem,
@@ -2294,6 +2296,19 @@ function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | n
     { t: 'item', label: tl('a.pl.insertBelow'), act: () => A.insertTrack(i + 1) },
     { t: 'item', label: tl('a.pl.deleteTrack'), danger: true, disabled: S.project.tracks.length < 2, act: () => A.removeTrack(t.id) },
   ], 400);
+}
+
+/** FL's *Consolidate this track* (from track start / from song start) and, for a consolidated track or the one it
+ *  was made from, *Unfreeze*. Disabled with the reason when nothing plays on the track. */
+function consolidateItems(i: number): MenuItem[] {
+  const empty = consolidateClips(S.project, i).length === 0;
+  const why = empty ? tl('a.pl.consEmpty') : undefined;
+  const items: MenuItem[] = [
+    { t: 'item', label: tl('a.pl.consTrack'), title: why ?? tl('a.pl.consTrackTip'), disabled: empty, act: () => void A.consolidateTrack(i, false) },
+    { t: 'item', label: tl('a.pl.consSong'), title: why ?? tl('a.pl.consSongTip'), disabled: empty, act: () => void A.consolidateTrack(i, true) },
+  ];
+  if (consolidatedTrack(S.project, i) !== null) items.push({ t: 'item', label: tl('a.pl.unfreeze'), title: tl('a.pl.unfreezeTip'), act: () => void A.unfreezeTrack(i) });
+  return items;
 }
 
 /** Set by the Playlist: a press on a lane header that may become a drag to reorder (FL / every DAW). */

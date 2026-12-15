@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use wave_engine::sources::write_wav;
 use wave_engine::{Engine, Project};
 
-use crate::actions::{bake_rider, control, export_in_place, make_unique, Host, R};
+use crate::actions::{bake_rider, consolidate_track, control, export_in_place, make_unique, unfreeze_track, Host, R};
 use crate::headless::Headless;
 use crate::plugins::Plugins;
 
@@ -185,4 +185,39 @@ fn frombeat_and_tobeat_go_together() {
     assert!(e.contains("go together"), "{e}");
     let e = control(&h, "export_in_place", &json!({ "clipIds": [clip], "toBeat": 2.0 }), None, None).unwrap_err();
     assert!(e.contains("go together"), "{e}");
+}
+
+#[test]
+fn consolidate_track_and_unfreeze_go_through_one_action_each() {
+    let d = tmp("consolidate");
+    let (h, clip) = with_a_clip(&d);
+    let rev = h.engine().revision();
+    let tracks = h.engine().project().tracks.len();
+    // an empty track: refused with its name, nothing changes
+    let e = control(&h, "consolidate_track", &json!({ "track": 3 }), None, None).unwrap_err();
+    assert!(e.contains("nothing plays on track"), "{e}");
+    assert!(control(&h, "consolidate_track", &json!({}), None, None).unwrap_err().contains("track"));
+    // a cancelled one is the shared cancelled error and no edit
+    let cancelled = std::sync::atomic::AtomicBool::new(true);
+    assert_eq!(consolidate_track(&h, 0, false, &cancelled, &mut |_| {}).unwrap_err(), wave_engine::errors::ERR_CANCELLED);
+    assert_eq!(h.engine().revision(), rev);
+
+    let r = control(&h, "consolidate_track", &json!({ "track": 0, "fromSongStart": true }), None, None).unwrap();
+    assert_eq!(r["track"], json!(1));
+    assert_eq!(r["frozen"], json!([]), "an audio clip freezes no channel");
+    let p = h.engine().project();
+    assert!(p.clips.iter().find(|c| c.id == clip).unwrap().muted);
+    let t = &p.tracks[1];
+    assert!(t.name.ends_with("(consolidated)"), "{}", t.name);
+    assert_eq!(t.consolidated.as_ref().unwrap().clips, vec![clip]);
+    assert_eq!(p.clips.iter().find(|c| c.id == r["clipId"].as_u64().unwrap()).unwrap().start, 0.0);
+
+    // unfreeze by the source track: back to how it was, one more undo step
+    let u = control(&h, "unfreeze_track", &json!({ "track": 0 }), None, None).unwrap();
+    assert!(u["revision"].as_u64().unwrap() > rev);
+    let p = h.engine().project();
+    assert_eq!(p.tracks.len(), tracks);
+    assert!(!p.clips.iter().find(|c| c.id == clip).unwrap().muted);
+    let e = unfreeze_track(&h, 0).unwrap_err();
+    assert!(e.contains("was not consolidated"), "{e}");
 }

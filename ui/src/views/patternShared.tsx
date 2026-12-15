@@ -131,6 +131,10 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
       label: t('b.pe.renameChannel'), act: () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName'))),
     } },
     { t: 'item', label: 'Piano roll', kbd: 'F7', act: () => openRoll(c.id) },
+    ...(c.frozen ? [{ t: 'item', label: t('b.pe.unfreeze'), title: t('b.pe.unfreezeTip'), act: () => {
+      setChannel(c, { frozen: undefined }, t('b.pe.unfreeze'));
+      say(t('b.pe.unfrozeSay', { name: c.name }));
+    } } as MenuItem] : []),
     { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), findFrom(opener => void openNebula(c.id, opener))) },
     ...clipboardItems,
     { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },

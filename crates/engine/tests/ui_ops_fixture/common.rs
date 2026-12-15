@@ -269,6 +269,7 @@ pub fn track(id: Id, name: &str, insert: Id) -> Track {
         h: 56.0,
         insert,
         icon: None,
+        consolidated: None,
     }
 }
 

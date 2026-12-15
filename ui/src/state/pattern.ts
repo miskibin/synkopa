@@ -966,6 +966,9 @@ export const chanKindLabel = (c: Channel) => {
 
 export function audition(ch: Id, key?: number, vel = 0.8, force = false) {
   if (!force && !prefs().noteAudition) return;
+  // a frozen channel's instrument is off (Consolidate track): say so rather than stay silent
+  const c = chanById(ch);
+  if (c?.frozen) { if (force) say(t('b.pe.frozenSay', { name: c.name })); return; }
   be().noteAudition({ ch, key, vel, pattern: curPat()?.id }).catch(e => console.warn(e));
 }
 

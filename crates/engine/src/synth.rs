@@ -1694,6 +1694,7 @@ mod resonator_pool_tests {
             midi_out: None,
             home: 0,
             func: crate::model::ChanFunc::default(),
+            frozen: false,
         }
     }
 

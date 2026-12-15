@@ -535,6 +535,16 @@ processed: its effects are settled once (`Processor::park`) and skipped until so
 an effect with no known tail (`None`, e.g. hosted plugins) keeps its insert running. Tune,
 Voice and Denoise idle after a second of silence themselves, so a skipped chain and a
 processed one give the same output (`crates/engine/tests/silence_skip.rs`, below -120 dB).
+**Frozen channels and unfed inserts.** *Consolidate track* sets `Channel.frozen` on the
+channels its render replaced: the audio thread plays no notes on them (pattern, live,
+audition), `sync_plugs` drops a frozen plugin instrument's live instance (its state is in the
+project), offline renders skip it, and any edit that leaves an unmuted pattern clip playing
+a frozen channel unfreezes it (`ops::thaw_played`). `Timeline.unfed` marks the inserts that
+nothing can feed (no unfrozen channel, clip, send or armed track reaches them, computed
+conservatively by `graph::unfed_inserts`); such an insert parks even with a `None`-tail effect
+once its input and output have both been under -120 dB for `UNFED_HOLD_S` (2 s), so a
+frozen track's plugin effects stop costing CPU after their tail
+(`crates/engine/tests/consolidate_track.rs`).
 Live keyboard events do not take the core lock: they read an atomic snapshot (device live,
 target channel, armed insert; refreshed on every sync) and push into a dedicated ring that
 the audio thread drains with the command ring. Offline renders may run the insert chains on
@@ -941,6 +951,8 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `make_unique` | `{clipIds}` | `{sourceId, track, insertId}` — FL's "Make unique" for audio clips (one source, one track): a copy of the source entry (same file and decoded audio, name "Name #n"), a new track right below that plays where the old track does (the master unless the user routed it; no insert is claimed), the clips move there. One undo step |
 | `clip_sample` | `{clipId}` | `{sourceId, sampler, root, name, color, rendered}` — what a sampler channel playing exactly what the audio clip plays needs (`engine/clip_sampler.rs`): a plain or turntable-stretched clip keeps its source, as the sampler's region (mirrored when reversed), `norm`, pitch (`12·log2(rate)`) and fades; a pitch-keeping stretch, warp, transposition, pitch edits or fades past the sampler's 5 s render the clip's part (fades included) into a new media file (stretch rendered outside the lock; refused if the project was replaced meanwhile). The new source is folded into the next edit (`import_base`): the GUI then adds the channel through `addChannelOps` (rack group, free-insert routing) as the one undo step. The CLI's `sampler_from_clip {clipId, index?}` action does both |
 | `export_in_place` | `{clipIds, range?}` | `{sourceId, clipId, track}` or `{cancelled}` — FL's *Export in place*: the clips rendered from the start of their span (through their inserts and effects, not the master's) into a WAV with the project's media, as one audio clip on a new track right below them routed to the master; the originals are muted. Effect tails and releases are kept: the clip runs past the span until the decay stays under -90 dBFS (at most 30 s). With `range` (`[fromBeat, toBeat]`, the playlist's time selection) only that span is rendered: the selected clips overlapping it, or with none selected every clip that plays there; a clip crossing an edge is split, its inside part rendered and muted. One undo step; a silent render is an error. `export_cancel` stops it |
+| `consolidate_track` | `{track, fromSongStart}` | `{sourceId, clipId, track, frozen}` or `{cancelled}` — FL's *Consolidate this track* (freezing): the track's unmuted non-automation clips bounced like `export_in_place` (from the first clip, or from beat 0 with `fromSongStart`) onto a new track `"<name> (consolidated)"` right below; the clips are muted and the channels no unmuted clip plays any more get `frozen` (no notes; a plugin instrument is unloaded after its state is saved). The new track's `consolidated` records the source track, muted clips and frozen channels. One undo step; `export_cancel` stops it |
+| `unfreeze_track` | `{track}` | `{revision}` — undoes a consolidate by either track in one undo step: unmutes the recorded clips, unfreezes their channels, removes the consolidated track and its now-unused audio source |
 | `chords_model_status` | – | `{id:"chordmini", name, bytes, installed, licenseNote, licenseUrl, path}` — the chord model (`crates/chords`: URL, size, SHA-256, licence as constants) |
 | `chords_model_install` | – | the status; downloads to `<data>/Models/chordmini.onnx` (`WAVE_CHORDS_MODEL` overrides), size and SHA-256 checked; progress as `model-progress {id:"chordmini",…}` |
 | `chords_analyze` | `{clipId, detail?: "full"\|"simple"}` | `{clipId, start, end, detail, transpose, flats, segments: [{start, end, root, quality, name, confidence}], model}` — the clip's chords on the project's beats (`crates/engine/src/chords.rs`: Viterbi over the cached model frames, changes moved to the nearest beat, chords under half a beat merged); the model is loaded on first use; `CHORD_MODEL_MISSING:` without it |

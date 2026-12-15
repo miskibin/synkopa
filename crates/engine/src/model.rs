@@ -181,6 +181,22 @@ pub struct Track {
     /// Instrument icon id shown in the lane header (UI only); older songs have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Made by *Consolidate track*: what this track's audio replaced, so *Unfreeze* can bring
+    /// it back. `None` on every other track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consolidated: Option<Consolidated>,
+}
+
+/// What a *Consolidate track* replaced (FL's "Consolidate this track", Ableton's Freeze): the
+/// track whose clips were rendered, the clips it muted and the channels it froze (see
+/// [`Channel::frozen`]). Ids that no longer exist are skipped when it is unfrozen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Consolidated {
+    pub track: Id,
+    pub clips: Vec<Id>,
+    #[serde(default)]
+    pub channels: Vec<Id>,
 }
 
 fn width_unity() -> f32 {
@@ -202,6 +218,7 @@ impl Track {
             h: 56.0,
             insert,
             icon: None,
+            consolidated: None,
         }
     }
 }
@@ -1538,6 +1555,12 @@ pub struct Channel {
     /// built-in instrument, as every channel behaved before this existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_out: Option<MidiOut>,
+    /// Frozen by *Consolidate track* (Ableton's Freeze): the channel's sound plays from the
+    /// consolidated audio clip, so its instrument is switched off — it plays no notes (pattern,
+    /// live or audition) and a plugin instrument is unloaded, which frees its CPU and memory.
+    /// Unfreezing loads it again from the state saved in the channel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub frozen: bool,
 }
 
 /// Where a channel's notes go when they leave as MIDI (issue #477): the output port by its
@@ -1574,6 +1597,7 @@ impl Channel {
             group: None,
             func: ChanFunc::default(),
             midi_out: None,
+            frozen: false,
         }
     }
     /// A sampler channel playing `source` with the default settings.

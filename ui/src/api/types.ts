@@ -16,7 +16,11 @@ export interface Track {
   vol: number; h: number; insert: Id;
   /** Instrument icon id (ui/instIcons INST_ICONS), absent = none. */
   icon?: string | null;
+  /** Made by *Consolidate track*: the track it was rendered from, the clips it muted and the channels it froze
+   *  (engine `model::Consolidated`), for *Unfreeze*. Absent on every other track. */
+  consolidated?: Consolidated;
 }
+export interface Consolidated { track: Id; clips: Id[]; channels: Id[] }
 
 /** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); projects from before LV2 said `vst3`, which the engine reads as `plugin`. */
 export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'vocoder' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'chords' | 'plugin';
@@ -362,6 +366,10 @@ export type Channel = {
   func?: ChanFunc;
   /** Out over MIDI instead of the built-in instrument; absent = the instrument as always. */
   midiOut?: MidiOut;
+  /** Frozen by *Consolidate track*: its sound plays from the consolidated audio clip, so the instrument is off — it
+   *  plays no notes (pattern, live, audition) and a plugin is unloaded (no CPU). Absent = not frozen. An unmuted
+   *  pattern clip that plays the channel unfreezes it in the same edit (engine `ops::thaw_played`). */
+  frozen?: boolean;
 } & ChannelSrc;
 /**
  * A pattern note: channel `ch`, `step`/`len` in 16ths, `p` MIDI key (absent = the channel's root),
