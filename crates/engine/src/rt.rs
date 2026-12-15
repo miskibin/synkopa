@@ -4466,11 +4466,6 @@ enum Gate {
     Idle,
 }
 
-/// Silence skipping. An insert whose input is exact digital silence for longer than the
-/// tail of its chain (every effect's ring-down, summed, plus the dry-path delays) puts out
-/// silence whether or not the effects run, so they are settled once (`Processor::park`)
-/// and then skipped until the input is non-silent again. Chains with an effect of unknown
-/// tail (`tail_samples() == None`, e.g. hosted plugins) or a watched effect never skip.
 /// Which inserts nothing can feed, from the timeline (built from the same project as the
 /// graph; a table of another length marks none). RT-safe: no allocation.
 fn mark_unfed(inserts: &mut [InsertRt], unfed: &[bool]) {
@@ -4484,6 +4479,12 @@ fn mark_unfed(inserts: &mut [InsertRt], unfed: &[bool]) {
     }
 }
 
+/// Silence skipping. An insert whose input is exact digital silence for longer than the
+/// tail of its chain (every effect's ring-down, summed, plus the dry-path delays) puts out
+/// silence whether or not the effects run, so they are settled once (`Processor::park`)
+/// and then skipped until the input is non-silent again. Chains with an effect of unknown
+/// tail (`tail_samples() == None`, e.g. hosted plugins) or a watched effect never skip, except
+/// on an insert nothing can feed (a frozen track's) after [`UNFED_HOLD_S`] of silence in and out.
 fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: usize) -> Gate {
     if !enabled {
         return Gate::Run;

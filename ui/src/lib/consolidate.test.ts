@@ -135,21 +135,22 @@ describe('a moved track keeps its consolidated link', () => {
   const rec = (p: Project) => p.tracks.findIndex(t => t.name === 'T1');
 
   it('after Move down of the source, Unfreeze still finds it', async () => {
-    const { moveTrackOps } = await import('./clipOps');
+    const { reorderTrackOps } = await import('./trackGroups');
     const p = base();
-    const after = applyAll(p, moveTrackOps(p, 0, 2));
+    const after = applyAll(p, reorderTrackOps(p, [1, 2, 0, 3], [false, false, false, false]));
     expect(consolidatedTrack(after, source(after))).toBe(rec(after));
     // an unrelated track (T2 sits in the source's old slot id now) gets no Unfreeze
     expect(consolidatedTrack(after, after.tracks.findIndex(t => t.name === 'T2'))).toBeNull();
   });
 
-  it('after a reorder, a swap and an insert above', async () => {
-    const { swapTrackOps, insertTrackOps } = await import('./clipOps');
+  it('after a reorder, a swap with the first lane and an insert above', async () => {
+    const { insertTrackOps } = await import('./clipOps');
     const { reorderTrackOps } = await import('./trackGroups');
     let p = base();
     p = applyAll(p, reorderTrackOps(p, [2, 3, 0, 1], [false, false, false, false]));
     expect(consolidatedTrack(p, source(p))).toBe(rec(p));
-    p = applyAll(p, swapTrackOps(p, source(p), 0));
+    const order = p.tracks.map((_, k) => (k === 0 ? source(p) : k === source(p) ? 0 : k));
+    p = applyAll(p, reorderTrackOps(p, order, order.map(() => false)));
     expect(consolidatedTrack(p, source(p))).toBe(rec(p));
     p = applyAll(p, insertTrackOps(p, 0, 9999));
     expect(consolidatedTrack(p, source(p))).toBe(rec(p));

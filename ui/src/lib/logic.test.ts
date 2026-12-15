@@ -1,15 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { encodeFrame, MAGIC, SCOPE_LEN, SPEC_BANDS, TelemetryDecoder } from '../api/telemetry';
 import { sketchProject, mockCatalog } from '../api/mockData';
-import { TOTAL_BEATS, type Clip } from '../api/types';
+import { TOTAL_BEATS, type Clip, type Project } from '../api/types';
 import { applyAll, OpError } from './applyOps';
-import { clampMove, duplicateSpan, insertTrackOps, moveClips, paintCells, pasteClips, placeClipCopy, resizeClip, resizeClips, sliceAcross, sliceClip, slipClip, slipClips, slipRange, MIN_CLIP_LEN, stretchClip, stretchClips, swapTrackOps, moveTrackOps } from './clipOps';
+import { clampMove, duplicateSpan, insertTrackOps, moveClips, paintCells, pasteClips, placeClipCopy, resizeClip, resizeClips, sliceAcross, sliceClip, slipClip, slipClips, slipRange, MIN_CLIP_LEN, stretchClip, stretchClips } from './clipOps';
+import { reorderTrackOps } from './trackGroups';
 import { eqCurve } from './eq';
 import { exportRange, exportSeconds, fmtExportLen, songEnd } from './export';
 import { fmtClock, fmtPos, panText, TapTracker, volText } from './format';
 import { loadPreset, newFx, paramsMatch, presetInfo, presetList, pFmt, pNorm, pVal, resolvePreset } from './presets';
 import { autoSnap, FREE_PER_BEAT, freeRound, snapFloor, snapLabel, snapRes, snapRound } from './snap';
 import { snapStep } from './pattern';
+// lane moves as the Playlist makes them (trackGroups `reorderTrackOps`): swap two lanes, or move one to an index
+const flags = (p: Project) => p.tracks.map(t => !!t.grouped);
+const swapTrackOps = (p: Project, i: number, j: number) => {
+  if (i === j || !p.tracks[i] || !p.tracks[j]) return [];
+  const order = p.tracks.map((_, k) => (k === i ? j : k === j ? i : k));
+  return reorderTrackOps(p, order, flags(p));
+};
+const moveTrackOps = (p: Project, from: number, to: number) => {
+  if (from === to || !p.tracks[from] || !p.tracks[to]) return [];
+  const order = p.tracks.map((_, k) => k); order.splice(to, 0, ...order.splice(from, 1));
+  return reorderTrackOps(p, order, flags(p));
+};
 
 const cat = mockCatalog();
 const clip = (o: Partial<Clip>): Clip => ({ id: 1, track: 0, start: 0, len: 4, offset: 0, kind: 'pat', ref: 1, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...o });

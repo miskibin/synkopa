@@ -334,7 +334,7 @@ export function newTrack(id: number, n: number): Track {
  * shifted down instead: every track from `i` on takes the data of the one above (ids
  * stay put), a new track is appended at the end, and clips on lanes ≥ i move down one.
  * A track-volume automation follows its lane to the slot that now holds it, like in
- * `moveTrackOps` — otherwise it would keep driving the id of the slot above.
+ * `reorderTrackOps` — otherwise it would keep driving the id of the slot above.
  */
 export function insertTrackOps(p: Project, i: number, newId: number, grouped = i > 0 && !!p.tracks[i]?.grouped): Op[] {
   const ts = p.tracks, n = ts.length, ops: Op[] = [];
@@ -467,53 +467,7 @@ export function paintCells(first: { start: number; len: number; track: number },
 }
 
 /**
- * Move lane `i` to the place of lane `j` (its neighbour: Move up / Move down). Like `insertTrackOps`,
- * the lanes swap what they hold and ids stay with their slots: names, colours, routing and heights
- * trade places, the clips follow, and a volume automation keeps driving the track it was made for.
- */
-/**
- * Lane `from` moved to index `to` (the lanes between shift by one). Track ids stay with their
- * slots (the op set has no reorder), so the lanes' contents move: every slot from the lower to
- * the higher index takes the data of the lane that lands there, its clips follow, and a track
- * volume automation follows its lane to the slot's id. `[]` when nothing moves.
- */
-export function moveTrackOps(p: Project, from: number, to: number): Op[] {
-  const n = p.tracks.length;
-  if (from === to || from < 0 || to < 0 || from >= n || to >= n) return [];
-  // order[k] = the old index of the lane that ends up at index k
-  const order = p.tracks.map((_, k) => k);
-  order.splice(to, 0, ...order.splice(from, 1));
-  const newIndex = new Map(order.map((old, k) => [old, k]));
-  const lo = Math.min(from, to), hi = Math.max(from, to);
-  const ops: Op[] = [];
-  for (let k = lo; k <= hi; k++) { const src = p.tracks[order[k]]; ops.push({ op: 'putTrack', track: { ...src, grouped: !!src.grouped, collapsed: !!src.collapsed, id: p.tracks[k].id } }); }
-  const moved = p.clips.filter(c => c.track >= lo && c.track <= hi).map(c => ({ ...c, track: newIndex.get(c.track)! }));
-  if (moved.length) ops.push({ op: 'putClips', clips: moved });
-  for (const au of p.automations ?? []) {
-    const t = au.target;
-    if (t.kind !== 'trackVol') continue;
-    const old = p.tracks.findIndex(tr => tr.id === t.id);
-    if (old < lo || old > hi) continue;
-    const id = p.tracks[newIndex.get(old)!].id;
-    if (id !== t.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
-  }
-  return relinkConsolidated(p, ops, old => p.tracks[newIndex.get(old)!].id);
-}
-
-export function swapTrackOps(p: Project, i: number, j: number): Op[] {
-  const a = p.tracks[i], b = p.tracks[j];
-  if (!a || !b || i === j) return [];
-  const ops: Op[] = [{ op: 'putTrack', track: { ...b, id: a.id } }, { op: 'putTrack', track: { ...a, id: b.id } }];
-  const moved = p.clips.filter(c => c.track === i || c.track === j).map(c => ({ ...c, track: c.track === i ? j : i }));
-  if (moved.length) ops.push({ op: 'putClips', clips: moved });
-  for (const au of p.automations ?? []) {
-    const t = au.target;
-    if (t.kind === 'trackVol' && (t.id === a.id || t.id === b.id)) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id: t.id === a.id ? b.id : a.id } } });
-  }
-  return relinkConsolidated(p, ops, old => p.tracks[old === i ? j : old === j ? i : old].id);
-}
-/**
- * The track moves above keep ids with their slots, so a *Consolidate track* record (`Track.consolidated.track`,
+ * Track moves keep ids with their slots (`insertTrackOps`, trackGroups `reorderTrackOps`), so a *Consolidate track* record (`Track.consolidated.track`,
  * the id of the track it was rendered from) must follow the source's content to its new slot id, or Unfreeze
  * would point at whatever track now holds the old slot. `idAfter(old)` = the id of the slot the lane at old index
  * `old` lands in. Rewrites the records in `ops`' putTrack, and adds a put for an unmoved track whose source moved.

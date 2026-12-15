@@ -1257,7 +1257,21 @@ pub(crate) fn build_timeline(
 /// unknown tail once it has gone quiet (see `rt::UNFED_HOLD_S`), so a frozen track's hosted
 /// effects stop costing CPU.
 pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
+    // only a freeze makes an insert unfed on purpose: without frozen channels nothing is parked,
+    // and the common edit pays nothing for this pass
+    if !p.channels.iter().any(|c| c.frozen) {
+        return vec![false; p.inserts.len()];
+    }
     let idx = |id: Id| p.inserts.iter().position(|m| m.id == id);
+    // pattern id -> the channels its notes play (one pass over the notes, not one per clip)
+    let mut chans_of: HashMap<Id, Vec<Id>> = HashMap::new();
+    for pt in &p.patterns {
+        let mut v: Vec<Id> = pt.notes.iter().map(|n| n.ch).collect();
+        v.sort_unstable();
+        v.dedup();
+        chans_of.insert(pt.id, v);
+    }
+    let channel = |id: Id| p.channels.iter().find(|c| c.id == id);
     let mut fed = vec![false; p.inserts.len()];
     let mut feed = |i: Option<usize>| {
         if let Some(i) = i {
@@ -1281,16 +1295,24 @@ pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
         }
     }
     let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| idx(t.insert));
-    for x in p.clips.iter().filter(|x| !x.muted && x.kind != ClipKind::Auto) {
-        let Some(pt) = (x.kind == ClipKind::Pat).then(|| p.patterns.iter().find(|pt| pt.id == x.source)).flatten() else {
-            feed(idx(p.clip_insert(x)));
+    // the tracks each channel's pattern clips sit on (any clip, muted or not: live notes go there)
+    let mut homes: HashMap<Id, Vec<u32>> = HashMap::new();
+    for x in p.clips.iter().filter(|x| x.kind != ClipKind::Auto) {
+        let Some(chs) = (x.kind == ClipKind::Pat).then(|| chans_of.get(&x.source)).flatten() else {
+            if !x.muted {
+                feed(idx(p.clip_insert(x)));
+            }
             continue;
         };
-        for c in p.channels.iter().filter(|c| !c.frozen && pt.notes.iter().any(|n| n.ch == c.id)) {
-            feed(match c.insert.and_then(idx) {
-                Some(i) => Some(i),
-                None => track_ins(x.track),
-            });
+        for &ch in chs {
+            homes.entry(ch).or_default().push(x.track);
+            let Some(c) = channel(ch).filter(|c| !c.frozen) else { continue };
+            if !x.muted {
+                feed(match c.insert.and_then(idx) {
+                    Some(i) => Some(i),
+                    None => track_ins(x.track),
+                });
+            }
         }
     }
     // a channel that is not frozen can be played live or auditioned: into its own insert, else
@@ -1300,12 +1322,10 @@ pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
             feed(Some(i));
             continue;
         }
-        let pats: Vec<Id> = p.patterns.iter().filter(|pt| pt.notes.iter().any(|n| n.ch == c.id)).map(|pt| pt.id).collect();
-        let homes: Vec<u32> = p.clips.iter().filter(|x| x.kind == ClipKind::Pat && pats.contains(&x.source)).map(|x| x.track).collect();
-        if homes.is_empty() {
+        let Some(tracks) = homes.get(&c.id) else {
             return vec![false; p.inserts.len()];
-        }
-        for t in homes {
+        };
+        for &t in tracks {
             feed(track_ins(t));
         }
     }
@@ -1676,10 +1696,13 @@ mod unfed_tests {
     #[test]
     fn an_insert_listening_to_a_sidechain_is_fed() {
         let mut p = Project::routed();
-        p.channels.clear();
         p.clips.clear();
         for m in &mut p.inserts {
             m.sends.clear();
+        }
+        // every channel frozen (a consolidated song): nothing feeds the last insert
+        for c in &mut p.channels {
+            c.frozen = true;
         }
         let k = p.inserts.len() - 1;
         assert!(unfed_inserts(&p)[k], "nothing feeds the last insert");
@@ -1690,5 +1713,9 @@ mod unfed_tests {
         assert!(!unfed_inserts(&p)[k], "its sidechain can wake it");
         p.inserts[k].fx[0].bypass = true;
         assert!(unfed_inserts(&p)[k], "a bypassed effect hears no key");
+        // without a frozen channel nothing is unfed (no freeze, nothing to park)
+        p.channels.iter_mut().for_each(|c| c.frozen = false);
+        p.inserts[k].fx.clear();
+        assert!(unfed_inserts(&p).iter().all(|u| !u));
     }
 }

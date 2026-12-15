@@ -98,7 +98,7 @@ export function withMembership(t: Track, grouped: boolean, collapsed = !!t.colla
  * The lanes rearranged: `order[k]` is the old index of the lane that ends up at index k, and
  * `grouped[k]` its membership there. Ids stay with their slots (the op set has no reorder): each
  * slot whose content changes takes the data of the lane that lands there, its clips follow, and a
- * track-volume automation follows its lane to the slot's id. Like `moveTrackOps`, one batch.
+ * track-volume automation follows its lane to the slot's id. Like `insertTrackOps`, one batch.
  */
 export function reorderTrackOps(p: Project, order: readonly number[], grouped: readonly boolean[]): Op[] {
   const ts = p.tracks, n = ts.length;
