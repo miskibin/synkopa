@@ -789,8 +789,13 @@ export function wheelStrips(row: HTMLElement, e: WheelEvent) {
 function Strips(props: { full: boolean }) {
   let el!: HTMLDivElement;
   const key = props.full ? 'full' : 'dock';
-  const [view, setView] = createSignal({ x: 0, w: window.innerWidth, h: 0 });
-  const sync = () => { stripScroll[key] = el.scrollLeft; if (el.scrollLeft !== view().x || el.clientWidth !== view().w || el.clientHeight !== view().h) setView({ x: el.scrollLeft, w: el.clientWidth, h: el.clientHeight }); };
+  const [view, setView] = createSignal({ x: stripScroll[key], w: window.innerWidth, h: props.full ? Math.max(400, window.innerHeight - 90) : 0 });
+  const updateView = (x: number, w: number, h: number) => {
+    stripScroll[key] = x;
+    const prev = view();
+    if (x !== prev.x || w !== prev.w || h !== prev.h) setView({ x, w, h });
+  };
+  const sync = () => updateView(el.scrollLeft, el.clientWidth, el.clientHeight);
   // the cable lane: always in the maximized Mixer (it is where routing is done); docked and
   // floating while the Show menu's "Cables in docked Mixer" is on — the title bar's Cables chip
   // and Settings flip it too (#437). Docked it asks for room first: below the breakpoint it would
@@ -799,14 +804,20 @@ function Strips(props: { full: boolean }) {
   // the strip row's own height (the Mix view's routing lane is under it; docked, its compact lane)
   const lay = createMemo(() => stripLayout(prefs().mixStrip, view().h && Math.max(1, view().h - (routed() ? (props.full ? LANE_H : LANE_DOCK) : 0)), props.full, stripShow(), routed()), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   onMount(() => {
-    el.scrollLeft = stripScroll[key];
-    sync();
-    el.addEventListener('scroll', sync, { passive: true });
+    if (stripScroll[key]) el.scrollLeft = stripScroll[key];
+    if (!props.full) sync();
+    const onScroll = () => updateView(el.scrollLeft, view().w, view().h);
+    el.addEventListener('scroll', onScroll, { passive: true });
     const wheel = (e: WheelEvent) => wheelStrips(el, e);
     el.addEventListener('wheel', wheel, { passive: false });
-    const ro = new ResizeObserver(sync); ro.observe(el);
+    const ro = new ResizeObserver(entries => {
+      const r = entries[0]?.contentRect;
+      if (r) updateView(el.scrollLeft, Math.round(r.width), Math.round(r.height));
+      else sync();
+    });
+    ro.observe(el);
     const stop = addFrameTask(meterTask);
-    onCleanup(() => { el.removeEventListener('scroll', sync); el.removeEventListener('wheel', wheel); ro.disconnect(); stop(); });
+    onCleanup(() => { el.removeEventListener('scroll', onScroll); el.removeEventListener('wheel', wheel); ro.disconnect(); stop(); });
   });
   // docked, every strip's effect area is as tall as the longest chain needs (and "+ effect"), up to ten rows
   const fxRows = createMemo(() => Math.min(10, Math.max(3, ...S.project.inserts.map(m => m.fx.length + 1))));

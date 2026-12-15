@@ -63,7 +63,7 @@ a { color: var(--blue); }
 .seg > button.on { background: var(--on-bg); color: var(--blue-hi); }
 .seg > button.count { width: auto; padding: 0 6px; font: 600 10px var(--mono); letter-spacing: .04em; white-space: nowrap; color: var(--fg4); }
 .seg > button.count.on { color: var(--blue-hi); }
-.clockbox { display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 10px; background: var(--bg0); border: 1px solid transparent; border-radius: 6px; }
+.clockbox { display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 10px; background: var(--bg0); border: 1px solid transparent; border-radius: 6px; contain: layout style; }
 .clock { font: 500 14px var(--mono); color: var(--fg-hi); min-width: 68px; font-variant-numeric: tabular-nums; }
 .bpm { font: 500 14px var(--mono); color: var(--blue); cursor: ns-resize; touch-action: none; font-variant-numeric: tabular-nums; }
 .tapbtn { height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg1); color: var(--fg3); font: 600 10px var(--mono); letter-spacing: .06em; cursor: pointer; }
@@ -80,7 +80,7 @@ a { color: var(--blue); }
 .zbtn:hover { background: var(--line); }
 .loopText { font: 500 10px var(--mono); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; flex-shrink: 1; min-width: 0; }
 .projName { font: 500 11px var(--sans); color: var(--fg4); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.inmeter { position: relative; width: 64px; height: 6px; background: var(--bg0); border-radius: 2px; overflow: hidden; }
+.inmeter { position: relative; width: 64px; height: 6px; background: var(--bg0); border-radius: 2px; overflow: hidden; contain: strict; }
 .inmeter > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--green); }
 
 /* ---------- browser ---------- */
@@ -967,7 +967,7 @@ select option { background: var(--bg4); color: var(--fg); }
 :root[data-theme="light"] .toolbar::after { background: linear-gradient(to bottom, transparent, color-mix(in srgb, #000 4%, transparent) 40%, color-mix(in srgb, #000 5%, transparent)); }
 .tbc { display: flex; align-items: center; gap: 6px; min-width: 0; height: 100%; }
 .tbmenus { grid-area: 1 / 1; gap: 10px; }
-.tbstatus { grid-area: 2 / 1; contain: inline-size; overflow: hidden; gap: 8px; font: 500 11px var(--sans); white-space: nowrap; }
+.tbstatus { grid-area: 2 / 1; contain: layout style inline-size; overflow: hidden; gap: 8px; font: 500 11px var(--sans); white-space: nowrap; }
 .tbtransport { grid-area: 1 / 2; gap: 4px; }
 .tbpos { grid-area: 2 / 2; }
 .tbtempo { grid-area: 1 / 3; }

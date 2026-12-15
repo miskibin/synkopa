@@ -621,13 +621,28 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     if (pk && wave) {
       g.fillStyle = ink; g.beginPath();
       const n = pk.length / 2, half = bh / 2 * 0.92, w = 1 / dpr;
-      const at = (x: number) => warping ? fromAt((c.offset + (x - cx) / v.bw) * v.spb) * 100 : (c.offset + (x - cx) / v.bw) * rate;
-      for (let k = Math.floor(vis0 * dpr), ke = Math.ceil(vis1 * dpr); k < ke; k++) {
-        const x = k / dpr, c0 = at(Math.max(x, cx));
-        if (c0 >= n) break;
-        const [mn, mx] = wave(c0, at(x + w));
-        const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
-        g.rect(x, ya, w, Math.max(0.6, yb - ya));
+      const k0 = Math.floor(vis0 * dpr), ke = Math.ceil(vis1 * dpr);
+      if (!warping) {
+        const invBw = rate / v.bw, cStep = invBw * w;
+        for (let k = k0; k < ke; k++) {
+          const x = k * w;
+          const x0 = x > cx ? x : cx;
+          const c0 = c.offset * rate + (x0 - cx) * invBw;
+          if (c0 >= n) break;
+          const c1 = c.offset * rate + (x - cx) * invBw + cStep;
+          const [mn, mx] = wave(c0, c1);
+          const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
+          g.rect(x, ya, w, Math.max(0.6, yb - ya));
+        }
+      } else {
+        const at = (x: number) => fromAt((c.offset + (x - cx) / v.bw) * v.spb) * 100;
+        for (let k = k0; k < ke; k++) {
+          const x = k * w, c0 = at(x > cx ? x : cx);
+          if (c0 >= n) break;
+          const [mn, mx] = wave(c0, at(x + w));
+          const ya = mid - clamp(mx * gain, 0, 1) * half, yb = mid - clamp(mn * gain, -1, 0) * half;
+          g.rect(x, ya, w, Math.max(0.6, yb - ya));
+        }
       }
       g.fill();
     } else { g.fillStyle = mix(color, 30, T.clipBase); g.fillRect(cx, mid, cw, 1); }

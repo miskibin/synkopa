@@ -873,7 +873,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     }, () => { dragging = false; g.end(); }, 'ew-resize');
   };
   // ---- "Vocal reference": the melody (the selection, else the channel's notes) becomes the target of a vocal sung over it
-  const vocals = createMemo(() => vocalsUnder(S.project, patId()));
+  const vocals = createMemo(() => { arrVersion(); return vocalsUnder(rawOf(S.project), patId()); });
   const vocalName = (id: number) => { const c = S.project.clips.find(x => x.id === id)!; return (S.project.sources.find(x => x.id === c.ref)?.name ?? '?') + ' · ' + (S.project.tracks[c.track]?.name ?? '') + ' · ' + fmtPos(c.start, compiledSig(S.project.sigPoints)); };
   const toVocal = (clipId: number) => {
     const c = S.project.clips.find(x => x.id === clipId); if (!c) return;
