@@ -14,7 +14,7 @@ import { awayZone, releasesFocus } from './lib/focusZone';
 import { snapRes } from './lib/snap';
 import * as A from './state/actions';
 import * as MK from './state/markers';
-import { findFx, setS, S } from './state/store';
+import { arrVersion, findFx, rawOf, setS, S } from './state/store';
 import { swapTake } from './state/comp';
 import { closeMenu, detached, docked, openRename, say, setU, tucked, U } from './state/ui';
 import { ContextMenu } from './ui/Menu';
@@ -451,14 +451,18 @@ export function App() {
   effect(() => {
     const gone = U.plugs.filter(p => !findFx(p.fxId));
     if (gone.length) setU('plugs', U.plugs.filter(p => findFx(p.fxId)));
-    const ed = U.editor;
-    if (ed && !(ed.kind === 'clip'
-      ? S.project.clips.some(c => c.id === ed.id && (c.kind === 'audio' || c.kind === 'comp'))
-      : S.project.channels?.some(c => c.id === ed.id && c.kind === 'sample'))) A.closeEditor();
-    if (U.pitchEd && !S.project.clips.some(c => c.id === U.pitchEd!.clipId)) setU('pitchEd', null);
-    if (U.musicWin?.clipId != null && !S.project.clips.some(c => c.id === U.musicWin!.clipId)) setU('musicWin', null);
-    if (U.musicWin?.fxId != null && !findFx(U.musicWin!.fxId)) setU('musicWin', null);
-    if (STEMS.win != null && !S.project.clips.some(c => c.id === STEMS.win)) closeStems();
+    const ed = U.editor, pitchEd = U.pitchEd, musicWin = U.musicWin, stemsWin = STEMS.win;
+    if (ed || pitchEd || musicWin?.clipId != null || stemsWin != null) {
+      arrVersion();
+      const p = rawOf(S.project);
+      if (ed && !(ed.kind === 'clip'
+        ? p.clips.some(c => c.id === ed.id && (c.kind === 'audio' || c.kind === 'comp'))
+        : p.channels?.some(c => c.id === ed.id && c.kind === 'sample'))) A.closeEditor();
+      if (pitchEd && !p.clips.some(c => c.id === pitchEd.clipId)) setU('pitchEd', null);
+      if (musicWin?.clipId != null && !p.clips.some(c => c.id === musicWin.clipId)) setU('musicWin', null);
+      if (stemsWin != null && !p.clips.some(c => c.id === stemsWin)) closeStems();
+    }
+    if (musicWin?.fxId != null && !findFx(musicWin.fxId)) setU('musicWin', null);
   });
   effect(() => { be().setTitle((S.path ? baseName(S.path) : tl('a.tb.untitled')) + (S.dirty ? ' •' : '') + ' — Synkopa'); });
 

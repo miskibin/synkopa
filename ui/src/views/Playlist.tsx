@@ -37,7 +37,7 @@ import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track
 import { fitRows, fitSpan, rowsInSpan, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
-import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, type View } from './playlistDraw';
+import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
@@ -377,15 +377,18 @@ export function Playlist() {
    * after the edit is applied) instead of every clip in view on each frame of a piano-roll drag.
    */
   const editedPats = new Map<Id, number | null>();
+  /** Patterns whose cached previews/icons need refreshing in `lookups` on the next draw. */
+  const dirtyLookupPats = new Set<Id>();
   // clip edits: the old and the new box of each clip; pattern edits: the clips of that pattern;
   // edits of fields the grid does not draw (a fader, a channel's knobs): nothing; anything else redraws the view
   onCleanup(onArrangementChange((ops, before, changedClips) => {
     if (changedClips) {
+      if (lookups) lookups.clipsDirty = true;
       dirtyOv = true;
       for (const clip of changedClips) damageMove(clip.before, clip.after, before);
       return;
     }
-    if (!ops) { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; editedPats.clear(); return; }
+    if (!ops) { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; editedPats.clear(); dirtyLookupPats.clear(); return; }
     // A single clip drag needs one lookup, not an id table for the entire project.
     let byId: Map<Id, Clip> | undefined;
     const change = (id: Id, next?: Clip) => {
@@ -394,6 +397,7 @@ export function Playlist() {
     };
     for (const op of ops) {
       if (op.op === 'putClips' || op.op === 'removeClips') {
+        if (lookups) lookups.clipsDirty = true;
         dirtyOv = true;
         if ((op.op === 'putClips' ? op.clips : op.ids).length > 1 || ops.length > 1)
           byId ??= new Map(before.clips.map(c => [c.id, c]));
@@ -401,7 +405,7 @@ export function Playlist() {
         else for (const id of op.ids) change(id);
       }
       else if (op.op === 'putPattern') {
-        lookups = undefined;
+        dirtyLookupPats.add(op.pattern.id);
         const was = before.patterns.find(x => x.id === op.pattern.id);
         if (!was) continue; // a new pattern: no clip shows it yet
         // A 4 → 8 → 4 round trip can trim an eight-beat loop. Keep a null
@@ -413,7 +417,7 @@ export function Playlist() {
       }
       else if (op.op === 'putTrack' && sameDrawnTrack(before.tracks.find(x => x.id === op.track.id), op.track)) continue;
       else if (op.op === 'putChannel' && op.index == null && sameDrawnChannel(before.channels?.find(x => x.id === op.channel.id), op.channel)) continue;
-      else { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; }
+      else { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; dirtyLookupPats.clear(); }
     }
   }));
   watch(() => prefs().clipIcons, () => { dirtyGrid = true; }, { defer: true });
@@ -468,17 +472,32 @@ export function Playlist() {
     // Only visible damage needs expanding. Large selections already require a full paint.
     const out = rs.filter(r => r.x < tile.x + tile.w && r.x + r.w > tile.x && r.y < tile.y + tile.h && r.y + r.h > tile.y);
     if (out.length > MAX_DAMAGE_RECTS || !out.length) return out;
+    const byTrack = trackClipsOf(lookups ??= gridLookups(P), P);
     for (let pass = 0; pass < 4; pass++) {
       let grew = false;
-      for (const c of P.clips) {
-        const tr = P.tracks[c.track]; if (!tr || t[c.track] == null) continue;
-        const x0 = c.start * bw - 2, x1 = x0 + Math.max(3, c.len * bw - 1) + 4, y0 = t[c.track] + 1, y1 = y0 + tr.h - 2;
-        for (const r of out) {
-          if (x1 <= r.x || x0 >= r.x + r.w || y1 <= r.y || y0 >= r.y + r.h) continue;
-          if (x0 >= r.x && x1 <= r.x + r.w && y0 >= r.y && y1 <= r.y + r.h) continue;
-          const nx = Math.min(r.x, x0), ny = Math.min(r.y, y0);
-          r.w = Math.max(r.x + r.w, x1) - nx; r.h = Math.max(r.y + r.h, y1) - ny; r.x = nx; r.y = ny;
-          grew = true;
+      let minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i < out.length; i++) {
+        if (out[i].y < minY) minY = out[i].y;
+        const ry1 = out[i].y + out[i].h;
+        if (ry1 > maxY) maxY = ry1;
+      }
+      for (let ti = 0; ti < P.tracks.length; ti++) {
+        const tr = P.tracks[ti]; if (!tr || t[ti] == null) continue;
+        const y0 = t[ti] + 1, y1 = y0 + tr.h - 2;
+        if (y1 <= minY || y0 >= maxY) continue;
+        const list = byTrack[ti];
+        if (!list) continue;
+        for (let ci = 0; ci < list.length; ci++) {
+          const c = list[ci];
+          const x0 = c.start * bw - 2, x1 = x0 + Math.max(3, c.len * bw - 1) + 4;
+          for (let ri = 0; ri < out.length; ri++) {
+            const r = out[ri];
+            if (x1 <= r.x || x0 >= r.x + r.w || y1 <= r.y || y0 >= r.y + r.h) continue;
+            if (x0 >= r.x && x1 <= r.x + r.w && y0 >= r.y && y1 <= r.y + r.h) continue;
+            const nx = Math.min(r.x, x0), ny = Math.min(r.y, y0);
+            r.w = Math.max(r.x + r.w, x1) - nx; r.h = Math.max(r.y + r.h, y1) - ny; r.x = nx; r.y = ny;
+            grew = true;
+          }
         }
       }
       if (!grew) break;
@@ -504,6 +523,13 @@ export function Playlist() {
     else if (!recActive && lastRecV !== -1) { dirtyGrid = true; lastRecV = -1; }
     const dpr = window.devicePixelRatio || 1;
     if (fontEpoch !== fonts.epoch || themeEpoch !== theme.epoch || dpr !== lastDpr) { fontEpoch = fonts.epoch; themeEpoch = theme.epoch; lastDpr = dpr; dirtyGrid = dirtyRuler = dirtyOv = true; }
+    if (dirtyLookupPats.size) {
+      if (lookups) {
+        const P = rawOf(S.project);
+        for (const id of dirtyLookupPats) refreshLookupPattern(lookups, P.patterns.find(x => x.id === id), id);
+      }
+      dirtyLookupPats.clear();
+    }
     if (editedPats.size) {
       const P = rawOf(S.project);
       for (const [id, len] of editedPats) {
