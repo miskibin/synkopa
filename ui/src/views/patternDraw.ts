@@ -553,6 +553,7 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
   const gripFill = rgba(T.onFill, 0.35);
   const textFill = rgba(T.onFill, 0.85);
   const selVis: { k: number; x: number; y: number; w: number; trig: boolean }[] = [];
+  const selRanges = new Map<number, number[]>();
   const flushSel = () => {
     if (!selVis.length) return;
     g.fillStyle = selFill;
@@ -572,6 +573,13 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
       for (let i = 0; i < selVis.length; i++) { const s = selVis[i]; if (s.w > 26) g.fillText(noteName(s.k), s.x + 4, s.y + G.rowH / 2 + 0.5); }
     }
     selVis.length = 0;
+    selRanges.clear();
+  };
+  const overlapsSel = (k: number, x0: number, x1: number) => {
+    const r = selRanges.get(k);
+    if (!r) return false;
+    for (let i = 0; i < r.length; i += 2) if (x0 < r[i + 1] && x1 > r[i]) return true;
+    return false;
   };
   for (let ni = 0; ni < o.own.length; ni++) {
     const { n, i } = o.own[ni];
@@ -603,7 +611,14 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
       if (w > tw + 26 && G.rowH >= 11) { g.fillStyle = sel ? rgba(T.onFill, 0.9) : T.fgHi; g.fillText(noteName(k), x + 5 + tw, y + G.rowH / 2 + 0.5); }
       continue;
     }
-    if (sel) { selVis.push({ k, x, y, w, trig: !!n.trig }); continue; }
+    if (sel) {
+      if (overlapsSel(k, x, x + w)) flushSel();
+      selVis.push({ k, x, y, w, trig: !!n.trig });
+      let r = selRanges.get(k);
+      if (!r) { r = []; selRanges.set(k, r); }
+      r.push(x, x + w);
+      continue;
+    }
     flushSel();
     g.fillStyle = mix(o.ch.color, Math.round(45 + 55 * v), T.viz);
     g.beginPath(); rr(g, x, y + 0.5, w, G.rowH - 1, 2.5); g.fill();
