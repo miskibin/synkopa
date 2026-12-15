@@ -315,7 +315,7 @@ a { color: var(--blue); }
 .strip .nmrow .maskdot, .strip .nmrow .fxn { margin-left: auto; }
 .strip .fxn { flex: none; display: inline-flex; height: 19px; align-items: center; justify-content: center; gap: 3px; font: 500 10px var(--sans); font-variant-numeric: tabular-nums; color: var(--blue-hi); padding: 0 2px; border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
 .strip .fxn.off { color: var(--fg4); text-decoration: line-through; }
-.strip:not([data-ins="0"]) .k-full .ledg { display: grid; grid-template-columns: repeat(2, 1fr); justify-items: center; gap: 0; }
+.strip:not([data-ins="0"]) .k-full .ledg { display: grid; grid-template-columns: repeat(2, 1fr); justify-items: center; gap: 0; margin-top: 6px; }
 .strips.sw-wide .strip:not([data-ins="0"]) .k-full .ledg { grid-template-columns: 1fr; grid-template-rows: 19px 19px; height: 38px; }
 .strip .nmrow .nm.src { font: 500 10px var(--sans); color: var(--fg4); }
 .strip .fxn:hover { background: var(--bg6); }
