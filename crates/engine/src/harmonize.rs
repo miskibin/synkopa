@@ -8,8 +8,6 @@
 //! voicing, inversions smooth the bass). Purely rule-based: no model weights, no dataset —
 //! the transition table is hand-written functional harmony, so results are deterministic.
 
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
 
 use crate::chords::{key_uses_flats, note_name, voice_tones};
@@ -56,6 +54,16 @@ const RETROGRADE: f64 = 0.90;
 /// A secondary dominant that lands on its target costs nothing; anywhere else is a detour.
 const DOMINANT_HIT: f64 = 0.0;
 const DOMINANT_MISS: f64 = 1.40;
+
+/// The ending is a cadence: the dominant (or the subdominant, a plagal one) resolves to the
+/// tonic on the final slot. The authentic one is worth more — MySong's model ends songs there.
+const CADENCE_V: f64 = 0.80;
+const CADENCE_IV: f64 = 0.35;
+/// A dim triad is a passing colour, not an ordinary chord: in Basic it only wins when nothing
+/// else carries the melody.
+const VIIO_BASIC: f64 = 0.55;
+/// The alternatives are real choices: each differs from every kept one in at least two slots.
+const MIN_ALTERNATIVE_DIFF: usize = 2;
 
 /// Melody fit dominates the transition table: a chord that carries the tune is worth a
 /// slightly awkward approach.
@@ -449,9 +457,13 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
     let scale_pcs: Vec<u8> = (0..7u8).map(|d| (key.0 + offsets[d as usize]) % 12).collect();
     let fits: Vec<Vec<f64>> =
         slot_notes.iter().map(|notes| cands.iter().map(|c| fit(notes, &c.tones, &scale_pcs, c.root)).collect()).collect();
+    // a dim triad is a passing colour: in Basic it only wins when nothing else carries the tune
+    let cand_penalty: Vec<f64> =
+        cands.iter().map(|c| if style == HarmonyStyle::Basic && c.suffix == "dim" { VIIO_BASIC } else { 0.0 }).collect();
 
-    // list Viterbi: the K best partial paths per (slot, candidate)
-    const K: usize = 6;
+    // list Viterbi: the K best partial paths per (slot, candidate); the alternative filter
+    // (two differing slots) needs a deeper list than the three alternatives it feeds
+    const K: usize = 12;
     #[derive(Clone)]
     struct Entry {
         cost: f64,
@@ -462,11 +474,28 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
         let mut row: Vec<Vec<Entry>> = Vec::with_capacity(cands.len());
         for (ci, c) in cands.iter().enumerate() {
             let entries: Vec<Entry> = if s == 0 {
-                vec![Entry { cost: FIT_WEIGHT * (1.0 - fits[0][ci]) + position_cost(true, slot_count == 1, c.func), prev: None }]
+                vec![Entry {
+                    cost: FIT_WEIGHT * (1.0 - fits[0][ci]) + cand_penalty[ci] + position_cost(true, slot_count == 1, c.func),
+                    prev: None,
+                }]
             } else {
                 let mut list: Vec<Entry> = Vec::new();
                 for (pi, p) in cands.iter().enumerate() {
-                    let step = FIT_WEIGHT * (1.0 - fits[s][ci]) + transition(p, c) + position_cost(false, s == slot_count - 1, c.func);
+                    // the ending is a cadence: the dominant or subdominant resolves to the tonic
+                    let cadence = if s == slot_count - 1 && c.func == Func::T && c.root == key.0 {
+                        match p.func {
+                            Func::D => -CADENCE_V,
+                            Func::S => -CADENCE_IV,
+                            _ => 0.0,
+                        }
+                    } else {
+                        0.0
+                    };
+                    let step = FIT_WEIGHT * (1.0 - fits[s][ci])
+                        + cand_penalty[ci]
+                        + transition(p, c)
+                        + cadence
+                        + position_cost(false, s == slot_count - 1, c.func);
                     for (k, e) in dp[s - 1][pi].iter().enumerate() {
                         list.push(Entry { cost: e.cost + step, prev: Some((pi as u16, k as u8)) });
                     }
@@ -487,7 +516,7 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
 
     let flats = key_uses_flats(key.0, key.1);
     let mut alternatives: Vec<Alternative> = Vec::new();
-    let mut seen: HashSet<Vec<(u8, &'static str)>> = HashSet::new();
+    let mut kept: Vec<Vec<usize>> = Vec::new();
     for (_, ci, k) in ends {
         if alternatives.len() >= ALTERNATIVES {
             break;
@@ -505,10 +534,13 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
         if path.len() != slot_count {
             continue;
         }
-        let signature: Vec<(u8, &'static str)> = path.iter().map(|&i| (cands[i].root, cands[i].suffix)).collect();
-        if !seen.insert(signature) {
+        // barely alternatives are not alternatives: each differs from every kept one in at
+        // least two slots
+        let differs = kept.iter().all(|k| k.iter().zip(&path).filter(|(a, b)| a != b).count() >= MIN_ALTERNATIVE_DIFF);
+        if !differs {
             continue;
         }
+        kept.push(path.clone());
         alternatives.push(realize(&path, &cands, t0, slot_len, melody, flats));
     }
     if alternatives.is_empty() {
@@ -528,10 +560,16 @@ fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[Mel
         // the planner rounds the span up to whole slots: the last one clips at the arrangement
         let len = (start + slot_len).min(crate::model::TOTAL_BEATS) - start;
         chords.push(PlanChord { start, len, name: format!("{}{}", note_name(c.root, flats), c.suffix), roman: c.roman.clone() });
-        let voiced = voice_tones(&c.tones, prev_uppers.as_deref());
-        // keep the chord out of unison with what the melody holds there
+        // the chord sits under the tune: its top tone stays below the slot's lowest melody note
         let sounding: Vec<u8> =
             melody.iter().filter(|n| n.start <= start + 1e-9 && start < n.start + n.len - 1e-9).map(|n| n.key).collect();
+        let ceiling = sounding.iter().min().map(|&k| k.saturating_sub(1)).unwrap_or(59).max(40);
+        let mut voiced = voice_tones(&c.tones, prev_uppers.as_deref());
+        for k in voiced.iter_mut().skip(1) {
+            while *k > ceiling {
+                *k -= 12;
+            }
+        }
         for (i, &k) in voiced.iter().enumerate() {
             let mut key = k;
             if sounding.contains(&key) && i > 0 && key >= 48 {
@@ -584,6 +622,58 @@ mod tests {
 
     fn basic(melody: &[MelodyNote]) -> Plan {
         plan(melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap()
+    }
+
+    /// The ending is a cadence: at half-bar density Twinkle resolves V–I; one chord a bar
+    /// still lands the authentic or the plagal one.
+    #[test]
+    fn twinkle_ends_on_a_cadence() {
+        let t = twinkle();
+        let half = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0).unwrap();
+        let romans: Vec<&str> = half.alternatives[0].chords.iter().map(|c| c.roman.as_str()).collect();
+        let n = romans.len();
+        assert!(matches!((romans[n - 2], romans[n - 1]), ("V", "I")), "half-bar Twinkle ends V–I, got {romans:?}");
+        let bar = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let romans: Vec<&str> = bar.alternatives[0].chords.iter().map(|c| c.roman.as_str()).collect();
+        let n = romans.len();
+        assert!(matches!((romans[n - 2], romans[n - 1]), ("V", "I") | ("IV", "I")), "bar Twinkle ends on a cadence, got {romans:?}");
+    }
+
+    /// The alternatives are real choices: every one differs from the others in at least two slots.
+    #[test]
+    fn alternatives_differ_in_two_slots() {
+        let t = twinkle();
+        let p = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0).unwrap();
+        assert!(p.alternatives.len() >= 2, "the alternatives exist");
+        for (i, a) in p.alternatives.iter().enumerate() {
+            for b in &p.alternatives[..i] {
+                let diff = a.chords.iter().zip(&b.chords).filter(|(x, y)| x.roman != y.roman || x.name != y.name).count();
+                assert!(diff >= MIN_ALTERNATIVE_DIFF, "alternative {i} differs in {diff} slot(s) only");
+            }
+        }
+    }
+
+    /// Basic treats the dim triad as a passing colour, not an ordinary chord.
+    #[test]
+    fn basic_keeps_the_dim_triad_for_passing() {
+        let m = vec![n(0.0, 4.0, 60), n(4.0, 4.0, 67), n(8.0, 4.0, 64), n(12.0, 4.0, 60)];
+        let p = plan(&m, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        for c in &p.alternatives[0].chords {
+            assert!(c.roman != "vii°", "Basic picked the dim triad as an ordinary chord: {:?}", p.alternatives[0].chords);
+        }
+    }
+
+    /// The chords sit under the tune: no chord tone rides at or above the slot's lowest melody note.
+    #[test]
+    fn chords_sit_under_the_melody() {
+        let t = twinkle();
+        let p = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let alt = &p.alternatives[0];
+        for c in &alt.chords {
+            let lowest = t.iter().filter(|n| n.start <= c.start + 1e-9 && c.start < n.start + n.len - 1e-9).map(|n| n.key).min().unwrap();
+            let top = alt.notes.iter().filter(|n| (n.step / 4.0 - c.start).abs() < 1e-9).map(|n| n.key).max().unwrap();
+            assert!(top < lowest, "a chord tone ({top}) rides at or above the melody's lowest ({lowest}) at {}", c.start);
+        }
     }
 
     #[test]
