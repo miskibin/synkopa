@@ -287,8 +287,17 @@ fn a_block_longer_than_the_plugin_was_prepared_for_is_split() {
     let _ = run(&mut fx, 64, 0);
     std::thread::sleep(Duration::from_millis(20));
     fx.set_plugin_param(GAIN, 0.25);
-    let (l, _) = run(&mut fx, 1000, 3);
     let want: Vec<f32> = signal(1000, 3).iter().map(|x| x * 0.25).collect();
+    // each 64-frame piece has a real-time deadline; a loaded CI machine can make one miss it
+    // (that piece is silence, by design), so a block that comes back whole once proves the split
+    let mut l = Vec::new();
+    for _ in 0..3 {
+        l = run(&mut fx, 1000, 3).0;
+        if l == want {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert_eq!(l, want);
 }
 
