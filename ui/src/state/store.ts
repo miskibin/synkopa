@@ -538,6 +538,8 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
     case 'removePattern':
       p.patterns = p.patterns.filter(x => x.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'pat' && c.ref === op.id));
+      // a harmony channel outlives its melody as an ordinary channel (as the engine does)
+      for (const c of p.channels ?? []) if (c.harmonyOf === op.id) delete c.harmonyOf;
       return;
     case 'removeAutomation':
       p.automations = (p.automations ?? []).filter(a => a.id !== op.id);
