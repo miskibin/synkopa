@@ -66,20 +66,30 @@ const F_MIN = 20, F_MAX = 20000;
  * left flat draws nothing; one switched off draws faint and dashed.
  */
 export function EqCurve(props: { m: Insert; w: number; h: number; range?: number }) {
-  const e = () => ({ ...eqOf(props.m), ...Object.fromEntries((['lo', 'loF', 'mid', 'midF', 'hi', 'hiF', 'hp', 'lp'] as StripEqParam[]).map(p => [p, shown(props.m, p)])) });
+  const e = createMemo(() => {
+    const base = eqOf(props.m);
+    return {
+      ...base,
+      lo: shown(props.m, 'lo'), loF: shown(props.m, 'loF'),
+      mid: shown(props.m, 'mid'), midF: shown(props.m, 'midF'),
+      hi: shown(props.m, 'hi'), hiF: shown(props.m, 'hiF'),
+      hp: shown(props.m, 'hp'), lp: shown(props.m, 'lp'),
+    };
+  });
+  // set = it would change the sound when on (its light is shown by the line's style)
+  const flat = createMemo(() => eqFlat({ ...e(), on: true }));
   const path = createMemo(() => {
-    const eq = e(), w = props.w, h = props.h, r = props.range ?? 18, n = Math.max(24, Math.round(w / 3));
+    if (flat()) return '';
+    const eq = { ...e(), on: true }, w = props.w, h = props.h, r = props.range ?? 18, n = Math.max(24, Math.round(w / 3));
     const y = (db: number) => h / 2 - Math.max(-r * 1.4, Math.min(r * 1.4, db)) / r * (h / 2 - 1);
     let d = '';
     for (let i = 0; i <= n; i++) {
       const f = F_MIN * Math.pow(F_MAX / F_MIN, i / n);
       // what it is set to, also while bypassed (the line's style says that it is)
-      d += (i ? 'L' : 'M') + (i / n * w).toFixed(1) + ' ' + y(eqResponse({ ...eq, on: true }, f)).toFixed(1);
+      d += (i ? 'L' : 'M') + (i / n * w).toFixed(1) + ' ' + y(eqResponse(eq, f)).toFixed(1);
     }
     return d;
   });
-  // set = it would change the sound when on (its light is shown by the line's style)
-  const flat = () => eqFlat({ ...e(), on: true });
   return (
     <svg class={['eqcurve', { flat: flat(), off: !e().on }]} width={props.w} height={props.h} viewBox={`0 0 ${props.w} ${props.h}`} preserveAspectRatio="none" aria-hidden="true">
       {/* its 0 dB line, always: every strip's EQ reads as the same small display, set or not */}

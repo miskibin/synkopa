@@ -58,7 +58,32 @@ export function gridLookups(p: Project) {
     autos: new Map((p.automations ?? []).map(x => [x.id, x])),
     comps: new Map((p.comps ?? []).map(x => [x.id, x])),
     patIcons: new Map<Id, string | null>(),
+    byTrack: null as Clip[][] | null,
+    clipsRef: null as readonly Clip[] | null,
+    clipsDirty: true,
   };
+}
+
+/** Per-track clip lists preserving array z-order, rebuilt only when clips change. */
+export function trackClipsOf(lookups: ReturnType<typeof gridLookups>, p: Project): Clip[][] {
+  if (!lookups.clipsDirty && lookups.byTrack && lookups.clipsRef === p.clips) return lookups.byTrack;
+  const byTrack: Clip[][] = Array.from({ length: p.tracks.length }, () => []);
+  for (let i = 0; i < p.clips.length; i++) {
+    const c = p.clips[i];
+    if (c.track >= 0 && c.track < byTrack.length) byTrack[c.track].push(c);
+  }
+  lookups.byTrack = byTrack;
+  lookups.clipsRef = p.clips;
+  lookups.clipsDirty = false;
+  return byTrack;
+}
+
+/** Refresh a single edited pattern in lookups without discarding cached previews/icons of other patterns. */
+export function refreshLookupPattern(lookups: ReturnType<typeof gridLookups>, p: Pattern | undefined, id: Id) {
+  if (p) lookups.pats.set(id, p); else lookups.pats.delete(id);
+  lookups.patIcons.delete(id);
+  const prefix = `${id}|`;
+  for (const k of lookups.previews.keys()) if (k.startsWith(prefix)) lookups.previews.delete(k);
 }
 
 const FONT = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
@@ -175,33 +200,49 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
   // sub-beat lines follow the active snap
   const sr = snapRes(v.snap, bw), u = sr > 0 && sr < 1 ? sr : 0.25;
   const stepCol = sr > 0 && sr < 1 && sr * bw >= 6 ? T.gridBeat : bw >= 36 ? T.gridBeat : null;
+  const gridH = gridBottom - y0;
   if (stepCol) {
     g.fillStyle = stepCol;
-    for (let k = Math.floor(b0 / u); k * u <= b1; k++) g.fillRect(Math.round(k * u * bw), y0, 1, gridBottom - y0);
+    g.beginPath();
+    for (let k = Math.floor(b0 / u); k * u <= b1; k++) g.rect(Math.round(k * u * bw), y0, 1, gridH);
+    g.fill();
   }
   g.fillStyle = T.gridBeat;
-  for (let b = b0; b <= b1; b++) if (!isBarStart(map, b)) g.fillRect(Math.round(b * bw), y0, 1, gridBottom - y0);
+  g.beginPath();
+  for (let b = b0; b <= b1; b++) if (!isBarStart(map, b)) g.rect(Math.round(b * bw), y0, 1, gridH);
+  g.fill();
   g.fillStyle = T.gridBar;
-  for (const { beat } of barLines(map, b0, b1)) g.fillRect(Math.round(beat * bw), y0, 1, gridBottom - y0);
+  g.beginPath();
+  for (const { beat } of barLines(map, b0, b1)) g.rect(Math.round(beat * bw), y0, 1, gridH);
+  g.fill();
   // (the loop range is shaded on the playlist's overlay canvas: moving it repaints no clip)
-  // clips
+  // clips — iterate only visible tracks via per-track index, preserving z-order within each track
   const { pats, chans, srcs, autos, comps, patIcons } = lookups;
+  const showIcons = prefs().clipIcons;
   const iconOf = (c: Clip, tr: Track, src: Pattern | Source | Automation): string | null => {
-    if (c.kind === 'auto' || !prefs().clipIcons) return null;
+    if (c.kind === 'auto' || !showIcons) return null;
     if (c.kind === 'pat') { let i = patIcons.get(c.ref); if (i === undefined) { i = patternIcon(src as Pattern, chans, id => srcs.get(id)); patIcons.set(c.ref, i); } return i; }
     return trackIcon(tr) ?? (c.kind === 'audio' ? sampleIcon(src as Source) : guessIcon(src.name));
   };
   const anySolo = p.tracks.some(t => t.solo);
-  for (const c of p.clips) {
-    const tr = p.tracks[c.track]; if (!tr) continue;
+  const byTrack = trackClipsOf(lookups, p);
+  for (let ti = 0; ti < p.tracks.length; ti++) {
+    const tr = p.tracks[ti];
+    const cy = tops[ti] + 1, ch = tr.h - 2;
+    if (cy > y1 || cy + ch < y0) continue;
+    const list = byTrack[ti];
+    if (!list || !list.length) continue;
     const silent = tr.muted || (anySolo && !tr.solo);
-    const cx = c.start * bw, cw = Math.max(3, c.len * bw - 1), cy = tops[c.track] + 1, ch = tr.h - 2;
-    if (cx > x1 || cx + cw < x0 || cy > y1 || cy + ch < y0) continue;
     g.globalAlpha = silent ? 0.35 : 1;
-    if (c.kind === 'comp') { const cp = comps.get(c.ref); if (cp) drawComp(g, v, c, cp, tr.color, cx, cy, cw, ch, x0, x1); continue; }
-    const src = c.kind === 'pat' ? pats.get(c.ref) : c.kind === 'auto' ? autos.get(c.ref) : srcs.get(c.ref);
-    if (!src) continue;
-    drawClip(g, v, c, src, lookups, cx, cy, cw, ch, x0, x1, iconOf(c, tr, src));
+    for (let ci = 0; ci < list.length; ci++) {
+      const c = list[ci];
+      const cx = c.start * bw, cw = Math.max(3, c.len * bw - 1);
+      if (cx > x1 || cx + cw < x0) continue;
+      if (c.kind === 'comp') { const cp = comps.get(c.ref); if (cp) drawComp(g, v, c, cp, tr.color, cx, cy, cw, ch, x0, x1); continue; }
+      const src = c.kind === 'pat' ? pats.get(c.ref) : c.kind === 'auto' ? autos.get(c.ref) : srcs.get(c.ref);
+      if (!src) continue;
+      drawClip(g, v, c, src, lookups, cx, cy, cw, ch, x0, x1, iconOf(c, tr, src));
+    }
   }
   g.globalAlpha = 1;
   p.tracks.forEach((t, i) => { const row = v.rows?.[i]; if (row) drawTakeLanes(g, v, row.clip, row.comp, t, tops[i] + t.h, x0, x1, y0, y1); });
@@ -454,15 +495,22 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
   const sel = v.sel.has(c.id), color = src.color, bh = ch - 15, prevAlpha = g.globalAlpha;
   g.save();
   if (c.muted) g.globalAlpha = 0.38;
-  g.beginPath(); g.roundRect(cx, cy, cw, ch, 3); g.clip();
-  // an automation clip is a curve, not a block of material: a faint body, so the filled area under
-  // the curve is what reads. It keeps the header band like every clip: the envelope spans the body
-  // below it, and without the band its top (the control's maximum) looked like a lower value
   const isAuto = c.kind === 'auto';
   const deleteLeft = isAuto && v.editable ? autoClipDeleteLeft(cw) : null;
-  g.fillStyle = mix(color, isAuto ? T.clipBodyPct * 0.4 : T.clipBodyPct, T.clipBase); g.fillRect(cx, cy, cw, ch);
-  // header
-  { g.fillStyle = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase); g.fillRect(cx, cy, cw, 15); }
+  const bodyFill = mix(color, isAuto ? T.clipBodyPct * 0.4 : T.clipBodyPct, T.clipBase);
+  const headFill = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase);
+  if (cw >= 8 && ch >= 18) {
+    // Rounded fills + axis-aligned rect clip avoids Skia's expensive anti-aliased rounded-rect clip mask.
+    g.fillStyle = bodyFill;
+    g.beginPath(); g.roundRect(cx, cy, cw, ch, 3); g.fill();
+    g.fillStyle = headFill;
+    g.beginPath(); g.roundRect(cx, cy, cw, 15, [3, 3, 0, 0]); g.fill();
+    g.beginPath(); g.rect(cx, cy, cw, ch); g.clip();
+  } else {
+    g.beginPath(); g.roundRect(cx, cy, cw, ch, 3); g.clip();
+    g.fillStyle = bodyFill; g.fillRect(cx, cy, cw, ch);
+    g.fillStyle = headFill; g.fillRect(cx, cy, cw, 15);
+  }
   const ink = mix(color, T.clipInkPct, T.clipInkTo);
   const isAudio = c.kind === 'audio';
   const vis0 = Math.max(cx, vx0), vis1 = Math.min(cx + cw, vx1);

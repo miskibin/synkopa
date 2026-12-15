@@ -511,18 +511,24 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
   g.save();
   g.beginPath(); g.rect(G.kw, 0, W - G.kw, H); g.clip();
   // ghost notes: the pattern's other channels, faint (double right-click one to edit its channel)
-  for (const n of o.pt.notes) {
+  const ghostColors = new Map<Id, string>();
+  for (let gi = 0; gi < o.pt.notes.length; gi++) {
+    const n = o.pt.notes[gi];
     if (n.ch === o.ch.id) continue;
     const c = o.chans.get(n.ch); if (!c) continue;
     const x = rollX(G, n.step), y = rollY(G, keyOf(n, c)), w = noteWidth(n, G.pps);
     if (x > W || x + w < G.kw || y > H || y + G.rowH < 0) continue;
-    g.fillStyle = rgba(c.color, 0.16); g.fillRect(x, y + 1, w, G.rowH - 2);
+    let col = ghostColors.get(n.ch);
+    if (!col) ghostColors.set(n.ch, col = rgba(c.color, 0.16));
+    g.fillStyle = col; g.fillRect(x, y + 1, w, G.rowH - 2);
   }
   // this channel's loop (FL 20.1's channel looping): its cell repeats, faint like the
   // other ghosts — what actually sounds past the step you are editing
   const loop = loop16Of(o.pt, o.ch.id);
   if (loop > 0) {
     const end = Math.round(o.pt.len * 4);
+    g.fillStyle = rgba(o.ch.color, 0.16);
+    g.beginPath();
     for (const { n } of o.own) {
       if (n.step >= loop - 1e-4) continue;
       const y = rollY(G, keyOf(n, o.ch)), w = noteWidth(n, G.pps);
@@ -535,15 +541,21 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
         const x = rollX(G, s);
         if (x > W) break;
         if (x + w < G.kw) continue;
-        g.fillStyle = rgba(o.ch.color, 0.16);
-        g.fillRect(x, y + 1, w, G.rowH - 2);
+        g.rect(x, y + 1, w, G.rowH - 2);
       }
     }
+    g.fill();
   }
   g.font = SANS10; g.textBaseline = 'middle'; g.textAlign = 'left';
-  o.own.forEach(({ n, i }) => {
+  const selFill = mix(o.ch.color, 55, theme.light ? '#000000' : '#ffffff');
+  const unselStroke = rgba('#000000', theme.light ? 0.25 : 0.45);
+  const gripFill = rgba(T.onFill, 0.35);
+  const textFill = rgba(T.onFill, 0.85);
+  const selVis: { k: number; x: number; y: number; w: number; trig: boolean }[] = [];
+  for (let ni = 0; ni < o.own.length; ni++) {
+    const { n, i } = o.own[ni];
     const k = keyOf(n, o.ch), x = rollX(G, n.step), y = rollY(G, k), w = noteWidth(n, G.pps);
-    if (x > W || x + w < G.kw || y > H || y + G.rowH < 0) return;
+    if (x > W || x + w < G.kw || y > H || y + G.rowH < 0) continue;
     const sel = o.sel.has(i), v = velOf(n);
     if (n.muted) {
       // FL's muted note: still there, greyed out — a dark body with its channel's outline, so it
@@ -553,7 +565,7 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
       g.strokeStyle = sel ? T.fgHi : rgba(o.ch.color, 0.7); g.lineWidth = 1;
       g.beginPath(); rr(g, x + 0.5, y + 1, w - 1, G.rowH - 2, 2.5); g.stroke();
       if (w > 26 && G.rowH >= 11) { g.fillStyle = rgba(sel ? T.onFill : T.fgHi, 0.45); g.fillText(noteName(k), x + 4, y + G.rowH / 2 + 0.5); }
-      return;
+      continue;
     }
     if (n.slide) {
       // FL's slide note: a note like the others, darker (it has no sound of its own), with a ramp
@@ -566,16 +578,35 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
       g.fillStyle = sel ? T.fgHi : mix(o.ch.color, 70, '#ffffff');
       g.beginPath(); g.moveTo(x + 2, y + G.rowH - 2.5); g.lineTo(x + 2 + tw, y + G.rowH - 2.5); g.lineTo(x + 2 + tw, y + G.rowH - 2.5 - th); g.closePath(); g.fill();
       if (w > tw + 26 && G.rowH >= 11) { g.fillStyle = sel ? rgba(T.onFill, 0.9) : T.fgHi; g.fillText(noteName(k), x + 5 + tw, y + G.rowH / 2 + 0.5); }
-      return;
+      continue;
     }
-    g.fillStyle = sel ? mix(o.ch.color, 55, theme.light ? '#000000' : '#ffffff') : mix(o.ch.color, Math.round(45 + 55 * v), T.viz);
+    if (sel) { selVis.push({ k, x, y, w, trig: !!n.trig }); continue; }
+    g.fillStyle = mix(o.ch.color, Math.round(45 + 55 * v), T.viz);
     g.beginPath(); rr(g, x, y + 0.5, w, G.rowH - 1, 2.5); g.fill();
-    g.strokeStyle = sel ? T.fgHi : rgba('#000000', theme.light ? 0.25 : 0.45); g.lineWidth = 1;
+    g.strokeStyle = unselStroke; g.lineWidth = 1;
     g.beginPath(); rr(g, x + 0.5, y + 1, w - 1, G.rowH - 2, 2.5); g.stroke();
     // resize grip
-    if (n.trig || w > 10) { g.fillStyle = rgba(T.onFill, 0.35); g.fillRect(x + w - 3, y + 3, 1, G.rowH - 6); }
-    if (w > 26 && G.rowH >= 11) { g.fillStyle = rgba(T.onFill, 0.85); g.fillText(noteName(k), x + 4, y + G.rowH / 2 + 0.5); }
-  });
+    if (n.trig || w > 10) { g.fillStyle = gripFill; g.fillRect(x + w - 3, y + 3, 1, G.rowH - 6); }
+    if (w > 26 && G.rowH >= 11) { g.fillStyle = textFill; g.fillText(noteName(k), x + 4, y + G.rowH / 2 + 0.5); }
+  }
+  if (selVis.length) {
+    g.fillStyle = selFill;
+    g.beginPath();
+    for (let i = 0; i < selVis.length; i++) { const s = selVis[i]; rr(g, s.x, s.y + 0.5, s.w, G.rowH - 1, 2.5); }
+    g.fill();
+    g.strokeStyle = T.fgHi; g.lineWidth = 1;
+    g.beginPath();
+    for (let i = 0; i < selVis.length; i++) { const s = selVis[i]; rr(g, s.x + 0.5, s.y + 1, s.w - 1, G.rowH - 2, 2.5); }
+    g.stroke();
+    g.fillStyle = gripFill;
+    g.beginPath();
+    for (let i = 0; i < selVis.length; i++) { const s = selVis[i]; if (s.trig || s.w > 10) g.rect(s.x + s.w - 3, s.y + 3, 1, G.rowH - 6); }
+    g.fill();
+    if (G.rowH >= 11) {
+      g.fillStyle = textFill;
+      for (let i = 0; i < selVis.length; i++) { const s = selVis[i]; if (s.w > 26) g.fillText(noteName(s.k), s.x + 4, s.y + G.rowH / 2 + 0.5); }
+    }
+  }
   if (o.stampGhost) {
     const gh = o.stampGhost, w = Math.max(3, gh.len * G.pps - 1), x = rollX(G, gh.s);
     for (const k of gh.pitches) {
