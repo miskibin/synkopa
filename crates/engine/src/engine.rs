@@ -1295,7 +1295,7 @@ impl Engine {
         // Lane heights are how the Playlist is viewed, not what the song is: zooming the tracks
         // is not an undo step (Ctrl+Z after it must take back the last edit, not the zoom). The
         // height is saved with the song, so it is carried into the history instead: undoing an
-        // older edit keeps the lanes as they are now.
+        // older edit keeps the lanes as they are now. A group folded or unfolded is the same kind of view.
         let height_only = track_before.as_deref().filter(|tb| only_track_heights(ops, tb, &c.project.tracks));
         if ops.iter().any(|op| matches!(op, Op::RemoveSource { .. })) {
             gc_sources(&mut c);
@@ -1305,8 +1305,14 @@ impl Engine {
             // with its slot when lanes swap (Move up / down), so the history is walked step by step
             // from now, and the carry stops at the first step where the lane at that id became
             // another track (see `same_lane`: a rename keeps it the same track)
-            let changed: Vec<Track> =
-                c.project.tracks.iter().zip(tb).filter(|(t, b)| t.id == b.id && t.h != b.h).map(|(t, _)| t.clone()).collect();
+            let changed: Vec<Track> = c
+                .project
+                .tracks
+                .iter()
+                .zip(tb)
+                .filter(|(t, b)| t.id == b.id && (t.h != b.h || t.collapsed != b.collapsed))
+                .map(|(t, _)| t.clone())
+                .collect();
             let core = &mut *c;
             for now in &changed {
                 // undo: the newest snapshot is last; redo: the next state is last
@@ -2425,8 +2431,8 @@ fn missing_sources(c: &Core) -> HashMap<Id, String> {
         .collect()
 }
 
-/// True when `ops` changed nothing but lane heights: every op puts a track, and `after` is
-/// `before` with other heights.
+/// True when `ops` changed nothing but how the lanes are viewed: every op puts a track, and
+/// `after` is `before` with other heights or group folds (`Track::collapsed`).
 fn only_track_heights(ops: &[Op], before: &[Track], after: &[Track]) -> bool {
     if ops.is_empty() || !ops.iter().all(|op| matches!(op, Op::PutTrack { .. })) || before.len() != after.len() {
         return false;
@@ -2434,6 +2440,7 @@ fn only_track_heights(ops: &[Op], before: &[Track], after: &[Track]) -> bool {
     let same_but_height = |a: &Track, b: &Track| {
         let mut a = a.clone();
         a.h = b.h;
+        a.collapsed = b.collapsed;
         a == *b
     };
     before.iter().zip(after).all(|(a, b)| same_but_height(a, b))
@@ -2449,20 +2456,25 @@ fn same_lane(a: &Track, b: &Track) -> bool {
     let mut a = a.clone();
     a.name.clone_from(&b.name);
     a.h = b.h;
+    a.collapsed = b.collapsed;
     a == *b
 }
 
-/// Gives the lane `now` its current height in each history state of `states`, nearest first,
+/// Gives the lane `now` its current height (and group fold) in each history state of `states`, nearest first,
 /// until a state where that lane holds another track (or no lane has its id).
 fn carry_height<'a>(now: &Track, states: impl Iterator<Item = &'a mut Project>) {
     let mut prev = now.clone();
     for p in states {
-        let Some(t) = p.tracks.iter_mut().find(|t| t.id == now.id) else { break };
-        if !same_lane(&prev, t) {
+        let Some(i) = p.tracks.iter().position(|t| t.id == now.id) else { break };
+        if !same_lane(&prev, &p.tracks[i]) {
             break;
         }
-        prev = t.clone();
+        prev = p.tracks[i].clone();
+        // the fold only where the lane leads a group in that state (an older state may predate the group)
+        let leads = !(i > 0 && p.tracks[i].grouped) && p.tracks.get(i + 1).is_some_and(|t| t.grouped);
+        let t = &mut p.tracks[i];
         t.h = now.h;
+        t.collapsed = now.collapsed && leads;
     }
 }
 

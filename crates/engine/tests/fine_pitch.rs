@@ -89,6 +89,7 @@ fn engine(name: &str, kind: Kind, notes: &[N]) -> Arc<Engine> {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(
         &[

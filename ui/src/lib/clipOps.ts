@@ -336,15 +336,19 @@ export function newTrack(id: number, n: number): Track {
  * A track-volume automation follows its lane to the slot that now holds it, like in
  * `moveTrackOps` — otherwise it would keep driving the id of the slot above.
  */
-export function insertTrackOps(p: Project, i: number, newId: number): Op[] {
+export function insertTrackOps(p: Project, i: number, newId: number, grouped = i > 0 && !!p.tracks[i]?.grouped): Op[] {
   const ts = p.tracks, n = ts.length, ops: Op[] = [];
-  const contents = [...ts.slice(0, i), newTrack(0, n), ...ts.slice(i)];
-  // existing ids keep their slot; the last slot is the new id
+  // the new lane is a sub-track when it lands inside a group (or the caller asks: "Insert below" a group's track)
+  const fresh = { ...newTrack(0, n), grouped: i > 0 && grouped };
+  const contents = [...ts.slice(0, i), fresh, ...ts.slice(i)];
+  // existing ids keep their slot; the last slot is the new id. Group flags are written out: the store merges a
+  // put into the slot, so an absent one would keep the slot's old flag until the engine answers
+  const flags = (t: Track) => ({ grouped: !!t.grouped, collapsed: !!t.collapsed });
   for (let j = i; j < n; j++) {
     const src = contents[j];
-    ops.push({ op: 'putTrack', track: { ...src, id: ts[j].id, name: j === i ? 'Track ' + (n + 1) : src.name } });
+    ops.push({ op: 'putTrack', track: { ...src, ...flags(src), id: ts[j].id, name: j === i ? 'Track ' + (n + 1) : src.name } });
   }
-  ops.push({ op: 'putTrack', track: { ...contents[n], id: newId } });
+  ops.push({ op: 'putTrack', track: { ...contents[n], ...flags(contents[n]), id: newId } });
   const moved = p.clips.filter(c => c.track >= i).map(c => ({ ...c, track: c.track + 1 }));
   // putClips validates the track index against the *current* track count, so tracks go first.
   if (moved.length) ops.push({ op: 'putClips', clips: moved });
@@ -482,7 +486,7 @@ export function moveTrackOps(p: Project, from: number, to: number): Op[] {
   const newIndex = new Map(order.map((old, k) => [old, k]));
   const lo = Math.min(from, to), hi = Math.max(from, to);
   const ops: Op[] = [];
-  for (let k = lo; k <= hi; k++) ops.push({ op: 'putTrack', track: { ...p.tracks[order[k]], id: p.tracks[k].id } });
+  for (let k = lo; k <= hi; k++) { const src = p.tracks[order[k]]; ops.push({ op: 'putTrack', track: { ...src, grouped: !!src.grouped, collapsed: !!src.collapsed, id: p.tracks[k].id } }); }
   const moved = p.clips.filter(c => c.track >= lo && c.track <= hi).map(c => ({ ...c, track: newIndex.get(c.track)! }));
   if (moved.length) ops.push({ op: 'putClips', clips: moved });
   for (const au of p.automations ?? []) {

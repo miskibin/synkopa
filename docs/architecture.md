@@ -80,6 +80,19 @@ project looks like:
 }
 ```
 
+### Groups
+
+Clip groups: `clip.group` (an id from `nextId`, absent = none) ties clips of any kind; the UI
+selects, moves, copies and deletes a group together (`ui/src/lib/clipGroups.ts`). Track groups
+are positional: `track.grouped` makes a track a sub-track of the nearest non-grouped track
+above it, one level deep, so a group is always one contiguous run of slots and track reorders
+(which move slot contents, ids stay) keep it whole; `track.collapsed` on a group's first track
+folds its sub-tracks to strips in the Playlist (`ui/src/lib/trackGroups.ts`). Folding is view
+state like `h`: saved, but not an undo step (`only_track_heights` / `carry_height`). Every
+`apply` batch ends with `ops::normalize_groups`: a clip group of fewer than two clips dissolves,
+the first track is never grouped, and `collapsed` stays only on a track that leads a group.
+`removeTrack` of a group's first track hands the lead (and the fold) to its first sub-track.
+
 ### Stretched audio clips
 
 An audio clip may carry `"stretch": s` (0.25–4, absent = 1) and `"resample": true`. The clip

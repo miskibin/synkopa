@@ -16,6 +16,7 @@ import { projectEq as same } from '../lib/projectEq';
 import { applyOp, cleanMeta, writeClips } from '../lib/applyOps';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { copyClip } from '../lib/clipOps';
+import { promoteAfterRemoval } from '../lib/trackGroups';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
 import { audibleInserts, forgetInsert } from '../lib/routing';
@@ -428,7 +429,8 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
       // engine semantics (applyOps ported): clips on the track go, clips below it shift up
       const idx = p.tracks.findIndex(t => t.id === op.id);
       if (idx < 0 || p.tracks.length === 1) return; // refused: the engine's reply resyncs
-      p.tracks.splice(idx, 1);
+      const [gone] = p.tracks.splice(idx, 1);
+      promoteAfterRemoval(p.tracks, idx, gone);
       p.clips = p.clips.filter(c => c.track !== idx);
       for (const c of p.clips) if (c.track > idx) c.track -= 1;
       return;

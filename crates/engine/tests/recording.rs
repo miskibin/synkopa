@@ -206,6 +206,7 @@ fn unarmed(busy: &[u32], at: f64) -> Project {
             pitch: 0.0,
             insert: None,
             root: 60,
+            group: None,
         });
     }
     p

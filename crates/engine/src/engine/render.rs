@@ -857,6 +857,7 @@ impl Engine {
             warp: Vec::new(),
             polarity: false,
             swap_stereo: false,
+            group: None,
         });
         push_undo(&mut c, before, Some("Export in place".into()));
         c.revision += 1;
@@ -1277,6 +1278,7 @@ pub fn pattern_project(mut p: Project, id: Id) -> Project {
         warp: Vec::new(),
         polarity: false,
         swap_stereo: false,
+        group: None,
     });
     p
 }

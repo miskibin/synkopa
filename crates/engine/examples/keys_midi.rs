@@ -66,6 +66,7 @@ fn main() {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     let e = Engine::new(p, Arc::new(NoPlugins));
     e.set_keys_bank(info.id, Some(Arc::new(bank)));

@@ -28,6 +28,7 @@ import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
 import { applyAll, applyOp, cleanMeta, copyProject, stripClipDefaults } from '../lib/applyOps';
+import { leads, normalizeGroups } from '../lib/trackGroups';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
@@ -78,6 +79,13 @@ const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#
 const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k / (SPEC_BANDS - 1)));
 /** A transient frame never goes on the undo stack. beginGesture already owns a deep
  * snapshot. Copy just what applyOp can change here, keeping a failed frame atomic. */
+/** Track `t` seen the way `like` is viewed (its height and group fold): what the engine's
+ *  only_track_heights treats as view state, not an edit. */
+function viewOf(t: Track, like: Track): Track {
+  const { collapsed: _c, ...rest } = t;
+  return like.collapsed ? { ...rest, h: like.h, collapsed: true } : { ...rest, h: like.h };
+}
+
 function gestureFrame(prev: Project, ops: Op[]): Project {
   if (ops.length !== 1) return applyAll(prev, ops);
   const op = ops[0];
@@ -91,6 +99,7 @@ function gestureFrame(prev: Project, ops: Op[]): Project {
     });
   }
   applyOp(next, op);
+  normalizeGroups(next);
   return next;
 }
 
@@ -467,14 +476,14 @@ export class MockBackend implements Backend {
     // like the engine (engine.rs only_track_heights): lane heights are view state — no undo step, and
     // the history takes the new heights so undoing an older edit keeps the lanes as they are now
     const heightsOnly = ops.every(op => op.op === 'putTrack') && prev.tracks.length === next.tracks.length
-      && prev.tracks.every((t, i) => projectEq({ ...t, h: next.tracks[i].h }, next.tracks[i]));
+      && prev.tracks.every((t, i) => projectEq(viewOf(t, next.tracks[i]), next.tracks[i]));
     if (heightsOnly) {
       // only the lanes that changed, and only into the same track (ids stay with their slots when lanes
       // swap): like the engine (carry_height) the history is walked from now, nearest state first, and the
       // carry stops where the lane at that id became another track (a rename keeps it the same track)
-      const changed = next.tracks.filter((t, i) => prev.tracks[i].h !== t.h);
+      const changed = next.tracks.filter((t, i) => prev.tracks[i].h !== t.h || !!prev.tracks[i].collapsed !== !!t.collapsed);
       const sameLane = (a: Track, b: Track) => a.name === b.name
-        || projectEq({ ...a, name: b.name, h: b.h }, b);
+        || projectEq({ ...viewOf(a, b), name: b.name }, b);
       const carry = (states: { p: Project; label?: string }[]) => {
         for (const now of changed) {
           let last: Track = now;
@@ -482,7 +491,13 @@ export class MockBackend implements Backend {
             const t = states[i].p.tracks.find(x => x.id === now.id);
             if (!t || !sameLane(last, t)) break;
             last = t;
-            states[i] = { ...states[i], p: { ...states[i].p, tracks: states[i].p.tracks.map(x => x.id === now.id ? { ...x, h: now.h } : x) } };
+            // the fold only where the lane leads a group in that state (an older state may predate the group)
+            const ts = states[i].p.tracks, at = ts.indexOf(t), fold = !!now.collapsed && leads(ts, at);
+            states[i] = { ...states[i], p: { ...states[i].p, tracks: ts.map(x => {
+              if (x.id !== now.id) return x;
+              const { collapsed: _c, ...rest } = x;
+              return fold ? { ...rest, h: now.h, collapsed: true } : { ...rest, h: now.h };
+            }) } };
           }
         }
         return states;

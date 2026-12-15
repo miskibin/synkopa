@@ -181,6 +181,16 @@ pub struct Track {
     /// Instrument icon id shown in the lane header (UI only); older songs have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// A sub-track of the group above (FL Studio's "Group with above track"): the track belongs
+    /// to the nearest track above it that is not `grouped` (the group's first track). One level,
+    /// no nesting; the first track of the song is never grouped (`ops::apply_all` clears it).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grouped: bool,
+    /// On a group's first track: its sub-tracks are drawn folded to thin strips. How the
+    /// Playlist is viewed, like `h`: saved with the song, not an undo step (`engine.rs`).
+    /// Cleared on a track that has no sub-tracks.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub collapsed: bool,
 }
 
 fn width_unity() -> f32 {
@@ -202,6 +212,8 @@ impl Track {
             h: 56.0,
             insert,
             icon: None,
+            grouped: false,
+            collapsed: false,
         }
     }
 }
@@ -2546,6 +2558,11 @@ pub struct Clip {
     /// Audio clips: left and right swapped (the sampler's `swap_stereo`), before the clip's pan.
     #[serde(default, skip_serializing_if = "is_false")]
     pub swap_stereo: bool,
+    /// Clip group (FL Studio's Playlist "Group selected", Shift+G): clips sharing an id are
+    /// selected, moved, copied and deleted together. Any kind of clip can join. The id comes
+    /// from `next_id`; a group left with one clip dissolves (`ops::apply_all`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
 }
 
 /// Default `Clip::root`: C5 (MIDI 60), like a new sampler channel.

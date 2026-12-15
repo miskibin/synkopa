@@ -76,6 +76,8 @@ fn base(names: &[&str], ins_names: &[&str]) -> Project {
             h: 56.0,
             insert: i as Id + 1,
             icon: None,
+            grouped: false,
+            collapsed: false,
         });
     }
     let limiter = new_fx(900, FxKind::Limit, p.bpm);
@@ -135,6 +137,8 @@ pub fn empty_project() -> Project {
             h: 56.0,
             insert: 0,
             icon: None,
+            grouped: false,
+            collapsed: false,
         });
     }
     let kit: Vec<(Id, String)> = p.channels.iter().take(STARTER_KIT.len()).map(|c| (c.id, c.name.clone())).collect();
@@ -251,6 +255,7 @@ pub fn sketch_project() -> Project {
         warp: Vec::new(),
         polarity: false,
         swap_stereo: false,
+        group: None,
     };
     p.clips = vec![clip(1, 0, 0.0, 16.0, 1), clip(2, 0, 16.0, 16.0, 1), clip(3, 1, 8.0, 24.0, 2), clip(4, 2, 0.0, 32.0, 3)];
     // Vocal chain: EQ (custom) → comp → reverb, drum bus comp.

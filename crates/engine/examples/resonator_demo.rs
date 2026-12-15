@@ -471,6 +471,7 @@ fn build_project(bpm: f64, beats: f64, notes: Vec<Note>, resonator: ResonatorSta
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     for (idx, (target, points)) in autos.into_iter().enumerate() {
         let aid = 800 + idx as u64;
@@ -500,6 +501,7 @@ fn build_project(bpm: f64, beats: f64, notes: Vec<Note>, resonator: ResonatorSta
             pitch: 0.0,
             insert: None,
             root: 60,
+            group: None,
         });
     }
     p

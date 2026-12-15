@@ -1506,6 +1506,72 @@ pub fn cases() -> Vec<Case> {
     c.push(("main", "removeMarker of the last markers leaves none", vec![Op::RemoveMarker { id: 80 }, Op::RemoveMarker { id: 81 }]));
     c.push(("main", "removeMarker refuses an unknown marker", vec![Op::RemoveMarker { id: 99 }]));
 
+    // ---- groups (clip groups, track groups: `ops::normalize_groups`)
+    let gclip = |c: Clip, g: Id| Clip { group: Some(g), ..c };
+    c.push((
+        "main",
+        "putClips groups clips of every kind and bumps nextId past the group id",
+        vec![Op::PutClips {
+            clips: vec![
+                gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 900),
+                gclip(Clip { insert: Some(2), gain: -3.0, fade_in: 0.1, ..clip(41, 1, 2.0, 4.0, ClipKind::Audio, 10) }, 900),
+                gclip(clip(43, 0, 16.0, 4.0, ClipKind::Auto, 50), 900),
+            ],
+        }],
+    ));
+    c.push((
+        "main",
+        "a clip group of one is not kept",
+        vec![Op::PutClips { clips: vec![gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 901)] }],
+    ));
+    c.push((
+        "main",
+        "removing a grouped clip dissolves a group left with one",
+        vec![
+            Op::PutClips {
+                clips: vec![gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 902), gclip(clip(43, 0, 16.0, 4.0, ClipKind::Auto, 50), 902)],
+            },
+            Op::RemoveClips { ids: vec![43] },
+        ],
+    ));
+    c.push((
+        "main",
+        "removeTrack dissolves a group left with one clip",
+        vec![
+            Op::PutClips {
+                clips: vec![
+                    gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 903),
+                    gclip(Clip { insert: Some(2), gain: -3.0, fade_in: 0.1, ..clip(41, 1, 2.0, 4.0, ClipKind::Audio, 10) }, 903),
+                ],
+            },
+            Op::RemoveTrack { id: 2 },
+        ],
+    ));
+    c.push((
+        "main",
+        "putTrack groups a track with the one above and folds the group",
+        vec![
+            Op::PutTrack { track: Track { grouped: true, ..track(2, "Vocal", 2) } },
+            Op::PutTrack { track: Track { collapsed: true, ..track(1, "Drums", 1) } },
+        ],
+    ));
+    c.push((
+        "main",
+        "the first track is never grouped and a track without sub-tracks never folds",
+        vec![Op::PutTrack { track: Track { grouped: true, collapsed: true, ..track(1, "Drums", 1) } }],
+    ));
+    c.push((
+        "main",
+        "removing a group's first track hands the group to its first sub-track",
+        vec![
+            Op::PutTrack { track: track(3, "Bass", 1) },
+            Op::PutTrack { track: Track { grouped: true, ..track(2, "Vocal", 2) } },
+            Op::PutTrack { track: Track { grouped: true, ..track(3, "Bass", 1) } },
+            Op::PutTrack { track: Track { collapsed: true, ..track(1, "Drums", 1) } },
+            Op::RemoveTrack { id: 1 },
+        ],
+    ));
+
     // ---- batches
     c.push((
         "main",

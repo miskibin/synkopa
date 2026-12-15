@@ -251,6 +251,7 @@ impl Engine {
                         warp: Vec::new(),
                         polarity: false,
                         swap_stereo: false,
+                        group: None,
                     });
                     clip_ids.push(cid);
                 }

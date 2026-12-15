@@ -16,6 +16,12 @@ export interface Track {
   vol: number; h: number; insert: Id;
   /** Instrument icon id (ui/instIcons INST_ICONS), absent = none. */
   icon?: string | null;
+  /** A sub-track of the group above (FL's "Group with above track"): it belongs to the nearest track above
+   *  that is not grouped. One level; never the first track (lib/trackGroups.ts). Absent = false. */
+  grouped?: boolean;
+  /** On a group's first track: the sub-tracks are folded to thin strips. View state like `h`: saved, not an
+   *  undo step; cleared on a track without sub-tracks. Absent = false. */
+  collapsed?: boolean;
 }
 
 /** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); projects from before LV2 said `vst3`, which the engine reads as `plugin`. */
@@ -463,6 +469,9 @@ export interface Clip {
   /** Audio clips: inverted polarity; left and right swapped (before the pan). Shared by every clip of the
    *  sample, like `rev`; applied as the clip is mixed (absent = off). */
   polarity?: boolean; swapStereo?: boolean;
+  /** Clip group (FL's "Group selected", Shift+G): clips sharing the id select, move, copy and delete together.
+   *  An id from `nextId`; a group left with one clip dissolves (lib/clipGroups.ts). Absent = not grouped. */
+  group?: Id | null;
 }
 /** One warp marker: the audio at `at` seconds of the clip's source plays at `to` seconds of the
  *  stretched clip audio. Between two markers the material stretches by their slope, so a marker

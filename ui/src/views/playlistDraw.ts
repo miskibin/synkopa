@@ -167,6 +167,12 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
     const cx = c.start * bw, cw = Math.max(3, c.len * bw - 1), cy = tops[c.track] + 1, ch = tr.h - 2;
     if (cx > x1 || cx + cw < x0 || cy > y1 || cy + ch < y0) continue;
     g.globalAlpha = silent ? 0.35 : 1;
+    // a sub-track of a folded group (lib/trackGroups FOLDED_H): where its clips are, no content
+    if (ch < 14) {
+      const col = c.kind === 'comp' ? tr.color : (c.kind === 'pat' ? pats.get(c.ref) : c.kind === 'auto' ? autos.get(c.ref) : srcs.get(c.ref))?.color ?? tr.color;
+      drawFoldedClip(g, c, col, v.sel.has(c.id), cx, cy, cw, ch);
+      continue;
+    }
     if (c.kind === 'comp') { const cp = comps.get(c.ref); if (cp) drawComp(g, v, c, cp, tr.color, cx, cy, cw, ch, x0, x1); continue; }
     const src = c.kind === 'pat' ? pats.get(c.ref) : c.kind === 'auto' ? autos.get(c.ref) : srcs.get(c.ref);
     if (!src) continue;
@@ -257,6 +263,7 @@ function drawComp(g: CanvasRenderingContext2D, v: View, c: Clip, cp: Comp, color
     g.fillStyle = sel ? T.clipTextSel : T.clipText; g.font = FONT;
     let tx = cx + 5;
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; g.font = FONT; }
+    if (c.group != null && cw > 24) tx = drawGroupMark(g, tx, cy);
     const label = audT ? cp.name + ' · ▶ ' + audT.name : cp.name;
     g.fillText(label, tx, cy + 11);
     const w = g.measureText(label).width;
@@ -329,7 +336,7 @@ export function drawFades(g: CanvasRenderingContext2D, v: View, p: Project) {
     if (c.kind !== 'audio' && c.kind !== 'comp') continue;
     const tr = p.tracks[c.track]; if (!tr) continue;
     const cx = c.start * bw, cw = Math.max(3, c.len * bw - 1), cy = tops[c.track] + 1, ch = tr.h - 2;
-    if (cx > x1 || cx + cw < x0 || cy > y1 || cy + ch < y0) continue;
+    if (ch < 14 || cx > x1 || cx + cw < x0 || cy > y1 || cy + ch < y0) continue; // a folded sub-track shows no fades
     const by = cy + 15, bh = ch - 15;
     const fi = Math.min(cw, c.fadeIn / v.spb * bw), fo = Math.min(cw, c.fadeOut / v.spb * bw);
     g.save();
@@ -370,7 +377,7 @@ export function drawOverlaps(g: CanvasRenderingContext2D, v: View, p: Project, o
   g.save(); g.translate(-offX, -offY);
   g.lineWidth = 1;
   for (const s of o.spans) {
-    const tr = p.tracks[s.track], top = tops[s.track]; if (!tr || top == null) continue;
+    const tr = p.tracks[s.track], top = tops[s.track]; if (!tr || top == null || tr.h < 16) continue; // not on a folded sub-track
     const sx = s.a * bw, ex = s.b * bw, cy = top + 1;
     if (ex < x0 || sx > x1 || cy + 15 < y0 || cy > y1) continue;
     const w = Math.max(2, ex - sx);
@@ -385,7 +392,7 @@ export function drawOverlaps(g: CanvasRenderingContext2D, v: View, p: Project, o
   g.font = MONO9; g.textBaseline = 'middle'; g.textAlign = 'center';
   for (const c of p.clips) {
     const n = o.covers.get(c.id); if (!n) continue;
-    const tr = p.tracks[c.track], top = tops[c.track]; if (!tr || top == null) continue;
+    const tr = p.tracks[c.track], top = tops[c.track]; if (!tr || top == null || tr.h < 16) continue;
     const cx = c.start * bw, cw = Math.max(3, c.len * bw - 1), cy = top + 1;
     if (cx > x1 || cx + cw < x0 || cy > y1 || cy + 15 < y0) continue;
     const label = '\u00d7' + (n + 1), bwid = 6 + label.length * 6;
@@ -419,6 +426,26 @@ export function drawFollowFlash(g: CanvasRenderingContext2D, v: View, p: Project
   g.restore();
 }
 
+/** A clip on a folded sub-track: a bar in its header colour (selected: the selected header), muted dimmer. */
+function drawFoldedClip(g: CanvasRenderingContext2D, c: Clip, color: string, sel: boolean, cx: number, cy: number, cw: number, ch: number) {
+  const prev = g.globalAlpha;
+  if (c.muted) g.globalAlpha = prev * 0.38;
+  g.fillStyle = sel ? mix(color, T.clipHeadSelPct, T.clipHeadSelTo) : mix(color, T.clipHeadPct, T.clipBase);
+  g.beginPath(); g.roundRect(cx, cy + 1, cw, Math.max(2, ch - 2), 2); g.fill();
+  if (sel) { g.strokeStyle = T.ink; g.lineWidth = 1; g.beginPath(); g.roundRect(cx + 0.5, cy + 1.5, cw - 1, Math.max(1, ch - 3), 2); g.stroke(); }
+  g.globalAlpha = prev;
+}
+
+/** A grouped clip's mark in its header, in the text colour: two links of a chain (the clips move together).
+ *  Returns where the label goes on. */
+function drawGroupMark(g: CanvasRenderingContext2D, x: number, cy: number): number {
+  g.save();
+  g.strokeStyle = g.fillStyle; g.lineWidth = 1.3; g.globalAlpha *= 0.85;
+  g.beginPath(); g.roundRect(x + 0.5, cy + 5, 6, 5, 2.5); g.roundRect(x + 4.5, cy + 5, 6, 5, 2.5); g.stroke();
+  g.restore();
+  return x + 14;
+}
+
 function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | Source | Automation, lookups: ReturnType<typeof gridLookups>, cx: number, cy: number, cw: number, ch: number, vx0: number, vx1: number, icon: string | null = null) {
   const sel = v.sel.has(c.id), color = src.color, bh = ch - 15, prevAlpha = g.globalAlpha;
   g.save();
@@ -442,6 +469,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     g.fillStyle = sel ? T.clipTextSel : T.clipText;
     let tx = cx + 5;
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; }
+    if (c.group != null && cw > 24) tx = drawGroupMark(g, tx, cy);
     if (icon && cw > 30) { drawGlyph(g, icon, tx, cy + 2.5, 10); tx += 13; }
     g.font = FONT; g.fillText(src.name, tx, cy + 11);
     let ax = tx + g.measureText(src.name).width + 5;

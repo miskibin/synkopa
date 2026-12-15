@@ -377,6 +377,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                         pitch: 0.0,
                         insert: None,
                         root: wave_engine::CLIP_ROOT,
+                        group: None,
                     }],
                 });
             }
@@ -633,6 +634,7 @@ fn placeholder_clip(pattern: Id) -> Clip {
         pitch: 0.0,
         insert: None,
         root: wave_engine::CLIP_ROOT,
+        group: None,
     }
 }
 

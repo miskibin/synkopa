@@ -442,6 +442,7 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
                         pitch: 0.0,
                         insert: None,
                         root: wave_engine::CLIP_ROOT,
+                        group: None,
                     }],
                 });
             }
