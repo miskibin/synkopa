@@ -244,7 +244,18 @@ export function allocId(): Id {
 
 // ---- replacing from the engine ----
 /** A copy for the store: an object handed to it must never be one of `M`'s. */
-const own = <T,>(v: T): T => (isObj(v) ? structuredClone(v) : v);
+function own<T>(v: T): T {
+  if (!isObj(v)) return v;
+  if (Array.isArray(v)) {
+    const n = v.length, out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = own(v[i]);
+    return out as unknown as T;
+  }
+  if (ArrayBuffer.isView(v)) return structuredClone(v);
+  const out: Obj = {};
+  for (const k in v) out[k] = own(v[k]);
+  return out as unknown as T;
+}
 /**
  * Write into the draft `d[key]` what changed from `prev` (what it holds, as plain data) to `next`:
  * Solid 1's `reconcile(next, { key: 'id', merge: true })`. Objects with the same id (or both

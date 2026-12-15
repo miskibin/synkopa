@@ -38,20 +38,22 @@ test('the Browser pattern preview follows a local note edit and an engine restor
   const index = state.project.patterns.findIndex(p => p.notes.length > 0);
   expect(index).toBeGreaterThanOrEqual(0);
   const preview = app.locator('.browser .pitem .pprev').nth(index);
-  await expect(preview).toHaveAttribute('src', /^data:image\/png/);
-  const original = await preview.getAttribute('src');
+  const notesPath = preview.locator('path').last();
+  await expect(notesPath).toHaveAttribute('d', /^M/);
+  const original = await notesPath.getAttribute('d');
   await app.evaluate(async ({ pattern }) => {
     const url = '/src/state/store.ts';
     const { applyLocal } = await import(/* @vite-ignore */ url);
     applyLocal([{ op: 'putPattern', pattern: { ...pattern, notes: [] } }]);
   }, { pattern: state.project.patterns[index] });
-  await expect(preview).not.toHaveAttribute('src', original!);
+  await expect(preview.locator('path')).toHaveCount(0);
+  await expect(preview.locator('rect')).toHaveCount(1);
   await app.evaluate(async dto => {
     const url = '/src/state/store.ts';
     const { replaceState } = await import(/* @vite-ignore */ url);
     replaceState(dto);
   }, state);
-  await expect(preview).toHaveAttribute('src', original!);
+  await expect(notesPath).toHaveAttribute('d', original!);
 });
 
 test('reordering drum channels updates the rows of an otherwise unchanged Browser preview', async ({ app }) => {
@@ -65,16 +67,17 @@ test('reordering drum channels updates the rows of an otherwise unchanged Browse
     replaceState(dto);
   }, state);
   const preview = app.locator('.browser .pitem .pprev').first();
+  const notesPath = preview.locator('path').last();
   await apply();
-  await expect(preview).toHaveAttribute('src', /^data:image\/png/);
-  const original = await preview.getAttribute('src');
+  await expect(notesPath).toHaveAttribute('d', /^M/);
+  const original = await notesPath.getAttribute('d');
   const channels = state.project.channels!;
   [channels[0], channels[1]] = [b, a];
   await apply();
-  await expect(preview).not.toHaveAttribute('src', original!);
+  await expect(notesPath).not.toHaveAttribute('d', original!);
   [channels[0], channels[1]] = [a, b];
   await apply();
-  await expect(preview).toHaveAttribute('src', original!);
+  await expect(notesPath).toHaveAttribute('d', original!);
 });
 
 test('selection refreshes fade grips and a move between lanes leaves no stale overlay', async ({ app }) => {

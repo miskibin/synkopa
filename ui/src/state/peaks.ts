@@ -125,13 +125,15 @@ export function dropSourcePeaks(id: Id) {
   setVersion(x => x + 1);
 }
 
-/** Min/max of peaks over pair indices [i0, i1). */
-export function peakRange(pk: Float32Array, i0: number, i1: number): [number, number] {
+const rangeScratch: [number, number] = [0, 0];
+/** Min/max of peaks over pair indices [i0, i1). Reuses a scratch tuple: destructure immediately. */
+export function peakRange(pk: Float32Array, i0: number, i1: number, out: [number, number] = rangeScratch): [number, number] {
   const n = pk.length >> 1;
   let mn = 0, mx = 0;
   const a = Math.max(0, i0), b = Math.min(n, Math.max(i0 + 1, i1));
   for (let j = a; j < b; j++) { const lo = pk[2 * j], hi = pk[2 * j + 1]; if (lo < mn) mn = lo; if (hi > mx) mx = hi; }
-  return [mn, mx];
+  out[0] = mn; out[1] = mx;
+  return out;
 }
 
 // ---- detail finer than the overview: one implementation for every waveform view ----
@@ -232,6 +234,7 @@ export function overviewRange(pk: Float32Array): WaveRange {
  * wide view, it reads detail tiles at `detailLevel`, falling back to the overview for a pixel
  * whose tile has not arrived. Bounded per pixel: one or two detail columns, at most two tiles.
  */
+const waveScratch: [number, number] = [0, 0];
 export function waveRange(id: Id, norm: boolean, rev: boolean, overview: Float32Array, colsPerPx: number): WaveRange {
   const ov = overviewRange(overview), level = detailLevel(colsPerPx);
   if (!level) return ov;
@@ -240,7 +243,7 @@ export function waveRange(id: Id, norm: boolean, rev: boolean, overview: Float32
   const tileAt = (i: number) => { if (i !== lastI) { lastI = i; last = getTile(id, norm, rev, level, i); } return last; };
   return (c0, c1) => {
     const d0 = Math.max(0, Math.floor(c0 * s)), d1 = Math.min(end, Math.max(d0 + 1, Math.floor(c1 * s)));
-    if (d0 >= end) return [0, 0];
+    if (d0 >= end) { waveScratch[0] = 0; waveScratch[1] = 0; return waveScratch; }
     let mn = 0, mx = 0;
     for (let i = Math.floor(d0 / TILE), iEnd = Math.floor((d1 - 1) / TILE); i <= iEnd; i++) {
       const t = tileAt(i);
@@ -248,7 +251,8 @@ export function waveRange(id: Id, norm: boolean, rev: boolean, overview: Float32
       const [a, b] = peakRange(t, Math.max(d0 - i * TILE, 0), Math.min(d1 - i * TILE, TILE));
       if (a < mn) mn = a; if (b > mx) mx = b;
     }
-    return [mn, mx];
+    waveScratch[0] = mn; waveScratch[1] = mx;
+    return waveScratch;
   };
 }
 

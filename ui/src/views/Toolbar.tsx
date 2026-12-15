@@ -89,13 +89,22 @@ export function Toolbar() {
     later();
     onCleanup(() => { ro?.disconnect(); mo?.disconnect(); cancelAnimationFrame(raf); });
   });
-  let inHold = 0;
+  let inHold = 0, lastInScale = -1, lastInBg = '';
   onMount(() => {
     const stop = addFrameTask(() => {
       if (!inEl) return;
-      inHold = Math.max(tele.frame.inLevel, inHold * 0.9);
-      inEl.style.transform = `scaleX(${Math.min(1, Math.sqrt(inHold))})`;
-      inEl.style.background = inHold > 0.89 ? 'var(--red)' : inHold > 0.5 ? 'var(--amber)' : 'var(--green)';
+      const next = Math.max(tele.frame.inLevel, inHold * 0.9);
+      inHold = next < 1e-5 ? 0 : next;
+      const scale = Math.round(Math.min(1, Math.sqrt(inHold)) * 1000) / 1000;
+      if (scale !== lastInScale) {
+        lastInScale = scale;
+        inEl.style.transform = `scaleX(${scale})`;
+      }
+      const bg = inHold > 0.89 ? 'var(--red)' : inHold > 0.5 ? 'var(--amber)' : 'var(--green)';
+      if (bg !== lastInBg) {
+        lastInBg = bg;
+        inEl.style.background = bg;
+      }
     });
     onCleanup(stop);
   });

@@ -22,7 +22,7 @@ import { setFullscreen, watchFullscreen } from './state/fullscreen';
 import { closeWelcome, initUpdates, offerWelcome, upd } from './state/updates';
 import { openGuide } from './state/guide';
 import { isMobile } from './state/mobile';
-import { t } from './lib/i18n';
+import { langReady, t } from './lib/i18n';
 import { loadStdLib } from './state/library';
 import { offerRecovery, projectOpen } from './state/actions';
 
@@ -45,7 +45,7 @@ async function boot() {
   if (be.win && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) setPointerLock(false);
   watchFullscreen();
   if (prefs().startFullscreen) void setFullscreen(true);
-  const [catalog, state] = await Promise.all([be.fxCatalog(), be.getState()]);
+  const [catalog, state] = await Promise.all([be.fxCatalog(), be.getState(), langReady()]);
   setS('catalog', catalog);
   install(state); // also arms the CC bindings the project boots with
   await be.on('state', onStateEvent);

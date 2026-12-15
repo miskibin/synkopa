@@ -84,29 +84,57 @@ function melodic(p: PreviewPattern, chans: Map<Id, Channel>): Set<Id> {
   }
   return multi;
 }
-/** Row of a note in the clip preview: one row per key of a melodic channel, one row per channel for the rest. */
-const rowKey = (n: Note, chans: Map<Id, Channel>, multi: Set<Id>) => (multi.has(n.ch) ? 'p' + keyOf(n, chans.get(n.ch)) : 'c' + n.ch);
+/** Row key of a note in the clip preview: >= 0 for drum channel id, < 0 (-1 - key) for melodic pitch. */
+const rowKeyInt = (n: Note, chans: Map<Id, Channel>, multi: Set<Id>) => (multi.has(n.ch) ? -1 - keyOf(n, chans.get(n.ch)) : n.ch);
 /** Zoom-independent note rectangles [beat, y, lenBeats, h] for one visible clip. */
 function patRects(p: PreviewPattern, chans: Map<Id, Channel>, offset: number, len: number, h: number): Float32Array {
   // notes past the pattern end are kept in the project but hidden (and silent); muted notes
   // stay in the Piano roll only: the clip shows what plays
-  const notes = p.notes.filter(n => n.step < p.len * 4 - 1e-4 && !n.muted);
-  const order = [...chans.keys()], multi = melodic(p, chans);
-  const drums = [...new Set(notes.map(n => rowKey(n, chans, multi)).filter(k => k[0] === 'c'))].sort((a, b) => order.indexOf(+a.slice(1)) - order.indexOf(+b.slice(1)));
-  const pitches = [...new Set(notes.map(n => rowKey(n, chans, multi)).filter(k => k[0] === 'p'))].sort((a, b) => +b.slice(1) - +a.slice(1));
-  const rows = new Map([...drums.reverse(), ...pitches].map((key, i) => [key, i]));
-  const nr = Math.max(rows.size, 3), rh = Math.max(1.5, Math.min(5, (h - 6) / nr));
-  const top = (h - nr * rh) / 2, out: number[] = [];
-  for (let k = Math.floor(offset / p.len) - 1; k <= Math.ceil((offset + len) / p.len); k++) {
-    for (const n of notes) {
-      const b = k * p.len + n.step / 4 - offset;
-      if (b < 0 || b >= len) continue;
-      const ri = rows.get(rowKey(n, chans, multi))!;
-      out.push(b, top + ri * rh, Math.min(n.len / 4, len - b), Math.max(1, rh - 1));
-    }
-    if (out.length > 6000) break;
+  const maxStep = p.len * 4 - 1e-4;
+  const srcNotes = p.notes;
+  const multi = melodic(p, chans);
+  const drumSet = new Set<number>(), pitchSet = new Set<number>();
+  let visibleCount = 0;
+  for (let i = 0; i < srcNotes.length; i++) {
+    const n = srcNotes[i];
+    if (n.step >= maxStep || n.muted) continue;
+    visibleCount++;
+    const rk = rowKeyInt(n, chans, multi);
+    if (rk >= 0) drumSet.add(rk); else pitchSet.add(-1 - rk);
   }
-  return Float32Array.from(out);
+  if (!visibleCount) return new Float32Array(0);
+  const chanOrder = new Map<Id, number>();
+  let ci = 0;
+  for (const id of chans.keys()) chanOrder.set(id, ci++);
+  const drums = [...drumSet].sort((a, b) => (chanOrder.get(b) ?? -1) - (chanOrder.get(a) ?? -1));
+  const pitches = [...pitchSet].sort((a, b) => b - a);
+  const rows = new Map<number, number>();
+  let rIdx = 0;
+  for (let i = 0; i < drums.length; i++) rows.set(drums[i], rIdx++);
+  for (let i = 0; i < pitches.length; i++) rows.set(-1 - pitches[i], rIdx++);
+  const nr = Math.max(rows.size, 3), rh = Math.max(1.5, Math.min(5, (h - 6) / nr));
+  const top = (h - nr * rh) / 2, boxH = Math.max(1, rh - 1);
+  const k0 = Math.floor(offset / p.len) - 1, k1 = Math.ceil((offset + len) / p.len);
+  const cap = Math.min(6004, visibleCount * Math.max(1, k1 - k0 + 1) * 4);
+  const out = new Float32Array(cap);
+  let pos = 0;
+  for (let k = k0; k <= k1; k++) {
+    const base = k * p.len - offset;
+    for (let i = 0; i < srcNotes.length; i++) {
+      const n = srcNotes[i];
+      if (n.step >= maxStep || n.muted) continue;
+      const b = base + n.step * 0.25;
+      if (b < 0 || b >= len) continue;
+      const ri = rows.get(rowKeyInt(n, chans, multi))!;
+      out[pos++] = b;
+      out[pos++] = top + ri * rh;
+      out[pos++] = Math.min(n.len * 0.25, len - b);
+      out[pos++] = boxH;
+      if (pos >= 6004) break;
+    }
+    if (pos >= 6004) break;
+  }
+  return pos === out.length ? out : out.subarray(0, pos);
 }
 
 /** Browser previews already have a per-row memo tracking their notes and channel order. */
@@ -444,29 +472,34 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; }
     if (icon && cw > 30) { drawGlyph(g, icon, tx, cy + 2.5, 10); tx += 13; }
     g.font = FONT; g.fillText(src.name, tx, cy + 11);
-    let ax = tx + g.measureText(src.name).width + 5;
     const st = isAudio ? c.stretch ?? 1 : 1, pt = isAudio ? c.pitch ?? 0 : 0;
     const status0 = v.stretching?.[c.id];
-    if ((st !== 1 || pt) && (sel || status0 != null)) {
-      // the stretch factor and transposition; '…' while the render is not ready (the clip plays
-      // resampled, at its own pitch, meanwhile), '!' when it failed; 'rs' = resampled on purpose
-      const status = v.stretching?.[c.id];
-      const label = (st !== 1 ? '×' + st.toFixed(2) + (c.resample ? ' rs' : '') : '') + (pt ? (st !== 1 ? ' ' : '') + (pt > 0 ? '+' : '') + (Number.isInteger(pt) ? pt : pt.toFixed(2)) + ' st' : '')
-        + (status === '' ? ' …' : status != null ? ' !' : '');
-      g.font = MONO9;
-      if (status) g.fillStyle = T.red;
-      g.fillText(label, ax, cy + 11);
-      g.fillStyle = sel ? T.clipTextSel : T.clipText;
-      ax += g.measureText(label).width + 5;
-    }
-    // not selected: one quiet dot says "this clip is stretched, transposed or gained"; selecting it shows the numbers
-    if (isAudio && !sel && status0 == null && (st !== 1 || pt || c.gain)) {
-      g.globalAlpha *= 0.6; g.beginPath(); g.arc(ax + 1, cy + 8, 2, 0, Math.PI * 2); g.fill();
-      g.globalAlpha = c.muted ? 0.38 : prevAlpha;
-    }
-    if (isAudio && c.gain && sel) {
-      g.font = MONO9; g.globalAlpha *= 0.85; g.fillText((c.gain >= 0 ? '+' : '') + c.gain.toFixed(1) + ' dB', ax, cy + 11);
-      g.globalAlpha = c.muted ? 0.38 : prevAlpha;
+    const showBadge = (st !== 1 || pt) && (sel || status0 != null);
+    const showDot = isAudio && !sel && status0 == null && !!(st !== 1 || pt || c.gain);
+    const showGain = isAudio && !!c.gain && sel;
+    if (showBadge || showDot || showGain) {
+      let ax = tx + g.measureText(src.name).width + 5;
+      if (showBadge) {
+        // the stretch factor and transposition; '…' while the render is not ready (the clip plays
+        // resampled, at its own pitch, meanwhile), '!' when it failed; 'rs' = resampled on purpose
+        const status = status0;
+        const label = (st !== 1 ? '×' + st.toFixed(2) + (c.resample ? ' rs' : '') : '') + (pt ? (st !== 1 ? ' ' : '') + (pt > 0 ? '+' : '') + (Number.isInteger(pt) ? pt : pt.toFixed(2)) + ' st' : '')
+          + (status === '' ? ' …' : status != null ? ' !' : '');
+        g.font = MONO9;
+        if (status) g.fillStyle = T.red;
+        g.fillText(label, ax, cy + 11);
+        g.fillStyle = sel ? T.clipTextSel : T.clipText;
+        if (showGain) ax += g.measureText(label).width + 5;
+      }
+      // not selected: one quiet dot says "this clip is stretched, transposed or gained"; selecting it shows the numbers
+      if (showDot) {
+        g.globalAlpha *= 0.6; g.beginPath(); g.arc(ax + 1, cy + 8, 2, 0, Math.PI * 2); g.fill();
+        g.globalAlpha = c.muted ? 0.38 : prevAlpha;
+      }
+      if (showGain) {
+        g.font = MONO9; g.globalAlpha *= 0.85; g.fillText((c.gain >= 0 ? '+' : '') + c.gain.toFixed(1) + ' dB', ax, cy + 11);
+        g.globalAlpha = c.muted ? 0.38 : prevAlpha;
+      }
     }
     if (deleteLeft !== null) g.restore();
   }
@@ -490,7 +523,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
   } else if (!isAudio) {
     const pat = src as Pattern;
     const offset = mod(c.offset, pat.len), bw = v.bw;
-    const key = [pat.id, offset, c.len, bh].join('|');
+    const key = `${pat.id}|${offset}|${c.len}|${bh}`;
     let r = lookups.previews.get(key);
     if (!r) {
       r = patRects(pat, lookups.chans, offset, c.len, bh);

@@ -11,13 +11,22 @@ export function projectEq(a: unknown, b: unknown): boolean {
   if (!isObj(a) || !isObj(b)) return false;
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (!projectEq(a[i], b[i])) return false;
+    for (let i = 0; i < a.length; i++) {
+      const ai = a[i], bi = b[i];
+      if (ai !== bi && (!isObj(ai) || !isObj(bi) || !projectEq(ai, bi))) return false;
+    }
     return true;
   }
   if (Array.isArray(b)) return false;
   // Optional fields set to undefined are absent on the wire.
   let na = 0, nb = 0;
-  for (const k in a) { if (a[k] === undefined) continue; na++; if (!projectEq(a[k], b[k])) return false; }
+  for (const k in a) {
+    const av = a[k];
+    if (av === undefined) continue;
+    na++;
+    const bv = b[k];
+    if (av !== bv && (!isObj(av) || !isObj(bv) || !projectEq(av, bv))) return false;
+  }
   for (const k in b) if (b[k] !== undefined) nb++;
   return na === nb;
 }

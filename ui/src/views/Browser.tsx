@@ -171,51 +171,43 @@ function Thumb(props: { src: Source }) {
   return <canvas ref={cv} style={{ display: 'block', width: '100%', height: '14px' }} />;
 }
 
+const PREVIEW_W = 180;
 const PREVIEW_H = 18;
-/** One scratch canvas draws every preview; the pixels go to an <img>. A canvas element per
- *  pattern would be a compositor layer each (80+ in a song), and every layer-tree update of the
- *  page then costs ~10 ms more: a dropped frame while dragging a clip. Images paint into their
- *  parent's layer. */
-let scratch: HTMLCanvasElement | null = null;
 /**
  * A pattern's notes in miniature, laid out like its clips in the Playlist (drum channels one
  * row each, melodic parts by key), one pass across the full width. Empty patterns draw a
- * faint baseline. Redraws when the notes, the channels or the panel width change.
+ * faint baseline. Rendered as inline SVG paths so rows paint into their parent's layer without
+ * creating per-row canvas compositor layers or forcing synchronous canvas toDataURL() readbacks.
  */
 function PatPreview(props: { pat: Pattern; notes: Pattern['notes']; chans: Map<Id, Channel> }) {
-  let el!: HTMLImageElement;
-  const [w, setW] = createSignal(0);
-  onMount(() => {
-    const ro = new ResizeObserver(() => setW(Math.round(el.clientWidth)));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
-  });
-  const src = createMemo(() => {
-    const W = w(), p = props.pat;
-    if (!W) return '';
+  const paths = createMemo(() => {
+    const p = props.pat;
     const r = patternPreview({ id: p.id, len: p.len, notes: props.notes }, props.chans, PREVIEW_H);
-    const dpr = window.devicePixelRatio || 1;
-    const cv = (scratch ??= document.createElement('canvas'));
-    fitCanvas(cv, W, PREVIEW_H);
-    const g = cv.getContext('2d')!;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, cv.width, cv.height);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = p.color;
-    if (!r.length) {
-      g.globalAlpha = 0.25; g.fillRect(0, PREVIEW_H / 2, W, 1);
-    } else {
-      const k = W / Math.max(p.len, 1e-3);
-      // bar lines, so a 4-bar pattern reads as 4 bars
-      g.globalAlpha = 0.18;
-      for (let b = 4; b < p.len; b += 4) g.fillRect(Math.round(b * k), 0, 1, PREVIEW_H);
-      g.globalAlpha = 0.9;
-      for (let i = 0; i < r.length; i += 4) g.fillRect(r[i] * k, r[i + 1], Math.max(1.5, r[i + 2] * k - 0.5), r[i + 3]);
+    if (!r.length) return { bars: '', notes: '', empty: true };
+    const k = PREVIEW_W / Math.max(p.len, 1e-3);
+    let bars = '';
+    for (let b = 4; b < p.len; b += 4) bars += `M${Math.round(b * k)} 0v${PREVIEW_H}`;
+    let notes = '';
+    let lx = -1, ly = -1, lw = -1;
+    for (let i = 0; i < r.length; i += 4) {
+      const x = Math.round(r[i] * k * 2) / 2;
+      const y = Math.round(r[i + 1] * 2) / 2;
+      const w = Math.round(Math.max(1.5, r[i + 2] * k - 0.5) * 2) / 2;
+      const h = Math.round(r[i + 3] * 2) / 2;
+      if (x === lx && y === ly && w === lw) continue;
+      lx = x; ly = y; lw = w;
+      notes += `M${x} ${y}h${w}v${h}H${x}z`;
     }
-    g.globalAlpha = 1;
-    return cv.toDataURL();
+    return { bars, notes, empty: false };
   });
-  return <img ref={el} class="pprev" src={src() || undefined} alt="" draggable="false" />;
+  return (
+    <svg class="pprev" viewBox={`0 0 ${PREVIEW_W} ${PREVIEW_H}`} preserveAspectRatio="none" aria-hidden="true">
+      <Show when={!paths().empty} fallback={<rect x="0" y={PREVIEW_H / 2} width={PREVIEW_W} height="1" fill={props.pat.color} fill-opacity="0.25" />}>
+        <Show when={paths().bars}><path d={paths().bars} stroke={props.pat.color} stroke-opacity="0.18" stroke-width="1" fill="none" /></Show>
+        <path d={paths().notes} fill={props.pat.color} fill-opacity="0.9" />
+      </Show>
+    </svg>
+  );
 }
 
 /**

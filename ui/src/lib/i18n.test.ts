@@ -9,7 +9,7 @@ import { names as deNames } from '../i18n/names-de';
 import { names as ruNames } from '../i18n/names-ru';
 import { barsText, notesText } from './pattern';
 import { initPrefs, prefs } from '../state/prefs';
-import { lang, parseLang, setLang, t, tName } from './i18n';
+import { lang, loadLang, parseLang, setLang, t, tName } from './i18n';
 
 vi.mock('../state/actions', () => ({ projectSave: vi.fn() }));
 
@@ -58,7 +58,8 @@ describe('localization', () => {
     expect(lang()).toBe('en');
     expect(t('startup.failed', { error: 'test' })).toBe('Synkopa: failed to start UI\ntest');
   });
-  it('uses Russian count forms across units and teens', () => {
+  it('uses Russian count forms across units and teens', async () => {
+    await loadLang('ru');
     setLang('ru');
     expect([1, 2, 5, 11, 21, 22].map(barsText)).toEqual(['1 такт', '2 такта', '5 тактов', '11 тактов', '21 такт', '22 такта']);
     expect([1, 2, 5].map(notesText)).toEqual(['1 нота', '2 ноты', '5 нот']);
@@ -66,7 +67,8 @@ describe('localization', () => {
   it.each([deNames, ruNames])('covers every engine-owned display name', dictionary => {
     expect(Object.keys(dictionary).sort()).toEqual(Object.keys({ ...fxNames, ...synthNames, ...plNames }).sort());
   });
-  it.each(['en', 'pl', 'de', 'ru'] as const)('passes unknown names through in %s', language => {
+  it.each(['en', 'pl', 'de', 'ru'] as const)('passes unknown names through in %s', async language => {
+    await loadLang(language);
     setLang(language);
     expect(tName('User preset')).toBe('User preset');
     expect(tName('constructor')).toBe('constructor');

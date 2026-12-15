@@ -36,7 +36,7 @@ import { audition, chanKindLabel, channels, closeRoll, curPat, moveNotesToNewPat
   selectChannel, setPatLoop, setPatStart, toggleRollMax,
 } from '../state/pattern';
 import { projectEq } from '../lib/projectEq';
-import { patternDataVersion, rawOf, S } from '../state/store';
+import { arrVersion, patternDataVersion, rawOf, S } from '../state/store';
 import { openMenu, say, setU, U } from '../state/ui';
 import { SnapChip, ToolSeg } from '../ui/EditorBar';
 import { Knob } from '../ui/Knob';
@@ -490,7 +490,11 @@ function Roll(props: { z: number; docked?: boolean }) {
   // it, else the pattern loop starts there (PAT mode). Drag = the part of the pattern its loop
   // plays (PAT mode); double-click = all of it again. Not edits: nothing to undo.
   /** The playlist clip of this pattern a click goes to in SONG mode (null: the pattern loop instead). */
-  const songClip = () => (patMode() || U.patPlaying ? null : clipOfPattern(S.project.clips, pt().id, U.playing ? curBeat() : U.start));
+  const songClip = () => {
+    if (patMode() || U.patPlaying) return null;
+    arrVersion();
+    return clipOfPattern(rawOf(S.project).clips, pt().id, U.playing ? curBeat() : U.start);
+  };
   const rollSeek = (b: number) => {
     const p = pt(), c = songClip(), at = U.playing ? curBeat() : U.start;
     const s = c ? songBeatIn(c, p.len, b, at) : null;

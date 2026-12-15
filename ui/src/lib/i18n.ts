@@ -1,49 +1,72 @@
 import { createSignal } from './reactive';
 import { en } from '../i18n/en';
-import { de } from '../i18n/de';
-import { ru } from '../i18n/ru';
-import { names as deNames } from '../i18n/names-de';
-import { names as ruNames } from '../i18n/names-ru';
 import { pl } from '../i18n/pl';
 import { names as fxNames } from '../i18n/names-fx';
 import { names as synthNames, plNames } from '../i18n/names-synth';
 
-const dictionaries = { en, pl, de, ru };
-export type Lang = keyof typeof dictionaries;
+export type Lang = 'en' | 'pl' | 'de' | 'ru';
+const LANGS: Record<Lang, true> = { en: true, pl: true, de: true, ru: true };
+type Dict = Record<keyof typeof en, string>;
+
+const dictionaries: Partial<Record<Lang, Dict>> = { en, pl };
+// Engine-owned names are translated for display only; unknown and user-given names pass through.
+const names: Partial<Record<Lang, Record<string, string>>> = {
+  en: { ...fxNames, ...synthNames }, pl: plNames,
+};
+const pending = new Map<Lang, Promise<void>>();
+const [dictEpoch, setDictEpoch] = createSignal(0);
+
+/** Load a lazy locale dictionary (`de` / `ru`) if not already resident. */
+export function loadLang(value: Lang): Promise<void> {
+  if (dictionaries[value]) return Promise.resolve();
+  let p = pending.get(value);
+  if (!p) {
+    p = (value === 'de'
+      ? Promise.all([import('../i18n/de'), import('../i18n/names-de')]).then(([d, n]) => { dictionaries.de = d.de; names.de = n.names; })
+      : Promise.all([import('../i18n/ru'), import('../i18n/names-ru')]).then(([d, n]) => { dictionaries.ru = d.ru; names.ru = n.names; })
+    ).then(() => { pending.delete(value); setDictEpoch(v => v + 1); });
+    pending.set(value, p);
+  }
+  return p;
+}
 
 export function parseLang(value: unknown): Lang {
-  return typeof value === 'string' && Object.hasOwn(dictionaries, value) ? value as Lang : 'en';
+  return typeof value === 'string' && Object.hasOwn(LANGS, value) ? value as Lang : 'en';
 }
 
 export const dateLocale = () => lang() === 'en' ? 'en-GB' : lang();
-const pluralRules = {
-  en: new Intl.PluralRules('en'), pl: new Intl.PluralRules('pl'),
-  de: new Intl.PluralRules('de'), ru: new Intl.PluralRules('ru'),
+const pluralRules: Partial<Record<Lang, Intl.PluralRules>> = {};
+export const pluralForm = (n: number) => {
+  const l = lang();
+  return (pluralRules[l] ??= new Intl.PluralRules(l)).select(n);
 };
-export const pluralForm = (n: number) => pluralRules[lang()].select(n);
 
 export type TranslationKey = keyof typeof en;
 
 const [lang, setLangSignal] = createSignal<Lang>('en');
 export { lang };
 
+/** Resolves once the currently selected language's dictionary is loaded. */
+export function langReady(): Promise<void> {
+  return loadLang(lang());
+}
+
 export function setLang(value: Lang): void {
   setLangSignal(value);
   if (typeof document !== 'undefined') document.documentElement.lang = value;
+  if (!dictionaries[value]) void loadLang(value);
 }
 
 export function t(key: TranslationKey, vars: Record<string, string | number> = {}): string {
-  const text: string = dictionaries[lang()][key];
+  const l = lang();
+  const dict = dictionaries[l] ?? (dictEpoch(), dictionaries[l] ?? en);
+  const text: string = dict[key];
   return text.replace(/\{([^{}]+)\}/g, (match, name: string) =>
     Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match);
 }
 
-// Engine-owned names are translated for display only; unknown and user-given names pass through.
-const names: Record<Lang, Record<string, string>> = {
-  en: { ...fxNames, ...synthNames }, pl: plNames, de: deNames, ru: ruNames,
-};
-
 export function tName(name: string): string {
-  const dictionary = names[lang()];
+  const l = lang();
+  const dictionary = names[l] ?? (dictEpoch(), names[l] ?? names.en!);
   return Object.hasOwn(dictionary, name) ? dictionary[name] : name;
 }

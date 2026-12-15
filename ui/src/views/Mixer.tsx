@@ -22,7 +22,7 @@ import { commit, Gesture, wheelEdit } from '../state/edit';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { MiniKnob } from '../ui/Knob';
-import { heardInserts, insName, S } from '../state/store';
+import { arrVersion, heardInserts, insName, rawOf, S } from '../state/store';
 import { tele } from '../state/telemetry';
 import { detached, openGradient, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { elementAt, query } from '../ui/surfaces';
@@ -48,30 +48,50 @@ const L30 = 51.84, C30 = 69.12;
 const meterEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
 // the RMS bodies (the meter's fill)
 const rmsEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
-// last written [peakL, peakR, rmsL, rmsR]: a strip is skipped only when nothing moved
-const hold = new Map<Id, [number, number, number, number]>();
+// last written [peakL, peakR, rmsL, rmsR] and last rendered quantized [pL, pR, pRL, pRR]
+const hold = new Map<Id, Float32Array>();
+const drawn = new Map<Id, Int32Array>();
+const meterFrac = (v: number) => {
+  if (v <= 1e-5) return 0;
+  return clamp((20 * Math.log10(v) + METER_SPAN - METER_TOP) / METER_SPAN, 0, 1);
+};
 function meterTask() {
   const ins = tele.frame.ins;
   for (const [id, els] of meterEls) {
-    const e = ins.get(id), h = hold.get(id) ?? [0, 0, 0, 0];
-    const l = Math.max(e?.l ?? 0, h[0] * 0.9), r = Math.max(e?.r ?? 0, h[1] * 0.9);
+    const e = ins.get(id);
+    let h = hold.get(id);
+    const fresh = !h;
+    if (!h) { h = new Float32Array(4); hold.set(id, h); }
+    const l0 = Math.max(e?.l ?? 0, h[0] * 0.9), r0 = Math.max(e?.r ?? 0, h[1] * 0.9);
+    const l = l0 < 1e-5 ? 0 : l0, r = r0 < 1e-5 ? 0 : r0;
     const rl = e?.rl ?? 0, rr = e?.rr ?? 0;
-    if (l === h[0] && r === h[1] && rl === h[2] && rr === h[3] && hold.has(id)) continue;
-    hold.set(id, [l, r, rl, rr]);
-    // 0..1 of the strip's height for a level (0 at −60 dB)
-    const p = (v: number) => { const db = v > 1e-5 ? 20 * Math.log10(v) : -90; return clamp((db + METER_SPAN - METER_TOP) / METER_SPAN, 0, 1); };
+    if (!fresh && l === h[0] && r === h[1] && rl === h[2] && rr === h[3]) continue;
+    h[0] = l; h[1] = r; h[2] = rl; h[3] = rr;
+    // 0..1000 quantized tenths of a percent of the strip's height (0 at −60 dB)
+    const pl = Math.round(meterFrac(l) * 1000), pr = Math.round(meterFrac(r) * 1000);
+    const prl = Math.round(meterFrac(rl) * 1000), prr = Math.round(meterFrac(rr) * 1000);
+    let d = drawn.get(id);
+    if (!d) { d = new Int32Array([-1, -1, -1, -1]); drawn.set(id, d); }
     // the RMS is the body; the peak rides above it as a bright line, held briefly (the ×0.9
     // decay above) so fast transients stay readable
     const rms = rmsEls.get(id);
     if (rms) {
       // clip the top away: the fill stays anchored at the strip's bottom and grows up
-      rms[0].style.clipPath = `inset(${100 - p(rl) * 100}% 0 0 0)`;
-      rms[1].style.clipPath = `inset(${100 - p(rr) * 100}% 0 0 0)`;
+      if (prl !== d[2]) { d[2] = prl; rms[0].style.clipPath = `inset(${(1000 - prl) / 10}% 0 0 0)`; }
+      if (prr !== d[3]) { d[3] = prr; rms[1].style.clipPath = `inset(${(1000 - prr) / 10}% 0 0 0)`; }
     }
-    els[0].style.top = `${100 - p(l) * 100}%`;
-    els[1].style.top = `${100 - p(r) * 100}%`;
-    els[0].style.opacity = p(l) <= 0 ? '0' : '1';
-    els[1].style.opacity = p(r) <= 0 ? '0' : '1';
+    if (pl !== d[0]) {
+      const wasZero = d[0] <= 0, isZero = pl <= 0;
+      d[0] = pl;
+      els[0].style.top = `${(1000 - pl) / 10}%`;
+      if (fresh || wasZero !== isZero) els[0].style.opacity = isZero ? '0' : '1';
+    }
+    if (pr !== d[1]) {
+      const wasZero = d[1] <= 0, isZero = pr <= 0;
+      d[1] = pr;
+      els[1].style.top = `${(1000 - pr) / 10}%`;
+      if (fresh || wasZero !== isZero) els[1].style.opacity = isZero ? '0' : '1';
+    }
   }
 }
 
@@ -324,7 +344,7 @@ function StripFx(props: { m: Insert; full: boolean; rows: number }) {
   );
 }
 
-function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean; lay: StripLayout; fxRows: number }) {
+function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean; lay: StripLayout; fxRows: number; sources: string }) {
   const m = () => props.m;
   const lay = () => props.lay, wide = () => prefs().mixStrip === 'wide';
   let fl!: HTMLDivElement, fr!: HTMLDivElement, rl!: HTMLDivElement, rr!: HTMLDivElement;
@@ -332,12 +352,13 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
     meterEls.set(props.m.id, [fl, fr]);
     rmsEls.set(props.m.id, [rl, rr]);
     hold.delete(props.m.id);
+    drawn.delete(props.m.id);
   });
-  onCleanup(() => { meterEls.delete(props.m.id); rmsEls.delete(props.m.id); });
+  onCleanup(() => { meterEls.delete(props.m.id); rmsEls.delete(props.m.id); hold.delete(props.m.id); drawn.delete(props.m.id); });
   // solo follows the routing: a soloed bus keeps what feeds it (lib/routing.ts)
   const audible = () => heardInserts().has(m().id);
   // what plays into this insert: tracks, channels, samples routed to it ('' when nothing is)
-  const sources = () => m().id === 0 ? '' : [...new Set([...S.project.tracks.filter(t => t.insert === m().id).map(t => t.name), ...channels().filter(c => c.insert === m().id).map(c => c.name), ...clipNamesOn(m().id)])].join(', ');
+  const sources = () => (m().id === 0 ? '' : props.sources);
   const route = () => m().id === 0 ? 'OUT' : sources() || '—';
   const panT = () => ({ kind: 'insertPan' as const, id: m().id }), volT = () => ({ kind: 'insertVol' as const, id: m().id });
   const shownPan = () => autoDisplay(panT()) ?? m().pan, shownVol = () => autoDisplay(volT()) ?? m().vol;
@@ -771,14 +792,6 @@ export function wheelStrips(row: HTMLElement, e: WheelEvent) {
   row.scrollLeft += e.deltaMode === 1 ? d * stripPx() / 3 : e.deltaMode === 2 ? d * row.clientWidth : d;
 }
 
-/** Names of the samples and comps routed directly to this insert. */
-function clipNamesOn(id: Id): string[] {
-  const routed = S.project.clips.filter(c => c.insert === id);
-  const refs = new Set(routed.filter(c => c.kind === 'audio').map(c => c.ref));
-  const comps = new Set(routed.filter(c => c.kind === 'comp').map(c => c.ref));
-  return [...S.project.sources.filter(s => refs.has(s.id)), ...(S.project.comps ?? []).filter(c => comps.has(c.id))].map(s => s.name);
-}
-
 /**
  * The strip row. Only strips in (or near) the visible part are built; the others are empty
  * placeholders of the same size. Out of view they look the same, and the browser no longer
@@ -809,6 +822,32 @@ function Strips(props: { full: boolean }) {
   });
   // docked, every strip's effect area is as tall as the longest chain needs (and "+ effect"), up to ten rows
   const fxRows = createMemo(() => Math.min(10, Math.max(3, ...S.project.inserts.map(m => m.fx.length + 1))));
+  // what plays into each insert: built in one plain pass instead of scanning every clip per strip
+  const sourcesByInsert = createMemo((): Map<Id, string> => {
+    arrVersion();
+    const p = rawOf(S.project);
+    const names = new Map<Id, Set<string>>();
+    const add = (id: Id | null | undefined, name: string) => {
+      if (id == null || id === 0) return;
+      let s = names.get(id);
+      if (!s) names.set(id, s = new Set());
+      s.add(name);
+    };
+    for (const t of p.tracks) add(t.insert, t.name);
+    for (const c of p.channels ?? []) add(c.insert, c.name);
+    const srcById = new Map<Id, string>();
+    for (const s of p.sources) srcById.set(s.id, s.name);
+    const compById = new Map<Id, string>();
+    for (const cp of p.comps ?? []) compById.set(cp.id, cp.name);
+    for (const c of p.clips) {
+      if (c.insert == null || c.insert === 0) continue;
+      if (c.kind === 'audio') { const n = srcById.get(c.ref); if (n) add(c.insert, n); }
+      else if (c.kind === 'comp') { const n = compById.get(c.ref); if (n) add(c.insert, n); }
+    }
+    const out = new Map<Id, string>();
+    for (const [id, set] of names) out.set(id, [...set].join(', '));
+    return out;
+  });
   // an insert asked for elsewhere (double-click on a window's header, a track's number): scroll its strip into view
   // (a request already shown is not repeated when the row mounts again: it keeps its own scroll)
   let seen = revealed()?.n;
@@ -826,7 +865,7 @@ function Strips(props: { full: boolean }) {
   return (
     <div ref={el} class={['strips', 'sw-' + prefs().mixStrip, { routed: props.full || routed(), noscale: !lay().scale, bare: lay().knobs === 'none', novals: !prefs().mixKnobVals }]} style={{ '--strip-w': stripPx() + 'px' }}>
       <div class="striprow">
-        <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} routed={routed()} lay={lay()} fxRows={fxRows()} /></Show>}</For>
+        <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} routed={routed()} lay={lay()} fxRows={fxRows()} sources={sourcesByInsert().get(m.id) ?? ''} /></Show>}</For>
         <button class="addIns" onClick={A.addInsert} title={tr('c.mix.addInsert')}>+</button>
       </div>
       <Show when={routed()}><RouteLane compact={!props.full} scrollX={view().x} /></Show>
