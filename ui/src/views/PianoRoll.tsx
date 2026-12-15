@@ -65,6 +65,7 @@ import { PanelFrame, WinControls } from './PanelFrame';
 import { paneDock } from '../state/docking';
 import { KW, type RollCtx, type RollPtr, type Tool } from './roll/types';
 import { rollDown, rollMove } from './roll/grid';
+import { pointerAudition } from './roll/pointerAudition';
 import { muteNotes } from './roll/mute';
 import { buildTransformOp, TOOL_META, type ToolId } from './roll/noteTools';
 import type { NotationScore, TransformVerb } from '../api/types';
@@ -613,28 +614,42 @@ function Roll(props: { z: number; docked?: boolean }) {
   const modsOf = (ev: PointerEvent | KeyboardEvent) => ({ alt: ev.altKey, shift: ev.shiftKey, ctrl: ev.ctrlKey || ev.metaKey });
   // The note under the mouse, held (FL): a pad or a slow attack is heard for as long as the button is down.
   // While recording, a held key would be written into the take, so it falls back to the short audition.
-  let held: { ch: Id; key: number } | null = null;
+  let notePointer: number | null = null;
+  const setPointerNote = pointerAudition(event => be().typingNote(event), err => say(t('b.pk.fail', { err: String(err) })));
   const holdNote = (key: number | null, vel = 1) => {
-    if (held) { const h = held; held = null; be().typingNote({ ch: h.ch, key: h.key, on: false }).catch(() => {}); }
-    if (key == null || !prefs().noteAudition) return;
-    if (S.transport.rec) { audition(ch().id, key, vel); return; }
-    held = { ch: ch().id, key };
-    const mine = held;
-    be().typingNote({ ch: ch().id, key, vel, on: true }).catch(err => { if (held === mine) held = null; console.warn(err); });
+    if (key == null) return setPointerNote(null);
+    if (notePointer == null || !prefs().noteAudition) return;
+    if (S.transport.rec) { setPointerNote(null); audition(ch().id, key, vel); return; }
+    setPointerNote({ ch: ch().id, key, vel });
   };
   onMount(() => {
     const w = winOf(cv);
-    const up = () => { dragging = false; };
-    // A release over another app never reaches this window.
-    const blur = () => { up(); holdNote(null); };
-    w.addEventListener('pointerup', up);
-    w.addEventListener('pointercancel', up);
-    w.addEventListener('blur', blur);
+    const end = () => {
+      dragging = false;
+      notePointer = null;
+      setPointerNote(null);
+      setHoverKey(null);
+    };
+    const up = (e: PointerEvent) => {
+      if (notePointer == null || e.pointerId === notePointer) end();
+    };
+    const move = (e: PointerEvent) => {
+      // If the left button is let go while another button is still down, the browser
+      // reports a move rather than pointerup. Check before any drag callback can play again.
+      if (e.pointerId === notePointer && !(e.buttons & 1)) end();
+    };
+    w.addEventListener('pointerup', up, true);
+    w.addEventListener('pointercancel', up, true);
+    w.addEventListener('pointermove', move, true);
+    w.addEventListener('blur', end);
+    cv.addEventListener('lostpointercapture', up);
     onCleanup(() => {
-      w.removeEventListener('pointerup', up);
-      w.removeEventListener('pointercancel', up);
-      w.removeEventListener('blur', blur);
-      holdNote(null);
+      w.removeEventListener('pointerup', up, true);
+      w.removeEventListener('pointercancel', up, true);
+      w.removeEventListener('pointermove', move, true);
+      w.removeEventListener('blur', end);
+      cv.removeEventListener('lostpointercapture', up);
+      end();
     });
   });
   const ctx: RollCtx = {
@@ -653,8 +668,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     audition: (key, vel) => audition(ch().id, guideKey(pt().id, key), vel),
     hold: (key, vel) => holdNote(key == null ? null : guideKey(pt().id, key), vel),
     typingNote: (on, key, vel) => {
-      if (on) be().typingNote({ ch: ch().id, key, vel, on: true }).catch(err => say(t('b.pk.fail', { err: String(err) })));
-      else be().typingNote({ ch: ch().id, key, on: false }).catch(() => {});
+      if (!on) setPointerNote(null);
+      else if (notePointer != null) setPointerNote({ ch: ch().id, key, vel });
     },
     say,
     stampAccent(step, pitches) {
@@ -1328,7 +1343,15 @@ function Roll(props: { z: number; docked?: boolean }) {
         </div>
         <div ref={wrap} class="parea">
           <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none' }}
-            onPointerDown={e => { if (scoreMode()) scoreDown(e); else rollDown(ctx, ptrOf(e)); }} onPointerMove={onMove} onPointerLeave={() => { ptr = null; setStampGhost(null); setHoverChord(''); }} onWheel={wheel} onContextMenu={e => e.preventDefault()} />
+            onPointerDown={e => {
+              if (scoreMode()) { scoreDown(e); return; }
+              if (e.button === 0 && e.isPrimary) {
+                notePointer = e.pointerId;
+                // Keep the release coming to this canvas even when the mouse leaves it.
+                cv.setPointerCapture?.(e.pointerId);
+              }
+              rollDown(ctx, ptrOf(e));
+            }} onPointerMove={onMove} onPointerLeave={() => { ptr = null; setStampGhost(null); setHoverChord(''); }} onWheel={wheel} onContextMenu={e => e.preventDefault()} />
           <div ref={phead} class="pphead" />
           <Show when={!scoreMode() && stretchAt()}>{at => (
             <div class="stretchh" style={{ left: at().x + 'px', top: at().y + 'px' }} title={t('b.pr.stretchTip')} onPointerDown={stretchDown} onContextMenu={e => e.preventDefault()}><Icon d={STRETCH_ICON} size={16} sw={2.6} /></div>
