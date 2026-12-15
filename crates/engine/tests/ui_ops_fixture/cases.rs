@@ -558,6 +558,20 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
+        "removePattern leaves its harmony channel an ordinary channel",
+        vec![
+            Op::PutChannel {
+                channel: Channel {
+                    harmony_of: Some(2),
+                    ..chan(Channel::new(33, "Harmony", "#e0a44a", ChannelSrc::Keys { keys: KeysState::default() }))
+                },
+                index: None,
+            },
+            Op::RemovePattern { id: 2 },
+        ],
+    ));
+    c.push((
+        "main",
         "putChannel refuses a harmony mark naming no pattern",
         vec![Op::PutChannel {
             channel: Channel {

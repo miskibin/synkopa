@@ -940,6 +940,10 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             p.patterns.retain(|x| x.id != *id);
             p.clips.retain(|c| !(c.kind == ClipKind::Pat && c.source == *id));
+            // a harmony channel outlives its melody as an ordinary channel
+            for c in p.channels.iter_mut().filter(|c| c.harmony_of == Some(*id)) {
+                c.harmony_of = None;
+            }
             d.timeline = true;
         }
         Op::EditTune { clip, edit } => {
