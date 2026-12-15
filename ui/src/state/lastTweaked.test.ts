@@ -131,22 +131,31 @@ describe('targetAlive', () => {
   });
 
   it('a synth target wants the parameter to exist on the channel that Replace left behind', async () => {
-    const synth = await import('../lib/synth');
+    const synthLib = await import('../lib/synth');
     const pattern = await import('./pattern');
-    const cat = store.S.catalog;
+    const cat = await mock.fxCatalog(); // the mock serves the engine catalog: synth + hybrid sides
+    store.setS('catalog', cat);
     const hybrid = pattern.pickedChannel({ kind: 'hybrid', preset: null });
     const plainSynth = pattern.pickedChannel({ kind: 'synth', preset: null });
-    if (!cat?.hybrid || !hybrid || !plainSynth) return; // the mock catalog carries both sides; guard anyway
+    expect(hybrid, 'the mock catalog builds a Hybrid channel').toBeTruthy();
+    expect(plainSynth, 'the mock catalog builds a Synth channel').toBeTruthy();
+    // pickedChannel builds detached channels (id 0): distinct ids, and into the project they go
+    const hybridId = 424_243, synthId = 424_244;
+    await mock.applyOps([
+      { op: 'putChannel', channel: { ...store.plain(hybrid!), id: hybridId } },
+      { op: 'putChannel', channel: { ...store.plain(plainSynth!), id: synthId } },
+    ]);
+    store.replaceState(await mock.getState());
     const p = store.rawOf(store.S.project);
     // a Hybrid-only section parameter (smp_level) exists on the Hybrid, not on the plain Synth
-    expect(lib.targetAlive(p, { kind: 'synth', chanId: hybrid.id, param: 'smp_level' }, cat)).toBe(true);
-    expect(lib.targetAlive(p, { kind: 'synth', chanId: plainSynth.id, param: 'smp_level' }, cat)).toBe(false);
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: hybridId, param: 'smp_level' }, cat)).toBe(true);
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: synthId, param: 'smp_level' }, cat)).toBe(false);
     // a core synth parameter exists on both
-    const core = Object.keys(synth.synthDefaults(cat.synth))[0];
-    expect(lib.targetAlive(p, { kind: 'synth', chanId: plainSynth.id, param: core }, cat)).toBe(true);
-    expect(lib.targetAlive(p, { kind: 'synth', chanId: hybrid.id, param: core }, cat)).toBe(true);
+    const core = Object.keys(synthLib.synthDefaults(cat.synth))[0];
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: synthId, param: core }, cat)).toBe(true);
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: hybridId, param: core }, cat)).toBe(true);
     // without the catalog the family check still answers
-    expect(lib.targetAlive(p, { kind: 'synth', chanId: plainSynth.id, param: 'smp_level' })).toBe(true);
+    expect(lib.targetAlive(p, { kind: 'synth', chanId: synthId, param: 'smp_level' })).toBe(true);
   });
 });
 
