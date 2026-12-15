@@ -23,6 +23,7 @@ const SANS10 = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
 
 function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
+  if (typeof g.roundRect === 'function') { g.roundRect(x, y, w, h, r); return; }
   g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
