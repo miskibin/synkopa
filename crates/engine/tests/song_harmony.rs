@@ -47,6 +47,7 @@ fn pat_clip(id: Id, track: u32, start: f64, len: f64, pat: Id) -> Clip {
         warp: Vec::new(),
         polarity: false,
         swap_stereo: false,
+        group: None,
     }
 }
 

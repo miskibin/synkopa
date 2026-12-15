@@ -232,6 +232,7 @@ impl Engine {
             warp: Vec::new(),
             polarity: false,
             swap_stereo: false,
+            group: None,
         });
         standalone.loop_range = None;
         let beats = to - from;
