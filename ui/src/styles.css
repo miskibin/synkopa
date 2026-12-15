@@ -559,7 +559,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 
 .pbody-filt > button { display: inline-flex; align-items: center; gap: 4px; }
 .pbody-filt > button.dim { opacity: 0.55; }
-.pbody-pillcnt { font: 500 9.5px var(--mono); opacity: 0.8; }
+.pbody-pillcnt { font: 500 10px var(--mono); opacity: 0.8; }
 .pbody-adot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); flex: none; }
 
 .pbody-scroll { max-height: 440px; overflow: auto; padding-right: 2px; }
@@ -569,7 +569,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .pbody-grid { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
 .pbody-sec { flex: 1 1 250px; min-width: 0; background: color-mix(in srgb, var(--bg1) 70%, var(--bg0)); }
 .pbody-sech { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pbody-lcnt { font-size: 9.5px; color: var(--fg5); }
+.pbody-lcnt { font-size: 10px; color: var(--fg5); }
 .pbody-secb { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 6px; padding-top: 2px; }
 
 .pbody-cell { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; border-radius: 6px; padding: 3px 3px; }
@@ -582,12 +582,12 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 
 .pbody-segcell { align-items: flex-start; padding: 4px 2px; }
 .pbody-segcell .segp { display: flex; flex-direction: column; gap: 4px; }
-.pbody-segcell .segp > .lab { font: 600 9.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg4); }
+.pbody-segcell .segp > .lab { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg4); }
 .pbody-segcell.auto .segp > .lab { color: var(--amber); }
 
 .pbody-togcell { align-items: center; gap: 5px; min-width: 68px; padding: 4px 4px 6px; }
 .pbody-selcell { align-items: flex-start; gap: 4px; min-width: 112px; max-width: 180px; padding: 4px 2px; }
-.pbody-clab { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font: 600 9.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg4); }
+.pbody-clab { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg4); }
 .pbody-cell.auto .pbody-clab { color: var(--amber); }
 
 .pbody-tog { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; min-width: 58px; padding: 0 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg0); color: var(--fg3); font: 600 10px var(--sans); letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
