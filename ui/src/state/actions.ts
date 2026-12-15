@@ -688,7 +688,7 @@ export function selPatClipCount(): number {
 export function mergePatternClips() {
   const plan = planMergePatternClips(rawOf(S.project), [...U.sel], p => t('a.pl.mergeName', { name: p.name }), allocId);
   if (typeof plan === 'string') {
-    say(plan === 'fewClips' ? t('a.pl.mergeNeedTwo') : plan === 'empty' ? t('a.pl.mergeEmpty') : t('a.pl.mergeTooMany', { n: MAX_LOOP_NOTES }));
+    say(plan === 'fewClips' ? t('a.pl.mergeNeedTwo') : plan === 'empty' ? t('a.pl.mergeEmpty') : plan === 'tracksDiffer' ? t('a.pl.mergeTracksDiffer') : t('a.pl.mergeTooMany', { n: MAX_LOOP_NOTES }));
     return;
   }
   commit(plan.ops, t('a.pl.merge'));

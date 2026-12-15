@@ -737,6 +737,7 @@ export const de: Record<keyof typeof en, string> = {
   "a.pl.mergeName": "{name} zusammengeführt",
   "a.pl.mergedSay": "{n} Clips zu {name} zusammengeführt",
   "a.pl.mergeEmpty": "Nichts zusammenzuführen: Die ausgewählten Clips spielen keine Noten",
+  "a.pl.mergeTracksDiffer": "Zusammenführen nicht möglich: Die Clips liegen auf Spuren, die unterschiedlich klingen (Mixer-Insert, Lautstärke oder Stummschaltung). Verschiebe sie zuerst auf eine Spur",
   "a.pl.mergeTooMany": "Zu viele Noten für ein Pattern (höchstens {n}): weniger Clips zusammenführen",
   "a.pl.inPlace": "An Ort und Stelle exportieren",
   "a.pl.inPlaceTip": "Die ausgewählten Clips (mit ihren Mixer-Effekten) in einen Audioclip auf einer neuen Spur darunter rendern; die Originale werden stummgeschaltet",

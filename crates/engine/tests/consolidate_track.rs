@@ -390,3 +390,18 @@ fn frozen_channels_round_trip_and_older_projects_have_none() {
     let back: Project = serde_json::from_value(json).unwrap();
     assert_eq!(back, e.project());
 }
+
+#[test]
+fn consolidating_a_group_s_first_track_keeps_the_group_whole() {
+    let mut s = song();
+    // tracks 1 and 2 are sub-tracks of track 0's group
+    s.p.tracks[1].grouped = true;
+    s.p.tracks[2].grouped = true;
+    let e = Engine::new(s.p.clone(), Arc::new(Factory::default()));
+    consolidate(&e, 0, false).unwrap();
+    let p = e.project();
+    assert!(p.tracks[1].name.ends_with("(consolidated)"), "{}", p.tracks[1].name);
+    // the rendered track joins the group: the old sub-tracks still belong to track 0
+    assert!(p.tracks[1].grouped && p.tracks[2].grouped && p.tracks[3].grouped);
+    assert!(!p.tracks[0].grouped);
+}

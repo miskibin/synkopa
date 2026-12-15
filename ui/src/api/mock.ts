@@ -3144,7 +3144,9 @@ export class MockBackend implements Backend {
     this.srcMeta.set(sourceId, src); this.p.sources.push(strip(src));
     const at = Math.min(low + 1, this.p.tracks.length);
     this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: false, arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0,
-      ...(fromTrack?.icon ? { icon: fromTrack.icon } : {}) });
+      ...(fromTrack?.icon ? { icon: fromTrack.icon } : {}),
+      // render.rs: inside a track group (a sub-track below) the new track joins it, keeping the group whole
+      ...(this.p.tracks[at]?.grouped ? { grouped: true } : {}) });
     // engine.rs `crop_clip`: a clip crossing an edge of the time selection is split there, the inside part muted
     const crop = (c: Clip, a: number, b: number): Clip => {
       const s = Math.max(a, c.start), e = Math.min(b, c.start + c.len);

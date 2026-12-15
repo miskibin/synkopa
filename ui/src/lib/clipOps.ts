@@ -361,7 +361,7 @@ export function insertTrackOps(p: Project, i: number, newId: number, grouped = i
     const id = old + 1 < n ? ts[old + 1].id : newId;
     if (id !== t.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
   }
-  return ops;
+  return relinkConsolidated(p, ops, old => (old < i ? ts[old].id : old + 1 < n ? ts[old + 1].id : newId));
 }
 
 /** Ops that toggle mute for the given clips to `val`. */
@@ -497,7 +497,7 @@ export function moveTrackOps(p: Project, from: number, to: number): Op[] {
     const id = p.tracks[newIndex.get(old)!].id;
     if (id !== t.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
   }
-  return ops;
+  return relinkConsolidated(p, ops, old => p.tracks[newIndex.get(old)!].id);
 }
 
 export function swapTrackOps(p: Project, i: number, j: number): Op[] {
@@ -510,8 +510,39 @@ export function swapTrackOps(p: Project, i: number, j: number): Op[] {
     const t = au.target;
     if (t.kind === 'trackVol' && (t.id === a.id || t.id === b.id)) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id: t.id === a.id ? b.id : a.id } } });
   }
-  return ops;
+  return relinkConsolidated(p, ops, old => p.tracks[old === i ? j : old === j ? i : old].id);
 }
+/**
+ * The track moves above keep ids with their slots, so a *Consolidate track* record (`Track.consolidated.track`,
+ * the id of the track it was rendered from) must follow the source's content to its new slot id, or Unfreeze
+ * would point at whatever track now holds the old slot. `idAfter(old)` = the id of the slot the lane at old index
+ * `old` lands in. Rewrites the records in `ops`' putTrack, and adds a put for an unmoved track whose source moved.
+ */
+export function relinkConsolidated(p: Project, ops: Op[], idAfter: (old: number) => Id): Op[] {
+  if (!p.tracks.some(t => t.consolidated)) return ops;
+  const to = new Map(p.tracks.map((t, k) => [t.id, idAfter(k)]));
+  const fix = (t: Track): Track => {
+    const c = t.consolidated, id = c && to.get(c.track);
+    return c && id != null && id !== c.track ? { ...t, consolidated: { ...c, track: id } } : t;
+  };
+  const put = new Set<Id>();
+  const out = ops.map(o => {
+    if (o.op !== 'putTrack') return o;
+    put.add(o.track.id);
+    return { ...o, track: fix(o.track) };
+  });
+  const extra: Op[] = [];
+  for (const t of p.tracks) {
+    if (put.has(t.id)) continue;
+    const f = fix(t);
+    if (f !== t) extra.push({ op: 'putTrack', track: f });
+  }
+  // tracks first: putClips checks indices against the current track list, a put of an existing id changes none
+  const firstOther = out.findIndex(o => o.op !== 'putTrack');
+  if (firstOther < 0) return [...out, ...extra];
+  return [...out.slice(0, firstOther), ...extra, ...out.slice(firstOther)];
+}
+
 
 /**
  * Several patterns dropped at once (Browser multi-selection): each on its own track, from the

@@ -6,6 +6,7 @@
 // level deep, and lane reorders that move a track's data between slots (ids stay with their slots,
 // lib/clipOps.ts) carry the membership along with the rest of the lane.
 import type { Clip, Id, Op, Project, Track } from '../api/types';
+import { relinkConsolidated } from './clipOps';
 
 /** Height of a sub-track while its group is folded: a strip that still shows where its clips are. */
 export const FOLDED_H = 12;
@@ -119,7 +120,7 @@ export function reorderTrackOps(p: Project, order: readonly number[], grouped: r
     const id = ts[newIndex.get(old)!].id;
     if (id !== t.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
   }
-  return ops;
+  return relinkConsolidated(p, ops, old => ts[newIndex.get(old)!].id);
 }
 
 const ident = (n: number) => Array.from({ length: n }, (_, k) => k);

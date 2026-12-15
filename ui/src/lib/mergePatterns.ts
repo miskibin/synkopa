@@ -20,11 +20,11 @@ export interface MergePlan {
   merged: Id[];
 }
 
-export type MergeRefusal = 'fewClips' | 'empty' | 'tooMany';
+/** `tracksDiffer`: the clips sit on tracks that would sound them differently (mixer insert of a channel
+ *  that follows its track, track volume or mute), so moving them onto one track would change the mix. */
+export type MergeRefusal = 'fewClips' | 'empty' | 'tooMany' | 'tracksDiffer';
 
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
-/** A swing shift smaller than this is not written into a note: the pattern grid's tolerance (pattern.ts EPS). */
-const MIN_BAKE = 2e-3;
 
 function freshName(existing: ReadonlySet<string>, base: string): string {
   if (!existing.has(base)) return base;
@@ -74,6 +74,17 @@ export function planMergePatternClips(
   const first = pats.get(lead.ref)!;
   const bar = barOf(first);
 
+  // every note ends on the lead's track: refuse where another track would have sounded it differently
+  const tracks = project.tracks;
+  const leadTr = tracks[track];
+  for (const c of clips) {
+    const tr = tracks[c.track];
+    if (!tr || !leadTr || tr === leadTr) continue;
+    if (Math.abs(tr.vol - leadTr.vol) > 1e-6 || !!tr.muted !== !!leadTr.muted) return 'tracksDiffer';
+    // a channel without its own insert plays through its clip's track insert
+    if (tr.insert !== leadTr.insert && pats.get(c.ref)!.notes.some(n => (chans.get(n.ch)?.insert ?? null) == null)) return 'tracksDiffer';
+  }
+
   const usedPats = [...new Set(clips.map(c => c.ref))].map(id => pats.get(id)!);
   // one swing for the result when every source agrees; otherwise none, and the swing goes into the notes
   const swings = new Set(usedPats.map(p => p.swing ?? 0));
@@ -110,15 +121,17 @@ export function planMergePatternClips(
         const was = swingOffset(n.step, Math.min(1, (pt.swing ?? 0) + chSwing(n.ch)));
         let step = r6((at - start) * 4);
         const now = swingOffset(step, Math.min(1, swing + chSwing(n.ch)));
-        // where the new pattern would swing it differently, the old swing becomes its position
-        if (Math.abs(was - now) > 1e-9 && was >= MIN_BAKE) step = r6(step + was);
+        // where the new pattern would swing it differently, move it so it still plays where it did: at
+        // `step + was`, which the new pattern reaches as `step' + now` (off the grid `now` is 0)
+        if (Math.abs(was - now) > 1e-9) step = r6(step + was - now);
         const len = r6(Math.min(n.len, (cEnd - at) * 4));
         if (len <= 0) continue;
         const nn: Note = { ...n, step, len };
         // a muted clip's notes come along silent, unless the whole merge is of muted clips
         if (c.muted && !allMuted) nn.muted = true;
-        // the same note twice (overlapping clips of one pattern) is kept once, at the longer length
-        const key = `${nn.ch}|${nn.step}|${nn.p ?? ''}`;
+        // the same note of one pattern twice (overlapping clips of that pattern) is kept once, at the longer
+        // length; the same pitch from two different patterns is a deliberate layer and stays
+        const key = `${c.ref}|${nn.ch}|${nn.step}|${nn.p ?? ''}`;
         const dup = seen.get(key);
         if (dup != null) {
           const d = notes[dup];

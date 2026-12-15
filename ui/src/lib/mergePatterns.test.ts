@@ -117,6 +117,39 @@ describe('planMergePatternClips', () => {
     expect(of(mixed.pattern.notes)).toEqual([[1.25, 1, null], [17, 1, null]]);
   });
 
+  it('keeps each note where it played when a shared swing would swing it at its new step', () => {
+    // a clip a sixteenth later: source step 0 (unswung) lands on odd merged step 1, which the shared swing delays
+    const a = pat(1, 'A', 4, [{ ch: 10, step: 0, len: 1 }], { swing: 0.5 });
+    const b = pat(2, 'B', 4, [{ ch: 10, step: 0, len: 1 }], { swing: 0.5 });
+    const r = plan(project([a, b], [mkClip(1, 0, 1, 0, 4), mkClip(2, 0, 2, 0.25, 3.75)]), [1, 2]);
+    expect(r.pattern.swing).toBe(0.5);
+    // played at merged step 1 before; now step 0.75, off the grid, so no swing moves it again
+    expect(of(r.pattern.notes)).toEqual([[0, 1, null], [0.75, 1, null]]);
+  });
+
+  it('keeps the same pitch layered from two different patterns', () => {
+    const a = pat(1, 'A', 4, [{ ch: 10, step: 0, len: 1, v: 0.9 }]);
+    const b = pat(2, 'B', 4, [{ ch: 10, step: 0, len: 1, v: 0.3 }]);
+    const r = plan(project([a, b], [mkClip(1, 0, 1, 0, 4), mkClip(2, 1, 2, 0, 4)]), [1, 2]);
+    expect(r.pattern.notes.map(n => n.v).sort()).toEqual([0.3, 0.9]);
+  });
+
+  it('refuses clips on tracks that would sound them differently', () => {
+    const a = pat(1, 'A', 4, [{ ch: 10, step: 0, len: 1 }]);
+    const b = pat(2, 'B', 4, [{ ch: 10, step: 4, len: 1 }]);
+    const base = project([a, b], [mkClip(1, 0, 1, 0, 4), mkClip(2, 1, 2, 0, 4)]);
+    const louder = structuredClone(base); louder.tracks[1].vol = 0.5;
+    expect(planMergePatternClips(louder, [1, 2], name, ids())).toBe('tracksDiffer');
+    const muted = structuredClone(base); muted.tracks[1].muted = true;
+    expect(planMergePatternClips(muted, [1, 2], name, ids())).toBe('tracksDiffer');
+    // the channel follows its track's insert: another insert would change its effects
+    const routed = structuredClone(base); routed.tracks[1].insert = 3;
+    expect(planMergePatternClips(routed, [1, 2], name, ids())).toBe('tracksDiffer');
+    // with its own insert, the track's insert does not matter
+    routed.channels = [{ ...mkChan(10, 'Kick'), insert: 2 } as Channel];
+    expect(typeof planMergePatternClips(routed, [1, 2], name, ids())).toBe('object');
+  });
+
   it('names the pattern freshly and refuses when nothing plays', () => {
     const a = pat(1, 'A', 4, [{ ch: 10, step: 0, len: 1 }]);
     const p = project([a, pat(2, 'A merged', 4, [])], [mkClip(1, 0, 1, 0, 4), mkClip(2, 0, 1, 4, 4)]);

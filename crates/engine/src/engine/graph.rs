@@ -1273,6 +1273,13 @@ pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
     for t in p.tracks.iter().filter(|t| t.arm) {
         feed(idx(t.insert));
     }
+    // a sidechain is an input too: an effect listening to another insert (a hosted plugin may play
+    // its side input with nothing on its main one) must not be parked while that key can sound
+    for (i, m) in p.inserts.iter().enumerate() {
+        if m.fx.iter().any(|f| f.key.is_some() && !f.bypass) {
+            feed(Some(i));
+        }
+    }
     let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| idx(t.insert));
     for x in p.clips.iter().filter(|x| !x.muted && x.kind != ClipKind::Auto) {
         let Some(pt) = (x.kind == ClipKind::Pat).then(|| p.patterns.iter().find(|pt| pt.id == x.source)).flatten() else {
@@ -1659,5 +1666,29 @@ mod resonator_route_tests {
         // the same index on another bus is a different effect
         let other = [FxRoute { chan: 1, dest: Dest::Insert(5), bus_id: 78 }];
         assert!(make_resonator_fx(&other, &old, 48_000.0, 512)[0].effect.is_some());
+    }
+}
+
+#[cfg(test)]
+mod unfed_tests {
+    use super::*;
+
+    #[test]
+    fn an_insert_listening_to_a_sidechain_is_fed() {
+        let mut p = Project::routed();
+        p.channels.clear();
+        p.clips.clear();
+        for m in &mut p.inserts {
+            m.sends.clear();
+        }
+        let k = p.inserts.len() - 1;
+        assert!(unfed_inserts(&p)[k], "nothing feeds the last insert");
+        let key = p.inserts[1].id;
+        let mut fx = crate::catalog::new_fx(p.alloc_id(), FxKind::Comp, 120.0);
+        fx.key = Some(key);
+        p.inserts[k].fx.push(fx.clone());
+        assert!(!unfed_inserts(&p)[k], "its sidechain can wake it");
+        p.inserts[k].fx[0].bypass = true;
+        assert!(unfed_inserts(&p)[k], "a bypassed effect hears no key");
     }
 }

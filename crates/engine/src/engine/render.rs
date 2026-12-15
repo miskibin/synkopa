@@ -870,7 +870,10 @@ impl Engine {
         let h = c.project.tracks.get(low as usize).map_or(60.0, |t| t.h);
         let track_id = c.project.alloc_id();
         let icon = from_track.as_ref().and_then(|t| t.icon.clone());
-        c.project.tracks.insert(at as usize, Track { h, icon, ..Track::new(track_id, name.clone(), color.clone(), 0) });
+        // landing inside a track group (the track below it is a sub-track), the new track joins that group:
+        // left ungrouped it would take the group's remaining sub-tracks away from their first track
+        let grouped = c.project.tracks.get(at as usize).is_some_and(|t| t.grouped);
+        c.project.tracks.insert(at as usize, Track { h, icon, grouped, ..Track::new(track_id, name.clone(), color.clone(), 0) });
         let mut outside = vec![];
         for x in c.project.clips.iter_mut() {
             if x.track >= at {

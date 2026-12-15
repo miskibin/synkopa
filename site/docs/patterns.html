@@ -206,7 +206,7 @@
           </ol>
           <p>What is carried over:</p>
           <ul>
-            <li>Each note keeps its channel, pitch, length, velocity, pan, fine pitch, slide and lyric, at the time it played on the Playlist. A note that two overlapping clips of the same pattern both play is kept once.</li>
+            <li>Each note keeps its channel, pitch, length, velocity, pan, fine pitch, slide and lyric, at the time it played on the Playlist. A note that two overlapping clips of the same pattern both play is kept once; the same note from two different patterns is a layer and stays twice.</li>
             <li>Only what you heard: notes a clip hid by being trimmed (its start trimmed, or its end before the pattern's end) are left out, and notes are cut at the clip's end. A clip longer than its pattern repeats the pattern, and the merge writes out every repeat.</li>
             <li>Channel loops become the notes they played, since the merged pattern no longer starts where each loop did. A lane's step size (1/8, 1/16T…) is kept when every merged pattern uses the same one for that channel.</li>
             <li>When all merged patterns have the same swing, the new pattern gets it. With different swings, each note is moved to where its swing played it.</li>
@@ -217,6 +217,7 @@
             <li><strong>Merge pattern clips</strong> is greyed out until two pattern clips are selected. Audio and automation clips in the selection stay where they are.</li>
             <li>The original patterns stay in the pattern list (as in FL Studio), so other clips of them keep playing. Delete one from the <strong>PATTERNS</strong> tab if you no longer need it.</li>
             <li>The merged clip takes the volume and pan of the first clip. One pattern holds at most 65,536 notes; a bigger merge is refused with a message.</li>
+            <li>Every note ends up on the topmost track, so the merge is refused when the clips' tracks would sound them differently: another track volume, a muted track, or another Mixer insert for a channel that plays through its track. Move the clips onto one track first, or set the tracks alike.</li>
             <li><kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the whole merge in one step.</li>
           </ul>
         </section>
