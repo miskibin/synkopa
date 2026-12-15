@@ -78,7 +78,7 @@ fn plugins_shaped_like_null_jsfx_and_waveshell_scan_and_load() {
     let module = bundle(&library, &dpf, "DpfShape");
     let (effects, _, blocked) = scan_roots(std::slice::from_ref(&dpf), Some(Path::new(WORKER)));
     assert!(blocked.is_empty(), "{blocked:?}");
-    let info = effects.into_iter().find(|effect| Path::new(&effect.path) == module).expect("listed");
+    let info = effects.into_iter().find(|effect| Path::new(&effect.path) == module && effect.name == "Fixture DPF Gain").expect("listed");
     assert_eq!(info.name, "Fixture DPF Gain");
 
     let (mut effect, handle) = instantiate_effect(&info.path, &info.cid, None, 48_000.0, 64).expect("it loads");

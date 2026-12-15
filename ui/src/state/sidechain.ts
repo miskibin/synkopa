@@ -4,10 +4,15 @@
 // door (`synkopa sidechain`, the app's command, the mock): the engine keys the target's
 // Compressor or adds one set up for ducking, and validates every key (`ops::validate_key`); this
 // module is the menus, the greyed-out reasons and what the readout says.
+//
+// Hosted VST3 / CLAP plugins with a sidechain input (Pro-C 2, Trackspacer) take a key too: the engine feeds the source
+// insert's sound to that input in stereo (`S.fxSidechain` lists the loaded instances that have one). Their window's
+// sidechain row and the "Sidechain to" menu's plugin section pick it, as FL's mixer routes a track to a plugin's
+// sidechain input; the plugin itself must still be set to listen to its external sidechain.
 import type { Fx, Id, Insert } from '../api/types';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
-import { keyError, takesKey } from '../lib/routing';
+import { fxTakesKey, keyError } from '../lib/routing';
 import * as A from './actions';
 import { commit, enqueue, resync } from './edit';
 import { findFx, insName, plain, S } from './store';
@@ -16,8 +21,8 @@ import { say, setU, type MenuItem } from './ui';
 const insertOf = (id: Id) => S.project.inserts.find(m => m.id === id);
 
 /** Why `fx` on insert `on` cannot listen to insert `key` (translated), or null. */
-export function keyBlock(on: Id, key: Id, fx: Pick<Fx, 'type'> = { type: 'comp' }): string | null {
-  const why = keyError(S.project, on, { type: fx.type, key });
+export function keyBlock(on: Id, key: Id, fx: Pick<Fx, 'type' | 'plugin'> = { type: 'comp' }): string | null {
+  const why = keyError(S.project, on, { type: fx.type, plugin: fx.plugin, key });
   if (!why) return null;
   const k = insertOf(key);
   return why.includes('loop') ? t('c.sc.loop', { a: k ? insName(k) : String(key), b: insName(insertOf(on)!) }) : why;
@@ -25,12 +30,14 @@ export function keyBlock(on: Id, key: Id, fx: Pick<Fx, 'type'> = { type: 'comp' 
 
 /** Points the effect's detector at insert `key` (null = its own input). One undo step. */
 export async function setKey(fxId: Id, key: Id | null) {
-  const ff = findFx(fxId); if (!ff || !takesKey(ff.f.type) || (ff.f.key ?? null) === key) return;
+  const ff = findFx(fxId); if (!ff || !fxTakesKey(ff.f) || (ff.f.key ?? null) === key) return;
   try {
     await enqueue(() => be().sidechain({ fxId, from: key ?? undefined, off: key == null, label: t('c.sc.undo') }));
     await resync();
     const k = key == null ? null : insertOf(key);
-    say(k ? t('c.sc.saidOn', { from: insName(k), to: insName(ff.m) }) : t('c.sc.saidOff', { to: insName(ff.m) }));
+    say(!k ? t('c.sc.saidOff', { to: insName(ff.m) })
+      : ff.f.type === 'plugin' ? t('c.sc.saidPlugin', { from: insName(k), fx: A.fxName(ff.f), to: insName(ff.m) })
+      : t('c.sc.saidOn', { from: insName(k), to: insName(ff.m) }));
   } catch (e) { say(String(e)); void resync(); }
 }
 
@@ -41,7 +48,8 @@ export function keyMenu(fxId: Id): MenuItem[] {
   const others = S.project.inserts.filter(m => m.id !== 0 && m.id !== own);
   return [
     { t: 'title', label: t('c.sc.title') },
-    { t: 'item', label: t('c.sc.own'), checked: cur == null, act: () => setKey(fxId, null) },
+    // a plugin without a key: its sidechain input hears silence (it has no "own input" to fall back to)
+    { t: 'item', label: t(ff.f.type === 'plugin' ? 'c.sc.none' : 'c.sc.own'), checked: cur == null, act: () => setKey(fxId, null) },
     { t: 'sep' },
     ...(others.length
       ? others.map(m => {
@@ -59,7 +67,7 @@ export function keyMenu(fxId: Id): MenuItem[] {
 export const keyedFrom = (to: Insert, from: Id) => to.fx.filter(f => f.type === 'comp' && f.key === from);
 
 /** Every effect on `to` whose detector listens to `from` (Compressor, Gate, Filter): a sidechain cable. */
-export const listening = (to: Insert, from: Id) => to.fx.filter(f => takesKey(f.type) && f.key === from);
+export const listening = (to: Insert, from: Id) => to.fx.filter(f => fxTakesKey(f) && f.key === from);
 
 /** Removes a sidechain cable: every effect on `to` listening to `from` goes back to its own input. One undo step. */
 export function unkey(from: Id, to: Id) {
@@ -89,20 +97,40 @@ export async function sidechainTo(from: Id, to: Id) {
   } catch (e) { say(String(e)); void resync(); }
 }
 
-/** "Sidechain to ▸": every other insert, checked where this one already drives a Compressor. */
+/** Whether the loaded instance of plugin effect `id` has a sidechain input (and loaded at all). */
+export const hasSidechainInput = (id: Id) => S.fxSidechain.includes(id) && !S.fxErrors[id];
+
+/** The plugin effects on inserts other than `from` that have a sidechain input: what "Sidechain to" offers besides ducking. */
+export function sidechainPlugins(from: Id): { m: Insert; f: Fx }[] {
+  return S.project.inserts.filter(x => x.id !== 0 && x.id !== from)
+    .flatMap(x => x.fx.filter(f => f.type === 'plugin' && fxTakesKey(f) && hasSidechainInput(f.id)).map(f => ({ m: x, f })));
+}
+
+/** "Sidechain to ▸": every other insert, checked where this one already drives a Compressor; then every plugin with a
+ *  sidechain input, checked where this insert feeds it (a click feeds it, or stops feeding it). */
 export function sidechainItems(m: Insert): MenuItem {
   const targets = S.project.inserts.filter(x => x.id !== 0 && x.id !== m.id);
+  const plugins = sidechainPlugins(m.id);
   return {
-    t: 'sub', label: t('c.sc.to'), items: targets.length
-      ? targets.map(x => {
-        const on = keyedFrom(x, m.id).length > 0, why = on ? null : keyBlock(x.id, m.id);
-        return { t: 'item' as const, label: insName(x), checked: on, disabled: !!why, title: why ?? t('c.sc.toTip', { from: insName(m), to: insName(x) }),
-          act: () => sidechainTo(m.id, x.id) };
-      })
-      : [{ t: 'item', label: t('c.mix.addInsert'), act: A.addInsert }],
+    t: 'sub', label: t('c.sc.to'), items: [
+      ...(targets.length
+        ? targets.map(x => {
+          const on = keyedFrom(x, m.id).length > 0, why = on ? null : keyBlock(x.id, m.id);
+          return { t: 'item' as const, label: insName(x), checked: on, disabled: !!why, title: why ?? t('c.sc.toTip', { from: insName(m), to: insName(x) }),
+            act: () => sidechainTo(m.id, x.id) };
+        })
+        : [{ t: 'item' as const, label: t('c.mix.addInsert'), act: A.addInsert }]),
+      ...(plugins.length ? [{ t: 'sep' as const }, { t: 'sec' as const, label: t('c.sc.plugins') }] : []),
+      ...plugins.map(({ m: x, f }) => {
+        const on = f.key === m.id, why = on ? null : keyBlock(x.id, m.id, f);
+        const names = { from: insName(m), fx: A.fxName(f), to: insName(x) };
+        return { t: 'item' as const, label: t('c.sc.pluginItem', names), checked: on, disabled: !!why, title: why ?? t('c.sc.pluginItemTip', names),
+          act: () => setKey(f.id, on ? null : m.id) };
+      }),
+    ],
   };
 }
 
 /** The inserts that drive a Compressor on `m`, for summaries ("SC ← Kick"). */
 export const sidechainSources = (m: Insert): Insert[] =>
-  [...new Set(m.fx.filter(f => takesKey(f.type) && f.key != null).map(f => f.key!))].map(insertOf).filter((x): x is Insert => !!x);
+  [...new Set(m.fx.filter(f => fxTakesKey(f) && f.key != null).map(f => f.key!))].map(insertOf).filter((x): x is Insert => !!x);

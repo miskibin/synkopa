@@ -7,6 +7,7 @@
 //!   req, done, quit                   the handoff counters (atomics)
 //!   the request: frames, ProcessCtx, parameter changes, note events
 //! l[capacity], r[capacity]            f32 audio, in place: input in, output out
+//! key_l[capacity], key_r[capacity]    an effect's sidechain (`Call::side`), read only
 //! ```
 //!
 //! Ownership follows the counters. The parent writes the request and the audio only while
@@ -21,7 +22,7 @@ use wave_engine::{InstEvent, InstMsg, ProcessCtx, MAX_INST_EVENTS};
 
 pub const MAGIC: u32 = 0x534e_4b42; // "SNKB"
 /// Bumped whenever the layout below changes: parent and host normally come from one build.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Parameter changes one block carries; more wait for the next block.
 pub const MAX_BLOCK_PARAMS: usize = 256;
 
@@ -101,7 +102,9 @@ pub struct Call {
     pub bpm: f64,
     pub beat: f64,
     pub n_events: u32,
-    pub _pad2: u32,
+    /// 1: the block carries a sidechain in `key_l` / `key_r` (an effect with `Fx::key`), 0:
+    /// none, the plugin's sidechain input hears silence.
+    pub side: u32,
     pub params: [WireParam; MAX_BLOCK_PARAMS],
     pub events: [WireEvent; MAX_INST_EVENTS],
 }
@@ -117,7 +120,7 @@ const _: () = assert!(std::mem::offset_of!(Header, call) == 32);
 
 /// Bytes of a block for `capacity` frames per channel.
 pub fn size(capacity: usize) -> usize {
-    std::mem::size_of::<Header>() + 2 * capacity * std::mem::size_of::<f32>()
+    std::mem::size_of::<Header>() + 4 * capacity * std::mem::size_of::<f32>()
 }
 
 /// A mapped block. Raw pointers only: the other process writes the same memory.
@@ -202,6 +205,20 @@ impl Block {
         }
     }
 
+    /// The sidechain's two channel buffers, after the audio.
+    ///
+    /// # Safety
+    /// As for [`Block::call_mut`], for these buffers.
+    #[allow(clippy::mut_from_ref)]
+    pub unsafe fn key_mut(&self) -> (&mut [f32], &mut [f32]) {
+        // SAFETY: they follow the two audio buffers, `capacity` floats each (constructor contract)
+        unsafe {
+            let l = self.base.add(std::mem::size_of::<Header>()).cast::<f32>().add(2 * self.capacity);
+            let r = l.add(self.capacity);
+            (std::slice::from_raw_parts_mut(l, self.capacity), std::slice::from_raw_parts_mut(r, self.capacity))
+        }
+    }
+
     pub fn req(&self) -> &AtomicU32 {
         // SAFETY: the counter lives as long as the mapping; atomics are shared freely
         unsafe { &(*self.head()).req }
@@ -240,6 +257,6 @@ mod tests {
     #[test]
     fn the_header_keeps_its_alignment_for_the_audio_after_it() {
         assert_eq!(std::mem::size_of::<Header>() % 8, 0);
-        assert_eq!(size(512), std::mem::size_of::<Header>() + 4096);
+        assert_eq!(size(512), std::mem::size_of::<Header>() + 4 * 4 * 512);
     }
 }

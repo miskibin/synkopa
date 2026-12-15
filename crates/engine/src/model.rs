@@ -464,6 +464,22 @@ impl FxKind {
     }
 }
 
+/// Hosted plugin formats whose effects can be fed a sidechain ([`Fx::takes_key`]): a VST3
+/// aux input bus, a CLAP non-main input port. LV2 is not wired (its side inputs stay silent).
+pub const SIDECHAIN_FORMATS: [&str; 2] = [PluginRef::VST3, PluginRef::CLAP];
+
+impl Fx {
+    /// Whether this effect can listen to another insert ([`Fx::key`]): a built-in effect that
+    /// [`FxKind::takes_key`], or a hosted VST3 or CLAP plugin ([`SIDECHAIN_FORMATS`]), whose
+    /// sidechain input is fed the key in stereo. Whether the plugin instance actually has such
+    /// an input is only known once it is loaded (`StateDto::fx_sidechain`); one without
+    /// ignores the key.
+    pub fn takes_key(&self) -> bool {
+        self.kind.takes_key()
+            || (self.kind == FxKind::Plugin && self.plugin.as_ref().is_some_and(|p| SIDECHAIN_FORMATS.contains(&p.format.as_str())))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Fx {
@@ -489,8 +505,9 @@ pub struct Fx {
     /// Warp only: its time and volume map slots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maps: Option<WarpMaps>,
-    /// Sidechain ([`FxKind::takes_key`]): an insert whose post-fader output drives this
-    /// effect's detector instead of its own input (a kick ducking the bass). Not the master,
+    /// Sidechain ([`Fx::takes_key`]): an insert whose post-fader output drives this
+    /// effect's detector instead of its own input (a kick ducking the bass), or feeds a hosted
+    /// plugin's sidechain input. Not the master,
     /// not its own insert; checked by `putFx` so the routing stays a DAG.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<Id>,

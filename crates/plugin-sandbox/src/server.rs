@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use base64::Engine as _;
-use wave_engine::{InstEvent, Instrument, Processor, MAX_INST_EVENTS};
+use wave_engine::{InstEvent, Instrument, Processor, Sidechain, MAX_INST_EVENTS};
 
 use crate::block::{self, Block};
 use crate::doorbell::Doorbell;
@@ -258,10 +258,10 @@ fn serve(open: OpenFn, idle: fn() -> Duration, out: std::fs::File) -> i32 {
                     Err("this plugin process already hosts a plugin".to_owned())
                 } else {
                     match open_plugin(open, &spec, &block_name, &bell_req, &bell_done) {
-                        Ok((c, a, latency)) => {
+                        Ok((c, a, latency, sidechain)) => {
                             control = Some(c);
                             audio = Some(a);
-                            serde_json::to_value(Opened { protocol: protocol::PROTOCOL, latency }).map_err(|e| e.to_string())
+                            serde_json::to_value(Opened { protocol: protocol::PROTOCOL, latency, sidechain }).map_err(|e| e.to_string())
                         }
                         Err(e) => Err(e),
                     }
@@ -306,7 +306,7 @@ fn open_plugin(
     block_name: &str,
     bell_req: &str,
     bell_done: &str,
-) -> Result<(Box<dyn Control>, AudioThread, usize), String> {
+) -> Result<(Box<dyn Control>, AudioThread, usize, bool), String> {
     let capacity = spec.max_block.max(1) as usize;
     let region = Arc::new(Region::open(block_name, block::size(capacity)).map_err(|e| format!("shared memory: {e}"))?);
     // SAFETY: mapped with block::size(capacity) bytes, page-aligned
@@ -321,8 +321,11 @@ fn open_plugin(
     let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open(spec, state.as_deref())))
         .unwrap_or_else(|_| Err("the plugin panicked while loading".to_owned()))?;
     let latency = loaded.control.latency();
+    let sidechain = matches!(&loaded.audio, Audio::Effect(p) if p.has_sidechain_input());
     let (r, req, done) = (region.clone(), bell_req.clone(), bell_done.clone());
     let mut plugin = loaded.audio;
+    // the mono sum of a sidechain, for `process_sidechain` (allocated here, not on the audio thread)
+    let mut mono = vec![0.0f32; capacity];
     let (ready_tx, ready_rx) = mpsc::sync_channel(1);
     let handle = std::thread::Builder::new()
         .name("wave-host-audio".into())
@@ -332,13 +335,13 @@ fn open_plugin(
             let _ = ready_tx.send(());
             // SAFETY: as above; the region outlives this thread (joined before it is dropped)
             let block = unsafe { Block::new(r.as_ptr(), capacity) };
-            audio_loop(&block, &mut plugin, &req, &done);
+            audio_loop(&block, &mut plugin, &mut mono, &req, &done);
             drop(plugin);
         })
         .map_err(|e| e.to_string())?;
     // the parent sends its first block as soon as `open` is answered
     let _ = ready_rx.recv_timeout(Duration::from_secs(5));
-    Ok((loaded.control, AudioThread { handle, region, bell_req }, latency))
+    Ok((loaded.control, AudioThread { handle, region, bell_req }, latency, sidechain))
 }
 
 fn stop_audio(a: AudioThread) {
@@ -352,7 +355,8 @@ fn stop_audio(a: AudioThread) {
 }
 
 /// Serve blocks until told to quit. Real-time: no allocation, no lock, no I/O.
-fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done: &Doorbell) {
+/// `mono`: room for a sidechain's mono sum, `capacity` frames.
+fn audio_loop(block: &Block, plugin: &mut Audio, mono: &mut [f32], bell_req: &Doorbell, bell_done: &Doorbell) {
     let _no_denormals = wave_engine::processor::NoDenormals::new();
     let mut events = [InstEvent { offset: 0, msg: wave_engine::InstMsg::Bend(0.5) }; MAX_INST_EVENTS];
     // the last request answered (none yet: the counters start equal), not the request counter
@@ -386,6 +390,7 @@ fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done:
             }
         }
         let params = h.params;
+        let side = h.side != 0 && mono.len() >= n;
         // SAFETY: as above
         let (l, r) = unsafe { block.audio_mut() };
         let (l, r) = (&mut l[..n], &mut r[..n]);
@@ -394,7 +399,17 @@ fn audio_loop(block: &Block, plugin: &mut Audio, bell_req: &Doorbell, bell_done:
                 for w in &params[..np] {
                     p.set_plugin_param(w.id, w.value);
                 }
-                p.process(l, r, &ctx);
+                if side {
+                    // SAFETY: as above; disjoint from the audio buffers
+                    let (kl, kr) = unsafe { block.key_mut() };
+                    let (kl, kr) = (&kl[..n], &kr[..n]);
+                    for ((m, a), b) in mono[..n].iter_mut().zip(kl).zip(kr) {
+                        *m = 0.5 * (a + b);
+                    }
+                    p.process_sidechain(l, r, Sidechain { mono: &mono[..n], l: kl, r: kr }, &ctx);
+                } else {
+                    p.process(l, r, &ctx);
+                }
             }
             Audio::Instrument(i) => {
                 for w in &params[..np] {
@@ -442,7 +457,7 @@ mod tests {
         let t = std::thread::spawn(move || {
             // SAFETY: the region outlives the thread (joined below)
             let b = unsafe { Block::new(r.as_ptr(), capacity) };
-            audio_loop(&b, &mut Audio::Effect(Box::new(Half)), &q, &d);
+            audio_loop(&b, &mut Audio::Effect(Box::new(Half)), &mut [0.0; 64], &q, &d);
         });
         assert!(done.wait_change(b.done(), 0, Duration::from_secs(2)), "the first block was never answered");
         assert_eq!(b.done().load(Ordering::Acquire), 1);

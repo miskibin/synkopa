@@ -1007,6 +1007,9 @@ export interface StateDto {
   missing?: Record<string, string>;
   /** Hosted plugins that did not load (not installed, refused; they pass audio through, their saved state is kept): fx id → why. */
   fxErrors?: Record<string, string>;
+  /** Hosted plugin effects (VST3, CLAP) whose loaded instance has a sidechain input (a VST3 aux input bus, a CLAP
+   *  non-main input port), sorted: only these hear an `Fx.key`. Live only. */
+  fxSidechain?: Id[];
   /** Automations a manual tweak overrode while playing (they drive again on re-enable or stop). Live only, not undone. */
   overriddenAutos?: Id[];
 }

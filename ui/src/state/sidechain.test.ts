@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockBackend } from '../api/mock';
+import { keyError } from '../lib/routing';
 import { syncEngine } from '../test/engine';
 
 // Sidechain compression from the mixer strip ("Sidechain to ▸") and the Compressor window, against
@@ -163,3 +164,65 @@ describe('the Compressor window source menu', () => {
     expect(moved.key).toBeUndefined();
   });
 });
+
+describe('plugin sidechain inputs', () => {
+  const vst3 = (name: string) => ({ format: 'vst3' as const, name, vendor: 'FabFilter', category: 'Fx|Dynamics', path: `C:\\VST3\\${name}.vst3`, cid: name.toUpperCase() });
+  async function withPlugins() {
+    const { kick, bass } = await pair();
+    A.addPlugin(bass, vst3('Pro-C 2')); await sync();
+    A.addPlugin(bass, vst3('Valhalla VintageVerb')); await sync();
+    const [proc, verb] = ins(bass).fx;
+    return { kick, bass, proc, verb };
+  }
+
+  it('the engine says which loaded plugin has a sidechain input, and only that one is offered', async () => {
+    const { kick, bass, proc, verb } = await withPlugins();
+    expect(store.S.fxSidechain).toEqual([proc.id]);
+    expect(SC.hasSidechainInput(proc.id)).toBe(true);
+    expect(SC.hasSidechainInput(verb.id)).toBe(false);
+    expect(SC.sidechainPlugins(kick).map(x => x.f.id)).toEqual([proc.id]);
+    expect(SC.sidechainPlugins(bass), 'not the plugins on the source itself').toEqual([]);
+  });
+
+  it('"Sidechain to ▸" feeds the plugin from the source strip and a second click stops it; one undo step each', async () => {
+    const { kick, bass, proc } = await withPlugins();
+    const sub = SC.sidechainItems(ins(kick));
+    if (sub.t !== 'sub') throw new Error('a submenu');
+    const item = sub.items.find(i => i.t === 'item' && i.label === `Pro-C 2 on ${store.insName(ins(bass))}`);
+    if (item?.t !== 'item') throw new Error('the plugin is listed');
+    expect(item.checked).toBe(false);
+    expect(sub.items.some(i => i.t === 'sec'), 'under its own heading').toBe(true);
+    item.act(); await vi.waitFor(() => expect(ins(bass).fx[0].key).toBe(kick));
+    // the mixer draws a sidechain cable for it
+    expect(SC.listening(ins(bass), kick).map(f => f.id)).toEqual([proc.id]);
+    expect(SC.sidechainSources(ins(bass)).map(m => m.id)).toEqual([kick]);
+    const again = SC.sidechainItems(ins(kick));
+    const on = again.t === 'sub' ? again.items.find(i => i.t === 'item' && i.label.startsWith('Pro-C 2')) : undefined;
+    expect(on?.t === 'item' && on.checked).toBe(true);
+    if (on?.t === 'item') on.act();
+    await vi.waitFor(() => expect(ins(bass).fx[0].key).toBeUndefined());
+    A.undo(); await sync();
+    expect(ins(bass).fx[0].key).toBe(kick);
+  });
+
+  it('the plugin window\'s menu starts with None, not an own input, and refuses a loop', async () => {
+    const { kick, bass, proc } = await withPlugins();
+    const menu = SC.keyMenu(proc.id);
+    expect(menu.some(i => i.t === 'item' && i.label === 'None' && i.checked)).toBe(true);
+    await SC.setKey(proc.id, kick); await sync();
+    expect(ins(bass).fx[0].key).toBe(kick);
+    // the kick listening back to the bass through another plugin would close a loop
+    A.addPlugin(kick, vst3('Pro-Q 3')); await sync();
+    const q = ins(kick).fx.find(f => f.type === 'plugin')!;
+    expect(SC.keyBlock(kick, bass, q)).toMatch(/loop/i);
+  });
+
+  it('an LV2 plugin takes no key, as the engine refuses it', async () => {
+    const { kick, bass } = await pair();
+    const err = keyErrorOf(bass, { type: 'plugin', key: kick, plugin: { format: 'lv2', path: '', cid: 'urn:x', name: 'x', vendor: '' } });
+    expect(err).toMatch(/LV2/);
+    expect(keyErrorOf(bass, { type: 'plugin', key: kick, plugin: { format: 'clap', path: '', cid: 'x', name: 'x', vendor: '' } })).toBeNull();
+  });
+});
+
+const keyErrorOf = (on: number, fx: Parameters<typeof keyError>[2]) => keyError(store.S.project, on, fx);

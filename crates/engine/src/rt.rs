@@ -597,12 +597,57 @@ pub struct Graph {
     click: Ring,
     /// The deepest routing level of a non-master insert (`crate::routing::Order::depth`).
     pub depth: usize,
-    /// Per insert index: its post-fader output as a mono sidechain, filled right after its
-    /// level is processed (empty for inserts nothing listens to).
-    pub keys: Vec<Vec<f32>>,
+    /// Per insert index: its post-fader output as a sidechain (mono for built-in detectors,
+    /// stereo for hosted plugins' sidechain inputs), filled right after its level is processed
+    /// (empty for inserts nothing listens to).
+    pub keys: Vec<KeyBuf>,
     /// Per insert index: the frame offsets of this block's note-ons on channels routed to it
     /// (capacity `pump::MAX_NOTE_ONS`, only for inserts something listens to).
     pub note_ons: Vec<Vec<u32>>,
+}
+
+/// One sidechain source's buffers for the current block (`Graph::keys`): the insert's
+/// post-fader output as a mono sum and in stereo. Allocated off the audio thread
+/// (`Graph::with_keys`); empty for an insert nothing listens to.
+#[derive(Default)]
+pub struct KeyBuf {
+    pub mono: Vec<f32>,
+    pub l: Vec<f32>,
+    pub r: Vec<f32>,
+}
+
+impl KeyBuf {
+    /// Buffers for blocks of at most `max_block` frames (allocates: off the audio thread).
+    pub fn new(max_block: usize) -> Self {
+        Self { mono: vec![0.0; max_block], l: vec![0.0; max_block], r: vec![0.0; max_block] }
+    }
+
+    /// This block's key from `ins`'s post-fader output (silence while it is idle). Audio
+    /// thread: copies only.
+    fn fill(&mut self, ins: &InsertRt, n: usize) {
+        let n = n.min(self.mono.len()).min(self.l.len()).min(self.r.len());
+        if ins.idle {
+            self.mono[..n].fill(0.0);
+            self.l[..n].fill(0.0);
+            self.r[..n].fill(0.0);
+            return;
+        }
+        self.l[..n].copy_from_slice(&ins.post_l[..n]);
+        self.r[..n].copy_from_slice(&ins.post_r[..n]);
+        for ((m, a), b) in self.mono[..n].iter_mut().zip(&self.l[..n]).zip(&self.r[..n]) {
+            *m = 0.5 * (a + b);
+        }
+    }
+
+    /// The first `n` frames, or `None` when the buffers are shorter (an insert nothing
+    /// listens to).
+    pub fn block(&self, n: usize) -> Option<crate::processor::Sidechain<'_>> {
+        (self.mono.len() >= n && self.l.len() >= n && self.r.len() >= n).then(|| crate::processor::Sidechain {
+            mono: &self.mono[..n],
+            l: &self.l[..n],
+            r: &self.r[..n],
+        })
+    }
 }
 
 impl Graph {
@@ -629,7 +674,8 @@ impl Graph {
     /// Allocates the sidechain buffers (call off the audio thread): `sources` = indices of
     /// inserts some effect listens to.
     pub fn with_keys(mut self, sources: &[usize], max_block: usize) -> Self {
-        self.keys = (0..self.inserts.len()).map(|k| if sources.contains(&k) { vec![0.0; max_block] } else { vec![] }).collect();
+        self.keys =
+            (0..self.inserts.len()).map(|k| if sources.contains(&k) { KeyBuf::new(max_block) } else { KeyBuf::default() }).collect();
         self.note_ons = (0..self.inserts.len())
             .map(|k| if sources.contains(&k) { Vec::with_capacity(crate::dsp::pump::MAX_NOTE_ONS) } else { vec![] })
             .collect();
@@ -3712,14 +3758,7 @@ impl Rt {
                 // sidechains of this level, for the deeper levels that listen to them
                 for (k, ins) in g.inserts.iter().enumerate().skip(1) {
                     if ins.level == lv && ins.is_key {
-                        let key = &mut g.keys[k][..n];
-                        if ins.idle {
-                            key.fill(0.0);
-                        } else {
-                            for (i, x) in key.iter_mut().enumerate() {
-                                *x = 0.5 * (ins.post_l[i] + ins.post_r[i]);
-                            }
-                        }
+                        g.keys[k].fill(ins, n);
                     }
                 }
                 if lv < g.depth {
@@ -4260,7 +4299,7 @@ fn process_insert(
     watch: &[Id],
     taps: &mut Taps,
     shared: &Shared,
-    keys: &[Vec<f32>],
+    keys: &[KeyBuf],
 ) {
     // also set here: offline renders run chains on worker threads, each with its own float mode
     let _no_denormals = crate::processor::NoDenormals::new();
@@ -4471,7 +4510,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
     }
 }
 
-fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps: &mut Taps, shared: &Shared, keys: &[Vec<f32>]) {
+fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps: &mut Taps, shared: &Shared, keys: &[KeyBuf]) {
     let low_lat = ins.low_lat;
     // bypass declick: the wet contribution ramps over ~5 ms in either direction, so flipping
     // bypass never cuts a ringing tail (or a fed delay line) in one sample
@@ -4523,8 +4562,8 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
                     ins.dry_l[..n].copy_from_slice(&ins.l[..n]);
                     ins.dry_r[..n].copy_from_slice(&ins.r[..n]);
                 }
-                match slot.key.and_then(|k| keys.get(k)).filter(|key| key.len() >= n) {
-                    Some(key) => p.process_keyed(&mut ins.l[..n], &mut ins.r[..n], &key[..n], ctx),
+                match slot.key.and_then(|k| keys.get(k)).and_then(|key| key.block(n)) {
+                    Some(key) => p.process_sidechain(&mut ins.l[..n], &mut ins.r[..n], key, ctx),
                     None => p.process(&mut ins.l[..n], &mut ins.r[..n], ctx),
                 }
                 // a misbehaving (hosted) effect must not poison the effects after it and the

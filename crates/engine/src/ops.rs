@@ -1595,13 +1595,21 @@ pub fn validate_comp(p: &Project, comp: &Comp) -> Result<Comp, OpError> {
     Ok(Comp { regions: merge_regions(regions), ..comp.clone() })
 }
 
-/// A sidechain (`Fx::key`): only on an effect that takes one ([`FxKind::takes_key`]), from
+/// A sidechain (`Fx::key`): only on an effect that takes one ([`Fx::takes_key`]), from
 /// another non-master insert that exists and that does not already wait for this insert
 /// (through sends or other sidechains): the key is processed before the listening insert.
 fn validate_key(p: &Project, insert_id: Id, fx: &Fx) -> Result<(), OpError> {
     let Some(k) = fx.key else { return Ok(()) };
-    if !fx.kind.takes_key() {
-        return Err(OpError::Invalid("only a Compressor, Gate, Filter, EQ, Pump or Vocoder takes a sidechain (`key`)".into()));
+    if !fx.takes_key() {
+        if fx.kind == FxKind::Plugin {
+            let format = fx.plugin.as_ref().map_or("this", |p| p.format_label());
+            return Err(OpError::Invalid(format!(
+                "{format} plugins take no sidechain here: only VST3 and CLAP plugins have their sidechain input fed (`key`)"
+            )));
+        }
+        return Err(OpError::Invalid(
+            "only a Compressor, Gate, Filter, EQ, Pump, Vocoder or a VST3 / CLAP plugin takes a sidechain (`key`)".into(),
+        ));
     }
     if k == 0 {
         return Err(OpError::Invalid("the master cannot be a sidechain: it is processed last".into()));

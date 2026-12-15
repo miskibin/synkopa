@@ -41,7 +41,9 @@ pub mod transform;
 
 pub use model::*;
 pub use ops::{Dirty, Op, OpError};
-pub use processor::{BandParams, FxData, InstEvent, InstMsg, Instrument, ParamBlock, ProcessCtx, Processor, MAX_INST_EVENTS, MAX_PARAMS};
+pub use processor::{
+    BandParams, FxData, InstEvent, InstMsg, Instrument, ParamBlock, ProcessCtx, Processor, Sidechain, MAX_INST_EVENTS, MAX_PARAMS,
+};
 pub mod analysis;
 pub mod denoise;
 pub mod dsp;
