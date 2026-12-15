@@ -257,6 +257,11 @@ pub struct CrashCause {
 /// The last session's crash record (`crash_record::install` at start), for `Plugins::new`.
 static LAST_CRASH: std::sync::OnceLock<Option<wave_crash_record::Record>> = std::sync::OnceLock::new();
 
+/// The last session's crash record, when it recorded one (for the crash report).
+pub fn last_crash() -> Option<&'static wave_crash_record::Record> {
+    LAST_CRASH.get().and_then(Option::as_ref)
+}
+
 /// Start recording where this session crashes, keeping what the last one recorded. The GUI
 /// process only: CLI commands and worker processes leave the record alone.
 pub fn record_crashes() {

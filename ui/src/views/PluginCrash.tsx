@@ -6,6 +6,8 @@ import { DemoMessage } from '../ui/DownloadSynkopa';
 //   choice: run it in a separate process (the default for the plugin the crash points at), keep it
 //   as it is, or block it from future scans. The choices apply together, with the answer to the
 //   project, so the dialog is one decision rather than a row of buttons per plugin.
+// - The crash report (engine-built: crash kind, module, stack, plugins, build) can be copied or sent
+//   to a new GitHub issue, so a report carries everything needed to look into it.
 import { For, Show } from 'solid-js';
 import { createSignal, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -36,9 +38,11 @@ export function PluginCrash() {
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal('');
   const [showOthers, setShowOthers] = createSignal(false);
+  const [report, setReport] = createSignal<string | null>(null);
   onMount(async () => {
     try {
-      const [s, o] = await Promise.all([be().pluginCrashSuspects(), be().openingCrash()]);
+      const [s, o, r] = await Promise.all([be().pluginCrashSuspects(), be().openingCrash(), be().crashReport().catch(() => null)]);
+      setReport(r);
       if (s.length) {
         setSuspects(s);
         // The plugin the crash points at runs separately by default; the others were only loaded.
@@ -103,6 +107,33 @@ export function PluginCrash() {
     close();
     if (path && open) void projectOpen(path, undefined, open === 'without');
   };
+  const copyReport = async (quiet = false) => {
+    const r = report();
+    if (!r) return false;
+    try {
+      await navigator.clipboard.writeText(r);
+      if (!quiet) say(t('d.crash.copied'));
+      return true;
+    } catch (e) {
+      setErr(t('d.crash.copyFailed', { err: e instanceof Error ? e.message : String(e) }));
+      return false;
+    }
+  };
+  /** A new issue with the report filled in; the report also goes to the clipboard, for a link too long to carry it. */
+  const reportIssue = async () => {
+    const r = report();
+    if (!r) return;
+    const c = lead();
+    const issueTitle = c ? `Crash: ${c.name} (${c.cause!.what})` : opening() != null ? 'Crash while opening a project' : 'Crash';
+    const ask = '### What were you doing?\n<!-- e.g. reopened a project with one instrument -->\n\n\n### Crash report\n';
+    await copyReport(true);
+    try {
+      await be().openNewIssue(issueTitle, ask + r, ask + 'Paste the crash report here: Synkopa copied it to the clipboard.\n');
+      say(t('d.crash.issueOpened'));
+    } catch (e) {
+      setErr(t('d.crash.issueFailed', { err: e instanceof Error ? e.message : String(e) }));
+    }
+  };
   /** Once the plugin the crash points at is dealt with, opening with plugins is the main answer. */
   const primaryOpensWith = () => culprits().length > 0 && culprits().every(s => pick(s) !== 'keep');
 
@@ -162,6 +193,13 @@ export function PluginCrash() {
                 <ul class="crashlist"><For each={others()}>{s => <Card s={s} />}</For></ul>
               </Show>
             </Show>
+          </Show>
+          <Show when={report()}>
+            <div class="crashreport">
+              <span>{t('d.crash.reportLead')}</span>
+              <button onClick={() => void copyReport()}>{t('d.crash.copy')}</button>
+              <button onClick={() => void reportIssue()}>{t('d.crash.report')}</button>
+            </div>
           </Show>
           <Show when={err()}><p class="note warn" role="alert"><DemoMessage text={err()} /></p></Show>
           <div class="crashdlg-foot">

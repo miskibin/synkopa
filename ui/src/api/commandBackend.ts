@@ -236,6 +236,8 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     pluginEditorRect: fxId => invoke('plugin_editor_rect', { fxId }),
     pluginEditorShow: (fxId, visible, at) => invoke('plugin_editor_show', { fxId, visible, x: at?.x, y: at?.y }),
     pluginCrashSuspects: () => invoke('plugin_crash_suspects'),
+    crashReport: () => invoke('crash_report'),
+    openNewIssue: (title, body, fallback) => invoke('open_new_issue', { title, body, fallback }),
     openingCrash: () => invoke('opening_crash'),
     openingCrashDismiss: () => invoke('opening_crash_dismiss'),
     pluginBlock: (format, path) => invoke('plugin_block', { format, path }),

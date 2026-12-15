@@ -4139,11 +4139,32 @@ export class MockBackend implements Backend {
   private editorPins = new Map<Id, boolean>();
   async pluginEditorOpen(fxId: Id) { return this.editors.has(fxId); }
   /** Like the engine: the mock's sessions always exit cleanly, so nobody is ever a suspect. */
-  async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> { return this.crashSuspects.splice(0); }
+  async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> {
+    const s = this.crashSuspects.splice(0);
+    if (s.length) this.crashReportSuspects = s;
+    return s;
+  }
+  /** The suspects last handed out, which the report keeps naming (the engine keeps them all session). */
+  private crashReportSuspects: PluginCrashSuspect[] = [];
   /** Test hook: the project the last (pretend) session closed on while opening it. */
   openingCrashPath: string | null = (typeof window !== 'undefined' && (window as unknown as { __waveOpeningCrash?: string }).__waveOpeningCrash) || null;
   async openingCrash() { return this.openingCrashPath; }
   async openingCrashDismiss() { this.openingCrashPath = null; }
+  /** Like the engine's report: built from what the dialog was shown (the mock has no crash record). */
+  async crashReport() {
+    const s = this.crashReportSuspects, o = this.openingCrashPath;
+    if (!s.length && !o) return null;
+    const lines = ['- Synkopa 0.0.0-mock (browser)', '- Crash: not recorded (Synkopa did not exit cleanly)'];
+    if (o) lines.push(`- While opening a project: \`${o.split(/[\\/]/).pop()}\``);
+    if (s.length) {
+      lines.push('- Plugins loaded at the time:');
+      for (const p of s) lines.push(`  - ${p.name} (${p.format.toUpperCase()})${p.cause ? (p.cause.certain ? ' **crashed**' : ' **likely cause**') : ''} \`${p.path}\``);
+    }
+    return lines.join('\n') + '\n';
+  }
+  /** Test hook: the last new-issue link the UI asked for. */
+  lastNewIssue: { title: string; body: string; fallback: string } | null = null;
+  async openNewIssue(title: string, body: string, fallback: string) { this.lastNewIssue = { title, body, fallback }; }
   /** A project opened without plugins: its own plugins (slot, format, role, class id, path — the
    *  engine's key) still held; a plugin added afterwards is not among them. Empty: no hold. */
   private held = new Set<string>();

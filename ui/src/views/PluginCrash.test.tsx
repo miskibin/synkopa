@@ -165,3 +165,37 @@ describe('a project that closed Synkopa while it was opening', () => {
     expect(dlg()).toBeNull();
   });
 });
+
+describe('the crash report', () => {
+  it('Copy crash report puts the engine report in the clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    vi.spyOn(mock, 'crashReport').mockResolvedValue('- Crash: access violation\n');
+    await show([culprit()]);
+    await until(() => expect(btnOf(t('d.crash.copy'))).toBeTruthy());
+    fireEvent.click(btnOf(t('d.crash.copy'))!);
+    await until(() => expect(writeText).toHaveBeenCalledWith('- Crash: access violation\n'));
+  });
+
+  it('Report on GitHub opens a new issue titled after the plugin, with the report in its body', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
+    vi.spyOn(mock, 'crashReport').mockResolvedValue('REPORT');
+    const issue = vi.spyOn(mock, 'openNewIssue');
+    await show([culprit()], SONG);
+    await until(() => expect(btnOf(t('d.crash.report'))).toBeTruthy());
+    fireEvent.click(btnOf(t('d.crash.report'))!);
+    await until(() => expect(issue).toHaveBeenCalled());
+    const [title, body, fallback] = issue.mock.calls[0];
+    expect(title).toBe('Crash: Angry synth (access violation)');
+    expect(body).toContain('REPORT');
+    expect(fallback).not.toContain('REPORT');
+    expect(dlg()).not.toBeNull(); // the user still answers the dialog
+  });
+
+  it('without a report there is nothing to copy or send', async () => {
+    vi.spyOn(mock, 'crashReport').mockResolvedValue(null);
+    await show([], SONG);
+    await settle();
+    expect(btnOf(t('d.crash.report'))).toBeUndefined();
+  });
+});

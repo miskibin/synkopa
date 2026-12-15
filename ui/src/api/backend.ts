@@ -486,6 +486,14 @@ export interface Backend {
   pluginEditorShow(fxId: Id, visible: boolean, at?: { x: number; y: number }): Promise<boolean>;
   /** The plugins that were loaded when the last session ended without exiting (usually empty): Synkopa did not leave through the front door, and one of these may be why. */
   pluginCrashSuspects(): Promise<PluginCrashSuspect[]>;
+  /**
+   * The last crash as Markdown for a bug report: how and where it crashed (module, stack), the
+   * plugins that were loaded, the project that was opening, the build. Home folder written `~`.
+   * `null` after a clean exit.
+   */
+  crashReport(): Promise<string | null>;
+  /** Opens a new GitHub issue on Synkopa's repository with `title` and `body` filled in; `fallback` replaces a body too long for a link. */
+  openNewIssue(title: string, body: string, fallback: string): Promise<void>;
   /** The project Synkopa closed on while opening it last time (it was not reopened at start), until answered; null when none. */
   openingCrash(): Promise<string | null>;
   /** The offer of `openingCrash` was answered or dismissed. */

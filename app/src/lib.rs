@@ -12,6 +12,7 @@ mod chords_actions;
 mod chords_actions_tests;
 mod cleanup_actions;
 mod cli_shim;
+mod crash_report;
 mod detach;
 mod drafts;
 mod fx_chains;
@@ -2262,6 +2263,30 @@ async fn opening_crash_dismiss(app: St<'_>) -> R<()> {
     Ok(())
 }
 
+/// The crash report for the dialog's Copy report and Report on GitHub (`crash_report`).
+#[tauri::command]
+async fn crash_report(app: St<'_>) -> R<Option<String>> {
+    let suspects = app.plugins.crash_suspects();
+    let opening = app.open_guard.crashed();
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok();
+    Ok(crash_report::build(&crash_report::Facts {
+        version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        record: plugins::last_crash(),
+        suspects: &suspects,
+        opening: opening.as_deref(),
+        home: home.as_deref(),
+        module_info: &crash_report::module_info,
+    }))
+}
+
+/// Opens a new GitHub issue with `title` and `body` filled in (only ever on Synkopa's repository).
+#[tauri::command]
+async fn open_new_issue(title: String, body: String, fallback: String) -> R<()> {
+    links::open_browser(&links::new_issue_url(&title, &body, &fallback))
+}
+
 #[tauri::command]
 async fn plugin_crash_suspects(app: St<'_>) -> R<Vec<plugins::CrashSuspect>> {
     Ok(app.plugins.crash_suspects())
@@ -2780,6 +2805,8 @@ pub fn run(project_arg: Option<&str>) {
             plugin_editor_show,
             plugin_typing_keys,
             plugin_crash_suspects,
+            crash_report,
+            open_new_issue,
             opening_crash,
             opening_crash_dismiss,
             plugin_block,

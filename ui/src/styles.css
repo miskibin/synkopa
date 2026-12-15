@@ -485,6 +485,11 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .crashmore { align-self: flex-start; display: flex; align-items: center; gap: 6px; padding: 2px 4px; margin: -4px 0 -4px -4px; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); font: 500 11.5px var(--sans); cursor: pointer; }
 .crashmore:hover { color: var(--fg); }
 .crashmore-arrow { width: 10px; font-size: 10px; }
+.crashreport { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; font: 400 11.5px var(--sans); color: var(--fg5); }
+.crashreport > span { margin-right: 4px; }
+.crashreport > button { padding: 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--blue-hi); font: 500 11.5px var(--sans); cursor: pointer; }
+.crashreport > button:hover { background: var(--control-hover); }
+.crashreport > button:focus-visible { outline: 1px solid var(--blue); }
 .crashdlg-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .crashdlg-foot .smallbtn { height: 28px; padding: 0 14px; font-size: 12px; }
 .crashdlg-foot .crashdlg-later { background: transparent; color: var(--fg3); padding: 0 8px; }
