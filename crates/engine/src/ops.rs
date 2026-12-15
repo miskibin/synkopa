@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::*;
+use std::collections::HashSet;
 
 /// Which notes a `transformNotes` verb touches.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1715,6 +1716,9 @@ pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
         d.merge(apply(&mut work, op)?);
     }
     normalize_groups(&mut work);
+    if thaw_played(&mut work) {
+        d.timeline = true;
+    }
     *p = work;
     Ok(d)
 }
@@ -1744,6 +1748,29 @@ pub fn normalize_groups(p: &mut Project) {
             p.tracks[i].collapsed = false;
         }
     }
+}
+
+/// A frozen channel (*Consolidate track*) that an unmuted pattern clip plays is unfrozen: a
+/// clip unmuted, a pattern placed again or a note added brings the instrument back instead of
+/// leaving a clip that plays nothing. Part of the same edit (and undo step). Returns whether
+/// any channel changed.
+pub fn thaw_played(p: &mut Project) -> bool {
+    if !p.channels.iter().any(|c| c.frozen) {
+        return false;
+    }
+    let played: HashSet<Id> = p
+        .clips
+        .iter()
+        .filter(|x| x.kind == ClipKind::Pat && !x.muted && (x.track as usize) < p.tracks.len())
+        .filter_map(|x| p.patterns.iter().find(|pt| pt.id == x.source))
+        .flat_map(|pt| pt.notes.iter().map(|n| n.ch))
+        .collect();
+    let mut any = false;
+    for c in p.channels.iter_mut().filter(|c| c.frozen && played.contains(&c.id)) {
+        c.frozen = false;
+        any = true;
+    }
+    any
 }
 
 #[cfg(test)]

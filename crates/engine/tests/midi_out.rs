@@ -88,6 +88,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path, out: Option<u8>) -> Id {
         root: SAMPLE_ROOT,
         group: None,
         midi_out: out.map(|n| MidiOut { device: "Test Out".into(), chan: n }),
+        frozen: false,
     };
     let pat = Pattern {
         id: 50,
@@ -368,6 +369,7 @@ fn a_stop_flush_survives_a_full_ring_and_delivers_when_the_sink_resumes() {
         root: SAMPLE_ROOT,
         group: None,
         midi_out: Some(MidiOut { device: "Test Out".into(), chan: 0 }),
+        frozen: false,
     };
     let notes: Vec<Note> = (0..3000).flat_map(|step| [60, 61, 62, 63].map(|key| Note::new(id, step as f32, 1.0, Some(key)))).collect();
     let pat = Pattern {
@@ -467,6 +469,7 @@ fn a_delayed_clock_resumes_at_the_current_interval_without_historical_pulses() {
         root: SAMPLE_ROOT,
         group: None,
         midi_out: Some(MidiOut { device: "Test Out".into(), chan: 0 }),
+        frozen: false,
     };
     // dense enough to refill the ring during the stall
     let notes: Vec<Note> = (0..3000).flat_map(|step| [60, 61, 62, 63].map(|key| Note::new(id, step as f32, 1.0, Some(key)))).collect();

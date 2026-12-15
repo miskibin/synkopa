@@ -544,7 +544,8 @@ fn sync_plugs(c: &mut Core, sr: f32, max_block: usize, factory: &dyn PluginFacto
     let gone: Vec<Id> = c
         .plugs
         .iter()
-        .filter(|(id, had)| !c.project.channel(**id).and_then(Channel::plugin).is_some_and(|p| p.same_class(had)))
+        // a frozen channel's instrument is unloaded: no CPU, no memory until it is unfrozen
+        .filter(|(id, had)| !c.project.channel(**id).filter(|ch| !ch.frozen).and_then(Channel::plugin).is_some_and(|p| p.same_class(had)))
         .map(|(id, _)| *id)
         .collect();
     for id in gone {
@@ -557,6 +558,7 @@ fn sync_plugs(c: &mut Core, sr: f32, max_block: usize, factory: &dyn PluginFacto
         .project
         .channels
         .iter()
+        .filter(|ch| !ch.frozen)
         .filter_map(|ch| ch.plugin().filter(|_| !c.plugs.contains_key(&ch.id)).map(|p| (ch.id, p.clone())))
         .collect();
     for (id, plugin) in want {
@@ -768,6 +770,7 @@ fn build_patterns(
                 midi_out: c.midi_out.as_ref().map(|o| o.chan),
                 home: insert.or(heard).unwrap_or(0),
                 func: c.func,
+                frozen: c.frozen,
             }
         })
         .collect();
@@ -1232,6 +1235,7 @@ pub(crate) fn build_timeline(
         })
         .collect();
     Timeline {
+        unfed: unfed_inserts(p),
         bpm: p.bpm,
         tempo: super::tempo::TempoMap::compile(&p.tempo_points, p.bpm),
         sig: p.sig_map(),
@@ -1244,6 +1248,61 @@ pub(crate) fn build_timeline(
         loop_range: p.loop_range.map(|l| (l.a, l.b)),
         song_end: p.song_end(),
     }
+}
+
+/// By insert index: whether nothing in the project can put sound into the insert — every
+/// clip that plays through it is muted and every channel that could play into it is frozen
+/// (*Consolidate track*). Conservative: any doubt (a send into it, an armed track, a channel
+/// whose live notes could go anywhere) counts as fed. Such an insert parks even effects of
+/// unknown tail once it has gone quiet (see `rt::UNFED_HOLD_S`), so a frozen track's hosted
+/// effects stop costing CPU.
+pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
+    let idx = |id: Id| p.inserts.iter().position(|m| m.id == id);
+    let mut fed = vec![false; p.inserts.len()];
+    let mut feed = |i: Option<usize>| {
+        if let Some(i) = i {
+            fed[i] = true;
+        }
+    };
+    feed(Some(0));
+    for m in &p.inserts {
+        for s in &m.sends {
+            feed(idx(s.to));
+        }
+    }
+    for t in p.tracks.iter().filter(|t| t.arm) {
+        feed(idx(t.insert));
+    }
+    let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| idx(t.insert));
+    for x in p.clips.iter().filter(|x| !x.muted && x.kind != ClipKind::Auto) {
+        let Some(pt) = (x.kind == ClipKind::Pat).then(|| p.patterns.iter().find(|pt| pt.id == x.source)).flatten() else {
+            feed(idx(p.clip_insert(x)));
+            continue;
+        };
+        for c in p.channels.iter().filter(|c| !c.frozen && pt.notes.iter().any(|n| n.ch == c.id)) {
+            feed(match c.insert.and_then(idx) {
+                Some(i) => Some(i),
+                None => track_ins(x.track),
+            });
+        }
+    }
+    // a channel that is not frozen can be played live or auditioned: into its own insert, else
+    // the tracks its patterns are on; one in no pattern goes wherever the keyboard points
+    for c in p.channels.iter().filter(|c| !c.frozen) {
+        if let Some(i) = c.insert.and_then(idx) {
+            feed(Some(i));
+            continue;
+        }
+        let pats: Vec<Id> = p.patterns.iter().filter(|pt| pt.notes.iter().any(|n| n.ch == c.id)).map(|pt| pt.id).collect();
+        let homes: Vec<u32> = p.clips.iter().filter(|x| x.kind == ClipKind::Pat && pats.contains(&x.source)).map(|x| x.track).collect();
+        if homes.is_empty() {
+            return vec![false; p.inserts.len()];
+        }
+        for t in homes {
+            feed(track_ins(t));
+        }
+    }
+    fed.iter().map(|f| !f).collect()
 }
 
 /// Turns an automation target into graph indices; `None` if it no longer exists.

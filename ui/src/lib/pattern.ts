@@ -32,7 +32,9 @@ export function samplerError(s: SamplerState | undefined): string | null {
     return 'sampler envelope: delay 0..5000 ms, attack 0..2000 ms, hold 0..5000 ms, decay 0..5000 ms, sustain 0..1, release 1..5000 ms';
   if (![s.attackTension, s.decayTension, s.releaseTension].every(k => within(k, -1, 1))) return 'sampler envelope tensions are -1..1';
   if (!(within(s.fadeInMs ?? 0, 0, SAMPLER.fadeMaxMs) && within(s.fadeOutMs ?? 0, 0, SAMPLER.fadeMaxMs))) return 'sampler fades must be 0..5000 ms';
-  if (!(Number.isInteger(s.cut) && within(s.cut, 0, SAMPLER.cutGroups))) return 'sampler cut group is 0 (none) or 1..8';
+  if (!(Number.isInteger(s.cut) && within(s.cut, 0, SAMPLER.cutGroups)) || (s.cutBy !== undefined && !(Number.isInteger(s.cutBy) && within(s.cutBy, 0, SAMPLER.cutGroups)))) {
+    return 'sampler cut and cut by groups are 0 (none) or 1..8';
+  }
   // the rest mirrors model.rs `SamplerState::check` (absent = the defaults)
   const ls = s.loopStart ?? 0, le = s.loopEnd ?? 1;
   const int = (v: number | undefined) => v == null || Number.isInteger(v);

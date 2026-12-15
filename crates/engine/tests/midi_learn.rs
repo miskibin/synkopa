@@ -37,6 +37,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path) -> Id {
     let ch = Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: "A440".into(),
         color: "#47b8a8".into(),
@@ -335,6 +336,7 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     let ch = Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: "A440".into(),
         color: "#47b8a8".into(),
@@ -864,6 +866,7 @@ fn a_landed_value_holds_the_parameter_while_stopped() {
     let ch = Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: "A440".into(),
         color: "#47b8a8".into(),

@@ -34,6 +34,7 @@ fn channel(id: Id, name: &str, pan: f32, src: ChannelSrc) -> Channel {
     Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: name.into(),
         color: "#47b8a8".into(),

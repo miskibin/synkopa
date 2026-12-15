@@ -186,6 +186,15 @@
             <li>Groups are one level deep, as in FL Studio: a group cannot contain another group. A group is not a mixer bus: route its tracks' sound to one Mixer insert for that.</li>
           </ul>
 
+          <h3 id="consolidate">Freeze a heavy track (Consolidate this track)</h3>
+          <p>When a plugin instrument or a long effect chain makes playback stutter, turn the track into audio and switch its instruments off. This is FL Studio's <em>Consolidate track</em> (freezing).</p>
+          <ol class="steps">
+            <li>Right-click the track header and choose <strong>Consolidate this track (from track start)</strong>.<span class="result">Everything that plays on the track (its pattern and audio clips, through their Mixer inserts, effects and automation, without the master's effects) is rendered to one audio clip on a new track right below it, named <em>&lt;track&gt; (consolidated)</em> and routed to the master. The original clips are muted. Effect tails are kept.</span></li>
+            <li>Check the Channel Rack.<span class="result">Every channel that only those clips played is <strong>frozen</strong>: its name is grey and italic with a ❄. A frozen channel plays no notes, and a plugin instrument is unloaded, so it no longer uses CPU. Mixer inserts that nothing feeds any more go to sleep after two seconds of silence, plugin effects included.</span></li>
+          </ol>
+          <p>Choose <strong>Consolidate this track (from song start)</strong> instead to make the clip start at bar 1, a song-length stem that lines up in another project. The render runs in the background: a notice at the bottom shows its progress, and its <strong>Cancel</strong> button stops it without changing anything. The menu items are disabled when nothing plays on the track (only muted or automation clips).</p>
+          <p>To go back, right-click either the original track or the consolidated one and choose <strong>Unfreeze (restore the original clips)</strong>: the clips play again, the channels are unfrozen, and the consolidated track and its audio are removed, in one undo step. <kbd>Ctrl</kbd>+<kbd>Z</kbd> right after consolidating does the same. Unmuting one of the original clips by hand also unfreezes the channels it plays, and you can unfreeze a single channel from its right-click menu in the Channel Rack (<strong>Unfreeze channel</strong>).</p>
+          <p>Limitations: the consolidated clip is a snapshot. Edit the original notes after unfreezing and consolidate again. A channel that another unmuted clip still plays is not frozen. If a frozen plugin is sounding when you consolidate, its sound stops at once.</p>
           <p>Making a pattern longer stretches its clips on the Playlist up to the next clip on the track. For audio clips (trimming, fades, fitting a loop to the tempo with <strong>Stretch</strong>), see <a href="audio-editing.html">Edit audio clips</a>.</p>
         </section>
 

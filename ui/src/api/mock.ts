@@ -74,6 +74,7 @@ import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
+import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
 const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k / (SPEC_BANDS - 1)));
@@ -100,6 +101,7 @@ function gestureFrame(prev: Project, ops: Op[]): Project {
   }
   applyOp(next, op);
   normalizeGroups(next);
+  thawPlayed(next);
   return next;
 }
 
@@ -2978,6 +2980,37 @@ export class MockBackend implements Backend {
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */
   async exportInPlace(clipIds: Id[], range?: [number, number]) {
     await delay(30);
+    const { sourceId, clipId, track } = this.bounceInPlace(clipIds, range);
+    return { sourceId, clipId, track };
+  }
+  /** engine render.rs `consolidate_track`: the track's playing clips bounced like `exportInPlace` (from bar 1 with
+   *  `fromSongStart`), muted, and the channels only they played frozen; the new track remembers what it replaced. */
+  async consolidateTrack(track: number, fromSongStart: boolean) {
+    this.exportAbort = false; // as the app: the flag is cleared when the command starts
+    await delay(30);
+    const t = this.p.tracks[track];
+    if (!t) throw new Error(`there is no track ${track + 1}`);
+    const ids = consolidateClips(this.p, track).map(c => c.id);
+    if (!ids.length) throw new Error(`nothing plays on track '${t.name}' to consolidate`);
+    // the render: progress in steps, `exportCancel` stops it before anything changes
+    for (let k = 1; k <= 4; k++) {
+      await delay(this.consolidateStepMs);
+      if (this.exportAbort) return { cancelled: true as const };
+      this.emit('consolidate-progress', { frac: k / 4 });
+    }
+    if (this.p.tracks[track]?.id !== t.id) throw new Error('the track changed while it was rendered; consolidate it again');
+    return this.bounceInPlace(ids, undefined, { trackId: t.id, fromSongStart });
+  }
+  /** engine render.rs `unfreeze_track`: `unfreezeOps` applied as one undo step. */
+  async unfreezeTrack(track: number) {
+    await delay(10);
+    const ops = unfreezeOps(this.p, track);
+    const prev = this.p;
+    try { this.p = applyAll(this.p, ops); } catch (e) { this.p = prev; throw e; }
+    this.pushUndo(prev); this.changed();
+    return { revision: this.revision };
+  }
+  private bounceInPlace(clipIds: Id[], range?: [number, number], freeze?: { trackId: Id; fromSongStart: boolean }) {
     if (range && !(range[1] - range[0] >= 1e-6 && range[0] >= 0)) throw new Error('the time selection is empty');
     const anySolo = this.p.tracks.some(t => t.solo);
     const audible = (c: Clip) => { const t = this.p.tracks[c.track]; return !c.muted && !!t && !t.muted && (!anySolo || t.solo); };
@@ -2986,17 +3019,21 @@ export class MockBackend implements Backend {
     if (!cs.length) throw new Error(range ? 'nothing plays in the time selection to export in place' : 'select the clips to export in place (automation clips alone make no sound)');
     let from = Math.min(...cs.map(c => c.start)), to = Math.max(...cs.map(c => c.start + c.len));
     if (range) { from = Math.max(from, range[0]); to = Math.min(to, range[1]); }
+    if (freeze?.fromSongStart) from = 0;
     const ids = new Set(cs.map(c => c.id));
     const first = [...cs].sort((a, b) => a.track - b.track || a.start - b.start)[0];
     const low = Math.max(...cs.map(c => c.track));
+    const fromTrack = freeze ? this.p.tracks.find(x => x.id === freeze.trackId) : undefined;
     const srcName = (c: Clip) => (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : this.p.sources.find(x => x.id === c.ref)?.name) ?? 'Render';
-    const color = (first.kind === 'pat' ? this.p.patterns.find(x => x.id === first.ref)?.color : this.p.sources.find(x => x.id === first.ref)?.color) ?? '#47b8a8';
-    const name = cs.length === 1 ? srcName(first) + ' (in place)' : srcName(first) + ' + ' + (cs.length - 1) + ' (in place)';
+    const color = fromTrack?.color ?? (first.kind === 'pat' ? this.p.patterns.find(x => x.id === first.ref)?.color : this.p.sources.find(x => x.id === first.ref)?.color) ?? '#47b8a8';
+    const name = fromTrack ? fromTrack.name + ' (consolidated)'
+      : cs.length === 1 ? srcName(first) + ' (in place)' : srcName(first) + ' + ' + (cs.length - 1) + ' (in place)';
     const prev = structuredClone(this.p), sourceId = this.p.nextId++;
     const src: MockSource = { id: sourceId, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: (to - from) * this.spb(), sr: 48000, ch: 2, peakDb: -3, seed: hash(name) };
     this.srcMeta.set(sourceId, src); this.p.sources.push(strip(src));
     const at = Math.min(low + 1, this.p.tracks.length);
-    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: false, arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0 });
+    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: false, arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0,
+      ...(fromTrack?.icon ? { icon: fromTrack.icon } : {}) });
     // engine.rs `crop_clip`: a clip crossing an edge of the time selection is split there, the inside part muted
     const crop = (c: Clip, a: number, b: number): Clip => {
       const s = Math.max(a, c.start), e = Math.min(b, c.start + c.len);
@@ -3017,8 +3054,14 @@ export class MockBackend implements Backend {
     for (const c of outside) this.p.clips.push({ ...c, id: this.p.nextId++ });
     const clipId = this.p.nextId++;
     this.p.clips.push(newClip(clipId, at, from, to - from, 'audio', sourceId));
+    let frozen: Id[] = [];
+    if (fromTrack) {
+      frozen = freezableChannels(this.p, cs);
+      this.p.channels = (this.p.channels ?? []).map(c => (frozen.includes(c.id) ? { ...c, frozen: true } : c));
+      this.p.tracks[at] = { ...this.p.tracks[at], consolidated: { track: fromTrack.id, clips: cs.map(c => c.id), channels: frozen } };
+    }
     this.pushUndo(prev); this.changed();
-    return { sourceId, clipId, track: at };
+    return { sourceId, clipId, track: at, frozen };
   }
   // ---------- stem separation (app/src/stems_actions.rs) ----------
   private stemModel = false;
@@ -3905,6 +3948,8 @@ export class MockBackend implements Backend {
     return { dir, fromBeat: from, toBeat: to, tail, format, files, skipped: [], ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}) };
   }
   async exportCancel() { this.exportAbort = true; }
+  /** One of the four steps of a mock consolidate render (tests shorten it). */
+  consolidateStepMs = 150;
   /** Like the engine's video export: the mix bounced once (the dialog shows its progress), then
    *  the encode as a short write stage. Nothing is written in the mock. */
   async exportVideo(opts: ExportVideoOptions): Promise<ExportVideoResult> {

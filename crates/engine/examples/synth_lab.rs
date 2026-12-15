@@ -311,6 +311,7 @@ fn synth_chan(id: Id, preset: &str, root: u8, overrides: &[(&str, f64)]) -> Chan
     Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),

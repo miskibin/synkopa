@@ -245,6 +245,7 @@ pub fn build_song(dir: &Path) -> Project {
             icon: None,
             grouped: false,
             collapsed: false,
+            consolidated: None,
         });
     }
 
@@ -262,6 +263,7 @@ pub fn build_song(dir: &Path) -> Project {
         p.channels.push(Channel {
             func: Default::default(),
             midi_out: None,
+            frozen: false,
             id,
             name: name.to_string(),
             color: color(k),
@@ -283,6 +285,7 @@ pub fn build_song(dir: &Path) -> Project {
         p.channels.push(Channel {
             func: Default::default(),
             midi_out: None,
+            frozen: false,
             id,
             name: format!("Hit {k}"),
             color: color(k + 3),
@@ -563,6 +566,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
         p.channels.push(Channel {
             func: Default::default(),
             midi_out: None,
+            frozen: false,
             id,
             name: format!("Sampler {k}"),
             color: color(k + 3),
@@ -619,6 +623,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
             icon: None,
             grouped: false,
             collapsed: false,
+            consolidated: None,
         });
     }
 

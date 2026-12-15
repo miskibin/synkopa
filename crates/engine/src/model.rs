@@ -191,6 +191,22 @@ pub struct Track {
     /// Cleared on a track that has no sub-tracks.
     #[serde(default, skip_serializing_if = "is_false")]
     pub collapsed: bool,
+    /// Made by *Consolidate track*: what this track's audio replaced, so *Unfreeze* can bring
+    /// it back. `None` on every other track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consolidated: Option<Consolidated>,
+}
+
+/// What a *Consolidate track* replaced (FL's "Consolidate this track", Ableton's Freeze): the
+/// track whose clips were rendered, the clips it muted and the channels it froze (see
+/// [`Channel::frozen`]). Ids that no longer exist are skipped when it is unfrozen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Consolidated {
+    pub track: Id,
+    pub clips: Vec<Id>,
+    #[serde(default)]
+    pub channels: Vec<Id>,
 }
 
 fn width_unity() -> f32 {
@@ -214,6 +230,7 @@ impl Track {
             icon: None,
             grouped: false,
             collapsed: false,
+            consolidated: None,
         }
     }
 }
@@ -821,10 +838,17 @@ pub struct SamplerState {
     pub decay_tension: f32,
     #[serde(default, rename = "releaseTension")]
     pub release_tension: f32,
-    /// Cut group 1..8 (0 = none): a new note silences every sounding note of the channels in
-    /// the same group, itself included. A closed hat that cuts the open one.
+    /// FL's *Cut*, 1..8 (0 = none): a new note of this channel silences every sounding note of
+    /// the channels whose *Cut by* ([`Self::cut_by`]) is this group. A closed hat that cuts the open one.
     #[serde(default)]
     pub cut: u8,
+    /// FL's *Cut by*, 0..8: the group whose notes silence this channel. Absent = the same as
+    /// `cut`, so a channel in a group cuts itself and the rest of the group (every project
+    /// written before the two were apart keeps that symmetric choke). An open hat: Cut by 1,
+    /// Cut none; the closed hat: Cut 1, Cut by none — the closed one stops the open one, never
+    /// the other way round.
+    #[serde(default, rename = "cutBy", skip_serializing_if = "Option::is_none")]
+    pub cut_by: Option<u8>,
     /// Source milliseconds at the audible edges of the selected sample region.
     #[serde(default, rename = "fadeInMs")]
     pub fade_in_ms: f32,
@@ -1031,6 +1055,25 @@ impl SamplerState {
     pub const FADE_MS: (f32, f32) = (0.0, 5000.0);
     pub const RELEASE_DEFAULT: f32 = 20.0;
     pub const CUT_GROUPS: u8 = 8;
+
+    /// The group whose notes silence this channel (*Cut by*; absent = the same as `cut`).
+    pub fn cut_by_group(&self) -> u8 {
+        self.cut_by.unwrap_or(self.cut)
+    }
+
+    /// Sets *Cut*. A *Cut by* that was the same group follows it (a choke group moved stays a
+    /// choke group, like picking a new group in FL keeps "cut itself"); a different one stays.
+    pub fn set_cut(&mut self, group: u8) {
+        if self.cut_by == Some(self.cut) {
+            self.cut_by = None;
+        }
+        self.cut = group;
+    }
+
+    /// Sets *Cut by*; the same group as *Cut* is stored linked (absent), so it follows *Cut*.
+    pub fn set_cut_by(&mut self, group: u8) {
+        self.cut_by = (group != self.cut).then_some(group);
+    }
     pub const CUTOFF_HZ: (f32, f32) = (20.0, 20000.0);
     pub const LOOP_XFADE_MS: (f32, f32) = (0.0, 1000.0);
     /// The longest fit-to-tempo length, in beats (32 bars of 4/4).
@@ -1062,8 +1105,8 @@ impl SamplerState {
         if !within(self.fade_in_ms, Self::FADE_MS) || !within(self.fade_out_ms, Self::FADE_MS) {
             return Err("sampler fades must be 0..5000 ms".into());
         }
-        if self.cut > Self::CUT_GROUPS {
-            return Err("sampler cut group is 0 (none) or 1..8".into());
+        if self.cut > Self::CUT_GROUPS || self.cut_by.is_some_and(|g| g > Self::CUT_GROUPS) {
+            return Err("sampler cut and cut by groups are 0 (none) or 1..8".into());
         }
         if self.loop_mode > 2
             || !within(self.loop_start, (0.0, 1.0))
@@ -1137,6 +1180,7 @@ impl Default for SamplerState {
             decay_tension: 0.0,
             release_tension: 0.0,
             cut: 0,
+            cut_by: None,
             fade_in_ms: 0.0,
             fade_out_ms: 0.0,
             loop_mode: 0,
@@ -1540,6 +1584,12 @@ pub struct Channel {
     /// built-in instrument, as every channel behaved before this existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_out: Option<MidiOut>,
+    /// Frozen by *Consolidate track* (Ableton's Freeze): the channel's sound plays from the
+    /// consolidated audio clip, so its instrument is switched off — it plays no notes (pattern,
+    /// live or audition) and a plugin instrument is unloaded, which frees its CPU and memory.
+    /// Unfreezing loads it again from the state saved in the channel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub frozen: bool,
 }
 
 /// Where a channel's notes go when they leave as MIDI (issue #477): the output port by its
@@ -1576,6 +1626,7 @@ impl Channel {
             group: None,
             func: ChanFunc::default(),
             midi_out: None,
+            frozen: false,
         }
     }
     /// A sampler channel playing `source` with the default settings.

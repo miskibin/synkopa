@@ -798,6 +798,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .crow.muted .cname { color: var(--fg5); }
 .cname .ckind { flex: none; margin-left: auto; font: 600 10px var(--mono); letter-spacing: .06em; color: var(--fg4); }
 .cname .ckind.err { color: var(--danger); }
+.cname .ckind.frz { color: var(--blue); font-size: 11px; }
+.crow.frozen .cname .ell { color: var(--fg5); font-style: italic; }
 /* icons off: the name has the row to itself, so it sits in the middle (as a channel without an icon in FL) */
 .cname.noicon { justify-content: center; text-align: center; }
 .cname.noicon .ckind { margin-left: 4px; }
@@ -3099,6 +3101,9 @@ button.chip { color: var(--fg); }
 .fncut { flex-direction: row; align-items: center; flex-wrap: wrap; }
 .fncut .fnhint { flex: 1; min-width: 160px; }
 .fncutg { width: 270px; }
+.fncutrow { display: flex; align-items: center; gap: 8px; }
+.fncutl { width: 46px; font: 600 11px var(--sans); color: var(--fg3); text-align: right; }
+.fncutsum { flex-basis: 100%; font: 11px var(--sans); color: var(--fg3); }
 .fncutg button { font-family: var(--mono); }
 .fnrange { position: relative; height: 46px; }
 .fnkeys { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: flex; border-radius: 3px; overflow: hidden; background: #0b0d10; }

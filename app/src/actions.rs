@@ -177,6 +177,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "make_unique",
     "sampler_from_clip",
     "export_in_place",
+    "consolidate_track",
+    "unfreeze_track",
     "stems_model",
     "stems_model_install",
     "extract_stems",
@@ -1023,6 +1025,29 @@ pub fn export_in_place(
     app.wait_keys()?;
     let r = app.engine().export_in_place(ids, range, IN_PLACE_RATE, cancel, progress).map_err(|x| x.to_string())?;
     Ok(json!({ "sourceId": r.source_id, "clipId": r.clip_id, "track": r.track, "revision": app.engine().revision() }))
+}
+
+/// FL's *Consolidate this track* with Ableton's Freeze: what plays on `track` (0-based) rendered
+/// to one audio clip on a new track below it, the clips muted and the channels only they played
+/// frozen (a plugin instrument is unloaded, so the track stops costing CPU). One undo step.
+/// `from_song_start`: the clip starts at bar 1 (stems), else at the track's first clip.
+pub fn consolidate_track(
+    app: &dyn Host,
+    track: u32,
+    from_song_start: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(wave_engine::RenderProgress),
+) -> R<Value> {
+    app.wait_keys()?;
+    let r = app.engine().consolidate_track(track, from_song_start, IN_PLACE_RATE, cancel, progress).map_err(|x| x.to_string())?;
+    Ok(json!({ "sourceId": r.source_id, "clipId": r.clip_id, "track": r.track, "frozen": r.frozen, "revision": app.engine().revision() }))
+}
+
+/// *Unfreeze* of a consolidated track (`track`: it, or the track it was made from): its clips
+/// play again, its channels are unfrozen and the consolidated track goes. One undo step.
+pub fn unfreeze_track(app: &dyn Host, track: u32) -> R<Value> {
+    let rev = app.engine().unfreeze_track(track).map_err(|x| x.to_string())?;
+    Ok(json!({ "revision": rev }))
 }
 
 /// FL's *Make unique*: the clips get their own copy of their source on a new track right below
@@ -2246,7 +2271,7 @@ pub fn schema() -> Value {
             "removeFx": {"fxId": 0},
             "moveFx": {"fxId": 0, "to": 0},
             "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelLoopModes": "optional: {channel id: step | beat | bar} — the loop follows the channel's notes, ending at the next step, beat or bar after the last one (FL's loop points)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
-            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
+            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8: a note of this channel stops the channels whose cutBy is this group), cutBy (0..8, absent = the same as cut: the group whose notes stop this channel)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
             "removeChannel": {"id": 0},
             "removePattern": {"id": 0},
             "putSource": {"source": "rename/recolour an existing source"},
@@ -2898,8 +2923,9 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                     "releaseTension" => sampler.release_tension = v,
                     "fadeInMs" => sampler.fade_in_ms = v,
                     "fadeOutMs" => sampler.fade_out_ms = v,
-                    "cut" => sampler.cut = value.round().clamp(0.0, 255.0) as u8,
-                    _ => return Err(format!("the sampler has no parameter `{param}` (start, end: 0..1; reverse, norm, env: 0 or 1; semi, fine; delay, attack, hold, decay, release, fadeInMs, fadeOutMs in ms; sustain 0..1; attackTension, decayTension, releaseTension -1..1; cut 0..8)")),
+                    "cut" => sampler.set_cut(value.round().clamp(0.0, 255.0) as u8),
+                    "cutBy" => sampler.set_cut_by(value.round().clamp(0.0, 255.0) as u8),
+                    _ => return Err(format!("the sampler has no parameter `{param}` (start, end: 0..1; reverse, norm, env: 0 or 1; semi, fine; delay, attack, hold, decay, release, fadeInMs, fadeOutMs in ms; sustain 0..1; attackTension, decayTension, releaseTension -1..1; cut, cutBy 0..8: a note cuts the channels whose cutBy is its cut)")),
                 }
             }
         }
@@ -3664,6 +3690,12 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
             };
             export_in_place(app, &ids, range, &std::sync::atomic::AtomicBool::new(false), &mut |_| {})
         }
+        "consolidate_track" => {
+            let track = need_u64(a, "track")? as u32;
+            let from_song_start = arg(a, "fromSongStart").and_then(Value::as_bool).unwrap_or(false);
+            consolidate_track(app, track, from_song_start, &std::sync::atomic::AtomicBool::new(false), &mut |_| {})
+        }
+        "unfreeze_track" => unfreeze_track(app, need_u64(a, "track")? as u32),
         "flatten_comp" => flatten_comp(app, comp_clip(&e.project(), a)?.id),
         "generate_variation" => {
             let options = serde_json::from_value(a.get("options").cloned().unwrap_or_else(|| json!({}))).map_err(|e| e.to_string())?;

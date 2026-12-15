@@ -510,6 +510,18 @@ pub fn cases() -> Vec<Case> {
         ch.vol = VOL_UNITY;
         ch
     };
+    // Consolidate track: a frozen channel stays frozen while nothing plays it, and an unmuted
+    // pattern clip that plays it unfreezes it in the same edit (ops::thaw_played)
+    let frozen_kick = Channel { frozen: true, ..chan(Channel::sampler(30, "Kick", "#d9678f", 10)) };
+    c.push((
+        "main",
+        "a frozen channel no clip plays stays frozen",
+        vec![
+            Op::PutClips { clips: vec![Clip { muted: true, ..clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20) }] },
+            Op::PutChannel { channel: frozen_kick.clone(), index: None },
+        ],
+    ));
+    c.push(("main", "a frozen channel a playing clip plays is unfrozen", vec![Op::PutChannel { channel: frozen_kick, index: None }]));
     c.push((
         "main",
         "putChannel refuses a fader position out of range",
@@ -593,6 +605,36 @@ pub fn cases() -> Vec<Case> {
                 "Kick",
                 "#d9678f",
                 ChannelSrc::Sample { source: 10, sampler: SamplerState { end: 0.0, ..SamplerState::default() }, slices: vec![] },
+            )),
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel keeps a sampler's Cut and Cut by apart",
+        vec![Op::PutChannel {
+            channel: chan(Channel::new(
+                33,
+                "Open hat",
+                "#d9678f",
+                ChannelSrc::Sample {
+                    source: 10,
+                    sampler: SamplerState { cut: 0, cut_by: Some(1), ..SamplerState::default() },
+                    slices: vec![],
+                },
+            )),
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel refuses a Cut by group past 8",
+        vec![Op::PutChannel {
+            channel: chan(Channel::new(
+                33,
+                "Open hat",
+                "#d9678f",
+                ChannelSrc::Sample { source: 10, sampler: SamplerState { cut_by: Some(9), ..SamplerState::default() }, slices: vec![] },
             )),
             index: None,
         }],

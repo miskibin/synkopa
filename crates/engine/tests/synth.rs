@@ -16,6 +16,7 @@ fn synth_channel(id: Id, preset: &str) -> Channel {
     Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),
