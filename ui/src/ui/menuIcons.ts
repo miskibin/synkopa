@@ -10,7 +10,7 @@ import {
   faStairs, faWind, faDrum, faCompactDisc, faHandFist,
   faFloppyDisk, faFilePen, faFileExport, faFileZipper, faFileImport, faGear, faRightFromBracket, faRotateRight,
   faMagnifyingGlassPlus, faMagnifyingGlassMinus, faWindowRestore, faArrowsRotate, faGift, faRepeat,
-  faUpRightAndDownLeftFromCenter, faDownLeftAndUpRightToCenter, faComments, faBookOpen, faCircleInfo,
+  faObjectGroup, faUpRightAndDownLeftFromCenter, faDownLeftAndUpRightToCenter, faComments, faBookOpen, faCircleInfo,
 } from '@fortawesome/free-solid-svg-icons';
 import { INST_ICONS } from './instIcons';
 
@@ -35,6 +35,7 @@ const RULES: [RegExp, IconDefinition][] = [
   [/^wytnij|^cut/i, faScissors],
   [/^wklej|^schowek|^paste|^clipboard/i, faPaste],
   [/^podziel|^podział|^granica|^split|^boundary/i, faGripLinesVertical],
+  [/^scal|^merge/i, faObjectGroup],
   [/^spłaszcz|^flatten/i, faLayerGroup],
   [/^ukryj take|^hide take/i, faEyeSlash],
   [/^pokaż take|^show take/i, faEye],

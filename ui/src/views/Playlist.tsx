@@ -49,7 +49,7 @@ import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
-import { openPattern, samplerFromClip } from '../state/pattern';
+import { openPattern, samplerFromClip, splitByChannel } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
@@ -1725,6 +1725,16 @@ export function Playlist() {
         { t: 'sec', label: 'Pattern' } as MenuItem,
         { t: 'item', label: tl('a.pl.editPattern'), kbd: tl('a.pl.dblClick'), act: () => openPattern(c.ref, true) } as MenuItem,
         { t: 'item', label: tl('a.pl.makeUnique'), act: () => A.makeUnique(c) } as MenuItem,
+        // FL's pattern restructuring: many clips into one pattern, one pattern into one per channel
+        ...((() => {
+          const many = A.selPatClipCount() >= 2;
+          const pt = S.project.patterns.find(x => x.id === c.ref);
+          const multi = !!pt && new Set(pt.notes.map(n => n.ch)).size >= 2;
+          return [
+            { t: 'item', label: tl('a.pl.merge'), kbd: 'Ctrl+G', disabled: !many, title: many ? tl('a.pl.mergeTip') : tl('a.pl.mergeNeedTwo'), act: A.mergePatternClips } as MenuItem,
+            { t: 'item', label: tl('b.pm.split'), disabled: !multi, title: multi ? tl('b.pm.splitTitle') : tl('b.st.splitOne'), act: () => pt && splitByChannel(pt) } as MenuItem,
+          ];
+        })()),
         { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
         // the voice bake: the pattern's lyrics become a sung audio clip; the pattern stays
         ...((() => {

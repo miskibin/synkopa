@@ -270,7 +270,7 @@ function onKey(e: KeyboardEvent) {
   if (m && !e.altKey && !e.shiftKey && k === 'm') { e.preventDefault(); return void A.setTransportFlag('metro', !S.transport.metro); }
   // the clip keys edit the Playlist only while you work there: not in the Mix view (which hides it), nor
   // right after a press in an effect window, the Mixer or an editor (FL: keys go to the focused window)
-  const clipKey = (m && !e.altKey && 'abdcxv'.includes(k) && k.length === 1) || e.key === 'Delete' || e.key === 'Backspace' || (e.shiftKey && e.key.startsWith('Arrow')) || (e.altKey && !m && e.code === 'KeyM')
+  const clipKey = (m && !e.altKey && 'abdcxvg'.includes(k) && k.length === 1) || e.key === 'Delete' || e.key === 'Backspace' || (e.shiftKey && e.key.startsWith('Arrow')) || (e.altKey && !m && e.code === 'KeyM')
     // Ctrl+Up/Down swaps the take of the selected comp clip: a clip edit too
     || (m && !e.shiftKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown'));
   if (clipKey && (U.mixView || clipKeysBlocked())) {
@@ -280,6 +280,8 @@ function onKey(e: KeyboardEvent) {
   }
   if (m && k === 'a') { e.preventDefault(); return A.selectAll(); }
   if (m && k === 'b') { e.preventDefault(); return A.duplicate(); }
+  // FL: Ctrl+G merges the selected pattern clips into one (the Piano roll keeps Ctrl+G for glue)
+  if (m && !e.shiftKey && k === 'g' && !patWinFocused()) { e.preventDefault(); return A.mergePatternClips(); }
   // FL: Ctrl+D deselects (it used to duplicate, which left a stray block of clips for an FL hand)
   if (m && k === 'd') { e.preventDefault(); if (U.sel.length) { setU('sel', []); say(tl('a.app.deselected')); } return; }
   if (m && k === 'c') { e.preventDefault(); return A.copy(); }

@@ -192,11 +192,33 @@
           <h3 id="split-channels">Put each sound on its own Playlist track</h3>
           <p>When you arrange, you may want the kick to drop out while the hats keep going. <strong>Split by channel</strong> turns one drum pattern into one pattern per sound.</p>
           <ol>
-            <li>In the Browser's <strong>PATTERNS</strong> tab, right-click a pattern that plays at least two channels.</li>
+            <li>In the Browser's <strong>PATTERNS</strong> tab, right-click a pattern that plays at least two channels (or right-click the name bar of one of its clips on the Playlist).</li>
             <li>Choose <strong>Split by channel</strong>.<span class="result">The pattern is replaced by one pattern per channel. Every clip of it on the Playlist becomes one clip per channel on the tracks below, reusing empty default tracks or inserting new tracks so existing clips on lower tracks are never overlapped.</span></li>
           </ol>
           <p>To color several patterns in a smooth gradient, select them with <kbd>Shift</kbd>-click or <kbd>Ctrl</kbd>-click in the Browser's <strong>PATTERNS</strong> tab, right-click one of the selected patterns, and choose <strong>Gradient color…</strong>. The same gradient picker is available for multi-selected channels in the Channel Rack, strips in the Mixer, and clips on the Playlist.</p>
           <p>Changed your mind? <kbd>Ctrl</kbd> + <kbd>Z</kbd> brings the single pattern back.</p>
+
+          <h3 id="merge-clips">Merge pattern clips into one pattern</h3>
+          <p>The other way round: several pattern clips on the Playlist, on any tracks and at any times, become one clip of one new pattern that sounds the same. Use it to turn a section assembled from a beat, a bass line and a fill into one pattern you can edit in the Channel Rack and Piano roll, or copy as one piece.</p>
+          <ol>
+            <li>On the Playlist, select two or more pattern clips (<kbd>Ctrl</kbd>-click them, or <kbd>Ctrl</kbd>-drag a box around them).</li>
+            <li>Right-click the name bar of one of them and choose <strong>Merge pattern clips</strong>, press <kbd>Ctrl</kbd> + <kbd>G</kbd>, or choose <strong>Edit → Merge pattern clips</strong>.<span class="result">The selected pattern clips are replaced by one clip that starts at the earliest of them, on the topmost of their tracks, and lasts until the last one ends. Its pattern is named after the first pattern plus <em>merged</em> (for example <em>Drums merged</em>), takes that pattern's color and becomes the current pattern.</span></li>
+          </ol>
+          <p>What is carried over:</p>
+          <ul>
+            <li>Each note keeps its channel, pitch, length, velocity, pan, fine pitch, slide and lyric, at the time it played on the Playlist. A note that two overlapping clips of the same pattern both play is kept once.</li>
+            <li>Only what you heard: notes a clip hid by being trimmed (its start trimmed, or its end before the pattern's end) are left out, and notes are cut at the clip's end. A clip longer than its pattern repeats the pattern, and the merge writes out every repeat.</li>
+            <li>Channel loops become the notes they played, since the merged pattern no longer starts where each loop did. A lane's step size (1/8, 1/16T…) is kept when every merged pattern uses the same one for that channel.</li>
+            <li>When all merged patterns have the same swing, the new pattern gets it. With different swings, each note is moved to where its swing played it.</li>
+            <li>The notes of a muted clip come along muted, so the result sounds the same. If every selected clip is muted, the merged clip is muted instead.</li>
+          </ul>
+          <p>Good to know:</p>
+          <ul>
+            <li><strong>Merge pattern clips</strong> is greyed out until two pattern clips are selected. Audio and automation clips in the selection stay where they are.</li>
+            <li>The original patterns stay in the pattern list (as in FL Studio), so other clips of them keep playing. Delete one from the <strong>PATTERNS</strong> tab if you no longer need it.</li>
+            <li>The merged clip takes the volume and pan of the first clip. One pattern holds at most 65,536 notes; a bigger merge is refused with a message.</li>
+            <li><kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the whole merge in one step.</li>
+          </ul>
         </section>
 
         <section>

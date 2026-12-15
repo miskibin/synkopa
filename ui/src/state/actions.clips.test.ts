@@ -205,3 +205,35 @@ it('Make unique isolates later note edits and restores the original link on undo
   expect(store.S.project.clips.find(c => c.id === id)!.ref).toBe(ref);
   expect(store.S.project.patterns.some(p => p.id === copy)).toBe(false);
 });
+
+it('Merge pattern clips replaces the selected pattern clips with one clip in one undo step', async () => {
+  const pats = store.S.project.clips.filter(c => c.kind === 'pat' && store.S.project.patterns.find(p => p.id === c.ref)?.notes.length);
+  expect(pats.length).toBeGreaterThanOrEqual(2);
+  const [a, b] = pats;
+  const clipsBefore = store.plain(store.S.project.clips);
+  const patsBefore = store.S.project.patterns.length;
+
+  ui.setU('sel', [a.id]);
+  A.mergePatternClips();
+  await sync();
+  expect(store.S.project.clips).toEqual(clipsBefore); // one clip: nothing to merge, said so
+  expect(ui.U.readout).toMatch(/two or more/);
+
+  ui.setU('sel', [a.id, b.id]);
+  expect(A.selPatClipCount()).toBe(2);
+  A.mergePatternClips();
+  await sync();
+  const merged = store.S.project.clips.find(c => c.id === ui.U.sel[0])!;
+  expect(merged.kind).toBe('pat');
+  expect(merged.start).toBe(Math.min(a.start, b.start));
+  expect(merged.track).toBe(Math.min(a.track, b.track));
+  expect(store.S.project.clips.some(c => c.id === a.id || c.id === b.id)).toBe(false);
+  expect(store.S.project.patterns).toHaveLength(patsBefore + 1);
+  expect(store.S.project.patterns.find(p => p.id === merged.ref)!.notes.length).toBeGreaterThan(0);
+  expect(ui.U.cur).toMatchObject({ kind: 'pat', ref: merged.ref });
+
+  await mock.undo();
+  await sync();
+  expect(store.plain(store.S.project.clips)).toEqual(clipsBefore);
+  expect(store.S.project.patterns).toHaveLength(patsBefore);
+});

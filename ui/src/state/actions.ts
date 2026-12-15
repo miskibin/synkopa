@@ -7,9 +7,10 @@ import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
-import { copyPattern } from '../lib/pattern';
+import { copyPattern, MAX_LOOP_NOTES } from '../lib/pattern';
 import { clampMove, clipBounds, copyClip, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
 import { planSmartTracks } from '../lib/smartTrack';
+import { planMergePatternClips } from '../lib/mergePatterns';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
@@ -654,6 +655,27 @@ export async function bakeVoice(clipId: Id, bank?: string) {
   }
 }
 
+/** How many of the selected clips are pattern clips: "Merge pattern clips" needs two. */
+export function selPatClipCount(): number {
+  const sel = new Set(U.sel);
+  return S.project.clips.filter(c => sel.has(c.id) && c.kind === 'pat').length;
+}
+/**
+ * FL's "Merge selected clips" (Ctrl+G) for pattern clips: the selected pattern clips become one clip of
+ * a new pattern at the earliest start on the topmost track, playing the same notes (one undo step).
+ * The original patterns stay in the pattern list; other selected clips are left as they are.
+ */
+export function mergePatternClips() {
+  const plan = planMergePatternClips(rawOf(S.project), [...U.sel], p => t('a.pl.mergeName', { name: p.name }), allocId);
+  if (typeof plan === 'string') {
+    say(plan === 'fewClips' ? t('a.pl.mergeNeedTwo') : plan === 'empty' ? t('a.pl.mergeEmpty') : t('a.pl.mergeTooMany', { n: MAX_LOOP_NOTES }));
+    return;
+  }
+  commit(plan.ops, t('a.pl.merge'));
+  const keep = new Set(plan.merged);
+  setU({ sel: [...U.sel.filter(id => !keep.has(id)), plan.clip.id], cur: { kind: 'pat', ref: plan.pattern.id, clipId: null } });
+  say(t('a.pl.mergedSay', { n: plan.merged.length, name: plan.pattern.name }));
+}
 export function makeUnique(clip: Clip) {
   if (clip.kind === 'audio') return void makeUniqueAudio(clip);
   const p = S.project.patterns.find(x => x.id === clip.ref); if (!p) return;
