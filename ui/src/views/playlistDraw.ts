@@ -233,11 +233,12 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
     const list = byTrack[ti];
     if (!list || !list.length) continue;
     const silent = tr.muted || (anySolo && !tr.solo);
-    g.globalAlpha = silent ? 0.35 : 1;
     for (let ci = 0; ci < list.length; ci++) {
       const c = list[ci];
       const cx = c.start * bw, cw = Math.max(3, c.len * bw - 1);
       if (cx > x1 || cx + cw < x0) continue;
+      // drawComp and drawClip reset globalAlpha to 1 internally, so set it per clip.
+      g.globalAlpha = silent ? 0.35 : 1;
       if (c.kind === 'comp') { const cp = comps.get(c.ref); if (cp) drawComp(g, v, c, cp, tr.color, cx, cy, cw, ch, x0, x1); continue; }
       const src = c.kind === 'pat' ? pats.get(c.ref) : c.kind === 'auto' ? autos.get(c.ref) : srcs.get(c.ref);
       if (!src) continue;
