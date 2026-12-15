@@ -691,7 +691,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     pan: e => (e ? pan(e) : false),
     setDragging: on => { dragging = on; },
     setDragCursor: dragCursor,
-    beginDrag: (o, move, up) => (o.frame ? trackFrame : track)(ev => move({ ...modsOf(ev), p: pos(ev), raw: ev }), ev => up({ ...modsOf(ev), p: pos(ev), raw: ev }), o.cursor),
+    beginDrag: (o, move, up) => (o.frame ? trackFrame : track)(ev => move({ ...modsOf(ev), p: pos(ev), raw: ev }), ev => up({ ...modsOf(ev), p: pos(ev), raw: ev }), o.cursor, notePointer ?? undefined),
     bindMods: cb => {
       const h = (ke: KeyboardEvent) => cb(modsOf(ke));
       window.addEventListener('keydown', h, true); window.addEventListener('keyup', h, true);

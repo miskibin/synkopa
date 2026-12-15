@@ -14,16 +14,25 @@ export function dragCursor(cursor: string | null) {
   else { el.classList.remove('dragcur'); el.style.removeProperty('--drag-cursor'); }
 }
 
-export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string) {
+export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number) {
   // on every window: a drag in a detached panel window sends its moves to that window
   const offs: (() => void)[] = [];
+  const matches = (ev: PointerEvent) => primaryPointer == null || ev.pointerId === primaryPointer;
   const u = (ev: PointerEvent) => {
+    if (!matches(ev)) return;
     for (const off of offs) off();
     if (cursor) dragCursor(null);
     up?.(ev);
   };
   if (cursor) dragCursor(cursor);
-  offs.push(listenGesture('pointermove', move), listenGesture('pointerup', u), listenGesture('pointercancel', u));
+  const m = (ev: PointerEvent) => {
+    if (!matches(ev)) return;
+    // A mouse pointer stays active if another button is still down. For an explicitly
+    // left-button drag, finish before delivering a move after the left button was released.
+    if (primaryPointer != null && !(ev.buttons & 1)) u(ev);
+    else move(ev);
+  };
+  offs.push(listenGesture('pointermove', m), listenGesture('pointerup', u), listenGesture('pointercancel', u));
 }
 
 /** Move a fixed window by its header. */
@@ -181,10 +190,10 @@ export function knobDrag(e: PointerEvent, el: Element, move: (dy: number) => voi
 /** `track` with the moves coalesced to one per animation frame (high-rate mice and touchpads send
  * several pointermoves per frame; each one re-applied a whole pattern). The last move is flushed
  * before `up`. */
-export function trackFrame(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string) {
+export function trackFrame(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number) {
   let last: PointerEvent | null = null, raf = 0;
   const run = () => { raf = 0; const e = last; last = null; if (e) move(e); };
-  track(e => { last = e; if (!raf) raf = requestAnimationFrame(run); }, e => { if (raf) cancelAnimationFrame(raf); run(); up?.(e); }, cursor);
+  track(e => { last = e; if (!raf) raf = requestAnimationFrame(run); }, e => { if (raf) cancelAnimationFrame(raf); run(); up?.(e); }, cursor, primaryPointer);
 }
 
 /**

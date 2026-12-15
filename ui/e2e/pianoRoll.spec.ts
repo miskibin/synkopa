@@ -398,14 +398,9 @@ test('Score does not display another channel or fall back to the roll while nota
   await expect(grid).toHaveAttribute('data-score-state', 'roll');
 });
 
-test('PAT note audition releases the key when the primary mouse button is lifted first', async ({ app }) => {
-  await app.getByRole('button', { name: 'PAT', exact: true }).click();
-  await app.keyboard.press('F7');
-  const grid = app.locator('.rollwin .parea canvas');
-  await expect(grid).toBeVisible();
-  const b = (await grid.boundingBox())!;
+function observeAuditions(app: Page) {
   // Observe the actual commands from the editor, not just the mock's transient audio flash.
-  const calls = await app.evaluateHandle(() => {
+  return app.evaluateHandle(() => {
     type Call = { ch: number; key: number; vel?: number; on: boolean };
     const mock = (window as unknown as { __waveMock: { typingNote(a: Call): Promise<void> } }).__waveMock;
     const calls: Call[] = [];
@@ -413,18 +408,62 @@ test('PAT note audition releases the key when the primary mouse button is lifted
     mock.typingNote = a => { calls.push(a); return orig(a); };
     return calls;
   });
+}
+
+test('PAT note audition releases the key when the primary mouse button is lifted first', async ({ app }) => {
+  await app.getByRole('button', { name: 'PAT', exact: true }).click();
+  await app.keyboard.press('F7');
+  const grid = app.locator('.rollwin .parea canvas');
+  await expect(grid).toBeVisible();
+  const b = (await grid.boundingBox())!;
+  // Draw a note, then reopen the roll to drag the existing note as a separate gesture.
   const x = b.x + b.width * 0.32;
   const y = b.y + b.height * 0.49;
+  await app.mouse.click(x, y);
+  const pattern = (await engine(app)).project.patterns[0].id;
+  const before = (await engine(app)).project.patterns.find(p => p.id === pattern)!.notes;
+  await app.keyboard.press('F7');
+  await app.keyboard.press('F7');
+  await expect(grid).toBeVisible();
+  const calls = await observeAuditions(app);
   await app.mouse.move(x, y);
   await app.mouse.down();
   await expect.poll(() => calls.evaluate(a => a.map(n => n.on))).toEqual([true]);
   await app.mouse.down({ button: 'right' });
   await app.mouse.up({ button: 'left' });
   // When the right button is still held, no pointerup ends the pointer.
-  await app.mouse.move(x + 1, y);
+  await app.mouse.move(x + 100, y);
   await expect.poll(() => calls.evaluate(a => a.map(n => n.on))).toEqual([true, false]);
   await app.mouse.up({ button: 'right' });
+  await expect.poll(async () => (await engine(app)).project.patterns.find(p => p.id === pattern)!.notes).toEqual(before);
   expect(await calls.evaluate(a => a.map(n => [n.ch, n.key]))).toEqual(
     await calls.evaluate(a => a.map(() => [a[0].ch, a[0].key])),
   );
 });
+
+for (const end of ['pointercancel', 'lostpointercapture', 'blur'] as const) {
+  test(`Piano roll keyboard lane releases the sounding key on ${end}`, async ({ app }) => {
+    await app.keyboard.press('F7');
+    const grid = app.locator('.rollwin .parea canvas');
+    await expect(grid).toBeVisible();
+    const calls = await observeAuditions(app);
+    await grid.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.auditionPointer = String((e as PointerEvent).pointerId); }, { once: true }));
+    const b = (await grid.boundingBox())!;
+    await app.mouse.move(b.x + 12, b.y + b.height * 0.4);
+    await app.mouse.down();
+    await expect.poll(() => calls.evaluate(a => a.map(n => n.on))).toEqual([true]);
+    await grid.evaluate((el, reason) => {
+      const id = Number(el.dataset.auditionPointer);
+      if (reason === 'blur') window.dispatchEvent(new Event('blur'));
+      else if (reason === 'lostpointercapture') el.releasePointerCapture(id);
+      else el.dispatchEvent(new PointerEvent(reason, { bubbles: true, pointerId: id }));
+    }, end);
+    await app.mouse.move(b.x + 12, b.y + b.height * 0.5);
+    await expect.poll(() => calls.evaluate(a => a.map(n => n.on))).toEqual([true, false]);
+    await app.mouse.move(b.x + 12, b.y + b.height * 0.6);
+    await app.mouse.up();
+    const events = await calls.evaluate(a => a);
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({ on: false, ch: events[0].ch, key: events[0].key });
+  });
+}
