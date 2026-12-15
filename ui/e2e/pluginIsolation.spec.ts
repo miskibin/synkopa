@@ -50,28 +50,33 @@ test('the crash dialog offers a separate process for a plugin that was loaded wh
   const suspect = { format: 'lv2', cid: 'urn:example:lv2:crashy-vinyl', name: 'Crashy Vinyl', path: '/usr/lib/lv2/crashy.lv2' };
   await page.addInitScript(s => { (window as unknown as { __waveCrashSuspects: unknown[] }).__waveCrashSuspects = [s]; }, suspect);
   await page.goto('/');
-  const dialog = page.getByRole('dialog', { name: 'Synkopa did not exit cleanly last time' });
+  const dialog = page.getByRole('dialog', { name: 'Synkopa closed unexpectedly' });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Separate process' }).click();
-  await expect(dialog.getByText('In a separate process')).toBeVisible();
-  // Block is still offered (the crash may not have been this plugin's, or it may crash there too)
-  await expect(dialog.getByRole('button', { name: 'Block' })).toBeVisible();
+  // a plugin that was only loaded is kept as is until the user picks otherwise
+  await expect(dialog.getByRole('radio', { name: 'Keep as is' })).toHaveAttribute('aria-checked', 'true');
+  await dialog.getByRole('radio', { name: 'Separate process' }).click();
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toBeHidden();
   expect(await page.evaluate(s => (window as unknown as { __waveMock: { pluginIsolation(w: unknown): Promise<boolean> } }).__waveMock.pluginIsolation(s), suspect)).toBe(true);
 });
 
-test('the crash dialog names the plugin the crash happened in, first, with the separate process offered', async ({ page }) => {
+test('the crash dialog names the plugin the crash happened in, first, with the separate process chosen', async ({ page }) => {
   const sine = { format: 'vst3', cid: 'SINE', name: 'SINE Player', path: '/Library/Audio/Plug-Ins/VST3/SINE Player.vst3' };
   const bbc = { format: 'vst3', cid: 'BBC', name: 'BBC Symphony Orchestra', path: '/Library/Audio/Plug-Ins/VST3/BBC Symphony Orchestra.vst3',
     cause: { certain: true, what: 'EXC_BAD_ACCESS (SIGSEGV)', thread: 'Work Thread 5' } };
-  await page.addInitScript(s => { (window as unknown as { __waveCrashSuspects: unknown[] }).__waveCrashSuspects = s; }, [bbc, sine]);
+  await page.addInitScript(s => { (window as unknown as { __waveCrashSuspects: unknown[] }).__waveCrashSuspects = s; }, [sine, bbc]);
   await page.goto('/');
-  const dialog = page.getByRole('dialog', { name: 'Synkopa did not exit cleanly last time' });
-  await expect(dialog.getByRole('status')).toHaveText(
-    'BBC Symphony Orchestra crashed (EXC_BAD_ACCESS (SIGSEGV)) and closed Synkopa. Thread: Work Thread 5. Separate process keeps the plugin working, and a crash then stops only the plugin. The other plugins listed were loaded at the time.');
-  const rows = dialog.locator('.misslist > li');
-  await expect(rows.first()).toContainText('BBC Symphony Orchestra');
-  await expect(rows.first()).toContainText('crashed');
-  await expect(rows.nth(1)).not.toContainText('crashed');
-  await expect(rows.first().getByRole('button', { name: 'Separate process' })).toHaveClass(/primary/);
-  await expect(rows.nth(1).getByRole('button', { name: 'Separate process' })).not.toHaveClass(/primary/);
+  const dialog = page.getByRole('dialog', { name: 'BBC Symphony Orchestra crashed Synkopa' });
+  await expect(dialog).toBeVisible();
+  const cards = dialog.locator('.crashcard');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('crashed');
+  await expect(cards.first().locator('.crashcard-cause')).toHaveAttribute('title', 'EXC_BAD_ACCESS (SIGSEGV) · Thread: Work Thread 5.');
+  await expect(cards.first().getByRole('radio', { name: 'Separate process' })).toHaveAttribute('aria-checked', 'true');
+  // the plugin that was only loaded folds away, kept as is
+  await dialog.getByRole('button', { name: 'Other loaded plugins (1)' }).click();
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(1)).toContainText('SINE Player');
+  await expect(cards.nth(1).getByRole('radio', { name: 'Keep as is' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByRole('button', { name: 'Report on GitHub' })).toBeVisible();
 });
