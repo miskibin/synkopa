@@ -1,4 +1,4 @@
-import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonyPlan, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, ImportResult, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -9,9 +9,6 @@ import { newClip } from '../lib/clipOps';
 import { foldTempo } from '../lib/loopFit';
 import { loop16Of } from '../lib/pattern';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
-import { inferKey, MAJOR_OFFSETS, MINOR_OFFSETS } from '../lib/harmonize';
-import type { MelodyNote } from '../lib/harmonize';
-import { plan as harmonizePlanOf } from '../lib/harmonize';
 import { chordsOfNotes, feeds, finishChords, soundingNotes, uncovered } from '../lib/chordCoach';
 import { audibleInserts } from '../lib/routing';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
@@ -266,6 +263,57 @@ function voicePeaks(phrase: { midi: number; lyric: string; durS: number }[], hea
     t0 += n.durS;
   }
   return out;
+}
+
+/** A canned `HarmonyPlan` for the dev mock: shape and refusals of `harmonize_plan` without a second
+ *  harmonizer. Triads from the key's scale, one chord per slot, a V–I at the end, voiced under the
+ *  melody; the alternatives rotate the middle chords. */
+function cannedPlan(
+  melody: { start: number; len: number; key: number }[],
+  key: { root: number; minor: boolean },
+  style: HarmonyStyle, density: number, bar: number, inferred = false,
+): HarmonyPlan {
+  const slot = bar / (density === 2 ? 2 : 1);
+  const slots = Math.max(1, Math.ceil((melody[melody.length - 1].start + melody[melody.length - 1].len) / slot));
+  const degs = key.minor ? [0, 2, 3, 5, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
+  const roman = key.minor ? ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'] : ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const seventh = style === 'jazz';
+  const progression = (rotate: number): number[] => {
+    const d: number[] = [];
+    for (let i = 0; i < slots; i++) d.push(degs[(i * 2 + rotate) % 4]);
+    if (slots >= 2) d.splice(slots - 2, 2, 4, 0); // the ending lands on V–I whatever the rotation
+    return d;
+  };
+  const alternative = (rotate: number): HarmonyAlternative => {
+    const degrees = progression(rotate);
+    const chords: HarmonyPlanChord[] = [];
+    const notes: HarmonyPlanNote[] = [];
+    degrees.forEach((deg, i) => {
+      const start = i * slot;
+      const chordRoot = key.root + [0, 2, 4, 5, 7, 9, 11][deg];
+      const isMinor = key.minor ? deg === 1 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
+      const isDim = key.minor ? deg === 1 : deg === 6;
+      const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
+      chords.push({ start, len: slot, name: `${NAMES[((chordRoot % 12) + 12) % 12]}${suffix}`, roman: roman[deg] });
+      // root-position triad (plus a seventh when jazz), voiced under the slot's lowest melody note
+      const pc = (n: number) => ((n % 12) + 12) % 12;
+      const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, 7].map(t => pc(chordRoot + t));
+      if (seventh) pcs.push(pc(chordRoot + (isMinor ? 10 : 11)));
+      const ceiling = Math.min(...melody.filter(n => n.start < start + slot && n.start + n.len > start).map(n => n.key), 72) - 1;
+      let top = ceiling;
+      while (pc(top) !== pcs[0]) top--;
+      const pitches = [top];
+      for (let k = 1; k < pcs.length; k++) {
+        let q = pitches[k - 1] - 1;
+        while (pc(q) !== pcs[k]) q--;
+        pitches.push(q);
+      }
+      pitches.forEach(pitch => notes.push({ step: start * 4, len: slot * 4, key: pitch, v: 0.8 }));
+    });
+    return { roman: degrees.map(d => roman[d]).join('–'), chords, notes };
+  };
+  return { root: key.root, minor: key.minor, inferred, alternatives: [alternative(0), alternative(1), alternative(2)] };
 }
 
 export class MockBackend implements Backend {
@@ -1756,6 +1804,7 @@ export class MockBackend implements Backend {
     });
     return { ...made, chords: segs.length };
   }
+
   /** The engine's `harmonize_plan` (crates/engine/src/engine/analysis.rs) on the mock's project: chord
    *  progression alternatives under the melody notes of `channel` in `pattern`. Read-only. */
   async harmonizePlan(a: HarmonizePlanArgs): Promise<HarmonyPlan> {
@@ -1777,32 +1826,29 @@ export class MockBackend implements Backend {
       const sel = a.select;
       picked = sel.kind === 'range' ? all.filter(n => n.step >= from && n.step < to && (sel.ch == null || sel.ch === a.channel)) : all;
     }
-    const melody: MelodyNote[] = picked.map(n => {
-      return { start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60, vel: Math.max(n.v ?? 1, 0.05) };
-    });
+    const melody = picked.map(n => ({ start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60 }));
     if (!melody.length) throw new Error('harmonize needs melody notes on the channel');
-    // the scale's own chords: a seven-note scale keeps them, a narrower one borrows its family's full scale
-    const bits = Array.from({ length: 12 }, (_, k) => (scaleMask(this.p.scale ?? 1) & (1 << k)) !== 0 ? k : -1).filter(k => k >= 0);
-    const scaleOk = bits.length === 7;
-    const family = modeOf(this.p.scale ?? 1);
     let key: { root: number; minor: boolean };
     let inferred = false;
     const choice = a.keyChoice ?? { kind: 'project' };
     if (choice.kind === 'pick') key = { root: choice.root % 12, minor: choice.minor };
-    else if (choice.kind === 'project' && this.p.key != null) key = { root: this.p.key % 12, minor: family ?? false };
+    else if (choice.kind === 'project' && this.p.key != null) key = { root: this.p.key % 12, minor: modeOf(this.p.scale ?? 1) ?? false };
     else {
-      const k = inferKey(melody);
-      if (!k) throw new Error("harmonize: the melody's key is unclear — pick one");
-      key = k;
+      // a cheap chroma-histogram guess (the engine's estimate_key is the real one)
+      const bins = new Array(12).fill(0);
+      for (const n of melody) bins[((n.key % 12) + 12) % 12] += n.len;
+      const best = (root: number) => [0, 2, 4, 5, 7, 9, 11].reduce((t, o) => t + bins[(root + o) % 12], 0)
+        + 0.5 * bins[(root + 1) % 12] + 0.5 * bins[(root + 6) % 12];
+      let root = 0;
+      for (let r = 1; r < 12; r++) if (best(r) > best(root)) root = r;
+      const minorMass = bins[(root + 3) % 12] + bins[(root + 8) % 12], majorMass = bins[(root + 4) % 12] + bins[(root + 9) % 12];
+      if (best(root) <= 0) throw new Error("harmonize: the melody's key is unclear — pick one");
+      key = { root, minor: minorMass > majorMass };
       inferred = true;
     }
-    const offsets = choice.kind === 'project' && !inferred
-      ? (scaleOk ? bits : family === true ? MINOR_OFFSETS : MAJOR_OFFSETS)
-      : key.minor ? MINOR_OFFSETS : MAJOR_OFFSETS;
-    const plan = harmonizePlanOf(melody, key, offsets, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4);
-    if (!plan) throw new Error('harmonize: the melody is too short to chord');
-    plan.inferred = inferred;
-    return plan;
+    // the dev mock serves a canned plan (the public demo runs the real engine; the Rust tests
+    // cover the algorithm): same shape and refusals as `harmonize_plan`, no second implementation
+    return cannedPlan(melody, key, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4, inferred);
   }
 
   /** The engine's `harmonize_preview`: a looping preview of the pattern with the alternative's chords on a

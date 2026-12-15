@@ -1,7 +1,7 @@
 // The Harmonize dialog (issue #570): the roll's Tools → Harmonize opens it on the melody
-// channel, the engine's alternatives are listed and previewable, and "Write chords" lands
-// the chords on a new piano channel of the melody's pattern in one undo step — the mock's
-// port agrees with the engine chord for chord (lib/harmonize.test.ts covers the numbers).
+// channel, the alternatives are listed and previewable, and "Write chords" lands the chords
+// on a new piano channel of the melody's pattern in one undo step. The mock serves a canned
+// plan (same shape and refusals as the engine's); the algorithm's numbers are Rust-tested.
 import { cleanup, render } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockBackend } from '../api/mock';

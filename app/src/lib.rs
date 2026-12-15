@@ -896,7 +896,6 @@ async fn harmonize_plan(app: St<'_>, args: Value) -> R<Value> {
 async fn harmonize_preview(app: St<'_>, args: Value) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_preview", &args, None, None)).await.map_err(es)?
-
 }
 
 #[tauri::command]
