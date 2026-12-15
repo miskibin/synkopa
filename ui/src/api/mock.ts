@@ -4141,7 +4141,7 @@ export class MockBackend implements Backend {
   /** Like the engine: the mock's sessions always exit cleanly, so nobody is ever a suspect. */
   async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> { return this.crashSuspects.splice(0); }
   /** Test hook: the project the last (pretend) session closed on while opening it. */
-  openingCrashPath: string | null = null;
+  openingCrashPath: string | null = (typeof window !== 'undefined' && (window as unknown as { __waveOpeningCrash?: string }).__waveOpeningCrash) || null;
   async openingCrash() { return this.openingCrashPath; }
   async openingCrashDismiss() { this.openingCrashPath = null; }
   /** A project opened without plugins: its own plugins (slot, format, role, class id, path — the

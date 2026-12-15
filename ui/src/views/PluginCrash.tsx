@@ -1,9 +1,11 @@
 import { DemoMessage } from '../ui/DownloadSynkopa';
 // "Synkopa did not exit cleanly": offered once at start.
 // - A project that closed Synkopa while it was opening is not reopened at start: it is offered
-//   back here, without its plugins (each slot then offers Load anyway), with its plugins, or later.
-// - The plugins that were loaded when the last session died (one of them may be why): keep a
-//   plugin out of future scans, or let it be — the crash may have had nothing to do with it.
+//   back here, with its plugins, without them (each slot then offers Load anyway), or later.
+// - The plugins that were loaded when the last session died (one of them may be why). Each gets one
+//   choice: run it in a separate process (the default for the plugin the crash points at), keep it
+//   as it is, or block it from future scans. The choices apply together, with the answer to the
+//   project, so the dialog is one decision rather than a row of buttons per plugin.
 import { For, Show } from 'solid-js';
 import { createSignal, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -15,107 +17,174 @@ import { setPluginIsolation } from '../state/pluginWindows';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
+export type CrashChoice = 'isolate' | 'keep' | 'block';
+const CHOICES: CrashChoice[] = ['isolate', 'keep', 'block'];
+
+/** The file name of a project path, without its extension. */
+const fileName = (p: string) => p.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') ?? p;
+/** A plugin path short enough for one line: its last three parts (the whole path is the tooltip). */
+export const shortPath = (p: string) => {
+  if (p.split(/[\\/]/).length <= 4) return p;
+  const m = /[\\/]([^\\/]+[\\/]){2}[^\\/]+$/.exec(p);
+  return m ? '…' + m[0] : p;
+};
+
 export function PluginCrash() {
   const [suspects, setSuspects] = createSignal<PluginCrashSuspect[]>([]);
   const [opening, setOpening] = createSignal<string | null>(null);
-  const [blocked, setBlocked] = createSignal<string[]>([]);
+  const [choice, setChoice] = createSignal<Record<string, CrashChoice>>({});
+  const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal('');
+  const [showOthers, setShowOthers] = createSignal(false);
   onMount(async () => {
     try {
       const [s, o] = await Promise.all([be().pluginCrashSuspects(), be().openingCrash()]);
-      if (s.length) setSuspects(s);
+      if (s.length) {
+        setSuspects(s);
+        // The plugin the crash points at runs separately by default; the others were only loaded.
+        setChoice(Object.fromEntries(s.map(x => [x.cid, x.cause ? 'isolate' : 'keep'])));
+      }
       if (o) setOpening(o);
     } catch (e) {
       console.warn('crash suspects:', e);
     }
   });
-  const title = () => t(opening() != null ? 'd.ocrash.title' : 'd.pcrash.title');
-  /** Answered or dismissed: the engine does not offer the project again this session. */
-  const done = () => {
+
+  const culprits = () => suspects().filter(s => s.cause);
+  const others = () => suspects().filter(s => !s.cause);
+  const lead = () => culprits()[0];
+  const title = () => {
+    const c = lead();
+    if (c) return t(c.cause!.certain ? 'd.crash.titleCrashed' : 'd.crash.titleLikely', { name: c.name });
+    return t(opening() != null ? 'd.crash.titleOpening' : 'd.crash.title');
+  };
+  const sub = () => {
+    const o = opening();
+    if (o != null) return t(lead() ? 'd.crash.whileOpening' : 'd.crash.openingHint', { name: fileName(o) });
+    return t(lead() ? 'd.crash.lastSession' : 'd.crash.loadedHint');
+  };
+  const pick = (s: PluginCrashSuspect) => choice()[s.cid] ?? 'keep';
+  const pending = () => suspects().filter(s => pick(s) !== 'keep');
+
+  /** Apply every plugin choice; on a failure the dialog stays up with the error. */
+  const apply = async (): Promise<boolean> => {
+    for (const s of pending()) {
+      try {
+        if (pick(s) === 'block') {
+          await be().pluginBlock(s.format, s.path);
+          say(t('d.pcrash.blocked', { name: s.name }));
+        } else {
+          await setPluginIsolation({ format: s.format, cid: s.cid, path: s.path }, true);
+          say(t('d.pcrash.isolated', { name: s.name }));
+        }
+        setChoice(c => ({ ...c, [s.cid]: 'keep' }));
+      } catch (e) {
+        setErr(t('d.crash.applyFailed', { name: s.name, err: e instanceof Error ? e.message : String(e) }));
+        return false;
+      }
+    }
+    return true;
+  };
+  const close = () => {
     if (opening() != null) void be().openingCrashDismiss().catch(() => {});
     setSuspects([]);
     setOpening(null);
   };
-  /** The project is answered; the crash suspects, if any, stay on screen to be answered too. */
-  const open = (withoutPlugins: boolean) => {
+  /** Not now / Esc / ×: nothing is applied and the project is not opened. */
+  const dismiss = () => { if (!busy()) close(); };
+  const finish = async (open: 'with' | 'without' | null) => {
+    if (busy()) return;
+    setBusy(true);
+    setErr('');
+    const ok = await apply();
+    setBusy(false);
+    if (!ok) return;
     const path = opening();
-    void be().openingCrashDismiss().catch(() => {});
-    setOpening(null);
-    if (path) void projectOpen(path, undefined, withoutPlugins);
+    close();
+    if (path && open) void projectOpen(path, undefined, open === 'without');
   };
-  const block = async (s: PluginCrashSuspect) => {
-    try {
-      await be().pluginBlock(s.format, s.path);
-      setBlocked(b => [...b, s.cid]);
-      say(t('d.pcrash.blocked', { name: s.name }));
-    } catch (e) {
-      setErr(String(e));
-    }
-  };
-  const [isolated, setIsolated] = createSignal<string[]>([]);
-  /** The safer answer than Block: the plugin keeps working, and a crash of its own no longer closes Synkopa. */
-  const isolate = async (s: PluginCrashSuspect) => {
-    try {
-      await setPluginIsolation({ format: s.format, cid: s.cid, path: s.path }, true);
-      setIsolated(b => [...b, s.cid]);
-      say(t('d.pcrash.isolated', { name: s.name }));
-    } catch (e) {
-      setErr(String(e));
-    }
-  };
-  const fileName = (p: string) => p.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') ?? p;
+  /** Once the plugin the crash points at is dealt with, opening with plugins is the main answer. */
+  const primaryOpensWith = () => culprits().length > 0 && culprits().every(s => pick(s) !== 'keep');
+
+  const Card = (p: { s: PluginCrashSuspect }) => (
+    <li class={['crashcard', { culprit: !!p.s.cause }]}>
+      <div class="crashcard-hd">
+        <span class="crashcard-name" title={p.s.name}>{p.s.name}</span>
+        <span class="crashcard-fmt">{p.s.format.toUpperCase()}</span>
+        <Show when={p.s.cause}>
+          {c => (
+            <span class="crashcard-cause" title={[c().what, c().thread ? t('d.pcrash.thread', { thread: c().thread! }) : ''].filter(Boolean).join(' · ')}>
+              {t(c().certain ? 'd.pcrash.tagCrashed' : 'd.pcrash.tagLikely')}
+            </span>
+          )}
+        </Show>
+      </div>
+      <div class="crashcard-path mono" title={p.s.path}><bdi>{shortPath(p.s.path)}</bdi></div>
+      <div class="crashseg" role="radiogroup" aria-label={t('d.crash.choiceFor', { name: p.s.name })}>
+        <For each={CHOICES}>
+          {c => (
+            <button
+              role="radio"
+              aria-checked={pick(p.s) === c ? 'true' : 'false'}
+              class={{ on: pick(p.s) === c }}
+              disabled={busy()}
+              onClick={() => setChoice(m => ({ ...m, [p.s.cid]: c }))}
+            >{t(`d.crash.${c}`)}</button>
+          )}
+        </For>
+      </div>
+      <p class="crashcard-hint">{t(`d.crash.${pick(p.s)}Tip`)}</p>
+    </li>
+  );
+
   return (
     <Show when={suspects().length > 0 || opening() != null}>
-      <DialogBoundary name={title()} close={done}>
-      <div class="overlay" onPointerDown={done}>
-        <div class="dialog" aria-label={title()} ref={el => modal(el, { close: done })} onPointerDown={e => e.stopPropagation()}>
-          <div class="hd">
-            <span>{title()}</span>
-            <button onClick={done} aria-label={t('d.pcrash.dismiss')}>×</button>
+      <DialogBoundary name={title()} close={dismiss}>
+      <div class="overlay" onPointerDown={dismiss}>
+        <div class="dialog crashdlg" role="dialog" aria-label={title()} ref={el => modal(el, { close: dismiss })} onPointerDown={e => e.stopPropagation()}>
+          <div class="crashdlg-hd">
+            <div class="crashdlg-hdtext">
+              <h2 class="crashdlg-title">{title()}</h2>
+              <p class="crashdlg-sub" title={opening() ?? undefined}>{sub()}</p>
+            </div>
+            <button class="crashdlg-x" onClick={dismiss} aria-label={t('d.ocrash.later')}>×</button>
           </div>
-          <Show when={opening()}>
-            {p => <p class="note" title={p()}>{t('d.ocrash.intro', { name: fileName(p()) })}</p>}
+          <Show when={culprits().length}>
+            <ul class="crashlist"><For each={culprits()}>{s => <Card s={s} />}</For></ul>
           </Show>
-          <Show when={suspects().length}>
-            <Show when={suspects()[0].cause} fallback={<p class="note">{t('d.pcrash.intro')}</p>}>
-              {c => (
-                <p class="note" role="status">
-                  {t(c().certain ? 'd.pcrash.culprit' : 'd.pcrash.likely', { name: suspects()[0].name, what: c().what })}
-                  {c().thread ? ' ' + t('d.pcrash.thread', { thread: c().thread! }) : ''}
-                  {' ' + t('d.pcrash.culpritAdvice')}
-                </p>
-              )}
+          <Show when={others().length}>
+            <Show when={culprits().length} fallback={<ul class="crashlist"><For each={others()}>{s => <Card s={s} />}</For></ul>}>
+              <button class="crashmore" aria-expanded={showOthers() ? 'true' : 'false'} onClick={() => setShowOthers(v => !v)}>
+                <span class="crashmore-arrow" aria-hidden="true">{showOthers() ? '▾' : '▸'}</span>
+                {t('d.crash.others', { n: others().length })}
+              </button>
+              <Show when={showOthers()}>
+                <ul class="crashlist"><For each={others()}>{s => <Card s={s} />}</For></ul>
+              </Show>
             </Show>
-            <ul class="misslist">
-              <For each={suspects()}>
-                {s => (
-                  <li>
-                    <div class="row misshd">
-                      <span class="missname" title={s.name}>{s.name}</span>
-                      <span class="tag9">{s.format.toUpperCase()}</span>
-                      <Show when={s.cause}>{c => <span class="tag9 err">{t(c().certain ? 'd.pcrash.tagCrashed' : 'd.pcrash.tagLikely')}</span>}</Show>
-                      <div style={{ flex: 1 }} />
-                      <Show when={!blocked().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isBlocked')}</span>}>
-                        <Show when={!isolated().includes(s.cid)} fallback={<span class="note">{t('d.pcrash.isIsolated')}</span>}>
-                          <button class={['smallbtn', { primary: !!s.cause }]} onClick={() => void isolate(s)} title={t('d.pcrash.isolateTip')}>{t('d.pcrash.isolate')}</button>
-                        </Show>
-                        <button class="smallbtn" onClick={() => void block(s)} title={s.path}>{t('d.pcrash.block')}</button>
-                      </Show>
-                    </div>
-                    <div class="misspath mono" title={s.path}><bdi>{s.path}</bdi></div>
-                  </li>
-                )}
-              </For>
-            </ul>
           </Show>
           <Show when={err()}><p class="note warn" role="alert"><DemoMessage text={err()} /></p></Show>
-          <div class="dlgfoot">
+          <div class="crashdlg-foot">
             <Show when={opening() != null} fallback={
-              <button class="smallbtn primary" data-autofocus onClick={done}>{t('d.pcrash.dismiss')}</button>
+              <>
+                <div style={{ flex: 1 }} />
+                <button class="smallbtn" disabled={busy()} onClick={dismiss}>{t('d.ocrash.later')}</button>
+                <button class="smallbtn primary" data-autofocus disabled={busy()} onClick={() => void finish(null)}>
+                  {t(pending().length ? 'd.crash.apply' : 'd.pcrash.dismiss')}
+                </button>
+              </>
             }>
-              <button class="smallbtn" onClick={done}>{t('d.ocrash.later')}</button>
-              <button class="smallbtn" onClick={() => open(false)}>{t('d.ocrash.normal')}</button>
-              <button class="smallbtn primary" data-autofocus onClick={() => open(true)}>{t('d.ocrash.safe')}</button>
+              <button class="smallbtn crashdlg-later" disabled={busy()} onClick={dismiss}>{t('d.ocrash.later')}</button>
+              <div style={{ flex: 1 }} />
+              <Show when={primaryOpensWith()} fallback={
+                <>
+                  <button class="smallbtn" disabled={busy()} onClick={() => void finish('with')}>{t('d.ocrash.normal')}</button>
+                  <button class="smallbtn primary" data-autofocus disabled={busy()} onClick={() => void finish('without')}>{t('d.ocrash.safe')}</button>
+                </>
+              }>
+                <button class="smallbtn" disabled={busy()} onClick={() => void finish('without')}>{t('d.ocrash.safe')}</button>
+                <button class="smallbtn primary" data-autofocus disabled={busy()} onClick={() => void finish('with')}>{t('d.crash.open', { name: fileName(opening()!) })}</button>
+              </Show>
             </Show>
           </div>
         </div>
