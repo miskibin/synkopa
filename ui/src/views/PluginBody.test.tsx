@@ -113,4 +113,30 @@ describe('PluginBody', () => {
     expect(screen.getAllByRole('slider')).toHaveLength(2);
     expect(screen.queryByRole('switch', { name: 'Bypass' })).toBeNull();
   });
+
+  it('does not step backward when scrolling up on a stepped knob at maximum, and preserves exact log-integer default on reset', async () => {
+    params.push(
+      { id: 3, name: 'Slope', value: 1, def: 0, display: '4', steps: 4, integer: true },
+      { id: 4, name: 'LogSteps', value: 0.5, def: 0.977121, display: '10', steps: 100, integer: true, log: true },
+    );
+    try {
+      const r = render(() => <PluginBody id={8} />);
+      await vi.waitFor(() => expect(r.getByRole('slider', { name: 'Slope' })).toBeTruthy());
+      const slopeDial = r.getByRole('slider', { name: 'Slope' }).querySelector('.dial') as HTMLElement;
+      fake.pluginSetParam.mockClear();
+      // Scroll up (deltaY < 0) while already at 1.0: must stay at 1.0, never bounce backward
+      fireEvent.wheel(slopeDial, { deltaY: -100 });
+      settle();
+      expect(fake.pluginSetParam).not.toHaveBeenCalled();
+      expect(r.getByRole('slider', { name: 'Slope' }).getAttribute('aria-valuenow')).toBe('1');
+
+      // Reset a log-integer param (Alt+click): must send exact def (0.977121), not 97/99
+      const logDial = r.getByRole('slider', { name: 'LogSteps' }).querySelector('.dial') as HTMLElement;
+      fireEvent.pointerDown(logDial, { button: 0, altKey: true });
+      settle();
+      expect(fake.pluginSetParam).toHaveBeenLastCalledWith(8, 4, 0.977121);
+    } finally {
+      params.splice(3, 2);
+    }
+  });
 });

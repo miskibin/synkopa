@@ -53,11 +53,11 @@ export function isParamModified(p: PluginParam): boolean {
   return Math.abs(p.value - p.def) > 0.002;
 }
 
-/** Snap a normalized 0..1 value to discrete steps when the parameter is stepped. */
-export function snapNormalized(p: Pick<PluginParam, 'steps' | 'toggle'>, v: number): number {
+/** Snap a normalized 0..1 value to discrete steps when the parameter is linearly stepped. */
+export function snapNormalized(p: Pick<PluginParam, 'steps' | 'toggle' | 'log'>, v: number): number {
   const c = Math.min(1, Math.max(0, v));
   if (p.toggle || p.steps === 2) return c >= 0.5 ? 1 : 0;
-  if (p.steps && p.steps > 2) return Math.round(c * (p.steps - 1)) / (p.steps - 1);
+  if (!p.log && p.steps && p.steps > 2) return Math.round(c * (p.steps - 1)) / (p.steps - 1);
   return c;
 }
 

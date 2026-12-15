@@ -29,9 +29,9 @@ const paramTitle = (p: PluginParam) =>
     ? `${p.name} (${+p.min.toPrecision(6)} … ${+p.max.toPrecision(6)}${p.unit ? ' ' + p.unit : ''})`
     : p.name;
 
-/** Keyboard step for a continuous or discrete parameter (Shift = fine). */
+/** Keyboard step for a continuous or linearly stepped parameter (Shift = fine). */
 function keyStep(p: PluginParam, shift: boolean): number {
-  if (p.steps && p.steps > 1) return 1 / (p.steps - 1);
+  if (!p.log && p.steps && p.steps > 1) return 1 / (p.steps - 1);
   return shift ? 0.005 : 0.02;
 }
 
@@ -119,9 +119,9 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
   const targetOf = (id: number): AutoTarget =>
     props.instrument ? { kind: 'pluginInst', chanId: props.id, paramId: id } : { kind: 'plugin', fxId: props.id, paramId: id };
 
-  const set = (id: number, raw: number) => {
+  const set = (id: number, raw: number, exact = false) => {
     const cur = params().find(p => p.id === id);
-    const v = cur ? snapNormalized(cur, raw) : clamp(raw, 0, 1);
+    const v = exact || !cur ? clamp(raw, 0, 1) : snapNormalized(cur, raw);
     setParams(ps => ps.map(p => (p.id === id ? { ...p, value: v } : p)));
     void be().pluginSetParam(props.id, id, v).catch(e => say(label() + ': ' + String(e)));
     clearTimeout(refresh);
@@ -387,7 +387,7 @@ interface ControlProps {
   item: () => GroupedParam;
   accent: string;
   target: AutoTarget;
-  set: (id: number, v: number) => void;
+  set: (id: number, v: number, exact?: boolean) => void;
   holdValue: (id: number, v: number) => number;
   releaseHold: (id: number) => void;
 }
@@ -399,7 +399,7 @@ function PluginParamControl(props: ControlProps) {
   const shortLabel = () => props.item().label;
   const kind = () => pluginControlKind(p());
   const openCtx = (x: number, y: number) =>
-    paramMenu(x, y, props.target, () => props.set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
+    paramMenu(x, y, props.target, () => props.set(id, p().def, true), undefined, { current: p().value, paramLabel: p().name });
 
   let cap: Tweak | null = null;
   const endDrag = () => {
@@ -439,7 +439,7 @@ function PluginParamControl(props: ControlProps) {
       props.set(id, 1);
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
       e.preventDefault(); e.stopPropagation();
-      props.set(id, p().def);
+      props.set(id, p().def, true);
     }
   };
 
@@ -465,7 +465,7 @@ function PluginParamControl(props: ControlProps) {
                     class="sel pbody-sel"
                     aria-label={p().name}
                     value={String(nearestOption(p()))}
-                    onChange={e => props.set(id, p().options![+e.currentTarget.value].value)}
+                    onChange={e => props.set(id, p().options![+e.currentTarget.value].value, true)}
                     onKeyDown={e => e.stopPropagation()}
                   >
                     <For each={p().options} keyed={false}>
@@ -505,7 +505,7 @@ function PluginParamControl(props: ControlProps) {
               label={shortLabel()}
               options={(p().options ?? []).map(o => o.label)}
               value={() => nearestOption(p())}
-              pick={i => { noteManualTweak(props.target); props.set(id, p().options![i].value); }}
+              pick={i => { noteManualTweak(props.target); props.set(id, p().options![i].value, true); }}
               small
               color={props.accent}
               title={paramTitle(p())}
@@ -543,10 +543,11 @@ function PluginParamControl(props: ControlProps) {
           onStart={onStart}
           onChange={onMove}
           onEnd={endDrag}
-          onReset={() => props.set(id, p().def)}
+          onReset={() => props.set(id, p().def, true)}
           onWheel={v => {
+            if (v === p().value) return;
             noteManualTweak(props.target);
-            const step = p().steps && p().steps! > 1 ? 1 / (p().steps! - 1) : 0;
+            const step = !p().log && p().steps && p().steps! > 1 ? 1 / (p().steps! - 1) : 0;
             if (step > 0) {
               const dir = v > p().value ? 1 : -1;
               props.set(id, clamp(p().value + dir * step, 0, 1));
@@ -568,7 +569,7 @@ function PluginListRow(props: ControlProps) {
   const shortLabel = () => props.item().label;
   const kind = () => pluginControlKind(p());
   const openCtx = (x: number, y: number) =>
-    paramMenu(x, y, props.target, () => props.set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
+    paramMenu(x, y, props.target, () => props.set(id, p().def, true), undefined, { current: p().value, paramLabel: p().name });
 
   let cap: Tweak | null = null;
   const endDrag = () => {
@@ -588,7 +589,7 @@ function PluginListRow(props: ControlProps) {
     e.stopPropagation();
     if (e.button === 2) { e.preventDefault(); openCtx(e.clientX, e.clientY); return; }
     const el = e.currentTarget as HTMLElement;
-    const reset = () => { props.set(id, p().def); resetAccent(el); };
+    const reset = () => { props.set(id, p().def, true); resetAccent(el); };
     if (e.button === 1 || (e.button === 0 && e.altKey)) { e.preventDefault(); reset(); return; }
     if (e.button !== 0) return;
     e.preventDefault();
@@ -619,7 +620,7 @@ function PluginListRow(props: ControlProps) {
     if (!d) return;
     e.preventDefault(); e.stopPropagation();
     noteManualTweak(props.target);
-    const step = p().steps && p().steps! > 1 ? 1 / (p().steps! - 1) : (e.shiftKey ? 0.004 : 0.02);
+    const step = !p().log && p().steps && p().steps! > 1 ? 1 / (p().steps! - 1) : (e.shiftKey ? 0.004 : 0.02);
     props.set(id, clamp(p().value + (d < 0 ? 1 : -1) * step, 0, 1));
   };
 
@@ -629,7 +630,7 @@ function PluginListRow(props: ControlProps) {
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); props.set(id, clamp(p().value - step, 0, 1)); }
     else if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); props.set(id, 0); }
     else if (e.key === 'End') { e.preventDefault(); e.stopPropagation(); props.set(id, 1); }
-    else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); e.stopPropagation(); props.set(id, p().def); }
+    else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); e.stopPropagation(); props.set(id, p().def, true); }
   };
 
   const fillStyle = () => {

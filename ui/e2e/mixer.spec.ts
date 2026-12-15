@@ -305,20 +305,24 @@ test.describe('Mixer', () => {
     const added = ins(1)(await engine(app)).fx[n0];
     expect(added.type).toBe('plugin');
 
-    // a plugin shows its own window; the gear in that window's header opens Synkopa's, with the parameter list
+    // a plugin shows its own window; the gear in that window's header opens Synkopa's, with the grouped knobs
     await app.evaluate(id => (window as unknown as { __waveMock: { pressEditorSettings(id: number): void } }).__waveMock.pressEditorSettings(id), added.id);
     const slider = app.locator(`[data-fxwin="${added.id}"]`).getByRole('slider', { name: 'Drive' });
     await expect(slider).toBeVisible();
-    const box = (await slider.boundingBox())!;
-    const y = box.y + box.height / 2;
-    // press on the left end, drag to the right end in many steps: the value must keep following
-    await app.mouse.move(box.x + 4, y);
+    const dial = slider.locator('.dial');
+    const box = (await dial.boundingBox())!;
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const readVal = async () => +(await slider.getAttribute('aria-valuenow'))!;
+    // drag down to 0, then up past 0.9 in many steps: the knob must stay mounted and follow the whole drag
+    await app.mouse.move(cx, cy);
     await app.mouse.down();
-    await app.mouse.move(box.x + box.width * 0.5, y, { steps: 6 });
-    await expect.poll(async () => +(await slider.inputValue())).toBeGreaterThan(0.4);
-    await app.mouse.move(box.x + box.width - 4, y, { steps: 6 });
+    await app.mouse.move(cx, cy + 160, { steps: 6 });
+    await expect.poll(readVal).toBeLessThan(0.05);
+    await app.mouse.move(cx, cy, { steps: 6 });
+    await expect.poll(readVal).toBeGreaterThan(0.4);
+    await app.mouse.move(cx, cy - 160, { steps: 6 });
     await app.mouse.up();
-    await expect.poll(async () => +(await slider.inputValue())).toBeGreaterThan(0.9);
+    await expect.poll(readVal).toBeGreaterThan(0.9);
     // the plugin itself got the last value
     await expect.poll(() => app.evaluate(async id => {
       const be = (window as unknown as { __waveMock: { pluginParams(id: number): Promise<{ name: string; value: number }[]> } }).__waveMock;

@@ -583,21 +583,8 @@ impl Instance {
                 }
                 let group = (info.unitId != 0).then(|| unit_names.get(&info.unitId).cloned()).flatten();
                 let toggle = info.stepCount == 1;
-                let steps = if info.stepCount >= 1 && info.stepCount < 128 {
-                    Some((info.stepCount + 1) as u32)
-                } else {
-                    None
-                };
-                list.push(ParamInfo {
-                    id: info.id,
-                    name,
-                    value,
-                    display,
-                    def: info.defaultNormalizedValue,
-                    group,
-                    steps,
-                    toggle,
-                });
+                let steps = if info.stepCount >= 1 && info.stepCount < 128 { Some((info.stepCount + 1) as u32) } else { None };
+                list.push(ParamInfo { id: info.id, name, value, display, def: info.defaultNormalizedValue, group, steps, toggle });
             }
             list
         }
@@ -1760,7 +1747,16 @@ mod tests {
 
     #[test]
     fn param_info_serialises_in_the_shape_the_ui_expects() {
-        let info = ParamInfo { id: 3, name: "Gain".to_owned(), value: 0.5, display: "-6.0 dB".to_owned(), def: 1.0, group: None, steps: None, toggle: false };
+        let info = ParamInfo {
+            id: 3,
+            name: "Gain".to_owned(),
+            value: 0.5,
+            display: "-6.0 dB".to_owned(),
+            def: 1.0,
+            group: None,
+            steps: None,
+            toggle: false,
+        };
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(json, serde_json::json!({"id": 3, "name": "Gain", "value": 0.5, "display": "-6.0 dB", "def": 1.0}));
     }

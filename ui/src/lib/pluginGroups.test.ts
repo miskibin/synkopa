@@ -30,10 +30,11 @@ describe('paramZero and snapNormalized', () => {
     expect(paramZero(mk(0, 'Drive', { def: 0.5 }))).toBe(0);
   });
 
-  it('snaps toggles and stepped parameters cleanly', () => {
+  it('snaps toggles and linearly stepped parameters cleanly without distorting log params', () => {
     expect(snapNormalized({ toggle: true }, 0.49)).toBe(0);
     expect(snapNormalized({ toggle: true }, 0.51)).toBe(1);
     expect(snapNormalized({ steps: 4 }, 0.35)).toBeCloseTo(1 / 3);
+    expect(snapNormalized({ steps: 100, log: true }, 0.977121)).toBeCloseTo(0.977121, 6);
     expect(snapNormalized({}, 0.37)).toBe(0.37);
   });
 
