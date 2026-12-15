@@ -10,7 +10,7 @@ export const FIT_LEVELS = [
   'labels',      // f1: the panel buttons' names (Browser, Piano roll, Channel rack, Mixer)
   'roll',        // f2: the Piano roll button (F7 and the View menu open it; a laptop's 1366 px has no room for it)
   'typing',      // f3: the typing keyboard's name and octave, Follow's name
-  'loop',        // f4: the loop range text
+  'loop',        // f4: the loop range text, Last tweaked (Ctrl+Shift+E still makes its clip)
   'ask',         // f5: Ask to icon-only; hide Ctrl K's key cap
   'keyname',     // f6: the song key's name (its tiny keyboard stays)
   'cpu',         // f7: Ask (Help/F1) and the CPU meter (Settings → Audio)

@@ -8,6 +8,7 @@ import { t } from '../lib/i18n';
 import { groupPluginParams, isParamModified, paramZero, pluginControlKind, snapNormalized, type GroupedParam } from '../lib/pluginGroups';
 import { sliderStep } from '../lib/pluginParam';
 import { autoTweak, captureArmed, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
+import { noteLastTweaked } from '../state/lastTweaked';
 import { locateMatches } from '../state/locate';
 import { closeEditor, editorOpen, isNoEditor, isolationChanged, knownWithoutEditor, openEditor, setPluginIsolation } from '../state/pluginWindows';
 import { S } from '../state/store';
@@ -124,6 +125,8 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
     const cur = params().find(p => p.id === id);
     const v = exact || !cur ? clamp(raw, 0, 1) : snapNormalized(cur, raw);
     setParams(ps => ps.map(p => (p.id === id ? { ...p, value: v } : p)));
+    // last tweaked (issue #360): the list's sliders, toggles and choices write through here, not through autoTweak
+    noteLastTweaked(targetOf(id), { current: v, paramLabel: cur?.name });
     void be().pluginSetParam(props.id, id, v).catch(e => say(label() + ': ' + String(e)));
     clearTimeout(refresh);
     refresh = window.setTimeout(load, 200);

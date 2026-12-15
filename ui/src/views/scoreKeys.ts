@@ -15,11 +15,12 @@ export function scoreKeyAllowed(e: { key: string; code: string; ctrlKey: boolean
   // new version / new project / open / export dialog / export in place, undo / redo, panic,
   // metronome, sample search (Ctrl+F), the typing keyboard (Ctrl+T), the palette (Ctrl+K),
   // playlist zoom (Ctrl+= / Ctrl+-), clone pattern (Ctrl+Shift+C), route channels (Ctrl+Shift+L;
-  // plain Ctrl+L is the roll's legato and stays swallowed), the MIDI mapping browser
-  // (Ctrl+Alt+M), record / song-mode / follow and the seek-home, help and pattern-pick keys.
+  // plain Ctrl+L is the roll's legato and stays swallowed), the last-tweaked automation clip
+  // (Ctrl+Shift+E), the MIDI mapping browser (Ctrl+Alt+M), record / song-mode / follow and the
+  // seek-home, help and pattern-pick keys.
   const scoreGlobal = e.key === ' ' || e.key === 'Enter' || /^F\d+$/.test(e.key)
     || (m && !e.altKey && ['s', 'z', 'y', 'h', 'm', 'n', 'o'].includes(k))
-    || (m && e.shiftKey && !e.altKey && ['r', 'n', 'z', 'l'].includes(k))
+    || (m && e.shiftKey && !e.altKey && ['r', 'n', 'z', 'l', 'e'].includes(k))
     || (m && !e.shiftKey && !e.altKey && ['f', 't', 'k', '=', '+', '-'].includes(k))
     || (m && e.shiftKey && !e.altKey && k === '+')
     || (!m && !e.altKey && e.key === '?')

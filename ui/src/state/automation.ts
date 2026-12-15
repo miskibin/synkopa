@@ -7,7 +7,7 @@ import { t as tl } from '../lib/i18n';
 import { createMemo, createRoot } from 'solid-js';
 import { createSignal } from '../lib/reactive';
 import type { AutoPoint, AutoTarget, Automation, Id, Op } from '../api/types';
-import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, readTarget, spansValue, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
+import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, pluginHostId, readTarget, spansValue, targetAlive, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
 import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
 import { addFrameTask } from '../ui/frameLoop';
@@ -16,6 +16,7 @@ import { armCcLearn, ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, rem
 import { be } from '../api/backend';
 import { allocId, rawOf, S } from './store';
 import { curBeat } from './telemetry';
+import { clearLastTweaked, lastTweaked, noteLastTweaked } from './lastTweaked';
 import { openMenu, openRename, revealInPlaylist, say, setU, shiftTakesOpen, U } from './ui';
 
 const [beatSig, setBeatSig] = createSignal(0);
@@ -78,6 +79,28 @@ export function automateLfo(target: AutoTarget, color = '#e0a44a', opts?: { curr
   const lp = S.project.loop;
   const start = lp ? lp.a : Math.max(0, U.start), len = lp ? lp.b - lp.a : 16;
   setU('lfo', { mode: 'create', target, start, len, color, paramLabel: opts?.paramLabel, current: opts?.current });
+}
+
+/** Create an automation clip for the control tweaked last (the toolbar's "Last tweaked" item,
+ * Ctrl+Shift+E — issue #360): the same act as a control's own "Automate on the playlist", at the
+ * start marker or over the loop, starting from the control's current value. A hosted plugin's
+ * parameter is read live first: the plugin's own window may have moved it after the note. */
+export async function automateLastTweaked(): Promise<void> {
+  const lt = lastTweaked();
+  if (!lt) { say(tl('a.au.lastNone')); return; }
+  const label = targetLabel(S.project, S.catalog, lt.target, lt.paramLabel);
+  if (!targetAlive(S.project, lt.target)) {
+    clearLastTweaked();
+    say(tl('a.au.lastGone', { name: label }));
+    return;
+  }
+  let current = lt.current;
+  if (isPluginTarget(lt.target)) {
+    const host = pluginHostId(lt.target), paramId = lt.target.paramId;
+    const ps = await be().pluginParams(host).catch(() => [] as { id: number; value: number }[]);
+    current = ps.find(p => p.id === paramId)?.value ?? current ?? 0;
+  }
+  automate(lt.target, lt.color ?? '#e0a44a', { current, paramLabel: lt.paramLabel });
 }
 
 /** Open the LFO dialog to regenerate an existing automation clip's envelope. */
@@ -176,6 +199,7 @@ function automationIdsOf(target: AutoTarget): Id[] {
  * Repeats while the request is in flight are harmless (the engine's set insert is idempotent);
  * once the state event shows the override, this stays quiet until it is re-enabled. */
 export function noteManualTweak(target: AutoTarget) {
+  noteLastTweaked(target); // last tweaked (issue #360): a drag outside the shared helpers (a plugin row writes its parameter directly)
   if (!U.playing) return;
   for (const id of automationIdsOf(target)) {
     if (!S.overriddenAutos.includes(id)) void enqueue(() => be().automationOverride(id, true)).catch(reportOverrideError);
@@ -403,13 +427,14 @@ function startLatch(key: string, l: CaptureTweak) {
  * `move`/`end`. Capture or static is decided here, once. `target` is null for a control that
  * cannot be automated (the plain path only). */
 export function autoTweak(target: AutoTarget | null, label: string, mkStatic: (norm: number) => Op[] | null, opts?: { current?: number; paramLabel?: string; color?: string }): Tweak {
+  noteLastTweaked(target, opts); // last tweaked (issue #360), whatever the record filter decides below
   if (captureArmed() && target) return new CaptureTweak(target, label, targetKey(target), opts?.color ?? '#e0a44a', opts);
   return new StaticTweak(target, label, mkStatic);
 }
 
 /** Capture both axes of a pad as one undo step, including their latch tails. */
 export function capturePair(label: string, a: AutoTarget, b: AutoTarget, color: string): [Tweak, Tweak] {
-  for (const target of [a, b]) latches.get(targetKey(target))?.kill();
+  for (const target of [a, b]) { latches.get(targetKey(target))?.kill(); noteLastTweaked(target, { color }); }
   const gesture = new Gesture(label);
   let remaining = 2;
   const group = { gesture, release: () => { if (--remaining === 0) gesture.end(); } };
@@ -423,6 +448,7 @@ let wheelTimer: ReturnType<typeof setTimeout> | null = null;
 /** Begin a control tweak from a wheel tick: like `autoTweak`, but the capture gesture closes
  * after the wheel goes quiet (450 ms), the way `wheelEdit` closes its gestures. */
 export function autoWheel(target: AutoTarget | null, key: string, label: string, norm: number, mkStatic: (norm: number) => Op[] | null, opts?: { current?: number; paramLabel?: string; color?: string }): void {
+  noteLastTweaked(target, opts);
   if (captureArmed() && target) {
     let w = wheelCaps.get(key);
     if (!w) {

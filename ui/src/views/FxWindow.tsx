@@ -12,6 +12,7 @@ import { noteName, stepBeats } from '../lib/beatDiv';
 import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, captureArmed, capturePair, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
 import { setsLatency } from '../lib/automation';
+import { noteLastTweaked } from '../state/lastTweaked';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -292,6 +293,9 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
   const pick = (i: number) => {
     if (Math.round(val()) === i) return;
     const op = setParam(props.fxId, props.p.id, i); if (!op) return;
+    // last tweaked (issue #360), but a choice that moves the latency cannot be automated — the
+    // same exclusion the knob path applies via `recordable()`
+    if (!fx() || !setsLatency(fx()!.type, props.p.id)) noteLastTweaked(target());
     commit([op], tName(props.p.label));
     say(A.fxName(fx()!) + ' · ' + tName(props.p.label) + ': ' + tName(props.p.options![i]));
   };

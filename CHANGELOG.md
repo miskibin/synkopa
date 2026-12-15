@@ -96,6 +96,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Last tweaked.** Turn any knob, fader or plugin parameter — even inside the plugin's own window — and the top bar shows what you touched last. Click it (or press Ctrl+Shift+E) to make an automation clip from that control at its current value.
 - **Hybrid 2.0.** Layer the synth with your own sample, a Synkopa instrument or one of 24 built-in textures. Play the recording straight or turn it into a cloud of grains, then shape both layers with the XY pad.
 - **Plugin isolation.** Choose **Run in a separate process** for a troublesome plugin to help keep your session running if it crashes. Synkopa remembers the choice on this computer.
 - **Night Tram** is the new demo song, with guitar and rock drums at 91 BPM. Both Night Tram and OBSIDIAN 2093 are under File → Open recent. Help → Guided start walks you through your first beat.

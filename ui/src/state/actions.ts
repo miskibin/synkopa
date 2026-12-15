@@ -29,6 +29,7 @@ import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
+import { clearLastTweaked } from './lastTweaked';
 import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
@@ -534,6 +535,8 @@ export function afterProjectLoad() {
   clearPeaks();
   forgetAuditioned();
   newProjectIdentity();
+  // the control tweaked last belonged to the previous project: its ids would point at the wrong things
+  clearLastTweaked();
   // an armed learn belonged to the previous project. Its bindings got their pickup anchors
   // when the state landed (the engine's `replacedAt` moved, so `install` armed every one —
   // they are inert on the audio thread until then)

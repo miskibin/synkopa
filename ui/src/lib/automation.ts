@@ -117,6 +117,23 @@ function fxOf(p: Project, id: Id) {
   return null;
 }
 
+/** Whether every project item a target names still exists: automation made for a control whose
+ * channel, effect, insert, track or clip was deleted since must refuse, not dangle (the "Last
+ * tweaked" item judges its record with this before it creates). */
+export function targetAlive(p: Project, t: AutoTarget): boolean {
+  switch (t.kind) {
+    case 'fx': case 'mix': case 'plugin': return !!fxOf(p, t.fxId);
+    case 'insertVol': case 'insertPan': case 'insertEq': case 'insertWidth': return p.inserts.some(m => m.id === t.id);
+    case 'trackVol': return p.tracks.some(x => x.id === t.id);
+    case 'chanVol': case 'chanPan': return (p.channels ?? []).some(c => c.id === t.id);
+    case 'synth': case 'keys': case 'musicBox': case 'resonator': return (p.channels ?? []).some(c => c.id === t.chanId);
+    case 'pluginInst': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'plugin');
+    case 'clipGain': case 'clipPan': return !!clipOf(p, t.id);
+    // a binding to "the selected channel", never a control: nothing to automate
+    case 'selChanVol': case 'selChanPan': return false;
+  }
+}
+
 /** Plain value → normalised 0..1. */
 export function normalize(p: Project, cat: Catalog | null, t: AutoTarget, x: number): number {
   switch (t.kind) {
