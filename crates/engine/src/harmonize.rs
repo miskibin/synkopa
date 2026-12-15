@@ -49,7 +49,9 @@ const TRANSITION: [[f64; 4]; 4] = [
     [0.20, 0.15, 0.20, 0.40], // X
 ];
 
-const SAME_CHORD: f64 = 0.0;
+/// Holding a chord into the next slot costs a little: where the melody does not decide (a
+/// static loop, a long note), the progression moves instead of repeating one chord.
+const SAME_CHORD: f64 = 0.08;
 const RETROGRADE: f64 = 0.90;
 /// A secondary dominant that lands on its target costs nothing; anywhere else is a detour.
 const DOMINANT_HIT: f64 = 0.0;
@@ -563,8 +565,11 @@ fn viterbi(
     path
 }
 
-/// The chord's upper voices never sit higher than this (E4 and up is melody territory).
+/// The chord's upper voices never sit higher than this (E5 and up is melody territory).
 const UPPER_CEILING: u8 = 76;
+/// Notes below this (G3) are a bass line, not the tune: they do not push the chord's upper
+/// voices down (a song's bass would otherwise bury the chords in the sub register).
+const TUNE_FLOOR: u8 = 55;
 /// The lowest key a chord note goes to (C1).
 const LOWEST_BASS: u8 = 24;
 
@@ -589,10 +594,11 @@ fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[Mel
         let len = (start + slot_len).min(crate::model::TOTAL_BEATS) - start;
         chords.push(PlanChord { start, len, name: format!("{}{}", note_name(c.root, flats), c.suffix), roman: c.roman.clone() });
         // the chord sits under the tune: its upper voices stay below the lowest melody note
-        // anywhere in the slot, and the bass below them
+        // (from TUNE_FLOOR up) anywhere in the slot, and the bass below them
         let sounding: Vec<u8> =
             melody.iter().filter(|n| n.start < start + len - 1e-9 && start < n.start + n.len - 1e-9).map(|n| n.key).collect();
-        let ceiling = sounding.iter().min().map_or(UPPER_CEILING, |&k| k.saturating_sub(1).min(UPPER_CEILING));
+        let ceiling =
+            sounding.iter().filter(|&&k| k >= TUNE_FLOOR).min().map_or(UPPER_CEILING, |&k| k.saturating_sub(1).min(UPPER_CEILING));
         let voiced = voice_tones(&c.tones, prev_uppers.as_deref());
         let mut uppers: Vec<u8> = voiced[1..].iter().map(|&k| lower_to(k, ceiling)).collect();
         uppers.sort_unstable();
@@ -924,17 +930,42 @@ mod tests {
         assert!(first.iter().all(|&k| k < 64), "a chord tone at or above the mid-bar E4: {first:?}");
     }
 
-    /// Under a low melody the bass drops with the chord: it is always the lowest note.
+    /// A bass-register line (below the tune floor) does not drag the chord down with it: the
+    /// chord keeps its own register above the line, its bass the lowest of its notes.
     #[test]
-    fn a_low_melody_keeps_the_bass_at_the_bottom() {
+    fn a_bass_line_leaves_the_chord_in_its_register() {
         let m: Vec<MelodyNote> = [43u8, 45, 47, 48].iter().enumerate().map(|(i, &k)| n(i as f64 * 4.0, 4.0, k)).collect();
         for alt in &basic(&m).alternatives {
             for c in &alt.chords {
                 let slot: Vec<u8> = alt.notes.iter().filter(|x| (x.step - c.start * 4.0).abs() < 1e-6).map(|x| x.key).collect();
-                assert!(!slot.is_empty(), "slot {} is silent", c.start);
+                assert!(slot.len() >= 3, "slot {} lost its chord: {slot:?}", c.start);
                 assert_eq!(slot[0], *slot.iter().min().unwrap(), "the bass is not the lowest note at {}: {slot:?}", c.start);
-                let lowest = m.iter().filter(|x| x.start < c.start + c.len && c.start < x.start + x.len).map(|x| x.key).min().unwrap();
-                assert!(slot.iter().skip(1).all(|&k| k < lowest), "an upper voice at or over the melody at {}: {slot:?}", c.start);
+                assert!(
+                    slot.iter().skip(1).all(|&k| k > 48 && k <= UPPER_CEILING),
+                    "an upper voice out of register at {}: {slot:?}",
+                    c.start
+                );
+            }
+        }
+    }
+
+    /// A song's bass line and lead together: the chord sits between them, under the lead.
+    #[test]
+    fn under_a_lead_over_a_bass_line_the_chord_sits_between() {
+        let mut m: Vec<MelodyNote> = (0..4).map(|b| n(b as f64 * 4.0, 4.0, [36u8, 41, 43, 36][b])).collect();
+        m.extend((0..4).map(|b| n(b as f64 * 4.0, 4.0, [72u8, 72, 74, 72][b])));
+        m.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for alt in &basic(&m).alternatives {
+            for c in &alt.chords {
+                let slot: Vec<u8> = alt.notes.iter().filter(|x| (x.step - c.start * 4.0).abs() < 1e-6).map(|x| x.key).collect();
+                assert!(slot.len() >= 3, "slot {} lost its chord: {slot:?}", c.start);
+                let lead = m
+                    .iter()
+                    .filter(|x| x.key >= TUNE_FLOOR && x.start < c.start + c.len && c.start < x.start + x.len)
+                    .map(|x| x.key)
+                    .min()
+                    .unwrap();
+                assert!(slot.iter().skip(1).all(|&k| k > 43 && k < lead), "uppers not between bass line and lead at {}: {slot:?}", c.start);
             }
         }
     }

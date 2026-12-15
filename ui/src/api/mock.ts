@@ -305,8 +305,8 @@ function cannedPlan(
     const notes: HarmonyPlanNote[] = [];
     degrees.forEach((deg, i) => {
       const start = i * slot;
-      const chordRoot = key.root + [0, 2, 4, 5, 7, 9, 11][deg];
-      const isMinor = key.minor ? deg === 1 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
+      const chordRoot = key.root + (key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11])[deg];
+      const isMinor = key.minor ? deg === 0 || deg === 3 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
       const isDim = key.minor ? deg === 1 : deg === 6;
       const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
       chords.push({ start, len: slot, name: `${NAMES[((chordRoot % 12) + 12) % 12]}${suffix}`, roman: roman[deg] });
@@ -314,7 +314,8 @@ function cannedPlan(
       const pc = (n: number) => ((n % 12) + 12) % 12;
       const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, 7].map(t => pc(chordRoot + t));
       if (seventh) pcs.push(pc(chordRoot + (isMinor ? 10 : 11)));
-      const ceiling = Math.min(...melody.filter(n => n.start < start + slot && n.start + n.len > start).map(n => n.key), 72) - 1;
+      // a bass line (under G3) is not the tune: it does not push the chord down (the engine's TUNE_FLOOR)
+      const ceiling = Math.min(...melody.filter(n => n.key >= 55 && n.start < start + slot && n.start + n.len > start).map(n => n.key), 72) - 1;
       let top = ceiling;
       while (pc(top) !== pcs[0]) top--;
       const pitches = [top];
@@ -1857,7 +1858,7 @@ export class MockBackend implements Backend {
   }
 
   /** The engine's `harmonize_song` (crates/engine/src/engine/song_harmony.rs): the melody is the notes of the
-   *  pattern clips playing from `from` to `to` (muted and drum-sample channels and chord channels left out;
+   *  pattern clips playing from `from` to `to` (muted, drum-sample and chord channels left out;
    *  the mock reads no audio). Beats count from `from`. */
   async harmonizeSong(a: HarmonizeSongArgs): Promise<HarmonyPlan> {
     if (!(a.from >= 0) || !(a.to > a.from)) throw new Error('auto chords: the range must run forward from beat 0');
@@ -1866,7 +1867,17 @@ export class MockBackend implements Backend {
     const solo = (this.p.channels ?? []).some(c => c.solo);
     const sings = (id: Id) => {
       const c = chans.get(id);
-      return !!c && !c.mute && (!solo || c.solo) && c.harmonyOf == null && c.kind !== 'sample';
+      return !!c && !c.mute && (!solo || c.solo) && c.harmonyOf == null;
+    };
+    // the key a note sounds (engine `project_key::sounding_key`): a sampler only when it plays a pitched
+    // sample of the standard library, unsliced; drum and unknown samples say nothing
+    const sounding = (ch: Id, key: number): number | null => {
+      const c = chans.get(ch);
+      if (!c) return null;
+      if (c.kind !== 'sample') return key;
+      if (c.slices?.length) return null;
+      const f = factoryFile(this.p.sources.find(x => x.id === c.source)?.path ?? '');
+      return f?.pitched ? Math.max(0, Math.min(127, f.root + key - c.root + (c.sampler.semi ?? 0))) : null;
     };
     const melody: { start: number; len: number; key: number }[] = [];
     for (const cl of this.p.clips) {
@@ -1880,7 +1891,8 @@ export class MockBackend implements Backend {
           const at = cl.start + rep + n.step / 4 - cl.offset;
           const len = (n.len > 0 ? n.len : 1) / 4;
           if (at < cl.start || at >= cl.start + cl.len || at >= to || at + len <= a.from) continue;
-          melody.push({ start: Math.max(at, a.from) - a.from, len, key: n.p ?? chans.get(n.ch)?.root ?? 60 });
+          const key = sounding(n.ch, n.p ?? chans.get(n.ch)?.root ?? 60);
+          if (key != null) melody.push({ start: Math.max(at, a.from) - a.from, len, key });
         }
       }
     }

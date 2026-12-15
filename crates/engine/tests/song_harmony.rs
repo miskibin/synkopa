@@ -176,5 +176,11 @@ fn an_audio_loop_is_harmonized_from_what_it_sounds_like() {
             assert!(a_minor.contains(&(n.key % 12)), "{} is not in A minor: {:?}", n.key, alt.chords);
         }
     }
+    // the loop's motif is harmonically static: the choices still move rather than hold one chord
+    assert!(
+        plan.alternatives.iter().all(|alt| alt.chords.windows(2).any(|w| w[0].name != w[1].name)),
+        "{:?}",
+        plan.alternatives.iter().map(|a| &a.roman).collect::<Vec<_>>()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
