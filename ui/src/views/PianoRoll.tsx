@@ -204,6 +204,8 @@ function Roll(props: { z: number; docked?: boolean }) {
   const [harmReq, setHarmReq] = createSignal<HarmonizeRequest | null>(null);
   const openHarmonize = () => {
     if (scoreMode()) return;
+    // the chords Harmonize wrote are not a melody: harmonizing them would replace them with chords of chords
+    if (ch().harmonyOf === pt().id) { say(t('b.pr.harm.onChords', { name: ch().name })); return; }
     const ids = [...sel()].filter(i => notesRaw()[i]?.ch === ch().id).sort((a, b) => a - b);
     setHarmReq({ pattern: pt().id, channel: ch().id, sel: ids.length ? ids : null });
   };

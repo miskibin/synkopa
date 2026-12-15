@@ -57,7 +57,9 @@ export function parseInline(s: string): Inline[] {
   return out;
 }
 
-/** Headings (`#`..`####`), bullets (`-`, `*`) and paragraphs; a wrapped bullet continues on an indented line. */
+/** Headings (`#`..`####`), bullets (`-`, `*`) and paragraphs; a wrapped bullet continues on an indented line.
+ *  A line of images only (`![alt](url)`, the screenshots of the release page) is left out: the app
+ *  shows the notes offline and never loads remote pictures. */
 export function parseNotes(md: string): Block[] {
   const out: Block[] = [];
   let open: { t: 'li' | 'p'; text: string } | null = null;
@@ -65,6 +67,7 @@ export function parseNotes(md: string): Block[] {
   for (const raw of md.replace(/\r\n/g, '\n').split('\n')) {
     const line = raw.trimEnd();
     if (!line.trim()) { close(); continue; }
+    if (/^\s*(!\[[^\]]*\]\([^)]*\)\s*)+$/.test(line)) { close(); continue; }
     const h = /^#{1,4}\s+(.*)$/.exec(line);
     if (h) { close(); out.push({ t: 'h', s: h[1] }); continue; }
     const li = /^\s*[-*]\s+(.*)$/.exec(line);

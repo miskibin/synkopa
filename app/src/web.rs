@@ -379,8 +379,11 @@ fn request(s: &Arc<Session>, text: &str) {
     }
     let s = s.clone();
     std::thread::spawn(move || {
-        let _job = Job(&s.jobs);
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(&s, &cmd, &args)));
+        let r = {
+            let _job = Job(&s.jobs);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(&s, &cmd, &args)))
+        };
+        // the slot is free before the reply goes out: the browser sends its next queued request on it
         reply(&s, r);
     });
 }

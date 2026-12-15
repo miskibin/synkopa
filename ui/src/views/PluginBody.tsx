@@ -1,4 +1,4 @@
-import { For, Show, untrack } from 'solid-js';
+import { createMemo, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -140,7 +140,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
   const autoCount = () => params().filter(p => isAutomated(targetOf(p.id))).length;
   const modCount = () => params().filter(isParamModified).length;
 
-  const shown = () => {
+  const shown = createMemo(() => {
     const s = q().trim().toLowerCase();
     const f = filter();
     return params().filter(p => {
@@ -153,9 +153,11 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
         (p.group ?? '').toLowerCase().includes(s)
       );
     });
-  };
+  });
 
-  const groups = () => groupPluginParams(shown(), t('c.fx.pParams'));
+  // one grouping per change, not one per reader (every section reads it): a plugin with
+  // thousands of parameters regrouped several times on each knob move
+  const groups = createMemo(() => groupPluginParams(shown(), t('c.fx.pParams')));
   const hasFilters = () => q().trim().length > 0 || filter() !== 'all';
 
   return (

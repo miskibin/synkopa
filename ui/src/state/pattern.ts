@@ -925,7 +925,9 @@ export async function cloneChannel(c: Channel) {
     try { src = { ...c, plugin: { ...c.plugin, state: await be().pluginState(c.id) } }; } catch (e) { console.warn(e); }
   }
   const id = allocId(), idx = channels().findIndex(x => x.id === c.id) + 1;
-  const ops: Op[] = [chanOp({ ...src, id, name: c.name + ' 2', mute: false, solo: false }, {}, idx)];
+  // the copy is a channel of its own, not the chords Harmonize replaces on its next run
+  const { harmonyOf: _harmonyOf, ...own } = src;
+  const ops: Op[] = [chanOp({ ...own, id, name: c.name + ' 2', mute: false, solo: false }, {}, idx)];
   // FL clones the channel's steps too: in every pattern — and the clone keeps the loop, so
   // it plays exactly like the original
   for (const pt of S.project.patterns) {

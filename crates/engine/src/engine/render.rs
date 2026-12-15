@@ -1014,7 +1014,9 @@ pub fn unfreeze_ops(p: &Project, track: u32) -> Result<Vec<Op>, String> {
     let mine: Vec<Id> = p.clips.iter().filter(|x| x.track == k32 && x.kind == ClipKind::Audio).map(|x| x.source).collect();
     for sid in mine.iter().copied().collect::<HashSet<Id>>() {
         let elsewhere = p.clips.iter().any(|x| x.track != k32 && x.kind == ClipKind::Audio && x.source == sid)
-            || p.channels.iter().any(|c| c.sample_source() == Some(sid))
+            || p.channels
+                .iter()
+                .any(|c| c.sample_source() == Some(sid) || matches!(&c.src, ChannelSrc::Hybrid { hybrid } if hybrid.sample == Some(sid)))
             || p.comps.iter().any(|cp| cp.takes.iter().any(|tk| tk.source == sid));
         if !elsewhere {
             ops.push(Op::RemoveSource { id: sid });
@@ -1297,6 +1299,8 @@ impl Engine {
                 rev: false,
                 // note edits belong to the analysis of the mix; the stems play the source's pitch
                 tune: None,
+                // a stem is a new clip, not a member of the original's group
+                group: None,
                 ..now.clone()
             });
             source_ids.push(source_id);

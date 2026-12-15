@@ -92,6 +92,12 @@ describe('release notes Markdown', () => {
     ]);
   });
   it('treats raw HTML as text (rendered with textContent, never as markup)', () => {
+    // the release page's screenshots stay out of the app: it never loads remote pictures
+    expect(parseNotes('### Added\n- **Nebula.** Find a sound.\n\n![Nebula](https://example.com/n.png) ![Menu](m.png)\n\nAfter')).toEqual([
+      { t: 'h', s: 'Added' },
+      { t: 'li', inl: [{ t: 'b', s: 'Nebula.' }, { t: 'text', s: ' Find a sound.' }] },
+      { t: 'p', inl: [{ t: 'text', s: 'After' }] },
+    ]);
     expect(parseNotes('- <img src=x onerror=alert(1)>')[0]).toEqual({ t: 'li', inl: [{ t: 'text', s: '<img src=x onerror=alert(1)>' }] });
   });
   it('is empty for empty notes', () => {

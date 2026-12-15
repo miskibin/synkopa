@@ -441,7 +441,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   };
   /** Phone view: a wide bar beside the rows (a finger on the grid paints steps, and the names
    *  are a small target to swipe). */
-  const vbar = () => { const m = maxScroll(), h = size().h; if (!m.y || !h) return null; const total = h + m.y; return { top: scroll().y / total * h, height: Math.max(40, h / total * h) }; };
+  const vbar = () => { const m = maxScroll(), h = size().h; if (!m.y || !h) return null; const total = h + m.y, height = Math.max(40, h / total * h); return { top: scroll().y / m.y * (h - height), height }; };  // the same travel the drag maps back from: the thumb stays in its track
   const vbarDown = (e: PointerEvent) => {
     e.preventDefault(); e.stopPropagation();
     const b = vbar(); if (!b) return;

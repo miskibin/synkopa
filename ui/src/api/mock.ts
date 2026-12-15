@@ -1902,7 +1902,7 @@ export class MockBackend implements Backend {
           const len = Math.min((n.len > 0 ? n.len : 1) / 4, cl.start + cl.len - at);
           if (at < cl.start || at >= cl.start + cl.len || at >= to || at + len <= a.from) continue;
           const key = sounding(n.ch, n.p ?? chans.get(n.ch)?.root ?? 60);
-          if (key != null) melody.push({ start: Math.max(at, a.from) - a.from, len, key });
+          if (key != null) melody.push({ start: Math.max(at, a.from) - a.from, len: Math.min(at + len, to) - Math.max(at, a.from), key });
         }
       }
     }
@@ -3194,7 +3194,7 @@ export class MockBackend implements Backend {
     const ops = unfreezeOps(this.p, track);
     const prev = this.p;
     try { this.p = applyAll(this.p, ops); } catch (e) { this.p = prev; throw e; }
-    this.pushUndo(prev); this.changed();
+    this.pushUndo(prev, 'Unfreeze track'); this.changed();
     return { revision: this.revision };
   }
   private bounceInPlace(clipIds: Id[], range?: [number, number], freeze?: { trackId: Id; fromSongStart: boolean }) {
@@ -3249,7 +3249,7 @@ export class MockBackend implements Backend {
       this.p.channels = (this.p.channels ?? []).map(c => (frozen.includes(c.id) ? { ...c, frozen: true } : c));
       this.p.tracks[at] = { ...this.p.tracks[at], consolidated: { track: fromTrack.id, clips: cs.map(c => c.id), channels: frozen } };
     }
-    this.pushUndo(prev); this.changed();
+    this.pushUndo(prev, freeze ? 'Consolidate track' : 'Export in place'); this.changed();
     return { sourceId, clipId, track: at, frozen };
   }
   // ---------- stem separation (app/src/stems_actions.rs) ----------

@@ -2002,6 +2002,7 @@ export const ru: Record<keyof typeof en, string> = {
 "b.pr.tool.harmonize": "Гармонизовать…",
 "b.pr.tool.harmonizeTip": "Аккордовые последовательности под мелодию, на отдельном канале",
 "b.pr.harm.title": "Гармонизовать мелодию",
+"b.pr.harm.onChords": "{name} содержит аккорды гармонизации: сначала выберите в Piano Roll канал мелодии",
 "b.pr.harm.key": "Тональность",
 "b.pr.harm.keyProject": "Тональность песни",
 "b.pr.harm.keyInfer": "Определить по мелодии",

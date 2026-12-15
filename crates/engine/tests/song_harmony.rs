@@ -113,6 +113,17 @@ fn the_melody_is_what_melodic_channels_play_in_the_range() {
 }
 
 #[test]
+fn a_note_held_over_the_range_start_is_heard_for_what_is_left_of_it() {
+    let e = engine(twinkle_song());
+    // the half-note G sounds at song beats 10..12: a range from beat 11 hears its second half
+    let m = e.song_melody(11.0, 20.0);
+    assert_eq!(m.len(), 8, "{m:?}");
+    assert!(m[0].key == 67 && m[0].start.abs() < 1e-9 && (m[0].len - 1.0).abs() < 1e-9, "{m:?}");
+    // one that ended exactly at the start is not
+    assert_eq!(e.song_melody(12.0, 20.0)[0].key, 65);
+}
+
+#[test]
 fn a_pattern_melody_on_the_playlist_gets_tonic_chords_and_a_cadence() {
     let mut p = twinkle_song();
     p.key = Some(0);

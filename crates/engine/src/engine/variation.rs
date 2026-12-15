@@ -201,6 +201,8 @@ fn copy_clip_automation(p: &mut Project, from: Id, to: Id) {
         for mut x in players {
             x.id = p.alloc_id();
             x.source = a.id;
+            // a copy is a new clip, not a member of the original's clip group
+            x.group = None;
             p.clips.push(x);
         }
         p.automations.push(a);

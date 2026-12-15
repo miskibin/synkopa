@@ -39,11 +39,15 @@ impl Engine {
                     let plen = pat.len.max(0.25);
                     // the part of the clip inside the range, in pattern beats
                     let (a, b) = (c.offset.max(0.0) + (from - c.start).max(0.0), c.offset.max(0.0) + (to.min(c.start + c.len) - c.start));
-                    let mut k = (a / plen).floor();
+                    // one repetition earlier too: a note held over the range's start is heard in it
+                    let mut k = (a / plen).floor() - 1.0;
                     while k * plen < b {
                         for n in &notes {
-                            let at = k * plen + f64::from(n.step) / 4.0;
-                            if at < a || at >= b {
+                            let held = f64::from(if n.len > 0.0 { n.len } else { 1.0 }) / 4.0;
+                            let onset = k * plen + f64::from(n.step) / 4.0;
+                            // what of the note sounds inside the range (the clip plays from its offset)
+                            let at = onset.max(a);
+                            if onset < c.offset.max(0.0) || onset + held <= a || at >= b {
                                 continue;
                             }
                             let Some(ch) = p.channels.iter().find(|x| x.id == n.ch) else { continue };
@@ -53,7 +57,7 @@ impl Engine {
                             let Some(key) = crate::project_key::sounding_key(&p, ch, n.p.unwrap_or(ch.root)) else { continue };
                             let start = c.start + at - c.offset.max(0.0) - from;
                             // playback cuts a note at its clip's end
-                            let len = (f64::from(if n.len > 0.0 { n.len } else { 1.0 }) / 4.0).min(to.min(c.start + c.len) - from - start);
+                            let len = (onset + held - at).min(to.min(c.start + c.len) - from - start);
                             out.push(MelodyNote { start, len, key, vel: f64::from(n.v).max(0.05) });
                         }
                         k += 1.0;

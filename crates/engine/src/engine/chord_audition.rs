@@ -7,6 +7,8 @@ use std::sync::Weak;
 const RATE: u32 = 48_000;
 const CACHE_ENTRIES: usize = 4;
 const RECENT_STOPS: usize = 64;
+/// The release the Harmonize preview renders after the pattern; the loop period leaves it out.
+const PREVIEW_TAIL_S: f64 = 0.2;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -188,6 +190,8 @@ impl Engine {
         let id = standalone.alloc_id();
         let mut piano = crate::model::Channel::new(id, "Harmony", "#e0a44a", crate::model::ChannelSrc::Keys { keys: Default::default() });
         piano.root = 60;
+        // heard beside a soloed melody: a solo on the melody channel would otherwise silence the chords
+        piano.solo = standalone.channels.iter().any(|c| c.solo);
         standalone.channels.push(piano);
         let pat = standalone.patterns.iter_mut().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg("no pattern".into()))?;
         // the progression the apply will replace does not sound in the audition
@@ -206,7 +210,7 @@ impl Engine {
             |_| Ok((project, Some((crate::keys::DEFAULT_INSTRUMENT.to_owned(), bank)))),
             0.0,
             beats,
-            RenderTail::Seconds(0.2),
+            RenderTail::Seconds(PREVIEW_TAIL_S),
             RATE,
             &request.cancel,
             &mut |_| {},
@@ -215,7 +219,8 @@ impl Engine {
         )?;
         request.check(&self.core.lock())?;
         let audio = Arc::new(Audio::from_stereo(pcm, RATE, 2));
-        let end = audio.frames as f64;
+        // the loop repeats the pattern exactly; the release tail after it is not part of the period
+        let end = (audio.frames as f64 - PREVIEW_TAIL_S * f64::from(RATE)).max(1.0);
         let mut c = self.core.lock();
         request.check(&c)?;
         send(
@@ -741,6 +746,42 @@ mod tests {
         assert_ne!(parts, e.chord_auditions.lock().entries[0].1.id);
         assert_ne!(first, second);
         assert_eq!(shared.chord_preview(), (second, 1024.0 / RATE as f32));
+    }
+
+    #[test]
+    fn harmonize_preview_loops_at_the_pattern_length_without_its_release_tail() {
+        let (e, _) = fixture();
+        let pattern = {
+            let mut c = e.core.lock();
+            let id = c.project.alloc_id();
+            c.project.patterns.push(Pattern {
+                id,
+                name: "Melody".into(),
+                color: "#ffffff".into(),
+                len: 4.0,
+                bar: 4.0,
+                min_len: 4.0,
+                notes: vec![],
+                swing: 0.0,
+                channel_loops: Default::default(),
+                channel_rates: Default::default(),
+                channel_loop_modes: Default::default(),
+            });
+            id
+        };
+        let mut rt = e.create_rt(RATE as f32, 512);
+        let tone: Vec<f32> = (0..RATE).flat_map(|i| [0.2 * (std::f32::consts::TAU * 220.0 * i as f32 / RATE as f32).sin(); 2]).collect();
+        let bank = Arc::new(crate::keys::KeysBank::single(&Audio::from_stereo(tone, RATE, 2), true));
+        let notes = [crate::harmonize::PlanNote { key: 60, step: 0.0, len: 16.0, v: 0.8 }];
+        let beats = e.harmonize_preview(None, pattern, None, &notes, |_| Ok(bank)).unwrap();
+        assert_eq!(beats, 4.0);
+        // 4 beats at 100 BPM: the loop period is the pattern, not the pattern plus its release
+        let frames = (4.0 * 60.0 / 100.0 * f64::from(RATE)).round() as usize;
+        let mut left = vec![0.0; frames + 512];
+        let mut right = left.clone();
+        rt.process(&mut left, &mut right, None);
+        assert!(left[..512].iter().any(|&x| x != 0.0), "the preview sounds");
+        assert_eq!(&left[..512], &left[frames..], "each pass starts on the pattern's first sample");
     }
 
     #[test]

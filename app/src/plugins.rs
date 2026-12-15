@@ -295,7 +295,12 @@ fn blame(record: &wave_crash_record::Record, suspects: &mut [CrashSuspect]) {
     let real = |p: &str| std::fs::canonicalize(p).ok().and_then(|p| p.to_str().map(str::to_owned));
     let owns =
         |module: &str, s: &CrashSuspect| module_of_plugin(module, &s.path) || real(&s.path).is_some_and(|r| module_of_plugin(module, &r));
-    let site = record.site.as_deref().and_then(|m| suspects.iter().position(|s| owns(m, s)).map(|i| (i, true)));
+    // a module several loaded plugins share (a WaveShell, a bundle of several classes) does not
+    // say which of them crashed: the first is put first, but not named as certain
+    let site = record.site.as_deref().and_then(|m| {
+        let i = suspects.iter().position(|s| owns(m, s))?;
+        Some((i, suspects.iter().filter(|s| owns(m, s)).count() == 1))
+    });
     let found = site.or_else(|| record.stack.iter().find_map(|m| suspects.iter().position(|s| owns(m, s))).map(|i| (i, false)));
     if let Some((i, certain)) = found {
         suspects[i].cause = Some(CrashCause { certain, what, thread: record.thread.clone() });

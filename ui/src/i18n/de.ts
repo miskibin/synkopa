@@ -1999,6 +1999,7 @@ export const de: Record<keyof typeof en, string> = {
 "b.pr.tool.harmonize": "Harmonisieren…",
 "b.pr.tool.harmonizeTip": "Akkordfolgen unter der Melodie, auf einem eigenen Kanal",
 "b.pr.harm.title": "Melodie harmonisieren",
+"b.pr.harm.onChords": "{name} enthält die Akkorde von Harmonisieren: wähle zuerst im Piano Roll den Kanal der Melodie",
 "b.pr.harm.key": "Tonart",
 "b.pr.harm.keyProject": "Tonart des Songs",
 "b.pr.harm.keyInfer": "Aus der Melodie hören",

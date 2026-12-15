@@ -188,7 +188,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: (S.project.channels ?? []).find(c => c.id === old)?.name ?? '' }));
     } else {
       const id = allocId();
-      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh'), harmonyOf: pt.id };
+      // beside a soloed melody the chord channel is soloed too, so it is heard (as Auto chords does)
+      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh'), harmonyOf: pt.id, solo: (S.project.channels ?? []).some(c => c.solo) };
       const notes = alt.notes.map(n => ({ ch: id, step: n.step, len: n.len, p: n.key, v: n.v }));
       commit([...addChannelOps([chan]), putNotes(pt, [...pt.notes, ...notes])], t('b.pr.harm.title'));
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: chan.name }));
