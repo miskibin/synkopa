@@ -59,7 +59,8 @@ pub fn build(f: &Facts) -> Option<String> {
         None => s.push_str("- Crash: not recorded (Synkopa did not exit cleanly)\n"),
     }
     if let Some(p) = f.opening {
-        let name = Path::new(p).file_name().and_then(|n| n.to_str()).unwrap_or(p);
+        // either separator: a report reads the same whichever system wrote the path
+        let name = p.rsplit(['/', '\\']).next().unwrap_or(p);
         let _ = writeln!(s, "- While opening a project: `{name}`");
     }
     if !f.suspects.is_empty() {
