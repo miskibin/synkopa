@@ -75,13 +75,15 @@ const scorePtr = (env: ScoreEnv, e: PointerEvent): RollPtr => {
 };
 
 /** The pattern note under a canvas point: the drawn head's nearest match, matched back to the
- *  stored notes with the quantization slack (the same pair the click and the colouring share). */
+ *  stored notes with the quantization slack (the same pair the click and the colouring share).
+ *  A strum-grouped head matches through the step its note started at (`src`), not the drawn
+ *  onset — the same rule the colouring's `patternIx` follows. */
 const hitNoteIx = (env: ScoreEnv, x: number, y: number): number => {
   const sp = env.sp();
   if (!sp) return -1;
   const hit = scoreHit(env.geo(), env.plane(), sp.score, x, y);
   if (!hit) return -1;
-  return scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset, loop16Of(env.ctx.pt(), env.ctx.ch().id));
+  return scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset, loop16Of(env.ctx.pt(), env.ctx.ch().id), hit.src);
 };
 
 const EDGE_PX = 5;
@@ -331,7 +333,7 @@ const engravedHeads = (env: ScoreEnv): Map<number, { heads: Repeat[] }> => {
   const loop = loop16Of(env.ctx.pt(), env.ctx.ch().id);
   for (const ev of sp.score.events) {
     if (ev.rest || ev.midi == null) continue;
-    const ix = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), ev.midi, ev.onset, loop);
+    const ix = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), ev.midi, ev.onset, loop, ev.srcStep);
     if (ix < 0) continue;
     const at = scoreHead(env.geo(), env.plane(), ev);
     const end = ev.onset + ev.lenSteps;
@@ -475,7 +477,7 @@ export function scoreWheel(env: ScoreEnv, e: WheelEvent): boolean {
     if (!idx.length) { wheelBound = null; return false; }
   } else {
     if (!hit) { wheelBound = null; return false; }
-    const i = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset, loop16Of(env.ctx.pt(), env.ctx.ch().id));
+    const i = scoreNoteAt(env.ctx.notes(), env.ctx.ch().id, env.ctx.ch(), hit.midi, hit.onset, loop16Of(env.ctx.pt(), env.ctx.ch().id), hit.src);
     if (i < 0) { wheelBound = null; return false; }
     idx = ctx.sel().has(i) ? [...ctx.sel()].filter(k => ctx.notes()[k]?.ch === ctx.ch().id) : [i];
     wheelBound = { head: { midi: hit.midi, onset: hit.onset }, idx, slots: idx.map(k => ctx.notes()[k]), n: ctx.notes().length };
