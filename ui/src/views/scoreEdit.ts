@@ -32,7 +32,10 @@ export interface ScoreEnv {
   sp: () => { score: NotationScore; layout: 'grand' | 'treble' | 'bass' } | null;
   /** The staves as drawn: `scorePlane` of the answer's own layout. Callers read `sp()` first. */
   plane: () => ScorePlane;
-  setPreview: (p: ReadonlyMap<number, { dx: number; dy: number }> | undefined) => void;
+  /** The drag's head offsets by pattern index, plus the notes the score was notated from —
+   *  the painter resolves a previewed head against them, since the drag has already changed
+   *  the live note's pitch or step. */
+  setPreview: (p: ReadonlyMap<number, { dx: number; dy: number }> | undefined, src?: Note[]) => void;
   setCaret: (x: number | undefined) => void;
   setGhost: (p: { x: number; y: number } | undefined) => void;
   /** The wheel-notch accumulator (per window, like the roll's velocity wheel). */
@@ -97,7 +100,9 @@ const dragIdx = (ctx: RollCtx, i: number): number[] =>
 export function moveDiatonic(orig: readonly Note[], idx: readonly number[], dStep: number, dd: number, fifths: number, chan: Channel | undefined): { notes: Note[]; dd: number } {
   const sel = idx.map(i => orig[i]);
   if (!sel.length) return { notes: orig as Note[], dd: 0 };
-  const d = Math.max(dStep, -Math.min(...sel.map(n => n.step)));
+  // the group moves together, bounded on both sides: nothing starts before the pattern,
+  // nothing ENDS past it (the engine rejects an end past MAX_STEP)
+  const d = Math.min(Math.max(dStep, -Math.min(...sel.map(n => n.step))), MAX_STEP - Math.max(...sel.map(n => n.step + n.len)));
   const dia = sel.map(n => midiToDia(keyOf(n, chan), fifths));
   const dev = sel.map((n, k) => keyOf(n, chan) - diaToMidi(dia[k], fifths));
   let lo = -Infinity, hi = Infinity;
@@ -158,7 +163,7 @@ export function scoreMove(env: ScoreEnv, e: RollPtr, idx0: number[], g?: RollGes
       env.setGhost(undefined);
       const prev = new Map<number, { dx: number; dy: number }>();
       for (const k of idx) prev.set(k, { dx: (r.notes[k].step - orig[k].step) * env.geo().pps, dy: -r.dd * (GAP / 2) });
-      env.setPreview(prev);
+      env.setPreview(prev, orig);
     }
     const ln = r.notes[idx[idx.length - 1]];
     if (ln) ctx.setLastLen(ln.len, !!ln.trig);
@@ -225,7 +230,10 @@ function moveResize(env: ScoreEnv, e: PointerEvent, idx: number[]): void {
     const q = m.p;
     if (!moved && Math.hypot(q.x - p0.x, q.y - p0.y) < 3) return;
     if (!moved) { moved = true; ctx.setDragCursor('ew-resize'); }
-    const notes = resizeNotes(orig, idx, q.step - p0.step, unitOf(ctx, { alt }));
+    // the selection resizes together: never past the song's bound (the engine rejects an end
+    // past MAX_STEP — the room is the latest end's)
+    const room = MAX_STEP - Math.max(...idx.map(k => orig[k].step + orig[k].len));
+    const notes = resizeNotes(orig, idx, Math.min(q.step - p0.step, room), unitOf(ctx, { alt }));
     gest.update([ctx.notesOp(notes)]);
     const ln = notes[idx[idx.length - 1]];
     if (ln) { env.setCaret(rollX(env.geo(), ln.step + ln.len)); ctx.setLastLen(ln.len, false); }
@@ -248,12 +256,18 @@ function moveResize(env: ScoreEnv, e: PointerEvent, idx: number[]): void {
  *  pitch), dragged along; Shift draws its length instead (FL), like the roll's Shift-draw. */
 function createDown(env: ScoreEnv, e: PointerEvent, p: ScorePt): void {
   const ctx = env.ctx, ch = ctx.ch();
-  const unit = ctx.snap() || 1;
+  const shift = e.shiftKey && !e.ctrlKey && !e.metaKey;
+  // Alt: the grid is off (the Snap control's own promise) — the placement honours it, as the
+  // grid's draw does
+  const unit = unitOf(ctx, { alt: e.altKey });
   const step = snapStep(p.step, unit);
   // rounding up can land the start on a note already there: grab it instead of stacking
   const same = ctx.notes().findIndex(n => n.ch === ch.id && !n.slide && !n.muted && keyOf(n, ch) === p.midi && Math.abs(n.step - step) < 1e-6);
   if (same >= 0) return headDown(env, e, scorePt(env, e), same);
-  const len = ctx.lastLen() || unit;
+  // Shift-draw starts at one grid step and grows under the pointer (the roll's Shift-draw) —
+  // the last touched length would reject valid starts near the song's end before lenFollow
+  // can make its own; a plain press takes the last touched length
+  const len = shift ? Math.max(unit, 0.25) : ctx.lastLen() || unit || 1;
   if (step < 0 || step + len > MAX_STEP) return;
   const n: Note = { ch: ch.id, step, len, trig: false, p: p.midi, ...velProp(ctx) };
   const notes = [...ctx.notes(), n];
@@ -415,10 +429,12 @@ const sameSlot = (a: Note | undefined, b: Note | undefined): boolean =>
 /** The down dispatch (the caller keeps the middle-button pan; the right button sweeps). */
 export function scoreDown(env: ScoreEnv, e: PointerEvent): void {
   wheelBound = null; // a press starts a new story: any wheel binding ends
+  // no notation yet: no gestures at all (a right-press here would open an erase whose first
+  // sample cannot read its heads — and the throw would leave the gesture open forever)
+  if (!env.sp()) return;
   if (e.button === 2) return scoreErase(env, e);
   if (e.button !== 0) return;
   e.preventDefault();
-  if (!env.sp()) return;
   const p = scorePt(env, e);
   const i = hitNoteIx(env, p.x, p.y);
   if (i >= 0) headDown(env, e, p, i);
@@ -496,8 +512,10 @@ export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
   const pitch = e.key === 'ArrowUp' || e.key === 'ArrowDown';
   const time = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
   const del = e.key === 'Delete' || e.key === 'Backspace';
-  const dur = !m && !e.shiftKey ? DUR.find(x => x[0] === e.key) : undefined;
-  const dot = !m && !e.shiftKey && e.key === '.';
+  // a numpad key is a pattern shortcut (Numpad5's key is '5' with Num Lock on): never a value
+  const numpad = (e.code || '').startsWith('Numpad');
+  const dur = !m && !e.shiftKey && !numpad ? DUR.find(x => x[0] === e.key) : undefined;
+  const dot = !m && !e.shiftKey && !numpad && e.key === '.';
   const qw = !m && !e.shiftKey && (e.key === 'q' || e.key === 'w');
   if (!pitch && !time && !del && !dur && !dot && !qw) return false;
   if (!s.length) {
@@ -533,15 +551,19 @@ export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
   }
   // the value keys (MuseScore): 1–7 set the length, `.` the dot, Q/W halve and double
   e.preventDefault(); e.stopPropagation();
-  let notes = ctx.notes().slice();
-  for (const i of s) {
-    const n = notes[i];
-    let len = n.len;
-    if (dur) len = dur[1];
-    else if (dot) len = isDotted(len) ? Math.round(len / 1.5 * 1e6) / 1e6 : len * 1.5;
-    else len = e.key.toLowerCase() === 'q' ? Math.max(0.25, len / 2) : Math.min(MAX_STEP, len * 2);
-    notes[i] = { ...n, len, trig: false };
+  const nextLen = (n: Note) => {
+    if (dur) return dur[1];
+    if (dot) return isDotted(n.len) ? Math.round(n.len / 1.5 * 1e6) / 1e6 : n.len * 1.5;
+    return e.key.toLowerCase() === 'q' ? Math.max(0.25, n.len / 2) : Math.min(MAX_STEP, n.len * 2);
+  };
+  // every selected end must still fit: the engine rejects an end past the song's bound, and a
+  // rejected write must not have announced a length or set the next note's default
+  const notes = ctx.notes().slice();
+  if (s.some(i => notes[i].step + nextLen(notes[i]) > MAX_STEP)) {
+    ctx.say(t('b.pe.noFit'));
+    return true;
   }
+  for (const i of s) notes[i] = { ...notes[i], len: nextLen(notes[i]), trig: false };
   ctx.commitNotes(notes, t('b.pr.scoreDur'));
   const lead = notes[s[s.length - 1]];
   ctx.setLastLen(lead.len, false);

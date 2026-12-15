@@ -150,7 +150,7 @@ const ptr = (p: Pt, mods: Partial<Mods> & { button?: number } = {}) =>
   ({ clientX: p.x, clientY: p.y, button: mods.button ?? 0, shiftKey: !!mods.shift, ctrlKey: !!mods.ctrl, metaKey: false, altKey: !!mods.alt, preventDefault: () => {} } as unknown as PointerEvent);
 const mv = (p: Pt, mods: Partial<Mods> = {}): RollMove => ({ alt: !!mods.alt, shift: !!mods.shift, ctrl: !!mods.ctrl, p });
 const keyEv = (over: Partial<KeyboardEvent>): KeyboardEvent =>
-  ({ key: '', preventDefault: () => {}, stopPropagation: () => {}, ...over } as unknown as KeyboardEvent);
+  ({ key: '', code: '', preventDefault: () => {}, stopPropagation: () => {}, ...over } as unknown as KeyboardEvent);
 
 describe('moveDiatonic', () => {
   it('moves by staff positions, the key spelling the line', () => {
@@ -487,6 +487,74 @@ describe('review round: the gesture fixes', () => {
     expect(notesOf(g)[0].len).toBe(5); // the end snaps to the grid (5.25 → 5)
     c.drag()?.up(mv({ x: endX, y: yOf(c.env, 28), step: 0.25, key: 60 }));
     expect(c.live[0].len).toBe(5);
+  });
+
+  it('Alt places the note free of the snap grid (the control promises no grid)', () => {
+    const c = makeEnv([note(0, 60)]);
+    c.ctx.snap = () => 4;
+    scoreDown(c.env, ptr(atEnv(c.env, 9, 24), { alt: true }));
+    expect(c.live.at(-1)?.step).toBe(9); // the unit is off: the placement is free
+    const c2 = makeEnv([note(0, 60)]);
+    c2.ctx.snap = () => 4;
+    scoreDown(c2.env, ptr(atEnv(c2.env, 9, 24)));
+    expect(c2.live.at(-1)?.step).toBe(8); // the plain press snaps to the four-step grid
+    expect(c2.live.at(-1)?.len).toBe(2); // and takes the last touched length
+  });
+
+  it('Shift-draw near the song\u2019s end starts at one grid step, not the last length', () => {
+    const c = makeEnv([]);
+    c.ctx.setLastLen(4, false);
+    scoreDown(c.env, ptr(atEnv(c.env, 8191, 28), { shift: true }));
+    expect(c.live).toHaveLength(1); // the last length would have rejected the start outright
+    expect(c.live[0].len).toBe(1);
+    c.drag()?.move(mv(atEnv(c.env, 8192, 28)));
+    c.drag()?.up(mv(atEnv(c.env, 8192, 28)));
+    endScoreGesture();
+  });
+
+  it('a resize never pushes an end past the song\u2019s bound', () => {
+    const c = makeEnv([note(8184, 60, 8)]);
+    const endX = GEO.kw + 8192 * GEO.pps;
+    scoreDown(c.env, ptr({ x: endX + 2, y: yOf(c.env, 28), step: 8192.125, key: 60 }));
+    const g = c.rec.gestures[0];
+    expect(g.label).toBe('Note length');
+    c.drag()?.move(mv({ x: endX + 2 + 4 * GEO.pps, y: yOf(c.env, 28), step: 8196.125, key: 60 }));
+    expect(notesOf(g)[0].len).toBe(8); // the room is zero: the drag is bounded, not rejected
+    c.drag()?.up(mv({ x: endX + 2, y: yOf(c.env, 28), step: 8192.125, key: 60 }));
+    expect(c.live[0].len).toBe(8);
+  });
+
+  it('a value key that would not fit says so and keeps the default', () => {
+    const c = makeEnv([note(8184, 60, 8)]);
+    c.ctx.setSel(new Set([0]), true);
+    expect(scoreKey(c.env, keyEv({ key: 'w' }))).toBe(true);
+    expect(c.rec.commits).toHaveLength(0);
+    expect(c.live[0].len).toBe(8);
+    expect(c.rec.says.at(-1)).toBe('That length would not fit');
+  });
+
+  it('numpad value keys fall through to the pattern shortcuts', () => {
+    const c = makeEnv([note(0, 60)]);
+    c.ctx.setSel(new Set([0]), true);
+    expect(scoreKey(c.env, keyEv({ key: '4', code: 'Numpad4' }))).toBe(false);
+    expect(c.live[0].len).toBe(4);
+    expect(scoreKey(c.env, keyEv({ key: '4' }))).toBe(true); // the number row sets the value
+    expect(c.live[0].len).toBe(2);
+  });
+
+  it('a move never pushes an end past the song\u2019s bound', () => {
+    const r = moveDiatonic([note(8186, 60, 4)], [0], 4, 0, 0, CH);
+    expect(r.notes[0].step).toBe(8188); // the end at 8192 caps the move at +2
+  });
+
+  it('a press before the notation lands starts no gesture', () => {
+    const c = makeEnv([note(0, 60)]);
+    const mid = atEnv(c.env, 0, 28);
+    c.env.sp = () => null;
+    c.env.plane = () => { throw new Error('plane before notation'); }; // the real env dereferences the score here
+    expect(() => scoreDown(c.env, ptr(mid, { button: 2 }))).not.toThrow();
+    expect(scoreGestureOpen()).toBe(false);
+    expect(c.live).toHaveLength(1);
   });
 
   it('an outside edit releases the wheel binding instead of writing through a stale slot', () => {

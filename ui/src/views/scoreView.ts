@@ -186,8 +186,10 @@ export function scoreYToD(y: number, P: ScorePlane, layout: 'grand' | 'treble' |
 }
 /** Keeps `d` where diaToMidi stays inside MIDI's 0..127. */
 const diaClamp = (d: number, fifths: number) => {
-  while (d > dia(6, 9) && diaToMidi(d, fifths) > 127) d--;
-  while (d < dia(0, -1) && diaToMidi(d, fifths) < 0) d++;
+  // diaToMidi is monotonic in d, so the pitch itself bounds the walk: A9 (129) clamps to the
+  // highest position that fits MIDI, whatever the key spells there
+  while (diaToMidi(d, fifths) > 127) d--;
+  while (diaToMidi(d, fifths) < 0) d++;
   return d;
 };
 
@@ -398,6 +400,10 @@ export interface ScoreOpts {
   /** A drag's preview: pattern note index → the px offset its notehead shows while the gesture
    *  is open (the notation itself is only re-read when the edit settles — never per frame). */
   preview?: ReadonlyMap<number, { dx: number; dy: number }>;
+  /** The notes the score was notated from, while a drag's preview is live: the drag has
+   *  already changed the live note's pitch or step, so the previewed head must be resolved
+   *  against the pre-gesture array (the same indices its offsets are keyed by). */
+  src?: readonly Note[];
   /** A resize drag's length caret, at this x on the time axis. */
   caret?: number;
   /** A clone drag's ghost head: the copy is not notated yet (the notation re-reads on
@@ -407,8 +413,8 @@ export interface ScoreOpts {
 
 /** The pattern note an event notates (see `scoreNoteAt`), over the source-note list projected
  *  once per draw: −1 when the note is gone (an edit raced the notation) — drawn unselected. */
-const patternIx = (srcNotes: ScoreOpts['notes'][number]['n'][], o: ScoreOpts, e: NotationEvent) =>
-  e.midi == null ? -1 : scoreNoteAt(srcNotes, o.ch.id, o.ch, e.midi, e.onset, o.loop, e.srcStep);
+const patternIx = (src: readonly Note[], o: ScoreOpts, e: NotationEvent) =>
+  e.midi == null ? -1 : scoreNoteAt(src, o.ch.id, o.ch, e.midi, e.onset, o.loop, e.srcStep);
 
 /**
  * Draws the score over `W`×`H`. `G.kw` must be the keyboard column PLUS the header width
@@ -462,7 +468,9 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     }
     // the drag's preview shifts the notehead (its ledger lines, stem and ties follow); the
     // notation's own shape waits for the settle re-read
-    const off = o.preview?.get(patternIx(srcNotes, o, e));
+    // the preview resolves against the pre-gesture notes (the drag changed the live ones);
+    // the colour keeps reading the live state
+    const off = o.preview?.get(patternIx(o.src ?? srcNotes, o, e));
     const { x: hx0, y: hy0 } = scoreHead(G, plane, e);
     const hx = hx0 + (off?.dx ?? 0), hy = hy0 + (off?.dy ?? 0);
     // a layout change can outrun the next notation read: an event whose staff the plane does
@@ -470,7 +478,9 @@ export function drawScore(g: CanvasRenderingContext2D, W: number, H: number, sco
     const s = plane.staves.find(s => s.staff === e.staff);
     if (!s) continue;
     const d = diaOf(e);
-    heads.push({ e, x: hx, y: hy, d });
+    // the previewed head's row: its dy is the staff-position change, and stems, ledger
+    // lines, dots and beams all read the same d the head is drawn at
+    heads.push({ e, x: hx, y: hy, d: d - (off?.dy ?? 0) / (GAP / 2) });
   }
   // Chords: the heads of one voice sounding together share a stem and count as one note of
   // a beam, so a beamed chord pair beams as two and a chord's stem follows its farthest head

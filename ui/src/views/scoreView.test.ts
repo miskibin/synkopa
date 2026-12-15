@@ -101,6 +101,37 @@ describe('scoreHit and soundingEvents', () => {
     expect(ledgers.map(c => (c.a[1] as number) - top)).toEqual([39.5, 39.5, 39.5]); // the line's top edge: its centre is the C4 line at 40
   });
 
+  it('a drag preview follows its head even after the drag changed the live pitch', () => {
+    // the event was notated from the frozen D4; the drag already moved the live note
+    const frozen: Note[] = [{ ch: CH.id, step: 4, len: 4, p: 62 }];
+    const live: Note[] = [{ ch: CH.id, step: 4, len: 4, p: 66 }];
+    const { g, calls, how } = recording();
+    drawScore(g, 1200, 300, score([{ ...ev({ onset: 4, midi: 62, step: 1 }) }]), GEO, {
+      layout: 'grand', ch: CH, notes: live.map(n => ({ n, i: 0 })), sel: new Set<number>(), barSteps: 16,
+      preview: new Map([[0, { dx: 30, dy: -16 }]]), src: frozen,
+    });
+    const heads = how('ellipse');
+    expect(heads.length).toBe(1);
+    expect(heads[0].a[0]).toBe(GEO.kw + 4 * GEO.pps + 30); // the preview's dx, resolved via the frozen notes
+    // the head sits a dy higher than the frozen event reads: the whole geometry moved with it
+    const y = scoreHead(GEO, scorePlane(300, 'grand', score([{ ...ev({ onset: 4, midi: 62, step: 1 }) }])), { ...ev({ onset: 4, midi: 62, step: 1 }) }).y;
+    expect(heads[0].a[1]).toBe(y - 16);
+    void calls;
+  });
+
+  it('a previewed head keeps its ledger lines at its previewed row', () => {
+    // B3 dragged down 8 px (two positions): the walk gains the line a space below the C4 line
+    const frozen: Note[] = [{ ch: CH.id, step: 4, len: 4, p: 59 }];
+    const { g, how } = recording();
+    drawScore(g, 1200, 300, score([{ ...ev({ onset: 4, lenSteps: 4, midi: 59, step: 6, octave: 3 }) }]), GEO, {
+      layout: 'grand', ch: CH, notes: frozen.map(n => ({ n, i: 0 })), sel: new Set<number>(), barSteps: 16,
+      preview: new Map([[0, { dx: 0, dy: 8 }]]), src: frozen,
+    });
+    const top = scorePlane(300, 'grand', score([{ ...ev({ onset: 4, lenSteps: 4, midi: 59, step: 6, octave: 3 }) }])).staves[0].top;
+    const ledgers = how('fillRect').filter(c => Math.abs((c.a[2] as number) - 18.4) < 0.01);
+    expect(ledgers.map(c => Math.round(((c.a[1] as number) - top) * 10) / 10)).toEqual([39.5, 47.5]);
+  });
+
   it('a loop repeat maps to the stored note it repeats, for clicks and colour alike', () => {
     const chan = { ...CH, root: 60 } as unknown as Channel;
     const src: Note[] = [{ ch: CH.id, p: 60, step: 0, len: 2, v: 0.9, trig: false }];
@@ -503,5 +534,10 @@ describe('scoreYToD', () => {
     const bass = scorePlane(400, 'bass', score([ev({ staff: 2, step: 4, octave: 2, midi: 43 })]));
     expect(scoreYToD(bass.staves[0].top - 36, bass, 'bass', 0)).toBe(35); // the old B3 cap is gone: high positions read as written
     expect(scoreYToD(bass.staves[0].top + 8, bass, 'bass', 0)).toBe(24); // inside it: untouched (F3)
+  });
+  it('far above the staff the reading clamps to the highest playable position (G9 in C)', () => {
+    const t = P.staves[0];
+    expect(scoreYToD(t.top - 5000, P, 'grand', 0)).toBe(67); // A9 reads 129: G9 (127) is the top
+    expect(diaToMidi(scoreYToD(t.top - 5000, P, 'grand', -3), -3)).toBeLessThanOrEqual(127); // whatever the key spells
   });
 });
