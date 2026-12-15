@@ -2,7 +2,7 @@
 import type { Fx } from '../../api/types';
 import { SCOPE_LEN, type FxFrame } from '../../api/telemetry';
 import { clamp, dbg } from '../../lib/format';
-import { lang, tName } from '../../lib/i18n';
+import { langReadyKey, tName } from '../../lib/i18n';
 import { satDriveDb } from '../../lib/saturator';
 import { Layer } from '../../ui/frameLoop';
 import { t as tr } from '../../lib/i18n';
@@ -80,7 +80,7 @@ export class SatViz implements Viz {
     const style = clamp(Math.round(fx.params.style ?? 0), 0, 4), asym = [0.18, 0.04, 0.12, 0.3, 0.02][style];
     const x1 = sx + S + 18, w = W - x1 - 8, specH = Math.round((H - 12) * 0.62), scY = specH + 12, scH = H - scY - 6;
     g.fillStyle = T.viz; g.fillRect(0, 0, W, H);
-    g.drawImage(this.layer.get(W, H, 'sat2' + lang() + dr.toFixed(3) + style + fx.bypass + S, c => {
+    g.drawImage(this.layer.get(W, H, 'sat2' + langReadyKey() + dr.toFixed(3) + style + fx.bypass + S, c => {
       // curve panel
       c.fillStyle = T.vizPanel; c.beginPath(); c.roundRect(sx, sy, S, S, 4); c.fill();
       c.lineWidth = 1; c.strokeStyle = T.vizGrid;

@@ -115,8 +115,12 @@ function patRects(p: PreviewPattern, chans: Map<Id, Channel>, offset: number, le
   const nr = Math.max(rows.size, 3), rh = Math.max(1.5, Math.min(5, (h - 6) / nr));
   const top = (h - nr * rh) / 2, boxH = Math.max(1, rh - 1);
   const k0 = Math.floor(offset / p.len) - 1, k1 = Math.ceil((offset + len) / p.len);
-  const cap = Math.min(6004, visibleCount * Math.max(1, k1 - k0 + 1) * 4);
-  const out = new Float32Array(cap);
+  const passFloats = visibleCount * 4;
+  const maxPasses = Math.max(1, k1 - k0 + 1);
+  // Check the 6000-float cap between repeat passes (matching the original behavior) so a single
+  // dense pattern (e.g. 2,000 notes) still draws all of its notes instead of dropping the tail.
+  const maxCap = Math.min(maxPasses * passFloats, 6000 + passFloats);
+  const out = new Float32Array(maxCap);
   let pos = 0;
   for (let k = k0; k <= k1; k++) {
     const base = k * p.len - offset;
@@ -130,9 +134,8 @@ function patRects(p: PreviewPattern, chans: Map<Id, Channel>, offset: number, le
       out[pos++] = top + ri * rh;
       out[pos++] = Math.min(n.len * 0.25, len - b);
       out[pos++] = boxH;
-      if (pos >= 6004) break;
     }
-    if (pos >= 6004) break;
+    if (pos > 6000) break;
   }
   return pos === out.length ? out : out.subarray(0, pos);
 }
