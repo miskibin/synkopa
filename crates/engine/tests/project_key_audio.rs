@@ -146,3 +146,35 @@ fn the_key_a_file_name_states_wins_over_an_ambiguous_ear() {
     assert_eq!(e.project_key().key.map(|s| (s.root, s.minor)), Some((11, true)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_file_name_the_audio_contradicts_is_not_trusted() {
+    // a render of "Keys Loop 120 Am" two semitones up keeps the name but plays D – G – A – D
+    let dir = std::env::temp_dir().join(format!("wave-projkey-stale-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("Keys Loop 120 Am (in place).wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: SR, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+    let up = 2f32.powf(2.0 / 12.0);
+    let chords: [&[f32]; 4] = [
+        &[130.81, 261.63, 329.63, 392.0],
+        &[174.61, 261.63, 349.23, 440.0],
+        &[196.0, 246.94, 293.66, 392.0],
+        &[130.81, 261.63, 329.63, 392.0],
+    ];
+    for (c, ch) in chords.iter().enumerate() {
+        for i in 0..SR as usize * 2 {
+            let t = (c * SR as usize * 2 + i) as f32 / SR as f32;
+            w.write_sample(ch.iter().map(|f| (std::f32::consts::TAU * f * up * t).sin()).sum::<f32>() * 0.12).unwrap();
+        }
+    }
+    w.finalize().unwrap();
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let (_, clips, _) = e.import_audio(std::slice::from_ref(&wav), Some((0, 0.0))).unwrap();
+    let heard = |k: Option<(u8, bool)>| matches!(k, Some((2, false)) | Some((11, true)));
+    let k = e.project_key().key.map(|s| (s.root, s.minor));
+    assert!(heard(k), "{k:?}");
+    let clip = e.music_analysis(Some(clips[0]), None).unwrap().key.map(|k| (k.root, k.minor));
+    assert!(heard(clip), "{clip:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

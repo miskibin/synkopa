@@ -1,12 +1,14 @@
 //! Key detection against the key that sample file names state (`sample_info::name_tags`).
 //! `cargo run --release -p wave-engine --example keybench -- list.txt [seconds]`: one audio path
 //! per line; files whose names state no key are skipped. Prints the MIREX weighted score
-//! (exact 1, fifth 0.5, relative 0.3, parallel 0.2) and the error kinds.
+//! (exact 1, fifth 0.5, relative 0.3, parallel 0.2) over every key-named file (a file that does
+//! not load or gets no key scores 0 and is counted apart), the error kinds, and how far below the
+//! best heard key the named key scores, against a name two semitones off (a stale name).
 use std::path::Path;
 use wave_engine::{music, sample_info, sources::Audio};
 
-/// (file, key its name states, key heard)
-type Row = (String, (u8, bool), Option<(u8, bool)>);
+/// (file, key its name states, Err(why) or (key heard, best score − named key's, − a name 2 semitones up's))
+type Row = (String, (u8, bool), Result<((u8, bool), f32, f32), &'static str>);
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -29,11 +31,22 @@ fn main() {
                 s.spawn(move || {
                     c.into_iter()
                         .map(|(f, k)| {
-                            let est = Audio::load_head(Path::new(&f), secs).ok().and_then(|(a, _)| {
-                                let m = music::analyze_audio(&a);
-                                let (cs, _) = m.chroma_sum(0.0, 1e9);
-                                music::estimate_key(&cs, m.tuning_cents).map(|e| (e.root, e.minor))
-                            });
+                            let est = match Audio::load_head(Path::new(&f), secs) {
+                                Err(_) => Err("load failed"),
+                                Ok((a, _)) => {
+                                    let m = music::analyze_audio(&a);
+                                    let (cs, _) = m.chroma_sum(0.0, 1e9);
+                                    match music::estimate_key(&cs, m.tuning_cents) {
+                                        None => Err("no key heard"),
+                                        Some(e) => {
+                                            let best = e.candidates.first().map_or(0.0, |c| c.score);
+                                            let gap = best - music::named_key_score(&cs, k.0, k.1);
+                                            let stale = best - music::named_key_score(&cs, (k.0 + 2) % 12, k.1);
+                                            Ok(((e.root, e.minor), gap, stale))
+                                        }
+                                    }
+                                }
+                            };
                             (f, k, est)
                         })
                         .collect::<Vec<_>>()
@@ -42,11 +55,19 @@ fn main() {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    let (mut score, mut n) = (0.0, 0usize);
+    let (mut score, n) = (0.0, results.len());
     let mut kinds = std::collections::BTreeMap::<&str, usize>::new();
+    let (mut gaps, mut stales) = (vec![], vec![]);
     for (f, (r, m), est) in &results {
-        let Some((er, em)) = *est else { continue };
-        n += 1;
+        let ((er, em), gap, stale) = match *est {
+            Ok(x) => x,
+            Err(why) => {
+                *kinds.entry(why).or_default() += 1;
+                continue;
+            }
+        };
+        gaps.push(gap);
+        stales.push(stale);
         let d = (er as i32 - *r as i32).rem_euclid(12);
         let kind = if (er, em) == (*r, *m) {
             "exact"
@@ -81,4 +102,14 @@ fn main() {
         }
     }
     println!("files {n}  weighted {:.3}  {:?}", score / n.max(1) as f64, kinds);
+    let pct = |v: &mut Vec<f32>, q: f32| {
+        v.sort_by(f32::total_cmp);
+        v.get(((v.len() as f32 - 1.0) * q).round() as usize).copied().unwrap_or(0.0)
+    };
+    for t in [0.1f32, 0.15, 0.2, 0.25, 0.3, 0.4] {
+        let ok = gaps.iter().filter(|&&g| g <= t).count() as f32 / gaps.len().max(1) as f32;
+        let fooled = stales.iter().filter(|&&g| g <= t).count() as f32 / stales.len().max(1) as f32;
+        println!("trust gap <= {t:.2}: named key trusted {:.1}%, stale name trusted {:.1}%", ok * 100.0, fooled * 100.0);
+    }
+    println!("named-key gap p50 {:.3} p90 {:.3} p99 {:.3}", pct(&mut gaps, 0.5), pct(&mut gaps, 0.9), pct(&mut gaps, 0.99));
 }

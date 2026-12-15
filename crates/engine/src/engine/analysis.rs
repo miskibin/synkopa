@@ -3,6 +3,12 @@
 
 use super::*;
 
+/// How far below the best heard key (Pearson score) a file name's key, or its relative, may score
+/// and still be trusted. Measured on 2,187 key-named pack loops (`examples/keybench.rs`): 83% of
+/// the names pass, every library loop among them, while 88% of names two semitones off (a
+/// transposed render that kept its source's name) are turned down.
+const NAMED_KEY_TRUST: f32 = 0.15;
+
 impl Engine {
     /// Pitch curve and notes of an audio clip's source (for the note editor).
     pub fn pitch_analysis(&self, clip_id: Id) -> Result<Arc<crate::pitch::PitchAnalysis>, EngineError> {
@@ -556,7 +562,7 @@ impl Engine {
                 (cs, _) = m.chroma_sum(0.0, 1e9);
             }
             let mut key = crate::music::estimate_key(&cs, m.tuning_cents);
-            if let Some((root, minor)) = self.named_key(clip.source) {
+            if let Some((root, minor)) = self.named_key(clip.source, &cs) {
                 // the key the name states, still showing the pitch classes heard
                 let named = crate::music::key_chroma(root, minor, cs.iter().sum::<f32>().max(1.0));
                 key = crate::music::estimate_key(&named, m.tuning_cents)
@@ -595,7 +601,7 @@ impl Engine {
             let Some(m) = self.source_music(cl.source, cl.norm, cl.rev) else { continue };
             let (a, b) = self.heard_span(&cl, bpm);
             let (mut cs, n) = m.chroma_sum(a, b);
-            if let Some((root, minor)) = self.named_key(cl.source).filter(|_| n > 0) {
+            if let Some((root, minor)) = self.named_key(cl.source, &cs).filter(|_| n > 0) {
                 cs = crate::music::key_chroma(root, minor, cs.iter().sum());
             }
             if n > 0 {
@@ -638,7 +644,7 @@ impl Engine {
             if n == 0 {
                 continue;
             }
-            if let Some((root, minor)) = self.named_key(cl.source) {
+            if let Some((root, minor)) = self.named_key(cl.source, &cs) {
                 cs = crate::music::key_chroma(root, minor, cs.iter().sum());
             }
             clips += 1;
@@ -659,14 +665,20 @@ impl Engine {
     /// [`crate::sample_info::name_tags`]): sample packs label their loops, and that label is
     /// right where hearing the audio can mistake a key for its relative or its fifth. The file
     /// name first, then the source's name.
-    fn named_key(&self, source: Id) -> Option<(u8, bool)> {
+    /// `None` when the audio (`heard`, its chroma) contradicts the name: see [`NAMED_KEY_TRUST`].
+    fn named_key(&self, source: Id, heard: &[f32; 12]) -> Option<(u8, bool)> {
         let c = self.core.lock();
         let s = c.project.sources.iter().find(|s| s.id == source)?;
         let stem = |n: &str| {
             let file = n.rsplit(['/', '\\']).next().unwrap_or(n).to_string();
             file.rsplit_once('.').map_or(file.clone(), |(s, _)| s.to_string())
         };
-        crate::sample_info::name_tags(&stem(&s.path), "").key.or_else(|| crate::sample_info::name_tags(&stem(&s.name), "").key)
+        let (root, minor) =
+            crate::sample_info::name_tags(&stem(&s.path), "").key.or_else(|| crate::sample_info::name_tags(&stem(&s.name), "").key)?;
+        // a name the audio contradicts is stale (a transposed render keeps its source's name) or
+        // wrong: trusted only while the named key scores near the best key heard
+        let best = crate::music::estimate_key(heard, 0.0).and_then(|k| k.candidates.first().map(|c| c.score))?;
+        (best - crate::music::named_key_score(heard, root, minor) <= NAMED_KEY_TRUST).then_some((root, minor))
     }
 
     /// The part of its source an audio clip plays, in source seconds, through its warp map

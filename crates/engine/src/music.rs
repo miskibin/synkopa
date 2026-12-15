@@ -518,6 +518,14 @@ pub fn key_score(chroma: &[f32; 12], root: u8, minor: bool) -> f32 {
     pearson(&norm, if minor { &MINOR } else { &MAJOR }, root as usize % 12)
 }
 
+/// How well `chroma` fits a key a label states: the key's score or its relative's, whichever is
+/// higher — the relative has the same pitch classes, so hearing alone cannot tell them apart
+/// and that is where a label decides.
+pub fn named_key_score(chroma: &[f32; 12], root: u8, minor: bool) -> f32 {
+    let relative = if minor { (root + 3) % 12 } else { (root + 9) % 12 };
+    key_score(chroma, root, minor).max(key_score(chroma, relative, !minor))
+}
+
 /// The pitch-class profile of a key (its key profile on `root`), for material whose key is
 /// known rather than heard: scaled so its sum is `total`, it can stand in for that material's
 /// chroma among the rest.
@@ -541,6 +549,14 @@ pub fn analyze_audio(audio: &crate::sources::Audio) -> Arc<SourceMusic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_scores_with_its_relative_but_not_a_transposition() {
+        // C major heard: an "Am" label fits as well as "C"; a label two semitones off does not
+        let c = key_chroma(0, false, 1.0);
+        assert!((named_key_score(&c, 9, true) - named_key_score(&c, 0, false)).abs() < 1e-6);
+        assert!(named_key_score(&c, 11, true) < named_key_score(&c, 9, true) - 0.15);
+    }
 
     const SR: u32 = 44_100;
 

@@ -20,7 +20,7 @@ use crate::music;
 use crate::sources::Audio;
 
 /// Bumped whenever the analysis changes what it answers, so cached answers are redone.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Shorter than this is always a one-shot.
 const MIN_LOOP_SECONDS: f64 = 1.2;
