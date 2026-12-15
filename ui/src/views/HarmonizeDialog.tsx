@@ -19,6 +19,13 @@ import { modal } from '../ui/modal';
 export type HarmonizeRequest = { pattern: number; channel: number; sel: number[] | null };
 
 const STYLES: HarmonyStyle[] = ['basic', 'emotional', 'jazz'];
+const KEY_KINDS = ['project', 'infer', 'pick'] as const;
+type KeyKind = (typeof KEY_KINDS)[number];
+const KEY_KIND_KEY: Record<KeyKind, 'b.pr.harm.keyProject' | 'b.pr.harm.keyInfer' | 'b.pr.harm.keyPick'> = {
+  project: 'b.pr.harm.keyProject',
+  infer: 'b.pr.harm.keyInfer',
+  pick: 'b.pr.harm.keyPick',
+};
 const STYLE_KEY: Record<HarmonyStyle, 'b.pr.harm.styleBasic' | 'b.pr.harm.styleEmotional' | 'b.pr.harm.styleJazz'> = {
   basic: 'b.pr.harm.styleBasic',
   emotional: 'b.pr.harm.styleEmotional',
@@ -35,7 +42,7 @@ let previewSeq = 0;
 const keyLabel = (root: number, minor: boolean) => `${NOTE_NAMES[root % 12]} ${t(minor ? 'b.pr.harm.minor' : 'b.pr.harm.major')}`;
 
 export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => void }) {
-  const [keyKind, setKeyKind] = createSignal<'project' | 'infer' | 'pick'>('project');
+  const [keyKind, setKeyKind] = createSignal<KeyKind>('project');
   const [pickRoot, setPickRoot] = createSignal(S.project.key ?? 0);
   const [pickMinor, setPickMinor] = createSignal(false);
   const [style, setStyle] = createSignal<HarmonyStyle>('basic');
@@ -176,22 +183,22 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
         <div class="hd"><span>{t('b.pr.harm.title')}</span><button onClick={close}>×</button></div>
         <div class="form">
           <label>{t('b.pr.harm.key')}</label>
-          <div class="row" style={{ gap: '6px', 'flex-wrap': 'wrap' }}>
-            <select value={keyKind()} onChange={e => change<'project' | 'infer' | 'pick'>(setKeyKind)(e.currentTarget.value as 'project' | 'infer' | 'pick')}>
-              <option value="project">{t('b.pr.harm.keyProject')}</option>
-              <option value="infer">{t('b.pr.harm.keyInfer')}</option>
-              <option value="pick">{t('b.pr.harm.keyPick')}</option>
-            </select>
-            <Show when={keyKind() === 'pick'}>
-              <select value={String(pickRoot())} onChange={e => change(setPickRoot)(+e.currentTarget.value)}>
+          <div class="seg" role="radiogroup" aria-label={t('b.pr.harm.key')}>
+            {(['project', 'infer', 'pick'] as const).map(kind => (
+              <button role="radio" aria-checked={keyKind() === kind ? 'true' : 'false'} class={{ on: keyKind() === kind }} onClick={() => change(setKeyKind)(kind)}>{t(KEY_KIND_KEY[kind])}</button>
+            ))}
+          </div>
+          <Show when={keyKind() === 'pick'}>
+            <div class="row" style={{ gap: '6px', 'flex-wrap': 'wrap' }}>
+              <select class="sel" aria-label={t('b.pr.harm.key')} value={String(pickRoot())} onChange={e => change(setPickRoot)(+e.currentTarget.value)}>
                 <For each={NOTE_NAMES}>{(nm, i) => <option value={String(i())}>{nm}</option>}</For>
               </select>
-              <select value={pickMinor() ? 'm' : 'M'} onChange={e => change(setPickMinor)(e.currentTarget.value === 'm')}>
+              <select class="sel" aria-label={t('b.pr.harm.major')} value={pickMinor() ? 'm' : 'M'} onChange={e => change(setPickMinor)(e.currentTarget.value === 'm')}>
                 <option value="M">{t('b.pr.harm.major')}</option>
                 <option value="m">{t('b.pr.harm.minor')}</option>
               </select>
-            </Show>
-          </div>
+            </div>
+          </Show>
           <label>{t('b.pr.harm.style')}</label>
           <div class="seg" role="radiogroup">
             {STYLES.map(s => (
@@ -228,7 +235,6 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
               </div>
               <div class="harm-note">{destText()}</div>
               <div style={{ display: 'flex', 'justify-content': 'flex-end', gap: '8px' }}>
-                <button class="smallbtn" onClick={close}>{t('a.pl.cancel')}</button>
                 <button class="smallbtn primary" disabled={busy() || !p().alternatives[chosen()]} onClick={() => { const alt = p().alternatives[chosen()]; if (alt) apply(alt); }}>{t('b.pr.harm.apply')}</button>
               </div>
             </>
