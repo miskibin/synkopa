@@ -210,7 +210,11 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
             }
             let end = notes.iter().map(|n| f64::from(n.step) + f64::from(n.len)).fold(0.0, f64::max);
             let _ = end;
-            let map = if set_tempo && !sigs.is_empty() {
+            // The pattern carries the score's own meter whether or not the tempo opt-in
+            // moved the project timeline — a 3/4 MuseScore export imported with the
+            // dialog's defaults still lands as 3/4. Without a stated signature the
+            // project's map stands (MIDI's implicit 4/4 does the same).
+            let map = if !sigs.is_empty() {
                 wave_engine::SigMap::compile(
                     &sigs.iter().map(|s| SigPoint { beat: s.0 + beat, num: s.1, den: s.2 }).collect::<Vec<_>>(),
                 )

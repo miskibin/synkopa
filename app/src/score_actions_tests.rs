@@ -96,6 +96,30 @@ fn import_makes_a_pattern_and_the_export_round_trips_it() {
 }
 
 #[test]
+fn the_pattern_takes_the_scores_meter_without_the_tempo_opt_in() {
+    // A user's 3/4 MuseScore export: the pitches and lengths land, and the pattern's own
+    // meter must follow the score even with the tempo opt-in left off — the default —
+    // or every barline draws a beat short.
+    let d = tmp("meter");
+    let notes: Vec<InNote> = [n(72, 0.0, 3.0), n(71, 3.0, 3.0), n(69, 6.0, 3.0), n(67, 9.0, 3.0)].to_vec();
+    let score = notation::notate(&notes, 3.0, 12.0, Some(0), 1);
+    let path = d.join("waltz.musicxml");
+    std::fs::write(&path, musicxml::write(&score, Some("Waltz"), "Piano", None)).unwrap();
+    let doc = Files.create("empty").unwrap();
+    // no setTempo: the import dialog's default
+    let r = call(&*doc, "musicxml_import", json!({ "path": path }));
+    assert_eq!(r["bar"], 3.0, "the pattern keeps the score's 3/4 without the tempo opt-in");
+    assert_eq!(r["tempoSet"], false, "the project timeline is untouched");
+    // the round trip: the pattern exported back is a 3/4 score
+    let pid = r["patternId"].as_u64().unwrap();
+    let out = d.join("back.musicxml");
+    call(&*doc, "musicxml_export", json!({ "out": out, "pattern": pid }));
+    let f = musicxml::parse(&std::fs::read(&out).unwrap()).unwrap();
+    assert_eq!((f.parts[0].measures[0].num, f.parts[0].measures[0].den), (3, 4), "the meter round trips");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
 fn a_score_placed_later_keeps_the_project_tempo_until_it_starts() {
     let d = tmp("placement");
     let (path, _) = score_file(&d);
