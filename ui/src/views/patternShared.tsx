@@ -85,7 +85,7 @@ export function insertMenu(c: Channel, x: number, y: number) {
 
 /** Right-click on a channel: piano roll, step fills, rename / colour / clone / delete. */
 /**
- * The Output-over-MIDI submenu (issue #477): each detected port plays the channel OUT over
+ * The Output-over-MIDI section (issue #477): each detected port plays the channel OUT over
  * that device (its notes leave as MIDI, the built-in instrument rests), "MIDI channel…"
  * picks the number the notes speak on, "Play locally" goes back to the instrument.
  */
@@ -133,9 +133,6 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'item', label: 'Piano roll', kbd: 'F7', act: () => openRoll(c.id) },
     { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), findFrom(opener => void openNebula(c.id, opener))) },
     ...clipboardItems,
-    { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
-    { t: 'item', label: t('d.xml.mnImportCh', { name: c.name }), title: t('d.xml.mnImportChTip'), act: () => void musicxmlImport({ into: { pattern: pt.id, ch: c.id } }) },
-    { t: 'sub', label: t('b.st.outMidi'), items: midiOutItems(c, x, y) },
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,
       optionLabels: fills.map(({ label }) => label),
@@ -147,6 +144,12 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'item', label: t('b.pe.clear'), disabled: !pt.notes.some(n => n.ch === c.id), act: () => edit(clearChannel(pt.notes, c.id), t('b.pe.clearCh')) },
     { t: 'sep' },
     { t: 'item', label: t('b.pe.preview'), kbd: t('b.pe.ctrlClick'), act: () => audition(c.id, undefined, 0.8, true) },
+    { t: 'sub', label: 'MIDI / MusicXML', items: [
+      { t: 'item', label: t('d.midi.mnImportCh'), title: t('d.midi.mnImportChTip'), act: () => void midiImport({ into: { pattern: pt.id, ch: c.id } }) },
+      { t: 'item', label: t('d.xml.mnImportCh', { name: c.name }), title: t('d.xml.mnImportChTip'), act: () => void musicxmlImport({ into: { pattern: pt.id, ch: c.id } }) },
+      { t: 'sec', label: t('b.st.outMidi') },
+      ...midiOutItems(c, x, y),
+    ] },
     { t: 'sub', label: t('b.rk.groupMenu'), items: groupItems(c, x, y) },
     { t: 'swatches', current: c.color, pick: col => setChannel(c, { color: col }, t('b.pe.chColor')) },
     ...((() => {
