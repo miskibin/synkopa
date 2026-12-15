@@ -20,6 +20,7 @@ let ui: typeof import('./ui');
 let edit: typeof import('./edit');
 let A: typeof import('./automation');
 let lib: typeof import('../lib/automation');
+let libClip: typeof import('../lib/clipOps');
 let LT: typeof import('./lastTweaked');
 
 const chanVol = (id: Id) => ({ kind: 'chanVol' as const, id });
@@ -35,6 +36,7 @@ beforeEach(async () => {
   edit = await import('./edit');
   A = await import('./automation');
   lib = await import('../lib/automation');
+  libClip = await import('../lib/clipOps');
   LT = await import('./lastTweaked');
   await mock.on('state', edit.onStateEvent); // main.tsx wires this in the app
   await mock.projectOpen();
@@ -113,6 +115,20 @@ describe('targetAlive', () => {
     expect(lib.targetAlive(p, { kind: 'clipGain', id: 999_999 })).toBe(false);
     expect(lib.targetAlive(p, { kind: 'selChanVol' })).toBe(false);
   });
+
+  it('an instrument target dies when the channel under the id plays another instrument', () => {
+    const p = store.S.project;
+    const keys = p.channels!.find(c => c.kind === 'keys');
+    const sample = p.channels!.find(c => c.kind === 'sample');
+    if (keys && sample) {
+      // Replace keeps the channel's id while swapping the instrument: the family decides, not the id
+      expect(lib.targetAlive(p, { kind: 'keys', chanId: keys.id, param: 'release' })).toBe(true);
+      expect(lib.targetAlive(p, { kind: 'keys', chanId: sample.id, param: 'release' })).toBe(false);
+      expect(lib.targetAlive(p, { kind: 'synth', chanId: sample.id, param: 'cutoff' })).toBe(false);
+    }
+    const anyOther = p.channels!.find(c => c.kind !== 'resonator');
+    expect(lib.targetAlive(p, { kind: 'resonator', chanId: anyOther!.id, param: 'decay' })).toBe(false);
+  });
 });
 
 describe('create from the last tweaked control', () => {
@@ -180,6 +196,22 @@ describe('create from the last tweaked control', () => {
     await A.automateLastTweaked();
     expect(ui.U.readout).toBe(i18n.t('a.au.lastNone'));
   });
+
+  it('aborts when the project switches while a plugin parameter is read live', async () => {
+    const fxId = Math.max(0, ...store.S.project.inserts.flatMap(m => m.fx.map(f => f.id))) + 1;
+    const insert = store.S.project.inserts.find(m => m.id !== 0) ?? store.S.project.inserts[0];
+    const fx = { id: fxId, type: 'plugin' as const, bypass: false, mix: 1, params: {}, preset: null, plugin: { format: 'vst3' as const, cid: 'test-cid', name: 'Testenser', vendor: '', path: '/test.vst3' } };
+    await mock.applyOps([{ op: 'putFx', insertId: insert.id, fx }]);
+    store.replaceState(await mock.getState());
+    const clipsBefore = store.S.project.clips.length;
+    LT.noteLastTweaked(pluginParam(fxId, 5), { current: 0.4, paramLabel: 'Cutoff' });
+    // the read is in flight when the project switches: the record clears, the ids would name the new project
+    LT.setParamsReaderForTests(async () => { LT.clearLastTweaked(); return [{ id: 5, name: 'Cutoff', value: 0.9, display: '', def: 0.5 }, { id: 6, name: 'Reso', value: 0.2, display: '', def: 0.2 }]; });
+    await A.automateLastTweaked();
+    await edit.settled();
+    expect(store.S.project.clips.length, 'no clip for the old project in the new one').toBe(clipsBefore);
+    expect(ui.U.readout.length).toBeGreaterThan(0);
+  });
 });
 
 describe('the plugin window poll', () => {
@@ -232,5 +264,76 @@ describe('the plugin window poll', () => {
     LT.setParamsReaderForTests(params(list(0.9)));
     await LT.editorTick([77]);
     expect(LT.lastTweaked()?.current).toBe(0.9);
+  });
+
+  it('a closed editor drops its snapshot: reopening re-seeds instead of replaying a stale diff', async () => {
+    LT.setParamsReaderForTests(params(list(0.3)));
+    await LT.editorTick([77]);
+    // the window closed; the parameter moved through the list while it was shut
+    LT.setParamsReaderForTests(params(list(0.7)));
+    await LT.editorTick([78]); // 77 is not open any more: its snapshot goes
+    expect(LT.lastTweaked()).toBeNull();
+    await LT.editorTick([77]); // reopened: the first read re-seeds at 0.7, no stale diff fires
+    expect(LT.lastTweaked()).toBeNull();
+    LT.setParamsReaderForTests(params(list(0.8)));
+    await LT.editorTick([77]);
+    expect(LT.lastTweaked()?.current, 'a change after the reopening is the hand again').toBe(0.8);
+  });
+
+  it('a parameter an envelope holds but no clip plays does not swallow the hand', async () => {
+    const fxId = Math.max(0, ...store.S.project.inserts.flatMap(m => m.fx.map(f => f.id))) + 1;
+    const insert = store.S.project.inserts.find(m => m.id !== 0) ?? store.S.project.inserts[0];
+    const fx = { id: fxId, type: 'plugin' as const, bypass: false, mix: 1, params: {}, preset: null, plugin: { format: 'vst3' as const, cid: 'test-cid', name: 'Testenser', vendor: '', path: '/test.vst3' } };
+    await mock.applyOps([{ op: 'putFx', insertId: insert.id, fx }]);
+    store.replaceState(await mock.getState());
+    // an envelope whose clip was deleted: the engine builds no drive for it
+    const r = lib.createAutomationOps(store.S.project, null, pluginParam(fxId, 5), 'Env', '#e0a44a', 0, 8, () => 600, 0.5);
+    await mock.applyOps(r.ops);
+    await mock.applyOps([{ op: 'removeClips', ids: [r.clipId] }]);
+    store.replaceState(await mock.getState());
+    await LT.editorTick([fxId]);
+    store.setS('transport', { ...store.S.transport, playing: true });
+    await mock.pluginSetParam(fxId, 5, 0.95);
+    await LT.editorTick([fxId]);
+    expect(LT.lastTweaked()?.target, 'nothing drives the envelope: the move is the hand').toEqual(pluginParam(fxId, 5));
+  });
+
+  it('a value the UI itself wrote does not come back as a hand in the plugin window', async () => {
+    LT.setParamsReaderForTests(params(list(0.3)));
+    await LT.editorTick([77]);
+    // the list's set(): it notes the parameter and its value becomes the poll's new baseline
+    LT.noteLastTweaked(pluginParam(77, 5), { current: 0.6, paramLabel: 'Cutoff' });
+    expect(LT.lastTweaked()?.target).toEqual(pluginParam(77, 5));
+    // another control tweaked before the next read lands
+    LT.noteLastTweaked(chanVol(store.S.project.channels?.[0]?.id ?? 1));
+    LT.setParamsReaderForTests(params(list(0.6)));
+    await LT.editorTick([77]); // reads 0.6 — already noted, no replay
+    expect(LT.lastTweaked()?.target, 'B stays: the list write is not replayed as a plugin-window hand').toEqual(chanVol(store.S.project.channels?.[0]?.id ?? 1));
+  });
+});
+
+describe('lane moves', () => {
+  it('the record follows its lane when an insert above re-homes it under another id — the same way the engine remaps its own track-volume automations', () => {
+    let p = store.rawOf(store.S.project);
+    const oldId = p.tracks[2].id;
+    LT.noteLastTweaked(trackVol(oldId), { color: '#e0a44a' });
+    // a track-volume envelope on another lane rides along through the engine's remap
+    const other = p.tracks[1].id;
+    const r = lib.createAutomationOps(p, null, trackVol(other), 'Vol', '#e0a44a', 0, 8, () => 700);
+    store.applyLocal(r.ops);
+    // the ops always read the live project: where does the tweaked lane sit now?
+    p = store.rawOf(store.S.project);
+    const slot = p.tracks.findIndex(t => t.id === (LT.lastTweaked()!.target as { kind: 'trackVol'; id: number }).id);
+    expect(slot, 'the record followed the automation lane\'s insert').toBeGreaterThan(0);
+
+    store.applyLocal(libClip.insertTrackOps(p, 1, 424_242)); // a lane inserted above both
+
+    const tracks = store.rawOf(store.S.project).tracks;
+    expect(LT.lastTweaked()?.target, 'one slot down, like every lane below the insert').toEqual({ kind: 'trackVol', id: tracks[slot + 1].id });
+    expect(LT.lastTweaked()?.color, 'what the note knew rides along').toBe('#e0a44a');
+    // the engine's own remap stays consistent: the envelope follows its target lane (`other`,
+    // slot 1 before the insert), the same rule the record just followed for its own lane
+    const otherSlot = p.tracks.findIndex(t => t.id === other);
+    expect(store.S.project.automations!.find(a => a.id === 700)!.target).toEqual({ kind: 'trackVol', id: store.S.project.tracks[otherSlot + 1].id });
   });
 });

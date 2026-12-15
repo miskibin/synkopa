@@ -16,7 +16,7 @@ import { armCcLearn, ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, rem
 import { be } from '../api/backend';
 import { allocId, rawOf, S } from './store';
 import { curBeat } from './telemetry';
-import { clearLastTweaked, lastTweaked, noteLastTweaked } from './lastTweaked';
+import { clearLastTweaked, lastTweaked, noteLastTweaked, readPluginParams } from './lastTweaked';
 import { openMenu, openRename, revealInPlaylist, say, setU, shiftTakesOpen, U } from './ui';
 
 const [beatSig, setBeatSig] = createSignal(0);
@@ -97,7 +97,10 @@ export async function automateLastTweaked(): Promise<void> {
   let current = lt.current;
   if (isPluginTarget(lt.target)) {
     const host = pluginHostId(lt.target), paramId = lt.target.paramId;
-    const ps = await be().pluginParams(host).catch(() => [] as { id: number; value: number }[]);
+    const ps = await readPluginParams(host).catch(() => [] as { id: number; value: number }[]);
+    // the project may have switched while the read was in flight (the record clears on a load):
+    // the ids would then name the new project's things — do nothing, the switch already said so
+    if (lastTweaked() !== lt) return;
     current = ps.find(p => p.id === paramId)?.value ?? current ?? 0;
   }
   automate(lt.target, lt.color ?? '#e0a44a', { current, paramLabel: lt.paramLabel });

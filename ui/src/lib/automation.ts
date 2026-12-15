@@ -126,7 +126,12 @@ export function targetAlive(p: Project, t: AutoTarget): boolean {
     case 'insertVol': case 'insertPan': case 'insertEq': case 'insertWidth': return p.inserts.some(m => m.id === t.id);
     case 'trackVol': return p.tracks.some(x => x.id === t.id);
     case 'chanVol': case 'chanPan': return (p.channels ?? []).some(c => c.id === t.id);
-    case 'synth': case 'keys': case 'musicBox': case 'resonator': return (p.channels ?? []).some(c => c.id === t.chanId);
+    // an instrument target wants a channel that still plays that instrument: Replace keeps the
+    // channel's id while swapping what it plays, and an envelope for the old instrument would dangle
+    case 'synth': return (p.channels ?? []).some(c => c.id === t.chanId && (c.kind === 'synth' || c.kind === 'hybrid'));
+    case 'keys': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'keys');
+    case 'musicBox': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'musicbox');
+    case 'resonator': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'resonator');
     case 'pluginInst': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'plugin');
     case 'clipGain': case 'clipPan': return !!clipOf(p, t.id);
     // a binding to "the selected channel", never a control: nothing to automate

@@ -154,6 +154,8 @@ pub fn takes_in(code: &str, mods: Mods, typing: bool, scale: bool) -> bool {
         "KeyT" | "KeyH" => mods.ctrl && !mods.alt && !mods.shift,
         // save, save as
         "KeyS" => mods.ctrl && !mods.alt,
+        // an automation clip for the control tweaked last (the toolbar's Last tweaked item)
+        "KeyE" => mods.ctrl && mods.shift && !mods.alt,
         // FL's window keys: Playlist, Channel Rack, Piano roll, Mixer
         "F5" | "F6" | "F7" | "F9" => !mods.ctrl && !mods.alt,
         _ => false,
@@ -500,6 +502,8 @@ mod tests {
         assert!(takes("KeyT", Mods::CTRL, false), "Ctrl+T turns the typing keyboard on from a plugin window");
         assert!(takes("KeyH", Mods::CTRL, false));
         assert!(takes("KeyS", Mods::CTRL, false) && takes("KeyS", Mods { shift: true, ..Mods::CTRL }, false));
+        assert!(takes("KeyE", Mods { shift: true, ..Mods::CTRL }, false), "Ctrl+Shift+E makes the last-tweaked automation clip");
+        assert!(!takes("KeyE", Mods::CTRL, false), "plain Ctrl+E stays with the plugin");
         assert!(takes("F9", Mods::NONE, false) && !takes("F9", Mods::CTRL, false));
         assert!(!takes("KeyZ", Mods::CTRL, true), "Ctrl+Z is the plugin's undo");
         assert!(!takes("KeyC", Mods::CTRL, true), "copy stays with the plugin");
