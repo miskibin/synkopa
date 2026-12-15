@@ -191,7 +191,7 @@
             </figcaption>
           </figure>
           <ul>
-            <li><strong>Need a file with only the part that plays?</strong> Choose <strong>Trim to the part that plays</strong> in the clip menu. It saves a new copy; the original file stays untouched.</li>
+            <li><strong>Need a file with only the part that plays?</strong> Choose <strong>Sample &amp; export → Trim to the part that plays</strong> in the clip menu. It saves a new copy; the original file stays untouched.</li>
             <li><strong>Blending two clips:</strong> overlap them on the track and give each a fade. Between comp takes, use the comp's <strong>Crossfade</strong> instead (see <a href="record.html#comp">Record audio</a>).</li>
           </ul>
         </section>
@@ -241,10 +241,10 @@
           <p>A live drum take or a vocal that rushes in one place and drags in another will not sit on the grid with one stretch. A <dfn>warp marker</dfn> pins a moment of the audio, such as a snare hit, so you can drag that moment onto the beat; the audio between markers speeds up or slows down to fit, without changing pitch.</p>
           <ol>
             <li>Set the clip to <strong>Keep pitch</strong> (warp markers do not work with <strong>Resample</strong>).</li>
-            <li>Right-click the clip and choose <strong>Pin markers at transients</strong>, or right-click where a hit sounds and choose <strong>Add warp marker here</strong>.<span class="result">A small triangle at the top of the clip and a thin line mark each pinned moment. Pinning does not move the audio.</span></li>
+            <li>Right-click the clip and choose <strong>Timing &amp; quantize → Pin markers at transients</strong>, or right-click where a hit sounds and choose <strong>Timing &amp; quantize → Add warp marker here</strong>.<span class="result">A small triangle at the top of the clip and a thin line mark each pinned moment. Pinning does not move the audio.</span></li>
             <li>Drag a triangle to snap the hit to the Playlist grid. Hold <kbd>Alt</kbd> or set <strong>Snap: off</strong> to place it by ear. The status bar shows where it lands.</li>
-            <li>To align several hits, right-click the clip's name bar, choose <strong>Quantize audio to grid</strong> and select a note value. For example, 1/16 always uses sixteenth notes at any zoom. Only markers in the playable part participate. With no markers, Synkopa detects prominent transients there first and uses gentler stretch limits to preserve attacks and sustained notes. When hits compete for a grid line, the closest has priority. Hits that cannot safely move stay in place. Undo restores the previous markers in one step.</li>
-            <li>Double-click a triangle to remove it, or choose <strong>Clear warp markers</strong> to remove them all.</li>
+            <li>To align several hits, right-click the clip's name bar, choose <strong>Timing &amp; quantize → Quantize audio to grid</strong> and select a note value. For example, 1/16 always uses sixteenth notes at any zoom. Only markers in the playable part participate. With no markers, Synkopa detects prominent transients there first and uses gentler stretch limits to preserve attacks and sustained notes. When hits compete for a grid line, the closest has priority. Hits that cannot safely move stay in place. Undo restores the previous markers in one step.</li>
+            <li>Double-click a triangle to remove it, or choose <strong>Timing &amp; quantize → Clear warp markers</strong> to remove them all.</li>
           </ol>
           <p>Listen to <a href="audio/warp-belting.mp3">belting</a> and <a href="audio/warp-vocal-fry.mp3">vocal fry</a> before and after quantizing to 1/16 at 100 BPM. Each MP3 plays the original phrase first, then repeats it with the timing correction. Excerpts adapted from <a href="https://doi.org/10.5281/zenodo.1193957">VocalSet</a> by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
           <p>A marker cannot be dragged past its neighbours, and the audio between two markers can be at most four times faster or slower. <strong>Pin markers at transients</strong> is not available on a reversed clip. Markers stay with the audio when you change the tempo, trim or split the clip. Each drag is one undo step.</p>
@@ -258,7 +258,7 @@
           <p>A clip's window is the same window as a Sampler's: the same title bar (the light mutes the clip) and the same page with <strong>Quick</strong>, the waveform with <strong>Reverse</strong>, <strong>Polarity</strong> and, for a stereo file, <strong>Swap left and right</strong>, and <strong>Length</strong> (<strong>As recorded</strong>, or beats and bars). Polarity and the swap apply to every clip of the sample, like Reverse. A Sampler adds what needs notes: how a held key plays the sound, and the <strong>Shape</strong>, <strong>Slice</strong> and <strong>Functions</strong> tabs. To get those for a clip, click <strong>Play from notes</strong> beside the file name: it does the same as <strong>Add as sampler channel</strong> below and shows the new sampler in the window.</p>
           <ol>
             <li>Trim the clip to the part you want.</li>
-            <li>Drag the clip onto the Channel Rack and release it there, or open the clip's menu and choose <strong>Add as sampler channel</strong>.<span class="result">A new sampler channel named after the sample with <em>(clip)</em> plays exactly what the clip plays. The clip itself stays where it was.</span></li>
+            <li>Drag the clip onto the Channel Rack and release it there, or open the clip's menu and choose <strong>Sample &amp; export → Add as sampler channel</strong>.<span class="result">A new sampler channel named after the sample with <em>(clip)</em> plays exactly what the clip plays. The clip itself stays where it was.</span></li>
           </ol>
           <p>The sampler plays the clip's part of the file, reversed or normalized like the clip, from the clip's root key. A clip stretched with <strong>Resample</strong> becomes the same pitch change in the sampler, and you can still widen the region in the sampler. A clip stretched with <strong>Keep pitch</strong>, transposed, warped or pitch-edited is rendered into a new audio file of the project first, so the sampler sounds like the clip. The channel's volume and pan start at the clip's gain and pan; a clip gain above the channel fader's +6&nbsp;dB is rendered into a new file too. One <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the channel (and the rendered file from the project).</p>
         </section>
@@ -267,7 +267,7 @@
           <h2 id="chop">Chop a sample into playable hits</h2>
           <p>Chopping cuts one recording, such as a drum break or a vocal phrase, into short pieces called <dfn>slices</dfn>, each on its own key. You can then replay the pieces in a new order from the Piano roll or a keyboard.</p>
           <ol>
-            <li>Open the audio clip's menu and choose <strong>Add as sampler channel</strong>.<span class="result">A new channel with the sample appears in the Channel Rack.</span></li>
+            <li>Open the audio clip's menu and choose <strong>Sample &amp; export → Add as sampler channel</strong>.<span class="result">A new channel with the sample appears in the Channel Rack.</span></li>
             <li>Click the channel's name in the Channel Rack to open its settings, then select <strong>Slice</strong>.</li>
             <li>Choose <strong>Hits</strong> to cut at every hit, <strong>Beats</strong> to cut at every beat of the song's tempo, or <strong>Equal</strong> to cut into equal parts. <strong>Hits</strong> listens for a <dfn>transient</dfn> — the sharp start of a sound, such as a drum hit — and the <strong>fewer…more</strong> slider sets how quiet a hit may be and still get one.</li>
             <li>Click a slice to hear it.<span class="result">The slice plays from the sampler.</span></li>

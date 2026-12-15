@@ -80,6 +80,7 @@ test.describe('Playlist', () => {
     const quantize = async () => {
       const pos = await at(app, track, 5);
       await app.mouse.click(pos.x, pos.y - h / 2 + 8, { button: 'right' });
+      await app.getByRole('menuitem', { name: 'Timing & quantize' }).hover();
       await app.getByText('Quantize audio to grid', { exact: true }).hover();
       await app.locator('.ctxmenu').getByText('1/16', { exact: true }).click();
     };
