@@ -16,6 +16,9 @@ mod detach;
 mod drafts;
 mod fx_chains;
 mod global_maps;
+mod harmonize_actions;
+#[cfg(test)]
+mod harmonize_actions_tests;
 mod headless;
 mod keys;
 mod library;
@@ -916,6 +919,20 @@ async fn sound_audition(app: St<'_>, args: Value) -> R<Value> {
     })
     .await
     .map_err(es)?
+}
+
+/// Chord progression alternatives under a melody (`wave_engine::harmonize`). Read-only.
+#[tauri::command]
+async fn harmonize_plan(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_plan", &args, None, None)).await.map_err(es)?
+}
+
+/// Loops the pattern with an alternative's chords on a temporary piano. Not an edit.
+#[tauri::command]
+async fn harmonize_preview(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_preview", &args, None, None)).await.map_err(es)?
 }
 
 #[tauri::command]
@@ -2689,6 +2706,8 @@ pub fn run(project_arg: Option<&str>) {
             chords_to_pattern,
             chords_audition,
             sound_audition,
+            harmonize_plan,
+            harmonize_preview,
             sketch_open,
             sketch_close,
             sketch_cancel,

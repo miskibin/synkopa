@@ -158,6 +158,90 @@ impl Engine {
         melodic_channel(&self.core.lock().project, id).map(|_| ())
     }
 
+    /// Loops a pattern as it plays on its own, plus the harmonization's chord notes on a
+    /// temporary grand piano: the Harmonize dialog's audition. Nothing is edited — the
+    /// chords arrive as plan notes and are rendered straight into a looping preview.
+    /// `exclude` names the channel the apply will replace: its old chords stay out of the
+    /// render, so the audition hears the replacement, not both progressions. The render
+    /// reserves an audition request like [`Self::audition_chords`]: a stop or a newer
+    /// preview cancels it between blocks, and a cancelled one publishes nothing.
+    pub fn harmonize_preview(
+        &self,
+        token: Option<u64>,
+        pattern: Id,
+        exclude: Option<Id>,
+        notes: &[crate::harmonize::PlanNote],
+        load_keys: impl FnOnce(&str) -> Result<Arc<crate::keys::KeysBank>, EngineError>,
+    ) -> Result<f64, EngineError> {
+        let request = self.begin_chord_audition(token, false)?;
+        let (mut standalone, beats) = {
+            let c = self.core.lock();
+            request.check(&c)?;
+            let pat =
+                c.project.patterns.iter().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg(format!("no pattern {pattern}")))?;
+            if notes.is_empty() {
+                return Err(EngineError::Msg("the harmonization has no chords to audition".into()));
+            }
+            (c.project.clone(), pat.len.max(pat.bar_beats()))
+        };
+        let bank = load_keys(crate::keys::DEFAULT_INSTRUMENT)?;
+        let id = standalone.alloc_id();
+        let mut piano = crate::model::Channel::new(id, "Harmony", "#e0a44a", crate::model::ChannelSrc::Keys { keys: Default::default() });
+        piano.root = 60;
+        standalone.channels.push(piano);
+        let pat = standalone.patterns.iter_mut().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg("no pattern".into()))?;
+        // the progression the apply will replace does not sound in the audition
+        if let Some(xc) = exclude {
+            pat.notes.retain(|n| n.ch != xc);
+        }
+        pat.notes.extend(notes.iter().map(|n| {
+            let mut note = crate::model::Note::new(id, n.step as f32, n.len as f32, Some(n.key));
+            note.v = if n.v > 0.0 { n.v as f32 } else { 0.8 };
+            note
+        }));
+        pat.fit_len();
+        let beats = pat.len.max(beats);
+        let project = super::render::pattern_project(standalone, pattern);
+        let (pcm, _) = self.render_projection(
+            |_| Ok((project, Some((crate::keys::DEFAULT_INSTRUMENT.to_owned(), bank)))),
+            0.0,
+            beats,
+            RenderTail::Seconds(0.2),
+            RATE,
+            &request.cancel,
+            &mut |_| {},
+            None,
+            true,
+        )?;
+        request.check(&self.core.lock())?;
+        let audio = Arc::new(Audio::from_stereo(pcm, RATE, 2));
+        let end = audio.frames as f64;
+        let mut c = self.core.lock();
+        request.check(&c)?;
+        send(
+            &mut c,
+            Cmd::LoopPreview(
+                Box::new(Preview {
+                    audio,
+                    pos: 0.0,
+                    start: 0.0,
+                    end,
+                    gain: 1.0,
+                    rate: 1.0,
+                    fade_in: 0.002,
+                    fade_out: 0.002,
+                    preset: false,
+                    invert: false,
+                    flip: false,
+                    chord_mix: None,
+                }),
+                beats,
+                None,
+            ),
+        );
+        Ok(beats)
+    }
+
     /// Plays two scoped offline renders on a single preview clock.
     pub fn audition_chords(
         &self,

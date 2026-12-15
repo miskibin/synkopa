@@ -470,6 +470,20 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .lfo-dlg .lfo-val { color: var(--fg-hi); min-width: 38px; text-align: right; }
 .lfo-dlg input[type="range"] { flex: 1 1 80px; min-width: 0; }
 .lfo-dlg .seg svg { display: block; }
+/* the Harmonize dialog (issue #570): alternatives as pickable rows with a preview button each */
+.harm-dlg { width: min(560px, calc(100vw / var(--ui-zoom, 1) - 48px)); }
+.harm-dlg .form { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin-top: 8px; }
+.harm-dlg .form label { font: 500 11px var(--sans); color: var(--fg3); white-space: nowrap; }
+.harm-dlg .form .row { display: flex; align-items: center; }
+.harm-note { color: var(--fg3); font: 400 11px var(--sans); margin: 8px 2px 0; }
+.harm-alts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.harm-alt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--bg4); }
+.harm-alt.on { border-color: var(--accent, var(--blue)); background: var(--bg3); }
+.harm-alt-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.harm-alt-main b { font: 600 12px var(--sans); color: var(--fg-hi); }
+.harm-alt-main span { font: 400 11px var(--sans); color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.harm-alt .smallbtn { flex: none; min-width: 28px; }
+.harm-dlg .seg > button { width: auto; height: 26px; padding: 0 10px; white-space: nowrap; font: 500 11px var(--sans); }
 /* shortcuts: the search stays put while the list scrolls under it */
 .helpdlg { width: min(760px, 92vw); max-height: 90vh; display: flex; flex-direction: column; }
 .helplist { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); column-gap: 28px; align-content: start; padding: 0 12px 0 8px; margin: 0 -8px; }
@@ -746,15 +760,18 @@ select option { background: var(--bg4); color: var(--fg); }
 .rackleft { flex: none; overflow: hidden; background: var(--bg3); border-right: 1px solid var(--sep); }
 .rackgrid { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--bg2); }
 .crow { display: flex; align-items: center; gap: 5px; padding: 0 8px 0 0; border-bottom: 1px solid color-mix(in srgb, var(--bg0) 60%, transparent); box-sizing: border-box; }
-.crow.sel { background: var(--sel-bg2); }
+.crow.sel { background: var(--sel-bg); border-radius: 4px; }
 .crow[data-sample-drop="replace"] { box-shadow: inset 0 0 0 1px var(--blue); background: var(--sel-bg2); }
 .crow[data-sample-drop="before"] { box-shadow: inset 0 2px var(--blue); }
 .crow[data-sample-drop="after"] { box-shadow: inset 0 -2px var(--blue); }
 .rack-move-line { position: absolute; top: calc(var(--rack-padding) - 1px); inset-inline: 0 10px; height: 2px; background: var(--blue); pointer-events: none; }
 .crow .cstrip { display: flex; width: 9px; margin-right: -5px; align-self: stretch; flex: none; cursor: grab; touch-action: none; }
-.crow .cstrip::before { content: ''; width: 4px; background: currentColor; }
+.crow .cstrip::before { content: ''; width: 3px; margin-block: 6px; border-radius: 2px; background: currentColor; }
 .crow.muted .cstrip { opacity: .35; }
 .crow .miniknob { transform: scale(.84); }
+.crow:not(.sel, :hover, :focus-within) .miniknob { opacity: .76; }
+.crow .cins:not(:hover, :focus-visible) { background: transparent; }
+.crow .cins:not(.auto, :hover, :focus-visible) { color: var(--fg4); }
 .led { width: 10px; height: 10px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--line2); cursor: pointer; margin-left: 2px; }
 .led.on { background: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
 .led.solo { background: var(--amber); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 28%, transparent); }
@@ -787,7 +804,7 @@ select option { background: var(--bg4); color: var(--fg); }
 /* the same box, larger, in window headers; compact in Playlist track headers */
 .cins.hd { width: auto; min-width: 34px; height: 26px; padding: 0 7px; font-size: 12px; display: inline-grid; place-items: center; cursor: ns-resize; }
 .cins.trk { width: auto; min-width: 22px; height: 16px; padding: 0 4px; display: inline-grid; place-items: center; cursor: ns-resize; }
-.cname { flex: 1; min-width: 0; height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 3px; background: var(--bg6); color: var(--fg); font: 500 11px var(--sans); text-align: left; cursor: pointer; }
+.cname { flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--tone1); color: var(--fg); font: 500 12px var(--sans); text-align: left; cursor: pointer; }
 .cname:hover { background: var(--line2); color: var(--fg-hi); }
 .cname.sel { background: var(--on-bg); color: var(--blue-hi); }
 /* Pattern activity is independent of selection and never overrides mute/solo. */
@@ -810,8 +827,37 @@ select option { background: var(--bg4); color: var(--fg); }
 .lanetitle { display: flex; align-items: baseline; gap: 6px; min-width: 0; font: 600 11px var(--sans); }
 .lanecv { position: relative; flex: 1; min-width: 0; }
 .lanetag { position: absolute; left: 6px; top: 4px; pointer-events: none; }
-.roll .ptools { align-items: center; padding: 5px 10px; }
-.roll .ptools .plab { flex-direction: row; align-items: center; gap: 6px; font-size: 10px; color: var(--fg4); }
+/* Keep tools inside the editor error boundary while sharing the title row.
+   A narrow panel, detached window or condensed main toolbar keeps both rows. */
+@supports (grid-template-columns: subgrid) {
+  .app:has(> .toolbar:not(.f10)) .rollwin:not(.detached):has(> .ptools) {
+    container: piano-roll / inline-size;
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) / repeat(4, auto) minmax(0, 1fr) repeat(3, auto);
+  }
+  .rollwin > :where(.winhd, .ptools, .roll) { grid-column: 1 / -1; }
+  .rollwin > .roll { grid-row: 3; }
+  @container piano-roll (min-width: 1280px) {
+    /* Icon, title, channel, MIDI, the flexible drag area and up to three window buttons. */
+    .rollwin > .winhd {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-row: 1;
+      height: auto;
+      min-height: 42px;
+    }
+    .rollwin > .winhd .patname:has(.sw), .rollwin > .ptools .keybox { display: none; }
+    .rollwin > .ptools {
+      grid-area: 1 / 5;
+      min-width: 0;
+      box-shadow: none;
+      pointer-events: none;
+    }
+    .rollwin > .ptools > :is(button, select, label, .seg, .toolmenu) { pointer-events: auto; }
+  }
+}
+.rollwin .ptools { align-items: center; padding: 5px 10px; }
+.rollwin .ptools .plab { flex-direction: row; align-items: center; gap: 6px; font-size: 10px; color: var(--fg4); }
 .plab { display: flex; flex-direction: column; gap: 2px; font: 600 10px var(--sans); color: var(--fg5); letter-spacing: .08em; }
 .plab .sel { height: 24px; }
 /* piano roll: note grid with zoom scrollbars (right = key height, bottom = time) */
@@ -2021,8 +2067,8 @@ button.chip { color: var(--fg); }
 .chip select { field-sizing: content; }
 .chip select + select { margin-left: 2px; }
 .chip select option, .chip select optgroup { background: var(--bg4); color: var(--fg); }
-.roll .ptools { gap: 6px; }
-.roll .ptools .seg.tools { margin-right: 4px; }
+.rollwin .ptools { gap: 6px; }
+.rollwin .ptools .seg.tools { margin-right: 4px; }
 
 /* the key badge and its picker */
 .ptools .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
@@ -4036,3 +4082,5 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .lane.folded .stripe { align-self: stretch; }
 .lane.folded .nm { font: 500 10px/1 var(--sans); color: var(--fg4); }
 .lane.folded:hover .nm { color: var(--fg2); }
+.harm-alt.stale { opacity: 0.55; pointer-events: none; }
+

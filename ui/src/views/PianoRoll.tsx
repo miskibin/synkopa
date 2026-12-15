@@ -25,6 +25,7 @@ import { autoRollSnap, barOf, duplicateRight, loop16Of, rotateRollNotes, barLenM
 import { compiledSig } from '../lib/signatures';
 import { noteName } from '../lib/pitch';
 import { scoreKeyAllowed } from './scoreKeys';
+import { HarmonizeDialog, type HarmonizeRequest } from './HarmonizeDialog';
 
 /** The project key/scale as a setKey op (the roll header's key selectors commit it). */
 import {
@@ -199,6 +200,13 @@ function Roll(props: { z: number; docked?: boolean }) {
   const [toolSeed, setToolSeed] = createSignal('');
   // the note tools (humanize, strum, ...) live in a popover: used now and then, they do not hold toolbar space
   const [pop, setPop] = createSignal<'tools' | null>(null);
+  // the Harmonize dialog works on a snapshot of the selection at the moment it opened
+  const [harmReq, setHarmReq] = createSignal<HarmonizeRequest | null>(null);
+  const openHarmonize = () => {
+    if (scoreMode()) return;
+    const ids = [...sel()].filter(i => notesRaw()[i]?.ch === ch().id).sort((a, b) => a - b);
+    setHarmReq({ pattern: pt().id, channel: ch().id, sel: ids.length ? ids : null });
+  };
   const toolsOpen = () => pop() === 'tools', setToolsOpen = (f: boolean | ((v: boolean) => boolean)) => setPop((typeof f === 'function' ? f(toolsOpen()) : f) ? 'tools' : null);
   let toolMenu!: HTMLDivElement;
   effect(() => {
@@ -887,6 +895,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   };
   const moveSelToPattern = () => { const idx = [...sel()]; setSel(new Set<number>()); moveNotesToNewPattern(pt(), idx); };
   const onKey = (e: KeyboardEvent) => {
+    // an open dialog owns the keyboard (the harmonize dialog lives in this window): its keys
+    // must never edit the notes behind it — Escape/Tab stay with the modal helper
+    if ((e.target as Element | null)?.closest?.('.harm-dlg') != null) return;
     const tg = (e.target as HTMLElement).tagName;
     if (tg === 'INPUT' || tg === 'SELECT' || typingIn(e.target as HTMLElement)) return;
     const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
@@ -978,6 +989,12 @@ function Roll(props: { z: number; docked?: boolean }) {
       const id: ToolId = k === 'u' ? 'chop' : k === 'o' ? 'lfo' : 'arp';
       setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(0.25, snapNow() || 1) : f.def)));
       setToolsOpen(true);
+      return;
+    }
+    // Alt+H: harmonize the melody (Tools → Harmonize…)
+    if (e.altKey && !m && !e.shiftKey && k === 'h') {
+      stop();
+      openHarmonize();
       return;
     }
     // FL: Alt+M mutes the selection (every note of the channel when none is selected; all of
@@ -1227,7 +1244,6 @@ function Roll(props: { z: number; docked?: boolean }) {
           {t('b.pr.midi')}<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
         </button>
       </>}>
-      <div class="roll">
       <div class="ptools">
         {/* the draw tools and the slide toggle are roll surfaces: the score hides them rather
             than show dead buttons, and the room they free keeps the toolbar off the overflow
@@ -1257,7 +1273,7 @@ function Roll(props: { z: number; docked?: boolean }) {
             <option value="bass">{t('b.pr.staffBass')}</option>
           </select>
         </Show>
-        {/* the song's key, always in view (shared with the toolbar): views/KeyBadge.tsx */}
+        {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <div style={{ flex: 1 }} />
         <Show when={!scoreMode() && vocals().length > 0 && chanNotes().length > 0}>
@@ -1288,6 +1304,10 @@ function Roll(props: { z: number; docked?: boolean }) {
                   </button>
                 )}</For>
               </div>
+              <button class="smallbtn" style={{ width: '100%', 'margin-top': '2px' }} title={t('b.pr.tool.harmonizeTip')}
+                onClick={e => { setToolsOpen(false); openHarmonize(); backToRoll(e.currentTarget); }}>
+                {t('b.pr.tool.harmonize')}
+              </button>
               <For each={TOOL_META[toolId()].fields}>{(f, i) => f.kind === 'num' ? (
                 // a number is a slider over its useful range, the value beside its name
                 <label class="tpslide" title={t(f.label)}>
@@ -1327,6 +1347,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         </Show>
         <span class="note mono" style={{ 'align-self': 'center', 'font-size': '10px', color: 'var(--fg5)' }}>{sel().size ? t('b.pe.nSel', { n: sel().size }) : notesText(chanNotes().length)}{t('b.pe.newNote', { len: lastLenText() })}</span>
       </div>
+      <div class="roll">
       <div class="rollgrid">
         <div class="ovrow" style={{ 'padding-left': KW + 'px' }}>
           <ZoomScrollbar orient="h" class="ov" range={hRange} limits={hLimits} onChange={setH} title={t('b.pr.hbarTip')}
@@ -1385,6 +1406,9 @@ function Roll(props: { z: number; docked?: boolean }) {
         <button class="hintlink" title={t('b.pr.keysTip')} onClick={() => setU('help', true)}>{t('a.mn.shortcuts')}</button>
       </div>
     </div>
+    <Show when={harmReq()}>
+      <HarmonizeDialog req={harmReq()!} onClose={() => setHarmReq(null)} />
+    </Show>
     </PanelFrame>
   );
 }

@@ -8,8 +8,8 @@ const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
   maj: [0, 4, 7], min: [0, 3, 7], '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], sus2: [0, 2, 7], sus4: [0, 5, 7], dim: [0, 3, 6],
 };
 const SUFFIX: Record<ChordQuality, string> = { maj: '', min: 'm', '7': '7', maj7: 'maj7', m7: 'm7', sus2: 'sus2', sus4: 'sus4', dim: 'dim' };
-const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+export const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+export const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 /** "Bbmaj7", "F#m". */
 export const chordName = (root: number, q: ChordQuality, flats: boolean) => (flats ? FLATS : SHARPS)[((root % 12) + 12) % 12] + SUFFIX[q];
@@ -20,12 +20,11 @@ export const keyUsesFlats = (root: number, minor: boolean) => [5, 10, 3, 8, 1, 6
 
 const BASS_LOW = 36, UPPER_LOW = 54, UPPER_HIGH = 76;
 
-/** One chord's keys, the bass first: the root in E1..D#2, the chord tones close together from F#3 up, in the
- *  inversion nearest `prev` (the previous chord's upper voices). Same as the engine. */
-export function voiceChord(root: number, q: ChordQuality, prev?: number[] | null): number[] {
-  root = ((root % 12) + 12) % 12;
+/** One chord's keys, the bass first, for an explicit pitch-class tone set (root first): voicings chords
+ *  outside the model's quality vocabulary (add9 and friends). Same as the engine's `voice_tones`. */
+export function voiceTones(tones: number[], prev?: number[] | null): number[] {
+  const root = ((tones[0] % 12) + 12) % 12;
   const bass = BASS_LOW + ((root + 12 - (BASS_LOW % 12)) % 12);
-  const tones = CHORD_INTERVALS[q].map(i => (root + i) % 12);
   let best: { cost: number; v: number[] } | null = null;
   for (let start = UPPER_LOW; start < UPPER_LOW + 12; start++) {
     if (!tones.includes(start % 12)) continue;
@@ -43,6 +42,13 @@ export function voiceChord(root: number, q: ChordQuality, prev?: number[] | null
     if (!best || cost < best.cost) best = { cost, v };
   }
   return [bass, ...(best?.v ?? [])];
+}
+
+/** One chord's keys, the bass first: the root in E1..D#2, the chord tones close together from F#3 up, in the
+ *  inversion nearest `prev` (the previous chord's upper voices). Same as the engine. */
+export function voiceChord(root: number, q: ChordQuality, prev?: number[] | null): number[] {
+  root = ((root % 12) + 12) % 12;
+  return voiceTones(CHORD_INTERVALS[q].map(i => (root + i) % 12), prev);
 }
 
 /** The chords overlapping `from..to`, cut to it. */

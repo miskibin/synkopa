@@ -21,7 +21,8 @@ test('Channel rack: a click lights a step (again keeps it, FL), right-click clea
   const row = await centre(rack.getByRole('button', { name: 'Drums Snare' }));
   const step0 = { x: steps.x + 6, y: row.y };
 
-  await app.mouse.click(step0.x, step0.y);
+  // The gutter above the painted step still belongs to the same 32px row.
+  await app.mouse.click(step0.x, step0.y - 12);
   await expect.poll(() => stepsOf(app, pat, snare.id)).toEqual([0, ...before]);
   // a left press on a lit step keeps it: a drag from it extends a run, never erases one
   await app.mouse.click(step0.x, step0.y);

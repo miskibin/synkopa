@@ -275,6 +275,7 @@ pub fn build_song(dir: &Path) -> Project {
             insert: Some(inserts[k % SONG_TRACKS]),
             root: SAMPLE_ROOT,
             group: None,
+            harmony_of: None,
         });
         synths.push(id);
     }
@@ -297,6 +298,7 @@ pub fn build_song(dir: &Path) -> Project {
             insert: Some(inserts[14 + k % (SONG_TRACKS - 14)]),
             root: SAMPLE_ROOT,
             group: None,
+            harmony_of: None,
         });
         samplers.push(id);
     }
@@ -578,6 +580,7 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
             insert: None,
             root: SAMPLE_ROOT,
             group: None,
+            harmony_of: None,
         });
     }
 

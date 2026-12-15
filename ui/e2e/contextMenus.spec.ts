@@ -81,6 +81,28 @@ test('Channel Rack menu: fill steps directly, then burn an active loop', async (
   await pollEngine(app, s => s.project.channels?.find(c => c.id === hat.id)?.name).toBe('Closed 808');
 });
 
+test('Audio clip menu keeps pitch and analysis handy, with export and vocal actions grouped', async ({ app }) => {
+  const { clipIds } = await app.evaluate(() => (window as unknown as MockWindow).__waveMock.importAudio({
+    paths: ['Loop.wav'], track: 0, beat: 18,
+  }));
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const bw = await app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').bw ?? 22);
+  await app.mouse.click(grid.x + 19 * bw, grid.y + 8, { button: 'right' });
+  const root = app.locator(contextMenu);
+  await expect(root.getByRole('menuitem', { name: 'Edit pitch…' })).toBeVisible();
+  await expect(root.getByRole('menuitem', { name: 'Detect tempo, key and chords…' })).toBeVisible();
+  await expect(root.getByRole('menuitem', { name: /Duplicate|Auto vocal|Export in place|Select all from this source/ })).toHaveCount(0);
+  await root.getByRole('menuitem', { name: 'Audio tools' }).hover();
+  const sub = app.locator('.ctxmenu.submenu');
+  await expect(sub.getByRole('menuitem', { name: /Auto vocal/ })).toHaveCount(2);
+  await root.getByRole('menuitem', { name: 'Sample & export' }).hover();
+  await expect(sub.getByRole('menuitem', { name: /Export in place/ })).toBeVisible();
+  await sub.getByRole('menuitem', { name: 'Select all from this source' }).click();
+  const source = (await engine(app)).project.clips.find(c => c.id === clipIds[0])!.ref;
+  await app.keyboard.press(`${MOD}+b`);
+  await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'audio' && c.ref === source)).toHaveLength(2);
+});
+
 test('Audio clip menu: rename the source and split at either position', async ({ app }) => {
   const track = 3, start = 18;
   const { clipIds, sourceIds } = await app.evaluate(({ track, start }) =>

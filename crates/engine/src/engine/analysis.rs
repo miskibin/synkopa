@@ -234,6 +234,101 @@ impl Engine {
         Ok(f)
     }
 
+    /// Chord progression alternatives under a melody: the notes of `channel` in `pattern`
+    /// (a `select` narrows them, the roll's selection), harmonized per [`crate::harmonize`].
+    /// Not an edit: the caller turns an alternative's notes into an op batch.
+    pub fn harmonize_plan(
+        &self,
+        pattern: Id,
+        channel: Id,
+        select: Option<crate::ops::TransformSelect>,
+        key_choice: crate::harmonize::KeyChoice,
+        style: crate::harmonize::HarmonyStyle,
+        density: u32,
+    ) -> Result<crate::harmonize::Plan, EngineError> {
+        if !(1..=2).contains(&density) {
+            return Err(EngineError::Msg("harmonize density is 1 (per bar) or 2 (per half bar)".into()));
+        }
+        let p = self.project();
+        let pat = p.patterns.iter().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg(format!("no pattern {pattern}")))?;
+        let melody: Vec<crate::harmonize::MelodyNote> = {
+            // selection indices name the pattern's notes like `transformNotes` does; the melody
+            // is whatever of them plays on this channel (muted and velocity-0 notes stay silent)
+            // slide notes start no sound of their own: they glide other notes
+            let sings = |n: &crate::model::Note| n.ch == channel && !n.muted && !n.slide && n.v > 0.0;
+            let picked: Vec<&crate::model::Note> = match &select {
+                None => pat.notes.iter().filter(|n| sings(n)).collect(),
+                Some(crate::ops::TransformSelect::Indices { indices }) => {
+                    if indices.iter().any(|&i| i >= pat.notes.len()) {
+                        return Err(EngineError::Msg("harmonize: a note index is out of range".into()));
+                    }
+                    indices.iter().map(|&i| &pat.notes[i]).filter(|n| sings(n)).collect()
+                }
+                Some(crate::ops::TransformSelect::Range { from, to, ch }) => {
+                    let (from, to) = ((*from).min(*to), (*to).max(*from));
+                    pat.notes.iter().filter(|n| n.step >= from && n.step < to && sings(n) && ch.is_none_or(|c| c == channel)).collect()
+                }
+            };
+            picked
+                .into_iter()
+                .map(|n| crate::harmonize::MelodyNote {
+                    // notes are 16th steps; the harmonizer speaks beats. A fractional length
+                    // stays as it is: clamping it up would move the melody's analyzed end.
+                    start: f64::from(n.step) / 4.0,
+                    len: f64::from(if n.len > 0.0 { n.len } else { 1.0 }) / 4.0,
+                    key: n.p.unwrap_or_else(|| p.channels.iter().find(|c| c.id == channel).map_or(60, |c| c.root)),
+                    vel: f64::from(n.v).max(0.05),
+                })
+                .collect()
+        };
+        if melody.is_empty() {
+            return Err(EngineError::Msg("harmonize needs melody notes on the channel".into()));
+        }
+        // the scale's own chords: a seven-note scale keeps them, a narrower one (pentatonic,
+        // blues) borrows its family's full scale; chromatic falls back to major
+        let mask = crate::pitch::scale_mask(p.scale);
+        let seven: [u8; 7] = std::array::from_fn(|d| {
+            (0..12u16).filter(|k| mask & (1 << k) != 0).nth(d).map(|k| k as u8).unwrap_or(crate::harmonize::MAJOR_OFFSETS[d])
+        });
+        let seven_count = (0..12u16).filter(|k| mask & (1 << k) != 0).count();
+        let family = crate::project_key::mode_of(p.scale);
+        let scale_ok = seven_count == 7;
+
+        let (key, inferred) = match key_choice {
+            crate::harmonize::KeyChoice::Pick { root, minor } => ((root % 12, minor), false),
+            crate::harmonize::KeyChoice::Project if p.key.is_some() => ((p.key.unwrap(), family.unwrap_or(false)), false),
+            _ => {
+                let k = crate::harmonize::infer_key(&melody)
+                    .ok_or_else(|| EngineError::Msg("harmonize: the melody's key is unclear — pick one".into()))?;
+                (k, true)
+            }
+        };
+        // the diatonic offsets follow the resolved key: a modal project scale keeps its own
+        // chords only when the key came from the project; an inferred or picked key is
+        // major/minor
+        let offsets: [u8; 7] = match (key_choice, inferred) {
+            (crate::harmonize::KeyChoice::Project, false) if scale_ok => seven,
+            (crate::harmonize::KeyChoice::Project, false) => {
+                if family == Some(true) {
+                    crate::harmonize::MINOR_OFFSETS
+                } else {
+                    crate::harmonize::MAJOR_OFFSETS
+                }
+            }
+            _ => {
+                if key.1 {
+                    crate::harmonize::MINOR_OFFSETS
+                } else {
+                    crate::harmonize::MAJOR_OFFSETS
+                }
+            }
+        };
+        let mut plan = crate::harmonize::plan(&melody, key, &offsets, style, density, pat.bar_beats())
+            .ok_or_else(|| EngineError::Msg("harmonize: the melody is too short to chord".into()))?;
+        plan.inferred = inferred;
+        Ok(plan)
+    }
+
     /// The chords an audio clip plays, on the project's beats (see [`crate::chords::decode`]):
     /// transposed with the clip's own pitch shift, spelled for the clip's key.
     pub fn chord_analysis(&self, clip_id: Id, detail: crate::chords::Detail) -> Result<crate::chords::ChordAnalysis, EngineError> {

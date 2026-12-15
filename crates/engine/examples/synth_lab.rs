@@ -323,6 +323,7 @@ fn synth_chan(id: Id, preset: &str, root: u8, overrides: &[(&str, f64)]) -> Chan
         insert: None,
         root,
         group: None,
+        harmony_of: None,
     }
 }
 

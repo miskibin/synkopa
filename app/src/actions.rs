@@ -142,6 +142,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "chords_model_install",
     "chords_analyze",
     "chords_insert",
+    "harmonize_plan",
+    "harmonize_preview",
     "structure_model",
     "structure_model_install",
     "structure_cancel",
@@ -2487,6 +2489,11 @@ fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
         "mute": c.mute, "solo": c.solo, "insert": c.insert, "root": c.root, "group": c.group,
         "notes": p.patterns.iter().map(|pt| pt.notes.iter().filter(|n| n.ch == c.id).count()).sum::<usize>(),
     });
+    if let Some(hp) = c.harmony_of {
+        if let Value::Object(m) = &mut v {
+            m.insert("harmonyOf".into(), json!(hp));
+        }
+    }
     if let (Value::Object(m), Value::Object(w)) = (&mut v, what) {
         m.extend(w);
     }
@@ -3549,6 +3556,9 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         return r;
     }
     if let Some(r) = crate::cleanup_actions::control(app, cmd, a, if_revision) {
+        return r;
+    }
+    if let Some(r) = crate::harmonize_actions::control(app, cmd, a, if_revision) {
         return r;
     }
     if let Some(r) = crate::chords_actions::control(app, cmd, a, if_revision) {

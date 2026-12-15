@@ -46,6 +46,8 @@ pub struct Headless {
     model: Mutex<Option<Option<String>>>,
     /// Synkopa Instruments instruments loaded (or that failed to load) so far, by catalog id.
     keys: Mutex<std::collections::HashMap<&'static str, R<()>>>,
+    /// The audition piano previews use (harmonize), loaded once and shared with the engine.
+    audition_bank: Mutex<Option<(&'static str, Arc<wave_engine::keys::KeysBank>)>>,
     /// The audio-thread half nobody plays: it makes the engine instantiate hosted plugins
     /// live (their parameters and state are reachable), pumped by hand after each command.
     rt: Mutex<Option<wave_engine::rt::Rt>>,
@@ -69,7 +71,14 @@ impl Headless {
         let engine = Engine::new(Project::empty(), factory);
         // a fresh engine has no recording take: this cannot fail
         let _ = engine.new_project(project);
-        Self { engine, plugins, model: Mutex::new(None), keys: Mutex::new(Default::default()), rt: Mutex::new(None) }
+        Self {
+            engine,
+            plugins,
+            model: Mutex::new(None),
+            keys: Mutex::new(Default::default()),
+            audition_bank: Mutex::new(None),
+            rt: Mutex::new(None),
+        }
     }
 
     /// Lets the inert audio half take the commands and graphs queued for it.
@@ -137,6 +146,20 @@ impl Host for Headless {
             r?;
         }
         Ok(())
+    }
+    fn audition_keys(&self, id: &str) -> R<Arc<wave_engine::keys::KeysBank>> {
+        let Some(info) = wave_engine::keys::instrument(id) else { return Err(crate::keys::unknown_msg(id)) };
+        let mut slot = self.audition_bank.lock();
+        if let Some((cached, bank)) = &*slot {
+            if *cached == info.id {
+                return Ok(bank.clone());
+            }
+        }
+        let d = crate::keys::find_dir(bundled_keys(), info).ok_or_else(|| crate::keys::missing_msg(info))?;
+        let bank = Arc::new(KeysBank::load_instrument(info, &d).map_err(|e| crate::keys::error_msg(info, &e))?);
+        self.engine.set_keys_bank(info.id, Some(bank.clone()));
+        *slot = Some((info.id, bank.clone()));
+        Ok(bank)
     }
     fn keys_installed(&self) -> bool {
         wave_engine::keys::instrument(wave_engine::keys::DEFAULT_INSTRUMENT)

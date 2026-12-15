@@ -583,6 +583,13 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
         }
         "flatten_comp" => actions::flatten_comp(host, u(a, "clipId")?)?,
         "project_key" => return to_json(e.project_key()),
+        "harmonize_plan" | "harmonize_preview" => {
+            let _h = heavy(ss)?;
+            match crate::harmonize_actions::control(host, cmd, a, None) {
+                Some(r) => return to_json(r?),
+                None => return Err(format!("{cmd} is not available in the browser demo: download Synkopa for it")),
+            }
+        }
         "melody_channels" => actions::melody_channels(e, u(a, "clipId")?)?,
         "program_volume" => json!(wave_engine::VOL_UNITY),
         "set_program_volume" => {

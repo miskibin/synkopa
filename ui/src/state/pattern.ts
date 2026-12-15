@@ -530,7 +530,8 @@ export function toggleChanSolo(c: Channel) {
  * of its own (FL): the first free one, else a new one after the last, named and coloured after
  * the channel. The inserts go first, so the whole thing stays one undo step with the channels.
  */
-function addChannelOps(made: Channel[], index?: (k: number) => number | undefined): Op[] {
+/** (also for the Harmonize dialog: it adds a piano channel inside its own op batch) */
+export function addChannelOps(made: Channel[], index?: (k: number) => number | undefined): Op[] {
   if (!prefs().routeFreeInsert || !made.length) return made.map((c, k) => chanOp(c, {}, index?.(k)));
   const plan = routeNewChannels(rawOf(S.project), made, allocId);
   return [...plan.inserts.map(m => ({ op: 'putInsert', insert: m }) as Op), ...made.map((c, k) => chanOp(c, { insert: plan.ids[k] }, index?.(k)))];
@@ -554,7 +555,7 @@ export function addHybrid(name: string | null) {
 }
 /** A new channel's colour: harmonious shade within its semantic role family, cycling so neighbours differ. */
 const freshColor = (role?: string | null) => nextRoleColor(role, channels().map(c => c.color));
-const keysChannel = (id: Id): Channel => ({ id, name: keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
+export const keysChannel = (id: Id): Channel => ({ id, name: keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
 /** A Keys channel playing `instrument` (named after it); unknown ids fall back to the default piano. */
 const keysChannelOf = (id: Id, instrument: string): Channel => {
   const inst = keysInstrument(instrument);
@@ -567,6 +568,7 @@ const resonatorPresetChannel = (id: Id, name: string): Channel => {
   const p = RES_PRESETS.find(x => x.name === name);
   return p ? ({ ...resonatorChannel(id), name: p.name, resonator: { preset: p.name, ...p.state } } as Channel) : resonatorChannel(id);
 };
+
 /** A new Music Box channel: the modeled tine instrument. */
 const musicBoxChannel = (id: Id): Channel => ({
   id, name: 'Music Box', color: '#cf8e52', kind: 'musicbox',

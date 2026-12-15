@@ -467,3 +467,26 @@ for (const end of ['pointercancel', 'lostpointercapture', 'blur'] as const) {
     expect(events[1]).toMatchObject({ on: false, ch: events[0].ch, key: events[0].key });
   });
 }
+
+test('Piano roll shares the title row on wide panels and restores local selectors when narrowed', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const roll = app.locator('.rollwin');
+  const channel = roll.locator('.chsel');
+  const snap = roll.locator('.gridchip > button');
+  const pattern = roll.locator('.patname:has(.sw)');
+  const key = roll.locator('.keybadge');
+  const rowOffset = async () => (await snap.boundingBox())!.y - (await channel.boundingBox())!.y;
+  await expect(snap).toBeVisible();
+  await expect.poll(async () => Math.abs(await rowOffset())).toBeLessThan(3);
+  await expect(pattern).toBeHidden();
+  await expect(key).toBeHidden();
+  await expect(app.locator('.toolbar .keybadge')).toBeVisible();
+  await expect(app.locator('.toolbar .patselarrow')).toBeVisible();
+  await snap.click();
+  await expect(roll.locator('.gcpop')).toBeVisible();
+  await app.keyboard.press('Escape');
+  await app.setViewportSize({ width: 1024, height: 900 });
+  await expect(pattern).toBeVisible();
+  await expect(key).toBeVisible();
+  await expect.poll(rowOffset).toBeGreaterThan(20);
+});

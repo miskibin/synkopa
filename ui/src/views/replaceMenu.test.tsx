@@ -76,3 +76,15 @@ it.each([18, 19, 64, 500])('keeps %i scanned instruments reachable without long 
   const replace = ui.U.menu!.items.find(i => i.t === 'sub' && i.label === 'Replace');
   expect(replace?.t === 'sub' && labels(replace.items)).toEqual(labels(add));
 });
+
+it('keeps both imports and MIDI routing one level below the channel menu', async () => {
+  const { chanMenu } = await import('./patternShared');
+  chanMenu({ ...store.S.project.channels![0], midiOut: { device: 'Keys', chan: 2 } }, 10, 10, []);
+  const root = ui.U.menu!.items;
+  const midi = root.find(i => i.t === 'sub' && i.label === 'MIDI / MusicXML');
+  expect(labels(root).filter(label => label.includes('MIDI') || label.includes('MusicXML'))).toEqual(['sub:MIDI / MusicXML']);
+  expect(midi?.t === 'sub' && labels(midi.items)).toEqual(expect.arrayContaining([
+    'item:Import MIDI into this channel…', 'item:Import MusicXML into this channel…',
+    'sec:Output over MIDI', 'item:Play locally', 'item:MIDI channel…',
+  ]));
+});

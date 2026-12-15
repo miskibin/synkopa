@@ -222,7 +222,7 @@
           <h2 id="midi">Turn a sung melody into notes</h2>
           <p>Converting a melody to MIDI notes lets an instrument double or replace the voice, or gives you the melody to edit in the Piano roll. It works best on one clear line, such as a solo vocal or a whistled idea.</p>
           <ol>
-            <li>Right-click the clip's name and choose <strong>Convert to MIDI…</strong>.<span class="result">A preview shows the sung pitch and the notes that will be written.</span></li>
+            <li>Right-click the clip's name and choose <strong>Sample &amp; export → Convert to MIDI…</strong>.<span class="result">A preview shows the sung pitch and the notes that will be written.</span></li>
             <li>Raise <strong>SHORTEST</strong> to drop very short notes, such as breaths and consonants.</li>
             <li>Narrow <strong>LOWEST</strong> and <strong>HIGHEST</strong> to drop notes the detector put an octave too high or low.</li>
             <li>Under <strong>Timing</strong>, keep <strong>As sung</strong>, or pick a grid to snap the notes to it.</li>
@@ -268,7 +268,7 @@
           <p><dfn>Stems</dfn> are the separate parts of a mixed recording: drums, bass, vocals and everything else. Splitting a song lets you remix it, practice over it without the vocal, or sample just the drums.</p>
           <ol>
             <li>Save the project.</li>
-            <li>Right-click the clip's name and choose <strong>Extract stems…</strong>.</li>
+            <li>Right-click the clip's name and choose <strong>Audio tools → Extract stems…</strong>.</li>
             <li>Tick the parts you need: <strong>Drums</strong>, <strong>Bass</strong>, <strong>Other</strong> (keys, guitars, pads and the rest) and <strong>Vocals</strong>.</li>
             <li>Click <strong>Extract</strong>. The first time, the button reads <strong>Download … and extract</strong> and also downloads the HTDemucs separation model once.<span class="result">A progress bar shows each stage. Separation takes a while; the dialog shows an estimate.</span></li>
             <li>To keep working meanwhile, click <strong>Run in background</strong>. The progress stays in the corner; click it to come back. Don't edit the clip until it finishes.</li>
@@ -308,7 +308,7 @@
           <h2 id="cleanup">Clean up a noisy recording</h2>
           <p>Got a mic take with room hiss, 50/60 Hz mains hum, or mouth clicks and pops? <strong>Clean up recording…</strong> removes them offline and writes a new cleaned WAV file while leaving your original file untouched.</p>
           <ol>
-            <li>Right-click an audio clip in the Playlist and choose <strong>Clean up recording…</strong>, or open the clip's Sample Editor and click <strong>Clean up…</strong>.<span class="result">Synkopa analyzes the recording and reports its noise floor, SNR, any detected mains hum, and clicks.</span></li>
+            <li>Right-click an audio clip in the Playlist and choose <strong>Audio tools → Clean up recording…</strong>, or open the clip's Sample Editor and click <strong>Clean up…</strong>.<span class="result">Synkopa analyzes the recording and reports its noise floor, SNR, any detected mains hum, and clicks.</span></li>
             <li>Choose the <strong>Material</strong> mode: <strong>Auto</strong> (uses the detected type), <strong>Music &amp; singing</strong> (built-in spectral denoising that preserves musical harmonics), or <strong>Speech</strong> (uses DeepFilterNet3 for spoken voice).</li>
             <li>Toggle <strong>De-click</strong>, <strong>De-hum</strong>, and <strong>Denoise</strong> as needed, and dial in the <strong>Strength</strong> slider.</li>
             <li>Click <strong>Original</strong> and <strong>Cleaned</strong> (or press <kbd>Space</kbd>) to A/B the result before committing.</li>
