@@ -32,11 +32,11 @@ function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: num
  */
 export interface RackGeo { cw: number; sx: number; sy: number; rh: number; steps: number; end: number; rows: number; /** a step button's inset in its cell (half the gap between buttons) */ pad: number }
 
-const STEP_VPAD = 5, STEP_R = 3;
+const STEP_VPAD = 7, STEP_R = 2;
 /** Unlit step colours: alternating groups of four (beats), like FL's. */
 function stepOff(s: number) {
   // the two beat groups stay visibly apart, but not as stripes: the old gap read as even and odd bars
-  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 16 : 12) : (theme.light ? 28 : 25), T.bg2);
+  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 15 : 9) : (theme.light ? 22 : 17), T.bg2);
 }
 /** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
  *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex
@@ -100,7 +100,6 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
   g.clearRect(0, 0, W, H);
   const bg = layer.get(W, H, ['rack', G.cw, G.pad, G.sx, G.sy, G.rh, G.steps, G.end, G.rows].join('|'), (gg, w, h) => rackBg(gg, w, h, G), dprOf(g.canvas));
   g.drawImage(bg, 0, 0, W, H);
-  const vpad = STEP_VPAD;
   const r0 = Math.max(0, Math.floor(G.sy / G.rh)), r1 = Math.min(chans.length - 1, Math.ceil((G.sy + H) / G.rh));
   for (let r = r0; r <= r1; r++) {
     const c = chans[r], y = r * G.rh - G.sy;
@@ -110,6 +109,7 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     const lane = rows.get(c.id);
     if (!lane) continue;
     const { notes, unit: u, loop } = lane;
+    const vpad = lane.roll ? 5 : STEP_VPAD; // Retain the full height of melodic previews.
     if (Math.abs(u - 1) > 1e-6) laneCells(g, W, G, y, u);
     if (c.id === selCh) { g.fillStyle = rgba(T.blue, theme.light ? 0.07 : 0.06); g.fillRect(0, y, W, G.rh); }
     // a muted or solo-excluded row fades back as a whole: its beat groups flatten toward the

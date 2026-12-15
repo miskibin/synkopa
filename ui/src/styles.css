@@ -742,15 +742,18 @@ select option { background: var(--bg4); color: var(--fg); }
 .rackleft { flex: none; overflow: hidden; background: var(--bg3); border-right: 1px solid var(--sep); }
 .rackgrid { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--bg2); }
 .crow { display: flex; align-items: center; gap: 5px; padding: 0 8px 0 0; border-bottom: 1px solid color-mix(in srgb, var(--bg0) 60%, transparent); box-sizing: border-box; }
-.crow.sel { background: var(--sel-bg2); }
+.crow.sel { background: var(--sel-bg); border-radius: 4px; }
 .crow[data-sample-drop="replace"] { box-shadow: inset 0 0 0 1px var(--blue); background: var(--sel-bg2); }
 .crow[data-sample-drop="before"] { box-shadow: inset 0 2px var(--blue); }
 .crow[data-sample-drop="after"] { box-shadow: inset 0 -2px var(--blue); }
 .rack-move-line { position: absolute; top: calc(var(--rack-padding) - 1px); inset-inline: 0 10px; height: 2px; background: var(--blue); pointer-events: none; }
 .crow .cstrip { display: flex; width: 9px; margin-right: -5px; align-self: stretch; flex: none; cursor: grab; touch-action: none; }
-.crow .cstrip::before { content: ''; width: 4px; background: currentColor; }
+.crow .cstrip::before { content: ''; width: 3px; margin-block: 6px; border-radius: 2px; background: currentColor; }
 .crow.muted .cstrip { opacity: .35; }
 .crow .miniknob { transform: scale(.84); }
+.crow:not(.sel, :hover, :focus-within) .miniknob { opacity: .76; }
+.crow .cins:not(:hover, :focus-visible) { background: transparent; }
+.crow .cins:not(.auto, :hover, :focus-visible) { color: var(--fg4); }
 .led { width: 10px; height: 10px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--line2); cursor: pointer; margin-left: 2px; }
 .led.on { background: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
 .led.solo { background: var(--amber); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 28%, transparent); }
@@ -783,7 +786,7 @@ select option { background: var(--bg4); color: var(--fg); }
 /* the same box, larger, in window headers; compact in Playlist track headers */
 .cins.hd { width: auto; min-width: 34px; height: 26px; padding: 0 7px; font-size: 12px; display: inline-grid; place-items: center; cursor: ns-resize; }
 .cins.trk { width: auto; min-width: 22px; height: 16px; padding: 0 4px; display: inline-grid; place-items: center; cursor: ns-resize; }
-.cname { flex: 1; min-width: 0; height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 3px; background: var(--bg6); color: var(--fg); font: 500 11px var(--sans); text-align: left; cursor: pointer; }
+.cname { flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--tone1); color: var(--fg); font: 500 12px var(--sans); text-align: left; cursor: pointer; }
 .cname:hover { background: var(--line2); color: var(--fg-hi); }
 .cname.sel { background: var(--on-bg); color: var(--blue-hi); }
 /* Pattern activity is independent of selection and never overrides mute/solo. */
