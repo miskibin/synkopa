@@ -259,6 +259,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
                         pitch: 0.0,
                         insert: None,
                         root: wave_engine::CLIP_ROOT,
+                        group: None,
                     }],
                 });
             }

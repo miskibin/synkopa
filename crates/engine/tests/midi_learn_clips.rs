@@ -64,6 +64,7 @@ fn clip_rig(sr: f32, block: usize) -> (Arc<Engine>, Rt, f32) {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     let auto_a = Clip { id: 61, kind: ClipKind::Auto, source: 70, track: 1, start: 0.0, ..audio.clone() };
     let auto_b = Clip { id: 62, kind: ClipKind::Auto, source: 71, track: 2, start: 0.0, ..audio.clone() };

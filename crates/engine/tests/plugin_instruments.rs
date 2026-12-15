@@ -156,6 +156,7 @@ fn song(state: Option<&str>, notes: &[(f32, f32, u8)], beats: f64) -> (Project, 
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     (p, id)
 }

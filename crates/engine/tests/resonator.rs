@@ -69,6 +69,7 @@ fn project(notes: Vec<Note>, resonator: ResonatorState) -> Project {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     p
 }
@@ -431,6 +432,7 @@ fn ops_serde_defaults_undo_and_automation_work_end_to_end() {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     });
     let (l, _) = render_stereo(p2, 4.0);
     assert!(peak(&l) > 0.01);
@@ -556,6 +558,7 @@ fn auto_clip(id: Id, source: Id, len: f64) -> Clip {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }
 }
 

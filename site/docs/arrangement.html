@@ -77,6 +77,7 @@
       </header>
       <nav class="contents" aria-label="On this page">
         <a href="#place-patterns">Place and vary clips</a>
+        <a href="#clip-groups">Group clips and tracks</a>
         <a href="#timeline">Mark and loop sections</a>
         <a href="#tempo-key">Tempo and song key</a>
         <a href="#time-signatures">Change time signature</a>
@@ -153,6 +154,38 @@
           <p>Click a track’s light to mute or unmute it. Right-click, middle-click or <kbd>Ctrl</kbd>-click to solo it. Click another dark light to add that track to the solo. Right-click a soloed track to isolate it, then right-click again to release the last solo. Tracks you muted separately stay muted.</p>
           <figure><img src="images/playlist-track-lights.png" width="376" height="224" loading="lazy" alt="Playlist with Drums manually muted in dim red, Hats soloed in amber, and Bass and Pad silenced by solo in grey"><figcaption>Green means on, amber with a ring means solo, dim red means manually muted, and grey means silent because another track is soloed.</figcaption></figure>
           <p>Right-click a track header to organize the track. Click the pencil next to its name to rename it, or pick a color and one of the four suggested icons. Click <strong>+</strong> next to the icons for the full selection. Choose <strong>Auto-name &amp; color</strong> to infer a track's name, icon and semantic color family (e.g. rose for vocals, amber for drums, violet for bass) from its clips and synchronize unambiguous linked Mixer inserts, Channel Rack channels and exclusive clips in one undoable step — or run <strong>Edit → Auto-name &amp; color tracks</strong> (also in <kbd>Ctrl</kbd>+<kbd>K</kbd>) for the whole project. Manual track/insert names and shared sources are preserved. If you have changed the track's height, <strong>Height: default</strong> restores it.</p>
+          <h3 id="clip-groups">Group clips that belong together</h3>
+          <p>A vocal phrase cut into chops, a drum fill with its riser and a volume automation clip: group them and they move, copy and delete as one, on any tracks.</p>
+          <ol>
+            <li>Select the clips (<kbd>Ctrl</kbd> + click each, or <kbd>Ctrl</kbd> + drag a box) and press <kbd>Shift</kbd> + <kbd>G</kbd>, or right-click one of their name bars and choose <strong>Group selected</strong>.<span class="result">A small chain mark appears in each clip's name bar.</span></li>
+            <li>Click any of them.<span class="result">The whole group is selected: drag it, <kbd>Shift</kbd> + drag a copy, duplicate it with <kbd>Ctrl</kbd> + <kbd>B</kbd> or delete it.</span></li>
+          </ol>
+          <ul>
+            <li>To change one clip of a group, <kbd>Ctrl</kbd> + click it: only that clip is selected, and dragging it moves it alone.</li>
+            <li>A box that touches one clip of a group selects the whole group. Right-clicking a grouped clip, or erasing it with the Delete tool, deletes the group.</li>
+            <li>A copy of a group (paste, <kbd>Ctrl</kbd> + <kbd>B</kbd>, <kbd>Shift</kbd> + drag) is a new group of its own. A clip drawn or painted from a grouped clip is not grouped.</li>
+            <li>Slicing a grouped clip keeps both halves in the group. Grouping clips that are already in groups merges them into one group.</li>
+            <li><kbd>Alt</kbd> + <kbd>G</kbd>, or <strong>Ungroup</strong> in the clip menu, dissolves every group the selected clips are in. A group left with one clip ends by itself.</li>
+          </ul>
+
+          <h3 id="track-groups">Group tracks and fold them away</h3>
+          <p>Keep a drum kit, the vocal takes or every layer of a lead under one track, and fold them to a thin strip when you work on something else.</p>
+          <ol>
+            <li>Right-click the header of the track under the first track of the group and choose <strong>Group with above track</strong>. Repeat for each track below that should join.<span class="result">The tracks are indented under the first one, joined by a line in its color, and the first track's header shows an arrow and the number of tracks in its group.</span></li>
+            <li>Click the arrow to fold the group.<span class="result">The tracks of the group shrink to thin strips that still show their names and where their clips are. Click a strip, or the arrow again, to unfold.</span></li>
+            <li>Click the first track's light to mute or unmute the whole group. Right-click it (or <kbd>Ctrl</kbd> + click) to solo the group.</li>
+          </ol>
+          <figure><img src="images/playlist-track-groups.png" width="760" height="275" loading="lazy" alt="Playlist with the Drums group and the Vocal group folded: Hats and Vocal FX are thin strips under them, and the Vocal clips show a chain mark because they are grouped with the vocal volume automation"><figcaption>Two folded groups. Their tracks keep playing; folding only saves space.</figcaption></figure>
+          <ul>
+            <li>Choose <strong>Group with above track</strong> again on a grouped track to take it (and the tracks below it in the group) out of the group.</li>
+            <li>Dragging the first track of a group, or <strong>Move up</strong> and <strong>Move down</strong> in its menu, moves the whole group. A track dropped inside a group joins it; a grouped track dragged out of its group leaves it.</li>
+            <li><strong>Insert track below</strong> on a grouped track adds the new track to the group.</li>
+            <li>The first track's menu also has <strong>Select the group's clips</strong>, and every track menu offers <strong>Collapse all groups</strong> and <strong>Expand all groups</strong>.</li>
+            <li>Deleting the first track of a group makes the next track lead the group.</li>
+            <li>Folding is saved with the project but is not an undo step, like the track height. Grouping, ungrouping and moving tracks are.</li>
+            <li>Groups are one level deep, as in FL Studio: a group cannot contain another group. A group is not a mixer bus: route its tracks' sound to one Mixer insert for that.</li>
+          </ul>
+
           <p>Making a pattern longer stretches its clips on the Playlist up to the next clip on the track. For audio clips (trimming, fades, fitting a loop to the tempo with <strong>Stretch</strong>), see <a href="audio-editing.html">Edit audio clips</a>.</p>
         </section>
 

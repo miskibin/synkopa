@@ -128,6 +128,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path, out: Option<u8>) -> Id {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[
@@ -407,6 +408,7 @@ fn a_stop_flush_survives_a_full_ring_and_delivers_when_the_sink_resumes() {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],
@@ -506,6 +508,7 @@ fn a_delayed_clock_resumes_at_the_current_interval_without_historical_pulses() {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],

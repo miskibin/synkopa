@@ -39,6 +39,7 @@ fn clip(id: Id, track: u32, start: f64, len: f64, pat: Id) -> Clip {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }
 }
 

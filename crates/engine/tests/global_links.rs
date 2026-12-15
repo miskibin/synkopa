@@ -97,6 +97,7 @@ fn routed_pair(e: &Engine, wav: &std::path::Path) -> (Id, Id) {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[

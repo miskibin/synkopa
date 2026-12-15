@@ -81,6 +81,7 @@ fn engine(name: &str, set: impl Fn(&mut SamplerState), notes: &[(f32, f32, Optio
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutChannel { channel, index: None }, Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None)
         .unwrap();
@@ -657,6 +658,7 @@ fn a_new_project_does_not_inherit_audio_from_the_previous_one() {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None).unwrap();
     let out = e.render(0.0, 4.0, 0.0, SR).unwrap();
@@ -839,6 +841,7 @@ fn an_audio_clip_plays_from_its_keyboard_relative_to_its_root() {
         pitch,
         insert: None,
         root,
+        group: None,
     };
     let zero_crossings = |x: &[f32]| x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f64;
     let hz = |root: u8, pitch: f32, key: u8| {

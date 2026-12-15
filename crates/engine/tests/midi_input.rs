@@ -250,6 +250,7 @@ fn live_keys_play_where_the_song_plays_the_channel_not_through_the_armed_track()
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     p.tracks[5].arm = true;
     let vocal = p.tracks[5].insert;

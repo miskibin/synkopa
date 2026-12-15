@@ -243,6 +243,8 @@ pub fn build_song(dir: &Path) -> Project {
             h: 56.0,
             insert: ins_id,
             icon: None,
+            grouped: false,
+            collapsed: false,
         });
     }
 
@@ -510,6 +512,7 @@ fn new_clip(id: Id, track: u32, start: f64, len: f64, kind: ClipKind, source: Id
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }
 }
 
@@ -614,6 +617,8 @@ pub fn build(spec: &Spec, dir: &Path) -> Project {
             h: 56.0,
             insert: ins_id,
             icon: None,
+            grouped: false,
+            collapsed: false,
         });
     }
 

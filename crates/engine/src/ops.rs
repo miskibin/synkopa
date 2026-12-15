@@ -462,6 +462,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             for c in clips {
                 bump(p, c.id);
+                if let Some(g) = c.group {
+                    bump(p, g);
+                }
                 match p.clips.iter_mut().find(|x| x.id == c.id) {
                     Some(x) => *x = c.clone(),
                     None => p.clips.push(c.clone()),
@@ -502,7 +505,15 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if p.tracks.len() == 1 {
                 return Err(OpError::Invalid("the last track cannot be removed".into()));
             }
-            p.tracks.remove(idx as usize);
+            let gone = p.tracks.remove(idx as usize);
+            // a group's first track removed: its first sub-track leads the group now (it keeps
+            // the fold), so the sub-tracks do not join the group above
+            if !gone.grouped {
+                if let Some(next) = p.tracks.get_mut(idx as usize).filter(|t| t.grouped) {
+                    next.grouped = false;
+                    next.collapsed = gone.collapsed;
+                }
+            }
             p.clips.retain(|c| c.track != idx);
             for c in p.clips.iter_mut() {
                 if c.track > idx {
@@ -1703,8 +1714,36 @@ pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
     for op in ops {
         d.merge(apply(&mut work, op)?);
     }
+    normalize_groups(&mut work);
     *p = work;
     Ok(d)
+}
+
+/// The group invariants every batch ends with (the browser mock's `normalizeGroups` matches):
+/// a clip group needs two clips (one left alone, after a delete or a cut, is no longer grouped);
+/// the first track leads, it is never a sub-track; only a track with sub-tracks stays folded.
+/// Kept at the batch's end, not per op: the Playlist reorders lanes as several puts in one batch.
+pub fn normalize_groups(p: &mut Project) {
+    if p.clips.iter().any(|c| c.group.is_some()) {
+        let mut count: std::collections::HashMap<Id, u32> = std::collections::HashMap::new();
+        for g in p.clips.iter().filter_map(|c| c.group) {
+            *count.entry(g).or_default() += 1;
+        }
+        for c in p.clips.iter_mut() {
+            if c.group.is_some_and(|g| count[&g] < 2) {
+                c.group = None;
+            }
+        }
+    }
+    if let Some(first) = p.tracks.first_mut() {
+        first.grouped = false;
+    }
+    for i in 0..p.tracks.len() {
+        let leads = !p.tracks[i].grouped && p.tracks.get(i + 1).is_some_and(|t| t.grouped);
+        if p.tracks[i].collapsed && !leads {
+            p.tracks[i].collapsed = false;
+        }
+    }
 }
 
 #[cfg(test)]

@@ -35,6 +35,7 @@ fn audio_clip(id: Id, source: Id, start: f64, len: f64) -> Clip {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }
 }
 

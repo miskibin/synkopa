@@ -90,6 +90,7 @@ fn engine_with(file: PathBuf, bpm: f64, set: impl Fn(&mut SamplerState), notes: 
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutChannel { channel, index: None }, Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None)
         .unwrap();

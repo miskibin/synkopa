@@ -71,6 +71,7 @@ fn an_open_drag_never_leaks_into_a_replaced_project() {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutClips { clips: vec![drag] }], true, None).unwrap();
     // replacing the project must forget the drag's snapshot (as undo/redo do)

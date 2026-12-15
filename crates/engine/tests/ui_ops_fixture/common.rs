@@ -102,6 +102,7 @@ pub fn clip(id: Id, track: u32, start: f64, len: f64, kind: ClipKind, source: Id
         pitch: 0.0,
         insert: None,
         root: SAMPLE_ROOT,
+        group: None,
     }
 }
 
@@ -269,6 +270,8 @@ pub fn track(id: Id, name: &str, insert: Id) -> Track {
         h: 56.0,
         insert,
         icon: None,
+        grouped: false,
+        collapsed: false,
     }
 }
 

@@ -98,6 +98,7 @@ fn comp_clip(start: f64) -> Clip {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }
 }
 
@@ -458,6 +459,7 @@ fn recording_over_a_warped_clip_leaves_its_timing_alone() {
         warp: vec![WarpPoint { at: 1.0, to: 1.4 }],
         polarity: false,
         swap_stereo: false,
+        group: None,
     };
     p.clips.push(warped.clone());
     wave_engine::comp::land_takes(&mut p, 0, &[(11, 6.0, 2.0, 0.0)]);

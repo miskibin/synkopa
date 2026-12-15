@@ -88,6 +88,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path) -> Id {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[
@@ -384,6 +385,7 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     let lim: Vec<Op> = p.inserts[0].fx.iter().map(|f| Op::RemoveFx { fx_id: f.id }).collect();
     e.apply(

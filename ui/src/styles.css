@@ -4018,3 +4018,16 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .neb-status { flex: 1; min-width: 0; font-size: 12px; color: var(--fg4); }
 .neb-status.err { color: var(--danger); }
 @media (max-width: 760px) { .neb-main { grid-template-columns: 1fr; grid-template-rows: 45% 1fr; } .neb-main.stale { grid-template-rows: 1fr; } .neb-map { border-right: 0; border-bottom: 1px solid var(--line); } }
+
+/* ---- playlist track groups (lib/trackGroups): sub-tracks indent under their group's first track, a rail in its
+   colour ties them; a folded group's sub-tracks are thin strips that still name the track ---- */
+.lane.sub { padding-left: 10px; }
+.lane.sub::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: color-mix(in srgb, var(--grp) 70%, transparent); }
+.lane.sub.last::before { bottom: 4px; border-radius: 0 0 2px 2px; }
+.lane .mini.fold { gap: 2px; padding: 0 3px; min-width: 0; background: transparent; color: var(--fg3); font-weight: 500; flex: none; }
+.lane .mini.fold:hover { background: var(--line2); color: var(--fg-hi); }
+.lane .mini.fold svg { transition: transform .12s; }
+.lane.folded { align-items: center; gap: 6px; cursor: pointer; }
+.lane.folded .stripe { align-self: stretch; }
+.lane.folded .nm { font: 500 10px/1 var(--sans); color: var(--fg4); }
+.lane.folded:hover .nm { color: var(--fg2); }

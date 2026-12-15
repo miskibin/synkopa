@@ -1409,6 +1409,7 @@ mod override_timeline_tests {
             warp: Vec::new(),
             polarity: false,
             swap_stereo: false,
+            group: None,
         });
         let none: HashSet<Id> = Default::default();
         let tl =
