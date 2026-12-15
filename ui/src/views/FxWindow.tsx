@@ -1,12 +1,9 @@
 import { openChoice } from '../ui/SelectPopup';
-import { DemoMessage } from '../ui/DownloadSynkopa';
 import { FX_FACE, onScreen } from '../ui/faceplate';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { be } from '../api/backend';
-import { PLUGIN_FORMAT_LABEL, stoppedReason, unsafeReason, type Fx, type FxKind, type Id, type Op, type ParamDef, type PluginParam, type PluginRef } from '../api/types';
-import { sliderStep } from '../lib/pluginParam';
+import { type Fx, type FxKind, type Id, type Op, type ParamDef } from '../api/types';
 import { clamp } from '../lib/format';
 import { lang, t, tName, type TranslationKey } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
@@ -22,7 +19,8 @@ import { findFx, insName, plain, S } from '../state/store';
 import { onFxFrame, tele } from '../state/telemetry';
 import { openMenu, say, U, type PlugWin } from '../state/ui';
 import { keyMenu } from '../state/sidechain';
-import { closeEditor, editorOpen, isNoEditor, isolationChanged, knownWithoutEditor, openEditor, setPluginIsolation } from '../state/pluginWindows';
+import { PluginBody } from './PluginBody';
+export { PluginBody };
 import { dblCheck, moveWindow, track } from '../ui/drag';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
 import { DropdownArrow, FXMETA } from '../ui/icons';
@@ -1217,172 +1215,4 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
 
 const VERB_CURSOR: Record<VerbHandle, string> = { pre: 'ew-resize', lo: 'ew-resize', hi: 'ew-resize', size: 'ns-resize', bass: 'ns-resize', tone: 'ns-resize' };
 
-/** The option of an enumeration parameter its normalized value selects. */
-const nearestOption = (p: PluginParam) =>
-  (p.options ?? []).reduce((best, o, i, all) => (Math.abs(o.value - p.value) < Math.abs(all[best].value - p.value) ? i : best), 0);
-/** A parameter's tooltip: its name, and for an LV2 port its range and unit. */
-const paramTitle = (p: PluginParam) =>
-  p.min != null && p.max != null && !p.toggle && !p.options?.length ? `${p.name} (${+p.min.toPrecision(6)} … ${+p.max.toPrecision(6)}${p.unit ? ' ' + p.unit : ''})` : p.name;
 
-/**
- * A hosted plugin's controls in Synkopa's window: the button for its own window and the generic parameter list
- * (every format). `id` is the effect's id, or with `instrument` a plugin-instrument channel's (its parameters are
- * automated as `pluginInst` targets, and a plugin that did not load leaves the channel silent rather than passing audio through).
- */
-export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean }) {
-  const [params, setParams] = createSignal<PluginParam[]>([]);
-  const [err, setErr] = createSignal<string | null>(null);
-  const [guiErr, setGuiErr] = createSignal<string | null>(null);
-  const [noEd, setNoEd] = createSignal(knownWithoutEditor(props.plugin));
-  const toggleGui = () => {
-    setGuiErr(null);
-    if (editorOpen(props.id)) return void closeEditor(props.id);
-    openEditor(props.id).catch(e => {
-      if (isNoEditor(e)) return setNoEd(true);
-      setGuiErr(t('c.fx.guiFail', { e: String(e).replace(/^Error:\s*/, '') }));
-    });
-  };
-  // whether this session can show plugin windows at all (no X11 display on Linux: the list is the plugin's UI)
-  const [editors, setEditors] = createSignal(true);
-  const [editorsWhy, setEditorsWhy] = createSignal<string | null>(null);
-  const [q, setQ] = createSignal('');
-  let refresh = 0;
-  /** Parameters a capture drag is recording (id → the dragged value): the engine is not sent the
-   * value, so a refresh would put the slider back under the pointer; the drag's value is kept. */
-  const held = new Map<number, number>();
-  const load = () => be().pluginParams(props.id).then(p => { setParams(held.size ? p.map(x => (held.has(x.id) ? { ...x, value: held.get(x.id)! } : x)) : p); setErr(null); }).catch(e => setErr(String(e)));
-  /** Why the engine could not load the plugin (not installed, refused): shown instead of a parameter error. */
-  const loadErr = () => S.fxErrors[props.id];
-  const [trusting, setTrusting] = createSignal(false);
-  /** "Separate process": the choice for this plugin on this computer (null until known). */
-  const [isolated, setIsolated] = createSignal<boolean | null>(null);
-  const [switching, setSwitching] = createSignal(false);
-  /** Runs `act` (a choice or a reload: the slot gets a new instance), then reads the parameters of that instance. */
-  const reloading = (act: () => Promise<unknown>) => {
-    setSwitching(true);
-    act().then(() => load(), e => say(label() + ': ' + String(e))).finally(() => setSwitching(false));
-  };
-  const isolate = (on: boolean) => {
-    if (on && editorOpen(props.id)) closeEditor(props.id);
-    reloading(() => setPluginIsolation({ fxId: props.id }, on).then(setIsolated));
-  };
-  // the choice belongs to the plugin, not this window: another window, the crash dialog or a
-  // reload (also from the CLI, which changes the slot's error) may have changed it
-  effect(() => { void isolationChanged(); void S.fxErrors[props.id]; void be().pluginIsolation({ fxId: props.id }).then(setIsolated, () => {}); });
-  onMount(() => { load(); be().appInfo().then(i => { setEditors(i.pluginEditors); setEditorsWhy(i.pluginEditorsWhy ?? null); }).catch(() => {}); });
-  // a window opened with the slot is asked before the engine has the instance: ask again once it does
-  effect(() => { void S.revision; if (err() && !loadErr()) load(); });
-  // knobs turned in the plugin's own window: the list follows while both are open
-  effect(() => {
-    if (!editorOpen(props.id)) return;
-    const iv = window.setInterval(load, 1000);
-    onCleanup(() => clearInterval(iv));
-  });
-  // closing Synkopa's window leaves the plugin's own window open (FL): its header's gear brings this back
-  onCleanup(() => clearTimeout(refresh));
-  const label = () => PLUGIN_FORMAT_LABEL[props.plugin?.format ?? 'vst3'];
-  const set = (id: number, v: number) => {
-    setParams(ps => ps.map(p => p.id === id ? { ...p, value: v } : p));
-    void be().pluginSetParam(props.id, id, v).catch(e => say(label() + ': ' + String(e)));
-    clearTimeout(refresh); refresh = window.setTimeout(load, 200);
-  };
-  const shown = () => { const s = q().toLowerCase(); return params().filter(p => !s || p.name.toLowerCase().includes(s) || (p.symbol ?? '').toLowerCase().includes(s)); };
-  return (
-    <div style={{ padding: '12px 14px', display: 'flex', 'flex-direction': 'column', gap: '10px' }}>
-      <div class="row" style={{ gap: '8px' }}>
-        {/* a plugin that is not loaded has no window to show: the reason is below */}
-        <Show when={editors() && !loadErr()} fallback={<Show when={!loadErr()}><span class="note" style={{ flex: 'none' }} title={editorsWhy() ?? t('c.fx.guiNone')}>{t('c.fx.guiNoneShort')}</span></Show>}>
-          <Show when={!noEd()} fallback={<span class="note" style={{ flex: 'none' }} title={t('c.fx.guiNoWindowTip')}>{t('c.fx.guiNoWindow')}</span>}>
-            <button class="smallbtn primary" style={{ height: '26px', padding: '0 12px' }} onClick={toggleGui}>{editorOpen(props.id) ? t('c.fx.guiClose') : t('c.fx.guiOpen')}</button>
-          </Show>
-        </Show>
-        <span class="fxp-badge" style={{ flex: 'none' }}>{label()}</span>
-        <span class="note ell" style={{ flex: 1 }} title={props.plugin?.cid}>{[props.plugin?.vendor, props.plugin?.path || props.plugin?.cid].filter(Boolean).join(' · ')}</span>
-        <button class={['smallbtn', 'isoproc', { on: !!isolated() }]} style={{ flex: 'none' }} aria-pressed={isolated() ? 'true' : 'false'}
-          disabled={isolated() == null || switching()} title={t(isolated() ? 'c.fx.isolateOffTip' : 'c.fx.isolateTip')}
-          onClick={() => isolate(!isolated())}>{t('c.fx.isolate')}</button>
-      </div>
-      <input class="textin" placeholder={t('c.fx.searchParam')} value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.stopPropagation()} />
-      <Show when={guiErr()}>{e => <span class="note err"><DemoMessage text={e()} /></span>}</Show>
-      <Show when={unsafeReason(loadErr())} fallback={
-        <Show when={stoppedReason(loadErr())} fallback={
-          <Show when={loadErr() ?? err()}>{e => <span class="note err"><DemoMessage text={loadErr() ? t(props.instrument ? 'c.fx.instNotLoaded' : 'c.fx.pluginNotLoaded', { e: e() }) : e()} /></span>}</Show>
-        }>
-          {why => (
-            <div class="unsafe">
-              <span class="note err" role="alert">{why()}</span>
-              <button class="smallbtn primary" disabled={switching()} title={t('c.fx.reloadTip')} onClick={() => reloading(() => be().pluginReload(props.id))}>
-                {t('c.fx.reload')}
-              </button>
-            </div>
-          )}
-        </Show>
-      }>
-        {why => (
-          <div class="unsafe">
-            <span class="note err">{t(props.instrument ? 'c.fx.unsafeInst' : 'c.fx.unsafeFx', { e: why() })}</span>
-            {/* the safe answer first: in its own process, the plugin cannot close Synkopa */}
-            <button class="smallbtn primary" disabled={switching() || trusting()} title={t('c.fx.isolateInsteadTip')} onClick={() => isolate(true)}>
-              {t('c.fx.isolateInstead')}
-            </button>
-            <button class="smallbtn" disabled={trusting() || switching()} title={t('c.fx.loadAnywayTip')}
-              onClick={() => { setTrusting(true); be().pluginLoadAnyway(props.id).then(() => load(), e => say(String(e))).finally(() => setTrusting(false)); }}>
-              {t('c.fx.loadAnyway')}
-            </button>
-          </div>
-        )}
-      </Show>
-      <div style={{ 'max-height': '320px', overflow: 'auto', 'padding-right': '4px' }}>
-        {/* rows keyed by the parameter's id: a value change (a new object per parameter, here and on
-            every refresh) updates the row in place, so the slider being dragged stays in the page */}
-        <For each={shown()} keyed={p => p.id} fallback={<span class="note">{t('c.fx.noParams')}</span>}>
-          {p => {
-            const id = untrack(() => p().id); // the row's key: the same for the row's whole life
-            const target: AutoTarget = props.instrument ? { kind: 'pluginInst', chanId: props.id, paramId: id } : { kind: 'plugin', fxId: props.id, paramId: id };
-            let cap: Tweak | null = null;
-            const done = () => { cap?.end(); cap = null; held.delete(id); };
-            // a row removed mid-drag (the search narrowed, the plugin reloaded) loses its
-            // pointer-up handler: the capture closes here instead of leaking the gesture
-            onCleanup(done);
-            return (
-              <div class={['vparam', { 'loc-pulse': locateMatches(target) }]} onContextMenu={e => { e.preventDefault(); e.stopPropagation();
-                paramMenu(e.clientX, e.clientY, target, () => set(id, p().def), undefined, { current: p().value, paramLabel: p().name });
-              }}>
-                <span class="ell" style={{ font: '12px var(--sans)', color: 'var(--fg)' }} title={paramTitle(p())}>{p().name}</span>
-                <Show when={p().options?.length} fallback={
-                  <Show when={p().toggle} fallback={
-                    <input type="range" min="0" max="1" step={sliderStep(p())} value={p().value}
-                      onInput={e => {
-                        const v = +e.currentTarget.value;
-                        if (!cap) return set(id, v);
-                        // capturing: the envelope gets the value, the row shows it (`held` keeps it over a refresh)
-                        held.set(id, v); setParams(ps => ps.map(q => (q.id === id ? { ...q, value: v } : q)));
-                        cap.move(v);
-                      }}
-                      onDblClick={() => set(id, p().def)} aria-label={p().name}
-                      onPointerDown={e => {
-                        if (e.altKey && e.button === 0) { e.preventDefault(); set(id, p().def); }
-                        else if (captureArmed()) cap = autoTweak(target, p().name, () => null, { current: p().value, paramLabel: p().name });
-                        else if (e.button === 0) noteManualTweak(target); // the tweak wins over the envelope (Ableton's override)
-                      }}
-                      onPointerUp={done} onPointerCancel={done} />
-                  }>
-                    <input type="checkbox" style={{ 'justify-self': 'start' }} checked={p().value >= 0.5} onChange={e => set(id, e.currentTarget.checked ? 1 : 0)} aria-label={p().name} />
-                  </Show>
-                }>
-                  <select class="sel" style={{ height: '22px', 'padding-left': '4px' }} aria-label={p().name}
-                    value={String(nearestOption(p()))} onChange={e => set(id, p().options![+e.currentTarget.value].value)} onKeyDown={e => e.stopPropagation()}>
-                    <For each={p().options} keyed={false}>{(o, oi) => <option value={String(oi)}>{o().label}</option>}</For>
-                  </select>
-                </Show>
-                <span class="mono ell" style={{ 'font-size': '10px', color: 'var(--fg2)', 'text-align': 'right' }} title={isAutomated(target) ? t('d.ui.knob.auto') : p().display}>
-                  <Show when={isAutomated(target)}>● </Show>{p().display}
-                </span>
-              </div>
-            );
-          }}
-        </For>
-      </div>
-    </div>
-  );
-}

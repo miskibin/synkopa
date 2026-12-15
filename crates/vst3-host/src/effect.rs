@@ -41,9 +41,9 @@ use serde::Serialize;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, BusDirections_, BusInfo, Event, Event_::EventTypes_, IAudioProcessor, IAudioProcessorTrait,
     IComponent, IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait, IEventList, IMidiMapping,
-    IMidiMappingTrait, IParameterChanges, MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo, ParameterInfo_::ParameterFlags_,
-    ProcessContext, ProcessContext_, ProcessData, ProcessModes_, ProcessSetup, SpeakerArr, SpeakerArrangement, String128,
-    SymbolicSampleSizes_,
+    IMidiMappingTrait, IParameterChanges, IUnitInfo, IUnitInfoTrait, MediaTypes_, NoteOffEvent, NoteOnEvent, ParamID, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, ProcessContext, ProcessContext_, ProcessData, ProcessModes_, ProcessSetup, SpeakerArr,
+    SpeakerArrangement, String128, SymbolicSampleSizes_, UnitInfo,
 };
 use vst3::Steinberg::{
     kNotImplemented, kResultOk, kResultTrue, IBStream, IPluginBaseTrait, IPluginFactory3, IPluginFactory3Trait, IPluginFactoryTrait, TUID,
@@ -77,6 +77,14 @@ pub struct ParamInfo {
     pub value: f64,
     pub display: String,
     pub def: f64,
+    /// Parameter unit/group name from `IUnitInfo` (absent for the root unit or when not exposed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Discrete positions when `ParameterInfo.stepCount > 1` (bounded to <= 128).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub toggle: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -528,6 +536,25 @@ impl Instance {
         };
         // SAFETY: live controller; live out-parameters.
         unsafe {
+            let unit_names: std::collections::HashMap<i32, String> = self
+                .controller
+                .as_ref()
+                .and_then(ComPtr::cast::<IUnitInfo>)
+                .map(|ui| {
+                    let ucount = ui.getUnitCount().clamp(0, 1024);
+                    let mut map = std::collections::HashMap::new();
+                    for i in 0..ucount {
+                        let mut uinfo: UnitInfo = std::mem::zeroed();
+                        if ui.getUnitInfo(i, &mut uinfo) == kResultOk && uinfo.id != 0 {
+                            let uname = utf16_to_string(&uinfo.name);
+                            if !uname.trim().is_empty() {
+                                map.insert(uinfo.id, uname.trim().to_owned());
+                            }
+                        }
+                    }
+                    map
+                })
+                .unwrap_or_default();
             let count = controller.getParameterCount().clamp(0, MAX_PARAMS);
             let mut list = Vec::with_capacity(count as usize);
             for index in 0..count {
@@ -554,7 +581,23 @@ impl Instance {
                 if name.is_empty() {
                     name = utf16_to_string(&info.shortTitle);
                 }
-                list.push(ParamInfo { id: info.id, name, value, display, def: info.defaultNormalizedValue });
+                let group = (info.unitId != 0).then(|| unit_names.get(&info.unitId).cloned()).flatten();
+                let toggle = info.stepCount == 1;
+                let steps = if info.stepCount >= 1 && info.stepCount < 128 {
+                    Some((info.stepCount + 1) as u32)
+                } else {
+                    None
+                };
+                list.push(ParamInfo {
+                    id: info.id,
+                    name,
+                    value,
+                    display,
+                    def: info.defaultNormalizedValue,
+                    group,
+                    steps,
+                    toggle,
+                });
             }
             list
         }
@@ -1717,7 +1760,7 @@ mod tests {
 
     #[test]
     fn param_info_serialises_in_the_shape_the_ui_expects() {
-        let info = ParamInfo { id: 3, name: "Gain".to_owned(), value: 0.5, display: "-6.0 dB".to_owned(), def: 1.0 };
+        let info = ParamInfo { id: 3, name: "Gain".to_owned(), value: 0.5, display: "-6.0 dB".to_owned(), def: 1.0, group: None, steps: None, toggle: false };
         let json = serde_json::to_value(&info).unwrap();
         assert_eq!(json, serde_json::json!({"id": 3, "name": "Gain", "value": 0.5, "display": "-6.0 dB", "def": 1.0}));
     }

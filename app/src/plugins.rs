@@ -1299,7 +1299,7 @@ mod tests {
         let j = serde_json::to_value(&e).unwrap();
         assert_eq!(j["format"], "lv2");
         assert!(j.get("unsupported").is_none());
-        let v = ParamInfo::Vst3(wave_vst3::ParamInfo { id: 3, name: "Gain".into(), value: 0.5, display: "-6 dB".into(), def: 1.0 });
+        let v = ParamInfo::Vst3(wave_vst3::ParamInfo { id: 3, name: "Gain".into(), value: 0.5, display: "-6 dB".into(), def: 1.0, group: None, steps: None, toggle: false });
         assert_eq!(
             serde_json::to_value(&v).unwrap(),
             serde_json::json!({"id": 3, "name": "Gain", "value": 0.5, "display": "-6 dB", "def": 1.0})

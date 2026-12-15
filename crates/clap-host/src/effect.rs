@@ -53,12 +53,23 @@ pub struct ParamInfo {
     pub display: String,
     /// Default value, normalized 0..=1.
     pub def: f64,
+    /// Parameter group path from `clap_param_info.module` (e.g. "Osc 1/Tuning").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Discrete positions when `CLAP_PARAM_IS_STEPPED` is set and the range is bounded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub toggle: bool,
 }
 
 #[derive(Debug, Clone)]
 struct ParamSpec {
     id: u32,
     name: String,
+    group: Option<String>,
+    steps: Option<u32>,
+    toggle: bool,
     min: f64,
     max: f64,
     def: f64,
@@ -724,6 +735,9 @@ impl ClapHandle {
                     value: spec.normalize(plain),
                     display,
                     def: spec.normalize(spec.def),
+                    group: spec.group.clone(),
+                    steps: spec.steps,
+                    toggle: spec.toggle,
                 });
             }
             out
@@ -1805,10 +1819,23 @@ fn query_params(plugin: *const clap_plugin, ext: *const clap_plugin_params) -> V
         let mut info: clap_param_info = unsafe { std::mem::zeroed() };
         if p_ext.get_info.is_some_and(|f| unsafe { f(plugin, i, &mut info) }) {
             let name = unsafe { cstr_to_string(info.name.as_ptr()) };
+            let module = unsafe { cstr_to_string(info.module.as_ptr()) };
+            let group = (!module.trim().is_empty()).then(|| module.trim().to_owned());
+            let stepped = (info.flags & crate::sys::CLAP_PARAM_IS_STEPPED) != 0;
+            let steps = if stepped && info.max_value > info.min_value && info.max_value.is_finite() && info.min_value.is_finite() {
+                let n = (info.max_value - info.min_value).round() as i64 + 1;
+                (2..=128).contains(&n).then_some(n as u32)
+            } else {
+                None
+            };
+            let toggle = steps == Some(2);
             let visible = (info.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_BYPASS)) == 0;
             specs.push(ParamSpec {
                 id: info.id,
                 name: if name.is_empty() { format!("Param {}", info.id) } else { name },
+                group,
+                steps,
+                toggle,
                 min: info.min_value,
                 max: info.max_value,
                 def: info.default_value,

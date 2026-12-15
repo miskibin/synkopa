@@ -502,8 +502,78 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .plist { display: flex; flex-direction: column; overflow: auto; }
 .plist .pi { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 3px; cursor: pointer; }
 .plist .pi:hover { background: var(--line2); }
-.vparam { display: grid; grid-template-columns: 120px 1fr 70px; gap: 10px; align-items: center; padding: 3px 0; }
-.vparam input[type=range] { width: 100%; accent-color: var(--blue); }
+/* Hosted plugin parameter surface (PluginBody: VST3 / CLAP / LV2) */
+.pbody { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
+.pbody-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.pbody-guibtn { height: 26px; padding: 0 11px; flex: none; }
+.pbody-meta { flex: 1; min-width: 0; font-size: 11px; }
+
+.pbody-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pbody-search { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; height: 26px; padding: 0 8px; background: var(--bg0); border: 1px solid var(--line); border-radius: 5px; }
+.pbody-search:focus-within { border-color: var(--blue); }
+.pbody-sico { color: var(--fg4); flex: none; }
+.pbody-q { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg-hi); font: 500 12px var(--sans); }
+.pbody-q::placeholder { color: var(--fg4); }
+.pbody-clr { display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--fg4); cursor: pointer; font-size: 13px; line-height: 1; flex: none; }
+.pbody-clr:hover { background: var(--line2); color: var(--fg-hi); }
+.pbody-cnt { font-size: 10px; color: var(--fg4); flex: none; }
+
+.pbody-filt > button { display: inline-flex; align-items: center; gap: 4px; }
+.pbody-filt > button.dim { opacity: 0.55; }
+.pbody-pillcnt { font: 500 9.5px var(--mono); opacity: 0.8; }
+.pbody-adot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); flex: none; }
+
+.pbody-scroll { max-height: 440px; overflow: auto; padding-right: 2px; }
+.pbody-empty { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 28px 12px; border: 1px dashed var(--line2); border-radius: 8px; }
+
+/* Knobs view: grouped hardware-style sections matching built-in FX */
+.pbody-grid { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.pbody-sec { flex: 1 1 250px; min-width: 0; background: color-mix(in srgb, var(--bg1) 70%, var(--bg0)); }
+.pbody-sech { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pbody-lcnt { font-size: 9.5px; color: var(--fg5); }
+.pbody-secb { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 6px; padding-top: 2px; }
+
+.pbody-cell { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; border-radius: 6px; padding: 3px 3px; }
+.pbody-knobcell { min-width: 64px; max-width: 90px; cursor: default; outline: none; }
+.pbody-knobcell:focus-visible { box-shadow: inset 0 0 0 1.5px var(--blue); }
+.pbody-knobcell .knob { min-width: 0; width: 100%; }
+.pbody-knobcell .knob .lab { max-width: 86px; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.pbody-knobcell .knob .val { max-width: 86px; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.pbody-knobcell.mod .knob .lab { color: var(--fg2); }
+
+.pbody-segcell { align-items: flex-start; padding: 4px 2px; }
+.pbody-segcell .segp { display: flex; flex-direction: column; gap: 4px; }
+.pbody-segcell .segp > .lab { font: 600 9.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg4); }
+.pbody-segcell.auto .segp > .lab { color: var(--amber); }
+
+.pbody-togcell { align-items: center; gap: 5px; min-width: 68px; padding: 4px 4px 6px; }
+.pbody-selcell { align-items: flex-start; gap: 4px; min-width: 112px; max-width: 180px; padding: 4px 2px; }
+.pbody-clab { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font: 600 9.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg4); }
+.pbody-cell.auto .pbody-clab { color: var(--amber); }
+
+.pbody-tog { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; min-width: 58px; padding: 0 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg0); color: var(--fg3); font: 600 10px var(--sans); letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.pbody-tog:hover { border-color: var(--line3); color: var(--fg-hi); }
+.pbody-tog.on { border-color: color-mix(in srgb, var(--tog-c, var(--blue)) 55%, var(--line)); background: color-mix(in srgb, var(--tog-c, var(--blue)) 18%, var(--bg0)); color: var(--fg-hi); }
+.pbody-tog.compact { height: 22px; min-width: 52px; padding: 0 8px; justify-self: start; }
+.pbody-led { width: 6px; height: 6px; border-radius: 50%; background: var(--line3); flex: none; }
+.pbody-tog.on .pbody-led { background: var(--tog-c, var(--blue)); box-shadow: 0 0 6px color-mix(in srgb, var(--tog-c, var(--blue)) 75%, transparent); }
+.pbody-sel { height: 24px; max-width: 100%; padding-left: 6px; font-size: 11px; }
+
+/* List view: compact scannable rows with custom DAW bar faders */
+.pbody-list { display: flex; flex-direction: column; gap: 8px; }
+.pbody-lgrp { display: flex; flex-direction: column; gap: 2px; }
+.pbody-lh { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 3px; border-bottom: 1px solid var(--sep); margin-bottom: 2px; }
+.vparam { display: grid; grid-template-columns: 148px 1fr 78px; gap: 10px; align-items: center; padding: 4px 6px; border-radius: 5px; }
+.vparam:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.pbody-rname { display: inline-flex; align-items: center; gap: 5px; font: 500 12px var(--sans); color: var(--fg); }
+.pbody-rval { font-size: 10.5px; color: var(--fg2); text-align: right; }
+.pbody-rval.auto { color: var(--amber); }
+.pbody-rval.ovr { color: var(--fg5); }
+.pbody-barctrl { position: relative; height: 14px; border-radius: 4px; background: var(--bg0); border: 1px solid var(--line); cursor: ew-resize; touch-action: none; outline: none; overflow: hidden; }
+.pbody-barctrl:hover { border-color: var(--line3); }
+.pbody-barctrl:focus-visible { border-color: var(--blue); }
+.pbody-barfill { position: absolute; top: 1px; bottom: 1px; border-radius: 2px; opacity: 0.72; pointer-events: none; }
+.pbody-barthumb { position: absolute; top: 1px; bottom: 1px; width: 3px; margin-left: -1.5px; border-radius: 1.5px; filter: brightness(1.3); pointer-events: none; }
 
 /* WebKitGTK paints native selects white; draw our own */
 select.sel { border-color: var(--control-edge); border-radius: var(--control-radius); }

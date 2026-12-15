@@ -54,10 +54,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Right-clicks the first parameter's row; the menu it opened. */
+/** Right-clicks the first parameter's control; the menu it opened. */
 const menuOfFirst = () => {
-  const el = screen.getAllByRole('slider')[0] as HTMLInputElement;
-  fireEvent.contextMenu(el.closest('.vparam')!);
+  const el = screen.getAllByRole('slider')[0] as HTMLElement;
+  fireEvent.contextMenu(el);
   const items = (ui.U.menu?.items ?? []) as MenuItem[] as MenuItemLike[];
   return { name: el.getAttribute('aria-label')!, items, item: (label: string) => items.find(i => i.label === label) };
 };
