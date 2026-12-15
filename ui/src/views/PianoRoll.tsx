@@ -1227,7 +1227,6 @@ function Roll(props: { z: number; docked?: boolean }) {
           {t('b.pr.midi')}<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
         </button>
       </>}>
-      <div class="roll">
       <div class="ptools">
         {/* the draw tools and the slide toggle are roll surfaces: the score hides them rather
             than show dead buttons, and the room they free keeps the toolbar off the overflow
@@ -1257,7 +1256,7 @@ function Roll(props: { z: number; docked?: boolean }) {
             <option value="bass">{t('b.pr.staffBass')}</option>
           </select>
         </Show>
-        {/* the song's key, always in view (shared with the toolbar): views/KeyBadge.tsx */}
+        {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <div style={{ flex: 1 }} />
         <Show when={!scoreMode() && vocals().length > 0 && chanNotes().length > 0}>
@@ -1327,6 +1326,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         </Show>
         <span class="note mono" style={{ 'align-self': 'center', 'font-size': '10px', color: 'var(--fg5)' }}>{sel().size ? t('b.pe.nSel', { n: sel().size }) : notesText(chanNotes().length)}{t('b.pe.newNote', { len: lastLenText() })}</span>
       </div>
+      <div class="roll">
       <div class="rollgrid">
         <div class="ovrow" style={{ 'padding-left': KW + 'px' }}>
           <ZoomScrollbar orient="h" class="ov" range={hRange} limits={hLimits} onChange={setH} title={t('b.pr.hbarTip')}

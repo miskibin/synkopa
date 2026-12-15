@@ -804,8 +804,37 @@ select option { background: var(--bg4); color: var(--fg); }
 .lanetitle { display: flex; align-items: baseline; gap: 6px; min-width: 0; font: 600 11px var(--sans); }
 .lanecv { position: relative; flex: 1; min-width: 0; }
 .lanetag { position: absolute; left: 6px; top: 4px; pointer-events: none; }
-.roll .ptools { align-items: center; padding: 5px 10px; }
-.roll .ptools .plab { flex-direction: row; align-items: center; gap: 6px; font-size: 10px; color: var(--fg4); }
+/* Keep tools inside the editor error boundary while sharing the title row.
+   A narrow panel, detached window or condensed main toolbar keeps both rows. */
+@supports (grid-template-columns: subgrid) {
+  .app:has(> .toolbar:not(.f10)) .rollwin:not(.detached):has(> .ptools) {
+    container: piano-roll / inline-size;
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) / repeat(4, auto) minmax(0, 1fr) repeat(3, auto);
+  }
+  .rollwin > :where(.winhd, .ptools, .roll) { grid-column: 1 / -1; }
+  .rollwin > .roll { grid-row: 3; }
+  @container piano-roll (min-width: 1280px) {
+    /* Icon, title, channel, MIDI, the flexible drag area and up to three window buttons. */
+    .rollwin > .winhd {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-row: 1;
+      height: auto;
+      min-height: 42px;
+    }
+    .rollwin > .winhd .patname:has(.sw), .rollwin > .ptools .keybox { display: none; }
+    .rollwin > .ptools {
+      grid-area: 1 / 5;
+      min-width: 0;
+      box-shadow: none;
+      pointer-events: none;
+    }
+    .rollwin > .ptools > :is(button, select, label, .seg, .toolmenu) { pointer-events: auto; }
+  }
+}
+.rollwin .ptools { align-items: center; padding: 5px 10px; }
+.rollwin .ptools .plab { flex-direction: row; align-items: center; gap: 6px; font-size: 10px; color: var(--fg4); }
 .plab { display: flex; flex-direction: column; gap: 2px; font: 600 10px var(--sans); color: var(--fg5); letter-spacing: .08em; }
 .plab .sel { height: 24px; }
 /* piano roll: note grid with zoom scrollbars (right = key height, bottom = time) */
@@ -2015,8 +2044,8 @@ button.chip { color: var(--fg); }
 .chip select { field-sizing: content; }
 .chip select + select { margin-left: 2px; }
 .chip select option, .chip select optgroup { background: var(--bg4); color: var(--fg); }
-.roll .ptools { gap: 6px; }
-.roll .ptools .seg.tools { margin-right: 4px; }
+.rollwin .ptools { gap: 6px; }
+.rollwin .ptools .seg.tools { margin-right: 4px; }
 
 /* the key badge and its picker */
 .ptools .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
