@@ -64,7 +64,9 @@ pub fn build(f: &Facts) -> Option<String> {
     }
     if !f.suspects.is_empty() {
         let _ = writeln!(s, "- Plugins loaded at the time:");
-        for p in f.suspects {
+        let mut seen = std::collections::HashSet::new();
+        // one line per plugin, however many slots it was loaded in (the cause comes first)
+        for p in f.suspects.iter().filter(|p| seen.insert((&p.format, &p.cid, &p.path))) {
             let _ = write!(s, "  - {} ({})", p.name, p.format.to_uppercase());
             if let Some(c) = &p.cause {
                 s.push_str(if c.certain { " **crashed**" } else { " **likely cause**" });
@@ -198,6 +200,17 @@ mod tests {
         assert!(text.contains("- While opening a project: `Song.synkopa`"), "{text}");
         assert!(text.contains("Analog Lab V (VST3) **likely cause**"), "{text}");
         assert!(text.contains("(31539016 bytes, 2022-07-18)"), "{text}");
+    }
+
+    #[test]
+    fn a_plugin_in_several_slots_is_listed_once() {
+        let r = record();
+        let mut again = suspect();
+        again.cause = None;
+        let s = [suspect(), again];
+        let none = |_: &str| None;
+        let text = build(&facts(Some(&r), &s, None, &none)).unwrap();
+        assert_eq!(text.matches("Analog Lab V (VST3)").count(), 1, "{text}");
     }
 
     #[test]

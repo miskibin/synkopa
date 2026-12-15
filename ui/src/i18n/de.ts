@@ -4071,7 +4071,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.crash.block": "Blockieren",
   "d.crash.isolateTip": "Das Plugin bleibt nutzbar. Stürzt es erneut ab, stoppt nur das Plugin, nicht Synkopa.",
   "d.crash.keepTip": "Keine Änderung: Das Plugin lädt wie bisher in Synkopa.",
-  "d.crash.blockTip": "Aus künftigen Scans ausgeschlossen, bis du es von der Blockliste entfernst. Seine Slots bleiben leer.",
+  "d.crash.blockTip": "Aus der Pluginliste ausgeblendet, bis du es von der Blockliste entfernst. Projekte, die es schon nutzen, laden es weiterhin: Öffne sie ohne Plugins.",
   "d.crash.others": "Weitere geladene Plugins ({n})",
   "d.crash.choiceFor": "Was mit {name} geschehen soll",
   "d.crash.apply": "Anwenden",

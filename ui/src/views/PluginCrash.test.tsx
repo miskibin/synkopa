@@ -199,3 +199,56 @@ describe('the crash report', () => {
     expect(btnOf(t('d.crash.report'))).toBeUndefined();
   });
 });
+
+describe('review fixes', () => {
+  it('instances of one plugin merge into one card that keeps the cause', () => {
+    const merged = view.mergeSuspects([suspect(), bystander, culprit()]);
+    expect(merged.length).toBe(2);
+    expect(merged[0].cause?.what).toBe('access violation');
+    expect(merged[1].name).toBe('Calm reverb');
+  });
+
+  it('a plugin loaded in two slots is one card, defaulting to a separate process', async () => {
+    await show([culprit(), suspect(), bystander]);
+    expect(cards().length).toBe(1);
+    expect(radio(cards()[0], 'isolate').getAttribute('aria-checked')).toBe('true');
+    expect(btnOf(t('d.crash.others', { n: 1 }))).toBeTruthy();
+  });
+
+  it('Block does not make opening with plugins the main answer (saved slots still load it)', async () => {
+    await show([culprit()], SONG);
+    fireEvent.click(radio(cards()[0], 'block'));
+    await until(() => expect(dlg()!.querySelector('.smallbtn.primary')!.textContent).toBe(t('d.ocrash.safe')));
+  });
+
+  it('a choice saved before a later one failed stays shown as done', async () => {
+    const other = suspect({ cid: 'other', name: 'Other', path: 'C:/Plugins/Other.vst3' });
+    const s = await show([culprit(), other]);
+    s.block.mockRejectedValue(new Error('locked'));
+    fireEvent.click(btnOf(t('d.crash.others', { n: 1 }))!);
+    await until(() => expect(cards().length).toBe(2));
+    fireEvent.click(radio(cards()[1], 'block'));
+    fireEvent.click(btnOf(t('d.crash.apply'))!);
+    await until(() => expect(document.querySelector('[role="alert"]')).toBeTruthy());
+    const first = cards()[0];
+    expect(radio(first, 'isolate').getAttribute('aria-checked')).toBe('true');
+    expect(radio(first, 'isolate').disabled).toBe(true);
+    expect(first.querySelector('.crashcard-hint')!.textContent).toBe(t('d.pcrash.isolated', { name: 'Angry synth' }));
+    // a retry applies only what is left
+    s.block.mockResolvedValue();
+    fireEvent.click(btnOf(t('d.crash.apply'))!);
+    await until(() => expect(dlg()).toBeNull());
+    expect(s.isolate).toHaveBeenCalledTimes(1);
+  });
+
+  it('each choice group is one Tab stop and arrow keys move the choice', async () => {
+    await show([culprit()]);
+    const group = cards()[0].querySelector('[role="radiogroup"]')!;
+    expect([...group.querySelectorAll('[role="radio"]')].map(b => (b as HTMLElement).tabIndex)).toEqual([0, -1, -1]);
+    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    await until(() => expect(radio(cards()[0], 'keep').getAttribute('aria-checked')).toBe('true'));
+    fireEvent.keyDown(group, { key: 'ArrowLeft' });
+    fireEvent.keyDown(group, { key: 'ArrowLeft' });
+    await until(() => expect(radio(cards()[0], 'block').getAttribute('aria-checked')).toBe('true'));
+  });
+});

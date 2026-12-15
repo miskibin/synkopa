@@ -22,6 +22,23 @@ import { modal } from '../ui/modal';
 export type CrashChoice = 'isolate' | 'keep' | 'block';
 const CHOICES: CrashChoice[] = ['isolate', 'keep', 'block'];
 
+/** One plugin, whatever number of slots it was loaded in: format, class and module. */
+const keyOf = (s: PluginCrashSuspect) => `${s.format}|${s.cid}|${s.path}`;
+/**
+ * The engine lists one suspect per loaded slot; the user decides per plugin. Repeated instances
+ * merge into one, keeping the cause any of them carries, and the plugin the crash points at first.
+ */
+export const mergeSuspects = (list: PluginCrashSuspect[]): PluginCrashSuspect[] => {
+  const byKey = new Map<string, PluginCrashSuspect>();
+  for (const s of list) {
+    const k = keyOf(s), had = byKey.get(k);
+    if (!had) byKey.set(k, s);
+    else if (!had.cause && s.cause) byKey.set(k, { ...had, cause: s.cause });
+  }
+  const all = [...byKey.values()];
+  return [...all.filter(s => s.cause), ...all.filter(s => !s.cause)];
+};
+
 /** The file name of a project path, without its extension. */
 const fileName = (p: string) => p.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') ?? p;
 /** A plugin path short enough for one line: its last three parts (the whole path is the tooltip). */
@@ -35,6 +52,8 @@ export function PluginCrash() {
   const [suspects, setSuspects] = createSignal<PluginCrashSuspect[]>([]);
   const [opening, setOpening] = createSignal<string | null>(null);
   const [choice, setChoice] = createSignal<Record<string, CrashChoice>>({});
+  /** Choices already saved (a later one may have failed): shown as done, never applied twice. */
+  const [applied, setApplied] = createSignal<Record<string, CrashChoice>>({});
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal('');
   const [showOthers, setShowOthers] = createSignal(false);
@@ -43,10 +62,11 @@ export function PluginCrash() {
     try {
       const [s, o, r] = await Promise.all([be().pluginCrashSuspects(), be().openingCrash(), be().crashReport().catch(() => null)]);
       setReport(r);
-      if (s.length) {
-        setSuspects(s);
+      const merged = mergeSuspects(s);
+      if (merged.length) {
+        setSuspects(merged);
         // The plugin the crash points at runs separately by default; the others were only loaded.
-        setChoice(Object.fromEntries(s.map(x => [x.cid, x.cause ? 'isolate' : 'keep'])));
+        setChoice(Object.fromEntries(merged.map(x => [keyOf(x), x.cause ? 'isolate' : 'keep'])));
       }
       if (o) setOpening(o);
     } catch (e) {
@@ -67,8 +87,9 @@ export function PluginCrash() {
     if (o != null) return t(lead() ? 'd.crash.whileOpening' : 'd.crash.openingHint', { name: fileName(o) });
     return t(lead() ? 'd.crash.lastSession' : 'd.crash.loadedHint');
   };
-  const pick = (s: PluginCrashSuspect) => choice()[s.cid] ?? 'keep';
-  const pending = () => suspects().filter(s => pick(s) !== 'keep');
+  const done = (s: PluginCrashSuspect) => applied()[keyOf(s)];
+  const pick = (s: PluginCrashSuspect) => done(s) ?? choice()[keyOf(s)] ?? 'keep';
+  const pending = () => suspects().filter(s => !done(s) && pick(s) !== 'keep');
 
   /** Apply every plugin choice; on a failure the dialog stays up with the error. */
   const apply = async (): Promise<boolean> => {
@@ -81,7 +102,7 @@ export function PluginCrash() {
           await setPluginIsolation({ format: s.format, cid: s.cid, path: s.path }, true);
           say(t('d.pcrash.isolated', { name: s.name }));
         }
-        setChoice(c => ({ ...c, [s.cid]: 'keep' }));
+        setApplied(a => ({ ...a, [keyOf(s)]: pick(s) }));
       } catch (e) {
         setErr(t('d.crash.applyFailed', { name: s.name, err: e instanceof Error ? e.message : String(e) }));
         return false;
@@ -134,8 +155,21 @@ export function PluginCrash() {
       setErr(t('d.crash.issueFailed', { err: e instanceof Error ? e.message : String(e) }));
     }
   };
-  /** Once the plugin the crash points at is dealt with, opening with plugins is the main answer. */
-  const primaryOpensWith = () => culprits().length > 0 && culprits().every(s => pick(s) !== 'keep');
+  /**
+   * Once the plugin the crash points at runs in a separate process, opening with plugins is the
+   * main answer. Block is not enough: it keeps the plugin out of scans, but a project's saved
+   * slots still load it.
+   */
+  const primaryOpensWith = () => culprits().length > 0 && culprits().every(s => pick(s) === 'isolate');
+  /** Arrow keys move the choice within a group, like native radios (one Tab stop per group). */
+  const onRadioKey = (e: KeyboardEvent, s: PluginCrashSuspect) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? CHOICES.length - 1 : step ? (CHOICES.indexOf(pick(s)) + step + CHOICES.length) % CHOICES.length : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    setChoice(m => ({ ...m, [keyOf(s)]: CHOICES[to] }));
+    ((e.currentTarget as HTMLElement).children[to] as HTMLElement | undefined)?.focus();
+  };
 
   const Card = (p: { s: PluginCrashSuspect }) => (
     <li class={['crashcard', { culprit: !!p.s.cause }]}>
@@ -151,20 +185,21 @@ export function PluginCrash() {
         </Show>
       </div>
       <div class="crashcard-path mono" title={p.s.path}><bdi>{shortPath(p.s.path)}</bdi></div>
-      <div class="crashseg" role="radiogroup" aria-label={t('d.crash.choiceFor', { name: p.s.name })}>
+      <div class="crashseg" role="radiogroup" aria-label={t('d.crash.choiceFor', { name: p.s.name })} onKeyDown={e => { if (!done(p.s) && !busy()) onRadioKey(e, p.s); }}>
         <For each={CHOICES}>
           {c => (
             <button
               role="radio"
               aria-checked={pick(p.s) === c ? 'true' : 'false'}
+              tabindex={pick(p.s) === c ? 0 : -1}
               class={{ on: pick(p.s) === c }}
-              disabled={busy()}
-              onClick={() => setChoice(m => ({ ...m, [p.s.cid]: c }))}
+              disabled={busy() || !!done(p.s)}
+              onClick={() => setChoice(m => ({ ...m, [keyOf(p.s)]: c }))}
             >{t(`d.crash.${c}`)}</button>
           )}
         </For>
       </div>
-      <p class="crashcard-hint">{t(`d.crash.${pick(p.s)}Tip`)}</p>
+      <p class="crashcard-hint">{done(p.s) ? t(done(p.s) === 'block' ? 'd.pcrash.blocked' : 'd.pcrash.isolated', { name: p.s.name }) : t(`d.crash.${pick(p.s)}Tip`)}</p>
     </li>
   );
 
