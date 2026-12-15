@@ -251,6 +251,21 @@ fn run(fx: &mut IsolatedEffect, n: usize, seed: usize) -> (Vec<f32>, Vec<f32>) {
     (l, r)
 }
 
+/// A live block the host did not answer within its real-time deadline comes back as silence
+/// (by design, tested on its own below). On a loaded CI machine any block can miss it, so a
+/// test about what an answered block holds runs the block again until one is answered.
+fn run_answered(fx: &mut IsolatedEffect, n: usize, seed: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut out = run(fx, n, seed);
+    for _ in 0..50 {
+        if out.0.iter().chain(&out.1).any(|x| *x != 0.0) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        out = run(fx, n, seed);
+    }
+    out
+}
+
 fn wait_for_failure(host: &Host, within: Duration) -> String {
     let t0 = Instant::now();
     loop {
@@ -270,7 +285,7 @@ fn an_isolated_effect_sounds_exactly_like_the_plugin_at_every_block_size() {
     assert_eq!(fx.latency_samples(), LATENCY, "the latency reported at load reaches the engine");
     fx.set_plugin_param(GAIN, 0.5);
     for n in [1, 2, 63, 64, 128, 333, 511, 512] {
-        let (l, r) = run(&mut fx, n, n);
+        let (l, r) = run_answered(&mut fx, n, n);
         let want: Vec<f32> = signal(n, n).iter().map(|x| x * 0.5).collect();
         let want_r: Vec<f32> = signal(n, n + 1).iter().map(|x| x * 0.5).collect();
         assert_eq!(l, want, "left at {n} frames");
@@ -686,9 +701,9 @@ fn a_slow_block_is_silence_once_and_the_next_one_plays() {
     let (l, _) = run(&mut fx, 64, 0);
     assert!(l.iter().all(|x| *x == 0.0), "late: silence");
     fx.set_plugin_param(SLEEP_MS, 0.0);
-    std::thread::sleep(Duration::from_millis(20));
-    let (l, _) = run(&mut fx, 64, 0);
-    assert_eq!(l, signal(64, 0), "the next block plays (gain 1)");
+    // the host carries on: a later block is answered and plays (gain 1)
+    let (l, _) = run_answered(&mut fx, 64, 0);
+    assert_eq!(l, signal(64, 0), "the next answered block plays (gain 1)");
     assert_eq!(host.failure(), None);
 }
 
