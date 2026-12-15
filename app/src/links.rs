@@ -59,6 +59,22 @@ pub fn ask_url(service: AskService, prompt: Option<&str>) -> Result<String, Stri
     }
 }
 
+/// The longest new-issue link Synkopa opens: GitHub refuses much longer ones, and a report past
+/// it goes through the clipboard instead.
+pub const MAX_ISSUE_URL: usize = 7000;
+
+/// GitHub's "new issue" page of Synkopa's repository with `title` and `body` filled in. A body
+/// too long for a link is replaced by `fallback` (which asks the user to paste the report).
+pub fn new_issue_url(title: &str, body: &str, fallback: &str) -> String {
+    let base = format!("{REPO_URL}/issues/new?title={}&body=", encode_component(title.trim()));
+    let full = format!("{base}{}", encode_component(body));
+    if full.len() <= MAX_ISSUE_URL {
+        full
+    } else {
+        format!("{base}{}", encode_component(fallback))
+    }
+}
+
 /// Opens an https `url` in the system browser. Callers build `url` from fixed hosts only.
 pub fn open_browser(url: &str) -> Result<(), String> {
     debug_assert!(url.starts_with("https://"));
@@ -86,6 +102,15 @@ pub fn open_browser(url: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_issue_link_fills_title_and_body_and_falls_back_when_too_long() {
+        let url = new_issue_url(" Crash: X ", "line 1\n`a&b`", "paste it");
+        assert_eq!(url, format!("{REPO_URL}/issues/new?title=Crash%3A%20X&body=line%201%0A%60a%26b%60"));
+        let long = "x".repeat(MAX_ISSUE_URL);
+        let url = new_issue_url("t", &long, "paste it");
+        assert!(url.ends_with("&body=paste%20it") && url.len() <= MAX_ISSUE_URL, "{url}");
+    }
 
     #[test]
     fn encodes_like_the_ui() {

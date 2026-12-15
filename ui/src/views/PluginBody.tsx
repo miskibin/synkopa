@@ -1,4 +1,5 @@
 import { For, Show, untrack } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, stoppedReason, unsafeReason, type AutoTarget, type Id, type PluginParam, type PluginRef } from '../api/types';
@@ -41,7 +42,7 @@ function keyStep(p: PluginParam, shift: boolean): number {
  * a plugin-instrument channel's (its parameters are automated as `pluginInst` targets, and a plugin
  * that did not load leaves the channel silent rather than passing audio through).
  */
-export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean }) {
+export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean; sidechain?: JSX.Element }) {
   const [params, setParams] = createSignal<PluginParam[]>([]);
   const [err, setErr] = createSignal<string | null>(null);
   const [guiErr, setGuiErr] = createSignal<string | null>(null);
@@ -199,6 +200,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
         </button>
       </div>
 
+      <Show when={!props.instrument && !loadErr() && props.sidechain}>{props.sidechain}</Show>
       <Show when={guiErr()}>{e => <span class="note err"><DemoMessage text={e()} /></span>}</Show>
       <Show
         when={unsafeReason(loadErr())}

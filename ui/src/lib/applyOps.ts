@@ -5,6 +5,8 @@ import { tempoClipChanges } from './tempoFollow';
 // error strings, and mockParity.test.ts fails when this port drifts.
 import { CC_CURVES, CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_META_LEN, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project, type ProjectMeta } from '../api/types';
 import { copyClip } from './clipOps';
+import { normalizeGroups, promoteAfterRemoval } from './trackGroups';
+import { thawPlayed } from './consolidate';
 import { applyCompOp } from './comp';
 import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
@@ -37,6 +39,7 @@ export function stripClipDefaults(c: Clip): void {
   if (c.warp != null && c.warp.length === 0) delete c.warp;
   if (c.polarity === false) delete c.polarity;
   if (c.swapStereo === false) delete c.swapStereo;
+  if (c.group == null) delete c.group;
 }
 
 export function applyOp(p: Project, op: Op): void {
@@ -90,6 +93,7 @@ export function applyOp(p: Project, op: Op): void {
       }
       writeClips(p.clips, op.clips, (c, i) => {
         bump(p, c.id);
+        if (c.group != null) bump(p, c.group);
         const nc = copyClip(c);
         stripClipDefaults(nc);
         // the marker map is stored sorted (its meaning is order-independent)
@@ -107,7 +111,11 @@ export function applyOp(p: Project, op: Op): void {
       if (!p.inserts.some(m => m.id === op.track.insert)) throw new OpError(`no insert with id ${op.track.insert}`);
       bump(p, op.track.id);
       const i = p.tracks.findIndex(t => t.id === op.track.id);
-      if (i >= 0) p.tracks[i] = { ...op.track }; else p.tracks.push({ ...op.track });
+      const nt = { ...op.track };
+      // the engine's serde leaves out a false `grouped` / `collapsed`
+      if (!nt.grouped) delete nt.grouped;
+      if (!nt.collapsed) delete nt.collapsed;
+      if (i >= 0) p.tracks[i] = nt; else p.tracks.push(nt);
       return;
     }
     case 'putInsert': {
@@ -128,7 +136,8 @@ export function applyOp(p: Project, op: Op): void {
       const idx = p.tracks.findIndex(t => t.id === op.id);
       if (idx < 0) throw new OpError(`no track with id ${op.id}`);
       if (p.tracks.length === 1) throw new Error('the last track cannot be removed');
-      p.tracks.splice(idx, 1);
+      const [gone] = p.tracks.splice(idx, 1);
+      promoteAfterRemoval(p.tracks, idx, gone);
       p.clips = p.clips.filter(c => c.track !== idx);
       for (const c of p.clips) if (c.track > idx) c.track -= 1;
       return;
@@ -394,6 +403,8 @@ export function applyOp(p: Project, op: Op): void {
       if (!p.patterns.some(x => x.id === op.id)) throw new OpError(`no pattern with id ${op.id}`);
       p.patterns = p.patterns.filter(x => x.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'pat' && c.ref === op.id));
+      // a harmony channel outlives its melody as an ordinary channel
+      for (const c of p.channels ?? []) if (c.harmonyOf === op.id) delete c.harmonyOf;
       return;
     case 'removeAutomation':
       p.automations = (p.automations ?? []).filter(a => a.id !== op.id);
@@ -435,5 +446,7 @@ export function copyProject({ clips, patterns, ...rest }: Project): Project {
 export function applyAll(p: Project, ops: Op[]): Project {
   const work = copyProject(p);
   for (const op of ops) applyOp(work, op);
+  normalizeGroups(work);
+  thawPlayed(work);
   return work;
 }

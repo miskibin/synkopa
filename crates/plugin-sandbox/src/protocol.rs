@@ -91,6 +91,9 @@ pub struct Event {
 pub struct Opened {
     pub protocol: u32,
     pub latency: usize,
+    /// The effect has a sidechain input (`Processor::has_sidechain_input`).
+    #[serde(default)]
+    pub sidechain: bool,
 }
 
 /// One line for the wire.

@@ -18,6 +18,11 @@
 //!
 //! The effect: stereo in, stereo out, one "Gain" parameter (normalised value = gain, default
 //! 1). Never shipped; `crates/vst3-host/tests/fixture_shapes.rs` builds and loads it.
+//!
+//! **A sidechain input.** A second effect class, "Fixture Sidechain", has a stereo aux input
+//! bus like a compressor's external sidechain (Pro-C 2, Trackspacer). Its output is the main
+//! input times the gain, plus the sidechain bus, which counts only while the host has
+//! activated that bus (`activateBus`). `crates/vst3-host/tests/sidechain_fixture.rs` loads it.
 
 #![allow(non_snake_case)] // the VST3 interface methods
 #![allow(clippy::unnecessary_cast)] // enum constants are c_int on Windows, c_uint elsewhere
@@ -36,6 +41,9 @@ const COMPONENT_CID: TUID = uid(0x46495854, 0x44504647, 0x41494E00, 0x00000001);
 /// Named by the component, listed by the factory, never created: DPF's single-component build.
 const CONTROLLER_CID: TUID = uid(0x46495854, 0x44504647, 0x41494E00, 0x00000002);
 const GAIN: ParamID = 0;
+const SIDE_NAME: &str = "Fixture Sidechain";
+/// The effect with a sidechain (aux) input bus.
+const SIDE_CID: TUID = uid(0x46495854, 0x53494445, 0x43484149, 0x00000003);
 
 fn copy_cstring(src: &str, dst: &mut [c_char]) {
     let n = src.len().min(dst.len().saturating_sub(1));
@@ -61,6 +69,10 @@ fn copy_wstring(src: &str, dst: &mut [TChar]) {
 
 struct Component {
     gain: AtomicU64,
+    /// The class with an aux input bus (bus 1).
+    side: bool,
+    /// The host activated that bus.
+    side_active: AtomicBool,
 }
 
 impl Component {
@@ -94,17 +106,29 @@ impl IComponentTrait for Component {
     unsafe fn setIoMode(&self, _mode: IoMode) -> tresult {
         kResultOk
     }
-    unsafe fn getBusCount(&self, media_type: MediaType, _dir: BusDirection) -> i32 {
-        i32::from(media_type as MediaTypes == MediaTypes_::kAudio)
+    unsafe fn getBusCount(&self, media_type: MediaType, dir: BusDirection) -> i32 {
+        if media_type as MediaTypes != MediaTypes_::kAudio {
+            0
+        } else if self.side && dir as BusDirections == BusDirections_::kInput {
+            2
+        } else {
+            1
+        }
     }
     unsafe fn getBusInfo(&self, media_type: MediaType, dir: BusDirection, index: i32, bus: *mut BusInfo) -> tresult {
         let Some(bus) = bus.as_mut() else { return kInvalidArgument };
-        if index != 0 || media_type as MediaTypes != MediaTypes_::kAudio {
+        if index < 0 || index >= self.getBusCount(media_type, dir) || media_type as MediaTypes != MediaTypes_::kAudio {
             return kInvalidArgument;
         }
         bus.mediaType = media_type;
         bus.direction = dir;
         bus.channelCount = 2;
+        if index == 1 {
+            copy_wstring("Sidechain", &mut bus.name);
+            bus.busType = BusTypes_::kAux as BusType;
+            bus.flags = 0;
+            return kResultOk;
+        }
         copy_wstring(if dir as BusDirections == BusDirections_::kInput { "Input" } else { "Output" }, &mut bus.name);
         bus.busType = BusTypes_::kMain as BusType;
         bus.flags = BusInfo_::BusFlags_::kDefaultActive as u32;
@@ -113,7 +137,10 @@ impl IComponentTrait for Component {
     unsafe fn getRoutingInfo(&self, _in_info: *mut RoutingInfo, _out_info: *mut RoutingInfo) -> tresult {
         kNotImplemented
     }
-    unsafe fn activateBus(&self, _media_type: MediaType, _dir: BusDirection, _index: i32, _state: TBool) -> tresult {
+    unsafe fn activateBus(&self, media_type: MediaType, dir: BusDirection, index: i32, state: TBool) -> tresult {
+        if self.side && media_type as MediaTypes == MediaTypes_::kAudio && dir as BusDirections == BusDirections_::kInput && index == 1 {
+            self.side_active.store(state != 0, Ordering::Release);
+        }
         kResultOk
     }
     unsafe fn setActive(&self, _state: TBool) -> tresult {
@@ -150,7 +177,8 @@ impl IAudioProcessorTrait for Component {
         num_outs: i32,
     ) -> tresult {
         let stereo = |arr: *mut SpeakerArrangement| !arr.is_null() && *arr == SpeakerArr::kStereo;
-        if num_ins == 1 && num_outs == 1 && stereo(inputs) && stereo(outputs) {
+        let ins = if self.side { 2 } else { 1 };
+        if num_ins == ins && num_outs == 1 && (0..ins as usize).all(|i| stereo(inputs.add(i))) && stereo(outputs) {
             kResultTrue
         } else {
             kResultFalse
@@ -158,7 +186,7 @@ impl IAudioProcessorTrait for Component {
     }
     unsafe fn getBusArrangement(&self, _dir: BusDirection, index: i32, arr: *mut SpeakerArrangement) -> tresult {
         match arr.as_mut() {
-            Some(arr) if index == 0 => {
+            Some(arr) if index == 0 || (self.side && index == 1) => {
                 *arr = SpeakerArr::kStereo;
                 kResultOk
             }
@@ -207,6 +235,18 @@ impl IAudioProcessorTrait for Component {
             let to = slice::from_raw_parts_mut(to, frames);
             for (o, i) in to.iter_mut().zip(from) {
                 *o = i * gain;
+            }
+        }
+        // the sidechain counts only on an active bus, as a plugin's own detector would
+        if self.side && self.side_active.load(Ordering::Acquire) && data.numInputs >= 2 {
+            let aux = &*data.inputs.add(1);
+            let sides = slice::from_raw_parts(aux.__field0.channelBuffers32, aux.numChannels.max(0) as usize);
+            for (&from, &to) in sides.iter().zip(outs) {
+                let from = slice::from_raw_parts(from, frames);
+                let to = slice::from_raw_parts_mut(to, frames);
+                for (o, i) in to.iter_mut().zip(from) {
+                    *o += i;
+                }
             }
         }
         kResultOk
@@ -295,7 +335,16 @@ impl Factory {
         match index {
             0 => Some((COMPONENT_CID, "Audio Module Class")),
             1 => Some((CONTROLLER_CID, "Component Controller Class")),
+            2 => Some((SIDE_CID, "Audio Module Class")),
             _ => None,
+        }
+    }
+
+    fn name(index: i32) -> &'static str {
+        if index == 2 {
+            SIDE_NAME
+        } else {
+            NAME
         }
     }
 }
@@ -309,7 +358,7 @@ impl IPluginFactoryTrait for Factory {
     }
     unsafe fn countClasses(&self) -> i32 {
         if self.hosted.load(Ordering::Acquire) {
-            2
+            3
         } else {
             0
         }
@@ -319,18 +368,20 @@ impl IPluginFactoryTrait for Factory {
         info.cid = cid;
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
         copy_cstring(category, &mut info.category);
-        copy_cstring(NAME, &mut info.name);
+        copy_cstring(Self::name(index), &mut info.name);
         kResultOk
     }
     unsafe fn createInstance(&self, cid: FIDString, iid: FIDString, obj: *mut *mut c_void) -> tresult {
         if cid.is_null() || obj.is_null() {
             return kInvalidArgument;
         }
-        // Like DPF: only the component; the controller class it names is refused.
-        if *(cid as *const TUID) != COMPONENT_CID {
+        // Like DPF: only the components; the controller class they name is refused.
+        let cid = *(cid as *const TUID);
+        if cid != COMPONENT_CID && cid != SIDE_CID {
             return kNoInterface;
         }
-        let Some(instance) = ComWrapper::new(Component { gain: AtomicU64::new(1.0f64.to_bits()) }).to_com_ptr::<FUnknown>() else {
+        let component = Component { gain: AtomicU64::new(1.0f64.to_bits()), side: cid == SIDE_CID, side_active: AtomicBool::new(false) };
+        let Some(instance) = ComWrapper::new(component).to_com_ptr::<FUnknown>() else {
             return kNoInterface;
         };
         let ptr = instance.as_ptr();
@@ -344,8 +395,8 @@ impl IPluginFactory2Trait for Factory {
         info.cid = cid;
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
         copy_cstring(category, &mut info.category);
-        copy_cstring(NAME, &mut info.name);
-        copy_cstring(if index == 0 { "Fx" } else { "" }, &mut info.subCategories);
+        copy_cstring(Self::name(index), &mut info.name);
+        copy_cstring(if index != 1 { "Fx" } else { "" }, &mut info.subCategories);
         copy_cstring("Synkopa Fixtures", &mut info.vendor);
         copy_cstring("1.0.0", &mut info.version);
         copy_cstring("VST 3.7", &mut info.sdkVersion);
@@ -359,8 +410,8 @@ impl IPluginFactory3Trait for Factory {
         info.cid = cid;
         info.cardinality = PClassInfo_::ClassCardinality_::kManyInstances as int32;
         copy_cstring(category, &mut info.category);
-        copy_wstring(NAME, &mut info.name);
-        copy_cstring(if index == 0 { "Fx" } else { "" }, &mut info.subCategories);
+        copy_wstring(Self::name(index), &mut info.name);
+        copy_cstring(if index != 1 { "Fx" } else { "" }, &mut info.subCategories);
         copy_wstring("Synkopa Fixtures", &mut info.vendor);
         copy_wstring("1.0.0", &mut info.version);
         copy_wstring("VST 3.7", &mut info.sdkVersion);

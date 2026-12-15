@@ -162,3 +162,58 @@ test('Channel Rack fits a large plugin collection on a laptop and adds the last 
   await last.click();
   await pollEngine(app, s => s.project.channels?.some(c => c.kind === 'plugin' && c.name === 'Synth 63')).toBe(true);
 });
+
+test('Pattern clip menu: merge the selected pattern clips into one, undo, and Ctrl+G', async ({ app }) => {
+  const { project } = await engine(app);
+  const pats = project.clips.filter(c => c.kind === 'pat');
+  expect(pats.length).toBeGreaterThanOrEqual(3);
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const bw = await app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').bw ?? 22);
+  const top = (t: number) => project.tracks.slice(0, t).reduce((y, x) => y + x.h, 0);
+  const at = (c: { start: number; track: number }, dy = 30) => ({ x: grid.x + (c.start + 1.3) * bw, y: grid.y + top(c.track) + dy });
+  const menu = app.locator(contextMenu);
+  const merge = menu.getByRole('menuitem', { name: /Merge pattern clips/ });
+  const select = async (cs: typeof pats) => {
+    await app.mouse.click(at(cs[0]).x, at(cs[0]).y);
+    await app.keyboard.down(MOD);
+    for (const c of cs.slice(1)) await app.mouse.click(at(c).x, at(c).y);
+    await app.keyboard.up(MOD);
+  };
+
+  // one clip: greyed out, saying why
+  await app.mouse.click(at(pats[0], 8).x, at(pats[0], 8).y, { button: 'right' });
+  await expect(merge).toBeDisabled();
+  await expect(merge).toHaveAttribute('title', 'Select two or more pattern clips to merge them');
+  await app.keyboard.press('Escape');
+
+  // the clips of one track merge into one clip there
+  const one = pats.filter(c => c.track === pats[0].track);
+  expect(one.length).toBeGreaterThanOrEqual(2);
+  await select(one);
+  await app.mouse.click(at(one[0], 8).x, at(one[0], 8).y, { button: 'right' });
+  await merge.click();
+  const start = Math.min(...one.map(c => c.start)), end = Math.max(...one.map(c => c.start + c.len));
+  await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'pat' && c.track === one[0].track).map(c => [c.start, c.len])).toEqual([[start, end - start]]);
+  await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'pat').length).toBe(pats.length - one.length + 1);
+  const merged = (await engine(app)).project.patterns.at(-1)!;
+  expect(merged.name).toBe(`${project.patterns.find(p => p.id === one[0].ref)!.name} merged`);
+  await expect(app.locator('[data-patsel]')).toContainText(merged.name);
+
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.clips.map(c => c.id)).toEqual(project.clips.map(c => c.id));
+  await pollEngine(app, s => s.project.patterns.length).toBe(project.patterns.length);
+
+  await select(one.slice(0, 2));
+  await app.keyboard.press(`${MOD}+g`);
+  await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'pat').length).toBe(pats.length - 1);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.clips.map(c => c.id)).toEqual(project.clips.map(c => c.id));
+
+  // this session routes every track to its own insert and the channels follow their track:
+  // clips on different tracks would sound different on one, so the merge says so and changes nothing
+  await select(pats);
+  await app.mouse.click(at(pats[0], 8).x, at(pats[0], 8).y, { button: 'right' });
+  await merge.click();
+  await expect(app.locator('[data-readout]')).toContainText("Can't merge: these clips are on tracks that sound different");
+  await pollEngine(app, s => s.project.clips.map(c => c.id)).toEqual(project.clips.map(c => c.id));
+});

@@ -95,6 +95,7 @@ fn project() -> Project {
         p.channels.push(Channel {
             func: Default::default(),
             midi_out: None,
+            frozen: false,
             id,
             name: name.into(),
             color: "#9b7cf8".into(),
@@ -152,6 +153,7 @@ fn project() -> Project {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     p
 }

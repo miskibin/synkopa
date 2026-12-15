@@ -16,6 +16,7 @@ import { projectEq as same } from '../lib/projectEq';
 import { applyOp, cleanMeta, writeClips } from '../lib/applyOps';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { copyClip } from '../lib/clipOps';
+import { promoteAfterRemoval } from '../lib/trackGroups';
 import { applyCompOp, compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
 import { audibleInserts, forgetInsert } from '../lib/routing';
@@ -46,6 +47,8 @@ export interface EngineState {
   missing: Record<string, string>;
   /** Fx id → why its hosted plugin did not load (the slot passes audio through; its data is kept). */
   fxErrors: Record<string, string>;
+  /** Plugin effects whose loaded instance has a sidechain input (`StateDto.fxSidechain`). Live only. */
+  fxSidechain: Id[];
   /** Automation ids a manual tweak overrode while playing (knobs show the override; re-enable or stop clears). */
   overriddenAutos: Id[];
   /** The app-level global MIDI links (they survive projects; `global-midi-maps.json`).
@@ -58,7 +61,7 @@ const emptyProject = (): Project => ({ version: 2, bpm: 128, tracks: [], inserts
 export const [S, setS] = createStore<EngineState>({
   ready: false, project: emptyProject(), revision: 0, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null,
   transport: { playing: false, rec: false, monitor: false, metro: false, countIn: true, startBeat: 0, recAudio: true, recNotes: true, recQuantize: 0, recAutomation: true, recAutoLatch: false },
-  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, overriddenAutos: [], globalMaps: [],
+  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, fxSidechain: [], overriddenAutos: [], globalMaps: [],
 });
 
 /** The project as plain objects, equal to `S.project` (see the header). Read only: never mutate it. */
@@ -286,7 +289,7 @@ function mergeInto(d: Obj, key: string | number, prev: unknown, next: unknown): 
   for (const k of Object.keys(prev)) if (next[k] === undefined && prev[k] !== undefined) delete draft()[k];
 }
 /** Replace the transport or a live-only map (`audition`, `missing`, ...) in place, its removed keys too. */
-function setLive<K extends 'transport' | 'audition' | 'stretching' | 'missing' | 'fxErrors' | 'overriddenAutos'>(key: K, next: EngineState[K]) {
+function setLive<K extends 'transport' | 'audition' | 'stretching' | 'missing' | 'fxErrors' | 'fxSidechain' | 'overriddenAutos'>(key: K, next: EngineState[K]) {
   const prev = untrack(() => snapshot(S[key]));
   if (!same(prev, next)) setS(d => { mergeInto(d as unknown as Obj, key, prev, next); });
 }
@@ -297,6 +300,7 @@ function setMeta(dto: StateDto) {
   setLive('stretching', stretchStatus(dto));
   setLive('missing', dto.missing ?? {});
   setLive('fxErrors', dto.fxErrors ?? {});
+  setLive('fxSidechain', dto.fxSidechain ?? []);
   setLive('overriddenAutos', dto.overriddenAutos ?? []);
 }
 
@@ -428,7 +432,8 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
       // engine semantics (applyOps ported): clips on the track go, clips below it shift up
       const idx = p.tracks.findIndex(t => t.id === op.id);
       if (idx < 0 || p.tracks.length === 1) return; // refused: the engine's reply resyncs
-      p.tracks.splice(idx, 1);
+      const [gone] = p.tracks.splice(idx, 1);
+      promoteAfterRemoval(p.tracks, idx, gone);
       p.clips = p.clips.filter(c => c.track !== idx);
       for (const c of p.clips) if (c.track > idx) c.track -= 1;
       return;
@@ -538,6 +543,8 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
     case 'removePattern':
       p.patterns = p.patterns.filter(x => x.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'pat' && c.ref === op.id));
+      // a harmony channel outlives its melody as an ordinary channel (as the engine does)
+      for (const c of p.channels ?? []) if (c.harmonyOf === op.id) delete c.harmonyOf;
       return;
     case 'removeAutomation':
       p.automations = (p.automations ?? []).filter(a => a.id !== op.id);

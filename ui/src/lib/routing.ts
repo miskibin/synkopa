@@ -46,17 +46,33 @@ export function canSend(p: Pick<Project, 'inserts'>, from: Id, to: Id): boolean 
   return from !== 0 && to !== 0 && from !== to && p.inserts.some(m => m.id === to) && !depends(p, to, from);
 }
 
-/** Effects that can listen to another insert (`Fx.key`). Mirrors `FxKind::takes_key`. */
+/** Built-in effects that can listen to another insert (`Fx.key`). Mirrors `FxKind::takes_key`. */
 export const takesKey = (type: FxKind) => type === 'comp' || type === 'gate' || type === 'filter' || type === 'eq' || type === 'pump' || type === 'vocoder';
+
+/** Plugin formats whose effects are fed a sidechain (a VST3 aux bus, a CLAP non-main port). Mirrors `model::SIDECHAIN_FORMATS`. */
+export const SIDECHAIN_FORMATS: readonly string[] = ['vst3', 'clap'];
+
+/**
+ * Whether the effect may have an `Fx.key`: a built-in that takes one, or a VST3 / CLAP plugin (whose sidechain input is fed
+ * the key in stereo). Mirrors `Fx::takes_key`. Whether a plugin instance really has that input is `S.fxSidechain`.
+ */
+export const fxTakesKey = (fx: Pick<Fx, 'type' | 'plugin'>) => takesKey(fx.type) || (fx.type === 'plugin' && SIDECHAIN_FORMATS.includes(fx.plugin?.format ?? ''));
 
 /** The inserts whose sound drives an effect on `m` (its sidechains), without repeats. */
 export const keysOf = (m: Insert): Id[] => [...new Set(m.fx.flatMap(f => (f.key != null ? [f.key] : [])))];
 
 /** Why the engine would refuse `fx` on insert `on` with its `key`, or null (`ops::validate_key`). */
-export function keyError(p: Pick<Project, 'inserts'>, on: Id, fx: Pick<Fx, 'type' | 'key'>): string | null {
+export function keyError(p: Pick<Project, 'inserts'>, on: Id, fx: Pick<Fx, 'type' | 'key' | 'plugin'>): string | null {
   const k = fx.key;
   if (k == null) return null;
-  if (!takesKey(fx.type)) return 'only a Compressor, Gate, Filter, EQ, Pump or Vocoder takes a sidechain (`key`)';
+  if (!fxTakesKey(fx)) {
+    if (fx.type === 'plugin') {
+      const labels: Record<string, string> = { clap: 'CLAP', lv2: 'LV2' };
+      const format = fx.plugin ? labels[fx.plugin.format] ?? 'VST3' : 'this';
+      return `${format} plugins take no sidechain here: only VST3 and CLAP plugins have their sidechain input fed (\`key\`)`;
+    }
+    return 'only a Compressor, Gate, Filter, EQ, Pump, Vocoder or a VST3 / CLAP plugin takes a sidechain (`key`)';
+  }
   if (k === 0) return 'the master cannot be a sidechain: it is processed last';
   if (on === 0) return 'effects on the master cannot receive sidechains; use a bus insert instead';
   if (k === on) return 'a sidechain is another insert (an effect hears its own insert without one)';

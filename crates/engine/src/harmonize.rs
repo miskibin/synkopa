@@ -64,6 +64,8 @@ const CADENCE_IV: f64 = 0.35;
 const VIIO_BASIC: f64 = 0.55;
 /// The alternatives are real choices: each differs from every kept one in at least two slots.
 const MIN_ALTERNATIVE_DIFF: usize = 2;
+/// What a chord an earlier alternative already chose costs extra in the same slot.
+const DIVERSITY: f64 = 0.3;
 
 /// Melody fit dominates the transition table: a chord that carries the tune is worth a
 /// slightly awkward approach.
@@ -455,93 +457,76 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
 
     let cands = vocabulary(key.0, key.1, offsets, style);
     let scale_pcs: Vec<u8> = (0..7u8).map(|d| (key.0 + offsets[d as usize]) % 12).collect();
-    let fits: Vec<Vec<f64>> =
-        slot_notes.iter().map(|notes| cands.iter().map(|c| fit(notes, &c.tones, &scale_pcs, c.root)).collect()).collect();
-    // a dim triad is a passing colour: in Basic it only wins when nothing else carries the tune
-    let cand_penalty: Vec<f64> =
-        cands.iter().map(|c| if style == HarmonyStyle::Basic && c.suffix == "dim" { VIIO_BASIC } else { 0.0 }).collect();
 
-    // list Viterbi: the K best partial paths per (slot, candidate); the alternative filter
-    // (two differing slots) needs a deeper list than the three alternatives it feeds
-    const K: usize = 12;
-    #[derive(Clone)]
-    struct Entry {
-        cost: f64,
-        prev: Option<(u16, u8)>,
-    }
-    let mut dp: Vec<Vec<Vec<Entry>>> = Vec::with_capacity(slot_count);
-    for s in 0..slot_count {
-        let mut row: Vec<Vec<Entry>> = Vec::with_capacity(cands.len());
-        for (ci, c) in cands.iter().enumerate() {
-            let entries: Vec<Entry> = if s == 0 {
-                vec![Entry {
-                    cost: FIT_WEIGHT * (1.0 - fits[0][ci]) + cand_penalty[ci] + position_cost(true, slot_count == 1, c.func),
-                    prev: None,
-                }]
-            } else {
-                let mut list: Vec<Entry> = Vec::new();
-                for (pi, p) in cands.iter().enumerate() {
-                    // the ending is a cadence: the dominant or subdominant resolves to the tonic
-                    let cadence = if s == slot_count - 1 && c.func == Func::T && c.root == key.0 {
-                        match p.func {
-                            Func::D => -CADENCE_V,
-                            Func::S => -CADENCE_IV,
-                            _ => 0.0,
-                        }
-                    } else {
-                        0.0
-                    };
-                    let step = FIT_WEIGHT * (1.0 - fits[s][ci])
-                        + cand_penalty[ci]
-                        + transition(p, c)
-                        + cadence
-                        + position_cost(false, s == slot_count - 1, c.func);
-                    for (k, e) in dp[s - 1][pi].iter().enumerate() {
-                        list.push(Entry { cost: e.cost + step, prev: Some((pi as u16, k as u8)) });
-                    }
-                }
-                list.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-                list.truncate(K);
-                list
-            };
-            row.push(entries);
+    // the step cost of every (previous, current) pair is the same on every slot but the last
+    let n = cands.len();
+    let step_cost = |last: bool| -> Vec<f64> {
+        let mut t = vec![0.0; n * n];
+        for (pi, p) in cands.iter().enumerate() {
+            for (ci, c) in cands.iter().enumerate() {
+                // the ending is a cadence: the dominant or subdominant resolves to the tonic
+                let cadence = match (last && c.func == Func::T && c.root == key.0, p.func) {
+                    (true, Func::D) => -CADENCE_V,
+                    (true, Func::S) => -CADENCE_IV,
+                    _ => 0.0,
+                };
+                t[pi * n + ci] = transition(p, c) + cadence + position_cost(false, last, c.func);
+            }
         }
-        dp.push(row);
-    }
+        t
+    };
+    let (inner, last) = (step_cost(false), step_cost(true));
+    // what a slot costs a chord on its own: the melody fit and Basic's dim-triad penalty
+    let own: Vec<Vec<f64>> = (0..slot_count)
+        .map(|s| {
+            cands
+                .iter()
+                .map(|c| {
+                    let dim = if style == HarmonyStyle::Basic && c.suffix == "dim" { VIIO_BASIC } else { 0.0 };
+                    FIT_WEIGHT * (1.0 - fit(&slot_notes[s], &c.tones, &scale_pcs, c.root)) + dim
+                })
+                .collect()
+        })
+        .collect();
 
-    // the best distinct progressions
-    let mut ends: Vec<(f64, u16, u8)> =
-        (0..cands.len()).flat_map(|ci| dp[slot_count - 1][ci].iter().enumerate().map(move |(k, e)| (e.cost, ci as u16, k as u8))).collect();
-    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
-
+    // each alternative is the best progression once the earlier ones' chords cost extra in
+    // their slots (MySong-style re-weighting: the next pick moves where a change costs least),
+    // so the alternatives differ by construction
     let flats = key_uses_flats(key.0, key.1);
-    let mut alternatives: Vec<Alternative> = Vec::new();
+    let mut used = vec![vec![0.0; n]; slot_count];
     let mut kept: Vec<Vec<usize>> = Vec::new();
-    for (_, ci, k) in ends {
+    let mut alternatives: Vec<Alternative> = Vec::new();
+    let mut penalty = DIVERSITY;
+    // every alternative keeps the opening and the cadence the model prefers: they vary inside
+    // (a progression of three slots or fewer has no inside to vary)
+    let varies = |s: usize| slot_count <= 3 || (s != 0 && s != slot_count - 1);
+    for _ in 0..ALTERNATIVES * 4 {
         if alternatives.len() >= ALTERNATIVES {
             break;
         }
-        let mut path: Vec<usize> = Vec::with_capacity(slot_count);
-        let mut cur = (ci as usize, k as usize);
-        for s in (0..slot_count).rev() {
-            path.push(cur.0);
-            match dp[s][cur.0][cur.1].prev {
-                Some((p, pk)) => cur = (p as usize, pk as usize),
-                None => break,
+        let path = viterbi(
+            slot_count,
+            n,
+            |s, ci| own[s][ci] + used[s][ci],
+            |s, pi, ci| if s == slot_count - 1 { last[pi * n + ci] } else { inner[pi * n + ci] },
+            |ci| position_cost(true, slot_count == 1, cands[ci].func),
+        );
+        let distinct = kept.iter().all(|k| k.iter().zip(&path).filter(|(a, b)| a != b).count() >= MIN_ALTERNATIVE_DIFF.min(slot_count));
+        if distinct {
+            for (s, &ci) in path.iter().enumerate().filter(|(s, _)| varies(*s)) {
+                used[s][ci] += penalty;
+            }
+            alternatives.push(realize(&path, &cands, t0, slot_len, melody, flats));
+            kept.push(path);
+        } else {
+            // too close to one already offered: push harder away from every kept choice
+            penalty *= 2.0;
+            for k in &kept {
+                for (s, &ci) in k.iter().enumerate().filter(|(s, _)| varies(*s)) {
+                    used[s][ci] += penalty;
+                }
             }
         }
-        path.reverse();
-        if path.len() != slot_count {
-            continue;
-        }
-        // barely alternatives are not alternatives: each differs from every kept one in at
-        // least two slots
-        let differs = kept.iter().all(|k| k.iter().zip(&path).filter(|(a, b)| a != b).count() >= MIN_ALTERNATIVE_DIFF);
-        if !differs {
-            continue;
-        }
-        kept.push(path.clone());
-        alternatives.push(realize(&path, &cands, t0, slot_len, melody, flats));
     }
     if alternatives.is_empty() {
         return None;
@@ -549,7 +534,50 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
     Some(Plan { root: key.0, minor: key.1, inferred: false, alternatives })
 }
 
-/// Turns a DP path into displayable chords and playable MIDI.
+/// The cheapest path through `slots` × `n` states: `own(s, c)` per state, `step(s, p, c)` to
+/// enter `c` on slot `s` from `p`, `start(c)` on the first slot. O(slots · n²) time.
+fn viterbi(
+    slots: usize,
+    n: usize,
+    own: impl Fn(usize, usize) -> f64,
+    step: impl Fn(usize, usize, usize) -> f64,
+    start: impl Fn(usize) -> f64,
+) -> Vec<usize> {
+    let mut cost: Vec<f64> = (0..n).map(|c| own(0, c) + start(c)).collect();
+    let mut back = vec![0u16; slots * n];
+    let mut next = vec![0.0; n];
+    for s in 1..slots {
+        for (c, slot) in next.iter_mut().enumerate() {
+            let (bp, bc) = (0..n).map(|p| (p, cost[p] + step(s, p, c))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
+            back[s * n + c] = bp as u16;
+            *slot = bc + own(s, c);
+        }
+        std::mem::swap(&mut cost, &mut next);
+    }
+    let mut c = (0..n).min_by(|&a, &b| cost[a].total_cmp(&cost[b])).unwrap_or(0);
+    let mut path = vec![0; slots];
+    for s in (0..slots).rev() {
+        path[s] = c;
+        c = back[s * n + c] as usize;
+    }
+    path
+}
+
+/// The chord's upper voices never sit higher than this (E4 and up is melody territory).
+const UPPER_CEILING: u8 = 76;
+/// The lowest key a chord note goes to (C1).
+const LOWEST_BASS: u8 = 24;
+
+/// `k` moved down whole octaves until it is at most `ceiling`.
+fn lower_to(k: u8, ceiling: u8) -> u8 {
+    if k <= ceiling {
+        k
+    } else {
+        (i32::from(k) - i32::from((k - ceiling).div_ceil(12)) * 12).max(0) as u8
+    }
+}
+
+/// Turns a path into displayable chords and playable MIDI.
 fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[MelodyNote], flats: bool) -> Alternative {
     let mut chords = Vec::with_capacity(path.len());
     let mut notes: Vec<PlanNote> = Vec::with_capacity(path.len() * 4);
@@ -560,27 +588,26 @@ fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[Mel
         // the planner rounds the span up to whole slots: the last one clips at the arrangement
         let len = (start + slot_len).min(crate::model::TOTAL_BEATS) - start;
         chords.push(PlanChord { start, len, name: format!("{}{}", note_name(c.root, flats), c.suffix), roman: c.roman.clone() });
-        // the chord sits under the tune: its top tone stays below the slot's lowest melody note
+        // the chord sits under the tune: its upper voices stay below the lowest melody note
+        // anywhere in the slot, and the bass below them
         let sounding: Vec<u8> =
-            melody.iter().filter(|n| n.start <= start + 1e-9 && start < n.start + n.len - 1e-9).map(|n| n.key).collect();
-        let ceiling = sounding.iter().min().map(|&k| k.saturating_sub(1)).unwrap_or(59).max(40);
-        let mut voiced = voice_tones(&c.tones, prev_uppers.as_deref());
-        for k in voiced.iter_mut().skip(1) {
-            while *k > ceiling {
-                *k -= 12;
+            melody.iter().filter(|n| n.start < start + len - 1e-9 && start < n.start + n.len - 1e-9).map(|n| n.key).collect();
+        let ceiling = sounding.iter().min().map_or(UPPER_CEILING, |&k| k.saturating_sub(1).min(UPPER_CEILING));
+        let voiced = voice_tones(&c.tones, prev_uppers.as_deref());
+        let mut uppers: Vec<u8> = voiced[1..].iter().map(|&k| lower_to(k, ceiling)).collect();
+        uppers.sort_unstable();
+        let mut bass = voiced[0];
+        while uppers.first().is_some_and(|&u| bass >= u) && bass >= LOWEST_BASS + 12 {
+            bass -= 12;
+        }
+        // an upper tone the bass could not get under is left out rather than muddying it
+        uppers.retain(|&u| u > bass && u >= LOWEST_BASS);
+        for key in std::iter::once(bass).chain(uppers.iter().copied()) {
+            if !sounding.contains(&key) {
+                notes.push(PlanNote { key, step: start * 4.0, len: len * 4.0, v: 0.8 });
             }
         }
-        for (i, &k) in voiced.iter().enumerate() {
-            let mut key = k;
-            if sounding.contains(&key) && i > 0 && key >= 48 {
-                key -= 12;
-            }
-            if sounding.contains(&key) {
-                continue;
-            }
-            notes.push(PlanNote { key, step: start * 4.0, len: len * 4.0, v: 0.8 });
-        }
-        prev_uppers = Some(voiced.into_iter().skip(1).collect());
+        prev_uppers = Some(uppers);
     }
     let joined = chords.iter().map(|c| c.roman.as_str()).collect::<Vec<_>>().join("–");
     let roman = if chords.len() > 8 {
@@ -883,6 +910,49 @@ mod tests {
         let p = plan(&melody, (5, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
         for c in &p.alternatives[0].chords {
             assert!(!c.name.contains('#'), "F major spells with flats: {}", c.name);
+        }
+    }
+
+    /// A melody note that starts inside a slot keeps the chord under it too, not only the
+    /// notes sounding when the chord starts.
+    #[test]
+    fn chords_stay_under_notes_that_start_mid_slot() {
+        // bar 1: a high G, then a low E entering on beat 3
+        let m = vec![n(0.0, 2.0, 79), n(2.0, 2.0, 64), n(4.0, 4.0, 72)];
+        let p = basic(&m);
+        let first: Vec<u8> = p.alternatives[0].notes.iter().filter(|x| x.step < 1e-6).map(|x| x.key).collect();
+        assert!(first.iter().all(|&k| k < 64), "a chord tone at or above the mid-bar E4: {first:?}");
+    }
+
+    /// Under a low melody the bass drops with the chord: it is always the lowest note.
+    #[test]
+    fn a_low_melody_keeps_the_bass_at_the_bottom() {
+        let m: Vec<MelodyNote> = [43u8, 45, 47, 48].iter().enumerate().map(|(i, &k)| n(i as f64 * 4.0, 4.0, k)).collect();
+        for alt in &basic(&m).alternatives {
+            for c in &alt.chords {
+                let slot: Vec<u8> = alt.notes.iter().filter(|x| (x.step - c.start * 4.0).abs() < 1e-6).map(|x| x.key).collect();
+                assert!(!slot.is_empty(), "slot {} is silent", c.start);
+                assert_eq!(slot[0], *slot.iter().min().unwrap(), "the bass is not the lowest note at {}: {slot:?}", c.start);
+                let lowest = m.iter().filter(|x| x.start < c.start + c.len && c.start < x.start + x.len).map(|x| x.key).min().unwrap();
+                assert!(slot.iter().skip(1).all(|&k| k < lowest), "an upper voice at or over the melody at {}: {slot:?}", c.start);
+            }
+        }
+    }
+
+    /// A long melody still gets the full set of alternatives, each a real choice.
+    #[test]
+    fn a_long_melody_gets_three_distinct_alternatives() {
+        let tune = [60u8, 64, 67, 65, 64, 62, 60, 59, 60, 62, 64, 65, 67, 69, 67, 64];
+        let m: Vec<MelodyNote> = (0..64).map(|b| n(b as f64 * 4.0, 4.0, tune[b % tune.len()])).collect();
+        for style in [HarmonyStyle::Basic, HarmonyStyle::Emotional, HarmonyStyle::Jazz] {
+            let p = plan(&m, (0, false), &MAJOR_OFFSETS, style, 2, 4.0).unwrap();
+            assert_eq!(p.alternatives.len(), ALTERNATIVES, "{style:?}");
+            for (i, a) in p.alternatives.iter().enumerate() {
+                for b in &p.alternatives[..i] {
+                    let diff = a.chords.iter().zip(&b.chords).filter(|(x, y)| x.name != y.name).count();
+                    assert!(diff >= MIN_ALTERNATIVE_DIFF, "{style:?}: alternative {i} differs in {diff} slot(s)");
+                }
+            }
         }
     }
 }

@@ -181,6 +181,32 @@ pub struct Track {
     /// Instrument icon id shown in the lane header (UI only); older songs have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// A sub-track of the group above (FL Studio's "Group with above track"): the track belongs
+    /// to the nearest track above it that is not `grouped` (the group's first track). One level,
+    /// no nesting; the first track of the song is never grouped (`ops::apply_all` clears it).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grouped: bool,
+    /// On a group's first track: its sub-tracks are drawn folded to thin strips. How the
+    /// Playlist is viewed, like `h`: saved with the song, not an undo step (`engine.rs`).
+    /// Cleared on a track that has no sub-tracks.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub collapsed: bool,
+    /// Made by *Consolidate track*: what this track's audio replaced, so *Unfreeze* can bring
+    /// it back. `None` on every other track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consolidated: Option<Consolidated>,
+}
+
+/// What a *Consolidate track* replaced (FL's "Consolidate this track", Ableton's Freeze): the
+/// track whose clips were rendered, the clips it muted and the channels it froze (see
+/// [`Channel::frozen`]). Ids that no longer exist are skipped when it is unfrozen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Consolidated {
+    pub track: Id,
+    pub clips: Vec<Id>,
+    #[serde(default)]
+    pub channels: Vec<Id>,
 }
 
 fn width_unity() -> f32 {
@@ -202,6 +228,9 @@ impl Track {
             h: 56.0,
             insert,
             icon: None,
+            grouped: false,
+            collapsed: false,
+            consolidated: None,
         }
     }
 }
@@ -464,6 +493,22 @@ impl FxKind {
     }
 }
 
+/// Hosted plugin formats whose effects can be fed a sidechain ([`Fx::takes_key`]): a VST3
+/// aux input bus, a CLAP non-main input port. LV2 is not wired (its side inputs stay silent).
+pub const SIDECHAIN_FORMATS: [&str; 2] = [PluginRef::VST3, PluginRef::CLAP];
+
+impl Fx {
+    /// Whether this effect can listen to another insert ([`Fx::key`]): a built-in effect that
+    /// [`FxKind::takes_key`], or a hosted VST3 or CLAP plugin ([`SIDECHAIN_FORMATS`]), whose
+    /// sidechain input is fed the key in stereo. Whether the plugin instance actually has such
+    /// an input is only known once it is loaded (`StateDto::fx_sidechain`); one without
+    /// ignores the key.
+    pub fn takes_key(&self) -> bool {
+        self.kind.takes_key()
+            || (self.kind == FxKind::Plugin && self.plugin.as_ref().is_some_and(|p| SIDECHAIN_FORMATS.contains(&p.format.as_str())))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Fx {
@@ -489,8 +534,9 @@ pub struct Fx {
     /// Warp only: its time and volume map slots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maps: Option<WarpMaps>,
-    /// Sidechain ([`FxKind::takes_key`]): an insert whose post-fader output drives this
-    /// effect's detector instead of its own input (a kick ducking the bass). Not the master,
+    /// Sidechain ([`Fx::takes_key`]): an insert whose post-fader output drives this
+    /// effect's detector instead of its own input (a kick ducking the bass), or feeds a hosted
+    /// plugin's sidechain input. Not the master,
     /// not its own insert; checked by `putFx` so the routing stays a DAG.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<Id>,
@@ -792,10 +838,17 @@ pub struct SamplerState {
     pub decay_tension: f32,
     #[serde(default, rename = "releaseTension")]
     pub release_tension: f32,
-    /// Cut group 1..8 (0 = none): a new note silences every sounding note of the channels in
-    /// the same group, itself included. A closed hat that cuts the open one.
+    /// FL's *Cut*, 1..8 (0 = none): a new note of this channel silences every sounding note of
+    /// the channels whose *Cut by* ([`Self::cut_by`]) is this group. A closed hat that cuts the open one.
     #[serde(default)]
     pub cut: u8,
+    /// FL's *Cut by*, 0..8: the group whose notes silence this channel. Absent = the same as
+    /// `cut`, so a channel in a group cuts itself and the rest of the group (every project
+    /// written before the two were apart keeps that symmetric choke). An open hat: Cut by 1,
+    /// Cut none; the closed hat: Cut 1, Cut by none — the closed one stops the open one, never
+    /// the other way round.
+    #[serde(default, rename = "cutBy", skip_serializing_if = "Option::is_none")]
+    pub cut_by: Option<u8>,
     /// Source milliseconds at the audible edges of the selected sample region.
     #[serde(default, rename = "fadeInMs")]
     pub fade_in_ms: f32,
@@ -1002,6 +1055,25 @@ impl SamplerState {
     pub const FADE_MS: (f32, f32) = (0.0, 5000.0);
     pub const RELEASE_DEFAULT: f32 = 20.0;
     pub const CUT_GROUPS: u8 = 8;
+
+    /// The group whose notes silence this channel (*Cut by*; absent = the same as `cut`).
+    pub fn cut_by_group(&self) -> u8 {
+        self.cut_by.unwrap_or(self.cut)
+    }
+
+    /// Sets *Cut*. A *Cut by* that was the same group follows it (a choke group moved stays a
+    /// choke group, like picking a new group in FL keeps "cut itself"); a different one stays.
+    pub fn set_cut(&mut self, group: u8) {
+        if self.cut_by == Some(self.cut) {
+            self.cut_by = None;
+        }
+        self.cut = group;
+    }
+
+    /// Sets *Cut by*; the same group as *Cut* is stored linked (absent), so it follows *Cut*.
+    pub fn set_cut_by(&mut self, group: u8) {
+        self.cut_by = (group != self.cut).then_some(group);
+    }
     pub const CUTOFF_HZ: (f32, f32) = (20.0, 20000.0);
     pub const LOOP_XFADE_MS: (f32, f32) = (0.0, 1000.0);
     /// The longest fit-to-tempo length, in beats (32 bars of 4/4).
@@ -1033,8 +1105,8 @@ impl SamplerState {
         if !within(self.fade_in_ms, Self::FADE_MS) || !within(self.fade_out_ms, Self::FADE_MS) {
             return Err("sampler fades must be 0..5000 ms".into());
         }
-        if self.cut > Self::CUT_GROUPS {
-            return Err("sampler cut group is 0 (none) or 1..8".into());
+        if self.cut > Self::CUT_GROUPS || self.cut_by.is_some_and(|g| g > Self::CUT_GROUPS) {
+            return Err("sampler cut and cut by groups are 0 (none) or 1..8".into());
         }
         if self.loop_mode > 2
             || !within(self.loop_start, (0.0, 1.0))
@@ -1108,6 +1180,7 @@ impl Default for SamplerState {
             decay_tension: 0.0,
             release_tension: 0.0,
             cut: 0,
+            cut_by: None,
             fade_in_ms: 0.0,
             fade_out_ms: 0.0,
             loop_mode: 0,
@@ -1511,6 +1584,12 @@ pub struct Channel {
     /// built-in instrument, as every channel behaved before this existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_out: Option<MidiOut>,
+    /// Frozen by *Consolidate track* (Ableton's Freeze): the channel's sound plays from the
+    /// consolidated audio clip, so its instrument is switched off — it plays no notes (pattern,
+    /// live or audition) and a plugin instrument is unloaded, which frees its CPU and memory.
+    /// Unfreezing loads it again from the state saved in the channel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub frozen: bool,
     /// The pattern whose melody this channel harmonizes (the Piano roll's Harmonize writes
     /// its chords here and replaces them there on a re-run); `None` = an ordinary channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1551,6 +1630,7 @@ impl Channel {
             group: None,
             func: ChanFunc::default(),
             midi_out: None,
+            frozen: false,
             harmony_of: None,
         }
     }
@@ -2551,6 +2631,11 @@ pub struct Clip {
     /// Audio clips: left and right swapped (the sampler's `swap_stereo`), before the clip's pan.
     #[serde(default, skip_serializing_if = "is_false")]
     pub swap_stereo: bool,
+    /// Clip group (FL Studio's Playlist "Group selected", Shift+G): clips sharing an id are
+    /// selected, moved, copied and deleted together. Any kind of clip can join. The id comes
+    /// from `next_id`; a group left with one clip dissolves (`ops::apply_all`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
 }
 
 /// Default `Clip::root`: C5 (MIDI 60), like a new sampler channel.

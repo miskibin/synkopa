@@ -198,6 +198,7 @@ fn project(instrument: &str, p: &Prog) -> Project {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     pr
 }

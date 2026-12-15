@@ -34,6 +34,7 @@ fn channel(id: Id, name: &str, pan: f32, src: ChannelSrc) -> Channel {
     Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: name.into(),
         color: "#47b8a8".into(),
@@ -98,6 +99,7 @@ fn routed_pair(e: &Engine, wav: &std::path::Path) -> (Id, Id) {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[

@@ -170,9 +170,9 @@ pub struct Voice {
     res_slot: u16,
     /// Release (and cut) level: 1 until the note ends, then it falls.
     env: f32,
-    /// Sampler: the channel's cut group when the note started (0 = none), and the voice's
-    /// own time at which a note of that group cuts it (`u32::MAX` = not cut).
-    cut: u8,
+    /// Sampler: the channel's *Cut by* group when the note started (0 = none), and the voice's
+    /// own time at which a note of a channel whose *Cut* is that group cuts it (`u32::MAX` = not cut).
+    cut_by: u8,
     cut_at: u32,
     /// Sampler in slice mode: the slice this note plays ([`NO_SLICE`] = the channel's region).
     slice: u16,
@@ -282,7 +282,7 @@ impl Voice {
             mb: crate::musicbox::Tine::default(),
             res_slot: NO_RES,
             env: 1.0,
-            cut: 0,
+            cut_by: 0,
             cut_at: u32::MAX,
             slice: NO_SLICE,
             st: 0.0,
@@ -777,10 +777,13 @@ impl VoicePool {
                 };
                 let pitch = if slice == NO_SLICE { key as f64 - ch.root as f64 } else { 0.0 };
                 let rate = a.sr as f64 / self.sr as f64 * 2f64.powf(pitch / 12.0) * m.rate;
-                // a note of a cut group silences what the group is playing, when it starts
+                // FL's Cut: the note silences, when it starts, what the channels cut by its group
+                // play (this channel too when its Cut by is the same group)
                 if m.cut != 0 {
-                    for v in
-                        self.voices.iter_mut().filter(|v| v.alive && v.kind == VoiceKind::Sample && v.cut == m.cut && v.cut_at == u32::MAX)
+                    for v in self
+                        .voices
+                        .iter_mut()
+                        .filter(|v| v.alive && v.kind == VoiceKind::Sample && v.cut_by == m.cut && v.cut_at == u32::MAX)
                     {
                         v.cut_at = v.t.saturating_add(delay.saturating_sub(v.delay));
                     }
@@ -796,7 +799,7 @@ impl VoicePool {
                 v.reg = (lo, hi);
                 v.m_rate = m.rate;
                 v.back = m.reverse;
-                v.cut = m.cut;
+                v.cut_by = m.cut_by;
                 v.key = key;
                 v.slice = slice;
                 v.pan = pan;
@@ -1691,6 +1694,7 @@ mod resonator_pool_tests {
             midi_out: None,
             home: 0,
             func: crate::model::ChanFunc::default(),
+            frozen: false,
         }
     }
 

@@ -16,6 +16,7 @@ fn synth_channel(id: Id, preset: &str) -> Channel {
     Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),
@@ -77,6 +78,7 @@ fn song(preset: &str, notes: &[(f32, f32, u8)], beats: f64) -> (Project, Id) {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     (p, id)
 }

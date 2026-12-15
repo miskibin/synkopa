@@ -345,7 +345,7 @@ mod platform {
         }
 
         pub(super) unsafe fn clap_entry(&self) -> Option<*const clap_plugin_entry> {
-            let sym = unsafe { GetProcAddress(self.0, b"clap_entry\0".as_ptr()) }?;
+            let sym = unsafe { GetProcAddress(self.0, c"clap_entry".as_ptr().cast()) }?;
             Some(sym as *const clap_plugin_entry)
         }
     }

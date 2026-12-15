@@ -28,6 +28,7 @@ import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
 import { LINEAR_CURVE, mapVelocity, sanitizeCurve } from '../lib/velocityCurve';
 import { applyAll, applyOp, cleanMeta, copyProject, stripClipDefaults } from '../lib/applyOps';
+import { leads, normalizeGroups } from '../lib/trackGroups';
 import { barOf, loops16Of, stripPatternDefaults } from '../lib/pattern';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, type SigPoint } from '../lib/signatures';
 import { landTakes, takeEnd } from '../lib/comp';
@@ -73,11 +74,19 @@ import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
+import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
 const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k / (SPEC_BANDS - 1)));
 /** A transient frame never goes on the undo stack. beginGesture already owns a deep
  * snapshot. Copy just what applyOp can change here, keeping a failed frame atomic. */
+/** Track `t` seen the way `like` is viewed (its height and group fold): what the engine's
+ *  only_track_heights treats as view state, not an edit. */
+function viewOf(t: Track, like: Track): Track {
+  const { collapsed: _c, ...rest } = t;
+  return like.collapsed ? { ...rest, h: like.h, collapsed: true } : { ...rest, h: like.h };
+}
+
 function gestureFrame(prev: Project, ops: Op[]): Project {
   if (ops.length !== 1) return applyAll(prev, ops);
   const op = ops[0];
@@ -91,6 +100,8 @@ function gestureFrame(prev: Project, ops: Op[]): Project {
     });
   }
   applyOp(next, op);
+  normalizeGroups(next);
+  thawPlayed(next);
   return next;
 }
 
@@ -230,6 +241,9 @@ function vocalSpec(s: VocalSample, out: Float32Array) {
 const mockVst3 = (name: string, vendor: string, category: string): PluginInfo => ({ format: 'vst3', name, vendor, category, path: 'C:\\Program Files\\Common Files\\VST3\\' + name + '.vst3', cid: hash(name).toString(16).padStart(32, '0') });
 /** A CLAP plugin the mock reports as installed. */
 const mockClap = (name: string, vendor: string, category: string, cid: string): PluginInfo => ({ format: 'clap', name, vendor, category, path: '/usr/lib/clap/' + name + '.clap', cid });
+/** Mock effects whose instance has a sidechain input (a VST3 aux bus / CLAP non-main port), like the real Pro-C 2 and
+ *  Pro-Q 3: the engine reports them in `fxSidechain` once loaded. The others (a reverb, a saturator) have none. */
+const MOCK_SIDECHAIN = new Set(['Pro-C 2', 'Pro-Q 3']);
 /** The VST3 instruments the mock's scan finds: name, vendor, category. */
 const MOCK_INSTRUMENTS: [string, string, string][] = [['Serum', 'Xfer Records', 'Instrument|Synth'], ['Analog Lab V', 'Arturia', 'Instrument|Synth'], ['Kontakt 7', 'Native Instruments', 'Instrument|Sampler'], ['Vital', 'Vital Audio', 'Instrument|Synth']];
 /** The CLAP instruments the mock's scan finds. */
@@ -437,7 +451,14 @@ export class MockBackend implements Backend {
     return { project: copyProject(this.p), ...structuredClone({ revision: this.revision, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0,
       undoLabel: this.undoStack.at(-1)?.label ?? null, redoLabel: this.redoStack.at(-1)?.label ?? null,
       transport: this.tr, path: this.path, dirty: this.revision !== this.savedRev, replacedAt: this.replacedAt, audition: this.liveAudition(), missing: this.missing(), fxErrors: this.fxErrors(),
-      overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b) }) };
+      fxSidechain: this.fxSidechain(), overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b) }) };
+  }
+  /** Like the engine's `fx_sidechain`: loaded VST3 / CLAP effect slots whose plugin has a sidechain input (`MOCK_SIDECHAIN`). */
+  private fxSidechain(): Id[] {
+    const errors = this.fxErrors();
+    return this.p.inserts.flatMap(m => m.fx)
+      .filter(f => f.type === 'plugin' && f.plugin && (f.plugin.format === 'vst3' || f.plugin.format === 'clap') && MOCK_SIDECHAIN.has(f.plugin.name) && !errors[f.id])
+      .map(f => f.id).sort((a, b) => a - b);
   }
   /**
    * Like the engine's `fx_errors`: LV2 slots whose plugin is not "installed" here, or cannot run, and plugin
@@ -518,14 +539,14 @@ export class MockBackend implements Backend {
     // like the engine (engine.rs only_track_heights): lane heights are view state — no undo step, and
     // the history takes the new heights so undoing an older edit keeps the lanes as they are now
     const heightsOnly = ops.every(op => op.op === 'putTrack') && prev.tracks.length === next.tracks.length
-      && prev.tracks.every((t, i) => projectEq({ ...t, h: next.tracks[i].h }, next.tracks[i]));
+      && prev.tracks.every((t, i) => projectEq(viewOf(t, next.tracks[i]), next.tracks[i]));
     if (heightsOnly) {
       // only the lanes that changed, and only into the same track (ids stay with their slots when lanes
       // swap): like the engine (carry_height) the history is walked from now, nearest state first, and the
       // carry stops where the lane at that id became another track (a rename keeps it the same track)
-      const changed = next.tracks.filter((t, i) => prev.tracks[i].h !== t.h);
+      const changed = next.tracks.filter((t, i) => prev.tracks[i].h !== t.h || !!prev.tracks[i].collapsed !== !!t.collapsed);
       const sameLane = (a: Track, b: Track) => a.name === b.name
-        || projectEq({ ...a, name: b.name, h: b.h }, b);
+        || projectEq({ ...viewOf(a, b), name: b.name }, b);
       const carry = (states: { p: Project; label?: string }[]) => {
         for (const now of changed) {
           let last: Track = now;
@@ -533,7 +554,13 @@ export class MockBackend implements Backend {
             const t = states[i].p.tracks.find(x => x.id === now.id);
             if (!t || !sameLane(last, t)) break;
             last = t;
-            states[i] = { ...states[i], p: { ...states[i].p, tracks: states[i].p.tracks.map(x => x.id === now.id ? { ...x, h: now.h } : x) } };
+            // the fold only where the lane leads a group in that state (an older state may predate the group)
+            const ts = states[i].p.tracks, at = ts.indexOf(t), fold = !!now.collapsed && leads(ts, at);
+            states[i] = { ...states[i], p: { ...states[i].p, tracks: ts.map(x => {
+              if (x.id !== now.id) return x;
+              const { collapsed: _c, ...rest } = x;
+              return fold ? { ...rest, h: now.h, collapsed: true } : { ...rest, h: now.h };
+            }) } };
           }
         }
         return states;
@@ -3064,6 +3091,37 @@ export class MockBackend implements Backend {
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */
   async exportInPlace(clipIds: Id[], range?: [number, number]) {
     await delay(30);
+    const { sourceId, clipId, track } = this.bounceInPlace(clipIds, range);
+    return { sourceId, clipId, track };
+  }
+  /** engine render.rs `consolidate_track`: the track's playing clips bounced like `exportInPlace` (from bar 1 with
+   *  `fromSongStart`), muted, and the channels only they played frozen; the new track remembers what it replaced. */
+  async consolidateTrack(track: number, fromSongStart: boolean) {
+    this.exportAbort = false; // as the app: the flag is cleared when the command starts
+    await delay(30);
+    const t = this.p.tracks[track];
+    if (!t) throw new Error(`there is no track ${track + 1}`);
+    const ids = consolidateClips(this.p, track).map(c => c.id);
+    if (!ids.length) throw new Error(`nothing plays on track '${t.name}' to consolidate`);
+    // the render: progress in steps, `exportCancel` stops it before anything changes
+    for (let k = 1; k <= 4; k++) {
+      await delay(this.consolidateStepMs);
+      if (this.exportAbort) return { cancelled: true as const };
+      this.emit('consolidate-progress', { frac: k / 4 });
+    }
+    if (this.p.tracks[track]?.id !== t.id) throw new Error('the track changed while it was rendered; consolidate it again');
+    return this.bounceInPlace(ids, undefined, { trackId: t.id, fromSongStart });
+  }
+  /** engine render.rs `unfreeze_track`: `unfreezeOps` applied as one undo step. */
+  async unfreezeTrack(track: number) {
+    await delay(10);
+    const ops = unfreezeOps(this.p, track);
+    const prev = this.p;
+    try { this.p = applyAll(this.p, ops); } catch (e) { this.p = prev; throw e; }
+    this.pushUndo(prev); this.changed();
+    return { revision: this.revision };
+  }
+  private bounceInPlace(clipIds: Id[], range?: [number, number], freeze?: { trackId: Id; fromSongStart: boolean }) {
     if (range && !(range[1] - range[0] >= 1e-6 && range[0] >= 0)) throw new Error('the time selection is empty');
     const anySolo = this.p.tracks.some(t => t.solo);
     const audible = (c: Clip) => { const t = this.p.tracks[c.track]; return !c.muted && !!t && !t.muted && (!anySolo || t.solo); };
@@ -3072,17 +3130,23 @@ export class MockBackend implements Backend {
     if (!cs.length) throw new Error(range ? 'nothing plays in the time selection to export in place' : 'select the clips to export in place (automation clips alone make no sound)');
     let from = Math.min(...cs.map(c => c.start)), to = Math.max(...cs.map(c => c.start + c.len));
     if (range) { from = Math.max(from, range[0]); to = Math.min(to, range[1]); }
+    if (freeze?.fromSongStart) from = 0;
     const ids = new Set(cs.map(c => c.id));
     const first = [...cs].sort((a, b) => a.track - b.track || a.start - b.start)[0];
     const low = Math.max(...cs.map(c => c.track));
+    const fromTrack = freeze ? this.p.tracks.find(x => x.id === freeze.trackId) : undefined;
     const srcName = (c: Clip) => (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : this.p.sources.find(x => x.id === c.ref)?.name) ?? 'Render';
-    const color = (first.kind === 'pat' ? this.p.patterns.find(x => x.id === first.ref)?.color : this.p.sources.find(x => x.id === first.ref)?.color) ?? '#47b8a8';
-    const name = cs.length === 1 ? srcName(first) + ' (in place)' : srcName(first) + ' + ' + (cs.length - 1) + ' (in place)';
+    const color = fromTrack?.color ?? (first.kind === 'pat' ? this.p.patterns.find(x => x.id === first.ref)?.color : this.p.sources.find(x => x.id === first.ref)?.color) ?? '#47b8a8';
+    const name = fromTrack ? fromTrack.name + ' (consolidated)'
+      : cs.length === 1 ? srcName(first) + ' (in place)' : srcName(first) + ' + ' + (cs.length - 1) + ' (in place)';
     const prev = structuredClone(this.p), sourceId = this.p.nextId++;
     const src: MockSource = { id: sourceId, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: (to - from) * this.spb(), sr: 48000, ch: 2, peakDb: -3, seed: hash(name) };
     this.srcMeta.set(sourceId, src); this.p.sources.push(strip(src));
     const at = Math.min(low + 1, this.p.tracks.length);
-    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: false, arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0 });
+    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: false, arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0,
+      ...(fromTrack?.icon ? { icon: fromTrack.icon } : {}),
+      // render.rs: inside a track group (a sub-track below) the new track joins it, keeping the group whole
+      ...(this.p.tracks[at]?.grouped ? { grouped: true } : {}) });
     // engine.rs `crop_clip`: a clip crossing an edge of the time selection is split there, the inside part muted
     const crop = (c: Clip, a: number, b: number): Clip => {
       const s = Math.max(a, c.start), e = Math.min(b, c.start + c.len);
@@ -3103,8 +3167,14 @@ export class MockBackend implements Backend {
     for (const c of outside) this.p.clips.push({ ...c, id: this.p.nextId++ });
     const clipId = this.p.nextId++;
     this.p.clips.push(newClip(clipId, at, from, to - from, 'audio', sourceId));
+    let frozen: Id[] = [];
+    if (fromTrack) {
+      frozen = freezableChannels(this.p, cs);
+      this.p.channels = (this.p.channels ?? []).map(c => (frozen.includes(c.id) ? { ...c, frozen: true } : c));
+      this.p.tracks[at] = { ...this.p.tracks[at], consolidated: { track: fromTrack.id, clips: cs.map(c => c.id), channels: frozen } };
+    }
     this.pushUndo(prev); this.changed();
-    return { sourceId, clipId, track: at };
+    return { sourceId, clipId, track: at, frozen };
   }
   // ---------- stem separation (app/src/stems_actions.rs) ----------
   private stemModel = false;
@@ -3991,6 +4061,8 @@ export class MockBackend implements Backend {
     return { dir, fromBeat: from, toBeat: to, tail, format, files, skipped: [], ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}) };
   }
   async exportCancel() { this.exportAbort = true; }
+  /** One of the four steps of a mock consolidate render (tests shorten it). */
+  consolidateStepMs = 150;
   /** Like the engine's video export: the mix bounced once (the dialog shows its progress), then
    *  the encode as a short write stage. Nothing is written in the mock. */
   async exportVideo(opts: ExportVideoOptions): Promise<ExportVideoResult> {
@@ -4250,11 +4322,32 @@ export class MockBackend implements Backend {
   private editorPins = new Map<Id, boolean>();
   async pluginEditorOpen(fxId: Id) { return this.editors.has(fxId); }
   /** Like the engine: the mock's sessions always exit cleanly, so nobody is ever a suspect. */
-  async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> { return this.crashSuspects.splice(0); }
+  async pluginCrashSuspects(): Promise<PluginCrashSuspect[]> {
+    const s = this.crashSuspects.splice(0);
+    if (s.length) this.crashReportSuspects = s;
+    return s;
+  }
+  /** The suspects last handed out, which the report keeps naming (the engine keeps them all session). */
+  private crashReportSuspects: PluginCrashSuspect[] = [];
   /** Test hook: the project the last (pretend) session closed on while opening it. */
-  openingCrashPath: string | null = null;
+  openingCrashPath: string | null = (typeof window !== 'undefined' && (window as unknown as { __waveOpeningCrash?: string }).__waveOpeningCrash) || null;
   async openingCrash() { return this.openingCrashPath; }
   async openingCrashDismiss() { this.openingCrashPath = null; }
+  /** Like the engine's report: built from what the dialog was shown (the mock has no crash record). */
+  async crashReport() {
+    const s = this.crashReportSuspects, o = this.openingCrashPath;
+    if (!s.length && !o) return null;
+    const lines = ['- Synkopa 0.0.0-mock (browser)', '- Crash: not recorded (Synkopa did not exit cleanly)'];
+    if (o) lines.push(`- While opening a project: \`${o.split(/[\\/]/).pop()}\``);
+    if (s.length) {
+      lines.push('- Plugins loaded at the time:');
+      for (const p of s) lines.push(`  - ${p.name} (${p.format.toUpperCase()})${p.cause ? (p.cause.certain ? ' **crashed**' : ' **likely cause**') : ''} \`${p.path}\``);
+    }
+    return lines.join('\n') + '\n';
+  }
+  /** Test hook: the last new-issue link the UI asked for. */
+  lastNewIssue: { title: string; body: string; fallback: string } | null = null;
+  async openNewIssue(title: string, body: string, fallback: string) { this.lastNewIssue = { title, body, fallback }; }
   /** A project opened without plugins: its own plugins (slot, format, role, class id, path — the
    *  engine's key) still held; a plugin added afterwards is not among them. Empty: no hold. */
   private held = new Set<string>();

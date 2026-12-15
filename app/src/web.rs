@@ -430,7 +430,7 @@ fn empty_answer(cmd: &str) -> Option<Value> {
             let why = "plugins run in the desktop app, not in the browser demo";
             json!({ "plugins": [], "instruments": [], "unavailable": { "vst3": why, "clap": why, "lv2": why } })
         }
-        "opening_crash" => Value::Null,
+        "opening_crash" | "crash_report" => Value::Null,
         "set_selected_channel"
         | "midi_set_clock_ports"
         | "update_mark_seen"

@@ -63,6 +63,7 @@ fn engine(ins: Option<usize>, bars: f64) -> (Arc<Engine>, Vec<Id>) {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutChannel { channel, index: None }, Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None)
         .unwrap();

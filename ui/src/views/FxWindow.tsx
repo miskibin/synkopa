@@ -3,7 +3,7 @@ import { FX_FACE, onScreen } from '../ui/faceplate';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { type Fx, type FxKind, type Id, type Op, type ParamDef } from '../api/types';
+import { type Fx, type FxKind, type Id, type Op, type ParamDef, type PluginRef } from '../api/types';
 import { clamp } from '../lib/format';
 import { lang, t, tName, type TranslationKey } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
@@ -18,9 +18,9 @@ import { commit, Gesture, wheelEdit } from '../state/edit';
 import { findFx, insName, plain, S } from '../state/store';
 import { onFxFrame, tele } from '../state/telemetry';
 import { openMenu, say, U, type PlugWin } from '../state/ui';
-import { keyMenu } from '../state/sidechain';
-import { PluginBody } from './PluginBody';
-export { PluginBody };
+import { hasSidechainInput, keyMenu } from '../state/sidechain';
+import { SIDECHAIN_FORMATS } from '../lib/routing';
+import { PluginBody as PluginBodyView } from './PluginBody';
 import { dblCheck, moveWindow, track } from '../ui/drag';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
 import { DropdownArrow, FXMETA } from '../ui/icons';
@@ -709,6 +709,7 @@ function WarpMix(props: { fx: Fx }) {
 
 /** What a keyed source does to each effect that takes one (the hint under the picker, the tooltip). */
 function keyText(fx: Fx): { tip: TranslationKey; on: TranslationKey } {
+  if (fx.type === 'plugin') return { tip: 'c.sc.tipPlugin', on: 'c.sc.pluginOn' };
   if (fx.type === 'gate') return { tip: 'c.sc.tipGate', on: (fx.params.mode ?? 0) >= 0.5 ? 'c.sc.duckOn' : 'c.sc.gateOn' };
   if (fx.type === 'filter') return { tip: 'c.sc.tipFilter', on: 'c.sc.filterOn' };
   if (fx.type === 'pump') return { tip: Math.round(fx.params.trig ?? 0) === 2 ? 'c.sc.tipPumpMidi' : 'c.sc.tipPump', on: 'c.sc.pumpOn' };
@@ -719,6 +720,7 @@ function keyText(fx: Fx): { tip: TranslationKey; on: TranslationKey } {
 
 /** A sidechain picker (Compressor, Gate, Filter, EQ): what its detector hears (its own input, or another insert's sound). */
 function KeyPicker(props: { fx: Fx; compact?: boolean }) {
+  const plugin = () => props.fx.type === 'plugin';
   const src = () => (props.fx.key == null ? undefined : S.project.inserts.find(m => m.id === props.fx.key));
   const open = (e: MouseEvent) => { openChoice(e, keyMenu(props.fx.id)); };
   // a dropdown in a one-row bar (Pump): "Source  Kick ▾"; MIDI has no own input to fall back to
@@ -738,13 +740,44 @@ function KeyPicker(props: { fx: Fx; compact?: boolean }) {
     <div class="scpick">
       <button class={['smallbtn', { on: !!src() }]} aria-haspopup="listbox" data-sidechain title={t(keyText(props.fx).tip)}
         onClick={open}>
-        <Show when={src()} fallback={<span class="ell">{t('c.sc.own')}</span>}>
+        <Show when={src()} fallback={<span class="ell">{t(plugin() ? 'c.sc.none' : 'c.sc.own')}</span>}>
           {m => <><span class="scdot" style={{ background: m().color }} /><span class="ell">{insName(m())}</span></>}
         </Show>
         <DropdownArrow />
       </button>
-      <span class="sclab">{src() ? t(keyText(props.fx).on) : t('c.sc.ownHint')}</span>
+      {/* a plugin without a key has no own input to fall back to: its sidechain input hears silence */}
+      <span class="sclab">{src() ? t(keyText(props.fx).on) : t(plugin() ? 'c.sc.pluginIdle' : 'c.sc.ownHint')}</span>
     </div>
+  );
+}
+
+/**
+ * A plugin effect's sidechain row (FL Studio routes a mixer track to a plugin's sidechain input; Ableton and Bitwig show
+ * a sidechain source on the device): which insert its sidechain input hears. Offered where the loaded instance has such
+ * an input (`S.fxSidechain`); otherwise it says why there is nothing to pick. A key set without an input (from the
+ * command line) stays shown, with the reason, so it can be taken back.
+ */
+function PluginSidechain(props: { id: Id; plugin?: PluginRef }) {
+  const fx = () => findFx(props.id)?.f;
+  const fed = () => SIDECHAIN_FORMATS.includes(props.plugin?.format ?? '');
+  const has = () => hasSidechainInput(props.id);
+  const keyFrom = () => { const k = fx()?.key; return k == null ? undefined : S.project.inserts.find(m => m.id === k); };
+  return (
+    <Show when={fx()}>
+      {f => (
+        <div class="ctlrow plugsc" data-plugin-sidechain>
+          <div class="segp">
+            <span class="lab">{t('c.sc.title').toUpperCase()}</span>
+            <Show when={fed() && (has() || f().key != null)} fallback={
+              <span class="note" title={t(fed() ? 'c.sc.noInputTip' : 'c.sc.lv2Tip')}>{t(fed() ? 'c.sc.noInput' : 'c.sc.lv2')}</span>
+            }>
+              <KeyPicker fx={f()} />
+            </Show>
+          </div>
+          <Show when={!has() && keyFrom()}>{m => <span class="note err" role="alert">{t('c.sc.noInputKeyed', { from: insName(m()) })}</span>}</Show>
+        </div>
+      )}
+    </Show>
   );
 }
 
@@ -1216,3 +1249,6 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
 const VERB_CURSOR: Record<VerbHandle, string> = { pre: 'ew-resize', lo: 'ew-resize', hi: 'ew-resize', size: 'ns-resize', bass: 'ns-resize', tone: 'ns-resize' };
 
 
+export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean }) {
+  return <PluginBodyView {...props} sidechain={props.instrument ? undefined : <PluginSidechain id={props.id} plugin={props.plugin} />} />;
+}

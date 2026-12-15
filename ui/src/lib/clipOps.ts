@@ -334,17 +334,21 @@ export function newTrack(id: number, n: number): Track {
  * shifted down instead: every track from `i` on takes the data of the one above (ids
  * stay put), a new track is appended at the end, and clips on lanes ≥ i move down one.
  * A track-volume automation follows its lane to the slot that now holds it, like in
- * `moveTrackOps` — otherwise it would keep driving the id of the slot above.
+ * `reorderTrackOps` — otherwise it would keep driving the id of the slot above.
  */
-export function insertTrackOps(p: Project, i: number, newId: number): Op[] {
+export function insertTrackOps(p: Project, i: number, newId: number, grouped = i > 0 && !!p.tracks[i]?.grouped): Op[] {
   const ts = p.tracks, n = ts.length, ops: Op[] = [];
-  const contents = [...ts.slice(0, i), newTrack(0, n), ...ts.slice(i)];
-  // existing ids keep their slot; the last slot is the new id
+  // the new lane is a sub-track when it lands inside a group (or the caller asks: "Insert below" a group's track)
+  const fresh = { ...newTrack(0, n), grouped: i > 0 && grouped };
+  const contents = [...ts.slice(0, i), fresh, ...ts.slice(i)];
+  // existing ids keep their slot; the last slot is the new id. Group flags are written out: the store merges a
+  // put into the slot, so an absent one would keep the slot's old flag until the engine answers
+  const flags = (t: Track) => ({ grouped: !!t.grouped, collapsed: !!t.collapsed });
   for (let j = i; j < n; j++) {
     const src = contents[j];
-    ops.push({ op: 'putTrack', track: { ...src, id: ts[j].id, name: j === i ? 'Track ' + (n + 1) : src.name } });
+    ops.push({ op: 'putTrack', track: { ...src, ...flags(src), id: ts[j].id, name: j === i ? 'Track ' + (n + 1) : src.name } });
   }
-  ops.push({ op: 'putTrack', track: { ...contents[n], id: newId } });
+  ops.push({ op: 'putTrack', track: { ...contents[n], ...flags(contents[n]), id: newId } });
   const moved = p.clips.filter(c => c.track >= i).map(c => ({ ...c, track: c.track + 1 }));
   // putClips validates the track index against the *current* track count, so tracks go first.
   if (moved.length) ops.push({ op: 'putClips', clips: moved });
@@ -357,7 +361,7 @@ export function insertTrackOps(p: Project, i: number, newId: number): Op[] {
     const id = old + 1 < n ? ts[old + 1].id : newId;
     if (id !== t.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
   }
-  return ops;
+  return relinkConsolidated(p, ops, old => (old < i ? ts[old].id : old + 1 < n ? ts[old + 1].id : newId));
 }
 
 /** Ops that toggle mute for the given clips to `val`. */
@@ -463,51 +467,36 @@ export function paintCells(first: { start: number; len: number; track: number },
 }
 
 /**
- * Move lane `i` to the place of lane `j` (its neighbour: Move up / Move down). Like `insertTrackOps`,
- * the lanes swap what they hold and ids stay with their slots: names, colours, routing and heights
- * trade places, the clips follow, and a volume automation keeps driving the track it was made for.
+ * Track moves keep ids with their slots (`insertTrackOps`, trackGroups `reorderTrackOps`), so a *Consolidate track* record (`Track.consolidated.track`,
+ * the id of the track it was rendered from) must follow the source's content to its new slot id, or Unfreeze
+ * would point at whatever track now holds the old slot. `idAfter(old)` = the id of the slot the lane at old index
+ * `old` lands in. Rewrites the records in `ops`' putTrack, and adds a put for an unmoved track whose source moved.
  */
-/**
- * Lane `from` moved to index `to` (the lanes between shift by one). Track ids stay with their
- * slots (the op set has no reorder), so the lanes' contents move: every slot from the lower to
- * the higher index takes the data of the lane that lands there, its clips follow, and a track
- * volume automation follows its lane to the slot's id. `[]` when nothing moves.
- */
-export function moveTrackOps(p: Project, from: number, to: number): Op[] {
-  const n = p.tracks.length;
-  if (from === to || from < 0 || to < 0 || from >= n || to >= n) return [];
-  // order[k] = the old index of the lane that ends up at index k
-  const order = p.tracks.map((_, k) => k);
-  order.splice(to, 0, ...order.splice(from, 1));
-  const newIndex = new Map(order.map((old, k) => [old, k]));
-  const lo = Math.min(from, to), hi = Math.max(from, to);
-  const ops: Op[] = [];
-  for (let k = lo; k <= hi; k++) ops.push({ op: 'putTrack', track: { ...p.tracks[order[k]], id: p.tracks[k].id } });
-  const moved = p.clips.filter(c => c.track >= lo && c.track <= hi).map(c => ({ ...c, track: newIndex.get(c.track)! }));
-  if (moved.length) ops.push({ op: 'putClips', clips: moved });
-  for (const au of p.automations ?? []) {
-    const t = au.target;
-    if (t.kind !== 'trackVol') continue;
-    const old = p.tracks.findIndex(tr => tr.id === t.id);
-    if (old < lo || old > hi) continue;
-    const id = p.tracks[newIndex.get(old)!].id;
-    if (id !== t.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
+export function relinkConsolidated(p: Project, ops: Op[], idAfter: (old: number) => Id): Op[] {
+  if (!p.tracks.some(t => t.consolidated)) return ops;
+  const to = new Map(p.tracks.map((t, k) => [t.id, idAfter(k)]));
+  const fix = (t: Track): Track => {
+    const c = t.consolidated, id = c && to.get(c.track);
+    return c && id != null && id !== c.track ? { ...t, consolidated: { ...c, track: id } } : t;
+  };
+  const put = new Set<Id>();
+  const out = ops.map(o => {
+    if (o.op !== 'putTrack') return o;
+    put.add(o.track.id);
+    return { ...o, track: fix(o.track) };
+  });
+  const extra: Op[] = [];
+  for (const t of p.tracks) {
+    if (put.has(t.id)) continue;
+    const f = fix(t);
+    if (f !== t) extra.push({ op: 'putTrack', track: f });
   }
-  return ops;
+  // tracks first: putClips checks indices against the current track list, a put of an existing id changes none
+  const firstOther = out.findIndex(o => o.op !== 'putTrack');
+  if (firstOther < 0) return [...out, ...extra];
+  return [...out.slice(0, firstOther), ...extra, ...out.slice(firstOther)];
 }
 
-export function swapTrackOps(p: Project, i: number, j: number): Op[] {
-  const a = p.tracks[i], b = p.tracks[j];
-  if (!a || !b || i === j) return [];
-  const ops: Op[] = [{ op: 'putTrack', track: { ...b, id: a.id } }, { op: 'putTrack', track: { ...a, id: b.id } }];
-  const moved = p.clips.filter(c => c.track === i || c.track === j).map(c => ({ ...c, track: c.track === i ? j : i }));
-  if (moved.length) ops.push({ op: 'putClips', clips: moved });
-  for (const au of p.automations ?? []) {
-    const t = au.target;
-    if (t.kind === 'trackVol' && (t.id === a.id || t.id === b.id)) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id: t.id === a.id ? b.id : a.id } } });
-  }
-  return ops;
-}
 
 /**
  * Several patterns dropped at once (Browser multi-selection): each on its own track, from the

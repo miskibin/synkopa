@@ -472,6 +472,7 @@ impl Engine {
             warp: Vec::new(),
             polarity: false,
             swap_stereo: false,
+            group: None,
         });
         push_undo(&mut c, before, Some("Replace with variation".into()));
         c.revision += 1;

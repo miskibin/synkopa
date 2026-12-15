@@ -347,6 +347,18 @@ pub fn estimate_tempo(env: &[f32], fps: f64, planner: &mut RealFftPlanner<f32>) 
 
 // ---------------------------------------------------------------- key
 
+/// How much a spectral peak counts when a peak an octave, a twelfth, two octaves or a major
+/// seventeenth below it is at least half as loud: it is most likely that note's overtone, and
+/// counting overtones in full pulls the key a fifth away (A minor read as E minor).
+const OVERTONE_DAMP: f32 = 0.4;
+/// Extra weight, as a share of the frame's strongest pitch class, for the lowest clear note of
+/// a frame: the bass names the tonic far more often than an upper voice does, which settles
+/// a relative major against its minor (A minor read as C or F major).
+const BASS_WEIGHT: f32 = 0.5;
+/// The bass counts only in frames of notes: one to four clear pitch classes (at least this
+/// share of the strongest). Noise, and a drum's decay, spread over most of the twelve.
+const CLEAR_CLASS: f32 = 0.3;
+
 /// Key profiles (major, minor), tonic first. Albrecht & Shanahan (2013), derived
 /// from a corpus of tonal music; blended with the plain diatonic/triad shape so
 /// the pick is robust on harmonically dense audio where overtones blur the fifth.
@@ -423,12 +435,26 @@ pub fn chroma_frames(mono: &[f32], sr: u32, planner: &mut RealFftPlanner<f32>) -
             if e <= gate || e <= 0.0 {
                 return c;
             }
-            for &(m, w) in ps {
-                let m = m - tuning;
+            let pmax = ps.iter().map(|p| p.1).fold(0f32, f32::max).max(1e-12);
+            // the lowest peak at least a quarter as loud as the loudest
+            let mut low: Option<f32> = None;
+            for &(m0, b) in ps {
+                let overtone =
+                    [12.0f32, 19.02, 24.0, 27.86].iter().any(|h| ps.iter().any(|q| (q.0 - (m0 - h)).abs() < 0.35 && q.1 >= b * 0.5));
+                let w = b / pmax * if overtone { OVERTONE_DAMP } else { 1.0 };
+                if b >= pmax * 0.25 && low.is_none_or(|l| m0 < l) {
+                    low = Some(m0);
+                }
+                let m = m0 - tuning;
                 let r = m.round();
                 let d = m - r; // −0.5..0.5 semitones
                 let shape = (std::f32::consts::PI * d).cos().powi(2);
                 c[(r as i32).rem_euclid(12) as usize] += w * shape;
+            }
+            let mx = c.iter().copied().fold(0f32, f32::max);
+            let clear = c.iter().filter(|v| **v >= mx * CLEAR_CLASS).count();
+            if let Some(m) = low.filter(|_| (1..=4).contains(&clear)) {
+                c[((m - tuning).round() as i32).rem_euclid(12) as usize] += BASS_WEIGHT * mx;
             }
             let mx = c.iter().copied().fold(0f32, f32::max);
             if mx > 0.0 {
@@ -492,6 +518,23 @@ pub fn key_score(chroma: &[f32; 12], root: u8, minor: bool) -> f32 {
     pearson(&norm, if minor { &MINOR } else { &MAJOR }, root as usize % 12)
 }
 
+/// How well `chroma` fits a key a label states: the key's score or its relative's, whichever is
+/// higher — the relative has the same pitch classes, so hearing alone cannot tell them apart
+/// and that is where a label decides.
+pub fn named_key_score(chroma: &[f32; 12], root: u8, minor: bool) -> f32 {
+    let relative = if minor { (root + 3) % 12 } else { (root + 9) % 12 };
+    key_score(chroma, root, minor).max(key_score(chroma, relative, !minor))
+}
+
+/// The pitch-class profile of a key (its key profile on `root`), for material whose key is
+/// known rather than heard: scaled so its sum is `total`, it can stand in for that material's
+/// chroma among the rest.
+pub fn key_chroma(root: u8, minor: bool, total: f32) -> [f32; 12] {
+    let p = if minor { &MINOR } else { &MAJOR };
+    let sum: f32 = p.iter().sum();
+    std::array::from_fn(|i| p[(i + 12 - root as usize % 12) % 12] / sum * total)
+}
+
 /// Human name like "A minor".
 pub fn key_name(root: u8, minor: bool) -> String {
     format!("{} {}", NOTE_NAMES[root as usize % 12], if minor { "minor" } else { "major" })
@@ -506,6 +549,14 @@ pub fn analyze_audio(audio: &crate::sources::Audio) -> Arc<SourceMusic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_scores_with_its_relative_but_not_a_transposition() {
+        // C major heard: an "Am" label fits as well as "C"; a label two semitones off does not
+        let c = key_chroma(0, false, 1.0);
+        assert!((named_key_score(&c, 9, true) - named_key_score(&c, 0, false)).abs() < 1e-6);
+        assert!(named_key_score(&c, 11, true) < named_key_score(&c, 9, true) - 0.15);
+    }
 
     const SR: u32 = 44_100;
 

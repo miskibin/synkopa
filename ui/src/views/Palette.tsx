@@ -54,6 +54,7 @@ export function Palette() {
       { t: 'item', label: t('a.mn.copy'), kbd: 'Ctrl+C', act: () => void A.copy() },
       { t: 'item', label: t('a.mn.cut'), kbd: 'Ctrl+X', act: () => void A.cut() },
       { t: 'item', label: t('a.cmd.muteSel'), kbd: 'Alt+M', act: () => void A.toggleMuteSel() },
+      { t: 'item', label: t('a.pl.merge'), kbd: 'Ctrl+G', disabled: A.selPatClipCount() < 2, title: A.selPatClipCount() < 2 ? t('a.pl.mergeNeedTwo') : t('a.pl.mergeTip'), act: () => void A.mergePatternClips() },
       { t: 'item', label: t('a.cmd.deselect'), kbd: 'Ctrl+D', act: () => setU('sel', []) },
       { t: 'item', label: t('a.mn.del'), kbd: 'Del', danger: true, act: () => void A.delIds([...U.sel]) },
     ]]);

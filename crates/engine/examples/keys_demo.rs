@@ -87,6 +87,7 @@ fn project(instrument: &str, articulation: Option<u8>, notes: Vec<Note>) -> Proj
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     p
 }

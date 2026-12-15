@@ -16,7 +16,17 @@ export interface Track {
   vol: number; h: number; insert: Id;
   /** Instrument icon id (ui/instIcons INST_ICONS), absent = none. */
   icon?: string | null;
+  /** A sub-track of the group above (FL's "Group with above track"): it belongs to the nearest track above
+   *  that is not grouped. One level; never the first track (lib/trackGroups.ts). Absent = false. */
+  grouped?: boolean;
+  /** On a group's first track: the sub-tracks are folded to thin strips. View state like `h`: saved, not an
+   *  undo step; cleared on a track without sub-tracks. Absent = false. */
+  collapsed?: boolean;
+  /** Made by *Consolidate track*: the track it was rendered from, the clips it muted and the channels it froze
+   *  (engine `model::Consolidated`), for *Unfreeze*. Absent on every other track. */
+  consolidated?: Consolidated;
 }
+export interface Consolidated { track: Id; clips: Id[]; channels: Id[] }
 
 /** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); projects from before LV2 said `vst3`, which the engine reads as `plugin`. */
 export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'vocoder' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'chords' | 'plugin';
@@ -259,8 +269,9 @@ export const RES_SPACE = { min: 0, max: 100, def: 22 } as const;
  * (cents) transpose on top of the note. For keys, auditions and legacy notes, `gate` switches
  * between one-shot and fading over `release` ms after note-off. Explicit Piano Roll notes always
  * stop at their set length. `attack`/`decay`
- * in ms, `sustain` 0..1 (0 = the decay is the whole sound). `cut` 0 = none, 1..8 = a cut group:
- * a new note silences every sounding note of the group's channels.
+ * in ms, `sustain` 0..1 (0 = the decay is the whole sound). FL's Cut / Cut by: `cut` 0 = none, 1..8 = a
+ * group whose channels this channel's new notes silence — those whose `cutBy` is that group; `cutBy` 0..8,
+ * absent = the same as `cut` (linked: the channel also cuts itself). See `lib/cutGroups.ts`.
  */
 /** `Backend.clipSample`: what a sampler channel made from an audio clip plays; `vol` (fader position) and `pan` are the
  *  new channel's, the clip's gain and pan (gain past the fader's +6 dB is rendered into the file). */
@@ -275,7 +286,7 @@ export interface SamplerState {
    */
   env: boolean; delay: number; attack: number; hold: number; decay: number; sustain: number; release: number;
   attackTension: number; decayTension: number; releaseTension: number;
-  cut: number;
+  cut: number; cutBy?: number;
   fadeInMs?: number; fadeOutMs?: number;
   /** While a note is held: 0 = once, 1 = forward loop, 2 = ping-pong, between `loopStart` and
    *  `loopEnd` (fractions of the file); `loopXfadeMs` crossfades the seam of a forward loop. */
@@ -361,6 +372,10 @@ export type Channel = {
   func?: ChanFunc;
   /** Out over MIDI instead of the built-in instrument; absent = the instrument as always. */
   midiOut?: MidiOut;
+  /** Frozen by *Consolidate track*: its sound plays from the consolidated audio clip, so the instrument is off — it
+   *  plays no notes (pattern, live, audition) and a plugin is unloaded (no CPU). Absent = not frozen. An unmuted
+   *  pattern clip that plays the channel unfreezes it in the same edit (engine `ops::thaw_played`). */
+  frozen?: boolean;
   /** The pattern whose melody this channel harmonizes (the Piano roll's Harmonize writes its chords here
    * and replaces them there on a re-run); absent = an ordinary channel. */
   harmonyOf?: Id;
@@ -466,6 +481,9 @@ export interface Clip {
   /** Audio clips: inverted polarity; left and right swapped (before the pan). Shared by every clip of the
    *  sample, like `rev`; applied as the clip is mixed (absent = off). */
   polarity?: boolean; swapStereo?: boolean;
+  /** Clip group (FL's "Group selected", Shift+G): clips sharing the id select, move, copy and delete together.
+   *  An id from `nextId`; a group left with one clip dissolves (lib/clipGroups.ts). Absent = not grouped. */
+  group?: Id | null;
 }
 /** One warp marker: the audio at `at` seconds of the clip's source plays at `to` seconds of the
  *  stretched clip audio. Between two markers the material stretches by their slope, so a marker
@@ -1026,6 +1044,9 @@ export interface StateDto {
   missing?: Record<string, string>;
   /** Hosted plugins that did not load (not installed, refused; they pass audio through, their saved state is kept): fx id → why. */
   fxErrors?: Record<string, string>;
+  /** Hosted plugin effects (VST3, CLAP) whose loaded instance has a sidechain input (a VST3 aux input bus, a CLAP
+   *  non-main input port), sorted: only these hear an `Fx.key`. Live only. */
+  fxSidechain?: Id[];
   /** Automations a manual tweak overrode while playing (they drive again on re-enable or stop). Live only, not undone. */
   overriddenAutos?: Id[];
 }

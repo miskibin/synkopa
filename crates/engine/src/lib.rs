@@ -42,7 +42,9 @@ pub mod transform;
 
 pub use model::*;
 pub use ops::{Dirty, Op, OpError};
-pub use processor::{BandParams, FxData, InstEvent, InstMsg, Instrument, ParamBlock, ProcessCtx, Processor, MAX_INST_EVENTS, MAX_PARAMS};
+pub use processor::{
+    BandParams, FxData, InstEvent, InstMsg, Instrument, ParamBlock, ProcessCtx, Processor, Sidechain, MAX_INST_EVENTS, MAX_PARAMS,
+};
 pub mod analysis;
 pub mod denoise;
 pub mod dsp;
@@ -67,10 +69,10 @@ pub mod tune_render;
 pub mod vocal;
 
 pub use engine::{
-    decay_hold_s, pattern_project, AppliedCleanup, AuditionMix, AuditionRequest, AuditionSpan, CleanupTarget, ClipSample, Engine,
-    EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave, Relink, RelinkSearch, Relinked, RenderProgress,
-    RenderTail, SoundAudition, SoundFallback, SoundMode, SoundPlayed, StateDto, StemFile, StemRegion, TailReport, TransportDto,
-    AUTO_TAIL_MAX_S, DECAY_FLOOR, DECLICK_S, IN_PLACE_MAX_TAIL_S, PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
+    consolidate_clips, consolidated_track, decay_hold_s, pattern_project, unfreeze_ops, AppliedCleanup, AuditionMix, AuditionRequest,
+    AuditionSpan, CleanupTarget, ClipSample, Engine, EngineError, InPlace, MadeUnique, NoPlugins, PlacedStems, PluginFactory, PreviewWave,
+    Relink, RelinkSearch, Relinked, RenderProgress, RenderTail, SoundAudition, SoundFallback, SoundMode, SoundPlayed, StateDto, StemFile,
+    StemRegion, TailReport, TransportDto, AUTO_TAIL_MAX_S, DECAY_FLOOR, DECLICK_S, IN_PLACE_MAX_TAIL_S, PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
 };
 pub use rt::Rt;
 /// The audio file extensions this build decodes: one list for the library, dialogs and relink.

@@ -57,6 +57,11 @@ fn only_words_written_as_keys_are_keys() {
         ("loop-piano-arp-165-ebmin", (3, true)),
         ("PAD_AMIN_120", (9, true)),
         ("Rhodes key E 95", (4, false)),
+        ("KSHMR HH SS - Late Night (94, G)", (7, false)),
+        ("KSHMR Synth (170, A) - Lead", (9, false)),
+        ("KSHMR Keys (120, Bb)", (10, false)),
+        ("KSHMR Guitar - Bluesy 02 (90, Bm)", (11, true)),
+        ("Pluck Eerie 140 Am", (9, true)),
     ];
     for (name, key) in keyed {
         assert_eq!(tags(name).key, Some(key), "{name}");
@@ -72,6 +77,7 @@ fn only_words_written_as_keys_are_keys() {
         "DB_Loop_120",
         "BB_Kick",
         "Kick A",
+        "Kick (A)",
         "Snare e 02",
         "Top 120bpm",
         "Bass ebm 128",

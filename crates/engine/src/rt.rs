@@ -454,7 +454,19 @@ pub struct InsertRt {
     pub is_key: bool,
     /// `post_l`/`post_r` are needed this block.
     want_post: bool,
+    /// Nothing in the project can feed this insert (its only sources are muted clips and
+    /// frozen channels, see `Timeline::unfed`): once input and output have both been silent
+    /// for [`UNFED_HOLD_S`], effects that report no tail (hosted plugins) may be parked too.
+    pub(crate) unfed: bool,
+    /// Frames the output has been below [`UNFED_FLOOR`] (counted only while `unfed`).
+    quiet_out: usize,
 }
+
+/// How long an insert nothing can feed must be silent, in and out, before effects with an
+/// unknown tail are parked: longer than any echo gap a plugin delay would leave.
+pub const UNFED_HOLD_S: f32 = 2.0;
+/// Below this an unfed insert's output counts as silent (−120 dBFS).
+const UNFED_FLOOR: f32 = 1e-6;
 
 /// One send of an insert: the target's index, its level (smoothed across a block) and the
 /// delay that lines it up with the target's other inputs.
@@ -510,6 +522,8 @@ impl InsertRt {
             post_r: vec![0.0; max_block],
             is_key: false,
             want_post: false,
+            unfed: false,
+            quiet_out: 0,
         }
     }
 
@@ -597,12 +611,57 @@ pub struct Graph {
     click: Ring,
     /// The deepest routing level of a non-master insert (`crate::routing::Order::depth`).
     pub depth: usize,
-    /// Per insert index: its post-fader output as a mono sidechain, filled right after its
-    /// level is processed (empty for inserts nothing listens to).
-    pub keys: Vec<Vec<f32>>,
+    /// Per insert index: its post-fader output as a sidechain (mono for built-in detectors,
+    /// stereo for hosted plugins' sidechain inputs), filled right after its level is processed
+    /// (empty for inserts nothing listens to).
+    pub keys: Vec<KeyBuf>,
     /// Per insert index: the frame offsets of this block's note-ons on channels routed to it
     /// (capacity `pump::MAX_NOTE_ONS`, only for inserts something listens to).
     pub note_ons: Vec<Vec<u32>>,
+}
+
+/// One sidechain source's buffers for the current block (`Graph::keys`): the insert's
+/// post-fader output as a mono sum and in stereo. Allocated off the audio thread
+/// (`Graph::with_keys`); empty for an insert nothing listens to.
+#[derive(Default)]
+pub struct KeyBuf {
+    pub mono: Vec<f32>,
+    pub l: Vec<f32>,
+    pub r: Vec<f32>,
+}
+
+impl KeyBuf {
+    /// Buffers for blocks of at most `max_block` frames (allocates: off the audio thread).
+    pub fn new(max_block: usize) -> Self {
+        Self { mono: vec![0.0; max_block], l: vec![0.0; max_block], r: vec![0.0; max_block] }
+    }
+
+    /// This block's key from `ins`'s post-fader output (silence while it is idle). Audio
+    /// thread: copies only.
+    fn fill(&mut self, ins: &InsertRt, n: usize) {
+        let n = n.min(self.mono.len()).min(self.l.len()).min(self.r.len());
+        if ins.idle {
+            self.mono[..n].fill(0.0);
+            self.l[..n].fill(0.0);
+            self.r[..n].fill(0.0);
+            return;
+        }
+        self.l[..n].copy_from_slice(&ins.post_l[..n]);
+        self.r[..n].copy_from_slice(&ins.post_r[..n]);
+        for ((m, a), b) in self.mono[..n].iter_mut().zip(&self.l[..n]).zip(&self.r[..n]) {
+            *m = 0.5 * (a + b);
+        }
+    }
+
+    /// The first `n` frames, or `None` when the buffers are shorter (an insert nothing
+    /// listens to).
+    pub fn block(&self, n: usize) -> Option<crate::processor::Sidechain<'_>> {
+        (self.mono.len() >= n && self.l.len() >= n && self.r.len() >= n).then(|| crate::processor::Sidechain {
+            mono: &self.mono[..n],
+            l: &self.l[..n],
+            r: &self.r[..n],
+        })
+    }
 }
 
 impl Graph {
@@ -629,7 +688,8 @@ impl Graph {
     /// Allocates the sidechain buffers (call off the audio thread): `sources` = indices of
     /// inserts some effect listens to.
     pub fn with_keys(mut self, sources: &[usize], max_block: usize) -> Self {
-        self.keys = (0..self.inserts.len()).map(|k| if sources.contains(&k) { vec![0.0; max_block] } else { vec![] }).collect();
+        self.keys =
+            (0..self.inserts.len()).map(|k| if sources.contains(&k) { KeyBuf::new(max_block) } else { KeyBuf::default() }).collect();
         self.note_ons = (0..self.inserts.len())
             .map(|k| if sources.contains(&k) { Vec::with_capacity(crate::dsp::pump::MAX_NOTE_ONS) } else { vec![] })
             .collect();
@@ -963,7 +1023,10 @@ pub struct SmpRt {
     pub attack_bend: f32,
     pub decay_bend: f32,
     pub release_bend: f32,
+    /// FL's Cut (the group this channel's notes silence) and Cut by (the group that silences
+    /// this channel's notes); 0 = none.
     pub cut: u8,
+    pub cut_by: u8,
     pub fade_in: f64,
     pub fade_out: f64,
     /// Whether the part starts / ends inside the file (its edges are declicked). Kept apart
@@ -1191,6 +1254,7 @@ impl SmpRt {
             decay_bend: crate::synth::bend(s.decay_tension),
             release_bend: crate::synth::bend(s.release_tension),
             cut: s.cut,
+            cut_by: s.cut_by_group(),
             fade_in: s.fade_in_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
             fade_out: s.fade_out_ms.clamp(0.0, SamplerState::FADE_MS.1) as f64 / 1000.0,
             edge_in: s.start > 0.0,
@@ -1458,9 +1522,14 @@ pub struct ChanRt {
     pub home: usize,
     /// Key range, mono / glide, arpeggiator, echo and swing (see [`crate::chanfunc`]).
     pub func: crate::model::ChanFunc,
+    /// Frozen by *Consolidate track* ([`crate::model::Channel::frozen`]): the channel plays no
+    /// notes — pattern, live or audition — and a plugin instrument has no instance at all.
+    pub frozen: bool,
 }
 
 pub struct Timeline {
+    /// By insert index: nothing in the project can feed it (see `graph::unfed_inserts`).
+    pub unfed: Vec<bool>,
     pub bpm: f64,
     /// The compiled tempo map (constant when the project has no points): beats ↔ seconds.
     pub(crate) tempo: crate::engine::tempo::TempoMap,
@@ -1932,6 +2001,7 @@ impl Rt {
             shared,
             graph: Box::new(Graph::new(vec![], vec![], None, max_block)),
             timeline: Box::new(Timeline {
+                unfed: vec![],
                 bpm: 120.0,
                 tempo: crate::engine::tempo::TempoMap::constant(120.0),
                 sig: crate::model::SigMap::constant(),
@@ -2355,6 +2425,7 @@ impl Rt {
                         ins.idle_at = if pdc_carried { ins.quiet.saturating_add(ins.pdc_l.len()) } else { 0 };
                     }
                     g.click.carry(&mut self.graph.click);
+                    mark_unfed(&mut g.inserts, &self.timeline.unfed);
                     let old = std::mem::replace(&mut self.graph, g);
                     self.trash(Garbage::Graph(old));
                 }
@@ -2363,6 +2434,7 @@ impl Rt {
                     carry_automated(&mut t, &self.timeline);
                     carry_swaps(&mut t, &mut self.timeline, (SWAP_XFADE_S * f64::from(self.sr)) as u32);
                     self.retain_cc_state(&t);
+                    mark_unfed(&mut self.graph.inserts, &t.unfed);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
                 }
@@ -2520,7 +2592,8 @@ impl Rt {
                 }
                 Cmd::Audition { chan, key, vel, len, pattern } => {
                     let tl = &*self.timeline;
-                    if let Some(i) = tl.chans.iter().position(|c| c.id == chan) {
+                    // a frozen channel's instrument is off: its sound is the consolidated clip
+                    if let Some(i) = tl.chans.iter().position(|c| c.id == chan && !c.frozen) {
                         let ch = &tl.chans[i];
                         // the channel plays OUT: a short blip over MIDI (held sounds audition
                         // as a 0.35 s note, like the local one)
@@ -2580,7 +2653,7 @@ impl Rt {
                 Cmd::MidiNote { chan, key, vel, on, ins } => {
                     let tl = &*self.timeline;
                     if on {
-                        if let Some(i) = tl.chans.iter().position(|c| c.id == chan) {
+                        if let Some(i) = tl.chans.iter().position(|c| c.id == chan && !c.frozen) {
                             let ch = &tl.chans[i];
                             // the channel plays OUT: the key leaves as MIDI instead of a voice
                             if let Some(och) = ch.midi_out {
@@ -3712,14 +3785,7 @@ impl Rt {
                 // sidechains of this level, for the deeper levels that listen to them
                 for (k, ins) in g.inserts.iter().enumerate().skip(1) {
                     if ins.level == lv && ins.is_key {
-                        let key = &mut g.keys[k][..n];
-                        if ins.idle {
-                            key.fill(0.0);
-                        } else {
-                            for (i, x) in key.iter_mut().enumerate() {
-                                *x = 0.5 * (ins.post_l[i] + ins.post_r[i]);
-                            }
-                        }
+                        g.keys[k].fill(ins, n);
                     }
                 }
                 if lv < g.depth {
@@ -4154,7 +4220,7 @@ pub(crate) fn play(
     fine: f32,
     sr: f32,
 ) {
-    if !crate::chanfunc::in_range(&ch.func, key) {
+    if ch.frozen || !crate::chanfunc::in_range(&ch.func, key) {
         return;
     }
     voices.taps.push(dest, delay);
@@ -4260,11 +4326,11 @@ fn process_insert(
     watch: &[Id],
     taps: &mut Taps,
     shared: &Shared,
-    keys: &[Vec<f32>],
+    keys: &[KeyBuf],
 ) {
     // also set here: offline renders run chains on worker threads, each with its own float mode
     let _no_denormals = crate::processor::NoDenormals::new();
-    let gate = gate(ins, n, enabled, watch);
+    let gate = gate(ins, n, enabled, watch, (UNFED_HOLD_S * ctx.sample_rate) as usize);
     ins.idle = gate == Gate::Idle;
     if ins.idle {
         // no signal in, nothing left in the effects or the delay line: nothing out
@@ -4309,6 +4375,9 @@ fn process_insert(
             pr = pr.max(r.abs());
             sql += l * l;
             sqr += r * r;
+        }
+        if ins.unfed {
+            ins.quiet_out = if pl.max(pr) < UNFED_FLOOR { ins.quiet_out.saturating_add(n) } else { 0 };
         }
         if k < MAX_INSERTS {
             fmax(&shared.meters[k].0, pl);
@@ -4397,12 +4466,26 @@ enum Gate {
     Idle,
 }
 
+/// Which inserts nothing can feed, from the timeline (built from the same project as the
+/// graph; a table of another length marks none). RT-safe: no allocation.
+fn mark_unfed(inserts: &mut [InsertRt], unfed: &[bool]) {
+    let fits = unfed.len() == inserts.len();
+    for (k, ins) in inserts.iter_mut().enumerate() {
+        let now = fits && unfed[k];
+        if now != ins.unfed {
+            ins.unfed = now;
+            ins.quiet_out = 0;
+        }
+    }
+}
+
 /// Silence skipping. An insert whose input is exact digital silence for longer than the
 /// tail of its chain (every effect's ring-down, summed, plus the dry-path delays) puts out
 /// silence whether or not the effects run, so they are settled once (`Processor::park`)
 /// and then skipped until the input is non-silent again. Chains with an effect of unknown
-/// tail (`tail_samples() == None`, e.g. hosted plugins) or a watched effect never skip.
-fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
+/// tail (`tail_samples() == None`, e.g. hosted plugins) or a watched effect never skip, except
+/// on an insert nothing can feed (a frozen track's) after [`UNFED_HOLD_S`] of silence in and out.
+fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: usize) -> Gate {
     if !enabled {
         return Gate::Run;
     }
@@ -4412,6 +4495,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
     let silent = if ins.dirty { ins.l[..n].iter().all(|&x| x == 0.0) && ins.r[..n].iter().all(|&x| x == 0.0) } else { true };
     if !silent {
         ins.quiet = 0;
+        ins.quiet_out = 0;
         ins.parked = false;
         return Gate::Run;
     }
@@ -4419,6 +4503,9 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
     // (an effect tail, a PDC line) still has to be rendered
     let before = ins.quiet;
     ins.quiet = ins.quiet.saturating_add(n);
+    // an insert nothing can feed (a frozen track's), silent in and out for long enough: a
+    // hosted effect's unknown tail is over too, and it stops costing CPU
+    let settled = ins.unfed && before >= unfed_hold && ins.quiet_out >= unfed_hold;
     if !ins.parked {
         let mut tail = 0usize;
         for s in ins.fx.iter() {
@@ -4445,6 +4532,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
                 if let Some(p) = s.proc.as_ref() {
                     match p.tail_samples() {
                         Some(t) => tail = tail.saturating_add(t),
+                        None if settled => {}
                         None => return Gate::Run,
                     }
                 }
@@ -4471,7 +4559,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id]) -> Gate {
     }
 }
 
-fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps: &mut Taps, shared: &Shared, keys: &[Vec<f32>]) {
+fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps: &mut Taps, shared: &Shared, keys: &[KeyBuf]) {
     let low_lat = ins.low_lat;
     // bypass declick: the wet contribution ramps over ~5 ms in either direction, so flipping
     // bypass never cuts a ringing tail (or a fed delay line) in one sample
@@ -4523,8 +4611,8 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
                     ins.dry_l[..n].copy_from_slice(&ins.l[..n]);
                     ins.dry_r[..n].copy_from_slice(&ins.r[..n]);
                 }
-                match slot.key.and_then(|k| keys.get(k)).filter(|key| key.len() >= n) {
-                    Some(key) => p.process_keyed(&mut ins.l[..n], &mut ins.r[..n], &key[..n], ctx),
+                match slot.key.and_then(|k| keys.get(k)).and_then(|key| key.block(n)) {
+                    Some(key) => p.process_sidechain(&mut ins.l[..n], &mut ins.r[..n], key, ctx),
                     None => p.process(&mut ins.l[..n], &mut ins.r[..n], ctx),
                 }
                 // a misbehaving (hosted) effect must not poison the effects after it and the

@@ -20,7 +20,7 @@ use crate::music;
 use crate::sources::Audio;
 
 /// Bumped whenever the analysis changes what it answers, so cached answers are redone.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Shorter than this is always a one-shot.
 const MIN_LOOP_SECONDS: f64 = 1.2;
@@ -271,6 +271,21 @@ pub fn name_tags(stem: &str, folder: &str) -> NameTags {
                 tags.key = Some(k);
             } else if word.len() == 1 && word.chars().all(|c| c.is_ascii_uppercase()) && prev.as_deref() == Some("key") {
                 tags.key = key_word(word, Some("major"));
+            }
+        }
+    }
+    if tags.key.is_none() {
+        // a lone capital note in brackets beside the tempo is a major key: `Late Night (94, G)`
+        for group in stem.split(['(', '[']).skip(1).filter_map(|g| g.split([')', ']']).next()) {
+            if !group.contains(',') {
+                continue;
+            }
+            for part in group.split(',').map(str::trim) {
+                let mut ch = part.chars();
+                let lone_note = ch.next().is_some_and(|c| matches!(c, 'A'..='G')) && matches!(ch.as_str(), "" | "#" | "b");
+                if lone_note {
+                    tags.key = key_word(part, Some("major"));
+                }
             }
         }
     }

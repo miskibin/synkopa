@@ -81,6 +81,7 @@ fn engine(name: &str, set: impl Fn(&mut SamplerState), notes: &[(f32, f32, Optio
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutChannel { channel, index: None }, Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None)
         .unwrap();
@@ -508,6 +509,85 @@ fn a_cut_group_silences_its_sounding_notes() {
     assert!(across(2) > 0.1 + 0.05, "another group: both sound");
 }
 
+/// FL's Cut / Cut by: channel A plays the whole file from 0 (loud 0.8 for 0.5 s, then 0.1),
+/// channel B its quiet half from beat 1 (0.5 s). Returns the peak at 0.55..0.95 s: 0.1 when
+/// B's note cut A, about 0.2 when both sound (they are in phase).
+fn cut_pair(a: SamplerState, b: SamplerState) -> f32 {
+    let (e, ch) = engine("cutby", |s| *s = a, &[(0.0, 16.0, None)]);
+    let mut p = e.project();
+    let src = p.channel(ch).unwrap().sample_source().unwrap();
+    let other = p.alloc_id();
+    let mut pat = p.patterns[0].clone();
+    pat.notes.push(Note::new(other, 4.0, 16.0, None));
+    let sampler = SamplerState { start: 0.5, ..b };
+    e.apply(
+        &[
+            Op::PutChannel {
+                channel: Channel::new(other, "B", "#fff", ChannelSrc::Sample { source: src, sampler, slices: vec![] }),
+                index: None,
+            },
+            Op::PutPattern { pattern: pat },
+        ],
+        false,
+        None,
+    )
+    .unwrap();
+    peak_in(&render(&e, 4.0), 0.55, 0.95)
+}
+
+#[test]
+fn cut_by_makes_a_one_way_choke_an_open_hat_stopped_by_the_closed_one() {
+    let open = SamplerState { cut: 0, cut_by: Some(1), ..Default::default() };
+    let closed = SamplerState { cut: 1, cut_by: Some(0), ..Default::default() };
+    // the closed hat (Cut 1) stops the open one (Cut by 1)
+    let a = cut_pair(open, closed);
+    assert!((a - 0.1).abs() < 0.02, "closed after open: the open hat is cut ({a})");
+    // the open hat (Cut none) never stops the closed one
+    let b = cut_pair(closed, open);
+    assert!(b > 0.18, "open after closed: both ring ({b})");
+    // a group nobody is cut by stops nothing; Cut by alone stops nothing either
+    let c = cut_pair(open, SamplerState { cut: 2, cut_by: Some(0), ..Default::default() });
+    assert!(c > 0.18, "another group: both ring ({c})");
+}
+
+#[test]
+fn cut_by_decides_whether_a_channel_cuts_itself() {
+    // two notes of one channel a beat apart: the first one's quiet half under the second's loud half
+    let notes = [(0.0, 16.0, None), (4.0, 16.0, None)];
+    let mut res = vec![];
+    for (cut, cut_by) in [(1, None), (1, Some(1)), (1, Some(0)), (1, Some(2))] {
+        let x = render(&engine("selfcut", |s| (s.cut, s.cut_by) = (cut, cut_by), &notes).0, 4.0);
+        // the second note's loud half, over the first note's quiet half unless that was cut
+        res.push(peak_in(&x, 0.52, 0.95));
+    }
+    // linked (absent) and explicit Cut 1 by 1: the old note is cut; 1 by none, 1 by 2: it rings on
+    assert!((res[0] - 0.8).abs() < 0.01 && (res[1] - 0.8).abs() < 0.01, "self-cut: {res:?}");
+    assert!(res[2] > 0.85 && res[3] > 0.85, "no self-cut: {res:?}");
+    // a cut is still the short fade, not a click: no sample-to-sample jump bigger than the sine's own
+    let x = render(&engine("selfcut", |s| s.cut = 1, &notes).0, 4.0);
+    let step = std::f32::consts::TAU * 440.0 / SR as f32 * 0.8 * 2.0 + 0.02;
+    assert!(x.windows(2).all(|w| (w[1] - w[0]).abs() <= step), "a cut clicks");
+}
+
+#[test]
+fn a_project_from_before_cut_by_keeps_its_symmetric_choke_groups() {
+    let old: SamplerState = serde_json::from_value(serde_json::json!({ "cut": 3 })).unwrap();
+    assert_eq!((old.cut, old.cut_by, old.cut_by_group()), (3, None, 3));
+    // and saving it writes no cutBy, so an older Synkopa reads what it always read
+    assert!(serde_json::to_value(old).unwrap().get("cutBy").is_none());
+    let apart = SamplerState { cut: 1, cut_by: Some(0), ..Default::default() };
+    assert_eq!(serde_json::to_value(apart).unwrap()["cutBy"], 0);
+    // setting Cut moves a linked Cut by along; one set apart stays
+    let mut s = SamplerState { cut: 1, ..Default::default() };
+    s.set_cut(4);
+    assert_eq!(s.cut_by_group(), 4);
+    s.set_cut_by(0);
+    s.set_cut(5);
+    assert_eq!((s.cut, s.cut_by_group()), (5, 0));
+    s.set_cut_by(5);
+    assert_eq!(s.cut_by, None, "the same group is stored linked");
+}
+
 #[test]
 fn settings_out_of_range_are_refused() {
     let (e, ch) = engine("check", |_| {}, &[]);
@@ -535,6 +615,7 @@ fn settings_out_of_range_are_refused() {
     assert!(with(&|s| s.fade_in_ms = -1.0).is_err());
     assert!(with(&|s| s.fade_out_ms = 5001.0).is_err());
     assert!(with(&|s| s.cut = 9).is_err());
+    assert!(with(&|s| s.cut_by = Some(9)).is_err());
     assert!(with(&|s| s.cut = 8).is_ok());
     // a refused edit changes nothing, and an accepted one is one undo step
     let ChannelSrc::Sample { sampler, .. } = e.project().channel(ch).unwrap().src else { panic!() };
@@ -657,6 +738,7 @@ fn a_new_project_does_not_inherit_audio_from_the_previous_one() {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None).unwrap();
     let out = e.render(0.0, 4.0, 0.0, SR).unwrap();
@@ -839,6 +921,7 @@ fn an_audio_clip_plays_from_its_keyboard_relative_to_its_root() {
         pitch,
         insert: None,
         root,
+        group: None,
     };
     let zero_crossings = |x: &[f32]| x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f64;
     let hz = |root: u8, pitch: f32, key: u8| {

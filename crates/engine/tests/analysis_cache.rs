@@ -76,6 +76,7 @@ fn pattern_like() -> Clip {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }
 }
 
@@ -108,6 +109,7 @@ fn only_audio_clips_have_pitch() {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e.apply(&[Op::PutClips { clips: vec![pat] }], false, None).unwrap();
     assert!(e.pitch_analysis(9002).is_err(), "a pattern clip has no pitch");

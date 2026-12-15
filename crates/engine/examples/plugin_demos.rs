@@ -267,6 +267,7 @@ fn slicer_demo(out: &Path) {
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     };
     e2.apply(
         &[

@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::*;
+use std::collections::HashSet;
 
 /// Which notes a `transformNotes` verb touches.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -462,6 +463,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             for c in clips {
                 bump(p, c.id);
+                if let Some(g) = c.group {
+                    bump(p, g);
+                }
                 match p.clips.iter_mut().find(|x| x.id == c.id) {
                     Some(x) => *x = c.clone(),
                     None => p.clips.push(c.clone()),
@@ -502,7 +506,15 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if p.tracks.len() == 1 {
                 return Err(OpError::Invalid("the last track cannot be removed".into()));
             }
-            p.tracks.remove(idx as usize);
+            let gone = p.tracks.remove(idx as usize);
+            // a group's first track removed: its first sub-track leads the group now (it keeps
+            // the fold), so the sub-tracks do not join the group above
+            if !gone.grouped {
+                if let Some(next) = p.tracks.get_mut(idx as usize).filter(|t| t.grouped) {
+                    next.grouped = false;
+                    next.collapsed = gone.collapsed;
+                }
+            }
             p.clips.retain(|c| c.track != idx);
             for c in p.clips.iter_mut() {
                 if c.track > idx {
@@ -940,6 +952,10 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             p.patterns.retain(|x| x.id != *id);
             p.clips.retain(|c| !(c.kind == ClipKind::Pat && c.source == *id));
+            // a harmony channel outlives its melody as an ordinary channel
+            for c in p.channels.iter_mut().filter(|c| c.harmony_of == Some(*id)) {
+                c.harmony_of = None;
+            }
             d.timeline = true;
         }
         Op::EditTune { clip, edit } => {
@@ -1600,13 +1616,21 @@ pub fn validate_comp(p: &Project, comp: &Comp) -> Result<Comp, OpError> {
     Ok(Comp { regions: merge_regions(regions), ..comp.clone() })
 }
 
-/// A sidechain (`Fx::key`): only on an effect that takes one ([`FxKind::takes_key`]), from
+/// A sidechain (`Fx::key`): only on an effect that takes one ([`Fx::takes_key`]), from
 /// another non-master insert that exists and that does not already wait for this insert
 /// (through sends or other sidechains): the key is processed before the listening insert.
 fn validate_key(p: &Project, insert_id: Id, fx: &Fx) -> Result<(), OpError> {
     let Some(k) = fx.key else { return Ok(()) };
-    if !fx.kind.takes_key() {
-        return Err(OpError::Invalid("only a Compressor, Gate, Filter, EQ, Pump or Vocoder takes a sidechain (`key`)".into()));
+    if !fx.takes_key() {
+        if fx.kind == FxKind::Plugin {
+            let format = fx.plugin.as_ref().map_or("this", |p| p.format_label());
+            return Err(OpError::Invalid(format!(
+                "{format} plugins take no sidechain here: only VST3 and CLAP plugins have their sidechain input fed (`key`)"
+            )));
+        }
+        return Err(OpError::Invalid(
+            "only a Compressor, Gate, Filter, EQ, Pump, Vocoder or a VST3 / CLAP plugin takes a sidechain (`key`)".into(),
+        ));
     }
     if k == 0 {
         return Err(OpError::Invalid("the master cannot be a sidechain: it is processed last".into()));
@@ -1700,8 +1724,62 @@ pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
     for op in ops {
         d.merge(apply(&mut work, op)?);
     }
+    normalize_groups(&mut work);
+    if thaw_played(&mut work) {
+        d.timeline = true;
+    }
     *p = work;
     Ok(d)
+}
+
+/// The group invariants every batch ends with (the browser mock's `normalizeGroups` matches):
+/// a clip group needs two clips (one left alone, after a delete or a cut, is no longer grouped);
+/// the first track leads, it is never a sub-track; only a track with sub-tracks stays folded.
+/// Kept at the batch's end, not per op: the Playlist reorders lanes as several puts in one batch.
+pub fn normalize_groups(p: &mut Project) {
+    if p.clips.iter().any(|c| c.group.is_some()) {
+        let mut count: std::collections::HashMap<Id, u32> = std::collections::HashMap::new();
+        for g in p.clips.iter().filter_map(|c| c.group) {
+            *count.entry(g).or_default() += 1;
+        }
+        for c in p.clips.iter_mut() {
+            if c.group.is_some_and(|g| count[&g] < 2) {
+                c.group = None;
+            }
+        }
+    }
+    if let Some(first) = p.tracks.first_mut() {
+        first.grouped = false;
+    }
+    for i in 0..p.tracks.len() {
+        let leads = !p.tracks[i].grouped && p.tracks.get(i + 1).is_some_and(|t| t.grouped);
+        if p.tracks[i].collapsed && !leads {
+            p.tracks[i].collapsed = false;
+        }
+    }
+}
+
+/// A frozen channel (*Consolidate track*) that an unmuted pattern clip plays is unfrozen: a
+/// clip unmuted, a pattern placed again or a note added brings the instrument back instead of
+/// leaving a clip that plays nothing. Part of the same edit (and undo step). Returns whether
+/// any channel changed.
+pub fn thaw_played(p: &mut Project) -> bool {
+    if !p.channels.iter().any(|c| c.frozen) {
+        return false;
+    }
+    let played: HashSet<Id> = p
+        .clips
+        .iter()
+        .filter(|x| x.kind == ClipKind::Pat && !x.muted && (x.track as usize) < p.tracks.len())
+        .filter_map(|x| p.patterns.iter().find(|pt| pt.id == x.source))
+        .flat_map(|pt| pt.notes.iter().map(|n| n.ch))
+        .collect();
+    let mut any = false;
+    for c in p.channels.iter_mut().filter(|c| c.frozen && played.contains(&c.id)) {
+        c.frozen = false;
+        any = true;
+    }
+    any
 }
 
 #[cfg(test)]

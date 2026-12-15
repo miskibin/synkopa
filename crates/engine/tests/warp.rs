@@ -131,6 +131,7 @@ fn markerless_and_empty_maps_map_at_the_baseline() {
         warp: vec![],
         polarity: false,
         swap_stereo: false,
+        group: None,
     };
     assert!((clip.warped_to(1.5, 4.0) - 3.0).abs() < 1e-12, "baseline: s·stretch");
     assert!((clip.warped_from(3.0, 4.0) - 1.5).abs() < 1e-12);
@@ -270,6 +271,7 @@ fn the_map_takes_the_stretch_into_account() {
         warp: vec![marker(1.0, 3.0)],
         polarity: false,
         swap_stereo: false,
+        group: None,
     };
     assert!(clip.warp_active());
     assert!(clip.needs_stretch());
@@ -435,6 +437,7 @@ fn a_sliced_warped_clip_analyzes_its_true_source_range() {
         warp: vec![marker(2.0, 3.0)],
         polarity: false,
         swap_stereo: false,
+        group: None,
     };
     let (a, b) = c.warped_source_span(120.0, 4.0);
     assert!((a - 2.0).abs() < 1e-9, "region starts where the pin plays: {a}");

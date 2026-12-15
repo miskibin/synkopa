@@ -56,8 +56,8 @@ pub(crate) use project_files::project_document;
 use project_files::{audio_dir, fresh_path, load_library_sources, sanitize};
 pub use project_files::{backup_path, scratch_dir};
 pub use render::{
-    decay_hold_s, pattern_project, AppliedCleanup, CleanupTarget, InPlace, PlacedStems, StemFile, StemRegion, TailReport,
-    IN_PLACE_MAX_TAIL_S, STEMS_MAX_S,
+    consolidate_clips, consolidated_track, decay_hold_s, pattern_project, unfreeze_ops, AppliedCleanup, CleanupTarget, InPlace,
+    PlacedStems, StemFile, StemRegion, TailReport, IN_PLACE_MAX_TAIL_S, STEMS_MAX_S,
 };
 
 use crate::processor::{ParamBlock, Processor};
@@ -175,6 +175,10 @@ pub struct StateDto {
     pub replaced_at: u64,
     /// Effects that failed to load (plugin missing etc.): fx id → message.
     pub fx_errors: HashMap<Id, String>,
+    /// Hosted plugin effects (VST3, CLAP) whose loaded instance has a sidechain input (a VST3
+    /// aux input bus, a CLAP non-main input port), sorted: the UI offers a sidechain source
+    /// (`Fx::key`) for these. Live only.
+    pub fx_sidechain: Vec<Id>,
     /// Comp id → take being auditioned (played instead of the comp). Live only.
     pub audition: HashMap<Id, Id>,
     /// Audio clips whose time-stretch is being rendered; they play resampled until it is.
@@ -509,6 +513,9 @@ pub(crate) struct Core {
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
+    /// The live hosted plugin effects whose instance has a sidechain input
+    /// (`Processor::has_sidechain_input`): what `StateDto::fx_sidechain` reports.
+    plugin_side: HashSet<Id>,
     /// Bumped whenever hosted-plugin instances may have been replaced (a mixer rebuild, a
     /// retry, a stream rebuild): a latency report collected before it is stale.
     plugin_gen: u64,
@@ -766,6 +773,7 @@ impl Engine {
                 sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
+                plugin_side: HashSet::new(),
                 plugin_gen: 0,
                 source_errors: HashMap::new(),
                 wires: None,
@@ -1000,6 +1008,7 @@ impl Engine {
             self.factory.release(id);
         }
         c.plugin_lat.clear();
+        c.plugin_side.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
         c.sent_clip_audio.clear();
@@ -1147,6 +1156,11 @@ impl Engine {
             dirty: c.revision != c.saved_revision,
             replaced_at: c.replaced_at,
             fx_errors: c.fx_errors.clone(),
+            fx_sidechain: {
+                let mut v: Vec<Id> = c.plugin_side.iter().copied().collect();
+                v.sort_unstable();
+                v
+            },
             audition: live_audition(c),
             stretching,
             stretch_errors,
@@ -1295,7 +1309,7 @@ impl Engine {
         // Lane heights are how the Playlist is viewed, not what the song is: zooming the tracks
         // is not an undo step (Ctrl+Z after it must take back the last edit, not the zoom). The
         // height is saved with the song, so it is carried into the history instead: undoing an
-        // older edit keeps the lanes as they are now.
+        // older edit keeps the lanes as they are now. A group folded or unfolded is the same kind of view.
         let height_only = track_before.as_deref().filter(|tb| only_track_heights(ops, tb, &c.project.tracks));
         if ops.iter().any(|op| matches!(op, Op::RemoveSource { .. })) {
             gc_sources(&mut c);
@@ -1305,8 +1319,14 @@ impl Engine {
             // with its slot when lanes swap (Move up / down), so the history is walked step by step
             // from now, and the carry stops at the first step where the lane at that id became
             // another track (see `same_lane`: a rename keeps it the same track)
-            let changed: Vec<Track> =
-                c.project.tracks.iter().zip(tb).filter(|(t, b)| t.id == b.id && t.h != b.h).map(|(t, _)| t.clone()).collect();
+            let changed: Vec<Track> = c
+                .project
+                .tracks
+                .iter()
+                .zip(tb)
+                .filter(|(t, b)| t.id == b.id && (t.h != b.h || t.collapsed != b.collapsed))
+                .map(|(t, _)| t.clone())
+                .collect();
             let core = &mut *c;
             for now in &changed {
                 // undo: the newest snapshot is last; redo: the next state is last
@@ -2425,8 +2445,8 @@ fn missing_sources(c: &Core) -> HashMap<Id, String> {
         .collect()
 }
 
-/// True when `ops` changed nothing but lane heights: every op puts a track, and `after` is
-/// `before` with other heights.
+/// True when `ops` changed nothing but how the lanes are viewed: every op puts a track, and
+/// `after` is `before` with other heights or group folds (`Track::collapsed`).
 fn only_track_heights(ops: &[Op], before: &[Track], after: &[Track]) -> bool {
     if ops.is_empty() || !ops.iter().all(|op| matches!(op, Op::PutTrack { .. })) || before.len() != after.len() {
         return false;
@@ -2434,6 +2454,7 @@ fn only_track_heights(ops: &[Op], before: &[Track], after: &[Track]) -> bool {
     let same_but_height = |a: &Track, b: &Track| {
         let mut a = a.clone();
         a.h = b.h;
+        a.collapsed = b.collapsed;
         a == *b
     };
     before.iter().zip(after).all(|(a, b)| same_but_height(a, b))
@@ -2449,20 +2470,25 @@ fn same_lane(a: &Track, b: &Track) -> bool {
     let mut a = a.clone();
     a.name.clone_from(&b.name);
     a.h = b.h;
+    a.collapsed = b.collapsed;
     a == *b
 }
 
-/// Gives the lane `now` its current height in each history state of `states`, nearest first,
+/// Gives the lane `now` its current height (and group fold) in each history state of `states`, nearest first,
 /// until a state where that lane holds another track (or no lane has its id).
 fn carry_height<'a>(now: &Track, states: impl Iterator<Item = &'a mut Project>) {
     let mut prev = now.clone();
     for p in states {
-        let Some(t) = p.tracks.iter_mut().find(|t| t.id == now.id) else { break };
-        if !same_lane(&prev, t) {
+        let Some(i) = p.tracks.iter().position(|t| t.id == now.id) else { break };
+        if !same_lane(&prev, &p.tracks[i]) {
             break;
         }
-        prev = t.clone();
+        prev = p.tracks[i].clone();
+        // the fold only where the lane leads a group in that state (an older state may predate the group)
+        let leads = !(i > 0 && p.tracks[i].grouped) && p.tracks.get(i + 1).is_some_and(|t| t.grouped);
+        let t = &mut p.tracks[i];
         t.h = now.h;
+        t.collapsed = now.collapsed && leads;
     }
 }
 

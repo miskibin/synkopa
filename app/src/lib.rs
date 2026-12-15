@@ -12,6 +12,7 @@ mod chords_actions;
 mod chords_actions_tests;
 mod cleanup_actions;
 mod cli_shim;
+mod crash_report;
 mod detach;
 mod drafts;
 mod fx_chains;
@@ -744,6 +745,43 @@ async fn export_in_place(app: St<'_>, clip_ids: Vec<u64>, range: Option<(f64, f6
         Err(e) if e == wave_engine::errors::ERR_CANCELLED => Ok(json!({ "cancelled": true })),
         Err(e) => Err(e),
     }
+}
+
+/// FL's *Consolidate this track* (freezing): see [`actions::consolidate_track`]. Off the IPC
+/// thread; `export_cancel` stops it, and a cancelled one changes nothing.
+#[tauri::command]
+async fn consolidate_track(app: St<'_>, handle: AppHandle, track: u32, from_song_start: bool) -> R<Value> {
+    app.export_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        // `consolidate-progress` {frac 0..1}, at most once per whole percent
+        let mut last = -1i32;
+        let mut progress = |p: wave_engine::RenderProgress| {
+            let frac = match p {
+                wave_engine::RenderProgress::Preparing { .. } => 0.0,
+                wave_engine::RenderProgress::Rendering { done, total, .. } => (done as f64 / total.max(1) as f64).min(1.0),
+            };
+            let pc = (frac * 100.0) as i32;
+            if pc != last {
+                last = pc;
+                let _ = handle.emit("consolidate-progress", json!({ "frac": frac }));
+            }
+        };
+        actions::consolidate_track(&*a, track, from_song_start, &a.export_cancel, &mut progress)
+    })
+    .await
+    .map_err(es)?;
+    match r {
+        Ok(v) => Ok(v),
+        Err(e) if e == wave_engine::errors::ERR_CANCELLED => Ok(json!({ "cancelled": true })),
+        Err(e) => Err(e),
+    }
+}
+
+#[tauri::command]
+async fn unfreeze_track(app: St<'_>, track: u32) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::unfreeze_track(&*a, track)).await.map_err(es)?
 }
 
 #[tauri::command]
@@ -2279,6 +2317,30 @@ async fn opening_crash_dismiss(app: St<'_>) -> R<()> {
     Ok(())
 }
 
+/// The crash report for the dialog's Copy report and Report on GitHub (`crash_report`).
+#[tauri::command]
+async fn crash_report(app: St<'_>) -> R<Option<String>> {
+    let suspects = app.plugins.crash_suspects();
+    let opening = app.open_guard.crashed();
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok();
+    Ok(crash_report::build(&crash_report::Facts {
+        version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        record: plugins::last_crash(),
+        suspects: &suspects,
+        opening: opening.as_deref(),
+        home: home.as_deref(),
+        module_info: &crash_report::module_info,
+    }))
+}
+
+/// Opens a new GitHub issue with `title` and `body` filled in (only ever on Synkopa's repository).
+#[tauri::command]
+async fn open_new_issue(title: String, body: String, fallback: String) -> R<()> {
+    links::open_browser(&links::new_issue_url(&title, &body, &fallback))
+}
+
 #[tauri::command]
 async fn plugin_crash_suspects(app: St<'_>) -> R<Vec<plugins::CrashSuspect>> {
     Ok(app.plugins.crash_suspects())
@@ -2717,6 +2779,8 @@ pub fn run(project_arg: Option<&str>) {
             mix_assist,
             flatten_comp,
             export_in_place,
+            consolidate_track,
+            unfreeze_track,
             comp_audition,
             preview_clip,
             preview_clip_key,
@@ -2799,6 +2863,8 @@ pub fn run(project_arg: Option<&str>) {
             plugin_editor_show,
             plugin_typing_keys,
             plugin_crash_suspects,
+            crash_report,
+            open_new_issue,
             opening_crash,
             opening_crash_dismiss,
             plugin_block,

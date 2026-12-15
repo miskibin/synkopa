@@ -247,6 +247,7 @@ pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64, f64)]) {
             warp: Vec::new(),
             polarity: false,
             swap_stereo: false,
+            group: None,
         });
         return;
     }
@@ -295,6 +296,7 @@ pub fn land_takes(p: &mut Project, track: u32, passes: &[(Id, f64, f64, f64)]) {
         warp: Vec::new(),
         polarity: false,
         swap_stereo: false,
+        group: None,
     });
     p.comps.push(comp);
 }

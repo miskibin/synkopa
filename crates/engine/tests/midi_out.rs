@@ -89,6 +89,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path, out: Option<u8>) -> Id {
         group: None,
         harmony_of: None,
         midi_out: out.map(|n| MidiOut { device: "Test Out".into(), chan: n }),
+        frozen: false,
     };
     let pat = Pattern {
         id: 50,
@@ -129,6 +130,7 @@ fn routed_tone(e: &Engine, wav: &std::path::Path, out: Option<u8>) -> Id {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[
@@ -368,6 +370,7 @@ fn a_stop_flush_survives_a_full_ring_and_delivers_when_the_sink_resumes() {
         root: SAMPLE_ROOT,
         group: None,
         midi_out: Some(MidiOut { device: "Test Out".into(), chan: 0 }),
+        frozen: false,
         harmony_of: None,
     };
     let notes: Vec<Note> = (0..3000).flat_map(|step| [60, 61, 62, 63].map(|key| Note::new(id, step as f32, 1.0, Some(key)))).collect();
@@ -409,6 +412,7 @@ fn a_stop_flush_survives_a_full_ring_and_delivers_when_the_sink_resumes() {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],
@@ -467,6 +471,7 @@ fn a_delayed_clock_resumes_at_the_current_interval_without_historical_pulses() {
         root: SAMPLE_ROOT,
         group: None,
         midi_out: Some(MidiOut { device: "Test Out".into(), chan: 0 }),
+        frozen: false,
         harmony_of: None,
     };
     // dense enough to refill the ring during the stall
@@ -509,6 +514,7 @@ fn a_delayed_clock_resumes_at_the_current_interval_without_historical_pulses() {
         polarity: false,
         swap_stereo: false,
         root: 60,
+        group: None,
     };
     e.apply(
         &[Op::PutChannel { channel: ch, index: None }, Op::PutPattern { pattern: pat }, Op::PutClips { clips: vec![clip] }],

@@ -311,6 +311,7 @@ fn synth_chan(id: Id, preset: &str, root: u8, overrides: &[(&str, f64)]) -> Chan
     Channel {
         func: Default::default(),
         midi_out: None,
+        frozen: false,
         id,
         name: preset.into(),
         color: "#9b7cf8".into(),
@@ -408,6 +409,7 @@ fn render_song_with(preset: &str, song: &Song, overrides: &[(&str, f64)]) -> Vec
         pitch: 0.0,
         insert: None,
         root: 60,
+        group: None,
     }];
     Engine::new(p, Arc::new(NoPlugins)).render(0.0, song.beats, 2.5, SR as u32).unwrap()
 }

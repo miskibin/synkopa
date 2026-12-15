@@ -5,6 +5,7 @@
 // unmutes them when the first clip it crosses was muted (one undo step). Extracted from
 // Playlist.tsx so the gesture runs in plain vitest: the view passes its hit tests, its
 // selection and the window-level drag in `PlRightDeps`.
+import { withGroups } from '../lib/clipGroups';
 import type { Clip, Id, Op } from '../api/types';
 import { t as tl } from '../lib/i18n';
 import { armMuteSweep, takeMuteSweep } from '../lib/muteArm';
@@ -46,8 +47,10 @@ function deleteStroke(d: PlRightDeps, e: PlRightEv, h: PlRightHit | null) {
   let g: ReturnType<PlRightDeps['gesture']> | null = null;
   const del = (cid: Id | undefined) => {
     if (cid == null || !g || !d.clips().some(c => c.id === cid)) return;
-    g.update([{ op: 'removeClips', ids: [cid] }]);
-    if (d.sel().includes(cid)) d.setSel(d.sel().filter(x => x !== cid));
+    // FL: deleting a clip of a group deletes the group
+    const ids = withGroups([cid], d.clips()), gone = new Set(ids);
+    g.update([{ op: 'removeClips', ids }]);
+    if (d.sel().some(x => gone.has(x))) d.setSel(d.sel().filter(x => !gone.has(x)));
   };
   // a press on a clip's body deletes it at once; a comp boundary keeps its menu
   const start = () => { g = d.gesture(tl('a.pl.deleteClips')); d.cursor('not-allowed'); if (h) del(h.id); };

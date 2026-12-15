@@ -7,9 +7,11 @@ import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
-import { copyPattern } from '../lib/pattern';
-import { clampMove, clipBounds, copyClip, duplicateSpan, insertTrackOps, moveClips, moveTrackOps, muteOps, newClip, pasteClips, sliceClip, swapTrackOps, TOTAL } from '../lib/clipOps';
+import { copyPattern, MAX_LOOP_NOTES } from '../lib/pattern';
+import { clampMove, clipBounds, copyClip, duplicateSpan, insertTrackOps, moveClips, muteOps, newClip, pasteClips, sliceClip, TOTAL } from '../lib/clipOps';
 import { planSmartTracks } from '../lib/smartTrack';
+import { planMergePatternClips } from '../lib/mergePatterns';
+import { consolidateClips, consolidatedTrack } from '../lib/consolidate';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
@@ -18,6 +20,8 @@ import { loadPreset as loadPresetFx, newFx, presetInfo, presetList } from '../li
 import { snapName, snapRes } from '../lib/snap';
 import { samePath } from '../lib/paths';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
+import { groupOps, regroupCopies, ungroupOps, withGroups } from '../lib/clipGroups';
+import { groupHeads, groupLanes, leads, planStep, planTrackMove, reorderTrackOps, setFolded, toggleGroupAbove } from '../lib/trackGroups';
 import { keyError } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
@@ -28,7 +32,7 @@ import { clearPeaks } from './peaks';
 import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
-import { notify } from './notice';
+import { dismissNotice, notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
 import { midiStatus } from './midi';
 import { typingOn } from './typingKeys';
@@ -576,7 +580,7 @@ export function duplicate() {
   const cs = selClips(); if (!cs.length) return;
   const span = duplicateSpan(cs, snapUnit());
   if (clipBounds(cs).end + span > TOTAL) return say(t('d.act.nospace'));
-  const copies = cs.map(c => ({ ...c, id: allocId(), start: c.start + span }));
+  const copies = regroupCopies(cs.map(c => ({ ...c, id: allocId(), start: c.start + span })), allocId);
   commit([{ op: 'putClips', clips: copies }], t('d.act.op.dup'));
   setU('sel', copies.map(c => c.id));
   say(t('d.act.duplicated', { n: copies.length }));
@@ -586,7 +590,7 @@ export function cut() { copy(); delIds(U.sel); }
 export function paste(at?: { beat: number; track: number }) {
   if (!clipboard.length) return;
   const beat = at ? at.beat : pasteAt ?? U.start;
-  const copies = pasteClips(clipboard, beat, at ? at.track : null, S.project.tracks.length, allocId);
+  const copies = regroupCopies(pasteClips(clipboard, beat, at ? at.track : null, S.project.tracks.length, allocId), allocId);
   if (!at) pasteAt = clipBounds(copies).end;
   commit([{ op: 'putClips', clips: copies }], t('d.act.op.paste'));
   setU('sel', copies.map(c => c.id));
@@ -624,6 +628,23 @@ export function sliceAt(id: Id, b: number, withSel = true) {
   return r;
 }
 export function selectAll() { setU('sel', rawOf(S.project).clips.map(c => c.id)); }
+/** Group the selected clips (FL: Shift+G): a click on one then selects them all (one undo step). */
+export function groupSel() {
+  const op = groupOps(rawOf(S.project).clips, U.sel, allocId);
+  if (!op) { say(t('a.pl.groupNeedTwo')); return; }
+  commit([op], t('a.pl.groupClipsOp'));
+  setU('sel', (op as { clips: Clip[] }).clips.map(c => c.id));
+  say(t('a.pl.grouped', { n: (op as { clips: Clip[] }).clips.length }));
+}
+/** Ungroup (FL: Alt+G): the groups of the selected clips (or of `ids`) dissolve; the clips stay selected. */
+export function ungroupSel(ids: readonly Id[] = U.sel) {
+  const op = ungroupOps(rawOf(S.project).clips, ids);
+  if (!op) { say(t('a.pl.notGrouped')); return; }
+  commit([op], t('a.pl.ungroupClipsOp'));
+  say(t('a.pl.ungrouped', { n: (op as { clips: Clip[] }).clips.length }));
+}
+/** The selection a press on clip `id` makes: the clip with the rest of its group. */
+export const clipWithGroup = (id: Id) => withGroups([id], rawOf(S.project).clips);
 /** Bakes a pattern clip's lyrics into a sung vocal clip (DiffSinger): the phrase renders
  *  offline and the clip swaps `pattern → audio`; the pattern (notes + lyrics) stays, so the
  *  clip can be edited and re-baked from a duplicate any time. Slow: seconds of CPU. */
@@ -654,6 +675,27 @@ export async function bakeVoice(clipId: Id, bank?: string) {
   }
 }
 
+/** How many of the selected clips are pattern clips: "Merge pattern clips" needs two. */
+export function selPatClipCount(): number {
+  const sel = new Set(U.sel);
+  return S.project.clips.filter(c => sel.has(c.id) && c.kind === 'pat').length;
+}
+/**
+ * FL's "Merge selected clips" (Ctrl+G) for pattern clips: the selected pattern clips become one clip of
+ * a new pattern at the earliest start on the topmost track, playing the same notes (one undo step).
+ * The original patterns stay in the pattern list; other selected clips are left as they are.
+ */
+export function mergePatternClips() {
+  const plan = planMergePatternClips(rawOf(S.project), [...U.sel], p => t('a.pl.mergeName', { name: p.name }), allocId);
+  if (typeof plan === 'string') {
+    say(plan === 'fewClips' ? t('a.pl.mergeNeedTwo') : plan === 'empty' ? t('a.pl.mergeEmpty') : plan === 'tracksDiffer' ? t('a.pl.mergeTracksDiffer') : t('a.pl.mergeTooMany', { n: MAX_LOOP_NOTES }));
+    return;
+  }
+  commit(plan.ops, t('a.pl.merge'));
+  const keep = new Set(plan.merged);
+  setU({ sel: [...U.sel.filter(id => !keep.has(id)), plan.clip.id], cur: { kind: 'pat', ref: plan.pattern.id, clipId: null } });
+  say(t('a.pl.mergedSay', { n: plan.merged.length, name: plan.pattern.name }));
+}
 export function makeUnique(clip: Clip) {
   if (clip.kind === 'audio') return void makeUniqueAudio(clip);
   const p = S.project.patterns.find(x => x.id === clip.ref); if (!p) return;
@@ -734,6 +776,49 @@ async function runInPlace(ids: Id[], range: [number, number] | undefined, busy: 
     void resync();
   }
 }
+/**
+ * FL's *Consolidate this track* (freezing): what plays on track `i` rendered to one audio clip on a new track right
+ * below (from the track's first clip, or from bar 1 with `fromSongStart`); its clips are muted and the channels only
+ * they played are frozen, so a heavy plugin stops costing CPU. One undo step; *Unfreeze* brings it all back.
+ */
+export async function consolidateTrack(i: number, fromSongStart = false) {
+  const tr = S.project.tracks[i]; if (!tr) return;
+  const n = consolidateClips(S.project, i).length;
+  if (!n) { say(t('d.act.consNone', { name: tr.name })); return; }
+  endWheelGestures();
+  // the render runs off the UI thread: a notice shows its progress with a Cancel button
+  const busy = t('d.act.consBusy', { name: tr.name, n });
+  const cancel = [{ label: t('a.pl.cancel'), act: () => void be().exportCancel() }];
+  const show = (frac: number) => notify(busy + ' ' + Math.round(frac * 100) + '%', cancel, 120_000);
+  show(0);
+  const off = await be().on('consolidate-progress', ({ frac }) => show(frac));
+  try {
+    const r = await enqueue(() => be().consolidateTrack(i, fromSongStart));
+    off(); dismissNotice();
+    if ('cancelled' in r) { say(t('d.act.consCancelled')); return; }
+    await resync();
+    setU({ sel: [r.clipId], cur: { kind: 'audio', ref: r.sourceId, clipId: null } });
+    say(t(r.frozen.length ? 'd.act.consDoneFrozen' : 'd.act.consDone', { name: tr.name, n: r.frozen.length }));
+  } catch (e) {
+    off(); dismissNotice();
+    say(t('d.act.consFail', { err: String(e) }));
+    void resync();
+  }
+}
+/** *Unfreeze* of a consolidated track (`i`: it, or the track it was made from): see `lib/consolidate.ts`. */
+export async function unfreezeTrack(i: number) {
+  const k = consolidatedTrack(S.project, i); if (k === null) return;
+  const name = S.project.tracks[k].name;
+  endWheelGestures();
+  try {
+    await enqueue(() => be().unfreezeTrack(i));
+    await resync();
+    say(t('d.act.unfreezeDone', { name }));
+  } catch (e) {
+    say(t('d.act.unfreezeFail', { err: String(e) }));
+    void resync();
+  }
+}
 export function setSrcProp(clip: Clip, patch: { name?: string; color?: string }) {
   if (clip.kind === 'auto') {
     const a = S.project.automations?.find(x => x.id === clip.ref); if (a) commit([{ op: 'putAutomation', automation: { ...plain(a), ...patch } }], t('d.act.op.auto'));
@@ -769,18 +854,36 @@ export function toggleTrackSolo(i: number, add = false) {
   const ops = S.project.tracks.map((x, j) => j === i ? trackOp(j, { solo: true, muted: false }) : (!add && x.solo ? trackOp(j, { solo: false }) : null)).filter((o): o is Op => !!o);
   commit(ops, 'Solo');
 }
+/** The light of a group's first track speaks for the whole group (its sub-tracks follow it); any other track's
+ *  light for that track alone. */
+const ledLanes = (i: number) => (leads(S.project.tracks, i) ? groupLanes(S.project.tracks, i) : [i]);
 export function toggleTrackLed(i: number) {
   const track = S.project.tracks[i];
   if (!track) return;
   const anySolo = anyTrackSolo();
   const audible = !track.muted && (!anySolo || track.solo);
-  setTrack(i, toggleLight(audible, anySolo), anySolo ? 'Solo' : 'Mute');
+  const patch = toggleLight(audible, anySolo);
+  commit(ledLanes(i).map(j => trackOp(j, patch)).filter((o): o is Op => !!o), anySolo ? 'Solo' : 'Mute');
 }
 
 export function soloTrackLed(i: number) {
   const track = S.project.tracks[i];
-  if (track) commit(exclusiveSoloOps(S.project.tracks, track, (item, solo, index) =>
-    trackOp(index, { solo, muted: solo ? false : item.muted })), 'Solo');
+  if (!track) return;
+  const lanes = ledLanes(i);
+  if (lanes.length === 1) {
+    commit(exclusiveSoloOps(S.project.tracks, track, (item, solo, index) =>
+      trackOp(index, { solo, muted: solo ? false : item.muted })), 'Solo');
+    return;
+  }
+  // a group: solo it exclusively (every lane of it), or release it when it is the only thing soloed
+  const inGroup = new Set(lanes), ts = S.project.tracks;
+  const enable = !lanes.every(j => ts[j].solo) || ts.some((x, j) => !inGroup.has(j) && x.solo);
+  commit(ts.flatMap((x, j) => {
+    const solo = enable && inGroup.has(j);
+    if (!!x.solo === solo) return [];
+    const op = trackOp(j, { solo, muted: solo ? false : x.muted });
+    return op ? [op] : [];
+  }), 'Solo');
 }
 
 export function toggleInsertMute(id: Id) {
@@ -871,34 +974,67 @@ export function gradientClips(ids: readonly Id[], colors: readonly string[]) {
   if (ops.length) commit(ops, t('a.ui.gradientUndo'));
 }
 
-export function insertTrack(i: number) {
+/** A new lane at index `i`; `grouped`: it is a sub-track there (default: when it lands inside a group). */
+export function insertTrack(i: number, grouped?: boolean) {
   const ids = S.project.tracks.map(t => t.id), movedId = allocId();
-  commit(insertTrackOps(rawOf(S.project), i, movedId), t('d.act.op.addtrack'));
+  commit(insertTrackOps(rawOf(S.project), i, movedId, grouped), t('d.act.op.addtrack'));
   shiftTakesOpen(ids, i, movedId);
 }
 export const addTrack = () => insertTrack(S.project.tracks.length);
-/** Move lane `i` one place up (`d` −1) or down (+1), with its clips. */
-export function moveTrack(i: number, d: -1 | 1) {
-  const ops = swapTrackOps(rawOf(S.project), i, i + d);
-  if (!ops.length) return;
-  const a = S.project.tracks[i].id, b = S.project.tracks[i + d].id, open = { a: U.takesOpen[a], b: U.takesOpen[b] };
-  commit(ops, t('d.act.op.movetrack'));
-  // ids stay with their slots, so what is keyed by a slot's id trades places with the lanes: the open take lanes
-  setU('takesOpen', { ...U.takesOpen, [a]: open.b, [b]: open.a });
-  say(t(d < 0 ? 'd.act.trackUp' : 'd.act.trackDown', { name: S.project.tracks[i + d]?.name ?? '' }));
-}
-
-/** Drag a lane header: lane `from` goes to index `to`, with its clips (one undo step). */
-export function moveTrackTo(from: number, to: number) {
-  const ops = moveTrackOps(rawOf(S.project), from, to);
-  if (!ops.length) return;
-  const ids = S.project.tracks.map(tr => tr.id), name = S.project.tracks[from].name;
-  // what is keyed by a slot's id follows the lanes: the open take lanes
-  const order = ids.map((_, k) => k); order.splice(to, 0, ...order.splice(from, 1));
-  const open = Object.fromEntries(order.map((old, k) => [ids[k], U.takesOpen[ids[old]]]));
+/** Apply a lane rearrangement (lib/trackGroups `planTrackMove` / `planStep`) as one undo step. What is keyed by a
+ *  slot's id (ids stay with their slots) follows the lanes: the open take lanes. */
+function reorderTracks(plan: { order: number[]; grouped: boolean[] }, say_: string) {
+  const ops = reorderTrackOps(rawOf(S.project), plan.order, plan.grouped);
+  if (!ops.length) return false;
+  const ids = S.project.tracks.map(tr => tr.id);
+  const open = Object.fromEntries(plan.order.map((old, k) => [ids[k], U.takesOpen[ids[old]]]));
   commit(ops, t('d.act.op.movetrack'));
   setU('takesOpen', { ...U.takesOpen, ...open });
-  say(t('d.act.trackMoved', { name, n: to + 1 }));
+  say(say_);
+  return true;
+}
+/** Move lane `i` up (`d` −1) or down (+1) with its clips: a group's first track moves its whole group past the
+ *  neighbouring block, a sub-track moves inside its group, a lone track steps over a whole group. */
+export function moveTrack(i: number, d: -1 | 1) {
+  const plan = planStep(rawOf(S.project).tracks, i, d);
+  if (!plan) return;
+  const name = S.project.tracks[i]?.name ?? '';
+  reorderTracks(plan, t(d < 0 ? 'd.act.trackUp' : 'd.act.trackDown', { name }));
+}
+
+/** Drag a lane header: lane `from` goes to index `to`, with its clips (one undo step). A group's first track
+ *  takes its sub-tracks along; a lane dropped inside a group joins it (lib/trackGroups `planTrackMove`). */
+export function moveTrackTo(from: number, to: number) {
+  const gap = to > from ? to + 1 : to;
+  const plan = planTrackMove(rawOf(S.project).tracks, from, gap);
+  if (!plan) return;
+  const name = S.project.tracks[from].name;
+  reorderTracks(plan, t('d.act.trackMoved', { name, n: plan.order.indexOf(from) + 1 }));
+}
+
+/** FL's "Group with above track" (lane menu, or Right-click+G… here G over a lane header): track `i` becomes a
+ *  sub-track of the group above, or leaves its group. One undo step. */
+export function toggleGroupWithAbove(i: number) {
+  const ts = rawOf(S.project).tracks, puts = toggleGroupAbove(ts, i);
+  if (!puts.length) return;
+  const joining = !!puts[0].grouped;
+  commit(puts.map(track => ({ op: 'putTrack', track }) as Op), t(joining ? 'a.pl.groupTrackOp' : 'a.pl.ungroupTrackOp'));
+  say(t(joining ? 'a.pl.trackGrouped' : 'a.pl.trackUngrouped', { name: ts[i].name, group: ts[groupHeads(ts)[i - 1 >= 0 ? i - 1 : 0]]?.name ?? '' }));
+}
+/** Fold or unfold the group led by track `i` (its sub-tracks become thin strips). View state like a lane's
+ *  height: saved with the song, not an undo step. */
+export function toggleFold(i: number, folded = !S.project.tracks[i]?.collapsed) {
+  const puts = setFolded(rawOf(S.project).tracks, i, folded);
+  if (!puts.length) return;
+  commit(puts.map(track => ({ op: 'putTrack', track }) as Op), t(folded ? 'a.pl.foldOp' : 'a.pl.unfoldOp'));
+  say(t(folded ? 'a.pl.folded' : 'a.pl.unfolded', { name: S.project.tracks[i].name }));
+}
+/** Fold or unfold every group (FL: Playlist › Tools › Collapse / Expand all grouped tracks). */
+export function foldAll(folded: boolean) {
+  const ts = rawOf(S.project).tracks;
+  const puts = ts.flatMap((_, i) => setFolded(ts, i, folded));
+  if (!puts.length) return;
+  commit(puts.map(track => ({ op: 'putTrack', track }) as Op), t(folded ? 'a.pl.foldOp' : 'a.pl.unfoldOp'));
 }
 
 // ---------- mixer ----------

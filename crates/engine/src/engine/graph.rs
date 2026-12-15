@@ -87,7 +87,8 @@ impl Engine {
             }
             let mut errs = std::mem::take(&mut c.fx_errors);
             let mut hosted = std::mem::take(&mut c.plugin_lat);
-            let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted);
+            let mut side = std::mem::take(&mut c.plugin_side);
+            let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted, &mut side);
             graph.monitor_track = monitor_of(c);
             for s in graph.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
                 s.fresh = c.replace_fx.contains(&s.id);
@@ -95,6 +96,7 @@ impl Engine {
             c.replace_fx.clear();
             c.fx_errors = errs;
             c.plugin_lat = hosted;
+            c.plugin_side = side;
             c.live_fx = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
             c.sent_params = c.project.inserts.iter().flat_map(|m| m.fx.iter()).map(|f| (f.id, fx_send(f, &c.project))).collect();
             // fresh processors got their maps in `build_graph`; carried ones keep what they had
@@ -542,7 +544,8 @@ fn sync_plugs(c: &mut Core, sr: f32, max_block: usize, factory: &dyn PluginFacto
     let gone: Vec<Id> = c
         .plugs
         .iter()
-        .filter(|(id, had)| !c.project.channel(**id).and_then(Channel::plugin).is_some_and(|p| p.same_class(had)))
+        // a frozen channel's instrument is unloaded: no CPU, no memory until it is unfrozen
+        .filter(|(id, had)| !c.project.channel(**id).filter(|ch| !ch.frozen).and_then(Channel::plugin).is_some_and(|p| p.same_class(had)))
         .map(|(id, _)| *id)
         .collect();
     for id in gone {
@@ -555,6 +558,7 @@ fn sync_plugs(c: &mut Core, sr: f32, max_block: usize, factory: &dyn PluginFacto
         .project
         .channels
         .iter()
+        .filter(|ch| !ch.frozen)
         .filter_map(|ch| ch.plugin().filter(|_| !c.plugs.contains_key(&ch.id)).map(|p| (ch.id, p.clone())))
         .collect();
     for (id, plugin) in want {
@@ -766,6 +770,7 @@ fn build_patterns(
                 midi_out: c.midi_out.as_ref().map(|o| o.chan),
                 home: insert.or(heard).unwrap_or(0),
                 func: c.func,
+                frozen: c.frozen,
             }
         })
         .collect();
@@ -855,6 +860,9 @@ fn build_patterns(
 /// `live` (they keep running, and so keep the latency they had), written for the ones
 /// created here (what the new processor reports), pruned of effects that are gone. Plugin
 /// delay compensation uses it the way it uses `catalog::latency` for built-in effects.
+///
+/// `side`: the hosted plugin effects whose instance has a sidechain input
+/// ([`Processor::has_sidechain_input`]), kept the same way as `hosted`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_graph(
     p: &Project,
@@ -865,6 +873,7 @@ pub(crate) fn build_graph(
     live_instances: bool,
     errs: &mut HashMap<Id, String>,
     hosted: &mut HashMap<Id, usize>,
+    side: &mut HashSet<Id>,
 ) -> Graph {
     let ins_state = audible_inserts(p);
     // processors first: a hosted plugin's latency is only known once it exists
@@ -884,11 +893,17 @@ pub(crate) fn build_graph(
                             Ok(p) => {
                                 errs.remove(&f.id);
                                 hosted.insert(f.id, p.latency_samples());
+                                if p.has_sidechain_input() {
+                                    side.insert(f.id);
+                                } else {
+                                    side.remove(&f.id);
+                                }
                                 Some(p)
                             }
                             Err(e) => {
                                 errs.insert(f.id, e);
                                 hosted.remove(&f.id);
+                                side.remove(&f.id);
                                 None
                             }
                         }
@@ -906,6 +921,7 @@ pub(crate) fn build_graph(
         })
         .collect();
     hosted.retain(|id, _| p.find_fx(*id).is_some_and(|(_, f)| f.kind == FxKind::Plugin));
+    side.retain(|id| hosted.contains_key(id));
     let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
     let order = crate::routing::order(p);
     let routes = crate::routing::latency(p, &order, &lat);
@@ -1219,6 +1235,7 @@ pub(crate) fn build_timeline(
         })
         .collect();
     Timeline {
+        unfed: unfed_inserts(p),
         bpm: p.bpm,
         tempo: super::tempo::TempoMap::compile(&p.tempo_points, p.bpm),
         sig: p.sig_map(),
@@ -1231,6 +1248,88 @@ pub(crate) fn build_timeline(
         loop_range: p.loop_range.map(|l| (l.a, l.b)),
         song_end: p.song_end(),
     }
+}
+
+/// By insert index: whether nothing in the project can put sound into the insert — every
+/// clip that plays through it is muted and every channel that could play into it is frozen
+/// (*Consolidate track*). Conservative: any doubt (a send into it, an armed track, a channel
+/// whose live notes could go anywhere) counts as fed. Such an insert parks even effects of
+/// unknown tail once it has gone quiet (see `rt::UNFED_HOLD_S`), so a frozen track's hosted
+/// effects stop costing CPU.
+pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
+    // only a freeze makes an insert unfed on purpose: without frozen channels nothing is parked,
+    // and the common edit pays nothing for this pass
+    if !p.channels.iter().any(|c| c.frozen) {
+        return vec![false; p.inserts.len()];
+    }
+    let idx = |id: Id| p.inserts.iter().position(|m| m.id == id);
+    // pattern id -> the channels its notes play (one pass over the notes, not one per clip)
+    let mut chans_of: HashMap<Id, Vec<Id>> = HashMap::new();
+    for pt in &p.patterns {
+        let mut v: Vec<Id> = pt.notes.iter().map(|n| n.ch).collect();
+        v.sort_unstable();
+        v.dedup();
+        chans_of.insert(pt.id, v);
+    }
+    let channel = |id: Id| p.channels.iter().find(|c| c.id == id);
+    let mut fed = vec![false; p.inserts.len()];
+    let mut feed = |i: Option<usize>| {
+        if let Some(i) = i {
+            fed[i] = true;
+        }
+    };
+    feed(Some(0));
+    for m in &p.inserts {
+        for s in &m.sends {
+            feed(idx(s.to));
+        }
+    }
+    for t in p.tracks.iter().filter(|t| t.arm) {
+        feed(idx(t.insert));
+    }
+    // a sidechain is an input too: an effect listening to another insert (a hosted plugin may play
+    // its side input with nothing on its main one) must not be parked while that key can sound
+    for (i, m) in p.inserts.iter().enumerate() {
+        if m.fx.iter().any(|f| f.key.is_some() && !f.bypass) {
+            feed(Some(i));
+        }
+    }
+    let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| idx(t.insert));
+    // the tracks each channel's pattern clips sit on (any clip, muted or not: live notes go there)
+    let mut homes: HashMap<Id, Vec<u32>> = HashMap::new();
+    for x in p.clips.iter().filter(|x| x.kind != ClipKind::Auto) {
+        let Some(chs) = (x.kind == ClipKind::Pat).then(|| chans_of.get(&x.source)).flatten() else {
+            if !x.muted {
+                feed(idx(p.clip_insert(x)));
+            }
+            continue;
+        };
+        for &ch in chs {
+            homes.entry(ch).or_default().push(x.track);
+            let Some(c) = channel(ch).filter(|c| !c.frozen) else { continue };
+            if !x.muted {
+                feed(match c.insert.and_then(idx) {
+                    Some(i) => Some(i),
+                    None => track_ins(x.track),
+                });
+            }
+        }
+    }
+    // a channel that is not frozen can be played live or auditioned: into its own insert, else
+    // the tracks its patterns are on; one in no pattern goes wherever the keyboard points
+    for c in p.channels.iter().filter(|c| !c.frozen) {
+        if let Some(i) = c.insert.and_then(idx) {
+            feed(Some(i));
+            continue;
+        }
+        let Some(tracks) = homes.get(&c.id) else {
+            return vec![false; p.inserts.len()];
+        };
+        for &t in tracks {
+            feed(track_ins(t));
+        }
+    }
+    fed.iter().map(|f| !f).collect()
 }
 
 /// Turns an automation target into graph indices; `None` if it no longer exists.
@@ -1396,6 +1495,7 @@ mod override_timeline_tests {
             warp: Vec::new(),
             polarity: false,
             swap_stereo: false,
+            group: None,
         });
         let none: HashSet<Id> = Default::default();
         let tl =
@@ -1586,5 +1686,36 @@ mod resonator_route_tests {
         // the same index on another bus is a different effect
         let other = [FxRoute { chan: 1, dest: Dest::Insert(5), bus_id: 78 }];
         assert!(make_resonator_fx(&other, &old, 48_000.0, 512)[0].effect.is_some());
+    }
+}
+
+#[cfg(test)]
+mod unfed_tests {
+    use super::*;
+
+    #[test]
+    fn an_insert_listening_to_a_sidechain_is_fed() {
+        let mut p = Project::routed();
+        p.clips.clear();
+        for m in &mut p.inserts {
+            m.sends.clear();
+        }
+        // every channel frozen (a consolidated song): nothing feeds the last insert
+        for c in &mut p.channels {
+            c.frozen = true;
+        }
+        let k = p.inserts.len() - 1;
+        assert!(unfed_inserts(&p)[k], "nothing feeds the last insert");
+        let key = p.inserts[1].id;
+        let mut fx = crate::catalog::new_fx(p.alloc_id(), FxKind::Comp, 120.0);
+        fx.key = Some(key);
+        p.inserts[k].fx.push(fx.clone());
+        assert!(!unfed_inserts(&p)[k], "its sidechain can wake it");
+        p.inserts[k].fx[0].bypass = true;
+        assert!(unfed_inserts(&p)[k], "a bypassed effect hears no key");
+        // without a frozen channel nothing is unfed (no freeze, nothing to park)
+        p.channels.iter_mut().for_each(|c| c.frozen = false);
+        p.inserts[k].fx.clear();
+        assert!(unfed_inserts(&p).iter().all(|u| !u));
     }
 }

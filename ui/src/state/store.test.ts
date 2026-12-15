@@ -258,6 +258,15 @@ describe('applyLocal (optimistic edits)', () => {
     r10.dispose(); r11.dispose();
   });
 
+  it('removePattern drops the harmony mark of the channel that harmonized it, as the engine does', () => {
+    const harmony = { id: 10, name: 'Harmony', color: '#888', kind: 'synth', synth: { preset: null, params: {} }, vol: 0.8, pan: 0, mute: false, solo: false, insert: null, root: 60, harmonyOf: 1 };
+    store.replaceState(dto(project({ channels: [harmony as never] })));
+    store.applyLocal([{ op: 'removePattern', id: 1 }]);
+    expect(store.S.project.channels![0].harmonyOf).toBeUndefined();
+    // the next channel edit copies the channel without the stale mark
+    expect('harmonyOf' in store.plain(store.S.project.channels![0])).toBe(false);
+  });
+
   it('adds a new clip and raises nextId past it', () => {
     store.applyLocal([{ op: 'putClips', clips: [clip(150, { start: 16 })] }]);
     settle();

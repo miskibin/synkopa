@@ -510,6 +510,18 @@ pub fn cases() -> Vec<Case> {
         ch.vol = VOL_UNITY;
         ch
     };
+    // Consolidate track: a frozen channel stays frozen while nothing plays it, and an unmuted
+    // pattern clip that plays it unfreezes it in the same edit (ops::thaw_played)
+    let frozen_kick = Channel { frozen: true, ..chan(Channel::sampler(30, "Kick", "#d9678f", 10)) };
+    c.push((
+        "main",
+        "a frozen channel no clip plays stays frozen",
+        vec![
+            Op::PutClips { clips: vec![Clip { muted: true, ..clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20) }] },
+            Op::PutChannel { channel: frozen_kick.clone(), index: None },
+        ],
+    ));
+    c.push(("main", "a frozen channel a playing clip plays is unfrozen", vec![Op::PutChannel { channel: frozen_kick, index: None }]));
     c.push((
         "main",
         "putChannel refuses a fader position out of range",
@@ -550,11 +562,30 @@ pub fn cases() -> Vec<Case> {
         "putChannel marks a channel as a pattern's harmony (the mock keeps the field)",
         vec![Op::PutChannel {
             channel: Channel {
-                harmony_of: Some(2),
+                harmony_of: Some(20),
                 ..chan(Channel::new(33, "Harmony", "#e0a44a", ChannelSrc::Keys { keys: KeysState::default() }))
             },
             index: None,
         }],
+    ));
+    c.push((
+        "main",
+        "removePattern leaves its harmony channel an ordinary channel",
+        vec![
+            Op::PutChannel {
+                channel: Channel {
+                    harmony_of: Some(20),
+                    ..chan(Channel::new(33, "Harmony", "#e0a44a", ChannelSrc::Keys { keys: KeysState::default() }))
+                },
+                index: None,
+            },
+            Op::RemovePattern { id: 20 },
+            // a later edit of the channel, as the UI copies it, is accepted
+            Op::PutChannel {
+                channel: chan(Channel::new(33, "Harmony", "#e0a44a", ChannelSrc::Keys { keys: KeysState::default() })),
+                index: None,
+            },
+        ],
     ));
     c.push((
         "main",
@@ -615,6 +646,36 @@ pub fn cases() -> Vec<Case> {
                 "Kick",
                 "#d9678f",
                 ChannelSrc::Sample { source: 10, sampler: SamplerState { end: 0.0, ..SamplerState::default() }, slices: vec![] },
+            )),
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel keeps a sampler's Cut and Cut by apart",
+        vec![Op::PutChannel {
+            channel: chan(Channel::new(
+                33,
+                "Open hat",
+                "#d9678f",
+                ChannelSrc::Sample {
+                    source: 10,
+                    sampler: SamplerState { cut: 0, cut_by: Some(1), ..SamplerState::default() },
+                    slices: vec![],
+                },
+            )),
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putChannel refuses a Cut by group past 8",
+        vec![Op::PutChannel {
+            channel: chan(Channel::new(
+                33,
+                "Open hat",
+                "#d9678f",
+                ChannelSrc::Sample { source: 10, sampler: SamplerState { cut_by: Some(9), ..SamplerState::default() }, slices: vec![] },
             )),
             index: None,
         }],
@@ -1527,6 +1588,72 @@ pub fn cases() -> Vec<Case> {
     c.push(("main", "removeMarker drops a marker", vec![Op::RemoveMarker { id: 80 }]));
     c.push(("main", "removeMarker of the last markers leaves none", vec![Op::RemoveMarker { id: 80 }, Op::RemoveMarker { id: 81 }]));
     c.push(("main", "removeMarker refuses an unknown marker", vec![Op::RemoveMarker { id: 99 }]));
+
+    // ---- groups (clip groups, track groups: `ops::normalize_groups`)
+    let gclip = |c: Clip, g: Id| Clip { group: Some(g), ..c };
+    c.push((
+        "main",
+        "putClips groups clips of every kind and bumps nextId past the group id",
+        vec![Op::PutClips {
+            clips: vec![
+                gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 900),
+                gclip(Clip { insert: Some(2), gain: -3.0, fade_in: 0.1, ..clip(41, 1, 2.0, 4.0, ClipKind::Audio, 10) }, 900),
+                gclip(clip(43, 0, 16.0, 4.0, ClipKind::Auto, 50), 900),
+            ],
+        }],
+    ));
+    c.push((
+        "main",
+        "a clip group of one is not kept",
+        vec![Op::PutClips { clips: vec![gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 901)] }],
+    ));
+    c.push((
+        "main",
+        "removing a grouped clip dissolves a group left with one",
+        vec![
+            Op::PutClips {
+                clips: vec![gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 902), gclip(clip(43, 0, 16.0, 4.0, ClipKind::Auto, 50), 902)],
+            },
+            Op::RemoveClips { ids: vec![43] },
+        ],
+    ));
+    c.push((
+        "main",
+        "removeTrack dissolves a group left with one clip",
+        vec![
+            Op::PutClips {
+                clips: vec![
+                    gclip(clip(40, 0, 0.0, 8.0, ClipKind::Pat, 20), 903),
+                    gclip(Clip { insert: Some(2), gain: -3.0, fade_in: 0.1, ..clip(41, 1, 2.0, 4.0, ClipKind::Audio, 10) }, 903),
+                ],
+            },
+            Op::RemoveTrack { id: 2 },
+        ],
+    ));
+    c.push((
+        "main",
+        "putTrack groups a track with the one above and folds the group",
+        vec![
+            Op::PutTrack { track: Track { grouped: true, ..track(2, "Vocal", 2) } },
+            Op::PutTrack { track: Track { collapsed: true, ..track(1, "Drums", 1) } },
+        ],
+    ));
+    c.push((
+        "main",
+        "the first track is never grouped and a track without sub-tracks never folds",
+        vec![Op::PutTrack { track: Track { grouped: true, collapsed: true, ..track(1, "Drums", 1) } }],
+    ));
+    c.push((
+        "main",
+        "removing a group's first track hands the group to its first sub-track",
+        vec![
+            Op::PutTrack { track: track(3, "Bass", 1) },
+            Op::PutTrack { track: Track { grouped: true, ..track(2, "Vocal", 2) } },
+            Op::PutTrack { track: Track { grouped: true, ..track(3, "Bass", 1) } },
+            Op::PutTrack { track: Track { collapsed: true, ..track(1, "Drums", 1) } },
+            Op::RemoveTrack { id: 1 },
+        ],
+    ));
 
     // ---- batches
     c.push((
