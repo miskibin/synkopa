@@ -60,6 +60,7 @@ import { MasterHeader } from './fx/MasterHeader';
 import { PatinaViz } from './fx/patina';
 import { bloomGeom, bloomHit, BloomViz, cloudBack, cloudSt } from './fx/bloom';
 import { BloomPanel } from './fx/BloomPanel';
+import { B_BARS, B_TRIGGER, B_WASH, buildGeom, buildHit, buildMode, BuildViz, activeLanes } from './fx/build';
 import { ChordsCoach } from './fx/ChordsCoach';
 import { onVocoderPlot, vocoderPointToParams, VocoderViz } from './fx/vocoder';
 
@@ -91,10 +92,11 @@ function makeViz(f: Fx): Viz | null {
     case 'master': return new MasterViz();
     case 'patina': return new PatinaViz();
     case 'bloom': return new BloomViz();
+    case 'build': return new BuildViz();
     default: return null;
   }
 }
-const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
+const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, build: 260, master: 340 };
 
 const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   eq: 'c.fx.hint.eq',
@@ -119,6 +121,7 @@ const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   master: 'c.fx.hint.master',
   patina: 'c.fx.hint.patina',
   bloom: 'c.fx.hint.bloom',
+  build: 'c.fx.hint.build',
   chords: 'c.fx.hint.chords',
 };
 
@@ -338,7 +341,31 @@ export const expandFxSections = (fxId: Id) => setAdvOpen(m => ({ ...m, [fxId]: t
 export const isFxAdvanced = (fxId: Id) => !!advOpen()[fxId];
 const vocFilterbank = (fx: Fx) => Math.round(fx.params.engine ?? 0) === 0;
 const vocPitchedCarrier = (fx: Fx) => Math.round(fx.params.source ?? 0) === 0 && Math.round(fx.params.wave ?? 0) !== 4;
+const buildFull = (fx: Fx) => buildMode(fx) !== B_WASH;
+const buildTimed = (fx: Fx) => { const m = buildMode(fx); return m === B_BARS || m === B_TRIGGER; };
+/** One Build module's detail section (under Advanced): its entry point and curve, then its own controls. */
+const buildMod = (title: string, id: string, rest: Item[]): Section => ({ title, adv: true, items: [{ id: id + '_in', size: 'sm' }, { id: id + '_curve', dd: true }, ...rest] });
 const LAYOUT: Partial<Record<FxKind, Section[]>> = {
+  // Horizon (design.md §6): BUILD and the seven module knobs on the face, the timing along the
+  // bottom; each module's details under Advanced. The Wash face keeps Sweep, Space and Width.
+  build: [
+    { title: 'BUILD', items: [{ id: 'build', size: 'lg', hideLabel: true }] },
+    { title: 'c.fx.build.face', items: [{ id: 'sweep' }, { id: 'space' }, { id: 'air', when: buildFull }, { id: 'roll', when: buildFull }, { id: 'pump', when: buildFull }, { id: 'crush', when: buildFull }, { id: 'width' }] },
+    { title: 'c.fx.build.timing', items: [{ id: 'mode', dd: true }, { id: 'length', dd: true, when: buildTimed }, { id: 'curve', dd: true, when: buildFull }, { id: 'dir', dd: true, when: buildTimed },
+      { id: 'gap', dd: true, when: buildTimed }, { id: 'tails', dd: true, when: buildTimed }, { id: 'hit', dd: true, when: buildTimed }, { id: 'headroom', size: 'sm' }] },
+    buildMod('Sweep', 'sweep', [{ id: 'dip', dd: true }, { id: 'lowcut', size: 'sm' }]),
+    buildMod('Space', 'space', [{ id: 'echo', dd: true }, { id: 'wash', dd: true }, { id: 'sduck', size: 'sm' }]),
+    buildMod('Air', 'air', [{ id: 'color', dd: true }, { id: 'peak', size: 'sm' }, { id: 'tone', dd: true }, { id: 'tone_lvl', size: 'sm' }]),
+    buildMod('Roll', 'roll', [{ id: 'rhit', dd: true }, { id: 'steps', dd: true }, { id: 'fill', size: 'sm' }, { id: 'swing', size: 'sm' }]),
+    buildMod('Width', 'width', [{ id: 'mono_hz', size: 'sm' }]),
+    buildMod('Crush', 'crush', [{ id: 'voice', dd: true }, { id: 'tilt', size: 'sm' }, { id: 'crush_highs', dd: true }]),
+    buildMod('Pump', 'pump', [{ id: 'pump_shape', dd: true }, { id: 'pump_pan', size: 'sm' }, { id: 'pump_band', dd: true }, { id: 'pump_place', dd: true }]),
+    { title: 'Pitch', adv: true, items: [{ id: 'pitch', size: 'sm' }, { id: 'pitch_in', size: 'sm' }, { id: 'pitch_curve', dd: true }, { id: 'pitch_mode', dd: true }, { id: 'keep_lows', dd: true }] },
+    { title: 'Motion', adv: true, items: [{ id: 'motion', size: 'sm' }, { id: 'motion_in', size: 'sm' }, { id: 'motion_curve', dd: true }, { id: 'motion_type', dd: true }, { id: 'motion_sync', dd: true }] },
+    { title: 'Glue', adv: true, items: [{ id: 'glue', size: 'sm' }, { id: 'glue_time', size: 'sm' }] },
+    { title: 'Stutter', adv: true, items: [{ id: 'stutter', dd: true }, { id: 'tape', dd: true }, { id: 'reverse', dd: true }, { id: 'fake', dd: true }] },
+    { title: 'c.fx.build.key', adv: true, items: [{ id: 'in_key', dd: true }] },
+  ],
   comp: [
     { title: 'c.fx.sec.compression', items: [{ id: 'thr', size: 'lg' }, { id: 'ratio', size: 'lg' }] },
     { title: 'c.fx.sec.time', items: [{ id: 'att' }, { id: 'rel' }] },
@@ -931,6 +958,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     else if (got.f.type === 'master') msDown(e, got.f);
     else if (got.f.type === 'warp') warpDown(e, cv, props.fxId, viz as WarpViz, () => version++);
     else if (got.f.type === 'bloom') bloomDown(e, got.f);
+    else if (got.f.type === 'build') buildDown(e, got.f);
     else if (got.f.type === 'pump') pumpDown(e, got.f);
     else if (got.f.type === 'fet' && e.button === 0) {
       const m = fetModes.get(props.fxId) === 'out' ? 'gr' : 'out';
@@ -954,6 +982,11 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       const v = viz as BloomViz, { x, y, W, H } = rel(e), on = bloomHit(got.f, x, y, W, H);
       if (on !== v.hover) { v.hover = on; version++; }
       cv.style.cursor = on === 'gspray' ? 'ew-resize' : on === 'gpitch' ? 'ns-resize' : 'default';
+    } else if (got.f.type === 'build') {
+      const v = viz as BuildViz, { x, y, W, H } = rel(e), h = buildHit(got.f, x, y, W, H);
+      const on = h ? { lane: h.lane.id as string, part: h.part } : null;
+      if (on?.lane !== v.hover?.lane || on?.part !== v.hover?.part) { v.hover = on; version++; }
+      cv.style.cursor = on ? (on.part === 'entry' ? 'ew-resize' : 'ns-resize') : 'default';
     } else if (got.f.type === 'pump') {
       const v = viz as PumpViz, { y, H } = rel(e), G = pumpGeom(1, H), on = y >= G.y0 - 6;
       if (on !== v.hover) { v.hover = on; version++; }
@@ -1117,6 +1150,25 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
   };
   /** Bloom cloud: drag the spray edge sideways (how far back grains start) or the base pitch line
    *  up and down (whole semitones); one undo step each, double-click = back to the default. */
+  /** Build's lanes: drag a start handle to move the module's entry, drag a lane up or down to
+   *  set its amount (double-click or Alt: back to the preset's value). */
+  const buildDown = (e: PointerEvent, f: Fx) => {
+    if (e.button !== 0) return;
+    const { x, y, W, H } = rel(e), hit = buildHit(f, x, y, W, H); if (!hit) return;
+    const id = hit.part === 'entry' ? hit.lane.id + '_in' : hit.lane.id, pd = defOf(f, id); if (!pd) return;
+    e.preventDefault();
+    const name = tName(pd.label);
+    if (e.altKey || dblCheck('build' + id + props.fxId)) { const op = setParam(props.fxId, id, pd.def); if (op) commit([op], name); return; }
+    const g = new Gesture(name), r = cv.getBoundingClientRect(), G = buildGeom(r.width, r.height, activeLanes(f).length);
+    const y0 = e.clientY, v0 = f.params[id] ?? pd.def;
+    track(ev => {
+      const val = hit.part === 'entry'
+        ? Math.round(clamp((ev.clientX - r.left - G.x0) / G.w * 100, pd.min, pd.max))
+        : Math.round(clamp(v0 + (y0 - ev.clientY) * 0.5, pd.min, pd.max));
+      const op = setParam(props.fxId, id, val); if (op) g.update([op]);
+      say(name + ': ' + fmtLong(pd, findFx(props.fxId)?.f.params[id] ?? val));
+    }, () => g.end(), hit.part === 'entry' ? 'ew-resize' : 'ns-resize');
+  };
   const bloomDown = (e: PointerEvent, f: Fx) => {
     if (e.button !== 0) return;
     const { x, y, W, H } = rel(e), id = bloomHit(f, x, y, W, H); if (!id) return;

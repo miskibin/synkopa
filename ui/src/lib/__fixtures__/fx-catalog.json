@@ -30,6 +30,7 @@
     "phaser",
     "patina",
     "bloom",
+    "build",
     "stereo",
     "reverb",
     "limit",
@@ -531,6 +532,254 @@
           "sdiff": 90.0,
           "sfb": 70.0,
           "smix": 50.0
+        }
+      }
+    ],
+    "build": [
+      {
+        "name": "Classic Lift",
+        "params": {}
+      },
+      {
+        "name": "Dark Dip",
+        "params": {
+          "air": 35.0,
+          "air_in": 60.0,
+          "dip": 1.0,
+          "gap": 1.0,
+          "length": 2.0,
+          "peak": 0.0,
+          "space": 40.0,
+          "space_in": 0.0,
+          "sweep": 80.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Alien Swell",
+        "params": {
+          "air": 40.0,
+          "gap": 0.0,
+          "motion": 30.0,
+          "space": 100.0,
+          "space_in": 0.0,
+          "sweep": 0.0,
+          "wash": 1.0,
+          "width": 70.0
+        }
+      },
+      {
+        "name": "Deep Breath",
+        "params": {
+          "air": 0.0,
+          "gap": 0.0,
+          "space": 35.0,
+          "space_in": 0.0,
+          "sweep": 35.0,
+          "tails": 1.0,
+          "width": 40.0
+        }
+      },
+      {
+        "name": "Gap and Tail",
+        "params": {
+          "air": 40.0,
+          "gap": 3.0,
+          "hit": 3.0,
+          "space": 50.0,
+          "space_in": 0.0,
+          "sweep": 50.0,
+          "tails": 1.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Snare Climb",
+        "params": {
+          "air": 0.0,
+          "gap": 1.0,
+          "hit": 1.0,
+          "pitch": 30.0,
+          "rhit": 0.0,
+          "roll": 85.0,
+          "space": 45.0,
+          "space_in": 0.0,
+          "sweep": 50.0,
+          "sweep_in": 50.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Endless Climb",
+        "params": {
+          "air": 80.0,
+          "gap": 0.0,
+          "glue": 40.0,
+          "headroom": 5.0,
+          "hit": 1.0,
+          "length": 4.0,
+          "peak": 0.0,
+          "roll": 60.0,
+          "roll_in": 50.0,
+          "space": 50.0,
+          "space_in": 0.0,
+          "sweep": 0.0,
+          "tone": 2.0,
+          "tone_lvl": 100.0,
+          "width": 80.0
+        }
+      },
+      {
+        "name": "Pump Wash",
+        "params": {
+          "air": 30.0,
+          "gap": 0.0,
+          "hit": 3.0,
+          "pump": 80.0,
+          "pump_place": 1.0,
+          "space": 70.0,
+          "space_in": 0.0,
+          "sweep": 55.0,
+          "tails": 1.0,
+          "wash": 1.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Crush Ramp",
+        "params": {
+          "air": 0.0,
+          "crush": 85.0,
+          "crush_highs": 1.0,
+          "gap": 0.0,
+          "hit": 2.0,
+          "pitch": 40.0,
+          "pitch_in": 50.0,
+          "space": 0.0,
+          "stutter": 1.0,
+          "sweep": 50.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Tape Drop",
+        "params": {
+          "air": 0.0,
+          "length": 2.0,
+          "space": 30.0,
+          "space_in": 0.0,
+          "stutter": 2.0,
+          "sweep": 40.0,
+          "tails": 1.0,
+          "tape": 2.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Swirl",
+        "params": {
+          "air": 0.0,
+          "gap": 0.0,
+          "motion": 70.0,
+          "pump": 50.0,
+          "pump_in": 70.0,
+          "pump_pan": 100.0,
+          "pump_shape": 2.0,
+          "space": 50.0,
+          "space_in": 0.0,
+          "sweep": 60.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Semitone Lift",
+        "params": {
+          "air": 40.0,
+          "gap": 0.0,
+          "headroom": 5.0,
+          "hit": 1.0,
+          "pitch": 100.0,
+          "pitch_mode": 1.0,
+          "roll": 70.0,
+          "roll_curve": 2.0,
+          "space": 0.0,
+          "sweep": 50.0,
+          "tone": 0.0,
+          "tone_lvl": 100.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Fake Out",
+        "params": {
+          "fake": 1.0,
+          "gap": 0.0,
+          "hit": 1.0
+        }
+      },
+      {
+        "name": "Downlifter",
+        "params": {
+          "air": 50.0,
+          "dir": 1.0,
+          "gap": 0.0,
+          "hit": 4.0,
+          "length": 2.0,
+          "peak": 0.0,
+          "space": 50.0,
+          "space_in": 0.0,
+          "sweep": 70.0,
+          "width": 0.0
+        }
+      },
+      {
+        "name": "Wash Easy",
+        "params": {
+          "mode": 2.0,
+          "space": 65.0,
+          "space_in": 15.0,
+          "sweep": 70.0,
+          "width": 50.0
+        }
+      },
+      {
+        "name": "Wash Dark",
+        "params": {
+          "dip": 1.0,
+          "mode": 2.0,
+          "space": 50.0,
+          "sweep": 70.0,
+          "width": 30.0
+        }
+      },
+      {
+        "name": "Wash Wide",
+        "params": {
+          "mode": 2.0,
+          "mono_hz": 150.0,
+          "space": 55.0,
+          "sweep": 55.0,
+          "width": 90.0
+        }
+      },
+      {
+        "name": "Wash Long",
+        "params": {
+          "mode": 2.0,
+          "space": 100.0,
+          "space_in": 30.0,
+          "sweep": 60.0,
+          "wash": 1.0,
+          "width": 60.0
+        }
+      },
+      {
+        "name": "Wash Club Safe",
+        "params": {
+          "mode": 2.0,
+          "space": 40.0,
+          "sweep": 45.0,
+          "width": 40.0
         }
       }
     ],
@@ -4429,6 +4678,824 @@
           "max": 100.0,
           "min": 0.0,
           "unit": "%"
+        }
+      ]
+    },
+    "build": {
+      "name": "Build",
+      "params": [
+        {
+          "def": 0.0,
+          "id": "build",
+          "label": "BUILD",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "mode",
+          "label": "Mode",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "Bars",
+            "Hand",
+            "Wash",
+            "Trigger"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 3.0,
+          "id": "length",
+          "label": "Length",
+          "log": false,
+          "max": 5.0,
+          "min": 0.0,
+          "options": [
+            "1 bar",
+            "2 bars",
+            "4 bars",
+            "8 bars",
+            "16 bars",
+            "32 bars"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 1.0,
+          "id": "curve",
+          "label": "Curve",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "dir",
+          "label": "Direction",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Up",
+            "Down"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 2.0,
+          "id": "gap",
+          "label": "Gap",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "1/4 bar",
+            "1/2 bar",
+            "1 bar"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "tails",
+          "label": "Tails",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Cut",
+            "Keep"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "hit",
+          "label": "Hit",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "None",
+            "Impact",
+            "Sub drop",
+            "Reverse kick",
+            "Downlifter"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 3.0,
+          "id": "headroom",
+          "label": "Headroom",
+          "log": false,
+          "max": 6.0,
+          "min": 0.0,
+          "unit": "dB"
+        },
+        {
+          "def": 70.0,
+          "id": "sweep",
+          "label": "Sweep",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "sweep_in",
+          "label": "Sweep entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "sweep_curve",
+          "label": "Sweep curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "dip",
+          "label": "Dip",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 120.0,
+          "id": "lowcut",
+          "label": "Low cut",
+          "log": true,
+          "max": 400.0,
+          "min": 60.0,
+          "unit": "Hz"
+        },
+        {
+          "def": 60.0,
+          "id": "space",
+          "label": "Space",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 25.0,
+          "id": "space_in",
+          "label": "Space entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "space_curve",
+          "label": "Space curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 1.0,
+          "id": "echo",
+          "label": "Echo time",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "1/4",
+            "Dotted 1/8",
+            "1/8",
+            "1/16"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "wash",
+          "label": "Wash",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "sduck",
+          "label": "Ducking",
+          "log": false,
+          "max": 12.0,
+          "min": 0.0,
+          "unit": "dB"
+        },
+        {
+          "def": 50.0,
+          "id": "air",
+          "label": "Air",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "air_in",
+          "label": "Air entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "air_curve",
+          "label": "Air curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "color",
+          "label": "Noise colour",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "White",
+            "Pink"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 25.0,
+          "id": "peak",
+          "label": "Noise peak early",
+          "log": false,
+          "max": 50.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 1.0,
+          "id": "tone",
+          "label": "Tone",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "Saw",
+            "Supersaw",
+            "Shepard"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "tone_lvl",
+          "label": "Tone level",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "roll",
+          "label": "Roll",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "roll_in",
+          "label": "Roll entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "roll_curve",
+          "label": "Roll curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "rhit",
+          "label": "Roll hit",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "909 snare",
+            "Clap",
+            "Noise tick",
+            "Rim"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "steps",
+          "label": "Steps",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "Late",
+            "Even",
+            "Early"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "fill",
+          "label": "Fill",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "swing",
+          "label": "Swing",
+          "log": false,
+          "max": 50.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 60.0,
+          "id": "width",
+          "label": "Width",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "width_in",
+          "label": "Width entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "width_curve",
+          "label": "Width curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 150.0,
+          "id": "mono_hz",
+          "label": "Mono below",
+          "log": true,
+          "max": 250.0,
+          "min": 80.0,
+          "unit": "Hz"
+        },
+        {
+          "def": 0.0,
+          "id": "crush",
+          "label": "Crush",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "crush_in",
+          "label": "Crush entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "crush_curve",
+          "label": "Crush curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "voice",
+          "label": "Drive voicing",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "Warm",
+            "Hard",
+            "Tube",
+            "Fold"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "tilt",
+          "label": "Tone tilt",
+          "log": false,
+          "max": 100.0,
+          "min": -100.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "crush_highs",
+          "label": "Crush only the highs",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "pitch",
+          "label": "Pitch",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "pitch_in",
+          "label": "Pitch entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "pitch_curve",
+          "label": "Pitch curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "pitch_mode",
+          "label": "Pitch mode",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Glide",
+            "Step"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 1.0,
+          "id": "keep_lows",
+          "label": "Keep lows",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "glue",
+          "label": "Glue",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 100.0,
+          "id": "glue_time",
+          "label": "Glue time",
+          "log": true,
+          "max": 400.0,
+          "min": 25.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "pump",
+          "label": "Pump",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "pump_in",
+          "label": "Pump entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "pump_curve",
+          "label": "Pump curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "pump_shape",
+          "label": "Pump shape",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "Smooth pump",
+            "Hard gate",
+            "Tremolo"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "pump_pan",
+          "label": "Pan amount",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "pump_band",
+          "label": "Pump bands",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Whole sound",
+            "Highs only"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "pump_place",
+          "label": "Pump place",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Before Space",
+            "After Space"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "motion",
+          "label": "Motion",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "motion_in",
+          "label": "Motion entry",
+          "log": false,
+          "max": 90.0,
+          "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "motion_curve",
+          "label": "Motion curve",
+          "log": false,
+          "max": 4.0,
+          "min": 0.0,
+          "options": [
+            "Build",
+            "Linear",
+            "Rise",
+            "S",
+            "Late"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "motion_type",
+          "label": "Motion type",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "Phaser",
+            "Flanger",
+            "Chorus"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "motion_sync",
+          "label": "Sync rate",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "stutter",
+          "label": "Stutter",
+          "log": false,
+          "max": 3.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "Last bar",
+            "Last 2 bars",
+            "Last 4 bars"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "tape",
+          "label": "Tape stop",
+          "log": false,
+          "max": 2.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "1/4 beat",
+            "1/2 beat"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "reverse",
+          "label": "Reverse slices",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "fake",
+          "label": "Half-time fake drop",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
+        },
+        {
+          "def": 1.0,
+          "id": "in_key",
+          "label": "In key",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "unit": ""
         }
       ]
     },

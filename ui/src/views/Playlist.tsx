@@ -56,6 +56,8 @@ import { autoById } from '../state/store';
 import { openPattern, samplerFromClip, splitByChannel } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
+import { isDropName } from '../lib/buildBands';
+import { BuildBands } from './BuildBands';
 import * as MK from '../state/markers';
 import { drawMarkers, drawMarkerTicks, MARKER_H, markerBoxes } from './markerDraw';
 import { addTempoPoint, bpmAt, bpmLabel, compiledTempo, deleteTempoPoint, hitTempo, moveTempoPoint, setTempoBpm, setTempoRamp, tempoClock, tempoGeom, tempoScale, TEMPO_H } from '../lib/tempoLane';
@@ -663,7 +665,7 @@ export function Playlist() {
     fitCanvas(mkCv, t.w, MARKER_H);
     const mg = mkCv.getContext('2d')!;
     mg.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawMarkers(mg, t.x, t.w, markerBoxes(ms, U.bw), mkDrag()?.id ?? mkHover());
+    drawMarkers(mg, t.x, t.w, markerBoxes(ms, U.bw), mkDrag()?.id ?? mkHover(), MARKER_H, new Set(ms.filter(m => isDropName(m.name)).map(m => m.id)));
     mkCv.style.width = t.w + 'px';
     mkCv.style.transform = `translateX(${t.x}px)`;
   };
@@ -1977,6 +1979,8 @@ export function Playlist() {
       { t: 'title', label: fmtPos(at, sigShown()) },
       { t: 'item', label: tl('a.mk.addHere'), act: () => void MK.addMarker(at) },
       { t: 'item', label: tl('a.mk.add'), kbd: 'Alt+T', title: tl('a.mk.addTip'), act: () => void MK.addMarker() },
+      { t: 'item', label: tl('a.build.setDrop'), title: tl('a.build.setDropTip'), act: () => void MK.addDrop(at) },
+      { t: 'item', label: tl('a.build.addHere'), title: tl('a.build.addHereTip'), act: () => { if (MK.addDrop(at) != null) A.addFx(S.project.inserts[0].id, 'build'); } },
       { t: 'item', label: tl('a.sig.add'), act: () => askSig(e.clientX, e.clientY, at, null) },
       { t: 'sep' },
       tempoLaneMenuItem(),
@@ -2290,6 +2294,7 @@ export function Playlist() {
             </div>
             <div ref={mkRow} style={{ position: 'relative', width: gridW() + 'px', height: rowH() + 'px', flex: 'none' }}>
               <div class="phtile"><div ref={phRuler} class="phead" style={{ height: rowH() + 'px' }} /></div>
+              <BuildBands bottom={rowH()} />
               <Show when={mkH()}>
                 <canvas ref={el => { mkCv = el; dirtyRuler = true; }} class="ruler mkstrip" title={tl('a.mk.stripTip')} style={{ height: MARKER_H + 'px' }}
                   onPointerDown={markerDown} onPointerMove={markerHover} onPointerLeave={() => setMkHover(null)} onContextMenu={markerMenu} />

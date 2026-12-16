@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Build: a build-up into your drop.** Add Build to a track, a bus or the master, or right-click the ruler and choose Add build here. One BUILD amount rises over the bars you choose and ends exactly at a marker named Drop (or the loop end): the low end clears, reverb and echo grow, a noise riser and a snare roll climb, then the drop hits dry. 19 presets, from Classic Lift to Tape Drop. A band over the ruler shows each build; drag its left edge to change the length.
+
 ## 0.9.59 — 2026-12-15
 
 ### Highlights

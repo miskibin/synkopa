@@ -9,8 +9,12 @@
 //! starts moving) and its own curve. In Hand and Wash, turning BUILD back to 0 is the drop: with
 //! Tails on Keep the space rings one more bar, on Cut it snaps back.
 //!
-//! **Trigger** mode is Bars mode started by a note (or the Trigger button, through
-//! [`Build::trigger`]): the build starts at the next bar line and drops Length bars later.
+//! **Trigger** mode is Bars mode started by a note on the track Build is keyed to (its Key
+//! input; [`Build::trigger`]): the build starts at the next bar line and drops Length bars
+//! later; a note while one runs is ignored.
+//!
+//! The drop: the engine passes the beats of every Playlist marker named "Drop" (Build aims at
+//! the next one), or else the end of the loop range.
 //!
 //! Sweep, Space, Air, Roll, Width, Crush, Pitch and Glue are here. Pump, Motion and Stutter
 //! (with tape stop, reverse and the fake drop) are meant to run the suite's shared engines rather
@@ -215,8 +219,11 @@ struct Settings {
     in_key: bool,
     /// song key root, 0..11 (None: not known)
     key: Option<i32>,
-    /// beat of the drop (None: not known)
+    /// beat of the drop (None: not known); with Drop markers, the fallback is unused
     drop: Option<f64>,
+    /// the Drop markers' beats, in order (the first `n_drops`)
+    drops: [f64; params::idx::DROPS_MAX],
+    n_drops: usize,
     bar: f64,
 }
 
@@ -303,6 +310,16 @@ impl Settings {
                 (k.is_finite() && k >= 1.0).then(|| (k.round() as i32 - 1).clamp(0, 11))
             },
             drop: (drop.is_finite() && drop >= 1.0).then_some(drop as f64 - 1.0),
+            drops: {
+                let mut d = [0.0; params::idx::DROPS_MAX];
+                for (k, x) in d.iter_mut().enumerate() {
+                    let v = v[idx::SONG_DROPS + k];
+                    *x = if v.is_finite() && v >= 1.0 { v as f64 - 1.0 } else { f64::INFINITY };
+                }
+                d.sort_by(f64::total_cmp);
+                d
+            },
+            n_drops: (0..params::idx::DROPS_MAX).filter(|&k| v[idx::SONG_DROPS + k].is_finite() && v[idx::SONG_DROPS + k] >= 1.0).count(),
             bar: if bar.is_finite() && bar >= 1.0 { bar.min(32.0) as f64 } else { 4.0 },
         }
     }
@@ -330,6 +347,17 @@ impl Settings {
         let bars = from / self.bar;
         let k = (bars - 1e-9).ceil();
         k * self.bar
+    }
+
+    /// The build `beat` belongs to: with Drop markers, the first one whose build or kept tails
+    /// are not over yet at `beat`; without, the fallback drop.
+    fn timeline_at(&self, beat: f64) -> Option<Timeline> {
+        if self.n_drops == 0 || self.trigger {
+            return self.timeline();
+        }
+        let tail = self.bar;
+        let d = self.drops[..self.n_drops].iter().copied().find(|d| beat < d + tail)?;
+        Settings { drop: Some(d), ..*self }.timeline()
     }
 
     fn timeline(&self) -> Option<Timeline> {
@@ -445,6 +473,8 @@ pub struct Build {
     glue_awake: bool,
     /// Trigger mode: the drop the last trigger aims at.
     trig_drop: Option<f64>,
+    /// The first note-on of this block on the keyed track (Trigger mode), frame offset.
+    note_at: Option<u32>,
 
     // scratch, one chunk long
     xl: [f32; CHUNK],
@@ -562,6 +592,7 @@ impl Default for Build {
             glue_applied: -1.0,
             glue_awake: false,
             trig_drop: None,
+            note_at: None,
             xl: [0.0; CHUNK],
             xr: [0.0; CHUNK],
             dl: [0.0; CHUNK],
@@ -728,6 +759,10 @@ impl Build {
         if !self.s.trigger || !beat.is_finite() {
             return;
         }
+        // a build that is running (or ringing out) finishes first
+        if self.trig_drop.is_some_and(|d| beat < d + self.s.bar) {
+            return;
+        }
         let start = self.s.next_bar_line(beat.max(0.0));
         self.trig_drop = Some(start + self.s.len_bars * self.s.bar);
     }
@@ -877,8 +912,7 @@ impl Build {
             s.drop = self.trig_drop;
         }
         let sr = self.sr;
-        let tl = s.timeline();
-        let tl = tl.as_ref();
+        let mut last_tl = None;
         let (k1, k20) = (self.k1, self.k20);
         let mut last = Targets::default();
         let mut first = Targets::default();
@@ -900,6 +934,9 @@ impl Build {
             // exact there, so rounding never moves one by a sample, whatever the host's blocks
             let b = ((beat0 + j as f64 * dbeat) * BEAT_Q).round() / BEAT_Q;
             self.hand += (s.build - self.hand) * k20;
+            let tl_now = s.timeline_at(b);
+            let tl = tl_now.as_ref();
+            last_tl = tl_now;
             let t = self.targets(b, tl, ctx.playing);
             // events need a continuous playhead: a jump starts over without firing anything
             if ctx.playing {
@@ -1134,11 +1171,12 @@ impl Build {
         m[6] = last.roll;
         m[7] = last.width;
         m[8] = crate::dsp::gain_to_db(self.g_head);
+        let tl = last_tl.as_ref();
         m[9] = match (tl, last.phase_code as u8) {
             (Some(tl), 1 | 2) => (tl.drop - (beat0 + n as f64 * dbeat)).max(0.0) as f32,
             _ => 0.0,
         };
-        m[10] = if !s.hand && !s.trigger && s.drop.is_none() { 1.0 } else { 0.0 };
+        m[10] = if !s.hand && !s.trigger && s.drop.is_none() && s.n_drops == 0 { 1.0 } else { 0.0 };
         m[11] = self.limiter.gain_reduction_db();
         m[13] = if last.roll > 0.0 { roll_step(last.roll_m, s.steps, 3) as f32 } else { 0.0 };
         m[15] = m[15].max(peak_out);
@@ -1208,6 +1246,11 @@ impl Processor for Build {
         let n = l.len().min(r.len());
         let dbeat = if ctx.bpm.is_finite() && ctx.bpm > 0.0 { ctx.bpm / (60.0 * self.sr as f64) } else { 0.0 };
         self.meters[15] = 0.0;
+        if let Some(off) = self.note_at.take() {
+            if ctx.playing && dbeat > 0.0 {
+                self.trigger(ctx.beat + off as f64 * dbeat);
+            }
+        }
         let mut i = 0;
         while i < n {
             let pos = (self.frames % CHUNK as u64) as usize;
@@ -1249,6 +1292,7 @@ impl Processor for Build {
         self.glue_applied = -1.0;
         self.glue_awake = false;
         self.trig_drop = None;
+        self.note_at = None;
         self.sweep.reset();
         self.noise.reset();
         self.riser.reset();
@@ -1269,6 +1313,16 @@ impl Processor for Build {
         self.width_quiet = 0;
         self.limiter.reset();
         self.meters = [0.0; METERS];
+    }
+
+    /// Trigger mode: a note on the track Build is keyed to starts a build.
+    fn note_ons(&mut self, offsets: &[u32]) {
+        self.note_at = if self.s.trigger { offsets.iter().copied().min() } else { None };
+    }
+
+    /// Build follows the song's beat and makes sound of its own: it runs through silence.
+    fn runs_in_silence(&self, _keyed: bool) -> bool {
+        true
     }
 
     fn latency_samples(&self) -> usize {
