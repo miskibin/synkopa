@@ -178,8 +178,8 @@ export class BuildViz implements Viz {
     const phase = m[2];
     if (this.live && (phase === 1 || phase === 2)) {
       const x = Math.round(xAt(clamp(m[1], 0, 1))) + 0.5;
-      g.strokeStyle = T.text; g.lineWidth = 1; g.beginPath(); g.moveTo(x, G.y0); g.lineTo(x, G.laneY + lanes.length * (G.laneH + G.laneGap)); g.stroke();
-      g.fillStyle = T.text; g.beginPath(); g.arc(x, G.y1 - (down ? 1 - m[0] : m[0]) * G.h, 3.5, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = T.ink; g.lineWidth = 1; g.beginPath(); g.moveTo(x, G.y0); g.lineTo(x, G.laneY + lanes.length * (G.laneH + G.laneGap)); g.stroke();
+      g.fillStyle = T.ink; g.beginPath(); g.arc(x, G.y1 - (down ? 1 - m[0] : m[0]) * G.h, 3.5, 0, Math.PI * 2); g.fill();
     }
     g.font = MONO11; g.textAlign = 'right'; g.fillStyle = T.vizLabel;
     const left = mode === B_TRIGGER ? m[24] : m[9];
@@ -208,7 +208,7 @@ export class BuildViz implements Viz {
       const amt = this.live ? clamp(now[idx] ?? 0, 0, 1) : laneAt(fx, l.id, v);
       g.fillStyle = rgba(l.color, 0.12); g.fillRect(x0, y, x1 - x0, rowH - 8);
       g.fillStyle = rgba(l.color, 0.7); g.fillRect(x0, y, (x1 - x0) * amt, rowH - 8);
-      g.font = SANS11; g.textAlign = 'left'; g.fillStyle = T.text; g.fillText(tr(('c.fx.build.lane.' + l.id) as Parameters<typeof tr>[0]), x0 + 6, y + rowH - 12);
+      g.font = SANS11; g.textAlign = 'left'; g.fillStyle = T.ink; g.fillText(tr(('c.fx.build.lane.' + l.id) as Parameters<typeof tr>[0]), x0 + 6, y + rowH - 12);
     });
     g.font = SANS11; g.textAlign = 'left'; g.fillStyle = T.vizLabel;
     g.fillText(tr(wash ? 'c.fx.build.washFace' : 'c.fx.build.handFace'), x0, H - 10);
