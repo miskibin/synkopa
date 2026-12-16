@@ -3,6 +3,7 @@
 use std::f32::consts::PI;
 
 pub mod bloom;
+pub mod build;
 pub mod delay;
 pub mod ducker;
 pub mod filter;
@@ -17,6 +18,7 @@ pub mod patina;
 pub mod pump;
 pub mod reverb_v2;
 pub mod saturator;
+pub mod shared;
 pub mod stereo;
 pub mod strip_eq;
 pub mod vocoder;
