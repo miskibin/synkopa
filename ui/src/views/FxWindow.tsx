@@ -218,9 +218,10 @@ function MixControl(props: { fx: Fx }) {
       <span class="lab">MIX</span>
       <MiniKnob size={26} key={'mix' + props.fx.id} title={t('c.fx.mixKnobTip')} t={val} automated={() => isAutomated(target())} overridden={() => isOverridden(target())} locate={() => locateMatches(target())}
         onStart={() => { g = autoTweak(target(), 'Mix', op); }} onChange={t => { g?.move(t); say(A.fxName(props.fx) + ' · Mix ' + Math.round(t * 100) + '%'); }}
-        onEnd={() => { g?.end(); g = null; }} onReset={() => commit(op(1), 'Mix')}
+        onEnd={() => { g?.end(); g = null; }}
+        onReset={() => { noteLastTweaked(target()); commit(op(1), 'Mix'); }}
         onWheel={t => autoWheel(target(), 'mix' + props.fx.id, 'Mix', t, op)}
-        onMenu={(x, y) => paramMenu(x, y, target(), () => commit(op(1), 'Mix'), FXMETA[props.fx.type].color)} />
+        onMenu={(x, y) => paramMenu(x, y, target(), () => { noteLastTweaked(target()); commit(op(1), 'Mix'); }, FXMETA[props.fx.type].color)} />
       <span class="v">{Math.round(val() * 100)}%</span>
     </div>
   );
@@ -260,10 +261,10 @@ function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; colo
   const val = () => autoDisplay(target()) ?? fx()?.params[props.p.id] ?? props.p.def;
   const p = props.p;
   let g: Tweak | null = null;
-  const reset = () => { const op = setParam(props.fxId, p.id, p.def); if (op) commit([op], tName(p.label)); };
-  const staticOps = (t: number) => { const op = setParam(props.fxId, p.id, knobVal(p, t)); return op ? [op] : null; };
   // armed automation recording leaves the latency parameters alone (see fxParamMenu)
   const recordable = () => (fx() && setsLatency(fx()!.type, p.id) ? null : target());
+  const reset = () => { const op = setParam(props.fxId, p.id, p.def); if (op) { const r = recordable(); if (r) noteLastTweaked(r); commit([op], tName(p.label)); } };
+  const staticOps = (t: number) => { const op = setParam(props.fxId, p.id, knobVal(p, t)); return op ? [op] : null; };
   return (
     <Knob key={props.fxId + p.id} label={tName(p.label)} t={() => clamp(pNorm(p, val()), 0, 1)} ends={props.ends} color={props.color} size={props.size}
       automated={() => isAutomated(target())}
@@ -628,6 +629,8 @@ function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: str
   const pick = (i: number) => {
     if (i === val()) return;
     const op = setParam(props.fx.id, props.id, i); if (!op) return;
+    // last tweaked (issue #360), but a choice that moves the latency cannot be automated
+    if (!setsLatency(props.fx.type, props.id)) noteLastTweaked(target());
     commit([op], label());
     say(A.fxName(props.fx) + ' · ' + label() + ': ' + names()[i]);
   };

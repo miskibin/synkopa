@@ -16,7 +16,7 @@ import { armCcLearn, ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, rem
 import { be } from '../api/backend';
 import { allocId, rawOf, S } from './store';
 import { curBeat } from './telemetry';
-import { clearLastTweaked, lastTweaked, noteLastTweaked, readPluginParams } from './lastTweaked';
+import { clearLastTweaked, lastTweaked, noteLastTweaked, readPluginParams, recordEpoch, type LastTweaked } from './lastTweaked';
 import { openMenu, openRename, revealInPlaylist, say, setU, shiftTakesOpen, U } from './ui';
 
 const [beatSig, setBeatSig] = createSignal(0);
@@ -84,23 +84,28 @@ export function automateLfo(target: AutoTarget, color = '#e0a44a', opts?: { curr
 /** Create an automation clip for the control tweaked last (the toolbar's "Last tweaked" item,
  * Ctrl+Shift+E — issue #360): the same act as a control's own "Automate on the playlist", at the
  * start marker or over the loop, starting from the control's current value. A hosted plugin's
- * parameter is read live first: the plugin's own window may have moved it after the note. */
-export async function automateLastTweaked(): Promise<void> {
-  const lt = lastTweaked();
+ * parameter is read live first: the plugin's own window may have moved it after the note.
+ * `bound` pins the act to the record the menu displayed when it opened — the menu must make the
+ * clip for the control it names, even if a poll re-noted a different one in between. */
+export async function automateLastTweaked(bound?: LastTweaked): Promise<void> {
+  const lt = bound ?? lastTweaked();
   if (!lt) { say(tl('a.au.lastNone')); return; }
   const label = targetLabel(S.project, S.catalog, lt.target, lt.paramLabel);
   if (!targetAlive(S.project, lt.target, S.catalog)) {
-    clearLastTweaked();
+    if (!bound) clearLastTweaked();
     say(tl('a.au.lastGone', { name: label }));
     return;
   }
   let current = lt.current;
   if (isPluginTarget(lt.target)) {
     const host = pluginHostId(lt.target), paramId = lt.target.paramId;
+    const started = recordEpoch();
     const ps = await readPluginParams(host).catch(() => [] as { id: number; value: number }[]);
-    // the project may have switched while the read was in flight (the record clears on a load):
+    // the project may have switched while the read was in flight (the epoch moved on a load):
     // the ids would then name the new project's things — do nothing, the switch already said so
-    if (lastTweaked() !== lt) return;
+    if (recordEpoch() !== started) return;
+    // unbound, the record may also have moved to another control in that window: follow it
+    if (!bound && lastTweaked() !== lt) return;
     current = ps.find(p => p.id === paramId)?.value ?? current ?? 0;
   }
   automate(lt.target, lt.color ?? '#e0a44a', { current, paramLabel: lt.paramLabel });

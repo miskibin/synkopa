@@ -202,27 +202,64 @@ describe('create from the last tweaked control', () => {
     expect(clip?.len).toBe(16);
   });
 
-  it('refuses a target whose control is gone, says so, and clears the record', async () => {
-    expect(store.S.project.tracks.length, 'the mock project has tracks to spare').toBeGreaterThan(1);
+  it('a track-fader record is dropped the moment its lane is deleted (the judge)', async () => {
     const track = store.S.project.tracks[0];
     LT.noteLastTweaked(trackVol(track.id));
+    expect(LT.lastTweaked()?.target).toEqual(trackVol(track.id));
     await mock.applyOps([{ op: 'removeTrack', id: track.id }]);
     store.replaceState(await mock.getState());
-    const clipsAfterRemoval = store.S.project.clips.length;
+    expect(LT.lastTweaked(), 'the lane is gone: the judge drops the record').toBeNull();
+  });
+
+  it('refuses a target whose effect is gone, says so, and clears the record', async () => {
+    const fxId = Math.max(0, ...store.S.project.inserts.flatMap(m => m.fx.map(f => f.id))) + 1;
+    const insert = store.S.project.inserts.find(m => m.id !== 0) ?? store.S.project.inserts[0];
+    const fx = { id: fxId, type: 'eq' as const, bypass: false, mix: 1, params: {}, preset: null, bands: [{ type: 'peak' as const, f: 100, g: 0, q: 1, on: true }] };
+    await mock.applyOps([{ op: 'putFx', insertId: insert.id, fx }]);
+    store.replaceState(await mock.getState());
+    LT.noteLastTweaked({ kind: 'fx', fxId, param: 'band:0:g' });
+    await mock.applyOps([{ op: 'removeFx', fxId }]);
+    store.replaceState(await mock.getState());
+    const clipsBefore = store.S.project.clips.length;
 
     await A.automateLastTweaked();
     await edit.settled();
 
-    expect(store.S.project.clips.length, 'nothing dangles').toBe(clipsAfterRemoval);
+    expect(store.S.project.clips.length, 'nothing dangles').toBe(clipsBefore);
     expect(LT.lastTweaked(), 'the dead record is gone').toBeNull();
-    // with the track gone its name is gone with it: the truthful label is "? · Track volume"
-    expect(ui.U.readout).toContain('Track volume');
+    expect(ui.U.readout).toContain('band:0:g'); // the effect gone, the catalog can't name the band: the raw param id is the truthful label
   });
 
   it('says what is missing when nothing was tweaked yet', async () => {
     const i18n = await import('../lib/i18n');
     await A.automateLastTweaked();
     expect(ui.U.readout).toBe(i18n.t('a.au.lastNone'));
+  });
+
+  it('the menu binds its act to the record it displayed: a poll flip in between does not change the target', async () => {
+    const chans = store.S.project.channels!;
+    expect(chans.length, 'two channels to flip between').toBeGreaterThan(1);
+    const recordA = { target: chanVol(chans[0].id), color: '#e0a44a' as const };
+    LT.noteLastTweaked(chanVol(chans[0].id));
+    // the menu opened naming A; a poll then noted B (here: a direct note)
+    LT.noteLastTweaked(chanVol(chans[1].id));
+    await A.automateLastTweaked(recordA);
+    await edit.settled();
+    const auto = store.S.project.automations!.at(-1)!;
+    expect(auto.target, 'the clip is for the control the menu showed (A)').toEqual(chanVol(chans[0].id));
+  });
+
+  it('an EQ band target dies when the band is deleted; mix stays independent', async () => {
+    const fxId = Math.max(0, ...store.S.project.inserts.flatMap(m => m.fx.map(f => f.id))) + 1;
+    const insert = store.S.project.inserts.find(m => m.id !== 0) ?? store.S.project.inserts[0];
+    const bands = [{ f: 100, g: 0, q: 1, on: true }, { f: 1000, g: 0, q: 1, on: true }, { f: 10000, g: 0, q: 1, on: true }];
+    const fx = { id: fxId, type: 'eq' as const, bypass: false, mix: 1, params: {}, preset: null, bands };
+    await mock.applyOps([{ op: 'putFx', insertId: insert.id, fx } as never]);
+    store.replaceState(await mock.getState());
+    const p = store.rawOf(store.S.project);
+    expect(lib.targetAlive(p, { kind: 'fx', fxId, param: 'band:1:g' })).toBe(true);
+    expect(lib.targetAlive(p, { kind: 'fx', fxId, param: 'band:7:f' }), 'the band was deleted').toBe(false);
+    expect(lib.targetAlive(p, { kind: 'fx', fxId, param: 'mix' })).toBe(true);
   });
 
   it('aborts when the project switches while a plugin parameter is read live', async () => {
@@ -279,6 +316,23 @@ describe('the plugin window poll', () => {
     expect(LT.lastTweaked()?.current).toBe(0.85);
   });
 
+  it('an envelope a hand overrode rests: the plugin-window move is the hand again', async () => {
+    const fxId = Math.max(0, ...store.S.project.inserts.flatMap(m => m.fx.map(f => f.id))) + 1;
+    const insert = store.S.project.inserts.find(m => m.id !== 0) ?? store.S.project.inserts[0];
+    const fx = { id: fxId, type: 'plugin' as const, bypass: false, mix: 1, params: {}, preset: null, plugin: { format: 'vst3' as const, cid: 'test-cid', name: 'Testenser', vendor: '', path: '/test.vst3' } };
+    await mock.applyOps([{ op: 'putFx', insertId: insert.id, fx }]);
+    store.replaceState(await mock.getState());
+    const r = lib.createAutomationOps(store.S.project, null, pluginParam(fxId, 5), 'Env', '#e0a44a', 0, 8, () => 600, 0.5);
+    await mock.applyOps(r.ops);
+    store.replaceState(await mock.getState());
+    await LT.editorTick([fxId]); // seeds
+    store.setS('transport', { ...store.S.transport, playing: true });
+    store.setS('overriddenAutos', [600]); // a hand took the parameter from its envelope
+    await mock.pluginSetParam(fxId, 5, 0.95);
+    await LT.editorTick([fxId]);
+    expect(LT.lastTweaked()?.target, 'the envelope rests: the move is the hand').toEqual(pluginParam(fxId, 5));
+  });
+
   it('a failed read (the window closing) drops the snapshot instead of guessing', async () => {
     LT.setParamsReaderForTests(params(list(0.3)));
     await LT.editorTick([77]);
@@ -299,13 +353,32 @@ describe('the plugin window poll', () => {
     await LT.editorTick([77]);
     // the window closed; the parameter moved through the list while it was shut
     LT.setParamsReaderForTests(params(list(0.7)));
-    await LT.editorTick([78]); // 77 is not open any more: its snapshot goes
-    expect(LT.lastTweaked()).toBeNull();
+    LT.pruneSeen([78]); // the open set no longer holds 77: its snapshot goes
     await LT.editorTick([77]); // reopened: the first read re-seeds at 0.7, no stale diff fires
     expect(LT.lastTweaked()).toBeNull();
     LT.setParamsReaderForTests(params(list(0.8)));
     await LT.editorTick([77]);
-    expect(LT.lastTweaked()?.current, 'a change after the reopening is the hand again').toBe(0.8);
+    expect(LT.lastTweaked()?.current).toBe(0.8);
+  });
+
+  it('seeding a freshly opened editor keeps the others\' snapshots', async () => {
+    LT.setParamsReaderForTests(params(list(0.3)));
+    await LT.editorTick([77]); // A seeds
+    // B opens: the seed tick reads only B — A's snapshot must stay
+    await LT.editorTick([78]);
+    // A changes in its own window before the next full tick
+    LT.setParamsReaderForTests(params(list(0.6)));
+    await LT.editorTick([77]);
+    expect(LT.lastTweaked()?.target, 'the change is the hand, not a re-seed').toEqual(pluginParam(77, 5));
+  });
+
+  it('a poll reply from the previous project is abandoned', async () => {
+    LT.setParamsReaderForTests(params(list(0.3)));
+    await LT.editorTick([77]);
+    // the read is in flight when the project switches (the epoch moved on the load)
+    LT.setParamsReaderForTests(async () => { LT.clearLastTweaked(); return list(0.9); });
+    await LT.editorTick([77]);
+    expect(LT.lastTweaked(), 'nothing from the old project lands in the new one').toBeNull();
   });
 
   it('a parameter an envelope holds but no clip plays does not swallow the hand', async () => {
@@ -341,27 +414,37 @@ describe('the plugin window poll', () => {
 });
 
 describe('lane moves', () => {
-  it('the record follows its lane when an insert above re-homes it under another id — the same way the engine remaps its own track-volume automations', () => {
+  it('an insert above invalidates an unproven track-fader record; an enveloped lane follows the engine remap', async () => {
     let p = store.rawOf(store.S.project);
-    const oldId = p.tracks[2].id;
-    LT.noteLastTweaked(trackVol(oldId), { color: '#e0a44a' });
-    // a track-volume envelope on another lane rides along through the engine's remap
-    const other = p.tracks[1].id;
-    const r = lib.createAutomationOps(p, null, trackVol(other), 'Vol', '#e0a44a', 0, 8, () => 700);
-    store.applyLocal(r.ops);
-    // the ops always read the live project: where does the tweaked lane sit now?
+    // a track-volume envelope on another lane: its lane rides along through the engine's remap
+    let aid = 700;
+    const r = lib.createAutomationOps(p, null, trackVol(p.tracks[1].id), 'Vol', '#e0a44a', 0, 8, () => aid++);
+    await mock.applyOps(r.ops);
+    store.replaceState(await mock.getState());
+    const unproven = store.S.project.tracks[2].id;
+    LT.noteLastTweaked(trackVol(unproven), { color: '#e0a44a' });
+
+    // a lane above both: the insert re-homes their contents under the ids below, and the
+    // envelope's lane moves by a putAutomation the ops prove
     p = store.rawOf(store.S.project);
-    const slot = p.tracks.findIndex(t => t.id === (LT.lastTweaked()!.target as { kind: 'trackVol'; id: number }).id);
-    expect(slot, 'the record followed the automation lane\'s insert').toBeGreaterThan(0);
+    const envLane = p.tracks.findIndex(t => t.id === (p.automations!.find(a => a.id === r.autoId)!.target as { id: number }).id);
+    store.applyLocal(libClip.insertTrackOps(p, 1, 424_241));
+    // the record has no envelope: the insert's remap does not carry it, and the judge — the lane
+    // under its id is another lane now — drops it rather than naming a lane it is not
+    expect(LT.lastTweaked(), 'unproven: the item steps aside').toBeNull();
+    // the engine's own envelope followed its lane exactly
+    const toId = envLane + 1 < p.tracks.length ? p.tracks[envLane + 1].id : 424_241;
+    expect(store.S.project.automations!.find(a => a.id === r.autoId)!.target,
+      'the envelope names the lane its content moved to').toEqual({ kind: 'trackVol', id: toId });
+    expect(store.S.project.clips.some(c => c.kind === 'auto' && c.ref === r.autoId), 'the envelope clip rides along').toBe(true);
 
-    store.applyLocal(libClip.insertTrackOps(p, 1, 424_242)); // a lane inserted above both
-
-    const tracks = store.rawOf(store.S.project).tracks;
-    expect(LT.lastTweaked()?.target, 'one slot down, like every lane below the insert').toEqual({ kind: 'trackVol', id: tracks[slot + 1].id });
-    expect(LT.lastTweaked()?.color, 'what the note knew rides along').toBe('#e0a44a');
-    // the engine's own remap stays consistent: the envelope follows its target lane (`other`,
-    // slot 1 before the insert), the same rule the record just followed for its own lane
-    const otherSlot = p.tracks.findIndex(t => t.id === other);
-    expect(store.S.project.automations!.find(a => a.id === 700)!.target).toEqual({ kind: 'trackVol', id: store.S.project.tracks[otherSlot + 1].id });
+    // an enveloped record FOLLOWS: note the lane the envelope drives, then insert a lane above it
+    p = store.rawOf(store.S.project);
+    const envTarget = store.S.project.automations!.find(a => a.id === r.autoId)!.target as { kind: 'trackVol'; id: number };
+    LT.noteLastTweaked(envTarget, { color: '#123456' });
+    store.applyLocal(libClip.insertTrackOps(p, 1, 424_242));
+    const remapped = store.S.project.automations!.find(a => a.id === r.autoId)!.target as { id: number };
+    expect(LT.lastTweaked()?.target, 'the record rides the same remap the engine gave the envelope').toEqual({ kind: 'trackVol', id: remapped.id });
+    expect(LT.lastTweaked()?.color, 'what the note knew rides along').toBe('#123456');
   });
 });

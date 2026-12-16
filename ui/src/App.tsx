@@ -317,8 +317,13 @@ function onKey(e: KeyboardEvent) {
   if (m && k === 'o') { e.preventDefault(); return void A.projectOpen(); }
   if (m && k === 's') { e.preventDefault(); return void A.projectSave(e.shiftKey); }
   if (m && e.shiftKey && k === 'r') { e.preventDefault(); return setU('exportOpen', true); }
-  // an automation clip for the control tweaked last (issue #360), from wherever the keyboard is
-  if (m && e.shiftKey && !e.altKey && k === 'e') { e.preventDefault(); return void automateLastTweaked(); }
+  // an automation clip for the control tweaked last (issue #360), from wherever the keyboard is;
+  // a held chord fires repeats — one press, one clip (the physical KeyE: e.key follows the layout)
+  if (m && e.shiftKey && !e.altKey && (k === 'e' || e.code === 'KeyE')) {
+    e.preventDefault();
+    if (e.repeat) return;
+    return void automateLastTweaked();
+  }
   // FL: Ctrl+M is the metronome, wherever the keyboard is
   if (m && !e.altKey && !e.shiftKey && k === 'm') { e.preventDefault(); return void A.setTransportFlag('metro', !S.transport.metro); }
   // the clip keys edit the Playlist only while you work there: not in the Mix view or when the Playlist is hidden, nor

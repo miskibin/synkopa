@@ -124,7 +124,15 @@ function fxOf(p: Project, id: Id) {
  * this before it creates; `cat` refines the synth case, when the catalog is around). */
 export function targetAlive(p: Project, t: AutoTarget, cat?: Catalog | null): boolean {
   switch (t.kind) {
-    case 'fx': case 'mix': case 'plugin': return !!fxOf(p, t.fxId);
+    // an effect band can be deleted while the effect stays: a band target must point at a band the
+    // effect still has (mix and plugin targets have no such moving part and only ask for the slot)
+    case 'fx': {
+      const ff = fxOf(p, t.fxId);
+      if (!ff) return false;
+      const b = parseBandParam(t.param);
+      return !b || (Array.isArray(ff.f.bands) && b.i < ff.f.bands.length);
+    }
+    case 'mix': case 'plugin': return !!fxOf(p, t.fxId);
     case 'insertVol': case 'insertPan': case 'insertEq': case 'insertWidth': return p.inserts.some(m => m.id === t.id);
     case 'trackVol': return p.tracks.some(x => x.id === t.id);
     case 'chanVol': case 'chanPan': return (p.channels ?? []).some(c => c.id === t.id);

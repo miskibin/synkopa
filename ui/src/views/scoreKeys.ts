@@ -20,7 +20,7 @@ export function scoreKeyAllowed(e: { key: string; code: string; ctrlKey: boolean
   // seek-home, help and pattern-pick keys.
   const scoreGlobal = e.key === ' ' || e.key === 'Enter' || /^F\d+$/.test(e.key)
     || (m && !e.altKey && ['s', 'z', 'y', 'h', 'm', 'n', 'o'].includes(k))
-    || (m && e.shiftKey && !e.altKey && ['r', 'n', 'z', 'l', 'e'].includes(k))
+    || (m && e.shiftKey && !e.altKey && (['r', 'n', 'z', 'l', 'e'].includes(k) || e.code === 'KeyE'))
     || (m && !e.shiftKey && !e.altKey && ['f', 't', 'k', '=', '+', '-'].includes(k))
     || (m && e.shiftKey && !e.altKey && k === '+')
     || (!m && !e.altKey && e.key === '?')

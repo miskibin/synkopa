@@ -91,10 +91,13 @@ function LastTweakedChip() {
     const cur = readTarget(S.project, l.target);
     return cur == null ? '' : autoValueText(S.project, S.catalog, l.target, normalize(S.project, S.catalog, l.target, cur));
   };
-  const menu = (x: number, y: number) => openMenu(x, y, [
-    { t: 'title', label: label() },
-    { t: 'item', label: t('a.au.lastCreate'), kbd: 'Ctrl+Shift+E', disabled: !alive(), title: alive() ? undefined : t('a.au.lastGoneTip'), act: () => void automateLastTweaked() },
-  ], 190);
+  const menu = (x: number, y: number) => {
+    const shown = lt(); // the menu names what it shows: bind the act to that record, not to a later poll note
+    openMenu(x, y, [
+      { t: 'title', label: label() },
+      { t: 'item', label: t('a.au.lastCreate'), kbd: 'Ctrl+Shift+E', disabled: !alive(), title: alive() ? undefined : t('a.au.lastGoneTip'), act: () => void automateLastTweaked(shown ?? undefined) },
+    ], 190);
+  };
   return (
     <Show when={lt() && alive()}>
       <button type="button" class="loopText lastTwd" title={t('a.au.lastTip', { name: label() })} aria-haspopup="menu"
