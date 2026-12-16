@@ -60,7 +60,7 @@ const RANGE_S: f32 = 1.5;
 /// Seconds of a pair both playing before it can be reported at all (which one gives way, from
 /// the last few seconds of both, must have settled).
 const WARMUP_S: f32 = 3.0;
-/// Hops of band levels each lane remembers for [`Lane::sustain`] (~3 s at 48 kHz).
+/// Hops of band levels each lane remembers for [`Lane::note_length`] (~3 s at 48 kHz).
 const HIST: usize = 72;
 /// A sound lasts while it is within this of its loudest in the range.
 const AUDIBLE_DB: f32 = 30.0;
