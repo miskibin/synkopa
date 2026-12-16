@@ -161,11 +161,15 @@ fn default_settings_sound_as_before() {
     let sum: f64 = out.iter().map(|&x| x as f64).sum();
     let energy: f64 = out.iter().map(|&x| x as f64 * x as f64).sum();
     let abs: f64 = out.iter().map(|&x| x.abs() as f64).sum();
-    assert!((sum - 84.2517877550313).abs() < 1e-3, "sum {sum}");
-    assert!((energy - 65222.69605520889).abs() < 1e-3, "energy {energy}");
-    assert!((abs - 190061.0948657228).abs() < 1e-3, "abs {abs}");
+    // StinStudio: re-recorded after notes that fall exactly on a sample (steps 4, 8, 12 and 20
+    // at 128 BPM) stopped landing one sample early through float rounding; see
+    // tests/stin_sample_edges.rs. Upstream values: sum 84.2517877550313, energy
+    // 65222.69605520889, abs 190061.0948657228, sample 123457 0.4931371212005615.
+    assert!((sum - 84.25178613276904).abs() < 1e-3, "sum {sum}");
+    assert!((energy - 65223.18240633913).abs() < 1e-3, "energy {energy}");
+    assert!((abs - 190059.1863345904).abs() < 1e-3, "abs {abs}");
     for (i, want) in
-        [(1000, 0.22721733152866364), (123457, 0.4931371212005615), (400001, 0.0522640161216259), (777777, 0.09436818212270737)]
+        [(1000, 0.22721733152866364), (123457, 0.4976286292076111), (400001, 0.0522640161216259), (777777, 0.09436818212270737)]
     {
         assert!((out[i] as f64 - want).abs() < 1e-6, "sample {i}: {} vs {want}", out[i]);
     }
