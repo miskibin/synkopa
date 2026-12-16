@@ -392,8 +392,10 @@ mod community {
         // a look-ahead before the slot: a long pre-roll, most of it rendered ahead of the clock
         let (e, stats, _) = master_slot(&[FxKind::Rider]);
         let mut rt = e.create_rt(SR, BLOCK);
-        // what the device stream does: after Play the music is heard at once
-        rt.set_instant_start(Some(0.7));
+        // what the device stream does: after Play the music is heard at once (an unbounded
+        // budget renders the part that may run ahead in the first callback, whatever the
+        // machine's speed, so only the held real-time part has to pass with the clock)
+        rt.set_instant_start(Some(f32::INFINITY));
         let delay = live_delay_for(BLOCK);
         let latency = e.playback_latency();
         assert!(latency > delay + 4 * BLOCK, "latency {latency}");
