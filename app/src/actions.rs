@@ -2492,7 +2492,7 @@ pub fn schema() -> Value {
     // the marker range follows the engine's cap, the same one validate_marker enforces —
     // a literal here goes stale when the cap moves
     let markers = format!(
-        "Playlist time markers (labels only, never played): `at` in beats on the song timeline (0..{}), name up to 80 characters, at most 256; kept sorted by `at`. putMarker adds, moves or renames (by id), removeMarker deletes. A marker's section runs to the next marker (the last one: to the song end). Easier: `synkopa markers --add Hook --bar 9`, `synkopa markers --loop Hook`",
+        "Playlist time markers (labels only, never played): `at` in beats on the song timeline (0..{}), name up to 80 characters, optional `color` (#rrggbb, like tracks and channels), at most 256; kept sorted by `at`. putMarker adds, moves, renames or recolours (by id), removeMarker deletes. A marker's section runs to the next marker (the last one: to the song end). Easier: `synkopa markers --add Hook --bar 9`, `synkopa markers --loop Hook`",
         wave_engine::TOTAL_BEATS
     );
     json!({
@@ -2538,7 +2538,7 @@ pub fn schema() -> Value {
             "removeComp": {"id": 0},
             "editTune": {"clip": 412, "edit": {"base": "segmentation fingerprint from `synkopa pitch inspect` (optional; refused as STALE_NOTES when the notes changed)", "init": "[[start, end], …] seconds: the analysis' notes, used only when the clip has no notes of its own yet (`pitch edit` adds it)", "notes": [{"i": 3, "shift": -20, "shiftBy": 0, "drift": 0.2, "formant": 0, "gain": 0, "speed": 60}], "reset": [5], "split": [{"i": 7, "at": 12.35}], "merge": [9], "clear": false, "erasePencil": [[1.0, 1.5]], "pencil": [[2.0, 64.0], [2.02, 64.1]]}},
             "putNotebook": {"notebook": {"pages": [{"id": 0, "name": "Zwrotka 1", "startBar": 1, "text": "[Zwrotka]\nfirst bar\n\nthird bar"}]}},
-            "putMarker": {"marker": {"id": 0, "at": 32, "name": "Hook"}},
+            "putMarker": {"marker": {"id": 0, "at": 32, "name": "Hook", "color": "optional #rrggbb, like tracks and channels; absent keeps the usual amber"}},
             "removeMarker": {"id": 0},
         },
         "markers": markers,
@@ -2753,7 +2753,11 @@ fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
 }
 
 fn marker_json(p: &wave_engine::Project, m: &wave_engine::Marker) -> Value {
-    json!({ "id": m.id, "name": m.name, "at": m.at, "bar": p.sig_map().bar_at(m.at) + 1.0 })
+    let mut j = json!({ "id": m.id, "name": m.name, "at": m.at, "bar": p.sig_map().bar_at(m.at) + 1.0 });
+    if let Some(c) = &m.color {
+        j["color"] = json!(c);
+    }
+    j
 }
 
 /// The beat of `bar` (1-based, may be fractional: 9.5 = half a bar into bar 9 — under a
@@ -2795,18 +2799,19 @@ fn marker_name(v: &Value) -> R<String> {
 }
 
 /// Playlist markers (FL's time markers): list; `add` (a name) at `at`/`bar` (default: the start
-/// position); `marker` (id or name) with a new `name` and/or `at`/`bar`; `remove`; `loop` (the
-/// section from the marker to the next one becomes the loop). Each edit is one undo step.
+/// position); `marker` (id or name) with a new `name` and/or `color` and/or `at`/`bar`; `remove`;
+/// `loop` (the section from the marker to the next one becomes the loop). Each edit is one undo step.
 pub fn markers(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
     let e = app.engine();
     let mut p = e.project();
     let list = |p: &wave_engine::Project| p.markers.iter().map(|m| marker_json(p, m)).collect::<Vec<_>>();
+    let color = arg(a, "color").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|c| !c.is_empty());
     let mut added = None;
     let (op, label) = if let Some(n) = arg(a, "add") {
         let at = marker_pos(&p, a)?.unwrap_or_else(|| e.state().transport.start_beat.max(0.0));
         let id = p.alloc_id();
         added = Some(id);
-        (Op::PutMarker { marker: wave_engine::Marker { id, at, name: marker_name(n)? } }, "Add marker")
+        (Op::PutMarker { marker: wave_engine::Marker { id, at, name: marker_name(n)?, color: color.clone() } }, "Add marker")
     } else if let Some(v) = arg(a, "remove") {
         (Op::RemoveMarker { id: find_marker(&p, v)?.id }, "Delete marker")
     } else if let Some(v) = arg(a, "loop") {
@@ -2815,8 +2820,8 @@ pub fn markers(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
     } else if let Some(v) = arg(a, "marker") {
         let mut m = find_marker(&p, v)?.clone();
         let (name, at) = (arg(a, "name"), marker_pos(&p, a)?);
-        if name.is_none() && at.is_none() {
-            return Err("say what changes: `name` and/or `at` / `bar`".into());
+        if name.is_none() && at.is_none() && color.is_none() {
+            return Err("say what changes: `name` and/or `color` and/or `at` / `bar`".into());
         }
         if let Some(n) = name {
             m.name = marker_name(n)?;
@@ -2824,7 +2829,20 @@ pub fn markers(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
         if let Some(b) = at {
             m.at = b;
         }
-        (Op::PutMarker { marker: m }, if at.is_some() { "Move marker" } else { "Rename marker" })
+        let recolored = color.is_some();
+        if let Some(c) = color {
+            m.color = Some(c);
+        }
+        (
+            Op::PutMarker { marker: m },
+            if at.is_some() {
+                "Move marker"
+            } else if recolored {
+                "Recolour marker"
+            } else {
+                "Rename marker"
+            },
+        )
     } else {
         return Ok(json!(list(&p)));
     };

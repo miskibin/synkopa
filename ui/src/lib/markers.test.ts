@@ -27,6 +27,17 @@ describe('marker ops (the engine port; ops.json pins the parity)', () => {
     expect(() => putMarker(p, mk(5, 0, 'ż'.repeat(81)))).toThrow('marker 5: name is longer than 80 characters');
     putMarker(p, mk(5, 0, 'ż'.repeat(80)));
   });
+  it('the colour rides the op: a put replaces it, a put without one clears it', () => {
+    const p = proj([mk(1, 0)]);
+    putMarker(p, { ...mk(1, 8), color: '#e05a8a' });
+    expect(p.markers![0].color).toBe('#e05a8a');
+    putMarker(p, { ...mk(1, 8), color: '#4f8ef7' });
+    expect(p.markers![0].color).toBe('#4f8ef7');
+    putMarker(p, mk(1, 8));
+    expect('color' in p.markers![0]).toBe(false); // the engine omits `color: null`
+    putMarker(p, { ...mk(1, 8), color: '#4f8ef7' });
+    expect(layoutMarkers(p.markers, 10, mono)[0].color).toBe('#4f8ef7');
+  });
 });
 
 describe('sections and jumps', () => {

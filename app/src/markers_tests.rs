@@ -54,6 +54,22 @@ fn bad_requests_say_what_is_wrong() {
 }
 
 #[test]
+fn colors_set_and_clear() {
+    let doc = Files.create("sketch").unwrap();
+    call(&*doc, "markers", json!({"add": "Hook", "bar": 9, "color": "#e05a8a"}));
+    let r = call(&*doc, "markers", json!({}));
+    assert_eq!(r[1]["color"], json!("#e05a8a"));
+    // renaming without a colour keeps it; an empty colour clears it
+    let r = call(&*doc, "markers", json!({"marker": "Hook", "name": "Drop"}));
+    assert_eq!(r[0]["color"], json!("#e05a8a"));
+    let r = call(&*doc, "markers", json!({"marker": "Drop", "color": ""}));
+    assert!(r[0].get("color").is_none(), "{}", r[0]);
+    // and the summary's marker carries no colour after the clear
+    let ctx = call(&*doc, "context", json!({}));
+    assert!(ctx["markers"][0].get("color").is_none(), "{}", ctx["markers"][0]);
+}
+
+#[test]
 fn the_command_line_on_a_file() {
     let d = std::env::temp_dir().join(format!("wave-markers-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);

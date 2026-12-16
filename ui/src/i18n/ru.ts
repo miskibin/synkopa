@@ -997,6 +997,7 @@ export const ru: Record<keyof typeof en, string> = {
   "a.mk.undoAdd": "Добавить маркер",
   "a.mk.undoMove": "Переместить маркер",
   "a.mk.undoRename": "Переименовать маркер",
+  "a.mk.undoColor": "Сменить цвет маркера",
   "a.mk.undoDelete": "Удалить маркер",
   "a.mk.undoLoop": "Зациклить раздел",
   "a.mk.looped": "Цикл {name}: {a} – {b}",

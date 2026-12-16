@@ -15,11 +15,13 @@ const byPos = (a: Marker, b: Marker) => a.at - b.at || a.id - b.id;
 export function putMarker(p: Project, m: Marker): void {
   if (!(Number.isFinite(m.at) && m.at >= 0 && m.at <= TOTAL_BEATS)) throw new Error(`marker ${m.id}: position must be 0..${TOTAL_BEATS} beats`);
   if ([...m.name].length > MARKER_NAME_MAX) throw new Error(`marker ${m.id}: name is longer than ${MARKER_NAME_MAX} characters`);
+  // the colour rides the same op; a put without one clears it (the engine omits `color: null`)
+  const keep = (x: Marker) => (x.color !== undefined ? { color: x.color } : {});
   const list = [...(p.markers ?? [])];
   const i = list.findIndex(x => x.id === m.id);
-  if (i >= 0) list[i] = { id: m.id, at: m.at, name: m.name };
+  if (i >= 0) list[i] = { id: m.id, at: m.at, name: m.name, ...keep(m) };
   else if (list.length >= MARKERS_MAX) throw new Error(`a project has at most ${MARKERS_MAX} markers`);
-  else list.push({ id: m.id, at: m.at, name: m.name });
+  else list.push({ id: m.id, at: m.at, name: m.name, ...keep(m) });
   list.sort(byPos);
   p.markers = list;
   if (m.id >= p.nextId) p.nextId = m.id + 1;
@@ -80,7 +82,7 @@ export function fitText(text: string, maxW: number, measure: (s: string) => numb
 /** Px a marker's label may take before the next marker (or its own `cap`). */
 export const LABEL_PAD = 4, LABEL_MIN = 14, LABEL_CAP = 220;
 
-export interface MarkerBox { id: Id; x: number; x1: number; text: string }
+export interface MarkerBox { id: Id; x: number; x1: number; text: string; /** The marker's colour, or undefined for the usual amber. */ color?: string }
 
 /**
  * Where each marker and its label go at `bw` px per beat: x of the flag, `x1` the end of what can
@@ -97,7 +99,7 @@ export function layoutMarkers(markers: readonly Marker[] | undefined, bw: number
     const name = m.name.trim();
     const text = name && room >= LABEL_MIN ? fitText(name, room, measure) : '';
     const w = text ? measure(text) + LABEL_PAD * 2 : 0;
-    out.push({ id: m.id, x, x1: x + Math.max(w, 6), text });
+    out.push({ id: m.id, x, x1: x + Math.max(w, 6), text, ...(m.color !== undefined ? { color: m.color } : {}) });
   }
   return out;
 }

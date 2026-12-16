@@ -2107,6 +2107,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       { t: 'item', label: tl('a.mk.jumpHere'), act: () => MK.jumpTo(m.id) },
       { t: 'item', label: tl('a.mk.loop'), kbd: tl('a.mk.dblClick'), title: tl('a.mk.loopTip'), act: () => MK.loopSection(m.id) },
       { t: 'item', label: tl('a.mk.rename'), act: () => MK.renameMarker(m.id) },
+      { t: 'swatches', current: m.color, pick: col => MK.setMarkerColor(m.id, col) },
       { t: 'sep' },
       { t: 'item', label: tl('a.mk.delete'), danger: true, act: () => MK.deleteMarker(m.id) },
     ], 200);
