@@ -21,6 +21,7 @@ pub mod saturator;
 pub mod shared;
 pub mod stereo;
 pub mod strip_eq;
+pub mod suite;
 pub mod vocoder;
 pub mod warp;
 pub mod xover;
