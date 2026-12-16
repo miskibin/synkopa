@@ -14,6 +14,7 @@ mod cleanup_actions;
 mod cli_shim;
 mod community_dev;
 pub mod community_registry;
+mod community_store;
 mod crash_report;
 mod detach;
 mod drafts;
@@ -2646,6 +2647,11 @@ pub fn ensure_c_numeric_locale() {
     }
 }
 
+fn shared_community_store() -> &'static community_store::CommunityStore {
+    static STORE: std::sync::OnceLock<community_store::CommunityStore> = std::sync::OnceLock::new();
+    STORE.get_or_init(community_store::CommunityStore::default_store)
+}
+
 #[tauri::command]
 fn community_list(app: State<'_, Arc<App>>) -> Vec<community_registry::CommunityDescriptor> {
     app.plugins.community.list_installed()
@@ -2654,6 +2660,31 @@ fn community_list(app: State<'_, Arc<App>>) -> Vec<community_registry::Community
 #[tauri::command]
 fn community_descriptor(app: State<'_, Arc<App>>, sha256: String) -> Option<community_registry::CommunityDescriptor> {
     app.plugins.community.descriptor(&sha256)
+}
+
+#[tauri::command]
+async fn community_store_catalog(app: St<'_>, refresh: bool) -> R<community_store::CommunityStoreCatalogView> {
+    let reg = app.plugins.community.clone();
+    tauri::async_runtime::spawn_blocking(move || shared_community_store().catalog(&reg, refresh)).await.map_err(es)
+}
+
+#[tauri::command]
+async fn community_store_install(app: St<'_>, id: String, sha256: String) -> R<community_store::CommunityStoreCatalogView> {
+    let reg = app.plugins.community.clone();
+    tauri::async_runtime::spawn_blocking(move || shared_community_store().install(&reg, &id, &sha256)).await.map_err(es)?
+}
+
+#[tauri::command]
+async fn community_store_remove(app: St<'_>, sha256: String) -> R<community_store::CommunityStoreCatalogView> {
+    let reg = app.plugins.community.clone();
+    tauri::async_runtime::spawn_blocking(move || shared_community_store().remove(&reg, &sha256)).await.map_err(es)?
+}
+
+#[tauri::command]
+async fn community_store_usage(app: St<'_>, sha256: String) -> R<community_store::CommunityUsageReport> {
+    let project = app.engine.snapshot();
+    let recent = settings::Settings::load().recent;
+    tauri::async_runtime::spawn_blocking(move || community_store::inspect_digest_usage(&project, &recent, &sha256)).await.map_err(es)
 }
 
 struct QualifyState {
@@ -2843,6 +2874,10 @@ pub fn run(project_arg: Option<&str>) {
             fx_catalog,
             community_list,
             community_descriptor,
+            community_store_catalog,
+            community_store_install,
+            community_store_remove,
+            community_store_usage,
             auto_vocal,
             master_listen,
             master_listen_cancel,

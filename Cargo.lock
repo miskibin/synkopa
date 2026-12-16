@@ -6868,6 +6868,8 @@ dependencies = [
 name = "wave-community-dsp"
 version = "0.4.0"
 dependencies = [
+ "base64 0.22.1",
+ "minisign-verify",
  "rtrb",
  "serde",
  "serde_json",

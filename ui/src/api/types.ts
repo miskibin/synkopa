@@ -98,6 +98,42 @@ export interface CommunityDescriptor {
   devLocal?: boolean;
 }
 
+export interface CommunityReleaseView {
+  id: string;
+  version: string;
+  name: string;
+  author: string;
+  description?: string;
+  license: string;
+  sourceRepo: string;
+  sourceCommit: string;
+  assetUrl: string;
+  size: number;
+  sha256: string;
+  minAbi: number;
+  maxAbi: number;
+  publishedAt?: string;
+  installed: boolean;
+  revoked: boolean;
+}
+
+export interface CommunityStoreCatalogView {
+  revision: number;
+  verified: boolean;
+  offline: boolean;
+  refreshError?: string;
+  revoked: string[];
+  releases: CommunityReleaseView[];
+  installed: CommunityDescriptor[];
+}
+
+export interface CommunityUsageReport {
+  sha256: string;
+  openProject: boolean;
+  recentProjects: string[];
+  unreadableCount: number;
+}
+
 export interface Fx {
   id: Id; type: FxKind; bypass: boolean;
   /** Dry/wet 0..1 (1 = fully processed; missing = 1). */

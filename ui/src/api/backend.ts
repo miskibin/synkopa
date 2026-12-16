@@ -14,7 +14,7 @@ import type { MidiMap, ProjectMeta, MidiTransportConfig, MidiTransportEvent,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult,
   HarmonyPlan, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs,
-  CommunityDescriptor,
+  CommunityDescriptor, CommunityStoreCatalogView, CommunityUsageReport,
 } from './types';
 
 /** A key pressed (`down`) or released in a focused plugin window that Synkopa answers (`KeyboardEvent.code` / `.key`). */
@@ -128,6 +128,10 @@ export interface Backend {
   fxCatalog(): Promise<Catalog>;
   communityList(): Promise<CommunityDescriptor[]>;
   communityDescriptor(sha256: string): Promise<CommunityDescriptor | null>;
+  communityStoreCatalog(refresh: boolean): Promise<CommunityStoreCatalogView>;
+  communityStoreInstall(id: string, sha256: string): Promise<CommunityStoreCatalogView>;
+  communityStoreRemove(sha256: string): Promise<CommunityStoreCatalogView>;
+  communityStoreUsage(sha256: string): Promise<CommunityUsageReport>;
   /** `step: false`: the files are loaded for an edit that follows (a sampler channel made from them), which is the undo step. */
   /** `fit`: a placed loop of known tempo is stretched (pitch kept) to the song's and follows its tempo. */
   importAudio(args: { paths: string[]; track?: number; beat?: number; step?: boolean; fit?: boolean }): Promise<ImportResult>;

@@ -119,7 +119,7 @@ fn is_valid_plugin_id(id: &str) -> bool {
     ok_edge(b[0]) && ok_edge(b[b.len() - 1]) && b.iter().all(|&c| ok_mid(c))
 }
 
-fn is_valid_semver(v: &str) -> bool {
+pub(crate) fn is_valid_semver(v: &str) -> bool {
     let mut parts = v.split('.');
     let Some(maj) = parts.next() else { return false };
     let Some(min) = parts.next() else { return false };
@@ -131,7 +131,7 @@ fn is_valid_semver(v: &str) -> bool {
     ok_num(maj) && ok_num(min) && ok_num(pat)
 }
 
-fn is_valid_ident(s: &str) -> bool {
+pub(crate) fn is_valid_ident(s: &str) -> bool {
     let b = s.as_bytes();
     if b.is_empty() || b.len() > 24 || !b[0].is_ascii_lowercase() {
         return false;

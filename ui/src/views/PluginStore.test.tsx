@@ -150,16 +150,29 @@ describe('Plugin Store', () => {
     expect(q('.pstore-offline')!.textContent).toContain('dns');
   });
 
-  it('shows Community · unofficial native effects at the top of the same window without a separate menu', async () => {
+  it('shows Community · unofficial native effects at the top of the same window and supports side-by-side versions', async () => {
     await open();
     expect(q('[data-community-section]')!.textContent).toBe(t('d.store.community.heading'));
-    const commRow = q<HTMLElement>('[data-community-row]');
-    expect(commRow).not.toBeNull();
-    expect(commRow!.textContent).toContain('Warm Drive');
-    fireEvent.click(commRow!);
+    const warmRow = q<HTMLElement>('[data-community-row="synkopa.ref.warm_drive"]');
+    expect(warmRow).not.toBeNull();
+    expect(warmRow!.textContent).toContain('Warm Drive');
+    fireEvent.click(warmRow!);
     await breathe();
-    expect(q('[data-community-detail]')).not.toBeNull();
+    expect(q('[data-community-detail="synkopa.ref.warm_drive"]')).not.toBeNull();
     expect(q('[data-community-trust]')!.textContent).toBe(t('d.store.community.trust'));
+
+    // Install v1.1.0 side-by-side with already-installed v1.0.0
+    fireEvent.click(q('[data-community-install="1.1.0"]')!);
+    await until(() => !STORE.communityBusy && !!q('[data-community-remove="1.1.0"]'));
+    expect(q('[data-community-remove="1.0.0"]')).not.toBeNull();
+
+    // Removing v1.1.0 opens confirmation and leaves v1.0.0 intact
+    fireEvent.click(q('[data-community-remove="1.1.0"]')!);
+    await until(() => !!q('[data-community-remove-confirm]'));
+    fireEvent.click(q('[data-community-remove-yes]')!);
+    await until(() => !STORE.communityBusy && !q('[data-community-remove="1.1.0"]'));
+    expect(q('[data-community-remove="1.0.0"]')).not.toBeNull();
+
     setStoreKind('instrument'); await breathe();
     expect(q('[data-community-section]')).toBeNull();
     setStoreKind('effect'); await breathe();

@@ -1309,15 +1309,16 @@ export class MockBackend implements Backend {
 
   // ---------- catalog / audio files ----------
   async fxCatalog() { await delay(); return structuredClone(this.cat); }
-  async communityList() {
-    await delay();
-    return [{
+  private communityInstalled = new Set<string>(['0000000000000000000000000000000000000000000000000000000000000001']);
+  private communityRevoked = new Set<string>();
+  private communityCatalogData() {
+    const warmDrive100 = {
       sha256: '0000000000000000000000000000000000000000000000000000000000000001',
       manifest: {
         schemaVersion: 1, abiVersion: 1,
         id: 'synkopa.ref.warm_drive', version: '1.0.0',
         name: 'Warm Drive', author: 'Synkopa Reference',
-        description: 'Reference community stereo gain and soft saturation effect.',
+        description: 'Reference community stereo gain and soft saturation effect with isolated Canvas2D transfer curve.',
         license: 'MIT', latencySamples: 0,
         params: [
           { id: 'drive', label: 'Drive', default: 0.35, unit: '%', kind: 'knob' as const },
@@ -1337,12 +1338,98 @@ export class MockBackend implements Backend {
       },
       theme: { builtin: null, plate: '#1c1a18', ink: '#f2e9dc', accent: '#e09f4a', knob: 'vintage' as const, font: 'mono' as const, hasTexture: false },
       hasViz: true,
-      vizJs: "registerViz({ update() { return true; }, draw(g, W, H, fx) { g.fillStyle='#1c1a18'; g.fillRect(0,0,W,H); g.fillStyle='#e09f4a'; const d=(fx&&fx.params&&fx.params.drive)||0.35; g.fillRect(8, H/2-4, Math.max(4,(W-16)*d), 8); } });",
-    }];
+      vizJs: "registerViz({ update() { return true; }, draw(g, W, H, fx) { g.fillStyle='#1c1a18'; g.fillRect(0,0,W,H); g.strokeStyle='rgba(255,255,255,0.12)'; g.beginPath(); g.moveTo(0,H/2); g.lineTo(W,H/2); g.moveTo(W/2,0); g.lineTo(W/2,H); g.stroke(); const d=1+((fx&&fx.params&&fx.params.drive)||0.35)*9; g.strokeStyle='#e09f4a'; g.lineWidth=2; g.beginPath(); for(let i=0;i<=64;i++){const x=(i/64)*2-1; const y=(x*d)/(1+Math.abs(x*d)); const px=(i/64)*W; const py=H*0.5-y*H*0.42; i===0?g.moveTo(px,py):g.lineTo(px,py);} g.stroke(); } });",
+    };
+    const warmDrive110 = {
+      ...warmDrive100,
+      sha256: '0000000000000000000000000000000000000000000000000000000000000002',
+      manifest: { ...warmDrive100.manifest, version: '1.1.0', description: 'Warm Drive 1.1.0: smoother tone tilt and lower CPU budget.' },
+    };
+    const tapeFlutter = {
+      sha256: '0000000000000000000000000000000000000000000000000000000000000003',
+      manifest: {
+        schemaVersion: 1, abiVersion: 1,
+        id: 'community.tape_flutter', version: '0.9.0',
+        name: 'Tape Flutter', author: 'Analog Lab',
+        description: 'Subtle stereo wow & flutter modulation with lo-fi warmth and phase scope.',
+        license: 'MIT', latencySamples: 0,
+        params: [
+          { id: 'depth', label: 'Depth', default: 0.3, unit: '%', kind: 'knob' as const },
+          { id: 'rate', label: 'Rate', default: 0.45, unit: 'Hz', kind: 'knob' as const },
+          { id: 'mix', label: 'Mix', default: 0.7, unit: '%', kind: 'knob' as const },
+        ],
+        presets: [{ name: 'Cassette Drift', values: { depth: 0.35, rate: 0.4, mix: 0.75 } }],
+        meters: [{ id: 'mod', label: 'Mod', min: 0, max: 1 }],
+      },
+      theme: { builtin: null, plate: '#171c22', ink: '#e5edf7', accent: '#56b4e9', knob: 'studio' as const, font: 'sans' as const, hasTexture: false },
+      hasViz: true,
+      vizJs: "registerViz({ update() { return true; }, draw(g, W, H) { g.fillStyle='#171c22'; g.fillRect(0,0,W,H); g.strokeStyle='#56b4e9'; g.lineWidth=2; g.beginPath(); for(let i=0;i<=64;i++){const px=(i/64)*W; const py=H/2+Math.sin(i*0.3)*H*0.25; i===0?g.moveTo(px,py):g.lineTo(px,py);} g.stroke(); } });",
+    };
+    const allDescs = [warmDrive110, warmDrive100, tapeFlutter];
+    const releases = [
+      {
+        id: 'synkopa.ref.warm_drive', version: '1.1.0', name: 'Warm Drive', author: 'Synkopa Reference',
+        description: warmDrive110.manifest.description, license: 'MIT',
+        sourceRepo: 'https://github.com/miskibin/synkopa', sourceCommit: '5c3e575000000000000000000000000000000000',
+        assetUrl: 'https://github.com/miskibin/synkopa/releases/download/warm-drive-1.1.0/warm-drive.zip',
+        size: 18_420, sha256: warmDrive110.sha256, minAbi: 1, maxAbi: 1, publishedAt: '2026-12-16',
+        installed: this.communityInstalled.has(warmDrive110.sha256), revoked: this.communityRevoked.has(warmDrive110.sha256),
+      },
+      {
+        id: 'synkopa.ref.warm_drive', version: '1.0.0', name: 'Warm Drive', author: 'Synkopa Reference',
+        description: warmDrive100.manifest.description, license: 'MIT',
+        sourceRepo: 'https://github.com/miskibin/synkopa', sourceCommit: 'db51e56000000000000000000000000000000000',
+        assetUrl: 'https://github.com/miskibin/synkopa/releases/download/warm-drive-1.0.0/warm-drive.zip',
+        size: 17_910, sha256: warmDrive100.sha256, minAbi: 1, maxAbi: 1, publishedAt: '2026-12-15',
+        installed: this.communityInstalled.has(warmDrive100.sha256), revoked: this.communityRevoked.has(warmDrive100.sha256),
+      },
+      {
+        id: 'community.tape_flutter', version: '0.9.0', name: 'Tape Flutter', author: 'Analog Lab',
+        description: tapeFlutter.manifest.description, license: 'MIT',
+        sourceRepo: 'https://github.com/miskibin/synkopa', sourceCommit: '894c0c6000000000000000000000000000000000',
+        assetUrl: 'https://github.com/miskibin/synkopa/releases/download/tape-flutter-0.9.0/tape-flutter.zip',
+        size: 24_180, sha256: tapeFlutter.sha256, minAbi: 1, maxAbi: 1, publishedAt: '2026-12-16',
+        installed: this.communityInstalled.has(tapeFlutter.sha256), revoked: this.communityRevoked.has(tapeFlutter.sha256),
+      },
+    ];
+    return { allDescs, releases };
+  }
+  async communityList() {
+    await delay();
+    return this.communityCatalogData().allDescs.filter(d => this.communityInstalled.has(d.sha256) && !this.communityRevoked.has(d.sha256));
   }
   async communityDescriptor(sha256: string) {
     const list = await this.communityList();
     return list.find(d => d.sha256 === sha256) ?? null;
+  }
+  async communityStoreCatalog(_refresh: boolean) {
+    await delay();
+    const { allDescs, releases } = this.communityCatalogData();
+    return {
+      revision: 1,
+      verified: true,
+      offline: this.stemsOffline,
+      revoked: [...this.communityRevoked],
+      releases,
+      installed: allDescs.filter(d => this.communityInstalled.has(d.sha256) && !this.communityRevoked.has(d.sha256)),
+    };
+  }
+  async communityStoreInstall(id: string, sha256: string) {
+    await delay(40);
+    if (this.stemsOffline) throw new Error('offline: cannot download community package');
+    if (this.communityRevoked.has(sha256)) throw new Error(`package ${id} (${sha256}) has been revoked`);
+    this.communityInstalled.add(sha256);
+    return this.communityStoreCatalog(false);
+  }
+  async communityStoreRemove(sha256: string) {
+    await delay(20);
+    this.communityInstalled.delete(sha256);
+    return this.communityStoreCatalog(false);
+  }
+  async communityStoreUsage(sha256: string) {
+    await delay(10);
+    const openProject = this.p.inserts.some(ins => ins.fx.some(fx => fx.type === 'community' && fx.community?.sha256 === sha256));
+    return { sha256, openProject, recentProjects: [], unreadableCount: 0 };
   }
   async importAudio(a: { paths: string[]; track?: number; beat?: number; step?: boolean; fit?: boolean }) {
     await delay(30);

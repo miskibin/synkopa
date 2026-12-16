@@ -1,15 +1,16 @@
 import { DemoMessage } from '../ui/DownloadSynkopa';
-// Help ▸ Get free plugins…: browse installed native Community effects ("Community · unofficial")
+// Help ▸ Get free plugins…: browse curated & local native Community effects ("Community · unofficial")
 // and the awesome-free-vst catalog, see how each plugin did in Synkopa's plugin check on this OS,
 // install with one click, open the developer's site or source code. The state lives in state/pluginStore.ts.
 import { createMemo, createSignal, For, Show } from 'solid-js';
-import type { CommunityDescriptor, StorePlugin } from '../api/types';
+import type { StorePlugin } from '../api/types';
 import { fmtBytes } from '../lib/format';
 import { t } from '../lib/i18n';
 import {
-  cancelStoreInstall, closePluginStore, installStorePlugin, loadStore, openStoreLink,
-  selectCommunityEffect, selectStorePlugin, setStoreKind, setStoreQuery,
-  STORE, uninstallStorePlugin, visible, visibleCommunity, type StoreKind,
+  cancelRemoveCommunityDigest, cancelStoreInstall, closePluginStore, communityEntries,
+  confirmRemoveCommunityDigest, installCommunityRelease, installStorePlugin, loadStore, openStoreLink,
+  requestRemoveCommunityDigest, selectCommunityEffect, selectStorePlugin, setStoreKind, setStoreQuery,
+  STORE, uninstallStorePlugin, visible, visibleCommunity, type CommunityStoreEntry, type StoreKind,
 } from '../state/pluginStore';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
@@ -32,34 +33,91 @@ function status(p: StorePlugin): { cls: string; label: string } {
   return { cls: 'fails', label: t('d.store.st.fails') };
 }
 
-function CommunityDetail(props: { c: CommunityDescriptor }) {
+function CommunityDetail(props: { c: CommunityStoreEntry }) {
   const c = () => props.c;
-  const m = () => c().manifest;
+  const primaryInstalled = () => c().installed[0] ?? null;
+  const latestRelease = () => c().releases.find(r => !r.revoked) ?? c().releases[0] ?? null;
+  const latestInstalled = () => !!latestRelease() && c().installed.some(d => d.sha256 === latestRelease()!.sha256);
+  const busy = () => STORE.communityBusy !== null;
+  const pend = () => STORE.pendingRemove && c().installed.some(d => d.sha256 === STORE.pendingRemove!.sha256) ? STORE.pendingRemove : null;
   return (
-    <div class="pstore-detail" data-community-detail={c().sha256}>
+    <div class="pstore-detail" data-community-detail={c().id}>
       <div class="pstore-dbody">
         <div class="pstore-title">
-          <span class="pstore-name sel-text">{m().name}</span>
-          <span class="pstore-ver mono">{m().version}</span>
+          <span class="pstore-name sel-text">{c().name}</span>
+          <span class="pstore-ver mono">{c().latestVersion}</span>
           <Show when={c().devLocal} fallback={<span class="pstore-badge">{t('d.store.community.badgeNative')}</span>}>
             <span class="pstore-badge dev">{t('d.store.community.badgeDev')}</span>
           </Show>
+          <Show when={c().revoked}><span class="pstore-badge rev">revoked</span></Show>
         </div>
-        <div class="pstore-dev">{m().author} · {t('d.store.community.heading')}</div>
-        <Show when={m().description}><p class="pstore-desc sel-text">{m().description}</p></Show>
-        <div class="pstore-check works" data-community-check="verified">
-          <div class="pstore-check-hd"><i class="pstore-dot works" />{t('d.store.st.works')}</div>
-          <div class="pstore-check-meta">{t('d.store.community.spec', { params: m().params.length, presets: m().presets.length, meters: m().meters.length })}</div>
+        <div class="pstore-dev">{c().author} · {t('d.store.community.heading')}<Show when={STORE.communityCat?.verified}> · rev {STORE.communityCat!.revision}</Show></div>
+        <Show when={c().description}><p class="pstore-desc sel-text">{c().description}</p></Show>
+        <div class={['pstore-check', c().revoked ? 'fails' : 'works']} data-community-check={c().revoked ? 'revoked' : 'verified'}>
+          <div class="pstore-check-hd"><i class={['pstore-dot', c().revoked ? 'fails' : 'works']} />{c().revoked ? 'Revoked in signed index' : t('d.store.st.works')}</div>
+          <Show when={primaryInstalled()}>
+            {d => <div class="pstore-check-meta">{t('d.store.community.spec', { params: d().manifest.params.length, presets: d().manifest.presets.length, meters: d().manifest.meters.length })}</div>}
+          </Show>
           <div class="pstore-check-meta" data-community-trust>{t('d.store.community.trust')}</div>
         </div>
         <dl class="pstore-meta">
-          <Show when={m().license}><dt>{t('d.store.license')}</dt><dd>{m().license}</dd></Show>
-          <dt>{t('d.store.installedV')}</dt><dd class="mono">{m().id} · {m().version}</dd>
-          <dt>{t('d.store.community.digest')}</dt><dd class="mono sel-text" title={c().sha256}>{c().sha256.slice(0, 16)}…</dd>
+          <Show when={c().license}><dt>{t('d.store.license')}</dt><dd>{c().license}</dd></Show>
+          <dt>ID</dt><dd class="mono">{c().id}</dd>
+          <dt>{t('d.store.community.digest')}</dt><dd class="mono sel-text" title={c().latestSha256}>{c().latestSha256.slice(0, 16)}…</dd>
+          <Show when={c().latestSize}><dt>{t('d.store.download')}</dt><dd>{fmtBytes(c().latestSize!)}</dd></Show>
         </dl>
+        <Show when={c().releases.length > 0 || c().installed.length > 0}>
+          <div class="pstore-vers" data-community-versions>
+            <div class="pstore-sec-hd">Versions (side-by-side by SHA-256)</div>
+            <For each={c().releases}>
+              {r => {
+                const isInst = () => c().installed.some(d => d.sha256 === r.sha256);
+                return (
+                  <div class="pstore-ver-row" data-community-ver={r.version}>
+                    <span class="mono">v{r.version}</span>
+                    <span class="mono pstore-ver-sha" title={r.sha256}>{r.sha256.slice(0, 10)}…</span>
+                    <span class="pstore-ver-size">{fmtBytes(r.size)}</span>
+                    <Show when={r.revoked} fallback={
+                      <Show when={isInst()} fallback={
+                        <button class="smallbtn" disabled={busy()} onClick={() => void installCommunityRelease(r.id, r.sha256, r.name)} data-community-install={r.version}>
+                          {STORE.communityBusy === r.sha256 ? t('d.store.installing') : t('d.store.install', { size: fmtBytes(r.size) })}
+                        </button>
+                      }>
+                        <span class="pstore-badge">{t('d.store.badgeInstalled')}</span>
+                        <button class="smallbtn" disabled={busy()} onClick={() => void requestRemoveCommunityDigest(r.sha256, r.name, r.version)} data-community-remove={r.version}>{t('d.store.remove')}</button>
+                      </Show>
+                    }>
+                      <span class="pstore-badge rev">revoked</span>
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </Show>
+        <Show when={pend()}>
+          {p => (
+            <div class="pstore-note" role="alert" data-community-remove-confirm>
+              <div>Remove <strong>{p().name} v{p().version}</strong> ({p().sha256.slice(0, 10)}…)?</div>
+              <Show when={p().usage.openProject}><div>Used in the currently open project (slot will play dry until restored).</div></Show>
+              <Show when={p().usage.recentProjects.length > 0}><div>Used in recent projects: {p().usage.recentProjects.join(', ')}.</div></Show>
+              <Show when={p().usage.unreadableCount > 0}><div>{p().usage.unreadableCount} recent project file(s) could not be checked.</div></Show>
+              <div class="pstore-links">
+                <button class="smallbtn primary" onClick={() => void confirmRemoveCommunityDigest()} data-community-remove-yes>{t('d.store.remove')}</button>
+                <button class="smallbtn" onClick={cancelRemoveCommunityDigest}>{t('d.store.cancel')}</button>
+              </div>
+            </div>
+          )}
+        </Show>
+        <Show when={STORE.communityError[c().id]}><div class="pstore-err" role="alert" data-community-error>{STORE.communityError[c().id]}</div></Show>
       </div>
       <div class="pstore-act dlgfoot">
-        <span class="pstore-hint">{t('d.store.community.installedHint')}</span>
+        <span class="pstore-hint">{c().anyInstalled ? t('d.store.community.installedHint') : 'Signed Minisign package · exact SHA-256 recall'}</span>
+        <Show when={latestRelease() && !latestRelease()!.revoked && !latestInstalled()}>
+          <button class="smallbtn primary" disabled={busy()} onClick={() => void installCommunityRelease(latestRelease()!.id, latestRelease()!.sha256, c().name)} data-community-go>
+            {c().hasUpdate ? t('d.store.update', { v: latestRelease()!.version }) : t('d.store.install', { size: fmtBytes(latestRelease()!.size) })}
+          </button>
+        </Show>
       </div>
     </div>
   );
@@ -171,21 +229,22 @@ function Thumb(props: { p: StorePlugin }) {
 export function PluginStore() {
   const list = createMemo(visible);
   const commList = createMemo(visibleCommunity);
+  const allComm = createMemo(communityEntries);
   const sel = () => STORE.cat?.plugins.find(p => p.id === STORE.sel) ?? null;
-  const selComm = () => STORE.community.find(c => c.sha256 === STORE.selCommunity) ?? null;
+  const selComm = () => allComm().find(c => c.id === STORE.selCommunity) ?? null;
   const counts = createMemo(() => {
     const all = STORE.cat?.plugins ?? [];
-    const comm = STORE.community.length;
+    const comm = allComm();
     return {
-      all: all.length + comm,
+      all: all.length + comm.length,
       instrument: all.filter(p => p.kind === 'instrument').length,
-      effect: all.filter(p => p.kind !== 'instrument').length + comm,
-      installed: all.filter(p => p.installed).length + comm,
+      effect: all.filter(p => p.kind !== 'instrument').length + comm.length,
+      installed: all.filter(p => p.installed).length + comm.filter(c => c.anyInstalled).length,
     };
   });
   const move = (d: number) => {
     const entries: Array<{ kind: 'comm' | 'vst'; id: string }> = [
-      ...commList().map(c => ({ kind: 'comm' as const, id: c.sha256 })),
+      ...commList().map(c => ({ kind: 'comm' as const, id: c.id })),
       ...list().map(p => ({ kind: 'vst' as const, id: p.id })),
     ];
     if (!entries.length) return;
@@ -245,20 +304,28 @@ export function PluginStore() {
                     <div class="pstore-sec-hd" data-community-section>{t('d.store.community.heading')}</div>
                     <For each={commList()}>
                       {c => (
-                        <div role="option" aria-selected={STORE.selCommunity === c.sha256 ? 'true' : 'false'}
-                          class={['pstore-row', { on: STORE.selCommunity === c.sha256 }]}
-                          onClick={() => selectCommunityEffect(c.sha256)} data-community-row={c.sha256}>
+                        <div role="option" aria-selected={STORE.selCommunity === c.id ? 'true' : 'false'}
+                          class={['pstore-row', { on: STORE.selCommunity === c.id }]}
+                          onClick={() => selectCommunityEffect(c.id)} data-community-row={c.id}>
                           <span class="pstore-thumb comm" aria-hidden="true"
-                            style={{ background: c.theme.plate, color: c.theme.ink, 'border-color': c.theme.accent }}>
-                            {c.manifest.name.slice(0, 2)}
+                            style={c.theme ? { background: c.theme.plate, color: c.theme.ink, 'border-color': c.theme.accent } : undefined}>
+                            {c.name.slice(0, 2)}
                           </span>
                           <div class="pstore-row-txt">
-                            <span class="pstore-row-name ell">{c.manifest.name}</span>
-                            <span class="pstore-row-sub"><span class="ell">{c.manifest.author} · v{c.manifest.version}</span></span>
+                            <span class="pstore-row-name ell">{c.name}</span>
+                            <span class="pstore-row-sub"><span class="ell">{c.author} · v{c.latestVersion}</span></span>
                           </div>
-                          <span class={['pstore-badge', { dev: !!c.devLocal }]}>
-                            {c.devLocal ? t('d.store.community.badgeDev') : t('d.store.badgeInstalled')}
-                          </span>
+                          <Show when={c.devLocal} fallback={
+                            <Show when={c.hasUpdate} fallback={
+                              <Show when={c.anyInstalled} fallback={<i class={['pstore-dot', c.revoked ? 'fails' : 'works']} />}>
+                                <span class="pstore-badge">{t('d.store.badgeInstalled')}</span>
+                              </Show>
+                            }>
+                              <span class="pstore-badge">{t('d.store.badgeUpdate')}</span>
+                            </Show>
+                          }>
+                            <span class="pstore-badge dev">{t('d.store.community.badgeDev')}</span>
+                          </Show>
                         </div>
                       )}
                     </For>

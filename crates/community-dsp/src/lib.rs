@@ -10,6 +10,7 @@ pub mod fixture;
 pub mod manifest;
 pub mod package;
 pub mod runtime;
+pub mod store;
 pub mod theme;
 pub mod worker;
 

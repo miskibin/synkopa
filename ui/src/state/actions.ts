@@ -1146,6 +1146,24 @@ export function addPlugin(insId: Id, info: PluginInfo): boolean {
   say(t('d.act.added', { name: info.name }));
   return true;
 }
+/** Put an installed native Community effect on an insert, addressed by exact ZIP SHA-256. */
+export function addCommunityFx(insId: Id, desc: import('../api/types').CommunityDescriptor): boolean {
+  const params: Record<string, number> = {};
+  for (const p of desc.manifest.params) params[p.id] = p.default;
+  const f: Fx = {
+    id: allocId(),
+    type: 'community',
+    bypass: false,
+    preset: null,
+    params,
+    community: { id: desc.manifest.id, version: desc.manifest.version, sha256: desc.sha256, label: desc.manifest.name },
+  };
+  commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
+  setU({ mixSel: insId, fxSel: f.id });
+  openPlug(f.id);
+  say(t('d.act.added', { name: desc.manifest.name }));
+  return true;
+}
 /**
  * Effects dragged onto another mixer insert (FL): moved to the end of its chain — the running
  * instance, its automation and an open window go with it — or, with `copy`, copied there (a hosted
