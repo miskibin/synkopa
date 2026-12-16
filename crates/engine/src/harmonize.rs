@@ -200,6 +200,7 @@ const SLOT_ALTERNATIVES: usize = 5;
 /// Every candidate scores the same terms the plan scores (melody fit, transitions, position,
 /// the ending cadence), so what reads well there reads well here; the current chord is not
 /// its own alternative. Each entry carries the voiced notes the apply writes for the slot.
+#[allow(clippy::too_many_arguments)]
 pub fn slot_alternatives(
     melody: &[MelodyNote],
     key: (u8, bool),
@@ -223,7 +224,7 @@ pub fn slot_alternatives(
         ));
     }
     let (cands, fits, cand_penalty) = vocab_fits(&slot_notes, key, offsets, style);
-    let mut path: Vec<usize> = progression
+    let path: Vec<usize> = progression
         .iter()
         .map(|(root, suffix)| {
             cands.iter().position(|c| c.root == *root % 12 && c.suffix == suffix.as_str()).ok_or_else(|| {
