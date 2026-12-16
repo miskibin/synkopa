@@ -9,12 +9,15 @@
 //! sizes its delay line in `prepare`, nothing allocates while processing).
 
 pub mod bands;
+pub mod delayline;
 pub mod detector;
+pub mod fdn;
 pub mod modbank;
 pub mod noise;
 pub mod osc;
 pub mod oversample;
 pub mod pitch;
+pub mod pitchshift;
 pub mod roll;
 pub mod shaper;
 pub mod svf;
