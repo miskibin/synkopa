@@ -971,6 +971,15 @@ async fn harmonize_song_preview(app: St<'_>, args: Value) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_song_preview", &args, None, None)).await.map_err(es)?
 }
 
+/// Options for one chord slot with the rest of the displayed progression pinned. Read-only.
+#[tauri::command]
+async fn harmonize_slot_alternatives(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_slot_alternatives", &args, None, None))
+        .await
+        .map_err(es)?
+}
+
 #[tauri::command]
 fn sketch_open(app: St<'_>, id: String) -> R<Value> {
     sketchpad::open(&**app, id, sketchpad::bundled(&app))
@@ -2938,6 +2947,7 @@ pub fn run(project_arg: Option<&str>) {
             harmonize_preview,
             harmonize_song,
             harmonize_song_preview,
+            harmonize_slot_alternatives,
             sketch_open,
             sketch_close,
             sketch_cancel,

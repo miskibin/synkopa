@@ -114,8 +114,13 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     void fetchPlan(props.req, { keyChoice: keyChoice(), style: style(), density: density() });
   });
   let run = 0;
+  /** Which generation of the working progression a slot-alternatives response belongs to:
+   *  anything that changes the progression (a re-plan, a pick, a swap) invalidates every
+   *  cached list and every reply still in flight. */
+  let slotGen = 0;
   const fetchPlan = async (req: HarmonizeRequest, opts: { keyChoice: HarmonyKeyChoice; style: HarmonyStyle; density: number }) => {
     const mine = ++run;
+    slotGen++;
     setBusy(true);
     setErr('');
     try {
@@ -273,12 +278,30 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   };
   const change = <T,>(set: (v: T) => void) => (v: T) => { stopPreview(); set(v); };
 
-  /** Choose a whole progression: the working copy follows it (the engine already applied the
-   *  locks to every alternative it returned). */
+  /** Choose a whole progression: the working copy follows it — except where a lock pins a
+   *  slot. An alternative was planned before the newest locks, so a locked slot keeps the
+   *  chord and notes the padlock labels (the next re-plan replays that same pin). */
   const pickAlternative = (i: number) => {
     setChosen(i);
     const alt = plan()?.alternatives[i];
-    if (alt) setCurrent(JSON.parse(JSON.stringify(alt)) as HarmonyAlternative);
+    if (!alt) return;
+    const next = JSON.parse(JSON.stringify(alt)) as HarmonyAlternative;
+    const cur = current();
+    if (cur) {
+      for (const slot of locks().keys()) {
+        const c = cur.chords[slot];
+        if (!c || slot >= next.chords.length) continue;
+        next.chords[slot] = c;
+        const { from, to } = slotSteps(cur, slot);
+        const inSlot = (step: number) => {
+          const b = step / 4;
+          return b >= from && b < to;
+        };
+        next.notes = [...next.notes.filter(n => !inSlot(n.step)), ...cur.notes.filter(inSlot)];
+      }
+    }
+    setCurrent(next);
+    slotGen++;
     setSlotAlts({});
     setSlotMenu(null);
   };
@@ -303,6 +326,10 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     const req = props.req;
     if (req.kind === 'song') return;
     setSlotMenu(slot);
+    // the response is only accepted while the working progression it was scored against is
+    // still the one on screen: anything that changes it (a swap, another pick, a re-plan)
+    // bumps the generation, so a delayed reply cannot repopulate a cleared cache
+    const mine = ++slotGen;
     try {
       const got = await be().harmonizeSlotAlternatives({
         pattern: req.pattern, channel: req.channel,
@@ -311,23 +338,32 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
         slot,
         progression: (current()?.chords ?? []).map(c => ({ root: c.root, suffix: c.suffix })),
       });
+      if (mine !== slotGen) return;
       setSlotAlts({ ...slotAlts(), [slot]: got.alternatives });
     } catch (e) {
+      if (mine !== slotGen) return;
       say(String(e instanceof Error ? e.message : e));
       setSlotMenu(null);
     }
   };
 
+  /** The steps of one slot of the working copy: slots start where the plan started (the
+   *  melody's first slot, not beat 0), so the anchor is the chord's own start. */
+  const slotSteps = (cur: HarmonyAlternative, slot: number) => {
+    const slotLen = (S.project.patterns.find(x => x.id === (props.req as PatternRequest).pattern)?.bar ?? 4) / density();
+    const chordStart = cur.chords[slot]?.start ?? 0;
+    return { from: chordStart, to: chordStart + slotLen };
+  };
+
   const swapSlot = (slot: number, opt: HarmonySlotAlternative) => {
     const cur = current();
     if (!cur) return;
-    const slotLen = (S.project.patterns.find(x => x.id === (props.req as PatternRequest).pattern)?.bar ?? 4) / density();
-    // slots start where the plan started (the melody's first slot, not beat 0): anchor on the
-    // chord's own start, the same anchor the engine uses
-    const chordStart = cur.chords[slot]?.start ?? 0;
+    // what plays must be what is shown: the old chord's loop stops before the swap
+    stopPreview();
+    const { from, to } = slotSteps(cur, slot);
     const inSlot = (step: number) => {
       const b = step / 4;
-      return b >= chordStart && b < chordStart + slotLen;
+      return b >= from && b < to;
     };
     setCurrent({
       ...cur,
@@ -337,6 +373,9 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     const next = new Map(locks());
     if (next.has(slot)) next.set(slot, { slot, root: opt.chord.root, suffix: opt.chord.suffix });
     setLocks(next);
+    // the working progression changed: every cached option list was scored against the old one
+    slotGen++;
+    setSlotAlts({});
     setSlotMenu(null);
   };
 
@@ -442,7 +481,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
                               <Show when={slotAlts()[i()]} fallback={<div class="harm-note">{t('b.pr.harm.busy')}</div>}>
                                 {alts => (
                                   <For each={alts()}>{(opt: HarmonySlotAlternative) => (
-                                    <button role="option" aria-selected="false" onClick={e => { e.stopPropagation(); swapSlot(i(), opt); }}>
+                                    <button role="option" aria-selected="false" disabled={busy()} onClick={e => { e.stopPropagation(); swapSlot(i(), opt); }}>
                                       <b>{opt.name}</b><span>{opt.roman}</span>
                                     </button>
                                   )}</For>

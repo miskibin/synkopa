@@ -131,7 +131,7 @@ test('a locked chord survives a re-plan', async ({ app }) => {
     p.selectChannel(channel);
   }, { pattern, channel });
   const applyLabel = await t(app, 'b.pr.harm.apply');
-  const emotionalLabel = await t(app, 'b.pr.harm.styleEmotional');
+  const jazzLabel = await t(app, 'b.pr.harm.styleJazz');
   await app.keyboard.press('Alt+KeyH');
   const dialog = app.locator('.harm-dlg');
   await expect(dialog).toBeVisible();
@@ -139,12 +139,16 @@ test('a locked chord survives a re-plan', async ({ app }) => {
   // lock the first chord card
   const card = dialog.locator('.harm-card').first();
   const firstName = await card.locator('b').textContent();
+  const secondBefore = await dialog.locator('.harm-card').nth(1).locator('b').textContent();
   await card.locator('button').first().click();
   await expect(card).toHaveClass(/locked/);
-  // re-plan through a style change: the locked chord stays
-  await dialog.locator('.seg').nth(1).getByRole('radio', { name: emotionalLabel }).click();
+  // re-plan through a style change: Jazz voices sevenths the basic plan does not, so the
+  // replan provably changes the unlocked chords and a kept lock cannot be confused with
+  // a dropped one
+  await dialog.locator('.seg').nth(1).getByRole('radio', { name: jazzLabel }).click();
   await expect(dialog.locator('.harm-card').first().locator('b')).toHaveText(firstName!);
   await expect(dialog.locator('.harm-card').first()).toHaveClass(/locked/);
+  await expect(dialog.locator('.harm-card').nth(1).locator('b')).not.toHaveText(secondBefore!);
   // and the whole flow still applies
   await dialog.getByRole('button', { name: applyLabel }).click();
   await expect(dialog).not.toBeVisible();

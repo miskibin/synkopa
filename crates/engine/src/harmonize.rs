@@ -245,11 +245,22 @@ pub fn slot_alternatives(
             }
             if let Some(n) = next {
                 cost += transition(c, n);
+                // the pinned next is the plan's final tonic: the candidate's own resolution
+                // into it is the cadence the planner charges on the last transition
+                if slot + 2 == path.len() && n.func == Func::T && n.root == key.0 {
+                    cost += match c.func {
+                        Func::D => -CADENCE_V,
+                        Func::S => -CADENCE_IV,
+                        _ => 0.0,
+                    };
+                }
             }
             if slot == 0 {
                 cost += position_cost(true, path.len() == 1, c.func);
             }
-            if slot + 1 == path.len() {
+            // the ending terms ride the last slot — but a one-slot plan is both first and
+            // last, and `position_cost(true, true, ..)` above already charged them once
+            if slot + 1 == path.len() && slot != 0 {
                 cost += position_cost(false, true, c.func);
                 if c.func == Func::T && c.root == key.0 {
                     if let Some(p) = prev {
@@ -266,14 +277,25 @@ pub fn slot_alternatives(
         .collect();
     scored.sort_by(|a, b| a.0.total_cmp(&b.0));
 
+    let cur = &cands[path[slot]];
     let mut out: Vec<SlotAlternative> = Vec::new();
+    let mut taken: Vec<usize> = Vec::new();
     for (_, ci) in scored {
-        if ci == path[slot] {
+        let c = &cands[ci];
+        // the current chord is not its own option — by identity, not index: the vocabulary
+        // can hold two candidates with the same root and suffix (natural minor's diatonic
+        // seventh on bVII and the borrowed V7 branch both spell G7)
+        if c.root == cur.root && c.suffix == cur.suffix {
+            continue;
+        }
+        // two candidates of one identity voice the same chord: offer it once
+        if taken.iter().any(|&ti| cands[ti].root == c.root && cands[ti].suffix == c.suffix) {
             continue;
         }
         if out.len() >= SLOT_ALTERNATIVES {
             break;
         }
+        taken.push(ci);
         let mut swapped = path.clone();
         swapped[slot] = ci;
         let alt = realize(&swapped, &cands, t0, slot_len, melody, flats);
@@ -1008,6 +1030,62 @@ mod tests {
         )
         .unwrap_err()
         .contains("not in this style's vocabulary"));
+    }
+
+    /// Replacing the middle of [C, G, C] ranks the way the plan ends: the option's own
+    /// resolution into the fixed final tonic counts its cadence (F's plagal arrival beats
+    /// the repeat), so the options read like the planner's own choices.
+    #[test]
+    fn the_middle_options_rank_the_cadence_the_plan_would() {
+        let m = vec![n(0.0, 4.0, 60), n(4.0, 4.0, 60), n(8.0, 4.0, 60)];
+        let chords = vec![
+            HarmonyChord { root: 0, suffix: "".into() },
+            HarmonyChord { root: 7, suffix: "".into() },
+            HarmonyChord { root: 0, suffix: "".into() },
+        ];
+        let alts = slot_alternatives(&m, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, 1, &chords).unwrap();
+        assert_eq!(alts[0].chord.root, 5, "the subdominant resolves into the fixed final tonic first: {alts:?}");
+        assert!(alts.iter().all(|a| a.chord.root != 7), "the current chord is not its own option: {alts:?}");
+    }
+
+    /// A one-slot plan is both the opening and the ending: each position term is charged
+    /// once, the way the planner's single slot scores it (the subdominant reads before the
+    /// mediant, whose tonic position cost the double charge used to halve).
+    #[test]
+    fn a_one_slot_plan_charges_each_position_once() {
+        let m = vec![n(0.0, 4.0, 60)];
+        let p = plan(&m, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
+        let chords: Vec<HarmonyChord> =
+            p.alternatives[0].chords.iter().map(|c| HarmonyChord { root: c.root, suffix: c.suffix.clone() }).collect();
+        let alts = slot_alternatives(&m, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, 0, &chords).unwrap();
+        let iv = alts.iter().position(|a| a.roman == "IV").unwrap();
+        let iii = alts.iter().position(|a| a.roman == "iii").unwrap();
+        assert!(iv < iii, "IV reads before iii once the position terms count once: {alts:?}");
+        let ids: Vec<(u8, &str)> = alts.iter().map(|a| (a.chord.root, a.chord.suffix.as_str())).collect();
+        for (i, id) in ids.iter().enumerate() {
+            assert!(!ids[..i].contains(id), "each identity is offered once: {ids:?}");
+        }
+    }
+
+    /// The Jazz vocabulary holds G7 twice in A natural minor (the diatonic seventh on bVII
+    /// and the borrowed V7 branch): the current chord is excluded by identity, so it never
+    /// offers itself back, and the duplicates never stack into the five options.
+    #[test]
+    fn a_duplicated_candidate_never_offers_the_current_chord() {
+        let m = vec![n(0.0, 4.0, 67), n(4.0, 4.0, 67), n(8.0, 4.0, 67)];
+        let vocab = vocabulary(9, true, &MINOR_OFFSETS, HarmonyStyle::Jazz);
+        assert_eq!(vocab.iter().filter(|c| c.root == 7 && c.suffix == "7").count(), 2, "the fixture: two G7 candidates");
+        let chords = vec![
+            HarmonyChord { root: 0, suffix: "".into() },
+            HarmonyChord { root: 7, suffix: "7".into() },
+            HarmonyChord { root: 2, suffix: "m".into() },
+        ];
+        let alts = slot_alternatives(&m, (9, true), &MINOR_OFFSETS, HarmonyStyle::Jazz, 1, 4.0, 1, &chords).unwrap();
+        assert!(alts.iter().all(|a| a.chord.root != 7 || a.chord.suffix != "7"), "G7 is not its own option: {alts:?}");
+        let ids: Vec<(u8, &str)> = alts.iter().map(|a| (a.chord.root, a.chord.suffix.as_str())).collect();
+        for (i, id) in ids.iter().enumerate() {
+            assert!(!ids[..i].contains(id), "each identity is offered once: {ids:?}");
+        }
     }
 
     #[test]

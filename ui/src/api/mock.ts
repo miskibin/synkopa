@@ -285,6 +285,30 @@ function voicePeaks(phrase: { midi: number; lyric: string; durS: number }[], hea
  *  melody; the alternatives rotate the middle chords. */
 const HARM_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
+/** The seven chord identities the mock's canned vocabulary can voice for a key and style —
+ *  the candidates locks and slot alternatives are validated against (one source with
+ *  chordForSlot, so a refusal never contradicts what the mock can build). */
+function mockVocab(key: { root: number; minor: boolean }, style: HarmonyStyle): { root: number; suffix: string }[] {
+  const pc = (n: number) => ((n % 12) + 12) % 12;
+  const seventh = style === 'jazz';
+  return [0, 1, 2, 3, 4, 5, 6].map(deg => {
+    const chordRoot = key.root + (key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11])[deg];
+    const isMinor = key.minor ? deg === 0 || deg === 3 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
+    const isDim = key.minor ? deg === 1 : deg === 6;
+    const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
+    return { root: pc(chordRoot), suffix };
+  });
+}
+
+/** The identities a LOCK may name: the style's own vocabulary, and — like the engine, whose
+ *  diatonic triad loop is shared by every style — the plain triads when jazz, so a chord
+ *  pinned in Basic or Emotional stays valid when the style turns to Jazz. */
+function mockLockVocab(key: { root: number; minor: boolean }, style: HarmonyStyle): { root: number; suffix: string }[] {
+  const ids = mockVocab(key, style);
+  if (style !== 'jazz') return ids;
+  return [...ids, ...mockVocab(key, 'basic').filter(p => !ids.some(i => i.root === p.root && i.suffix === p.suffix))];
+}
+
 /** A slot's chord from a scale degree: display strings, the candidate identity the locks and
  *  slot alternatives name, and the triad (plus a seventh when jazz) voiced under the melody. */
 function chordForSlot(
@@ -295,13 +319,13 @@ function chordForSlot(
   const pc = (n: number) => ((n % 12) + 12) % 12;
   const seventh = style === 'jazz';
   const start = slot * slotLen;
-  const chordRoot = key.root + (key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11])[deg];
-  const isMinor = key.minor ? deg === 0 || deg === 3 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
-  const isDim = key.minor ? deg === 1 : deg === 6;
+  const { root: chordRoot, suffix } = mockVocab(key, style)[deg];
+  const isMinor = suffix === 'm' || suffix === 'm7';
+  const isDim = suffix === 'dim';
   const roman = key.minor ? ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'][deg] : ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'][deg];
-  const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
   const chord: HarmonyPlanChord = { start, len: slotLen, name: `${HARM_NAMES[pc(chordRoot)]}${suffix}`, roman, root: pc(chordRoot), suffix };
-  const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, 7].map(t => pc(chordRoot + t));
+  // a diminished triad's fifth is diminished: interval 6, not the perfect 7
+  const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, isDim ? 6 : 7].map(t => pc(chordRoot + t));
   if (seventh) pcs.push(pc(chordRoot + (isMinor ? 10 : 11)));
   // a bass line (under G3) is not the tune: it does not push the chord down (the engine's TUNE_FLOOR)
   const ceiling = Math.min(...melody.filter(n => n.key >= 55 && n.start < start + slotLen && n.start + n.len > start).map(n => n.key), 72) - 1;
@@ -325,6 +349,16 @@ function cannedPlan(
 ): HarmonyPlan {
   const slotLen = bar / (density === 2 ? 2 : 1);
   const slots = Math.max(1, Math.ceil((melody[melody.length - 1].start + melody[melody.length - 1].len) / slotLen));
+  // the engine refuses a lock past the plan and a chord its vocabulary does not know — the
+  // mock refuses the same inputs the same way instead of synthesizing something
+  const vocab = mockLockVocab(key, style);
+  for (const l of locked) {
+    const root = ((l.root % 12) + 12) % 12;
+    if (l.slot >= slots) throw new Error(`harmonize: the locked chord names slot ${l.slot} past the plan's ${slots} slots`);
+    if (!vocab.some(v => v.root === root && v.suffix === l.suffix)) {
+      throw new Error(`harmonize: ${HARM_NAMES[root]}${l.suffix} is not in this style's vocabulary`);
+    }
+  }
   const degs = key.minor ? [0, 2, 3, 5, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
   const progression = (rotate: number): number[] => {
     const d: number[] = [];
@@ -2154,6 +2188,15 @@ export class MockBackend implements Backend {
       throw new Error(`harmonize: the progression has ${a.progression.length} chords but the melody spans ${slots} slots — re-plan first`);
     }
     const pc = (n: number) => ((n % 12) + 12) % 12;
+    // every chord of the displayed progression must be one the style can voice, like the
+    // engine's vocabulary check — an unknown suffix refuses instead of being scored around
+    const vocab = mockVocab(key, a.style ?? 'basic');
+    for (const c of a.progression) {
+      const root = pc(c.root);
+      if (!vocab.some(v => v.root === root && v.suffix === c.suffix)) {
+        throw new Error(`harmonize: ${HARM_NAMES[root]}${c.suffix} is not in this style's vocabulary — re-plan first`);
+      }
+    }
     const cur = a.progression[a.slot];
     const alternatives: HarmonySlotAlternative[] = [];
     for (let deg = 0; deg <= 6 && alternatives.length < 5; deg++) {
