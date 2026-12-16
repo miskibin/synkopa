@@ -150,6 +150,18 @@ class ConsentTests(Base):
         self.assertTrue((self.paths.sounds / "Test-Sounds" / "pack" / "a.wav").is_file())
 
 
+class FailureTests(Base):
+    def test_a_download_that_is_not_a_zip_aborts_only_that_item(self):
+        body = b"this is not a zip"
+        item = sound_item(sha256=hashlib.sha256(body).hexdigest())
+        with mock.patch.object(install.urllib.request, "urlopen", self.urlopen_serving(body)), \
+             mock.patch("builtins.input", return_value="y"), \
+             mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            status = install.process_item(item, self.paths, dry_run=False)
+        self.assertEqual(status, "aborted")
+        self.assertIn("ABORTED", out.getvalue())
+
+
 class HashTests(Base):
     def test_hash_mismatch_aborts_item(self):
         body = make_zip({"a.wav": b"x"})
@@ -279,10 +291,18 @@ class ManifestParserTests(unittest.TestCase):
                                         '[[item]]\nname = "C"\nok = false\n')
         self.assertEqual(d, {"meta": {"schema": 1}, "item": [{"name": "A b", "ok": True}, {"name": "C", "ok": False}]})
 
+    def test_subset_parser_ends_lines_only_at_newline(self):
+        # tomllib reads all of this as one comment: a line separator must not start a new key
+        text = "# note\u2028included = true\n[t]\r\nx = 1\r\n"
+        self.assertEqual(install.parse_manifest_toml(text), {"t": {"x": 1}})
+        if install.tomllib is not None:
+            self.assertEqual(install.tomllib.loads(text), {"t": {"x": 1}})
+
     def test_subset_parser_refuses_what_it_does_not_understand(self):
         for bad in ('x = [1, 2]\n', 'x = "a\\"b"\n', "x = 'single'\n", 'x = 1.5\n', '[[item\n',
                     'x = "a"\nx = "b"\n', '[a.b]\n', '["a"]\n', '[[a.b]]\n', '[t]\n[t]\n',
-                    '[[item]]\n[item]\n', '[item]\n[[item]]\n', 'x = 01\n', 'x = -0x1\n', 'x = 1_000\n'):
+                    '[[item]]\n[item]\n', '[item]\n[[item]]\n', 'x = 01\n', 'x = -0x1\n', 'x = 1_000\n',
+                    'x = "a\x01b"\n', '\u00a0x = 1\n'):
             with self.assertRaises(install.InstallError, msg=bad):
                 install.parse_manifest_toml(bad)
 
@@ -311,6 +331,18 @@ class MacJunkTests(Base):
         (root / "._inner.zip").write_bytes(b"junk")
         self.assertEqual([p.name for p in install.find_bundles(root, (".vst3",))], ["Plug.vst3"])
         self.assertEqual(install.find_files(root, ".zip"), [])
+
+    def test_bundle_copy_leaves_finder_metadata_inside_it_behind(self):
+        # a plugin found on a mounted disk image is copied as a folder tree, not unzipped
+        bundle = Path(self.tmp.name) / "mnt" / "Plug.vst3"
+        (bundle / "Contents" / "MacOS").mkdir(parents=True)
+        (bundle / "Contents" / "MacOS" / "Plug").write_bytes(b"bin")
+        (bundle / "Contents" / ".DS_Store").write_bytes(b"junk")
+        (bundle / "._Info.plist").write_bytes(b"junk")
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            dest = install.copy_bundle(bundle, self.paths.vst3)
+        files = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
+        self.assertEqual(files, ["Contents/MacOS/Plug"])
 
 
 class PathTests(Base):

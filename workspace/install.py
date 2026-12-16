@@ -86,12 +86,17 @@ def parse_manifest_toml(text: str) -> dict:
     integer. Anything else is refused rather than guessed at."""
     data: dict = {}
     cur = data
-    for n, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
+    # TOML ends lines at \n only (splitlines would also break at U+2028, NEL or a form feed),
+    # and allows no control characters but tab
+    for n, raw in enumerate(text.split("\n"), 1):
+        raw = raw[:-1] if raw.endswith("\r") else raw
+        if any(ord(c) < 0x20 and c != "\t" or ord(c) == 0x7F for c in raw):
+            raise InstallError(f"manifest line {n}: control character")
+        line = raw.strip(" \t")
         if not line or line.startswith("#"):
             continue
         if line.startswith("[["):
-            name = line[2:-2].strip()
+            name = line[2:-2].strip(" \t")
             if not line.endswith("]]") or not _TOML_TABLE.match(name):
                 raise InstallError(f"manifest line {n}: bad table header (plain names only without Python 3.11)")
             if not isinstance(data.setdefault(name, []), list):
@@ -100,7 +105,7 @@ def parse_manifest_toml(text: str) -> dict:
             data[name].append(cur)
             continue
         if line.startswith("["):
-            name = line[1:-1].strip()
+            name = line[1:-1].strip(" \t")
             if not line.endswith("]") or not _TOML_TABLE.match(name):
                 raise InstallError(f"manifest line {n}: bad table header (plain names only without Python 3.11)")
             if name in data:
@@ -115,7 +120,7 @@ def parse_manifest_toml(text: str) -> dict:
         if sm:
             value = sm.group(1)
         else:
-            bare = val.split("#", 1)[0].strip()
+            bare = val.split("#", 1)[0].strip(" \t")
             if bare in ("true", "false"):
                 value = bare == "true"
             elif _TOML_INT.match(bare):
@@ -175,6 +180,11 @@ def is_mac_junk(name: str) -> bool:
     AppleDouble ._ files and .DS_Store. Never a plugin, so never installed."""
     parts = Path(name.replace("\\", "/")).parts
     return any(p == "__MACOSX" or p.startswith("._") or p == ".DS_Store" for p in parts)
+
+
+def _skip_mac_junk(_dir: str, names: list[str]) -> list[str]:
+    """copytree's ignore: Finder metadata inside a bundle stays behind."""
+    return [n for n in names if is_mac_junk(n)]
 
 
 def safe_extract_zip(zip_path: Path, dest: Path) -> list[Path]:
@@ -347,7 +357,7 @@ def copy_bundle(bundle: Path, dest_dir: Path) -> Path | None:
             shutil.rmtree(dest)
         else:
             dest.unlink()
-    shutil.copytree(bundle, dest, symlinks=True)
+    shutil.copytree(bundle, dest, symlinks=True, ignore=_skip_mac_junk)
     print(f"    installed {dest}")
     return dest
 
@@ -408,7 +418,7 @@ def hand_off_pkg(pkg: Path, item: dict, paths: Paths) -> Path:
     if pkg.is_dir():
         if dest.exists():
             shutil.rmtree(dest)
-        shutil.copytree(pkg, dest, symlinks=True)
+        shutil.copytree(pkg, dest, symlinks=True, ignore=_skip_mac_junk)
     else:
         shutil.copy2(pkg, dest)
     print(f"    {item['name']} ships a macOS installer package. It was NOT run.")
@@ -482,7 +492,9 @@ def process_item(item: dict, paths: Paths, dry_run: bool) -> str:
                 else:
                     raise InstallError(f"unknown download type: {suffix}")
                 print("    " + GATEKEEPER_NOTE)
-        except InstallError as exc:
+        except (InstallError, subprocess.CalledProcessError, zipfile.BadZipFile) as exc:
+            # one item failing (a disk image that would not mount, a download that is not the
+            # zip it claimed) must not stop the run: the rest are still offered
             print(f"    ABORTED {name}: {exc}")
             return "aborted"
     return "installed"
