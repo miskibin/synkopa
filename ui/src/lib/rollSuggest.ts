@@ -26,6 +26,7 @@ import type {
 import { chordsOfNotes, type Sounding } from './chordCoach';
 import { chordName, chordsIn, keyUsesFlats, voiceChord } from './chords';
 import { factoryFile } from './factory';
+import { scaleMask } from './pattern';
 import { NOTE_NAMES } from './pitch';
 import { pitchClass, playedNotes } from './projectKey';
 import { channelIcon, sampleIcon, trackIcon, type SourceOf } from '../ui/instIcons';
@@ -54,6 +55,8 @@ export interface SuggestionContext {
   patSteps: number;
   rangeFrom: number;
   rangeTo: number;
+  /** Song beat that corresponds to pattern step 0 (accounts for a slipped clip's offset). */
+  originBeat: number;
   kickSteps: number[];
   midiChords: ChordSpan[];
   audioClip: { id: Id; name: string; start: number; end: number; cacheKey: string } | null;
@@ -157,26 +160,45 @@ export function suggestRole(c: Channel, p: Project): SuggestRole | null {
   return null;
 }
 
-/** Project beat range corresponding to `pt`: its first non-muted Playlist clip, else loop, else `0..pt.len`. */
-function targetBeatRange(p: Project, pt: Pattern): [number, number] {
+/** Project beat range corresponding to `pt`: its first non-muted Playlist clip (preserving slip `offset`), else loop, else `0..pt.len`. */
+function targetBeatRange(p: Project, pt: Pattern): { from: number; to: number; originBeat: number } {
   const len = Math.max(1, pt.len);
   const clip = p.clips
     .filter(c => c.kind === 'pat' && c.ref === pt.id && !c.muted)
     .sort((a, b) => a.start - b.start)[0];
-  if (clip) return [clip.start, clip.start + Math.min(Math.max(1, clip.len), len)];
-  if (p.loop && p.loop.b > p.loop.a + 1e-6) {
-    return [p.loop.a, p.loop.a + Math.min(p.loop.b - p.loop.a, len)];
+  if (clip) {
+    const offset = clip.offset ?? 0;
+    const originBeat = clip.start - offset;
+    const from = clip.start;
+    const maxEnd = originBeat + len;
+    const to = Math.max(from + 0.25, Math.min(clip.start + Math.max(0.25, clip.len), maxEnd));
+    return { from, to, originBeat };
   }
-  return [0, len];
+  if (p.loop && p.loop.b > p.loop.a + 1e-6) {
+    const from = p.loop.a;
+    return { from, to: from + Math.min(p.loop.b - from, len), originBeat: from };
+  }
+  return { from: 0, to: len, originBeat: 0 };
 }
 
+/** True for minor-third scales (natural/harmonic minor, minor pentatonic, blues, dorian, phrygian), derived from `scaleMask`. */
 function isMinorScale(scale: number | undefined): boolean {
-  // In Synkopa's scale table: 0 = Major, 1 = Natural Minor, 2 = Harmonic Minor, 3 = Melodic Minor, 4 = Dorian, 6 = Phrygian, 8 = Minor Pentatonic, 9 = Blues.
-  return scale === 1 || scale === 2 || scale === 3 || scale === 4 || scale === 6 || scale === 8 || scale === 9;
+  if (scale == null) return false;
+  const mask = scaleMask(scale);
+  return (mask & (1 << 3)) !== 0 && (mask & (1 << 4)) === 0;
 }
 
 /** Collects kick 16th-note steps within `[0, patSteps)` from this pattern or overlapping Playlist clips. */
-function findKickSteps(p: Project, pt: Pattern, curChId: Id, patSteps: number, from: number, to: number, srcOf: SourceOf): number[] {
+function findKickSteps(
+  p: Project,
+  pt: Pattern,
+  curChId: Id,
+  patSteps: number,
+  from: number,
+  to: number,
+  originBeat: number,
+  srcOf: SourceOf,
+): number[] {
   const chans = new Map((p.channels ?? []).map(c => [c.id, c]));
   const kickIds = new Set<Id>();
   for (const c of chans.values()) {
@@ -192,7 +214,7 @@ function findKickSteps(p: Project, pt: Pattern, curChId: Id, patSteps: number, f
   }
   if (steps.size > 0) return [...steps].sort((a, b) => a - b);
 
-  // Fall back to overlapping Playlist pattern clips.
+  // Fall back to overlapping Playlist pattern clips, mapped through `originBeat`.
   const pats = new Map(p.patterns.map(x => [x.id, x]));
   for (const c of p.clips) {
     if (c.kind !== 'pat' || c.muted || c.start >= to - 1e-6 || c.start + c.len <= from + 1e-6) continue;
@@ -211,7 +233,7 @@ function findKickSteps(p: Project, pt: Pattern, curChId: Id, patSteps: number, f
         if (!kickIds.has(n.ch) || n.slide) continue;
         const beat = repStart + n.step / 4;
         if (beat < winA - 1e-6 || beat >= winB - 1e-6) continue;
-        const s = Math.round((beat - from) * 4);
+        const s = Math.round((beat - originBeat) * 4);
         if (s >= 0 && s < patSteps) steps.add(s);
       }
     }
@@ -219,11 +241,11 @@ function findKickSteps(p: Project, pt: Pattern, curChId: Id, patSteps: number, f
   return [...steps].sort((a, b) => a - b);
 }
 
-function segmentsToSpans(segs: readonly ChordSegment[], fromBeat: number, patSteps: number): ChordSpan[] {
+function segmentsToSpans(segs: readonly ChordSegment[], originBeat: number, patSteps: number): ChordSpan[] {
   const out: ChordSpan[] = [];
   for (const seg of segs) {
-    const a = Math.max(0, Math.round((seg.start - fromBeat) * 4));
-    const b = Math.min(patSteps, Math.round((seg.end - fromBeat) * 4));
+    const a = Math.max(0, Math.round((seg.start - originBeat) * 4));
+    const b = Math.min(patSteps, Math.round((seg.end - originBeat) * 4));
     if (b <= a) continue;
     const prev = out[out.length - 1];
     if (prev && prev.root === seg.root && prev.quality === seg.quality && prev.startStep + prev.lenSteps >= a) {
@@ -236,7 +258,17 @@ function segmentsToSpans(segs: readonly ChordSegment[], fromBeat: number, patSte
 }
 
 /** Extracts chord spans from pitched non-drum, non-bass MIDI channels in the pattern or overlapping Playlist clips. */
-function findMidiChords(p: Project, pt: Pattern, curChId: Id, patSteps: number, from: number, to: number, srcOf: SourceOf, flats: boolean): ChordSpan[] {
+function findMidiChords(
+  p: Project,
+  pt: Pattern,
+  curChId: Id,
+  patSteps: number,
+  from: number,
+  to: number,
+  originBeat: number,
+  srcOf: SourceOf,
+  flats: boolean,
+): ChordSpan[] {
   const chans = new Map((p.channels ?? []).map(c => [c.id, c]));
   const isHarmonicChan = (c: Channel | undefined): c is Channel => {
     if (!c || c.id === curChId || c.mute) return false;
@@ -260,7 +292,7 @@ function findMidiChords(p: Project, pt: Pattern, curChId: Id, patSteps: number, 
   const patSegs = chordsOfNotes(fromPattern, 'full', flats);
   if (patSegs.length > 0) return segmentsToSpans(patSegs, 0, patSteps);
 
-  // Fall back to overlapping Playlist pattern clips.
+  // Fall back to overlapping Playlist pattern clips, mapped through `originBeat`.
   const pats = new Map(p.patterns.map(x => [x.id, x]));
   const fromClips: Sounding[] = [];
   for (const cl of p.clips) {
@@ -291,13 +323,13 @@ function findMidiChords(p: Project, pt: Pattern, curChId: Id, patSteps: number, 
     }
   }
   const clipSegs = chordsOfNotes(fromClips, 'full', flats);
-  return segmentsToSpans(clipSegs, from, patSteps);
+  return segmentsToSpans(clipSegs, originBeat, patSteps);
 }
 
 /** Finds the best tonal (non-drum, non-fx) audio clip to extract chords from. */
 function findAudioClip(p: Project, from: number, to: number): SuggestionContext['audioClip'] {
   const srcs = new Map(p.sources.map(s => [s.id, s]));
-  const candidates: { clip: Clip; name: string; overlap: number }[] = [];
+  const candidates: { clip: Clip; src: { name: string; path: string; dur: number; sr: number }; overlap: number }[] = [];
   for (const cl of p.clips) {
     if (cl.kind !== 'audio' || cl.muted || cl.len < 0.5) continue;
     const tr = p.tracks[cl.track];
@@ -309,14 +341,32 @@ function findAudioClip(p: Project, from: number, to: number): SuggestionContext[
     const sIcon = sampleIcon(src);
     if (sIcon === 'drums' || sIcon === 'fx') continue;
     const overlap = Math.max(0, Math.min(to, cl.start + cl.len) - Math.max(from, cl.start));
-    candidates.push({ clip: cl, name: src.name, overlap });
+    candidates.push({ clip: cl, src, overlap });
   }
   if (!candidates.length) return null;
   candidates.sort((a, b) => (b.overlap !== a.overlap ? b.overlap - a.overlap : b.clip.len - a.clip.len));
   const best = candidates[0];
   const cl = best.clip;
-  const cacheKey = `${cl.id}:${cl.ref}:${cl.start}:${cl.len}:${cl.offset}:${cl.pitch ?? 0}:${cl.stretch ?? 1}:${cl.rev ? 1 : 0}`;
-  return { id: cl.id, name: best.name, start: cl.start, end: cl.start + cl.len, cacheKey };
+  const tempoKey = p.tempoPoints?.length ? JSON.stringify(p.tempoPoints) : '';
+  const warpKey = cl.warp?.length ? JSON.stringify(cl.warp) : '';
+  const cacheKey = [
+    cl.id,
+    cl.ref,
+    best.src.path,
+    best.src.dur,
+    best.src.sr,
+    p.bpm,
+    tempoKey,
+    cl.start,
+    cl.len,
+    cl.offset,
+    cl.pitch ?? 0,
+    cl.stretch ?? 1,
+    cl.resample ? 1 : 0,
+    cl.rev ? 1 : 0,
+    warpKey,
+  ].join('|');
+  return { id: cl.id, name: best.src.name, start: cl.start, end: cl.start + cl.len, cacheKey };
 }
 
 /** Finds a melodic channel in the pattern (for `harmonizePlan`) or a song range (for `harmonizeSong`). */
@@ -379,53 +429,53 @@ export function detectSuggestionContext(p: Project, pt: Pattern, ch: Channel): S
 
   const srcOf = sourceLookup(p);
   const patSteps = Math.max(4, Math.round(pt.len * 4));
-  const [rangeFrom, rangeTo] = targetBeatRange(p, pt);
+  const { from: rangeFrom, to: rangeTo, originBeat } = targetBeatRange(p, pt);
   const key = p.key != null ? { root: ((p.key % 12) + 12) % 12, minor: isMinorScale(p.scale) } : null;
   const flats = key ? keyUsesFlats(key.root, key.minor) : false;
 
-  const kickSteps = role === 'bass' ? findKickSteps(p, pt, ch.id, patSteps, rangeFrom, rangeTo, srcOf) : [];
-  const midiChords = findMidiChords(p, pt, ch.id, patSteps, rangeFrom, rangeTo, srcOf, flats);
+  const kickSteps = role === 'bass' ? findKickSteps(p, pt, ch.id, patSteps, rangeFrom, rangeTo, originBeat, srcOf) : [];
+  const midiChords = findMidiChords(p, pt, ch.id, patSteps, rangeFrom, rangeTo, originBeat, srcOf, flats);
   const audioClip = findAudioClip(p, rangeFrom, rangeTo);
   const melody = findMelody(p, pt, ch.id, rangeFrom, rangeTo, srcOf);
 
   if (role === 'bass') {
     const hasKick = kickSteps.length > 0;
     if (hasKick && midiChords.length > 0) {
-      return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickChords' };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickChords' };
     }
     if (hasKick && audioClip) {
-      return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickAudio', hintName: audioClip.name };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickAudio', hintName: audioClip.name };
     }
     if (hasKick && melody) {
-      return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickMelody', hintName: melody.kind === 'pattern' ? melody.name : undefined };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickMelody', hintName: melody.kind === 'pattern' ? melody.name : undefined };
     }
     if (hasKick) {
-      return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickKey', hintName: key ? `${NOTE_NAMES[key.root]}${key.minor ? 'm' : ''}` : undefined };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickKey', hintName: key ? `${NOTE_NAMES[key.root]}${key.minor ? 'm' : ''}` : undefined };
     }
     if (midiChords.length > 0) {
-      return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'chords' };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'chords' };
     }
     if (audioClip) {
-      return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'audio', hintName: audioClip.name };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'audio', hintName: audioClip.name };
     }
     if (melody) {
-      return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'harmonize', hintName: melody.kind === 'pattern' ? melody.name : undefined };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'harmonize', hintName: melody.kind === 'pattern' ? melody.name : undefined };
     }
     return null;
   }
 
   // role === 'chords'
   if (audioClip) {
-    return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'audio', hintName: audioClip.name };
+    return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'audio', hintName: audioClip.name };
   }
   if (melody && midiChords.length === 0) {
-    return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'harmonize', hintName: melody.kind === 'pattern' ? melody.name : undefined };
+    return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'harmonize', hintName: melody.kind === 'pattern' ? melody.name : undefined };
   }
   if (midiChords.length > 0) {
-    return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'chords' };
+    return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'chords' };
   }
   if (melody) {
-    return { role, patSteps, rangeFrom, rangeTo, kickSteps, midiChords, audioClip, melody, key, hintKind: 'harmonize', hintName: melody.kind === 'pattern' ? melody.name : undefined };
+    return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'harmonize', hintName: melody.kind === 'pattern' ? melody.name : undefined };
   }
   return null;
 }
@@ -620,12 +670,12 @@ function buildChordVariations(chId: Id, patSteps: number, spans: readonly ChordS
   return variations;
 }
 
-function harmonyPlanToVariations(chId: Id, patSteps: number, plan: HarmonyPlan): SuggestionVariation[] {
+function harmonyPlanToVariations(chId: Id, patSteps: number, plan: HarmonyPlan, stepOffset = 0): SuggestionVariation[] {
   return plan.alternatives
     .map((alt, i): SuggestionVariation | null => {
       const notes: Note[] = [];
       for (const n of alt.notes) {
-        const step = Math.round(n.step);
+        const step = Math.round(n.step) + stepOffset;
         if (step < 0 || step >= patSteps) continue;
         const len = Math.max(1, Math.min(Math.round(n.len), patSteps - step));
         notes.push({ ch: chId, step, len, p: clampPitch(n.key), v: Math.max(0.1, Math.min(1, n.v)) });
@@ -637,16 +687,18 @@ function harmonyPlanToVariations(chId: Id, patSteps: number, plan: HarmonyPlan):
 }
 
 /** Extracts root spans from a Harmonize plan's first alternative (for bass when only melody exists). */
-function harmonyPlanToRootSpans(plan: HarmonyPlan, patSteps: number): ChordSpan[] {
+function harmonyPlanToRootSpans(plan: HarmonyPlan, patSteps: number, stepOffset = 0): ChordSpan[] {
   const alt = plan.alternatives[0];
   if (!alt) return [];
   const spans: ChordSpan[] = [];
   for (const c of alt.chords) {
-    const startStep = Math.max(0, Math.round(c.start * 4));
-    const endStep = Math.min(patSteps, Math.round((c.start + c.len) * 4));
+    const rawStart = Math.round(c.start * 4);
+    const rawEnd = Math.round((c.start + c.len) * 4);
+    const startStep = Math.max(0, rawStart + stepOffset);
+    const endStep = Math.min(patSteps, rawEnd + stepOffset);
     if (endStep <= startStep) continue;
     // Lowest note in this chord window gives the bass pitch class.
-    const chordNotes = alt.notes.filter(n => n.step >= startStep - 0.5 && n.step < endStep);
+    const chordNotes = alt.notes.filter(n => n.step >= rawStart - 0.5 && n.step < rawEnd);
     if (!chordNotes.length) continue;
     const lowest = Math.min(...chordNotes.map(n => n.key));
     const root = ((lowest % 12) + 12) % 12;
@@ -669,6 +721,8 @@ function summarizeChords(spans: readonly ChordSpan[], flats: boolean): string | 
 async function analyzeClipChords(
   clip: NonNullable<SuggestionContext['audioClip']>,
   fromBeat: number,
+  toBeat: number,
+  originBeat: number,
   patSteps: number,
   api: SuggestBackend,
 ): Promise<ChordSpan[]> {
@@ -677,10 +731,10 @@ async function analyzeClipChords(
     analysis = await api.chordsAnalyze(clip.id, 'full');
     cacheSet(clip.cacheKey, analysis);
   }
-  const toBeat = fromBeat + patSteps / 4;
-  // Prefer chords overlapping the pattern's window; if the clip doesn't overlap, take from its start.
+  // Prefer chords overlapping the pattern clip's visible window, mapped through `originBeat`
+  // (so slipped clips land on the steps that actually play).
   const overlapping = chordsIn(analysis.segments, fromBeat, toBeat);
-  if (overlapping.length > 0) return segmentsToSpans(overlapping, fromBeat, patSteps);
+  if (overlapping.length > 0) return segmentsToSpans(overlapping, originBeat, patSteps);
   const fromStart = chordsIn(analysis.segments, analysis.start, analysis.start + patSteps / 4);
   return segmentsToSpans(fromStart, analysis.start, patSteps);
 }
@@ -708,6 +762,7 @@ export async function generateSuggestions(
 ): Promise<SuggestionPlan | null> {
   const flats = ctx.key ? keyUsesFlats(ctx.key.root, ctx.key.minor) : false;
   const fallbackRoot = ctx.key?.root ?? 0;
+  const songStepOffset = ctx.melody?.kind === 'song' ? Math.round((ctx.rangeFrom - ctx.originBeat) * 4) : 0;
 
   if (ctx.role === 'bass') {
     let spans: ChordSpan[] = ctx.midiChords;
@@ -716,7 +771,7 @@ export async function generateSuggestions(
 
     if (!spans.length && ctx.audioClip) {
       try {
-        spans = await analyzeClipChords(ctx.audioClip, ctx.rangeFrom, ctx.patSteps, api);
+        spans = await analyzeClipChords(ctx.audioClip, ctx.rangeFrom, ctx.rangeTo, ctx.originBeat, ctx.patSteps, api);
         if (spans.length) {
           hintKind = ctx.kickSteps.length ? 'kickAudio' : 'audio';
           hintName = ctx.audioClip.name;
@@ -728,7 +783,7 @@ export async function generateSuggestions(
     if (!spans.length && ctx.melody) {
       try {
         const plan = await fetchHarmony(ctx.melody, ctx.key, api);
-        spans = harmonyPlanToRootSpans(plan, ctx.patSteps);
+        spans = harmonyPlanToRootSpans(plan, ctx.patSteps, songStepOffset);
         if (spans.length) {
           hintKind = ctx.kickSteps.length ? 'kickMelody' : 'harmonize';
           hintName = ctx.melody.kind === 'pattern' ? ctx.melody.name : undefined;
@@ -757,7 +812,7 @@ export async function generateSuggestions(
   // role === 'chords'
   if (ctx.audioClip) {
     try {
-      const spans = await analyzeClipChords(ctx.audioClip, ctx.rangeFrom, ctx.patSteps, api);
+      const spans = await analyzeClipChords(ctx.audioClip, ctx.rangeFrom, ctx.rangeTo, ctx.originBeat, ctx.patSteps, api);
       if (spans.length > 0) {
         return {
           role: 'chords',
@@ -775,7 +830,7 @@ export async function generateSuggestions(
   if (ctx.melody && !ctx.midiChords.length) {
     try {
       const plan = await fetchHarmony(ctx.melody, ctx.key, api);
-      const variations = harmonyPlanToVariations(ch.id, ctx.patSteps, plan);
+      const variations = harmonyPlanToVariations(ch.id, ctx.patSteps, plan, songStepOffset);
       if (variations.length > 0) {
         return {
           role: 'chords',
@@ -801,7 +856,7 @@ export async function generateSuggestions(
   if (ctx.melody) {
     try {
       const plan = await fetchHarmony(ctx.melody, ctx.key, api);
-      const variations = harmonyPlanToVariations(ch.id, ctx.patSteps, plan);
+      const variations = harmonyPlanToVariations(ch.id, ctx.patSteps, plan, songStepOffset);
       if (variations.length > 0) {
         return {
           role: 'chords',

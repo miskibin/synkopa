@@ -232,9 +232,11 @@ function Roll(props: { z: number; docked?: boolean }) {
 
   // Contextual "Start for me" suggestions for empty bass and chord channels.
   const [suggestBusy, setSuggestBusy] = createSignal(false);
-  const [activeSuggest, setActiveSuggest] = createSignal<{ patId: Id; chId: Id; plan: SuggestionPlan; index: number } | null>(null);
+  const [activeSuggest, setActiveSuggest] = createSignal<{ patId: Id; chId: Id; plan: SuggestionPlan; index: number; token: number; rev: number | null } | null>(null);
   let suggestRun = 0;
+  let suggestApplySeq = 0;
   let suggestCommitGuard = false;
+  let suggestPendingCommits = 0;
   const suggestCtx = createMemo<SuggestionContext | null>(() => {
     if (!prefs().rollSuggestions || scoreMode() || guiding()) return null;
     patternDataVersion();
@@ -248,7 +250,15 @@ function Roll(props: { z: number; docked?: boolean }) {
   });
   watch(patternDataVersion, () => {
     if (suggestCommitGuard) { suggestCommitGuard = false; return; }
+    // User edited notes while analysis was in flight or after applying: cancel pending & dismiss bar.
+    if (suggestBusy()) { suggestRun++; setSuggestBusy(false); }
     if (activeSuggest()) setActiveSuggest(null);
+  });
+  watch(() => S.revision, rev => {
+    const act = activeSuggest();
+    if (!act || suggestPendingCommits > 0) return;
+    // Any other undoable edit (mixer, playlist, etc.) invalidates the bar's Undo target.
+    if (act.rev != null && rev !== act.rev) setActiveSuggest(null);
   });
   const hintLabel = (kind: SuggestHintKind, name?: string) => {
     const keyMap: Record<SuggestHintKind, TranslationKey> = {
@@ -285,10 +295,21 @@ function Roll(props: { z: number; docked?: boolean }) {
     const cur = pt();
     if (cur.id !== targetPat) return;
     const other = notesRaw().filter(n => n.ch !== targetCh);
+    const token = ++suggestApplySeq;
     suggestCommitGuard = true;
-    commit([putNotes(cur, [...other, ...variation.notes])], t('b.pr.suggest.start'));
+    suggestPendingCommits++;
     setSel(new Set<number>());
-    setActiveSuggest({ patId: targetPat, chId: targetCh, plan, index });
+    setActiveSuggest({ patId: targetPat, chId: targetCh, plan, index, token, rev: null });
+    void commit([putNotes(cur, [...other, ...variation.notes])], t('b.pr.suggest.start')).then(ok => {
+      suggestPendingCommits = Math.max(0, suggestPendingCommits - 1);
+      if (!ok) {
+        if (activeSuggest()?.token === token) setActiveSuggest(null);
+        return;
+      }
+      if (activeSuggest()?.token === token) {
+        setActiveSuggest(a => (a && a.token === token ? { ...a, rev: S.revision } : a));
+      }
+    });
   };
   const runStartForMe = async (sctx: SuggestionContext) => {
     const mine = ++suggestRun;
@@ -299,6 +320,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     try {
       const plan = await generateSuggestions(sctx, targetChannel, be());
       if (mine !== suggestRun || pt().id !== targetPat || ch().id !== targetCh || !prefs().rollSuggestions) return;
+      // Never overwrite notes the user drew while analysis was pending.
+      if (notesRaw().some(n => n.ch === targetCh)) return;
       if (!plan || !plan.variations.length) {
         say(t('b.pr.suggest.none'));
         return;
@@ -319,7 +342,10 @@ function Roll(props: { z: number; docked?: boolean }) {
     applySuggestionAt(cur.plan, next, cur.patId, cur.chId);
   };
   const undoSuggestion = () => {
+    const act = activeSuggest();
     setActiveSuggest(null);
+    if (!act || !S.canUndo) return;
+    if (act.rev != null && S.revision !== act.rev) return;
     void undo();
   };
   const root = () => pk().root;

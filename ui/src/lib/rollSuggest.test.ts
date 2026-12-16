@@ -9,7 +9,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     nextId: 100,
     loop: null,
     key: 9, // A
-    scale: 1, // Natural minor
+    scale: 2, // Natural minor (SCALES id 2)
     tracks: [
       { id: 1, name: 'Track 1', color: '#4f8ef7', muted: false, solo: false, arm: false, vol: 1, h: 56, insert: 0 },
     ],
@@ -300,5 +300,86 @@ describe('generateSuggestions', () => {
     expect(plan).not.toBeNull();
     expect(plan!.hintKind).toBe('kickKey');
     expect(plan!.variations[0].notes.map(n => n.step)).toEqual([0, 8]);
+  });
+
+  it('uses canonical scale IDs (1 = major, 2 = natural minor, 3 = major pent, 5 = harmonic minor)', () => {
+    const kick = makeChan(1, 'Kick', 'sample');
+    const bass = makeChan(2, 'Bass', 'synth');
+    const pat = makePat(10, [{ ch: 1, step: 0, len: 1 }], 4);
+
+    const cMaj = detectSuggestionContext(makeProject({ key: 0, scale: 1, channels: [kick, bass], patterns: [pat] }), pat, bass)!;
+    expect(cMaj.key).toEqual({ root: 0, minor: false });
+    expect(cMaj.hintName).toBe('C');
+
+    const cMajPent = detectSuggestionContext(makeProject({ key: 0, scale: 3, channels: [kick, bass], patterns: [pat] }), pat, bass)!;
+    expect(cMajPent.key).toEqual({ root: 0, minor: false });
+    expect(cMajPent.hintName).toBe('C');
+
+    const aHarmMin = detectSuggestionContext(makeProject({ key: 9, scale: 5, channels: [kick, bass], patterns: [pat] }), pat, bass)!;
+    expect(aHarmMin.key).toEqual({ root: 9, minor: true });
+    expect(aHarmMin.hintName).toBe('Am');
+  });
+
+  it('maps slipped target pattern clips through clip.offset so suggestions align with playback', () => {
+    const kick = makeChan(1, 'Kick', 'sample');
+    const bass = makeChan(2, 'Bass', 'synth');
+    const drumPat = makePat(10, [{ ch: 1, step: 0, len: 1 }, { ch: 1, step: 8, len: 1 }], 4);
+    const bassPat = makePat(11, [], 4);
+    const proj = makeProject({
+      channels: [kick, bass],
+      patterns: [drumPat, bassPat],
+      clips: [
+        { id: 20, track: 0, start: 0, len: 4, offset: 0, kind: 'pat', ref: 10, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false },
+        // Target bass clip starts at song beat 0 with offset = 1 beat (pattern step 4 plays at song beat 0).
+        { id: 21, track: 0, start: 0, len: 3, offset: 1, kind: 'pat', ref: 11, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false },
+      ],
+    });
+    const ctx = detectSuggestionContext(proj, bassPat, bass)!;
+    expect(ctx.originBeat).toBe(-1);
+    // Song beats 0 and 2 correspond to pattern steps 4 and 12 (not 0 and 8).
+    expect(ctx.kickSteps).toEqual([4, 12]);
+  });
+
+  it('invalidates cached audio chord analysis when BPM, warp, resample, or source path changes', async () => {
+    const piano = makeChan(1, 'Piano', 'keys');
+    const pat = makePat(10, [], 8);
+    const makeAudioProj = (bpm: number, clipExtra: Record<string, unknown> = {}, srcPath = '/tmp/soul.wav') => makeProject({
+      bpm,
+      channels: [piano],
+      patterns: [pat],
+      sources: [makeSource(31, 'Soul Loop', srcPath)],
+      clips: [
+        { id: 41, track: 0, start: 0, len: 8, offset: 0, kind: 'audio', ref: 31, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...clipExtra },
+      ],
+    });
+    const analysis: ChordAnalysis = {
+      clipId: 41, start: 0, end: 8, detail: 'full', transpose: 0, flats: false, model: 'chordmini', loops: [],
+      segments: [{ start: 0, end: 8, root: 9, quality: 'min', name: 'Am', confidence: 0.9 }],
+    };
+    const chordsAnalyze = vi.fn<SuggestBackend['chordsAnalyze']>().mockResolvedValue(analysis);
+    const api = stubApi({ chordsAnalyze });
+
+    await generateSuggestions(detectSuggestionContext(makeAudioProj(120), pat, piano)!, piano, api);
+    expect(chordsAnalyze).toHaveBeenCalledTimes(1);
+
+    // Same inputs hit cache.
+    await generateSuggestions(detectSuggestionContext(makeAudioProj(120), pat, piano)!, piano, api);
+    expect(chordsAnalyze).toHaveBeenCalledTimes(1);
+
+    // BPM change invalidates cache.
+    await generateSuggestions(detectSuggestionContext(makeAudioProj(140), pat, piano)!, piano, api);
+    expect(chordsAnalyze).toHaveBeenCalledTimes(2);
+
+    // Resample toggle invalidates cache.
+    await generateSuggestions(detectSuggestionContext(makeAudioProj(140, { resample: true }), pat, piano)!, piano, api);
+    expect(chordsAnalyze).toHaveBeenCalledTimes(3);
+
+    // Warp marker change invalidates cache.
+    await generateSuggestions(detectSuggestionContext(makeAudioProj(140, { resample: true, warp: [{ at: 1, to: 1.5 }] }), pat, piano)!, piano, api);
+    expect(chordsAnalyze).toHaveBeenCalledTimes(4);
+
+    // Different source path (e.g. another project with same clip id) invalidates cache.
+    await generateSuggestions(detectSuggestionContext(makeAudioProj(140, { resample: true, warp: [{ at: 1, to: 1.5 }] }, '/tmp/other.wav'), pat, piano)!, piano, api);
+    expect(chordsAnalyze).toHaveBeenCalledTimes(5);
   });
 });
