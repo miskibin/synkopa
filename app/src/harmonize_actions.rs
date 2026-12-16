@@ -35,6 +35,9 @@ struct PlanArgs {
     style: HarmonyStyle,
     #[serde(default = "default_density")]
     density: u32,
+    /// Chords pinned to their slots: a re-plan keeps them (FL's padlock).
+    #[serde(default)]
+    locked: Vec<wave_engine::harmonize::HarmonyLock>,
 }
 
 pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) -> Option<R<Value>> {
@@ -45,7 +48,8 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) 
         "harmonize_plan" => (|| {
             let e: &Engine = app.engine();
             let a: PlanArgs = serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
-            let plan = e.harmonize_plan(a.pattern, a.channel, a.select, a.key_choice, a.style, a.density).map_err(|e| e.to_string())?;
+            let plan =
+                e.harmonize_plan(a.pattern, a.channel, a.select, a.key_choice, a.style, a.density, &a.locked).map_err(|e| e.to_string())?;
             Ok(json!(plan))
         })(),
         "harmonize_preview" => (|| {
@@ -100,6 +104,32 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) 
                 .map_err(|e| e.to_string())?;
             Ok(json!({ "beats": beats }))
         })(),
+        "harmonize_slot_alternatives" => (|| {
+            #[derive(Deserialize)]
+            struct SlotArgs {
+                pattern: u64,
+                channel: u64,
+                #[serde(default)]
+                select: Option<wave_engine::ops::TransformSelect>,
+                #[serde(default = "default_key", rename = "keyChoice")]
+                key_choice: KeyChoice,
+                #[serde(default = "default_style")]
+                style: HarmonyStyle,
+                #[serde(default = "default_density")]
+                density: u32,
+                /// Which of the plan's alternatives the chord lives in.
+                alternative: u64,
+                /// The slot (0-based from the plan's start) asking for options.
+                slot: u64,
+            }
+            let e: &Engine = app.engine();
+            let a: SlotArgs = serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
+            let alts = e
+                .harmonize_slot_alternatives(a.pattern, a.channel, a.select, a.key_choice, a.style, a.density, a.alternative, a.slot)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "slot": a.slot, "alternatives": alts }))
+        })(),
+
         _ => return None,
     })
 }

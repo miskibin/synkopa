@@ -81,6 +81,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     harmonizePreview: a => invoke('harmonize_preview', { args: a }),
     harmonizeSong: a => invoke('harmonize_song', { args: a }),
     harmonizeSongPreview: a => invoke('harmonize_song_preview', { args: a }),
+    harmonizeSlotAlternatives: a => invoke('harmonize_slot_alternatives', { args: a }),
 
     chordsToPattern: args => invoke('chords_to_pattern', { args }),
     audioToMidi: args => invoke('audio_to_midi', { args }),

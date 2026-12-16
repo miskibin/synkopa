@@ -9,6 +9,15 @@ use super::*;
 /// transposed render that kept its source's name) are turned down.
 const NAMED_KEY_TRUST: f32 = 0.15;
 
+/// Everything the harmonize verbs share: the melody, the resolved key and diatonic offsets.
+struct HarmonyContext {
+    melody: Vec<crate::harmonize::MelodyNote>,
+    key: (u8, bool),
+    inferred: bool,
+    offsets: [u8; 7],
+    bar_beats: f64,
+}
+
 impl Engine {
     /// Pitch curve and notes of an audio clip's source (for the note editor).
     pub fn pitch_analysis(&self, clip_id: Id) -> Result<Arc<crate::pitch::PitchAnalysis>, EngineError> {
@@ -243,6 +252,7 @@ impl Engine {
     /// Chord progression alternatives under a melody: the notes of `channel` in `pattern`
     /// (a `select` narrows them, the roll's selection), harmonized per [`crate::harmonize`].
     /// Not an edit: the caller turns an alternative's notes into an op batch.
+
     pub fn harmonize_plan(
         &self,
         pattern: Id,
@@ -251,7 +261,53 @@ impl Engine {
         key_choice: crate::harmonize::KeyChoice,
         style: crate::harmonize::HarmonyStyle,
         density: u32,
+        locked: &[crate::harmonize::HarmonyLock],
     ) -> Result<crate::harmonize::Plan, EngineError> {
+        let ctx = self.harmonize_context(pattern, channel, select, key_choice, style, density)?;
+        let mut plan =
+            crate::harmonize::plan(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, locked).map_err(EngineError::Msg)?;
+        plan.inferred = ctx.inferred;
+        Ok(plan)
+    }
+
+    /// Alternatives for ONE slot of `alternative` (0-based among the plan's), the rest of its
+    /// progression pinned: every candidate scores melody fit and the transitions both sides
+    /// score, so what reads well there reads well here. Read-only.
+    pub fn harmonize_slot_alternatives(
+        &self,
+        pattern: Id,
+        channel: Id,
+        select: Option<crate::ops::TransformSelect>,
+        key_choice: crate::harmonize::KeyChoice,
+        style: crate::harmonize::HarmonyStyle,
+        density: u32,
+        alternative: u64,
+        slot: u64,
+    ) -> Result<Vec<crate::harmonize::SlotAlternative>, EngineError> {
+        let ctx = self.harmonize_context(pattern, channel, select, key_choice, style, density)?;
+        let plan =
+            crate::harmonize::plan(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, &[]).map_err(EngineError::Msg)?;
+        let alt = plan.alternatives.get(alternative as usize).ok_or_else(|| {
+            EngineError::Msg(format!("harmonize: the plan has {} alternatives, no #{}", plan.alternatives.len(), alternative))
+        })?;
+        if alt.chords.is_empty() {
+            return Err(EngineError::Msg("harmonize: the alternative has no chords".into()));
+        }
+        let progression: Vec<(u8, String)> = alt.chords.iter().map(|c| (c.root, c.suffix.clone())).collect();
+        crate::harmonize::slot_alternatives(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, slot as usize, &progression)
+            .map_err(EngineError::Msg)
+    }
+
+    /// The melody, resolved key and diatonic offsets both harmonize verbs share.
+    fn harmonize_context(
+        &self,
+        pattern: Id,
+        channel: Id,
+        select: Option<crate::ops::TransformSelect>,
+        key_choice: crate::harmonize::KeyChoice,
+        _style: crate::harmonize::HarmonyStyle,
+        density: u32,
+    ) -> Result<HarmonyContext, EngineError> {
         if !(1..=2).contains(&density) {
             return Err(EngineError::Msg("harmonize density is 1 (per bar) or 2 (per half bar)".into()));
         }
@@ -291,10 +347,7 @@ impl Engine {
             return Err(EngineError::Msg("harmonize needs melody notes on the channel".into()));
         }
         let (key, offsets, inferred) = harmony_key(&p, key_choice, &melody, None)?;
-        let mut plan = crate::harmonize::plan(&melody, key, &offsets, style, density, pat.bar_beats())
-            .ok_or_else(|| EngineError::Msg("harmonize: the melody is too short to chord".into()))?;
-        plan.inferred = inferred;
-        Ok(plan)
+        Ok(HarmonyContext { melody, key, inferred, offsets, bar_beats: pat.bar_beats() })
     }
 
     /// The chords an audio clip plays, on the project's beats (see [`crate::chords::decode`]):

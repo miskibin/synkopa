@@ -14,7 +14,7 @@ import type { MidiMap, ProjectMeta, MidiTransportConfig, MidiTransportEvent,
   AudioToMidiArgs, AudioToMidiResult, RenderVoiceResult, VoiceBanksResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult,
-  HarmonyPlan, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs,
+  HarmonyPlan, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonySlotAlternative, HarmonizeSlotArgs,
   CommunityDescriptor, CommunityStoreCatalogView, CommunityUsageReport,
 } from './types';
 
@@ -198,6 +198,8 @@ export interface Backend {
   harmonizeSong(args: HarmonizeSongArgs): Promise<HarmonyPlan>;
   /** Hear an Auto chords alternative with the Playlist range, looped. Not an edit; `previewStop` stops it. */
   harmonizeSongPreview(args: HarmonizeSongPreviewArgs): Promise<{ beats: number }>;
+  /** Alternatives for ONE slot of the plan's `alternative`, the rest of the progression pinned. */
+  harmonizeSlotAlternatives(args: HarmonizeSlotArgs): Promise<{ slot: number; alternatives: HarmonySlotAlternative[] }>;
   /** Convert to MIDI (melody): the clip's notes as a new pattern under it in one undo step; `preview` changes nothing. */
   audioToMidi(args: AudioToMidiArgs): Promise<AudioToMidiResult>;
   /** "Auto wokal": measures a vocal clip (key from `beatClipId`, else from the other tracks) and returns the calibrated

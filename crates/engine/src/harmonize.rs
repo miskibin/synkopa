@@ -146,6 +146,10 @@ pub struct PlanChord {
     pub name: String,
     /// "V/V", "iv", "bII7".
     pub roman: String,
+    /// The candidate's identity: root pitch class and symbol suffix. Slot alternatives find
+    /// the chord in the style's vocabulary by it, and locks pin one.
+    pub root: u8,
+    pub suffix: String,
 }
 
 /// One realized chord note, in 16th steps like [`crate::model::Note`].
@@ -177,6 +181,109 @@ pub struct Plan {
     #[serde(default)]
     pub inferred: bool,
     pub alternatives: Vec<Alternative>,
+}
+
+/// One replacement for a single slot: the chord with its display strings and the voiced
+/// notes the apply writes for it. The rest of the progression keeps its chords.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct SlotAlternative {
+    pub name: String,
+    pub roman: String,
+    pub chord: PlanChord,
+    pub notes: Vec<PlanNote>,
+}
+
+/// How many alternatives one slot offers: enough to choose from, few enough to read.
+const SLOT_ALTERNATIVES: usize = 5;
+
+/// Alternatives for ONE slot with the rest of `progression` pinned — FL's per-chord options.
+/// Every candidate scores the same terms the plan scores (melody fit, transitions, position,
+/// the ending cadence), so what reads well there reads well here; the current chord is not
+/// its own alternative. Each entry carries the voiced notes the apply writes for the slot.
+pub fn slot_alternatives(
+    melody: &[MelodyNote],
+    key: (u8, bool),
+    offsets: &[u8; 7],
+    style: HarmonyStyle,
+    density: u32,
+    bar_beats: f64,
+    slot: usize,
+    progression: &[(u8, String)],
+) -> Result<Vec<SlotAlternative>, String> {
+    let flats = key_uses_flats(key.0, key.1);
+    let Prep { t0, slot_len, slot_notes } = prep(melody, density, bar_beats)?;
+    if slot >= slot_notes.len() {
+        return Err(format!("harmonize: the slot is past the plan's {} slots", slot_notes.len()));
+    }
+    if progression.len() != slot_notes.len() {
+        return Err(format!(
+            "harmonize: the progression has {} chords but the melody spans {} slots — re-plan first",
+            progression.len(),
+            slot_notes.len()
+        ));
+    }
+    let (cands, fits, cand_penalty) = vocab_fits(&slot_notes, key, offsets, style);
+    let mut path: Vec<usize> = progression
+        .iter()
+        .map(|(root, suffix)| {
+            cands.iter().position(|c| c.root == *root % 12 && c.suffix == suffix.as_str()).ok_or_else(|| {
+                format!("harmonize: {}{} is not in this style's vocabulary — re-plan first", note_name(*root % 12, flats), suffix)
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    // every candidate scores the free slot with both neighbours fixed
+    let prev = (slot > 0).then(|| &cands[path[slot - 1]]);
+    let next = (slot + 1 < path.len()).then(|| &cands[path[slot + 1]]);
+    let mut scored: Vec<(f64, usize)> = (0..cands.len())
+        .map(|ci| {
+            let c = &cands[ci];
+            let mut cost = FIT_WEIGHT * (1.0 - fits[slot][ci]) + cand_penalty[ci];
+            if let Some(p) = prev {
+                cost += transition(p, c);
+            }
+            if let Some(n) = next {
+                cost += transition(c, n);
+            }
+            if slot == 0 {
+                cost += position_cost(true, path.len() == 1, c.func);
+            }
+            if slot + 1 == path.len() {
+                cost += position_cost(false, true, c.func);
+                if c.func == Func::T && c.root == key.0 {
+                    if let Some(p) = prev {
+                        cost += match p.func {
+                            Func::D => -CADENCE_V,
+                            Func::S => -CADENCE_IV,
+                            _ => 0.0,
+                        };
+                    }
+                }
+            }
+            (cost, ci)
+        })
+        .collect();
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let mut out: Vec<SlotAlternative> = Vec::new();
+    for (_, ci) in scored {
+        if ci == path[slot] {
+            continue;
+        }
+        if out.len() >= SLOT_ALTERNATIVES {
+            break;
+        }
+        let mut swapped = path.clone();
+        swapped[slot] = ci;
+        let alt = realize(&swapped, &cands, t0, slot_len, melody, flats);
+        let chord = alt.chords[slot].clone();
+        let notes = alt.notes.into_iter().filter(|n| (n.step / 4.0 - chord.start).abs() < 1e-9).collect();
+        out.push(SlotAlternative { name: chord.name.clone(), roman: chord.roman.clone(), chord, notes });
+    }
+    if out.is_empty() {
+        return Err("harmonize: the style has no other chord for this slot".into());
+    }
+    Ok(out)
 }
 
 /// The key of a melody, from its duration- and velocity-weighted pitch profile (the same
@@ -425,11 +532,89 @@ fn position_cost(first: bool, last: bool, func: Func) -> f64 {
 
 /// Chords under the melody. `key` is the resolved tonic (infer with [`infer_key`]);
 /// `offsets` says which chords are diatonic. Slots are `bar_beats / density` long.
-pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: HarmonyStyle, density: u32, bar_beats: f64) -> Option<Plan> {
+/// The slots a melody spans: start, slot length, count, and the melody pieces sounding in
+/// each (weight × key). Shared by the plan and the per-slot alternatives.
+struct Prep {
+    t0: f64,
+    slot_len: f64,
+    slot_notes: Vec<Vec<(f64, u8)>>,
+}
+
+fn prep(melody: &[MelodyNote], density: u32, bar_beats: f64) -> Result<Prep, String> {
     let first = melody.iter().map(|n| n.start).fold(f64::MAX, f64::min);
     let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max).min(crate::model::TOTAL_BEATS);
     if last <= first + 1e-9 {
-        return None;
+        return Err("harmonize: the melody is too short to chord".into());
+    }
+    let density = density.clamp(1, 2);
+    let slot_len = bar_beats / density as f64;
+    let t0 = (first / slot_len).floor() * slot_len;
+    let slot_count = (((last - t0) / slot_len).ceil() as usize).clamp(1, MAX_SLOTS);
+    let span_end = t0 + slot_count as f64 * slot_len;
+
+    // per slot: (weight, key) of every melody piece sounding in it
+    let mut slot_notes: Vec<Vec<(f64, u8)>> = vec![Vec::new(); slot_count];
+    for n in melody {
+        let a = n.start.max(t0);
+        let b = (n.start + n.len).min(span_end);
+        if b <= a {
+            continue;
+        }
+        let w0 = metric_weight(n.start, bar_beats) * n.vel;
+        let s0 = (((a - t0) / slot_len).floor() as usize).min(slot_count - 1);
+        let s1 = (((b - t0) / slot_len).ceil() as usize).max(s0 + 1).min(slot_count);
+        for (s, slot) in slot_notes[s0..s1].iter_mut().enumerate() {
+            let sa = t0 + (s + s0) as f64 * slot_len;
+            let overlap = (b.min(sa + slot_len) - a.max(sa)).max(0.0);
+            if overlap > 1e-9 {
+                slot.push((w0 * overlap, n.key));
+            }
+        }
+    }
+    Ok(Prep { t0, slot_len, slot_notes })
+}
+
+/// The style's vocabulary, every slot's melody fit, and the style's candidate penalties.
+fn vocab_fits(
+    slot_notes: &[Vec<(f64, u8)>],
+    key: (u8, bool),
+    offsets: &[u8; 7],
+    style: HarmonyStyle,
+) -> (Vec<Cand>, Vec<Vec<f64>>, Vec<f64>) {
+    let cands = vocabulary(key.0, key.1, offsets, style);
+    let scale_pcs: Vec<u8> = (0..7u8).map(|d| (key.0 + offsets[d as usize]) % 12).collect();
+    let fits: Vec<Vec<f64>> =
+        slot_notes.iter().map(|notes| cands.iter().map(|c| fit(notes, &c.tones, &scale_pcs, c.root)).collect()).collect();
+    // a dim triad is a passing colour: in Basic it only wins when nothing else carries the tune
+    let cand_penalty: Vec<f64> =
+        cands.iter().map(|c| if style == HarmonyStyle::Basic && c.suffix == "dim" { VIIO_BASIC } else { 0.0 }).collect();
+    (cands, fits, cand_penalty)
+}
+
+/// A chord locked to one slot: it survives re-planning (the DP may only pick it there).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct HarmonyLock {
+    /// The slot the chord sits in, 0-based from the plan's start.
+    pub slot: u64,
+    /// The locked chord's root pitch class and symbol suffix — how the plan names chords.
+    pub root: u8,
+    pub suffix: String,
+}
+
+
+pub fn plan(
+    melody: &[MelodyNote],
+    key: (u8, bool),
+    offsets: &[u8; 7],
+    style: HarmonyStyle,
+    density: u32,
+    bar_beats: f64,
+    locked: &[HarmonyLock],
+) -> Result<Plan, String> {
+    let first = melody.iter().map(|n| n.start).fold(f64::MAX, f64::min);
+    let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max).min(crate::model::TOTAL_BEATS);
+    if last <= first + 1e-9 {
+        return Err("harmonize: the melody is too short to chord".into());
     }
     let density = density.clamp(1, 2);
     let slot_len = bar_beats / density as f64;
@@ -460,6 +645,21 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
     let cands = vocabulary(key.0, key.1, offsets, style);
     let scale_pcs: Vec<u8> = (0..7u8).map(|d| (key.0 + offsets[d as usize]) % 12).collect();
 
+    // a locked slot may only pick its locked chord; the melody fit still scores it (a lock
+    // is the musician's choice, even over a melody that no longer agrees). A locked chord
+    // outside the style's vocabulary refuses.
+    let mut allow: Vec<Option<usize>> = vec![None; slot_count];
+    for l in locked {
+        if l.slot as usize >= slot_count {
+            return Err(format!("harmonize: the locked chord names slot {} past the plan's {} slots", l.slot, slot_count));
+        }
+        let ci = cands
+            .iter()
+            .position(|c| c.root == l.root % 12 && c.suffix == l.suffix)
+            .ok_or_else(|| format!("harmonize: {}{} is not in this style's vocabulary", note_name(l.root % 12, key_uses_flats(key.0, key.1)), l.suffix))?;
+        allow[l.slot as usize] = Some(ci);
+    }
+
     // the step cost of every (previous, current) pair is the same on every slot but the last
     let n = cands.len();
     let step_cost = |last: bool| -> Vec<f64> {
@@ -483,9 +683,15 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
         .map(|s| {
             cands
                 .iter()
-                .map(|c| {
+                .enumerate()
+                .map(|(ci_index, c)| {
                     let dim = if style == HarmonyStyle::Basic && c.suffix == "dim" { VIIO_BASIC } else { 0.0 };
-                    FIT_WEIGHT * (1.0 - fit(&slot_notes[s], &c.tones, &scale_pcs, c.root)) + dim
+                    // a locked slot offers only its pinned chord: everything else is infinite
+                    let pinned = match allow[s] {
+                        Some(locked_ci) if locked_ci != ci_index => f64::INFINITY,
+                        _ => 0.0,
+                    };
+                    FIT_WEIGHT * (1.0 - fit(&slot_notes[s], &c.tones, &scale_pcs, c.root)) + dim + pinned
                 })
                 .collect()
         })
@@ -531,11 +737,10 @@ pub fn plan(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: Ha
         }
     }
     if alternatives.is_empty() {
-        return None;
+        return Err("harmonize: the locked chords leave no alternative that fits".into());
     }
-    Some(Plan { root: key.0, minor: key.1, inferred: false, alternatives })
+    Ok(Plan { root: key.0, minor: key.1, inferred: false, alternatives })
 }
-
 /// The cheapest path through `slots` × `n` states: `own(s, c)` per state, `step(s, p, c)` to
 /// enter `c` on slot `s` from `p`, `start(c)` on the first slot. O(slots · n²) time.
 fn viterbi(
@@ -592,9 +797,17 @@ fn realize(path: &[usize], cands: &[Cand], t0: f64, slot_len: f64, melody: &[Mel
         let start = t0 + s as f64 * slot_len;
         // the planner rounds the span up to whole slots: the last one clips at the arrangement
         let len = (start + slot_len).min(crate::model::TOTAL_BEATS) - start;
-        chords.push(PlanChord { start, len, name: format!("{}{}", note_name(c.root, flats), c.suffix), roman: c.roman.clone() });
+        chords.push(PlanChord {
+            start,
+            len,
+            name: format!("{}{}", note_name(c.root, flats), c.suffix),
+            roman: c.roman.clone(),
+            root: c.root,
+            suffix: c.suffix.into(),
+        });
         // the chord sits under the tune: its upper voices stay below the lowest melody note
         // (from TUNE_FLOOR up) anywhere in the slot, and the bass below them
+
         let sounding: Vec<u8> =
             melody.iter().filter(|n| n.start < start + len - 1e-9 && start < n.start + n.len - 1e-9).map(|n| n.key).collect();
         let ceiling =
@@ -654,7 +867,7 @@ mod tests {
     }
 
     fn basic(melody: &[MelodyNote]) -> Plan {
-        plan(melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap()
+        plan(melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap()
     }
 
     /// The ending is a cadence: at half-bar density Twinkle resolves V–I; one chord a bar
@@ -662,11 +875,11 @@ mod tests {
     #[test]
     fn twinkle_ends_on_a_cadence() {
         let t = twinkle();
-        let half = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0).unwrap();
+        let half = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &[]).unwrap();
         let romans: Vec<&str> = half.alternatives[0].chords.iter().map(|c| c.roman.as_str()).collect();
         let n = romans.len();
         assert!(matches!((romans[n - 2], romans[n - 1]), ("V", "I")), "half-bar Twinkle ends V–I, got {romans:?}");
-        let bar = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let bar = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
         let romans: Vec<&str> = bar.alternatives[0].chords.iter().map(|c| c.roman.as_str()).collect();
         let n = romans.len();
         assert!(matches!((romans[n - 2], romans[n - 1]), ("V", "I") | ("IV", "I")), "bar Twinkle ends on a cadence, got {romans:?}");
@@ -676,7 +889,7 @@ mod tests {
     #[test]
     fn alternatives_differ_in_two_slots() {
         let t = twinkle();
-        let p = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0).unwrap();
+        let p = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &[]).unwrap();
         assert!(p.alternatives.len() >= 2, "the alternatives exist");
         for (i, a) in p.alternatives.iter().enumerate() {
             for b in &p.alternatives[..i] {
@@ -690,17 +903,64 @@ mod tests {
     #[test]
     fn basic_keeps_the_dim_triad_for_passing() {
         let m = vec![n(0.0, 4.0, 60), n(4.0, 4.0, 67), n(8.0, 4.0, 64), n(12.0, 4.0, 60)];
-        let p = plan(&m, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let p = plan(&m, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
         for c in &p.alternatives[0].chords {
             assert!(c.roman != "vii°", "Basic picked the dim triad as an ordinary chord: {:?}", p.alternatives[0].chords);
         }
     }
 
-    /// The chords sit under the tune: no chord tone rides at or above the slot's lowest melody note.
+    /// A locked slot keeps its chord through a re-plan; a chord outside the style refuses.
+    #[test]
+    fn locked_slots_survive_a_replan() {
+        let t = twinkle();
+        let first = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &[]).unwrap();
+        let mid = &first.alternatives[0].chords[2];
+        let locked = vec![HarmonyLock { slot: 2, root: mid.root, suffix: mid.suffix.clone() }];
+        let again = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &locked).unwrap();
+        let keep = &again.alternatives[0].chords[2];
+        assert_eq!((keep.root, keep.suffix.as_str()), (mid.root, mid.suffix.as_str()), "the locked chord stays");
+        assert!(again.alternatives[0]
+            .chords
+            .iter()
+            .enumerate()
+            .all(|(i, c)| i == 2 || c.root != keep.root || c.suffix != keep.suffix || i == 2));
+        assert!(plan(
+            &t,
+            (0, false),
+            &MAJOR_OFFSETS,
+            HarmonyStyle::Basic,
+            2,
+            4.0,
+            &[HarmonyLock { slot: 99, root: 0, suffix: String::new() }]
+        )
+        .is_err());
+    }
+
+    /// One slot's alternatives fit the melody and the pinned neighbours, and never include
+    /// the chord already there.
+    #[test]
+    fn slot_alternatives_fit_their_neighbours() {
+        let t = twinkle();
+        let first = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &[]).unwrap();
+        let chords: Vec<(u8, String)> = first.alternatives[0].chords.iter().map(|c| (c.root, c.suffix.clone())).collect();
+        let alts = slot_alternatives(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, 2, &chords).unwrap();
+        assert!((1..=5).contains(&alts.len()), "options exist: {}", alts.len());
+        let current = &first.alternatives[0].chords[2];
+        assert!(
+            alts.iter().all(|a| a.chord.root != current.root || a.chord.suffix != current.suffix),
+            "the current chord is not its own option"
+        );
+        for a in &alts {
+            // the alternative's notes sit in its own slot, under the melody
+            let start = a.chord.start;
+            assert!(a.notes.iter().all(|n| (n.step / 4.0 - start).abs() < 1e-9));
+        }
+    }
+
     #[test]
     fn chords_sit_under_the_melody() {
         let t = twinkle();
-        let p = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let p = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
         let alt = &p.alternatives[0];
         for c in &alt.chords {
             let lowest = t.iter().filter(|n| n.start <= c.start + 1e-9 && c.start < n.start + n.len - 1e-9).map(|n| n.key).min().unwrap();
@@ -743,7 +1003,7 @@ mod tests {
 
     #[test]
     fn jazz_style_picks_sevenths_where_they_fit() {
-        let p = plan(&twinkle(), (0, false), &MAJOR_OFFSETS, HarmonyStyle::Jazz, 1, 4.0).unwrap();
+        let p = plan(&twinkle(), (0, false), &MAJOR_OFFSETS, HarmonyStyle::Jazz, 1, 4.0, &[]).unwrap();
         let alt = &p.alternatives[0];
         // bar 3 is F F E E: Fmaj7 carries both tones where an F triad misses the E
         assert!(alt.chords.iter().any(|c| c.name.contains('7')), "no seventh in the jazz plan: {:?}", alt.chords);
@@ -804,7 +1064,7 @@ mod tests {
 
     #[test]
     fn half_bar_density_doubles_the_slots() {
-        let p = plan(&twinkle(), (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0).unwrap();
+        let p = plan(&twinkle(), (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &[]).unwrap();
         assert_eq!(p.alternatives[0].chords.len(), 8);
         assert!((p.alternatives[0].chords[1].start - 2.0).abs() < 1e-9);
     }
@@ -816,7 +1076,7 @@ mod tests {
             vec![n(0.0, 1.0, 69), n(1.0, 1.0, 72), n(2.0, 1.0, 76), n(3.0, 2.0, 69), n(4.0, 1.0, 76), n(5.0, 1.0, 72), n(6.0, 2.0, 69)];
         let key = infer_key(&melody).unwrap();
         assert_eq!(key, (9, true), "an A-minor outline infers A minor, got {:?}", key);
-        let p = plan(&melody, key, &MINOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let p = plan(&melody, key, &MINOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
         assert_eq!(p.alternatives[0].chords.first().unwrap().roman, "i");
         assert!(p.alternatives[0].chords[0].name.starts_with("Am"), "got {}", p.alternatives[0].chords[0].name);
     }
@@ -840,7 +1100,7 @@ mod tests {
     fn harmonic_minor_keeps_its_augmented_third_chord() {
         // C harmonic minor's III is Eb–G–B: an augmented stack that stays diatonic
         let offs: [u8; 7] = [0, 2, 3, 5, 7, 8, 11];
-        let p = plan(&[n(0.0, 4.0, 63)], (0, false), &offs, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let p = plan(&[n(0.0, 4.0, 63)], (0, false), &offs, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
         let first = &p.alternatives[0].chords[0];
         assert!(first.name.ends_with("aug"), "got {}", first.name);
         assert_eq!(first.roman, "III+");
@@ -852,7 +1112,7 @@ mod tests {
     #[test]
     fn add9_keeps_the_minor_triads_quality() {
         // a sustained B is the ninth of Am: the Emotional pick must be Amadd9 (C natural), not A add9
-        let p = plan(&[n(0.0, 4.0, 71)], (9, true), &MINOR_OFFSETS, HarmonyStyle::Emotional, 1, 4.0).unwrap();
+        let p = plan(&[n(0.0, 4.0, 71)], (9, true), &MINOR_OFFSETS, HarmonyStyle::Emotional, 1, 4.0, &[]).unwrap();
         let first = &p.alternatives[0].chords[0];
         assert!(first.name.starts_with("Amadd9"), "got {}", first.name);
         assert_eq!(first.roman, "iadd9", "the numeral reads the minor triad");
@@ -870,6 +1130,7 @@ mod tests {
             HarmonyStyle::Basic,
             2,
             0.5,
+            &[],
         )
         .unwrap();
         // 2 beats of melody at 0.25-beat slots
@@ -880,7 +1141,7 @@ mod tests {
     fn notes_stay_inside_the_arrangement() {
         // a melody ending near the arrangement limit cannot push chords past TOTAL_BEATS
         let melody = vec![n(crate::model::TOTAL_BEATS - 2.0, 2.0, 60), n(crate::model::TOTAL_BEATS - 1.0, 1.0, 64)];
-        let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
         for alt in &p.alternatives {
             for x in &alt.notes {
                 assert!(x.step + x.len <= crate::model::TOTAL_BEATS * 4.0, "note past the arrangement: {x:?}");
@@ -892,7 +1153,7 @@ mod tests {
     fn the_last_slot_clips_at_the_arrangement_on_odd_bars() {
         // a 3.5-beat bar rounds the final slot past the arrangement limit: the chord itself must clip
         let melody = vec![n(crate::model::TOTAL_BEATS - 0.5, 0.5, 60)];
-        let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 3.5).unwrap();
+        let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 3.5, &[]).unwrap();
         for alt in &p.alternatives {
             for x in &alt.notes {
                 assert!(x.step + x.len <= crate::model::TOTAL_BEATS * 4.0, "note past the arrangement: {x:?}");
@@ -903,7 +1164,7 @@ mod tests {
 
     #[test]
     fn empty_and_single_note_melodies() {
-        assert!(plan(&[], (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).is_none());
+        assert!(plan(&[], (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).is_err());
         let alt = &basic(&[n(0.0, 4.0, 64)]).alternatives[0];
         assert_eq!(alt.chords.len(), 1);
         assert!(!alt.notes.is_empty());
@@ -913,7 +1174,7 @@ mod tests {
     fn flat_keys_spell_flats() {
         // F major: the Bb melody note stays in scale, chords spell with flats, never sharps
         let melody = vec![n(0.0, 2.0, 65), n(2.0, 2.0, 70), n(4.0, 2.0, 65), n(6.0, 2.0, 67)];
-        let p = plan(&melody, (5, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
+        let p = plan(&melody, (5, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0, &[]).unwrap();
         for c in &p.alternatives[0].chords {
             assert!(!c.name.contains('#'), "F major spells with flats: {}", c.name);
         }

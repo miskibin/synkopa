@@ -1103,6 +1103,11 @@ export const en = {
 'b.pl.autoChordsTooLong': 'The range is too long: set a loop region of at most {n} bars.',
 'b.pl.autoChordsNone': 'Nothing melodic plays there: unmute a melody, bass or pitched loop, or set the loop region over one.',
 'b.pr.harm.songDest': 'The chords land on a new Harmony piano channel, as a pattern clip on a free track at the start of the range. One undo step.',
+'b.pr.harm.chords': 'Progression chords',
+'b.pr.harm.lockTip': 'Lock: a re-plan keeps this chord',
+'b.pr.harm.lockedTip': 'Locked — click to unlock',
+'b.pr.harm.slotAltsTip': 'Chords that fit this slot',
+'b.pr.harm.slotAlts': 'Alternatives for {name}',
 'b.pr.tool.euclid': 'Euclidean fill',
 'b.pr.tool.strum': 'Strum',
 'b.pr.tool.drums': 'Drum generator',
@@ -2769,6 +2774,11 @@ export const pl: Record<keyof typeof en, string> = {
 'b.pl.autoChordsTooLong': 'Zakres jest za długi: ustaw zakres pętli na najwyżej {n} taktów.',
 'b.pl.autoChordsNone': 'Nic melodycznego tam nie gra: włącz melodię, bas albo pętlę z wysokością dźwięku lub ustaw nad nią zakres pętli.',
 'b.pr.harm.songDest': 'Akordy trafią na nowy kanał pianina Harmonia, jako klip patternu na wolnej ścieżce na początku zakresu. Jeden krok cofania.',
+'b.pr.harm.chords': 'Akordy progressji',
+'b.pr.harm.lockTip': 'Zablokuj: nowy plan zostawi ten akord',
+'b.pr.harm.lockedTip': 'Zablokowany — klik, by odblokować',
+'b.pr.harm.slotAltsTip': 'Akordy, które pasują w tym miejscu',
+'b.pr.harm.slotAlts': 'Zamienniki dla {name}',
 
 
 };
