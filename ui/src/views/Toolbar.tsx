@@ -73,7 +73,8 @@ const clampBpm = (v: number) => clamp(Math.round(v * 100) / 100, 20, 999);
 /**
  * "Last tweaked" (issue #360): the control the user touched last — a knob, a fader, a plugin
  * parameter (also one moved in the plugin's own window) — ready to become an automation clip,
- * like FL's Tools → Last tweaked. Nothing tweaked yet: nothing shows (the control appears at
+ * like FL's Tools → Last tweaked. It sits in the status line beside the status text
+ * (miskibin's review of this PR). Nothing tweaked yet: nothing shows (the control appears at
  * the first tweak, and disappears again if what it belonged to is deleted). A click or a
  * right-click opens its menu; Ctrl+Shift+E creates the clip without it.
  */
@@ -97,6 +98,7 @@ function LastTweakedChip() {
   return (
     <Show when={lt() && alive()}>
       <button type="button" class="loopText lastTwd" title={t('a.au.lastTip', { name: label() })} aria-haspopup="menu"
+        aria-label={t('a.au.lastTip', { name: label() })}
         onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); menu(r.left, r.bottom + 4); }}
         onContextMenu={e => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
         {t('a.au.lastTag')} {label()} {value()}
@@ -360,6 +362,8 @@ export function Toolbar() {
             </>}>
               <PreviewLine />
             </Show>
+            {/* Last tweaked (issue #360), beside the status text: what the maintainer's review asked for */}
+            <LastTweakedChip />
             <Show when={U.alt}><span class="offgrid">OFF GRID</span></Show>
             {/* Record armed: where the recording goes (the first free track, a new one, the looping pattern) */}
             <Show when={T().rec}>
@@ -502,13 +506,12 @@ export function Toolbar() {
             </Show>
           </ChipBoundary>
         </div>
-        {/* under the output and the panels: last tweaked, the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
+        {/* under the output and the panels: the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
             <GenerateChip />
-            <LastTweakedChip />
             <Show when={S.project.loop}>{l => (
               <span data-drag class="loopText" title={t('a.tb.loopTip')}
                 onContextMenu={e => { e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'item', label: t('a.pl.deleteLoop'), act: () => { A.setLoop(null, t('a.pl.deleteLoop')); say(t('a.pl.loopDeleted')); } }]); }}>

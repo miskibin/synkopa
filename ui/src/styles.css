@@ -1289,10 +1289,10 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbview .undopair { display: inline-flex; gap: 0; }
 .toolbar .tsw:disabled { color: var(--fg6); opacity: .55; cursor: default; background: transparent; }
 .tbview .loopText { color: var(--green); max-width: 200px; cursor: default; }
-/* "Last tweaked" (issue #360) sits beside the loop range, in the amber of the automation clips it makes
-   (a native button so the keyboard opens its menu, stripped of the button chrome) */
-.tbview .lastTwd { background: none; border: 0; padding: 0; color: var(--amber); max-width: 230px; cursor: default; flex: none; }
-.tbview .lastTwd:hover { color: color-mix(in srgb, var(--amber) 80%, var(--fg)); }
+/* "Last tweaked" (issue #360) sits in the status line beside the status text, in the amber of the
+   automation clips it makes (a native button so the keyboard opens its menu, no button chrome) */
+.tbstatus .lastTwd { background: none; border: 0; padding: 0; color: var(--amber); max-width: 200px; cursor: default; flex: none; }
+.tbstatus .lastTwd:hover { color: color-mix(in srgb, var(--amber) 80%, var(--fg)); }
 /* the update, a row 2 switch like Follow: coloured text, no pill; while downloading a thin bar under it fills */
 .toolbar .updsw { position: relative; flex: none; color: var(--blue-hi); }
 /* ready: the one call to action on the bar, a filled green button that rings once when it appears */
