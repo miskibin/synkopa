@@ -192,9 +192,10 @@ pub trait Processor: Send {
     /// True when what this processor does to the next sound depends on how long it has
     /// been running through silence before it: a sidechain-keyed effect (`keyed`: its
     /// detector follows another track while its own input is silent) or a tempo-synced one.
-    /// Its chain then runs through silence too, from the first block on, instead of waking
-    /// at the first block with sound in it: a wake on a block boundary would make the result
-    /// depend on the buffer size. Called on the audio thread: no allocation.
+    /// While the song plays its chain then runs through silence too, instead of waking at
+    /// the first block with sound in it: a wake on a block boundary would make the result
+    /// depend on the buffer size. Stopped, the chain parks as usual. Called on the audio
+    /// thread: no allocation.
     fn runs_in_silence(&self, keyed: bool) -> bool {
         keyed
     }

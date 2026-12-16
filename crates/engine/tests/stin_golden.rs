@@ -23,9 +23,14 @@ fn export(e: &Engine, to: f64) -> Vec<f32> {
 
 /// Live playback from beat 0: `frames` stereo frames after the transport starts.
 fn live(e: &Engine, block: usize, frames: usize) -> Vec<f32> {
+    live_after(e, block, frames, 4)
+}
+
+/// [`live`] after `idle` stopped blocks.
+fn live_after(e: &Engine, block: usize, frames: usize, idle: usize) -> Vec<f32> {
     let mut rt = e.create_rt(SR as f32, block);
     let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
-    for _ in 0..4 {
+    for _ in 0..idle {
         rt.process(&mut l, &mut r, None);
     }
     e.play(0.0);
@@ -258,4 +263,30 @@ fn after_a_count_in_automation_plays_as_exported() {
     // the count-in's clicks ring on a little in the master's effects (2.8e-4 here); with the
     // grid counted from the count-in's start instead, the song differs by 7e-3
     assert!(w < 1e-3, "after the count-in, playback differs from the export by {w}");
+}
+
+/// A Sync pump added to the guitar (beside its Patina) keeps that chain running through the
+/// song's silences; while stopped it parks, so time spent stopped before play never changes
+/// what plays, and the playback still matches the export.
+#[test]
+fn time_stopped_before_play_does_not_carry_into_playback() {
+    let mut p = night_tram_steady();
+    let bpm = p.bpm;
+    let id = p.alloc_id();
+    let guitar = p.inserts.iter_mut().find(|m| m.name == "Guitar").expect("night_tram's Guitar insert");
+    let mut pump = new_fx(id, FxKind::Pump, bpm);
+    pump.params.insert("trig".into(), 0.0);
+    guitar.fx.push(pump);
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let x = export(&e, 8.0);
+    let pdc = e.playback_latency();
+    let len = x.len() / 2 - pdc - 64;
+    for block in [512, 1024] {
+        let a = live_after(&e, block, len + pdc, 4);
+        let b = live_after(&e, block, len + pdc, 400);
+        let d = (0..len * 2).map(|k| (a[k] - b[k]).abs()).fold(0f32, f32::max);
+        assert!(d < 1e-6, "block {block}: 4 vs 400 stopped blocks before play differ by {d}");
+        let w = (0..len * 2).map(|k| (a[pdc * 2 + k] - x[k]).abs()).fold(0f32, f32::max);
+        assert!(w < 1e-4, "block {block}: live playback differs from the export by {w}");
+    }
 }
