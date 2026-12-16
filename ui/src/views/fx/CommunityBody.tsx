@@ -10,10 +10,12 @@
 
 import { For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../../lib/reactive';
-import { getBackend } from '../../api/backend';
-import type { CommunityDescriptor, Fx, Id } from '../../api/types';
+import { be, getBackend } from '../../api/backend';
+import { stoppedReason, type CommunityDescriptor, type Fx, type Id } from '../../api/types';
+import { t } from '../../lib/i18n';
 import { commit, Gesture } from '../../state/edit';
-import { plain } from '../../state/store';
+import { plain, S } from '../../state/store';
+import { say } from '../../state/ui';
 import { tele } from '../../state/telemetry';
 import { faceplateStyleVars } from '../../ui/faceplate';
 import { Knob, Segmented } from '../../ui/Knob';
@@ -26,6 +28,13 @@ export function CommunityBody(props: { fx: Fx; insertId: Id }) {
   const [desc, setDesc] = createSignal<CommunityDescriptor | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [vizFallback, setVizFallback] = createSignal<string | null>(null);
+  const [reloading, setReloading] = createSignal(false);
+  // the slot's guest code faulted (trap, too slow, invalid audio): it plays dry until reloaded
+  const fault = () => stoppedReason(S.fxErrors[props.fx.id]);
+  const reload = () => {
+    setReloading(true);
+    be().pluginReload(props.fx.id).catch(e => say(String(e))).finally(() => setReloading(false));
+  };
   let canvasRef: HTMLCanvasElement | undefined;
 
   // Resolve descriptor by exact package digest whenever `fx.community.sha256` changes.
@@ -136,33 +145,42 @@ export function CommunityBody(props: { fx: Fx; insertId: Id }) {
 
   return (
     <div class="community-body" data-community-sha={props.fx.community?.sha256 ?? ''} style={styleVars()}>
-      <Show when={!loading()} fallback={<div style={{ opacity: 0.7, 'font-size': '11px' }}>Loading community effect…</div>}>
+      <Show when={!loading()} fallback={<div style={{ opacity: 0.7, 'font-size': '11px' }}>{t('c.fx.community.loading')}</div>}>
         <Show
           when={desc()}
           fallback={
             <div class="community-missing" style={{ padding: '12px', border: '1px solid rgba(255,255,255,0.14)', 'border-radius': '6px', 'font-size': '11px' }}>
               <div style={{ 'font-weight': 600, 'margin-bottom': '4px' }}>
-                {props.fx.community?.label ?? 'Community Effect'} — unavailable (running dry)
+                {t('c.fx.community.missing', { name: props.fx.community?.label ?? t('d.store.community.heading') })}
               </div>
               <div style={{ opacity: 0.75 }}>
-                Package <code>{props.fx.community?.id}@{props.fx.community?.version}</code> (digest{' '}
-                <code>{props.fx.community?.sha256.slice(0, 12)}…</code>) is not installed or was revoked. Saved parameters and automation are preserved.
+                {t('c.fx.community.missingWhy', { pkg: `${props.fx.community?.id}@${props.fx.community?.version}`, sha: props.fx.community?.sha256.slice(0, 12) ?? '' })}
               </div>
             </div>
           }
         >
           {d => (
             <>
+              <Show when={fault()}>
+                {why => (
+                  <div class="unsafe" data-community-fault>
+                    <span class="note err" role="alert">{why()}</span>
+                    <button class="smallbtn primary" disabled={reloading()} title={t('c.fx.community.reloadTip')} onClick={reload} data-community-reload>
+                      {t('c.fx.reload')}
+                    </button>
+                  </div>
+                )}
+              </Show>
               <div style={{ display: 'flex', 'align-items': 'center', 'justify-content': 'space-between', gap: '8px', 'font-size': '11px' }}>
                 <span style={{ opacity: 0.8 }}>{d().manifest.author} · v{d().manifest.version}</span>
                 <Show when={d().manifest.presets.length > 0}>
                   <select
-                    aria-label="Community preset"
+                    aria-label={t('c.fx.community.presetAria')}
                     style={{ background: 'rgba(0,0,0,0.35)', color: 'var(--face-ink)', border: '1px solid rgba(255,255,255,0.18)', 'border-radius': '4px', padding: '2px 6px', 'font-size': '11px' }}
                     value={props.fx.preset ?? ''}
                     onChange={e => { const i = Number(e.currentTarget.value); if (Number.isFinite(i)) applyPreset(i); }}
                   >
-                    <option value="">Preset…</option>
+                    <option value="">{t('c.fx.community.preset')}</option>
                     <For each={d().manifest.presets}>{(pr, idx) => <option value={idx()}>{pr.name}</option>}</For>
                   </select>
                 </Show>
@@ -178,7 +196,7 @@ export function CommunityBody(props: { fx: Fx; insertId: Id }) {
                         return <span>{m.label}: <strong>{val().toFixed(2)}</strong>{m.unit ? ` ${m.unit}` : ''}</span>;
                       }}
                     </For>
-                    <Show when={vizFallback()}>{r => <span style={{ opacity: 0.65 }}>(plain display: {r()})</span>}</Show>
+                    <Show when={vizFallback()}>{r => <span style={{ opacity: 0.65 }}>{t('c.fx.community.plain', { why: r() })}</span>}</Show>
                   </div>
                 }
               >
@@ -216,7 +234,7 @@ export function CommunityBody(props: { fx: Fx; insertId: Id }) {
                       >
                         <div style={{ display: 'flex', 'flex-direction': 'column', 'align-items': 'center', gap: '4px' }}>
                           <Segmented
-                            options={['Off', 'On']}
+                            options={[t('c.fx.pOff'), t('c.fx.pOn')]}
                             small
                             value={() => (val() >= 0.5 ? 1 : 0)}
                             color={d().theme.accent}

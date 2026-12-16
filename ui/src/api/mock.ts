@@ -1,4 +1,4 @@
-import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, CommunityReleaseView, CommunityStoreCatalogView, ImportResult, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -497,6 +497,14 @@ export class MockBackend implements Backend {
     // a separate process that stopped: the engine reports it on the slot until it is reloaded
     const slots = new Set<Id>([...this.p.inserts.flatMap(m => m.fx).map(f => f.id), ...(this.p.channels ?? []).map(c => c.id)]);
     for (const [id, name] of this.stopped) if (slots.has(id)) out[id] = `${name}: ${PLUGIN_STOPPED}it crashed (segmentation fault, signal 11) in its separate process. Synkopa kept running; the slot is silent until you reload the plugin.`;
+    // Community effects: a package that is not installed (or revoked) does not load; a guest
+    // fault latches the slot dry until it is reloaded (`CommunityRegistry::failures`)
+    for (const f of this.p.inserts.flatMap(m => m.fx)) {
+      if (f.type !== 'community' || !f.community) continue;
+      const sha = f.community.sha256;
+      if (!this.communityInstalled.has(sha) || this.communityRevoked.has(sha)) out[f.id] = this.communityRevoked.has(sha) ? `package ${sha} has been revoked` : `package ${sha} is not installed`;
+      else if (this.communityFaulted.has(f.id)) out[f.id] = `${f.community.label}: ${PLUGIN_STOPPED}stopped because its code crashed (a WebAssembly trap). Synkopa plays the slot dry (unprocessed) until you reload it.`;
+    }
     return out;
   }
   private emit<K extends keyof EventMap>(ev: K, payload: EventMap[K]) {
@@ -1340,59 +1348,10 @@ export class MockBackend implements Backend {
       hasViz: true,
       vizJs: "registerViz({ update() { return true; }, draw(g, W, H, fx) { g.fillStyle='#1c1a18'; g.fillRect(0,0,W,H); g.strokeStyle='rgba(255,255,255,0.12)'; g.beginPath(); g.moveTo(0,H/2); g.lineTo(W,H/2); g.moveTo(W/2,0); g.lineTo(W/2,H); g.stroke(); const d=1+((fx&&fx.params&&fx.params.drive)||0.35)*9; g.strokeStyle='#e09f4a'; g.lineWidth=2; g.beginPath(); for(let i=0;i<=64;i++){const x=(i/64)*2-1; const y=(x*d)/(1+Math.abs(x*d)); const px=(i/64)*W; const py=H*0.5-y*H*0.42; i===0?g.moveTo(px,py):g.lineTo(px,py);} g.stroke(); } });",
     };
-    const warmDrive110 = {
-      ...warmDrive100,
-      sha256: '0000000000000000000000000000000000000000000000000000000000000002',
-      manifest: { ...warmDrive100.manifest, version: '1.1.0', description: 'Warm Drive 1.1.0: smoother tone tilt and lower CPU budget.' },
-    };
-    const tapeFlutter = {
-      sha256: '0000000000000000000000000000000000000000000000000000000000000003',
-      manifest: {
-        schemaVersion: 1, abiVersion: 1,
-        id: 'community.tape_flutter', version: '0.9.0',
-        name: 'Tape Flutter', author: 'Analog Lab',
-        description: 'Subtle stereo wow & flutter modulation with lo-fi warmth and phase scope.',
-        license: 'MIT', latencySamples: 0,
-        params: [
-          { id: 'depth', label: 'Depth', default: 0.3, unit: '%', kind: 'knob' as const },
-          { id: 'rate', label: 'Rate', default: 0.45, unit: 'Hz', kind: 'knob' as const },
-          { id: 'mix', label: 'Mix', default: 0.7, unit: '%', kind: 'knob' as const },
-        ],
-        presets: [{ name: 'Cassette Drift', values: { depth: 0.35, rate: 0.4, mix: 0.75 } }],
-        meters: [{ id: 'mod', label: 'Mod', min: 0, max: 1 }],
-      },
-      theme: { builtin: null, plate: '#171c22', ink: '#e5edf7', accent: '#56b4e9', knob: 'studio' as const, font: 'sans' as const, hasTexture: false },
-      hasViz: true,
-      vizJs: "registerViz({ update() { return true; }, draw(g, W, H) { g.fillStyle='#171c22'; g.fillRect(0,0,W,H); g.strokeStyle='#56b4e9'; g.lineWidth=2; g.beginPath(); for(let i=0;i<=64;i++){const px=(i/64)*W; const py=H/2+Math.sin(i*0.3)*H*0.25; i===0?g.moveTo(px,py):g.lineTo(px,py);} g.stroke(); } });",
-    };
-    const allDescs = [warmDrive110, warmDrive100, tapeFlutter];
-    const releases = [
-      {
-        id: 'synkopa.ref.warm_drive', version: '1.1.0', name: 'Warm Drive', author: 'Synkopa Reference',
-        description: warmDrive110.manifest.description, license: 'MIT',
-        sourceRepo: 'https://github.com/miskibin/synkopa', sourceCommit: '5c3e575000000000000000000000000000000000',
-        assetUrl: 'https://github.com/miskibin/synkopa/releases/download/warm-drive-1.1.0/warm-drive.zip',
-        size: 18_420, sha256: warmDrive110.sha256, minAbi: 1, maxAbi: 1, publishedAt: '2026-12-16',
-        installed: this.communityInstalled.has(warmDrive110.sha256), revoked: this.communityRevoked.has(warmDrive110.sha256),
-      },
-      {
-        id: 'synkopa.ref.warm_drive', version: '1.0.0', name: 'Warm Drive', author: 'Synkopa Reference',
-        description: warmDrive100.manifest.description, license: 'MIT',
-        sourceRepo: 'https://github.com/miskibin/synkopa', sourceCommit: 'db51e56000000000000000000000000000000000',
-        assetUrl: 'https://github.com/miskibin/synkopa/releases/download/warm-drive-1.0.0/warm-drive.zip',
-        size: 17_910, sha256: warmDrive100.sha256, minAbi: 1, maxAbi: 1, publishedAt: '2026-12-15',
-        installed: this.communityInstalled.has(warmDrive100.sha256), revoked: this.communityRevoked.has(warmDrive100.sha256),
-      },
-      {
-        id: 'community.tape_flutter', version: '0.9.0', name: 'Tape Flutter', author: 'Analog Lab',
-        description: tapeFlutter.manifest.description, license: 'MIT',
-        sourceRepo: 'https://github.com/miskibin/synkopa', sourceCommit: '894c0c6000000000000000000000000000000000',
-        assetUrl: 'https://github.com/miskibin/synkopa/releases/download/tape-flutter-0.9.0/tape-flutter.zip',
-        size: 24_180, sha256: tapeFlutter.sha256, minAbi: 1, maxAbi: 1, publishedAt: '2026-12-16',
-        installed: this.communityInstalled.has(tapeFlutter.sha256), revoked: this.communityRevoked.has(tapeFlutter.sha256),
-      },
-    ];
-    return { allDescs, releases };
+    // Mirrors the real app: the online store is off until the maintainer's signing key ships
+    // (no releases, nothing downloadable); the one installed package is a developer's
+    // `synkopa community install-local` of the reference effect.
+    return { allDescs: [{ ...warmDrive100, devLocal: true }], releases: [] as CommunityReleaseView[] };
   }
   async communityList() {
     await delay();
@@ -1402,24 +1361,25 @@ export class MockBackend implements Backend {
     const list = await this.communityList();
     return list.find(d => d.sha256 === sha256) ?? null;
   }
-  async communityStoreCatalog(_refresh: boolean) {
+  /** The sentence `community_store::STORE_OFF` sends while the online store is off. */
+  static readonly COMMUNITY_STORE_OFF = 'The online Community Store is not open yet: its signing key is still being set up, so this build does not download store packages. Community effects you install locally (synkopa community install-local) keep working.';
+  async communityStoreCatalog(_refresh: boolean): Promise<CommunityStoreCatalogView> {
     await delay();
     const { allDescs, releases } = this.communityCatalogData();
+    // nothing is fetched while the store is off: no revision, no releases
     return {
-      revision: 1,
-      verified: true,
-      offline: this.stemsOffline,
+      revision: 0,
+      verified: false,
+      offline: true,
+      disabledReason: MockBackend.COMMUNITY_STORE_OFF,
       revoked: [...this.communityRevoked],
       releases,
       installed: allDescs.filter(d => this.communityInstalled.has(d.sha256) && !this.communityRevoked.has(d.sha256)),
     };
   }
-  async communityStoreInstall(id: string, sha256: string) {
+  async communityStoreInstall(_id: string, _sha256: string): Promise<CommunityStoreCatalogView> {
     await delay(40);
-    if (this.stemsOffline) throw new Error('offline: cannot download community package');
-    if (this.communityRevoked.has(sha256)) throw new Error(`package ${id} (${sha256}) has been revoked`);
-    this.communityInstalled.add(sha256);
-    return this.communityStoreCatalog(false);
+    throw new Error(MockBackend.COMMUNITY_STORE_OFF);
   }
   async communityStoreRemove(sha256: string) {
     await delay(20);
@@ -4647,8 +4607,22 @@ export class MockBackend implements Backend {
     this.emit('state', this.dto());
     return isolated;
   }
+  /** Community effect slots whose guest code faulted (cleared by a reload: a fresh instance). */
+  private communityFaulted = new Set<Id>();
+  /** Test hook: the Community effect in slot `fxId` faulted (as its worker reports a trap). */
+  mockCommunityFault(fxId: Id) {
+    const f = this.p.inserts.flatMap(m => m.fx).find(x => x.id === fxId);
+    if (f?.type !== 'community') throw new Error(`${fxId} is not a Community effect slot`);
+    this.communityFaulted.add(fxId);
+    this.emit('state', this.dto());
+  }
   async pluginReload(fxId: Id) {
     await delay();
+    if (this.p.inserts.some(m => m.fx.some(f => f.id === fxId && f.type === 'community'))) {
+      this.communityFaulted.delete(fxId);
+      this.emit('state', this.dto());
+      return;
+    }
     const plugin = this.slotPlugin(fxId);
     this.stopped.delete(fxId);
     this.held.delete(this.heldKey(fxId, plugin, !this.p.inserts.some(m => m.fx.some(f => f.id === fxId))));

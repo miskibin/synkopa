@@ -352,3 +352,29 @@ test('resizing the docked Mixer keeps channel strips mounted as the cable lane a
   await expect(panel.locator('.routelane')).toBeVisible();
   expect(await original!.evaluate(el => el.isConnected)).toBe(true);
 });
+
+test('a Community effect whose code faults says so on its slot and in its window, and reloads', async ({ app }) => {
+  type Mock = { __waveMock: { mockCommunityFault(id: number): void } };
+  const ins1 = (s: Awaited<ReturnType<typeof engine>>) => s.project.inserts.find(m => m.id === 1)!;
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  const n0 = ins1(await engine(app)).fx.length;
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
+  await search.fill('Warm Drive');
+  await search.press('Enter');
+  await pollEngine(app, s => ins1(s).fx.length).toBe(n0 + 1);
+  const added = ins1(await engine(app)).fx[n0];
+  expect(added.type).toBe('community');
+  const slot = app.locator('.slot').filter({ hasText: 'Warm Drive' });
+  await slot.click();
+  const win = app.locator(`[data-fxwin="${added.id}"]`);
+  await expect(win.locator('[data-community-fault]')).toHaveCount(0);
+
+  // its guest code traps: the slot plays dry, the chain and the window say so
+  await app.evaluate(id => (window as unknown as Mock).__waveMock.mockCommunityFault(id), added.id);
+  await expect(win.getByRole('alert')).toContainText('Synkopa plays the slot dry');
+  await expect(slot).toContainText('stopped · reload in its window');
+  await win.locator('[data-community-reload]').click();
+  await pollEngine(app, s => s.fxErrors?.[added.id]).toBeUndefined();
+  await expect(win.locator('[data-community-fault]')).toHaveCount(0);
+});

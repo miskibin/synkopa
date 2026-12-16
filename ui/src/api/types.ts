@@ -121,6 +121,8 @@ export interface CommunityStoreCatalogView {
   revision: number;
   verified: boolean;
   offline: boolean;
+  /** Why the online store (refresh, download) is off in this build; absent when it is on. Installed packages are still listed. */
+  disabledReason?: string;
   refreshError?: string;
   revoked: string[];
   releases: CommunityReleaseView[];
