@@ -10,6 +10,8 @@ publish.workspace = true
 default = []
 # Optional Phase 1 comparison backend (used only by wave-perf qualification benchmarks).
 bench-wasmtime = ["dep:wasmtime"]
+# `LiveCommunity::worker_stall` for tests of the engine around live instances.
+test-hooks = []
 
 [dependencies]
 wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }

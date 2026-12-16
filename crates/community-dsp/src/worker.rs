@@ -18,15 +18,24 @@
 //!   that faulted on, the output is the aligned dry signal, reached by a [`FAULT_XFADE`]-sample
 //!   crossfade over the end of the chunk before it. The fault is published through an atomic
 //!   flag ([`LiveCommunity::fault_flag`]) for the UI. Only a new instance clears it.
-//! - [`LiveCommunity::reset`] (transport jump, bypass) bumps the generation: chunks and results
-//!   in flight are discarded, the delay lines restart from silence and the worker resets the
-//!   guest before its next chunk.
+//! - [`LiveCommunity::reset`] bumps the generation: chunks and results in flight are
+//!   discarded, the delay lines restart from silence and the worker resets the guest before
+//!   its next chunk. The engine calls it on a transport jump, and whenever the slot runs again
+//!   after blocks it did not process (bypassed, Mix at 0, skipped by low-latency monitoring):
+//!   the audio it holds from before that gap is stale.
+//! - The worker skips chunks whose output time has already passed (they played dry): after a
+//!   stall or a burst of blocks rendered ahead of the device clock it catches up at once
+//!   instead of working through results nobody can hear.
 //!
 //! The delay is the smallest multiple of 128 frames that leaves the worker at least one full
-//! device period for every chunk: [`live_delay_for`] (512 samples up to 256-frame buffers).
+//! device period for every chunk: [`live_delay_for`] the device callback (512 samples up to
+//! 256-frame callbacks). A callback is cut into blocks of at most the engine's block size that
+//! run back to back, so what counts is the callback's length, not the block's:
+//! [`LiveCommunity::set_period`] grows the delay (up to [`MAX_PERIOD`]) when callbacks turn out
+//! longer than planned, and the new latency is published for the engine's delay compensation.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -44,14 +53,20 @@ pub const FAULT_XFADE: usize = 64;
 /// Samples over which the wet signal fades back in after chunks that missed their deadline.
 pub const RAMP: usize = 64;
 
+/// The longest device callback (frames) the live delay follows: longer callbacks keep the
+/// delay for this one, and the chunks the worker cannot have back in time play dry.
+pub const MAX_PERIOD: usize = 8192;
+
 /// Extra chunks the rings hold for blocks rendered faster than real time (a pre-roll).
 const BURST_CHUNKS: usize = 36;
 
-/// The live delay for device blocks of at most `max_block` frames: the block rounded up to
-/// whole chunks plus two chunks (one for the chunk still filling, one of slack for the
-/// worker), at least [`MIN_LIVE_DELAY`].
-pub fn live_delay_for(max_block: usize) -> usize {
-    let block = max_block.max(1).div_ceil(CHUNK) * CHUNK;
+/// The live delay for device callbacks of at most `period` frames: the callback rounded up
+/// to whole chunks plus two chunks (one for the chunk still filling, one of slack for the
+/// worker), at least [`MIN_LIVE_DELAY`]. Output sample `p` needs the chunk holding input
+/// `p - delay`, which is then complete more than a chunk before the callback that plays `p`
+/// starts: the worker has had a whole period for it, however the callback is cut into blocks.
+pub fn live_delay_for(period: usize) -> usize {
+    let block = period.max(1).div_ceil(CHUNK) * CHUNK;
     (block + 2 * CHUNK).max(MIN_LIVE_DELAY)
 }
 
@@ -120,6 +135,14 @@ struct Shared {
     gen: AtomicU32,
     /// Jobs the worker has finished with (processed or skipped), whatever their generation.
     done: AtomicU64,
+    /// The oldest chunk (of the current generation) whose output has not played yet: older
+    /// ones played dry already, and the worker skips them.
+    due: AtomicU64,
+    /// Chunks the worker skipped because their output time had passed.
+    skipped: AtomicU64,
+    /// Tests: the worker does not touch the job ring while set (a worker that gets no CPU).
+    #[cfg(any(test, feature = "test-hooks"))]
+    hold: AtomicBool,
 }
 
 /// Counters of one live instance (audio side).
@@ -133,16 +156,26 @@ pub struct WorkerStats {
     pub hits: u64,
     /// Output samples that played aligned dry because their result was not there in time.
     pub missed_samples: u64,
+    /// One past the position (samples since the last reset) of the latest such sample; 0: none.
+    pub missed_until: u64,
     /// Results that arrived for an older generation (before a reset) and were dropped.
     pub stale_discarded: u64,
     /// Faults reported by the worker (0 or 1: the instance latches).
     pub faults: u64,
+    /// Chunks the worker skipped because they were already due (they played dry).
+    pub skipped: u64,
+    /// Resets ([`LiveCommunity::reset`], including those of a delay change).
+    pub resets: u64,
 }
 
 /// One live Community effect instance: the audio-side half (see the module documentation).
 pub struct LiveCommunity {
     delay: usize,
     max_block: usize,
+    /// The device callback length the delay is planned for.
+    period: usize,
+    /// [`LiveCommunity::latency_samples`], for the host's latency polling off the audio thread.
+    latency: Arc<AtomicUsize>,
     gen: u32,
     shared: Arc<Shared>,
     job_tx: rtrb::Producer<Job>,
@@ -178,16 +211,28 @@ impl LiveCommunity {
     /// at most that long) with `param_count` parameters. Off the audio thread: allocates and
     /// spawns. `fault_flag` receives [`FaultCode::as_u8`] when the instance faults.
     pub fn start(inst: CommunityDspInstance, param_count: usize, max_block: usize, fault_flag: Arc<AtomicU8>) -> Result<Self, String> {
-        let delay = live_delay_for(max_block);
         let max_block = max_block.max(1);
+        let delay = live_delay_for(max_block);
+        // everything is sized for the longest callback the delay can grow to, so a longer
+        // callback is followed on the audio thread without allocating
+        let cap = MAX_PERIOD.max(max_block);
+        let max_delay = live_delay_for(cap);
         let manifest_latency = inst.latency_samples();
         let param_count = param_count.min(MAX_PARAMS);
         // chunks between the one being read and the newest one sent, plus room for a burst of
         // blocks rendered ahead of the device clock (the engine's pre-roll after Play)
-        let slots = (delay + max_block).div_ceil(CHUNK) + BURST_CHUNKS;
+        let slots = (max_delay + cap).div_ceil(CHUNK) + BURST_CHUNKS;
         let (job_tx, mut job_rx) = rtrb::RingBuffer::<Job>::new(slots);
         let (mut res_tx, res_rx) = rtrb::RingBuffer::<Done>::new(slots);
-        let shared = Arc::new(Shared { stop: AtomicBool::new(false), gen: AtomicU32::new(0), done: AtomicU64::new(0) });
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            gen: AtomicU32::new(0),
+            done: AtomicU64::new(0),
+            due: AtomicU64::new(0),
+            skipped: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-hooks"))]
+            hold: AtomicBool::new(false),
+        });
         let bg = shared.clone();
         let mut inst = inst;
         let thread = thread::Builder::new()
@@ -201,16 +246,25 @@ impl LiveCommunity {
                     if bg.stop.load(Ordering::Acquire) {
                         return inst;
                     }
+                    #[cfg(any(test, feature = "test-hooks"))]
+                    if bg.hold.load(Ordering::Acquire) {
+                        thread::park_timeout(Duration::from_millis(1));
+                        continue;
+                    }
                     let mut worked = false;
                     while let Ok(job) = job_rx.pop() {
                         worked = true;
                         // the generation is stored before the jobs that carry it are pushed
+                        // (and `due` is cleared before a new generation is stored)
                         let want = bg.gen.load(Ordering::Acquire);
                         if want != applied {
                             inst.reset();
                             applied = want;
                         }
-                        if job.gen == applied {
+                        let late = job.gen == applied && job.seq < bg.due.load(Ordering::Acquire);
+                        if late {
+                            bg.skipped.fetch_add(1, Ordering::Relaxed);
+                        } else if job.gen == applied {
                             for (i, &v) in job.params.iter().enumerate().take(param_count) {
                                 inst.set_param_index(i, v);
                             }
@@ -241,6 +295,8 @@ impl LiveCommunity {
         Ok(Self {
             delay,
             max_block,
+            period: max_block,
+            latency: Arc::new(AtomicUsize::new(delay + manifest_latency)),
             gen: 0,
             shared,
             job_tx,
@@ -250,8 +306,8 @@ impl LiveCommunity {
             acc_n: 0,
             next_seq: 0,
             pushed: 0,
-            dry_l: vec![0.0; delay],
-            dry_r: vec![0.0; delay],
+            dry_l: vec![0.0; max_delay],
+            dry_r: vec![0.0; max_delay],
             dry_w: 0,
             wet: vec![EMPTY; slots],
             params: [0.0; MAX_PARAMS],
@@ -277,13 +333,43 @@ impl LiveCommunity {
         self.delay + self.manifest_latency
     }
 
+    /// [`LiveCommunity::latency_samples`] as it changes, readable from any thread (the host
+    /// polls it to re-plan delay compensation after [`LiveCommunity::set_period`]).
+    pub fn latency_handle(&self) -> Arc<AtomicUsize> {
+        self.latency.clone()
+    }
+
     /// The largest block [`LiveCommunity::process`] was prepared for.
     pub fn max_block(&self) -> usize {
         self.max_block
     }
 
+    /// The device callback length the delay is planned for.
+    pub fn period(&self) -> usize {
+        self.period
+    }
+
     pub fn stats(&self) -> WorkerStats {
-        self.stats
+        WorkerStats { skipped: self.shared.skipped.load(Ordering::Relaxed), ..self.stats }
+    }
+
+    /// The device callback about to be processed is `frames` long (its blocks follow back to
+    /// back, and the worker gets time only between callbacks). A callback longer than the one
+    /// the delay is planned for grows the delay to [`live_delay_for`] it (at most
+    /// [`MAX_PERIOD`]), restarting the instance like [`LiveCommunity::reset`] and publishing
+    /// the new latency. The delay never shrinks while the stream runs. Audio thread: no
+    /// allocation, bounded work.
+    pub fn set_period(&mut self, frames: usize) {
+        if frames <= self.period {
+            return;
+        }
+        self.period = frames;
+        let delay = live_delay_for(frames.min(MAX_PERIOD.max(self.max_block)));
+        if delay > self.delay {
+            self.delay = delay;
+            self.latency.store(self.latency_samples(), Ordering::Relaxed);
+            self.reset();
+        }
     }
 
     pub fn fault(&self) -> Option<FaultCode> {
@@ -321,6 +407,9 @@ impl LiveCommunity {
                 fresh.params = params;
                 fresh.fault = fault;
                 fresh.stats.faults = self.stats.faults;
+                // whoever polls the latency keeps reading this instance's
+                self.latency.store(fresh.latency_samples(), Ordering::Relaxed);
+                fresh.latency = self.latency.clone();
                 *self = fresh;
             }
             Err(_) => self.latch(FaultCode::RuntimeError, 0),
@@ -346,7 +435,10 @@ impl LiveCommunity {
     /// Forget everything in flight (transport jump, bypass toggled): the output restarts from
     /// silence, delayed as always. Audio thread: no allocation, bounded work.
     pub fn reset(&mut self) {
+        self.stats.resets += 1;
         self.gen = self.gen.wrapping_add(1);
+        // before the generation: a worker that sees the new one never skips by the old `due`
+        self.shared.due.store(0, Ordering::Release);
         self.shared.gen.store(self.gen, Ordering::Release);
         while self.res_rx.pop().is_ok() {
             self.stats.stale_discarded += 1;
@@ -354,8 +446,8 @@ impl LiveCommunity {
         self.pos = 0;
         self.acc_n = 0;
         self.next_seq = 0;
-        self.dry_l.fill(0.0);
-        self.dry_r.fill(0.0);
+        self.dry_l[..self.delay].fill(0.0);
+        self.dry_r[..self.delay].fill(0.0);
         self.dry_w = 0;
         for w in &mut self.wet {
             w.seq = u64::MAX;
@@ -450,6 +542,7 @@ impl LiveCommunity {
             if slot.seq != c {
                 // not processed in time (or dropped): the aligned dry, never a wait
                 self.stats.missed_samples += 1;
+                self.stats.missed_until = p + 1;
                 self.gain = 0.0;
                 (l[i], r[i]) = (dl, dr);
                 continue;
@@ -471,6 +564,10 @@ impl LiveCommunity {
             }
             (l[i], r[i]) = (wl, wr);
         }
+        // the chunk playing now: the ones before it are past use
+        if self.pos > delay {
+            self.shared.due.store((self.pos - 1 - delay) / CHUNK as u64, Ordering::Release);
+        }
         if self.pushed != sent {
             if let Some(t) = &self.thread {
                 t.thread().unpark();
@@ -489,6 +586,29 @@ impl LiveCommunity {
             thread::sleep(Duration::from_micros(100));
         }
         true
+    }
+}
+
+/// Tests of the code around a live instance (`test-hooks` feature): stalls its worker, as a
+/// worker that gets no CPU time while the audio thread renders.
+#[cfg(any(test, feature = "test-hooks"))]
+#[derive(Clone)]
+pub struct WorkerStall(Arc<Shared>, thread::Thread);
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl WorkerStall {
+    pub fn set(&self, stalled: bool) {
+        self.0.hold.store(stalled, Ordering::Release);
+        if !stalled {
+            self.1.unpark();
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl LiveCommunity {
+    pub fn worker_stall(&self) -> Option<WorkerStall> {
+        self.thread.as_ref().map(|t| WorkerStall(self.shared.clone(), t.thread().clone()))
     }
 }
 
@@ -751,6 +871,112 @@ mod tests {
         let (calls, stats) = handle.join().unwrap();
         assert_eq!(calls, 0, "guest code ran on the audio side");
         assert!(stats.enqueued == 64 && stats.hits > 0, "{stats:?}");
+    }
+
+    /// One device callback of `period` frames, cut into back-to-back blocks of at most
+    /// `max_block` like the engine's `Rt::process`, while the worker gets no CPU at all; the
+    /// worker runs only between callbacks.
+    fn callback(live: &mut LiveCommunity, l: &mut [f32], r: &mut [f32], max_block: usize) {
+        live.set_period(l.len());
+        live.shared.hold.store(true, Ordering::Release);
+        for (bl, br) in l.chunks_mut(max_block).zip(r.chunks_mut(max_block)) {
+            live.process(bl, br);
+        }
+        live.shared.hold.store(false, Ordering::Release);
+        if let Some(t) = &live.thread {
+            t.thread().unpark();
+        }
+        assert!(live.wait_idle(WAIT), "the worker did not finish in time");
+    }
+
+    #[test]
+    fn callbacks_longer_than_the_block_grow_the_delay_and_never_play_dry() {
+        // the engine's block is 512 frames, the device delivers 1024 (and later 2048) at once
+        let max_block = 512;
+        let mut live = start(max_block);
+        let latency = live.latency_handle();
+        assert_eq!(live.delay_samples(), live_delay_for(512));
+        let (l, r) = signal(48_000, 5.0);
+        let (mut ol, mut or) = (l.clone(), r.clone());
+        let mut at = 0;
+        for period in [1024usize, 1024, 1024, 1024, 2048, 2048, 2048, 2048] {
+            callback(&mut live, &mut ol[at..at + period], &mut or[at..at + period], max_block);
+            at += period;
+        }
+        // the first 1024 callback planned 1280, the first 2048 callback 2304
+        assert_eq!(live.delay_samples(), live_delay_for(2048));
+        assert_eq!(live.period(), 2048);
+        assert_eq!(latency.load(Ordering::Relaxed), live.latency_samples());
+        let start_2048 = 4 * 1024;
+        let resets = live.stats().resets;
+        let missed = live.stats().missed_samples;
+        // steady state at 2048: every chunk is back in time although the worker sleeps through
+        // each callback
+        while at + 2048 <= l.len() {
+            callback(&mut live, &mut ol[at..at + 2048], &mut or[at..at + 2048], max_block);
+            at += 2048;
+        }
+        let st = live.stats();
+        assert_eq!(st.missed_samples, missed, "chunks played dry in steady state: {st:?}");
+        assert_eq!(st.resets, resets);
+        assert_eq!(st.enqueue_drops, 0, "{st:?}");
+        // exactly the direct path, delayed by the grown delay, from the restart on
+        let delay = live.delay_samples();
+        let (el, er) = direct_delayed(&l[start_2048..at], &r[start_2048..at], delay);
+        assert_bits(&ol[start_2048..at], &el, "L at 2048-frame callbacks");
+        assert_bits(&or[start_2048..at], &er, "R at 2048-frame callbacks");
+    }
+
+    #[test]
+    fn the_delay_planned_for_the_block_alone_misses_longer_callbacks() {
+        // what the delay must cover: without following the callback, a 2048-frame callback of
+        // 512-frame blocks finds the chunks it needs still unprocessed
+        let max_block = 512;
+        let mut live = start(max_block);
+        let (mut l, mut r) = signal(16 * 2048, 6.0);
+        live.period = 2048; // the callback is known, but the delay was not grown for it
+        for (bl, br) in l.chunks_mut(2048).zip(r.chunks_mut(2048)) {
+            callback(&mut live, bl, br, max_block);
+        }
+        assert_eq!(live.delay_samples(), live_delay_for(512));
+        assert!(live.stats().missed_samples > 16 * 2048 / 4, "{:?}", live.stats());
+    }
+
+    #[test]
+    fn a_longer_period_beyond_the_cap_keeps_the_largest_delay() {
+        let mut live = start(256);
+        live.set_period(4 * MAX_PERIOD);
+        assert_eq!(live.delay_samples(), live_delay_for(MAX_PERIOD));
+        // shorter callbacks later never shrink it (a varying device must not restart it)
+        live.set_period(256);
+        assert_eq!(live.delay_samples(), live_delay_for(MAX_PERIOD));
+        assert_eq!(live.stats().resets, 1);
+    }
+
+    #[test]
+    fn the_worker_skips_chunks_whose_output_time_has_passed() {
+        let mut live = start(256);
+        // a burst far ahead of what the worker can do while it gets no CPU (a pre-roll)
+        live.shared.hold.store(true, Ordering::Release);
+        let (mut l, mut r) = signal(8 * 1024, 2.0);
+        for (bl, br) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+            live.process(bl, br);
+        }
+        live.shared.hold.store(false, Ordering::Release);
+        if let Some(t) = &live.thread {
+            t.thread().unpark();
+        }
+        assert!(live.wait_idle(WAIT));
+        let st = live.stats();
+        // everything older than the chunk playing now was skipped, not processed
+        let due = (8 * 1024 - 1 - live.delay_samples() as u64) / CHUNK as u64;
+        assert_eq!(st.skipped, due, "{st:?}");
+        // and the wet signal is back right after
+        let (nl, nr) = signal(4096, 8.0 * 1024.0 + 2.0);
+        let missed = st.missed_samples;
+        let _ = play(&mut live, &nl, &nr, 256);
+        assert!(live.stats().hits > 0);
+        assert!(live.stats().missed_samples - missed <= live.delay_samples() as u64 + CHUNK as u64);
     }
 
     #[test]

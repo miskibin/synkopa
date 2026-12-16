@@ -30,8 +30,11 @@ pub use theme::{
     builtin_theme, contrast_ratio, validate_static_png, validate_theme, BuiltinFace, FontChoice, KnobStyle, ResolvedTheme, ThemeError,
     ThemeSpec, MIN_INDICATOR_CONTRAST, MIN_TEXT_CONTRAST,
 };
+#[cfg(feature = "test-hooks")]
+pub use worker::WorkerStall;
 pub use worker::{
-    guest_calls_on_this_thread, guest_calls_outside_live_workers, live_delay_for, LiveCommunity, WorkerStats, CHUNK, MIN_LIVE_DELAY,
+    guest_calls_on_this_thread, guest_calls_outside_live_workers, live_delay_for, LiveCommunity, WorkerStats, CHUNK, MAX_PERIOD,
+    MIN_LIVE_DELAY,
 };
 
 #[cfg(test)]
