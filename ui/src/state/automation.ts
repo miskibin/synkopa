@@ -153,6 +153,7 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
       // plain objects: ops are cloned on their way to the engine, which a store proxy does not survive
       const ops = writeTargetOps(rawOf(S.project), target, denormalize(S.project, S.catalog, target, n));
       if (!ops) return;
+      noteManualTweak(target); // a typed value is a tweak like a drag (issue #360)
       commit(ops, label);
       say(label + ' · ' + autoValueText(S.project, S.catalog, target, n));
     }, label);
@@ -186,7 +187,9 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
     ] : []),
     { t: 'sep' },
     { t: 'item', label: tl('a.au.typeIn'), disabled: !canType || auto, title: auto ? tl('a.au.typeAuto') : !canType ? tl('a.au.typePlugin') : '', act: typeIn },
-    ...(reset ? [{ t: 'item' as const, label: tl('a.au.reset'), kbd: tl('a.au.altClick'), act: reset }] : []),
+    // the reset is a manual tweak like a drag: it records last tweaked (issue #360) and, while
+    // playing, marks the control's envelope overridden — the same record the knob's own reset makes
+    ...(reset ? [{ t: 'item' as const, label: tl('a.au.reset'), kbd: tl('a.au.altClick'), act: () => { noteManualTweak(target); reset(); } }] : []),
   ], 170);
 }
 

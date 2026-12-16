@@ -679,7 +679,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
         <div class="slotmix" title={'Mix ' + Math.round(mixV() * 100) + '%'}>
           <MiniKnob key={'smix' + f().id} title={tr('c.mix.slotMixTip', { v: Math.round(mixV() * 100) })} t={mixV} automated={() => isAutomated(mixT())} overridden={() => isOverridden(mixT())} locate={() => locateMatches(mixT())}
             onStart={() => { mg = autoTweak(mixT(), 'Mix', mixOp); }} onChange={t => { mg?.move(t); say(A.fxName(f()) + ' · Mix ' + Math.round(t * 100) + '%'); }}
-            onEnd={() => { mg?.end(); mg = null; }} onReset={() => commit(mixOp(1), 'Mix')} onWheel={t => autoWheel(mixT(), 'smix' + f().id, 'Mix', t, mixOp)}
+            onEnd={() => { mg?.end(); mg = null; }} onReset={() => { noteManualTweak(mixT()); commit(mixOp(1), 'Mix'); }} onWheel={t => autoWheel(mixT(), 'smix' + f().id, 'Mix', t, mixOp)}
             onMenu={(x, y) => paramMenu(x, y, mixT(), () => commit(mixOp(1), 'Mix'), FXMETA[f().type].color)} />
           <span class="mono">{Math.round(mixV() * 100)}</span>
         </div>
