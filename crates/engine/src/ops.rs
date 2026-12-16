@@ -609,6 +609,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if plugin_changed {
                     return Err(OpError::Invalid("a plugin slot cannot swap its plugin; remove and add it".into()));
                 }
+                if old.community != fx.community {
+                    return Err(OpError::Invalid("a community effect slot cannot swap its package; remove and add it".into()));
+                }
                 // a parameter that changes the effect's latency (look-ahead) re-plans the PDC
                 // so does a new sidechain: it reorders the inserts (the key is processed first)
                 let bypass_changed = old.bypass != fx.bypass
@@ -1661,6 +1664,25 @@ fn validate_fx(fx: &Fx) -> Result<(), OpError> {
     }
     if fx.kind == FxKind::Plugin && fx.plugin.is_none() {
         return Err(OpError::Invalid("a plugin slot needs `plugin`".into()));
+    }
+    match (&fx.community, fx.kind == FxKind::Community) {
+        (None, true) => return Err(OpError::Invalid("a community effect slot needs `community`".into())),
+        (Some(_), false) => return Err(OpError::Invalid("only a community effect slot has `community`".into())),
+        (Some(c), true) => {
+            if c.id.trim().is_empty() || c.version.trim().is_empty() {
+                return Err(OpError::Invalid("community effect needs non-empty id and version".into()));
+            }
+            if c.sha256.len() != 64 || !c.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                return Err(OpError::Invalid("community effect sha256 must be 64 lowercase hex characters".into()));
+            }
+            if c.label.trim().is_empty() || c.label.chars().count() > 64 {
+                return Err(OpError::Invalid("community effect label must be 1..=64 characters".into()));
+            }
+            if fx.plugin.is_some() {
+                return Err(OpError::Invalid("community effect cannot carry hosted `plugin`".into()));
+            }
+        }
+        (None, false) => {}
     }
     match (&fx.maps, fx.kind == FxKind::Warp) {
         (None, true) => return Err(OpError::Invalid("a Warp needs `maps` (see fx_catalog().warp for the factory slots)".into())),

@@ -160,6 +160,21 @@ pattern --id 1 --ch hat --steps "x.x. x.x. x.x5 x.x9"</code></pre>
           <p>In a step string each character is one sixteenth note: <code>x</code> is a full hit, <code>1</code>–<code>9</code> a softer one (10–90 %), and <code>.</code> a rest. Spaces only help reading.</p>
           <p>Every save applies the file to the song as it was when <code>watch</code> started, so deleting a line removes its change. If you edit the song in the app meanwhile, restart <code>watch</code>. To run a file once instead, use <code>synkopa script song.txt</code>.</p>
         </section>
+
+        <section>
+          <h2 id="community-effects">Build and check native Community effects</h2>
+          <p>Community effects are sandboxed WebAssembly (ABI v1) Mixer effects with native Synkopa controls, WCAG-checked faceplate themes and an optional isolated Canvas2D display. Start from the template in <code>agent/plugin/templates/community-effect/</code>.</p>
+          <ol>
+            <li><strong>Verify a package or folder:</strong> <code>synkopa community check .</code> runs the production package, manifest, contrast and Wasm ABI v1 verifier plus a 48 kHz / 128-frame DSP smoke test, printing machine-readable JSON diagnostics. Add <code>--strict-viz</code> to fail when <code>viz.js</code> is present without a packaged WebView check.</li>
+            <li><strong>Hot-reload during authoring:</strong> <code>synkopa community dev .</code> watches only recognized files (<code>manifest.json</code>, <code>dsp.wasm</code>, <code>viz.js</code>, <code>texture.png</code>), rejects symlinks and path escapes, and validates immutable generations while preserving compatible parameter values by ID. Run <code>synkopa community dev stop</code> to stop the watcher.</li>
+            <li><strong>Install locally for testing:</strong> <code>synkopa community install-local dist/package.zip</code> verifies and stores the ZIP by exact SHA-256 in the separate developer registry. Launch Synkopa with <code>SYNKOPA_COMMUNITY_DEV=1</code> to load developer installs and view them under <strong>Community · unofficial</strong> inside <strong>Help → Get free plugins…</strong>.</li>
+          </ol>
+          <pre tabindex="0" data-copy-command><code>synkopa community check .
+synkopa community dev .
+synkopa community dev stop
+synkopa community install-local dist/package.zip</code></pre>
+          <div class="note"><p>Packages are capped at 2 MiB (<code>manifest.json</code> 64 KiB, <code>dsp.wasm</code> 1 MiB, <code>viz.js</code> 64 KiB, <code>texture.png</code> 256 KiB / 256×256 static PNG), up to 16 parameters, 16 presets and 8 named meters. Custom themes require 4.5:1 text contrast and 3:1 indicator contrast; <code>viz.js</code> runs under an 8 ms per-frame watchdog.</p></div>
+        </section>
       </article>
     </main>
   </div>

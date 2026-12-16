@@ -18,6 +18,11 @@ fn main() -> std::process::ExitCode {
         attach_console();
         return wave_app::cli_main(args[1..].to_vec());
     }
+    // Phase 1 packaged WebView qualification for Community Viz sandbox & watchdog.
+    if args.first().map(String::as_str) == Some("--qualify-community-viz") {
+        attach_console();
+        return wave_app::run_community_viz_qualify(args.get(1).map(String::as_str));
+    }
     wave_app::run(args.first().map(String::as_str));
     std::process::ExitCode::SUCCESS
 }

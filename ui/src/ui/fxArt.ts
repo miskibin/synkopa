@@ -34,4 +34,5 @@ export const FX_ART: Record<FxKind, string> = {
   analyzer: mark('#73acfb', '#c6dcff', 'M2 15l4-6 3 4 5-9 3 10 4-4', 'M3 20h18'),
   chords: mark('#50cd95', '#acffcc', 'M3 5h18v14H3Z M9 5v14 M15 5v14', 'M7 5v7 M13 5v7'),
   plugin: mark('#a686f7', '#ddcaff', 'M5 9h14v3a7 7 0 0 1-14 0Z M12 19v3', 'M8 3v6 M16 3v6'),
+  community: mark('#e09f4a', '#ffe0a8', 'M5 9h14v3a7 7 0 0 1-14 0Z M12 19v3', 'M8 3v6 M16 3v6'),
 };

@@ -44,6 +44,7 @@ export const FXMETA: Record<FxKind, { icon: string; color: string; /** translati
   analyzer: { icon: 'M3 17c2-1 2.5-9 4.5-9s2 6 4 6 2.5-9 4.5-9 2.5 8 5 9 M3 20.5h18', color: '#9fb4d0', tag: 'c.fxtag.analyzer' },
   chords: { icon: 'M7 3v18 M12 3v18 M17 3v18 M4 7.5h16 M4 12.5h16 M4 17.5h16 M7 10h.01 M12 15h.01 M17 10h.01', color: '#7fd1b9', tag: 'c.fxtag.chords' },
   plugin: { icon: ICONS.vst, color: '#9a8cf0', tag: 'c.fxtag.plugin' },
+  community: { icon: ICONS.vst, color: '#e09f4a', tag: 'c.fxtag.plugin' },
 };
 export const FX_ORDER = ['denoise', 'tune', 'voice', 'vocoder', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'multiband', 'reverb', 'limit', 'master', 'analyzer', 'chords'] as const;
 export const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];

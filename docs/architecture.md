@@ -690,6 +690,36 @@ or `wave_lv2::instantiate`. A plugin that does not load (not installed, refused)
   faulting address is `cause.certain`, else the first plugin module on the stack is likely. The
   culprit leads `plugin_crash_suspects` and the dialog offers its **Separate process** first.
 
+### Community effects (`crates/community-dsp`, `app/src/community_registry.rs`)
+
+`FxKind::Community` slots run sandboxed ABI v1 WebAssembly (wasmi, fuel-metered) from a
+verified `.zip` package, recalled by the exact SHA-256 in `Fx::community`. The registry
+(`CommunityRegistry`) verifies package files once per path + size + mtime, caches misses until
+the next scan/install/removal (parameter edits of a missing package never touch the disk), and
+opens with the revocations of the verified cached store index (`community_store::cached_revocations`,
+no network) in force.
+
+* **Live**: the guest never runs on an audio thread. Each instance (`worker::LiveCommunity`) owns
+  a worker thread and preallocated `rtrb` rings; the audio side cuts any block into 128-frame
+  chunks of its own sample count, sends them with a parameter snapshot, and plays wet sample
+  `p - delay`, the delay being reported as the slot's latency for PDC. The delay is
+  `live_delay_for(period)` of the device callback (512 up to 256 frames, else the callback rounded
+  to 128 plus 256), not of the engine block: `Rt::process` runs a callback's blocks back to back
+  and calls `Processor::device_period` first, so a callback longer than planned grows the delay on
+  the audio thread (preallocated up to `MAX_PERIOD`), and `Factory::latency` publishes it for
+  `refresh_plugin_latency`. A result that is not back in time plays the aligned dry signal (fading
+  back in after), never a wait; the worker skips chunks whose output time has passed. `reset`
+  bumps a generation that discards everything in flight: a transport jump, and `run_chain`'s
+  reset of any slot that runs again after skipped blocks (bypass, Mix 0, low-latency monitoring).
+  Instant start renders at most `Graph::realtime` (the longest path's sum of live Community
+  delays) less of the pre-roll ahead of the clock, so the first heard sample is wet. A fault latches the slot
+  dry with a 64-sample crossfade and raises an atomic flag; `Factory::failures` turns it into a
+  `PLUGIN_STOPPED` `fx_errors` entry, and `reload_plugin` makes a fresh instance.
+* **Offline** (export, bounce, CLI): `CommunityDspInstance` runs synchronously on the render thread
+  with no added delay; a fault leaves the whole block dry and fails the render (`watch_offline_failure`).
+* **Store**: the signed index and downloads stay off while `catalog.pub` is the pilot key
+  (`community_store::is_pilot_key`); the view carries `disabledReason` and installs are refused.
+
 ### Plugin windows
 
 Opening an external plugin (an effect slot, a plugin channel's name in the Channel Rack, adding

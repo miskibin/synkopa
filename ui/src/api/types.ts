@@ -28,12 +28,12 @@ export interface Track {
 }
 export interface Consolidated { track: Id; clips: Id[]; channels: Id[] }
 
-/** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); projects from before LV2 said `vst3`, which the engine reads as `plugin`. */
-export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'vocoder' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'chords' | 'plugin';
+/** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); `community`: a sandboxed Wasm effect (`Fx.community`). */
+export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'vocoder' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'chords' | 'plugin' | 'community';
 /** Built-in kinds the effect picker lists (the views keep a label and blurb per kind). */
-export type BuiltinKind = Exclude<FxKind, 'plugin'>;
+export type BuiltinKind = Exclude<FxKind, 'plugin' | 'community'>;
 /** Every built-in kind, including ones the picker does not list yet ('rider': added by "Auto wokal"). */
-export type AnyBuiltinKind = Exclude<FxKind, 'plugin'>;
+export type AnyBuiltinKind = Exclude<FxKind, 'plugin' | 'community'>;
 export type BandType = 'lowcut' | 'lowshelf' | 'peak' | 'highshelf' | 'highcut' | 'notch' | 'bandpass' | 'tilt';
 /** Which part of the stereo image a band works on. */
 export type Placement = 'stereo' | 'left' | 'right' | 'mid' | 'side';
@@ -56,6 +56,86 @@ export interface PluginRef {
   format: PluginFormat; path: string; cid: string; name: string; vendor: string; state?: string;
 }
 
+/** Exact package identity stored for a Community Wasm effect (`Fx.type === 'community'`). */
+export interface CommunityRef {
+  id: string; version: string; sha256: string; label: string;
+}
+
+export interface CommunityTheme {
+  builtin: 'studio' | 'blackface' | 'vocoder' | null;
+  plate: string; ink: string; accent: string;
+  knob: 'studio' | 'vintage' | 'minimal';
+  font: 'sans' | 'mono' | 'display';
+  hasTexture: boolean;
+}
+
+export interface CommunityParamDef {
+  id: string; label: string; default: number; unit?: string; kind?: 'knob' | 'toggle';
+}
+
+export interface CommunityPresetDef {
+  name: string; values: Record<string, number>;
+}
+
+export interface CommunityMeterDef {
+  id: string; label: string; min: number; max: number; unit?: string;
+}
+
+export interface CommunityDescriptor {
+  sha256: string;
+  manifest: {
+    schemaVersion: number; abiVersion: number;
+    id: string; version: string; name: string; author: string;
+    description?: string; license?: string; latencySamples?: number;
+    params: CommunityParamDef[];
+    presets: CommunityPresetDef[];
+    meters: CommunityMeterDef[];
+  };
+  theme: CommunityTheme;
+  hasViz: boolean;
+  vizJs?: string;
+  textureDataUrl?: string;
+  devLocal?: boolean;
+}
+
+export interface CommunityReleaseView {
+  id: string;
+  version: string;
+  name: string;
+  author: string;
+  description?: string;
+  license: string;
+  sourceRepo: string;
+  sourceCommit: string;
+  assetUrl: string;
+  size: number;
+  sha256: string;
+  minAbi: number;
+  maxAbi: number;
+  publishedAt?: string;
+  installed: boolean;
+  revoked: boolean;
+}
+
+export interface CommunityStoreCatalogView {
+  revision: number;
+  verified: boolean;
+  offline: boolean;
+  /** Why the online store (refresh, download) is off in this build; absent when it is on. Installed packages are still listed. */
+  disabledReason?: string;
+  refreshError?: string;
+  revoked: string[];
+  releases: CommunityReleaseView[];
+  installed: CommunityDescriptor[];
+}
+
+export interface CommunityUsageReport {
+  sha256: string;
+  openProject: boolean;
+  recentProjects: string[];
+  unreadableCount: number;
+}
+
 export interface Fx {
   id: Id; type: FxKind; bypass: boolean;
   /** Dry/wet 0..1 (1 = fully processed; missing = 1). */
@@ -64,6 +144,8 @@ export interface Fx {
   params: Record<string, number>;
   bands?: EqBand[];
   plugin?: PluginRef;
+  /** Community Wasm effects only (kept separate from hosted `plugin`). */
+  community?: CommunityRef;
   /** Warp only: its time and volume map slots. */
   maps?: WarpMaps;
   /** Compressor, Gate, Filter, EQ (its dynamic bands): the insert whose sound drives the detector (sidechain); absent = its own input. */

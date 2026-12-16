@@ -524,7 +524,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         FxKind::Delay => DELAY,
         FxKind::Reverb => REVERB,
         FxKind::Limit => LIMIT,
-        FxKind::Plugin => &[],
+        FxKind::Plugin | FxKind::Community => &[],
     }
 }
 
@@ -558,6 +558,7 @@ pub fn type_name(kind: FxKind) -> &'static str {
         FxKind::Vocoder => "Vocoder",
         FxKind::Master => "Master",
         FxKind::Plugin => "Plugin",
+        FxKind::Community => "Community",
     }
 }
 
@@ -620,6 +621,7 @@ pub fn new_fx(id: Id, kind: FxKind, bpm: f64) -> Fx {
         params: default_params(kind),
         bands: None,
         plugin: None,
+        community: None,
         maps: None,
         listen: None,
         key: None,
@@ -2206,7 +2208,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
             ),
         ],
         FxKind::Master => vec![],
-        FxKind::Chords | FxKind::Plugin => vec![],
+        FxKind::Chords | FxKind::Plugin | FxKind::Community => vec![],
     }
 }
 
@@ -2351,6 +2353,18 @@ pub fn param_block_in(fx: &Fx, key: Option<u8>, scale: u32) -> ParamBlock {
         use crate::dsp::vocoder::idx;
         pb.values[idx::SONG_KEY] = key.map_or(0.0, |k| k.min(11) as f32 + 1.0);
         pb.values[idx::SONG_SCALE] = scale.min(crate::pitch::LAST_SCALE) as f32 + 1.0;
+    }
+    pb
+}
+
+/// Resolves a Community effect's normalized parameters (`0.0..=1.0`) onto `ParamBlock.values`
+/// in the package manifest's declared parameter order.
+pub fn param_block_community(fx: &Fx, param_ids: &[String]) -> ParamBlock {
+    let mut pb = ParamBlock::default();
+    for (i, id) in param_ids.iter().enumerate().take(crate::processor::MAX_PARAMS) {
+        if let Some(&v) = fx.params.get(id) {
+            pb.values[i] = if v.is_finite() { v.clamp(0.0, 1.0) as f32 } else { 0.0 };
+        }
     }
     pb
 }

@@ -48,6 +48,7 @@ unsafe impl GlobalAlloc for Counting {
         System.alloc_zeroed(l)
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        note_alloc();
         System.dealloc(p, l)
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
@@ -57,6 +58,13 @@ unsafe impl GlobalAlloc for Counting {
 }
 #[global_allocator]
 static A: Counting = Counting;
+
+/// The allocation count is process-wide (any `wave-audio` thread counts): the tests here run
+/// one at a time, so one test's threads starting up never count against another's.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 const SR: f32 = 48000.0;
 const BLOCK: usize = 256;
@@ -200,6 +208,7 @@ fn play(workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
 
 #[test]
 fn workers_sound_exactly_like_one_thread() {
+    let _serial = serial();
     let blocks = (SR as usize * 4) / BLOCK; // 4 s: notes start, sustain, release, effect tails
     let (one, _, t1) = play(1, blocks, false);
     let (many, _, t4) = play(4, blocks, false);
@@ -212,7 +221,333 @@ fn workers_sound_exactly_like_one_thread() {
 
 #[test]
 fn workers_do_not_allocate_while_playing() {
+    let _serial = serial();
     let (_, allocs, threads) = play(4, 400, true);
     assert_eq!(threads, 3);
     assert_eq!(allocs, 0, "the audio thread or a worker allocated");
+}
+
+// ---- Community effects: live slots run their guest code on worker threads, never here
+
+mod community {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::AtomicU8;
+    use wave_community_dsp::{
+        build_reference_package_zip, guest_calls_outside_live_workers, live_delay_for, verify_package_zip, CommunityDspInstance,
+        LiveCommunity, VerifiedPackage, WorkerStall,
+    };
+    use wave_engine::model::CommunityRef;
+    use wave_engine::processor::{ParamBlock, ProcessCtx, Processor, METERS};
+
+    /// What the app's registry builds for a live slot: the worker-backed instance.
+    struct LiveProc {
+        lane: LiveCommunity,
+        stats: Arc<Stats>,
+    }
+
+    /// What the tests read of every live slot's lane, summed.
+    #[derive(Default)]
+    struct Stats {
+        hits: AtomicU64,
+        missed: AtomicU64,
+        /// The latest `missed_until` of any slot (samples since its last reset).
+        missed_until: AtomicU64,
+        resets: AtomicU64,
+        stalls: std::sync::Mutex<Vec<WorkerStall>>,
+        latency: std::sync::Mutex<Vec<(Id, Arc<std::sync::atomic::AtomicUsize>)>>,
+    }
+    impl Processor for LiveProc {
+        fn prepare(&mut self, sr: f32, max_block: usize) {
+            self.lane.prepare(sr, max_block);
+        }
+        fn process(&mut self, l: &mut [f32], r: &mut [f32], _ctx: &ProcessCtx) {
+            let before = self.lane.stats();
+            self.lane.process(l, r);
+            let after = self.lane.stats();
+            self.stats.hits.fetch_add(after.hits - before.hits, SeqCst);
+            self.stats.missed.fetch_add(after.missed_samples - before.missed_samples, SeqCst);
+            self.stats.missed_until.fetch_max(after.missed_until, SeqCst);
+        }
+        fn device_period(&mut self, frames: usize) {
+            self.lane.set_period(frames);
+        }
+        fn set_params(&mut self, params: &ParamBlock) {
+            for (i, &v) in params.values.iter().enumerate().take(4) {
+                self.lane.set_param_index(i, v);
+            }
+        }
+        fn reset(&mut self) {
+            self.lane.reset();
+            self.stats.resets.fetch_add(1, SeqCst);
+        }
+        fn latency_samples(&self) -> usize {
+            self.lane.latency_samples()
+        }
+        fn meters(&self, out: &mut [f32; METERS]) {
+            self.lane.meters(out);
+        }
+    }
+
+    struct Host {
+        pkg: Arc<VerifiedPackage>,
+        stats: Arc<Stats>,
+    }
+
+    impl Stats {
+        /// Stalls (or frees) every live slot's worker.
+        fn stall(&self, on: bool) {
+            for s in self.stalls.lock().unwrap().iter() {
+                s.set(on);
+            }
+        }
+    }
+    impl PluginFactory for Host {
+        fn create(&self, _: Id, _: &PluginRef, _: f32, _: usize, _: bool) -> Result<Box<dyn Processor>, String> {
+            Err("no plugins here".into())
+        }
+        fn create_community(
+            &self,
+            fx_id: Id,
+            c: &CommunityRef,
+            sr: f32,
+            max_block: usize,
+            live: bool,
+        ) -> Result<Box<dyn Processor>, String> {
+            assert!(live, "only the live stream is built here");
+            assert_eq!(c.sha256, self.pkg.sha256);
+            let inst = CommunityDspInstance::from_package(&self.pkg, sr, max_block)?;
+            let lane = LiveCommunity::start(inst, 4, max_block, Arc::new(AtomicU8::new(0)))?;
+            self.stats.stalls.lock().unwrap().extend(lane.worker_stall());
+            self.stats.latency.lock().unwrap().push((fx_id, lane.latency_handle()));
+            Ok(Box::new(LiveProc { lane, stats: self.stats.clone() }))
+        }
+        // what the app's factory answers: the lane's latency as it follows the callback
+        fn latency(&self, fx_id: Id) -> Option<usize> {
+            let all = self.stats.latency.lock().unwrap();
+            all.iter().rev().find(|(id, _)| *id == fx_id).map(|(_, l)| l.load(SeqCst))
+        }
+        fn community_param_ids(&self, _: &CommunityRef) -> Option<Vec<String>> {
+            Some(self.pkg.manifest.params.iter().map(|p| p.id.clone()).collect())
+        }
+    }
+
+    fn community_fx(p: &mut Project, pkg: &VerifiedPackage) -> Fx {
+        let id = p.alloc_id();
+        let params: BTreeMap<String, f64> = pkg.manifest.params.iter().map(|q| (q.id.clone(), q.default)).collect();
+        Fx {
+            id,
+            kind: FxKind::Community,
+            bypass: false,
+            mix: 1.0,
+            preset: None,
+            params,
+            bands: None,
+            plugin: None,
+            community: Some(CommunityRef {
+                id: pkg.manifest.id.clone(),
+                version: pkg.manifest.version.clone(),
+                sha256: pkg.sha256.clone(),
+                label: pkg.manifest.name.clone(),
+            }),
+            maps: None,
+            key: None,
+            listen: None,
+        }
+    }
+
+    /// The synth project with one live Community slot last on the master, after `before`
+    /// (and no other latency): what the master chain delays besides the slot is `before`'s.
+    fn master_slot(before: &[FxKind]) -> (Arc<Engine>, Arc<Stats>, Id) {
+        let pkg = Arc::new(verify_package_zip(&build_reference_package_zip()).unwrap());
+        let mut p = project();
+        for ins in p.inserts.iter_mut() {
+            ins.fx.clear();
+        }
+        for kind in before {
+            let mut fx = new_fx(p.alloc_id(), *kind, p.bpm);
+            if *kind == FxKind::Rider {
+                fx.params.insert("look".into(), 0.0); // the short look-ahead
+            }
+            p.inserts[0].fx.push(fx);
+        }
+        let fx = community_fx(&mut p, &pkg);
+        let id = fx.id;
+        p.inserts[0].fx.push(fx);
+        let stats = Arc::new(Stats::default());
+        let e = Engine::new(p, Arc::new(Host { pkg, stats: stats.clone() }));
+        (e, stats, id)
+    }
+
+    /// One callback, then about its own length of wall-clock time for the workers.
+    fn callback(rt: &mut Rt, l: &mut [f32], r: &mut [f32]) -> f32 {
+        rt.process(l, r, None);
+        std::thread::sleep(std::time::Duration::from_secs_f32(l.len() as f32 / SR));
+        l.iter().chain(r.iter()).fold(0.0f32, |m, x| m.max(x.abs()))
+    }
+
+    #[test]
+    fn an_instant_start_plays_a_community_slot_wet_from_its_first_audible_sample() {
+        let _serial = serial();
+        // a look-ahead before the slot: a long pre-roll, most of it rendered ahead of the clock
+        let (e, stats, _) = master_slot(&[FxKind::Rider]);
+        let mut rt = e.create_rt(SR, BLOCK);
+        // what the device stream does: after Play the music is heard at once (an unbounded
+        // budget renders the part that may run ahead in the first callback, whatever the
+        // machine's speed, so only the held real-time part has to pass with the clock)
+        rt.set_instant_start(Some(f32::INFINITY));
+        let delay = live_delay_for(BLOCK);
+        let latency = e.playback_latency();
+        assert!(latency > delay + 4 * BLOCK, "latency {latency}");
+        e.play(0.0);
+        let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        let mut first = None;
+        for k in 0..200 {
+            // the worst case: the slot's worker gets no CPU while a callback renders (the
+            // pre-roll after Play included), only between callbacks
+            stats.stall(true);
+            rt.process(&mut l, &mut r, None);
+            stats.stall(false);
+            std::thread::sleep(std::time::Duration::from_secs_f32(BLOCK as f32 / SR));
+            let peak = l.iter().chain(r.iter()).fold(0.0f32, |m, x| m.max(x.abs()));
+            if peak > 1e-4 && first.is_none() {
+                first = Some(k);
+            }
+        }
+        let _ = e.stop();
+        let first = first.expect("the project is silent");
+        // the worker's delay passed in real time (muted), not rendered ahead of the clock: the
+        // slot is last on the master, so the sample it puts out at `latency` (since Play, which
+        // is its first block) is the first one heard. Dry ones before that were not heard; from
+        // there on every one is the worker's result
+        let until = stats.missed_until.load(SeqCst);
+        assert!(until <= latency as u64, "the slot played dry {} samples into the audible output", until - latency as u64);
+        assert!(stats.hits.load(SeqCst) > 0);
+        // and the rest of the pre-roll still runs ahead of the clock: the music starts well
+        // before the whole latency could pass in real time
+        assert!((first + 1) * BLOCK + delay < latency, "first audible callback {first}");
+    }
+
+    #[test]
+    fn callbacks_longer_than_the_block_grow_the_slot_delay_and_the_compensation() {
+        let _serial = serial();
+        let (e, stats, _) = master_slot(&[]);
+        let mut rt = e.create_rt(SR, BLOCK);
+        assert_eq!(e.playback_latency(), live_delay_for(BLOCK));
+        e.play(0.0);
+        // the device delivers 4 blocks per callback (a default buffer larger than planned)
+        let period = 4 * BLOCK;
+        let (mut l, mut r) = (vec![0f32; period], vec![0f32; period]);
+        for _ in 0..4 {
+            callback(&mut rt, &mut l, &mut r);
+        }
+        // the engine's latency polling re-plans the delay compensation for the grown delay
+        assert!(e.refresh_plugin_latency());
+        assert_eq!(e.playback_latency(), live_delay_for(period));
+        let missed = stats.missed.load(SeqCst);
+        // steady state: the worker runs only between callbacks, and no chunk plays dry
+        for _ in 0..60 {
+            stats.stall(true);
+            rt.process(&mut l, &mut r, None);
+            stats.stall(false);
+            std::thread::sleep(std::time::Duration::from_secs_f32(period as f32 / SR));
+        }
+        let _ = e.stop();
+        assert_eq!(stats.missed.load(SeqCst), missed, "chunks played dry at 4-block callbacks");
+        assert!(stats.hits.load(SeqCst) > 0);
+    }
+
+    #[test]
+    fn a_community_slot_restarts_clean_after_blocks_it_skipped() {
+        let _serial = serial();
+        let (e, stats, id) = master_slot(&[]);
+        let mut rt = e.create_rt(SR, BLOCK);
+        e.play(0.0);
+        let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        for _ in 0..40 {
+            callback(&mut rt, &mut l, &mut r);
+        }
+        let put = |f: &dyn Fn(&mut Fx)| {
+            let mut fx = e.project().find_fx(id).unwrap().1.clone();
+            f(&mut fx);
+            e.apply(&[Op::PutFx { insert_id: 0, fx, index: None }], false, None).unwrap();
+        };
+        let base = stats.resets.load(SeqCst);
+        // Mix at 0: the slot is not run at all
+        put(&|f| f.mix = 0.0);
+        for _ in 0..20 {
+            callback(&mut rt, &mut l, &mut r);
+        }
+        assert_eq!(stats.resets.load(SeqCst), base, "nothing runs, nothing resets");
+        put(&|f| f.mix = 1.0);
+        for _ in 0..20 {
+            callback(&mut rt, &mut l, &mut r);
+        }
+        assert_eq!(stats.resets.load(SeqCst), base + 1, "back from Mix 0 without a reset");
+        // bypassed until the ramp-out is over, then on again
+        put(&|f| f.bypass = true);
+        for _ in 0..40 {
+            callback(&mut rt, &mut l, &mut r);
+        }
+        put(&|f| f.bypass = false);
+        for _ in 0..40 {
+            callback(&mut rt, &mut l, &mut r);
+        }
+        assert_eq!(stats.resets.load(SeqCst), base + 2, "back from bypass without a reset");
+        // running on without gaps never resets
+        for _ in 0..40 {
+            callback(&mut rt, &mut l, &mut r);
+        }
+        assert_eq!(stats.resets.load(SeqCst), base + 2);
+        assert_eq!(stats.missed.load(SeqCst), 0, "the slot played dry");
+        let _ = e.stop();
+    }
+
+    #[test]
+    fn live_community_slots_neither_allocate_nor_run_guest_code_on_audio_threads() {
+        let _serial = serial();
+        let pkg = Arc::new(verify_package_zip(&build_reference_package_zip()).unwrap());
+        let mut p = project();
+        // a Community slot on every synth insert and on the master
+        for k in 0..9 {
+            let fx = community_fx(&mut p, &pkg);
+            p.inserts[k].fx.push(fx);
+        }
+        let stats = Arc::new(Stats::default());
+        let e = Engine::new(p, Arc::new(Host { pkg: pkg.clone(), stats: stats.clone() }));
+        e.set_render_workers(4);
+        let mut rt = e.create_rt(SR, BLOCK);
+        assert_eq!(rt.workers(), 3);
+        // every Community slot's worker delay is compensated as plugin latency
+        assert!(e.playback_latency() >= live_delay_for(BLOCK), "latency {}", e.playback_latency());
+        e.play(0.0);
+        let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        for _ in 0..8 {
+            rt.process(&mut l, &mut r, None);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        for _ in 0..8 {
+            rt.process(&mut l, &mut r, None);
+        }
+        let guest_before = guest_calls_outside_live_workers();
+        let mut allocs = 0;
+        let mut heard = 0.0f32;
+        for _ in 0..400 {
+            ALLOCS.store(0, SeqCst);
+            ARMED.with(|a| a.set(true));
+            COUNTING.store(true, SeqCst);
+            rt.process(&mut l, &mut r, None);
+            COUNTING.store(false, SeqCst);
+            ARMED.with(|a| a.set(false));
+            allocs += ALLOCS.load(SeqCst);
+            heard = heard.max(l.iter().fold(0.0, |m, x| m.max(x.abs())));
+            // about real time, so the workers keep up and the wet signal plays
+            std::thread::sleep(std::time::Duration::from_micros(2_000));
+        }
+        let _ = e.stop();
+        assert_eq!(allocs, 0, "the audio thread or a pool worker allocated with Community slots live");
+        assert_eq!(guest_calls_outside_live_workers(), guest_before, "guest code ran outside the Community workers");
+        assert!(stats.hits.load(SeqCst) > 0, "no worker result was ever played");
+        assert!(heard > 1e-3, "the project is silent");
+    }
 }

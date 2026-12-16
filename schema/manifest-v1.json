@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://miskibin.github.io/synkopa/schema/manifest-v1.json",
+  "title": "Synkopa Community Effect Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "version", "name", "author", "abiVersion", "params", "theme"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "abiVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$" },
+    "version": { "type": "string", "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+    "author": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "description": { "type": "string", "maxLength": 240 },
+    "license": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "latencySamples": { "type": "integer", "minimum": 0, "maximum": 4096 },
+    "params": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "default"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,23}$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+          "default": { "type": "number", "minimum": 0, "maximum": 1 },
+          "unit": { "type": "string", "maxLength": 8 },
+          "kind": { "enum": ["knob", "toggle"] }
+        }
+      }
+    },
+    "presets": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "values"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "values": {
+            "type": "object",
+            "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "meters": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "min", "max"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,23}$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "unit": { "type": "string", "maxLength": 8 }
+        }
+      }
+    },
+    "theme": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["preset"],
+          "properties": {
+            "preset": { "enum": ["studio", "blackface", "vocoder"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["plate", "ink", "accent", "knob", "font"],
+          "properties": {
+            "plate": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            "ink": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            "knob": { "enum": ["studio", "vintage", "minimal"] },
+            "font": { "enum": ["sans", "mono", "display"] },
+            "texture": { "type": "boolean" }
+          }
+        }
+      ]
+    }
+  }
+}

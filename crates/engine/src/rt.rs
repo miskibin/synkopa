@@ -54,6 +54,14 @@ pub struct Shared {
     /// Output underruns since the engine started: callbacks that took longer than the audio
     /// they rendered lasts (the device ran dry, a click), plus xruns the driver reported.
     underruns: AtomicU32,
+    /// Callbacks that exceeded their audio block period (subset of `underruns`).
+    late_callbacks: AtomicU32,
+    /// Driver-reported xruns (subset of `underruns`).
+    driver_xruns: AtomicU32,
+    /// Whole-callback wall time of the most recent `Rt::process` call, in nanoseconds.
+    last_callback_ns: AtomicU64,
+    /// Peak whole-callback wall time since startup or last reset, in nanoseconds.
+    max_callback_ns: AtomicU64,
     preview_pos: AtomicU32,
     chord_preview: AtomicU64,
     /// Beats into the previewed pattern (f64 bits); negative when no pattern preview runs.
@@ -142,6 +150,10 @@ impl Shared {
             assist: AtomicBool::new(true),
             cpu: AtomicU32::new(0),
             underruns: AtomicU32::new(0),
+            late_callbacks: AtomicU32::new(0),
+            driver_xruns: AtomicU32::new(0),
+            last_callback_ns: AtomicU64::new(0),
+            max_callback_ns: AtomicU64::new(0),
             preview_pos: AtomicU32::new((-1f32).to_bits()),
             chord_preview: AtomicU64::new(u64::from((-1f32).to_bits())),
             pat_beat: AtomicU64::new((-1f64).to_bits()),
@@ -222,6 +234,26 @@ impl Shared {
     /// reports (possibly from the audio thread).
     pub fn add_underrun(&self) {
         self.underruns.fetch_add(1, Relaxed);
+    }
+    /// Counts one driver-reported xrun (also increments `underruns`). Lock-free.
+    pub fn add_driver_xrun(&self) {
+        self.driver_xruns.fetch_add(1, Relaxed);
+        self.underruns.fetch_add(1, Relaxed);
+    }
+    pub fn late_callbacks(&self) -> u32 {
+        self.late_callbacks.load(Relaxed)
+    }
+    pub fn driver_xruns(&self) -> u32 {
+        self.driver_xruns.load(Relaxed)
+    }
+    pub fn last_callback_ns(&self) -> u64 {
+        self.last_callback_ns.load(Relaxed)
+    }
+    pub fn max_callback_ns(&self) -> u64 {
+        self.max_callback_ns.load(Relaxed)
+    }
+    pub fn reset_callback_metrics(&self) {
+        self.max_callback_ns.store(0, Relaxed);
     }
     pub fn preview_pos(&self) -> f32 {
         fget(&self.preview_pos)
@@ -340,6 +372,9 @@ pub struct FxSlot {
     /// Sidechain: index of the insert whose post-fader output (`Graph::keys`) this effect
     /// listens to (`Processor::process_keyed`).
     pub key: Option<usize>,
+    /// The processor did not run in the last block (`run_chain` skipped it): the next block
+    /// it runs starts with a `reset`, as what it holds is from before the gap.
+    idle: bool,
 }
 
 impl FxSlot {
@@ -367,6 +402,7 @@ impl FxSlot {
             dly_r: vec![0.0; latency],
             dly_w: 0,
             key: None,
+            idle: false,
         }
     }
 
@@ -611,6 +647,10 @@ pub struct Graph {
     click: Ring,
     /// The deepest routing level of a non-master insert (`crate::routing::Order::depth`).
     pub depth: usize,
+    /// The part of the playback latency that has to pass in real time: effects computed on
+    /// another thread (live Community effects) need wall-clock time for their delay, so the
+    /// pre-roll after Play renders at most the rest ahead of the device clock.
+    pub realtime: usize,
     /// Per insert index: its post-fader output as a sidechain (mono for built-in detectors,
     /// stereo for hosted plugins' sidechain inputs), filled right after its level is processed
     /// (empty for inserts nothing listens to).
@@ -680,6 +720,7 @@ impl Graph {
             mon_ins: None,
             click: Ring::default(),
             depth,
+            realtime: 0,
             keys: vec![],
             note_ons: vec![],
         }
@@ -706,6 +747,12 @@ impl Graph {
     pub fn with_latency(mut self, pdc: usize, master: usize) -> Self {
         self.mon = (Ring::new(pdc), Ring::new(pdc));
         self.click = Ring::new(pdc + master);
+        self
+    }
+
+    /// See [`Graph::realtime`]: the longest path's sum of real-time latencies, in frames.
+    pub fn with_realtime(mut self, frames: usize) -> Self {
+        self.realtime = frames;
         self
     }
 }
@@ -2354,6 +2401,7 @@ impl Rt {
                                     // one must play (a carried Comp would process a Fet slot)
                                     if old.kind == slot.kind {
                                         slot.proc = old.proc.take();
+                                        slot.idle = old.idle;
                                         slot.fade = old.fade;
                                         slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
                                         took = true;
@@ -2365,6 +2413,7 @@ impl Rt {
                                     // graph (trashed below). A different kind (comp ↔ FET) keeps
                                     // the fresh one.
                                     std::mem::swap(&mut slot.proc, &mut old.proc);
+                                    slot.idle = old.idle;
                                     slot.fade = old.fade;
                                     slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
                                     took = true;
@@ -3211,6 +3260,13 @@ impl Rt {
         let _no_denormals = crate::processor::NoDenormals::new();
         self.drain();
         let n = out_l.len();
+        // effects computed on another thread plan their delay by the whole callback: its
+        // blocks run back to back, and that thread only gets time between callbacks
+        for slot in self.graph.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
+            if let Some(p) = slot.proc.as_mut() {
+                p.device_period(n);
+            }
+        }
         self.mout_retry_flush();
         // MIDI out note-offs whose time has come (see `mout_offs`): due ones join the ring
         // with their exact frame offset, later ones stay parked. A failed push keeps the
@@ -3251,10 +3307,15 @@ impl Rt {
         if let Some(p) = self.pool.as_ref() {
             p.rest();
         }
-        let spent = t0.elapsed().as_secs_f32();
+        let elapsed = t0.elapsed();
+        let spent_ns = elapsed.as_nanos().min(u64::MAX as u128) as u64;
+        self.shared.last_callback_ns.store(spent_ns, Relaxed);
+        self.shared.max_callback_ns.fetch_max(spent_ns, Relaxed);
+        let spent = elapsed.as_secs_f32();
         // later than the audio it rendered lasts: the device ran dry before this block arrived
         // (the pre-roll counts here: the deadline is missed all the same)
         if missed_deadline(spent, period) {
+            self.shared.late_callbacks.fetch_add(1, Relaxed);
             self.shared.add_underrun();
         }
         // the pre-roll is not this callback's load (the meter would only show its spike)
@@ -3280,8 +3341,12 @@ impl Rt {
         // the first block is small: it measures what a frame costs
         let full = n.min(self.max_block);
         let mut m = if self.pre_cost > 0.0 || !limit.is_finite() { full } else { 64.min(full) };
-        while self.preroll > 0 {
-            let m_now = m.min(self.preroll);
+        // the last `realtime` frames are rendered with the device clock (muted, in the
+        // callback's own blocks): an effect computed on another thread needs that wall-clock
+        // time to have its first audible output ready, wet
+        let hold = self.graph.realtime;
+        while self.preroll > hold {
+            let m_now = m.min(self.preroll - hold);
             if limit.is_finite() && t0.elapsed().as_secs_f64() + self.pre_cost * (m_now + n) as f64 > limit {
                 break;
             }
@@ -4567,6 +4632,7 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
     for slot in ins.fx.iter_mut() {
         let delayed = !slot.dly_l.is_empty();
         if low_lat && delayed {
+            slot.idle = true;
             continue; // low-latency monitoring: look-ahead effects are bypassed
         }
         let w = watch.iter().position(|&id| id == slot.id);
@@ -4579,6 +4645,8 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
         // the wet is gone, but the dry path still sits on the old latency: hand it back in a
         // second declick (dropping the delay in one step would click with a phase jump)
         let releasing = slot.bypass && slot.fade <= 0.0 && slot.dly_fade > 0.0 && delayed;
+        // every path below but the wet one leaves the processor without this block's input
+        let was_idle = std::mem::replace(&mut slot.idle, !fading);
         if !slot.bypass && slot.mix <= 0.0005 && delayed {
             // fully dry: still late by the latency PDC is compensating for
             slot.delay_dry(&mut ins.l[..n], &mut ins.r[..n]);
@@ -4601,6 +4669,11 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
             }
         } else if fading {
             if let Some(p) = slot.proc.as_mut() {
+                if was_idle {
+                    // back after skipped blocks: its tails, delay lines and (for an effect
+                    // computed on another thread) results in flight are stale
+                    p.reset();
+                }
                 let mix = slot.mix.min(1.0);
                 let mut g = slot.fade;
                 let down = slot.bypass;

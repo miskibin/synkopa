@@ -8,7 +8,8 @@
 import { createMemo, For, Show } from 'solid-js';
 import { openPluginStore } from '../state/pluginStore';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type Fx, type Id, type PluginInfo } from '../api/types';
+import { be } from '../api/backend';
+import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type CommunityDescriptor, type Fx, type Id, type PluginInfo } from '../api/types';
 import { t as tr, tName, type TranslationKey } from '../lib/i18n';
 import { presetList } from '../lib/presets';
 import { FX_ALIASES, matchScore, prepare, type Prepared } from '../lib/fxSearch';
@@ -66,7 +67,7 @@ const soundLabel = (s: Sound) => (s === 'other' ? '' : tr(SOUND_LABEL[s]));
 
 /** A row or tile: a built-in effect, a scanned plugin, a project tool, or (in search) one preset of a built-in. */
 /** `base`: a preset row's effect key (usage and pins belong to the effect; plugin keys may hold any character, so it is never parsed out of `key`). */
-type Entry = { key: string; base?: string; builtin?: BuiltinKind; plugin?: PluginInfo; tool?: 'notebook'; name: string; desc: string; preset?: number; presetName?: string };
+type Entry = { key: string; base?: string; builtin?: BuiltinKind; plugin?: PluginInfo; community?: CommunityDescriptor; tool?: 'notebook'; name: string; desc: string; preset?: number; presetName?: string };
 /** The key usage and pins are kept under: the effect's, also for one of its preset rows. */
 const effectKey = (e: Entry) => e.base ?? e.key;
 /** What a list position holds: the entry, and under a suggestion, why it is there. */
@@ -126,9 +127,14 @@ function FxPicker(props: { insId: Id }) {
   const [q, setQ] = createSignal('');
   const [focus, setFocus] = createSignal(0);
   const [presetFocus, setPresetFocus] = createSignal(-1); // -1: the list has the keyboard
+  const [commDescs, setCommDescs] = createSignal<CommunityDescriptor[]>([]);
   let input!: HTMLInputElement, list!: HTMLDivElement;
   const close = () => setU('fxPicker', null);
-  onMount(() => { ensurePluginScan(); setTimeout(() => input?.focus(), 0); });
+  onMount(() => {
+    ensurePluginScan();
+    void be().communityList().then(setCommDescs).catch(() => {});
+    setTimeout(() => input?.focus(), 0);
+  });
 
   const ins = () => S.project.inserts.find(i => i.id === props.insId);
   const insName = () => { const m = ins(); return m ? (m.id === 0 ? 'Master' : m.name) : ''; };
@@ -137,16 +143,30 @@ function FxPicker(props: { insId: Id }) {
   const builtins = createMemo<Entry[]>(() => FX_ORDER.filter(t => t !== 'fet' && S.catalog?.types[t]).map(t => ({
     key: t, builtin: t, name: t === 'comp' ? tr('c.picker.compressor') : tName(S.catalog!.types[t]!.name), desc: DESC[t] ? tr(DESC[t]) : tr(FXMETA[t].tag),
   })));
+  /** Installed Community effects: newest compatible non-revoked version per ID for new slots. */
+  const community = createMemo<Entry[]>(() => {
+    const byId = new Map<string, CommunityDescriptor>();
+    const sem = (v: string) => v.split('.').map(n => Number(n) || 0);
+    const newer = (a: string, b: string) => { const pa = sem(a), pb = sem(b); for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i]; return false; };
+    for (const d of commDescs()) {
+      const prev = byId.get(d.manifest.id);
+      if (!prev || newer(d.manifest.version, prev.manifest.version)) byId.set(d.manifest.id, d);
+    }
+    return [...byId.values()].map(d => ({
+      key: 'comm:' + d.manifest.id, community: d, name: d.manifest.name,
+      desc: d.manifest.description ?? `${d.manifest.author} · v${d.manifest.version}`,
+    })).sort((a, b) => a.name.localeCompare(b.name));
+  });
   const plugins = createMemo<Entry[]>(() => (pluginScan()?.plugins ?? []).map(p => ({
     key: pluginKey(p), plugin: p, name: p.name,
     desc: p.unsupported ? tr('c.picker.unsupported') : [p.vendor, p.category].filter(Boolean).join(' · '),
   })).sort((a, b) => a.name.localeCompare(b.name)));
-  const all = createMemo(() => [...builtins(), ...plugins(), ...tools()]);
+  const all = createMemo(() => [...builtins(), ...community(), ...plugins(), ...tools()]);
   const byKey = createMemo(() => new Map(all().map(e => [e.key, e] as const)));
   /** Why a plugin format is missing on this machine (LV2 without liblilv), shown above the plugin list. */
   const unavailable = () => Object.values(pluginScan()?.unavailable ?? {}).filter((s): s is string => !!s);
 
-  // ---- empty search: Suggested, All effects, Plugins
+  // ---- empty search: Suggested, All effects, Community, Plugins
   const suggested = createMemo<Item[]>(() => {
     const avail = [...builtins().map(e => e.key), ...plugins().filter(e => !e.plugin!.unsupported).map(e => e.key)];
     return suggest({ sound: sound(), chain: (ins()?.fx ?? []).map(fxKey), available: avail, usage: usage(), pins: pins(), now: Date.now() })
@@ -157,11 +177,12 @@ function FxPicker(props: { insId: Id }) {
     { label: tr('c.picker.cat.tools'), items: tools() },
   ]);
 
-  // ---- search: one ranked list of effects, plugins and matching presets
+  // ---- search: one ranked list of effects, community effects, plugins and matching presets
   const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, prepare(
     e.builtin ? { name: e.name, category: tr(FXMETA[e.builtin].tag), keywords: tr(KW[e.builtin]) + (e.builtin === 'comp' ? ' ' + tr(KW.fet) : ''), aliases: e.builtin === 'comp' ? [...FX_ALIASES.comp, ...FX_ALIASES.fet] : FX_ALIASES[e.builtin], desc: e.desc }
-      : e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: tr('c.picker.kwVst') }
-        : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
+      : e.community ? { name: e.name, vendor: e.community.manifest.author, category: 'community native', keywords: 'community native wasm', desc: e.desc }
+        : e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: tr('c.picker.kwVst') }
+          : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
   )] as const)));
   /** Each built-in's presets, built once per catalog and language (stable rows for the preset column). */
   const presetCache = createMemo(() => new Map(builtins().map(e => [e.builtin!, presetsOf(e.builtin!)] as const)));
@@ -182,8 +203,17 @@ function FxPicker(props: { insId: Id }) {
   });
 
   /** Every focusable position, in reading order. */
-  const items = createMemo<Item[]>(() => q().trim() ? results().map(e => ({ e })) : [...suggested(), ...groups().flatMap(g => g.items.map(e => ({ e }))), ...plugins().map(e => ({ e }))]);
-  const base = { groups: () => suggested().length, plugins: () => suggested().length + groups().reduce((n, g) => n + g.items.length, 0) };
+  const items = createMemo<Item[]>(() => q().trim() ? results().map(e => ({ e })) : [
+    ...suggested(),
+    ...groups().flatMap(g => g.items.map(e => ({ e }))),
+    ...community().map(e => ({ e })),
+    ...plugins().map(e => ({ e })),
+  ]);
+  const base = {
+    groups: () => suggested().length,
+    community: () => suggested().length + groups().reduce((n, g) => n + g.items.length, 0),
+    plugins: () => suggested().length + groups().reduce((n, g) => n + g.items.length, 0) + community().length,
+  };
   effect(() => { q(); setFocus(0); setPresetFocus(-1); });
   const cur = () => items()[Math.min(focus(), items().length - 1)]?.e;
   const curPresets = () => { const e = cur(); return e?.builtin ? presetCache().get(e.builtin) ?? [] : []; };
@@ -192,6 +222,7 @@ function FxPicker(props: { insId: Id }) {
     if (!e) return;
     if (e.tool === 'notebook') { openNotebook(); close(); return; }
     if (e.builtin) { const p = preset != null ? presetCache().get(e.builtin)?.[preset] : undefined; A.addFx(to, p?.type ?? e.builtin, p?.idx); }
+    else if (e.community) { A.addCommunityFx(to, e.community); }
     else if (e.plugin) { if (!A.addPlugin(to, e.plugin)) return; }
     remember(insertSound(S.project, to), e.builtin ?? e.key);
     close();
@@ -370,6 +401,21 @@ function FxPicker(props: { insId: Id }) {
                     )}
                   </For>
                 </div>
+                <Show when={community().length > 0}>
+                  <div class="fxp-h">
+                    {tr('d.store.community.heading')}<span> · {community().length}</span>
+                  </div>
+                  <div class="fxp-plugs">
+                    <For each={community()}>
+                      {(e, j) => (
+                        <div class={['fxp-li', { focus: focus() === base.community() + j() && presetFocus() < 0 }]} {...row(base.community() + j(), e)} data-fxp-community={e.community!.manifest.id}>
+                          <EntryIcon e={e} size={18} /><span class="ell">{e.name}</span>
+                          <span class="fxp-ctx ell">{e.community!.manifest.author} · v{e.community!.manifest.version}</span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
                 <div class="fxp-h">
                   {tr('c.picker.cat.vst')}<Show when={pluginScan()}><span> · {plugins().length}</span></Show>
                   <span class="grow" />

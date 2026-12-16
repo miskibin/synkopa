@@ -149,4 +149,38 @@ describe('Plugin Store', () => {
     // the list loaded before stays, with the reason this load failed
     expect(q('.pstore-offline')!.textContent).toContain('dns');
   });
+
+  it('lists installed Community effects, says the online store is not open yet, and offers no download', async () => {
+    await open();
+    expect(q('[data-community-section]')!.textContent).toBe(t('d.store.community.heading'));
+    // the store is off until its signing key ships: a truthful note, no releases, no install button
+    expect(STORE.communityCat?.disabledReason).toBeTruthy();
+    expect(q('[data-community-store-off-list]')!.textContent).toContain(t('d.store.community.storeOff'));
+    const warmRow = q<HTMLElement>('[data-community-row="synkopa.ref.warm_drive"]');
+    expect(warmRow).not.toBeNull();
+    expect(warmRow!.textContent).toContain('Warm Drive');
+    fireEvent.click(warmRow!);
+    await breathe();
+    expect(q('[data-community-detail="synkopa.ref.warm_drive"]')).not.toBeNull();
+    expect(q('[data-community-trust]')!.textContent).toBe(t('d.store.community.trust'));
+    expect(q('[data-community-install]')).toBeNull();
+    expect(q('[data-community-go]')).toBeNull();
+    expect(q('[data-community-versions]')!.textContent).toContain(t('d.store.community.versions'));
+
+    // the locally installed digest can still be removed, after the usage check
+    fireEvent.click(q('[data-community-remove="1.0.0"]')!);
+    await until(() => !!q('[data-community-remove-confirm]'));
+    expect(q('[data-community-remove-confirm]')!.textContent).toContain(t('d.store.community.removeAsk', { name: 'Warm Drive', version: '1.0.0', sha: '0000000000…' }));
+    fireEvent.click(q('[data-community-remove-yes]')!);
+    await until(() => !STORE.communityBusy && !q('[data-community-row="synkopa.ref.warm_drive"]'));
+    // the section stays, explaining why there is nothing to install
+    expect(q('[data-community-store-off-list]')!.textContent).toContain(t('d.store.community.none'));
+
+    setStoreKind('instrument'); await breathe();
+    expect(q('[data-community-section]')).toBeNull();
+    setStoreKind('effect'); await breathe();
+    expect(q('[data-community-section]')).not.toBeNull();
+    // put the package back for the other tests
+    (mock as unknown as { communityInstalled: Set<string> }).communityInstalled.add('0000000000000000000000000000000000000000000000000000000000000001');
+  });
 });

@@ -62,6 +62,7 @@ import { bloomGeom, bloomHit, BloomViz, cloudBack, cloudSt } from './fx/bloom';
 import { BloomPanel } from './fx/BloomPanel';
 import { ChordsCoach } from './fx/ChordsCoach';
 import { onVocoderPlot, vocoderPointToParams, VocoderViz } from './fx/vocoder';
+import { CommunityBody } from './fx/CommunityBody';
 
 
 function makeViz(f: Fx): Viz | null {
@@ -132,6 +133,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
       {got => {
         const fx = () => got().f, m = () => got().m;
         const isVst = () => fx().type === 'plugin';
+        const isCommunity = () => fx().type === 'community';
         const info = () => presetInfo(S.catalog, fx(), S.project.bpm);
         // Warp: one editor state shared by its toolbar and its canvas
         const warpViz = untrack(() => fx().type === 'warp') ? new WarpViz() : undefined;
@@ -154,7 +156,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
               <HintIcon fx={fx()} />
               {/* effects with their own wet/dry knob don't need a second one in the header */}
               <Show when={!OWN_MIX.has(fx().type) || (fx().mix ?? 1) !== 1}><MixControl fx={fx()} /></Show>
-              <Show when={!isVst() && presetList(S.catalog, fx().type).length}>
+              <Show when={!isVst() && !isCommunity() && presetList(S.catalog, fx().type).length}>
                 <div class="presetbar">
                   <button class="arrow" title={t('c.fx.presetPrev')} onClick={() => A.stepPreset(fx().id, -1)}>‹</button>
                   <button class={['name', { mod: info().mod }]} title={t('c.fx.presets')} data-preset-name
@@ -171,6 +173,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
             <PanelBoundary name={t('d.ui.pn.fx')}>
               <div class={'fxbody' + (FX_FACE[fx().type] ? ` face face-${FX_FACE[fx().type]}` : '')}>
               <Show when={!isVst()} fallback={<PluginBody id={fx().id} plugin={fx().plugin} />}>
+                <Show when={!isCommunity()} fallback={<CommunityBody fx={fx()} insertId={m().id} />}>
                 <Show when={fx().type !== 'chords'} fallback={
                   <ChordsCoach fx={fx()} controls={<>
                     <Ctl fx={fx()} id="detail" small labels={[t('c.coach.full'), t('c.coach.simple')]} />
@@ -190,6 +193,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                     </div>
                   </Show>
                   <Body fx={fx()} />
+                </Show>
                 </Show>
               </Show>
               </div>

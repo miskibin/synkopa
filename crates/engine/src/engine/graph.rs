@@ -98,7 +98,8 @@ impl Engine {
             c.plugin_lat = hosted;
             c.plugin_side = side;
             c.live_fx = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
-            c.sent_params = c.project.inserts.iter().flat_map(|m| m.fx.iter()).map(|f| (f.id, fx_send(f, &c.project))).collect();
+            c.sent_params =
+                c.project.inserts.iter().flat_map(|m| m.fx.iter()).map(|f| (f.id, fx_send(f, &c.project, &*self.factory))).collect();
             // fresh processors got their maps in `build_graph`; carried ones keep what they had
             let fresh: HashSet<Id> = graph.inserts.iter().flat_map(|i| i.fx.iter()).filter(|s| s.proc.is_some()).map(|s| s.id).collect();
             c.sent_maps.retain(|id, _| now.contains_key(id) && !fresh.contains(id));
@@ -109,7 +110,7 @@ impl Engine {
             }
             send(c, Cmd::Graph(Box::new(graph)));
         } else if d.params || defer {
-            send_mix(c);
+            send_mix(c, &*self.factory);
         }
         if d.mixer || d.params || defer {
             let changed: Vec<(Id, crate::model::WarpMaps)> = c
@@ -148,6 +149,7 @@ impl Engine {
                 keys,
                 &*auto_overrides,
                 &stretched,
+                &*self.factory,
             );
             sources.prune_last_renders(&project.clips);
             mark_swaps(&mut tl, &c.project, &mut c.sent_clip_audio);
@@ -163,7 +165,7 @@ impl Engine {
         // after the timeline: a binding that is gone from it no longer writes, and only
         // then may its target be put back to the project value (the controller wrote it)
         if d.timeline && super::midi_cc::resend_unbound(c) {
-            send_mix(c);
+            send_mix(c, &*self.factory);
         }
         if d.timeline || d.mixer || d.params {
             super::midi_cc::sync_manual_values(c);
@@ -251,7 +253,8 @@ impl Engine {
         any
     }
 
-    /// Makes one hosted plugin (an effect, or a plugin instrument's channel) again from its
+    /// Makes one hosted plugin (an effect, or a plugin instrument's channel) or one Community
+    /// effect (after its guest code faulted) again from its
     /// most recent state (read from the running instance when it still answers, else the last
     /// one read): after its process crashed, or to apply a new hosting choice. Everything
     /// else keeps running; the slot's id, routing and automation stay. `Err` with the slot's
@@ -273,19 +276,24 @@ impl Engine {
             return Err("the plugin was reloaded again meanwhile; try again".into());
         }
         let project = &mut c.project;
-        let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
-        let plugin = match fx {
-            Some(f) => f.plugin.as_mut(),
-            None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
-                ChannelSrc::Plugin { plugin } => Some(plugin),
-                _ => None,
-            }),
-        };
-        let Some(plugin) = plugin else {
-            return Err(format!("{id} is not a hosted plugin effect or instrument"));
-        };
-        if let Some(st) = last {
-            plugin.state = Some(st);
+        // a Community effect has no saved state of its own: a reload is a fresh instance with
+        // the slot's parameters (after its guest code faulted)
+        let community = project.find_fx(id).is_some_and(|(_, f)| f.kind == FxKind::Community);
+        if !community {
+            let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
+            let plugin = match fx {
+                Some(f) => f.plugin.as_mut(),
+                None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
+                    ChannelSrc::Plugin { plugin } => Some(plugin),
+                    _ => None,
+                }),
+            };
+            let Some(plugin) = plugin else {
+                return Err(format!("{id} is not a hosted plugin or Community effect"));
+            };
+            if let Some(st) = last {
+                plugin.state = Some(st);
+            }
         }
         *c.reloads.entry(id).or_default() += 1;
         c.plugin_gen += 1;
@@ -359,8 +367,15 @@ pub(crate) fn live_audition(c: &Core) -> HashMap<Id, Id> {
     c.audition.iter().filter(|(cp, t)| c.project.comp(**cp).is_some_and(|x| x.take(**t).is_some())).map(|(a, b)| (*a, *b)).collect()
 }
 
-fn fx_send(f: &Fx, p: &crate::model::Project) -> (Option<ParamBlock>, f32) {
-    (if f.kind == FxKind::Plugin { None } else { Some(param_block_in(f, p.key, p.scale)) }, f.mix.clamp(0.0, 1.0))
+fn fx_send(f: &Fx, p: &crate::model::Project, factory: &dyn PluginFactory) -> (Option<ParamBlock>, f32) {
+    let pb = match f.kind {
+        FxKind::Plugin => None,
+        FxKind::Community => {
+            f.community.as_ref().and_then(|c| factory.community_param_ids(c)).map(|ids| crate::catalog::param_block_community(f, &ids))
+        }
+        _ => Some(param_block_in(f, p.key, p.scale)),
+    };
+    (pb, f.mix.clamp(0.0, 1.0))
 }
 
 pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
@@ -372,7 +387,7 @@ pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
 /// patch, removed ones are dropped.
 /// The mixer's fast path: every insert's, track's and channel's level and pan, and the
 /// effect parameters that changed since they were last sent.
-fn send_mix(c: &mut Core) {
+fn send_mix(c: &mut Core, factory: &dyn PluginFactory) {
     let mut m = mix_state(&c.project);
     m.monitor_track = monitor_of(c);
     send(c, Cmd::Mix(Box::new(m)));
@@ -381,7 +396,7 @@ fn send_mix(c: &mut Core) {
         .inserts
         .iter()
         .flat_map(|m| m.fx.iter())
-        .map(|f| (f.id, fx_send(f, &c.project)))
+        .map(|f| (f.id, fx_send(f, &c.project, factory)))
         .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
         .collect();
     for (id, (params, mix)) in changed {
@@ -612,8 +627,8 @@ pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, u
 /// for hosted plugins (0 when bypassed or not loaded).
 fn fx_latency(f: &crate::model::Fx, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
     match f.kind {
-        FxKind::Plugin if f.bypass => 0,
-        FxKind::Plugin => hosted.get(&f.id).copied().unwrap_or(0),
+        FxKind::Plugin | FxKind::Community if f.bypass => 0,
+        FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
         _ => crate::catalog::latency(f, sr),
     }
 }
@@ -907,6 +922,29 @@ pub(crate) fn build_graph(
                                 None
                             }
                         }
+                    } else if f.kind == FxKind::Community {
+                        let comm = f.community.as_ref().unwrap();
+                        match factory.create_community(f.id, comm, sr, max_block, live_instances) {
+                            Ok(mut pr) => {
+                                errs.remove(&f.id);
+                                hosted.insert(f.id, pr.latency_samples());
+                                side.remove(&f.id);
+                                if let Some(ids) = factory.community_param_ids(comm) {
+                                    pr.set_params(&crate::catalog::param_block_community(f, &ids));
+                                }
+                                Some(pr)
+                            }
+                            Err(e) => {
+                                errs.insert(f.id, e.clone());
+                                hosted.remove(&f.id);
+                                side.remove(&f.id);
+                                if !live_instances && !f.bypass {
+                                    let diag = format!("Community effect slot {} (sha256 {}): {}", f.id, comm.sha256, e);
+                                    crate::processor::watch_offline_failure(move || Some(diag.clone()));
+                                }
+                                None
+                            }
+                        }
                     } else {
                         let mut pr = crate::dsp::create(f.kind).unwrap();
                         pr.prepare(sr, max_block);
@@ -920,7 +958,7 @@ pub(crate) fn build_graph(
                 .collect()
         })
         .collect();
-    hosted.retain(|id, _| p.find_fx(*id).is_some_and(|(_, f)| f.kind == FxKind::Plugin));
+    hosted.retain(|id, _| p.find_fx(*id).is_some_and(|(_, f)| matches!(f.kind, FxKind::Plugin | FxKind::Community)));
     side.retain(|id| hosted.contains_key(id));
     let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
     let order = crate::routing::order(p);
@@ -941,7 +979,7 @@ pub(crate) fn build_graph(
                 m.fx.iter()
                     .zip(procs)
                     .map(|(f, proc)| {
-                        let params = if f.kind == FxKind::Plugin { None } else { Some(param_block_in(f, p.key, p.scale)) };
+                        let (params, _) = fx_send(f, p, factory);
                         FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, sr, hosted))
                             .with_key(key_of(k, f))
                     })
@@ -965,8 +1003,16 @@ pub(crate) fn build_graph(
         .map(|(t, (gain, on))| TrackRt { insert: p.inserts.iter().position(|m| m.id == t.insert).unwrap_or(0), gain, on })
         .collect();
     let sources: Vec<usize> = order.keys.iter().map(|e| e.0).collect();
+    // a live Community effect's latency is its worker's head start: it passes in real time
+    let realtime: Vec<usize> = p
+        .inserts
+        .iter()
+        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, sr, hosted)).sum())
+        .collect();
+    let realtime = crate::routing::latency(p, &order, &realtime).at_master + realtime.first().copied().unwrap_or(0);
     Graph::new(inserts, tracks, monitor_track(p), max_block)
         .with_latency(routes.at_master, lat.first().copied().unwrap_or(0))
+        .with_realtime(realtime)
         .with_keys(&sources, max_block)
 }
 
@@ -1126,6 +1172,7 @@ pub(crate) fn build_timeline(
     keys: &HashMap<String, Arc<crate::keys::KeysBank>>,
     overrides: &HashSet<Id>,
     stretched: &SmpStretches,
+    factory: &dyn PluginFactory,
 ) -> Timeline {
     // comps are resolved once each, shared by every clip that plays them; their xfade
     // seconds convert to comp beats through the map (anchored at the comp's own beat 0)
@@ -1140,7 +1187,7 @@ pub(crate) fn build_timeline(
         if overrides.contains(&a.id) {
             continue;
         }
-        if let Some(target) = resolve_target(p, &a.target) {
+        if let Some(target) = resolve_target_with(p, &a.target, factory) {
             auto_idx.insert(a.id, autos.len());
             autos.push(AutoRt { target, env: a.clone() });
         }
@@ -1227,7 +1274,7 @@ pub(crate) fn build_timeline(
             let target = match &m.target {
                 AutoTarget::ClipGain { id } => clip_index(*id).map(TargetRt::ClipGain),
                 AutoTarget::ClipPan { id } => clip_index(*id).map(TargetRt::ClipPan),
-                t => super::midi_cc::resolve_scope_target(p, t, selected).and_then(|t| resolve_target(p, &t)),
+                t => super::midi_cc::resolve_scope_target(p, t, selected).and_then(|t| resolve_target_with(p, &t, factory)),
             };
             let drive = target.and_then(|t| drives.iter().position(|d| d.target == t));
             let tag = if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) { selected.unwrap_or(u64::MAX) } else { m.id };
@@ -1334,9 +1381,18 @@ pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
 
 /// Turns an automation target into graph indices; `None` if it no longer exists.
 pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
+    resolve_target_with(p, t, &crate::engine::NoPlugins)
+}
+
+pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn PluginFactory) -> Option<TargetRt> {
     Some(match t {
         AutoTarget::Fx { fx_id, param } => {
             let (_, f) = p.find_fx(*fx_id)?;
+            if f.kind == FxKind::Community {
+                let ids = f.community.as_ref().and_then(|c| factory.community_param_ids(c))?;
+                let idx = ids.iter().position(|id| id == param)?;
+                return Some(TargetRt::Param { fx: *fx_id, idx, min: 0.0, max: 1.0, log: false });
+            }
             if let Some(rest) = param.strip_prefix("band:") {
                 let mut it = rest.split(':');
                 let band: usize = it.next()?.parse().ok()?;
@@ -1498,13 +1554,33 @@ mod override_timeline_tests {
             group: None,
         });
         let none: HashSet<Id> = Default::default();
-        let tl =
-            build_timeline(&p, &p.cc_maps, None, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &none, &HashMap::new());
+        let tl = build_timeline(
+            &p,
+            &p.cc_maps,
+            None,
+            &mut |_| None,
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+            &none,
+            &HashMap::new(),
+            &crate::engine::NoPlugins,
+        );
         assert_eq!(tl.autos.len(), 1, "without an override the envelope drives");
         assert_eq!(tl.drives.len(), 1);
         let one: HashSet<Id> = [aid].into();
-        let tl =
-            build_timeline(&p, &p.cc_maps, None, &mut |_| None, &HashMap::new(), &HashMap::new(), &HashMap::new(), &one, &HashMap::new());
+        let tl = build_timeline(
+            &p,
+            &p.cc_maps,
+            None,
+            &mut |_| None,
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+            &one,
+            &HashMap::new(),
+            &crate::engine::NoPlugins,
+        );
         assert!(tl.autos.is_empty() && tl.drives.is_empty() && tl.clips.is_empty(), "the override drops envelope, clip and drive");
     }
 }
@@ -1533,6 +1609,7 @@ mod swap_tests {
             &HashMap::new(),
             &none,
             &HashMap::new(),
+            &crate::engine::NoPlugins,
         )
     }
 

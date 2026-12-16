@@ -899,7 +899,7 @@ fn build_output(
         // An xrun is a glitch, not a lost stream: cpal keeps it running (and may report it
         // from the audio thread), so it is only counted, lock-free, for the underrun meter.
         if is_xrun(&e) {
-            xruns.add_underrun();
+            xruns.add_driver_xrun();
             return;
         }
         if let Ok(mut g) = err.lock() {

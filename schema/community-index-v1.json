@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://miskibin.github.io/synkopa/schema/community-index-v1.json",
+  "title": "Synkopa Community Store Signed Index Envelope v1",
+  "type": "object",
+  "required": ["payloadBase64", "signature"],
+  "additionalProperties": false,
+  "properties": {
+    "payloadBase64": {
+      "type": "string",
+      "description": "Base64-encoded UTF-8 JSON bytes of CommunityIndexPayloadV1 (decoded <= 1 MiB). Verified with Minisign before parsing."
+    },
+    "signature": {
+      "type": "string",
+      "maxLength": 4096,
+      "description": "Detached Minisign signature over the exact decoded payload bytes (legacy signatures rejected)."
+    }
+  },
+  "$defs": {
+    "CommunityIndexPayloadV1": {
+      "type": "object",
+      "required": ["schemaVersion", "revision", "revoked", "releases"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "revoked": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "description": "Cumulative list of revoked package ZIP SHA-256 digests. Higher revisions must never remove an already-revoked digest."
+        },
+        "releases": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CommunityRelease" }
+        }
+      }
+    },
+    "CommunityRelease": {
+      "type": "object",
+      "required": ["id", "version", "name", "author", "license", "sourceRepo", "sourceCommit", "assetUrl", "size", "sha256", "minAbi", "maxAbi"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$" },
+        "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 280 },
+        "license": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sourceRepo": { "type": "string", "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+        "sourceCommit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "assetUrl": { "type": "string", "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/.+\\.zip$" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 2097152 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "minAbi": { "type": "integer", "minimum": 1 },
+        "maxAbi": { "type": "integer", "minimum": 1 },
+        "publishedAt": { "type": "string" }
+      }
+    }
+  }
+}

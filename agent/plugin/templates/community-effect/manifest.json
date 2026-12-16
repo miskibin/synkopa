@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "abiVersion": 1,
+  "id": "community.warm-drive",
+  "version": "0.1.0",
+  "name": "Warm Drive",
+  "author": "Synkopa Community",
+  "description": "Warm stereo soft-clipper with tone tilt and isolated Canvas2D transfer curve.",
+  "license": "MIT",
+  "latencySamples": 0,
+  "theme": {
+    "preset": "studio",
+    "plate": "#1c2026",
+    "ink": "#e8edf5",
+    "accent": "#f59e0b",
+    "knob": "aluminum",
+    "font": "sans"
+  },
+  "params": [
+    { "id": "drive", "name": "Drive", "kind": "knob", "default": 0.35, "unit": "%", "min": 0, "max": 100 },
+    { "id": "tone", "name": "Tone", "kind": "knob", "default": 0.72, "unit": "%", "min": 0, "max": 100 },
+    { "id": "output", "name": "Output", "kind": "knob", "default": 0.5, "unit": "%", "min": 0, "max": 100 }
+  ],
+  "presets": [
+    { "name": "Subtle Warmth", "values": { "drive": 0.25, "tone": 0.8, "output": 0.52 } },
+    { "name": "Tape Push", "values": { "drive": 0.6, "tone": 0.65, "output": 0.48 } },
+    { "name": "Dark Fuzz", "values": { "drive": 0.92, "tone": 0.3, "output": 0.44 } }
+  ],
+  "meters": [
+    { "id": "peak", "name": "Out Peak", "min": 0.0, "max": 1.0 },
+    { "id": "drive", "name": "Drive", "min": 0.0, "max": 1.0 }
+  ]
+}

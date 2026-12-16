@@ -1059,6 +1059,7 @@ mod tests {
             params: p,
             bands: None,
             plugin: None,
+            community: None,
             maps: None,
             listen: None,
             key: None,
