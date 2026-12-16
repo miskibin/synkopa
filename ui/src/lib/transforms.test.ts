@@ -344,3 +344,57 @@ describe('arpeggiate keeps the syllable regardless of pitch order (engine mirror
     expect(notes.map(x => x.lyric ?? null)).toEqual(['sun', null, null, null]);
   });
 });
+
+describe('flam (engine mirror)', () => {
+  it('echoes land a spread apart and fall off multiplicatively', () => {
+    const a: Note[] = [note(1, 4, 60, 0.8)];
+    applyTransform(a, { kind: 'flam', times: 3, spread: 0.5, falloff: 0.7 }, 0, null, [{ id: 1, root: 60 }], null, 1, 16);
+    expect(a.map(x => [x.step, x.v])).toEqual([
+      [4, 0.8],
+      [4.5, Math.fround(Math.fround(0.8) * Math.fround(0.7))],
+      [5, Math.fround(Math.fround(0.8) * Math.fround(Math.fround(0.7) * 0.7))],
+    ]);
+    // an echo is at most one spread long (a hit, not a re-strike of the held note)
+    expect(a.slice(1).every(x => x.len <= 0.5)).toBe(true);
+  });
+
+  it('echoes stop at the pattern end and the last one clamps there', () => {
+    const a: Note[] = [note(1, 15, 60, 0.9)];
+    applyTransform(a, { kind: 'flam', times: 4, spread: 0.5, falloff: 0.7 }, 0, null, [{ id: 1, root: 60 }], null, 1, 16);
+    expect(a.map(x => x.step)).toEqual([15, 15.5]);
+    const b: Note[] = [{ ...note(1, 14, 60, 1), len: 8 }];
+    applyTransform(b, { kind: 'flam', times: 6, spread: 0.5, falloff: 1 }, 0, null, [{ id: 1, root: 60 }], null, 1, 16);
+    expect(b.map(x => x.step)).toEqual([14, 14.5, 15, 15.5]);
+    expect(b[3].len).toBe(0.5);
+    expect('v' in b[3]).toBe(false); // falloff 1: the echoes stay full — the wire omits v == 1
+  });
+
+  it('duplicates step triggers, leaves slide notes alone, merges like the engine', () => {
+    const a: Note[] = [
+      { ch: 1, step: 2, len: 1, p: 38, v: 0.9, trig: true },
+      { ch: 1, step: 6, len: 2, p: 72, v: 0.8, slide: true },
+      { ch: 2, step: 10, len: 1, p: 40, v: 1 }, // outside the selection
+    ];
+    applyTransform(a, { kind: 'flam', times: 2, spread: 0.25, falloff: 0.5 }, 0, { kind: 'range', from: 0, to: 8, ch: 1 }, [{ id: 1, root: 60 }, { id: 2, root: 40 }], null, 1, 16);
+    expect(a.filter(x => x.trig).map(x => x.step)).toEqual([2, 2.25]);
+    expect(a.filter(x => x.slide)).toHaveLength(1);
+    expect(a.filter(x => x.ch === 2)).toHaveLength(1); // unselected notes stay
+  });
+
+  it('validates like the engine', () => {
+    const run = (verb: Parameters<typeof applyTransform>[1]) => {
+      const a: Note[] = [note(1, 0, 60, 0.8)];
+      expect(() => applyTransform(a, verb, 0, null, [{ id: 1, root: 60 }], null, 1, 16)).toThrow();
+    };
+    run({ kind: 'flam', times: 1, spread: 0.5, falloff: 0.7 });
+    run({ kind: 'flam', times: 7, spread: 0.5, falloff: 0.7 });
+    run({ kind: 'flam', times: 3, spread: 0.1, falloff: 0.7 });
+    run({ kind: 'flam', times: 3, spread: 0.5, falloff: 0.01 });
+    run({ kind: 'flam', times: 3, spread: 0.5, falloff: 1.2 });
+  });
+
+  it('bounds the allocation like the engine (20 000 notes at most)', () => {
+    const many: Note[] = Array.from({ length: 7000 }, (_, i) => note(1, i * 0.001 % 16, 60, 0.8));
+    expect(() => applyTransform(many, { kind: 'flam', times: 6, spread: 0.5, falloff: 0.7 }, 0, null, [{ id: 1, root: 60 }], null, 1, 16)).toThrow(/at most/);
+  });
+});

@@ -218,6 +218,37 @@ function chopCount(notes: readonly Note[], len: number): number {
   return notes.reduce((s, n) => s + (isTrig(n) || n.len <= f(l + f(1e-4)) ? 1 : Math.ceil(f(f(n.len - f(1e-4)) / l))), 0);
 }
 
+/** How many notes `flam` makes (the engine's `flam_count`). */
+function flamCount(notes: readonly Note[], times: number): number {
+  return notes.reduce((s, n) => s + (n.slide === true ? 1 : Math.max(1, times)), 0);
+}
+
+/** FL's flam (engine `transform::flam`): every note stays put and gains `times` − 1
+ * echoes `spread` steps later, each `falloff`× quieter than the hit before it. An echo
+ * is at most `spread` long and never runs past the pattern's end; slide notes stay. */
+function flamNotes(notes: Note[], times: number, spread: number, falloff: number, lenSteps: number): Note[] {
+  const fall = Math.min(1, Math.max(0.05, falloff));
+  const out: Note[] = [];
+  for (const n of notes) {
+    out.push(n);
+    if (n.slide === true) continue;
+    let quiet = 1;
+    for (let k = 1; k < Math.max(1, times); k++) {
+      quiet = f(quiet * fall);
+      const step = f(n.step + f(k * spread));
+      if (step >= lenSteps) break;
+      const len = Math.min(Math.min(n.len, spread), f(lenSteps - step));
+      const v = f(f(n.v ?? 1) * quiet);
+      // the engine omits a note's v == 1 when serializing — the mock must too
+      // (the spread of the original note may carry its own v)
+      const echo = { ...n, step, len };
+      if (v !== 1) echo.v = v; else delete echo.v;
+      out.push(echo);
+    }
+  }
+  return out;
+}
+
 /** FL's chop (engine `transform::chop`). */
 function chopNotes(notes: Note[], len: number): Note[] {
   const l = f(Math.max(MIN_PIECE, len));
@@ -329,7 +360,16 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
     const oct = verb.octaves ?? 1;
     if (!(Number.isInteger(oct) && oct >= 1 && oct <= 4)) throw new Error('arpeggiate octaves must be 1..4');
   }
-  const made = verb.kind === 'chop' ? chopCount(target, verb.len ?? 1) : verb.kind === 'arpeggiate' ? arpCount(target, verb.rate ?? 1) : 0;
+  if (verb.kind === 'flam') {
+    const times = verb.times ?? 3;
+    if (!Number.isInteger(times) || times < 2 || times > 6) throw new Error('flam times must be 2..6');
+    if (!(Number.isFinite(verb.spread ?? 0.5) && (verb.spread ?? 0.5) >= MIN_PIECE)) throw new Error('flam spread must be at least 0.25 steps (a 64th)');
+    const fall = verb.falloff ?? 0.7;
+    if (!(Number.isFinite(fall) && fall >= 0.05 && fall <= 1)) throw new Error('flam falloff must be 0.05..1');
+  }
+  const made = verb.kind === 'chop' ? chopCount(target, verb.len ?? 1)
+    : verb.kind === 'arpeggiate' ? arpCount(target, verb.rate ?? 1)
+    : verb.kind === 'flam' ? flamCount(target, verb.times ?? 3) : 0;
   if (made > MAX_MADE) throw new Error(`that would make ${made} notes (at most ${MAX_MADE}): pick fewer notes or a longer step`);
 
   switch (verb.kind) {
@@ -592,11 +632,12 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
 
   if (verb.kind === 'chop') target = chopNotes(target, verb.len ?? 1);
   else if (verb.kind === 'glue') target = glueNotes(target, roots);
+  else if (verb.kind === 'flam') target = flamNotes(target, verb.times ?? 3, verb.spread ?? 0.5, verb.falloff ?? 0.7, lenSteps);
   else if (verb.kind === 'arpeggiate') target = arpeggiateNotes(target, roots, verb.mode ?? 'up', verb.rate ?? 1, verb.gate ?? 0.9, verb.octaves ?? 1, rng);
 
   if (!select || generative) {
     notes.splice(0, notes.length, ...target);
-  } else if (verb.kind === 'chord' || verb.kind === 'chop' || verb.kind === 'glue' || verb.kind === 'arpeggiate') {
+  } else if (verb.kind === 'chord' || verb.kind === 'chop' || verb.kind === 'glue' || verb.kind === 'flam' || verb.kind === 'arpeggiate') {
     // chord grew its selection (roots stay, tones appended): everything unselected
     // stays, the roots keep their slots and the appended tones follow the target
     const selected = new Set(idx);

@@ -1038,6 +1038,9 @@ export type TransformVerb =
   | { kind: 'quantize'; grid?: number; amount?: number; scaleAware?: boolean }
   | { kind: 'euclidFill'; ch: Id; k: number; n: number; rotate?: number; vel?: number }
   | { kind: 'strum'; width?: number; ramp?: number; /** A delayed note gets shorter so its end stays (default true). */ keepEnds?: boolean }
+  /** FL's flam: each note becomes `times` (2..6) hits `spread` steps apart, each echo
+   * `falloff`× quieter than the hit before it. Slide notes stay as they are. */
+  | { kind: 'flam'; times?: number; spread?: number; falloff?: number }
   | { kind: 'euclidDrums'; voices: { ch: Id; k: number; n: number; rotate?: number; vel?: number }[]; bars?: number }
   | { kind: 'melody'; ch: Id; bars?: number; density?: number; repeat?: number }
   | { kind: 'chord'; harmony?: string }
