@@ -133,7 +133,9 @@ claude mcp add --scope user synkopa -- synkopa mcp
 codex mcp add synkopa -- synkopa mcp
 ```
 
-Full reference, the Claude Code plugin and other hosts: [`docs/cli.md`](docs/cli.md).
+**Using Claude?** The Synkopa plugin is in Claude's plugin directory, for Claude Code, Cowork and the Claude apps: search for *Synkopa* there. It teaches Claude the workflow and drives Synkopa on your computer.
+
+Full reference and other hosts: [`docs/cli.md`](docs/cli.md).
 
 ## Where it stands
 
