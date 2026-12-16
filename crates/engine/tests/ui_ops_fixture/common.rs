@@ -135,6 +135,7 @@ pub fn base() -> Project {
         sig_points: vec![],
         cc_maps: vec![],
         meta: ProjectMeta::default(),
+        stin: StinProject::default(),
         tracks: vec![track(1, "Drums", 1), track(2, "Vocal", 2)],
         inserts: vec![
             Insert {

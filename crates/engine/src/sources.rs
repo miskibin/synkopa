@@ -965,11 +965,11 @@ impl SourceStore {
     }
 
     /// Forgets the last renders of clips that are gone or no longer stretched.
-    pub fn prune_last_renders(&mut self, clips: &[crate::model::Clip]) {
+    pub fn prune_last_renders<'a>(&mut self, clips: impl IntoIterator<Item = &'a crate::model::Clip>) {
         if self.stretch.last.is_empty() {
             return;
         }
-        let live: std::collections::HashSet<u64> = clips.iter().filter(|c| c.needs_stretch()).map(|c| c.id).collect();
+        let live: std::collections::HashSet<u64> = clips.into_iter().filter(|c| c.needs_stretch()).map(|c| c.id).collect();
         self.stretch.last.retain(|id, _| live.contains(id));
     }
 

@@ -1541,7 +1541,9 @@ impl Engine {
         let from = from.max(0.0);
         let p = &c.project;
         let rec = c.transport.rec;
-        let (ls, le) = p.loop_range.map(|l| (l.a, l.b)).unwrap_or((0.0, p.song_end()));
+        // StinStudio: while a track plays the Session, the song runs to the timeline's end
+        let end = if self.shared().session_overridden() { TOTAL_BEATS } else { p.song_end() };
+        let (ls, le) = p.loop_range.map(|l| (l.a, l.b)).unwrap_or((0.0, end));
         // with a loop set, recording cycles over it: one take per pass
         let lap = p.loop_range.filter(|l| rec && l.b > l.a).map(|l| (l.a, l.b));
         let from = match lap {
@@ -1654,6 +1656,66 @@ impl Engine {
         let t = c.transport.clone();
         self.changed(c);
         t
+    }
+
+    // ------------------------------------------------------------ Session view (StinStudio)
+
+    /// Launches the Session slot holding clip `clip` at the next quantize point. Stopped (or in
+    /// PAT mode), SONG playback starts at the playhead and the clip starts at once (Ableton).
+    /// Not an edit and not an undo step (like Play).
+    pub fn session_launch(&self, clip: Id) {
+        self.session_start_if_stopped();
+        send(&mut self.core.lock(), Cmd::Launch { clip });
+    }
+
+    /// Launches every slot of scene `scene`; tracks with no slot in it stop their Session clip.
+    pub fn session_launch_scene(&self, scene: Id) {
+        self.session_start_if_stopped();
+        send(&mut self.core.lock(), Cmd::LaunchScene { scene });
+    }
+
+    /// Stops the Session clip on playlist track `track` (index) at the next quantize point.
+    pub fn session_stop(&self, track: u32) {
+        send(&mut self.core.lock(), Cmd::StopTrack { track });
+    }
+
+    pub fn session_stop_all(&self) {
+        send(&mut self.core.lock(), Cmd::StopAll);
+    }
+
+    /// Every overridden track follows the arrangement again at the next quantize point (at once
+    /// while stopped); every Session clip stops there.
+    pub fn session_back_to_arrangement(&self) {
+        send(&mut self.core.lock(), Cmd::BackToArrangement);
+    }
+
+    /// The global launch quantization. Phase 1 of the Session view: written to the project
+    /// directly (the `setLaunchQuantize` op comes with the Session ops) and sent to the audio
+    /// thread as a fixed-size command.
+    pub fn set_launch_quantize(&self, q: LaunchQuantize) {
+        let mut c = self.core.lock();
+        if c.project.stin.session.quantize != q {
+            c.project.stin.session.quantize = q;
+            c.revision += 1;
+        }
+        send(&mut c, Cmd::LaunchQuantize(q));
+        self.changed(c);
+    }
+
+    /// Playlist track `track`'s Session state as the audio thread last published it.
+    pub fn session_track(&self, track: usize) -> SessionTrackState {
+        self.shared().session_track(track)
+    }
+
+    fn session_start_if_stopped(&self) {
+        let from = {
+            let c = self.core.lock();
+            if c.transport.playing && c.pat_loop.is_none() {
+                return;
+            }
+            c.transport.start_beat
+        };
+        self.play(from);
     }
 
     pub fn set_start(&self, beat: f64) {
@@ -2524,6 +2586,8 @@ fn gc_sources(c: &mut Core) {
         let mut acc = |p: &Project| {
             sources.extend(p.sources.iter().map(|s| s.id));
             clips.extend(p.clips.iter().map(|x| x.id));
+            // StinStudio: a Session slot's renders are kept like a playlist clip's
+            clips.extend(p.stin.session.slots.iter().map(|s| s.clip.id));
         };
         acc(&c.project);
         for s in c.undo.iter().chain(c.redo.iter()) {
