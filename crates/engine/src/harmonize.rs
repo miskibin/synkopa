@@ -601,7 +601,6 @@ pub struct HarmonyLock {
     pub suffix: String,
 }
 
-
 pub fn plan(
     melody: &[MelodyNote],
     key: (u8, bool),
@@ -653,10 +652,9 @@ pub fn plan(
         if l.slot as usize >= slot_count {
             return Err(format!("harmonize: the locked chord names slot {} past the plan's {} slots", l.slot, slot_count));
         }
-        let ci = cands
-            .iter()
-            .position(|c| c.root == l.root % 12 && c.suffix == l.suffix)
-            .ok_or_else(|| format!("harmonize: {}{} is not in this style's vocabulary", note_name(l.root % 12, key_uses_flats(key.0, key.1)), l.suffix))?;
+        let ci = cands.iter().position(|c| c.root == l.root % 12 && c.suffix == l.suffix).ok_or_else(|| {
+            format!("harmonize: {}{} is not in this style's vocabulary", note_name(l.root % 12, key_uses_flats(key.0, key.1)), l.suffix)
+        })?;
         allow[l.slot as usize] = Some(ci);
     }
 
@@ -1237,7 +1235,7 @@ mod tests {
         let tune = [60u8, 64, 67, 65, 64, 62, 60, 59, 60, 62, 64, 65, 67, 69, 67, 64];
         let m: Vec<MelodyNote> = (0..64).map(|b| n(b as f64 * 4.0, 4.0, tune[b % tune.len()])).collect();
         for style in [HarmonyStyle::Basic, HarmonyStyle::Emotional, HarmonyStyle::Jazz] {
-            let p = plan(&m, (0, false), &MAJOR_OFFSETS, style, 2, 4.0).unwrap();
+            let p = plan(&m, (0, false), &MAJOR_OFFSETS, style, 2, 4.0, &[]).unwrap();
             assert_eq!(p.alternatives.len(), ALTERNATIVES, "{style:?}");
             for (i, a) in p.alternatives.iter().enumerate() {
                 for b in &p.alternatives[..i] {
