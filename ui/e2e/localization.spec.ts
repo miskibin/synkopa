@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 
-for (const [language, name, label] of [['de', 'Deutsch', 'Sprache'], ['ru', 'Русский', 'Язык']]) {
+for (const [language, name, label] of [['de', 'Deutsch', 'Sprache'], ['ru', 'Русский', 'Язык'], ['es', 'Español', 'Idioma']]) {
   for (const width of [960, 1600]) {
     test(`${name} fits the settings and menus at ${width}px and survives a restart`, async ({ app }, testInfo) => {
       await app.setViewportSize({ width, height: width === 960 ? 600 : 900 });

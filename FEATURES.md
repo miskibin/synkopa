@@ -15,7 +15,7 @@ Everything below is in the single free build. Back to the [README](README.md).
 | **Offline audio tools** | Local stem separation (HTDemucs, 90 MB MIT) extracting stems onto tracks below the clip; local chord detection (ChordMini, 17 MB MIT) sending voiced chords straight to a piano roll pattern; sung melody → piano roll notes (audio-to-MIDI); song sections (intro/verse/chorus) and tempo + key detection; Generate audio: describe a part in words and get three loop takes at your project's tempo, plus AI variations of an audio clip as new takes |
 | **Plugins & audio I/O** | VST3 and CLAP instruments and effects (Windows, macOS & Linux); LV2 effects (Linux); native plugin editor windows on Windows, macOS and Linux where supported, otherwise Synkopa's parameter UI; out-of-process plugin scanning; WASAPI and ASIO (Windows), ALSA and JACK / PipeWire JACK (Linux), Core Audio (macOS) |
 | **Export & sharing** | Offline bounce of song, loop, or single pattern to 16-/24-bit PCM or 32-bit float WAV, lossless FLAC (16/24-bit), or MP3; mix and per-insert stem export; visualizer video export (WebM/MP4, 16:9 or 9:16, the mix as the soundtrack); project templates (`File → Save as template…`, picked again under `File → New project…` → `My templates`); portable project ZIP export (`File → Export project as ZIP`) |
-| **Languages** | English, Polish, German and Russian |
+| **Languages** | English, Polish, German, Russian and Spanish |
 
 ## How Synkopa fits next to other DAWs
 
