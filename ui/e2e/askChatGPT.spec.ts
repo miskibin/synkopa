@@ -21,7 +21,9 @@ async function destination(app: Page, act: () => Promise<void>): Promise<URL> {
 }
 
 test('the toolbar, Help menu and F1 each open ChatGPT with a Synkopa starter prompt', async ({ app }) => {
-  await app.setViewportSize({ width: 1366, height: 768 });
+  // a laptop size where the toolbar's Ask button still shows: with the undo/redo/history
+  // buttons the 1366×768 fit reaches f6, which hides it (lib/toolbarFit.ts)
+  await app.setViewportSize({ width: 1440, height: 900 });
   const fromToolbar = await destination(app, () => app.getByRole('button', { name: 'Ask ChatGPT', exact: true }).click());
   // On the narrowest toolbar, the same action stays reachable by menu and keyboard.
   await app.setViewportSize({ width: 760, height: 600 });
