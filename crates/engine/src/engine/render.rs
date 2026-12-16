@@ -960,8 +960,9 @@ pub fn consolidate_clips(p: &Project, track: u32) -> Vec<Id> {
 /// a picked pattern clip that no unmuted pattern clip plays any more, not frozen already.
 fn freezable_channels(p: &Project, picked: &[Clip]) -> Vec<Id> {
     let notes_of = |pid: Id| p.patterns.iter().find(|pt| pt.id == pid).map(|pt| pt.notes.as_slice()).unwrap_or(&[]);
+    // StinStudio: a Session slot still plays the channel too
     let plays = |ch: Id| {
-        p.clips.iter().any(|x| {
+        p.clips.iter().chain(p.stin.session.slots.iter().map(|s| &s.clip)).any(|x| {
             x.kind == ClipKind::Pat && !x.muted && p.tracks.get(x.track as usize).is_some() && notes_of(x.source).iter().any(|n| n.ch == ch)
         })
     };

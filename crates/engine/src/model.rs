@@ -135,6 +135,11 @@ pub struct Project {
     /// Older projects have none, and an all-empty info serializes to nothing.
     #[serde(default, skip_serializing_if = "ProjectMeta::is_empty")]
     pub meta: ProjectMeta,
+    /// StinStudio's own data (`"stin"` on the wire, see `docs/stinstudio/specs/project-migration.md`):
+    /// the Session grid. Older projects have none, and an empty one serializes to nothing, so a
+    /// project that uses no StinStudio feature is written exactly as Synkopa writes it.
+    #[serde(default, skip_serializing_if = "StinProject::is_empty")]
+    pub stin: StinProject,
     /// Next id handed out by [`Project::alloc_id`]. Ids are never reused.
     pub next_id: Id,
 }
@@ -3011,6 +3016,127 @@ pub struct Marker {
     pub name: String,
 }
 
+/// StinStudio's own project format, independent of Synkopa's [`PROJECT_VERSION`]: fork
+/// migrations key off it, never off `version`. 1: the Session grid.
+pub const STIN_FORMAT: u32 = 1;
+
+/// StinStudio's data in a project ([`Project::stin`], `"stin"` on the wire). Empty (nothing but
+/// the format number) for every project that uses no StinStudio feature: it is then not written.
+/// Two of them are equal when their data is: `format` only says how a file was written
+/// (always [`STIN_FORMAT`] on save, and after `migrate`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StinProject {
+    /// The StinStudio format the data was written in ([`STIN_FORMAT`] once migrated).
+    #[serde(default, serialize_with = "write_stin_format")]
+    pub format: u32,
+    /// Session view: scenes, slots and the launch quantization. Older projects have none.
+    #[serde(default, skip_serializing_if = "SessionGrid::is_empty")]
+    pub session: SessionGrid,
+}
+
+impl PartialEq for StinProject {
+    fn eq(&self, o: &Self) -> bool {
+        self.session == o.session
+    }
+}
+
+fn write_stin_format<S: serde::Serializer>(_: &u32, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_u32(STIN_FORMAT)
+}
+
+impl StinProject {
+    /// Nothing of StinStudio's to write (the format number alone is no data).
+    pub fn is_empty(&self) -> bool {
+        self.session.is_empty()
+    }
+}
+
+/// At most this many scenes, filled slots and Session tracks (a slot's track index is below
+/// [`SESSION_TRACKS_MAX`]; the audio thread's launch state and telemetry are sized by it).
+pub const SESSION_SCENES_MAX: usize = 256;
+pub const SESSION_SLOTS_MAX: usize = 4096;
+pub const SESSION_TRACKS_MAX: usize = 256;
+
+/// The Session view (clip launcher): a grid of clip slots, one column per playlist track and
+/// one row per scene. See `docs/stinstudio/specs/session-view.md`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionGrid {
+    /// Scenes top to bottom. Empty = no Session content (the field is then not written).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<Scene>,
+    /// Filled slots, any order; at most one per (track, scene).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<SessionSlot>,
+    /// Global launch quantization.
+    #[serde(default, skip_serializing_if = "LaunchQuantize::is_bar")]
+    pub quantize: LaunchQuantize,
+}
+
+impl SessionGrid {
+    pub fn is_empty(&self) -> bool {
+        self.scenes.is_empty() && self.slots.is_empty() && self.quantize.is_bar()
+    }
+}
+
+/// One row of the Session grid: launching it launches its slot on every track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scene {
+    pub id: Id,
+    pub name: String,
+    pub color: String,
+}
+
+/// A filled Session slot: the clip on track `clip.track` in scene `scene`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSlot {
+    pub scene: Id,
+    /// The clip, exactly as on the Playlist: `track` = lane index, `kind` Pat or Audio,
+    /// `start` always 0, `offset`/`len` = the loop region (beats), `group` always None.
+    /// Ids come from `nextId` and are unique across Playlist and Session clips.
+    pub clip: Clip,
+}
+
+/// Where a launched Session clip starts (one global setting): the next grid point of this
+/// size at or after the moment of the launch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LaunchQuantize {
+    /// At once.
+    None,
+    /// Grid steps in beats: 0.25, 0.5, 1, 2.
+    Sixteenth,
+    Eighth,
+    Quarter,
+    Half,
+    /// The next bar start (of the signature map).
+    #[default]
+    Bar,
+    /// The next bar start whose bar index is a multiple of 2 / 4.
+    TwoBars,
+    FourBars,
+}
+
+impl LaunchQuantize {
+    pub fn is_bar(&self) -> bool {
+        *self == LaunchQuantize::Bar
+    }
+
+    /// The sub-bar grid step in beats; `None` for the bar-based and immediate settings.
+    pub fn step(self) -> Option<f64> {
+        match self {
+            LaunchQuantize::Sixteenth => Some(0.25),
+            LaunchQuantize::Eighth => Some(0.5),
+            LaunchQuantize::Quarter => Some(1.0),
+            LaunchQuantize::Half => Some(2.0),
+            _ => None,
+        }
+    }
+}
+
 /// Limits of the markers (a bad CLI script must not bloat every undo snapshot).
 pub const MARKERS_MAX: usize = 256;
 pub const MARKER_NAME_MAX: usize = 80;
@@ -3142,6 +3268,44 @@ impl Project {
     /// Brings a project up to date and makes it consistent: pattern lengths are derived, a
     /// project without channels gets the starter kit so the Channel Rack is never empty.
     /// Idempotent; a project that is already current is unchanged.
+    /// StinStudio's part of [`Self::migrate`]: the Session grid brought to what the audio
+    /// thread and the ops accept (a file is data: nothing here refuses). Scenes deduplicated
+    /// and capped; a slot dropped when its scene, track, pattern or source is gone, its kind
+    /// is not pattern or audio, its region is empty, or its (track, scene) cell is taken.
+    fn migrate_stin(&mut self) {
+        self.stin.format = STIN_FORMAT;
+        let g = &mut self.stin.session;
+        if g.scenes.is_empty() && g.slots.is_empty() {
+            return;
+        }
+        let mut seen = std::collections::HashSet::new();
+        g.scenes.retain(|x| seen.insert(x.id));
+        g.scenes.truncate(SESSION_SCENES_MAX);
+        let tracks = self.tracks.len().min(SESSION_TRACKS_MAX);
+        let (patterns, sources) = (&self.patterns, &self.sources);
+        let mut cells = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        g.slots.retain_mut(|x| {
+            let c = &mut x.clip;
+            c.start = 0.0;
+            c.group = None;
+            let source_ok = match c.kind {
+                ClipKind::Pat => patterns.iter().any(|pt| pt.id == c.source),
+                ClipKind::Audio => sources.iter().any(|s| s.id == c.source),
+                _ => false,
+            };
+            source_ok
+                && (c.track as usize) < tracks
+                && c.len.is_finite()
+                && c.len > 0.0
+                && c.offset.is_finite()
+                && seen.contains(&x.scene)
+                && ids.insert(c.id)
+                && cells.insert((c.track, x.scene))
+        });
+        g.slots.truncate(SESSION_SLOTS_MAX);
+    }
+
     pub fn migrate(&mut self) {
         // whole bars of the pattern's own grid (the signature where it was created, 4/4 for
         // everything from before the map): stable, never the arrangement's current state
@@ -3261,6 +3425,7 @@ impl Project {
             .filter(|m| !matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan))
             .collect();
         self.cc_maps = normalize_cc_maps(incoming);
+        self.migrate_stin();
         self.version = self.version.max(PROJECT_VERSION);
         // ids the file used must stay taken (the CC maps' ids too: a retained binding's
         // id must not be handed out again)
@@ -3270,6 +3435,8 @@ impl Project {
             .map(|c| c.id)
             .chain(self.sources.iter().map(|s| s.id))
             .chain(self.cc_maps.iter().map(|m| m.id))
+            .chain(self.stin.session.scenes.iter().map(|x| x.id))
+            .chain(self.stin.session.slots.iter().map(|x| x.clip.id))
             .max()
             .unwrap_or(0);
         if max >= self.next_id {
