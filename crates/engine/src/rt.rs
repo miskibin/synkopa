@@ -1830,6 +1830,8 @@ pub struct Rt {
     swap_r: Vec<f32>,
     comp_r: Vec<f32>,
     playing: bool,
+    /// StinStudio: frames played since the transport started, modulo [`AUTO_GRID`]
+    grid_phase: usize,
     beat: f64,
     rec: bool,
     rec_loop: bool,
@@ -2027,6 +2029,7 @@ impl Rt {
             cc_state: vec![CcState::default(); 128],
             cc_arms: vec![None; 128],
             playing: false,
+            grid_phase: 0,
             beat: 0.0,
             rec: false,
             rec_loop: false,
@@ -2523,6 +2526,7 @@ impl Rt {
                         self.shared.set_rec_start(from);
                     }
                     self.playing = true;
+                    self.grid_phase = 0;
                     self.shared.playing.store(true, Relaxed);
                     self.shared.stopped_at_end.store(false, Relaxed);
                     // automated targets start at their value here, without gliding from
@@ -3226,10 +3230,11 @@ impl Rt {
         let mut pos = 0;
         let own = Instant::now();
         while pos < n {
-            let m = (n - pos).min(self.max_block);
+            let m = self.grid_cap((n - pos).min(self.max_block));
             let inp = input.map(|(l, r)| (&l[pos.min(l.len())..(pos + m).min(l.len())], &r[pos.min(r.len())..(pos + m).min(r.len())]));
             let mute = self.preroll.min(m);
             self.block(pos, m, out_l, out_r, inp, mute, false);
+            self.grid_advance(m);
             self.preroll -= mute;
             pos += m;
         }
@@ -3268,6 +3273,23 @@ impl Rt {
     /// slowest per-frame cost seen in this pre-roll (bounded: at most one block over the
     /// estimate). Allocation-free; the blocks go to scratch and are not heard. Returns the
     /// seconds spent.
+    /// StinStudio: while automation plays, blocks end on a fixed grid of [`AUTO_GRID`] frames
+    /// counted from the transport start, so envelopes move at the same frames (and as often)
+    /// whatever the device buffer size, and the export sounds like playback.
+    fn grid_cap(&self, m: usize) -> usize {
+        if self.playing && !self.timeline.drives.is_empty() {
+            m.min(AUTO_GRID - self.grid_phase)
+        } else {
+            m
+        }
+    }
+
+    fn grid_advance(&mut self, m: usize) {
+        if self.playing {
+            self.grid_phase = (self.grid_phase + m) % AUTO_GRID;
+        }
+    }
+
     fn pre_roll(&mut self, t0: Instant, n: usize, period: f64) -> f32 {
         let Some(budget) = self.instant else {
             return 0.0;
@@ -3281,13 +3303,14 @@ impl Rt {
         let full = n.min(self.max_block);
         let mut m = if self.pre_cost > 0.0 || !limit.is_finite() { full } else { 64.min(full) };
         while self.preroll > 0 {
-            let m_now = m.min(self.preroll);
+            let m_now = self.grid_cap(m.min(self.preroll));
             if limit.is_finite() && t0.elapsed().as_secs_f64() + self.pre_cost * (m_now + n) as f64 > limit {
                 break;
             }
             let tb = Instant::now();
             let (mut l, mut r) = (std::mem::take(&mut self.pre_l), std::mem::take(&mut self.pre_r));
             self.block(0, m_now, &mut l, &mut r, None, m_now, true);
+            self.grid_advance(m_now);
             (self.pre_l, self.pre_r) = (l, r);
             self.pre_cost = self.pre_cost.max(tb.elapsed().as_secs_f64() / m_now as f64);
             self.preroll -= m_now;
@@ -3394,10 +3417,12 @@ impl Rt {
                 let tempo = &self.timeline.tempo;
                 let spb = 60.0 / tempo.bpm_at(self.beat);
                 let bps = 1.0 / (spb * sr as f64);
-                let left = (tempo.seconds_between(self.beat, le) * sr as f64).ceil();
+                // StinStudio: a loop end that falls on a sample (to within float error) ends the
+                // pass on that sample in every buffer size, not one sample late in some
+                let left = (tempo.seconds_between(self.beat, le) * sr as f64 - crate::clipmix::EDGE_EPS).ceil();
                 let mut seg = (left.max(1.0) as usize).min(n - p);
                 if let Some(tb) = tempo.next_break_after(self.beat) {
-                    let to_point = (tempo.seconds_between(self.beat, tb) * sr as f64).ceil().max(1.0) as usize;
+                    let to_point = (tempo.seconds_between(self.beat, tb) * sr as f64 - crate::clipmix::EDGE_EPS).ceil().max(1.0) as usize;
                     seg = seg.min(to_point);
                 }
                 let b0 = self.beat;
@@ -3406,7 +3431,9 @@ impl Rt {
                 // runs), the pass splits at it, so the transport start and the first pulses
                 // land exactly on it instead of a block late
                 if !self.clock_started && self.beat < self.clock_from {
-                    let to_down = (tempo.seconds_between(self.beat, self.clock_from) * f64::from(sr)).ceil().max(1.0) as usize;
+                    let to_down = (tempo.seconds_between(self.beat, self.clock_from) * f64::from(sr) - crate::clipmix::EDGE_EPS)
+                        .ceil()
+                        .max(1.0) as usize;
                     if to_down < seg {
                         seg = to_down;
                         b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
@@ -3909,13 +3936,19 @@ impl Rt {
         // block's average at its start, and an event's real delay is the integrated time
         let tempo = &self.timeline.tempo;
         let sr = self.sr;
-        let delay_of = |beat: f64| (tempo.seconds_between(b0, beat) * f64::from(sr)) as u32 + at as u32;
+        // StinStudio: an event that falls on a sample (to within float error) plays on that
+        // sample in every buffer size and in the export; plain truncation put a note on beat
+        // 1.0 a sample early in some buffer sizes and not others. `tol` keeps the block's
+        // half-open range [b0, b1) consistent with that rounding, so an event is never
+        // scheduled at the block's own length nor twice across a block edge.
+        let tol = crate::clipmix::EDGE_EPS * bps;
+        let delay_of = |beat: f64| (tempo.seconds_between(b0, beat) * f64::from(sr) + crate::clipmix::EDGE_EPS).max(0.0) as u32 + at as u32;
         // metronome & count-in clicks: one per beat (the quarter grid), the accent on each
         // bar start of the signature map. A change can put bar starts between beats — 7/8's
         // second bar opens at beat 3.5 — so the fractional starts get their own pass below.
         let sig = &self.timeline.sig;
-        let mut b = b0.ceil();
-        while b < b1 {
+        let mut b = (b0 - tol).ceil();
+        while b < b1 - tol {
             if self.metro || b < self.count_end {
                 let accent = sig.is_bar_start(b);
                 self.voices.click(accent, delay_of(b), self.shared.metronome_sound());
@@ -3964,7 +3997,7 @@ impl Rt {
                                 // where its source plays: inside the clip (an echo of a note
                                 // the clip plays may sound after the clip's end)
                                 let src = nb - (nt.beat - nt.origin);
-                                if nb >= lo && nb < hi && src >= c.start && src < c.end {
+                                if nb >= lo - tol && nb < hi - tol && src >= c.start - tol && src < c.end - tol {
                                     let Some(ch) = tl.chans.get(nt.chan) else { continue };
                                     if !ch.on {
                                         continue;
@@ -4084,7 +4117,7 @@ impl Rt {
                     let (mut i0, i1) = crate::clipmix::clip_frame_range(c, b0, bps, n);
                     // A flattened file starts at the clip's left edge. Match its source
                     // boundary when floating-point rounding puts a sample just before it.
-                    while i0 < i1 && from - start + i0 as f64 * bps * spb < 0.0 {
+                    while i0 < i1 && from - start + i0 as f64 * bps * spb < -crate::clipmix::EDGE_EPS * bps * spb {
                         i0 += 1;
                     }
                     if i1 <= i0 {
@@ -4854,6 +4887,9 @@ fn res_onset(tl: &Timeline, chan: usize, beat: f64) -> Option<crate::resonator::
     }
     automated.then_some(p)
 }
+
+/// StinStudio: the longest block that plays while automation drives a target, frames.
+const AUTO_GRID: usize = 64;
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.
 fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, beat: f64) {

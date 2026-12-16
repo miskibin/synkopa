@@ -133,6 +133,18 @@ struct Path {
     sum: f64,
 }
 
+/// Samples per step of the auto-release average (see `LimiterV2::win_min`).
+const AUTO_WIN: usize = 64;
+
+impl LimiterV2 {
+    /// program-dependent release: deeper sustained reduction → up to 4× slower
+    fn update_release(&mut self) {
+        let sustain = if self.auto { (-self.gr_avg / 6.0).clamp(0.0, 1.0) } else { 0.0 };
+        let rel = self.rel_ms * (1.0 + 3.0 * sustain);
+        self.k_rel = 1.0 - (-1.0 / (self.sr * rel / 1000.0)).exp();
+    }
+}
+
 pub struct LimiterV2 {
     sr: f32,
     fir: [[f32; TAPS]; OS - 1],
@@ -151,6 +163,10 @@ pub struct LimiterV2 {
     k_rel: f32,
     k_avg: f32,
     gr_avg: f32,
+    // StinStudio: the auto release follows a fixed window of AUTO_WIN samples, not the host
+    // block, so live playback at any buffer size and the offline export limit the same way
+    win_min: f32,
+    win_n: usize,
     paths: [Path; 2],
     delay: [Vec<f32>; 2],
     dw: usize,
@@ -187,6 +203,8 @@ impl Default for LimiterV2 {
             k_rel: 0.0,
             k_avg: 0.0,
             gr_avg: 0.0,
+            win_min: 1.0,
+            win_n: 0,
             paths: [path(), path()],
             delay: [vec![0.0; 4], vec![0.0; 4]],
             dw: 0,
@@ -280,10 +298,8 @@ impl Processor for LimiterV2 {
         let hl = self.paths[0].hist.len();
         let inv_w = 1.0 / w as f64;
         let mut g_min = 1f32;
-        // program-dependent release: deeper sustained reduction → up to 4× slower
-        let sustain = if self.auto { (-self.gr_avg / 6.0).clamp(0.0, 1.0) } else { 0.0 };
-        let rel = self.rel_ms * (1.0 + 3.0 * sustain);
-        self.k_rel = 1.0 - (-1.0 / (self.sr * rel / 1000.0)).exp();
+        self.update_release();
+        let k_win = 1.0 - (1.0 - self.k_avg).powi(AUTO_WIN as i32);
         for i in 0..l.len() {
             let a = [l[i] * self.gain, r[i] * self.gain];
             for (c, &v) in a.iter().enumerate() {
@@ -328,14 +344,21 @@ impl Processor for LimiterV2 {
             r[i] = ob.clamp(-self.ceil, self.ceil) * self.out;
             let g = gains[0].min(gains[1]);
             g_min = g_min.min(g);
+            // slow (0.4 s) average of each window's deepest reduction drives the auto release
+            self.win_min = self.win_min.min(g);
+            self.win_n += 1;
+            if self.win_n == AUTO_WIN {
+                let gr_win = super::gain_to_db(self.win_min).min(0.0);
+                self.gr_avg += (gr_win - self.gr_avg) * k_win;
+                if self.gr_avg > -1e-4 {
+                    self.gr_avg = 0.0;
+                }
+                self.win_min = 1.0;
+                self.win_n = 0;
+                self.update_release();
+            }
         }
         self.gr = super::gain_to_db(g_min).min(0.0);
-        // slow (0.4 s) average of the block's deepest reduction drives the auto release
-        let k = 1.0 - (1.0 - self.k_avg).powi(l.len() as i32);
-        self.gr_avg += (self.gr - self.gr_avg) * k;
-        if self.gr_avg > -1e-4 {
-            self.gr_avg = 0.0;
-        }
     }
 
     fn reset(&mut self) {
@@ -353,6 +376,8 @@ impl Processor for LimiterV2 {
         self.dw = 0;
         self.n = 0;
         self.gr_avg = 0.0;
+        self.win_min = 1.0;
+        self.win_n = 0;
         self.gr = 0.0;
     }
 

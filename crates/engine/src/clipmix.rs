@@ -8,17 +8,44 @@
 use crate::rt::ClipRt;
 use crate::sources::Audio;
 
+/// How close (in samples) a sample's position may come to an edge and still count as on it.
+///
+/// StinStudio: the transport's beat is advanced block by block in floating point, so a sample
+/// that sits exactly on a clip's start (or a loop's end) can land a few ulps before or after
+/// it, and which side it lands on depended on the buffer size: a clip on a beat could lose its
+/// first sample in one buffer size and keep it in another, and the offline export (512-frame
+/// blocks) did not match playback. Positions within this fraction of a sample of an edge are
+/// on it. A ten-thousandth of a sample (about 2 ns at 48 kHz) is far above the rounding
+/// that builds up over a long song and far below anything audible.
+pub(crate) const EDGE_EPS: f64 = 1e-4;
+
 /// Samples of a block inside an audio or comp clip, with a half-open end.
 pub(crate) fn clip_frame_range(c: &ClipRt, b0: f64, bps: f64, n: usize) -> (usize, usize) {
-    let mut i0 = (((c.start - b0) / bps).ceil().max(0.0) as usize).min(n);
-    let mut i1 = (((c.end - b0) / bps).ceil().max(0.0) as usize).min(n);
-    while i1 > i0 && b0 + (i1 - 1) as f64 * bps >= c.end {
+    let tol = EDGE_EPS * bps;
+    let mut i0 = (((c.start - b0) / bps - EDGE_EPS).ceil().max(0.0) as usize).min(n);
+    let mut i1 = (((c.end - b0) / bps - EDGE_EPS).ceil().max(0.0) as usize).min(n);
+    while i1 > i0 && b0 + (i1 - 1) as f64 * bps >= c.end - tol {
         i1 -= 1;
     }
-    while i0 < i1 && b0 + i0 as f64 * bps < c.start {
+    while i0 < i1 && b0 + i0 as f64 * bps < c.start - tol {
         i0 += 1;
     }
     (i0, i1)
+}
+
+/// How far (in source frames) a read position may be from a whole frame and still be read as
+/// that frame: float noise only, so the change in what is read is far below any tolerance.
+const SNAP_EPS: f64 = 1e-7;
+
+/// `x` snapped to the nearest whole frame when it is within [`SNAP_EPS`] of it, so a clip that
+/// starts on a sample reads its file on the sample grid (its first frame, not a hair before it).
+pub(crate) fn snap_frame(x: f64) -> f64 {
+    let r = x.round();
+    if (x - r).abs() < SNAP_EPS {
+        r
+    } else {
+        x
+    }
 }
 
 /// Mixes `c` (an audio clip) into `out_l`/`out_r`, which start at the first sample of the
@@ -79,7 +106,8 @@ pub(crate) fn mix_audio_clip_at(
         let t = t_of(i);
         let mut env = gain_at(i);
         if c.fade_in > 0.0 && t < fi {
-            env *= (t / fi) as f32;
+            // a sample on the start to within EDGE_EPS can sit a hair before it: no negative gain
+            env *= (t / fi).max(0.0) as f32;
         }
         let left = dur - t;
         if c.fade_out > 0.0 && left < fo {
@@ -116,7 +144,7 @@ pub(crate) fn mix_audio_clip_at(
     // offset and integral): a tempo point inside the clip slows or speeds the reading but
     // must not step the position back. Within the block the advance stays at the block's
     // rate, like every per-block conversion.
-    let src_at = |i: usize| (sec0 + i as f64 * bps * spb) * fsr * rate;
+    let src_at = |i: usize| snap_frame((sec0 + i as f64 * bps * spb) * fsr * rate);
 
     if glide {
         // automated: every sample its own gain and pan (the fades on top)
@@ -249,7 +277,10 @@ mod tests {
         let fsr = a.sr as f64;
         for i in 0..n {
             let bt = b0 + i as f64 * bps;
-            if bt < c.start || bt >= c.end {
+            // a sample within EDGE_EPS of an edge is on it (the blocks of this test are laid
+            // out from the clip's start, so its edges land on samples up to float error)
+            let tol = EDGE_EPS * bps;
+            if bt < c.start - tol || bt >= c.end - tol {
                 continue;
             }
             let rel = bt - c.start;
@@ -262,7 +293,7 @@ mod tests {
             if c.fade_out > 0.0 && left < c.fade_out as f64 {
                 env *= (left / c.fade_out as f64) as f32;
             }
-            let src = (c.offset + rel) * spb * fsr * c.rate;
+            let src = snap_frame((c.offset + rel) * spb * fsr * c.rate);
             let (x, y) = a.sample(src);
             out_l[i] += x * env * pl;
             out_r[i] += y * env * pr;
