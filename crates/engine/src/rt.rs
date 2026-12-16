@@ -1832,6 +1832,13 @@ pub struct Rt {
     playing: bool,
     /// StinStudio: frames played since the transport started, modulo [`AUTO_GRID`]
     grid_phase: usize,
+    /// StinStudio: the transport counts whole frames from `anchor_beat` (where it last started,
+    /// wrapped or jumped) and reads the beat through the tempo map from there, so float error
+    /// cannot build up block by block. A `beat` that differs from `last_beat` (something
+    /// moved the playhead) or a new timeline re-anchors.
+    anchor_beat: f64,
+    anchor_frames: u64,
+    last_beat: f64,
     beat: f64,
     rec: bool,
     rec_loop: bool,
@@ -2030,6 +2037,9 @@ impl Rt {
             cc_arms: vec![None; 128],
             playing: false,
             grid_phase: 0,
+            anchor_beat: 0.0,
+            anchor_frames: 0,
+            last_beat: f64::NAN,
             beat: 0.0,
             rec: false,
             rec_loop: false,
@@ -2440,6 +2450,8 @@ impl Rt {
                     mark_unfed(&mut self.graph.inserts, &t.unfed);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
+                    // a new tempo map reads the frames counted so far differently: count afresh
+                    self.last_beat = f64::NAN;
                 }
                 Cmd::Mix(m) => {
                     for (id, gain, pan, width, on, eq) in m.inserts.iter().copied() {
@@ -2526,7 +2538,16 @@ impl Rt {
                         self.shared.set_rec_start(from);
                     }
                     self.playing = true;
-                    self.grid_phase = 0;
+                    // the automation grid counts from the downbeat, not from a count-in's start
+                    // (a bar of count-in is rarely a whole number of grid steps)
+                    let ci = if count_in > 0.0 {
+                        (self.timeline.tempo.seconds_between(self.beat, from) * f64::from(self.sr) - crate::clipmix::EDGE_EPS)
+                            .ceil()
+                            .max(0.0) as usize
+                    } else {
+                        0
+                    };
+                    self.grid_phase = (AUTO_GRID - ci % AUTO_GRID) % AUTO_GRID;
                     self.shared.playing.store(true, Relaxed);
                     self.shared.stopped_at_end.store(false, Relaxed);
                     // automated targets start at their value here, without gliding from
@@ -3268,20 +3289,40 @@ impl Rt {
         fset(&self.shared.cpu, if load > prev { load } else { prev * 0.95 + load * 0.05 });
     }
 
-    /// Renders pre-roll frames before this callback's own `n` while the deadline allows:
-    /// another block only if it and the callback's own frames still fit the budget at the
-    /// slowest per-frame cost seen in this pre-roll (bounded: at most one block over the
-    /// estimate). Allocation-free; the blocks go to scratch and are not heard. Returns the
-    /// seconds spent.
     /// StinStudio: while automation plays, blocks end on a fixed grid of [`AUTO_GRID`] frames
     /// counted from the transport start, so envelopes move at the same frames (and as often)
     /// whatever the device buffer size, and the export sounds like playback.
     fn grid_cap(&self, m: usize) -> usize {
-        if self.playing && !self.timeline.drives.is_empty() {
+        if self.playing && self.automation_ahead(m) {
             m.min(AUTO_GRID - self.grid_phase)
         } else {
             m
         }
+    }
+
+    /// Whether an automation clip may move a target in the next `frames` (outside its clips a
+    /// target holds one value, so blocks there need no grid: the split costs CPU, most of all
+    /// with big buffers). Errs on the side of splitting: twice the span at the current tempo,
+    /// and any loop or song end inside it (the playhead may wrap into a clip).
+    fn automation_ahead(&self, frames: usize) -> bool {
+        let tl = &self.timeline;
+        if tl.drives.is_empty() {
+            return false;
+        }
+        let b0 = self.beat;
+        let span = 2.0 * frames as f64 / f64::from(self.sr) * tl.tempo.bpm_at(b0) / 60.0 + 1e-6;
+        let b1 = b0 + span;
+        let preview_end = self.loop_preview.and_then(|(beats, anchor)| anchor.map(|a| a + beats));
+        let ends = [tl.loop_range.map(|l| l.1), preview_end, Some(tl.song_end)];
+        if ends.iter().flatten().any(|&e| e > b0 - 1e-9 && e <= b1) {
+            return true;
+        }
+        tl.drives.iter().any(|d| {
+            d.clips.iter().any(|&ci| {
+                let c = &tl.clips[ci];
+                c.start < b1 && c.end > b0
+            })
+        })
     }
 
     fn grid_advance(&mut self, m: usize) {
@@ -3290,6 +3331,11 @@ impl Rt {
         }
     }
 
+    /// Renders pre-roll frames before this callback's own `n` while the deadline allows:
+    /// another block only if it and the callback's own frames still fit the budget at the
+    /// slowest per-frame cost seen in this pre-roll (bounded: at most one block over the
+    /// estimate). Allocation-free; the blocks go to scratch and are not heard. Returns the
+    /// seconds spent.
     fn pre_roll(&mut self, t0: Instant, n: usize, period: f64) -> f32 {
         let Some(budget) = self.instant else {
             return 0.0;
@@ -3426,7 +3472,13 @@ impl Rt {
                     seg = seg.min(to_point);
                 }
                 let b0 = self.beat;
-                let mut b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
+                if b0.to_bits() != self.last_beat.to_bits() {
+                    self.anchor_beat = b0;
+                    self.anchor_frames = 0;
+                }
+                let anchor_s = tempo.seconds_at(self.anchor_beat);
+                let at_frames = |k: usize| tempo.beat_at(anchor_s + (self.anchor_frames + k as u64) as f64 / sr as f64);
+                let mut b1 = at_frames(seg);
                 // the downbeat ends the wait: while the clock has not started (a count-in
                 // runs), the pass splits at it, so the transport start and the first pulses
                 // land exactly on it instead of a block late
@@ -3436,7 +3488,7 @@ impl Rt {
                         .max(1.0) as usize;
                     if to_down < seg {
                         seg = to_down;
-                        b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
+                        b1 = at_frames(seg);
                     }
                 }
 
@@ -3528,6 +3580,8 @@ impl Rt {
                     }
                 }
                 self.beat = b1;
+                self.last_beat = b1;
+                self.anchor_frames += seg as u64;
                 p += seg;
                 if self.beat >= le - 1e-9 {
                     if self.rec && !self.rec_loop {

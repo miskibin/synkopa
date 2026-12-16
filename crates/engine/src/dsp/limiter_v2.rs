@@ -164,7 +164,9 @@ pub struct LimiterV2 {
     k_avg: f32,
     gr_avg: f32,
     // StinStudio: the auto release follows a fixed window of AUTO_WIN samples, not the host
-    // block, so live playback at any buffer size and the offline export limit the same way
+    // block, so live playback at any buffer size and the offline export limit the same way.
+    // A park (`reset`) restarts the window where the next block starts, which can differ by
+    // buffer size: measured at most 1.4e-5 (about -97 dB) once the chain wakes, accepted
     win_min: f32,
     win_n: usize,
     paths: [Path; 2],
