@@ -456,6 +456,9 @@ impl PluginFactory for Factory {
         self.0.params(fx_id).ok().is_some_and(|ps| ps.iter().any(|p| p.id() == param_id))
     }
     fn latency(&self, fx_id: Id) -> Option<usize> {
+        if let Some(l) = self.0.community.latency(fx_id) {
+            return Some(l);
+        }
         let h = self.0.handles.lock().get(&fx_id).cloned()?;
         Some(h.latency())
     }

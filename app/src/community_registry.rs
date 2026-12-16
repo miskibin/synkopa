@@ -72,6 +72,8 @@ struct LiveSlot {
     label: String,
     flag: Arc<AtomicU8>,
     reported: bool,
+    /// The instance's latency as it changes (its delay follows the device callback).
+    latency: Arc<AtomicUsize>,
 }
 
 /// Content-addressed local registry of verified Community effect `.zip` packages.
@@ -371,7 +373,8 @@ impl CommunityRegistry {
         if live {
             let label = if community.label.is_empty() { pkg.manifest.name.clone() } else { community.label.clone() };
             let lane = LiveCommunity::start(inst, param_count, max_block, fault_flag.clone())?;
-            self.live.lock().insert(fx_id, LiveSlot { label, flag: fault_flag, reported: false });
+            let latency = lane.latency_handle();
+            self.live.lock().insert(fx_id, LiveSlot { label, flag: fault_flag, reported: false, latency });
             return Ok(Box::new(CommunityProcessor { body: Body::Live(Box::new(lane)), param_count }));
         }
         let f = fault_flag.clone();
@@ -405,6 +408,12 @@ impl CommunityRegistry {
             }
         }
         out
+    }
+
+    /// The current latency of live instance `fx_id` (it grows when the device delivers
+    /// callbacks longer than its delay was planned for), for the engine's latency polling.
+    pub fn latency(&self, fx_id: Id) -> Option<usize> {
+        self.live.lock().get(&fx_id).map(|s| s.latency.load(Ordering::Relaxed))
     }
 
     /// The effect left the project (or the engine is rebuilding it): stop watching its faults.
@@ -444,6 +453,12 @@ impl Processor for CommunityProcessor {
         }
     }
 
+    fn device_period(&mut self, frames: usize) {
+        if let Body::Live(lane) = &mut self.body {
+            lane.set_period(frames);
+        }
+    }
+
     fn set_params(&mut self, params: &ParamBlock) {
         for (i, &v) in params.values.iter().enumerate().take(self.param_count) {
             match &mut self.body {
@@ -479,7 +494,7 @@ impl Processor for CommunityProcessor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wave_community_dsp::build_reference_package_zip;
+    use wave_community_dsp::{build_reference_package_zip, live_delay_for};
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("synkopa-community-{name}-{}", std::process::id()));
@@ -514,6 +529,29 @@ mod tests {
         // the same folder opened without revocations loads it
         let reg = CommunityRegistry::open_with(dir.clone(), None, vec![]);
         assert_eq!(reg.list_installed().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_live_slot_reports_the_latency_its_device_period_needs() {
+        let dir = temp_dir("live-latency");
+        let (zip, sha) = reference();
+        std::fs::write(dir.join(format!("{sha}.zip")), &zip).unwrap();
+        let reg = CommunityRegistry::open_with(dir.clone(), None, vec![]);
+        let mut p = reg.create_processor(7, &community_ref(&sha), 48_000.0, 256, true).unwrap();
+        assert_eq!(reg.latency(7), Some(live_delay_for(256)));
+        assert_eq!(p.latency_samples(), live_delay_for(256));
+        // the device turns out to deliver 2048 frames per callback: what the engine's latency
+        // polling reads follows, so the compensation is re-planned
+        p.device_period(2048);
+        assert_eq!(reg.latency(7), Some(live_delay_for(2048)));
+        assert_eq!(p.latency_samples(), live_delay_for(2048));
+        // offline instances add no delay and are not polled
+        let q = reg.create_processor(8, &community_ref(&sha), 48_000.0, 256, false).unwrap();
+        assert_eq!(q.latency_samples(), 0);
+        assert_eq!(reg.latency(8), None);
+        reg.release(7);
+        assert_eq!(reg.latency(7), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -581,7 +619,7 @@ mod tests {
         let reg = CommunityRegistry::open_with(dir.clone(), None, vec![]);
         reg.install_zip(&zip).unwrap();
         let live = reg.create_processor(7, &community_ref(&sha), 48_000.0, 256, true).unwrap();
-        assert_eq!(live.latency_samples(), wave_community_dsp::live_delay_for(256));
+        assert_eq!(live.latency_samples(), live_delay_for(256));
         let offline = reg.create_processor(8, &community_ref(&sha), 48_000.0, 256, false).unwrap();
         assert_eq!(offline.latency_samples(), 0);
         assert!(reg.failures("M: ").is_empty());
