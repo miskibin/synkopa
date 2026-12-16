@@ -131,32 +131,19 @@ fn stats(x: &[f32]) -> Stats {
     }
 }
 
-/// Smallest worst-case difference between live and export over the live latencies tried.
+/// The largest difference between live playback and the export, with live read `pdc` frames
+/// late (the playback latency the engine reports, which it must match exactly).
 ///
 /// The export stops feeding audio at `to` while live playback keeps going, so the last
 /// `pdc` frames (plus a little) of the export hold effects running out on silence: they are
 /// left out. Live runs on the engine that just exported, so time-stretches the export
 /// rendered play live too (a fresh engine plays them resampled until its background render
 /// lands, which is intended).
-fn live_vs_export(e: &Engine, x: &[f32], block: usize) -> (f32, usize) {
+fn live_vs_export(e: &Engine, x: &[f32], block: usize) -> f32 {
     let pdc = e.playback_latency();
     let frames = (x.len() / 2).saturating_sub(pdc + 64);
-    let y = live(e, block, frames + pdc + block + 8);
-    let mut best = (f32::MAX, 0usize);
-    for off in 0..=pdc + block {
-        let n = frames.min(y.len() / 2 - off);
-        let mut w = 0f32;
-        for k in 0..n * 2 {
-            w = w.max((y[off * 2 + k] - x[k]).abs());
-            if w >= best.0 {
-                break;
-            }
-        }
-        if w < best.0 {
-            best = (w, off);
-        }
-    }
-    best
+    let y = live(e, block, frames + pdc + 8);
+    (0..frames * 2).map(|k| (y[pdc * 2 + k] - x[k]).abs()).fold(0f32, f32::max)
 }
 
 type MakeEngine = Box<dyn Fn() -> Arc<Engine>>;
@@ -185,7 +172,7 @@ fn reference_projects_render_cleanly_and_live_matches_the_export() {
         let want = (BEATS * 60.0 / e.project().bpm * f64::from(SR)).round() as usize;
         assert!(s.finite, "{name}: the export has NaN or infinite samples");
         assert!((s.frames as i64 - want as i64).abs() <= 1, "{name}: {} frames, want {want}", s.frames);
-        assert!(s.peak <= 1.0 + 1e-6 || *name == "obsidian" || *name == "night_tram", "{name}: peak {}", s.peak);
+        assert!(s.peak <= 1.0 + 1e-6, "{name}: peak {}", s.peak);
         assert!(s.dc.abs() < 0.01, "{name}: DC offset {}", s.dc);
         assert!(s.rms_db > -80.0, "{name}: the export is silent ({:.1} dB)", s.rms_db);
         record.insert(name.to_string(), (s.rms_db * 100.0).round() / 100.0);
@@ -194,8 +181,8 @@ fn reference_projects_render_cleanly_and_live_matches_the_export() {
             assert!((s.rms_db - g).abs() <= 0.5, "{name}: loudness {:.2} dB, recorded {g:.2} dB", s.rms_db);
         }
         for block in BLOCKS {
-            let (w, off) = live_vs_export(&e, &x, block);
-            report.push(format!("{name} block {block}: max |live - export| {w:.2e} at latency {off}"));
+            let w = live_vs_export(&e, &x, block);
+            report.push(format!("{name} block {block}: max |live - export| {w:.2e}"));
             // a buffer that is not a multiple of 64 splits some blocks shorter than the export's,
             // and a few effects (EQ, Patina, Pump) update their smoothing once per block: they
             // land within -60 dB there, and bit-close at every other size
@@ -221,4 +208,42 @@ fn delay_compensation_lines_up_a_hit_behind_look_ahead_effects() {
     );
     assert_eq!(plain_hit, want, "the plain hit lands on beat 2");
     assert_eq!(late_hit, plain_hit, "the hit behind look-ahead effects is compensated");
+}
+
+/// A count-in before recording: the automation grid counts from the downbeat, so after it the
+/// song plays exactly as exported (one bar of 4/4 at 128 BPM is not a whole number of grid steps).
+#[test]
+fn after_a_count_in_automation_plays_as_exported() {
+    // at 128 BPM a 4/4 bar is exactly 90 000 frames, so the downbeat falls on a sample
+    // (at 91 BPM it falls between two, and the whole song plays a fraction of a sample late)
+    let mut p = demo::demo_project();
+    p.bpm = 128.0;
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let x = export(&e, BEATS);
+    let pdc = e.playback_latency();
+    e.set_transport(Some(false), Some(true), Some(true), Some(false));
+    let block = 512;
+    let bar = 4.0 * 60.0 / e.project().bpm * f64::from(SR);
+    let ci = (bar - 1e-4).ceil() as usize;
+    assert_ne!(ci % 64, 0, "the count-in should not be a whole number of grid steps");
+    let mut rt = e.create_rt(SR as f32, block);
+    let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
+    rt.process(&mut l, &mut r, None);
+    e.play(0.0);
+    assert!(e.state().transport.rec, "recording with a count-in");
+    let frames = x.len() / 2 - pdc - 64;
+    let mut y = Vec::with_capacity((ci + pdc + frames) * 2 + block * 2);
+    while y.len() < (ci + pdc + frames) * 2 {
+        rt.process(&mut l, &mut r, None);
+        for k in 0..block {
+            y.push(l[k]);
+            y.push(r[k]);
+        }
+    }
+    let _ = e.stop();
+    let off = (ci + pdc) * 2;
+    let w = (0..frames * 2).map(|k| (y[off + k] - x[k]).abs()).fold(0f32, f32::max);
+    // the count-in's clicks ring on a little in the master's effects (2.8e-4 here); with the
+    // grid counted from the count-in's start instead, the song differs by 7e-3
+    assert!(w < 1e-3, "after the count-in, playback differs from the export by {w}");
 }
