@@ -91,6 +91,25 @@ describe('UndoHistoryDialog', () => {
     expect(view.container.querySelector('[data-hist-row="undo"]')?.textContent).toContain('(unnamed step)');
   });
 
+  it('lists hundreds of steps in one pass (agent-scale history)', async () => {
+    const mock = await boot();
+    // a script/agent session leaves long histories: fake the (labels-only) read at scale,
+    // because what is under test here is the render, not the engine
+    const many = {
+      undo: Array.from({ length: 380 }, (_, i) => ({ index: i, label: `Step ${i + 1}` })),
+      redo: [{ index: 381, label: 'Step 381' }],
+    };
+    vi.spyOn(mock, 'undoHistory').mockResolvedValue(many);
+    const view = render(() => <UndoHistoryDialog />);
+    setU('undoHistoryOpen', true);
+    await waitFor(() => expect(view.container.querySelectorAll('[data-hist-row]').length).toBe(381));
+    const rows = view.container.querySelectorAll('[data-hist-row]');
+    expect(rows[0].textContent).toContain('Step 1'); // oldest first
+    expect(rows[379].textContent).toContain('Step 380'); // the whole past renders, no cap
+    expect(view.container.querySelector('[data-hist-row="redo"]')?.textContent).toContain('Step 381');
+    expect(view.container.querySelector('[data-hist-now]')).toBeTruthy();
+  });
+
   it('a failed read shows the error instead of a stale or empty list', async () => {
     const mock = await boot();
     await setVol(mock, 0.3)
