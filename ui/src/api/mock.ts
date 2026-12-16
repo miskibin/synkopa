@@ -605,6 +605,29 @@ export class MockBackend implements Backend {
     if (step) { this.undoStack.push({ p: this.p, label: step.label }); this.p = step.p; this.changed(); }
     return this.dto();
   }
+  async undoHistory() {
+    // engine.rs `undo_history`: labels only (never clone the snapshots); the now sits at
+    // undo.length, between the two arrays, and no row lists it
+    const n = this.undoStack.length;
+    return {
+      undo: this.undoStack.map((s, i) => ({ index: i, label: s.label ?? null })),
+      redo: [...this.redoStack].reverse().map((s, k) => ({ index: n + 1 + k, label: s.label ?? null })),
+    };
+  }
+  async timeTravelTo(index: number) {
+    // engine.rs `time_travel_to`: hops of undo/redo in one command, one state event for the
+    // whole jump (each hop still costs its snapshot restore); a new edit after a jump back
+    // truncates the redo tail exactly as pushUndo always did
+    const n = this.undoStack.length, m = this.redoStack.length;
+    if (index > n + m) throw new Error(`no undo step at index ${index}: history holds ${n} undo and ${m} redo steps (indices 0..=${n + m})`);
+    const hops = index - n;
+    for (let k = 0; k < Math.abs(hops); k++) {
+      if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label }); this.p = step.p; }
+      else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label }); this.p = step.p; }
+    }
+    if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
+    return this.dto();
+  }
 
   // ---------- transport ----------
   private spb() { return 60 / this.p.bpm; }

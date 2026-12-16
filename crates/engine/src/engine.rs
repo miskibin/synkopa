@@ -193,6 +193,29 @@ pub struct StateDto {
     pub missing: HashMap<Id, String>,
 }
 
+/// One row of [`Engine::undo_history`]: the step's place in the whole history
+/// ([`Engine::time_travel_to`] takes it), and what the edit was called. Labels only — a
+/// listing must never clone the snapshot projects.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoHistoryStepDto {
+    pub index: usize,
+    /// The step's name (the UI's drag name, a script's `--label`); `None` when the edit was
+    /// made without one.
+    pub label: Option<String>,
+}
+
+/// The whole undo history, labels only: `undo` oldest first, `redo` nearest first. The
+/// current position sits between the two at `undo.len()` — no row lists it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoHistoryDto {
+    /// Steps Ctrl+Z can take back, oldest first.
+    pub undo: Vec<UndoHistoryStepDto>,
+    /// Steps Ctrl+Shift+Z can re-apply, nearest first.
+    pub redo: Vec<UndoHistoryStepDto>,
+}
+
 /// A source to point at another file ([`Engine::relink_sources`]).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -410,6 +433,7 @@ pub struct UndoStep {
 
 /// Which way [`Engine::time_travel`] moves: pop an undo step (redo pushes back onto undo) or
 /// the reverse.
+#[derive(Clone, Copy)]
 enum Travel {
     Back,
     Forward,
@@ -1491,6 +1515,66 @@ impl Engine {
         let Some(need) = self.time_travel(Travel::Forward) else { return false };
         self.settle_travel(need);
         true
+    }
+
+    /// The undo history, labels only (a listing must not clone the snapshots): `undo`
+    /// oldest first, `redo` nearest first. An entry's `index` is its place in the whole
+    /// history — [`Engine::time_travel_to`] takes it; the current position is `undo.len()`,
+    /// between the two, and no row lists it.
+    pub fn undo_history(&self) -> UndoHistoryDto {
+        let c = self.core.lock();
+        let n = c.undo.len();
+        UndoHistoryDto {
+            undo: c.undo.iter().enumerate().map(|(i, s)| UndoHistoryStepDto { index: i, label: s.label.clone() }).collect(),
+            redo: c.redo.iter().rev().enumerate().map(|(k, s)| UndoHistoryStepDto { index: n + 1 + k, label: s.label.clone() }).collect(),
+        }
+    }
+
+    /// Jump to any state in the history in one go: backward turns the skipped steps into
+    /// redo entries, forward replays them — exactly what repeating [`Engine::undo`] /
+    /// [`Engine::redo`] would do, but one command ending in one state event (each hop still
+    /// costs a snapshot restore, like a single undo). `index` is the listing's `index`;
+    /// jumping to the current position (`undo.len()`) changes nothing. `Err` when the index
+    /// names no state, or the history moved underneath mid-jump.
+    pub fn time_travel_to(&self, index: usize) -> Result<(), EngineError> {
+        let (n, m) = {
+            let c = self.core.lock();
+            (c.undo.len(), c.redo.len())
+        };
+        if index > n + m {
+            return Err(EngineError::Msg(format!(
+                "no undo step at index {index}: history holds {n} undo and {m} redo steps (indices 0..={})",
+                n + m
+            )));
+        }
+        let (hops, dir) = if index < n {
+            (n - index, Travel::Back)
+        } else if index > n {
+            (index - n, Travel::Forward)
+        } else {
+            return Ok(());
+        };
+        let mut need: Vec<(Id, String)> = Vec::new();
+        let mut moved = 0usize;
+        for _ in 0..hops {
+            match self.time_travel(dir) {
+                Some(mut one) => {
+                    need.append(&mut one);
+                    moved += 1;
+                }
+                None => break, // a concurrent edit shrank the history mid-jump
+            }
+        }
+        if moved > 0 {
+            need.sort();
+            need.dedup(); // hops can re-report the same unparked source; decode it once
+            self.settle_travel(need);
+        }
+        if moved == hops {
+            Ok(())
+        } else {
+            Err(EngineError::Msg("the history moved while jumping; the jump fell short".into()))
+        }
     }
 
     /// Decodes the (id, path) pairs [`SourceStore::reconcile`] could not restore from its

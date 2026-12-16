@@ -9,7 +9,7 @@ import {
   faWaveSquare, faCircle, faFolderOpen, faBell, faBolt, faCircleDot, faCloud, faDrumSteelpan, faGuitar, faHandsClapping, faRadio,
   faStairs, faWind, faDrum, faCompactDisc, faHandFist,
   faFloppyDisk, faFilePen, faFileExport, faFileZipper, faFileImport, faGear, faRightFromBracket, faRotateRight,
-  faMagnifyingGlassPlus, faMagnifyingGlassMinus, faWindowRestore, faArrowsRotate, faGift, faRepeat,
+  faMagnifyingGlassPlus, faMagnifyingGlassMinus, faWindowRestore, faArrowsRotate, faGift, faRepeat, faClock,
   faObjectGroup, faUpRightAndDownLeftFromCenter, faDownLeftAndUpRightToCenter, faComments, faBookOpen, faCircleInfo,
 } from '@fortawesome/free-solid-svg-icons';
 import { INST_ICONS } from './instIcons';
@@ -94,7 +94,7 @@ export const APP_GLYPH = {
   new: g(faFileCirclePlus), open: g(faFolderOpen), save: g(faFloppyDisk), saveAs: g(faFilePen),
   export: g(faFileAudio), exportZip: g(faFileZipper), midiImport: g(faFileImport), midiExport: g(faFileExport), midiMaps: g(faSliders),
   info: g(faCircleInfo), settings: g(faGear), exit: g(faRightFromBracket),
-  undo: g(faRotateLeft), redo: g(faRotateRight), cut: g(faScissors), copy: g(faCopy), paste: g(faPaste),
+  undo: g(faRotateLeft), redo: g(faRotateRight), history: g(faClock), cut: g(faScissors), copy: g(faCopy), paste: g(faPaste),
   dup: g(faClone), del: g(faTrashCan), selAll: g(faCheckDouble),
   expand: g(faUpRightAndDownLeftFromCenter), collapse: g(faDownLeftAndUpRightToCenter), windows: g(faWindowRestore),
   zoomIn: g(faMagnifyingGlassPlus), zoomOut: g(faMagnifyingGlassMinus), findSound: g(faMagnifyingGlass),

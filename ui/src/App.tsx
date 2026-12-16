@@ -63,6 +63,7 @@ import { MidiMapsDialog } from './views/MidiMapsDialog';
 import { closeStems, STEMS } from './state/stems';
 import { MissingAudio } from './views/MissingAudio';
 import { LfoDialog } from './views/LfoDialog';
+import { UndoHistoryDialog } from './views/UndoHistoryDialog';
 import { PluginCrash } from './views/PluginCrash';
 import { MidiImport } from './views/MidiImport';
 import { MusicXmlImport } from './views/MusicXmlImport';
@@ -553,6 +554,7 @@ export function App() {
       <Notice />
       <MissingAudio />
       <LfoDialog />
+      <UndoHistoryDialog />
       <PluginCrash />
     </div>
     <Show when={U.openingProject}>

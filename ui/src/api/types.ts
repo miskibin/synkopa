@@ -1032,6 +1032,18 @@ export interface TransportDto {
   recAutoLatch: boolean;
 }
 
+/** One row of the undo history: the step's place in the whole history (`timeTravelTo` takes
+ * it), and what the edit was called (`null` when it was made without a name). Labels only. */
+export interface UndoHistoryStep {
+  index: number; label: string | null;
+}
+
+/** The whole undo history, labels only: `undo` oldest first, `redo` nearest first. The
+ * current position sits between the two at `undo.length` — no row lists it. */
+export interface UndoHistoryDto {
+  undo: UndoHistoryStep[]; redo: UndoHistoryStep[];
+}
+
 export interface StateDto {
   project: Project; revision: number; canUndo: boolean; canRedo: boolean;
   /** What the step Ctrl+Z would take back was called ("Move clips", a script's `--label`). */

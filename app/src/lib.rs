@@ -73,7 +73,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use wave_audio_io::{AudioConfig, AudioIo, AudioStatus, LatencyReport};
 use wave_engine::midi::MidiMsg;
-use wave_engine::{Engine, Op, Project, StateDto};
+use wave_engine::{Engine, Op, Project, StateDto, UndoHistoryDto};
 use wave_midi_in::{transport as midi_transport, MidiDevice, MidiInput, MidiStatus, VelocityCurve};
 use wave_midi_out::{MidiOutManager, MidirOutBackend, OutMsg};
 
@@ -223,6 +223,20 @@ async fn undo(app: St<'_>) -> R<StateDto> {
 #[tauri::command]
 async fn redo(app: St<'_>) -> R<StateDto> {
     app.engine.redo();
+    Ok(app.engine.state())
+}
+
+#[tauri::command]
+async fn undo_history(app: St<'_>) -> R<UndoHistoryDto> {
+    Ok(app.engine.undo_history())
+}
+
+/// Jump to any state in the undo history in one go (the history browser's click): one
+/// command ending in one state event — the skipped steps become redo entries, exactly
+/// like repeating undo/redo, minus the round-trips.
+#[tauri::command]
+async fn time_travel_to(app: St<'_>, index: usize) -> R<StateDto> {
+    app.engine.time_travel_to(index).map_err(es)?;
     Ok(app.engine.state())
 }
 
@@ -2709,6 +2723,8 @@ pub fn run(project_arg: Option<&str>) {
             begin_gesture,
             end_gesture,
             undo,
+            undo_history,
+            time_travel_to,
             redo,
             fx_catalog,
             auto_vocal,

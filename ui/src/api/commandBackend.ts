@@ -40,6 +40,8 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     endGesture: label => invoke('end_gesture', { label: label ?? null }),
     undo: () => invoke('undo'),
     redo: () => invoke('redo'),
+    undoHistory: () => invoke('undo_history'),
+    timeTravelTo: index => invoke('time_travel_to', { index }),
     transportPlay: fromBeat => invoke('transport_play', { fromBeat }),
     transportStop: () => invoke('transport_stop'),
     transportSilence: () => invoke('transport_silence'),
