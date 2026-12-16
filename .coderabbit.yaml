@@ -3,6 +3,18 @@
 language: en-US
 reviews:
   profile: chill
+  path_instructions:
+    - path: 'ui/src/**'
+      instructions: |-
+        Flag additional persistent rows, icons, separators, badges, switches, or menu nesting when an existing slot, status area, or shared control can do the job. Keep frequent actions one step away; put rare or advanced actions in the existing contextual menu or progressive disclosure. Don't hide core workflows.
+
+        Preserve Synkopa's compact visual hierarchy: selected states should be subtle but legible, with consistent spacing, labels, and tokens. Reuse shared controls instead of styling another local variant. Don't shrink hit areas just to make a control look smaller.
+
+        Check narrow, detached, and phone layouts where affected, plus long labels, clipping, focus and keyboard/pointer behavior. Compare the same project and scale before/after; a desktop screenshot doesn't prove the other layouts.
+
+        For user-facing visual or interaction changes, request before/after screenshots at the affected sizes, or a short capture for gestures. Call out which workflows were not verified; build/typecheck alone is not visual evidence.
+
+        Use existing undo, disabled/loading/error, and shortcut behavior. Flag controls that look actionable but do nothing, or whose effect changes across equivalent surfaces. Report the concrete user action and consequence with the smallest viable fix; skip taste-only nits.
   auto_review:
     enabled: true
     # The maintainer's own PRs are not reviewed.
