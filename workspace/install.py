@@ -74,6 +74,8 @@ class Paths:
 # ------------------------------------------------------------------ manifest
 
 
+_TOML_TABLE = re.compile(r"^[A-Za-z0-9_-]+$")
+_TOML_INT = re.compile(r"^-?(0|[1-9][0-9]*)$")
 _TOML_KEY = re.compile(r"^([A-Za-z0-9_]+)\s*=\s*(.+?)\s*$")
 _TOML_STR = re.compile(r'^"([^"\\]*)"\s*(#.*)?$')
 
@@ -89,15 +91,21 @@ def parse_manifest_toml(text: str) -> dict:
         if not line or line.startswith("#"):
             continue
         if line.startswith("[["):
-            if not line.endswith("]]"):
-                raise InstallError(f"manifest line {n}: bad table header")
+            name = line[2:-2].strip()
+            if not line.endswith("]]") or not _TOML_TABLE.match(name):
+                raise InstallError(f"manifest line {n}: bad table header (plain names only without Python 3.11)")
+            if not isinstance(data.setdefault(name, []), list):
+                raise InstallError(f"manifest line {n}: [[{name}]] after [{name}]")
             cur = {}
-            data.setdefault(line[2:-2].strip(), []).append(cur)
+            data[name].append(cur)
             continue
         if line.startswith("["):
-            if not line.endswith("]"):
-                raise InstallError(f"manifest line {n}: bad table header")
-            cur = data.setdefault(line[1:-1].strip(), {})
+            name = line[1:-1].strip()
+            if not line.endswith("]") or not _TOML_TABLE.match(name):
+                raise InstallError(f"manifest line {n}: bad table header (plain names only without Python 3.11)")
+            if name in data:
+                raise InstallError(f"manifest line {n}: [{name}] defined twice")
+            cur = data[name] = {}
             continue
         m = _TOML_KEY.match(line)
         if not m:
@@ -110,7 +118,7 @@ def parse_manifest_toml(text: str) -> dict:
             bare = val.split("#", 1)[0].strip()
             if bare in ("true", "false"):
                 value = bare == "true"
-            elif re.fullmatch(r"-?[0-9]+", bare):
+            elif _TOML_INT.match(bare):
                 value = int(bare)
             else:
                 raise InstallError(f"manifest line {n}: value type not supported without Python 3.11")
@@ -162,6 +170,13 @@ def safe_join(base: Path, *parts: str) -> Path:
     return target
 
 
+def is_mac_junk(name: str) -> bool:
+    """Finder metadata a zip or disk image made on a Mac carries along: the __MACOSX folder,
+    AppleDouble ._ files and .DS_Store. Never a plugin, so never installed."""
+    parts = Path(name.replace("\\", "/")).parts
+    return any(p == "__MACOSX" or p.startswith("._") or p == ".DS_Store" for p in parts)
+
+
 def safe_extract_zip(zip_path: Path, dest: Path) -> list[Path]:
     """Extract a zip, refusing absolute paths, '..' and anything outside dest."""
     dest.mkdir(parents=True, exist_ok=True)
@@ -176,6 +191,8 @@ def safe_extract_zip(zip_path: Path, dest: Path) -> list[Path]:
                 raise InstallError(f"archive member escapes destination: {name}")
             safe_join(dest, name)
         for info in members:
+            if is_mac_junk(info.filename):
+                continue
             target = safe_join(dest, info.filename)
             if info.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -298,7 +315,7 @@ def find_bundles(root: Path, suffixes: tuple[str, ...]) -> list[Path]:
         keep = []
         for d in dirnames:
             p = Path(dirpath) / d
-            if p.is_symlink():
+            if p.is_symlink() or is_mac_junk(d):
                 continue
             if d.lower().endswith(suffixes):
                 found.append(p)
@@ -310,7 +327,9 @@ def find_bundles(root: Path, suffixes: tuple[str, ...]) -> list[Path]:
 
 def find_files(root: Path, suffix: str) -> list[Path]:
     return sorted(
-        p for p in root.rglob(f"*{suffix}") if p.is_file() and not p.is_symlink()
+        p
+        for p in root.rglob(f"*{suffix}")
+        if p.is_file() and not p.is_symlink() and not is_mac_junk(str(p.relative_to(root)))
     )
 
 
