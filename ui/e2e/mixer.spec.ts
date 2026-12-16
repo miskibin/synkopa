@@ -68,8 +68,9 @@ test.describe('Mixer', () => {
     // a press in the Mixer gives it the keyboard: Alt+→ is its key now, not the next marker's
     await app.locator(`.strip[data-ins="${id}"] .nmrow`).click();
     await app.keyboard.press('Alt+ArrowRight');
-    // the move animates (a short slide), and settles back in place
-    await expect.poll(() => app.evaluate(() => (window as unknown as { __insertSlides: number[] }).__insertSlides.includes(id))).toBe(true);
+    // the move animates (a short slide), and settles back in place (the id is an argument: an
+    // evaluate's function is serialized, it cannot read the test's scope)
+    await expect.poll(() => app.evaluate(sid => (window as unknown as { __insertSlides: number[] }).__insertSlides.includes(sid), id)).toBe(true);
     await pollEngine(app, order).toEqual([before[0], before[2], id, ...before.slice(3)]);
     // the strip shows its new number (its place), and the readout says where it went (not a marker jump)
     await expect(app.locator('.striprow > .strip[data-ins]').nth(2)).toHaveAttribute('data-ins', String(id));
