@@ -1174,8 +1174,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f2 .rollbtn { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
 .toolbar.f4 .loopText { display: none; }
-.toolbar.f5 .askbtn, .toolbar.f5 .cmdbtn kbd { display: none; }
-.toolbar.f6 .keybadge .kname, .toolbar.f6 .keybadge .kauto { display: none; }
+.toolbar.f6 .askbtn, .toolbar.f6 .cmdbtn kbd { display: none; }
+.toolbar.f5 .histbtn { display: none; }
+.toolbar.f7 .keybadge .kname, .toolbar.f7 .keybadge .kauto { display: none; }
 .keybadge .kupd { flex: none; color: var(--blue-hi); }
 .keybadge.upd .kname { color: var(--blue-hi); }
 .keysug { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px; padding: 8px; border-radius: 6px; background: var(--on-bg); }
@@ -1183,16 +1184,16 @@ select option { background: var(--bg4); color: var(--fg); }
 .keysug .tpnote { margin: 0; }
 .keysug .ksbtns { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 2px; }
 .keysug .ksbtns .smallbtn, .toolpop .keysug .ksbtns .smallbtn.primary { height: 26px; margin: 0; }
-.toolbar.f7 .cpumeter { display: none; }
-.toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
-.toolbar.f9 .patselnew { display: none; }
-.toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; }
-.toolbar.f9 .tbgrid { column-gap: 12px; }
-.toolbar.f10 .keybox { display: none; }
-.toolbar.f11 .patselbtn { min-width: 0; max-width: none; }
-.toolbar.f11 .patselbtn .ell { display: none; }
-.toolbar.f12 .panelstrip { display: none; }
-.toolbar.f12 .updsw .lbl { display: none; }
+.toolbar.f8 .cpumeter { display: none; }
+.toolbar.f9 .tapbtn, .toolbar.f9 .clockbox .tag9 { display: none; }
+.toolbar.f10 .patselnew { display: none; }
+.toolbar.f10 .patselbtn { min-width: 80px; max-width: 120px; }
+.toolbar.f10 .tbgrid { column-gap: 12px; }
+.toolbar.f11 .keybox { display: none; }
+.toolbar.f12 .patselbtn { min-width: 0; max-width: none; }
+.toolbar.f12 .patselbtn .ell { display: none; }
+.toolbar.f13 .panelstrip { display: none; }
+.toolbar.f13 .updsw .lbl { display: none; }
 .ibtn:disabled { color: var(--fg6); cursor: default; background: transparent; }
 .seg > button:disabled { color: var(--fg6); cursor: default; background: transparent; }
 .seg > button.play { background: var(--green); color: var(--on-accent); }
@@ -2956,7 +2957,7 @@ button.chip { color: var(--fg); }
 .histbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .hist-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 6px 4px; }
 .hist-list { position: relative; padding-left: 2px; }
-.hist-row { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 5px 8px 5px 4px;
+.hist-row { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 5px 8px 5px 4px;
   border: 0; border-radius: 5px; background: transparent; color: var(--fg2); cursor: pointer; font: inherit; }
 .hist-row:hover { background: var(--control-hover); }
 .hist-row .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fg4); position: relative; z-index: 1; }

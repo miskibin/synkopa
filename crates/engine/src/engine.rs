@@ -1570,10 +1570,13 @@ impl Engine {
             need.dedup(); // hops can re-report the same unparked source; decode it once
             self.settle_travel(need);
         }
-        if moved == hops {
-            Ok(())
-        } else {
+        // a step committed between the hops (a settling CC burst, a watch script's edit) moves the
+        // position: landing on a neighbouring state and calling it the requested one would lie
+        let landed = self.core.lock().undo.len();
+        if moved != hops || landed != index {
             Err(EngineError::Msg("the history moved while jumping; the jump fell short".into()))
+        } else {
+            Ok(())
         }
     }
 

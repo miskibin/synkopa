@@ -109,7 +109,7 @@ export function toggleHistory() { if (paneOpen('history')) closeHistory(); else 
 /** View → Reset window layout: the first-launch layout (the Mixer docked at the bottom, the pattern windows floating). */
 export function resetLayout() {
   leaveMixView();
-  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], mixMin: false, pickOpen: true });
+  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], mixMin: false, historyOpen: false, pickOpen: true });
   say(t('b.dk.reset'));
 }
 
@@ -186,6 +186,10 @@ function floatGeo(id: PaneId) {
 export function paneHeadDown(e: PointerEvent, id: PaneId) {
   // a detached window moves with the system's title bar (to another monitor too)
   if (detached(id) || isMobile()) return; // the phone view has no dock to drag a panel to
+  // the history panel has no floating form: a docked one's title bar cannot hand a drag anywhere
+  // (floatGeo would fall through to the Piano roll's window), so it does not drag — its dock
+  // places come from the dock menu, the dock button and the View menu
+  if (id === 'history' && docked(id)) return;
   if (e.button !== 0 || (e.target as HTMLElement).closest('button,select,input,.miniknob,.numf,.seg')) return;
   e.preventDefault();
   const sx = e.clientX, sy = e.clientY, head = (e.currentTarget as HTMLElement).getBoundingClientRect();

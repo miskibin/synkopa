@@ -428,7 +428,7 @@ export function Toolbar() {
                 <PanelIcon name="mixer" />
                 <span class="lbl">{t('a.mn.mixer')}</span>
               </button>
-              <button class={['tbtn icon panelbtn', { on: U.historyOpen }]} onClick={toggleHistory} title={t('a.tb.historyTip')} aria-label={t('a.mn.history')} aria-pressed={U.historyOpen ? 'true' : 'false'}>
+              <button class={['tbtn icon panelbtn histbtn', { on: U.historyOpen }]} onClick={toggleHistory} title={t('a.tb.historyTip')} aria-label={t('a.mn.history')} aria-pressed={U.historyOpen ? 'true' : 'false'}>
                 <PanelIcon name="history" />
                 <span class="lbl">{t('a.mn.history')}</span>
               </button>

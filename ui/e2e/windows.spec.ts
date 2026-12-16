@@ -8,7 +8,7 @@ test.describe('Windows', () => {
     const query = app.getByRole('searchbox', { name: 'Find a command' });
     await query.fill('dock');
     const options = app.getByRole('option', { name: /^Dock / });
-    const labels = ['Channel rack', 'Piano roll', 'Mixer'].flatMap(panel => [
+    const labels = ['Channel rack', 'Piano roll', 'Mixer', 'Undo history'].flatMap(panel => [
       `Dock ${panel} left`, `Dock ${panel} right`, `Dock ${panel} at the bottom`,
     ]);
     await expect(options.locator('.name')).toHaveText(labels);
