@@ -8,11 +8,15 @@
 //! Everything here is sample-rate independent and safe on the audio thread (the pitch shifter
 //! sizes its delay line in `prepare`, nothing allocates while processing).
 
+pub mod bands;
+pub mod detector;
 pub mod modbank;
 pub mod noise;
 pub mod osc;
+pub mod oversample;
 pub mod pitch;
 pub mod roll;
+pub mod shaper;
 pub mod svf;
 pub mod sweep;
 pub mod wavetable;
