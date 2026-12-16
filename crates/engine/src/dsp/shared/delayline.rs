@@ -6,6 +6,8 @@
 //! returns the input of `d` samples ago (`d ≥ 1`; cubic reads need `d ≥ 2`, which the reads
 //! clamp to).
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 /// Power-of-two ring with fractional reads. No allocation after [`DelayLine::new`].
 #[derive(Clone, Debug)]
 pub struct DelayLine {

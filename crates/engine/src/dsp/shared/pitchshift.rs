@@ -7,6 +7,8 @@
 //!
 //! No allocation after [`PitchShift::new`]; block-size independent.
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 use std::f32::consts::PI;
 
 use super::delayline::DelayLine;

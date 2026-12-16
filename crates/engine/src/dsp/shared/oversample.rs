@@ -19,6 +19,8 @@
 //!
 //! Real time: no allocation anywhere; the state is a few dozen floats per channel.
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 use crate::dsp::saturator::{coefs, hb_delay, Hb, HbCoefs};
 
 /// The highest factor.

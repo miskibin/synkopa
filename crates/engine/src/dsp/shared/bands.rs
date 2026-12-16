@@ -25,6 +25,8 @@
 //! Everything runs in f64 (crossovers at 20 Hz on a 16× oversampled 192 kHz signal sit very
 //! close to the unit circle) and allocates nothing.
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 use std::f64::consts::PI;
 
 /// Most bands of a [`Splitter`].

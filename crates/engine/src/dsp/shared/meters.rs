@@ -13,6 +13,8 @@
 //!
 //! Allocation-free after construction; safe on the audio thread.
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 use super::super::loudness::{tp_kernel, OS, TP_TAPS};
 use super::super::stereo::StereoStats;
 use super::super::xover::Lr4;

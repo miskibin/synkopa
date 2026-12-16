@@ -13,6 +13,8 @@
 //! families (clean RMS, optical, bus, fast peak), so a device offers one choice instead of
 //! six knobs. All of it is allocation-free and per sample.
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 /// One-pole coefficient reaching 63 % of a step in `ms` at `sr`.
 #[inline]
 pub fn coef(ms: f32, sr: f32) -> f32 {

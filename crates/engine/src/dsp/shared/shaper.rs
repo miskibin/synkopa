@@ -19,6 +19,8 @@
 //! tanh, an asymmetric tanh and a cubic). Digital curves ([`Kind::Crush`], [`Kind::Wrap`]) have
 //! no antiderivative that helps and run without ADAA.
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 /// A transfer curve.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {

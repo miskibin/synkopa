@@ -20,6 +20,8 @@
 //!
 //! Everything allocates only in its constructor; the per-frame calls are audio-thread safe.
 
+#![allow(clippy::needless_range_loop, clippy::should_implement_trait)] // DSP index loops over parallel arrays read clearer; `next()` is a sample tick, not an iterator
+
 use std::sync::Arc;
 
 use realfft::num_complex::Complex;
