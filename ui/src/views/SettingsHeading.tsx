@@ -12,6 +12,7 @@ const icons = {
   ui: 'M3 4h18v13H3z M9 21h6 M12 17v4',
   midi: 'M3 5h18v14H3z M8 5v8 M12 5v8 M16 5v8 M3 13h18',
   updates: 'M20 12a8 8 0 1 1-2.35-5.65 M20 4v5h-5',
+  smart: 'M10 3l1.8 5.2L17 10l-5.2 1.8L10 17l-1.8-5.2L3 10l5.2-1.8Z M18.5 3.5v4 M16.5 5.5h4 M17.5 15.5v3 M16 17h3',
 } as const;
 
 export function SettingsHeading(p: { icon: keyof typeof icons; label: string }) {

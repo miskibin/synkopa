@@ -979,6 +979,14 @@ select option { background: var(--bg4); color: var(--fg); }
 .roll .lanerow { padding-right: calc(var(--editor-vbar) + 3px); }
 /* piano roll: shortcut hint (full list on hover) and the note properties popover (double-click a note) */
 .roll .rollhint { min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.smallbtn.suggestbtn { display: inline-flex; align-items: center; gap: 5px; background: color-mix(in srgb, var(--blue) 16%, var(--tone2)); color: var(--fg-hi); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 42%, transparent); }
+.smallbtn.suggestbtn:where(:hover:not(:disabled)) { background: color-mix(in srgb, var(--blue) 26%, var(--tone2)); }
+.smallbtn.suggestbtn svg { color: var(--blue); flex: none; }
+.suggestbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: color-mix(in srgb, var(--blue) 9%, var(--bg2)); border-bottom: 1px solid var(--sep); font: 500 11px var(--sans); color: var(--fg); }
+.suggestbar > svg { color: var(--blue); flex: none; }
+.suggestbar .suggest-txt { flex: 1; min-width: 0; color: var(--fg2); }
+.suggestbar .suggest-txt b { color: var(--fg-hi); font-weight: 600; }
+.suggestbar .iconbtn { width: 20px; height: 20px; font-size: 14px; line-height: 1; }
 .rollprops { z-index: 5; gap: 1px; }
 .rollprops .rpnote { padding: 0 8px 4px; font: 500 10px var(--sans); color: var(--fg4); white-space: normal; line-height: 1.35; }
 .rollprops .rpf { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; padding-left: 8px; font: 500 11px var(--sans); color: var(--fg3); }

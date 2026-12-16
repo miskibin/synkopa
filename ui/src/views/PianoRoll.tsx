@@ -45,7 +45,8 @@ import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
 import { typingIn } from '../lib/keys';
 import { fmtPos } from '../lib/format';
-import { midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode } from '../state/actions';
+import { midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
+import { detectSuggestionContext, generateSuggestions, type SuggestHintKind, type SuggestionContext, type SuggestionPlan, type VariationLabelKind } from '../lib/rollSuggest';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
 import { WindowBoundary } from '../ui/PanelBoundary';
@@ -81,6 +82,7 @@ const LANE_REACH = 24, LANE_GRAB = 6, LANE_HOLD = 10;
 /** The stretch handle: FL's double arrow, this many px right of the selection's end. */
 const STRETCH_GAP = 30;
 const STRETCH_ICON = 'M8 7l-5 5 5 5 M16 7l5 5-5 5 M3 12h18';
+const SPARKLES_ICON = 'M10 3l1.8 5.2L17 10l-5.2 1.8L10 17l-1.8-5.2L3 10l5.2-1.8Z M18.5 3.5v4 M16.5 5.5h4 M17.5 15.5v3 M16 17h3';
 /** Below this much room for the grid and the velocity lane together, the lane hides so the notes keep the space (Alt+wheel still sets velocity). */
 const LANE_SHOW_AT = 300;
 /** Steps past the pattern's end the roll lets you scroll to and draw in (the pattern grows). */
@@ -226,6 +228,99 @@ function Roll(props: { z: number; docked?: boolean }) {
     commit([op], t(TOOL_META[toolId()].label));
     setSel(new Set<number>());
     say(t('b.pr.toolApplied', { verb: t(TOOL_META[toolId()].label) }));
+  };
+
+  // Contextual "Start for me" suggestions for empty bass and chord channels.
+  const [suggestBusy, setSuggestBusy] = createSignal(false);
+  const [activeSuggest, setActiveSuggest] = createSignal<{ patId: Id; chId: Id; plan: SuggestionPlan; index: number } | null>(null);
+  let suggestRun = 0;
+  let suggestCommitGuard = false;
+  const suggestCtx = createMemo<SuggestionContext | null>(() => {
+    if (!prefs().rollSuggestions || scoreMode() || guiding()) return null;
+    patternDataVersion();
+    arrVersion();
+    return detectSuggestionContext(rawOf(S.project), rawOf(pt()), rawOf(ch()));
+  });
+  watch(() => [pt().id, ch().id, prefs().rollSuggestions] as const, () => {
+    suggestRun++;
+    setSuggestBusy(false);
+    setActiveSuggest(null);
+  });
+  watch(patternDataVersion, () => {
+    if (suggestCommitGuard) { suggestCommitGuard = false; return; }
+    if (activeSuggest()) setActiveSuggest(null);
+  });
+  const hintLabel = (kind: SuggestHintKind, name?: string) => {
+    const keyMap: Record<SuggestHintKind, TranslationKey> = {
+      kickChords: 'b.pr.suggest.src.kickChords',
+      kickAudio: 'b.pr.suggest.src.kickAudio',
+      kickMelody: 'b.pr.suggest.src.kickMelody',
+      kickKey: 'b.pr.suggest.src.kickKey',
+      chords: 'b.pr.suggest.src.chords',
+      audio: 'b.pr.suggest.src.audio',
+      harmonize: 'b.pr.suggest.src.harmonize',
+    };
+    return t(keyMap[kind], { name: name ?? '' });
+  };
+  const variationLabel = (kind: VariationLabelKind, detail?: string) => {
+    if (kind === 'harmonyAlt' && detail) return detail;
+    const keyMap: Record<VariationLabelKind, TranslationKey> = {
+      kickSync: 'b.pr.suggest.var.kickSync',
+      kickOctave: 'b.pr.suggest.var.kickOctave',
+      sustained: 'b.pr.suggest.var.sustained',
+      chordRoots: 'b.pr.suggest.var.chordRoots',
+      pulse: 'b.pr.suggest.var.pulse',
+      sampleChords: 'b.pr.suggest.var.sampleChords',
+      barChords: 'b.pr.suggest.var.barChords',
+      rhythmic: 'b.pr.suggest.var.rhythmic',
+      voiced: 'b.pr.suggest.var.voiced',
+      upperVoicing: 'b.pr.suggest.var.upperVoicing',
+      harmonyAlt: 'b.pr.suggest.var.harmonyAlt',
+    };
+    return t(keyMap[kind]);
+  };
+  const applySuggestionAt = (plan: SuggestionPlan, index: number, targetPat: Id, targetCh: Id) => {
+    const variation = plan.variations[index];
+    if (!variation) return;
+    const cur = pt();
+    if (cur.id !== targetPat) return;
+    const other = notesRaw().filter(n => n.ch !== targetCh);
+    suggestCommitGuard = true;
+    commit([putNotes(cur, [...other, ...variation.notes])], t('b.pr.suggest.start'));
+    setSel(new Set<number>());
+    setActiveSuggest({ patId: targetPat, chId: targetCh, plan, index });
+  };
+  const runStartForMe = async (sctx: SuggestionContext) => {
+    const mine = ++suggestRun;
+    const targetPat = pt().id;
+    const targetCh = ch().id;
+    const targetChannel = rawOf(ch());
+    setSuggestBusy(true);
+    try {
+      const plan = await generateSuggestions(sctx, targetChannel, be());
+      if (mine !== suggestRun || pt().id !== targetPat || ch().id !== targetCh || !prefs().rollSuggestions) return;
+      if (!plan || !plan.variations.length) {
+        say(t('b.pr.suggest.none'));
+        return;
+      }
+      applySuggestionAt(plan, 0, targetPat, targetCh);
+      const src = hintLabel(plan.hintKind, plan.hintName);
+      say(t('b.pr.suggest.applied', { src }));
+    } catch {
+      if (mine === suggestRun) say(t('b.pr.suggest.none'));
+    } finally {
+      if (mine === suggestRun) setSuggestBusy(false);
+    }
+  };
+  const nextSuggestion = () => {
+    const cur = activeSuggest();
+    if (!cur || cur.plan.variations.length < 2) return;
+    const next = (cur.index + 1) % cur.plan.variations.length;
+    applySuggestionAt(cur.plan, next, cur.patId, cur.chId);
+  };
+  const undoSuggestion = () => {
+    setActiveSuggest(null);
+    void undo();
   };
   const root = () => pk().root;
   const scaleIdx = () => pk().scale;
@@ -1077,6 +1172,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       say(t('b.pe.deleted', { x: notesText(w.length) }));
       return;
     }
+    if (e.key === 'Escape' && activeSuggest()) { stop(); setActiveSuggest(null); return; }
     if (e.key === 'Escape' && sel().size) { stop(); setSel(new Set<number>()); }
   };
   /** The note properties popover, under the clicked note (above it near the bottom). */
@@ -1282,6 +1378,19 @@ function Roll(props: { z: number; docked?: boolean }) {
         {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <div style={{ flex: 1 }} />
+        <Show when={suggestCtx()}>
+          {sctx => (
+            <button type="button" class={['smallbtn', 'suggestbtn', { busy: suggestBusy() }]} style={{ 'align-self': 'center' }}
+              disabled={suggestBusy()} data-testid="roll-start-for-me"
+              title={t('b.pr.suggest.tip', { src: hintLabel(sctx().hintKind, sctx().hintName) })}
+              onClick={e => { void runStartForMe(sctx()); backToRoll(e.currentTarget); }}>
+              <Show when={suggestBusy()} fallback={<Icon d={SPARKLES_ICON} size={13} sw={1.8} />}>
+                <span class="spin" aria-hidden="true" />
+              </Show>
+              <span>{t(suggestBusy() ? 'b.pr.suggest.busy' : 'b.pr.suggest.start')}</span>
+            </button>
+          )}
+        </Show>
         <Show when={!scoreMode() && vocals().length > 0 && chanNotes().length > 0}>
           <button class="smallbtn" style={{ 'align-self': 'center' }} title={t('b.pr.vocalTip')} onClick={vocalRef}>♪ {t('b.pr.vocal')}{vocals().length > 1 ? ' …' : ''}</button>
         </Show>
@@ -1354,6 +1463,29 @@ function Roll(props: { z: number; docked?: boolean }) {
         <span class="note mono" style={{ 'align-self': 'center', 'font-size': '10px', color: 'var(--fg5)' }}>{sel().size ? t('b.pe.nSel', { n: sel().size }) : notesText(chanNotes().length)}{t('b.pe.newNote', { len: lastLenText() })}</span>
       </div>
       <div class="roll">
+      <Show when={activeSuggest()}>
+        {act => {
+          const curVar = () => act().plan.variations[act().index];
+          return (
+            <div class="suggestbar" role="status" data-testid="roll-suggest-bar">
+              <Icon d={SPARKLES_ICON} size={13} sw={1.8} />
+              <span class="suggest-txt ell">
+                {hintLabel(act().plan.hintKind, act().plan.hintName)}
+                <Show when={act().plan.chordsSummary}>{s => <> · <span class="mono">{s()}</span></>}</Show>
+                <Show when={curVar()}>{v => <> · <b>{variationLabel(v().labelKind, v().detail)}</b> ({act().index + 1}/{act().plan.variations.length})</>}</Show>
+              </span>
+              <Show when={act().plan.variations.length > 1}>
+                <button type="button" class="smallbtn" data-testid="roll-suggest-next"
+                  onClick={e => { nextSuggestion(); backToRoll(e.currentTarget); }}>{t('b.pr.suggest.next')}</button>
+              </Show>
+              <button type="button" class="smallbtn" data-testid="roll-suggest-undo"
+                onClick={e => { undoSuggestion(); backToRoll(e.currentTarget); }}>{t('a.mn.undo')}</button>
+              <button type="button" class="iconbtn" aria-label={t('b.pe.close')} title={t('b.pe.close')}
+                onClick={e => { setActiveSuggest(null); backToRoll(e.currentTarget); }}>×</button>
+            </div>
+          );
+        }}
+      </Show>
       <div class="rollgrid">
         <div class="ovrow" style={{ 'padding-left': KW + 'px' }}>
           <ZoomScrollbar orient="h" class="ov" range={hRange} limits={hLimits} onChange={setH} title={t('b.pr.hbarTip')}
