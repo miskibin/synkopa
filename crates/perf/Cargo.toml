@@ -17,6 +17,9 @@ serde_json.workspace = true
 parking_lot.workspace = true
 wave-vst3 = { path = "../vst3-host", optional = true }
 
+[dev-dependencies]
+wave-community-dsp.workspace = true
+
 [[bin]]
 name = "wave-perf"
 path = "src/main.rs"

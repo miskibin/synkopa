@@ -94,11 +94,42 @@ async function boot() {
   });
 }
 
-boot().catch(e => {
-  console.error(e);
-  const pre = document.createElement('pre');
-  pre.style.cssText = 'color:#e8607a;padding:20px;font:12px monospace';
-  const message = t('startup.failed', { error: String(e?.stack ?? e) });
-  document.getElementById('root')!.replaceChildren(pre);
-  render(() => <DemoMessage text={message} />, pre);
-});
+const _qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+if (_qs?.get('qualify-community-viz') === '1') {
+  (async () => {
+    const canary = _qs.get('canary') || 'http://127.0.0.1:1/worker-canary';
+    const parentCtrl = _qs.get('parentControl');
+    let parentControlOk = false;
+    if (parentCtrl) {
+      try {
+        const res = await fetch(parentCtrl);
+        parentControlOk = res.ok;
+      } catch {
+        parentControlOk = false;
+      }
+    }
+    const { runCommunityVizQualification } = await import('./views/fx/communityVizQualify');
+    const report = await runCommunityVizQualification(canary);
+    const payload = { parentControlOk, ...report };
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('community_viz_qualify_report', { report: payload });
+  })().catch(async (e) => {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('community_viz_qualify_report', {
+        report: { passed: false, errors: [String(e?.stack ?? e)] },
+      });
+    } catch {
+      console.error(e);
+    }
+  });
+} else {
+  boot().catch(e => {
+    console.error(e);
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'color:#e8607a;padding:20px;font:12px monospace';
+    const message = t('startup.failed', { error: String(e?.stack ?? e) });
+    document.getElementById('root')!.replaceChildren(pre);
+    render(() => <DemoMessage text={message} />, pre);
+  });
+}

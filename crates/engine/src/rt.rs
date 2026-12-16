@@ -54,6 +54,14 @@ pub struct Shared {
     /// Output underruns since the engine started: callbacks that took longer than the audio
     /// they rendered lasts (the device ran dry, a click), plus xruns the driver reported.
     underruns: AtomicU32,
+    /// Callbacks that exceeded their audio block period (subset of `underruns`).
+    late_callbacks: AtomicU32,
+    /// Driver-reported xruns (subset of `underruns`).
+    driver_xruns: AtomicU32,
+    /// Whole-callback wall time of the most recent `Rt::process` call, in nanoseconds.
+    last_callback_ns: AtomicU64,
+    /// Peak whole-callback wall time since startup or last reset, in nanoseconds.
+    max_callback_ns: AtomicU64,
     preview_pos: AtomicU32,
     chord_preview: AtomicU64,
     /// Beats into the previewed pattern (f64 bits); negative when no pattern preview runs.
@@ -142,6 +150,10 @@ impl Shared {
             assist: AtomicBool::new(true),
             cpu: AtomicU32::new(0),
             underruns: AtomicU32::new(0),
+            late_callbacks: AtomicU32::new(0),
+            driver_xruns: AtomicU32::new(0),
+            last_callback_ns: AtomicU64::new(0),
+            max_callback_ns: AtomicU64::new(0),
             preview_pos: AtomicU32::new((-1f32).to_bits()),
             chord_preview: AtomicU64::new(u64::from((-1f32).to_bits())),
             pat_beat: AtomicU64::new((-1f64).to_bits()),
@@ -222,6 +234,26 @@ impl Shared {
     /// reports (possibly from the audio thread).
     pub fn add_underrun(&self) {
         self.underruns.fetch_add(1, Relaxed);
+    }
+    /// Counts one driver-reported xrun (also increments `underruns`). Lock-free.
+    pub fn add_driver_xrun(&self) {
+        self.driver_xruns.fetch_add(1, Relaxed);
+        self.underruns.fetch_add(1, Relaxed);
+    }
+    pub fn late_callbacks(&self) -> u32 {
+        self.late_callbacks.load(Relaxed)
+    }
+    pub fn driver_xruns(&self) -> u32 {
+        self.driver_xruns.load(Relaxed)
+    }
+    pub fn last_callback_ns(&self) -> u64 {
+        self.last_callback_ns.load(Relaxed)
+    }
+    pub fn max_callback_ns(&self) -> u64 {
+        self.max_callback_ns.load(Relaxed)
+    }
+    pub fn reset_callback_metrics(&self) {
+        self.max_callback_ns.store(0, Relaxed);
     }
     pub fn preview_pos(&self) -> f32 {
         fget(&self.preview_pos)
@@ -3207,6 +3239,7 @@ impl Rt {
     pub fn process(&mut self, out_l: &mut [f32], out_r: &mut [f32], input: Option<(&[f32], &[f32])>) {
         let t0 = Instant::now();
         self.block_t0 = t0;
+        crate::processor::set_callback_abs_sample(self.abs_frames);
         // device callback and offline render alike: decaying filters must not crawl through denormals
         let _no_denormals = crate::processor::NoDenormals::new();
         self.drain();
@@ -3251,10 +3284,15 @@ impl Rt {
         if let Some(p) = self.pool.as_ref() {
             p.rest();
         }
-        let spent = t0.elapsed().as_secs_f32();
+        let elapsed = t0.elapsed();
+        let spent_ns = elapsed.as_nanos().min(u64::MAX as u128) as u64;
+        self.shared.last_callback_ns.store(spent_ns, Relaxed);
+        self.shared.max_callback_ns.fetch_max(spent_ns, Relaxed);
+        let spent = elapsed.as_secs_f32();
         // later than the audio it rendered lasts: the device ran dry before this block arrived
         // (the pre-roll counts here: the deadline is missed all the same)
         if missed_deadline(spent, period) {
+            self.shared.late_callbacks.fetch_add(1, Relaxed);
             self.shared.add_underrun();
         }
         // the pre-roll is not this callback's load (the meter would only show its spike)

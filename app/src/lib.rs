@@ -2641,6 +2641,104 @@ pub fn ensure_c_numeric_locale() {
     }
 }
 
+struct QualifyState {
+    out_path: Option<String>,
+    parent_hits: Arc<std::sync::atomic::AtomicU64>,
+    worker_hits: Arc<std::sync::atomic::AtomicU64>,
+    passed: Arc<AtomicBool>,
+}
+
+#[tauri::command]
+fn community_viz_qualify_report(app: AppHandle, state: State<'_, QualifyState>, mut report: Value) {
+    let parent_hits = state.parent_hits.load(Ordering::SeqCst);
+    let worker_hits = state.worker_hits.load(Ordering::SeqCst);
+    if let Some(obj) = report.as_object_mut() {
+        obj.insert("parentCanaryHits".into(), json!(parent_hits));
+        obj.insert("workerCanaryHits".into(), json!(worker_hits));
+    }
+    let ok = report.get("passed").and_then(Value::as_bool).unwrap_or(false)
+        && report.get("parentControlOk").and_then(Value::as_bool).unwrap_or(false)
+        && parent_hits >= 1
+        && worker_hits == 0;
+    state.passed.store(ok, Ordering::SeqCst);
+    let pretty = serde_json::to_string_pretty(&report).unwrap_or_else(|_| report.to_string());
+    if let Some(path) = &state.out_path {
+        let _ = std::fs::write(path, &pretty);
+    }
+    println!("{pretty}");
+    app.exit(if ok { 0 } else { 1 });
+}
+
+/// Phase 1 packaged WebView qualification harness (`Synkopa --qualify-community-viz [out.json]`).
+/// Launches a minimal WebView with a local loopback HTTP canary server, runs the exact same
+/// `communityVizQualify.ts` suite inside the packaged WebView (WebKitGTK / WebView2 / WKWebView),
+/// prints the JSON report, and exits 0 on pass or 1 on failure. Grants no new CSP or capabilities.
+pub fn run_community_viz_qualify(out_path: Option<&str>) -> std::process::ExitCode {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicU64;
+
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("qualify-community-viz: failed to bind canary server: {e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+    let parent_hits = Arc::new(AtomicU64::new(0));
+    let worker_hits = Arc::new(AtomicU64::new(0));
+    let passed = Arc::new(AtomicBool::new(false));
+
+    let ph = parent_hits.clone();
+    let wh = worker_hits.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut s = stream;
+            let mut buf = [0u8; 1024];
+            if let Ok(n) = s.read(&mut buf) {
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                if first_line.contains(" /parent-control ") {
+                    ph.fetch_add(1, Ordering::SeqCst);
+                } else if first_line.contains(" /worker-canary ") {
+                    wh.fetch_add(1, Ordering::SeqCst);
+                }
+                let resp = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+                let _ = s.write_all(resp.as_bytes());
+            }
+        }
+    });
+
+    let url_str = format!(
+        "index.html?qualify-community-viz=1&canary=http://127.0.0.1:{port}/worker-canary&parentControl=http://127.0.0.1:{port}/parent-control"
+    );
+    let qstate = QualifyState { out_path: out_path.map(String::from), parent_hits, worker_hits, passed: passed.clone() };
+
+    let res = tauri::Builder::default()
+        .manage(qstate)
+        .setup(move |tapp| {
+            let _win = tauri::WebviewWindowBuilder::new(tapp.handle(), "qualify-viz", tauri::WebviewUrl::App(PathBuf::from(&url_str)))
+                .title("Synkopa Community Viz Qualification")
+                .inner_size(640.0, 480.0)
+                .visible(true)
+                .build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![community_viz_qualify_report])
+        .run(tauri::generate_context!());
+
+    if let Err(e) = res {
+        eprintln!("qualify-community-viz: tauri run error: {e}");
+        return std::process::ExitCode::FAILURE;
+    }
+    if passed.load(Ordering::SeqCst) {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::FAILURE
+    }
+}
+
 pub fn run(project_arg: Option<&str>) {
     // before any plugin loads: a crash in one is named at the next start
     plugins::record_crashes();
