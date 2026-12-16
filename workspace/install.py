@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""StinStudio workspace installer (macOS, Python 3.11+, standard library only).
+"""StinStudio workspace installer (macOS, Python 3.9+, standard library only).
 
 Reads workspace.toml and, for each included item, shows what it is and where it
 comes from, then asks y/N before downloading anything. Default mode is a dry run.
@@ -26,7 +26,10 @@ import stat
 import subprocess
 import sys
 import tempfile
-import tomllib
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # the python3 that ships with macOS is 3.9
+    tomllib = None
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -71,9 +74,58 @@ class Paths:
 # ------------------------------------------------------------------ manifest
 
 
+_TOML_KEY = re.compile(r"^([A-Za-z0-9_]+)\s*=\s*(.+?)\s*$")
+_TOML_STR = re.compile(r'^"([^"\\]*)"\s*(#.*)?$')
+
+
+def parse_manifest_toml(text: str) -> dict:
+    """The TOML subset workspace.toml uses, for Pythons without tomllib: comments, [table],
+    [[array-of-tables]], and keys holding a plain "string" (no escapes), true/false or an
+    integer. Anything else is refused rather than guessed at."""
+    data: dict = {}
+    cur = data
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[["):
+            if not line.endswith("]]"):
+                raise InstallError(f"manifest line {n}: bad table header")
+            cur = {}
+            data.setdefault(line[2:-2].strip(), []).append(cur)
+            continue
+        if line.startswith("["):
+            if not line.endswith("]"):
+                raise InstallError(f"manifest line {n}: bad table header")
+            cur = data.setdefault(line[1:-1].strip(), {})
+            continue
+        m = _TOML_KEY.match(line)
+        if not m:
+            raise InstallError(f"manifest line {n}: not a key = value line")
+        key, val = m.group(1), m.group(2)
+        sm = _TOML_STR.match(val)
+        if sm:
+            value = sm.group(1)
+        else:
+            bare = val.split("#", 1)[0].strip()
+            if bare in ("true", "false"):
+                value = bare == "true"
+            elif re.fullmatch(r"-?[0-9]+", bare):
+                value = int(bare)
+            else:
+                raise InstallError(f"manifest line {n}: value type not supported without Python 3.11")
+        if key in cur:
+            raise InstallError(f"manifest line {n}: {key} given twice")
+        cur[key] = value
+    return data
+
+
 def load_manifest(path: Path) -> list[dict]:
-    with open(path, "rb") as fh:
-        data = tomllib.load(fh)
+    if tomllib is not None:
+        with open(path, "rb") as fh:
+            data = tomllib.load(fh)
+    else:
+        data = parse_manifest_toml(path.read_text(encoding="utf-8"))
     items = data.get("item", [])
     if not isinstance(items, list):
         raise SystemExit("manifest: [[item]] entries missing")

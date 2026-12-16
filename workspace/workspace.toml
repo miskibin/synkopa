@@ -324,6 +324,71 @@ needs_account = false
 included = true
 reason = "Added: free, open source mastering chain with limiter and loudness (LUFS) metering. CLAP confirmed in release notes; VST3 UNVERIFIED from the notes read."
 
+[[item]]
+name = "TDR Nova"
+kind = "effect"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://www.tokyodawn.net/tdr-nova/"
+official_repo = ""
+download_url = "https://www.tokyodawn.net/labs/Nova/2.2.3/TDR%20Nova.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "tokyodawn.net TDR Nova changelog 2.1.4: 'Added suppport for native Mac Silicon'"
+needs_account = false
+included = true
+reason = "FLAG: closed source. Free dynamic EQ (the paid edition is Nova GE), direct download on the product page (2.2.3, 'Macos Package'), newsletter optional. The page does not label formats per OS; VST3 in the macOS package is UNVERIFIED until install.py looks inside. No CLAP."
+
+[[item]]
+name = "Xfer OTT"
+kind = "effect"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://xferrecords.com/freeware"
+official_repo = ""
+download_url = "https://xferrecords.com/product_downloads/24/freeware"
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "xferrecords.com freeware page, OTT notes: '1.31 ARM native support'"
+needs_account = "UNVERIFIED"
+included = true
+reason = "FLAG: closed source. Free multiband compressor (v1.37 'freeware'), VST3 since 1.33. The site shows Sign in and Sign up links and does not say whether downloading needs one, so install.py skips it with a pointer until that is confirmed."
+
+[[item]]
+name = "Valhalla Supermassive"
+kind = "effect"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://valhalladsp.com/shop/reverb/valhalla-supermassive/"
+official_repo = ""
+download_url = ""
+download_url_status = "valhalladsp.com/demos-downloads lists the Mac installer (6.0.1v2, updated 2026-11-26) as an unlabeled link that could not be read. Fill it in from that page."
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "valhalladsp.com product page, 6.0.1 notes: 'native Mac builds' for Intel/M1 to M6"
+needs_account = false
+included = true
+reason = "FLAG: closed source. Free reverb and delay ('And it's free. No strings attached.'); the downloads page says free plugins need no login. No verified download URL yet, so install.py skips it with a pointer."
+
+[[item]]
+name = "Youlean Loudness Meter 2"
+kind = "analyzer"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://youlean.co/download-youlean-loudness-meter/"
+official_repo = ""
+download_url = "https://cdn.youlean.co/wp-content/uploads/2026/09/Youlean-Loudness-Meter-2-V2.5.15-macOS.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "youlean.co download page: macOS formats '(Intel, Apple Silicon)'; native vs Rosetta not stated in so many words"
+needs_account = false
+included = true
+reason = "FLAG: closed source. LUFS loudness meter; one installer for the FREE and PRO versions (Pro is a paid unlock, not needed). VST3, no CLAP. Download needs no account; newsletter optional."
+
 # ---------------------------------------------------------------- samplers
 
 [[item]]

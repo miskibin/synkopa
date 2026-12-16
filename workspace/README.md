@@ -24,7 +24,7 @@ approved, one item at a time:
 
 ## Run
 
-Requires Python 3.11+ (for `tomllib`). Run it as your normal user:
+Works with the python3 that ships with macOS (3.9) or newer, standard library only. Run it as your normal user:
 
 ```sh
 python3 workspace/install.py --list                 # what's in the manifest, no network

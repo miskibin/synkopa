@@ -258,6 +258,34 @@ class SkipTests(Base):
                 self.assertTrue(it["download_url"].startswith("https://"), it["name"])
 
 
+class ManifestParserTests(unittest.TestCase):
+    """The python3 that ships with macOS is 3.9, which has no tomllib."""
+
+    def test_subset_parser_matches_tomllib_on_the_real_manifest(self):
+        text = install.DEFAULT_MANIFEST.read_text(encoding="utf-8")
+        ours = install.parse_manifest_toml(text)
+        if sys.version_info >= (3, 11):
+            import tomllib
+            self.assertEqual(ours, tomllib.loads(text))
+        self.assertGreater(len(ours["item"]), 20)
+
+    def test_load_manifest_works_without_tomllib(self):
+        with mock.patch.object(install, "tomllib", None):
+            items = install.load_manifest(install.DEFAULT_MANIFEST)
+        self.assertTrue(any(i["name"] == "Surge XT" for i in items))
+
+    def test_subset_parser_values_and_comments(self):
+        d = install.parse_manifest_toml('# c\n[meta]\nschema = 1\n\n[[item]]\nname = "A b" # note\nok = true\n'
+                                        '[[item]]\nname = "C"\nok = false\n')
+        self.assertEqual(d, {"meta": {"schema": 1}, "item": [{"name": "A b", "ok": True}, {"name": "C", "ok": False}]})
+
+    def test_subset_parser_refuses_what_it_does_not_understand(self):
+        for bad in ('x = [1, 2]\n', 'x = "a\\"b"\n', "x = 'single'\n", 'x = 1.5\n', '[[item\n',
+                    'x = "a"\nx = "b"\n'):
+            with self.assertRaises(install.InstallError, msg=bad):
+                install.parse_manifest_toml(bad)
+
+
 class PathTests(Base):
     def write_zip(self, members):
         p = Path(self.tmp.name) / "evil.zip"
