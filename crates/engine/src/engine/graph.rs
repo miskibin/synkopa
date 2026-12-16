@@ -149,7 +149,7 @@ impl Engine {
                 &*auto_overrides,
                 &stretched,
             );
-            sources.prune_last_renders(&project.clips);
+            sources.prune_last_renders(project.clips.iter().chain(project.stin.session.slots.iter().map(|s| &s.clip)));
             mark_swaps(&mut tl, &c.project, &mut c.sent_clip_audio);
             // a dropped timeline is rebuilt at the next sync: the Resonator routes (and anything
             // else sent with it) never run against an older song for longer than that
@@ -1145,34 +1145,20 @@ pub(crate) fn build_timeline(
             autos.push(AutoRt { target, env: a.clone() });
         }
     }
-    let mut clips = vec![];
-    for c in p.clips.iter().filter(|c| !c.muted) {
-        if c.track as usize >= p.tracks.len() {
-            continue;
-        }
+    // one way from a project clip to the audio thread's: playlist clips and Session slots
+    let mut clip_rt = |c: &Clip| -> Option<ClipRt> {
         let mut rate = 1.0;
         let src = match c.kind {
-            ClipKind::Pat => match p.patterns.iter().position(|x| x.id == c.source) {
-                Some(i) => ClipSrc::Pat(i),
-                None => continue,
-            },
-            ClipKind::Auto => match auto_idx.get(&c.source) {
-                Some(&i) => ClipSrc::Auto(i),
-                None => continue,
-            },
-            ClipKind::Audio => match audio(c) {
-                Some((a, r)) => {
-                    rate = r;
-                    ClipSrc::Audio(a)
-                }
-                None => continue,
-            },
-            ClipKind::Comp => match comps.get(&c.source) {
-                Some(cp) => ClipSrc::Comp(cp.clone()),
-                None => continue,
-            },
+            ClipKind::Pat => ClipSrc::Pat(p.patterns.iter().position(|x| x.id == c.source)?),
+            ClipKind::Auto => ClipSrc::Auto(*auto_idx.get(&c.source)?),
+            ClipKind::Audio => {
+                let (a, r) = audio(c)?;
+                rate = r;
+                ClipSrc::Audio(a)
+            }
+            ClipKind::Comp => ClipSrc::Comp(comps.get(&c.source)?.clone()),
         };
-        clips.push(ClipRt {
+        Some(ClipRt {
             id: c.id,
             track: c.track as usize,
             start: c.start,
@@ -1194,8 +1180,18 @@ pub(crate) fn build_timeline(
             invert: c.kind == ClipKind::Audio && c.polarity,
             flip: c.kind == ClipKind::Audio && c.swap_stereo,
             swap: None,
-        });
+        })
+    };
+    let mut clips = vec![];
+    for c in p.clips.iter().filter(|c| !c.muted) {
+        if c.track as usize >= p.tracks.len() {
+            continue;
+        }
+        if let Some(rt) = clip_rt(c) {
+            clips.push(rt);
+        }
     }
+    let (slots, slot_ids, scene_order) = build_slots(p, &mut clip_rt);
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));
     declick_exposed_edges(p, &mut clips, audition);
     // clip targets point at the sorted list (a muted clip is not in it: its automation rests)
@@ -1247,7 +1243,56 @@ pub(crate) fn build_timeline(
         ccs,
         loop_range: p.loop_range.map(|l| (l.a, l.b)),
         song_end: p.song_end(),
+        slots,
+        slot_ids,
+        scene_order,
+        quantize: p.stin.session.quantize,
     }
+}
+
+/// The Session slots for the audio thread, by (track, scene order), with their id index and
+/// the scene order. A slot plays when it is unmuted, a pattern or audio clip with a non-empty
+/// region, on an existing track below [`crate::model::SESSION_TRACKS_MAX`], in an existing
+/// scene, and its source resolves. An audio slot fades in where its region starts inside its
+/// audio (as a playlist clip's exposed edge) and always fades out over [`DECLICK_S`] at its
+/// end: a stop or a replacement cuts it anywhere.
+#[allow(clippy::type_complexity)]
+fn build_slots(p: &Project, clip_rt: &mut dyn FnMut(&Clip) -> Option<ClipRt>) -> (Vec<SlotRt>, Vec<(Id, u32)>, Vec<Id>) {
+    let g = &p.stin.session;
+    if g.slots.is_empty() {
+        return (vec![], vec![], g.scenes.iter().map(|s| s.id).collect());
+    }
+    let tempo = p.tempo_map();
+    let order: HashMap<Id, usize> = g.scenes.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
+    let tracks = p.tracks.len().min(crate::model::SESSION_TRACKS_MAX);
+    let mut slots: Vec<(usize, SlotRt)> = vec![];
+    for s in &g.slots {
+        let c = &s.clip;
+        let Some(&row) = order.get(&s.scene) else { continue };
+        if c.muted
+            || !matches!(c.kind, ClipKind::Pat | ClipKind::Audio)
+            || c.track as usize >= tracks
+            || !(c.len > 0.0 && c.len.is_finite())
+        {
+            continue;
+        }
+        let Some(mut rt) = clip_rt(c) else { continue };
+        rt.start = 0.0;
+        rt.end = c.len;
+        if let ClipSrc::Audio(a) = &rt.src {
+            let (expose_in, _) = exposed_ends(&tempo, 0.0, c.len, -c.offset, rt.rate, a);
+            if expose_in {
+                rt.fade_in = rt.fade_in.max(DECLICK_S);
+            }
+            rt.fade_out = rt.fade_out.max(DECLICK_S);
+        }
+        slots.push((row, SlotRt { id: c.id, scene: s.scene, track: c.track as usize, clip: rt, loop_len: c.len.max(1.0 / 64.0) }));
+    }
+    slots.sort_by_key(|(row, s)| (s.track, *row));
+    let slots: Vec<SlotRt> = slots.into_iter().map(|(_, s)| s).collect();
+    let mut ids: Vec<(Id, u32)> = slots.iter().enumerate().map(|(i, s)| (s.id, i as u32)).collect();
+    ids.sort_unstable();
+    (slots, ids, g.scenes.iter().map(|s| s.id).collect())
 }
 
 /// By insert index: whether nothing in the project can put sound into the insert — every
@@ -1297,7 +1342,9 @@ pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
     let track_ins = |track: u32| p.tracks.get(track as usize).and_then(|t| idx(t.insert));
     // the tracks each channel's pattern clips sit on (any clip, muted or not: live notes go there)
     let mut homes: HashMap<Id, Vec<u32>> = HashMap::new();
-    for x in p.clips.iter().filter(|x| x.kind != ClipKind::Auto) {
+    // StinStudio: a Session slot feeds its track like a playlist clip (an insert fed only by a
+    // slot must not be parked)
+    for x in p.clips.iter().chain(p.stin.session.slots.iter().map(|s| &s.clip)).filter(|x| x.kind != ClipKind::Auto) {
         let Some(chs) = (x.kind == ClipKind::Pat).then(|| chans_of.get(&x.source)).flatten() else {
             if !x.muted {
                 feed(idx(p.clip_insert(x)));

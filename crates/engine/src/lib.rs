@@ -74,6 +74,6 @@ pub use engine::{
     Relink, RelinkSearch, Relinked, RenderProgress, RenderTail, SoundAudition, SoundFallback, SoundMode, SoundPlayed, StateDto, StemFile,
     StemRegion, TailReport, TransportDto, AUTO_TAIL_MAX_S, DECAY_FLOOR, DECLICK_S, IN_PLACE_MAX_TAIL_S, PREVIEW_WAVE_PAIRS, STEMS_MAX_S,
 };
-pub use rt::Rt;
+pub use rt::{Rt, SessionTrackState};
 /// The audio file extensions this build decodes: one list for the library, dialogs and relink.
 pub use wave_audio_file::AUDIO_EXTENSIONS;

@@ -98,6 +98,11 @@ pub struct Shared {
     /// How many `Cmd::CcReset`s (another project replaced the last one) the audio thread has
     /// processed: a landed value names the project it belongs to by this count.
     cc_epoch: AtomicU32,
+    /// StinStudio Session view, per playlist track (up to [`crate::model::SESSION_TRACKS_MAX`]):
+    /// the playing slot, queued and follows flags (packed, see [`Shared::session_track`]) and
+    /// the beat the slot started at (f64 bits). Published once per callback.
+    session: Vec<AtomicU64>,
+    session_since: Vec<AtomicU64>,
 }
 
 /// A landed CC value as one atomic word: the value's bits, the low 8 bits of the reset
@@ -160,7 +165,28 @@ impl Shared {
             metronome_sound: AtomicU8::new(MetronomeSound::default() as u8),
             cc_landed: (0..128).map(|_| AtomicU64::new(u64::MAX)).collect(),
             cc_epoch: AtomicU32::new(0),
+            session: (0..crate::model::SESSION_TRACKS_MAX).map(|_| AtomicU64::new(pack_session(None, false, true))).collect(),
+            session_since: (0..crate::model::SESSION_TRACKS_MAX).map(|_| AtomicU64::new(0f64.to_bits())).collect(),
         }
+    }
+
+    /// Track `track`'s Session state as last published (a track past the limit: idle).
+    pub fn session_track(&self, track: usize) -> SessionTrackState {
+        let Some(w) = self.session.get(track).map(|a| a.load(Relaxed)) else {
+            return SessionTrackState { playing: None, queued: false, follows_arrangement: true, since: 0.0 };
+        };
+        let id = w & SESSION_ID_MASK;
+        SessionTrackState {
+            playing: (id != SESSION_ID_MASK).then_some(id),
+            queued: w >> 48 & 1 == 1,
+            follows_arrangement: w >> 49 & 1 == 1,
+            since: f64::from_bits(self.session_since[track].load(Relaxed)),
+        }
+    }
+
+    /// Whether any track does not follow the arrangement (Back to Arrangement would light).
+    pub fn session_overridden(&self) -> bool {
+        self.session.iter().any(|a| a.load(Relaxed) >> 49 & 1 == 0)
     }
     /// The packed value a learned binding on `cc` last landed (see [`pack_cc`]); `u64::MAX`
     /// while none has.
@@ -1545,6 +1571,136 @@ pub struct Timeline {
     pub ccs: Vec<CcMapRt>,
     pub loop_range: Option<(f64, f64)>,
     pub song_end: f64,
+    /// StinStudio Session view: every playable slot, built like a playlist clip, sorted by
+    /// (track, scene order); `slot_ids` maps a slot's clip id to its index, sorted by id (a
+    /// launch names a clip id: the timeline may be swapped between send and drain).
+    pub slots: Vec<SlotRt>,
+    pub slot_ids: Vec<(Id, u32)>,
+    /// The scenes, top to bottom.
+    pub scene_order: Vec<Id>,
+    /// The launch quantization the project holds (`Cmd::LaunchQuantize` changes it between
+    /// timelines).
+    pub quantize: crate::model::LaunchQuantize,
+}
+
+impl Timeline {
+    /// The index of the slot whose clip is `id` (a binary search: no allocation).
+    pub fn slot_index(&self, id: Id) -> Option<u32> {
+        self.slot_ids.binary_search_by_key(&id, |&(i, _)| i).ok().map(|k| self.slot_ids[k].1)
+    }
+}
+
+/// A Session slot built for the audio thread (`docs/stinstudio/specs/session-view.md`).
+/// Everything a launch needs exists before the launch arrives: launching only writes numbers.
+pub struct SlotRt {
+    pub id: Id,
+    pub scene: Id,
+    pub track: usize,
+    /// Built with the same code as a playlist clip. `start`/`end` are written by the audio
+    /// thread before each schedule: one pass of the loop region `offset..offset + loop_len`.
+    pub clip: ClipRt,
+    pub loop_len: f64,
+}
+
+/// No slot (in [`TrackLaunch::playing`] / [`TrackLaunch::queued`]).
+pub const SLOT_NONE: u32 = u32::MAX;
+/// A queued stop (in [`TrackLaunch::queued`]).
+pub const SLOT_STOP: u32 = u32::MAX - 1;
+
+/// The Session state of one playlist track on the audio thread. Beats are song beats; every
+/// finite one moves with the transport when it wraps or jumps (see [`TrackLaunch::shift`]), so
+/// a loop range or a seek never restarts a Session loop.
+#[derive(Clone, Copy, Debug)]
+pub struct TrackLaunch {
+    /// The slot playing (index into [`Timeline::slots`]) or [`SLOT_NONE`].
+    pub playing: u32,
+    /// Its current pass of the loop region, and where it stops (∞ until a stop or another
+    /// launch on the track is queued: notes scheduled from then on are cut there).
+    pass_start: f64,
+    pass_end: f64,
+    stop_at: f64,
+    /// Where the playing slot started (telemetry).
+    since: f64,
+    /// The instance before it, still sounding until `prev_end` (and its echo tail).
+    prev: u32,
+    prev_start: f64,
+    prev_end: f64,
+    /// What happens at `queued_at`: a slot starts ([`Timeline::slots`] index), the track
+    /// stops ([`SLOT_STOP`]) or nothing ([`SLOT_NONE`]).
+    pub queued: u32,
+    queued_at: f64,
+    /// A queued Back to Arrangement (∞ = none).
+    back_at: f64,
+    /// The track plays its playlist clips (Ableton's rule: a Session clip starting on the track
+    /// ends that until Back to Arrangement).
+    pub follows_arrangement: bool,
+    /// The playlist's pattern, audio and comp clips play on this track inside
+    /// `[arr_from, arr_until)` only (automation clips always play).
+    arr_from: f64,
+    arr_until: f64,
+}
+
+impl TrackLaunch {
+    pub const IDLE: Self = Self {
+        playing: SLOT_NONE,
+        pass_start: 0.0,
+        pass_end: 0.0,
+        stop_at: f64::INFINITY,
+        since: 0.0,
+        prev: SLOT_NONE,
+        prev_start: 0.0,
+        prev_end: 0.0,
+        queued: SLOT_NONE,
+        queued_at: f64::INFINITY,
+        back_at: f64::INFINITY,
+        follows_arrangement: true,
+        arr_from: f64::NEG_INFINITY,
+        arr_until: f64::INFINITY,
+    };
+
+    /// Moves every beat by `d` (the transport wrapped or jumped by `d`).
+    fn shift(&mut self, d: f64) {
+        self.pass_start += d;
+        self.pass_end += d;
+        self.stop_at += d;
+        self.since += d;
+        self.prev_start += d;
+        self.prev_end += d;
+        self.queued_at += d;
+        self.back_at += d;
+        self.arr_from += d;
+        self.arr_until += d;
+    }
+
+    /// A queued launch is dropped: the arrangement it would have cut plays on.
+    fn cancel_queued_slot(&mut self) {
+        if self.queued != SLOT_NONE && self.queued != SLOT_STOP {
+            self.queued = SLOT_NONE;
+            self.queued_at = f64::INFINITY;
+            self.stop_at = f64::INFINITY;
+            if self.follows_arrangement || self.back_at.is_finite() {
+                self.arr_until = f64::INFINITY;
+            }
+        }
+    }
+}
+
+/// One track's Session state as the audio thread published it (see [`Shared::session_track`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SessionTrackState {
+    /// The low 48 bits of the playing slot's clip id.
+    pub playing: Option<u64>,
+    /// A launch, stop or Back to Arrangement waits for its quantize point.
+    pub queued: bool,
+    pub follows_arrangement: bool,
+    /// The song beat where the playing slot started (moves with wraps and jumps).
+    pub since: f64,
+}
+
+const SESSION_ID_MASK: u64 = (1 << 48) - 1;
+
+fn pack_session(playing: Option<Id>, queued: bool, follows: bool) -> u64 {
+    playing.map_or(SESSION_ID_MASK, |id| id & SESSION_ID_MASK) | (u64::from(queued) << 48) | (u64::from(follows) << 49)
 }
 
 pub struct Preview {
@@ -1785,6 +1941,24 @@ pub enum Cmd {
     PlugAdd(Box<PlugInst>),
     /// A plugin-instrument channel is gone (or its plugin changed).
     PlugRemove(Id),
+    /// StinStudio Session view: launch the slot holding clip `clip` at the next quantize point
+    /// (at once while the transport has just started). Ids cross the ring, never indices.
+    Launch {
+        clip: Id,
+    },
+    /// Launch every slot of a scene; tracks with no slot in it stop their Session clip.
+    LaunchScene {
+        scene: Id,
+    },
+    /// Stop the Session clip of a playlist track (by index) at the next quantize point.
+    StopTrack {
+        track: u32,
+    },
+    StopAll,
+    /// Every overridden track follows the arrangement again at the next quantize point, and
+    /// every Session clip stops there.
+    BackToArrangement,
+    LaunchQuantize(crate::model::LaunchQuantize),
 }
 
 pub enum Garbage {
@@ -1932,6 +2106,27 @@ pub struct Rt {
     /// Count-in before the pattern loop starts: beats left, and the whole count (one bar).
     pat_count: f64,
     pat_count_len: f64,
+    /// StinStudio Session view: per playlist track (allocated once, [`crate::model::SESSION_TRACKS_MAX`]).
+    launch: Vec<TrackLaunch>,
+    launch_q: crate::model::LaunchQuantize,
+    /// Tracks that do not follow the arrangement: while any, SONG playback wraps at
+    /// [`crate::model::TOTAL_BEATS`] instead of the song's end.
+    session_over: usize,
+    /// The transport has just started and no segment has played yet: a launch starts at once.
+    session_now: bool,
+    /// An audio slot whose timeline was replaced without it while it played: it fades out over
+    /// the clip-edge declick from the old timeline, which then goes to the garbage ring.
+    fading: Option<SlotFade>,
+}
+
+/// See [`Rt::fading`].
+struct SlotFade {
+    tl: Box<Timeline>,
+    slot: u32,
+    start: f64,
+    end: f64,
+    /// Set when the fade's first segment is scheduled: where it ends.
+    until: f64,
 }
 
 /// Pickup/glide state of one CC number. `glide` is the normalized value this map last
@@ -2022,6 +2217,10 @@ impl Rt {
                 ccs: vec![],
                 loop_range: None,
                 song_end: 4.0,
+                slots: vec![],
+                slot_ids: vec![],
+                scene_order: vec![],
+                quantize: crate::model::LaunchQuantize::Bar,
             }),
             voices: VoicePool::new(sr),
             synths: SynthBank::default(),
@@ -2095,6 +2294,11 @@ impl Rt {
             pat_grow: false,
             pat_count: 0.0,
             pat_count_len: 0.0,
+            launch: vec![TrackLaunch::IDLE; crate::model::SESSION_TRACKS_MAX],
+            launch_q: crate::model::LaunchQuantize::Bar,
+            session_over: 0,
+            session_now: false,
+            fading: None,
         }
     }
 
@@ -2446,10 +2650,21 @@ impl Rt {
                     self.voices.remap(&t.chans);
                     carry_automated(&mut t, &self.timeline);
                     carry_swaps(&mut t, &mut self.timeline, (SWAP_XFADE_S * f64::from(self.sr)) as u32);
+                    let gone = carry_launch(&t, &self.timeline, &mut self.launch);
+                    self.launch_q = t.quantize;
                     self.retain_cc_state(&t);
                     mark_unfed(&mut self.graph.inserts, &t.unfed);
                     let old = std::mem::replace(&mut self.timeline, t);
-                    self.trash(Garbage::Timeline(old));
+                    match gone {
+                        // a playing audio slot that is gone fades out from the old timeline
+                        Some((slot, start, end)) if self.playing => {
+                            if let Some(f) = self.fading.take() {
+                                self.trash(Garbage::Timeline(f.tl));
+                            }
+                            self.fading = Some(SlotFade { tl: old, slot, start, end, until: f64::NAN });
+                        }
+                        _ => self.trash(Garbage::Timeline(old)),
+                    }
                     // a new tempo map reads the frames counted so far differently: count afresh
                     self.last_beat = f64::NAN;
                 }
@@ -2523,7 +2738,15 @@ impl Rt {
                     self.live.voices_gone();
                     // the song and the pattern preview are exclusive (FL's SONG / PAT)
                     self.set_pat_play(None);
+                    // a jump while playing: Session clips go on in their loop (their beats move
+                    // with the playhead); a start launches what comes with it at once
+                    let (was, old_beat) = (self.playing, self.beat);
                     self.beat = from - count_in;
+                    if was {
+                        self.session_shift(self.beat - old_beat);
+                    } else {
+                        self.session_now = true;
+                    }
                     self.count_end = if count_in > 0.0 { from } else { f64::NEG_INFINITY };
                     self.run_start = self.beat;
                     self.wrapped = None;
@@ -2559,7 +2782,12 @@ impl Rt {
                     self.jump();
                 }
                 Cmd::EndTake { stop, fallback_skip, pdc } => self.end_take(stop, fallback_skip, pdc),
-                Cmd::LoopTo(from) => self.beat = from,
+                Cmd::LoopTo(from) => {
+                    if self.playing {
+                        self.session_shift(from - self.beat);
+                    }
+                    self.beat = from;
+                }
                 Cmd::PunchIn { rec_loop } => {
                     if self.playing {
                         self.rec = true;
@@ -2790,6 +3018,47 @@ impl Rt {
                         self.trash(Garbage::Plug(old));
                     }
                 }
+                Cmd::Launch { clip } => {
+                    // a launch while stopped comes after the Play that starts it (`Engine::session_launch`)
+                    if let (true, Some(si)) = (self.playing, self.timeline.slot_index(clip)) {
+                        let at = self.launch_at();
+                        self.queue_slot(si, at);
+                    }
+                }
+                Cmd::LaunchScene { scene } => {
+                    if self.playing {
+                        let at = self.launch_at();
+                        let mut hit = [false; crate::model::SESSION_TRACKS_MAX];
+                        for si in 0..self.timeline.slots.len() {
+                            let sl = &self.timeline.slots[si];
+                            if sl.scene == scene {
+                                hit[sl.track] = true;
+                                self.queue_slot(si as u32, at);
+                            }
+                        }
+                        for (k, h) in hit.iter().enumerate() {
+                            if !h {
+                                self.queue_stop(k, at);
+                            }
+                        }
+                    }
+                }
+                Cmd::StopTrack { track } => {
+                    if self.playing {
+                        let at = self.launch_at();
+                        self.queue_stop(track as usize, at);
+                    }
+                }
+                Cmd::StopAll => {
+                    if self.playing {
+                        let at = self.launch_at();
+                        for k in 0..self.launch.len() {
+                            self.queue_stop(k, at);
+                        }
+                    }
+                }
+                Cmd::BackToArrangement => self.back_to_arrangement(),
+                Cmd::LaunchQuantize(q) => self.launch_q = q,
                 Cmd::PlugRemove(id) => {
                     if let Some(old) = self.plugs.remove(id) {
                         self.trash(Garbage::Plug(old));
@@ -2880,6 +3149,178 @@ impl Rt {
                     self.shared.pat_gen.store(gen, Release);
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------------------- Session view (StinStudio)
+
+    /// The song beat a launch, stop or Back to Arrangement drained now takes effect at: the
+    /// next quantize point at or after the playhead (at once on the transport's first
+    /// segment, or with quantize off). A point at or past the wrap is the wrap itself, which
+    /// [`Self::session_shift`] turns into the wrap target.
+    fn launch_at(&self) -> f64 {
+        use crate::model::LaunchQuantize as Q;
+        let beat = self.beat;
+        if self.session_now {
+            return beat;
+        }
+        let sig = &self.timeline.sig;
+        let at = match self.launch_q {
+            Q::None => beat,
+            Q::Bar => sig.next_bar_start(beat).1,
+            Q::TwoBars | Q::FourBars => {
+                let m = if self.launch_q == Q::TwoBars { 2.0 } else { 4.0 };
+                let (k, _) = sig.next_bar_start(beat);
+                sig.beat_at_bar((k / m).ceil() * m)
+            }
+            q => {
+                let step = q.step().unwrap_or(1.0);
+                (beat / step - 1e-9).ceil() * step
+            }
+        };
+        at.min(self.wrap_range().1)
+    }
+
+    /// Slot `si` starts on its track at `at`: what plays there is cut at `at` (notes scheduled
+    /// from now on end there), and so is the arrangement of a track that still follows it.
+    fn queue_slot(&mut self, si: u32, at: f64) {
+        let Some(k) = self.timeline.slots.get(si as usize).map(|s| s.track) else { return };
+        let Some(t) = self.launch.get_mut(k) else { return };
+        t.queued = si;
+        t.queued_at = at;
+        if t.playing != SLOT_NONE {
+            t.stop_at = at;
+        }
+        if t.follows_arrangement || t.back_at.is_finite() {
+            t.arr_until = at;
+        }
+    }
+
+    /// Track `k`'s Session clip stops at `at` (a queued launch is dropped instead). The track
+    /// stays as it is: overridden tracks stay silent until Back to Arrangement.
+    fn queue_stop(&mut self, k: usize, at: f64) {
+        let Some(t) = self.launch.get_mut(k) else { return };
+        t.cancel_queued_slot();
+        if t.playing != SLOT_NONE {
+            t.queued = SLOT_STOP;
+            t.queued_at = at;
+            t.stop_at = at;
+        }
+    }
+
+    /// Back to Arrangement: every Session clip stops at the next quantize point and every
+    /// overridden track plays its playlist clips from there. Stopped: at once.
+    fn back_to_arrangement(&mut self) {
+        if !self.playing {
+            for t in self.launch.iter_mut() {
+                t.follows_arrangement = true;
+                t.back_at = f64::INFINITY;
+                t.arr_from = f64::NEG_INFINITY;
+                t.arr_until = f64::INFINITY;
+            }
+            self.session_over = 0;
+            return;
+        }
+        let at = self.launch_at();
+        for k in 0..self.launch.len() {
+            self.queue_stop(k, at);
+            let t = &mut self.launch[k];
+            if !t.follows_arrangement {
+                t.back_at = at;
+                t.arr_from = at;
+                t.arr_until = f64::INFINITY;
+            }
+        }
+    }
+
+    /// Nothing of the Session can be pending or playing (the per-segment walks are skipped).
+    fn session_idle(&self) -> bool {
+        self.timeline.slots.is_empty() && self.session_over == 0 && self.fading.is_none()
+    }
+
+    /// The transport moved by `d` beats (a wrap, a jump): every Session beat moves with it.
+    fn session_shift(&mut self, d: f64) {
+        if self.session_idle() {
+            return;
+        }
+        for t in self.launch.iter_mut() {
+            t.shift(d);
+        }
+        if let Some(f) = self.fading.as_mut() {
+            f.start += d;
+            f.end += d;
+            f.until += d;
+        }
+    }
+
+    /// The transport stopped: every Session clip stops and nothing stays queued; overridden
+    /// tracks stay overridden (Ableton), silent until Back to Arrangement.
+    fn session_halt(&mut self) {
+        for t in self.launch.iter_mut() {
+            t.playing = SLOT_NONE;
+            t.prev = SLOT_NONE;
+            t.queued = SLOT_NONE;
+            t.queued_at = f64::INFINITY;
+            t.back_at = f64::INFINITY;
+            t.stop_at = f64::INFINITY;
+            t.arr_from = f64::NEG_INFINITY;
+            t.arr_until = if t.follows_arrangement { f64::INFINITY } else { f64::NEG_INFINITY };
+        }
+        self.session_now = false;
+        if let Some(f) = self.fading.take() {
+            self.trash(Garbage::Timeline(f.tl));
+        }
+    }
+
+    /// Applies what is queued before `b1` (the segment about to be scheduled ends there): the
+    /// new slot starts at its beat in this very segment, so its first notes and audio land on
+    /// their exact frames (`delay_of`), and the slot before it ends there.
+    fn session_advance(&mut self, b1: f64) {
+        if self.session_idle() {
+            return;
+        }
+        for t in self.launch.iter_mut() {
+            if t.back_at < b1 {
+                t.back_at = f64::INFINITY;
+                if !t.follows_arrangement {
+                    t.follows_arrangement = true;
+                    self.session_over -= 1;
+                }
+            }
+            if t.queued == SLOT_NONE || t.queued_at >= b1 {
+                continue;
+            }
+            let at = t.queued_at;
+            if t.playing != SLOT_NONE {
+                t.prev = t.playing;
+                t.prev_start = t.pass_start;
+                t.prev_end = t.pass_end.min(at);
+            }
+            t.playing = SLOT_NONE;
+            if let Some(slot) = self.timeline.slots.get(t.queued as usize).filter(|_| t.queued != SLOT_STOP) {
+                t.playing = t.queued;
+                t.pass_start = at;
+                t.pass_end = at + slot.loop_len;
+                t.stop_at = f64::INFINITY;
+                t.since = at;
+                t.arr_until = t.arr_until.min(at);
+                if t.follows_arrangement {
+                    t.follows_arrangement = false;
+                    self.session_over += 1;
+                }
+            }
+            t.queued = SLOT_NONE;
+            t.queued_at = f64::INFINITY;
+        }
+    }
+
+    /// Publishes every track's Session state (once per callback).
+    fn publish_session(&self) {
+        for (k, t) in self.launch.iter().enumerate() {
+            let playing = self.timeline.slots.get(t.playing as usize).map(|s| s.id);
+            let queued = t.queued != SLOT_NONE || t.back_at.is_finite();
+            self.shared.session[k].store(pack_session(playing, queued, t.follows_arrangement), Relaxed);
+            self.shared.session_since[k].store(t.since.to_bits(), Relaxed);
         }
     }
 
@@ -3131,6 +3572,7 @@ impl Rt {
             self.replace_preview(None);
         }
         self.playing = false;
+        self.session_halt();
         self.rec = false;
         self.rec_loop = false;
         self.shared.playing.store(false, Relaxed);
@@ -3273,6 +3715,7 @@ impl Rt {
         } else if self.pre_cost > 0.0 && n > 0 {
             self.pre_cost = (own.elapsed().as_secs_f64() / n as f64).max(self.pre_cost * 0.5);
         }
+        self.publish_session();
         // nothing is dispatched until the next callback: the workers park instead of spinning
         if let Some(p) = self.pool.as_ref() {
             p.rest();
@@ -3336,10 +3779,10 @@ impl Rt {
                 _ => (0.0, crate::model::TOTAL_BEATS),
             }
         } else {
-            self.loop_preview
-                .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
-                .or(self.timeline.loop_range)
-                .unwrap_or((0.0, self.timeline.song_end))
+            // StinStudio: while a track plays the Session instead of the arrangement, the song
+            // runs on to the timeline's end (an empty arrangement would loop every bar)
+            let end = if self.session_over > 0 { crate::model::TOTAL_BEATS } else { self.timeline.song_end };
+            self.loop_preview.and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats))).or(self.timeline.loop_range).unwrap_or((0.0, end))
         }
     }
 
@@ -3504,7 +3947,9 @@ impl Rt {
                 // sample; events in `[le, b1)` belong to the beat after the wrap (or after the
                 // song end), not to this pass: a kick on the next bar's downbeat would sound
                 // here as well as at the loop start
+                self.session_advance(b1.min(le));
                 self.schedule(b0, b1.min(le), p, seg, bps, spb);
+                self.session_now = false;
                 // MIDI clock (issue #477): the transport start once the downbeat is reached (a
                 // count-in runs first, silent to the slave), then `F8` at every 24th of a beat
                 // through the map — the slave hears the same tempo curve the audio does. The
@@ -3597,6 +4042,7 @@ impl Rt {
                     } else {
                         self.beat = ls;
                         self.wrapped = Some((ls, le));
+                        self.session_shift(ls - le);
                         // loop recording: a NaN frame tells the engine a new pass (take) begins
                         if self.shared.recording.load(Relaxed) && self.record.slots() >= 2 {
                             let _ = self.record.push(f32::NAN);
@@ -4029,7 +4475,6 @@ impl Rt {
                 start = sig.beat_at_bar(bar);
             }
         }
-        let tl = &*self.timeline;
         let swap_frames = (SWAP_XFADE_S * f64::from(sr)) as u32;
         let mut s = ClipSched {
             voices: &mut self.voices,
@@ -4054,10 +4499,116 @@ impl Rt {
             spb,
             swap_frames,
         };
-        for c in tl.clips.iter() {
-            s.clip(tl, c);
+        for i in 0..self.timeline.clips.len() {
+            let c = &self.timeline.clips[i];
+            // StinStudio: a track playing the Session plays its pattern, audio and comp clips
+            // only inside its arrangement window (automation clips are not track-bound)
+            let (from, until) = match self.launch.get(c.track) {
+                Some(t) if !matches!(c.src, ClipSrc::Auto(_)) => (t.arr_from, t.arr_until),
+                _ => (f64::NEG_INFINITY, f64::INFINITY),
+            };
+            if from <= c.start && until >= c.end {
+                s.clip(&self.timeline, c);
+                continue;
+            }
+            let (start, end) = (c.start.max(from), c.end.min(until));
+            if end <= start {
+                continue;
+            }
+            // cut to the window for this call (the phase stays: the source origin
+            // `start - offset` is kept), with the clip-edge declick on a cut edge
+            let c = &mut self.timeline.clips[i];
+            let saved = (c.start, c.end, c.offset, c.fade_in, c.fade_out);
+            if start > c.start {
+                c.offset += start - c.start;
+                c.start = start;
+                c.fade_in = c.fade_in.max(crate::engine::DECLICK_S);
+            }
+            if end < c.end {
+                c.end = end;
+                c.fade_out = c.fade_out.max(crate::engine::DECLICK_S);
+            }
+            s.clip(&self.timeline, &self.timeline.clips[i]);
+            let c = &mut self.timeline.clips[i];
+            (c.start, c.end, c.offset, c.fade_in, c.fade_out) = saved;
+        }
+        // the Session: per track, the instance still ending, then the playing slot's passes
+        if !self.timeline.slots.is_empty() {
+            for k in 0..self.launch.len() {
+                let mut t = self.launch[k];
+                if t.prev != SLOT_NONE {
+                    let tail = slot_tail(&self.timeline, t.prev);
+                    sched_slot(&mut s, &mut self.timeline, t.prev, t.prev_start, t.prev_end);
+                    if t.prev_end + tail <= b1 {
+                        t.prev = SLOT_NONE;
+                    }
+                }
+                if let Some(len) = self.timeline.slots.get(t.playing as usize).map(|x| x.loop_len) {
+                    let tail = slot_tail(&self.timeline, t.playing);
+                    // passes wholly behind the segment (a region shortened under the playhead)
+                    if t.pass_end + tail <= b0 {
+                        let skip = ((b0 - t.pass_end) / len).floor().max(0.0);
+                        t.pass_start += skip * len;
+                        t.pass_end += skip * len;
+                    }
+                    for _ in 0..SLOT_PASSES_MAX {
+                        sched_slot(&mut s, &mut self.timeline, t.playing, t.pass_start, t.pass_end.min(t.stop_at));
+                        if t.pass_end >= b1 || t.pass_end >= t.stop_at {
+                            break;
+                        }
+                        // the next pass starts where this one ends (its echoes ring on as `prev`)
+                        if tail > 0.0 && t.prev == SLOT_NONE {
+                            (t.prev, t.prev_start, t.prev_end) = (t.playing, t.pass_start, t.pass_end);
+                        }
+                        t.pass_start = t.pass_end;
+                        t.pass_end += len;
+                    }
+                }
+                self.launch[k] = t;
+            }
+        }
+        // a playing audio slot whose timeline went away fades out over the clip-edge declick
+        let mut faded = false;
+        if let Some(f) = self.fading.as_mut() {
+            if f.until.is_nan() {
+                f.until = b0 + f64::from(crate::engine::DECLICK_S) / spb;
+            }
+            let end = f.end.min(f.until);
+            if let Some(slot) = f.tl.slots.get_mut(f.slot as usize) {
+                slot.clip.start = f.start;
+                slot.clip.end = end;
+                slot.clip.fade_out = crate::engine::DECLICK_S;
+                let tl = &*f.tl;
+                s.clip(tl, &tl.slots[f.slot as usize].clip);
+            }
+            faded = end <= b1;
+        }
+        if faded {
+            if let Some(f) = self.fading.take() {
+                self.trash(Garbage::Timeline(f.tl));
+            }
         }
     }
+}
+
+/// At most this many passes of one Session loop in one segment (a loop shorter than a block).
+const SLOT_PASSES_MAX: usize = 64;
+
+/// How far past its end slot `i`'s echo repeats ring (patterns; 0 for audio).
+fn slot_tail(tl: &Timeline, i: u32) -> f64 {
+    match tl.slots.get(i as usize).map(|x| &x.clip.src) {
+        Some(ClipSrc::Pat(pi)) => tl.pats.get(*pi).map_or(0.0, |p| p.tail),
+        _ => 0.0,
+    }
+}
+
+/// Schedules slot `i` as the clip from `start` to `end` (one pass, or what is left of it).
+fn sched_slot(s: &mut ClipSched<'_>, tl: &mut Timeline, i: u32, start: f64, end: f64) {
+    let Some(slot) = tl.slots.get_mut(i as usize) else { return };
+    slot.clip.start = start;
+    slot.clip.end = end;
+    let tl = &*tl;
+    s.clip(tl, &tl.slots[i as usize].clip);
 }
 
 /// What scheduling one clip writes to: the audio thread's voices, instruments, buffers and
@@ -4149,7 +4700,7 @@ impl ClipSched<'_> {
                                             let dur = tempo.seconds_between(nb, nb + nlen) as f32;
                                             if self.mout_offs.len() < MOUT_OFFS_MAX
                                                 && mout(
-                                                    &mut self.midi_out_tx,
+                                                    self.midi_out_tx,
                                                     self.block_t0,
                                                     self.sr,
                                                     delay,
@@ -4166,7 +4717,7 @@ impl ClipSched<'_> {
                                         }
                                         continue;
                                     }
-                                    slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
+                                    slide(self.voices, self.synths, ch, delay, nt.key, len);
                                     continue;
                                 }
                                 let end = nt.end(tempo.seconds_between(nb, nb + nlen) as f32);
@@ -4184,7 +4735,7 @@ impl ClipSched<'_> {
                                         let dur = tempo.seconds_between(nb, nb + nlen) as f32;
                                         if self.mout_offs.len() < MOUT_OFFS_MAX
                                             && mout(
-                                                &mut self.midi_out_tx,
+                                                self.midi_out_tx,
                                                 self.block_t0,
                                                 self.sr,
                                                 delay,
@@ -4216,9 +4767,9 @@ impl ClipSched<'_> {
                                     self.voices.res_onset = res_onset(tl, nt.chan, nb);
                                 }
                                 play(
-                                    &mut self.voices,
-                                    &mut self.synths,
-                                    &mut self.plugs,
+                                    self.voices,
+                                    self.synths,
+                                    self.plugs,
                                     ch,
                                     nt.chan,
                                     dest,
@@ -4915,6 +5466,52 @@ pub(crate) fn carry_swaps(new: &mut Timeline, old: &mut Timeline, swap_frames: u
             c.swap = o.swap.take();
         }
     }
+}
+
+/// Carries the Session state over a timeline swap: playing, ending and queued slots are found
+/// again by clip id (on the same track). A playing slot keeps its phase (a region edit takes
+/// the new loop length from the pass start); a slot that is gone stops — returned as (old
+/// index, pass start, end) when it is audio, to fade out from the old timeline. A queued slot
+/// that is gone is dropped. Allocation-free.
+fn carry_launch(new: &Timeline, old: &Timeline, launch: &mut [TrackLaunch]) -> Option<(u32, f64, f64)> {
+    let map = |i: u32, k: usize| -> u32 {
+        let Some(s) = old.slots.get(i as usize) else { return SLOT_NONE };
+        match new.slot_index(s.id) {
+            Some(j) if new.slots[j as usize].track == k => j,
+            _ => SLOT_NONE,
+        }
+    };
+    let mut gone = None;
+    for (k, t) in launch.iter_mut().enumerate() {
+        if t.playing != SLOT_NONE {
+            let j = map(t.playing, k);
+            if j == SLOT_NONE {
+                let audio = matches!(old.slots.get(t.playing as usize).map(|s| &s.clip.src), Some(ClipSrc::Audio(_)));
+                if audio && gone.is_none() {
+                    gone = Some((t.playing, t.pass_start, t.pass_end.min(t.stop_at)));
+                }
+                t.playing = SLOT_NONE;
+                t.stop_at = f64::INFINITY;
+                if t.queued == SLOT_STOP {
+                    t.queued = SLOT_NONE;
+                    t.queued_at = f64::INFINITY;
+                }
+            } else {
+                t.playing = j;
+                t.pass_end = t.pass_start + new.slots[j as usize].loop_len;
+            }
+        }
+        if t.prev != SLOT_NONE {
+            t.prev = map(t.prev, k);
+        }
+        if t.queued != SLOT_NONE && t.queued != SLOT_STOP {
+            match map(t.queued, k) {
+                SLOT_NONE => t.cancel_queued_slot(),
+                j => t.queued = j,
+            }
+        }
+    }
+    gone
 }
 
 fn carry_automated(new: &mut Timeline, old: &Timeline) {
