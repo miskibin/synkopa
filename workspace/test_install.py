@@ -281,9 +281,36 @@ class ManifestParserTests(unittest.TestCase):
 
     def test_subset_parser_refuses_what_it_does_not_understand(self):
         for bad in ('x = [1, 2]\n', 'x = "a\\"b"\n', "x = 'single'\n", 'x = 1.5\n', '[[item\n',
-                    'x = "a"\nx = "b"\n'):
+                    'x = "a"\nx = "b"\n', '[a.b]\n', '["a"]\n', '[[a.b]]\n', '[t]\n[t]\n',
+                    '[[item]]\n[item]\n', '[item]\n[[item]]\n', 'x = 01\n', 'x = -0x1\n', 'x = 1_000\n'):
             with self.assertRaises(install.InstallError, msg=bad):
                 install.parse_manifest_toml(bad)
+
+
+class MacJunkTests(Base):
+    def test_zip_skips_finder_metadata(self):
+        zp = Path(self.tmp.name) / "plug.zip"
+        zp.write_bytes(make_zip({
+            "Plug.vst3/Contents/Info.plist": b"x",
+            "__MACOSX/Plug.vst3/._Info.plist": b"junk",
+            "._Plug.vst3": b"junk",
+            ".DS_Store": b"junk",
+        }))
+        dest = Path(self.tmp.name) / "out"
+        out = install.safe_extract_zip(zp, dest)
+        self.assertEqual([p.relative_to(dest).as_posix() for p in out], ["Plug.vst3/Contents/Info.plist"])
+        self.assertFalse((dest / "__MACOSX").exists())
+        self.assertFalse((dest / "._Plug.vst3").exists())
+
+    def test_bundle_search_skips_finder_metadata(self):
+        root = Path(self.tmp.name) / "tree"
+        (root / "Plug.vst3" / "Contents").mkdir(parents=True)
+        (root / "__MACOSX" / "Other.vst3").mkdir(parents=True)
+        (root / "._Ghost.vst3").mkdir()
+        (root / "__MACOSX" / "inner.zip").write_bytes(b"junk")
+        (root / "._inner.zip").write_bytes(b"junk")
+        self.assertEqual([p.name for p in install.find_bundles(root, (".vst3",))], ["Plug.vst3"])
+        self.assertEqual(install.find_files(root, ".zip"), [])
 
 
 class PathTests(Base):

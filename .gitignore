@@ -38,3 +38,6 @@ app/resources/ort/LICENSE.txt
 app/resources/ort/onnxruntime*.dll
 app/resources/ort/ThirdPartyNotices.txt
 graphify-out/**
+
+# Python bytecode (the installer's tests write it next to the scripts without -B)
+__pycache__/

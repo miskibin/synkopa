@@ -36,7 +36,7 @@ python3 workspace/install.py --install --only "Surge XT"
 Tests (offline, urllib mocked):
 
 ```sh
-python3 -I -m unittest discover -s workspace -p 'test_*.py'
+python3 -I -B -m unittest discover -s workspace -p 'test_*.py'
 ```
 
 Rolling releases (Airwindows Consolidated) and branch archives (smpldsnds sets)

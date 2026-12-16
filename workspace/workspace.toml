@@ -354,7 +354,7 @@ apple_silicon = "native"
 apple_silicon_source = "xferrecords.com freeware page, OTT notes: '1.31 ARM native support'"
 needs_account = "UNVERIFIED"
 included = true
-reason = "FLAG: closed source. Free multiband compressor (v1.37 'freeware'), VST3 since 1.33. The site shows Sign in and Sign up links and does not say whether downloading needs one, so install.py skips it with a pointer until that is confirmed."
+reason = "FLAG: closed source. Free multiband compressor (v1.37 'freeware'). The Mac download row says 'OTT (VST AU AAX) for Mac OS X'; the version notes say '1.33 VST3 version', so whether the Mac download holds a VST3 is unconfirmed. The site shows Sign in and Sign up links and does not say whether downloading needs one, so install.py skips it with a pointer until both are confirmed."
 
 [[item]]
 name = "Valhalla Supermassive"
@@ -365,7 +365,7 @@ cost = "free"
 price_source_url = "https://valhalladsp.com/shop/reverb/valhalla-supermassive/"
 official_repo = ""
 download_url = ""
-download_url_status = "valhalladsp.com/demos-downloads lists the Mac installer (6.0.1v2, updated 2026-11-26) as an unlabeled link that could not be read. Fill it in from that page."
+download_url_status = "valhalladsp.com/demos-downloads lists the Mac installer as an unlabeled link that could not be read. Fill it in from that page. The product page says 'Current Version: 6.0.1 (Updated November 25th, 2025)'."
 sha256 = "UNPUBLISHED"
 apple_silicon = "native"
 apple_silicon_source = "valhalladsp.com product page, 6.0.1 notes: 'native Mac builds' for Intel/M1 to M6"
