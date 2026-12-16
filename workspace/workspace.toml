@@ -1,0 +1,524 @@
+# StinStudio workspace manifest (milestone M0, lane D)
+#
+# One [[item]] per plugin or sound set. Researched 2026-12-16 from official pages
+# (publisher sites and the publisher's own GitHub release pages). Anything that
+# could not be confirmed from an official page is marked UNVERIFIED.
+#
+# Field rules
+#   kind           instrument | effect | sampler | analyzer | sounds | midi
+#   format         vst3 | clap | both | samples | midi   (Synkopa hosts VST3 and CLAP, not AU)
+#   cost           free | free-with-account | pay-what-you-want | paid  (paid is always excluded)
+#   sha256         64 hex chars when the publisher prints the hash itself,
+#                  "PUBLISHED_FILE" when the publisher ships a checksum file (see sha256_url),
+#                  otherwise "UNPUBLISHED" (install.py shows the computed hash and asks again)
+#   apple_silicon  native | universal | rosetta | none | UNVERIFIED  ("n/a" for data-only sound/MIDI sets)
+#   needs_account  true | false | "UNVERIFIED"
+#   included       true only if the item meets every rule: free, VST3 or CLAP (or data),
+#                  runs on Apple Silicon, official source, no account
+#
+# install.py never installs anything without a per-item "y", never uses sudo and never
+# touches Gatekeeper or quarantine attributes.
+
+[meta]
+schema = 1
+researched = "2026-12-16"
+target = "macOS on Apple Silicon, Synkopa (VST3 + CLAP hosts)"
+
+# ---------------------------------------------------------------- instruments
+
+[[item]]
+name = "Surge XT"
+kind = "instrument"
+format = "both"
+license = "GPL-3.0 (UNVERIFIED: license not shown on the downloads page)"
+cost = "free"
+price_source_url = "https://surge-synth-team.org/surge-xt/downloads/"
+official_repo = "https://github.com/surge-synthesizer/surge"
+download_url = "https://github.com/surge-synthesizer/releases-xt/releases/download/1.3.4/surge-xt-macOS-1.3.4.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "surge-synth-team.org downloads page: 'macOS Intel/ARM universal' (1.3.4)"
+needs_account = false
+included = true
+reason = "Free, open source, stable 1.3.4 from the team's releases-xt repo (linked from the official downloads page). VST3 + CLAP. Ignore the rolling 'Nightly' release in the main repo."
+notes = "The DMG likely holds a .pkg that also installs factory patches/wavetables to /Library; install.py hands a .pkg to the user instead of running it (no sudo)."
+
+[[item]]
+name = "Vital (official free tier)"
+kind = "instrument"
+format = "vst3"
+license = "Proprietary binary; source separately GPL-3.0"
+cost = "free-with-account"
+price_source_url = "https://vital.audio/"
+official_repo = "https://github.com/mtytel/vital"
+download_url = ""
+sha256 = "UNPUBLISHED"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "vital.audio lists 'MacOS: 10.15 and higher (Intel or Apple Silicon)' but does not say native vs Rosetta"
+needs_account = true
+included = false
+reason = "Free tier (Basic) requires creating a Vital Audio account before download (mtytel/vital README: 'Create an account and download Vital at vital.audio'). Account-gated items are excluded; install it by hand if wanted."
+
+[[item]]
+name = "Vital (open-source build from mtytel/vital)"
+kind = "instrument"
+format = "vst3"
+license = "GPL-3.0"
+cost = "free"
+price_source_url = "https://github.com/mtytel/vital"
+official_repo = "https://github.com/mtytel/vital"
+download_url = ""
+sha256 = "UNPUBLISHED"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "No official binaries; README has no macOS build instructions"
+needs_account = false
+included = false
+reason = "The source builds without an account (README forbids builds from contacting vital.audio), but there are no official binary releases, the binary may not be named 'Vital', and the free-tier presets are not redistributable. Would need a self-build, which is outside this download-only manifest."
+
+[[item]]
+name = "Vaporizer2"
+kind = "instrument"
+format = "both"
+license = "GPL-3.0"
+cost = "free"
+price_source_url = "https://www.vast-dynamics.com/?q=products"
+official_repo = "https://github.com/VASTDynamics/Vaporizer2"
+download_url = "https://github.com/VASTDynamics/Vaporizer2/releases/download/v3.5.0/Vaporizer2_installer_OSX64_3.5.0.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "vast-dynamics.com products page: 3.4.0 'Added native Mac M1/M2 silicon support'; universal vs arm-only for 3.5.0 UNVERIFIED (file is named OSX64)"
+needs_account = false
+included = true
+reason = "Now free and GPL-3.0 per the publisher; VST3 + CLAP (CLAP added in 3.4.5). Zip likely wraps a .pkg installer, which install.py hands to the user."
+
+[[item]]
+name = "JC303"
+kind = "instrument"
+format = "both"
+license = "GPL-3.0 (Open303 engine also MIT)"
+cost = "free"
+price_source_url = "https://github.com/midilab/jc303"
+official_repo = "https://github.com/midilab/jc303"
+download_url = "https://github.com/midilab/jc303/releases/download/v0.13.0/jc303-0.13.0-macos_universal-plugins.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "Official release asset name 'macos_universal' and README: universal Intel + ARM build"
+needs_account = false
+included = true
+reason = "Free, open source TB-303 clone (acid lines). VST3 + CLAP."
+notes = "Signing/notarization not stated. README tells users to strip the quarantine attribute with sudo; install.py does NOT do that. Decide yourself if a host refuses to load it."
+
+[[item]]
+name = "Dexed"
+kind = "instrument"
+format = "both"
+license = "GPL-3.0 (UNVERIFIED: not read from an official page this session)"
+cost = "free"
+price_source_url = "https://github.com/asb2m10/dexed/releases/tag/v1.1.1"
+official_repo = "https://github.com/asb2m10/dexed"
+download_url = "https://github.com/asb2m10/dexed/releases/download/v1.1.1/Dexed-1.1.1-macOS.zip"
+sha256 = "PUBLISHED_FILE"
+sha256_url = "https://github.com/asb2m10/dexed/releases/download/v1.1.1/artifact_sha256sum.txt"
+apple_silicon = "universal"
+apple_silicon_source = "Official release notes: Apple Silicon builds since v0.9.6; v1.1.1 universal (x86_64 + arm64) per doesitarm.com scan of the publisher's zip (third-party)"
+needs_account = false
+included = true
+reason = "Free, open source DX7-style FM synth. VST3 + CLAP. Publisher ships artifact_sha256sum.txt with the release."
+
+[[item]]
+name = "OB-Xf"
+kind = "instrument"
+format = "both"
+license = "GPL-3.0 (UNVERIFIED: not shown on the pages read)"
+cost = "free"
+price_source_url = "https://surge-synth-team.org/ob-xf/manual/installing-or-building/"
+official_repo = "https://github.com/surge-synthesizer/OB-Xf"
+download_url = "https://github.com/surge-synthesizer/OB-Xf/releases/download/v1.0.3/ob-xf-macOS-v1.0.3.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "Official pages do not say; doesitarm.com (third-party) reports a Nightly 1.1.0 build as universal, not v1.0.3"
+needs_account = false
+included = true
+reason = "Free, open source Oberheim-style poly synth by the Surge Synth Team; macOS installer includes VST3 + CLAP (official manual). Stable v1.0.3."
+
+[[item]]
+name = "Odin 2"
+kind = "instrument"
+format = "both"
+license = "Open source (exact license UNVERIFIED)"
+cost = "free"
+price_source_url = "https://thewavewarden.com/odin2"
+official_repo = "https://github.com/TheWaveWarden/odin2"
+download_url = "https://www.dropbox.com/scl/fi/qonadn6d5t3azpjne5a4l/Odin2.4.0MacInstaller.pkg?rlkey=z8soys4s579w6c4cpjp1iq61r&st=lybmxi7y&dl=1"
+sha256 = "UNPUBLISHED"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "thewavewarden.com/odin2 does not state architecture"
+needs_account = false
+included = true
+reason = "Free, open source; VST3 / AU / CLAP per official page. The stable 2.4.0 macOS installer is linked from the official page and hosted on the developer's Dropbox (GitHub only has a 'NightlyDevel' pre-release). Flagged: not a GitHub release asset."
+notes = "It is a .pkg, so install.py downloads and verifies it, then leaves it for you to open (macOS Installer asks for your password itself)."
+
+[[item]]
+name = "Shortcircuit XT"
+kind = "sampler"
+format = "both"
+license = "GPL-3.0 (UNVERIFIED)"
+cost = "free"
+price_source_url = "https://github.com/surge-synthesizer/shortcircuit-xt/releases"
+official_repo = "https://github.com/surge-synthesizer/shortcircuit-xt"
+download_url = ""
+sha256 = "UNPUBLISHED"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "Asset list not readable; no stable release"
+needs_account = false
+included = false
+reason = "Only a rolling 'Nightly' build exists (the team calls it beta; 1.0 not out). File names change per build, so there is no stable official asset URL. Revisit at 1.0; sfizz covers sampling for now."
+
+[[item]]
+name = "Geonkick"
+kind = "instrument"
+format = "vst3"
+license = "GPL-3.0"
+cost = "free"
+price_source_url = "https://github.com/Geonkick-Synthesizer/geonkick"
+official_repo = "https://github.com/Geonkick-Synthesizer/geonkick"
+download_url = ""
+sha256 = "UNPUBLISHED"
+apple_silicon = "none"
+apple_silicon_source = "README lists GNU/Linux and Windows only (LV2, VST3); no macOS build"
+needs_account = false
+included = false
+reason = "No macOS build at all."
+
+# ---------------------------------------------------------------- effects
+
+[[item]]
+name = "ZL Equalizer 2"
+kind = "effect"
+format = "vst3"
+license = "AGPL-3.0 (logos excluded)"
+cost = "free"
+price_source_url = "https://zl-audio.github.io/plugins/zlequalizer2/installation"
+official_repo = "https://github.com/ZL-Audio/ZLEqualizer"
+download_url = "https://github.com/ZL-Audio/ZLEqualizer/releases/download/1.4.2/ZL.Equalizer.2-1.4.2-macOS-arm64.dmg"
+download_url_status = "UNVERIFIED: the official asset list would not load (fetch limit); file name taken from doesitarm.com's scan of the publisher's 1.4.2 release and matches ZL Compressor's official naming. install.py's HEAD check will show if it is wrong."
+sha256 = "UNPUBLISHED"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "Separate arm64 build per doesitarm.com (third-party); official page silent"
+needs_account = false
+included = true
+reason = "Free, open source dynamic EQ; VST3 (CLAP UNVERIFIED). Requires macOS 12+."
+
+[[item]]
+name = "ZL Compressor"
+kind = "effect"
+format = "vst3"
+license = "AGPL-3.0 (UNVERIFIED for this repo; ZL Equalizer is AGPL-3.0)"
+cost = "free"
+price_source_url = "https://github.com/ZL-Audio/ZLCompressor/releases/tag/0.6.0"
+official_repo = "https://github.com/ZL-Audio/ZLCompressor"
+download_url = "https://github.com/ZL-Audio/ZLCompressor/releases/download/0.6.0/ZL.Compressor-0.6.0-macOS-arm64.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "Official 0.6.0 release asset 'macOS-arm64.dmg'"
+needs_account = false
+included = true
+reason = "Free, open source compressor; VST3 (CLAP UNVERIFIED). Release also carries a GitHub build attestation."
+
+[[item]]
+name = "Gate-12"
+kind = "effect"
+format = "vst3"
+license = "GPL-3.0"
+cost = "free"
+price_source_url = "https://github.com/tiagolr/gate12"
+official_repo = "https://github.com/tiagolr/gate12"
+download_url = "https://github.com/tiagolr/gate12/releases/download/v1.3.3/gate12-macos-v1.3.3.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "README build flags target x86_64 + arm64, but the prebuilt release's architecture is not stated"
+needs_account = false
+included = true
+reason = "Free, open source trance-gate/volume shaper (house pumping). VST3 only; no CLAP yet."
+notes = "Author calls the macOS builds 'untested and unsigned' and suggests sudo xattr; install.py will not do that."
+
+[[item]]
+name = "Airwindows Consolidated"
+kind = "effect"
+format = "both"
+license = "MIT"
+cost = "free"
+price_source_url = "https://airwindows.com/consolidated/"
+official_repo = "https://github.com/baconpaul/airwin2rack"
+download_url = "https://github.com/baconpaul/airwin2rack/releases/download/DAWPlugin/airwindows-consolidated-macOS-2026-10-24-dcf98a3.dmg"
+download_url_status = "Rolling 'DAWPlugin' release rebuilt weekly (last updated 2026-12-13); this dated file name may already be replaced. Refresh from the release page if HEAD fails."
+sha256 = "PUBLISHED_FILE"
+sha256_url = "https://github.com/baconpaul/airwin2rack/releases/download/DAWPlugin/artifact_sha256sum.txt"
+apple_silicon = "UNVERIFIED"
+apple_silicon_source = "airwindows.com labels the individual Mac downloads 'M1/Intel' but does not say so for Consolidated"
+needs_account = false
+included = true
+reason = "Free, MIT, 500+ Airwindows effects in one plugin; CLAP and VST3 native (official page, which links this repo for the download)."
+
+[[item]]
+name = "Dragonfly Reverb"
+kind = "effect"
+format = "both"
+license = "GPL-3.0 (UNVERIFIED)"
+cost = "free"
+price_source_url = "https://github.com/michaelwillis/dragonfly-reverb/releases"
+official_repo = "https://github.com/michaelwillis/dragonfly-reverb"
+download_url = "https://github.com/michaelwillis/dragonfly-reverb/releases/download/3.2.10/dragonfly-reverb-3.2.10-macos-universal.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "Official 3.2.10 release asset 'macos-universal.dmg'"
+needs_account = false
+included = true
+reason = "Free, open source hall/room/plate/early-reflection reverbs. CLAP confirmed in release notes; VST3 expected from the DPF build (UNVERIFIED)."
+
+[[item]]
+name = "CHOW Tape Model"
+kind = "effect"
+format = "vst3"
+license = "GPL-3.0 (UNVERIFIED)"
+cost = "free"
+price_source_url = "https://chowdsp.com/products.html"
+official_repo = "https://github.com/jatinchowdhury18/AnalogTapeModel"
+download_url = "https://github.com/jatinchowdhury18/AnalogTapeModel/releases/download/v2.11.4/ChowTapeModel-Mac-2.11.4.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "chowdsp.com: 'ChowDSP plugins are universal binaries that will work on both Intel and Apple Silicon devices'"
+needs_account = false
+included = true
+reason = "Free, open source tape saturation. VST3 (CLAP UNVERIFIED). Download URL is the one chowdsp.com links."
+
+[[item]]
+name = "SPAN"
+kind = "analyzer"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://www.voxengo.com/product/span/"
+official_repo = ""
+download_url = "https://www.voxengo.com/files/VoxengoSPAN_324_Mac_AU_AAX_VST_setup.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "Voxengo SPAN 3.11 press release: 'Added Apple Silicon native compatibility'"
+needs_account = false
+included = true
+reason = "FLAG: closed source, not on GitHub. Free spectrum analyzer from voxengo.com, no account needed (sign-up only for optional news). VST3 (no CLAP)."
+
+[[item]]
+name = "master_me"
+kind = "effect"
+format = "both"
+license = "GPL-3.0 (UNVERIFIED)"
+cost = "free"
+price_source_url = "https://github.com/trummerschlunk/master_me/releases"
+official_repo = "https://github.com/trummerschlunk/master_me"
+download_url = "https://github.com/trummerschlunk/master_me/releases/download/1.3.1/master_me-1.3.1-macos-universal.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "Official 1.3.1 release asset 'macos-universal.dmg'"
+needs_account = false
+included = true
+reason = "Added: free, open source mastering chain with limiter and loudness (LUFS) metering. CLAP confirmed in release notes; VST3 UNVERIFIED from the notes read."
+
+[[item]]
+name = "TDR Nova"
+kind = "effect"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://www.tokyodawn.net/tdr-nova/"
+official_repo = ""
+download_url = "https://www.tokyodawn.net/labs/Nova/2.2.3/TDR%20Nova.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "tokyodawn.net TDR Nova changelog 2.1.4: 'Added suppport for native Mac Silicon'"
+needs_account = false
+included = true
+reason = "FLAG: closed source. Free dynamic EQ (the paid edition is Nova GE), direct download on the product page (2.2.3, 'Macos Package'), newsletter optional. The page does not label formats per OS; VST3 in the macOS package is UNVERIFIED until install.py looks inside. No CLAP."
+
+[[item]]
+name = "Xfer OTT"
+kind = "effect"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://xferrecords.com/freeware"
+official_repo = ""
+download_url = "https://xferrecords.com/product_downloads/24/freeware"
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "xferrecords.com freeware page, OTT notes: '1.31 ARM native support'"
+needs_account = "UNVERIFIED"
+included = true
+reason = "FLAG: closed source. Free multiband compressor (v1.37 'freeware'). The Mac download row says 'OTT (VST AU AAX) for Mac OS X'; the version notes say '1.33 VST3 version', so whether the Mac download holds a VST3 is unconfirmed. The site shows Sign in and Sign up links and does not say whether downloading needs one, so install.py skips it with a pointer until both are confirmed."
+
+[[item]]
+name = "Valhalla Supermassive"
+kind = "effect"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://valhalladsp.com/shop/reverb/valhalla-supermassive/"
+official_repo = ""
+download_url = ""
+download_url_status = "valhalladsp.com/demos-downloads lists the Mac installer as an unlabeled link that could not be read. Fill it in from that page. The product page says 'Current Version: 6.0.1 (Updated November 25th, 2025)'."
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "valhalladsp.com product page, 6.0.1 notes: 'native Mac builds' for Intel/M1 to M6"
+needs_account = false
+included = true
+reason = "FLAG: closed source. Free reverb and delay ('And it's free. No strings attached.'); the downloads page says free plugins need no login. No verified download URL yet, so install.py skips it with a pointer."
+
+[[item]]
+name = "Youlean Loudness Meter 2"
+kind = "analyzer"
+format = "vst3"
+license = "Proprietary freeware (CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://youlean.co/download-youlean-loudness-meter/"
+official_repo = ""
+download_url = "https://cdn.youlean.co/wp-content/uploads/2026/09/Youlean-Loudness-Meter-2-V2.5.15-macOS.dmg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "youlean.co download page: macOS formats '(Intel, Apple Silicon)'; native vs Rosetta not stated in so many words"
+needs_account = false
+included = true
+reason = "FLAG: closed source. LUFS loudness meter; one installer for the FREE and PRO versions (Pro is a paid unlock, not needed). VST3, no CLAP. Download needs no account; newsletter optional."
+
+# ---------------------------------------------------------------- samplers
+
+[[item]]
+name = "sfizz"
+kind = "sampler"
+format = "vst3"
+license = "Free software (exact license UNVERIFIED; BSD-2-Clause believed)"
+cost = "free"
+price_source_url = "https://sfztools.github.io/sfizz/downloads"
+official_repo = "https://github.com/sfztools/sfizz-ui"
+download_url = "https://github.com/sfztools/sfizz-ui/releases/download/1.2.3/sfizz-1.2.3-macos.pkg"
+sha256 = "UNPUBLISHED"
+apple_silicon = "universal"
+apple_silicon_source = "Official downloads page: 'Universal macOS package, for 64-bit Intel and Apple Silicon'"
+needs_account = false
+included = true
+reason = "Added: free, open source SFZ sample player (VST3; no CLAP). Plays SFZ instruments from sound sets. Delivered as .pkg, handed to the user to open."
+
+[[item]]
+name = "Decent Sampler"
+kind = "sampler"
+format = "both"
+license = "Proprietary freeware (EULA; CLOSED SOURCE)"
+cost = "free"
+price_source_url = "https://www.decentsamples.com/product/decent-sampler-plugin/"
+official_repo = ""
+download_url = ""
+sha256 = "UNPUBLISHED"
+apple_silicon = "native"
+apple_silicon_source = "Official product page: 'Intel & ARM/Native Silicon'"
+needs_account = "UNVERIFIED"
+included = false
+reason = "FLAG: download requires entering an email address (official page), it is closed source, and there is no direct release asset URL. Excluded under the no-account/open-source rule for additions; install by hand if wanted."
+
+# ---------------------------------------------------------------- sounds and MIDI
+
+[[item]]
+name = "BVKER free 909 samples"
+kind = "sounds"
+format = "samples"
+license = "'100% Royalty-free' (terms not shown)"
+cost = "UNVERIFIED"
+price_source_url = "https://bvker.com/free-909-samples/"
+official_repo = ""
+download_url = ""
+sha256 = "UNPUBLISHED"
+apple_silicon = "n/a"
+apple_silicon_source = "data only"
+needs_account = "UNVERIFIED"
+included = false
+reason = "Page says 'free' but also 'Instant-download after purchase'; the download button's flow (cart/email) is not visible and there is no direct file URL. Excluded until confirmed; get it by hand."
+
+[[item]]
+name = "smpldsnds drum-machines"
+kind = "sounds"
+format = "samples"
+license = "Public domain (README statement; no LICENSE file)"
+cost = "free"
+price_source_url = "https://github.com/smpldsnds/drum-machines"
+official_repo = "https://github.com/smpldsnds/drum-machines"
+download_url = "https://github.com/smpldsnds/drum-machines/archive/refs/heads/main.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "n/a"
+apple_silicon_source = "data only"
+needs_account = false
+included = true
+reason = "WAV one-shots: TR-808, 808-mini, LM-2, CR-8000, Drumtraks, RZ-1 and others. No 909 in this set."
+notes = "Branch archive (no tagged releases), so the hash changes whenever the repo changes."
+
+[[item]]
+name = "smpldsnds drum-abuse-vol3 (LinnDrum & 909)"
+kind = "sounds"
+format = "samples"
+license = "None stated; README: 'archival and educational purposes', per-machine rights belong to original recorders"
+cost = "free"
+price_source_url = "https://github.com/smpldsnds/drum-abuse-vol3"
+official_repo = "https://github.com/smpldsnds/drum-abuse-vol3"
+download_url = ""
+sha256 = "UNPUBLISHED"
+apple_silicon = "n/a"
+apple_silicon_source = "data only"
+needs_account = false
+included = false
+reason = "Has 3,175 TR-909 samples (741 MB set) but no license for use in released music. Excluded for licensing, not cost."
+
+[[item]]
+name = "WaveEdit wavetables (smpldsnds/wavedit-online)"
+kind = "sounds"
+format = "samples"
+license = "CC0-1.0"
+cost = "free"
+price_source_url = "https://github.com/smpldsnds/wavedit-online"
+official_repo = "https://github.com/smpldsnds/wavedit-online"
+download_url = "https://github.com/smpldsnds/wavedit-online/archive/refs/heads/main.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "n/a"
+apple_silicon_source = "data only"
+needs_account = false
+included = true
+reason = "CC0 wavetable banks shared through WaveEdit Online (64 x 256-sample tables per bank). synthtech.com and waveeditonline.com offer no bulk download, so this smpldsnds collection is the source; flagged as a third-party collection of CC0 content. On-disk audio format UNVERIFIED (some smpldsnds repos convert to OGG/M4A)."
+
+[[item]]
+name = "open-vital-resources"
+kind = "sounds"
+format = "samples"
+license = "CC0-1.0 (imported and converted content); README CC-BY-4.0"
+cost = "free"
+price_source_url = "https://github.com/atsushieno/open-vital-resources"
+official_repo = "https://github.com/atsushieno/open-vital-resources"
+download_url = "https://github.com/atsushieno/open-vital-resources/archive/refs/heads/main.zip"
+sha256 = "UNPUBLISHED"
+apple_silicon = "n/a"
+apple_silicon_source = "data only"
+needs_account = false
+included = true
+reason = "CC0 .vitaltable wavetables and LFOs (Kimura Taro + WaveEdit Online). Only loads in Vital/Vitalium, which this manifest does not install; harmless otherwise."
+
+[[item]]
+name = "free-midi-chords"
+kind = "midi"
+format = "midi"
+license = "MIT"
+cost = "free"
+price_source_url = "https://github.com/ldrolez/free-midi-chords"
+official_repo = "https://github.com/ldrolez/free-midi-chords"
+download_url = ""
+download_url_status = "Latest release v0.20260914 exists, but its asset file names could not be read (fetch limit). Fill in the free-midi-chords-YYYYMMDD zip URL from the release page."
+sha256 = "UNPUBLISHED"
+apple_silicon = "n/a"
+apple_silicon_source = "data only"
+needs_account = false
+included = true
+reason = "13,000+ MIT-licensed chord and progression MIDI files in all keys. No verified download URL yet, so install.py skips it with a pointer."
