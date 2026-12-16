@@ -4874,7 +4874,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.neb.menuTip": "Nebula: busca cada instrumento de fábrica por cómo suena y escúchalo tocar tu patrón",
   "d.neb.title": "Nebula",
   "d.neb.sub": "Cada sonido de fábrica, ubicado por cómo suena",
-  "d.neb.search": "Describe un sonido: teclados cálidos suaves, punteo corto brillante, pads sin campanas…",
+  "d.neb.search": "Describe un sonido en inglés o polaco: warm soft keys, short bright pluck, pads without bells…",
   "d.neb.all": "Todos",
   "d.neb.allSrc": "Todos los instrumentos",
   "d.neb.src.synth": "Sinte",
