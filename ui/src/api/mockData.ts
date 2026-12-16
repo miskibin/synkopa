@@ -194,10 +194,45 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
   half: [choice('speed', 'Speed', 1, ['1.5×', '2×', '4×']), choice('loop', 'Loop', 4, ['1/16', '1/8', '1/4', '1/2', '1 takt', '2 takty', '4 takty', '8 taktów']),
     p('smooth', 'Smooth', -100, 100, 10, '%'), p('lo', 'Band low', 20, 20000, 20, 'Hz', true), p('hi', 'Band high', 20, 20000, 20000, 'Hz', true),
     choice('solo', 'Band solo', 0, ['Off', 'On']), p('mix', 'Mix', 0, 100, 100, '%')],
+  // catalog.rs BUILD (dsp::build::params::PARAMS order)
+  build: [p('build', 'BUILD', 0, 100, 0, '%'), choice('mode', 'Mode', 0, ['Bars', 'Hand', 'Wash', 'Trigger']),
+    choice('length', 'Length', 3, ['1 bar', '2 bars', '4 bars', '8 bars', '16 bars', '32 bars']),
+    choice('curve', 'Curve', 1, ['Linear', 'Rise', 'S', 'Late']), choice('dir', 'Direction', 0, ['Up', 'Down']),
+    choice('gap', 'Gap', 2, ['Off', '1/4 bar', '1/2 bar', '1 bar']), choice('tails', 'Tails', 0, ['Cut', 'Keep']),
+    choice('hit', 'Hit', 0, ['None', 'Impact', 'Sub drop', 'Reverse kick', 'Downlifter']), p('headroom', 'Headroom', 0, 6, 3, 'dB'),
+    p('sweep', 'Sweep', 0, 100, 70, '%'), p('sweep_in', 'Sweep entry', 0, 90, 0, '%'),
+    choice('sweep_curve', 'Sweep curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']), choice('dip', 'Dip', 0, ['Off', 'On']),
+    p('lowcut', 'Low cut', 60, 400, 120, 'Hz', true), p('space', 'Space', 0, 100, 60, '%'), p('space_in', 'Space entry', 0, 90, 25, '%'),
+    choice('space_curve', 'Space curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']),
+    choice('echo', 'Echo time', 1, ['1/4', 'Dotted 1/8', '1/8', '1/16']), choice('wash', 'Wash', 0, ['Off', 'On']),
+    p('sduck', 'Ducking', 0, 12, 0, 'dB'), p('air', 'Air', 0, 100, 50, '%'), p('air_in', 'Air entry', 0, 90, 0, '%'),
+    choice('air_curve', 'Air curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']), choice('color', 'Noise colour', 0, ['White', 'Pink']),
+    p('peak', 'Noise peak early', 0, 50, 25, '%'), choice('tone', 'Tone', 1, ['Saw', 'Supersaw', 'Shepard']),
+    p('tone_lvl', 'Tone level', 0, 100, 0, '%'), p('roll', 'Roll', 0, 100, 0, '%'), p('roll_in', 'Roll entry', 0, 90, 0, '%'),
+    choice('roll_curve', 'Roll curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']),
+    choice('rhit', 'Roll hit', 0, ['909 snare', 'Clap', 'Noise tick', 'Rim']), choice('steps', 'Steps', 0, ['Late', 'Even', 'Early']),
+    p('fill', 'Fill', 0, 100, 0, '%'), p('swing', 'Swing', 0, 50, 0, '%'), p('width', 'Width', 0, 100, 60, '%'),
+    p('width_in', 'Width entry', 0, 90, 0, '%'), choice('width_curve', 'Width curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']),
+    p('mono_hz', 'Mono below', 80, 250, 150, 'Hz', true), p('crush', 'Crush', 0, 100, 0, '%'), p('crush_in', 'Crush entry', 0, 90, 0, '%'),
+    choice('crush_curve', 'Crush curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']),
+    choice('voice', 'Drive voicing', 0, ['Warm', 'Hard', 'Tube', 'Fold']), p('tilt', 'Tone tilt', -100, 100, 0, '%'),
+    choice('crush_highs', 'Crush only the highs', 0, ['Off', 'On']), p('pitch', 'Pitch', 0, 100, 0, '%'), p('pitch_in', 'Pitch entry', 0, 90, 0, '%'),
+    choice('pitch_curve', 'Pitch curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']), choice('pitch_mode', 'Pitch mode', 0, ['Glide', 'Step']),
+    choice('keep_lows', 'Keep lows', 1, ['Off', 'On']), p('glue', 'Glue', 0, 100, 0, '%'), p('glue_time', 'Glue time', 25, 400, 100, '%', true),
+    p('pump', 'Pump', 0, 100, 0, '%'), p('pump_in', 'Pump entry', 0, 90, 0, '%'),
+    choice('pump_curve', 'Pump curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']),
+    choice('pump_shape', 'Pump shape', 0, ['Smooth pump', 'Hard gate', 'Tremolo']), p('pump_pan', 'Pan amount', 0, 100, 0, '%'),
+    choice('pump_band', 'Pump bands', 0, ['Whole sound', 'Highs only']), choice('pump_place', 'Pump place', 0, ['Before Space', 'After Space']),
+    p('motion', 'Motion', 0, 100, 0, '%'), p('motion_in', 'Motion entry', 0, 90, 0, '%'),
+    choice('motion_curve', 'Motion curve', 0, ['Build', 'Linear', 'Rise', 'S', 'Late']),
+    choice('motion_type', 'Motion type', 0, ['Phaser', 'Flanger', 'Chorus']), choice('motion_sync', 'Sync rate', 0, ['Off', 'On']),
+    choice('stutter', 'Stutter', 0, ['Off', 'Last bar', 'Last 2 bars', 'Last 4 bars']),
+    choice('tape', 'Tape stop', 0, ['Off', '1/4 beat', '1/2 beat']), choice('reverse', 'Reverse slices', 0, ['Off', 'On']),
+    choice('fake', 'Half-time fake drop', 0, ['Off', 'On']), choice('in_key', 'In key', 1, ['Off', 'On'])],
 };
 const NAMES: Record<AnyBuiltinKind, string> = { eq: 'Parametric EQ', comp: 'Compressor', sat: 'Saturator', delay: 'Delay', reverb: 'Reverb', limit: 'Limiter',
   fet: 'FET Compressor', deess: 'De-esser', tune: 'Pitch Correct', denoise: 'Denoiser', voice: 'Pitch & Formant', vocoder: 'Vocoder', rider: 'Vocal Leveler', half: 'Half-Speed', warp: 'Warp', pump: 'Pump', chorus: 'Chorus', phaser: 'Phaser', gate: 'Gate', filter: 'Filter',
-  stereo: 'Stereo', analyzer: 'Analyzer', multiband: 'Multiband', patina: 'Patina', bloom: 'Bloom', master: 'Master', chords: 'Chords' };
+  stereo: 'Stereo', analyzer: 'Analyzer', multiband: 'Multiband', patina: 'Patina', bloom: 'Bloom', build: 'Build', master: 'Master', chords: 'Chords' };
 
 type BandEdit = [number, boolean | null, number | null, number | null, number | null];
 function eqp(name: string, out: number, edits: BandEdit[]): Preset {
@@ -284,6 +319,28 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
     ste('Mono', 0, 0, 0, 120),
   ],
   master: [],
+  // catalog.rs build presets (dsp::build::params::presets): overrides on top of the defaults
+  build: [
+    pr('Classic Lift', {}),
+    pr('Dark Dip', {air: 35, air_in: 60, dip: 1, gap: 1, length: 2, peak: 0, space: 40, space_in: 0, sweep: 80, width: 0}),
+    pr('Alien Swell', {air: 40, gap: 0, motion: 30, space: 100, space_in: 0, sweep: 0, wash: 1, width: 70}),
+    pr('Deep Breath', {air: 0, gap: 0, space: 35, space_in: 0, sweep: 35, tails: 1, width: 40}),
+    pr('Gap and Tail', {air: 40, gap: 3, hit: 3, space: 50, space_in: 0, sweep: 50, tails: 1, width: 0}),
+    pr('Snare Climb', {air: 0, gap: 1, hit: 1, pitch: 30, rhit: 0, roll: 85, space: 45, space_in: 0, sweep: 50, sweep_in: 50, width: 0}),
+    pr('Endless Climb', {air: 80, gap: 0, glue: 40, headroom: 5, hit: 1, length: 4, peak: 0, roll: 60, roll_in: 50, space: 50, space_in: 0, sweep: 0, tone: 2, tone_lvl: 100, width: 80}),
+    pr('Pump Wash', {air: 30, gap: 0, hit: 3, pump: 80, pump_place: 1, space: 70, space_in: 0, sweep: 55, tails: 1, wash: 1, width: 0}),
+    pr('Crush Ramp', {air: 0, crush: 85, crush_highs: 1, gap: 0, hit: 2, pitch: 40, pitch_in: 50, space: 0, stutter: 1, sweep: 50, width: 0}),
+    pr('Tape Drop', {air: 0, length: 2, space: 30, space_in: 0, stutter: 2, sweep: 40, tails: 1, tape: 2, width: 0}),
+    pr('Swirl', {air: 0, gap: 0, motion: 70, pump: 50, pump_in: 70, pump_pan: 100, pump_shape: 2, space: 50, space_in: 0, sweep: 60, width: 0}),
+    pr('Semitone Lift', {air: 40, gap: 0, headroom: 5, hit: 1, pitch: 100, pitch_mode: 1, roll: 70, roll_curve: 2, space: 0, sweep: 50, tone: 0, tone_lvl: 100, width: 0}),
+    pr('Fake Out', {fake: 1, gap: 0, hit: 1}),
+    pr('Downlifter', {air: 50, dir: 1, gap: 0, hit: 4, length: 2, peak: 0, space: 50, space_in: 0, sweep: 70, width: 0}),
+    pr('Wash Easy', {mode: 2, space: 65, space_in: 15, sweep: 70, width: 50}),
+    pr('Wash Dark', {dip: 1, mode: 2, space: 50, sweep: 70, width: 30}),
+    pr('Wash Wide', {mode: 2, mono_hz: 150, space: 55, sweep: 55, width: 90}),
+    pr('Wash Long', {mode: 2, space: 100, space_in: 30, sweep: 60, wash: 1, width: 60}),
+    pr('Wash Club Safe', {mode: 2, space: 40, sweep: 45, width: 40}),
+  ],
   // catalog.rs bloom presets: overrides on top of the defaults
   bloom: [
     pr('Aksamitna chmura', {}),
@@ -498,7 +555,7 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
 };
 
 /** catalog.rs `BUILTIN` (also the order of the "add effect" menu). */
-export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'vocoder', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'stereo', 'reverb', 'limit', 'master', 'analyzer', 'chords'];
+export const BUILTIN: AnyBuiltinKind[] = ['denoise', 'tune', 'voice', 'vocoder', 'gate', 'eq', 'filter', 'rider', 'deess', 'comp', 'fet', 'multiband', 'sat', 'delay', 'half', 'warp', 'pump', 'chorus', 'phaser', 'patina', 'bloom', 'build', 'stereo', 'reverb', 'limit', 'master', 'analyzer', 'chords'];
 
 export function mockCatalog(): Catalog {
   return {

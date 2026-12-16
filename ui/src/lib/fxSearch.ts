@@ -20,6 +20,7 @@ export const FX_ALIASES: Record<BuiltinKind, readonly string[]> = {
   gate: ['Pro-G', 'FabFilter Pro-G', 'Fruity Gate', 'Drum Gate', 'Noise Gate', 'ReaGate', 'Gate'],
   sat: ['Saturn', 'FabFilter Saturn', 'Decapitator', 'Trash', 'Radiator', 'Fruity Blood Overdrive', 'Fruity Soft Clipper', 'Roar', 'Saturator', 'Drum Buss', 'Pedal', 'Krush', 'Ohmicide', 'Sausage Fattener', 'Kramer Tape', 'J37', 'Softube Tape', 'StandardCLIP', 'KClip', 'Clipper', 'overdrive', 'distortion', 'fuzz'],
   patina: ['RC-20', 'RC20', 'Retro Color', 'XLN RC-20', 'Vinyl', 'iZotope Vinyl', 'SketchCassette', 'Lossy', 'Redux', 'Decimort', 'Bitcrusher', 'Speakerphone', 'Lofi', 'Lo-fi'],
+  build: ['Riser', 'Build-up', 'Buildup', 'Transition', 'Transit', 'The Riser', 'uplifter', 'sweep', 'white noise riser', 'snare roll', 'drop'],
   bloom: ['Portal', 'Output Portal', 'Fragments', 'Crystallizer', 'Granulator', 'Shimmer', 'Valhalla Shimmer', 'Resonator', 'Spectral Resonator', 'granular'],
   delay: ['EchoBoy', 'Timeless', 'FabFilter Timeless', 'H-Delay', 'Fruity Delay 3', 'Delay 3', 'Fruity Delay Bank', 'Simple Delay', 'Ping Pong Delay', 'Echo', 'Valhalla Delay', 'Replika', 'TAL-Dub', 'ReaDelay', 'Tape Delay'],
   reverb: ['Valhalla Room', 'ValhallaRoom', 'Valhalla VintageVerb', 'VintageVerb', 'Valhalla Plate', 'Pro-R', 'FabFilter Pro-R', 'Fruity Reeverb 2', 'Reeverb', 'Fruity Convolver', 'Hybrid Reverb', 'Convolution Reverb', 'Raum', 'ChromaVerb', 'Space Designer', 'Little Plate', 'Seventh Heaven', 'H-Reverb', 'RVerb', 'Cinematic Rooms', 'Supermassive', 'Lexicon', 'ReaVerb'],

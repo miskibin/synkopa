@@ -31,7 +31,7 @@ const DESC: Record<BuiltinKind, TranslationKey> = {
   rider: 'c.picker.desc.rider', deess: 'c.picker.desc.deess', comp: 'c.picker.desc.comp', gate: 'c.picker.desc.gate',
   filter: 'c.picker.desc.filter', fet: 'c.picker.desc.fet', sat: 'c.picker.desc.sat', delay: 'c.picker.desc.delay',
   half: 'c.picker.desc.half', warp: 'c.picker.desc.warp', pump: 'c.picker.desc.pump', chorus: 'c.picker.desc.chorus', phaser: 'c.picker.desc.phaser',
-  stereo: 'c.picker.desc.stereo', multiband: 'c.picker.desc.multiband', patina: 'c.picker.desc.patina', bloom: 'c.picker.desc.bloom',
+  stereo: 'c.picker.desc.stereo', multiband: 'c.picker.desc.multiband', patina: 'c.picker.desc.patina', bloom: 'c.picker.desc.bloom', build: 'c.picker.desc.build',
   master: 'c.picker.desc.master', analyzer: 'c.picker.desc.analyzer', chords: 'c.picker.desc.chords', reverb: 'c.picker.desc.reverb', limit: 'c.picker.desc.limit',
 };
 
@@ -41,7 +41,7 @@ const KW: Record<BuiltinKind, TranslationKey> = {
   eq: 'c.picker.kw.eq', deess: 'c.picker.kw.deess', rider: 'c.picker.kw.rider', comp: 'c.picker.kw.comp', gate: 'c.picker.kw.gate', filter: 'c.picker.kw.filter',
   fet: 'c.picker.kw.fet', sat: 'c.picker.kw.sat', delay: 'c.picker.kw.delay', half: 'c.picker.kw.half', warp: 'c.picker.kw.warp', pump: 'c.picker.kw.pump',
   chorus: 'c.picker.kw.chorus', phaser: 'c.picker.kw.phaser',
-  stereo: 'c.picker.kw.stereo', multiband: 'c.picker.kw.multiband', patina: 'c.picker.kw.patina', bloom: 'c.picker.kw.bloom', master: 'c.picker.kw.master', analyzer: 'c.picker.kw.analyzer', chords: 'c.picker.kw.chords',
+  stereo: 'c.picker.kw.stereo', multiband: 'c.picker.kw.multiband', patina: 'c.picker.kw.patina', bloom: 'c.picker.kw.bloom', build: 'c.picker.kw.build', master: 'c.picker.kw.master', analyzer: 'c.picker.kw.analyzer', chords: 'c.picker.kw.chords',
   reverb: 'c.picker.kw.reverb', limit: 'c.picker.kw.limit',
 };
 
@@ -49,7 +49,7 @@ const KW: Record<BuiltinKind, TranslationKey> = {
 const GROUPS: { label: TranslationKey; types: BuiltinKind[] }[] = [
   { label: 'c.picker.cat.dyn', types: ['comp', 'gate', 'pump', 'multiband', 'limit', 'master'] },
   { label: 'c.picker.cat.tone', types: ['eq', 'filter', 'sat', 'patina'] },
-  { label: 'c.picker.cat.space', types: ['reverb', 'delay', 'half', 'warp', 'bloom'] },
+  { label: 'c.picker.cat.space', types: ['reverb', 'delay', 'half', 'warp', 'bloom', 'build'] },
   { label: 'c.picker.cat.mod', types: ['chorus', 'phaser'] },
   { label: 'c.picker.cat.vocal', types: ['tune', 'voice', 'vocoder', 'deess', 'rider'] },
   { label: 'c.picker.cat.repair', types: ['denoise'] },

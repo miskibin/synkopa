@@ -1323,12 +1323,15 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             // by position, then by id: two markers at one place keep a stable order
             p.markers.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
             bump(p, marker.id);
+            // Build reads the Drop markers from its parameters
+            d.params = true;
         }
         Op::RemoveMarker { id } => {
             if p.marker(*id).is_none() {
                 return Err(OpError::Missing { what: "marker", id: *id });
             }
             p.markers.retain(|m| m.id != *id);
+            d.params = true;
         }
         Op::SetBpm { bpm } => {
             if !(crate::model::MIN_TEMPO_BPM..=crate::model::MAX_BASE_BPM).contains(bpm) {
@@ -1492,6 +1495,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             p.loop_range = *range;
             d.timeline = true;
+            // with no Drop marker, Build drops at the loop end
+            d.params = true;
         }
     }
     Ok(d)

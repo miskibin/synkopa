@@ -3,6 +3,7 @@
 use std::f32::consts::PI;
 
 pub mod bloom;
+pub mod build;
 pub mod delay;
 pub mod ducker;
 pub mod filter;
@@ -17,6 +18,7 @@ pub mod patina;
 pub mod pump;
 pub mod reverb_v2;
 pub mod saturator;
+pub mod shared;
 pub mod stereo;
 pub mod strip_eq;
 pub mod vocoder;
@@ -92,6 +94,7 @@ pub fn create(kind: FxKind) -> Option<Box<dyn Processor>> {
         FxKind::Multiband => Box::new(multiband::Multiband::default()),
         FxKind::Patina => Box::new(patina::Patina::default()),
         FxKind::Bloom => Box::new(bloom::Bloom::default()),
+        FxKind::Build => Box::new(build::Build::default()),
         FxKind::Master => Box::new(master::Master::default()),
         FxKind::Reverb => Box::new(reverb_v2::ReverbV2::default()),
         FxKind::Limit => Box::new(limiter_v2::LimiterV2::default()),

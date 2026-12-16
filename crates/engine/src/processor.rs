@@ -278,7 +278,7 @@ pub trait Instrument: Send {
 }
 
 /// Most parameters a built-in effect can have (Bloom has the most).
-pub const MAX_PARAMS: usize = 48;
+pub const MAX_PARAMS: usize = 96;
 
 /// Parameters of a built-in effect, already resolved to numbers on the
 /// non-audio side. Fixed size so it travels through a ring buffer by value.
