@@ -4,6 +4,28 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.60 — 2026-12-16
+
+### Highlights
+
+- **Undo history.** Edit → Undo history (or the clock button in the toolbar) opens a panel listing every named step of the session. Click a step to jump straight there: everything after it can still be redone, exactly as if you had pressed Ctrl+Z that many times. The panel docks to the left, right or bottom, or detaches into its own window.
+- **Start for me.** Open the Piano roll on an empty bass or chord channel and click **Start for me**. It writes a bass line that follows your kick and chords, or chords that fit your loop or melody. **Next variation** tries another; the bar's **Undo** takes them all back.
+
+### Added
+
+- Synkopa speaks Spanish: Settings → General → Language → Español.
+- Undo and redo buttons in the toolbar, and Ctrl+Y redoes.
+- **Community effects (preview for effect authors).** Effects built with the starter template can be installed locally and used in the Mixer like built-in ones, with presets, automation and exact recall in the project. They run sandboxed and off the audio thread, so a broken effect cannot crash Synkopa or make the audio drop out; it plays its input through and offers Reload. The online Community Store is not open yet. See the user guide's Plugins page.
+
+### Changed
+
+- The mix assistant asks the sound with the longer notes to make room, so an 808 or a pad gives way to the kick whichever you added first. This now holds at 96 and 192 kHz too.
+- Alt+double-click a pattern clip, or choose **Open in rack** from its menu, to open it in the Channel Rack when double-click opens the Piano roll.
+
+### Fixed
+
+- Ask ChatGPT stays in the toolbar on a 1366-pixel-wide screen again.
+
 ## 0.9.59 — 2026-12-15
 
 ### Highlights
