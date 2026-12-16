@@ -2950,20 +2950,34 @@ button.chip { color: var(--fg); }
   font: 600 12px "Geist Variable", Geist, sans-serif; padding: 6px 16px; }
 .mm-done:hover { background: var(--blue-hi, var(--blue)); }
 
-/* Undo history browser: the past oldest first, a Now divider, the redo tail dimmed */
-.dialog.histdlg { width: min(520px, 94vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
-.hist-scroll { max-height: 58vh; }
-.hist-list { padding: 4px 10px 8px; }
-.hist-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 10px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--fg); cursor: pointer; font: inherit; }
-.hist-row:hover { background: var(--sep); }
-.hist-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
-.hist-row.future { color: var(--fg3); }
-.hist-row.future:hover { color: var(--fg); }
-.hist-now { display: flex; align-items: center; padding: 7px 10px; margin: 3px 0; color: var(--blue);
-  font: 600 11px "Geist Mono Variable", "Geist Mono", monospace; text-transform: uppercase; letter-spacing: .06em;
-  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* Undo history panel: a timeline rail, newest first — solid dots for the past, the glowing NOW,
+   hollow dots for the redo tail (Photoshop's History panel, read as a line) */
+.histdock { display: flex; flex-direction: column; min-height: 0; }
+.histbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.hist-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 6px 4px; }
+.hist-list { position: relative; padding-left: 2px; }
+.hist-row { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 5px 8px 5px 4px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--fg2); cursor: pointer; font: inherit; }
+.hist-row:hover { background: var(--control-hover); }
+.hist-row .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fg4); position: relative; z-index: 1; }
+/* the rail: a hairline through every dot, the NOW's segment lit */
+.hist-row::before, .hist-row.nowrow::before { content: ''; position: absolute; left: 14px; top: -8px; height: 9px;
+  width: 1.4px; background: var(--line3); }
+.hist-row:first-child::before { display: none; }
+.hist-row.nowrow::before { background: var(--blue); top: -11px; height: 12px; }
+.hist-row.nowrow + .hist-row::before { background: var(--line3); }
+.hist-row .dot.now { width: 11px; height: 11px; margin-left: -1.5px; background: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
+.hist-row.nowrow { color: var(--blue); }
+.hist-now { font: 600 10px "Geist Mono Variable", "Geist Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
+.hist-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.hist-row.fut { color: var(--fg6); }
+.hist-row.fut:hover { color: var(--fg2); }
+.hist-row.fut .dot { background: var(--bg2); border: 1.4px solid var(--fg6); width: 7px; height: 7px; }
 .hist-empty { padding: 26px 20px; color: var(--fg3); font: 400 12.5px "Geist Variable", Geist, sans-serif; line-height: 1.5; }
+.hist-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--sep);
+  font: 500 10.5px "Geist Mono Variable", "Geist Mono", monospace; color: var(--fg6); }
+.hist-foot .sp { flex: 1; }
 
 /* Locate (the mappings list's ◎ button): the ring rides the control's own box — an outline,
    so no layout moves while it blinks; the class drops when the pulse dies (state/locate.ts). */

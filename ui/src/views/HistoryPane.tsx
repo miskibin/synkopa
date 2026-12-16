@@ -1,0 +1,83 @@
+// The undo history panel (Edit → Undo history, the toolbar's clock): the session's named steps
+// as a timeline rail, newest first — solid dots for what Ctrl+Z can walk back, the glowing blue
+// NOW dot for where the project stands, hollow dots for the redo tail. A click jumps to that
+// state in one command (`timeTravelTo`); the skipped steps become redo entries, exactly like
+// repeated undo would make them. The listing is labels only and re-read on every revision while
+// the panel is shown, so the rail cannot disagree with the engine. It docks like the other
+// panels (its title bar drags onto the dock guides, right-clicks to its dock menu) and detaches
+// into a window of its own; it has no floating form inside the main window.
+import { For, Show } from 'solid-js';
+import { createSignal, effect } from '../lib/reactive';
+import type { UndoHistoryDto } from '../api/types';
+import { be } from '../api/backend';
+import { t } from '../lib/i18n';
+import { S } from '../state/store';
+import { say, setU, U } from '../state/ui';
+import { timeTravelTo } from '../state/actions';
+import { openDockMenu, paneDock, paneHeadDown } from '../state/docking';
+import { PanelBoundary } from '../ui/PanelBoundary';
+import { WinControls } from './PanelFrame';
+
+export function HistoryDockPane() {
+  const [hist, setHist] = createSignal<UndoHistoryDto | null>(null);
+  const [err, setErr] = createSignal<string | null>(null);
+  const count = () => (hist() ? hist()!.undo.length + hist()!.redo.length : 0);
+  // the read is labels-only and cheap: refresh when the panel is shown and whenever the project
+  // moves under it (a jump, an edit that landed while it is up)
+  effect(() => {
+    const open = U.historyOpen;
+    const rev = S.revision;
+    if (open) void be().undoHistory().then(h => { setHist(h); setErr(null); }).catch(e => setErr(String(e)));
+    return rev;
+  });
+  const jump = (index: number, label: string | null) => {
+    void timeTravelTo(index)
+      .then(() => say(t('d.hist.jumpDone', { what: label ?? t('d.hist.unnamed') })))
+      .catch(e => {
+        // the listing moved between the read and the click (an edit landed mid-race)
+        say(String(e));
+      });
+  };
+  const row = (s: { index: number; label: string | null }, kind: 'past' | 'fut') => (
+    <button class={['hist-row', kind]} data-hist-row={kind}
+      title={kind === 'fut' ? t('d.hist.jumpFwd') : t('d.hist.jumpBack')}
+      onClick={() => jump(s.index, s.label)}>
+      <span class="dot" />
+      <span class="hist-name">{s.label ?? t('d.hist.unnamed')}</span>
+    </button>
+  );
+  return (
+    <div class="win patwin docked histdock" data-undo-history-pane>
+      <div class="winhd" onPointerDown={e => paneHeadDown(e, 'history')} onContextMenu={e => openDockMenu(e, 'history')}>
+        <span class="wintitle">{t('d.hist.title')}</span>
+        <div style={{ flex: 1 }} />
+        <WinControls dock={paneDock('history')} close={{ tip: t('b.dk.closeHistory'), act: () => setU('historyOpen', false) }} />
+      </div>
+      <PanelBoundary name={t('d.hist.title')}>
+        <div class="histbody">
+          <div class="hist-scroll">
+            <Show when={err()} fallback={
+              <Show when={hist() && count() > 0} fallback={
+                <div class="hist-empty" data-hist-empty>{t('d.hist.empty')}</div>
+              }>
+                  <div class="hist-list" data-hist-list>
+                    {/* newest first: the past read top-down, the NOW, then the redo tail in redo order */}
+                    <For each={[...hist()!.undo].reverse()}>{s => row(s, 'past')}</For>
+                    <div class="hist-row nowrow" data-hist-now><span class="dot now" /><span class="hist-now">{t('d.hist.now')}</span></div>
+                    <For each={hist()!.redo}>{s => row(s, 'fut')}</For>
+                  </div>
+              </Show>
+            }>
+              <div class="hist-empty" role="alert">{t('d.hist.failed', { error: err()! })}</div>
+            </Show>
+          </div>
+          <div class="hist-foot">
+            <span title={t('d.hist.countTip')}>{count()}</span>
+            <span class="sp" />
+            <span>{t('d.hist.clickJump')}</span>
+          </div>
+        </div>
+      </PanelBoundary>
+    </div>
+  );
+}

@@ -85,8 +85,8 @@ export interface UiState {
   lfo: LfoRequest | null;
   /** The "MIDI mappings" manager (Ctrl+Alt+M): every CC binding of the project in one list. */
   midiMaps: boolean;
-  /** The "Undo history" browser (Edit menu), when open. */
-  undoHistoryOpen: boolean;
+  /** The "Undo history" panel, when shown (docked, floating closed = hidden; detach keeps it true). */
+  historyOpen: boolean;
   /** True while `exportAudio` is in flight (so Escape can abort and report). */
   exportBusy: boolean;
   /** True while exportVideo is in flight (so Escape can abort and report). */
@@ -181,7 +181,7 @@ export const [U, setU] = createStore<UiState>({
   tool: 'draw', snap: -1, bw: 22, sel: [], cur: { kind: 'pat', ref: 1, clipId: null },
   start: 0, follow: true, alt: false,
   mixMin: false, mixView: false, mixSel: 6, fxSel: 903, fxDrag: null, mixMulti: [],
-  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, videoExportOpen: false, midiMaps: false, undoHistoryOpen: false, exportBusy: false, videoExportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, musicxmlWin: null, lfo: null,
+  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, videoExportOpen: false, midiMaps: false, historyOpen: false, exportBusy: false, videoExportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, musicxmlWin: null, lfo: null,
   openingProject: false,
   projectZipBusy: false,
   readout: t('d.ui.ready'),

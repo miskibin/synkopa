@@ -20,14 +20,20 @@ import { prefs, setPref } from './prefs';
 import { stepsOf } from '../lib/pattern';
 import { isMobile } from './mobile';
 
-const NAME: Record<PaneId, TranslationKey> = { rack: 'a.mn.rack', roll: 'a.mn.roll', mix: 'a.mn.mixer' };
+const NAME: Record<PaneId, TranslationKey> = { rack: 'a.mn.rack', roll: 'a.mn.roll', mix: 'a.mn.mixer', history: 'a.mn.history' };
 const WHERE: Record<Edge, TranslationKey> = { left: 'b.dk.atLeft', right: 'b.dk.atRight', bottom: 'b.dk.atBottom' };
 export const paneName = (id: PaneId) => t(NAME[id]);
 
 /** The panel is open (shown), docked or floating. */
-export const paneOpen = (id: PaneId) => (id === 'rack' ? !!U.rackWin : id === 'roll' ? !!U.rollWin : !U.mixMin);
-function showPane(id: PaneId) { if (id === 'rack') openRack(); else if (id === 'roll') openRoll(); else showMixer(); }
-function closePane(id: PaneId) { if (id === 'rack') closeRack(); else if (id === 'roll') closeRoll(); else hideMixer(); }
+export const paneOpen = (id: PaneId) => (id === 'rack' ? !!U.rackWin : id === 'roll' ? !!U.rollWin : id === 'history' ? U.historyOpen : !U.mixMin);
+function showPane(id: PaneId) {
+  if (id === 'rack') openRack(); else if (id === 'roll') openRoll(); else if (id === 'history') openHistory();
+  else showMixer();
+}
+function closePane(id: PaneId) {
+  if (id === 'rack') closeRack(); else if (id === 'roll') closeRoll(); else if (id === 'history') closeHistory();
+  else hideMixer();
+}
 bindPanes({ open: paneOpen, close: closePane, name: paneName });
 
 /** Dock `id` at `target` and show it. */
@@ -40,9 +46,11 @@ export function dockPane(id: PaneId, target: DockTarget) {
   // after the message: opening can say why it cannot (no pattern, no channel)
   showPane(id);
 }
-/** Float `id` as a window (its dock place is remembered for the dock button). */
+/** Float `id` as a window (its dock place is remembered for the dock button). The history panel
+ *  has no floating form: its dock button detaches it into a window of its own instead. */
 export function floatPane(id: PaneId) {
   if (detached(id)) return attachPane(id);
+  if (id === 'history') return detachPane(id);
   if (!docked(id)) return;
   leaveMixView();
   setU({ dockHome: { ...U.dockHome, [id]: homeOf(U.dock, id, U.dockHome[id]) }, dock: removePane(U.dock, id) });
@@ -77,16 +85,27 @@ export function detachPane(id: PaneId) {
   addDetached(id);
   if (!paneOpen(id)) showPane(id);
 }
-/** Back into the main window as a floating window, kept on screen and in front (its detached window closes). */
+/** Back into the main window as a floating window, kept on screen and in front (its detached window
+ *  closes). The history panel has no floating form: it comes back docked where it was. */
 export function attachPane(id: PaneId) {
   if (!detached(id)) return;
   removeDetached(id);
   say(t('b.dk.attached', { name: paneName(id) }));
   if (id === 'mix') { if (!U.mixMin) mixFloated(); }
+  else if (id === 'history') dockPaneTo(id, U.dockHome[id].edge);
   else if (paneOpen(id)) patWinFloated(id);
 }
 /** The title bar menu's and the View menu's Detached switch. */
 export function toggleDetach(id: PaneId) { if (detached(id)) attachPane(id); else detachPane(id); }
+
+/** The undo history panel (Edit → Undo history, the toolbar's clock): shown docked where it was
+ *  last — first launch: the right edge, beside the Playlist, like Photoshop's History panel. */
+export function openHistory() {
+  if (!detached('history') && !docked('history')) dockPaneTo('history', U.dockHome.history.edge);
+  setU('historyOpen', true);
+}
+export function closeHistory() { setU('historyOpen', false); }
+export function toggleHistory() { if (paneOpen('history')) closeHistory(); else openHistory(); }
 /** View → Reset window layout: the first-launch layout (the Mixer docked at the bottom, the pattern windows floating). */
 export function resetLayout() {
   leaveMixView();
@@ -107,6 +126,9 @@ export function dockMenu(id: PaneId): MenuItem[] {
     item('bottom', 'b.dk.toBottom', 'b.dk.panelBottom'),
     { t: 'item', label: t('b.dk.toFloat'), paletteLabel: t('b.dk.panelFloat', { name }), checked: !docked(id) && !detached(id), act: () => (docked(id) || detached(id) ? floatPane(id) : showPane(id)) },
     { t: 'item', label: t('b.dk.toDetach'), title: t('b.dk.detachTip'), paletteLabel: t('b.dk.panelDetach', { name }), checked: detached(id), act: () => toggleDetach(id) },
+    ...(id === 'history' ? [{ t: 'sep' } as MenuItem, {
+      t: 'item', label: t('b.dk.toFloat'), disabled: true, title: t('b.dk.noFloatHist'),
+    } as MenuItem] : []),
     ...(id === 'rack' ? [{ t: 'sep' } as MenuItem, {
       t: 'item', label: t('b.dk.autoH'), title: t('b.dk.autoHTip'), checked: prefs().rackAutoH,
       act: () => { const on = !prefs().rackAutoH; setPref('rackAutoH', on); say(t(on ? 'b.dk.autoHOn' : 'b.dk.autoHOff')); },

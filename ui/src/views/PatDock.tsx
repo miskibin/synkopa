@@ -20,6 +20,7 @@ import { track } from '../ui/drag';
 import { Browser } from './Browser';
 import { ChannelRack } from './ChannelRack';
 import { MixDockPane } from './Mixer';
+import { HistoryDockPane } from './HistoryPane';
 import { PianoRoll } from './PianoRoll';
 import { Playlist } from './Playlist';
 import { guardKeys, useSize } from './patternShared';
@@ -155,6 +156,7 @@ export function Workspace() {
 
 /** What a docked panel shows: the Channel Rack, the Piano roll (or why it cannot) or the Mixer. */
 export function PaneBody(props: { id: PaneId }): JSX.Element {
+  if (props.id === 'history') return <HistoryDockPane />;
   if (props.id === 'mix') {
     return (
       <WindowBoundary name={t('c.mv.mixer')} class="mixdock" docked close={hideMixer} closeTip={t('c.mv.hideTip')}>

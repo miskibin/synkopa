@@ -4,9 +4,9 @@
 // it (stacked on a side edge, side by side at the bottom). Saved per user in `wave.layout`, never
 // in the project. Pure: tested in dock.test.ts.
 
-export type PaneId = 'rack' | 'roll' | 'mix';
+export type PaneId = 'rack' | 'roll' | 'mix' | 'history';
 export type Edge = 'left' | 'right' | 'bottom';
-export const PANES: readonly PaneId[] = ['rack', 'roll', 'mix'];
+export const PANES: readonly PaneId[] = ['rack', 'roll', 'mix', 'history'];
 export const EDGES: readonly Edge[] = ['left', 'right', 'bottom'];
 
 /** A docked panel and its part of the strip's length (relative to the others in the strip). */
@@ -27,15 +27,16 @@ export type DockTarget =
 
 /** First launch: the Mixer docked at the bottom, the Channel Rack and the Piano roll float (FL Studio's default). */
 export const defaultDock = (): DockLayout => ({ left: [], right: [], bottom: [[{ id: 'mix', share: 1 }]] });
-export const defaultSizes = (): PaneSizes => ({ rack: { w: 0, h: 260 }, roll: { w: 620, h: 320 }, mix: { w: 460, h: 300 } });
+export const defaultSizes = (): PaneSizes => ({ rack: { w: 0, h: 260 }, roll: { w: 620, h: 320 }, mix: { w: 460, h: 300 }, history: { w: 312, h: 340 } });
 export const defaultHomes = (): DockHomes => ({
   rack: { edge: 'left', outer: false }, roll: { edge: 'bottom', outer: false }, mix: { edge: 'bottom', outer: true },
+  history: { edge: 'right', outer: false },
 });
 
 /** The thinnest a docked panel gets across its edge: `w` on a side edge, `h` at the bottom. The Piano roll keeps a band of keys, the Mixer its faders. */
-export const PANE_MIN: Record<PaneId, PaneSize> = { rack: { w: 480, h: 180 }, roll: { w: 420, h: 300 }, mix: { w: 360, h: 170 } };
+export const PANE_MIN: Record<PaneId, PaneSize> = { rack: { w: 480, h: 180 }, roll: { w: 420, h: 300 }, mix: { w: 360, h: 170 }, history: { w: 240, h: 180 } };
 /** The shortest a panel gets along a strip it shares (CSS min size): its height on a side edge, its width at the bottom. */
-export const PANE_MIN_LEN: Record<PaneId, PaneSize> = { rack: { w: 320, h: 160 }, roll: { w: 380, h: 240 }, mix: { w: 340, h: 200 } };
+export const PANE_MIN_LEN: Record<PaneId, PaneSize> = { rack: { w: 320, h: 160 }, roll: { w: 380, h: 240 }, mix: { w: 340, h: 200 }, history: { w: 240, h: 160 } };
 
 export const side = (e: Edge) => e !== 'bottom';
 /** A panel's thickness field on an edge. */
@@ -225,7 +226,7 @@ export function guideAt(gs: Guide[], x: number, y: number): Guide | null {
 
 // ---------------------------------------------------------------- saved layout
 
-const okId = (v: unknown): v is PaneId => v === 'rack' || v === 'roll' || v === 'mix';
+const okId = (v: unknown): v is PaneId => v === 'rack' || v === 'roll' || v === 'mix' || v === 'history';
 const okEdge = (v: unknown): v is Edge => v === 'left' || v === 'right' || v === 'bottom';
 
 /** A saved dock layout, or undefined when it is not one. Unknown or repeated panels and empty strips are dropped. */
