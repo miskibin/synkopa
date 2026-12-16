@@ -2652,14 +2652,18 @@ fn shared_community_store() -> &'static community_store::CommunityStore {
     STORE.get_or_init(community_store::CommunityStore::default_store)
 }
 
+/// The installed Community effects (FxPicker, Plugin Store). Off the main thread: the scan reads
+/// and verifies new or changed package files (unchanged ones are remembered by size and time).
 #[tauri::command]
-fn community_list(app: State<'_, Arc<App>>) -> Vec<community_registry::CommunityDescriptor> {
-    app.plugins.community.list_installed()
+async fn community_list(app: St<'_>) -> R<Vec<community_registry::CommunityDescriptor>> {
+    let reg = app.plugins.community.clone();
+    tauri::async_runtime::spawn_blocking(move || reg.list_installed()).await.map_err(es)
 }
 
 #[tauri::command]
-fn community_descriptor(app: State<'_, Arc<App>>, sha256: String) -> Option<community_registry::CommunityDescriptor> {
-    app.plugins.community.descriptor(&sha256)
+async fn community_descriptor(app: St<'_>, sha256: String) -> R<Option<community_registry::CommunityDescriptor>> {
+    let reg = app.plugins.community.clone();
+    tauri::async_runtime::spawn_blocking(move || reg.descriptor(&sha256)).await.map_err(es)
 }
 
 #[tauri::command]
@@ -2682,7 +2686,7 @@ async fn community_store_remove(app: St<'_>, sha256: String) -> R<community_stor
 
 #[tauri::command]
 async fn community_store_usage(app: St<'_>, sha256: String) -> R<community_store::CommunityUsageReport> {
-    let project = app.engine.snapshot();
+    let project = app.engine.project();
     let recent = settings::Settings::load().recent;
     tauri::async_runtime::spawn_blocking(move || community_store::inspect_digest_usage(&project, &recent, &sha256)).await.map_err(es)
 }

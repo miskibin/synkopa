@@ -431,6 +431,7 @@ impl PluginFactory for Factory {
         });
     }
     fn release(&self, fx_id: Id) {
+        self.0.community.release(fx_id);
         self.0.handles.lock().remove(&fx_id);
         self.0.instances.lock().remove(&fx_id);
         self.0.states.lock().remove(&fx_id);
@@ -470,14 +471,17 @@ impl PluginFactory for Factory {
             })
             .collect();
         let mut reported = self.0.reported.lock();
-        stopped
+        let mut out: Vec<(Id, String)> = stopped
             .into_iter()
             .filter(|(id, _)| reported.insert(*id))
             .map(|(id, msg)| {
                 log::warn!("plugin {id} stopped: {msg}");
                 (id, format!("{msg} in its separate process. Synkopa kept running; the slot is silent until you reload the plugin."))
             })
-            .collect()
+            .collect();
+        // Community effects whose guest code faulted (the slot plays dry meanwhile)
+        out.extend(self.0.community.failures(PLUGIN_STOPPED));
+        out
     }
     fn last_state(&self, fx_id: Id) -> Option<String> {
         self.0.states.lock().get(&fx_id).cloned()
@@ -538,7 +542,11 @@ impl Plugins {
             states: Mutex::new(HashMap::new()),
             instances: Mutex::new(HashMap::new()),
             reported: Mutex::new(Default::default()),
-            community: Arc::new(crate::community_registry::CommunityRegistry::open(community_dir)),
+            // the verified cached store index's revocations hold from the start (no network)
+            community: Arc::new(crate::community_registry::CommunityRegistry::open_with_revoked(
+                community_dir,
+                crate::community_store::cached_revocations(),
+            )),
         }
     }
 

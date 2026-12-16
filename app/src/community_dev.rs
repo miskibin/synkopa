@@ -12,18 +12,18 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
-use wave_community_dsp::dev::{check_target, install_local_to_dev_registry, DevAuditionSession, RECOGNIZED_FILES};
+use wave_community_dsp::dev::{check_target, install_local_to_dev_registry, DevAuditionSession, ReloadOutcome, RECOGNIZED_FILES};
 
 const STOP_MARKER_FILE: &str = "community-dev.stop";
 const DEV_REGISTRY_DIR: &str = "community-dev-packages";
 const POLL_INTERVAL: Duration = Duration::from_millis(150);
 
 fn stop_marker_path() -> PathBuf {
-    wave_plugin_scan::data_file(STOP_MARKER_FILE)
+    wave_plugin_scan::data_file(STOP_MARKER_FILE).unwrap_or_else(|| std::env::temp_dir().join(STOP_MARKER_FILE))
 }
 
 fn dev_registry_dir() -> PathBuf {
-    wave_plugin_scan::data_file(DEV_REGISTRY_DIR)
+    wave_plugin_scan::data_file(DEV_REGISTRY_DIR).unwrap_or_else(|| std::env::temp_dir().join(DEV_REGISTRY_DIR))
 }
 
 fn print_json(val: &impl serde::Serialize) {
@@ -161,7 +161,7 @@ fn cmd_dev(args: &[String]) -> ExitCode {
     let first = session.reload_dir(dir_path);
     print_json(&first);
     if once {
-        return if first.ok { ExitCode::SUCCESS } else { ExitCode::from(1) };
+        return if matches!(first, ReloadOutcome::KeptLastGood { .. }) { ExitCode::from(1) } else { ExitCode::SUCCESS };
     }
 
     let mut last_fp = dir_fingerprint(dir_path);
@@ -197,7 +197,8 @@ fn cmd_install_local(args: &[String]) -> ExitCode {
         return ExitCode::from(1);
     }
     let dev_dir = dev_registry_dir();
-    let revoked: HashSet<String> = HashSet::new();
+    // the verified cached store index's revocations apply to local installs too
+    let revoked: HashSet<String> = crate::community_store::cached_revocations().into_iter().collect();
     match install_local_to_dev_registry(Path::new(path), &dev_dir, &revoked) {
         Ok(report) => {
             print_json(&report);

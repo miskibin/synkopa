@@ -24,12 +24,41 @@ const MAX_RECENT_INSPECT: usize = 10;
 const MAX_PROJECT_INSPECT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 4;
 
+/// Whether `pubkey` is the pilot key the store was developed with. Its private half's custody
+/// is not established, so nothing it signs may be downloaded and installed: the online store
+/// stays off until the maintainer replaces `catalog.pub` with the offline release key.
+pub fn is_pilot_key(pubkey: &str) -> bool {
+    pubkey.lines().next().is_some_and(|l| l.contains("pilot public key"))
+}
+
+/// Why the online store is off in this build, or `None` when it is on.
+pub fn store_disabled_reason(pubkey: &str) -> Option<String> {
+    is_pilot_key(pubkey).then(|| STORE_OFF.to_string())
+}
+
+/// The sentence the Plugin Store shows while the online store is off.
+pub const STORE_OFF: &str = "The online Community Store is not open yet: its signing key is still being set up, so this build does not download store packages. Community effects you install locally (synkopa community install-local) keep working.";
+
+/// The revocations of the verified, cached store index (no network): what the registry
+/// enforces from the moment it opens. Empty when there is no cache or it does not verify.
+pub fn cached_revocations() -> Vec<String> {
+    wave_plugin_scan::data_file(CACHE_FILE).map(|path| cached_revocations_at(&path, COMMUNITY_CATALOG_PUBKEY)).unwrap_or_default()
+}
+
+/// [`cached_revocations`] for a cache file at `path` checked against `pubkey`.
+pub fn cached_revocations_at(path: &Path, pubkey: &str) -> Vec<String> {
+    std::fs::read(path).ok().and_then(|bytes| verify_signed_index(&bytes, pubkey).ok()).map(|v| v.payload.revoked).unwrap_or_default()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommunityStoreCatalogView {
     pub revision: u64,
     pub verified: bool,
     pub offline: bool,
+    /// Why the online store (refresh, download) is off in this build; absent when it is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refresh_error: Option<String>,
     pub revoked: Vec<String>,
@@ -64,7 +93,8 @@ pub struct CommunityStore {
 
 impl CommunityStore {
     pub fn default_store() -> Self {
-        Self::new(wave_plugin_scan::data_file(CACHE_FILE), COMMUNITY_CATALOG_PUBKEY.to_string(), COMMUNITY_INDEX_URL.to_string())
+        let cache = wave_plugin_scan::data_file(CACHE_FILE).unwrap_or_else(|| std::env::temp_dir().join(CACHE_FILE));
+        Self::new(cache, COMMUNITY_CATALOG_PUBKEY.to_string(), COMMUNITY_INDEX_URL.to_string())
     }
 
     pub fn new(cache_path: PathBuf, pubkey: String, index_url: String) -> Self {
@@ -106,10 +136,28 @@ impl CommunityStore {
         Ok(verified)
     }
 
+    /// Why the online store is off (see [`store_disabled_reason`]), `None` when it is on.
+    pub fn disabled_reason(&self) -> Option<String> {
+        store_disabled_reason(&self.pubkey)
+    }
+
     /// Return the current verified view, optionally refreshing from the signed Pages endpoint.
+    /// While the online store is off nothing is fetched: the view lists the installed packages.
     pub fn catalog(&self, registry: &CommunityRegistry, refresh: bool) -> CommunityStoreCatalogView {
         let mut refresh_error: Option<String> = None;
         let mut offline = false;
+
+        if let Some(why) = self.disabled_reason() {
+            // revocations of a cache verified earlier still hold; nothing new is offered
+            let cached = self.load_verified_cache();
+            if let Some(idx) = &cached {
+                registry.set_revoked(idx.payload.revoked.iter().cloned());
+            }
+            let mut view = build_view(None, registry, true, None);
+            view.revoked = cached.map(|c| c.payload.revoked).unwrap_or_default();
+            view.disabled_reason = Some(why);
+            return view;
+        }
 
         if refresh || self.lock.lock().ok().and_then(|g| g.clone()).is_none() {
             match fetch_bounded(&self.index_url, 2 * 1024 * 1024) {
@@ -136,6 +184,9 @@ impl CommunityStore {
     /// Download, verify (SHA-256 + manifest ID/version + package verifier), and install an exact
     /// release from the accepted signed index side-by-side with any already-installed digests.
     pub fn install(&self, registry: &CommunityRegistry, id: &str, sha256: &str) -> Result<CommunityStoreCatalogView, String> {
+        if let Some(why) = self.disabled_reason() {
+            return Err(why);
+        }
         let idx = self.load_verified_cache().ok_or_else(|| "no verified Community Store index cached yet; refresh first".to_string())?;
         let revoked_set: HashSet<&str> = idx.payload.revoked.iter().map(|s| s.as_str()).collect();
         if revoked_set.contains(sha256) {
@@ -179,6 +230,11 @@ impl CommunityStore {
 
     pub fn remove(&self, registry: &CommunityRegistry, sha256: &str) -> Result<CommunityStoreCatalogView, String> {
         registry.remove_digest(sha256)?;
+        if let Some(why) = self.disabled_reason() {
+            let mut view = build_view(None, registry, true, None);
+            view.disabled_reason = Some(why);
+            return Ok(view);
+        }
         Ok(build_view(self.load_verified_cache().as_ref(), registry, false, None))
     }
 }
@@ -196,6 +252,7 @@ fn build_view(
             revision: 0,
             verified: false,
             offline,
+            disabled_reason: None,
             refresh_error,
             revoked: vec![],
             releases: vec![],
@@ -224,6 +281,7 @@ fn build_view(
         revision: idx.payload.revision,
         verified: true,
         offline,
+        disabled_reason: None,
         refresh_error,
         revoked: idx.payload.revoked.clone(),
         releases,
@@ -254,7 +312,6 @@ pub fn inspect_digest_usage(project: &Project, recent_paths: &[String], sha256: 
 
 fn project_uses_digest(project: &Project, sha256: &str) -> bool {
     project
-        .mixer
         .inserts
         .iter()
         .any(|ins| ins.fx.iter().any(|fx| fx.kind == FxKind::Community && fx.community.as_ref().is_some_and(|c| c.sha256 == sha256)))
@@ -342,4 +399,54 @@ fn fetch_github_asset(initial_url: &str, expected_size: usize) -> Result<Vec<u8>
         return Ok(out);
     }
     Err("too many redirects downloading Community asset".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("synkopa-store-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn the_shipped_pilot_key_keeps_the_online_store_off() {
+        assert!(is_pilot_key(COMMUNITY_CATALOG_PUBKEY), "catalog.pub was replaced: review the store gate and its tests");
+        let dir = temp_dir("gate");
+        // an index URL that would fail loudly if anything were fetched
+        let store = CommunityStore::new(dir.join("cache.json"), COMMUNITY_CATALOG_PUBKEY.into(), "http://127.0.0.1:9/never".into());
+        let reg = CommunityRegistry::open_with(dir.join("packages"), None, vec![]);
+        let view = store.catalog(&reg, true);
+        assert_eq!(view.disabled_reason.as_deref(), Some(STORE_OFF));
+        assert!(view.refresh_error.is_none(), "the store tried the network: {:?}", view.refresh_error);
+        assert!(view.releases.is_empty());
+        let err = store.install(&reg, "a.b", &"a".repeat(64)).unwrap_err();
+        assert_eq!(err, STORE_OFF);
+        // a maintainer key (no pilot comment) opens it
+        assert!(store_disabled_reason("untrusted comment: minisign public key 0123\nRWQ...").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cached_revocations_come_only_from_a_cache_that_verifies() {
+        let dir = temp_dir("revocations");
+        let path = dir.join("cache.json");
+        assert!(cached_revocations_at(&path, COMMUNITY_CATALOG_PUBKEY).is_empty(), "no cache: nothing revoked");
+        // the signed pilot index (revision 1) verifies: its revocation list is what applies
+        let signed = include_bytes!("../../site/community/v1/index.json");
+        std::fs::write(&path, signed).unwrap();
+        let expected = verify_signed_index(signed, COMMUNITY_CATALOG_PUBKEY).unwrap().payload.revoked;
+        assert_eq!(cached_revocations_at(&path, COMMUNITY_CATALOG_PUBKEY), expected);
+        // a tampered cache is ignored, not trusted
+        let mut env: serde_json::Value = serde_json::from_slice(signed).unwrap();
+        let payload = serde_json::json!({ "schemaVersion": 1, "revision": 2, "revoked": ["a".repeat(64)], "releases": [] });
+        use base64::Engine as _;
+        env["payloadBase64"] = base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&payload).unwrap()).into();
+        std::fs::write(&path, serde_json::to_vec(&env).unwrap()).unwrap();
+        assert!(cached_revocations_at(&path, COMMUNITY_CATALOG_PUBKEY).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
