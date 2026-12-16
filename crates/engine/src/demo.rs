@@ -46,6 +46,7 @@ fn base(names: &[&str], ins_names: &[&str]) -> Project {
         scale: 1,
         mask_ignore: vec![],
         meta: ProjectMeta::default(),
+        stin: StinProject::default(),
         next_id: 1000,
     };
     for (i, name) in ins_names.iter().enumerate() {

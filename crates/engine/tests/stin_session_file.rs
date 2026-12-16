@@ -1,0 +1,93 @@
+//! StinStudio project data (`docs/stinstudio/specs/project-migration.md`, the Session part of
+//! `session-view.md`): a project without StinStudio data loads and saves byte for byte as the
+//! Synkopa writer saved it (golden files written by the code before `Project::stin` existed),
+//! and Session data round-trips through the file, written only when present.
+
+use std::sync::Arc;
+
+use wave_engine::*;
+
+/// Eight routed tracks, no effects anywhere, 120 BPM.
+fn plain() -> Project {
+    let mut p = Project::routed();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    p.bpm = 120.0;
+    p
+}
+
+fn clip(id: Id, track: u32, kind: &str, source: Id, start: f64, len: f64) -> Clip {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "track": track, "start": start, "len": len, "offset": 0.0, "kind": kind, "ref": source,
+        "muted": false, "gain": 0.0
+    }))
+    .unwrap()
+}
+
+fn scene(id: Id) -> Scene {
+    Scene { id, name: format!("Scene {id}"), color: "#8b93a1".into() }
+}
+
+fn slot(scene: Id, clip: Clip) -> SessionSlot {
+    SessionSlot { scene, clip }
+}
+
+#[test]
+fn a_project_without_session_data_loads_and_saves_unchanged() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (name, golden) in [("routed", "stin_upstream_routed.synkopa"), ("demo_v1", "stin_upstream_demo_v1.synkopa")] {
+        let e = Engine::new(Project::empty(), Arc::new(NoPlugins));
+        if name == "routed" {
+            e.set_project(Project::routed(), None, None).unwrap();
+        } else {
+            e.open(&fixtures.join("demo_v1.wave")).unwrap();
+        }
+        let dir = std::env::temp_dir().join(format!("stin-session-file-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.synkopa");
+        e.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("\"stin"), "{name}: a project without StinStudio data writes no stin key");
+        let want = std::fs::read_to_string(fixtures.join(golden)).unwrap();
+        assert!(text == want, "{name}: saved differently from the Synkopa writer (tests/fixtures/{golden})");
+        // and it opens back to the same project, saving the same bytes again
+        let before = e.project();
+        e.open(&path).unwrap();
+        assert_eq!(e.project(), before, "{name}: the round trip changed the project");
+        e.save(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), want, "{name}: a second save differs");
+    }
+}
+
+#[test]
+fn session_data_round_trips_through_the_file_and_is_written_only_when_present() {
+    let mut p = plain();
+    let pid = p.patterns[0].id;
+    let (s1, s2) = (p.alloc_id(), p.alloc_id());
+    p.stin.session.scenes = vec![scene(s1), scene(s2)];
+    let id = p.alloc_id();
+    p.stin.session.slots = vec![slot(s2, clip(id, 3, "pat", pid, 0.0, 8.0))];
+    p.stin.session.quantize = LaunchQuantize::TwoBars;
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let dir = std::env::temp_dir().join(format!("stin-session-rt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.synkopa");
+    e.save(&path).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let stin = &v["project"]["stin"];
+    assert_eq!(stin["format"], 1);
+    assert_eq!(stin["session"]["quantize"], "twoBars");
+    assert_eq!(stin["session"]["slots"][0]["clip"]["id"], id);
+    let before = e.project();
+    let other = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    other.open(&path).unwrap();
+    assert_eq!(other.project(), before);
+    // a hand-edited file: a slot on a missing scene and one on a missing track are dropped
+    let mut bad = before.clone();
+    bad.stin.session.slots.push(slot(9999, clip(id + 100, 0, "pat", pid, 0.0, 4.0)));
+    bad.stin.session.slots.push(slot(s1, clip(id + 101, 99, "pat", pid, 0.0, 4.0)));
+    let e2 = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    e2.set_project(bad, None, None).unwrap();
+    assert_eq!(e2.project().stin.session, before.stin.session);
+}
