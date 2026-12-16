@@ -57,13 +57,13 @@ describe('standard library in the mock', () => {
 });
 
 describe('harmonize locks and slot alternatives (mock mirror)', () => {
-  /** A keys channel + a C-D-E-C melody in its own pattern, on a fresh mock. */
-  async function seedMelody(be: MockBackend) {
+  /** A keys channel + a C-D-E-C melody (or other pitches) in its own pattern, on a fresh mock. */
+  async function seedMelody(be: MockBackend, pitches = [60, 62, 64, 60, 67, 67, 69, 67]) {
     await be.projectNew();
     const ch = 9001;
     const chan = { id: ch, name: 'Melody', color: '#4f8ef7', kind: 'keys', keys: { instrument: 'grand-piano', dynamics: 100 }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: 0, root: 60 } as Channel;
-    const notes = [60, 62, 64, 60, 67, 67, 69, 67].map((p, i) => ({ ch, step: i * 4, len: 4, p, v: 0.9 }));
-    const pat = { id: 9002, name: 'Melody', color: '#4f8ef7', len: 32, bar: 4, notes };
+    const notes = pitches.map((p, i) => ({ ch, step: i * 4, len: 4, p, v: 0.9 }));
+    const pat = { id: 9002, name: 'Melody', color: '#4f8ef7', len: pitches.length * 4, bar: 4, notes };
     await be.applyOps([{ op: 'putChannel', channel: chan } as never, { op: 'putPattern', pattern: pat } as never]);
     return { pattern: 9002, channel: ch };
   }
@@ -71,15 +71,55 @@ describe('harmonize locks and slot alternatives (mock mirror)', () => {
   it('a locked slot keeps its chord through a re-plan', async () => {
     const be = new MockBackend();
     const { pattern, channel } = await seedMelody(be);
-    const plan = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false } });
-    const locked = plan.alternatives[0].chords[1];
+    // the pin is a deliberately different chord than the rotation would put there: if the
+    // mock dropped `locked`, slot 1 would fall back to its own chord and the test would tell
+    const locked = { slot: 1, root: 7, suffix: '' }; // G major, where the rotation plays Dm
     const again = await be.harmonizePlan({
       pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
-      locked: [{ slot: 1, root: locked.root, suffix: locked.suffix }],
+      locked: [locked],
     });
     const keep = again.alternatives[0].chords[1];
-    expect([((keep.root % 12) + 12) % 12, keep.suffix]).toEqual([(locked.root % 12 + 12) % 12, locked.suffix]);
-    expect(keep.name).toBe(locked.name);
+    expect([((keep.root % 12) + 12) % 12, keep.suffix]).toEqual([7, '']);
+    expect(keep.name).toBe('G');
+    expect(again.alternatives[0].notes.some(n => n.step === keep.start * 4)).toBe(true);
+  });
+
+  it('refuses the inputs the engine refuses', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be);
+    // a lock past the plan
+    await expect(
+      be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, locked: [{ slot: 99, root: 0, suffix: '' }] }),
+    ).rejects.toThrow("past the plan's 2 slots");
+    // a chord the style does not know
+    await expect(
+      be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, locked: [{ slot: 0, root: 0, suffix: 'sus4' }] }),
+    ).rejects.toThrow('Csus4 is not in this style');
+    // a progression chord the style does not know
+    const plan = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false } });
+    const progression = plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix }));
+    await expect(
+      be.harmonizeSlotAlternatives({
+        pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, slot: 0,
+        progression: progression.map((c, i) => (i === 0 ? { root: c.root, suffix: 'sus4' } : c)),
+      }),
+    ).rejects.toThrow('not in this style');
+  });
+
+  it('voices a diminished alternative with its diminished fifth', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be, [60, 62, 63, 60, 67, 67, 69, 67, 65, 64, 62, 60]);
+    // C minor's ii° is the mock's dim candidate: the slot options walk every degree
+    const plan = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: true } });
+    const progression = plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix }));
+    const got = await be.harmonizeSlotAlternatives({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: true }, slot: 0, progression });
+    const dim = got.alternatives.find(a => a.chord.suffix === 'dim');
+    expect(dim).toBeTruthy();
+    const pitches = dim!.notes.map(n => n.key);
+    const above = pitches.map(k => (((k - dim!.chord.root) % 12) + 12) % 12);
+    for (const iv of above) expect([0, 3, 6]).toContain(iv);
+    expect(above).toContain(6);
+    expect(above).not.toContain(7);
   });
 
   it('slot alternatives exclude the displayed chord and come voiced in their own slot', async () => {
