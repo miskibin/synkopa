@@ -252,7 +252,7 @@ impl Engine {
     /// Chord progression alternatives under a melody: the notes of `channel` in `pattern`
     /// (a `select` narrows them, the roll's selection), harmonized per [`crate::harmonize`].
     /// Not an edit: the caller turns an alternative's notes into an op batch.
-
+    #[allow(clippy::too_many_arguments)]
     pub fn harmonize_plan(
         &self,
         pattern: Id,
@@ -273,6 +273,7 @@ impl Engine {
     /// Alternatives for ONE slot of `alternative` (0-based among the plan's), the rest of its
     /// progression pinned: every candidate scores melody fit and the transitions both sides
     /// score, so what reads well there reads well here. Read-only.
+    #[allow(clippy::too_many_arguments)]
     pub fn harmonize_slot_alternatives(
         &self,
         pattern: Id,
