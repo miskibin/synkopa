@@ -66,6 +66,12 @@ shown in the app after an update and is published as the release notes (see
 - Ask ChatGPT and Restart to update stay reachable on narrow screens.
 - A change made from outside the window (the `synkopa` command line or an AI agent) right after one of your own edits no longer disappears from the screen a moment later.
 
+## Unreleased
+
+### Added
+
+- **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
+
 ## 0.9.61 — 2026-12-17
 
 ### Fixed

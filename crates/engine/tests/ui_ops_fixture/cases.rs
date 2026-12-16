@@ -995,6 +995,28 @@ pub fn cases() -> Vec<Case> {
             select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
         }],
     ));
+    // the flam: a rolled drum hit over the pattern's step triggers (channel 31 keeps
+    // its hits; the roll lands after each), defaults and an explicit falloff
+    c.push((
+        "main",
+        "flam rolls the hits with falling velocities",
+        vec![Op::TransformNotes {
+            pattern: 20,
+            verb: TransformVerb::Flam { times: 3, spread: 0.5, falloff: 0.7 },
+            seed: None,
+            select: Some(TransformSelect::Range { from: 0.0, to: 32.0, ch: Some(31) }),
+        }],
+    ));
+    c.push((
+        "main",
+        "flam refuses too many hits",
+        vec![Op::TransformNotes {
+            pattern: 20,
+            verb: TransformVerb::Flam { times: 7, spread: 0.5, falloff: 0.7 },
+            seed: None,
+            select: None,
+        }],
+    ));
     let put_chord = || {
         let notes = [60, 64, 67].into_iter().map(|pitch| Note::new(31, 4.0, 4.0, Some(pitch))).collect();
         Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, notes) }
