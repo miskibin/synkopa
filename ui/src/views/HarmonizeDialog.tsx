@@ -297,7 +297,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
           const b = step / 4;
           return b >= from && b < to;
         };
-        next.notes = [...next.notes.filter(n => !inSlot(n.step)), ...cur.notes.filter(inSlot)];
+        next.notes = [...next.notes.filter(n => !inSlot(n.step)), ...cur.notes.filter(n => inSlot(n.step))];
       }
     }
     setCurrent(next);
