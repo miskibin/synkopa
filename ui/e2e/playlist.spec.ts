@@ -317,7 +317,8 @@ test.describe('Playlist', () => {
     const note = app.getByText(`“${pat.name}” is now`);
     await expect(note).toBeVisible();
     await expect(note).toContainText('stopped at the next clip: 1');
-    await app.getByRole('button', { name: 'Undo', exact: true }).click();
+    // the notice's own Undo (the toolbar has an Undo button too)
+    await app.getByRole('button', { name: 'Undo', exact: true }).and(app.locator('.smallbtn')).click();
     await pollEngine(app, s => [s.project.patterns[0].len, ...s.project.clips.filter(c => c.track === T).map(c => c.len)]).toEqual([L, L, L]);
     await expect(note).toHaveCount(0);
   });

@@ -411,7 +411,7 @@ export function Toolbar() {
             </Show>
             {/* Undo and redo where a pointer user reaches them (they hide when the window narrows;
                 Ctrl+Z / Ctrl+Y work everywhere): the title names the step, like the Edit menu */}
-            <div class="panelstrip">
+            <div class="panelstrip undostrip">
               <button class="tbtn icon undobtn" disabled={!S.canUndo} onClick={() => void A.undo()} title={t('a.tb.undoTip')} aria-label={t('a.mn.undo')}>
                 <PanelIcon name="undo" />
               </button>

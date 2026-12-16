@@ -1181,7 +1181,7 @@ select option { background: var(--bg4); color: var(--fg); }
 /* As room runs out the least needed parts step aside, one level at a time, never half-clipped or
    overlapping: the Toolbar measures the grid and sets .f1….f11 (lib/toolbarFit.ts lists the levels). */
 .toolbar.f1 .panelbtn .lbl { display: none; }
-.toolbar.f2 .rollbtn, .toolbar.f2 .undobtn, .toolbar.f2 .redobtn { display: none; }
+.toolbar.f2 .rollbtn, .toolbar.f2 .undostrip { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
 .toolbar.f4 .loopText { display: none; }
 .toolbar.f6 .askbtn, .toolbar.f6 .cmdbtn kbd { display: none; }
