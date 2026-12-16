@@ -1559,7 +1559,8 @@ fn follow_pattern_length(p: &mut Project, id: Id, old: f64, new: f64) {
     }
 }
 
-/// Checks a marker: a position on the playlist, a bounded name.
+/// Checks a marker: a position on the playlist, a bounded name. The colour is a project
+/// colour like a track's (not validated, never affects what plays).
 pub fn validate_marker(m: &Marker) -> Result<(), OpError> {
     if !(m.at.is_finite() && (0.0..=TOTAL_BEATS).contains(&m.at)) {
         return Err(OpError::Invalid(format!("marker {}: position must be 0..{TOTAL_BEATS} beats", m.id)));

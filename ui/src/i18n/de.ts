@@ -985,6 +985,7 @@ export const de: Record<keyof typeof en, string> = {
   "a.mk.undoAdd": "Markierung hinzufügen",
   "a.mk.undoMove": "Markierung verschieben",
   "a.mk.undoRename": "Marker umbenennen",
+  "a.mk.undoColor": "Markerfarbe ändern",
   "a.mk.undoDelete": "Markierung löschen",
   "a.mk.undoLoop": "Abschnitt loopen",
   "a.mk.looped": "Loop {name}: {a} – {b}",

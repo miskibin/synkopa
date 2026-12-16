@@ -6,7 +6,7 @@ use std::sync::Arc;
 use wave_engine::*;
 
 fn marker(id: Id, at: f64, name: &str) -> Marker {
-    Marker { id, at, name: name.into() }
+    Marker { id, at, name: name.into(), color: None }
 }
 
 fn names(p: &Project) -> Vec<&str> {
@@ -104,6 +104,30 @@ fn old_projects_without_markers_load_and_none_are_written() {
     // a hand-written marker without a name is nameless
     let m: Marker = serde_json::from_str(r#"{"id":1,"at":8}"#).unwrap();
     assert_eq!(m.name, "");
+}
+
+#[test]
+fn marker_colors_round_trip_and_old_markers_have_none() {
+    // an old file's markers (no colour) load with none — the strip keeps the amber
+    let m: Marker = serde_json::from_str(r#"{"id":1,"at":8,"name":"Intro"}"#).unwrap();
+    assert_eq!(m.color, None);
+    // a marker without a colour writes no colour field (older builds read the file unchanged)
+    assert!(serde_json::to_value(marker(7001, 8.0, "Verse")).unwrap().get("color").is_none());
+    // a colour survives a move (a second put of the same id) and a save/open round-trip
+    let dir = std::env::temp_dir().join(format!("wave-marker-colors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.synkopa");
+    let e = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    e.apply(&[Op::PutMarker { marker: Marker { id: 7000, at: 0.0, name: "Drop".into(), color: Some("#e05a8a".into()) } }], false, None)
+        .unwrap();
+    e.apply(&[Op::PutMarker { marker: Marker { id: 7000, at: 16.0, name: "Drop".into(), color: Some("#e05a8a".into()) } }], false, None)
+        .unwrap();
+    assert_eq!(e.project().markers[0].color.as_deref(), Some("#e05a8a"));
+    e.save(&path).unwrap();
+    let f = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+    f.open(&path).unwrap();
+    assert_eq!(f.project().markers, e.project().markers);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

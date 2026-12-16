@@ -1601,6 +1601,15 @@ pub fn cases() -> Vec<Case> {
         vec![Op::PutMarker { marker: marker(90, 16.0, "B") }, Op::PutMarker { marker: marker(85, 16.0, "A") }],
     ));
     c.push(("main", "putMarker refuses a negative position", vec![Op::PutMarker { marker: marker(82, -1.0, "x") }]));
+    // the colour rides the same op: a put replaces it, a put without one clears it
+    c.push((
+        "main",
+        "putMarker colors a marker and a plain put clears it again",
+        vec![
+            Op::PutMarker { marker: wave_engine::Marker { id: 82, at: 8.0, name: "Verse".into(), color: Some("#e05a8a".into()) } },
+            Op::PutMarker { marker: marker(82, 8.0, "Verse") },
+        ],
+    ));
     c.push((
         "main",
         "putMarker refuses a position past the playlist",

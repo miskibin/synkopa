@@ -28,7 +28,7 @@ let lastBoxes: MarkerBox[] = [];
 /** Boxes of `markers` at `bw` px per beat (see `layoutMarkers`). */
 export function markerBoxes(markers: readonly Marker[] | undefined, bw: number): MarkerBox[] {
   let key = String(bw);
-  for (const m of markers ?? []) key += '|' + m.id + ',' + m.at + ',' + JSON.stringify(m.name);
+  for (const m of markers ?? []) key += '|' + m.id + ',' + m.at + ',' + JSON.stringify(m.name) + ',' + (m.color ?? '');
   if (key !== lastKey) {
     lastBoxes = layoutMarkers(markers, bw, markerTextWidth);
     lastKey = key;
@@ -38,7 +38,8 @@ export function markerBoxes(markers: readonly Marker[] | undefined, bw: number):
 
 /**
  * Draws the strip `W` px wide from content x `offX`. `focus` = the marker under the pointer or
- * being dragged (drawn brighter).
+ * being dragged (drawn brighter). A marker's own colour tints its flag and label; the rest
+ * keep the usual amber.
  */
 export function drawMarkers(g: CanvasRenderingContext2D, offX: number, W: number, boxes: readonly MarkerBox[], focus: Id | null, H = MARKER_H) {
   g.fillStyle = T.rulerBg; g.fillRect(0, 0, W, H);
@@ -46,12 +47,12 @@ export function drawMarkers(g: CanvasRenderingContext2D, offX: number, W: number
   g.font = MARKER_FONT; g.textBaseline = 'middle';
   for (const b of boxes) {
     if (b.x1 < offX - 4 || b.x - 4 > offX + W) continue;
-    const on = b.id === focus, x = Math.round(b.x);
+    const on = b.id === focus, x = Math.round(b.x), col = b.color ?? T.amber;
     if (b.text) {
-      g.fillStyle = rgba(T.amber, on ? 0.32 : 0.16);
+      g.fillStyle = rgba(col, on ? 0.32 : 0.16);
       g.fillRect(x, 2, Math.max(0, b.x1 - x), H - 5);
     }
-    g.fillStyle = T.amber; g.fillRect(x, 0, on ? 2 : 1.5, H - 1);
+    g.fillStyle = col; g.fillRect(x, 0, on ? 2 : 1.5, H - 1);
     if (b.text) { g.fillStyle = on ? T.fgHi : T.fg2; g.fillText(b.text, x + LABEL_PAD, (H - 1) / 2 + 0.5); }
   }
   g.restore();
@@ -61,9 +62,11 @@ export function drawMarkers(g: CanvasRenderingContext2D, offX: number, W: number
 /** Thin lines on the ruler under each marker, so a section's start reads against the bar numbers. */
 export function drawMarkerTicks(g: CanvasRenderingContext2D, offX: number, W: number, markers: readonly Marker[] | undefined, bw: number, H: number) {
   if (!markers?.length) return;
-  g.fillStyle = rgba(T.amber, 0.7);
   for (const m of markers) {
     const x = Math.round(m.at * bw - offX);
-    if (x >= -1 && x <= W + 1) g.fillRect(x, 0, 1, H - 1);
+    if (x >= -1 && x <= W + 1) {
+      g.fillStyle = rgba(m.color ?? T.amber, 0.7);
+      g.fillRect(x, 0, 1, H - 1);
+    }
   }
 }

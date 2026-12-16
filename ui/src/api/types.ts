@@ -1064,8 +1064,9 @@ export type TransformSelect =
 /** One notebook page: each line of `text` is a bar counted from `startBar` (1-based); `[…]` lines are headers. */
 export interface LyricPage { id: Id; name: string; startBar: number; text: string }
 export interface Notebook { pages: LyricPage[] }
-/** A named point on the song timeline ("Intro", "Hook"): `at` in beats like a clip's `start`. Only a label, never played. */
-export interface Marker { id: Id; at: number; name: string }
+/** A named point on the song timeline ("Intro", "Hook"): `at` in beats like a clip's `start`. Only a label, never played.
+ * `color` tints the strip's flag and label (`#rrggbb`, like a track's); absent keeps the usual amber. */
+export interface Marker { id: Id; at: number; name: string; color?: string }
 
 export type Op =
   | { op: 'putClips'; clips: Clip[] }

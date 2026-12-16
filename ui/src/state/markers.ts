@@ -56,6 +56,13 @@ export function setMarkerName(id: Id, name: string) {
   commit([{ op: 'putMarker', marker: { ...plain(m), name: v } }], t('a.mk.undoRename'));
 }
 
+/** Recolours the strip's flag and label (the swatch row of the marker's context menu). */
+export function setMarkerColor(id: Id, color: string) {
+  const m = byId(id); if (!m) return;
+  if (color.toLowerCase() === m.color?.toLowerCase()) return;
+  commit([{ op: 'putMarker', marker: { ...plain(m), color } }], t('a.mk.undoColor'));
+}
+
 export function deleteMarker(id: Id) {
   const m = byId(id); if (!m) return;
   commit([{ op: 'removeMarker', id }], t('a.mk.undoDelete'));
