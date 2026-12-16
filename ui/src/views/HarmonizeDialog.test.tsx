@@ -173,6 +173,24 @@ describe('the Harmonize dialog', () => {
     expect(grown.notes.filter(n => n.ch === chId).length).toBe(8);
   });
 
+  it('a locked chord survives a re-plan', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await syncEngine(mock, store, edit);
+    await waitRows();
+    const firstName = document.querySelector('.harm-card b')!.textContent;
+    // lock the first card, then re-plan through a style change
+    (document.querySelector('.harm-card .smallbtn') as HTMLButtonElement).click();
+    const styleBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.styleEmotional')) as HTMLElement;
+    styleBtn.click();
+    await syncEngine(mock, store, edit);
+    await waitRows();
+    // the locked chord is still there, still locked
+    const cards = [...document.querySelectorAll('.harm-card')];
+    expect(cards.some(c => c.classList.contains('locked') && c.querySelector('b')?.textContent === firstName)).toBe(true);
+  });
+
   it('issues unique preview tokens across dialog mounts and stops with them', async () => {
     const { ptId, chId } = melodyPattern();
     await syncEngine(mock, store, edit);

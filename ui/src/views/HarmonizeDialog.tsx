@@ -308,7 +308,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
         pattern: req.pattern, channel: req.channel,
         select: req.sel ? { kind: 'indices', indices: req.sel } : null,
         keyChoice: keyChoice(), style: style(), density: density(),
-        alternative: chosen(), slot,
+        slot,
+        progression: (current()?.chords ?? []).map(c => ({ root: c.root, suffix: c.suffix })),
       });
       setSlotAlts({ ...slotAlts(), [slot]: got.alternatives });
     } catch (e) {
@@ -321,7 +322,13 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     const cur = current();
     if (!cur) return;
     const slotLen = (S.project.patterns.find(x => x.id === (props.req as PatternRequest).pattern)?.bar ?? 4) / density();
-    const inSlot = (step: number) => Math.floor(step / 4 / slotLen) === slot;
+    // slots start where the plan started (the melody's first slot, not beat 0): anchor on the
+    // chord's own start, the same anchor the engine uses
+    const chordStart = cur.chords[slot]?.start ?? 0;
+    const inSlot = (step: number) => {
+      const b = step / 4;
+      return b >= chordStart && b < chordStart + slotLen;
+    };
     setCurrent({
       ...cur,
       chords: cur.chords.map((c, ix) => (ix === slot ? opt.chord : c)),
@@ -400,7 +407,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
                     tabindex={busy() ? -1 : (0 as unknown as number)}
                     onClick={() => { if (!busy()) pickAlternative(i()); }} onKeyDown={e => { if (e.key === 'Enter' && !busy()) { e.preventDefault(); pickAlternative(i()); } }}>
                     <button class="smallbtn" disabled={busy()} title={playing() === i() ? t('b.pe.previewStop') : t(songOf(props.req) ? 'b.pl.autoChordsPreviewTip' : 'b.pr.harm.previewTip')}
-                      onClick={e => { e.stopPropagation(); void preview(alt, i()); }}>
+                      onClick={e => { e.stopPropagation(); const alt2 = chosen() === i() && current() ? current() : alt; if (alt2) void preview(alt2, i()); }}>
                       <Show when={playing() === i()} fallback="▶">■</Show>
                     </button>
                     <div class="harm-alt-main">
@@ -421,14 +428,14 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
                             <span>{c.roman}</span>
                           </div>
                           <div class="harm-card-btns">
-                            <button class="smallbtn" title={locks().has(i()) ? t('b.pr.harm.lockedTip') : t('b.pr.harm.lockTip')}
+                            <button class="smallbtn" title={songOf(props.req) ? t('b.pr.harm.songNoPerChord') : locks().has(i()) ? t('b.pr.harm.lockedTip') : t('b.pr.harm.lockTip')}
                               aria-pressed={locks().has(i()) ? 'true' : 'false'}
                               disabled={busy() || !!songOf(props.req)} onClick={e => { e.stopPropagation(); toggleLock(i()); }}>
                               {locks().has(i()) ? '🔒' : '🔓'}
                             </button>
-                            <button class="smallbtn" title={t('b.pr.harm.slotAltsTip')} aria-haspopup="listbox"
+                            <button class="smallbtn" title={songOf(props.req) ? t('b.pr.harm.songNoPerChord') : t('b.pr.harm.slotAltsTip')} aria-haspopup="listbox"
                               aria-expanded={slotMenu() === i() ? 'true' : 'false'}
-                              disabled={busy()} onClick={e => { e.stopPropagation(); void openSlotMenu(i()); }}>▾</button>
+                              disabled={busy() || !!songOf(props.req)} onClick={e => { e.stopPropagation(); void openSlotMenu(i()); }}>▾</button>
                           </div>
                           <Show when={slotMenu() === i()}>
                             <div class="harm-slotmenu" role="listbox" aria-label={t('b.pr.harm.slotAlts', { name: c.name })}>

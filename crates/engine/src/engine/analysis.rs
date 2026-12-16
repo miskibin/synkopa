@@ -270,9 +270,11 @@ impl Engine {
         Ok(plan)
     }
 
-    /// Alternatives for ONE slot of `alternative` (0-based among the plan's), the rest of its
-    /// progression pinned: every candidate scores melody fit and the transitions both sides
-    /// score, so what reads well there reads well here. Read-only.
+    /// Alternatives for ONE slot of the displayed `progression`, the rest of it pinned: every
+    /// candidate scores melody fit and the transitions both sides score, so what reads well
+    /// there reads well here. The progression comes from the caller (the dialog's working
+    /// copy — locks and per-slot swaps included); each chord is named like the plan names
+    /// its candidates. Read-only.
     #[allow(clippy::too_many_arguments)]
     pub fn harmonize_slot_alternatives(
         &self,
@@ -282,20 +284,11 @@ impl Engine {
         key_choice: crate::harmonize::KeyChoice,
         style: crate::harmonize::HarmonyStyle,
         density: u32,
-        alternative: u64,
         slot: u64,
+        progression: &[crate::harmonize::HarmonyChord],
     ) -> Result<Vec<crate::harmonize::SlotAlternative>, EngineError> {
         let ctx = self.harmonize_context(pattern, channel, select, key_choice, style, density)?;
-        let plan =
-            crate::harmonize::plan(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, &[]).map_err(EngineError::Msg)?;
-        let alt = plan.alternatives.get(alternative as usize).ok_or_else(|| {
-            EngineError::Msg(format!("harmonize: the plan has {} alternatives, no #{}", plan.alternatives.len(), alternative))
-        })?;
-        if alt.chords.is_empty() {
-            return Err(EngineError::Msg("harmonize: the alternative has no chords".into()));
-        }
-        let progression: Vec<(u8, String)> = alt.chords.iter().map(|c| (c.root, c.suffix.clone())).collect();
-        crate::harmonize::slot_alternatives(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, slot as usize, &progression)
+        crate::harmonize::slot_alternatives(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, slot as usize, progression)
             .map_err(EngineError::Msg)
     }
 

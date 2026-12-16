@@ -341,9 +341,11 @@ function cannedPlan(
         // the musician pinned this slot: the locked chord stays whatever the rotation did
         const pc = (n: number) => ((n % 12) + 12) % 12;
         const lroot = pc(lock.root);
-        const pcs = (lock.suffix.startsWith('dim') ? [0, 3, 6] : lock.suffix.startsWith('m') ? [0, 3, 7] : [0, 4, 7])
+        // 'maj7'.startsWith('m') is true: guard the major family before the minor triad
+        const minorish = lock.suffix.startsWith('m') && !lock.suffix.startsWith('maj');
+        const pcs = (lock.suffix.startsWith('dim') ? [0, 3, 6] : minorish ? [0, 3, 7] : [0, 4, 7])
           .map(t => pc(lroot + t));
-        if (lock.suffix.endsWith('7')) pcs.push(pc(lroot + (lock.suffix.startsWith('m') && !lock.suffix.startsWith('maj') ? 10 : 11)));
+        if (lock.suffix.endsWith('7')) pcs.push(pc(lroot + (minorish ? 10 : 11)));
         const start = i * slotLen;
         const ceiling = Math.min(...melody.filter(n => n.start < start + slotLen && n.start + n.len > start).map(n => n.key), 72) - 1;
         let top = ceiling;
@@ -2128,29 +2130,39 @@ export class MockBackend implements Backend {
     if (!pt) throw new Error(`no pattern ${a.pattern}`);
     const chan = (this.p.channels ?? []).find(c => c.id === a.channel);
     const sings = (n: Note) => n.ch === a.channel && !n.muted && !n.slide && (n.v ?? 1) > 0;
-    const melody = pt.notes.filter(sings).map(n => ({ start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60 }));
+    // the selection narrows the melody like harmonizePlan's does: the options must be scored
+    // against the same melody the displayed plan used
+    const picked: Note[] = (() => {
+      if (!a.select) return pt.notes.filter(sings);
+      if (a.select.kind === 'indices') {
+        if (a.select.indices.some(i => i >= pt.notes.length)) throw new Error('harmonize: a note index is out of range');
+        return a.select.indices.map(i => pt.notes[i]).filter(sings);
+      }
+      const from = Math.min(a.select.from, a.select.to), to = Math.max(a.select.from, a.select.to);
+      const sel = a.select;
+      return sel.kind === 'range'
+        ? pt.notes.filter(n => n.step >= from && n.step < to && sings(n) && (sel.ch == null || sel.ch === a.channel))
+        : pt.notes.filter(sings);
+    })();
+    const melody = picked.map(n => ({ start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60 }));
     if (!melody.length) throw new Error('harmonize needs melody notes on the channel');
-    const key: { root: number; minor: boolean } = a.keyChoice?.kind === 'pick'
-      ? { root: a.keyChoice.root % 12, minor: a.keyChoice.minor }
-      : { root: (this.p.key ?? 0) % 12, minor: (this.p.scale ?? 1) !== 1 };
+    const { key } = this.harmonyKey(melody, a.keyChoice ?? { kind: 'project' });
     const slotLen = (pt.bar ?? 4) / ((a.density ?? 1) === 2 ? 2 : 1);
     const slots = Math.max(1, Math.ceil((melody[melody.length - 1].start + melody[melody.length - 1].len) / slotLen));
     if (a.slot >= slots) throw new Error(`harmonize: the slot is past the plan's ${slots} slots`);
-    const degs = key.minor ? [0, 2, 3, 5, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
-    const rotation = (a.alternative ?? 0) % 3;
-    const currentDeg = (() => {
-      const d: number[] = [];
-      for (let i = 0; i < slots; i++) d.push(degs[(i * 2 + rotation) % 4]);
-      if (slots >= 2) d.splice(slots - 2, 2, 4, 0);
-      return d[a.slot];
-    })();
+    if (a.progression.length !== slots) {
+      throw new Error(`harmonize: the progression has ${a.progression.length} chords but the melody spans ${slots} slots — re-plan first`);
+    }
+    const pc = (n: number) => ((n % 12) + 12) % 12;
+    const cur = a.progression[a.slot];
     const alternatives: HarmonySlotAlternative[] = [];
-    for (let step = 1; step <= 6 && alternatives.length < 5; step++) {
-      const deg = (currentDeg + step) % 7;
-      if (deg === currentDeg) continue;
+    for (let deg = 0; deg <= 6 && alternatives.length < 5; deg++) {
       const built = chordForSlot(melody, key, a.style ?? 'basic', deg, a.slot, slotLen);
+      // the displayed chord is not its own option (identity: root pitch class + suffix)
+      if (built.chord.root === pc(cur.root) && built.chord.suffix === cur.suffix) continue;
       alternatives.push({ name: built.chord.name, roman: built.chord.roman, chord: built.chord, notes: built.notes });
     }
+    if (!alternatives.length) throw new Error('harmonize: the style has no other chord for this slot');
     return { slot: a.slot, alternatives };
   }
 
