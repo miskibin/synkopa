@@ -4031,89 +4031,120 @@ impl Rt {
         }
         let tl = &*self.timeline;
         let swap_frames = (SWAP_XFADE_S * f64::from(sr)) as u32;
+        let mut s = ClipSched {
+            voices: &mut self.voices,
+            synths: &mut self.synths,
+            plugs: &mut self.plugs,
+            graph: &mut self.graph,
+            midi_out_tx: &mut self.midi_out_tx,
+            mout_offs: &mut self.mout_offs,
+            comp_l: &mut self.comp_l,
+            comp_r: &mut self.comp_r,
+            swap_l: &mut self.swap_l,
+            swap_r: &mut self.swap_r,
+            sr,
+            preroll: self.preroll,
+            block_t0: self.block_t0,
+            abs_frames: self.abs_frames,
+            b0,
+            b1,
+            at,
+            n,
+            bps,
+            spb,
+            swap_frames,
+        };
         for c in tl.clips.iter() {
-            // a pattern's echo repeats ring on past its clip's end
-            let tail = match &c.src {
-                ClipSrc::Pat(pi) => tl.pats.get(*pi).map_or(0.0, |p| p.tail),
-                _ => 0.0,
-            };
-            if c.end + tail <= b0 || c.start >= b1 {
-                continue;
-            }
-            match &c.src {
-                ClipSrc::Pat(pi) => {
-                    let Some(pat) = tl.pats.get(*pi) else { continue };
-                    if pat.len <= 0.0 {
-                        continue;
-                    }
-                    let base = c.start - c.offset;
-                    let lo = b0.max(c.start);
-                    let hi = b1.min(c.end + tail);
-                    let r0 = ((lo - base - tail) / pat.len).floor() as i64 - 1;
-                    let r1 = ((hi - base) / pat.len).floor() as i64;
-                    // slide notes after the notes they bend (a slide moves what has started by then)
-                    for slides in [false, true] {
-                        for r in r0..=r1 {
-                            for nt in pat.notes.iter().filter(|nt| nt.slide == slides) {
-                                let nb = base + r as f64 * pat.len + nt.beat;
-                                // where its source plays: inside the clip (an echo of a note
-                                // the clip plays may sound after the clip's end)
-                                let src = nb - (nt.beat - nt.origin);
-                                if nb >= lo - tol && nb < hi - tol && src >= c.start - tol && src < c.end - tol {
-                                    let Some(ch) = tl.chans.get(nt.chan) else { continue };
-                                    if !ch.on {
-                                        continue;
-                                    }
-                                    let delay = delay_of(nb);
-                                    // as long as its source plays: up to the clip's end
-                                    let nlen = nt.len.min(c.end - src);
-                                    if slides {
-                                        // the glide's length is the real time across its clipped
-                                        // beat interval, not its beats at the onset's tempo
-                                        let len = if nt.glide > 0.0 {
-                                            nt.glide * sr
-                                        } else {
-                                            (tempo.seconds_between(nb, nb + nlen) * f64::from(sr)) as f32
-                                        };
-                                        // a routed channel's slide note still plays — as a plain
-                                        // note (the pitch glide itself is not part of v1)
-                                        if let Some(och) = ch.midi_out {
-                                            if self.preroll == 0 && self.graph.tracks.get(c.track).is_some_and(|t| t.on) {
-                                                let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
-                                                let dur = tempo.seconds_between(nb, nb + nlen) as f32;
-                                                if self.mout_offs.len() < MOUT_OFFS_MAX
-                                                    && mout(
-                                                        &mut self.midi_out_tx,
-                                                        self.block_t0,
-                                                        self.sr,
-                                                        delay,
-                                                        ch.id,
-                                                        crate::midi::MidiOutEv::note_on(och, nt.key, vel),
-                                                    )
-                                                {
-                                                    self.mout_offs.push((
-                                                        self.abs_frames + delay as u64 + (dur * sr) as u64,
-                                                        ch.id,
-                                                        crate::midi::MidiOutEv::note_off(och, nt.key),
-                                                    ));
-                                                }
-                                            }
-                                            continue;
-                                        }
-                                        slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
-                                        continue;
-                                    }
-                                    let end = nt.end(tempo.seconds_between(nb, nb + nlen) as f32);
-                                    // the channel plays OUT: note-on now, note-off at the end
-                                    // of its notated length, no local voice — a slide's glide
-                                    // is not part of v1
+            s.clip(tl, c);
+        }
+    }
+}
+
+/// What scheduling one clip writes to: the audio thread's voices, instruments, buffers and
+/// MIDI out, borrowed apart from [`Rt`] so the timeline can be read while they are written
+/// (nothing here allocates: references and numbers only). `b0..b1` is the segment, starting
+/// `at` frames into the block and `n` frames long.
+struct ClipSched<'a> {
+    voices: &'a mut VoicePool,
+    synths: &'a mut SynthBank,
+    plugs: &'a mut PlugBank,
+    graph: &'a mut Graph,
+    midi_out_tx: &'a mut Option<rtrb::Producer<crate::midi::MidiOutEv>>,
+    mout_offs: &'a mut Vec<(u64, u64, [u8; 3])>,
+    comp_l: &'a mut [f32],
+    comp_r: &'a mut [f32],
+    swap_l: &'a mut [f32],
+    swap_r: &'a mut [f32],
+    sr: f32,
+    preroll: usize,
+    block_t0: Instant,
+    abs_frames: u64,
+    b0: f64,
+    b1: f64,
+    at: usize,
+    n: usize,
+    bps: f64,
+    spb: f64,
+    swap_frames: u32,
+}
+
+impl ClipSched<'_> {
+    /// Schedules clip `c` of timeline `tl` for the segment: its pattern notes (with their
+    /// frame offsets integrated through the tempo map), its audio or its comp.
+    fn clip(&mut self, tl: &Timeline, c: &ClipRt) {
+        let (b0, b1, at, n, bps, spb, swap_frames) = (self.b0, self.b1, self.at, self.n, self.bps, self.spb, self.swap_frames);
+        let tempo = &tl.tempo;
+        let sr = self.sr;
+        // see `Rt::schedule`: the same rounding of event beats to samples
+        let tol = crate::clipmix::EDGE_EPS * bps;
+        let delay_of = |beat: f64| (tempo.seconds_between(b0, beat) * f64::from(sr) + crate::clipmix::EDGE_EPS).max(0.0) as u32 + at as u32;
+        // a pattern's echo repeats ring on past its clip's end
+        let tail = match &c.src {
+            ClipSrc::Pat(pi) => tl.pats.get(*pi).map_or(0.0, |p| p.tail),
+            _ => 0.0,
+        };
+        if c.end + tail <= b0 || c.start >= b1 {
+            return;
+        }
+        match &c.src {
+            ClipSrc::Pat(pi) => {
+                let Some(pat) = tl.pats.get(*pi) else { return };
+                if pat.len <= 0.0 {
+                    return;
+                }
+                let base = c.start - c.offset;
+                let lo = b0.max(c.start);
+                let hi = b1.min(c.end + tail);
+                let r0 = ((lo - base - tail) / pat.len).floor() as i64 - 1;
+                let r1 = ((hi - base) / pat.len).floor() as i64;
+                // slide notes after the notes they bend (a slide moves what has started by then)
+                for slides in [false, true] {
+                    for r in r0..=r1 {
+                        for nt in pat.notes.iter().filter(|nt| nt.slide == slides) {
+                            let nb = base + r as f64 * pat.len + nt.beat;
+                            // where its source plays: inside the clip (an echo of a note
+                            // the clip plays may sound after the clip's end)
+                            let src = nb - (nt.beat - nt.origin);
+                            if nb >= lo - tol && nb < hi - tol && src >= c.start - tol && src < c.end - tol {
+                                let Some(ch) = tl.chans.get(nt.chan) else { continue };
+                                if !ch.on {
+                                    continue;
+                                }
+                                let delay = delay_of(nb);
+                                // as long as its source plays: up to the clip's end
+                                let nlen = nt.len.min(c.end - src);
+                                if slides {
+                                    // the glide's length is the real time across its clipped
+                                    // beat interval, not its beats at the onset's tempo
+                                    let len = if nt.glide > 0.0 {
+                                        nt.glide * sr
+                                    } else {
+                                        (tempo.seconds_between(nb, nb + nlen) * f64::from(sr)) as f32
+                                    };
+                                    // a routed channel's slide note still plays — as a plain
+                                    // note (the pitch glide itself is not part of v1)
                                     if let Some(och) = ch.midi_out {
-                                        // a muted (or gone) track silences the audio; it silences the
-                                        // notes too — the mixer cannot reach an external synth
-                                        let audible = self.graph.tracks.get(c.track).is_some_and(|t| t.on);
-                                        // muted pre-roll says nothing to the gear (its beats are
-                                        // still skipped, like the audio)
-                                        if self.preroll == 0 && audible {
+                                        if self.preroll == 0 && self.graph.tracks.get(c.track).is_some_and(|t| t.on) {
                                             let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
                                             let dur = tempo.seconds_between(nb, nb + nlen) as f32;
                                             if self.mout_offs.len() < MOUT_OFFS_MAX
@@ -4135,119 +4166,153 @@ impl Rt {
                                         }
                                         continue;
                                     }
-                                    let (dest, gain) = match ch.insert {
-                                        None => (Dest::Track(c.track), 1.0),
-                                        // routed past the track: the track still mutes and scales it
-                                        Some(k) => match self.graph.tracks.get(c.track) {
-                                            Some(t) if t.on => (Dest::Insert(k), t.gain),
-                                            _ => continue,
-                                        },
-                                    };
-                                    // a Resonator note latches its exciter (and starts its
-                                    // smoothing) from the automation at its own beat: the block's
-                                    // automation is applied after its notes are scheduled
-                                    if ch.kind == VoiceKind::Resonator {
-                                        self.voices.res_onset = res_onset(tl, nt.chan, nb);
-                                    }
-                                    play(
-                                        &mut self.voices,
-                                        &mut self.synths,
-                                        &mut self.plugs,
-                                        ch,
-                                        nt.chan,
-                                        dest,
-                                        delay,
-                                        end,
-                                        nt.key,
-                                        nt.vel,
-                                        gain,
-                                        nt.pan,
-                                        nt.fine,
-                                        self.sr,
-                                    );
-                                    self.voices.res_onset = None;
+                                    slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
+                                    continue;
                                 }
+                                let end = nt.end(tempo.seconds_between(nb, nb + nlen) as f32);
+                                // the channel plays OUT: note-on now, note-off at the end
+                                // of its notated length, no local voice — a slide's glide
+                                // is not part of v1
+                                if let Some(och) = ch.midi_out {
+                                    // a muted (or gone) track silences the audio; it silences the
+                                    // notes too — the mixer cannot reach an external synth
+                                    let audible = self.graph.tracks.get(c.track).is_some_and(|t| t.on);
+                                    // muted pre-roll says nothing to the gear (its beats are
+                                    // still skipped, like the audio)
+                                    if self.preroll == 0 && audible {
+                                        let vel = (nt.vel * 127.0).round().clamp(1.0, 127.0) as u8;
+                                        let dur = tempo.seconds_between(nb, nb + nlen) as f32;
+                                        if self.mout_offs.len() < MOUT_OFFS_MAX
+                                            && mout(
+                                                &mut self.midi_out_tx,
+                                                self.block_t0,
+                                                self.sr,
+                                                delay,
+                                                ch.id,
+                                                crate::midi::MidiOutEv::note_on(och, nt.key, vel),
+                                            )
+                                        {
+                                            self.mout_offs.push((
+                                                self.abs_frames + delay as u64 + (dur * sr) as u64,
+                                                ch.id,
+                                                crate::midi::MidiOutEv::note_off(och, nt.key),
+                                            ));
+                                        }
+                                    }
+                                    continue;
+                                }
+                                let (dest, gain) = match ch.insert {
+                                    None => (Dest::Track(c.track), 1.0),
+                                    // routed past the track: the track still mutes and scales it
+                                    Some(k) => match self.graph.tracks.get(c.track) {
+                                        Some(t) if t.on => (Dest::Insert(k), t.gain),
+                                        _ => continue,
+                                    },
+                                };
+                                // a Resonator note latches its exciter (and starts its
+                                // smoothing) from the automation at its own beat: the block's
+                                // automation is applied after its notes are scheduled
+                                if ch.kind == VoiceKind::Resonator {
+                                    self.voices.res_onset = res_onset(tl, nt.chan, nb);
+                                }
+                                play(
+                                    &mut self.voices,
+                                    &mut self.synths,
+                                    &mut self.plugs,
+                                    ch,
+                                    nt.chan,
+                                    dest,
+                                    delay,
+                                    end,
+                                    nt.key,
+                                    nt.vel,
+                                    gain,
+                                    nt.pan,
+                                    nt.fine,
+                                    self.sr,
+                                );
+                                self.voices.res_onset = None;
                             }
                         }
                     }
                 }
-                ClipSrc::Auto(_) => {}
-                ClipSrc::Comp(cp) => {
-                    let from = tempo.seconds_at(b0);
-                    let start = tempo.seconds_at(c.start);
-                    let sr = f64::from(sr);
-                    let (mut i0, i1) = crate::clipmix::clip_frame_range(c, b0, bps, n);
-                    // A flattened file starts at the clip's left edge. Match its source
-                    // boundary when floating-point rounding puts a sample just before it.
-                    while i0 < i1 && from - start + i0 as f64 * bps * spb < -crate::clipmix::EDGE_EPS * bps * spb {
-                        i0 += 1;
-                    }
-                    if i1 <= i0 {
-                        continue;
-                    }
-                    let (tl_l, tl_r, track_gain) = if let Some(k) = c.insert {
-                        let Some(track) = self.graph.tracks.get(c.track).filter(|t| t.on) else { continue };
-                        let Some(ins) = self.graph.inserts.get_mut(k) else { continue };
-                        ins.dirty = true;
-                        (&mut ins.l, &mut ins.r, track.gain)
-                    } else {
-                        let Some((l, r)) = self.graph.track_bufs.get_mut(c.track) else { continue };
-                        self.graph.track_dirty[c.track] = true;
-                        (l, r, 1.0)
-                    };
-                    let m = i1 - i0;
-                    let (bl, br) = (&mut self.comp_l[..m], &mut self.comp_r[..m]);
-                    bl.fill(0.0);
-                    br.fill(0.0);
-                    let first = from + i0 as f64 / sr;
-                    cp.render_add(first, c.start - c.offset, sr, bl, br, tempo);
-                    let dur = (c.end - c.start) * spb;
-                    let g = track_gain * 10f32.powf(c.gain / 20.0);
-                    let (pl, pr) = (if c.pan > 0.0 { 1.0 - c.pan } else { 1.0 }, if c.pan < 0.0 { 1.0 + c.pan } else { 1.0 });
-                    for k in 0..m {
-                        let t = (b0 + (i0 + k) as f64 * bps - c.start) * spb;
-                        let mut env = g;
-                        if c.fade_in > 0.0 && t < c.fade_in as f64 {
-                            env *= (t / c.fade_in as f64).max(0.0) as f32;
-                        }
-                        let left = dur - t;
-                        if c.fade_out > 0.0 && left < c.fade_out as f64 {
-                            env *= (left / c.fade_out as f64).max(0.0) as f32;
-                        }
-                        tl_l[at + i0 + k] += bl[k] * env * pl;
-                        tl_r[at + i0 + k] += br[k] * env * pr;
-                    }
-                }
-                ClipSrc::Audio(a) => match c.insert {
-                    None => {
-                        let Some((tl_l, tl_r)) = self.graph.track_bufs.get_mut(c.track) else { continue };
-                        self.graph.track_dirty[c.track] = true;
-                        // seconds already spent of the clip's source at the block start: the
-                        // map's integral from the source origin (the beat `c.start - c.offset`,
-                        // which both halves of a split share, so the position survives splits
-                        // and left-trims at any tempo); negative before that origin
-                        let origin = c.start - c.offset;
-                        let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        let (out_l, out_r) = (&mut tl_l[at..at + n], &mut tl_r[at..at + n]);
-                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
-                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, 1.0, scratch);
-                    }
-                    // its own insert: past the track's insert, still muted and scaled by the track (as a routed channel)
-                    Some(k) => {
-                        let gain = match self.graph.tracks.get(c.track) {
-                            Some(t) if t.on => t.gain,
-                            _ => continue,
-                        };
-                        let Some(ins) = self.graph.inserts.get_mut(k) else { continue };
-                        ins.dirty = true;
-                        let origin = c.start - c.offset;
-                        let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
-                        let (out_l, out_r) = (&mut ins.l[at..at + n], &mut ins.r[at..at + n]);
-                        let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
-                        mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, gain, scratch);
-                    }
-                },
             }
+            ClipSrc::Auto(_) => {}
+            ClipSrc::Comp(cp) => {
+                let from = tempo.seconds_at(b0);
+                let start = tempo.seconds_at(c.start);
+                let sr = f64::from(sr);
+                let (mut i0, i1) = crate::clipmix::clip_frame_range(c, b0, bps, n);
+                // A flattened file starts at the clip's left edge. Match its source
+                // boundary when floating-point rounding puts a sample just before it.
+                while i0 < i1 && from - start + i0 as f64 * bps * spb < -crate::clipmix::EDGE_EPS * bps * spb {
+                    i0 += 1;
+                }
+                if i1 <= i0 {
+                    return;
+                }
+                let (tl_l, tl_r, track_gain) = if let Some(k) = c.insert {
+                    let Some(track) = self.graph.tracks.get(c.track).filter(|t| t.on) else { return };
+                    let Some(ins) = self.graph.inserts.get_mut(k) else { return };
+                    ins.dirty = true;
+                    (&mut ins.l, &mut ins.r, track.gain)
+                } else {
+                    let Some((l, r)) = self.graph.track_bufs.get_mut(c.track) else { return };
+                    self.graph.track_dirty[c.track] = true;
+                    (l, r, 1.0)
+                };
+                let m = i1 - i0;
+                let (bl, br) = (&mut self.comp_l[..m], &mut self.comp_r[..m]);
+                bl.fill(0.0);
+                br.fill(0.0);
+                let first = from + i0 as f64 / sr;
+                cp.render_add(first, c.start - c.offset, sr, bl, br, tempo);
+                let dur = (c.end - c.start) * spb;
+                let g = track_gain * 10f32.powf(c.gain / 20.0);
+                let (pl, pr) = (if c.pan > 0.0 { 1.0 - c.pan } else { 1.0 }, if c.pan < 0.0 { 1.0 + c.pan } else { 1.0 });
+                for k in 0..m {
+                    let t = (b0 + (i0 + k) as f64 * bps - c.start) * spb;
+                    let mut env = g;
+                    if c.fade_in > 0.0 && t < c.fade_in as f64 {
+                        env *= (t / c.fade_in as f64).max(0.0) as f32;
+                    }
+                    let left = dur - t;
+                    if c.fade_out > 0.0 && left < c.fade_out as f64 {
+                        env *= (left / c.fade_out as f64).max(0.0) as f32;
+                    }
+                    tl_l[at + i0 + k] += bl[k] * env * pl;
+                    tl_r[at + i0 + k] += br[k] * env * pr;
+                }
+            }
+            ClipSrc::Audio(a) => match c.insert {
+                None => {
+                    let Some((tl_l, tl_r)) = self.graph.track_bufs.get_mut(c.track) else { return };
+                    self.graph.track_dirty[c.track] = true;
+                    // seconds already spent of the clip's source at the block start: the
+                    // map's integral from the source origin (the beat `c.start - c.offset`,
+                    // which both halves of a split share, so the position survives splits
+                    // and left-trims at any tempo); negative before that origin
+                    let origin = c.start - c.offset;
+                    let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
+                    let (out_l, out_r) = (&mut tl_l[at..at + n], &mut tl_r[at..at + n]);
+                    let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                    mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, 1.0, scratch);
+                }
+                // its own insert: past the track's insert, still muted and scaled by the track (as a routed channel)
+                Some(k) => {
+                    let gain = match self.graph.tracks.get(c.track) {
+                        Some(t) if t.on => t.gain,
+                        _ => return,
+                    };
+                    let Some(ins) = self.graph.inserts.get_mut(k) else { return };
+                    ins.dirty = true;
+                    let origin = c.start - c.offset;
+                    let sec0 = if b0 < origin { -tempo.seconds_between(b0, origin) } else { tempo.seconds_between(origin, b0) };
+                    let (out_l, out_r) = (&mut ins.l[at..at + n], &mut ins.r[at..at + n]);
+                    let scratch = (&mut self.comp_l[..n], &mut self.comp_r[..n], &mut self.swap_l[..n], &mut self.swap_r[..n]);
+                    mix_clip(c, a, swap_frames, b0, bps, spb, sec0, out_l, out_r, gain, scratch);
+                }
+            },
         }
     }
 }
