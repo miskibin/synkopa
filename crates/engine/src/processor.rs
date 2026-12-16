@@ -168,8 +168,16 @@ pub trait Processor: Send {
     /// trigger (Pump) keep them for the block; the rest ignore them. Audio thread: copy only.
     fn note_ons(&mut self, _offsets: &[u32]) {}
 
-    /// Forget tails and envelopes (transport jump, bypass toggled on).
+    /// Forget tails and envelopes: a transport jump, and the first block a slot runs again
+    /// after blocks it skipped (bypassed, Mix at 0, low-latency monitoring), whose input never
+    /// reached it. Audio thread: no allocation.
     fn reset(&mut self) {}
+
+    /// The live device callback about to be rendered is `frames` long; its blocks (at most the
+    /// `max_block` of `prepare`) follow back to back. Called at the start of every callback,
+    /// before any of its blocks, for processors whose timing depends on the device period (an
+    /// effect computed on another thread). Audio thread: no allocation, bounded work.
+    fn device_period(&mut self, _frames: usize) {}
 
     /// Samples by which this processor delays its input (look-ahead, linear-phase
     /// filters), for plugin delay compensation. Built-in effects report theirs through

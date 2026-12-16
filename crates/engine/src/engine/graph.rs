@@ -1003,8 +1003,16 @@ pub(crate) fn build_graph(
         .map(|(t, (gain, on))| TrackRt { insert: p.inserts.iter().position(|m| m.id == t.insert).unwrap_or(0), gain, on })
         .collect();
     let sources: Vec<usize> = order.keys.iter().map(|e| e.0).collect();
+    // a live Community effect's latency is its worker's head start: it passes in real time
+    let realtime: Vec<usize> = p
+        .inserts
+        .iter()
+        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, sr, hosted)).sum())
+        .collect();
+    let realtime = crate::routing::latency(p, &order, &realtime).at_master + realtime.first().copied().unwrap_or(0);
     Graph::new(inserts, tracks, monitor_track(p), max_block)
         .with_latency(routes.at_master, lat.first().copied().unwrap_or(0))
+        .with_realtime(realtime)
         .with_keys(&sources, max_block)
 }
 
