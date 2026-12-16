@@ -253,17 +253,22 @@ fn run(fx: &mut IsolatedEffect, n: usize, seed: usize) -> (Vec<f32>, Vec<f32>) {
 
 /// A live block the host did not answer within its real-time deadline comes back as silence
 /// (by design, tested on its own below). On a loaded CI machine any block can miss it, so a
-/// test about what an answered block holds runs the block again until one is answered.
-fn run_answered(fx: &mut IsolatedEffect, n: usize, seed: usize) -> (Vec<f32>, Vec<f32>) {
-    let mut out = run(fx, n, seed);
-    for _ in 0..50 {
+/// test about what an answered block holds runs the block again until one is answered, at
+/// most `tries` times. Each retry sends a different signal (the seed moves on), so a late
+/// answer to an earlier block cannot pass for this one: the caller checks against the seed
+/// returned with the output.
+fn run_answered(fx: &mut IsolatedEffect, n: usize, seed: usize, tries: usize) -> (Vec<f32>, Vec<f32>, usize) {
+    let mut s = seed;
+    let mut out = run(fx, n, s);
+    for attempt in 1..tries {
         if out.0.iter().chain(&out.1).any(|x| *x != 0.0) {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
-        out = run(fx, n, seed);
+        s = seed + attempt * 1000;
+        out = run(fx, n, s);
     }
-    out
+    (out.0, out.1, s)
 }
 
 fn wait_for_failure(host: &Host, within: Duration) -> String {
@@ -285,9 +290,9 @@ fn an_isolated_effect_sounds_exactly_like_the_plugin_at_every_block_size() {
     assert_eq!(fx.latency_samples(), LATENCY, "the latency reported at load reaches the engine");
     fx.set_plugin_param(GAIN, 0.5);
     for n in [1, 2, 63, 64, 128, 333, 511, 512] {
-        let (l, r) = run_answered(&mut fx, n, n);
-        let want: Vec<f32> = signal(n, n).iter().map(|x| x * 0.5).collect();
-        let want_r: Vec<f32> = signal(n, n + 1).iter().map(|x| x * 0.5).collect();
+        let (l, r, s) = run_answered(&mut fx, n, n, 50);
+        let want: Vec<f32> = signal(n, s).iter().map(|x| x * 0.5).collect();
+        let want_r: Vec<f32> = signal(n, s + 1).iter().map(|x| x * 0.5).collect();
         assert_eq!(l, want, "left at {n} frames");
         assert_eq!(r, want_r, "right at {n} frames");
     }
@@ -701,9 +706,11 @@ fn a_slow_block_is_silence_once_and_the_next_one_plays() {
     let (l, _) = run(&mut fx, 64, 0);
     assert!(l.iter().all(|x| *x == 0.0), "late: silence");
     fx.set_plugin_param(SLEEP_MS, 0.0);
-    // the host carries on: a later block is answered and plays (gain 1)
-    let (l, _) = run_answered(&mut fx, 64, 0);
-    assert_eq!(l, signal(64, 0), "the next answered block plays (gain 1)");
+    // the host carries on: the next block plays (gain 1). A loaded machine may miss a deadline
+    // or two more, but the host must recover within a few blocks, not stay silent
+    std::thread::sleep(Duration::from_millis(20));
+    let (l, _, s) = run_answered(&mut fx, 64, 0, 4);
+    assert_eq!(l, signal(64, s), "the next answered block plays (gain 1)");
     assert_eq!(host.failure(), None);
 }
 

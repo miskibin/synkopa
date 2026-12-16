@@ -96,6 +96,8 @@ pub const LIVE_ONLY: &[&str] = &[
     "preview_stop",
     "undo",
     "redo",
+    "undo_history",
+    "time_travel_to",
     "open",
 ];
 
@@ -109,6 +111,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "apply",
     "undo",
     "redo",
+    "undo_history",
+    "time_travel_to",
     "play",
     "stop",
     "render",
@@ -219,7 +223,7 @@ pub const ALL_COMMANDS: &[&str] = &[
 
 fn live_only_error(cmd: &str) -> String {
     let why = match cmd {
-        "undo" | "redo" => "a project file has no undo history (each `synkopa --project` call starts fresh; edit with `apply` and keep the file under version control, or use --dry-run / --save-as to try an edit)",
+        "undo" | "redo" | "undo_history" | "time_travel_to" => "a project file has no undo history (each `synkopa --project` call starts fresh; edit with `apply` and keep the file under version control, or use --dry-run / --save-as to try an edit)",
         "open" => "pass the file with --project instead",
         _ => "it plays through the audio device; render with `synkopa --project FILE render --out x.wav` to listen",
     };
@@ -3592,6 +3596,14 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         }
         "undo" => Ok(json!({ "undone": e.undo() })),
         "redo" => Ok(json!({ "redone": e.redo() })),
+        // the Undo history panel's two verbs: the named steps (labels only), then a jump to any
+        // listed `index`, with the row's `id` as `expect` so a stale listing is refused
+        "undo_history" => serde_json::to_value(e.undo_history()).map_err(|er| er.to_string()),
+        "time_travel_to" => {
+            let index = need_u64(a, "index")? as usize;
+            e.time_travel_to(index, arg(a, "expect").and_then(as_index)).map_err(|er| er.to_string())?;
+            Ok(json!({ "revision": e.revision() }))
+        }
         "play" => {
             e.play(opt_f64(a, "from").unwrap_or(e.state().transport.start_beat));
             Ok(json!({ "playing": true }))

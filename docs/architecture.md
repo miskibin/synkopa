@@ -377,7 +377,7 @@ do not feed each other: a band is a hit when both are above −60 dBFS, both wit
 own loudest band and within 12 dB of each other. Hits add their time, misses take half of it back;
 a pair is reported at 3 s net, cleared under 1 s, and only while both sound. The insert whose sounds
 last longer in the colliding bands is the masker: over the last ~3 s, the time it sounds there
-(within 30 dB of its loudest, band energies summed) per attack (a 6 dB rise within two hops), so an
+(within 30 dB of its loudest, band energies summed) per attack (a 6 dB rise within about 85 ms; both windows are in seconds, so they hold at every sample rate), so an
 808 or a pad gives way to a kick whatever the insert order; within 25 % of each other, the steadier
 (less level deviation) gives way. A collision a more specific one already
 covers (the 808 against the drum bus *and* against the kick in it) is left out. Reports reach the

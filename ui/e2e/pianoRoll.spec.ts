@@ -490,3 +490,24 @@ test('Piano roll shares the title row on wide panels and restores local selector
   await expect(key).toBeVisible();
   await expect.poll(rowOffset).toBeGreaterThan(20);
 });
+
+test('Start for me: Next variations, then the bar\'s Undo takes every variation back to the empty channel (#682)', async ({ app }) => {
+  const BASS = 1009, PAT = 1;
+  expect(await notesOf(app, PAT, BASS)).toHaveLength(0);
+  await app.evaluate(async ch => { const url = '/src/state/pattern.ts'; ((await import(/* @vite-ignore */ url)) as { openRoll(ch: number): void }).openRoll(ch); }, BASS);
+  const roll = app.locator('.rollwin');
+  await roll.getByTestId('roll-start-for-me').click();
+  const bar = roll.getByTestId('roll-suggest-bar');
+  await expect(bar).toBeVisible();
+  await expect.poll(async () => (await notesOf(app, PAT, BASS)).length).toBeGreaterThan(0);
+  const next = bar.getByTestId('roll-suggest-next');
+  for (const n of [2, 3]) {
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(bar).toContainText(`(${n}/`);
+  }
+  await expect(bar.getByTestId('roll-suggest-undo')).toBeEnabled();
+  await bar.getByTestId('roll-suggest-undo').click();
+  await expect(bar).toHaveCount(0);
+  await expect.poll(async () => (await notesOf(app, PAT, BASS)).length).toBe(0);
+});

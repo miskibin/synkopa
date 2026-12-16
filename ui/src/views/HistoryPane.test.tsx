@@ -47,6 +47,20 @@ describe('HistoryDockPane', () => {
     expect(tail.getAttribute('title')).toContain('forward'); // a future row explains what a click will do
   });
 
+  it('reads as one line through time: farthest redo on top, NOW, then the past newest to oldest', async () => {
+    const mock = await boot();
+    for (const [v, l] of [[0.1, 'A'], [0.2, 'B'], [0.3, 'C'], [0.4, 'D'], [0.5, 'E']] as const) await setVol(mock, v, l);
+    await mock.undo();
+    await mock.undo(); // past A B C, NOW, redo D (next) then E
+    replaceState(await mock.getState());
+    const view = render(() => <HistoryDockPane />);
+    setU('historyOpen', true);
+    await waitFor(() => expect(view.container.querySelectorAll('[data-hist-row]').length).toBe(5));
+    const order = [...view.container.querySelectorAll('[data-hist-list] > *')]
+      .map(el => el.hasAttribute('data-hist-now') ? 'NOW' : el.querySelector('.hist-name')!.textContent);
+    expect(order).toEqual(['E', 'D', 'NOW', 'C', 'B', 'A']);
+  });
+
   it('an empty history shows the truthful empty state', async () => {
     await boot(); // a fresh project: no edits yet
     const view = render(() => <HistoryDockPane />);

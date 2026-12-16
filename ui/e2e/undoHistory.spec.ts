@@ -44,7 +44,7 @@ test('open the history panel, jump back to a step in one command, then forward a
   await expect(past).toHaveCount(1);
 
   // forward again: the nearest redo row is the state after Edit two
-  await pane.locator('[data-hist-row="fut"]').first().click();
+  await pane.locator('[data-hist-row="fut"]').last().click();
   await pollEngine(app, s => s.project.tracks[0].vol).toBe(0.41);
   await expect(pane.locator('[data-hist-row="fut"]')).toHaveCount(1);
 

@@ -320,6 +320,17 @@ describe('generateSuggestions', () => {
     expect(aHarmMin.hintName).toBe('Am');
   });
 
+  it('spells the key the way it is written (B♭ minor reads Bbm) and names C when no key is set', () => {
+    const kick = makeChan(1, 'Kick', 'sample');
+    const bass = makeChan(2, 'Bass', 'synth');
+    const pat = makePat(10, [{ ch: 1, step: 0, len: 1 }], 4);
+    const bbMin = detectSuggestionContext(makeProject({ key: 10, scale: 2, channels: [kick, bass], patterns: [pat] }), pat, bass)!;
+    expect(bbMin.hintName).toBe('Bbm');
+    const none = detectSuggestionContext(makeProject({ key: undefined, channels: [kick, bass], patterns: [pat] }), pat, bass)!;
+    expect(none.key ?? null).toBeNull();
+    expect(none.hintName).toBe('C');
+  });
+
   it('maps slipped target pattern clips through clip.offset so suggestions align with playback', () => {
     const kick = makeChan(1, 'Kick', 'sample');
     const bass = makeChan(2, 'Bass', 'synth');

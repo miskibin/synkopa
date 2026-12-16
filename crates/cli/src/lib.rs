@@ -82,6 +82,8 @@ READ
 EDIT  (all edits are one undo step each; --if-revision N refuses to act if the project moved on)
   apply --file ops.json | --json '[...]'   apply a batch of ops atomically   [--label TEXT]
   undo | redo                              (running app only)
+  history [--jump N [--expect ID]]         the named undo steps (running app only); --jump N lands on the
+                                           listing's index N in one step (--expect: that row's id)
   bpm <value>
   add-fx --insert ID --type eq|comp|gate|filter|sat|delay|half|warp|chorus|phaser|stereo|multiband|patina|bloom|vocoder|analyzer|chords|reverb|limit|master|... [--preset N]
   route --from ID --to ID [--gain 0..2] [--only]   mixer routing: insert FROM sends to TO (post-fader;
@@ -932,6 +934,10 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             .map(|e| json!({"sessionId": e.session_id, "pid": e.pid, "project": e.project}))
             .collect::<Vec<_>>())),
         "status" | "catalog" | "schema" | "undo" | "redo" | "stop" => send(cx, a, cmd, json!({})),
+        "history" => match a.num("jump").map_err(u)? {
+            None => send(cx, a, "undo_history", json!({})),
+            Some(n) => send(cx, a, "time_travel_to", json!({"index": n as u64, "expect": a.num("expect").map_err(u)?.map(|v| v as u64)})),
+        },
         "context" => send(cx, a, "context", json!({"full": a.has("full")})),
         "analyze" => send(
             cx,

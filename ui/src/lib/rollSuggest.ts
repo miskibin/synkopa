@@ -27,7 +27,6 @@ import { chordsOfNotes, type Sounding } from './chordCoach';
 import { chordName, chordsIn, keyUsesFlats, voiceChord } from './chords';
 import { factoryFile } from './factory';
 import { scaleMask } from './pattern';
-import { NOTE_NAMES } from './pitch';
 import { pitchClass, playedNotes } from './projectKey';
 import { channelIcon, sampleIcon, trackIcon, type SourceOf } from '../ui/instIcons';
 
@@ -450,7 +449,7 @@ export function detectSuggestionContext(p: Project, pt: Pattern, ch: Channel): S
       return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickMelody', hintName: melody.kind === 'pattern' ? melody.name : undefined };
     }
     if (hasKick) {
-      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickKey', hintName: key ? `${NOTE_NAMES[key.root]}${key.minor ? 'm' : ''}` : undefined };
+      return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'kickKey', hintName: keyName(key) };
     }
     if (midiChords.length > 0) {
       return { role, patSteps, rangeFrom, rangeTo, originBeat, kickSteps, midiChords, audioClip, melody, key, hintKind: 'chords' };
@@ -707,6 +706,12 @@ function harmonyPlanToRootSpans(plan: HarmonyPlan, patSteps: number, stepOffset 
   return spans;
 }
 
+/** The key as a chord name, spelled the way the key is ("B♭m", not "A#m"); C when no key is set,
+ *  the root the suggestions then fall back to. */
+function keyName(key: { root: number; minor: boolean } | null | undefined): string {
+  return key ? chordName(key.root, key.minor ? 'min' : 'maj', keyUsesFlats(key.root, key.minor)) : chordName(0, 'maj', false);
+}
+
 function summarizeChords(spans: readonly ChordSpan[], flats: boolean): string | undefined {
   if (!spans.length) return undefined;
   const names: string[] = [];
@@ -795,7 +800,7 @@ export async function generateSuggestions(
     if (!spans.length && !ctx.kickSteps.length) return null;
     if (!spans.length && ctx.kickSteps.length) {
       hintKind = 'kickKey';
-      hintName = ctx.key ? `${NOTE_NAMES[ctx.key.root]}${ctx.key.minor ? 'm' : ''}` : NOTE_NAMES[fallbackRoot];
+      hintName = keyName(ctx.key);
     }
 
     const variations = buildBassVariations(ch.id, ctx.patSteps, ctx.kickSteps, spans, fallbackRoot);

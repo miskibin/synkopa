@@ -1430,12 +1430,16 @@ impl Engine {
         c.gesture = None;
         c.gesture_label = None;
         c.gesture_unreported = false;
-        self.time_travel_locked(&mut c, dir)
+        let need = self.time_travel_locked(&mut c, dir)?;
+        gc_sources(&mut c);
+        Some(need)
     }
 
     /// The stack move of [`Self::time_travel`] with the lock already held: a jump hops under
     /// one hold, so no writer can move the stacks between its hops. The controller burst and
-    /// the gesture are the caller's business (a jump settles them once, up front).
+    /// the gesture are the caller's business (a jump settles them once, up front), and so is
+    /// [`gc_sources`]: a hop only moves snapshots between the stacks, so the set of sources any
+    /// state uses is the same before and after — a jump collects once, not once per hop.
     fn time_travel_locked(&self, c: &mut Core, dir: Travel) -> Option<Vec<(Id, String)>> {
         let Core { undo, redo, project, sources, .. } = &mut *c;
         let (pop, push) = match dir {
@@ -1446,7 +1450,6 @@ impl Engine {
         let cur = std::mem::replace(&mut *project, step.project);
         push.push(UndoStep { id: step.id, project: cur, label: step.label });
         let need = sources.reconcile(&project.sources);
-        gc_sources(c);
         c.revision += 1;
         Some(need)
     }
@@ -1579,9 +1582,6 @@ impl Engine {
         // stay uncommitted until the next look — nothing reaches `push_undo` mid-jump.
         self.commit_cc(&mut c);
         let burst = midi_cc::close_cc_burst(&mut c);
-        c.gesture = None;
-        c.gesture_label = None;
-        c.gesture_unreported = false;
         let (n, m) = (c.undo.len(), c.redo.len());
         if index > n + m {
             let e = EngineError::Msg(format!(
@@ -1606,6 +1606,11 @@ impl Engine {
                 return Err(e);
             }
         }
+        // only a jump that goes ahead drops a live gesture (as one undo would); a refused one
+        // leaves it open, so the drag still commits as its own undo step
+        c.gesture = None;
+        c.gesture_label = None;
+        c.gesture_unreported = false;
         let (hops, dir) = if index < n { (n - index, Travel::Back) } else { (index - n, Travel::Forward) };
         let mut need: Vec<(Id, String)> = Vec::new();
         let mut moved = 0usize;
@@ -1620,6 +1625,7 @@ impl Engine {
         }
         let landed = c.undo.len();
         if moved > 0 {
+            gc_sources(&mut c);
             // decode only what the landed state still plays: the hops reconciled every state
             // they crossed, and a skipped state's evicted audio would be decoded here for
             // nothing (travelling there re-reports it, like any single undo would)

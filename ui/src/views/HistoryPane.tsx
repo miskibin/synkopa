@@ -41,20 +41,22 @@ export function HistoryDockPane() {
     if (open) read();
     return rev;
   });
-  const jump = (index: number, id: number, label: string | null) => {
+  // a past row is named for the step it takes back (it lands just before that step, like
+  // Ctrl+Z on it), a redo row for the last step it replays
+  const jump = (index: number, id: number, label: string | null, kind: 'past' | 'fut') => {
     void timeTravelTo(index, id)
-      .then(() => say(t('d.hist.jumpDone', { what: label ?? t('d.hist.unnamed') })))
+      .then(() => say(t(kind === 'past' ? 'd.hist.backDone' : 'd.hist.fwdDone', { what: label ?? t('d.hist.unnamed') })))
       .catch(e => {
         // the listing moved between the read and the click (an edit landed mid-race, a stale
         // row at the undo limit): the engine refused it — re-read so the rail shows the truth
-        say(String(e));
+        say(/moved since it was listed/.test(String(e)) ? t('d.hist.stale') : t('d.hist.jumpFailed', { error: String(e) }));
         read();
       });
   };
   const row = (s: UndoHistoryStep, kind: 'past' | 'fut') => (
     <button class={['hist-row', kind]} data-hist-row={kind}
       title={kind === 'fut' ? t('d.hist.jumpFwd') : t('d.hist.jumpBack')}
-      onClick={() => jump(s.index, s.id, s.label)}>
+      onClick={() => jump(s.index, s.id, s.label, kind)}>
       <span class="dot" />
       <span class="hist-name">{s.label ?? t('d.hist.unnamed')}</span>
     </button>
@@ -74,10 +76,11 @@ export function HistoryDockPane() {
                 <div class="hist-empty" data-hist-empty>{t('d.hist.empty')}</div>
               }>
                   <div class="hist-list" data-hist-list>
-                    {/* newest first: the past read top-down, the NOW, then the redo tail in redo order */}
-                    <For each={[...hist()!.undo].reverse()}>{s => row(s, 'past')}</For>
+                    {/* newest first, one line through time: the redo tail (farthest on top), the NOW,
+                        then the past from the step Ctrl+Z takes back down to the oldest */}
+                    <For each={[...hist()!.redo].reverse()}>{s => row(s, 'fut')}</For>
                     <div class="hist-row nowrow" data-hist-now><span class="dot now" /><span class="hist-now">{t('d.hist.now')}</span></div>
-                    <For each={hist()!.redo}>{s => row(s, 'fut')}</For>
+                    <For each={[...hist()!.undo].reverse()}>{s => row(s, 'past')}</For>
                   </div>
               </Show>
             }>

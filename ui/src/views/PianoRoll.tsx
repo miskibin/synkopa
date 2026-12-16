@@ -32,7 +32,7 @@ import {
   applyProps, fineLine, fineOf, fineText, fitRange, fmtLen, fmtStart, followPage, invertSelection, laneStemAt, legato, MAX_STEP, notesSpan, nudgeNotes, nudgeVelocity, panLine, pasteStart, stretchNotes, velocityLine,
   parseKey, parseLen, parseStart, quantizeStarts, readProps, wheelNotches,
 } from '../lib/rollEdit';
-import { commit, Gesture, wheelEdit } from '../state/edit';
+import { commit, Gesture, inGesture, projectRevision, wheelEdit } from '../state/edit';
 import { audition, chanKindLabel, channels, closeRoll, curPat, moveNotesToNewPattern, patFrom, patLoopOf, patMode, patPlayhead, putNotes, rollFront, selChan,
   selectChannel, setPatLoop, setPatStart, toggleRollMax,
 } from '../state/pattern';
@@ -232,15 +232,18 @@ function Roll(props: { z: number; docked?: boolean }) {
 
   // Contextual "Start for me" suggestions for empty bass and chord channels.
   const [suggestBusy, setSuggestBusy] = createSignal(false);
-  const [activeSuggest, setActiveSuggest] = createSignal<{ patId: Id; chId: Id; plan: SuggestionPlan; index: number; token: number; rev: number | null } | null>(null);
+  const [activeSuggest, setActiveSuggest] = createSignal<{ patId: Id; chId: Id; plan: SuggestionPlan; index: number; token: number; rev: number | null; steps: number } | null>(null);
   let suggestRun = 0;
   let suggestApplySeq = 0;
   let suggestCommitGuard = false;
   let suggestPendingCommits = 0;
-  const suggestCtx = createMemo<SuggestionContext | null>(() => {
+  const suggestCtx = createMemo<SuggestionContext | null>(prev => {
     if (!prefs().rollSuggestions || scoreMode() || guiding()) return null;
     patternDataVersion();
     arrVersion();
+    // a drag's frames move the arrangement every animation frame: the Playlist scans wait for
+    // the drag to land (its final state bumps the versions again) instead of running per frame
+    if (inGesture() && prev !== undefined) return prev;
     return detectSuggestionContext(rawOf(S.project), rawOf(pt()), rawOf(ch()));
   });
   watch(() => [pt().id, ch().id, prefs().rollSuggestions] as const, () => {
@@ -257,8 +260,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   watch(() => S.revision, rev => {
     const act = activeSuggest();
     if (!act || suggestPendingCommits > 0) return;
-    // Any other undoable edit (mixer, playlist, etc.) invalidates the bar's Undo target.
-    if (act.rev != null && rev !== act.rev) setActiveSuggest(null);
+    // Any other undoable edit (mixer, playlist, etc.) invalidates the bar's Undo target. The
+    // reply's revision can land before its state event: compare with the newest one known.
+    if (act.rev != null && Math.max(rev, projectRevision()) !== act.rev) setActiveSuggest(null);
   });
   const hintLabel = (kind: SuggestHintKind, name?: string) => {
     const keyMap: Record<SuggestHintKind, TranslationKey> = {
@@ -289,7 +293,9 @@ function Roll(props: { z: number; docked?: boolean }) {
     };
     return t(keyMap[kind]);
   };
-  const applySuggestionAt = (plan: SuggestionPlan, index: number, targetPat: Id, targetCh: Id) => {
+  // Every variation applied is an undo step of its own ("Start for me"), so Ctrl+Z walks back
+  // through what was heard; the bar counts them (`steps`) and its Undo takes all of them back.
+  const applySuggestionAt = (plan: SuggestionPlan, index: number, targetPat: Id, targetCh: Id, steps = 0) => {
     const variation = plan.variations[index];
     if (!variation) return;
     const cur = pt();
@@ -299,7 +305,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     suggestCommitGuard = true;
     suggestPendingCommits++;
     setSel(new Set<number>());
-    setActiveSuggest({ patId: targetPat, chId: targetCh, plan, index, token, rev: null });
+    setActiveSuggest({ patId: targetPat, chId: targetCh, plan, index, token, rev: null, steps });
     void commit([putNotes(cur, [...other, ...variation.notes])], t('b.pr.suggest.start')).then(ok => {
       suggestPendingCommits = Math.max(0, suggestPendingCommits - 1);
       if (!ok) {
@@ -307,7 +313,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         return;
       }
       if (activeSuggest()?.token === token) {
-        setActiveSuggest(a => (a && a.token === token ? { ...a, rev: S.revision } : a));
+        setActiveSuggest(a => (a && a.token === token ? { ...a, rev: projectRevision(), steps: a.steps + 1 } : a));
       }
     });
   };
@@ -339,14 +345,14 @@ function Roll(props: { z: number; docked?: boolean }) {
     const cur = activeSuggest();
     if (!cur || cur.plan.variations.length < 2) return;
     const next = (cur.index + 1) % cur.plan.variations.length;
-    applySuggestionAt(cur.plan, next, cur.patId, cur.chId);
+    if (cur.rev == null) return; // the previous variation is still on its way
+    applySuggestionAt(cur.plan, next, cur.patId, cur.chId, cur.steps);
   };
   const undoSuggestion = () => {
     const act = activeSuggest();
     setActiveSuggest(null);
-    if (!act || !S.canUndo) return;
-    if (act.rev != null && S.revision !== act.rev) return;
-    void undo();
+    if (!act || act.rev == null || projectRevision() !== act.rev) return;
+    void (async () => { for (let i = 0; i < act.steps && S.canUndo; i++) await undo(); })();
   };
   const root = () => pk().root;
   const scaleIdx = () => pk().scale;
@@ -1501,10 +1507,10 @@ function Roll(props: { z: number; docked?: boolean }) {
                 <Show when={curVar()}>{v => <> · <b>{variationLabel(v().labelKind, v().detail)}</b> ({act().index + 1}/{act().plan.variations.length})</>}</Show>
               </span>
               <Show when={act().plan.variations.length > 1}>
-                <button type="button" class="smallbtn" data-testid="roll-suggest-next"
+                <button type="button" class="smallbtn" data-testid="roll-suggest-next" disabled={act().rev == null}
                   onClick={e => { nextSuggestion(); backToRoll(e.currentTarget); }}>{t('b.pr.suggest.next')}</button>
               </Show>
-              <button type="button" class="smallbtn" data-testid="roll-suggest-undo"
+              <button type="button" class="smallbtn" data-testid="roll-suggest-undo" disabled={act().rev == null}
                 onClick={e => { undoSuggestion(); backToRoll(e.currentTarget); }}>{t('a.mn.undo')}</button>
               <button type="button" class="iconbtn" aria-label={t('b.pe.close')} title={t('b.pe.close')}
                 onClick={e => { setActiveSuggest(null); backToRoll(e.currentTarget); }}>×</button>

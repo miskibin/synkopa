@@ -60,12 +60,20 @@ const RANGE_S: f32 = 1.5;
 /// Seconds of a pair both playing before it can be reported at all (which one gives way, from
 /// the last few seconds of both, must have settled).
 const WARMUP_S: f32 = 3.0;
-/// Hops of band levels each lane remembers for [`Lane::note_length`] (~3 s at 48 kHz).
-const HIST: usize = 72;
+/// Seconds of band levels each lane remembers for [`Lane::note_length`] (72 hops at 48 kHz).
+const HIST_S: f32 = 3.07;
 /// A sound lasts while it is within this of its loudest in the range.
 const AUDIBLE_DB: f32 = 30.0;
-/// A rise this big within two hops is a new note or hit.
+/// A rise this big within `ONSET_S` (two hops at 48 kHz) is a new note or hit.
 const ONSET_DB: f32 = 6.0;
+const ONSET_S: f32 = 0.085;
+
+/// The history length and the onset span in hops at `sr`: the same seconds at every sample
+/// rate (a hop is a fixed number of samples, so it is shorter in time at 96 kHz).
+fn hist_hops(sr: f32) -> (usize, usize) {
+    let hops = |s: f32| (s * sr / HOP as f32).round() as usize;
+    (hops(HIST_S).max(8), hops(ONSET_S).max(1))
+}
 /// Note lengths within this ratio are a tie, settled by which sound is steadier.
 const LENGTH_TIE: f32 = 1.25;
 /// Widest reported range, in bands (two octaves).
@@ -155,13 +163,16 @@ struct Lane {
     /// band jumps around, i.e. how transient the track is there.
     mean: [f32; NB],
     dev: [f32; NB],
-    /// The last `HIST` raw per-hop band levels (ring, `hops % HIST` is next): how long the track's
-    /// notes last in a range, read when a pair is flagged.
+    /// The last `hist.len()` raw per-hop band levels (ring, `hops % len` is next): how long the
+    /// track's notes last in a range, read when a pair is flagged.
     hist: Vec<[f32; NB]>,
+    /// Hops a rise may take to count as an attack (`ONSET_S` at this sample rate).
+    onset: usize,
 }
 
 impl Lane {
-    fn new() -> Self {
+    fn new(sr: f32) -> Self {
+        let (hist, onset) = hist_hops(sr);
         Self {
             buf: vec![0.0; FFT_N],
             w: 0,
@@ -171,29 +182,32 @@ impl Lane {
             peak: [-120.0; NB],
             mean: [-120.0; NB],
             dev: [0.0; NB],
-            hist: vec![[-120.0; NB]; HIST],
+            hist: vec![[-120.0; NB]; hist],
+            onset,
         }
     }
     /// How long the track's sounds last in `bands`, on average, over the remembered hops: the
     /// hops it sounds there (within `AUDIBLE_DB` of its loudest) per attack (a rise of
-    /// `ONSET_DB` within two hops). The band energies are summed, so a bass line gliding or
+    /// `ONSET_DB` within `ONSET_S`). The band energies are summed, so a bass line gliding or
     /// stepping between notes inside the range is one long sound, and a kick is as long as its
     /// tail. In hops; at least one attack is assumed.
     fn note_length(&self, bands: &[usize]) -> f32 {
-        let n = (self.hops as usize).min(HIST);
+        let len = self.hist.len();
+        let n = (self.hops as usize).min(len);
         if n == 0 || bands.is_empty() {
             return 0.0;
         }
         let level = |h: &[f32; NB]| 10.0 * bands.iter().map(|&k| 10f32.powf(h[k] / 10.0)).sum::<f32>().max(1e-14).log10();
         // oldest first
-        let first = if (self.hops as usize) < HIST { 0 } else { (self.hops % HIST as u64) as usize };
-        let levels: Vec<f32> = (0..n).map(|i| level(&self.hist[(first + i) % HIST])).collect();
+        let first = if (self.hops as usize) < len { 0 } else { (self.hops % len as u64) as usize };
+        let levels: Vec<f32> = (0..n).map(|i| level(&self.hist[(first + i) % len])).collect();
         let top = levels.iter().copied().fold(-200.0, f32::max);
         let sounding = levels.iter().filter(|&&x| x > FLOOR && x >= top - AUDIBLE_DB).count();
         let mut attacks = 0;
         let mut rising = false;
-        for i in 2..n {
-            let r = levels[i] > FLOOR && levels[i] - levels[i - 2].max(FLOOR - 20.0) >= ONSET_DB;
+        let span = self.onset;
+        for i in span..n {
+            let r = levels[i] > FLOOR && levels[i] - levels[i - span].max(FLOOR - 20.0) >= ONSET_DB;
             if r && !rising {
                 attacks += 1;
             }
@@ -311,7 +325,7 @@ impl Detector {
     pub fn configure(&mut self, p: &Project) {
         let ids: Vec<Id> = p.inserts.iter().map(|m| m.id).collect();
         if ids != self.ids {
-            self.lanes = ids.iter().map(|_| Lane::new()).collect();
+            self.lanes = ids.iter().map(|_| Lane::new(self.sr)).collect();
             self.ids = ids;
             self.keyed.clear();
             self.scores.clear();
@@ -412,7 +426,8 @@ impl Detector {
                 lane.dev[k] = lane.dev[k] * a_long + (x - lane.mean[k]).abs() * (1.0 - a_long);
             }
         }
-        lane.hist[(lane.hops % HIST as u64) as usize] = *raw;
+        let len = lane.hist.len() as u64;
+        lane.hist[(lane.hops % len) as usize] = *raw;
         lane.hops += 1;
     }
 
@@ -584,7 +599,7 @@ mod tests {
     fn a_full_scale_sine_reads_about_zero_db_in_its_band() {
         let sr = 48000.0;
         let mut d = Detector::new(sr);
-        d.lanes = vec![Lane::new()];
+        d.lanes = vec![Lane::new(sr)];
         d.ids = vec![0];
         let x = sine(band_hz(10), 1.0, sr, FFT_N, 0);
         d.lanes[0].buf.copy_from_slice(&x);
@@ -592,6 +607,17 @@ mod tests {
         d.fft.run(&d.lanes[0], &mut out);
         assert!((out[10] - 0.0).abs() < 1.5, "band 10 reads {}", out[10]);
         assert!(out[16] < -40.0, "a far band reads {}", out[16]);
+    }
+
+    #[test]
+    fn the_note_history_covers_the_same_seconds_at_every_sample_rate() {
+        assert_eq!(hist_hops(48000.0), (72, 2), "48 kHz keeps the tuned 72 hops and the two-hop onset");
+        for sr in [44100.0, 88200.0, 96000.0, 192000.0] {
+            let (h, o) = hist_hops(sr);
+            let secs = h as f32 * HOP as f32 / sr;
+            assert!((secs - HIST_S).abs() < 0.03, "{sr} Hz remembers {secs} s");
+            assert!((o as f32 * HOP as f32 / sr - ONSET_S).abs() < 0.03, "{sr} Hz onset spans {o} hops");
+        }
     }
 
     #[test]

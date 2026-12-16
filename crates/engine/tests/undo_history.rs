@@ -188,3 +188,21 @@ fn a_jump_takes_the_listings_identity_and_a_stale_row_is_refused() {
     e.time_travel_to(there.index, Some(there.id)).unwrap();
     assert_eq!(e.project().tracks[0].vol, 0.199, "the step's own state, not its old index's");
 }
+
+#[test]
+fn a_refused_jump_leaves_an_open_gesture_to_commit_as_its_own_step() {
+    let e = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    edit(&e, 0.3, Some("First edit"));
+    edit(&e, 0.4, Some("Second edit"));
+    let stale = e.undo_history().undo[0].id;
+    e.begin_gesture(Some("Drag volume".into()));
+    e.apply_labeled(&[vol(&e, 0.7)], true, None, None).unwrap();
+    // a row from an older listing: index 1 does not hold that id
+    assert!(e.time_travel_to(1, Some(stale)).is_err(), "a stale row is refused");
+    assert_eq!(e.project().tracks[0].vol, 0.7, "the refused jump moved nothing");
+    e.end_gesture();
+    let h = e.undo_history();
+    assert_eq!(h.undo.last().and_then(|s| s.label.as_deref()), Some("Drag volume"), "the drag is still its own undo step");
+    assert!(e.undo());
+    assert_eq!(e.project().tracks[0].vol, 0.4, "and undoing it lands on the state before the drag");
+}

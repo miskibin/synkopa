@@ -88,8 +88,8 @@ Every reply on a file has `saved`: the path written, or `null`. Audio that could
 is printed as a warning on stderr and listed under `loadWarnings`; the command still runs (the
 missing sources play silence, as in the app).
 
-- **What is refused.** `play`, `stop`, `pattern --play`, `comp --audition`, `undo`, `redo` and
-  `open` answer `NEEDS_APP`: they need the audio device or the app's undo history, which a file
+- **What is refused.** `play`, `stop`, `pattern --play`, `comp --audition`, `undo`, `redo`,
+  `history` and `open` answer `NEEDS_APP`: they need the audio device or the app's undo history, which a file
   does not have. Listen by rendering; try edits with `--dry-run` or `--save-as`.
 - **A file the app has open.** An edit to a file that a running Synkopa has open is refused with
   `FILE_OPEN`: the app keeps its own copy and would overwrite the edit on its next save. Edit it
