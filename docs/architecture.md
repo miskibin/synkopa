@@ -375,8 +375,11 @@ is full); the housekeeping thread, outside the project lock (`Engine::mask`), fo
 third-octave band levels (8192-point FFT every 2048 samples) and scores every pair of inserts that
 do not feed each other: a band is a hit when both are above −60 dBFS, both within 15 dB of their
 own loudest band and within 12 dB of each other. Hits add their time, misses take half of it back;
-a pair is reported at 3 s net, cleared under 1 s, and only while both sound. The steadier insert in
-the colliding bands (less level deviation) is the masker. A collision a more specific one already
+a pair is reported at 3 s net, cleared under 1 s, and only while both sound. The insert whose sounds
+last longer in the colliding bands is the masker: over the last ~3 s, the time it sounds there
+(within 30 dB of its loudest, band energies summed) per attack (a 6 dB rise within two hops), so an
+808 or a pad gives way to a kick whatever the insert order; within 25 % of each other, the steadier
+(less level deviation) gives way. A collision a more specific one already
 covers (the 808 against the drum bus *and* against the kick in it) is left out. Reports reach the
 UI in the telemetry frame; `Engine::masking_scan` runs the same detector over an offline render
 (CLI, agents). Nothing is changed automatically: the fix (`masking::fix_fx`, applied only by the

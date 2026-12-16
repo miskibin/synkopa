@@ -115,6 +115,15 @@ describe('double-click on a pattern clip (the Piano roll setting)', () => {
     expect(ui.U.rackWin).not.toBeNull();
     expect(ui.U.rollWin).toBeNull();
   });
+  it('opensInRoll: only with the setting on and one channel (the Playlist menu offers the rack then)', async () => {
+    const [a, b] = P.channels();
+    const one = await patWithNotes([a.id]);
+    expect(P.opensInRoll(one)).toBe(false);
+    prefs.setPref('dblPatternRoll', true);
+    expect(P.opensInRoll(one)).toBe(true);
+    expect(P.opensInRoll(await patWithNotes([a.id, b.id]))).toBe(false);
+    expect(P.opensInRoll(await blankPat())).toBe(false);
+  });
   it('on: an empty pattern still opens the Channel Rack', async () => {
     prefs.setPref('dblPatternRoll', true);
     const id = await blankPat();

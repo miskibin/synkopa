@@ -55,21 +55,52 @@ fn hat(i: usize) -> f32 {
 
 /// Feeds `seconds` of three lanes (1 = kick, 2 = bass, 3 = hat) to a detector configured for `p`.
 fn listen(p: &Project, seconds: f32) -> Detector {
+    listen_to(p, seconds, &[(1, kick), (2, bass), (3, hat)])
+}
+
+/// A played bass line: eighth notes (0.25 s) stepping 41 → 49 → 55 → 49 Hz, each held for most of
+/// its length with a short release, at about the kick's level.
+fn bass_line(i: usize) -> f32 {
+    let note = i / (BEAT / 2);
+    let t = (i % (BEAT / 2)) as f32 / SR;
+    let f = [41.2, 49.0, 55.0, 49.0][note % 4];
+    let env = if t < 0.2 { 1.0 } else { (-(t - 0.2) / 0.02).exp() };
+    0.5 * env * (std::f32::consts::TAU * f * i as f32 / SR).sin()
+}
+
+/// A long wobble-bass sample: 49 Hz held for the whole bar, its level pumped by a quarter-note LFO
+/// (a sound that moves a lot, yet never stops).
+fn wobble(i: usize) -> f32 {
+    let t = i as f32 / SR;
+    let lfo = 0.55 + 0.45 * (std::f32::consts::TAU * 2.0 * t).cos();
+    0.6 * lfo * (std::f32::consts::TAU * 49.0 * t).sin()
+}
+
+/// A one-shot kick sample: the kick, cut off where the sample ends (250 ms), silent until the next hit.
+fn kick_sample(i: usize) -> f32 {
+    if i % BEAT < SR as usize / 4 {
+        kick(i)
+    } else {
+        0.0
+    }
+}
+
+/// A test signal: frame `i` of the song.
+type Signal = fn(usize) -> f32;
+
+/// Feeds `seconds` of the given lanes to a detector configured for `p`; other lanes hear silence.
+fn listen_to(p: &Project, seconds: f32, lanes: &[(usize, Signal)]) -> Detector {
     let mut d = Detector::new(SR);
     d.configure(p);
     let n = (seconds * SR) as usize;
     let block = 512;
     let mut buf = vec![0f32; block];
     for at in (0..n).step_by(block) {
-        for (lane, f) in [(1usize, kick as fn(usize) -> f32), (2, bass), (3, hat)] {
+        for lane in 1..p.inserts.len() {
+            let f = lanes.iter().find(|(l, _)| *l == lane).map(|&(_, f)| f);
             for (j, x) in buf.iter_mut().enumerate() {
-                *x = f(at + j);
+                *x = f.map_or(0.0, |f| f(at + j));
             }
-            d.push(lane, &buf);
-        }
-        // the other lanes hear silence
-        buf.fill(0.0);
-        for lane in 4..p.inserts.len() {
             d.push(lane, &buf);
         }
     }
@@ -88,6 +119,121 @@ fn a_held_808_under_a_kick_is_reported_after_a_few_seconds_and_the_808_gives_way
     // the hat shares nothing with either
     assert!(!found.iter().any(|c| c.masker == 3 || c.protect == 3), "{found:?}");
     assert!(!found.iter().any(|c| [c.masker, c.protect] == [1, 2]), "never both directions");
+}
+
+#[test]
+fn the_longer_sound_gives_way_whatever_the_insert_order() {
+    // a kick added after the bass (bass on insert 1, kick on 2), held or played: the bass ducks
+    let cases: [(&str, Signal, Signal); 6] = [
+        ("held 808", bass, kick),
+        ("bass line", bass_line, kick),
+        ("held 808, kick sample", bass, kick_sample),
+        ("bass line, kick sample", bass_line, kick_sample),
+        ("wobble bass", wobble, kick),
+        ("wobble bass, kick sample", wobble, kick_sample),
+    ];
+    for (name, b, kick) in cases {
+        let found = listen_to(&two_inserts(), 8.0, &[(1, b), (2, kick)]).collisions();
+        assert!(found.iter().any(|c| (c.masker, c.protect) == (1, 2)), "{name}: the bass makes room for the kick: {found:?}");
+        assert!(!found.iter().any(|c| (c.masker, c.protect) == (2, 1)), "{name}: never the kick for the bass: {found:?}");
+        let found = listen_to(&two_inserts(), 8.0, &[(1, kick), (2, b)]).collisions();
+        assert!(found.iter().any(|c| (c.masker, c.protect) == (2, 1)), "{name}, kick first: {found:?}");
+    }
+}
+
+/// A project with two library samplers on inserts 1 and 2 (`first` added first), 8 bars of
+/// `first_notes` and `second_notes` patterns ((step, length, key); key 0 plays the sample as is).
+fn two_samples(first: &str, first_notes: &[(f32, f32, u8)], second: &str, second_notes: &[(f32, f32, u8)]) -> Project {
+    let mut p = Project::empty();
+    let a = p.factory_channel(first).unwrap();
+    let b = p.factory_channel(second).unwrap();
+    for c in p.channels.iter_mut() {
+        c.insert = if c.id == a {
+            Some(1)
+        } else if c.id == b {
+            Some(2)
+        } else {
+            c.insert
+        };
+    }
+    let pat = |id: Id, ch: Id, notes: &[(f32, f32, u8)]| Pattern {
+        id,
+        name: format!("P{id}"),
+        color: "#888".into(),
+        len: 4.0,
+        min_len: 4.0,
+        bar: 4.0,
+        notes: notes.iter().map(|&(s, l, k)| Note::new(ch, s, l, (k > 0).then_some(k))).collect(),
+        swing: 0.0,
+        channel_loops: Default::default(),
+        channel_rates: Default::default(),
+        channel_loop_modes: Default::default(),
+    };
+    p.patterns = vec![pat(1, a, first_notes), pat(2, b, second_notes)];
+    let mut clips = p.clips.clone();
+    clips.clear();
+    for (track, source) in [(0u32, 1u64), (1, 2)] {
+        for bar in 0..8u64 {
+            clips.push(Clip {
+                id: 100 + source * 10 + bar,
+                track,
+                start: bar as f64 * 4.0,
+                len: 4.0,
+                offset: 0.0,
+                kind: ClipKind::Pat,
+                source,
+                muted: false,
+                gain: 0.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+                pan: 0.0,
+                norm: false,
+                rev: false,
+                tune: None,
+                stretch: 1.0,
+                resample: false,
+                follow_tempo: false,
+                pitch: 0.0,
+                insert: None,
+                root: CLIP_ROOT,
+                warp: Vec::new(),
+                polarity: false,
+                swap_stereo: false,
+                group: None,
+            });
+        }
+    }
+    p.clips = clips;
+    p
+}
+
+#[test]
+fn library_808s_make_room_for_the_kick_added_after_them() {
+    // four on the floor, and an 808 held for the bar or played as a line (16th steps)
+    let four: &[(f32, f32, u8)] = &[(0.0, 1.0, 0), (4.0, 1.0, 0), (8.0, 1.0, 0), (12.0, 1.0, 0)];
+    let held: &[(f32, f32, u8)] = &[(0.0, 16.0, 33)];
+    let line: &[(f32, f32, u8)] = &[(0.0, 6.0, 33), (6.0, 2.0, 36), (8.0, 4.0, 31), (12.0, 4.0, 33)];
+    // pairs the old "steadier sound gives way" rule got backwards (it ducked the kick)
+    for (bass, kick, notes) in [
+        ("bass-808.flac", "kick-808.flac", held),
+        ("bass-808.flac", "kick-808-boom.flac", held),
+        ("bass-808-deep.flac", "kick-808-punch.flac", held),
+        ("bass-808-mid.flac", "kick-808.flac", line),
+        ("bass-808.flac", "kick-studio.flac", held),
+        ("bass-808-drill.flac", "kick-808-long.flac", held),
+    ] {
+        for kick_first in [false, true] {
+            let p = if kick_first { two_samples(kick, four, bass, notes) } else { two_samples(bass, notes, kick, four) };
+            let (b, k) = if kick_first { (2, 1) } else { (1, 2) };
+            let found = scan(&engine(p), 0.0, 32.0);
+            let pair: Vec<_> = found.iter().filter(|c| [c.masker, c.protect].contains(&b) && [c.masker, c.protect].contains(&k)).collect();
+            assert!(!pair.is_empty(), "{bass} / {kick} collide: {found:?}");
+            assert!(
+                pair.iter().all(|c| (c.masker, c.protect) == (b, k)),
+                "{bass} makes room for {kick} (kick first: {kick_first}): {pair:?}"
+            );
+        }
+    }
 }
 
 #[test]

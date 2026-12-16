@@ -57,9 +57,17 @@ const OFF_S: f32 = 1.0;
 const MAX_S: f32 = 6.0;
 /// Bands with at least this score are part of the reported range.
 const RANGE_S: f32 = 1.5;
-/// Seconds of a pair both playing before it can be reported at all (which one is steadier,
-/// the 1.5 s statistics, must have settled).
+/// Seconds of a pair both playing before it can be reported at all (which one gives way, from
+/// the last few seconds of both, must have settled).
 const WARMUP_S: f32 = 3.0;
+/// Hops of band levels each lane remembers for [`Lane::sustain`] (~3 s at 48 kHz).
+const HIST: usize = 72;
+/// A sound lasts while it is within this of its loudest in the range.
+const AUDIBLE_DB: f32 = 30.0;
+/// A rise this big within two hops is a new note or hit.
+const ONSET_DB: f32 = 6.0;
+/// Note lengths within this ratio are a tie, settled by which sound is steadier.
+const LENGTH_TIE: f32 = 1.25;
 /// Widest reported range, in bands (two octaves).
 const MAX_RANGE: usize = 6;
 
@@ -72,9 +80,9 @@ pub fn band_hz(k: usize) -> f32 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Collision {
-    /// The insert to turn down in the band (the steadier sound).
+    /// The insert to turn down in the band (the longer sound there).
     pub masker: Id,
-    /// The insert to keep clear (the more transient sound in that band).
+    /// The insert to keep clear (the shorter sound in that band: the kick under an 808).
     pub protect: Id,
     pub lo: f32,
     pub hi: f32,
@@ -147,11 +155,51 @@ struct Lane {
     /// band jumps around, i.e. how transient the track is there.
     mean: [f32; NB],
     dev: [f32; NB],
+    /// The last `HIST` raw per-hop band levels (ring, `hops % HIST` is next): how long the track's
+    /// notes last in a range, read when a pair is flagged.
+    hist: Vec<[f32; NB]>,
 }
 
 impl Lane {
     fn new() -> Self {
-        Self { buf: vec![0.0; FFT_N], w: 0, fed: 0, hops: 0, short: [-120.0; NB], peak: [-120.0; NB], mean: [-120.0; NB], dev: [0.0; NB] }
+        Self {
+            buf: vec![0.0; FFT_N],
+            w: 0,
+            fed: 0,
+            hops: 0,
+            short: [-120.0; NB],
+            peak: [-120.0; NB],
+            mean: [-120.0; NB],
+            dev: [0.0; NB],
+            hist: vec![[-120.0; NB]; HIST],
+        }
+    }
+    /// How long the track's sounds last in `bands`, on average, over the remembered hops: the
+    /// hops it sounds there (within `AUDIBLE_DB` of its loudest) per attack (a rise of
+    /// `ONSET_DB` within two hops). The band energies are summed, so a bass line gliding or
+    /// stepping between notes inside the range is one long sound, and a kick is as long as its
+    /// tail. In hops; at least one attack is assumed.
+    fn note_length(&self, bands: &[usize]) -> f32 {
+        let n = (self.hops as usize).min(HIST);
+        if n == 0 || bands.is_empty() {
+            return 0.0;
+        }
+        let level = |h: &[f32; NB]| 10.0 * bands.iter().map(|&k| 10f32.powf(h[k] / 10.0)).sum::<f32>().max(1e-14).log10();
+        // oldest first
+        let first = if (self.hops as usize) < HIST { 0 } else { (self.hops % HIST as u64) as usize };
+        let levels: Vec<f32> = (0..n).map(|i| level(&self.hist[(first + i) % HIST])).collect();
+        let top = levels.iter().copied().fold(-200.0, f32::max);
+        let sounding = levels.iter().filter(|&&x| x > FLOOR && x >= top - AUDIBLE_DB).count();
+        let mut attacks = 0;
+        let mut rising = false;
+        for i in 2..n {
+            let r = levels[i] > FLOOR && levels[i] - levels[i - 2].max(FLOOR - 20.0) >= ONSET_DB;
+            if r && !rising {
+                attacks += 1;
+            }
+            rising = r;
+        }
+        sounding as f32 / attacks.max(1) as f32
     }
     fn loudest(&self) -> f32 {
         self.short.iter().copied().fold(-200.0, f32::max)
@@ -364,6 +412,7 @@ impl Detector {
                 lane.dev[k] = lane.dev[k] * a_long + (x - lane.mean[k]).abs() * (1.0 - a_long);
             }
         }
+        lane.hist[(lane.hops % HIST as u64) as usize] = *raw;
         lane.hops += 1;
     }
 
@@ -400,10 +449,14 @@ impl Detector {
             let worst = s.iter().copied().fold(0.0, f32::max);
             let on = self.flags.contains_key(&(a, b));
             if !on && warm && worst >= ON_S {
-                // who gives way: the steadier sound in the colliding bands
+                // who gives way: the longer sound in the colliding bands (the bass ducks under the
+                // kick, the pad under the vocal's consonants); between two equally held sounds,
+                // the steadier one
                 let bands: Vec<usize> = (0..NB).filter(|&k| s[k] >= RANGE_S).collect();
+                let (na, nb) = (la.note_length(&bands), lb.note_length(&bands));
                 let dev = |l: &Lane| bands.iter().map(|&k| l.dev[k]).sum::<f32>();
-                let (masker, protect) = if dev(la) >= dev(lb) { (b, a) } else { (a, b) };
+                let a_gives_way = if na.max(nb) >= LENGTH_TIE * na.min(nb) { na > nb } else { dev(la) < dev(lb) };
+                let (masker, protect) = if a_gives_way { (a, b) } else { (b, a) };
                 self.flags.insert((a, b), direction.unwrap_or(Flag { masker, protect }));
             } else if on && worst < OFF_S {
                 self.flags.remove(&(a, b));

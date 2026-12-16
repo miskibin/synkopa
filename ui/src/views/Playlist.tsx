@@ -53,7 +53,7 @@ import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
-import { openPattern, samplerFromClip, splitByChannel } from '../state/pattern';
+import { openPattern, opensInRoll, samplerFromClip, splitByChannel } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
@@ -1449,7 +1449,8 @@ export function Playlist() {
       }
       A.openEditor(h.c.id);
     }
-    if (h.c.kind === 'pat') openPattern(h.c.ref, true);
+    // Alt+double-click: the Channel Rack even when the setting would open the Piano roll
+    if (h.c.kind === 'pat') openPattern(h.c.ref, !e.altKey);
   };
 
   // ---------- inline automation envelope editing ----------
@@ -1786,6 +1787,8 @@ export function Playlist() {
       ...(isPat ? [
         { t: 'sec', label: 'Pattern' } as MenuItem,
         { t: 'item', label: tl('a.pl.editPattern'), kbd: tl('a.pl.dblClick'), act: () => openPattern(c.ref, true) } as MenuItem,
+        // the double-click goes to the Piano roll: the rack is one item (or Alt+double-click) away
+        ...(opensInRoll(c.ref) ? [{ t: 'item', label: tl('a.pl.openRack'), kbd: tl('a.pl.altDblClick'), act: () => openPattern(c.ref) } as MenuItem] : []),
         { t: 'item', label: tl('a.pl.makeUnique'), act: () => A.makeUnique(c) } as MenuItem,
         // FL's pattern restructuring: many clips into one pattern, one pattern into one per channel
         ...((() => {
