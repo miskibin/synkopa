@@ -266,6 +266,7 @@ function GeneralSection() {
             <option value="pl">{t('settings.polish')}</option>
             <option value="de">Deutsch</option>
             <option value="ru">Русский</option>
+            <option value="es">Español</option>
           </select></div>
         </Row>
       </div>

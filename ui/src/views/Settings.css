@@ -69,7 +69,7 @@
 }
 [data-flag="en"]::before { content: '🇬🇧' / ''; }
 [data-flag="pl"]::before { content: '🇵🇱' / ''; }
-[data-flag="de"]::before, [data-flag="ru"]::before {
+[data-flag="de"]::before, [data-flag="ru"]::before, [data-flag="es"]::before {
   content: '';
   width: 16px;
   height: 11px;
@@ -77,6 +77,7 @@
 }
 [data-flag="de"]::before { background: linear-gradient(#181818 33.33%, #d00 33.33% 66.67%, #fc0 66.67%); }
 [data-flag="ru"]::before { background: linear-gradient(white 33.33%, #1644a2 33.33% 66.67%, #cf2534 66.67%); }
+[data-flag="es"]::before { background: linear-gradient(#aa151b 25%, #f1bf00 25% 75%, #aa151b 75%); }
 .setdlg .setpane .form select.setlanguage { padding-left: 35px; }
 
 
