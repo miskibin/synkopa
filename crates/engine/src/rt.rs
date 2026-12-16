@@ -1830,6 +1830,15 @@ pub struct Rt {
     swap_r: Vec<f32>,
     comp_r: Vec<f32>,
     playing: bool,
+    /// StinStudio: frames played since the transport started, modulo [`AUTO_GRID`]
+    grid_phase: usize,
+    /// StinStudio: the transport counts whole frames from `anchor_beat` (where it last started,
+    /// wrapped or jumped) and reads the beat through the tempo map from there, so float error
+    /// cannot build up block by block. A `beat` that differs from `last_beat` (something
+    /// moved the playhead) or a new timeline re-anchors.
+    anchor_beat: f64,
+    anchor_frames: u64,
+    last_beat: f64,
     beat: f64,
     rec: bool,
     rec_loop: bool,
@@ -2027,6 +2036,10 @@ impl Rt {
             cc_state: vec![CcState::default(); 128],
             cc_arms: vec![None; 128],
             playing: false,
+            grid_phase: 0,
+            anchor_beat: 0.0,
+            anchor_frames: 0,
+            last_beat: f64::NAN,
             beat: 0.0,
             rec: false,
             rec_loop: false,
@@ -2437,6 +2450,8 @@ impl Rt {
                     mark_unfed(&mut self.graph.inserts, &t.unfed);
                     let old = std::mem::replace(&mut self.timeline, t);
                     self.trash(Garbage::Timeline(old));
+                    // a new tempo map reads the frames counted so far differently: count afresh
+                    self.last_beat = f64::NAN;
                 }
                 Cmd::Mix(m) => {
                     for (id, gain, pan, width, on, eq) in m.inserts.iter().copied() {
@@ -2523,6 +2538,16 @@ impl Rt {
                         self.shared.set_rec_start(from);
                     }
                     self.playing = true;
+                    // the automation grid counts from the downbeat, not from a count-in's start
+                    // (a bar of count-in is rarely a whole number of grid steps)
+                    let ci = if count_in > 0.0 {
+                        (self.timeline.tempo.seconds_between(self.beat, from) * f64::from(self.sr) - crate::clipmix::EDGE_EPS)
+                            .ceil()
+                            .max(0.0) as usize
+                    } else {
+                        0
+                    };
+                    self.grid_phase = (AUTO_GRID - ci % AUTO_GRID) % AUTO_GRID;
                     self.shared.playing.store(true, Relaxed);
                     self.shared.stopped_at_end.store(false, Relaxed);
                     // automated targets start at their value here, without gliding from
@@ -3226,10 +3251,11 @@ impl Rt {
         let mut pos = 0;
         let own = Instant::now();
         while pos < n {
-            let m = (n - pos).min(self.max_block);
+            let m = self.grid_cap((n - pos).min(self.max_block));
             let inp = input.map(|(l, r)| (&l[pos.min(l.len())..(pos + m).min(l.len())], &r[pos.min(r.len())..(pos + m).min(r.len())]));
             let mute = self.preroll.min(m);
             self.block(pos, m, out_l, out_r, inp, mute, false);
+            self.grid_advance(m);
             self.preroll -= mute;
             pos += m;
         }
@@ -3263,6 +3289,66 @@ impl Rt {
         fset(&self.shared.cpu, if load > prev { load } else { prev * 0.95 + load * 0.05 });
     }
 
+    /// StinStudio: while automation plays, blocks end on a fixed grid of [`AUTO_GRID`] frames
+    /// counted from the transport start, so envelopes move at the same frames (and as often)
+    /// whatever the device buffer size, and the export sounds like playback.
+    fn grid_cap(&self, m: usize) -> usize {
+        if self.playing && self.automation_ahead(m) {
+            m.min(AUTO_GRID - self.grid_phase)
+        } else {
+            m
+        }
+    }
+
+    /// Whether an automation clip may move a target in the next `frames` (outside its clips a
+    /// target holds one value, so blocks there need no grid: the split costs CPU, most of all
+    /// with big buffers). Errs on the side of splitting: twice the span at the current tempo,
+    /// and any loop or song end inside it (the playhead may wrap into a clip).
+    fn automation_ahead(&self, frames: usize) -> bool {
+        let tl = &self.timeline;
+        if tl.drives.is_empty() {
+            return false;
+        }
+        let b0 = self.beat;
+        // through the tempo map: a jump to a faster tempo inside the look-ahead must not hide
+        // a clip just past a constant-tempo estimate
+        let b1 = tl.tempo.beat_at(tl.tempo.seconds_at(b0) + 2.0 * frames as f64 / f64::from(self.sr)) + 1e-6;
+        // the playback wraps where `block` does: at a loop end ahead, or at once when the
+        // playhead already stands past it (a loop set behind the playhead, a recording loop)
+        let (_, le) = self.wrap_range();
+        if le <= b1 {
+            return true;
+        }
+        tl.drives.iter().any(|d| {
+            d.clips.iter().any(|&ci| {
+                let c = &tl.clips[ci];
+                c.start < b1 && c.end > b0
+            })
+        })
+    }
+
+    /// Where the playback wraps, `(start, end)`: a recording loop's range, or the song's
+    /// whole span while recording; otherwise the loop preview, the loop range or the song.
+    fn wrap_range(&self) -> (f64, f64) {
+        if self.rec {
+            match self.timeline.loop_range {
+                Some(lr) if self.rec_loop && lr.1 > lr.0 => lr,
+                _ => (0.0, crate::model::TOTAL_BEATS),
+            }
+        } else {
+            self.loop_preview
+                .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
+                .or(self.timeline.loop_range)
+                .unwrap_or((0.0, self.timeline.song_end))
+        }
+    }
+
+    fn grid_advance(&mut self, m: usize) {
+        if self.playing {
+            self.grid_phase = (self.grid_phase + m) % AUTO_GRID;
+        }
+    }
+
     /// Renders pre-roll frames before this callback's own `n` while the deadline allows:
     /// another block only if it and the callback's own frames still fit the budget at the
     /// slowest per-frame cost seen in this pre-roll (bounded: at most one block over the
@@ -3281,13 +3367,14 @@ impl Rt {
         let full = n.min(self.max_block);
         let mut m = if self.pre_cost > 0.0 || !limit.is_finite() { full } else { 64.min(full) };
         while self.preroll > 0 {
-            let m_now = m.min(self.preroll);
+            let m_now = self.grid_cap(m.min(self.preroll));
             if limit.is_finite() && t0.elapsed().as_secs_f64() + self.pre_cost * (m_now + n) as f64 > limit {
                 break;
             }
             let tb = Instant::now();
             let (mut l, mut r) = (std::mem::take(&mut self.pre_l), std::mem::take(&mut self.pre_r));
             self.block(0, m_now, &mut l, &mut r, None, m_now, true);
+            self.grid_advance(m_now);
             (self.pre_l, self.pre_r) = (l, r);
             self.pre_cost = self.pre_cost.max(tb.elapsed().as_secs_f64() / m_now as f64);
             self.preroll -= m_now;
@@ -3374,17 +3461,7 @@ impl Rt {
         if self.playing {
             let mut p = 0usize;
             while p < n && self.playing {
-                let (ls, le) = if self.rec {
-                    match self.timeline.loop_range {
-                        Some(lr) if self.rec_loop && lr.1 > lr.0 => lr,
-                        _ => (0.0, crate::model::TOTAL_BEATS),
-                    }
-                } else {
-                    self.loop_preview
-                        .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
-                        .or(self.timeline.loop_range)
-                        .unwrap_or((0.0, self.timeline.song_end))
-                };
+                let (ls, le) = self.wrap_range();
                 // one schedule call sees one tempo: split the block at the next tempo point.
                 // Frames to every boundary are integrated through the map — with a ramp, the
                 // segment-start spb is only the block-average at its very start, and freezing
@@ -3394,22 +3471,32 @@ impl Rt {
                 let tempo = &self.timeline.tempo;
                 let spb = 60.0 / tempo.bpm_at(self.beat);
                 let bps = 1.0 / (spb * sr as f64);
-                let left = (tempo.seconds_between(self.beat, le) * sr as f64).ceil();
+                // StinStudio: a loop end that falls on a sample (to within float error) ends the
+                // pass on that sample in every buffer size, not one sample late in some
+                let left = (tempo.seconds_between(self.beat, le) * sr as f64 - crate::clipmix::EDGE_EPS).ceil();
                 let mut seg = (left.max(1.0) as usize).min(n - p);
                 if let Some(tb) = tempo.next_break_after(self.beat) {
-                    let to_point = (tempo.seconds_between(self.beat, tb) * sr as f64).ceil().max(1.0) as usize;
+                    let to_point = (tempo.seconds_between(self.beat, tb) * sr as f64 - crate::clipmix::EDGE_EPS).ceil().max(1.0) as usize;
                     seg = seg.min(to_point);
                 }
                 let b0 = self.beat;
-                let mut b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
+                if b0.to_bits() != self.last_beat.to_bits() {
+                    self.anchor_beat = b0;
+                    self.anchor_frames = 0;
+                }
+                let anchor_s = tempo.seconds_at(self.anchor_beat);
+                let at_frames = |k: usize| tempo.beat_at(anchor_s + (self.anchor_frames + k as u64) as f64 / sr as f64);
+                let mut b1 = at_frames(seg);
                 // the downbeat ends the wait: while the clock has not started (a count-in
                 // runs), the pass splits at it, so the transport start and the first pulses
                 // land exactly on it instead of a block late
                 if !self.clock_started && self.beat < self.clock_from {
-                    let to_down = (tempo.seconds_between(self.beat, self.clock_from) * f64::from(sr)).ceil().max(1.0) as usize;
+                    let to_down = (tempo.seconds_between(self.beat, self.clock_from) * f64::from(sr) - crate::clipmix::EDGE_EPS)
+                        .ceil()
+                        .max(1.0) as usize;
                     if to_down < seg {
                         seg = to_down;
-                        b1 = tempo.beat_at(tempo.seconds_at(b0) + seg as f64 / sr as f64);
+                        b1 = at_frames(seg);
                     }
                 }
 
@@ -3501,6 +3588,8 @@ impl Rt {
                     }
                 }
                 self.beat = b1;
+                self.last_beat = b1;
+                self.anchor_frames += seg as u64;
                 p += seg;
                 if self.beat >= le - 1e-9 {
                     if self.rec && !self.rec_loop {
@@ -3909,13 +3998,19 @@ impl Rt {
         // block's average at its start, and an event's real delay is the integrated time
         let tempo = &self.timeline.tempo;
         let sr = self.sr;
-        let delay_of = |beat: f64| (tempo.seconds_between(b0, beat) * f64::from(sr)) as u32 + at as u32;
+        // StinStudio: an event that falls on a sample (to within float error) plays on that
+        // sample in every buffer size and in the export; plain truncation put a note on beat
+        // 1.0 a sample early in some buffer sizes and not others. `tol` keeps the block's
+        // half-open range [b0, b1) consistent with that rounding, so an event is never
+        // scheduled at the block's own length nor twice across a block edge.
+        let tol = crate::clipmix::EDGE_EPS * bps;
+        let delay_of = |beat: f64| (tempo.seconds_between(b0, beat) * f64::from(sr) + crate::clipmix::EDGE_EPS).max(0.0) as u32 + at as u32;
         // metronome & count-in clicks: one per beat (the quarter grid), the accent on each
         // bar start of the signature map. A change can put bar starts between beats — 7/8's
         // second bar opens at beat 3.5 — so the fractional starts get their own pass below.
         let sig = &self.timeline.sig;
-        let mut b = b0.ceil();
-        while b < b1 {
+        let mut b = (b0 - tol).ceil();
+        while b < b1 - tol {
             if self.metro || b < self.count_end {
                 let accent = sig.is_bar_start(b);
                 self.voices.click(accent, delay_of(b), self.shared.metronome_sound());
@@ -3964,7 +4059,7 @@ impl Rt {
                                 // where its source plays: inside the clip (an echo of a note
                                 // the clip plays may sound after the clip's end)
                                 let src = nb - (nt.beat - nt.origin);
-                                if nb >= lo && nb < hi && src >= c.start && src < c.end {
+                                if nb >= lo - tol && nb < hi - tol && src >= c.start - tol && src < c.end - tol {
                                     let Some(ch) = tl.chans.get(nt.chan) else { continue };
                                     if !ch.on {
                                         continue;
@@ -4084,7 +4179,7 @@ impl Rt {
                     let (mut i0, i1) = crate::clipmix::clip_frame_range(c, b0, bps, n);
                     // A flattened file starts at the clip's left edge. Match its source
                     // boundary when floating-point rounding puts a sample just before it.
-                    while i0 < i1 && from - start + i0 as f64 * bps * spb < 0.0 {
+                    while i0 < i1 && from - start + i0 as f64 * bps * spb < -crate::clipmix::EDGE_EPS * bps * spb {
                         i0 += 1;
                     }
                     if i1 <= i0 {
@@ -4330,7 +4425,7 @@ fn process_insert(
 ) {
     // also set here: offline renders run chains on worker threads, each with its own float mode
     let _no_denormals = crate::processor::NoDenormals::new();
-    let gate = gate(ins, n, enabled, watch, (UNFED_HOLD_S * ctx.sample_rate) as usize);
+    let gate = gate(ins, n, enabled, ctx.playing, watch, (UNFED_HOLD_S * ctx.sample_rate) as usize);
     ins.idle = gate == Gate::Idle;
     if ins.idle {
         // no signal in, nothing left in the effects or the delay line: nothing out
@@ -4485,7 +4580,7 @@ fn mark_unfed(inserts: &mut [InsertRt], unfed: &[bool]) {
 /// and then skipped until the input is non-silent again. Chains with an effect of unknown
 /// tail (`tail_samples() == None`, e.g. hosted plugins) or a watched effect never skip, except
 /// on an insert nothing can feed (a frozen track's) after [`UNFED_HOLD_S`] of silence in and out.
-fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: usize) -> Gate {
+fn gate(ins: &mut InsertRt, n: usize, enabled: bool, playing: bool, watch: &[Id], unfed_hold: usize) -> Gate {
     if !enabled {
         return Gate::Run;
     }
@@ -4506,6 +4601,22 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: u
     // an insert nothing can feed (a frozen track's), silent in and out for long enough: a
     // hosted effect's unknown tail is over too, and it stops costing CPU
     let settled = ins.unfed && before >= unfed_hold && ins.quiet_out >= unfed_hold;
+    // an effect that follows another track or the beat through silence (a keyed compressor,
+    // a pump) runs on while the song plays, parked or not: waking it at the first block with
+    // sound would tie its state to the buffer size. Stopped, the chain parks as before, so the
+    // time spent stopped never carries into playback. A look-ahead slot that low-latency
+    // monitoring skips does not count: it would not run anyway.
+    let low_lat = ins.low_lat;
+    let follows = |s: &FxSlot| {
+        !s.bypass
+            && s.mix > 0.0005
+            && (!low_lat || s.dly_l.is_empty())
+            && s.proc.as_ref().is_some_and(|p| p.runs_in_silence(s.key.is_some()))
+    };
+    if playing && !settled && ins.fx.iter().any(follows) {
+        ins.parked = false;
+        return Gate::Run;
+    }
     if !ins.parked {
         let mut tail = 0usize;
         for s in ins.fx.iter() {
@@ -4854,6 +4965,9 @@ fn res_onset(tl: &Timeline, chan: usize, beat: f64) -> Option<crate::resonator::
     }
     automated.then_some(p)
 }
+
+/// StinStudio: the longest block that plays while automation drives a target, frames.
+const AUTO_GRID: usize = 64;
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.
 fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, beat: f64) {
