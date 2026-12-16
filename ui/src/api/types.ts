@@ -95,6 +95,7 @@ export interface CommunityDescriptor {
   hasViz: boolean;
   vizJs?: string;
   textureDataUrl?: string;
+  devLocal?: boolean;
 }
 
 export interface Fx {

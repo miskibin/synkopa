@@ -12,6 +12,7 @@ mod chords_actions;
 mod chords_actions_tests;
 mod cleanup_actions;
 mod cli_shim;
+mod community_dev;
 pub mod community_registry;
 mod crash_report;
 mod detach;
@@ -168,6 +169,9 @@ impl actions::Host for App {
 /// `Synkopa --cli …`: the `synkopa` command. Commands go to the running app, or with
 /// `--project FILE` run here, on the file, with no window and no audio device.
 pub fn cli_main(args: Vec<String>) -> std::process::ExitCode {
+    if args.first().map(|s| s.as_str()) == Some("community") {
+        return community_dev::run_community_cli(&args[1..]);
+    }
     net::init(settings::Settings::load().ignore_cert_errors);
     wave_cli::run_cli_with(args, Some(&headless::Files))
 }

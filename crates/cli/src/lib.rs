@@ -172,6 +172,12 @@ TAKES & COMPING  (times in timeline beats; add --clip ID when a track has severa
 TRANSPORT  (running app only)
   play [--from BEAT] | stop
 
+COMMUNITY EFFECTS  (authoring & local developer tools; requires SYNKOPA_COMMUNITY_DEV=1 to load dev installs)
+  community check <package-or-dir> [--strict-viz]   verify manifest, theme contrast, Wasm ABI v1 & DSP smoke test
+  community dev <dir> [--once]                      watch recognized files and hot-reload immutable audition generations
+  community dev stop                                stop a running `community dev` watcher
+  community install-local <package-or-dir>          verify and install into the separate local developer digest registry
+
 FILES
   render --out file.wav|.flac|.mp3 [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            bounce offline (.flac/.mp3 chosen by the extension); prints level stats;

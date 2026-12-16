@@ -4,6 +4,7 @@
 //! - Eager, fuel-metered `wasmi` (2.0.6) running synchronously for offline/CLI render and
 //!   on a prestarted SPSC worker per stream for live playback (0 callback locks/allocs).
 
+pub mod dev;
 pub mod direct;
 pub mod fixture;
 pub mod manifest;

@@ -1,14 +1,15 @@
 import { DemoMessage } from '../ui/DownloadSynkopa';
-// Help ▸ Get free plugins…: browse the awesome-free-vst catalog, see how each plugin did in
-// Synkopa's plugin check on this OS, install with one click, open the developer's site or
-// source code. The state (catalog, the one running install) lives in state/pluginStore.ts.
+// Help ▸ Get free plugins…: browse installed native Community effects ("Community · unofficial")
+// and the awesome-free-vst catalog, see how each plugin did in Synkopa's plugin check on this OS,
+// install with one click, open the developer's site or source code. The state lives in state/pluginStore.ts.
 import { createMemo, createSignal, For, Show } from 'solid-js';
-import type { StorePlugin } from '../api/types';
+import type { CommunityDescriptor, StorePlugin } from '../api/types';
 import { fmtBytes } from '../lib/format';
 import { t } from '../lib/i18n';
 import {
-  cancelStoreInstall, closePluginStore, installStorePlugin, loadStore, openStoreLink, selectStorePlugin, setStoreKind, setStoreQuery,
-  STORE, uninstallStorePlugin, visible, type StoreKind,
+  cancelStoreInstall, closePluginStore, installStorePlugin, loadStore, openStoreLink,
+  selectCommunityEffect, selectStorePlugin, setStoreKind, setStoreQuery,
+  STORE, uninstallStorePlugin, visible, visibleCommunity, type StoreKind,
 } from '../state/pluginStore';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
@@ -29,6 +30,39 @@ function status(p: StorePlugin): { cls: string; label: string } {
   if (p.check.status === 'works') return { cls: 'works', label: t('d.store.st.works') };
   if (p.check.status === 'issues') return { cls: 'issues', label: t('d.store.st.issues') };
   return { cls: 'fails', label: t('d.store.st.fails') };
+}
+
+function CommunityDetail(props: { c: CommunityDescriptor }) {
+  const c = () => props.c;
+  const m = () => c().manifest;
+  return (
+    <div class="pstore-detail" data-community-detail={c().sha256}>
+      <div class="pstore-dbody">
+        <div class="pstore-title">
+          <span class="pstore-name sel-text">{m().name}</span>
+          <span class="pstore-ver mono">{m().version}</span>
+          <Show when={c().devLocal} fallback={<span class="pstore-badge">{t('d.store.community.badgeNative')}</span>}>
+            <span class="pstore-badge dev">{t('d.store.community.badgeDev')}</span>
+          </Show>
+        </div>
+        <div class="pstore-dev">{m().author} · {t('d.store.community.heading')}</div>
+        <Show when={m().description}><p class="pstore-desc sel-text">{m().description}</p></Show>
+        <div class="pstore-check works" data-community-check="verified">
+          <div class="pstore-check-hd"><i class="pstore-dot works" />{t('d.store.st.works')}</div>
+          <div class="pstore-check-meta">{t('d.store.community.spec', { params: m().params.length, presets: m().presets.length, meters: m().meters.length })}</div>
+          <div class="pstore-check-meta" data-community-trust>{t('d.store.community.trust')}</div>
+        </div>
+        <dl class="pstore-meta">
+          <Show when={m().license}><dt>{t('d.store.license')}</dt><dd>{m().license}</dd></Show>
+          <dt>{t('d.store.installedV')}</dt><dd class="mono">{m().id} · {m().version}</dd>
+          <dt>{t('d.store.community.digest')}</dt><dd class="mono sel-text" title={c().sha256}>{c().sha256.slice(0, 16)}…</dd>
+        </dl>
+      </div>
+      <div class="pstore-act dlgfoot">
+        <span class="pstore-hint">{t('d.store.community.installedHint')}</span>
+      </div>
+    </div>
+  );
 }
 
 function Detail(props: { p: StorePlugin }) {
@@ -136,16 +170,36 @@ function Thumb(props: { p: StorePlugin }) {
 
 export function PluginStore() {
   const list = createMemo(visible);
+  const commList = createMemo(visibleCommunity);
   const sel = () => STORE.cat?.plugins.find(p => p.id === STORE.sel) ?? null;
+  const selComm = () => STORE.community.find(c => c.sha256 === STORE.selCommunity) ?? null;
   const counts = createMemo(() => {
     const all = STORE.cat?.plugins ?? [];
-    return { all: all.length, instrument: all.filter(p => p.kind === 'instrument').length, effect: all.filter(p => p.kind !== 'instrument').length, installed: all.filter(p => p.installed).length };
+    const comm = STORE.community.length;
+    return {
+      all: all.length + comm,
+      instrument: all.filter(p => p.kind === 'instrument').length,
+      effect: all.filter(p => p.kind !== 'instrument').length + comm,
+      installed: all.filter(p => p.installed).length + comm,
+    };
   });
   const move = (d: number) => {
-    const l = list(); if (!l.length) return;
-    const i = l.findIndex(p => p.id === STORE.sel);
-    selectStorePlugin(l[Math.max(0, Math.min(l.length - 1, (i < 0 ? 0 : i + d)))].id);
-    document.querySelector(`[data-store-row="${STORE.sel}"]`)?.scrollIntoView({ block: 'nearest' });
+    const entries: Array<{ kind: 'comm' | 'vst'; id: string }> = [
+      ...commList().map(c => ({ kind: 'comm' as const, id: c.sha256 })),
+      ...list().map(p => ({ kind: 'vst' as const, id: p.id })),
+    ];
+    if (!entries.length) return;
+    const cur = STORE.selCommunity
+      ? entries.findIndex(e => e.kind === 'comm' && e.id === STORE.selCommunity)
+      : entries.findIndex(e => e.kind === 'vst' && e.id === STORE.sel);
+    const next = entries[Math.max(0, Math.min(entries.length - 1, (cur < 0 ? 0 : cur + d)))];
+    if (next.kind === 'comm') {
+      selectCommunityEffect(next.id);
+      document.querySelector(`[data-community-row="${next.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    } else {
+      selectStorePlugin(next.id);
+      document.querySelector(`[data-store-row="${next.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
   };
   return (
     <Show when={STORE.open}>
@@ -177,7 +231,7 @@ export function PluginStore() {
             <Show when={STORE.cat && STORE.error} fallback={<Show when={STORE.cat?.offline}><div class="pstore-offline" role="status">{t('d.store.offline')}</div></Show>}>
               <div class="pstore-offline" role="status"><DemoMessage text={STORE.error} /></div>
             </Show>
-            <Show when={STORE.cat} fallback={
+            <Show when={STORE.cat || commList().length > 0} fallback={
               <div class="pstore-empty" data-store-empty>
                 <Show when={STORE.error} fallback={<span>{t('d.store.loading')}</span>}>
                   <span class="pstore-err"><DemoMessage text={STORE.error} /></span>
@@ -187,6 +241,31 @@ export function PluginStore() {
             }>
               <div class="pstore-main">
                 <div class="pstore-list" role="listbox" aria-label={t('d.store.title')}>
+                  <Show when={commList().length > 0}>
+                    <div class="pstore-sec-hd" data-community-section>{t('d.store.community.heading')}</div>
+                    <For each={commList()}>
+                      {c => (
+                        <div role="option" aria-selected={STORE.selCommunity === c.sha256 ? 'true' : 'false'}
+                          class={['pstore-row', { on: STORE.selCommunity === c.sha256 }]}
+                          onClick={() => selectCommunityEffect(c.sha256)} data-community-row={c.sha256}>
+                          <span class="pstore-thumb comm" aria-hidden="true"
+                            style={{ background: c.theme.plate, color: c.theme.ink, 'border-color': c.theme.accent }}>
+                            {c.manifest.name.slice(0, 2)}
+                          </span>
+                          <div class="pstore-row-txt">
+                            <span class="pstore-row-name ell">{c.manifest.name}</span>
+                            <span class="pstore-row-sub"><span class="ell">{c.manifest.author} · v{c.manifest.version}</span></span>
+                          </div>
+                          <span class={['pstore-badge', { dev: !!c.devLocal }]}>
+                            {c.devLocal ? t('d.store.community.badgeDev') : t('d.store.badgeInstalled')}
+                          </span>
+                        </div>
+                      )}
+                    </For>
+                    <Show when={list().length > 0}>
+                      <div class="pstore-sec-hd">{t('d.store.community.vstHeading')}</div>
+                    </Show>
+                  </Show>
                   <For each={list()} fallback={<div class="pstore-none">{STORE.kind === 'installed' && !STORE.q ? t('d.store.noneInstalled') : t('d.store.noMatch')}</div>}>
                     {p => {
                       const s = () => status(p);
@@ -209,7 +288,9 @@ export function PluginStore() {
                     }}
                   </For>
                 </div>
-                <Show when={sel()} fallback={<div class="pstore-detail pstore-none">{t('d.store.pick')}</div>}>{p => <Detail p={p()} />}</Show>
+                <Show when={selComm()} fallback={
+                  <Show when={sel()} fallback={<div class="pstore-detail pstore-none">{t('d.store.pick')}</div>}>{p => <Detail p={p()} />}</Show>
+                }>{c => <CommunityDetail c={c()} />}</Show>
               </div>
             </Show>
             <div class="pstore-foot">

@@ -3,7 +3,7 @@
 // dialog is closed), and what each plugin did in Synkopa's plugin check here.
 import { createStore } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { StoreCatalog, StoreLink, StorePlugin } from '../api/types';
+import type { CommunityDescriptor, StoreCatalog, StoreLink, StorePlugin } from '../api/types';
 import { t } from '../lib/i18n';
 import { requestPluginScan } from './pluginScan';
 import { say } from './ui';
@@ -13,11 +13,15 @@ export type StoreKind = 'all' | 'instrument' | 'effect' | 'installed';
 interface StoreState {
   open: boolean;
   cat: StoreCatalog | null;
+  /** Installed native Community effects (kept separate from the VST3 catalog). */
+  community: CommunityDescriptor[];
   loading: boolean;
   /** The catalog could not be loaded at all (no saved copy either). */
   error: string | null;
-  /** The plugin shown on the right. */
+  /** The VST3 plugin shown on the right. */
   sel: string | null;
+  /** The Community effect (by SHA-256) shown on the right, mutually exclusive with `sel`. */
+  selCommunity: string | null;
   q: string;
   kind: StoreKind;
   /** The install in progress: its id and download fraction. */
@@ -28,7 +32,10 @@ interface StoreState {
   removing: string | null;
 }
 
-const [st, setSt] = createStore<StoreState>({ open: false, cat: null, loading: false, error: null, sel: null, q: '', kind: 'all', job: null, failed: {}, removing: null });
+const [st, setSt] = createStore<StoreState>({
+  open: false, cat: null, community: [], loading: false, error: null,
+  sel: null, selCommunity: null, q: '', kind: 'all', job: null, failed: {}, removing: null,
+});
 export const STORE = st;
 
 const msg = (e: unknown) => String((e as Error)?.message ?? e);
@@ -36,12 +43,14 @@ const msg = (e: unknown) => String((e as Error)?.message ?? e);
 export async function loadStore(refresh = false) {
   if (st.loading) return;
   setSt({ loading: true, ...(refresh ? {} : { error: null }) });
+  const commReq = be().communityList().catch(() => [] as CommunityDescriptor[]);
   try {
-    const cat = await be().storeCatalog(refresh);
-    setSt({ cat, error: null });
+    const [cat, community] = await Promise.all([be().storeCatalog(refresh), commReq]);
+    setSt({ cat, community, error: null });
     keepSelectionVisible();
   } catch (e) {
-    setSt('error', msg(e));
+    const community = await commReq;
+    setSt({ community, error: msg(e) });
   } finally {
     setSt('loading', false);
   }
@@ -49,8 +58,20 @@ export async function loadStore(refresh = false) {
 
 /** The detail panel only shows a plugin the list shows: the first one when the filter hides it. */
 function keepSelectionVisible() {
+  const shownComm = visibleCommunity();
+  if (st.selCommunity && shownComm.some(c => c.sha256 === st.selCommunity)) return;
   const shown = visible();
-  if (!shown.some(p => p.id === st.sel)) setSt('sel', shown[0]?.id ?? null);
+  if (st.sel && shown.some(p => p.id === st.sel)) {
+    if (st.selCommunity) setSt('selCommunity', null);
+    return;
+  }
+  if (shown.length > 0) {
+    setSt({ sel: shown[0].id, selCommunity: null });
+  } else if (shownComm.length > 0) {
+    setSt({ sel: null, selCommunity: shownComm[0].sha256 });
+  } else {
+    setSt({ sel: null, selCommunity: null });
+  }
 }
 
 export function openPluginStore(kind: StoreKind = 'all') {
@@ -61,9 +82,20 @@ export function openPluginStore(kind: StoreKind = 'all') {
 export const closePluginStore = () => setSt('open', false);
 export const setStoreQuery = (q: string) => { setSt('q', q); keepSelectionVisible(); };
 export const setStoreKind = (kind: StoreKind) => { setSt('kind', kind); keepSelectionVisible(); };
-export const selectStorePlugin = (id: string) => setSt('sel', id);
+export const selectStorePlugin = (id: string) => setSt({ sel: id, selCommunity: null });
+export const selectCommunityEffect = (sha256: string) => setSt({ sel: null, selCommunity: sha256 });
 
 const rank = (p: StorePlugin) => (p.download?.kind === 'archive' ? 0 : p.download ? 1 : 2) * 3 + (p.check?.status === 'works' ? 0 : p.check?.status === 'issues' ? 1 : 2);
+
+/** Installed Community effects matching the active filter (effects only; hidden under Instruments). */
+export function visibleCommunity(): CommunityDescriptor[] {
+  if (st.kind === 'instrument') return [];
+  const q = st.q.trim().toLowerCase();
+  return st.community
+    .filter(c => !q || [c.manifest.name, c.manifest.author, c.manifest.id, c.manifest.description ?? '', 'community', 'native'].some(s => s.toLowerCase().includes(q)))
+    .slice()
+    .sort((a, b) => a.manifest.name.toLowerCase().localeCompare(b.manifest.name.toLowerCase()));
+}
 
 /** The plugins the filter shows: one-click installs first, then what installs from the developer, then the rest. */
 export function visible(): StorePlugin[] {

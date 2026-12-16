@@ -149,4 +149,20 @@ describe('Plugin Store', () => {
     // the list loaded before stays, with the reason this load failed
     expect(q('.pstore-offline')!.textContent).toContain('dns');
   });
+
+  it('shows Community · unofficial native effects at the top of the same window without a separate menu', async () => {
+    await open();
+    expect(q('[data-community-section]')!.textContent).toBe(t('d.store.community.heading'));
+    const commRow = q<HTMLElement>('[data-community-row]');
+    expect(commRow).not.toBeNull();
+    expect(commRow!.textContent).toContain('Warm Drive');
+    fireEvent.click(commRow!);
+    await breathe();
+    expect(q('[data-community-detail]')).not.toBeNull();
+    expect(q('[data-community-trust]')!.textContent).toBe(t('d.store.community.trust'));
+    setStoreKind('instrument'); await breathe();
+    expect(q('[data-community-section]')).toBeNull();
+    setStoreKind('effect'); await breathe();
+    expect(q('[data-community-section]')).not.toBeNull();
+  });
 });
