@@ -253,7 +253,7 @@ describe('generateSuggestions', () => {
       alternatives: [
         {
           roman: 'i – VII',
-          chords: [{ start: 0, len: 4, name: 'Am', roman: 'i' }],
+          chords: [{ start: 0, len: 4, name: 'Am', roman: 'i', root: 9, suffix: 'm' }],
           notes: [
             { key: 45, step: 0, len: 16, v: 0.7 },
             { key: 60, step: 0, len: 16, v: 0.7 },
@@ -262,7 +262,7 @@ describe('generateSuggestions', () => {
         },
         {
           roman: 'i – VI',
-          chords: [{ start: 0, len: 4, name: 'F', roman: 'VI' }],
+          chords: [{ start: 0, len: 4, name: 'F', roman: 'VI', root: 5, suffix: '' }],
           notes: [
             { key: 41, step: 0, len: 16, v: 0.7 },
             { key: 57, step: 0, len: 16, v: 0.7 },
