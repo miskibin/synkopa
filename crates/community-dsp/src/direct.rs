@@ -27,6 +27,44 @@ pub enum FaultCode {
     RuntimeError,
 }
 
+impl FaultCode {
+    /// Non-zero code for an atomic flag shared with the UI side (0 = no fault).
+    pub fn as_u8(self) -> u8 {
+        match self {
+            FaultCode::Trap => 1,
+            FaultCode::FuelExhausted => 2,
+            FaultCode::EpochExpired => 3,
+            FaultCode::InvalidOutput => 4,
+            FaultCode::InvalidFrames => 5,
+            FaultCode::RuntimeError => 6,
+        }
+    }
+
+    /// The code [`FaultCode::as_u8`] gave, `None` for 0 or an unknown value.
+    pub fn from_u8(v: u8) -> Option<Self> {
+        Some(match v {
+            1 => FaultCode::Trap,
+            2 => FaultCode::FuelExhausted,
+            3 => FaultCode::EpochExpired,
+            4 => FaultCode::InvalidOutput,
+            5 => FaultCode::InvalidFrames,
+            6 => FaultCode::RuntimeError,
+            _ => return None,
+        })
+    }
+
+    /// What happened, in words for the effect slot's error line.
+    pub fn describe(self) -> &'static str {
+        match self {
+            FaultCode::Trap => "its code crashed (a WebAssembly trap)",
+            FaultCode::FuelExhausted | FaultCode::EpochExpired => "it took too long to process a block",
+            FaultCode::InvalidOutput => "it produced invalid audio (NaN or infinity)",
+            FaultCode::InvalidFrames => "it was given a block it cannot process",
+            FaultCode::RuntimeError => "it returned an error",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcessOutcome {
     Ok,
@@ -193,6 +231,7 @@ impl DirectDsp for WasmiDirect {
             meters.fill(0.0);
             return ProcessOutcome::Fault(FaultCode::InvalidFrames);
         }
+        crate::worker::note_guest_call();
 
         // Set fuel budget before entering guest.
         if self.store.set_fuel(self.fuel_per_block).is_err() {

@@ -253,7 +253,8 @@ impl Engine {
         any
     }
 
-    /// Makes one hosted plugin (an effect, or a plugin instrument's channel) again from its
+    /// Makes one hosted plugin (an effect, or a plugin instrument's channel) or one Community
+    /// effect (after its guest code faulted) again from its
     /// most recent state (read from the running instance when it still answers, else the last
     /// one read): after its process crashed, or to apply a new hosting choice. Everything
     /// else keeps running; the slot's id, routing and automation stay. `Err` with the slot's
@@ -275,19 +276,24 @@ impl Engine {
             return Err("the plugin was reloaded again meanwhile; try again".into());
         }
         let project = &mut c.project;
-        let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
-        let plugin = match fx {
-            Some(f) => f.plugin.as_mut(),
-            None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
-                ChannelSrc::Plugin { plugin } => Some(plugin),
-                _ => None,
-            }),
-        };
-        let Some(plugin) = plugin else {
-            return Err(format!("{id} is not a hosted plugin effect or instrument"));
-        };
-        if let Some(st) = last {
-            plugin.state = Some(st);
+        // a Community effect has no saved state of its own: a reload is a fresh instance with
+        // the slot's parameters (after its guest code faulted)
+        let community = project.find_fx(id).is_some_and(|(_, f)| f.kind == FxKind::Community);
+        if !community {
+            let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
+            let plugin = match fx {
+                Some(f) => f.plugin.as_mut(),
+                None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
+                    ChannelSrc::Plugin { plugin } => Some(plugin),
+                    _ => None,
+                }),
+            };
+            let Some(plugin) = plugin else {
+                return Err(format!("{id} is not a hosted plugin or Community effect"));
+            };
+            if let Some(st) = last {
+                plugin.state = Some(st);
+            }
         }
         *c.reloads.entry(id).or_default() += 1;
         c.plugin_gen += 1;

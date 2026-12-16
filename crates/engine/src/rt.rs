@@ -3239,7 +3239,6 @@ impl Rt {
     pub fn process(&mut self, out_l: &mut [f32], out_r: &mut [f32], input: Option<(&[f32], &[f32])>) {
         let t0 = Instant::now();
         self.block_t0 = t0;
-        crate::processor::set_callback_abs_sample(self.abs_frames);
         // device callback and offline render alike: decaying filters must not crawl through denormals
         let _no_denormals = crate::processor::NoDenormals::new();
         self.drain();

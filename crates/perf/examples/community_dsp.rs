@@ -12,13 +12,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use std::sync::atomic::AtomicU8;
+use std::sync::Arc;
 use wave_community_dsp::fixture::{
     infinite_loop_on_demand, invalid_output_on_demand, large_allowed_program, reference_gain_sat, trap_on_demand, MAX_GUEST_FRAMES,
     MAX_METERS, MAX_PARAMS,
 };
+use wave_community_dsp::{CommunityDspInstance, LiveCommunity};
 use wave_community_dsp::{
-    DirectDsp, EpochTicker, FaultCode, ProcessOutcome, StartupTimings, WasmiDirect, WasmiWorkerStream, WasmtimeDirect, WasmtimeInterrupt,
-    WorkerStats, DEFAULT_FUEL_PER_BLOCK,
+    DirectDsp, EpochTicker, FaultCode, ProcessOutcome, StartupTimings, WasmiDirect, WasmtimeDirect, WasmtimeInterrupt, WorkerStats,
+    DEFAULT_FUEL_PER_BLOCK,
 };
 
 // ---- Global counting allocator for audio-callback thread (alloc + dealloc) ----
@@ -129,6 +132,7 @@ struct EpochCheckReport {
 
 #[derive(Serialize)]
 struct WorkerDelayReport {
+    block_frames: usize,
     delay_samples: usize,
     callback: LatencyStats,
     stats: WorkerStats,
@@ -349,36 +353,43 @@ fn bench_wasmtime_epoch() -> EpochCheckReport {
     }
 }
 
-fn bench_wasmi_worker(delay_samples: usize, secs: f64) -> WorkerDelayReport {
+fn bench_wasmi_worker(block: usize, secs: f64) -> WorkerDelayReport {
     let fx_ref = reference_gain_sat();
-    let mut stream = WasmiWorkerStream::new(delay_samples);
-    for slot in 0..INSTANCES {
-        let (dsp, _) = WasmiDirect::compile_and_instantiate(&fx_ref.bytes, SR, BLOCK, DEFAULT_FUEL_PER_BLOCK).expect("wasmi worker slot");
-        stream.install_slot(slot as u16, Box::new(dsp));
-    }
-    // Give worker thread time to process initial Install control messages.
-    std::thread::sleep(Duration::from_millis(20));
+    let param_defaults: Vec<(String, f32)> = ["drive", "mix", "out", "tone"].iter().map(|k| (k.to_string(), 0.5)).collect();
+    let mut lanes: Vec<LiveCommunity> = (0..INSTANCES)
+        .map(|_| {
+            let inst = CommunityDspInstance::from_wasm(&fx_ref.bytes, &param_defaults, &[(0.0, 1.0); 5], 0, SR, block)
+                .expect("wasmi worker instance");
+            let mut lane = LiveCommunity::start(inst, 4, block, Arc::new(AtomicU8::new(0))).expect("worker");
+            for (i, v) in [0.65, 0.8, 0.5, 0.7].into_iter().enumerate() {
+                lane.set_param_index(i, v);
+            }
+            lane
+        })
+        .collect();
+    let delay_samples = lanes[0].delay_samples();
 
-    let params = [0.65, 0.8, 0.5, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let mut l = [0.0f32; BLOCK];
-    let mut r = [0.0f32; BLOCK];
-    let mut meters = [0.0f32; MAX_METERS];
+    let mut l = vec![0.0f32; block];
+    let mut r = vec![0.0f32; block];
 
-    // Paced at real 48 kHz / 128-frame period so worker turnaround is realistic.
-    let total_blocks = ((secs * SR as f64) / BLOCK as f64).round() as usize;
-    let period = Duration::from_secs_f64(BLOCK as f64 / SR as f64);
+    // Paced at real 48 kHz / `block`-frame periods so worker turnaround is realistic.
+    let total_blocks = ((secs * SR as f64) / block as f64).round() as usize;
+    let period = Duration::from_secs_f64(block as f64 / SR as f64);
     let mut times_us = Vec::with_capacity(total_blocks);
     let mut total_allocs = 0u64;
     let mut total_deallocs = 0u64;
     let mut next_tick = Instant::now();
 
     for blk in 0..total_blocks {
-        fill_sine(&mut l, &mut r, blk);
-        let abs_pos = (blk * BLOCK) as u64;
+        for (i, (a, b)) in l.iter_mut().zip(r.iter_mut()).enumerate() {
+            let t = (blk * block + i) as f32 / SR;
+            *a = (t * 220.0 * std::f32::consts::TAU).sin() * 0.5;
+            *b = (t * 330.0 * std::f32::consts::TAU).sin() * 0.5;
+        }
         let (elapsed_us, a, d) = measure_allocs(|| {
             let t0 = Instant::now();
-            for slot in 0..INSTANCES {
-                stream.process_slot(slot as u16, abs_pos, &mut l, &mut r, &params, &mut meters, false);
+            for lane in lanes.iter_mut() {
+                lane.process(&mut l, &mut r);
             }
             t0.elapsed().as_secs_f64() * 1e6
         });
@@ -401,7 +412,17 @@ fn bench_wasmi_worker(delay_samples: usize, secs: f64) -> WorkerDelayReport {
         }
     }
 
-    WorkerDelayReport { delay_samples, callback: summarize(times_us, total_allocs, total_deallocs), stats: stream.stats() }
+    let mut stats = WorkerStats::default();
+    for lane in &lanes {
+        let s = lane.stats();
+        stats.enqueued += s.enqueued;
+        stats.enqueue_drops += s.enqueue_drops;
+        stats.hits += s.hits;
+        stats.missed_samples += s.missed_samples;
+        stats.stale_discarded += s.stale_discarded;
+        stats.faults += s.faults;
+    }
+    WorkerDelayReport { block_frames: block, delay_samples, callback: summarize(times_us, total_allocs, total_deallocs), stats }
 }
 
 fn main() {
@@ -448,8 +469,8 @@ fn main() {
     let wasmtime_epoch = bench_wasmtime_epoch();
 
     let mut wasmi_worker = Vec::new();
-    for delay in [256usize, 512, 1024] {
-        wasmi_worker.push(bench_wasmi_worker(delay, secs.min(5.0)));
+    for block in [128usize, 256, 512] {
+        wasmi_worker.push(bench_wasmi_worker(block, secs.min(5.0)));
     }
 
     for r in [&wasmi_direct, &wasmtime_fuel] {
@@ -490,14 +511,14 @@ fn main() {
     println!("  Active ticker: {:.1} us [{}]", wasmtime_epoch.active_ticker_us, wasmtime_epoch.active_ticker_code);
     println!("  Stalled ticker: {}", wasmtime_epoch.stalled_ticker_note);
 
-    println!("\n--- wasmi-2.0.6-spsc-worker (paced 8 instances) ---");
+    println!("\n--- wasmi-2.0.6 live worker per instance (paced 8 instances) ---");
     for w in &wasmi_worker {
         let s = &w.callback;
         let st = &w.stats;
         println!(
-            "  delay={:4} smp: cb p50={:.1} us, p99={:.1} us, max={:.1} us, late={}, a={}, d={} | hits={}, misses={}, drops={}, stale={}, faults={}",
-            w.delay_samples, s.p50_us, s.p99_us, s.max_us, s.late_blocks, s.allocs, s.deallocs,
-            st.hits, st.misses, st.enqueue_drops, st.stale_discarded, st.faults
+            "  block={:4} delay={:4} smp: cb p50={:.1} us, p99={:.1} us, max={:.1} us, late={}, a={}, d={} | hits={}, missed samples={}, drops={}, stale={}, faults={}",
+            w.block_frames, w.delay_samples, s.p50_us, s.p99_us, s.max_us, s.late_blocks, s.allocs, s.deallocs,
+            st.hits, st.missed_samples, st.enqueue_drops, st.stale_discarded, st.faults
         );
     }
 

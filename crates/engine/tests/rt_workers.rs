@@ -217,3 +217,132 @@ fn workers_do_not_allocate_while_playing() {
     assert_eq!(threads, 3);
     assert_eq!(allocs, 0, "the audio thread or a worker allocated");
 }
+
+// ---- Community effects: live slots run their guest code on worker threads, never here
+
+mod community {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::AtomicU8;
+    use wave_community_dsp::{
+        build_reference_package_zip, guest_calls_outside_live_workers, live_delay_for, verify_package_zip, CommunityDspInstance,
+        LiveCommunity, VerifiedPackage,
+    };
+    use wave_engine::model::CommunityRef;
+    use wave_engine::processor::{ParamBlock, ProcessCtx, Processor, METERS};
+
+    /// What the app's registry builds for a live slot: the worker-backed instance.
+    struct LiveProc {
+        lane: LiveCommunity,
+        hits: Arc<AtomicU64>,
+    }
+    impl Processor for LiveProc {
+        fn prepare(&mut self, sr: f32, max_block: usize) {
+            self.lane.prepare(sr, max_block);
+        }
+        fn process(&mut self, l: &mut [f32], r: &mut [f32], _ctx: &ProcessCtx) {
+            self.lane.process(l, r);
+            self.hits.store(self.lane.stats().hits, SeqCst);
+        }
+        fn set_params(&mut self, params: &ParamBlock) {
+            for (i, &v) in params.values.iter().enumerate().take(4) {
+                self.lane.set_param_index(i, v);
+            }
+        }
+        fn reset(&mut self) {
+            self.lane.reset();
+        }
+        fn latency_samples(&self) -> usize {
+            self.lane.latency_samples()
+        }
+        fn meters(&self, out: &mut [f32; METERS]) {
+            self.lane.meters(out);
+        }
+    }
+
+    struct Host {
+        pkg: Arc<VerifiedPackage>,
+        hits: Arc<AtomicU64>,
+    }
+    impl PluginFactory for Host {
+        fn create(&self, _: Id, _: &PluginRef, _: f32, _: usize, _: bool) -> Result<Box<dyn Processor>, String> {
+            Err("no plugins here".into())
+        }
+        fn create_community(&self, _: Id, c: &CommunityRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Processor>, String> {
+            assert!(live, "only the live stream is built here");
+            assert_eq!(c.sha256, self.pkg.sha256);
+            let inst = CommunityDspInstance::from_package(&self.pkg, sr, max_block)?;
+            let lane = LiveCommunity::start(inst, 4, max_block, Arc::new(AtomicU8::new(0)))?;
+            Ok(Box::new(LiveProc { lane, hits: self.hits.clone() }))
+        }
+        fn community_param_ids(&self, _: &CommunityRef) -> Option<Vec<String>> {
+            Some(self.pkg.manifest.params.iter().map(|p| p.id.clone()).collect())
+        }
+    }
+
+    #[test]
+    fn live_community_slots_neither_allocate_nor_run_guest_code_on_audio_threads() {
+        let pkg = Arc::new(verify_package_zip(&build_reference_package_zip()).unwrap());
+        let mut p = project();
+        // a Community slot on every synth insert and on the master
+        for k in 0..9 {
+            let id = p.alloc_id();
+            let params: BTreeMap<String, f64> = pkg.manifest.params.iter().map(|q| (q.id.clone(), q.default)).collect();
+            p.inserts[k].fx.push(Fx {
+                id,
+                kind: FxKind::Community,
+                bypass: false,
+                mix: 1.0,
+                preset: None,
+                params,
+                bands: None,
+                plugin: None,
+                community: Some(CommunityRef {
+                    id: pkg.manifest.id.clone(),
+                    version: pkg.manifest.version.clone(),
+                    sha256: pkg.sha256.clone(),
+                    label: pkg.manifest.name.clone(),
+                }),
+                maps: None,
+                key: None,
+                listen: None,
+            });
+        }
+        let hits = Arc::new(AtomicU64::new(0));
+        let e = Engine::new(p, Arc::new(Host { pkg: pkg.clone(), hits: hits.clone() }));
+        e.set_render_workers(4);
+        let mut rt = e.create_rt(SR, BLOCK);
+        assert_eq!(rt.workers(), 3);
+        // every Community slot's worker delay is compensated as plugin latency
+        assert!(e.playback_latency() >= live_delay_for(BLOCK), "latency {}", e.playback_latency());
+        e.play(0.0);
+        let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        for _ in 0..8 {
+            rt.process(&mut l, &mut r, None);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        for _ in 0..8 {
+            rt.process(&mut l, &mut r, None);
+        }
+        let guest_before = guest_calls_outside_live_workers();
+        let mut allocs = 0;
+        let mut heard = 0.0f32;
+        for _ in 0..400 {
+            ALLOCS.store(0, SeqCst);
+            ARMED.with(|a| a.set(true));
+            COUNTING.store(true, SeqCst);
+            rt.process(&mut l, &mut r, None);
+            COUNTING.store(false, SeqCst);
+            ARMED.with(|a| a.set(false));
+            allocs += ALLOCS.load(SeqCst);
+            heard = heard.max(l.iter().fold(0.0, |m, x| m.max(x.abs())));
+            // about real time, so the workers keep up and the wet signal plays
+            std::thread::sleep(std::time::Duration::from_micros(2_000));
+        }
+        let _ = e.stop();
+        assert_eq!(allocs, 0, "the audio thread or a pool worker allocated with Community slots live");
+        assert_eq!(guest_calls_outside_live_workers(), guest_before, "guest code ran outside the Community workers");
+        assert!(hits.load(SeqCst) > 0, "no worker result was ever played");
+        assert!(heard > 1e-3, "the project is silent");
+    }
+}

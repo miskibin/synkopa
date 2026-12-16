@@ -1,8 +1,10 @@
 //! Synkopa Community Effects runtime and verifier (ABI v1).
 //!
 //! Selected backend from Phase 1 qualification:
-//! - Eager, fuel-metered `wasmi` (2.0.6) running synchronously for offline/CLI render and
-//!   on a prestarted SPSC worker per stream for live playback (0 callback locks/allocs).
+//! - Eager, fuel-metered `wasmi` (2.0.6) running synchronously for offline/CLI render (on the
+//!   render thread) and, for live playback, on a prestarted worker thread per effect instance
+//!   fed through SPSC rings ([`worker::LiveCommunity`]): the audio callback never runs guest
+//!   code, so it takes none of wasmi's locks and makes none of its allocations.
 
 pub mod dev;
 pub mod direct;
@@ -28,7 +30,9 @@ pub use theme::{
     builtin_theme, contrast_ratio, validate_static_png, validate_theme, BuiltinFace, FontChoice, KnobStyle, ResolvedTheme, ThemeError,
     ThemeSpec, MIN_INDICATOR_CONTRAST, MIN_TEXT_CONTRAST,
 };
-pub use worker::{WasmiWorkerStream, WorkerStats, MAX_WORKER_SLOTS};
+pub use worker::{
+    guest_calls_on_this_thread, guest_calls_outside_live_workers, live_delay_for, LiveCommunity, WorkerStats, CHUNK, MIN_LIVE_DELAY,
+};
 
 #[cfg(test)]
 mod tests {
@@ -222,31 +226,5 @@ mod tests {
             assert_eq!(l1, orig_l, "wasmi dry L {name}");
             assert_eq!(r1, orig_r, "wasmi dry R {name}");
         }
-    }
-
-    #[test]
-    fn worker_stream_delivers_delayed_wet_and_monitoring_skips_delay() {
-        let fx = fixture::reference_gain_sat();
-        let (dsp, _) = WasmiDirect::compile_and_instantiate(&fx.bytes, 48000.0, 128, DEFAULT_FUEL_PER_BLOCK).unwrap();
-        let mut stream = WasmiWorkerStream::new(512);
-        stream.install_slot(0, Box::new(dsp));
-
-        let params = [0.5, 1.0, 0.5, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-        let mut meters = [0.0f32; MAX_METERS];
-        for blk in 0..16u64 {
-            let mut l = [0.4f32; 128];
-            let mut r = [-0.4f32; 128];
-            stream.process_slot(0, blk * 128, &mut l, &mut r, &params, &mut meters, false);
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        let st = stream.stats();
-        assert!(st.hits >= 10, "expected hits after priming, got {st:?}");
-        assert_eq!(st.faults, 0);
-
-        let mut ml = [0.33f32; 128];
-        let mut mr = [-0.22f32; 128];
-        stream.process_slot(0, 16 * 128, &mut ml, &mut mr, &params, &mut meters, true);
-        assert_eq!(ml, [0.33f32; 128]);
-        assert_eq!(mr, [-0.22f32; 128]);
     }
 }

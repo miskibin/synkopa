@@ -47,18 +47,6 @@ pub fn callback_time_left() -> Option<std::time::Duration> {
     Some(deadline.saturating_duration_since(now))
 }
 
-/// Absolute sample counter of the current `Rt::process` callback (for processors that key
-/// asynchronous work by sample position). Lock-free; set once per callback by `Rt::process`.
-static CALLBACK_ABS_SAMPLE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub fn set_callback_abs_sample(sample: u64) {
-    CALLBACK_ABS_SAMPLE.store(sample, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub fn callback_abs_sample() -> u64 {
-    CALLBACK_ABS_SAMPLE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 type FailureProbe = Box<dyn Fn() -> Option<String>>;
 
 std::thread_local! {
