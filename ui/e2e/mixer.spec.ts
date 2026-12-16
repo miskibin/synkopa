@@ -51,11 +51,25 @@ test.describe('Mixer', () => {
     const before = order(await engine(app));
     expect(before.length).toBeGreaterThan(3);
     const id = before[1];
+    // record the slide animations: a 140 ms slide is over before a mid-flight getAnimations()
+    // sample on a busy machine can promise to catch it, so the request itself is the assertion
+    await app.evaluate(() => {
+      const w = window as unknown as { __insertSlides?: number[] };
+      if (w.__insertSlides) return;
+      w.__insertSlides = [];
+      const orig = Element.prototype.animate;
+      Element.prototype.animate = function (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) {
+        const a = orig.call(this, keyframes, options);
+        if (options && typeof options !== 'number' && options.id === 'insert-order' && (this as HTMLElement).dataset.ins)
+          w.__insertSlides!.push(Number((this as HTMLElement).dataset.ins));
+        return a;
+      } as typeof Element.prototype.animate;
+    });
     // a press in the Mixer gives it the keyboard: Alt+→ is its key now, not the next marker's
     await app.locator(`.strip[data-ins="${id}"] .nmrow`).click();
     await app.keyboard.press('Alt+ArrowRight');
-    // the move animates (a short slide: checked at once, it lasts 140 ms), and settles back in place
-    expect(await app.locator(`.strip[data-ins="${id}"]`).evaluate(el => el.getAnimations().some(a => a.id === 'insert-order'))).toBe(true);
+    // the move animates (a short slide), and settles back in place
+    await expect.poll(() => app.evaluate(() => (window as unknown as { __insertSlides: number[] }).__insertSlides.includes(id))).toBe(true);
     await pollEngine(app, order).toEqual([before[0], before[2], id, ...before.slice(3)]);
     // the strip shows its new number (its place), and the readout says where it went (not a marker jump)
     await expect(app.locator('.striprow > .strip[data-ins]').nth(2)).toHaveAttribute('data-ins', String(id));
