@@ -104,4 +104,45 @@ describe('undo history (mock)', () => {
     await setVol(mock, 0.3, 'First edit');
     await expect(mock.timeTravelTo(2)).rejects.toThrow('no undo step at index 2: history holds 1 undo and 0 redo steps (indices 0..=1)');
   });
+
+  it('rows carry the step id, and a jump takes it back like the engine expect binding', async () => {
+    mock = new MockBackend();
+    await setVol(mock, 0.3, 'First edit');
+    await setVol(mock, 0.4, 'Second edit');
+    const h = await mock.undoHistory();
+    const [id0, id1] = [h.undo[0].id, h.undo[1].id];
+    expect(id0).not.toBe(id1);
+
+    // a listed row still jumps after the jump itself moved the stacks (the listing is fresh)
+    await mock.timeTravelTo(h.undo[1].index, id1);
+    await new Promise(r => setTimeout(r, 0));
+    expect((await mock.getState()).project.tracks[0].vol).toBe(0.3);
+    await mock.timeTravelTo(0);
+    await new Promise(r => setTimeout(r, 0));
+    const redo = await mock.undoHistory();
+    expect(redo.redo.map(s => s.id)).toEqual([id0, id1]); // ids travel with their steps
+    await mock.timeTravelTo(redo.redo[0].index, redo.redo[0].id);
+    await new Promise(r => setTimeout(r, 0));
+    expect((await mock.getState()).project.tracks[0].vol).toBe(0.3);
+
+    // a stale pair (an id under an index that names another step now) is refused, nothing moves
+    const rev = (await mock.getState()).revision;
+    await expect(mock.timeTravelTo(h.undo[0].index, id1)).rejects.toThrow('the history moved since it was listed; refresh the undo history');
+    expect((await mock.getState()).revision).toBe(rev);
+  });
+
+  it('a moving jump drops the live gesture: endGesture pushes no spurious step', async () => {
+    mock = new MockBackend();
+    await setVol(mock, 0.3, 'First edit');
+    await setVol(mock, 0.4, 'Second edit');
+    await mock.beginGesture('Fader drag');
+    const s = (await mock.getState()).project;
+    await mock.applyOps([{ op: 'putTrack', track: { ...s.tracks[0], vol: 0.9 } }], { transient: true });
+    await mock.timeTravelTo(0); // engine.rs time_travel: a jump, like a single undo, drops the gesture
+    await new Promise(r => setTimeout(r, 0));
+    expect(await rows(mock)).toEqual({ undo: [], redo: [[1, 'First edit'], [2, 'Second edit']] });
+    await mock.endGesture();
+    await new Promise(r => setTimeout(r, 0));
+    expect(await rows(mock)).toEqual({ undo: [], redo: [[1, 'First edit'], [2, 'Second edit']] }); // no spurious step
+  });
 });

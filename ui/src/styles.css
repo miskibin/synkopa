@@ -76,6 +76,8 @@ a { color: var(--blue); }
 .tbtn { height: 26px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); cursor: pointer; display: flex; align-items: center; gap: 5px; font: 500 11px var(--sans); }
 .tbtn.on { background: var(--on-bg); color: var(--blue-hi); }
 .tbtn:hover { color: var(--fg-hi); }
+.tbtn:disabled { color: var(--fg5); cursor: default; }
+.tbtn:disabled:hover { color: var(--fg5); }
 .zbtn { width: 26px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: var(--fg2); cursor: pointer; font: 500 14px var(--sans); padding: 0; }
 .zbtn:hover { background: var(--line); }
 .loopText { font: 500 10px var(--mono); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; flex-shrink: 1; min-width: 0; }
@@ -1171,7 +1173,7 @@ select option { background: var(--bg4); color: var(--fg); }
 /* As room runs out the least needed parts step aside, one level at a time, never half-clipped or
    overlapping: the Toolbar measures the grid and sets .f1….f11 (lib/toolbarFit.ts lists the levels). */
 .toolbar.f1 .panelbtn .lbl { display: none; }
-.toolbar.f2 .rollbtn { display: none; }
+.toolbar.f2 .rollbtn, .toolbar.f2 .undobtn, .toolbar.f2 .redobtn { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
 .toolbar.f4 .loopText { display: none; }
 .toolbar.f6 .askbtn, .toolbar.f6 .cmdbtn kbd { display: none; }

@@ -343,9 +343,12 @@ export class MockBackend implements Backend {
   private revision = 1;
   private savedRev = 1;
   private path: string | null = null;
-  /** Undo steps: the project before the edit and what the edit was called (engine.rs `UndoStep`). */
-  private undoStack: { p: Project; label?: string }[] = [];
-  private redoStack: { p: Project; label?: string }[] = [];
+  /** Undo steps: the project before the edit and what the edit was called (engine.rs `UndoStep`).
+   *  The `id` is the step's identity (engine.rs `step_gen`): the history listing hands it out and a
+   *  jump takes it back, so a stale row is refused instead of restoring another state. */
+  private stepGen = 1;
+  private undoStack: { p: Project; label?: string; id: number }[] = [];
+  private redoStack: { p: Project; label?: string; id: number }[] = [];
   private gestureLabel: string | undefined = undefined;
   private gesture: Project | null = null;
   /** A gesture's transient batches changed the project without a state event (engine.rs gesture_unreported). */
@@ -507,7 +510,7 @@ export class MockBackend implements Backend {
     const base = this.importBase; this.importBase = null;
     if (base && base.rev === this.revision) prev = base.p;
     // engine.rs UNDO_LIMIT
-    this.undoStack.push({ p: prev, label }); if (this.undoStack.length > 200) this.undoStack.shift(); this.redoStack = []; }
+    this.undoStack.push({ p: prev, label, id: this.stepGen++ }); if (this.undoStack.length > 200) this.undoStack.shift(); this.redoStack = []; }
 
   async getState() { return this.dto(); }
   async applyOps(ops: Op[], opts?: { label?: string; transient?: boolean; ifRevision?: number }) {
@@ -548,7 +551,7 @@ export class MockBackend implements Backend {
       const changed = next.tracks.filter((t, i) => prev.tracks[i].h !== t.h || !!prev.tracks[i].collapsed !== !!t.collapsed);
       const sameLane = (a: Track, b: Track) => a.name === b.name
         || projectEq({ ...viewOf(a, b), name: b.name }, b);
-      const carry = (states: { p: Project; label?: string }[]) => {
+      const carry = (states: { p: Project; label?: string; id: number }[]) => {
         for (const now of changed) {
           let last: Track = now;
           for (let i = 0; i < states.length; i++) {
@@ -569,7 +572,7 @@ export class MockBackend implements Backend {
       // nearest first: the undo stack's newest is last, the redo stack's next state is last
       this.undoStack = carry([...this.undoStack].reverse()).reverse();
       this.redoStack = carry([...this.redoStack].reverse()).reverse();
-      if (this.gesture) this.gesture = carry([{ p: this.gesture }])[0].p;
+      if (this.gesture) this.gesture = carry([{ p: this.gesture, id: 0 }])[0].p;
       if (opts?.transient && this.gesture) { this.revision++; this.gestureUnreported = true; } else this.changed();
       return { revision: this.revision };
     }
@@ -597,33 +600,44 @@ export class MockBackend implements Backend {
   }
   async undo() {
     const step = this.undoStack.pop();
-    if (step) { this.redoStack.push({ p: this.p, label: step.label }); this.p = step.p; this.changed(); }
+    if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; this.changed(); }
     return this.dto();
   }
   async redo() {
     const step = this.redoStack.pop();
-    if (step) { this.undoStack.push({ p: this.p, label: step.label }); this.p = step.p; this.changed(); }
+    if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; this.changed(); }
     return this.dto();
   }
   async undoHistory() {
-    // engine.rs `undo_history`: labels only (never clone the snapshots); the now sits at
-    // undo.length, between the two arrays, and no row lists it
+    // engine.rs `undo_history`: labels and step ids only (never clone the snapshots); the now
+    // sits at undo.length, between the two arrays, and no row lists it
     const n = this.undoStack.length;
     return {
-      undo: this.undoStack.map((s, i) => ({ index: i, label: s.label ?? null })),
-      redo: [...this.redoStack].reverse().map((s, k) => ({ index: n + 1 + k, label: s.label ?? null })),
+      undo: this.undoStack.map((s, i) => ({ index: i, id: s.id, label: s.label ?? null })),
+      redo: [...this.redoStack].reverse().map((s, k) => ({ index: n + 1 + k, id: s.id, label: s.label ?? null })),
     };
   }
-  async timeTravelTo(index: number) {
+  async timeTravelTo(index: number, expect?: number) {
     // engine.rs `time_travel_to`: hops of undo/redo in one command, one state event for the
     // whole jump (each hop still costs its snapshot restore); a new edit after a jump back
-    // truncates the redo tail exactly as pushUndo always did
+    // truncates the redo tail exactly as pushUndo always did. `expect` is the row's `id` from
+    // the listing: at the undo limit an edit shifts every index without changing the length,
+    // so a stale row is refused, not re-pointed at whatever took its index. A jump, like a
+    // single undo (engine.rs time_travel), drops any live gesture.
     const n = this.undoStack.length, m = this.redoStack.length;
-    if (index > n + m) throw new Error(`no undo step at index ${index}: history holds ${n} undo and ${m} redo steps (indices 0..=${n + m})`);
     const hops = index - n;
+    if (expect == null && hops === 0) return this.dto(); // the now is not a hop
+    if (index > n + m) throw new Error(`no undo step at index ${index}: history holds ${n} undo and ${m} redo steps (indices 0..=${n + m})`);
+    if (expect != null) {
+      const there = hops < 0 ? this.undoStack[index]?.id === expect
+        : hops > 0 ? this.redoStack[m - hops]?.id === expect
+        : false; // the now is no row: whatever the listing showed at this index is gone
+      if (!there) throw new Error('the history moved since it was listed; refresh the undo history');
+    }
+    this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false;
     for (let k = 0; k < Math.abs(hops); k++) {
-      if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label }); this.p = step.p; }
-      else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label }); this.p = step.p; }
+      if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; }
+      else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; }
     }
     if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
     return this.dto();

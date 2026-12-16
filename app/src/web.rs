@@ -480,6 +480,11 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             e.redo();
             serde_json::to_value(e.state()).map_err(es)?
         }
+        "undo_history" => serde_json::to_value(e.undo_history()).map_err(es)?,
+        "time_travel_to" => {
+            e.time_travel_to(u(a, "index")? as usize, arg(a, "expect").and_then(Value::as_u64)).map_err(es)?;
+            serde_json::to_value(e.state()).map_err(es)?
+        }
         "fx_catalog" => return to_json(wave_engine::catalog::catalog()),
         "transport_play" => {
             e.play(f(a, "fromBeat").unwrap_or(0.0));

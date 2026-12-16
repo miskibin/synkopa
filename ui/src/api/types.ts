@@ -1033,9 +1033,12 @@ export interface TransportDto {
 }
 
 /** One row of the undo history: the step's place in the whole history (`timeTravelTo` takes
- * it), and what the edit was called (`null` when it was made without a name). Labels only. */
+ * it), what the edit was called (`null` when it was made without a name), and the step's
+ * identity — stable as the step moves between the stacks; a jump hands it back as `expect`,
+ * so a row whose index has shifted since the listing (an edit at the undo limit moves every
+ * index) is refused instead of restoring the step that took the clicked one's place. */
 export interface UndoHistoryStep {
-  index: number; label: string | null;
+  index: number; id: number; label: string | null;
 }
 
 /** The whole undo history, labels only: `undo` oldest first, `redo` nearest first. The

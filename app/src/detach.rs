@@ -28,7 +28,7 @@ static ZOOM: AtomicU64 = AtomicU64::new(0);
 const DETACHED: &str = "detached-";
 
 /// The panels that can be detached (the UI's `PaneId`).
-const PANELS: [&str; 3] = ["rack", "roll", "mix"];
+const PANELS: [&str; 4] = ["rack", "roll", "mix", "history"];
 
 /// The panel a `window.open` asks a window for: only the blank page of a known panel becomes one.
 fn panel_of(url: &Url) -> Option<&'static str> {
@@ -239,6 +239,7 @@ mod tests {
         assert_eq!(p("about:blank#rack"), Some("rack"));
         assert_eq!(p("about:blank#roll"), Some("roll"));
         assert_eq!(p("about:blank#mix"), Some("mix"));
+        assert_eq!(p("about:blank#history"), Some("history"));
         assert_eq!(p("about:blank"), None);
         assert_eq!(p("about:blank#x"), None);
         assert_eq!(p("about:blank?a=1#mix"), None);

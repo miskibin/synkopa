@@ -830,6 +830,8 @@ export const ru: Record<keyof typeof en, string> = {
   "a.tb.midiOn": "MIDI: {name} — клик = настройки",
   "a.tb.minimize": "Свернуть",
   "a.tb.mixerTip": "Показать / скрыть микшер (F9)",
+  "a.tb.undoTip": "Отменить (Ctrl+Z)",
+  "a.tb.redoTip": "Вернуть (Ctrl+Y)",
   "a.tb.historyTip": "История отмен: каждый именованный шаг; нажмите, чтобы перейти",
   "a.tb.monTip": "Мониторинг входа",
   "a.tb.patSongTip": "L — что играет Space: PAT = текущий паттерн по кругу, SONG = песня из плейлиста (как в FL Studio). Щелчок в плейлисте (по линейке или сетке) переключает на SONG",

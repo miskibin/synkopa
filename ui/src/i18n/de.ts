@@ -827,6 +827,8 @@ export const de: Record<keyof typeof en, string> = {
   "a.tb.midiOn": "MIDI: {name} — Klick = Einstellungen",
   "a.tb.minimize": "Minimieren",
   "a.tb.mixerTip": "Mixer ein- / ausblenden (F9)",
+  "a.tb.undoTip": "Rückgängig (Ctrl+Z)",
+  "a.tb.redoTip": "Wiederholen (Ctrl+Y)",
   "a.tb.historyTip": "Undo-Verlauf: jeder benannte Schritt; klicken, um zu springen",
   "a.tb.monTip": "Eingangsmonitoring",
   "a.tb.patSongTip": "L — was die Leertaste spielt: PAT = aktuelles Pattern als Loop, SONG = der Song aus der Playlist (wie in FL Studio). Ein Klick in die Playlist (Lineal oder Raster) wechselt zu SONG",

@@ -9,6 +9,9 @@ import { setU } from '../state/ui';
 import * as edit from '../state/edit';
 
 afterEach(() => {
+  // the mock backend is a singleton across tests: a test's mockResolvedValue must not
+  // become the next test's listing
+  vi.restoreAllMocks();
   setU('historyOpen', false);
   cleanup();
 });
@@ -93,8 +96,8 @@ describe('HistoryDockPane', () => {
   it('lists hundreds of steps in one pass (agent-scale history)', async () => {
     const mock = await boot();
     const many = {
-      undo: Array.from({ length: 380 }, (_, i) => ({ index: i, label: `Step ${i + 1}` })),
-      redo: [{ index: 381, label: 'Step 381' }],
+      undo: Array.from({ length: 380 }, (_, i) => ({ index: i, id: i + 1, label: `Step ${i + 1}` })),
+      redo: [{ index: 381, id: 381, label: 'Step 381' }],
     };
     vi.spyOn(mock, 'undoHistory').mockResolvedValue(many);
     const view = render(() => <HistoryDockPane />);
@@ -104,6 +107,22 @@ describe('HistoryDockPane', () => {
     expect(past[0].textContent).toContain('Step 380'); // newest first
     expect(view.container.querySelector('[data-hist-row="fut"]')?.textContent).toContain('Step 381');
     expect(view.container.querySelector('[data-hist-now]')).toBeTruthy();
+  });
+
+  it('a jump the engine refuses (a stale row) re-reads the listing so the rail shows the truth', async () => {
+    const mock = await boot();
+    await setVol(mock, 0.3, 'Set 1');
+    await setVol(mock, 0.4, 'Set 2');
+    replaceState(await mock.getState());
+    const reads = vi.spyOn(mock, 'undoHistory');
+    const view = render(() => <HistoryDockPane />);
+    setU('historyOpen', true);
+    await waitFor(() => expect(view.container.querySelector('[data-undo-history-pane]')).toBeTruthy());
+    const before = reads.mock.calls.length;
+    vi.spyOn(mock, 'timeTravelTo').mockRejectedValueOnce(new Error('the history moved since it was listed; refresh the undo history'));
+    fireEvent.click(view.container.querySelectorAll('[data-hist-row="past"]')[0]);
+    await waitFor(() => expect(reads.mock.calls.length).toBe(before + 1)); // the refused jump refreshed the rail
+    await waitFor(() => expect(view.container.querySelectorAll('[data-hist-row="past"]').length).toBe(2)); // the re-read landed
   });
 
   it('a failed read shows the error instead of a stale or empty rail', async () => {

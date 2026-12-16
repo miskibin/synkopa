@@ -3,12 +3,13 @@
 // NOW dot for where the project stands, hollow dots for the redo tail. A click jumps to that
 // state in one command (`timeTravelTo`); the skipped steps become redo entries, exactly like
 // repeated undo would make them. The listing is labels only and re-read on every revision while
-// the panel is shown, so the rail cannot disagree with the engine. It docks like the other
-// panels (its title bar drags onto the dock guides, right-clicks to its dock menu) and detaches
-// into a window of its own; it has no floating form inside the main window.
+// the panel is shown, so the rail cannot disagree with the engine; a click hands the row's index
+// and its step id to the jump, and a refused jump (the row went stale) re-reads the rail. It
+// docks like the other panels (its title bar drags onto the dock guides, right-clicks to its
+// dock menu) and detaches into a window of its own; it has no floating form inside the main window.
 import { For, Show } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
-import type { UndoHistoryDto } from '../api/types';
+import type { UndoHistoryDto, UndoHistoryStep } from '../api/types';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { S } from '../state/store';
@@ -21,27 +22,39 @@ import { WinControls } from './PanelFrame';
 export function HistoryDockPane() {
   const [hist, setHist] = createSignal<UndoHistoryDto | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
+  // reads can overlap (the panel reopening while one is in flight, revisions landing back to
+  // back) and Tauri does not order concurrent replies: each read carries a sequence number and
+  // only the latest may install its listing
+  let historySeq = 0;
   const count = () => (hist() ? hist()!.undo.length + hist()!.redo.length : 0);
   // the read is labels-only and cheap: refresh when the panel is shown and whenever the project
   // moves under it (a jump, an edit that landed while it is up)
+  const read = () => {
+    const seq = ++historySeq;
+    void be().undoHistory()
+      .then(h => { if (seq === historySeq) { setHist(h); setErr(null); } })
+      .catch(e => { if (seq === historySeq) setErr(String(e)); });
+  };
   effect(() => {
     const open = U.historyOpen;
     const rev = S.revision;
-    if (open) void be().undoHistory().then(h => { setHist(h); setErr(null); }).catch(e => setErr(String(e)));
+    if (open) read();
     return rev;
   });
-  const jump = (index: number, label: string | null) => {
-    void timeTravelTo(index)
+  const jump = (index: number, id: number, label: string | null) => {
+    void timeTravelTo(index, id)
       .then(() => say(t('d.hist.jumpDone', { what: label ?? t('d.hist.unnamed') })))
       .catch(e => {
-        // the listing moved between the read and the click (an edit landed mid-race)
+        // the listing moved between the read and the click (an edit landed mid-race, a stale
+        // row at the undo limit): the engine refused it — re-read so the rail shows the truth
         say(String(e));
+        read();
       });
   };
-  const row = (s: { index: number; label: string | null }, kind: 'past' | 'fut') => (
+  const row = (s: UndoHistoryStep, kind: 'past' | 'fut') => (
     <button class={['hist-row', kind]} data-hist-row={kind}
       title={kind === 'fut' ? t('d.hist.jumpFwd') : t('d.hist.jumpBack')}
-      onClick={() => jump(s.index, s.label)}>
+      onClick={() => jump(s.index, s.id, s.label)}>
       <span class="dot" />
       <span class="hist-name">{s.label ?? t('d.hist.unnamed')}</span>
     </button>

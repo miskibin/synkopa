@@ -41,7 +41,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     undo: () => invoke('undo'),
     redo: () => invoke('redo'),
     undoHistory: () => invoke('undo_history'),
-    timeTravelTo: index => invoke('time_travel_to', { index }),
+    timeTravelTo: (index, expect) => invoke('time_travel_to', { index, expect: expect ?? null }),
     transportPlay: fromBeat => invoke('transport_play', { fromBeat }),
     transportStop: () => invoke('transport_stop'),
     transportSilence: () => invoke('transport_silence'),

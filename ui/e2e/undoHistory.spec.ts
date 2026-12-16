@@ -38,8 +38,8 @@ test('open the history panel, jump back to a step in one command, then forward a
   });
   await past.filter({ hasText: 'Edit two' }).click();
   await pollEngine(app, s => s.project.tracks[0].vol).toBe(0.31);
-  // state events trail the reply — the poll above waited for them — so the tail has landed
-  expect(await app.evaluate(() => (window as unknown as { __histEvents: number[] }).__histEvents.length)).toBe(1);
+  // state events trail the reply on a timer: poll the count, a one-time read can beat the timer
+  await expect.poll(() => app.evaluate(() => (window as unknown as { __histEvents: number[] }).__histEvents.length)).toBe(1);
   await expect(pane.locator('[data-hist-row="fut"]')).toHaveCount(2, { timeout: 10_000 });
   await expect(past).toHaveCount(1);
 

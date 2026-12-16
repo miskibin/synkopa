@@ -1,6 +1,6 @@
 //! The undo history read verb and the jump: a labels-only listing both sides agree on,
-//! indices that survive the round-trip into `time_travel_to`, one settle per jump, and the
-//! truncation + collection that a new edit after a jump back must do.
+//! indices and step ids that survive the round-trip into `time_travel_to`, one settle per
+//! jump, and the truncation + collection that a new edit after a jump back must do.
 
 use std::sync::Arc;
 
@@ -54,7 +54,7 @@ fn a_jump_lands_exactly_where_repeating_undo_redo_would() {
     let at_top = e.state().revision;
 
     // the very bottom: three hops back, the skipped steps become redo entries, nearest first
-    e.time_travel_to(0).unwrap();
+    e.time_travel_to(0, None).unwrap();
     assert_eq!(e.project().tracks[0].vol, start, "index 0 is the state before the first edit");
     assert_eq!(e.state().revision, at_top + 3, "each hop costs one revision, like three undos");
     let h = e.undo_history();
@@ -65,13 +65,13 @@ fn a_jump_lands_exactly_where_repeating_undo_redo_would() {
     );
 
     // back to the very top: the redo tail replays, the listing is the past again
-    e.time_travel_to(3).unwrap();
+    e.time_travel_to(3, None).unwrap();
     assert_eq!(e.project().tracks[0].vol, 0.5);
     assert_eq!(e.state().revision, at_top + 6, "each forward hop costs one revision, like three redos");
     assert!(e.undo_history().redo.is_empty());
 
     // two of the way back (index 1 = after the First edit) — and the listing follows
-    e.time_travel_to(1).unwrap();
+    e.time_travel_to(1, None).unwrap();
     assert_eq!(e.project().tracks[0].vol, 0.3, "index 1 is the state after the First edit");
     let h = e.undo_history();
     assert_eq!(h.undo.iter().map(|s| (s.index, s.label.as_deref())).collect::<Vec<_>>(), [(0, Some("First edit"))],);
@@ -83,7 +83,7 @@ fn a_jump_lands_exactly_where_repeating_undo_redo_would() {
 
     // jumping to the current position changes nothing, and reports it
     let rev = e.state().revision;
-    e.time_travel_to(1).unwrap();
+    e.time_travel_to(1, None).unwrap();
     assert_eq!(e.state().revision, rev, "the now is not a hop");
 }
 
@@ -93,7 +93,7 @@ fn a_new_edit_after_a_jump_back_truncates_the_redo_tail() {
     for (v, name) in [(0.3, "First"), (0.4, "Second"), (0.5, "Third"), (0.6, "Fourth"), (0.7, "Fifth")] {
         edit(&e, v, Some(name));
     }
-    e.time_travel_to(2).unwrap();
+    e.time_travel_to(2, None).unwrap();
     let h = e.undo_history();
     assert_eq!((h.undo.len(), h.redo.len()), (2, 3), "the now sits at 2 of 5");
     edit(&e, 0.9, Some("After jump"));
@@ -107,13 +107,13 @@ fn a_new_edit_after_a_jump_back_truncates_the_redo_tail() {
 fn an_out_of_range_index_is_an_error_and_the_message_says_what_exists() {
     let e = Engine::new(Project::empty(), Arc::new(NoPlugins));
     let rev = e.state().revision;
-    e.time_travel_to(0).unwrap(); // 0 is the now of an empty history: a no-op
+    e.time_travel_to(0, None).unwrap(); // 0 is the now of an empty history: a no-op
     assert_eq!(e.state().revision, rev);
-    let err = e.time_travel_to(1).unwrap_err().to_string();
+    let err = e.time_travel_to(1, None).unwrap_err().to_string();
     assert_eq!(err, "no undo step at index 1: history holds 0 undo and 0 redo steps (indices 0..=0)");
 
     edit(&e, 0.3, Some("First edit"));
-    let err = e.time_travel_to(2).unwrap_err().to_string();
+    let err = e.time_travel_to(2, None).unwrap_err().to_string();
     assert_eq!(err, "no undo step at index 2: history holds 1 undo and 0 redo steps (indices 0..=1)");
 }
 
@@ -134,7 +134,7 @@ fn a_source_the_truncated_tail_was_the_last_to_reference_loses_its_audio() {
 
     // jump to before the import: the project lost the source, but every skipped step is a
     // redo entry now, and the nearest one still holds the source's state
-    e.time_travel_to(0).unwrap();
+    e.time_travel_to(0, None).unwrap();
     assert!(!e.project().sources.iter().any(|s| s.id == src), "index 0 is before the import");
     assert!(e.source_peaks(src, false, false).is_some(), "a redo entry still references the source");
 
@@ -143,4 +143,48 @@ fn a_source_the_truncated_tail_was_the_last_to_reference_loses_its_audio() {
     edit(&e, 0.9, Some("After jump"));
     assert!(e.source_peaks(src, false, false).is_none(), "the truncated tail's audio is collected");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_jump_takes_the_listings_identity_and_a_stale_row_is_refused() {
+    let e = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    let rows = |e: &Engine| e.undo_history();
+    // the rows' (index, id) pairs survive the round-trip while nothing moves
+    let start = e.project().tracks[0].vol;
+    edit(&e, 0.3, Some("First edit"));
+    edit(&e, 0.4, Some("Second edit"));
+    let h = rows(&e);
+    e.time_travel_to(h.undo[1].index, Some(h.undo[1].id)).unwrap();
+    assert_eq!(e.project().tracks[0].vol, 0.3, "the row's own identity vouches for it");
+    e.time_travel_to(h.undo[0].index, Some(h.undo[0].id)).unwrap();
+    assert_eq!(e.project().tracks[0].vol, start);
+    e.time_travel_to(0, None).unwrap();
+    let redo = rows(&e).redo;
+    e.time_travel_to(redo[0].index, Some(redo[0].id)).unwrap();
+    assert_eq!(e.project().tracks[0].vol, 0.3, "a redo row keeps its id as it moves between the stacks");
+
+    // at the undo limit an edit shifts every index without changing the length: a row from
+    // before that edit names another state now, and jumping by it must refuse, not restore
+    // the step that took the clicked one's place
+    let e = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    for i in 1..=200u32 {
+        edit(&e, i as f32 / 1000.0, None);
+    }
+    let h = rows(&e);
+    let named = (h.undo[199].index, h.undo[199].id);
+    assert_eq!(named.0, 199);
+    edit(&e, 0.201, Some("The shift"));
+    let h = rows(&e);
+    assert_eq!(h.undo.len(), 200, "the length stayed at the limit");
+    assert_ne!(h.undo[199].id, named.1, "index 199 names another step now");
+    let rev = e.state().revision;
+    let err = e.time_travel_to(named.0, Some(named.1)).unwrap_err().to_string();
+    assert_eq!(err, "the history moved since it was listed; refresh the undo history");
+    assert_eq!(e.project().tracks[0].vol, 0.201, "the refused jump changed nothing");
+    assert_eq!(e.state().revision, rev, "and reported no state event of its own");
+
+    // the same step under its new index jumps exactly where the row pointed
+    let there = rows(&e).undo.into_iter().find(|s| s.id == named.1).unwrap();
+    e.time_travel_to(there.index, Some(there.id)).unwrap();
+    assert_eq!(e.project().tracks[0].vol, 0.199, "the step's own state, not its old index's");
 }

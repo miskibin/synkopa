@@ -109,12 +109,13 @@ export interface Backend {
   undo(): Promise<StateDto>;
   redo(): Promise<StateDto>;
   /** The whole undo history, labels only (engine.rs `undo_history`): `undo` oldest first, `redo`
-   *  nearest first; the now sits at `undo.length` and no row lists it. Rows' `index` are the jump
-   *  targets for `timeTravelTo`. */
+   *  nearest first; the now sits at `undo.length` and no row lists it. Rows' `index` and `id` are
+   *  the jump targets for `timeTravelTo`. */
   undoHistory(): Promise<UndoHistoryDto>;
   /** Jump to any state in the history in one command: the skipped steps become redo entries (or
-   *  replay), one state event at the end — repeating undo/redo without the round-trips. */
-  timeTravelTo(index: number): Promise<StateDto>;
+   *  replay), one state event at the end — repeating undo/redo without the round-trips. `expect`
+   *  is the row's `id`: a stale row (the history moved since the listing) is refused. */
+  timeTravelTo(index: number, expect?: number): Promise<StateDto>;
   transportPlay(fromBeat: number): Promise<void>;
   transportStop(): Promise<void>;
   /** A second Stop (panic): cut every tail still ringing — voices, effect tails, the preview. Not an edit. */

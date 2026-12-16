@@ -254,7 +254,7 @@ export async function undo() { if (!S.canUndo) return say(t('d.act.noUndo')); fl
 export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().redo())); say(t('d.act.redone')); }
 /** Jump to any state in the undo history (the browser's row click): one command ending in one
  *  state event — the skipped steps become redo entries (or replay), like repeated undo/redo. */
-export async function timeTravelTo(index: number) { flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().timeTravelTo(index))); }
+export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().timeTravelTo(index, expect))); }
 /** Ask about unsaved changes; false = the user cancelled (or the save failed). */
 export async function guardUnsaved(what: string, { archiveDraft = true } = {}): Promise<boolean> {
   if (U.openingProject) { say(t('d.act.guard.opening')); return false; }

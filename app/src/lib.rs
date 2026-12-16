@@ -233,10 +233,11 @@ async fn undo_history(app: St<'_>) -> R<UndoHistoryDto> {
 
 /// Jump to any state in the undo history in one go (the history browser's click): one
 /// command ending in one state event — the skipped steps become redo entries, exactly
-/// like repeating undo/redo, minus the round-trips.
+/// like repeating undo/redo, minus the round-trips. `expect` is the row's `id` from the
+/// listing; a stale row is refused, not silently re-pointed at whatever took its index.
 #[tauri::command]
-async fn time_travel_to(app: St<'_>, index: usize) -> R<StateDto> {
-    app.engine.time_travel_to(index).map_err(es)?;
+async fn time_travel_to(app: St<'_>, index: usize, expect: Option<u64>) -> R<StateDto> {
+    app.engine.time_travel_to(index, expect).map_err(es)?;
     Ok(app.engine.state())
 }
 

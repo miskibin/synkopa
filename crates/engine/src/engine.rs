@@ -203,6 +203,11 @@ pub struct UndoHistoryStepDto {
     /// The step's name (the UI's drag name, a script's `--label`); `None` when the edit was
     /// made without one.
     pub label: Option<String>,
+    /// The step's identity, stable as the step moves between the stacks: a jump takes it
+    /// back as `expect`, so a row whose index has shifted (an edit at the undo limit moves
+    /// every index, the length included) is refused instead of restoring the step that took
+    /// the clicked one's place.
+    pub id: u64,
 }
 
 /// The whole undo history, labels only: `undo` oldest first, `redo` nearest first. The
@@ -424,9 +429,14 @@ struct MaskWires {
 }
 
 /// One undo step: the project before the edit, and what the edit was called (the UI's drag
-/// name, a script's `--label`) — the Edit menu shows it.
+/// name, a script's `--label`) — the Edit menu shows it. The `id` names the step for the
+/// history browser: a listing hands out (index, id) pairs and a jump takes the id back, so
+/// a row whose index has shifted since it was listed (an edit at the undo limit moves every
+/// index without changing the length) is refused instead of restoring the step that took
+/// the clicked one's place.
 #[derive(Clone, PartialEq)]
 pub struct UndoStep {
+    pub id: u64,
     pub project: Project,
     pub label: Option<String>,
 }
@@ -471,6 +481,9 @@ pub(crate) struct Core {
     undo: Vec<UndoStep>,
     redo: Vec<UndoStep>,
     revision: u64,
+    /// The id the next undo step gets (see [`UndoStep::id`]): the history browser's rows
+    /// carry it back into [`Engine::time_travel_to`].
+    step_gen: u64,
     gesture: Option<Project>,
     /// What the open gesture is called (the drag's label).
     gesture_label: Option<String>,
@@ -762,6 +775,7 @@ impl Engine {
                 gesture_label: None,
                 redo: vec![],
                 revision: 1,
+                step_gen: 1,
                 gesture: None,
                 gesture_unreported: false,
                 import_base: None,
@@ -1416,6 +1430,13 @@ impl Engine {
         c.gesture = None;
         c.gesture_label = None;
         c.gesture_unreported = false;
+        self.time_travel_locked(&mut c, dir)
+    }
+
+    /// The stack move of [`Self::time_travel`] with the lock already held: a jump hops under
+    /// one hold, so no writer can move the stacks between its hops. The controller burst and
+    /// the gesture are the caller's business (a jump settles them once, up front).
+    fn time_travel_locked(&self, c: &mut Core, dir: Travel) -> Option<Vec<(Id, String)>> {
         let Core { undo, redo, project, sources, .. } = &mut *c;
         let (pop, push) = match dir {
             Travel::Back => (undo, redo),
@@ -1423,9 +1444,9 @@ impl Engine {
         };
         let step = pop.pop()?;
         let cur = std::mem::replace(&mut *project, step.project);
-        push.push(UndoStep { project: cur, label: step.label });
+        push.push(UndoStep { id: step.id, project: cur, label: step.label });
         let need = sources.reconcile(&project.sources);
-        gc_sources(&mut c);
+        gc_sources(c);
         c.revision += 1;
         Some(need)
     }
@@ -1519,14 +1540,20 @@ impl Engine {
 
     /// The undo history, labels only (a listing must not clone the snapshots): `undo`
     /// oldest first, `redo` nearest first. An entry's `index` is its place in the whole
-    /// history — [`Engine::time_travel_to`] takes it; the current position is `undo.len()`,
-    /// between the two, and no row lists it.
+    /// history and its `id` its identity — [`Engine::time_travel_to`] takes both; the
+    /// current position is `undo.len()`, between the two, and no row lists it.
     pub fn undo_history(&self) -> UndoHistoryDto {
         let c = self.core.lock();
         let n = c.undo.len();
         UndoHistoryDto {
-            undo: c.undo.iter().enumerate().map(|(i, s)| UndoHistoryStepDto { index: i, label: s.label.clone() }).collect(),
-            redo: c.redo.iter().rev().enumerate().map(|(k, s)| UndoHistoryStepDto { index: n + 1 + k, label: s.label.clone() }).collect(),
+            undo: c.undo.iter().enumerate().map(|(i, s)| UndoHistoryStepDto { index: i, id: s.id, label: s.label.clone() }).collect(),
+            redo: c
+                .redo
+                .iter()
+                .rev()
+                .enumerate()
+                .map(|(k, s)| UndoHistoryStepDto { index: n + 1 + k, id: s.id, label: s.label.clone() })
+                .collect(),
         }
     }
 
@@ -1534,49 +1561,91 @@ impl Engine {
     /// redo entries, forward replays them — exactly what repeating [`Engine::undo`] /
     /// [`Engine::redo`] would do, but one command ending in one state event (each hop still
     /// costs a snapshot restore, like a single undo). `index` is the listing's `index`;
-    /// jumping to the current position (`undo.len()`) changes nothing. `Err` when the index
-    /// names no state, or the history moved underneath mid-jump.
-    pub fn time_travel_to(&self, index: usize) -> Result<(), EngineError> {
-        let (n, m) = {
-            let c = self.core.lock();
-            (c.undo.len(), c.redo.len())
-        };
+    /// jumping to the current position (`undo.len()`) changes nothing. `expect` is the
+    /// listing row's `id`: a row from an older listing (an edit at the undo limit shifts
+    /// every index without changing the length) is refused instead of restoring the step
+    /// that took the clicked one's place. The whole jump runs under one lock hold — hops
+    /// cannot interleave with another writer's edit — and decodes only what the landed
+    /// state plays, so a jump's media batch is what settling one undo there would decode.
+    /// `Err` when the index names no state, or the row the listing showed has moved.
+    pub fn time_travel_to(&self, index: usize, expect: Option<u64>) -> Result<(), EngineError> {
+        let mut c = self.core.lock();
+        if expect.is_none() && index == c.undo.len() {
+            return Ok(()); // the now is not a hop, and a no-op must not move anything
+        }
+        // a controller burst still settling is the newest step: close it first, so the checks
+        // below describe the stacks the hops are about to walk (its push shifts every index
+        // when the history is at the limit). Values the controller lands while the jump runs
+        // stay uncommitted until the next look — nothing reaches `push_undo` mid-jump.
+        self.commit_cc(&mut c);
+        let burst = midi_cc::close_cc_burst(&mut c);
+        c.gesture = None;
+        c.gesture_label = None;
+        c.gesture_unreported = false;
+        let (n, m) = (c.undo.len(), c.redo.len());
         if index > n + m {
-            return Err(EngineError::Msg(format!(
+            let e = EngineError::Msg(format!(
                 "no undo step at index {index}: history holds {n} undo and {m} redo steps (indices 0..={})",
                 n + m
-            )));
+            ));
+            self.publish_closed_burst(c, burst);
+            return Err(e);
         }
-        let (hops, dir) = if index < n {
-            (n - index, Travel::Back)
-        } else if index > n {
-            (index - n, Travel::Forward)
-        } else {
-            return Ok(());
-        };
+        // the identity binding: the row must still name the step it did when it was listed
+        if let Some(expect) = expect {
+            let there = if index < n {
+                c.undo[index].id == expect
+            } else if index > n {
+                c.redo[m - (index - n)].id == expect
+            } else {
+                false // the now is no row: whatever the listing showed at this index is gone
+            };
+            if !there {
+                let e = EngineError::Msg("the history moved since it was listed; refresh the undo history".into());
+                self.publish_closed_burst(c, burst);
+                return Err(e);
+            }
+        }
+        let (hops, dir) = if index < n { (n - index, Travel::Back) } else { (index - n, Travel::Forward) };
         let mut need: Vec<(Id, String)> = Vec::new();
         let mut moved = 0usize;
         for _ in 0..hops {
-            match self.time_travel(dir) {
+            match self.time_travel_locked(&mut c, dir) {
                 Some(mut one) => {
                     need.append(&mut one);
                     moved += 1;
                 }
-                None => break, // a concurrent edit shrank the history mid-jump
+                None => break, // unreachable under the hold (the bounds above hold); kept honest
             }
         }
+        let landed = c.undo.len();
         if moved > 0 {
+            // decode only what the landed state still plays: the hops reconciled every state
+            // they crossed, and a skipped state's evicted audio would be decoded here for
+            // nothing (travelling there re-reports it, like any single undo would)
+            let wanted: HashSet<(Id, &str)> = c.project.sources.iter().map(|s| (s.id, s.path.as_str())).collect();
+            need.retain(|(id, path)| wanted.contains(&(*id, path.as_str())));
             need.sort();
             need.dedup(); // hops can re-report the same unparked source; decode it once
+        }
+        drop(c);
+        if moved > 0 {
             self.settle_travel(need);
         }
-        // a step committed between the hops (a settling CC burst, a watch script's edit) moves the
-        // position: landing on a neighbouring state and calling it the requested one would lie
-        let landed = self.core.lock().undo.len();
         if moved != hops || landed != index {
             Err(EngineError::Msg("the history moved while jumping; the jump fell short".into()))
         } else {
             Ok(())
+        }
+    }
+
+    /// A failed jump may have closed a settling controller burst on the way (a real edit:
+    /// an undo step and a revision the UI has not seen) — publish it even though the jump
+    /// itself changed nothing, so the history browser refreshes to the truth.
+    fn publish_closed_burst(&self, mut c: parking_lot::MutexGuard<'_, Core>, burst: bool) {
+        if burst {
+            self.sync(&mut c, Dirty { timeline: true, mixer: true, params: true });
+            self.changed(c);
         }
     }
 
@@ -2590,7 +2659,9 @@ fn push_undo(c: &mut Core, before: Project, label: Option<String>) {
     // limit, redo goes): its decoded audio is collected now, not at some later undo
     let evicted = c.undo.len() >= UNDO_LIMIT;
     let redo_dropped = !c.redo.is_empty();
-    c.undo.push(UndoStep { project: before, label });
+    let id = c.step_gen;
+    c.step_gen += 1;
+    c.undo.push(UndoStep { id, project: before, label });
     if c.undo.len() > UNDO_LIMIT {
         c.undo.remove(0);
     }
