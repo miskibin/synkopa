@@ -966,6 +966,15 @@ export const en = {
   'a.ui.gradientTo': 'End',
   'a.ui.gradientApply': 'Apply',
   'a.ui.gradientUndo': 'Gradient color',
+  'a.build.setDrop': 'Set drop here',
+  'a.build.setDropTip': 'Adds a marker named Drop: every Build ends its build here',
+  'a.build.addHere': 'Add build here',
+  'a.build.addHereTip': 'Sets a drop here and puts Build on the master with Classic Lift, building up into it',
+  'a.build.undoDrop': 'Set drop',
+  'a.build.length': 'Build length',
+  'a.build.lengthSay': 'Build length: {n} bars',
+  'a.build.bandTip': 'Build: {n} bars into the drop. Click to open it, drag the left edge to change the length',
+  'a.build.edgeTip': 'Drag to change the build\'s length',
 } as const;
 
 export const pl: Record<keyof typeof en, string> = {
@@ -1935,4 +1944,13 @@ export const pl: Record<keyof typeof en, string> = {
   'a.ui.gradientTo': 'Koniec',
   'a.ui.gradientApply': 'Zastosuj',
   'a.ui.gradientUndo': 'Gradient kolorów',
+  'a.build.setDrop': 'Ustaw drop tutaj',
+  'a.build.setDropTip': 'Dodaje znacznik o nazwie Drop: każdy Build kończy tu narastanie',
+  'a.build.addHere': 'Dodaj narastanie tutaj',
+  'a.build.addHereTip': 'Ustawia tu drop i wstawia Build na master z presetem Classic Lift, narastający do niego',
+  'a.build.undoDrop': 'Ustawienie dropu',
+  'a.build.length': 'Długość narastania',
+  'a.build.lengthSay': 'Długość narastania: {n} takt.',
+  'a.build.bandTip': 'Build: {n} takt. do dropu. Kliknij, by otworzyć, przeciągnij lewą krawędź, by zmienić długość',
+  'a.build.edgeTip': 'Przeciągnij, by zmienić długość narastania',
 };

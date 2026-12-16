@@ -505,6 +505,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         FxKind::Multiband => MULTIBAND,
         FxKind::Patina => PATINA,
         FxKind::Bloom => BLOOM,
+        FxKind::Build => crate::dsp::build::params::PARAMS,
         FxKind::Vocoder => VOCODER,
         FxKind::Chorus => CHORUS,
         FxKind::Phaser => PHASER,
@@ -555,13 +556,14 @@ pub fn type_name(kind: FxKind) -> &'static str {
         FxKind::Multiband => "Multiband",
         FxKind::Patina => "Patina",
         FxKind::Bloom => "Bloom",
+        FxKind::Build => "Build",
         FxKind::Vocoder => "Vocoder",
         FxKind::Master => "Master",
         FxKind::Plugin => "Plugin",
     }
 }
 
-pub const BUILTIN: [FxKind; 27] = [
+pub const BUILTIN: [FxKind; 28] = [
     FxKind::Denoise,
     FxKind::Tune,
     FxKind::Voice,
@@ -583,6 +585,7 @@ pub const BUILTIN: [FxKind; 27] = [
     FxKind::Phaser,
     FxKind::Patina,
     FxKind::Bloom,
+    FxKind::Build,
     FxKind::Stereo,
     FxKind::Reverb,
     FxKind::Limit,
@@ -2206,6 +2209,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
             ),
         ],
         FxKind::Master => vec![],
+        FxKind::Build => crate::dsp::build::params::presets(),
         FxKind::Chords | FxKind::Plugin => vec![],
     }
 }
@@ -2241,6 +2245,7 @@ pub fn latency(fx: &Fx, sample_rate: f32) -> usize {
         FxKind::Limit => crate::dsp::limiter_v2::latency_samples(fx.params.get("look").copied().unwrap_or(3.0) as f32, sample_rate),
         FxKind::Warp => crate::dsp::warp::LATENCY,
         FxKind::Patina => crate::dsp::patina::latency_samples(),
+        FxKind::Build => crate::dsp::build::Build::latency_samples_at(sample_rate),
         FxKind::Master => crate::dsp::master::latency_samples(sample_rate),
         // look-ahead delays the sound so the gate is open when a hit arrives
         FxKind::Gate => crate::dsp::gate::latency_samples(fx.params.get("look").copied().unwrap_or(0.0), sample_rate),
@@ -2347,6 +2352,9 @@ pub fn param_block_in(fx: &Fx, key: Option<u8>, scale: u32) -> ParamBlock {
         use crate::dsp::bloom::idx;
         pb.values[idx::SONG_KEY] = key.map_or(0.0, |k| k.min(11) as f32 + 1.0);
         pb.values[idx::SONG_SCALE] = scale.min(crate::pitch::LAST_SCALE) as f32 + 1.0;
+    } else if fx.kind == FxKind::Build {
+        use crate::dsp::build::params::idx;
+        pb.values[idx::SONG_KEY] = key.map_or(0.0, |k| k.min(11) as f32 + 1.0);
     } else if fx.kind == FxKind::Vocoder {
         use crate::dsp::vocoder::idx;
         pb.values[idx::SONG_KEY] = key.map_or(0.0, |k| k.min(11) as f32 + 1.0);
@@ -2355,9 +2363,57 @@ pub fn param_block_in(fx: &Fx, key: Option<u8>, scale: u32) -> ParamBlock {
     pb
 }
 
+/// Whether a Playlist marker marks a drop for Build: its name starts with "drop" ("Drop",
+/// "Drop 2", "DROP!"), case ignored.
+pub fn is_drop_marker(name: &str) -> bool {
+    name.trim_start().get(..4).is_some_and(|h| h.eq_ignore_ascii_case("drop"))
+}
+
+/// [`param_block_in`] plus what Build needs from the song: the Drop markers' beats and, with
+/// none, the end of the loop range as the drop.
+pub fn param_block_for(fx: &Fx, p: &crate::model::Project) -> ParamBlock {
+    let mut pb = param_block_in(fx, p.key, p.scale);
+    if fx.kind == FxKind::Build {
+        use crate::dsp::build::params::idx;
+        // The earliest drops when there are more than the engine reads (as the Playlist draws them).
+        let mut at: Vec<f64> =
+            p.markers.iter().filter(|m| is_drop_marker(&m.name) && m.at.is_finite() && m.at >= 0.0).map(|m| m.at).collect();
+        at.sort_by(f64::total_cmp);
+        for (k, a) in at.iter().take(idx::DROPS_MAX).enumerate() {
+            pb.values[idx::SONG_DROPS + k] = (a + 1.0) as f32;
+        }
+        pb.values[idx::SONG_DROP] = p.loop_range.as_ref().map_or(0.0, |r| (r.b.max(0.0) + 1.0) as f32);
+        pb.values[idx::SONG_BAR] = 4.0;
+    }
+    pb
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_gets_the_drop_markers_and_the_loop_end() {
+        assert!(is_drop_marker("Drop") && is_drop_marker("drop 2") && is_drop_marker("  DROP!"));
+        assert!(!is_drop_marker("Breakdown") && !is_drop_marker("Dro") && !is_drop_marker(""));
+        let mut p = crate::demo::empty_project();
+        let fx = new_fx(1, FxKind::Build, 128.0);
+        use crate::dsp::build::params::idx;
+        let pb = param_block_for(&fx, &p);
+        assert_eq!(pb.values[idx::SONG_DROPS], 0.0);
+        assert_eq!(pb.values[idx::SONG_DROP], 0.0, "no loop, no markers: no drop");
+        p.loop_range = Some(crate::model::LoopRange { a: 32.0, b: 64.0 });
+        p.markers.push(crate::model::Marker { id: 7, at: 128.0, name: "Drop".into() });
+        p.markers.push(crate::model::Marker { id: 8, at: 64.0, name: "Intro".into() });
+        p.markers.push(crate::model::Marker { id: 9, at: 256.0, name: "Drop 2".into() });
+        let pb = param_block_for(&fx, &p);
+        assert_eq!(&pb.values[idx::SONG_DROPS..idx::SONG_DROPS + 3], &[129.0, 257.0, 0.0]);
+        assert_eq!(pb.values[idx::SONG_DROP], 65.0);
+        assert_eq!(pb.values[idx::SONG_BAR], 4.0);
+        // an effect that is not Build gets nothing extra
+        let eq = new_fx(2, FxKind::Eq, 128.0);
+        assert_eq!(param_block_for(&eq, &p).values, param_block_in(&eq, p.key, p.scale).values);
+    }
 
     fn on_bands(name: &str) -> Vec<(BandType, f64, u8)> {
         let p = presets(FxKind::Eq).into_iter().find(|p| p.name == name).unwrap_or_else(|| panic!("no preset {name}"));

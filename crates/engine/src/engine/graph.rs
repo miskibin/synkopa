@@ -360,7 +360,7 @@ pub(crate) fn live_audition(c: &Core) -> HashMap<Id, Id> {
 }
 
 fn fx_send(f: &Fx, p: &crate::model::Project) -> (Option<ParamBlock>, f32) {
-    (if f.kind == FxKind::Plugin { None } else { Some(param_block_in(f, p.key, p.scale)) }, f.mix.clamp(0.0, 1.0))
+    (if f.kind == FxKind::Plugin { None } else { Some(param_block_for(f, p)) }, f.mix.clamp(0.0, 1.0))
 }
 
 pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
@@ -910,7 +910,7 @@ pub(crate) fn build_graph(
                     } else {
                         let mut pr = crate::dsp::create(f.kind).unwrap();
                         pr.prepare(sr, max_block);
-                        pr.set_params(&param_block_in(f, p.key, p.scale));
+                        pr.set_params(&param_block_for(f, p));
                         if let Some(m) = &f.maps {
                             let _ = pr.swap_data(Box::new(m.clone()));
                         }
@@ -941,7 +941,7 @@ pub(crate) fn build_graph(
                 m.fx.iter()
                     .zip(procs)
                     .map(|(f, proc)| {
-                        let params = if f.kind == FxKind::Plugin { None } else { Some(param_block_in(f, p.key, p.scale)) };
+                        let params = if f.kind == FxKind::Plugin { None } else { Some(param_block_for(f, p)) };
                         FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, sr, hosted))
                             .with_key(key_of(k, f))
                     })

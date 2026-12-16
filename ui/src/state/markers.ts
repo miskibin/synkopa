@@ -6,6 +6,7 @@ import { t } from '../lib/i18n';
 import { fmtPos } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
 import { createMemo } from 'solid-js';
+import { isDropName } from '../lib/buildBands';
 import { jumpTarget, markerSection, MARKERS_MAX, MARKER_NAME_MAX, nextMarkerName } from '../lib/markers';
 import { snapRes, snapRound } from '../lib/snap';
 import { TOTAL } from '../lib/clipOps';
@@ -39,6 +40,18 @@ export function addMarker(beat = songPosition(), rename = true): Id | null {
   commit([{ op: 'putMarker', marker: m }], t('a.mk.undoAdd'));
   say(t('a.mk.added', { name: m.name, pos: fmtPos(m.at, sigs()) }));
   if (rename) queueMicrotask(() => renameMarker(m.id));
+  return m.id;
+}
+
+/** A marker named "Drop" at `beat` (Build ends its builds at it). One already there is kept. */
+export function addDrop(beat: number): Id | null {
+  const at = Math.min(Math.max(0, beat), TOTAL);
+  const have = markers().find(m => Math.abs(m.at - at) < 1e-6 && isDropName(m.name));
+  if (have) return have.id;
+  if (markers().length >= MARKERS_MAX) { say(t('a.mk.full', { n: MARKERS_MAX })); return null; }
+  const m: Marker = { id: allocId(), at, name: markers().some(x => x.name === 'Drop') ? nextMarkerName(markers(), 'Drop') : 'Drop' };
+  commit([{ op: 'putMarker', marker: m }], t('a.build.undoDrop'));
+  say(t('a.mk.added', { name: m.name, pos: fmtPos(m.at, sigs()) }));
   return m.id;
 }
 

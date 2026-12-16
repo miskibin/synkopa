@@ -3,10 +3,12 @@
 //! The table uses the catalog's own [`ParamDef`] and [`Preset`] types, so plugging Build into
 //! the catalog is one line per list (`FxKind::Build => build::params::PARAMS`).
 //!
-//! Three slots at the end of the block carry what the song decides, the way Bloom gets the song
-//! key: [`idx::SONG_KEY`] (key root 0..11 + 1, 0 = unknown), [`idx::SONG_DROP`] (the beat of the
-//! drop + 1, 0 = no drop known) and [`idx::SONG_BAR`] (beats per bar, 0 = 4). The engine fills
-//! them (`catalog::param_block_in`); they are not user parameters and have no entry in
+//! Slots at the end of the block carry what the song decides, the way Bloom gets the song
+//! key: [`idx::SONG_DROPS`] (the beats of the Playlist markers named "Drop", + 1, in order, 0 =
+//! unused), [`idx::SONG_KEY`] (key root 0..11 + 1, 0 = unknown), [`idx::SONG_DROP`] (the drop to
+//! use when there is no Drop marker: the end of the loop range, + 1, 0 = none) and
+//! [`idx::SONG_BAR`] (beats per bar, 0 = 4). The engine fills
+//! them (`catalog::param_block_for`); they are not user parameters and have no entry in
 //! [`PARAMS`]. Build has more parameters than the old 48-slot block held, so it needs
 //! `MAX_PARAMS` = 96 (the suite plan's Wave 0 makes the same change).
 
@@ -98,14 +100,25 @@ pub mod idx {
     pub const IN_KEY: usize = 67;
     /// Number of user parameters (the length of [`super::PARAMS`]).
     pub const COUNT: usize = 68;
+    /// Filled by the engine: the first of [`DROPS_MAX`] slots holding the Drop markers' beats + 1,
+    /// in order (0 = unused). Not user parameters.
+    pub const SONG_DROPS: usize = 73;
+    pub const DROPS_MAX: usize = 20;
     /// Filled by the engine: song key root 0..11 + 1 (0 = unknown). Not a user parameter.
     pub const SONG_KEY: usize = 93;
-    /// Filled by the engine: beat of the drop + 1 (0 = none known). Not a user parameter.
+    /// Filled by the engine: the drop to aim at with no Drop marker (the end of the loop range),
+    /// beat + 1 (0 = none known). Not a user parameter.
     pub const SONG_DROP: usize = 94;
     /// Filled by the engine: beats per bar (0 = 4). Not a user parameter.
     pub const SONG_BAR: usize = 95;
     // the song slots sit after the controls and fit in a parameter block
-    const _: () = assert!(COUNT <= SONG_KEY && SONG_KEY < SONG_DROP && SONG_DROP < SONG_BAR && SONG_BAR < crate::processor::MAX_PARAMS);
+    const _: () = assert!(
+        COUNT <= SONG_DROPS
+            && SONG_DROPS + DROPS_MAX <= SONG_KEY
+            && SONG_KEY < SONG_DROP
+            && SONG_DROP < SONG_BAR
+            && SONG_BAR < crate::processor::MAX_PARAMS
+    );
 }
 
 pub const MODES: [&str; 4] = ["Bars", "Hand", "Wash", "Trigger"];
