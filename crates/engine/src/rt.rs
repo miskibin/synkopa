@@ -3310,11 +3310,13 @@ impl Rt {
             return false;
         }
         let b0 = self.beat;
-        let span = 2.0 * frames as f64 / f64::from(self.sr) * tl.tempo.bpm_at(b0) / 60.0 + 1e-6;
-        let b1 = b0 + span;
-        let preview_end = self.loop_preview.and_then(|(beats, anchor)| anchor.map(|a| a + beats));
-        let ends = [tl.loop_range.map(|l| l.1), preview_end, Some(tl.song_end)];
-        if ends.iter().flatten().any(|&e| e > b0 - 1e-9 && e <= b1) {
+        // through the tempo map: a jump to a faster tempo inside the look-ahead must not hide
+        // a clip just past a constant-tempo estimate
+        let b1 = tl.tempo.beat_at(tl.tempo.seconds_at(b0) + 2.0 * frames as f64 / f64::from(self.sr)) + 1e-6;
+        // the playback wraps where `block` does: at a loop end ahead, or at once when the
+        // playhead already stands past it (a loop set behind the playhead, a recording loop)
+        let (_, le) = self.wrap_range();
+        if le <= b1 {
             return true;
         }
         tl.drives.iter().any(|d| {
@@ -3323,6 +3325,22 @@ impl Rt {
                 c.start < b1 && c.end > b0
             })
         })
+    }
+
+    /// Where the playback wraps, `(start, end)`: a recording loop's range, or the song's
+    /// whole span while recording; otherwise the loop preview, the loop range or the song.
+    fn wrap_range(&self) -> (f64, f64) {
+        if self.rec {
+            match self.timeline.loop_range {
+                Some(lr) if self.rec_loop && lr.1 > lr.0 => lr,
+                _ => (0.0, crate::model::TOTAL_BEATS),
+            }
+        } else {
+            self.loop_preview
+                .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
+                .or(self.timeline.loop_range)
+                .unwrap_or((0.0, self.timeline.song_end))
+        }
     }
 
     fn grid_advance(&mut self, m: usize) {
@@ -3443,17 +3461,7 @@ impl Rt {
         if self.playing {
             let mut p = 0usize;
             while p < n && self.playing {
-                let (ls, le) = if self.rec {
-                    match self.timeline.loop_range {
-                        Some(lr) if self.rec_loop && lr.1 > lr.0 => lr,
-                        _ => (0.0, crate::model::TOTAL_BEATS),
-                    }
-                } else {
-                    self.loop_preview
-                        .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
-                        .or(self.timeline.loop_range)
-                        .unwrap_or((0.0, self.timeline.song_end))
-                };
+                let (ls, le) = self.wrap_range();
                 // one schedule call sees one tempo: split the block at the next tempo point.
                 // Frames to every boundary are integrated through the map — with a ramp, the
                 // segment-start spb is only the block-average at its very start, and freezing
@@ -4593,6 +4601,14 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: u
     // an insert nothing can feed (a frozen track's), silent in and out for long enough: a
     // hosted effect's unknown tail is over too, and it stops costing CPU
     let settled = ins.unfed && before >= unfed_hold && ins.quiet_out >= unfed_hold;
+    // an effect that follows another track or the beat through silence (a keyed compressor,
+    // a pump) runs on, parked or not: waking it at the first block with sound would tie its
+    // state to the buffer size
+    let follows = |s: &FxSlot| !s.bypass && s.mix > 0.0005 && s.proc.as_ref().is_some_and(|p| p.runs_in_silence(s.key.is_some()));
+    if !settled && ins.fx.iter().any(follows) {
+        ins.parked = false;
+        return Gate::Run;
+    }
     if !ins.parked {
         let mut tail = 0usize;
         for s in ins.fx.iter() {

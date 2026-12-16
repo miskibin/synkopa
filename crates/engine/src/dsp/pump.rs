@@ -347,6 +347,11 @@ impl Processor for Pump {
         }
     }
 
+    fn runs_in_silence(&self, _keyed: bool) -> bool {
+        // its duck follows the beat (Sync) or another track (Audio, MIDI), not its own input
+        true
+    }
+
     fn tail_samples(&self) -> Option<usize> {
         // following a kick, it must keep listening (and run a started duck out) while its own
         // input is silent: a bass that enters just after a kick is still ducked

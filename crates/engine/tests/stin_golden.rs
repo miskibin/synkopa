@@ -1,6 +1,6 @@
 //! StinStudio golden-render harness (M0 lane B).
 //!
-//! Five reference projects are rendered offline and checked for length, finite samples,
+//! Six reference projects are rendered offline and checked for length, finite samples,
 //! peak, DC and loudness against recorded values (tests/fixtures/stin_golden.json), and the
 //! offline export is compared with live playback at six buffer sizes. A delay-compensation
 //! case checks that a hit on a track behind look-ahead effects lines up with the same hit on
@@ -148,6 +148,17 @@ fn live_vs_export(e: &Engine, x: &[f32], block: usize) -> f32 {
 
 type MakeEngine = Box<dyn Fn() -> Arc<Engine>>;
 
+/// night_tram without its two whole-song automation clips (the 4-beat tape intro stays): past
+/// the intro nothing moves, so playback runs in whole host blocks and the bass's sidechain
+/// pump, waking from silence, has to land where the export puts it at every buffer size.
+fn night_tram_steady() -> Project {
+    let mut p = demo::demo_project();
+    let before = p.clips.len();
+    p.clips.retain(|c| c.kind != ClipKind::Auto || c.len <= 4.0);
+    assert_eq!(before - p.clips.len(), 2, "night_tram's whole-song automation clips");
+    p
+}
+
 fn golden_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stin_golden.json")
 }
@@ -157,6 +168,7 @@ fn reference_projects_render_cleanly_and_live_matches_the_export() {
     let projects: Vec<(&str, MakeEngine)> = vec![
         ("sketch", Box::new(|| Engine::new(demo::sketch_project(), Arc::new(NoPlugins)))),
         ("night_tram", Box::new(|| Engine::new(demo::demo_project(), Arc::new(NoPlugins)))),
+        ("night_tram_steady", Box::new(|| Engine::new(night_tram_steady(), Arc::new(NoPlugins)))),
         ("obsidian", Box::new(|| Engine::new(demo::obsidian_project(), Arc::new(NoPlugins)))),
         ("edited_audio", Box::new(edited_audio)),
         ("pdc", Box::new(|| pdc(1))),
@@ -184,7 +196,7 @@ fn reference_projects_render_cleanly_and_live_matches_the_export() {
             let w = live_vs_export(&e, &x, block);
             report.push(format!("{name} block {block}: max |live - export| {w:.2e}"));
             // a buffer that is not a multiple of 64 splits some blocks shorter than the export's,
-            // and a few effects (EQ, Patina, Pump) update their smoothing once per block: they
+            // and a few effects (EQ, Patina) update their smoothing once per block: they
             // land within -60 dB there, and bit-close at every other size
             let tol = if block % 64 == 0 { 1e-4 } else { 1e-3 };
             assert!(w < tol, "{name}, block {block}: live playback differs from the export by {w}");
