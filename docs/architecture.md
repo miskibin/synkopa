@@ -690,6 +690,29 @@ or `wave_lv2::instantiate`. A plugin that does not load (not installed, refused)
   faulting address is `cause.certain`, else the first plugin module on the stack is likely. The
   culprit leads `plugin_crash_suspects` and the dialog offers its **Separate process** first.
 
+### Community effects (`crates/community-dsp`, `app/src/community_registry.rs`)
+
+`FxKind::Community` slots run sandboxed ABI v1 WebAssembly (wasmi, fuel-metered) from a
+verified `.zip` package, recalled by the exact SHA-256 in `Fx::community`. The registry
+(`CommunityRegistry`) verifies package files once per path + size + mtime, caches misses until
+the next scan/install/removal (parameter edits of a missing package never touch the disk), and
+opens with the revocations of the verified cached store index (`community_store::cached_revocations`,
+no network) in force.
+
+* **Live**: the guest never runs on an audio thread. Each instance (`worker::LiveCommunity`) owns
+  a worker thread and preallocated `rtrb` rings; the audio side cuts any block into 128-frame
+  chunks of its own sample count, sends them with a parameter snapshot, and plays wet sample
+  `p - delay`, the delay (`live_delay_for(max_block)`: 512 up to 256-frame blocks, else the block
+  rounded to 128 plus 256) being reported as the slot's latency for PDC. A result that is not back
+  in time plays the aligned dry signal (fading back in after), never a wait. `reset` (transport
+  jump, bypass) bumps a generation that discards everything in flight. A fault latches the slot
+  dry with a 64-sample crossfade and raises an atomic flag; `Factory::failures` turns it into a
+  `PLUGIN_STOPPED` `fx_errors` entry, and `reload_plugin` makes a fresh instance.
+* **Offline** (export, bounce, CLI): `CommunityDspInstance` runs synchronously on the render thread
+  with no added delay; a fault leaves the whole block dry and fails the render (`watch_offline_failure`).
+* **Store**: the signed index and downloads stay off while `catalog.pub` is the pilot key
+  (`community_store::is_pilot_key`); the view carries `disabledReason` and installs are refused.
+
 ### Plugin windows
 
 Opening an external plugin (an effect slot, a plugin channel's name in the Channel Rack, adding
