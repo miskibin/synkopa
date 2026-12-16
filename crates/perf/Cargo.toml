@@ -18,7 +18,7 @@ parking_lot.workspace = true
 wave-vst3 = { path = "../vst3-host", optional = true }
 
 [dev-dependencies]
-wave-community-dsp.workspace = true
+wave-community-dsp = { path = "../community-dsp", features = ["bench-wasmtime"] }
 
 [[bin]]
 name = "wave-perf"

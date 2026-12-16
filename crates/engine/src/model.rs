@@ -72,10 +72,11 @@ impl ProjectMeta {
 /// 4: tempo points (the tempo map). 5: signature points (mid-song meter changes). 6: clip
 /// warp markers. 7: `cc_maps` (MIDI learn). 8: CC map curve + smoothing (mapping formulas).
 /// 9: `meta`, the song info (title, creator, license) that exported files carry as their tags.
+/// 10: `community` effects (`FxKind::Community` + `Fx::community` exact ZIP digest reference).
 /// A build drops fields it does not know (serde
 /// ignores them), so a round-trip through an older app loses them silently and the version
 /// it leaves behind is the only trace — `open` warns about files saved by a newer app.
-pub const PROJECT_VERSION: u32 = 9;
+pub const PROJECT_VERSION: u32 = 10;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -481,6 +482,21 @@ pub enum FxKind {
     /// projects from before LV2 support say `"vst3"`, which still loads.
     #[serde(alias = "vst3")]
     Plugin,
+    /// A sandboxed community Wasm effect identified by exact package digest (`Fx::community`).
+    Community,
+}
+
+/// Exact package identity for a Community effect slot (`FxKind::Community`).
+/// Kept separate from hosted `PluginRef` so existing songs always resolve by exact ZIP SHA-256.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommunityRef {
+    pub id: String,
+    pub version: String,
+    /// Lowercase 64-character hex SHA-256 of the verified `.zip` package.
+    pub sha256: String,
+    /// Bounded human-readable label saved with the project (retained when package is missing/revoked).
+    pub label: String,
 }
 
 impl FxKind {
@@ -523,6 +539,7 @@ pub struct Fx {
     #[serde(default)]
     pub preset: Option<u32>,
     /// Built-in effects: parameter id -> value in the parameter's own unit (see [`crate::fx::params`]).
+    /// Community effects: parameter id -> normalized value in 0..=1.
     #[serde(default)]
     pub params: BTreeMap<String, f64>,
     /// EQ only: up to 24 bands.
@@ -531,6 +548,9 @@ pub struct Fx {
     /// Hosted plugins only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<PluginRef>,
+    /// Community Wasm effects only (kept separate from hosted `plugin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub community: Option<CommunityRef>,
     /// Warp only: its time and volume map slots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maps: Option<WarpMaps>,

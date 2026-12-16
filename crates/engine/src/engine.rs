@@ -90,6 +90,22 @@ pub trait PluginFactory: Send + Sync {
     fn vet(&self, _plugins: &[(Id, &PluginRef, bool)]) {}
     /// The effect left the project (or the engine is rebuilding everything).
     fn release(&self, _fx_id: Id) {}
+    /// Create a Community effect processor identified by exact `community.sha256`.
+    /// `live` is false for offline/CLI renders (synchronous, deterministic).
+    fn create_community(
+        &self,
+        _fx_id: Id,
+        community: &crate::model::CommunityRef,
+        _sample_rate: f32,
+        _max_block: usize,
+        _live: bool,
+    ) -> Result<Box<dyn Processor>, String> {
+        Err(format!("Community effect '{}' ({}) is not installed (sha256: {})", community.label, community.id, community.sha256))
+    }
+    /// Ordered parameter IDs (max 16) for a Community effect package, resolved by exact `sha256`.
+    fn community_param_ids(&self, _community: &crate::model::CommunityRef) -> Option<Vec<String>> {
+        None
+    }
     /// Current opaque state of a live instance (base64), for saving.
     fn state(&self, _fx_id: Id) -> Option<String> {
         None

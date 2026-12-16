@@ -1262,6 +1262,7 @@ pub fn plugin_add(app: &dyn Host, insert_id: u64, format: &str, path: &str, cid:
             vendor: entry.vendor,
             state: None,
         }),
+        community: None,
         maps: None,
         listen: None,
         key: None,

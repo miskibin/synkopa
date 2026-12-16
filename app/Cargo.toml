@@ -30,6 +30,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 wave-engine.workspace = true
+wave-community-dsp.workspace = true
 tauri-plugin-mcp-bridge = "0.13"
 wave-rmvpe.workspace = true
 wave-voice.workspace = true

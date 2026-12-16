@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FX_FACE, onScreen } from './faceplate';
+import { BUILTIN_FACE_THEMES, faceplateStyleVars, FX_FACE, onScreen } from './faceplate';
 import { DARK, LIGHT, T, theme } from './theme';
 
 describe('faceplate display', () => {
@@ -21,5 +21,34 @@ describe('faceplate display', () => {
     expect(FX_FACE.reverb).toBeUndefined();
     expect(onScreen(FX_FACE.reverb, () => T.viz)).toBe(LIGHT.viz);
     expect(FX_FACE.fet).toBe(FX_FACE.comp);
+  });
+  it('maps built-in and custom Community themes to host-defined --face-* tokens only', () => {
+    const vars = faceplateStyleVars({
+      builtin: null,
+      plate: '#1C1A18',
+      ink: '#F2E9DC',
+      accent: '#E09F4A',
+      knob: 'vintage',
+      font: 'mono',
+      hasTexture: false,
+    });
+    expect(vars['--face-plate']).toBe('#1c1a18');
+    expect(vars['--face-ink']).toBe('#f2e9dc');
+    expect(vars['--face-accent']).toBe('#e09f4a');
+    expect(vars['--face-font']).toContain('Geist Mono');
+
+    // Invalid / non-opaque tokens fall back safely to Studio defaults.
+    const bad = faceplateStyleVars({
+      builtin: null,
+      plate: 'url(javascript:alert(1))',
+      ink: '#fff',
+      accent: '#11223344',
+      knob: 'studio',
+      font: 'sans',
+      hasTexture: false,
+    });
+    expect(bad['--face-plate']).toBe(BUILTIN_FACE_THEMES.studio.plate);
+    expect(bad['--face-ink']).toBe(BUILTIN_FACE_THEMES.studio.ink);
+    expect(bad['--face-accent']).toBe(BUILTIN_FACE_THEMES.studio.accent);
   });
 });

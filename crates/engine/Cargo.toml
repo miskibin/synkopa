@@ -32,3 +32,4 @@ audio_thread_priority = "0.35"
 
 [dev-dependencies]
 hound.workspace = true
+wave-community-dsp.workspace = true

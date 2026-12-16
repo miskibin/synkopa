@@ -1309,6 +1309,41 @@ export class MockBackend implements Backend {
 
   // ---------- catalog / audio files ----------
   async fxCatalog() { await delay(); return structuredClone(this.cat); }
+  async communityList() {
+    await delay();
+    return [{
+      sha256: '0000000000000000000000000000000000000000000000000000000000000001',
+      manifest: {
+        schemaVersion: 1, abiVersion: 1,
+        id: 'synkopa.ref.warm_drive', version: '1.0.0',
+        name: 'Warm Drive', author: 'Synkopa Reference',
+        description: 'Reference community stereo gain and soft saturation effect.',
+        license: 'MIT', latencySamples: 0,
+        params: [
+          { id: 'drive', label: 'Drive', default: 0.35, unit: '%', kind: 'knob' as const },
+          { id: 'mix', label: 'Mix', default: 0.85, unit: '%', kind: 'knob' as const },
+          { id: 'out', label: 'Output', default: 0.5, unit: '%', kind: 'knob' as const },
+          { id: 'tone', label: 'Tone', default: 0.75, unit: '%', kind: 'knob' as const },
+        ],
+        presets: [
+          { name: 'Warm Tape', values: { drive: 0.35, mix: 0.85, out: 0.5, tone: 0.75 } },
+          { name: 'Hot Crunch', values: { drive: 0.8, mix: 1.0, out: 0.45, tone: 0.6 } },
+        ],
+        meters: [
+          { id: 'in_peak', label: 'Input', min: 0, max: 1 },
+          { id: 'out_peak', label: 'Output', min: 0, max: 1 },
+          { id: 'sat', label: 'Drive', min: 0, max: 1 },
+        ],
+      },
+      theme: { builtin: null, plate: '#1c1a18', ink: '#f2e9dc', accent: '#e09f4a', knob: 'vintage' as const, font: 'mono' as const, hasTexture: false },
+      hasViz: true,
+      vizJs: "registerViz({ update() { return true; }, draw(g, W, H, fx) { g.fillStyle='#1c1a18'; g.fillRect(0,0,W,H); g.fillStyle='#e09f4a'; const d=(fx&&fx.params&&fx.params.drive)||0.35; g.fillRect(8, H/2-4, Math.max(4,(W-16)*d), 8); } });",
+    }];
+  }
+  async communityDescriptor(sha256: string) {
+    const list = await this.communityList();
+    return list.find(d => d.sha256 === sha256) ?? null;
+  }
   async importAudio(a: { paths: string[]; track?: number; beat?: number; step?: boolean; fit?: boolean }) {
     await delay(30);
     const prev = structuredClone(this.p);

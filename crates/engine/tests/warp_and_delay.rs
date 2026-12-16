@@ -101,6 +101,7 @@ fn a_project_with_the_first_delay_loads_as_the_same_echo() {
         params: [("time".to_string(), 300.0), ("fb".to_string(), 50.0), ("mix".to_string(), 40.0)].into_iter().collect(),
         bands: None,
         plugin: None,
+        community: None,
         maps: None,
         listen: None,
         key: None,

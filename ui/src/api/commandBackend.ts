@@ -49,6 +49,8 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     automationOverride: (id, on) => invoke('automation_override', { id, on }),
     watchFx: ids => invoke('watch_fx', { ids }),
     fxCatalog: () => invoke('fx_catalog'),
+    communityList: () => invoke('community_list'),
+    communityDescriptor: sha256 => invoke('community_descriptor', { sha256 }),
     importAudio: a => invoke('import_audio', { paths: a.paths, track: a.track ?? null, beat: a.beat ?? null, step: a.step ?? true, fit: a.fit ?? false }),
     sourcePeaks: async (id, norm, rev) => toF32(await invoke('source_peaks', { id, norm: !!norm, rev: !!rev })),
     sourceWaveTile: async (id, norm, rev, level, tile) => toF32(await invoke('source_wave_tile', { id, norm, rev, level, tile })),

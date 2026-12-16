@@ -54,6 +54,7 @@ fn with_chain() -> (Arc<Engine>, u64) {
             vendor: "Nobody".into(),
             state: Some("c3RhdGU=".into()),
         }),
+        community: None,
         maps: None,
         listen: None,
         key: None,

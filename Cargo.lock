@@ -6496,7 +6496,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4abf1132c1fdf747d56bbc1bb52152400c70f336870f968b85e89ea422198ae3"
 dependencies = [
  "bitflags 2.13.2",
+ "hashbrown 0.15.5",
  "indexmap 2.14.2",
+ "semver",
+ "serde",
 ]
 
 [[package]]
@@ -6756,6 +6759,7 @@ dependencies = [
  "wave-clap",
  "wave-cleanup",
  "wave-cli",
+ "wave-community-dsp",
  "wave-crash-record",
  "wave-engine",
  "wave-game",
@@ -6866,11 +6870,14 @@ version = "0.4.0"
 dependencies = [
  "rtrb",
  "serde",
+ "serde_json",
  "sha2",
  "thiserror 2.0.21",
  "wasmi",
+ "wasmparser 0.228.0",
  "wasmtime",
  "wat",
+ "zip",
 ]
 
 [[package]]
@@ -6908,6 +6915,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "wave-audio-file",
+ "wave-community-dsp",
  "wave-stretch",
  "zip",
 ]

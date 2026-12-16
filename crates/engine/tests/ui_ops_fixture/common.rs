@@ -16,6 +16,7 @@ pub fn fx(id: Id, kind: FxKind) -> Fx {
         params: BTreeMap::new(),
         bands: None,
         plugin: None,
+        community: None,
         maps: None,
         key: None,
         listen: None,

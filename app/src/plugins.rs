@@ -223,6 +223,8 @@ pub struct Plugins {
     instances: Mutex<HashMap<Id, u64>>,
     /// Slots whose stopped plugin was already reported (cleared when the slot is made again).
     reported: Mutex<std::collections::HashSet<Id>>,
+    /// Content-addressed local registry of verified Community effect `.zip` packages.
+    pub community: Arc<crate::community_registry::CommunityRegistry>,
 }
 
 /// A plugin to ask the user about: it was loaded when Synkopa last died without exiting.
@@ -359,6 +361,21 @@ impl PluginFactory for Factory {
             self.0.live_loaded(fx_id, p);
         }
         Ok(proc)
+    }
+
+    fn create_community(
+        &self,
+        fx_id: Id,
+        community: &wave_engine::model::CommunityRef,
+        sample_rate: f32,
+        max_block: usize,
+        live: bool,
+    ) -> Result<Box<dyn Processor>, String> {
+        self.0.community.create_processor(fx_id, community, sample_rate, max_block, live)
+    }
+
+    fn community_param_ids(&self, community: &wave_engine::model::CommunityRef) -> Option<Vec<String>> {
+        self.0.community.param_ids(community)
     }
     fn create_instrument(&self, chan_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Instrument>, String> {
         if let Some(isolated) = self.0.open_isolated(chan_id, p, true, sr, max_block, live) {
@@ -507,6 +524,8 @@ impl Plugins {
         for s in &crash_suspects {
             safety.distrust_after_crash(&s.format, &s.cid, &s.path);
         }
+        let community_dir =
+            wave_plugin_scan::data_file("community-packages").unwrap_or_else(|| std::env::temp_dir().join("synkopa-community-packages"));
         Plugins {
             handles: Mutex::new(HashMap::new()),
             known: Mutex::new(None),
@@ -519,6 +538,7 @@ impl Plugins {
             states: Mutex::new(HashMap::new()),
             instances: Mutex::new(HashMap::new()),
             reported: Mutex::new(Default::default()),
+            community: Arc::new(crate::community_registry::CommunityRegistry::open(community_dir)),
         }
     }
 

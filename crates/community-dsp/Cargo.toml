@@ -1,16 +1,24 @@
 [package]
 name = "wave-community-dsp"
-description = "Private Phase 1 qualification harness for community Wasm DSP backends (Wasmi, Wasmtime, SPSC worker)."
+description = "Synkopa Community Effects runtime: package/manifest/theme verifier and sandboxed Wasmi ABI v1 DSP."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+# Optional Phase 1 comparison backend (used only by wave-perf qualification benchmarks).
+bench-wasmtime = ["dep:wasmtime"]
+
 [dependencies]
 wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
-wasmtime = { version = "41.0.4", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "41.0.4", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
+wasmparser = "0.228"
 wat = "1.264.0"
+zip = { version = "9.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 rtrb.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 serde.workspace = true
+serde_json.workspace = true

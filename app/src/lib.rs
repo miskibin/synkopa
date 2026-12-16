@@ -12,6 +12,7 @@ mod chords_actions;
 mod chords_actions_tests;
 mod cleanup_actions;
 mod cli_shim;
+pub mod community_registry;
 mod crash_report;
 mod detach;
 mod drafts;
@@ -2641,6 +2642,16 @@ pub fn ensure_c_numeric_locale() {
     }
 }
 
+#[tauri::command]
+fn community_list(app: State<'_, Arc<App>>) -> Vec<community_registry::CommunityDescriptor> {
+    app.plugins.community.list_installed()
+}
+
+#[tauri::command]
+fn community_descriptor(app: State<'_, Arc<App>>, sha256: String) -> Option<community_registry::CommunityDescriptor> {
+    app.plugins.community.descriptor(&sha256)
+}
+
 struct QualifyState {
     out_path: Option<String>,
     parent_hits: Arc<std::sync::atomic::AtomicU64>,
@@ -2826,6 +2837,8 @@ pub fn run(project_arg: Option<&str>) {
             time_travel_to,
             redo,
             fx_catalog,
+            community_list,
+            community_descriptor,
             auto_vocal,
             master_listen,
             master_listen_cancel,
