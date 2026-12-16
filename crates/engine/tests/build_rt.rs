@@ -55,8 +55,7 @@ fn build_never_allocates_in_the_audio_callback() {
     let blocks: Vec<ParamBlock> = params::presets()
         .iter()
         .map(|p| {
-            let mut pb = ParamBlock::default();
-            pb.values = params::preset_values(p);
+            let mut pb = ParamBlock { values: params::preset_values(p), ..Default::default() };
             pb.values[params::idx::SONG_DROP] = drop as f32 + 1.0;
             pb.values[params::idx::SONG_BAR] = 4.0;
             pb

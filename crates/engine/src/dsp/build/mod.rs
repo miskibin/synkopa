@@ -9,18 +9,24 @@
 //! starts moving) and its own curve. In Hand and Wash, turning BUILD back to 0 is the drop: with
 //! Tails on Keep the space rings one more bar, on Cut it snaps back.
 //!
-//! Stage 1 holds Sweep, Space, Air, Roll and Width. The later modules (Pump, the flanger,
-//! Motion, Stutter) are meant to run the suite's shared engines rather than copies: Pump on
-//! Contour's pump engine, the flanger and Motion on Gyre's, Stutter on Contour's time engine.
-//! The sound code that other plugins can reuse already lives in `dsp::shared` (noise, the
-//! state-variable filter, the roll clock and the sweep filter).
+//! **Trigger** mode is Bars mode started by a note (or the Trigger button, through
+//! [`Build::trigger`]): the build starts at the next bar line and drops Length bars later.
+//!
+//! Sweep, Space, Air, Roll, Width, Crush, Pitch and Glue are here. Pump, Motion and Stutter
+//! (with tape stop, reverse and the fake drop) are meant to run the suite's shared engines rather
+//! than copies: Pump on Contour's pump engine, Motion on Gyre's, Stutter on Contour's time
+//! engine. Build already works out what each of them should do at every sample and calls its
+//! slot in the chain (`hooks`); until the engines exist the slots pass the sound through. The
+//! sound code other plugins can reuse lives in `dsp::shared` (noise, the state-variable filter,
+//! the roll clock, the sweep filter and the pitch shifter).
 //!
 //! ```text
-//! input ─┬─────────────────────────────────────────────────────────────────────┐
-//! Air ───┤ (noise sweep + riser tone)                                           │
-//! Roll ──┤ (synthesized hits that speed up)                                     │
-//!        └─ Sweep ─┬─ dry × Gap ─────────────────────┬─ Width ─ + Hit ─ Headroom ─ Limiter ─ out
-//!                  └─ Space: echo ─ reverb (wet) ────┘
+//! input ─┬──────────────────────────────────────────────────────────────────────────────┐
+//! Air ───┤ (noise sweep + riser tone)                                                    │
+//! Roll ──┤ (synthesized hits that speed up)                                              │
+//!        └─ Sweep ─ Crush ─ Stutter* ─ Pitch ─ Pump* ─ Motion* ─┬─ dry × Gap ─────────┬─ (Pump*) ─ Width ─ Glue ─ + Hit ─ Headroom ─ Limiter ─ out
+//!                                                               └─ Space: echo ─ reverb ┘
+//!                                                     * a slot for a suite engine
 //! ```
 //!
 //! - **Sweep**: an early low cut (below Low cut, default 120 Hz) fades in during the first
@@ -38,6 +44,14 @@
 //! - **At the drop**: an optional Gap (dry and generators silent, reverb and echo ring on),
 //!   Tails Cut (the wet stops within a few ms of the drop) or Keep (rings one more bar), and a
 //!   Hit (Impact, Sub drop, a reversed kick that ends on the drop, or a Downlifter).
+//! - **Crush**: Build's own drive-and-decimate (Warm, Hard, Tube, Fold), up to +18 dB of
+//!   drive, down to 4 kHz and 6 bits at the top, Tilt before it, optionally only above 250 Hz,
+//!   gain-matched so it is never louder than what goes in.
+//! - **Pitch**: Glide rises up to an octave (the shared pitch shifter, `dsp::shared::pitch`);
+//!   Step jumps one semitone for the last bar. Keep lows leaves the sound below 200 Hz alone.
+//!   It is back to the plain sound, exactly, at the drop.
+//! - **Glue**: Multiband (OTT) squeezing harder as the build rises, up to 60 % depth.
+//! - **In key**: with the song's key known, the riser tone is moved so it sits in that key.
 //! - **Level safety**: Headroom turns the build down by up to 6 dB at its top, and a true-peak
 //!   limiter (Limiter v2, 1 ms look-ahead, −0.3 dBTP) is always last.
 //!
@@ -52,20 +66,29 @@
 //! 1 build, 2 gap, 3 tails), 3 Sweep, 4 Space, 5 Air, 6 Roll, 7 Width (each module's amount
 //! 0..1), 8 headroom gain (dB), 9 beats to the drop (0 outside a build), 10 1 = Bars mode has
 //! no drop to aim at, 11 limiter gain reduction (dB), 12 high-pass cutoff (Hz), 13 roll step
-//! (beats, 0 = silent), 14 riser pitch (semitones from A3), 15 output peak of the last block.
+//! (beats, 0 = silent), 14 riser pitch (semitones from A3), 15 output peak of the last block,
+//! 16 Crush, 17 Pitch (semitones), 18 Glue, 19 Pump depth, 20 Motion mix, 21 Stutter slice
+//! (beats, 0 = off), 22 tape stop (0..1), 23 1 = in the half-time fake-drop bar, 24 Trigger
+//! mode: beats to the drop (0 = no build running).
 
+pub mod crush;
 pub mod driver;
+pub mod hooks;
 pub mod params;
 pub mod voices;
 
+use super::shared::pitch::PitchShifter;
 use super::shared::roll::{roll_step, RollClock, RollHit};
 use super::shared::sweep::SweepFilter;
+use crush::Crush;
 use driver::{module_curve, module_progress, shape, Phase, Timeline};
+use hooks::{MotionSlot, MotionTargets, PumpSlot, PumpTargets, StutterSlot, StutterTargets};
 use params::idx;
 use voices::{Hit, NoiseSweep, Riser, RollVoice, ROLL_VOICES};
 
 use super::delay::Delay;
 use super::limiter_v2::LimiterV2;
+use super::multiband::{self, Multiband};
 use super::reverb_v2::ReverbV2;
 use super::stereo::Stereo;
 use super::{db_to_gain, delay, limiter_v2, reverb_v2, stereo};
@@ -85,6 +108,12 @@ pub const LIMIT_REL_MS: f32 = 80.0;
 pub use super::shared::sweep::{DIP_LOW_HZ, SWEEP_TOP_HZ};
 /// Pitch the riser tone is centred on (A3).
 const RISER_BASE_HZ: f32 = 220.0;
+/// Pitch class of [`RISER_BASE_HZ`] (A), for In key.
+const RISER_BASE_PC: i32 = 9;
+/// Keep lows: Pitch leaves the sound below this alone.
+const KEEP_LOWS_HZ: f32 = 200.0;
+/// Glue's deepest squeeze (Multiband depth at the module's top).
+const GLUE_MAX: f32 = 0.6;
 
 fn catalog_defaults(kind: FxKind) -> ParamBlock {
     let mut pb = ParamBlock::default();
@@ -115,6 +144,8 @@ struct Settings {
     hand: bool,
     /// Wash mode: Sweep, Space and Width only
     wash_mode: bool,
+    /// Trigger mode: a note starts a build of Length bars from the next bar line
+    trigger: bool,
     build: f32,
     len_bars: f64,
     curve: usize,
@@ -152,6 +183,38 @@ struct Settings {
     width_in: f32,
     width_curve: usize,
     mono_hz: f32,
+    crush: f32,
+    crush_in: f32,
+    crush_curve: usize,
+    voice: usize,
+    tilt: f32,
+    crush_highs: bool,
+    pitch: f32,
+    pitch_in: f32,
+    pitch_curve: usize,
+    pitch_step: bool,
+    keep_lows: bool,
+    glue: f32,
+    glue_time: f32,
+    pump: f32,
+    pump_in: f32,
+    pump_curve: usize,
+    pump_shape: usize,
+    pump_pan: f32,
+    pump_highs: bool,
+    pump_after: bool,
+    motion: f32,
+    motion_in: f32,
+    motion_curve: usize,
+    motion_type: usize,
+    motion_sync: bool,
+    stutter_bars: f64,
+    tape_beats: f64,
+    reverse: bool,
+    fake: bool,
+    in_key: bool,
+    /// song key root, 0..11 (None: not known)
+    key: Option<i32>,
     /// beat of the drop (None: not known)
     drop: Option<f64>,
     bar: f64,
@@ -165,8 +228,9 @@ impl Settings {
         let drop = v[idx::SONG_DROP];
         let bar = v[idx::SONG_BAR];
         Settings {
-            hand: choice(v[idx::MODE], 3) >= 1,
-            wash_mode: choice(v[idx::MODE], 3) == 2,
+            hand: matches!(choice(v[idx::MODE], 4), 1 | 2),
+            wash_mode: choice(v[idx::MODE], 4) == 2,
+            trigger: choice(v[idx::MODE], 4) == 3,
             build: pct(idx::BUILD),
             len_bars: params::LENGTH_BARS[choice(v[idx::LENGTH], 6)],
             curve,
@@ -204,19 +268,68 @@ impl Settings {
             width_in: pct(idx::WIDTH_IN),
             width_curve: mc(idx::WIDTH_CURVE),
             mono_hz: v[idx::MONO_HZ],
+            crush: pct(idx::CRUSH),
+            crush_in: pct(idx::CRUSH_IN),
+            crush_curve: mc(idx::CRUSH_CURVE),
+            voice: choice(v[idx::VOICE], 4),
+            tilt: pct(idx::TILT),
+            crush_highs: choice(v[idx::CRUSH_HIGHS], 2) == 1,
+            pitch: pct(idx::PITCH),
+            pitch_in: pct(idx::PITCH_IN),
+            pitch_curve: mc(idx::PITCH_CURVE),
+            pitch_step: choice(v[idx::PITCH_MODE], 2) == 1,
+            keep_lows: choice(v[idx::KEEP_LOWS], 2) == 1,
+            glue: pct(idx::GLUE),
+            glue_time: v[idx::GLUE_TIME],
+            pump: pct(idx::PUMP),
+            pump_in: pct(idx::PUMP_IN),
+            pump_curve: mc(idx::PUMP_CURVE),
+            pump_shape: choice(v[idx::PUMP_SHAPE], 3),
+            pump_pan: pct(idx::PUMP_PAN),
+            pump_highs: choice(v[idx::PUMP_BAND], 2) == 1,
+            pump_after: choice(v[idx::PUMP_PLACE], 2) == 1,
+            motion: pct(idx::MOTION),
+            motion_in: pct(idx::MOTION_IN),
+            motion_curve: mc(idx::MOTION_CURVE),
+            motion_type: choice(v[idx::MOTION_TYPE], 3),
+            motion_sync: choice(v[idx::MOTION_SYNC], 2) == 1,
+            stutter_bars: params::STUTTER_BARS[choice(v[idx::STUTTER], 4)],
+            tape_beats: params::TAPE_BEATS[choice(v[idx::TAPE], 3)],
+            reverse: choice(v[idx::REVERSE], 2) == 1,
+            fake: choice(v[idx::FAKE], 2) == 1,
+            in_key: choice(v[idx::IN_KEY], 2) == 1,
+            key: {
+                let k = v[idx::SONG_KEY];
+                (k.is_finite() && k >= 1.0).then(|| (k.round() as i32 - 1).clamp(0, 11))
+            },
             drop: (drop.is_finite() && drop >= 1.0).then_some(drop as f64 - 1.0),
             bar: if bar.is_finite() && bar >= 1.0 { bar.min(32.0) as f64 } else { 4.0 },
         }
     }
 
-    /// Wash mode leaves out Air, Roll and the hit.
+    /// Wash mode keeps only Sweep, Space and Width: no Air, Roll, hit or later modules.
     fn washed(mut self) -> Self {
         if self.wash_mode {
             self.air = 0.0;
             self.roll = 0.0;
             self.hit = voices::HIT_NONE;
+            self.crush = 0.0;
+            self.pitch = 0.0;
+            self.glue = 0.0;
+            self.pump = 0.0;
+            self.motion = 0.0;
+            self.stutter_bars = 0.0;
+            self.tape_beats = 0.0;
+            self.fake = false;
         }
         self
+    }
+
+    /// Beats from `from` to the next bar line (0 on a bar line), bars counted from beat 0.
+    fn next_bar_line(&self, from: f64) -> f64 {
+        let bars = from / self.bar;
+        let k = (bars - 1e-9).ceil();
+        k * self.bar
     }
 
     fn timeline(&self) -> Option<Timeline> {
@@ -251,6 +364,13 @@ struct Targets {
     roll_m: f32,
     roll: f32,
     width: f32,
+    crush: f32,
+    /// Pitch: semitones up (0 = off).
+    semis: f32,
+    glue: f32,
+    pump: PumpTargets,
+    motion: MotionTargets,
+    stutter: StutterTargets,
 }
 
 pub struct Build {
@@ -306,6 +426,25 @@ pub struct Build {
 
     limiter: LimiterV2,
     latency: usize,
+
+    // stages 2 and 3
+    crush: Crush,
+    crush_amt: f32,
+    shifter: PitchShifter,
+    semis: f32,
+    low: [f32; 2],
+    keep_a: f32,
+    stutter: StutterSlot,
+    pump: PumpSlot,
+    motion: MotionSlot,
+    pt: [PumpTargets; CHUNK],
+    pbeat: [f64; CHUNK],
+    glue: Multiband,
+    pb_glue: ParamBlock,
+    glue_applied: f32,
+    glue_awake: bool,
+    /// Trigger mode: the drop the last trigger aims at.
+    trig_drop: Option<f64>,
 
     // scratch, one chunk long
     xl: [f32; CHUNK],
@@ -407,6 +546,22 @@ impl Default for Build {
             width_quiet: 0,
             limiter,
             latency: 0,
+            crush: Crush::default(),
+            crush_amt: 0.0,
+            shifter: PitchShifter::default(),
+            semis: 0.0,
+            low: [0.0; 2],
+            keep_a: 0.0,
+            stutter: StutterSlot,
+            pump: PumpSlot,
+            motion: MotionSlot,
+            pt: [PumpTargets::default(); CHUNK],
+            pbeat: [0.0; CHUNK],
+            glue: Multiband::default(),
+            pb_glue: catalog_defaults(FxKind::Multiband),
+            glue_applied: -1.0,
+            glue_awake: false,
+            trig_drop: None,
             xl: [0.0; CHUNK],
             xr: [0.0; CHUNK],
             dl: [0.0; CHUNK],
@@ -489,7 +644,113 @@ impl Build {
         if s.width > 0.0 {
             t.width = s.width * module_progress(progress, s.width_in, s.width_curve);
         }
+        if s.crush > 0.0 {
+            t.crush = s.crush * module_progress(progress, s.crush_in, s.crush_curve);
+        }
+        // the build's place in time (0 at its start, 1 at the drop), whichever way it moves
+        let p_time = if s.down && !s.hand { 1.0 - progress } else { progress };
+        if s.pitch > 0.0 {
+            let mp = module_progress(progress, s.pitch_in, s.pitch_curve);
+            t.semis = if s.pitch_step {
+                // one semitone up for the last bar (Hand and Wash: the last quarter of the knob)
+                let last = match tl {
+                    Some(tl) if !s.hand => (tl.bar / tl.len).min(1.0) as f32,
+                    _ => 0.25,
+                };
+                if mp > 0.0 && p_time >= 1.0 - last - 1e-6 {
+                    1.0
+                } else {
+                    0.0
+                }
+            } else {
+                12.0 * s.pitch * mp
+            };
+        }
+        if s.glue > 0.0 {
+            t.glue = s.glue * t.global;
+        }
+        if s.pump > 0.0 {
+            let mp = module_progress(progress, s.pump_in, s.pump_curve);
+            t.pump = PumpTargets {
+                depth: s.pump * mp,
+                rate_beats: roll_step(mp, 1, if s.pump >= 0.9 { 3 } else { 2 }),
+                pan: s.pump_pan * mp,
+                shape: s.pump_shape,
+                highs_only: s.pump_highs,
+            };
+        }
+        if s.motion > 0.0 {
+            let mp = module_progress(progress, s.motion_in, s.motion_curve);
+            t.motion = MotionTargets {
+                mix: 0.4 * s.motion * mp,
+                rate: if s.motion_sync { 4.0 * 2f32.powf(-4.0 * mp) } else { 0.2 + 3.8 * mp },
+                sync: s.motion_sync,
+                depth: mp,
+                kind: s.motion_type,
+            };
+        }
+        // Stutter, tape stop and the fake drop work against the drop, so only with a timeline
+        if let (Some(tl), false) = (tl, s.hand) {
+            let to_drop = tl.drop - beat;
+            if s.stutter_bars > 0.0 {
+                let span = s.stutter_bars * tl.bar;
+                let from = tl.drop - span;
+                if beat >= from && to_drop > 0.0 {
+                    let w = ((beat - from) / span).clamp(0.0, 1.0);
+                    let k = ((5.0 * w).floor() as i32).min(4);
+                    t.stutter.slice_beats = 1.0 / (1u32 << k) as f64;
+                    t.stutter.from_beat = from;
+                }
+            }
+            if s.tape_beats > 0.0 && to_drop > 0.0 && to_drop <= s.tape_beats {
+                t.stutter.tape = (1.0 - to_drop / s.tape_beats) as f32;
+            }
+            t.stutter.reverse = s.reverse && t.stutter.slice_beats > 0.0;
+            t.stutter.half_time = s.fake && to_drop > 0.0 && to_drop <= tl.bar;
+        }
         t
+    }
+
+    /// In key: how far the riser moves so its A lands on the song's key (−6..5 semitones).
+    fn key_offset(&self) -> f32 {
+        match (self.s.in_key, self.s.key) {
+            (true, Some(k)) => {
+                let d = (k - RISER_BASE_PC).rem_euclid(12);
+                (if d > 5 { d - 12 } else { d }) as f32
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Trigger mode: a MIDI note (or the Trigger button) at `beat` starts a build at the next
+    /// bar line; the drop lands Length bars after that. Other modes ignore it.
+    pub fn trigger(&mut self, beat: f64) {
+        if !self.s.trigger || !beat.is_finite() {
+            return;
+        }
+        let start = self.s.next_bar_line(beat.max(0.0));
+        self.trig_drop = Some(start + self.s.len_bars * self.s.bar);
+    }
+
+    /// Pitch: the part above Keep lows shifted up `semis_t` semitones (smoothed), fully wet
+    /// from one semitone up, the plain sound below that (so 0 is an exact pass-through).
+    #[inline]
+    fn pitch_tick(&mut self, x: [f32; 2], semis_t: f32) -> [f32; 2] {
+        self.semis += (semis_t - self.semis) * self.k1;
+        let mut lo = [0.0f32; 2];
+        let mut hi = x;
+        if self.s.keep_lows {
+            for c in 0..2 {
+                self.low[c] += (x[c] - self.low[c]) * self.keep_a;
+                self.low[c] = super::flush(self.low[c]);
+                lo[c] = self.low[c];
+                hi[c] = x[c] - lo[c];
+            }
+        }
+        let ratio = 2f32.powf(self.semis / 12.0);
+        let y = self.shifter.tick(hi, ratio);
+        let mix = self.semis.clamp(0.0, 1.0);
+        [lo[0] + hi[0] + (y[0] - hi[0]) * mix, lo[1] + hi[1] + (y[1] - hi[1]) * mix]
     }
 
     /// Updates filter and oscillator coefficients from the smoothed amounts.
@@ -502,7 +763,7 @@ impl Build {
         }
         if self.s.air > 0.0 {
             self.noise.set(400.0 * 25f32.powf(noise_amt), sr);
-            let semis = -12.0 + 24.0 * tone_amt;
+            let semis = -12.0 + 24.0 * tone_amt + self.key_offset();
             self.riser.set(self.s.tone, RISER_BASE_HZ * 2f32.powf(semis / 12.0), 2.0 * tone_amt, sr);
             self.meters[14] = semis;
         }
@@ -590,6 +851,15 @@ impl Build {
         self.space_applied = e;
     }
 
+    fn apply_glue(&mut self, depth: f32) {
+        use multiband::idx as mb;
+        let p = &mut self.pb_glue.values;
+        p[mb::DEPTH] = 100.0 * depth;
+        p[mb::TIME] = self.s.glue_time;
+        self.glue.set_params(&self.pb_glue);
+        self.glue_applied = depth;
+    }
+
     fn apply_width(&mut self, e: f32, on: bool) {
         use stereo::idx as st;
         let p = &mut self.pb_stereo.values;
@@ -602,7 +872,10 @@ impl Build {
 
     fn chunk(&mut self, l: &mut [f32], r: &mut [f32], beat0: f64, dbeat: f64, ctx: &ProcessCtx) {
         let n = l.len();
-        let s = self.s;
+        let mut s = self.s;
+        if s.trigger {
+            s.drop = self.trig_drop;
+        }
         let sr = self.sr;
         let tl = s.timeline();
         let tl = tl.as_ref();
@@ -680,6 +953,33 @@ impl Build {
             // Sweep
             if s.sweep > 0.0 {
                 x = self.sweep.tick(x, self.hp_amt, self.lp_amt);
+            }
+            // Crush
+            if s.crush > 0.0 {
+                self.crush_amt += (t.crush - self.crush_amt) * k1;
+                let a = if self.crush_amt < 1e-4 { 0.0 } else { self.crush_amt };
+                x = self.crush.tick(x, a);
+            }
+            // Stutter, tape stop, fake drop (Contour's time engine, when it arrives)
+            if s.stutter_bars > 0.0 || s.tape_beats > 0.0 || s.fake {
+                x = self.stutter.tick(x, &t.stutter, b);
+            }
+            // Pitch
+            if s.pitch > 0.0 {
+                x = self.pitch_tick(x, t.semis);
+            }
+            // Pump (Contour's pump engine) before Space, or after it below
+            if s.pump > 0.0 {
+                if s.pump_after {
+                    self.pt[j] = t.pump;
+                    self.pbeat[j] = b;
+                } else {
+                    x = self.pump.tick(x, &t.pump, b);
+                }
+            }
+            // Motion (Gyre's phaser, flanger and chorus)
+            if s.motion > 0.0 {
+                x = self.motion.tick(x, &t.motion, b);
             }
             self.xl[j] = x[0];
             self.xr[j] = x[1];
@@ -760,6 +1060,15 @@ impl Build {
             }
         }
 
+        // Pump after Space: it pumps the echoes and the reverb too
+        if s.pump > 0.0 && s.pump_after {
+            for j in 0..n {
+                let y = self.pump.tick([l[j], r[j]], &self.pt[j], self.pbeat[j]);
+                l[j] = y[0];
+                r[j] = y[1];
+            }
+        }
+
         // Width
         if aligned {
             let e_w = first.width;
@@ -783,6 +1092,24 @@ impl Build {
         }
         if self.width_awake {
             self.stereo.process(&mut l[..n], &mut r[..n], &sub);
+        }
+
+        // Glue: Multiband squeezing the whole build harder as it rises
+        if aligned {
+            if s.glue > 0.0 {
+                let d = GLUE_MAX * first.glue;
+                if !self.glue_awake || (d - self.glue_applied).abs() > 0.002 {
+                    self.apply_glue(d);
+                }
+                self.glue_awake = true;
+            } else if self.glue_awake {
+                self.glue.reset();
+                self.glue_applied = -1.0;
+                self.glue_awake = false;
+            }
+        }
+        if self.glue_awake {
+            self.glue.process(&mut l[..n], &mut r[..n], &sub);
         }
 
         // Hit, headroom
@@ -811,10 +1138,22 @@ impl Build {
             (Some(tl), 1 | 2) => (tl.drop - (beat0 + n as f64 * dbeat)).max(0.0) as f32,
             _ => 0.0,
         };
-        m[10] = if !s.hand && s.drop.is_none() { 1.0 } else { 0.0 };
+        m[10] = if !s.hand && !s.trigger && s.drop.is_none() { 1.0 } else { 0.0 };
         m[11] = self.limiter.gain_reduction_db();
         m[13] = if last.roll > 0.0 { roll_step(last.roll_m, s.steps, 3) as f32 } else { 0.0 };
         m[15] = m[15].max(peak_out);
+        m[16] = last.crush;
+        m[17] = last.semis;
+        m[18] = last.glue;
+        m[19] = last.pump.depth;
+        m[20] = last.motion.mix;
+        m[21] = last.stutter.slice_beats as f32;
+        m[22] = last.stutter.tape;
+        m[23] = if last.stutter.half_time { 1.0 } else { 0.0 };
+        m[24] = match (s.trigger, tl) {
+            (true, Some(tl)) => (tl.drop - (beat0 + n as f64 * dbeat)).max(0.0) as f32,
+            _ => 0.0,
+        };
     }
 }
 
@@ -830,6 +1169,14 @@ impl Processor for Build {
         self.limiter.prepare(sr, CHUNK);
         self.riser.prepare(sr);
         self.hit.prepare(sr);
+        self.crush.prepare(sr);
+        self.crush.set(self.s.voice, self.s.tilt, self.s.crush_highs);
+        self.shifter.prepare(sr);
+        self.keep_a = 1.0 - (-std::f32::consts::TAU * KEEP_LOWS_HZ / sr).exp();
+        self.stutter.prepare(sr);
+        self.pump.prepare(sr);
+        self.motion.prepare(sr);
+        self.glue.prepare(sr, CHUNK);
         self.latency = Self::latency_samples_at(sr);
         self.apply_space(0.0);
         self.apply_width(0.0, false);
@@ -840,6 +1187,10 @@ impl Processor for Build {
         let old = self.s;
         self.v = sanitize(&p.values);
         self.s = Settings::read(&self.v).washed();
+        self.crush.set(self.s.voice, self.s.tilt, self.s.crush_highs);
+        if !self.s.trigger {
+            self.trig_drop = None;
+        }
         // Hand and Wash: BUILD back to 0 is the drop; with Tails on Keep the space rings a bar
         if self.s.build > 0.0 || !self.s.hand {
             self.ring_pending = false;
@@ -886,6 +1237,18 @@ impl Processor for Build {
         self.space_hold = 0.0;
         self.ring_left = 0;
         self.ring_pending = false;
+        self.crush.reset();
+        self.crush_amt = 0.0;
+        self.shifter.reset();
+        self.semis = 0.0;
+        self.low = [0.0; 2];
+        self.stutter.reset();
+        self.pump.reset();
+        self.motion.reset();
+        self.glue.reset();
+        self.glue_applied = -1.0;
+        self.glue_awake = false;
+        self.trig_drop = None;
         self.sweep.reset();
         self.noise.reset();
         self.riser.reset();

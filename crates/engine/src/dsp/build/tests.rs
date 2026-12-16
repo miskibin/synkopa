@@ -120,13 +120,13 @@ fn all_finite(r: &Render) -> bool {
 #[test]
 fn presets_load_with_valid_names_and_values() {
     let ps = presets();
-    assert_eq!(ps.len(), 12);
+    assert_eq!(ps.len(), 19);
     assert_eq!(ps[0].name, "Classic Lift");
     assert!(ps[0].params.is_empty(), "Classic Lift is the defaults");
     let mut names: Vec<_> = ps.iter().map(|p| p.name).collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), 12, "preset names are unique");
+    assert_eq!(names.len(), 19, "preset names are unique");
     for p in &ps {
         for (k, val) in &p.params {
             let d = PARAMS.iter().find(|d| d.id == *k).unwrap_or_else(|| panic!("{}: unknown parameter {k}", p.name));
@@ -455,7 +455,7 @@ fn the_roll_speeds_up_on_a_grid_that_lands_on_the_drop() {
 
 #[test]
 fn the_result_does_not_depend_on_block_size() {
-    for name in ["Classic Lift", "Snare Climb", "Endless Climb", "Gap and Tail"] {
+    for name in ["Classic Lift", "Snare Climb", "Endless Climb", "Gap and Tail", "Crush Ramp", "Semitone Lift", "Fake Out"] {
         let p = presets().into_iter().find(|p| p.name == name).unwrap();
         let v = with_drop(preset_values(&p), DROP);
         let start = DROP - 20.0;
@@ -679,4 +679,225 @@ fn wash_leaves_air_roll_and_the_hit_out() {
     let mut b = make(with_drop(v, DROP), SR);
     let out = render(&mut b, SR, DROP - 8.0, beats_to_frames(16.0, SR), 512, true, &|_| (0.0, 0.0));
     assert!(peak(&out) == 0.0, "Wash on silence makes sound: peak {}", peak(&out));
+}
+
+// ------------------------------------------------------------------------------ stages 2 and 3
+
+/// Hand mode with only the module under test (no Sweep either).
+fn solo(build: f32, set: &[(usize, f32)]) -> [f32; MAX_PARAMS] {
+    let mut v = bare(hand(build));
+    v[idx::SWEEP] = 0.0;
+    for (i, x) in set {
+        v[*i] = *x;
+    }
+    v
+}
+
+/// Frequency of a sine-like signal from its rising zero crossings.
+fn pitch_hz(x: &[f32], sr: f32) -> f32 {
+    let ups: Vec<usize> = (1..x.len()).filter(|&i| x[i - 1] <= 0.0 && x[i] > 0.0).collect();
+    if ups.len() < 3 {
+        return 0.0;
+    }
+    (ups.len() - 1) as f32 * sr / (ups[ups.len() - 1] - ups[0]) as f32
+}
+
+#[test]
+fn crush_at_zero_is_a_clean_pass_through_and_never_louder() {
+    let input = noise(0.25);
+    let n = 48_000;
+    for voice in 0..4 {
+        // module up, BUILD 0
+        let mut b = make(solo(0.0, &[(idx::CRUSH, 100.0), (idx::VOICE, voice as f32)]), SR);
+        let lat = b.latency_samples();
+        let out = render(&mut b, SR, 0.0, n, 256, true, &input);
+        let worst = (lat..n).map(|i| (out.l[i] - input(i - lat).0).abs()).fold(0f32, f32::max);
+        assert!(worst < 1e-4, "voice {voice}: Crush at BUILD 0 changes the sound by {worst}");
+        // at the top: crushed, never louder
+        let mut b = make(solo(100.0, &[(idx::CRUSH, 100.0), (idx::VOICE, voice as f32)]), SR);
+        let out = render(&mut b, SR, 0.0, n, 256, true, &input);
+        let dry: Vec<f32> = (0..n).map(|i| input(i).0).collect();
+        let (o, d) = (rms_db(&out.l[n / 2..]), rms_db(&dry[n / 2..]));
+        assert!(o <= d + 0.5, "voice {voice}: crushed {o} dB, dry {d} dB");
+        assert!(o > d - 12.0, "voice {voice}: crushed far too quiet, {o} dB");
+        assert!(all_finite(&out) && peak(&out) <= ceiling() + 1e-4);
+    }
+}
+
+#[test]
+fn crush_lowers_the_sample_rate_as_it_rises() {
+    // a 3 kHz tone held at a 4 kHz rate folds down to 1 kHz
+    let input = sine(3000.0, 0.25, SR);
+    let n = 48_000;
+    let image = |build: f32| {
+        let mut b = make(solo(build, &[(idx::CRUSH, 100.0)]), SR);
+        let out = render(&mut b, SR, 0.0, n, 512, true, &input);
+        level_at(&out.l, n / 2, n, 1000.0, SR)
+    };
+    let (off, top) = (image(0.0), image(100.0));
+    assert!(off < -90.0, "no 1 kHz image at BUILD 0: {off} dB");
+    assert!(top > -40.0, "a clear 1 kHz image at the top: {top} dB");
+}
+
+/// Bars mode, only Pitch, no gap.
+fn pitch_build(mode: f32) -> [f32; MAX_PARAMS] {
+    let mut v = bare(with_drop(params::defaults(), DROP));
+    v[idx::SWEEP] = 0.0;
+    v[idx::GAP] = 0.0;
+    v[idx::PITCH] = 100.0;
+    v[idx::PITCH_MODE] = mode;
+    v
+}
+
+#[test]
+fn pitch_glides_up_an_octave_and_is_back_exactly_at_the_drop() {
+    let v = pitch_build(0.0);
+    let mut b = make(v, SR);
+    let lat = b.latency_samples();
+    let start = DROP - 36.0;
+    let input = sine(440.0, 0.25, SR);
+    let out = render(&mut b, SR, start, beats_to_frames(44.0, SR), 333, true, &input);
+    let at = |beat: f64| beats_to_frames(beat - start, SR) + lat;
+    let before = pitch_hz(&out.l[at(DROP - 34.0)..at(DROP - 33.0)], SR);
+    let top = pitch_hz(&out.l[at(DROP - 0.4)..at(DROP - 0.05)], SR);
+    let after = pitch_hz(&out.l[at(DROP + 0.5)..at(DROP + 2.0)], SR);
+    assert!((before - 440.0).abs() < 3.0, "before the build: {before} Hz");
+    assert!(top > 440.0 * 2f32.powf(11.0 / 12.0) && top < 900.0, "near the drop: {top} Hz");
+    assert!((after - 440.0).abs() < 3.0, "after the drop: {after} Hz");
+    // from a beat after the drop on, the sound is the input again, sample for sample
+    let from = at(DROP + 0.25);
+    let worst = (from..out.l.len()).map(|i| (out.l[i] - input(i - lat).0).abs()).fold(0f32, f32::max);
+    assert!(worst < 1e-4, "after the drop the sound differs by {worst}");
+    let d2 = (2..out.l.len()).map(|i| (out.l[i] - 2.0 * out.l[i - 1] + out.l[i - 2]).abs()).fold(0f32, f32::max);
+    assert!(d2 < 0.03, "click of {d2}");
+}
+
+#[test]
+fn pitch_step_goes_up_one_semitone_for_the_last_bar() {
+    let mut b = make(pitch_build(1.0), SR);
+    let lat = b.latency_samples();
+    let start = DROP - 36.0;
+    let out = render(&mut b, SR, start, beats_to_frames(40.0, SR), 512, true, &sine(440.0, 0.25, SR));
+    let at = |beat: f64| beats_to_frames(beat - start, SR) + lat;
+    let before = pitch_hz(&out.l[at(DROP - 7.0)..at(DROP - 5.0)], SR);
+    let last = pitch_hz(&out.l[at(DROP - 3.5)..at(DROP - 0.5)], SR);
+    assert!((before - 440.0).abs() < 3.0, "before the last bar: {before} Hz");
+    let semi = 440.0 * 2f32.powf(1.0 / 12.0);
+    assert!((last - semi).abs() < 3.0, "the last bar: {last} Hz, wanted {semi}");
+}
+
+#[test]
+fn keep_lows_leaves_the_bass_where_it_is() {
+    let n = 48_000;
+    let input = sine(50.0, 0.25, SR);
+    let low = |keep: f32| {
+        let mut b = make(solo(100.0, &[(idx::PITCH, 100.0), (idx::KEEP_LOWS, keep)]), SR);
+        let out = render(&mut b, SR, 0.0, n, 512, true, &input);
+        level_at(&out.l, n / 2, n, 50.0, SR)
+    };
+    let dry = -12.04;
+    let (kept, moved) = (low(1.0), low(0.0));
+    assert!((kept - dry).abs() < 1.0, "Keep lows on: 50 Hz at {kept} dB");
+    assert!(moved < dry - 15.0, "Keep lows off: 50 Hz moved up, left {moved} dB");
+}
+
+#[test]
+fn glue_lifts_quiet_detail_as_the_build_rises() {
+    let n = 96_000;
+    let input = sine(300.0, 0.01, SR); // -40 dB
+    let lvl = |build: f32| {
+        let mut b = make(solo(build, &[(idx::GLUE, 100.0)]), SR);
+        let out = render(&mut b, SR, 0.0, n, 512, true, &input);
+        rms_db(&out.l[n / 2..])
+    };
+    let dry = rms_db(&(0..n / 2).map(|i| input(i).0).collect::<Vec<_>>());
+    let (off, top) = (lvl(0.0), lvl(100.0));
+    assert!((off - dry).abs() < 0.3, "Glue at BUILD 0: {off} dB vs {dry} dB");
+    assert!(top > dry + 3.0, "Glue at the top lifts quiet detail: {top} dB vs {dry} dB");
+}
+
+#[test]
+fn pump_motion_and_stutter_follow_the_build_and_pass_through_until_their_engines_arrive() {
+    let mut v = bare(with_drop(params::defaults(), DROP));
+    v[idx::SWEEP] = 0.0;
+    v[idx::GAP] = 0.0;
+    v[idx::PUMP] = 100.0;
+    v[idx::MOTION] = 100.0;
+    v[idx::STUTTER] = 1.0; // last bar
+    v[idx::TAPE] = 2.0; // 1/2 beat
+    v[idx::REVERSE] = 1.0;
+    v[idx::FAKE] = 1.0;
+    let mut b = make(v, SR);
+    let tl = b.s.timeline().unwrap();
+    let t = |beat: f64| b.targets(beat, Some(&tl), true);
+    // Pump: deepest and fastest (1/32 note) at the top
+    let top = t(DROP - 0.01);
+    assert!(top.pump.depth > 0.95 && top.pump.rate_beats == 0.125, "{:?}", top.pump);
+    assert!(t(DROP - 30.0).pump.depth < top.pump.depth);
+    assert!((top.motion.mix - 0.4).abs() < 0.02, "{:?}", top.motion);
+    // Stutter: off before the last bar, 1/4 note slices at its start, 1/64 at the drop
+    assert_eq!(t(DROP - 4.5).stutter.slice_beats, 0.0);
+    assert_eq!(t(DROP - 3.9).stutter.slice_beats, 1.0);
+    assert_eq!(t(DROP - 0.1).stutter.slice_beats, 0.0625);
+    assert!(t(DROP - 0.1).stutter.reverse);
+    assert_eq!(t(DROP - 3.9).stutter.from_beat, DROP - 4.0);
+    // the tape stops over the last half beat
+    assert_eq!(t(DROP - 0.6).stutter.tape, 0.0);
+    assert!((t(DROP - 0.25).stutter.tape - 0.5).abs() < 1e-6);
+    // the fake drop is the last bar, and nothing is left after the drop
+    assert!(t(DROP - 1.0).stutter.half_time && !t(DROP - 4.5).stutter.half_time);
+    assert_eq!(t(DROP + 0.5).stutter, StutterTargets::default());
+    assert_eq!(t(DROP + 0.5).pump, PumpTargets::default());
+    // the slots pass the sound through for now
+    let lat = b.latency_samples();
+    let input = noise(0.2);
+    let start = DROP - 36.0;
+    let out = render(&mut b, SR, start, beats_to_frames(40.0, SR), 512, true, &input);
+    let worst = (lat..out.l.len()).map(|i| (out.l[i] - input(i - lat).0).abs()).fold(0f32, f32::max);
+    assert!(worst < 1e-4, "the hook modules change the sound by {worst}");
+}
+
+#[test]
+fn trigger_mode_starts_at_the_next_bar_line_and_drops_length_bars_later() {
+    let mut v = params::defaults();
+    v[idx::MODE] = 3.0;
+    v[idx::SONG_BAR] = 4.0;
+    // Bars mode ignores a trigger
+    let mut bars = make(with_drop(params::defaults(), DROP), SR);
+    bars.trigger(5.3);
+    assert_eq!(bars.trig_drop, None);
+    let mut b = make(v, SR);
+    let input = sine(60.0, 0.25, SR);
+    // nothing happens until a trigger
+    let lat = b.latency_samples();
+    let out = render(&mut b, SR, 0.0, beats_to_frames(5.0, SR), 512, true, &input);
+    let worst = (lat..out.l.len()).map(|i| (out.l[i] - input(i - lat).0).abs()).fold(0f32, f32::max);
+    assert!(worst < 1e-4, "before a trigger Build passes the sound through: {worst}");
+    b.trigger(5.3);
+    assert_eq!(b.trig_drop, Some(8.0 + 32.0), "starts at bar line 8, drops 8 bars later");
+    let start = 5.0;
+    let out = render(&mut b, SR, start, beats_to_frames(46.0, SR), 512, true, &input);
+    let at = |beat: f64| beats_to_frames(beat - start, SR) + lat;
+    let early = level_at(&out.l, at(6.0), at(7.5), 60.0, SR);
+    let late = level_at(&out.l, at(36.0), at(37.0), 60.0, SR);
+    let after = level_at(&out.l, at(45.0), at(49.0), 60.0, SR);
+    assert!((early + 12.04).abs() < 0.5, "before the build starts: {early} dB");
+    assert!(late < -30.0, "near the drop the lows are gone: {late} dB");
+    assert!((after + 12.04).abs() < 0.5, "after the drop: {after} dB");
+}
+
+#[test]
+fn in_key_moves_the_riser_to_the_song_key() {
+    let offset = |in_key: f32, key: Option<i32>| {
+        let mut v = params::defaults();
+        v[idx::IN_KEY] = in_key;
+        v[idx::SONG_KEY] = key.map_or(0.0, |k| (k + 1) as f32);
+        make(v, SR).key_offset()
+    };
+    assert_eq!(offset(1.0, Some(9)), 0.0, "A stays");
+    assert_eq!(offset(1.0, Some(0)), 3.0, "C: up 3");
+    assert_eq!(offset(1.0, Some(4)), -5.0, "E: down 5");
+    assert_eq!(offset(1.0, Some(3)), -6.0, "D#: down 6");
+    assert_eq!(offset(0.0, Some(0)), 0.0, "In key off");
+    assert_eq!(offset(1.0, None), 0.0, "no key known");
 }
