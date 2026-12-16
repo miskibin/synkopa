@@ -15,11 +15,12 @@ shown in the app after an update and is published as the release notes (see
 
 - Synkopa speaks Spanish: Settings → General → Language → Español.
 - Undo and redo buttons in the toolbar, and Ctrl+Y redoes.
-- **Community effects (preview for effect authors).** Effects built with the starter template can be installed locally and used in the Mixer like built-in ones, with presets, automation and exact recall in the project. They run sandboxed and off the audio thread, so a broken effect cannot crash Synkopa or make the audio drop out; it plays its input through and offers Reload. The online Community Store is not open yet. See the user guide's Plugins page.
+- **Community effects (preview for effect authors).** Effects built with the starter template can be installed locally and used in the Mixer like built-in ones, with presets, automation and exact recall in the project. They run sandboxed and off the audio thread, so a broken effect cannot crash Synkopa or make the audio drop out; it plays its input through and offers Reload. Like a look-ahead effect, one adds a little delay that Synkopa compensates, so the start after Play is a few milliseconds later. The online Community Store is not open yet. See the user guide's Plugins page.
 
 ### Changed
 
 - The mix assistant asks the sound with the longer notes to make room, so an 808 or a pad gives way to the kick whichever you added first. This now holds at 96 and 192 kHz too.
+- An effect that was bypassed, or had its Mix at 0, starts clean when it comes back instead of replaying an old reverb or delay tail.
 - Alt+double-click a pattern clip, or choose **Open in rack** from its menu, to open it in the Channel Rack when double-click opens the Piano roll.
 
 ### Fixed
