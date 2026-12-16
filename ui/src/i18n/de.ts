@@ -2090,6 +2090,7 @@ export const de: Record<keyof typeof en, string> = {
 "b.pr.harm.applied": "Harmonisiert: {n} Akkorde auf {name}",
 "b.pr.harm.chordCh": "Harmonie",
 "b.pr.harm.busy": "Melodie wird gehört…",
+  "b.pr.harm.songNoPerChord": "Auto-Akkord-Pläne behalten ganze Progressionen — per-Akkord-Sperren und -Tausche gelten für den Plan eines Patterns",
 "b.pl.autoChords": "Auto-Akkorde",
 "b.pl.autoChordsMenu": "Auto-Akkorde…",
 "b.pl.autoChordsTip": "Akkordfolgen unter dem, was im Loop-Bereich (oder in den Takten dieses Clips) spielt, Audio-Loops eingeschlossen",

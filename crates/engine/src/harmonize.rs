@@ -209,7 +209,7 @@ pub fn slot_alternatives(
     density: u32,
     bar_beats: f64,
     slot: usize,
-    progression: &[(u8, String)],
+    progression: &[HarmonyChord],
 ) -> Result<Vec<SlotAlternative>, String> {
     let flats = key_uses_flats(key.0, key.1);
     let Prep { t0, slot_len, slot_notes } = prep(melody, density, bar_beats)?;
@@ -226,9 +226,9 @@ pub fn slot_alternatives(
     let (cands, fits, cand_penalty) = vocab_fits(&slot_notes, key, offsets, style);
     let path: Vec<usize> = progression
         .iter()
-        .map(|(root, suffix)| {
-            cands.iter().position(|c| c.root == *root % 12 && c.suffix == suffix.as_str()).ok_or_else(|| {
-                format!("harmonize: {}{} is not in this style's vocabulary — re-plan first", note_name(*root % 12, flats), suffix)
+        .map(|ch| {
+            cands.iter().position(|c| c.root == ch.root % 12 && c.suffix == ch.suffix).ok_or_else(|| {
+                format!("harmonize: {}{} is not in this style's vocabulary — re-plan first", note_name(ch.root % 12, flats), ch.suffix)
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -592,6 +592,14 @@ fn vocab_fits(
     (cands, fits, cand_penalty)
 }
 
+/// A chord named the way the plan names its candidates: root pitch class + symbol suffix.
+/// Slot alternatives and locks use it to find the chord in the style's vocabulary.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct HarmonyChord {
+    pub root: u8,
+    pub suffix: String,
+}
+
 /// A chord locked to one slot: it survives re-planning (the DP may only pick it there).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HarmonyLock {
@@ -941,7 +949,8 @@ mod tests {
     fn slot_alternatives_fit_their_neighbours() {
         let t = twinkle();
         let first = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &[]).unwrap();
-        let chords: Vec<(u8, String)> = first.alternatives[0].chords.iter().map(|c| (c.root, c.suffix.clone())).collect();
+        let chords: Vec<HarmonyChord> =
+            first.alternatives[0].chords.iter().map(|c| HarmonyChord { root: c.root, suffix: c.suffix.clone() }).collect();
         let alts = slot_alternatives(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, 2, &chords).unwrap();
         assert!((1..=5).contains(&alts.len()), "options exist: {}", alts.len());
         let current = &first.alternatives[0].chords[2];
@@ -954,6 +963,51 @@ mod tests {
             let start = a.chord.start;
             assert!(a.notes.iter().all(|n| (n.step / 4.0 - start).abs() < 1e-9));
         }
+    }
+
+    /// The slot-alternatives and lock refusals: out-of-range slots, a progression whose
+    /// length disagrees, chords the style does not know.
+    #[test]
+    fn slot_alternatives_and_locks_refuse_truthfully() {
+        let t = twinkle();
+        let first = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &[]).unwrap();
+        let chords: Vec<HarmonyChord> =
+            first.alternatives[0].chords.iter().map(|c| HarmonyChord { root: c.root, suffix: c.suffix.clone() }).collect();
+        // the slot is past the plan
+        assert!(slot_alternatives(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, 99, &chords)
+            .unwrap_err()
+            .contains("past the plan's"));
+        // the progression's length disagrees with the melody's slots
+        assert!(slot_alternatives(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, 0, &chords[..2])
+            .unwrap_err()
+            .contains("but the melody spans"));
+        // a chord the style does not know
+        let alien: Vec<HarmonyChord> = chords
+            .iter()
+            .enumerate()
+            .map(|(i, _)| {
+                if i == 1 {
+                    HarmonyChord { root: 5, suffix: "m9".into() }
+                } else {
+                    HarmonyChord { root: chords[i].root, suffix: chords[i].suffix.clone() }
+                }
+            })
+            .collect();
+        assert!(slot_alternatives(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, 1, &alien)
+            .unwrap_err()
+            .contains("not in this style's vocabulary"));
+        // a locked chord the style does not know
+        assert!(plan(
+            &t,
+            (0, false),
+            &MAJOR_OFFSETS,
+            HarmonyStyle::Basic,
+            2,
+            4.0,
+            &[HarmonyLock { slot: 1, root: 5, suffix: "m9".into() }]
+        )
+        .unwrap_err()
+        .contains("not in this style's vocabulary"));
     }
 
     #[test]

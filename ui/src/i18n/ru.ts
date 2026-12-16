@@ -2093,6 +2093,7 @@ export const ru: Record<keyof typeof en, string> = {
 "b.pr.harm.applied": "Гармонизовано: {n} аккордов на {name}",
 "b.pr.harm.chordCh": "Гармония",
 "b.pr.harm.busy": "Слушаю мелодию…",
+  "b.pr.harm.songNoPerChord": "Планы автоаккордов хранят целые прогрессии — поаккордные блокировки и замены относятся к плану паттерна",
 "b.pl.autoChords": "Автоаккорды",
 "b.pl.autoChordsMenu": "Автоаккорды…",
 "b.pl.autoChordsTip": "Аккордовые последовательности под тем, что звучит в области цикла (или в тактах этого клипа), включая аудиолупы",

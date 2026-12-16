@@ -763,10 +763,11 @@ export interface HarmonyLock { slot: number; root: number; suffix: string }
 export interface HarmonySlotAlternative { name: string; roman: string; chord: HarmonyPlanChord; notes: HarmonyPlanNote[] }
 export interface HarmonizeSlotArgs {
   pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
-  /** Which of the plan's alternatives the chord lives in. */
-  alternative: number;
   /** The slot (0-based from the plan's start) asking for options. */
   slot: number;
+  /** The displayed progression, each chord named like the plan names its candidates (the
+   *  dialog's working copy — locks and per-slot swaps included). */
+  progression: { root: number; suffix: string }[];
 }
 export interface HarmonizePlanArgs {
   pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
