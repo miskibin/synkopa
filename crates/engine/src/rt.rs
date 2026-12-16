@@ -4425,7 +4425,7 @@ fn process_insert(
 ) {
     // also set here: offline renders run chains on worker threads, each with its own float mode
     let _no_denormals = crate::processor::NoDenormals::new();
-    let gate = gate(ins, n, enabled, watch, (UNFED_HOLD_S * ctx.sample_rate) as usize);
+    let gate = gate(ins, n, enabled, ctx.playing, watch, (UNFED_HOLD_S * ctx.sample_rate) as usize);
     ins.idle = gate == Gate::Idle;
     if ins.idle {
         // no signal in, nothing left in the effects or the delay line: nothing out
@@ -4580,7 +4580,7 @@ fn mark_unfed(inserts: &mut [InsertRt], unfed: &[bool]) {
 /// and then skipped until the input is non-silent again. Chains with an effect of unknown
 /// tail (`tail_samples() == None`, e.g. hosted plugins) or a watched effect never skip, except
 /// on an insert nothing can feed (a frozen track's) after [`UNFED_HOLD_S`] of silence in and out.
-fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: usize) -> Gate {
+fn gate(ins: &mut InsertRt, n: usize, enabled: bool, playing: bool, watch: &[Id], unfed_hold: usize) -> Gate {
     if !enabled {
         return Gate::Run;
     }
@@ -4602,10 +4602,18 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: u
     // hosted effect's unknown tail is over too, and it stops costing CPU
     let settled = ins.unfed && before >= unfed_hold && ins.quiet_out >= unfed_hold;
     // an effect that follows another track or the beat through silence (a keyed compressor,
-    // a pump) runs on, parked or not: waking it at the first block with sound would tie its
-    // state to the buffer size
-    let follows = |s: &FxSlot| !s.bypass && s.mix > 0.0005 && s.proc.as_ref().is_some_and(|p| p.runs_in_silence(s.key.is_some()));
-    if !settled && ins.fx.iter().any(follows) {
+    // a pump) runs on while the song plays, parked or not: waking it at the first block with
+    // sound would tie its state to the buffer size. Stopped, the chain parks as before, so the
+    // time spent stopped never carries into playback. A look-ahead slot that low-latency
+    // monitoring skips does not count: it would not run anyway.
+    let low_lat = ins.low_lat;
+    let follows = |s: &FxSlot| {
+        !s.bypass
+            && s.mix > 0.0005
+            && (!low_lat || s.dly_l.is_empty())
+            && s.proc.as_ref().is_some_and(|p| p.runs_in_silence(s.key.is_some()))
+    };
+    if playing && !settled && ins.fx.iter().any(follows) {
         ins.parked = false;
         return Gate::Run;
     }
