@@ -709,7 +709,7 @@ pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> 
 
 /// The delay one effect adds: `catalog::latency` for built-in effects, the reported value
 /// for hosted plugins (0 when bypassed or not loaded).
-fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
+pub(crate) fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
     match f.kind {
         FxKind::Plugin | FxKind::Community if f.bypass => 0,
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),

@@ -52,6 +52,12 @@ export interface EngineState {
   fxSidechain: Id[];
   /** Automation ids a manual tweak overrode while playing (knobs show the override; re-enable or stop clears). */
   overriddenAutos: Id[];
+  /** Frames between the timeline and the speakers (the applied plugin delay compensation). Live only. */
+  playbackLatency: number;
+  /** The same, in ms at the audio sample rate. */
+  playbackLatencyMs: number;
+  /** Delaying effects (look-ahead, hosted plugins): fx id → ms. Live only. */
+  fxLatencyMs: Record<string, number>;
   /** The app-level global MIDI links (they survive projects; `global-midi-maps.json`).
    * Not part of the project: no undo, no revision, loaded at boot and replaced on set. */
   globalMaps: MidiMap[];
@@ -62,7 +68,7 @@ const emptyProject = (): Project => ({ version: 2, bpm: 128, tracks: [], inserts
 export const [S, setS] = createStore<EngineState>({
   ready: false, project: emptyProject(), revision: 0, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null,
   transport: { playing: false, rec: false, monitor: false, metro: false, countIn: true, startBeat: 0, recAudio: true, recNotes: true, recQuantize: 0, recAutomation: true, recAutoLatch: false },
-  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, fxSidechain: [], overriddenAutos: [], globalMaps: [],
+  path: null, dirty: false, catalog: null, audition: {}, stretching: {}, missing: {}, fxErrors: {}, fxSidechain: [], overriddenAutos: [], playbackLatency: 0, playbackLatencyMs: 0, fxLatencyMs: {}, globalMaps: [],
 });
 
 /** The project as plain objects, equal to `S.project` (see the header). Read only: never mutate it. */
@@ -301,7 +307,7 @@ function mergeInto(d: Obj, key: string | number, prev: unknown, next: unknown): 
   for (const k of Object.keys(prev)) if (next[k] === undefined && prev[k] !== undefined) delete draft()[k];
 }
 /** Replace the transport or a live-only map (`audition`, `missing`, ...) in place, its removed keys too. */
-function setLive<K extends 'transport' | 'audition' | 'stretching' | 'missing' | 'fxErrors' | 'fxSidechain' | 'overriddenAutos'>(key: K, next: EngineState[K]) {
+function setLive<K extends 'transport' | 'audition' | 'stretching' | 'missing' | 'fxErrors' | 'fxSidechain' | 'overriddenAutos' | 'playbackLatency' | 'playbackLatencyMs' | 'fxLatencyMs'>(key: K, next: EngineState[K]) {
   const prev = untrack(() => snapshot(S[key]));
   if (!same(prev, next)) setS(d => { mergeInto(d as unknown as Obj, key, prev, next); });
 }
@@ -314,6 +320,9 @@ function setMeta(dto: StateDto) {
   setLive('fxErrors', dto.fxErrors ?? {});
   setLive('fxSidechain', dto.fxSidechain ?? []);
   setLive('overriddenAutos', dto.overriddenAutos ?? []);
+  setLive('playbackLatency', dto.playbackLatency ?? 0);
+  setLive('playbackLatencyMs', dto.playbackLatencyMs ?? 0);
+  setLive('fxLatencyMs', dto.fxLatencyMs ?? {});
 }
 
 /** Project fields no arrangement canvas draws from (what `NOT_ARRANGEMENT` ops change, and the id counter). */

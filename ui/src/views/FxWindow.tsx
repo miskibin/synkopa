@@ -147,6 +147,11 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                 onPointerDown={e => { e.stopPropagation(); A.toggleBypass(fx().id); }} />
               <DeviceIcon d={fxDevice(fx())} size={20} />
               <span class="title">{A.fxName(fx())}</span>
+              {/* the delay this effect adds (a plugin's report, a built-in's look-ahead), which the
+                  mixer's delay compensation lines the whole path up with: hidden while it is zero */}
+              <Show when={(S.fxLatencyMs[fx().id] ?? 0) > 0.05}>
+                <span class="pdc" title={t('c.fx.pdcTip')}>{t('c.fx.pdc', { ms: (S.fxLatencyMs[fx().id] as number).toFixed(1) })}</span>
+              </Show>
               <Show when={fx().type === 'comp' || fx().type === 'fet'}>
                 <Segmented options={[t('c.fx.compClean'), 'FET']} small value={() => (fx().type === 'fet' ? 1 : 0)} color={FXMETA[fx().type].color}
                   pick={i => A.swapFxType(fx().id, i ? 'fet' : 'comp')} title={t('c.fx.compTypeTip')} />

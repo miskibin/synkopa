@@ -1191,6 +1191,15 @@ export interface StateDto {
   fxSidechain?: Id[];
   /** Automations a manual tweak overrode while playing (they drive again on re-enable or stop). Live only, not undone. */
   overriddenAutos?: Id[];
+  /** Frames between the timeline and the speakers — what the plugin delay compensation lines every
+   * path up with (hosted plugins and built-in look-aheads included). 0 when nothing reports latency;
+   * it moves on graph rebuilds and when a plugin reports a new value. Live only, not undone. */
+  playbackLatency?: number;
+  /** The same, in ms at the audio sample rate. */
+  playbackLatencyMs?: number;
+  /** Delaying effects (a hosted plugin's reported latency, a built-in's look-ahead): fx id
+   * (as a string key) → ms. Effects that delay nothing are left out. Live only. */
+  fxLatencyMs?: Record<string, number>;
 }
 
 /** `options`: a discrete choice (value = index), shown as buttons instead of a knob. */

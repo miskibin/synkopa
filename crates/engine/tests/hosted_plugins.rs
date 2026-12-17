@@ -191,6 +191,15 @@ fn a_hosted_plugins_reported_latency_is_compensated_like_a_built_in_one() {
     assert!(e.refresh_plugin_latency());
     assert_eq!(e.playback_latency(), LAT * 2);
 
+    // the state exposes what is compensated, so a laggy insert can name itself: the total
+    // (samples and ms at the audio rate) and the plugin's own share in the per-effect map
+    let st = e.state();
+    assert_eq!(st.playback_latency, LAT as u64 * 2);
+    let want_ms = (LAT * 2) as f32 * 1000.0 / SR as f32;
+    assert!((st.playback_latency_ms - want_ms).abs() < 0.01, "{} vs {want_ms}", st.playback_latency_ms);
+    let fx_ms = st.fx_latency_ms.get(&7000).copied().unwrap_or(0.0);
+    assert!((fx_ms - want_ms).abs() < 0.01, "fx ms {fx_ms} vs {want_ms} ({:?})", st.fx_latency_ms);
+
     // a bypassed plugin delays nothing
     let mut f = e.project().find_fx(7000).unwrap().1.clone();
     f.bypass = true;
