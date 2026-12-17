@@ -58,12 +58,13 @@ fn colors_set_and_clear() {
     let doc = Files.create("sketch").unwrap();
     call(&*doc, "markers", json!({"add": "Hook", "bar": 9, "color": "#e05a8a"}));
     let r = call(&*doc, "markers", json!({}));
-    assert_eq!(r[1]["color"], json!("#e05a8a"));
-    // renaming without a colour keeps it; an empty colour clears it
-    let r = call(&*doc, "markers", json!({"marker": "Hook", "name": "Drop"}));
     assert_eq!(r[0]["color"], json!("#e05a8a"));
+    // renaming without a colour keeps it; an empty colour clears it (the edits answer
+    // with the {revision, …, markers} wrapper, the bare call answers with the list)
+    let r = call(&*doc, "markers", json!({"marker": "Hook", "name": "Drop"}));
+    assert_eq!(r["markers"][0]["color"], json!("#e05a8a"));
     let r = call(&*doc, "markers", json!({"marker": "Drop", "color": ""}));
-    assert!(r[0].get("color").is_none(), "{}", r[0]);
+    assert!(r["markers"][0].get("color").is_none(), "{}", r["markers"][0]);
     // a colour that is not text refuses instead of being dropped silently
     let e = doc.call("markers", &json!({"add": "A", "color": 5}), None).unwrap_err();
     assert!(e.contains("`color` is text"), "{e}");
