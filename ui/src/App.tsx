@@ -17,7 +17,8 @@ import * as MK from './state/markers';
 import { arrVersion, findFx, rawOf, setS, S } from './state/store';
 import { swapTake } from './state/comp';
 import { closeMenu, detached, docked, openRename, plFloating, plFloats, say, setU, tucked, U } from './state/ui';
-import { closePlaylist, plFront, togglePlaylist } from './state/docking';
+import { closePane as closeDockedPane, closePlaylist, plFront, togglePlaylist } from './state/docking';
+import type { Edge, PaneId } from './lib/dock';
 import { PlaylistFrame } from './views/PlaylistWindow';
 import { ContextMenu } from './ui/Menu';
 import { openSampleSearch, osDragEnd, osDragOver, osDrop } from './views/Browser';
@@ -114,6 +115,7 @@ function plugRank(z: number) {
 function reclaimFocus(e: PointerEvent) {
   const tg = e.target as HTMLElement, doc = tg.ownerDocument ?? document, ae = doc.activeElement as HTMLElement | null;
   lastClickInWin = !!tg.closest('.win');
+  lastPress = tg;
   // also from the Browser (its search box, its list) and from a toolbar button or dropdown: Space typed
   // a space into the search, Enter pressed Record again
   if (releasesFocus(ae, tg, ae === doc.body)) ae!.blur();
@@ -122,6 +124,29 @@ function reclaimFocus(e: PointerEvent) {
 }
 /** The last click was in a floating window (an effect window's title bar takes no focus, so the focus alone does not tell). */
 let lastClickInWin = false;
+/**
+ * Where you last worked: the last press, or the last element to take the keyboard (a window opened
+ * by a key gives itself the focus) — whichever came later. Which window Esc acts on (`escWindow`).
+ */
+let lastPress: HTMLElement | null = null;
+const onFocusIn = (e: FocusEvent) => { if (e.target instanceof Element) lastPress = e.target as HTMLElement; };
+/**
+ * The window you are working in, for Esc — one rule for every window (FL: Esc closes the focused
+ * window): the Playlist or a docked panel when you last worked there (`lastPress`), else the floating
+ * window in front. The Playlist counts like any window, maximized, floating or docked.
+ */
+function escWindow(): { pane: PaneId } | { float: Floating } | null {
+  const top = topFloating();
+  const el = lastPress?.isConnected ? lastPress : null;
+  if (el) {
+    if (el.closest('.plwrap, .plwin') && U.playlistOpen) return { pane: 'pl' };
+    const d = el.closest<HTMLElement>('[data-dockpane]')?.dataset.dockpane?.split(':');
+    const id = d && U.dock[d[0] as Edge]?.[+d[1]]?.[+d[2]]?.id;
+    if (id && docked(id)) return { pane: id };
+  }
+  if (top) return top.kind === 'pl' ? { pane: 'pl' } : { float: top };
+  return null;
+}
 /**
  * The panel the user last pressed in when it was not the Playlist (an effect window, the Mixer, the
  * sample editor). While it is on screen the clip keys do nothing: Delete after turning a knob used
@@ -202,11 +227,19 @@ function onKey(e: KeyboardEvent) {
       if (inWin && top) return closeFloating(top);
       return void leaveMixView();
     }
-    // the window in front closes, whichever kind it is (FL: Esc closes the focused window) — not a
-    // floating Playlist: there Esc is what it is in the maximized one, the end of a selection
-    if (top && top.kind !== 'pl') { clipKeysAway = null; return closeFloating(top); }
-    if (U.compSel) return setU('compSel', null);
-    return setU('sel', []);
+    // one rule for every window: Esc first lets go of what you are doing in it (the Piano roll's notes
+    // handle that themselves; here the Playlist's selection), then closes it (FL: Esc closes the focused window)
+    const w = escWindow();
+    if (!w || ('pane' in w && w.pane === 'pl')) {
+      if (U.compSel) return setU('compSel', null);
+      if (U.sel.length) return setU('sel', []);
+      if (!w) return;
+      closePlaylist();
+      return say(tl('b.dk.plHidden'));
+    }
+    clipKeysAway = null;
+    if ('float' in w) return closeFloating(w.float);
+    return closeDockedPane(w.pane);
   }
   // playlist zoom (FL): Page Up / Down around the pointer, Shift+1–3 presets, Shift+4 the whole song.
   // Not while the Channel Rack or the Piano roll has the keyboard: they zoom their own view.
@@ -406,6 +439,7 @@ export function App() {
     const offInput = [
       listenAll('keydown', onKey),
       listenAll('pointerdown', reclaimFocus, true),
+      listenAll('focusin', onFocusIn, true),
       listenAll('keyup', onKeyUp),
       listenAll('blur', onBlur),
       onSurfaceRemoved(w => { if (activeSurface() === w) onBlur(); }),

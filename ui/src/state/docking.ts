@@ -13,8 +13,8 @@ import { track } from '../ui/drag';
 import type { MenuItem } from './ui';
 import { detached, docked, openMenu, plFloating, plFloats, say, setU, tucked, U } from './ui';
 import { topFloating } from './winOrder';
-import { hideMixer, leaveMixView, mixFloated, mixFront, showMixer } from './mixView';
-import { closeRack, closeRoll, curPat, openRack, openRoll, patWinFloated, rackLeft, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
+import { enterMixView, hideMixer, leaveMixView, mixFloated, mixFront, showMixer } from './mixView';
+import { closeRack, closeRoll, curPat, fullArea, maximizeRoll, openRack, openRoll, patWinFloated, rackLeft, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
 import { addDetached, bindPanes, removeDetached } from './detach';
 import { rackDockFitWidth } from '../lib/rack';
 import { prefs, setPref } from './prefs';
@@ -32,7 +32,8 @@ function showPane(id: PaneId) {
   else if (id === 'pl') openPlaylist();
   else showMixer();
 }
-function closePane(id: PaneId) {
+/** Hide a panel, wherever it is (docked, floating, maximized). */
+export function closePane(id: PaneId) {
   if (id === 'rack') closeRack(); else if (id === 'roll') closeRoll(); else if (id === 'history') closeHistory();
   else if (id === 'pl') closePlaylist();
   else hideMixer();
@@ -236,8 +237,31 @@ export function dockTip(id: PaneId) {
 
 // ---------------------------------------------------------------- dragging a title bar
 
-/** The dock guides on screen while a panel's title bar is dragged, and the one under the pointer. */
-export const [guides, setGuides] = createSignal<{ list: Guide[]; hot: Guide | null } | null>(null);
+/**
+ * The dock guides on screen while a panel's title bar is dragged, and the one under the pointer;
+ * `max` is the area the panel would fill when the pointer is at the top edge (snap to maximize).
+ */
+export const [guides, setGuides] = createSignal<{ list: Guide[]; hot: Guide | null; max?: Rect | null } | null>(null);
+
+/** How close to the top of the app window the pointer must come to snap a dragged window to maximized (Windows' Aero Snap). */
+export const SNAP_TOP = 8;
+/** A panel that can be maximized: the Piano roll, the Playlist, the Mixer (its Mix view). */
+export const canMaximize = (id: PaneId) => id === 'roll' || id === 'pl' || id === 'mix';
+/** The area a dragged panel fills when let go at the top edge (the preview drawn while it is there). */
+function maxArea(id: PaneId): Rect | null {
+  if (id === 'roll') return fullArea();
+  if (id === 'pl') {
+    // the work area between the docked panels: where the Playlist sits now (it is floating while dragged)
+    return rectOf(document.querySelector('.workrow > .plslot, .workrow > .plwrap')) ?? rectOf(document.querySelector('.stage'));
+  }
+  return rectOf(document.querySelector('.stage'));
+}
+/** Let go at the top edge: the panel is maximized; restoring brings it back where the drag began. */
+function snapMaximize(id: PaneId, home: { x: number; y: number }) {
+  if (id === 'roll') { const w = U.rollWin; if (w) maximizeRoll({ x: home.x, y: home.y, w: w.w, h: w.h }); return; }
+  floatGeo(id).set(home.x, home.y);
+  if (id === 'pl') maximizePlaylist(); else enterMixView();
+}
 
 const rectOf = (el: Element | null): Rect | null => {
   if (!el) return null;
@@ -313,18 +337,28 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
     const o = g.get(); if (!o) return;
     g.set(clamp(ev.clientX - off.dx, 80 - o.w, window.innerWidth - 80), clamp(ev.clientY - off.dy, 0, window.innerHeight - 40));
     const gs = guides();
-    if (gs) { const hot = guideAt(gs.list, ev.clientX, ev.clientY); if (hot !== gs.hot) setGuides({ ...gs, hot }); }
+    if (gs) {
+      // at the top edge the window snaps to maximized (as on the desktop); a dock guide does not light up there
+      const snap = canMaximize(id) && ev.clientY <= SNAP_TOP;
+      const hot = snap ? null : guideAt(gs.list, ev.clientX, ev.clientY);
+      if (hot !== gs.hot || snap !== !!gs.max) setGuides({ ...gs, hot, max: snap ? maxArea(id) : null });
+    }
   }, ev => {
     const gs = guides();
     setGuides(null);
     if (!off || !gs) return;
+    if (canMaximize(id) && ev.clientY <= SNAP_TOP && home) return snapMaximize(id, home);
     const hot = guideAt(gs.list, ev.clientX, ev.clientY);
     if (hot) { if (home) g.set(home.x, home.y); dockPane(id, hot.target); }
   }, 'grabbing');
 }
 
-const DOCK_ICON: Record<Edge, string> = { left: 'M4 5h16v14H4z M10 5v14', right: 'M4 5h16v14H4z M14 5v14', bottom: 'M4 5h16v14H4z M4 13h16' };
-const FLOAT_ICON = 'M9 9h11v10H9z M5 15H4V5h11v1';
+// the dock button's glyphs are arrows, so they never look like the maximize / restore squares next to them:
+// docking is an arrow onto the edge it docks to, floating is the "pop out" arrow leaving a box
+const DOCK_ICON: Record<Edge, string> = {
+  left: 'M20 12H9 M13 8l-4 4 4 4 M5 4v16', right: 'M4 12h11 M11 8l4 4-4 4 M19 4v16', bottom: 'M12 4v11 M8 11l4 4 4-4 M4 19h16',
+};
+const FLOAT_ICON = 'M14 4h6v6 M20 4l-8 8 M18 14v6H4V6h6';
 /** Back into the main window: a window with an arrow into it. */
 const ATTACH_ICON = 'M4 5h16v14H4z M4 9h16 M15 12l-4 4 M11 12.5V16h3.5';
 /** The dock / float switch of a panel's title bar (`WinControls`): its glyph shows the edge it docks to. */

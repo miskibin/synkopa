@@ -1067,6 +1067,7 @@ export const de: Record<keyof typeof en, string> = {
   "b.dk.panelMax": "{name} maximieren",
   "b.dk.maxed": "{name} füllt den Arbeitsbereich — zieh die Titelleiste weg, um es als Fenster zu lösen",
   "b.dk.closePl": "Playlist ausblenden (der Playlist-Knopf in der Werkzeugleiste zeigt sie wieder)",
+  "b.dk.plHidden": "Playlist ausgeblendet — F5 oder der Playlist-Knopf in der Werkzeugleiste zeigt sie wieder",
   "b.dk.plGrip": "Playlist — ziehen zum Lösen oder Andocken · Doppelklick: maximieren / wiederherstellen · Rechtsklick: Fensteroptionen",
   "b.dk.detachTip": "Das Panel in ein eigenes Fenster legen, das Sie auf einen anderen Monitor ziehen können; ausschalten holt es zurück",
   "b.dk.panelDetach": "{name} in ein eigenes Fenster abtrennen",

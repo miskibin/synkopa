@@ -27,7 +27,7 @@ import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, onArrangementCh
 import { curBeat, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, type MenuItem } from '../state/ui';
-import { plBarGrab, PlWinControls, PlWinGrip } from './PlaylistWindow';
+import { plBarGrab, PlGap, PlWinControls, PlWinGrip } from './PlaylistWindow';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
 import { openVariation } from '../state/variation';
@@ -2283,8 +2283,10 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       <div class={['ovrow tools', { plbar: !!props.windowed }]} {...(props.windowed ? plBarGrab : {})}>
         <Show when={props.windowed}><PlWinGrip /></Show>
         <PlaylistTools inset={props.windowed ? 25 : 0} tight={props.windowed && vw() < U.headW + 420} />
+        <Show when={props.windowed}><PlGap /></Show>
         <ZoomScrollbar orient="h" class="ov" range={ovView} limits={ovLimits} onChange={ovChange} title={tl('a.pl.ovTip')}
           paint={paintOverview} paintKey={ovVer} />
+        <Show when={props.windowed}><PlGap /></Show>
         <FitViewButton title={tl('a.pl.fitViewTip')} onClick={() => playlistZoom.fit()} />
         <Show when={props.windowed}><PlWinControls /></Show>
       </div>

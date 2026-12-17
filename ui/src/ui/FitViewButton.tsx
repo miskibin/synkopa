@@ -1,9 +1,15 @@
 import { Icon } from './icons';
 
+/**
+ * Zoom to fit: arrows out to two bars (|<->|). Not the corner brackets: those are the universal
+ * "fullscreen" glyph, and the fit button sits right under the title bar's maximize button.
+ */
+export const FIT_ICON = 'M3 6v12 M21 6v12 M7 12h10 M7 12l3-3 M7 12l3 3 M17 12l-3-3 M17 12l-3 3';
+
 /** Shared view-fit action beside a timeline overview, matching the Pitch Editor's icon. */
 export function FitViewButton(props: { title: string; onClick: (el: HTMLButtonElement) => void }) {
   return <button type="button" class="iconbtn fitview" title={props.title} aria-label={props.title}
     onClick={e => props.onClick(e.currentTarget)}>
-    <Icon d="M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5" size={14} />
+    <Icon d={FIT_ICON} size={14} />
   </button>;
 }
