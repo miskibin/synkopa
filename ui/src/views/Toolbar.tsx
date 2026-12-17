@@ -425,16 +425,6 @@ export function Toolbar() {
                 <PanelIcon name="windows" /><span class="cnt mono">{wins()}</span>
               </button>
             </Show>
-            {/* Undo and redo where a pointer user reaches them (they hide when the window narrows;
-                Ctrl+Z / Ctrl+Y work everywhere): the title names the step, like the Edit menu */}
-            <div class="panelstrip undostrip">
-              <button class="tbtn icon undobtn" disabled={!S.canUndo} onClick={() => void A.undo()} title={t('a.tb.undoTip')} aria-label={t('a.mn.undo')}>
-                <PanelIcon name="undo" />
-              </button>
-              <button class="tbtn icon redobtn" disabled={!S.canRedo} onClick={() => void A.redo()} title={t('a.tb.redoTip')} aria-label={t('a.mn.redo')}>
-                <PanelIcon name="redo" />
-              </button>
-            </div>
             {/* FL's window buttons: what is open is lit; a click brings a closed (or buried) window back. The Piano
                 roll button opens the selected channel's notes (the last one played or picked), like F7 */}
             <div class="panelstrip">
@@ -457,10 +447,6 @@ export function Toolbar() {
               <button class={['tbtn icon panelbtn', { on: !U.mixMin }]} onClick={toggleMixer} title={t('a.tb.mixerTip')} aria-label={t('a.mn.mixer')} aria-pressed={!U.mixMin ? 'true' : 'false'}>
                 <PanelIcon name="mixer" />
                 <span class="lbl">{t('a.mn.mixer')}</span>
-              </button>
-              <button class={['tbtn icon panelbtn histbtn', { on: U.historyOpen }]} onClick={toggleHistory} title={t('a.tb.historyTip')} aria-label={t('a.mn.history')} aria-pressed={U.historyOpen ? 'true' : 'false'}>
-                <PanelIcon name="history" />
-                <span class="lbl">{t('a.mn.history')}</span>
               </button>
             </div>
             <Show when={midiStatus()?.selected}>
@@ -490,6 +476,16 @@ export function Toolbar() {
                 LOOP {fmtPos(l().a, sigs())} – {fmtPos(l().b, sigs())}
               </span>
             )}</Show>
+            {/* Undo and redo where a pointer user reaches them, quiet in row 2 (they hide when the window narrows;
+                Ctrl+Z / Ctrl+Y work everywhere): the title names the step, like the Edit menu */}
+            <span class="undopair">
+              <button class="tsw undobtn" disabled={!S.canUndo} onClick={() => void A.undo()} title={t('a.tb.undoTip')} aria-label={t('a.mn.undo')}>
+                <Icon d="M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11" size={12} />
+              </button>
+              <button class="tsw redobtn" disabled={!S.canRedo} onClick={() => void A.redo()} title={t('a.tb.redoTip')} aria-label={t('a.mn.redo')}>
+                <Icon d="m15 14 5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13" size={12} />
+              </button>
+            </span>
             <button class={['tsw follow', { on: U.follow }]} aria-pressed={U.follow ? 'true' : 'false'} title={t('a.tb.followTip')} onClick={() => setU('follow', !U.follow)}>
               <Icon d="M5 4v16 M9 8l10 4-10 4z" size={12} />
               <span class="lbl">{t('a.tb.follow')}</span>

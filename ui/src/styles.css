@@ -1009,7 +1009,7 @@ select option { background: var(--bg4); color: var(--fg); }
 /* Keep tools inside the editor error boundary while sharing the title row.
    A narrow panel, detached window or condensed main toolbar keeps both rows. */
 @supports (grid-template-columns: subgrid) {
-  .app:has(> .toolbar:not(.f10)) .rollwin:not(.detached):has(> .ptools) {
+  .app:has(> .toolbar:not(.f9)) .rollwin:not(.detached):has(> .ptools) {
     container: piano-roll / inline-size;
     display: grid;
     grid-template: auto auto minmax(0, 1fr) / repeat(4, auto) minmax(0, 1fr) repeat(3, auto);
@@ -1219,6 +1219,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .tsw.on { color: var(--blue-hi); }
 .toolbar .tsw.count { font: 600 10px var(--mono); letter-spacing: .04em; }
 .tbtime .clock { font: 500 11px var(--mono); color: var(--fg4); min-width: 0; }
+.tbview .undopair { display: inline-flex; gap: 0; }
+.toolbar .tsw:disabled { color: var(--fg6); opacity: .55; cursor: default; background: transparent; }
 .tbview .loopText { color: var(--green); max-width: 200px; cursor: default; }
 /* the update, a row 2 switch like Follow: coloured text, no pill; while downloading a thin bar under it fills */
 .toolbar .updsw { position: relative; flex: none; color: var(--blue-hi); }
@@ -1228,7 +1230,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .updsw.ready .lbl { font-weight: 600; }
 .toolbar .updsw.ready:hover { background: color-mix(in srgb, var(--green) 86%, #fff); color: var(--on-warm); }
 .toolbar .updsw.ready:focus-visible { outline: 2px solid var(--fg-hi); outline-offset: 1px; }
-.toolbar.f12 .updsw.ready { padding: 0 6px; }
+.toolbar.f11 .updsw.ready { padding: 0 6px; }
 @keyframes updring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 70%, transparent); } 100% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--green) 0%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .toolbar .updsw.ready { animation: none; } }
 .toolbar .updsw.busy { color: var(--fg4); }
@@ -1251,14 +1253,13 @@ select option { background: var(--bg4); color: var(--fg); }
 .songpos .sphead::after { content: ''; position: absolute; left: 5px; top: 2px; width: 1px; height: 7px; background: var(--fg2); }
 .songpos:hover .sphead, .songpos:focus-visible .sphead { box-shadow: 0 0 0 1px var(--blue), 0 1px 2px var(--shadow); }
 /* As room runs out the least needed parts step aside, one level at a time, never half-clipped or
-   overlapping: the Toolbar measures the grid and sets .f1….f11 (lib/toolbarFit.ts lists the levels). */
+   overlapping: the Toolbar measures the grid and sets .f1….f12 (lib/toolbarFit.ts lists the levels). */
 .toolbar.f1 .panelbtn .lbl { display: none; }
-.toolbar.f2 .rollbtn, .toolbar.f2 .undostrip { display: none; }
+.toolbar.f2 .rollbtn, .toolbar.f2 .undopair { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
 .toolbar.f4 .loopText { display: none; }
-.toolbar.f6 .askbtn, .toolbar.f6 .cmdbtn kbd { display: none; }
-.toolbar.f5 .histbtn { display: none; }
-.toolbar.f7 .keybadge .kname, .toolbar.f7 .keybadge .kauto { display: none; }
+.toolbar.f5 .askbtn, .toolbar.f5 .cmdbtn kbd { display: none; }
+.toolbar.f6 .keybadge .kname, .toolbar.f6 .keybadge .kauto { display: none; }
 .keybadge .kupd { flex: none; color: var(--blue-hi); }
 .keybadge.upd .kname { color: var(--blue-hi); }
 .keysug { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px; padding: 8px; border-radius: 6px; background: var(--on-bg); }
@@ -1266,16 +1267,16 @@ select option { background: var(--bg4); color: var(--fg); }
 .keysug .tpnote { margin: 0; }
 .keysug .ksbtns { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 2px; }
 .keysug .ksbtns .smallbtn, .toolpop .keysug .ksbtns .smallbtn.primary { height: 26px; margin: 0; }
-.toolbar.f8 .cpumeter { display: none; }
-.toolbar.f9 .tapbtn, .toolbar.f9 .clockbox .tag9 { display: none; }
-.toolbar.f10 .patselnew { display: none; }
-.toolbar.f10 .patselbtn { min-width: 80px; max-width: 120px; }
-.toolbar.f10 .tbgrid { column-gap: 12px; }
-.toolbar.f11 .keybox { display: none; }
-.toolbar.f12 .patselbtn { min-width: 0; max-width: none; }
-.toolbar.f12 .patselbtn .ell { display: none; }
-.toolbar.f13 .panelstrip { display: none; }
-.toolbar.f13 .updsw .lbl { display: none; }
+.toolbar.f7 .cpumeter { display: none; }
+.toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
+.toolbar.f9 .patselnew { display: none; }
+.toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; }
+.toolbar.f9 .tbgrid { column-gap: 12px; }
+.toolbar.f10 .keybox { display: none; }
+.toolbar.f11 .patselbtn { min-width: 0; max-width: none; }
+.toolbar.f11 .patselbtn .ell { display: none; }
+.toolbar.f12 .panelstrip { display: none; }
+.toolbar.f12 .updsw .lbl { display: none; }
 .ibtn:disabled { color: var(--fg6); cursor: default; background: transparent; }
 .seg > button:disabled { color: var(--fg6); cursor: default; background: transparent; }
 .seg > button.play { background: var(--green); color: var(--on-accent); }
@@ -3037,26 +3038,28 @@ button.chip { color: var(--fg); }
    hollow dots for the redo tail (Photoshop's History panel, read as a line) */
 .histdock { display: flex; flex-direction: column; min-height: 0; }
 .histbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.hist-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 6px 4px; }
+.hist-scroll { --rail-bg: var(--bg4); background: var(--rail-bg); flex: 1; min-height: 0; overflow: auto; padding: 10px 6px 4px; }
 .hist-list { position: relative; padding-left: 2px; }
 .hist-row { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 5px 8px 5px 4px;
   border: 0; border-radius: 5px; background: transparent; color: var(--fg2); cursor: pointer; font: inherit; }
 .hist-row:hover { background: var(--control-hover); }
+.hist-row .node { flex: none; width: 16px; height: 16px; display: grid; place-items: center; position: relative; z-index: 1; border-radius: 50%; background: var(--rail-bg); color: var(--fg4); }
+.hist-row:hover .node { background: var(--control-hover); }
+.hist-row.fut .node { color: var(--fg6); }
 .hist-row .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fg4); position: relative; z-index: 1; }
 /* the rail: a hairline through every dot, the NOW's segment lit */
-.hist-row::before, .hist-row.nowrow::before { content: ''; position: absolute; left: 14px; top: -8px; height: 9px;
-  width: 1.4px; background: var(--line3); }
+.hist-row::before { content: ''; position: absolute; left: 11.3px; top: -50%; height: 100%; width: 1.4px; background: var(--line3); }
 .hist-row:first-child::before { display: none; }
-.hist-row.nowrow::before { background: var(--blue); top: -11px; height: 12px; }
+.hist-row.nowrow::before { background: var(--blue); }
 .hist-row.nowrow + .hist-row::before { background: var(--line3); }
-.hist-row .dot.now { width: 11px; height: 11px; margin-left: -1.5px; background: var(--blue);
+.hist-row .dot.now { width: 11px; height: 11px; background: var(--blue);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
 .hist-row.nowrow { color: var(--blue); }
 .hist-now { font: 600 10px "Geist Mono Variable", "Geist Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
 .hist-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .hist-row.fut { color: var(--fg6); }
 .hist-row.fut:hover { color: var(--fg2); }
-.hist-row.fut .dot { background: var(--bg2); border: 1.4px solid var(--fg6); width: 7px; height: 7px; }
+.hist-row.fut .dot { background: var(--rail-bg); border: 1.4px solid var(--fg6); width: 7px; height: 7px; }
 .hist-empty { padding: 26px 20px; color: var(--fg3); font: 400 12.5px "Geist Variable", Geist, sans-serif; line-height: 1.5; }
 .hist-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--sep);
   font: 500 10.5px "Geist Mono Variable", "Geist Mono", monospace; color: var(--fg6); }

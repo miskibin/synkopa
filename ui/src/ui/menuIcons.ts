@@ -10,7 +10,7 @@ import {
   faStairs, faWind, faDrum, faCompactDisc, faHandFist,
   faFloppyDisk, faFilePen, faFileExport, faFileZipper, faFileImport, faGear, faRightFromBracket, faRotateRight,
   faMagnifyingGlassPlus, faMagnifyingGlassMinus, faWindowRestore, faArrowsRotate, faGift, faRepeat, faClock,
-  faObjectGroup, faUpRightAndDownLeftFromCenter, faDownLeftAndUpRightToCenter, faComments, faBookOpen, faCircleInfo,
+  faObjectGroup, faArrowsLeftRight, faPlug, faStar, faLock, faLink, faUpRightAndDownLeftFromCenter, faDownLeftAndUpRightToCenter, faComments, faBookOpen, faCircleInfo,
 } from '@fortawesome/free-solid-svg-icons';
 import { INST_ICONS } from './instIcons';
 
@@ -84,6 +84,51 @@ export function menuGlyph(label: string): MenuGlyph | null {
     const r = RULES.find(([re]) => re.test(label.trim()));
     v = r ? g(r[1]) : null;
     cache.set(label, v);
+  }
+  return v;
+}
+
+// ---------------------------------------------------------------- undo history
+// A step's mark in the history rail, read from its (English) label: first match wins, and a step
+// nothing matches keeps the rail's plain dot (null), never a guess.
+const STEP_RULES: [RegExp, IconDefinition][] = [
+  [/^(delete|remove|clear|cut at)\b/i, faTrashCan],
+  [/favourite/i, faStar],
+  [/^(add|insert) (plugin|effect|fx)|plugin|sidechain|^cutoff|^(eq|reverb|delay|limiter|compressor)\b/i, faPlug],
+  [/^(add|new|insert|duplicate)\b/i, faPlus],
+  [/^(move|nudge|shift)\b/i, faArrowsLeftRight],
+  [/^(resize|stretch|trim|extend)/i, faUpRightAndDownLeftFromCenter],
+  [/^(cut|slice|split)/i, faScissors],
+  [/^copy/i, faCopy],
+  [/^paste/i, faPaste],
+  [/^(rename)/i, faPen],
+  [/^(draw|pencil)/i, faPencil],
+  [/^paint/i, faPaintbrush],
+  [/^(erase)/i, faEraser],
+  [/^(mute|unmute)/i, faVolumeXmark],
+  [/^solo/i, faHeadphones],
+  [/^(volume|gain|level|fader)/i, faVolumeHigh],
+  [/^pan\b/i, faArrowsLeftRight],
+  [/tempo|^bpm/i, faStopwatch],
+  [/^(transpose|pitch|move by degree|key|scale)/i, faArrowsUpDown],
+  [/^(quantize|snap|grid|swing)/i, faTableCells],
+  [/^(record)/i, faCircle],
+  [/^import|^load|^drop/i, faFileImport],
+  [/automation|envelope|curve|point/i, faChartLine],
+  [/^(lock|unlock)/i, faLock],
+  [/^(link|group|ungroup)/i, faLink],
+  [/^(replace|reverse|warp|sample|bounce|freeze|render)/i, faWaveSquare],
+  [/^(set|change|edit|toggle|apply)\b/i, faSliders],
+  [/^(new|note)/i, faMusic],
+];
+const stepCache = new Map<string, MenuGlyph | null>();
+export function stepGlyph(label: string | null | undefined): MenuGlyph | null {
+  if (!label) return null;
+  let v = stepCache.get(label);
+  if (v === undefined) {
+    const r = STEP_RULES.find(([re]) => re.test(label.trim()));
+    v = r ? g(r[1]) : null;
+    stepCache.set(label, v);
   }
   return v;
 }

@@ -18,6 +18,14 @@ import { timeTravelTo } from '../state/actions';
 import { openDockMenu, paneDock, paneHeadDown } from '../state/docking';
 import { PanelBoundary } from '../ui/PanelBoundary';
 import { WinControls } from './PanelFrame';
+import { Glyph } from '../ui/Glyph';
+import { stepGlyph } from '../ui/menuIcons';
+
+/** The rail's node for a step: the mark of what it did, or a plain dot when its name says nothing recognisable. */
+function Node(p: { label: string | null }) {
+  const gl = stepGlyph(p.label);
+  return <span class="node">{gl ? <Glyph g={gl} size={11} /> : <span class="dot" />}</span>;
+}
 
 export function HistoryDockPane() {
   const [hist, setHist] = createSignal<UndoHistoryDto | null>(null);
@@ -57,7 +65,7 @@ export function HistoryDockPane() {
     <button class={['hist-row', kind]} data-hist-row={kind}
       title={kind === 'fut' ? t('d.hist.jumpFwd') : t('d.hist.jumpBack')}
       onClick={() => jump(s.index, s.id, s.label, kind)}>
-      <span class="dot" />
+      <Node label={s.label} />
       <span class="hist-name">{s.label ?? t('d.hist.unnamed')}</span>
     </button>
   );
@@ -79,7 +87,7 @@ export function HistoryDockPane() {
                     {/* newest first, one line through time: the redo tail (farthest on top), the NOW,
                         then the past from the step Ctrl+Z takes back down to the oldest */}
                     <For each={[...hist()!.redo].reverse()}>{s => row(s, 'fut')}</For>
-                    <div class="hist-row nowrow" data-hist-now><span class="dot now" /><span class="hist-now">{t('d.hist.now')}</span></div>
+                    <div class="hist-row nowrow" data-hist-now><span class="node"><span class="dot now" /></span><span class="hist-now">{t('d.hist.now')}</span></div>
                     <For each={[...hist()!.undo].reverse()}>{s => row(s, 'past')}</For>
                   </div>
               </Show>
