@@ -334,8 +334,7 @@ a { color: var(--blue); }
 .strip.dimmed .micon { color: var(--fg5); }
 .strip .strip-readout { display: flex; align-items: center; justify-content: space-between; height: 14px; flex: none; }
 .strip .db { white-space: nowrap; font: 500 11px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg); text-align: center; }
-.strip .strip-readout .pdc { font: 500 10px var(--mono); color: var(--fg4); white-space: nowrap; }
-/* a plugin window's latency chip: the effect's own delay, which the mixer compensates */
+/* a latency chip (a plugin window's own delay; the Mixer bar's compensated path total) */
 .winhd .pdc { flex: none; font: 600 10px var(--mono); color: var(--fg4); padding: 2px 6px; border: 1px solid var(--sep); border-radius: 3px; background: var(--bg5); white-space: nowrap; }
 .strip .route { font: 500 10px var(--sans); color: var(--fg5); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .mute { width: 22px; }

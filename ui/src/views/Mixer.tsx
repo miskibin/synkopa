@@ -558,10 +558,6 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
       <Show when={lay().foot}>
         <div class="strip-readout">
           <span class={['db', { unity: Math.abs(shownVol() - VOL_UNITY) < 1e-4 }]}>{volText(shownVol())}</span>
-          {/* the master names the whole compensated path (FL hides it, REAPER shows it): hidden while nothing reports latency */}
-          <Show when={m().id === 0 && S.playbackLatency > 0}>
-            <span class="pdc" title={tr('c.mix.pdcTip', { ms: S.playbackLatencyMs.toFixed(1), n: S.playbackLatency })}>{tr('c.mix.pdc', { ms: S.playbackLatencyMs.toFixed(1) })}</span>
-          </Show>
           <Show when={icon()}>
             {symbol => <span class="micon" data-icon={symbol().id} aria-hidden="true"><InstIcon id={symbol().id} name={symbol().name} size={wide() ? 18 : 16} /></span>}
           </Show>
@@ -1174,6 +1170,12 @@ function MixHead() {
           onPointerDown={e => e.stopPropagation()} onClick={() => { const on = !prefs().mixRouting; setPref('mixRouting', on); say(tr(on ? 'c.mv.cablesOn' : 'c.mv.cablesOff')); }}>
           {tr('c.mv.cables')}
         </button>
+      </Show>
+      {/* the path's latency, compensated (FL hides it, REAPER shows it): hidden while nothing reports any,
+          and the plugin windows chip their own share. In the bar, not the master strip — the strip's
+          readout row is 72 px and a third item would overlap the dB readout. */}
+      <Show when={S.playbackLatency > 0}>
+        <span class="pdc" title={tr('c.mix.pdcTip', { ms: S.playbackLatencyMs.toFixed(1), n: S.playbackLatency })}>{tr('c.mix.pdc', { ms: S.playbackLatencyMs.toFixed(1) })}</span>
       </Show>
       {/* channels picked in the Channel rack can be sent to the selected insert from here (Ctrl+L); nothing picked, nothing shown */}
       <Show when={n()}>
