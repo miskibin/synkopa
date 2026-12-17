@@ -37,6 +37,9 @@ describe('marker ops (the engine port; ops.json pins the parity)', () => {
     expect('color' in p.markers![0]).toBe(false); // the engine omits `color: null`
     putMarker(p, { ...mk(1, 8), color: '#4f8ef7' });
     expect(layoutMarkers(p.markers, 10, mono)[0].color).toBe('#4f8ef7');
+    // bounded like the engine's: 32 characters, no interpretation of the text
+    putMarker(p, { ...mk(1, 8), color: '#4f8ef7' + '0'.repeat(25) });
+    expect(() => putMarker(p, { ...mk(1, 8), color: '#'.repeat(33) })).toThrow('marker 1: colour is longer than 32 characters');
   });
 });
 

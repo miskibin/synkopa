@@ -92,6 +92,15 @@ fn the_command_line_on_a_file() {
     let list = run(&["markers"]);
     assert_eq!(names(&json!({"markers": list})), ["Verse 1", "Hook"]);
     run(&["markers", "--remove", "Hook"]);
+    // a colour rides the CLI flags too: set on add, cleared by an empty one (the
+    // allow-list in the CLI's markers arm must forward `color` to the shared action)
+    run(&["markers", "--add", "Bridge", "--bar", "7", "--color", "#4f8ef7"]);
+    let list = run(&["markers"]);
+    let bridge = |run_list: &Value| run_list.as_array().unwrap().iter().find(|m| m["name"] == "Bridge").unwrap().clone();
+    assert_eq!(bridge(&list)["color"], json!("#4f8ef7"), "{list}");
+    run(&["markers", "--marker", "Bridge", "--color", ""]);
+    let list = run(&["markers"]);
+    assert!(bridge(&list).get("color").is_none(), "{list}");
     // the file holds what was done
     let text = std::fs::read_to_string(&f).unwrap();
     assert!(text.contains("\"Verse 1\"") && !text.contains("\"Hook\""), "{text}");

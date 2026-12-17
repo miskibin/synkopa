@@ -8,6 +8,7 @@ import { songEnd } from './export';
 
 export const MARKERS_MAX = 256;
 export const MARKER_NAME_MAX = 80;
+export const MARKER_COLOR_MAX = 32;
 
 const byPos = (a: Marker, b: Marker) => a.at - b.at || a.id - b.id;
 
@@ -15,6 +16,7 @@ const byPos = (a: Marker, b: Marker) => a.at - b.at || a.id - b.id;
 export function putMarker(p: Project, m: Marker): void {
   if (!(Number.isFinite(m.at) && m.at >= 0 && m.at <= TOTAL_BEATS)) throw new Error(`marker ${m.id}: position must be 0..${TOTAL_BEATS} beats`);
   if ([...m.name].length > MARKER_NAME_MAX) throw new Error(`marker ${m.id}: name is longer than ${MARKER_NAME_MAX} characters`);
+  if (m.color !== undefined && [...m.color].length > MARKER_COLOR_MAX) throw new Error(`marker ${m.id}: colour is longer than ${MARKER_COLOR_MAX} characters`);
   // the colour rides the same op; a put without one clears it (the engine omits `color: null`)
   const keep = (x: Marker) => (x.color !== undefined ? { color: x.color } : {});
   const list = [...(p.markers ?? [])];

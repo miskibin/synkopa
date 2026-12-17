@@ -73,7 +73,7 @@ shown in the app after an update and is published as the release notes (see
 - **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
 - **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.
 - **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.
-- **See the delay compensation.** While an effect reports a latency, the Master strip in the Mixer shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
+- **See the delay compensation.** While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
 
 ## 0.9.61 — 2026-12-17
 

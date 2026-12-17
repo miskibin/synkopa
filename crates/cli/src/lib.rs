@@ -1088,7 +1088,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
         }
         "markers" => {
             let mut args = json!({});
-            for k in ["add", "name"] {
+            for k in ["add", "name", "color"] {
                 if let Some(v) = a.get(k) {
                     args[k] = json!(v);
                 }
