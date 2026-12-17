@@ -452,7 +452,8 @@ export function keysStatic(g: CanvasRenderingContext2D, w: number, h: number, ke
     if (!BLACK[n % 12]) continue;
     const x = s.keyX[n];
     g.beginPath(); rrect(g, x - kw * 0.32, ky, kw * 0.64, kh * 0.6, 2);
-    g.globalAlpha = 1; g.fillStyle = T.bg1; g.fill();
+    // black keys read dark on either theme: the theme's ink on a light one, its deepest surface on a dark one
+    g.globalAlpha = theme.light ? 0.55 : 1; g.fillStyle = theme.light ? T.fg3 : T.bg1; g.fill(); g.globalAlpha = 1;
     if (inKey(n)) { g.fillStyle = T.blue; g.globalAlpha = Math.min(1, 0.34 * o.intensity); g.fill(); }
     g.strokeStyle = T.line3; g.globalAlpha = 0.8; g.stroke();
   }
