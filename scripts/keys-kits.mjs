@@ -450,7 +450,14 @@ const cello = {
         let text = a.r.text(await evened(cache, a.r.files, { level: a.level }));
         if (a.dir === 'sus') {
           const lp = new Map();
-          for (const f of a.r.files) lp.set(f.file, loopPoints(await readMono(join(cache, f.file)), f.k));
+          for (const f of a.r.files) {
+            // a short take (sus-C5_p_g is 2.2 s) loops sooner and shorter; a sustain that cannot
+            // loop would stop while held, so none ships without one
+            const m = await readMono(join(cache, f.file));
+            const p = loopPoints(m, f.k) ?? loopPoints(m, f.k, { from: 0.3, minLen: 0.6, fade: 0.12 });
+            if (!p) throw new Error(`cello: no loop in ${f.file}`);
+            lp.set(f.file, p);
+          }
           text = text.replace(/^(<region> sample=(\S+).*)$/gm, (line, l, file) => {
             const p = lp.get(file);
             return p ? `${l} loop_mode=loop_continuous loop_start=${p[0]} loop_end=${p[1]} loop_crossfade=${p[2].toFixed(3)}` : l;

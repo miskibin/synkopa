@@ -43,7 +43,7 @@
 <region> sample=sus-A4_p_d.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=1 volume=6.0 loop_mode=loop_continuous loop_start=91558 loop_end=200654 loop_crossfade=0.200
 <region> sample=sus-A4_p_g.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=2 volume=6.0 loop_mode=loop_continuous loop_start=44951 loop_end=251369 loop_crossfade=0.200
 <region> sample=sus-C5_p_d.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=36219 loop_end=158759 loop_crossfade=0.200
-<region> sample=sus-C5_p_g.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=2
+<region> sample=sus-C5_p_g.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=29850 loop_end=83789 loop_crossfade=0.120
 <group> lovel=41 hivel=75
 <region> sample=sus-C1_mp_d.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=101556 loop_end=238139 loop_crossfade=0.200
 <region> sample=sus-C1_mp_g.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=35829 loop_end=222704 loop_crossfade=0.200

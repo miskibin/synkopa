@@ -976,7 +976,7 @@ impl VoicePool {
                                 && v.chan_id == ch.id
                                 && !v.rel
                                 && v.key != key
-                                && v.delay < delay
+                                && v.delay <= delay
                                 && v.t.saturating_add(delay - v.delay) >= min_lead
                                 && held_at(v, delay)
                         })
@@ -990,7 +990,7 @@ impl VoicePool {
                             if v.delay > delay {
                                 v.alive = false;
                             }
-                        } else if v.delay < delay && v.cut_at == u32::MAX {
+                        } else if v.delay <= delay && v.t.saturating_add(delay - v.delay) > 0 && v.cut_at == u32::MAX {
                             v.cut_at = v.t.saturating_add(delay - v.delay);
                             v.slurred = true;
                         }
@@ -1027,7 +1027,8 @@ impl VoicePool {
                             if let Some(z) = bank.zone(v.zone) {
                                 v.pos = (v.pos + (l.skip * bank.pcm(z).sr as f32) as f64).min(z.end - 1.0).max(v.pos);
                             }
-                            v.eg.attack = l.fade;
+                            // the channel's Attack knob still slows every note, slurred too
+                            v.eg.attack = l.fade.max(ch.keys_knobs.attack);
                             let n = (l.glide * sr) as u32;
                             if n > 0 {
                                 v.st = from as f32 - key as f32;

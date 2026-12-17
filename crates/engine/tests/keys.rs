@@ -720,3 +720,49 @@ fn a_pitch_lfo_adds_vibrato() {
     assert!(spread("<region> sample=a key=60 pitchlfo_depth=50 pitchlfo_freq=4") > 6.0);
     assert!(spread("<region> sample=a key=60") < 3.0);
 }
+
+/// Renders `secs` live and returns the left channel.
+fn take(rt: &mut Rt, secs: f64) -> Vec<f32> {
+    let (mut l, mut r) = (vec![0f32; 256], vec![0f32; 256]);
+    let mut out = vec![];
+    for _ in 0..(secs * SR as f64 / 256.0).ceil() as usize {
+        rt.process(&mut l, &mut r, None);
+        out.extend_from_slice(&l);
+    }
+    out
+}
+
+#[test]
+fn live_notes_slur_too() {
+    // MIDI notes land on block boundaries: the held note still hands over to the new one
+    let play = |overlap: bool| {
+        let e = Engine::new(project(vec![], KeysState { instrument: "cello".into(), ..Default::default() }), Arc::new(NoPlugins));
+        e.set_keys_bank("cello", Some(bowed()));
+        let mut rt = e.create_rt(SR as f32, 256);
+        e.midi_configure(Some(CH), true);
+        e.midi_event(midi::MidiMsg::NoteOn { ch: 0, key: 60, vel: 100 });
+        take(&mut rt, 0.5);
+        if !overlap {
+            e.midi_event(midi::MidiMsg::NoteOff { ch: 0, key: 60 });
+            take(&mut rt, 0.6);
+        }
+        e.midi_event(midi::MidiMsg::NoteOn { ch: 0, key: 62, vel: 100 });
+        let x = take(&mut rt, 0.6);
+        (rms(&x[3500..5500]), rms(&x[24000..28000]))
+    };
+    let (slur, slur_later) = play(true);
+    let (stroke, stroke_later) = play(false);
+    assert!(stroke > 3.0 * slur, "struck {stroke} vs slurred {slur}");
+    // the old note is gone once the slur is over: one voice, as loud as a struck note's body
+    assert!((slur_later / stroke_later - 1.0).abs() < 0.15, "{slur_later} vs {stroke_later}");
+}
+
+#[test]
+fn the_attack_knob_slows_a_slurred_note_too() {
+    let keys = KeysState { instrument: "cello".into(), attack: 1000.0, ..Default::default() };
+    let e = Engine::new(project(vec![note(0.0, 5.0, 60, 0.9), note(4.0, 12.0, 62, 0.9)], keys), Arc::new(NoPlugins));
+    e.set_keys_bank("cello", Some(bowed()));
+    let x: Vec<f32> = e.render(0.0, 4.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect();
+    let (early, late) = (rms(&x[4 * STEP + 2000..4 * STEP + 4000]), rms(&x[13 * STEP..15 * STEP]));
+    assert!(late > 2.0 * early, "a 1 s attack: {early} soon after the slur, {late} later");
+}
