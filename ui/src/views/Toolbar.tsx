@@ -306,7 +306,7 @@ export function Toolbar() {
               <Icon d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6" size={13} sw={1.9} /><kbd>Ctrl K</kbd>
             </button>
             {/* turned off, the button keeps its room (an empty slot of its width), so the status line under the menus stays as wide;
-                when the bar runs out of room it gives the room up with the button (f5) */}
+                when compact it shrinks and then disappears with the button (f5 / f7) */}
             <Show when={prefs().askButton} fallback={<AskSlot />}><AskButton /></Show>
             <MissingChip />
             {/* the project's name is the window's (taskbar) title; here only the unsaved mark, with the path on hover */}

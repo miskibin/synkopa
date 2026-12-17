@@ -11,14 +11,14 @@ export const FIT_LEVELS = [
   'roll',        // f2: the Piano roll button (F7 and the View menu open it; a laptop's 1366 px has no room for it)
   'typing',      // f3: the typing keyboard's name and octave, Follow's name
   'loop',        // f4: the loop range text
-  'ask',         // f5: Ask (F1), Ctrl K's key cap
+  'ask',         // f5: Ask to icon-only; hide Ctrl K's key cap
   'keyname',     // f6: the song key's name (its tiny keyboard stays)
-  'cpu',         // f7: the CPU meter (Settings → Audio keeps the underrun count)
+  'cpu',         // f7: Ask (Help/F1) and the CPU meter (Settings → Audio)
   'tap',         // f8: TAP and the BPM tag (TAP stays in the tempo's right-click menu)
   'pattern',     // f9: the pattern name trimmed, its + button
   'key',         // f10: the song key (the Piano roll keeps it)
   'patname',     // f11: the pattern selector down to its number
-  'panels',      // f12: the panel buttons (F5–F9 and the View menu still open them)
+  'panels',      // f12: tighter gaps and no panel buttons (F5–F9 or View)
 ] as const;
 export const FIT_MAX = FIT_LEVELS.length;
 

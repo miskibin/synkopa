@@ -48,6 +48,7 @@ for (const theme of ['dark', 'light']) {
     expect(await update.evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
     const b = (await update.boundingBox())!;
     expect(b.x + b.width).toBeLessThanOrEqual(760);
+    await update.click({ trial: true }); // it fits and can be reached by a pointer
   });
 }
 

@@ -1325,7 +1325,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f2 .rollbtn, .toolbar.f2 .undopair { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
 .toolbar.f4 .loopText { display: none; }
-.toolbar.f5 .askbtn, .toolbar.f5 .cmdbtn kbd { display: none; }
+.toolbar.f5 .askbtn span, .toolbar.f5 .cmdbtn kbd { display: none; }
+.toolbar.f7 .askbtn { display: none; }
 .toolbar.f6 .keybadge .kname, .toolbar.f6 .keybadge .kauto { display: none; }
 .keybadge .kupd { flex: none; color: var(--blue-hi); }
 .keybadge.upd .kname { color: var(--blue-hi); }
@@ -1342,6 +1343,10 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f10 .keybox { display: none; }
 .toolbar.f11 .patselbtn { min-width: 0; max-width: none; }
 .toolbar.f11 .patselbtn .ell { display: none; }
+/* The narrow fallback trades gaps, not hit areas, for enough room for both rows. */
+.toolbar.f12 .tbgrid { column-gap: 2px; padding-right: 4px; }
+.toolbar.f12 .tbview { gap: 6px; }
+.toolbar.f12 .tbout { padding-inline: 4px; gap: 4px; }
 .toolbar.f12 .panelstrip { display: none; }
 .toolbar.f12 .updsw .lbl { display: none; }
 .ibtn:disabled { color: var(--fg6); cursor: default; background: transparent; }
