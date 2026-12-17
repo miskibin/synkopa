@@ -1093,7 +1093,9 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     track(ev => at(ev.clientX, ev.clientY), () => g.end(), 'grabbing');
   };
   /** The tuner's note ribbon: clicking a note toggles it in/out of the scale (one undo step); while a
-   *  named scale is active the click starts from its notes, and the last enabled note cannot go off. */
+   *  named scale is active the click starts from its notes, and the last enabled note cannot go off.
+   *  ONE op carries both params: two putFx ops would each take the full params map, and the second
+   *  would overwrite the first's scale (both are built from the same snapshot). */
   const tuneDown = (e: PointerEvent, f: Fx) => {
     if (e.button !== 0) return;
     const { x, y, W, H } = rel(e);
@@ -1102,8 +1104,10 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     e.preventDefault();
     const next = tuneNextMask(f, k);
     if (next === null) { say(t('c.viz.scale.lastNote')); return; }
-    const ops = [setParam(props.fxId, 'scale', TUNE_SCALE_CUSTOM), setParam(props.fxId, 'customScale', next)].filter(op => op) as Op[];
-    if (ops.length) commit(ops, t('c.viz.scale.customUndo'));
+    const cur = findFx(props.fxId)?.f;
+    if (!cur) return;
+    const op = A.fxOp({ ...plain(cur), params: { ...plain(cur.params), scale: TUNE_SCALE_CUSTOM, customScale: next } });
+    if (op) commit([op], t('c.viz.scale.customUndo'));
   };
   /** Pump: drag the display left/right = move the curve's slope so the duck fits the kick (the knee
    *  follows the pointer); double-click / Alt+click = back to the curve as drawn; right-click = automate. */
