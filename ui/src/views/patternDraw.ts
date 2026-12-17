@@ -39,6 +39,10 @@ function stepOff(s: number) {
   // the two beat groups stay visibly apart, but not as stripes: the old gap read as even and odd bars
   return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 15 : 9) : (theme.light ? 22 : 17), T.bg2);
 }
+/** How much of the channel's colour washes over the notes of a Channel Rack mini roll: just enough to tell
+ *  the channels apart at a glance, while the notes stay the neutral step colour (velocity = brightness). */
+export const MINI_TINT = 0.3;
+
 /** A lit step: one neutral colour for every channel (the channel colour is the row's strip); velocity = brightness.
  *  A muted or solo-excluded channel dims toward mid grey, and keeps its velocity shape. `mix` takes hex
  *  tokens only (a blend of a blend was an `rgb()` string, parsed as garbage: the muted notes went black
@@ -164,12 +168,16 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       // dim and the loop line above it
       loopEnd();
       g.save(); g.beginPath(); g.rect(0, y + vpad, W, ih); g.clip();
+      // the notes keep the neutral step colour, with a faint wash of the channel's own (MINI_TINT)
+      const tint = rgba(c.color, dim ? MINI_TINT / 2 : MINI_TINT);
       for (const n of notes) {
         const x = stepX(n.step, G.cw) - G.sx, w = Math.max(2, stepX(n.step + n.len, G.cw) - G.sx - x - 1);
         if (x > W || x + w < 0) continue;
         // a muted note (Piano roll Mute) stays visible, faint: it does not play
         g.globalAlpha = n.muted ? MUTED_ALPHA : 1;
         g.fillStyle = stepOn(velOf(n), dim);
+        g.fillRect(x, top + (hi - keyOf(n, c)) * nh, w, Math.max(1.5, nh - 0.5));
+        g.fillStyle = tint;
         g.fillRect(x, top + (hi - keyOf(n, c)) * nh, w, Math.max(1.5, nh - 0.5));
         g.globalAlpha = 1;
       }
@@ -186,6 +194,8 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
             if (x > W || x + w < 0) continue;
             g.globalAlpha = 0.38;
             g.fillStyle = stepOn(velOf(n), dim);
+            g.fillRect(x, top + (hi - keyOf(n, c)) * nh, w, Math.max(1.5, nh - 0.5));
+            g.fillStyle = tint;
             g.fillRect(x, top + (hi - keyOf(n, c)) * nh, w, Math.max(1.5, nh - 0.5));
             g.globalAlpha = 1;
           }
