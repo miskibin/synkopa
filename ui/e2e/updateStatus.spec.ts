@@ -55,7 +55,6 @@ for (const theme of ['dark', 'light']) {
       expect(b.x + b.width).toBeLessThanOrEqual(760);
     }).toPass({ timeout: 15_000 });
     await update.click({ trial: true }); // it fits and can be reached by a pointer
-
   });
 }
 
