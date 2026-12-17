@@ -253,7 +253,7 @@ function onKey(e: KeyboardEvent) {
   if (!m && !e.altKey && e.code === 'NumpadSubtract') { e.preventDefault(); return stepPattern(-1); }
   if (!m && !e.altKey && /^Numpad[1-9]$/.test(e.code)) { e.preventDefault(); return pickPatternNum(+e.code.slice(6)); }
   if (m && e.shiftKey && k === 'c') { e.preventDefault(); return clonePattern(); }
-  if (e.key === 'F5') { e.preventDefault(); clipKeysAway = null; return anyTucked() ? A.showPlugs() : A.playlistFront(); }
+  if (e.key === 'F5') { e.preventDefault(); clipKeysAway = null; if (!U.playlistOpen) { setU('playlistOpen', true); return; } return anyTucked() ? A.showPlugs() : A.playlistFront(); }
   if (e.key === 'F9') { e.preventDefault(); return toggleMixer(); }
   // FL: route the selected Channel Rack channels to the selected mixer insert (Shift: one per insert from it on)
   if (m && !e.altKey && e.code === 'KeyL') { e.preventDefault(); return routeSelectedChannels(U.mixSel, e.shiftKey); }

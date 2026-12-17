@@ -126,9 +126,10 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { step: 8, label: t('b.pe.fill8') },
   ];
   const edit = (notes: Note[], label: string) => commit([putNotes(pt, notes)], label);
+  const rename = () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName')));
   openMenu(x, y, [
     { t: 'title', label: c.name, detail: chanKindLabel(c), rename: {
-      label: t('b.pe.renameChannel'), act: () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName'))),
+      label: t('b.pe.renameChannel'), act: rename,
     } },
     { t: 'item', label: 'Piano roll', kbd: 'F7', act: () => openRoll(c.id) },
     ...(c.frozen ? [{ t: 'item', label: t('b.pe.unfreeze'), title: t('b.pe.unfreezeTip'), act: () => {
@@ -155,6 +156,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
       ...midiOutItems(c, x, y),
     ] },
     { t: 'sub', label: t('b.rk.groupMenu'), items: groupItems(c, x, y) },
+    { t: 'item', label: t('b.pe.renameChannel'), act: rename },
     { t: 'swatches', current: c.color, pick: col => setChannel(c, { color: col }, t('b.pe.chColor')) },
     ...((() => {
       const sel = selectedChannels();

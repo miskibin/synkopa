@@ -24,8 +24,14 @@ describe('held MIDI keys', () => {
     expect(heldLabel([60, 64, 67])).toEqual({ text: 'C', chord: true });
     expect(heldLabel([60, 64, 67, 71])).toEqual({ text: 'Cmaj7', chord: true });
     expect(heldLabel([57, 60, 64])).toEqual({ text: 'Am', chord: true });
+    expect(heldLabel([60, 63, 67, 74])).toEqual({ text: 'Cmadd9', chord: true });
+    expect(heldLabel([63, 67, 72, 74])).toEqual({ text: 'Cmadd9', chord: true });
+    expect(heldLabel([64, 67, 72])).toEqual({ text: 'C', chord: true });
+    expect(heldLabel([60, 63, 67, 71])).toEqual({ text: 'CmMaj7', chord: true });
+    expect(heldLabel([60, 65, 67, 70])).toEqual({ text: 'C7sus4', chord: true });
     expect(heldLabel([60, 61, 62])).toEqual({ text: 'C4+2', chord: false });
-  });  it('drops what was held when the keyboard goes away or another one takes its place', () => {
+  });
+  it('drops what was held when the keyboard goes away or another one takes its place', () => {
     const on = (id: string) => ({ connected: { id, name: id } }) as never;
     expect(heldClears('a', on('a'))).toBe(false); // a status tick of the same device keeps the keys
     expect(heldClears('a', { connected: null } as never)).toBe(true); // unplugged mid-chord

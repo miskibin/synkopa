@@ -437,11 +437,13 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .midiled { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--fg5); transition: background .12s, box-shadow .12s; }
 .midiled.on { background: color-mix(in srgb, var(--green) 55%, var(--bg6)); }
 .midiled.on.hit { background: var(--green); box-shadow: 0 0 6px var(--green); transition: none; }
-.midibtn .midinote { width: calc(6.5ch + 14px); font: 600 11px var(--mono); display: flex; align-items: center; gap: 3px; overflow: hidden; white-space: nowrap; color: var(--green); }
-.midibtn .midinote svg { flex: none; }
-.midibtn .midinote .mono { font: 600 11px var(--mono); color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; }
-.midibtn .midinote .mono.chord { color: var(--green); }
+.midibtn .midinote, .chordchip .midinote { width: calc(7.5ch + 14px); max-width: 100%; min-width: 0; font: 600 11px var(--mono); display: flex; align-items: center; gap: 3px; overflow: hidden; white-space: nowrap; color: var(--green); }
+.chordchip .midinote { width: auto; max-width: calc(8.5ch + 14px); }
+.midibtn .midinote svg, .chordchip .midinote svg { flex: none; }
+.midibtn .midinote .mono, .chordchip .midinote .mono { font: 600 11px var(--mono); color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; }
+.midibtn .midinote .mono.chord, .chordchip .midinote .mono.chord { color: var(--green); }
 .toolbar .midibtn { width: auto; height: 26px; padding: 0 6px; display: flex; gap: 5px; align-items: center; }
+.toolbar .chordchip { height: 26px; margin-top: 1px; padding: 0 7px; border-radius: 6px; background: var(--well, var(--bg0)); display: inline-flex; align-items: center; max-width: 100%; min-width: 0; box-sizing: border-box; cursor: default; user-select: none; }
 .iconpick button { width: 26px; height: 24px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); cursor: pointer; }
 .iconpick button:hover { background: var(--bg6); color: var(--fg-hi); }
 .iconpick button.on { background: var(--bg6); box-shadow: inset 0 0 0 1px currentColor; }
@@ -854,6 +856,23 @@ select option { background: var(--bg4); color: var(--fg); }
 .patwin .winhd .numf { padding: 1px 6px; min-width: 0; }
 .patwin .winhd .numf .lab { font-size: 10px; }
 .patwin .winhd .vsep { height: 18px; }
+/* quiet theme-matched workspace backdrop when the Playlist is hidden */
+.pl-backdrop {
+  flex: 1; min-width: 0; min-height: 0; position: relative;
+  background-color: var(--bg0);
+  background-image:
+    radial-gradient(color-mix(in srgb, var(--line2) 34%, transparent) 1px, transparent 1px),
+    radial-gradient(ellipse 70% 60% at 50% 42%, color-mix(in srgb, var(--bg2) 60%, var(--bg0)), var(--bg0) 78%);
+  background-size: 20px 20px, 100% 100%;
+}
+/* compact floating Channel Rack: tuck secondary header chrome as it narrows while keeping essential controls and hit targets full size */
+.rackwin:not(.docked) { container: rack / inline-size; }
+@container rack (max-width: 540px) {
+  .rackwin:not(.docked) > .winhd .wintitle { display: none; }
+}
+@container rack (max-width: 450px) {
+  .rackwin:not(.docked) > .winhd :is(.groupchip, div:has(> .numf)) { display: none; }
+}
 .rack, .roll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rackbody { flex: 1; min-height: 0; display: flex; border-bottom: 1px solid var(--sep); background: var(--bg2); }
 /* room around the rows and the steps: the rack read as squeezed into its frame */
@@ -1109,7 +1128,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbtime { grid-area: 2 / 3; padding-left: 10px; }
 .tbpat { grid-area: 1 / 4; }
 .tbtoggles { grid-area: 2 / 4; gap: 2px; }
-.tbfill { grid-area: 1 / 5 / 3 / 6; align-self: stretch; }
+.tbfill { grid-area: 1 / 5 / 3 / 6; align-self: stretch; align-items: flex-start; overflow: hidden; }
 .tbout { grid-area: 1 / 6; gap: 8px; padding: 0 8px; height: 26px; border-radius: 6px; background: var(--well, var(--bg0)); }
 .tbpanels { grid-area: 1 / 7; gap: 8px; justify-content: flex-end; }
 .tbview { grid-area: 2 / 6 / 3 / 8; justify-content: flex-end; gap: 12px; }

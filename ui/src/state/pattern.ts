@@ -59,8 +59,11 @@ const spacing = () => (isMobile() ? RACK_SPACINGS.wide : RACK_SPACINGS[prefs().r
 export const stepW = () => spacing().cw;
 /** Inset of a step button inside its cell (px): half the gap between two buttons. */
 export const stepPad = () => spacing().pad;
-/** The Channel Rack window's narrowest width (px). */
+/** The docked Channel Rack's narrowest width (px). */
 export const RACK_MIN_W = 480;
+/** The floating Channel Rack's narrowest usable width and height (px), keeping full-size hit targets. */
+export const RACK_FLOAT_MIN_W = 320;
+export const RACK_FLOAT_MIN_H = 148;
 
 /** The pattern the engine loops on its own (PAT mode / preview). */
 let previewId: Id | null = null;
@@ -204,9 +207,11 @@ export function openRack() {
   const g = U.rackFloat;
   const x = g ? clamp(g.x, 0, Math.max(0, window.innerWidth - 120)) : Math.max(20, Math.round((window.innerWidth - w) / 2));
   const y = g ? clamp(g.y, 0, Math.max(0, window.innerHeight - 80)) : 64;
-  const h = clamp(Math.max(need, g?.h ?? 0), 220, Math.max(220, window.innerHeight - y - 20));
-  // as wide as when it was closed if that is wider (patterns browsed before), like FL
-  const fit = rackPlaceFor(stepsOf(pt), x), pl = g && g.w > fit.w ? fitOnScreen(x, g.w, window.innerWidth) : fit;
+  const maxH = Math.max(RACK_FLOAT_MIN_H, window.innerHeight - y - 20);
+  const h = clamp(g ? g.h : need, RACK_FLOAT_MIN_H, maxH);
+  // keep the user's chosen floating width (including compact sizes), else fit the current pattern
+  const fit = rackPlaceFor(stepsOf(pt), x);
+  const pl = g ? fitOnScreen(x, Math.max(RACK_FLOAT_MIN_W, g.w), window.innerWidth) : fit;
   // a docked rack keeps the floating place for when it floats again; opening it docked does not show the window layer
   setU({ zTop: z, rackWin: { x: pl.x, y, w: pl.w, h, z } });
 }

@@ -25,6 +25,8 @@ const [clockPorts, setClockPorts] = createSignal<string[]>([]);
 export const midiOutputs = outs;
 export const midiClockPorts = clockPorts;
 export const midiHeld = held;
+/** Clear any held MIDI keys (e.g. on panic / Stop sound, where note-offs may never arrive). */
+export function clearMidiHeld() { setHeld([]); }
 export const midiFollow = follow;
 /** How hard the last key was struck (1..127, before the velocity curve); null = no key since the app started. */
 const [lastHit, setLastHit] = createSignal<number | null>(null);

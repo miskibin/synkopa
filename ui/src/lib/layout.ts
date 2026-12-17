@@ -65,7 +65,7 @@ export function parseLayout(raw: string | null): Partial<UiState> {
     snap: num(v.snap, -1, 64), bw: num(v.bw, 4, 1024), follow: bool(v.follow), // 1024: keep in step with actions.BW_MAX
     // a layout saved with the mixer closed opens with it hidden
     mixMin: v.mixOpen === false || v.mixMin === true ? true : bool(v.mixMin),
-    headW: num(v.headW, 120, 600), pickW: num(v.pickW, 140, 800), pickOpen: bool(v.pickOpen),
+    headW: num(v.headW, 120, 600), pickW: num(v.pickW, 140, 800), pickOpen: bool(v.pickOpen), playlistOpen: bool(v.playlistOpen),
     // 'project' (Patterns and Audio in one tab, before they were split) opens on Patterns
     browserTab: v.browserTab === 'project' ? 'patterns' : v.browserTab === 'patterns' || v.browserTab === 'audio' || v.browserTab === 'library' ? v.browserTab : undefined,
     browserSec: parseSec(v.browserSec),

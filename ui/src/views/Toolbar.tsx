@@ -12,7 +12,7 @@ import { APP_GLYPH as G } from '../ui/menuIcons';
 import { drafts, forgetRecent, recent, recentLabels, refreshRecent } from '../state/recent';
 import { samePath } from '../lib/paths';
 import { lang, t, type TranslationKey } from '../lib/i18n';
-import { scaleText, setTypingLayout, setTypingOn, typingBase, typingLayout, typingOn, typingQ, typingZ } from '../state/typingKeys';
+import { scaleText, setTypingLayout, setTypingOn, typingBase, typingHeld, typingLayout, typingOn, typingQ, typingZ } from '../state/typingKeys';
 import { noteName } from '../lib/pitch';
 import { prefs, setPref, UI_SCALES } from '../state/prefs';
 import { tempoLaneMenuItem } from '../state/tempoLaneView';
@@ -34,7 +34,7 @@ import { closeMenu, openMenu, openRename, say, setU, U, type MenuItem, type Tool
 import { anyTucked } from '../state/winOrder';
 import { checkUpdates, showWhatsNew } from '../state/updates';
 import { toggleMixer, toggleMixView } from '../state/mixView';
-import { dockMenu, resetLayout, toggleHistory } from '../state/docking';
+import { dockMenu, resetLayout, toggleHistory, togglePlaylist } from '../state/docking';
 import { heldLabel, midiFlash, midiHeld, midiStatus } from '../state/midi';
 import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
@@ -283,6 +283,13 @@ export function Toolbar() {
     void win.startDragging();
   };
   const wins = () => U.plugs.length + (rackFloating() ? 1 : 0) + (rollFloating() ? 1 : 0);
+  const liveHeld = () => {
+    const m = midiHeld(), tk = typingHeld();
+    if (!m.length) return tk;
+    if (!tk.length) return m;
+    return [...m, ...tk].sort((a, b) => a - b);
+  };
+  const liveLabel = () => heldLabel(liveHeld());
   // Two rows on shared columns (FL's bar): row 1 holds what is used all the time — menus, transport,
   // tempo and key, pattern, output, panels — at one height; row 2, quieter, holds what belongs to
   // the control above it: the status line under the menus, the song position under the transport,
@@ -368,11 +375,11 @@ export function Toolbar() {
               <span class="tag9">BPM</span>
               <button class={['tapbtn', { on: tapping() }]} data-tap title={t('a.tb.tapTip')} onClick={e => doTap(e)}>TAP</button>
             </div>
-            <KeyBadge />
+            <PatSelector />
           </ChipBoundary>
         </div>
         <div class="tbc tbtime" data-drag><PosReadout /></div>
-        <div class="tbc tbpat"><ChipBoundary name={t('d.ui.pn.transport')}><PatSelector /></ChipBoundary></div>
+        <div class="tbc tbpat"><ChipBoundary name={t('d.ui.pn.transport')}><KeyBadge /></ChipBoundary></div>
         {/* the transport's switches, under the pattern: plain icons, lit when on */}
         <div class="tbc tbtoggles">
           <ChipBoundary name={t('d.ui.pn.transport')}>
@@ -392,7 +399,16 @@ export function Toolbar() {
             </button>
           </ChipBoundary>
         </div>
-        <div class="tbc tbfill" data-drag />
+        <div class="tbc tbfill" data-drag>
+          <Show when={!midiStatus()?.selected && liveLabel()}>{l => (
+            <span class="chordchip" data-chord-chip aria-live="off" title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>
+              <span class="midinote">
+                <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
+                <span class={['mono', { chord: l().chord }]}>{l().text}</span>
+              </span>
+            </span>
+          )}</Show>
+        </div>
         {/* the output: main volume, the master's level (and clip latch), the engine's load */}
         <div class="tbc tbout">
           <ChipBoundary name={t('d.ui.pn.transport')}>
@@ -426,6 +442,10 @@ export function Toolbar() {
                 <PanelIcon name="browser" />
                 <span class="lbl">{t('a.mn.browser')}</span>
               </button>
+              <button class={['tbtn icon panelbtn plbtn', { on: U.playlistOpen && !U.mixView }]} onClick={togglePlaylist} title={t('a.tb.playlistTip')} aria-label={t('a.mn.playlist')} aria-pressed={U.playlistOpen && !U.mixView ? 'true' : 'false'}>
+                <PanelIcon name="playlist" />
+                <span class="lbl">{t('a.mn.playlist')}</span>
+              </button>
               <button class={['tbtn icon panelbtn rollbtn', { on: !!U.rollWin }]} onClick={toggleRollShown} title={t('a.tb.rollTip')} aria-label={t('a.mn.roll')} aria-pressed={U.rollWin ? 'true' : 'false'}>
                 <PanelIcon name="roll" />
                 <span class="lbl">{t('a.mn.roll')}</span>
@@ -449,9 +469,9 @@ export function Toolbar() {
                 <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} />
                 {/* what is played right now (a key, or the chord), else the MIDI tag: a fixed width, so the bar never shifts */}
                 <span class="midinote" aria-live="off">
-                  <Show when={heldLabel(midiHeld())} fallback={<span class="tag9">MIDI</span>}>{l => <>
+                  <Show when={liveLabel()} fallback={<span class="tag9">MIDI</span>}>{l => <>
                     <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
-                    <span class={['mono', { chord: l().chord }]} title={l().chord ? t('a.tb.midiChord') : undefined}>{l().text}</span>
+                    <span class={['mono', { chord: l().chord }]} title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>{l().text}</span>
                   </>}</Show>
                 </span>
               </button>
@@ -612,6 +632,7 @@ function MenuBar() {
     ]],
     ['a.mn.view', () => [
       { t: 'item', label: t('a.mn.browser'), glyph: panels.browser, kbd: 'Alt+F8', checked: U.pickOpen, act: () => setU('pickOpen', !U.pickOpen) },
+      { t: 'item', label: t('a.mn.playlist'), glyph: panels.playlist, checked: U.playlistOpen && !U.mixView, act: togglePlaylist },
       { t: 'item', label: t('a.mn.mixer'), glyph: panels.mixer, kbd: 'F9', checked: !U.mixMin, act: toggleMixer },
       { t: 'item', label: t('a.mn.history'), glyph: panels.history, checked: U.historyOpen, act: toggleHistory },
       { t: 'item', label: t('a.mn.mixMax'), checked: U.mixView, title: t('a.mn.mixMaxTip'), act: toggleMixView },

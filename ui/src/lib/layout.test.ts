@@ -30,6 +30,11 @@ describe('parseLayout', () => {
     expect(parseLayout('{"rollLaneH":5}')).toEqual({});
     expect(parseLayout('{"rollLaneH":"tall"}')).toEqual({});
   });
+  it('keeps playlistOpen when boolean and drops invalid values', () => {
+    expect(parseLayout('{"playlistOpen":false}')).toEqual({ playlistOpen: false });
+    expect(parseLayout('{"playlistOpen":true}')).toEqual({ playlistOpen: true });
+    expect(parseLayout('{"playlistOpen":"no"}')).toEqual({});
+  });
   it('drops bad values and keeps the good ones', () => {
     const p = parseLayout(JSON.stringify({
       rollMax: null, rackFloat: { x: 'a', y: 0, w: 500, h: 300 }, rollFloat: [1, 2, 3, 4], headW: 300,

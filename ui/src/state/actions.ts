@@ -34,8 +34,8 @@ import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, 
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { dismissNotice, notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
-import { midiStatus } from './midi';
-import { typingOn } from './typingKeys';
+import { clearMidiHeld, midiStatus } from './midi';
+import { releaseAll, typingOn } from './typingKeys';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { curBeat, markPlayCmd } from './telemetry';
 import { confirmRecover, confirmUnsaved } from '../ui/Confirm';
@@ -87,6 +87,8 @@ export async function stop(rewind = false) {
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {
   if (U.patPlaying) await stopPreview();
+  clearMidiHeld();
+  releaseAll();
   try { await be().transportSilence(); } catch (e) { console.warn(e); }
   if (U.previewPath != null) setU('previewPath', null);
   say(t(rewound ? 'd.act.silence.rew' : 'd.act.silence'));
@@ -1259,7 +1261,7 @@ export function tuckBelow(z: number) {
 export function tuckOnClick(e: PointerEvent) {
   if (e.button !== 0) return;
   // the docked Mixer's effect windows belong to it: muting, selecting or adjusting a strip keeps the EQ you are listening to
-  if ((e.target as Element | null)?.closest?.('.mixdock, .browser')) return;
+  if ((e.target as Element | null)?.closest?.('.mixdock, .browser, .pl-backdrop')) return;
   const sx = e.clientX, sy = e.clientY, z = U.zTop;
   const done = (ev: PointerEvent) => {
     window.removeEventListener('pointerup', done, true); window.removeEventListener('pointercancel', done, true);

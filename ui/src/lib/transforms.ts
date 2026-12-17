@@ -111,6 +111,13 @@ export function chordPitches(root: number, typeId: string, inversion = 0): numbe
   return p.sort((a, b) => a - b);
 }
 
+/** Extra chord qualities recognized for live/hover naming without changing the stamp picker's CHORD_TYPES. */
+const EXTRA_CHORDS: [string, number[]][] = [
+  ['madd9', [0, 3, 7, 14]],
+  ['mMaj7', [0, 3, 7, 11]],
+  ['7sus4', [0, 5, 7, 10]],
+];
+
 /** The chord a pitch set spells, bass-first: the lowest note's pitch class is tried as
  * the root first, so a root-position C6 is "C6", never "Am7". Unknown sets → "X?". */
 export function chordName(pitches: number[]): string {
@@ -122,6 +129,10 @@ export function chordName(pitches: number[]): string {
     for (const [id, iv] of CHORD_TYPES) {
       const sig = [...new Set(iv.map(v => v % 12))].sort((a, b) => a - b).join(',');
       if (rel === sig) return NOTE_NAMES[pc] + CHORD_SUFFIX[id];
+    }
+    for (const [suffix, iv] of EXTRA_CHORDS) {
+      const sig = [...new Set(iv.map(v => v % 12))].sort((a, b) => a - b).join(',');
+      if (rel === sig) return NOTE_NAMES[pc] + suffix;
     }
   }
   return NOTE_NAMES[bass] + '?';

@@ -19,7 +19,7 @@ import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu
 import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
-  addBar, RACK_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
+  addBar, RACK_FLOAT_MIN_H, RACK_FLOAT_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
   rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
@@ -88,7 +88,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   const size = useSize(() => gridWrap);
   // Preserve a few steps in narrow shared docks without overwriting the preferred width.
   const bodySize = useSize(() => gridWrap.parentElement ?? undefined);
-  const labelMax = () => clamp((bodySize().w || RACK_MIN_W) - RACK_FRAME_X - 80, RACK_LABELS.min, RACK_LABELS.max);
+  const labelMax = () => clamp((bodySize().w || RACK_FLOAT_MIN_W) - RACK_FRAME_X - 80, RACK_LABELS.min, RACK_LABELS.max);
   const labelWidth = () => Math.min(rackLeft(), labelMax());
   const resizeLabels = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -467,7 +467,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   const toggleGraph = () => {
     const on = !graph(), w = U.rackWin;
     setU('rackGraph', on ? 'vel' : null);
-    if (w && !props.docked) setU('rackWin', 'h', clamp(w.h + (on ? GRAPH_H : -GRAPH_H), 200, window.innerHeight - w.y - 10));
+    if (w && !props.docked) setU('rackWin', 'h', clamp(w.h + (on ? GRAPH_H : -GRAPH_H), RACK_FLOAT_MIN_H, window.innerHeight - w.y - 10));
   };
   // FL's Auto resize → Minimum height: the rack is as tall as its rows (and the add-channel row)
   // need, up to the room there is, refitted both ways when the rows shown change (a channel added,
@@ -484,7 +484,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     const want = frame.offsetHeight - gridWrap.clientHeight + contentH();
     if (!props.docked) {
       const w = U.rackWin; if (!w) return;
-      const h = Math.round(clamp(want, 200, Math.max(200, window.innerHeight - w.y - 20)));
+      const h = Math.round(clamp(want, RACK_FLOAT_MIN_H, Math.max(RACK_FLOAT_MIN_H, window.innerHeight - w.y - 20)));
       if (Math.abs(h - w.h) > 1) setU('rackWin', 'h', h);
       return;
     }
@@ -537,8 +537,10 @@ function Rack(props: { z: number; docked?: boolean }) {
   const openChannelMenu = (c: Channel, e: MouseEvent) => {
     e.preventDefault();
     if (!isChannelSelected(c.id)) selectChannel(c.id);
+    const hasNotes = !!rows().get(c.id)?.notes.length;
     chanMenu(c, e.clientX, e.clientY, [
-      { t: 'item', label: t('b.rk.copyNotes'), kbd: 'Ctrl+C', disabled: !rows().get(c.id)?.notes.length, act: () => editClipboard(c, 'c') },
+      { t: 'item', label: t('b.rk.gestCut'), kbd: 'Ctrl+X', disabled: !hasNotes, act: () => editClipboard(c, 'x') },
+      { t: 'item', label: t('b.rk.copyNotes'), kbd: 'Ctrl+C', disabled: !hasNotes, act: () => editClipboard(c, 'c') },
       { t: 'item', label: t('b.rk.gestPaste'), kbd: 'Ctrl+V', disabled: rackClip == null, act: () => editClipboard(c, 'v') },
     ]);
   };
@@ -699,8 +701,8 @@ function Rack(props: { z: number; docked?: boolean }) {
     scrollPattern(headAcc > 0 ? 1 : -1); headAcc = 0;
   };
   return (
-    <PanelFrame name={t('a.mn.rack')} {...patGeom('rackWin')} z={props.z} class="rackwin" minW={RACK_MIN_W} minH={200} compactH={230}
-      snapW={w => rackSnapWidth(w, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W, max: window.innerWidth - (U.rackWin?.x ?? 0) - 10 })} fixedH={() => prefs().rackAutoH} docked={props.docked} dockId="rack" front={rackFront} onKey={onKey} onHeadWheel={headWheel}
+    <PanelFrame name={t('a.mn.rack')} {...patGeom('rackWin')} z={props.z} class="rackwin" minW={RACK_FLOAT_MIN_W} minH={RACK_FLOAT_MIN_H} compactH={230}
+      snapW={w => rackSnapWidth(w, { left: labelWidth(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_FLOAT_MIN_W, max: window.innerWidth - (U.rackWin?.x ?? 0) - 10 })} docked={props.docked} dockId="rack" front={rackFront} onKey={onKey} onHeadWheel={headWheel}
       controls={<WinControls dock={paneDock('rack')} close={{ tip: t(props.docked ? 'b.dk.closeRack' : 'b.pe.close'), act: closeRack }} />}
       head={<>
         <span class="tile" style={{ width: '20px', height: '20px', background: pt().color + '2e', color: pt().color }}><PanelIcon name="rack" size={16} /></span>

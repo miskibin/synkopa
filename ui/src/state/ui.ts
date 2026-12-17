@@ -108,7 +108,7 @@ export interface UiState {
   /** The "Import MusicXML" dialog: the file, where a new pattern goes, or the channel a part goes into. */
   musicxmlWin: { path: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } | null;
   readout: string;
-  headW: number; pickW: number; pickOpen: boolean; browserTab: 'patterns' | 'audio' | 'library';
+  headW: number; pickW: number; pickOpen: boolean; playlistOpen: boolean; browserTab: 'patterns' | 'audio' | 'library';
   /** Whole Library sections the user closed (STANDARD LIBRARY, KITS, FOLDERS); absent = open. Survives a restart. */
   browserSec: Record<'std' | 'kits' | 'folders', boolean | undefined>;
   ghost: { x: number; y: number; name: string; color: string } | null;
@@ -185,7 +185,7 @@ export const [U, setU] = createStore<UiState>({
   openingProject: false,
   projectZipBusy: false,
   readout: t('d.ui.ready'),
-  headW: 196, pickW: 220, pickOpen: true, browserTab: 'patterns',
+  headW: 196, pickW: 220, pickOpen: true, playlistOpen: true, browserTab: 'patterns',
   browserSec: { std: undefined, kits: undefined, folders: undefined },
   ghost: null, dragOver: false, dragProject: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
@@ -203,7 +203,7 @@ const LAYOUT_KEY = 'wave.layout';
 try { setU(parseLayout(localStorage.getItem(LAYOUT_KEY))); } catch { /* private window */ }
 const geo = (w: PatWin): Geo => ({ x: w.x, y: w.y, w: w.w, h: w.h });
 createRoot(() => effect(() => {
-  const s = JSON.stringify({ tool: U.tool, snap: U.snap, bw: U.bw, follow: U.follow, mixMin: U.mixMin, headW: U.headW, pickW: U.pickW, pickOpen: U.pickOpen, browserTab: U.browserTab, browserSec: U.browserSec,
+  const s = JSON.stringify({ tool: U.tool, snap: U.snap, bw: U.bw, follow: U.follow, mixMin: U.mixMin, headW: U.headW, pickW: U.pickW, pickOpen: U.pickOpen, playlistOpen: U.playlistOpen, browserTab: U.browserTab, browserSec: U.browserSec,
     dock: U.dock, paneSize: U.paneSize, dockHome: U.dockHome, detached: U.detached, detachRect: U.detachRect, rollMax: U.rollMax, rollLaneH: U.rollLaneH,
     // the floating place: live while the window is open (a restart with it open keeps it), else where it closed
     rackFloat: U.rackWin ? geo(U.rackWin) : U.rackFloat, rollFloat: U.rollWin ? geo(U.rollWin) : U.rollFloat, mixFloat: geo(U.mixWin) });
