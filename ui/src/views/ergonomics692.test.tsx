@@ -186,9 +186,12 @@ describe('#693 Playlist toggle & compact floating Channel Rack', () => {
     await settle();
     const items = ui.U.menu!.items;
     const aurora = items.find(i => i.t === 'item' && i.label === 'Soft glow') as Extract<MenuItem, { t: 'item' }>;
-    const pulse = items.find(i => i.t === 'item' && i.label === 'Music reactive') as Extract<MenuItem, { t: 'item' }>;
+    const mesh = items.find(i => i.t === 'item' && i.label === 'Harmonic mesh') as Extract<MenuItem, { t: 'item' }>;
+    const terrain = items.find(i => i.t === 'item' && i.label === 'Mix terrain') as Extract<MenuItem, { t: 'item' }>;
+    const halo = items.find(i => i.t === 'item' && i.label === 'Note halo') as Extract<MenuItem, { t: 'item' }>;
+    const wave = items.find(i => i.t === 'item' && i.label === 'Studio wave') as Extract<MenuItem, { t: 'item' }>;
     const react = items.find(i => i.t === 'item' && i.label === 'React to music') as Extract<MenuItem, { t: 'item' }>;
-    expect(aurora && pulse && react).toBeTruthy();
+    expect(aurora && mesh && terrain && halo && wave && react).toBeTruthy();
 
     aurora.act();
     await settle();
@@ -196,7 +199,22 @@ describe('#693 Playlist toggle & compact floating Channel Rack', () => {
     expect(bd.dataset.backdropStyle).toBe('aurora');
     expect(bd.querySelector('.pl-backdrop-aurora')).toBeTruthy();
 
-    pulse.act();
+    mesh.act();
+    await settle();
+    expect(prefs().backdrop).toBe('constellation');
+    expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
+
+    terrain.act();
+    await settle();
+    expect(prefs().backdrop).toBe('spectrum');
+    expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
+
+    halo.act();
+    await settle();
+    expect(prefs().backdrop).toBe('harmony');
+    expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
+
+    wave.act();
     await settle();
     expect(prefs().backdrop).toBe('pulse');
     expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();

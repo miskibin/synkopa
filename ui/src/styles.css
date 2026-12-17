@@ -897,7 +897,7 @@ select option { background: var(--bg4); color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
   .pl-backdrop-aurora { animation: none; transform: none; opacity: 0.55; }
 }
-.pl-backdrop.bd-pulse {
+.pl-backdrop.bd-pulse, .pl-backdrop.bd-constellation, .pl-backdrop.bd-spectrum, .pl-backdrop.bd-harmony {
   background-image: radial-gradient(ellipse 72% 62% at 50% 46%, color-mix(in srgb, var(--bg2) 55%, var(--bg0)), var(--bg0) 82%);
 }
 .pl-backdrop-cv {

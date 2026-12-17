@@ -91,8 +91,8 @@ export interface Prefs {
   backdropReact: boolean;
 }
 
-export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'pulse' | 'image';
-export const BACKDROP_STYLES: readonly BackdropStyle[] = ['dots', 'clean', 'aurora', 'pulse', 'image'];
+export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'constellation' | 'spectrum' | 'harmony' | 'pulse' | 'image';
+export const BACKDROP_STYLES: readonly BackdropStyle[] = ['dots', 'clean', 'aurora', 'constellation', 'spectrum', 'harmony', 'pulse', 'image'];
 
 export type MixStrip = 'compact' | 'normal' | 'wide';
 export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
