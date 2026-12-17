@@ -101,7 +101,7 @@ export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'songmap' | 'keys' | '
 export const BACKDROP_STYLES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'constellation', 'harmony', 'aurora', 'dots', 'clean', 'image'];
 /** The scenes drawn from the project (colours, song info and intensity apply to them). */
 export const BACKDROP_SCENES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'constellation', 'harmony'];
-export const BACKDROP_INTENSITY = { min: 0.4, max: 1.6, step: 0.1 } as const;
+export const BACKDROP_INTENSITY = { min: 0.1, max: 1.6, step: 0.1 } as const;
 /** Styles an older version saved that are gone now, and what replaced them. */
 const BACKDROP_RENAMED: Record<string, BackdropStyle> = { pulse: 'stage', spectrum: 'stage' };
 

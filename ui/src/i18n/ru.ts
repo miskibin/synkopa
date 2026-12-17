@@ -3464,7 +3464,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.set.backdrop.colors.tracks": "Проект",
   "d.set.backdrop.colors.theme": "Тема",
   "d.set.backdrop.intensity": "Интенсивность",
-  "d.set.backdrop.intensity.tip": "Насколько ярко фон рисуется за окнами",
+  "d.set.backdrop.intensity.tip": "Насколько ярко фон рисуется за окнами. Уменьшите, чтобы он оставался приглушённым за Piano roll и Channel Rack",
   "d.set.backdrop.info": "Сведения о треке",
   "d.set.backdrop.info.tip": "Секция, такт, тональность, темп и подписи на сценах",
   "d.set.backdrop.sceneOnly": "Относится к сценам, нарисованным по проекту",

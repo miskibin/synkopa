@@ -902,6 +902,8 @@ select option { background: var(--bg4); color: var(--fg); }
 }
 .pl-backdrop-cv {
   position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none;
+  /* below 100 % Intensity is also a dimmer for the whole scene, labels included */
+  opacity: min(1, var(--bd-int, 1));
 }
 .pl-backdrop-img {
   position: absolute; inset: 0; background-size: cover; background-position: center; pointer-events: none;

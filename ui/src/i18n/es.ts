@@ -3473,7 +3473,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.set.backdrop.colors.tracks": "Proyecto",
   "d.set.backdrop.colors.theme": "Tema",
   "d.set.backdrop.intensity": "Intensidad",
-  "d.set.backdrop.intensity.tip": "Con qué fuerza se dibuja el fondo detrás de las ventanas",
+  "d.set.backdrop.intensity.tip": "Con qué fuerza se dibuja el fondo detrás de las ventanas. Bájala para que quede atenuado detrás del Piano roll y el Channel Rack",
   "d.set.backdrop.info": "Info de la canción",
   "d.set.backdrop.info.tip": "Sección, compás, tonalidad, tempo y etiquetas en las escenas",
   "d.set.backdrop.sceneOnly": "Se aplica a las escenas dibujadas a partir del proyecto",
