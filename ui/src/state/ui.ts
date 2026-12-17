@@ -146,6 +146,13 @@ export interface UiState {
   rollMax: boolean;
   /** The floating Mixer's place (used while it is not docked; `mixMin`: closed). */
   mixWin: PatWin;
+  /**
+   * The Playlist fills the work area between the docked panels (FL Studio's maximized Playlist, the
+   * default). Off: it floats as a window at `plWin`. A docked Playlist ignores it (`docked('pl')`).
+   */
+  plMax: boolean;
+  /** The floating Playlist's place (`w` 0: never floated yet, it is fitted to the work area first). */
+  plWin: PatWin;
   /** The Channel Rack's graph editor (per-step velocity / key of the selected channel) is shown. */
   rackGraph: 'vel' | 'key' | 'pan' | 'shift' | null;
   /** Height (px) the user gave the Piano roll's lane (velocity, pan, fine pitch); it stays within what the window leaves. */
@@ -189,6 +196,7 @@ export const [U, setU] = createStore<UiState>({
   browserSec: { std: undefined, kits: undefined, folders: undefined },
   ghost: null, dragOver: false, dragProject: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
+  plMax: true, plWin: { x: 0, y: 0, w: 0, h: 0, z: 0 },
   rackGraph: null, rollLaneH: 92, patPlaying: false, takesOpen: {}, compSel: null, autoSel: null, zTop: 1, marquee: null,
   playing: false, previewing: false, previewPath: null, stretchMode: false,
 });
@@ -204,9 +212,9 @@ try { setU(parseLayout(localStorage.getItem(LAYOUT_KEY))); } catch { /* private 
 const geo = (w: PatWin): Geo => ({ x: w.x, y: w.y, w: w.w, h: w.h });
 createRoot(() => effect(() => {
   const s = JSON.stringify({ tool: U.tool, snap: U.snap, bw: U.bw, follow: U.follow, mixMin: U.mixMin, headW: U.headW, pickW: U.pickW, pickOpen: U.pickOpen, playlistOpen: U.playlistOpen, browserTab: U.browserTab, browserSec: U.browserSec,
-    dock: U.dock, paneSize: U.paneSize, dockHome: U.dockHome, detached: U.detached, detachRect: U.detachRect, rollMax: U.rollMax, rollLaneH: U.rollLaneH,
+    dock: U.dock, paneSize: U.paneSize, dockHome: U.dockHome, detached: U.detached, detachRect: U.detachRect, rollMax: U.rollMax, rollLaneH: U.rollLaneH, plMax: U.plMax,
     // the floating place: live while the window is open (a restart with it open keeps it), else where it closed
-    rackFloat: U.rackWin ? geo(U.rackWin) : U.rackFloat, rollFloat: U.rollWin ? geo(U.rollWin) : U.rollFloat, mixFloat: geo(U.mixWin) });
+    rackFloat: U.rackWin ? geo(U.rackWin) : U.rackFloat, rollFloat: U.rollWin ? geo(U.rollWin) : U.rollFloat, mixFloat: geo(U.mixWin), ...(U.plWin.w ? { plFloat: geo(U.plWin) } : {}) });
   try { localStorage.setItem(LAYOUT_KEY, s); } catch { /* private window */ }
 }));
 /** A floating window at stack place `z` is tucked behind the workspace (see `plugsHidden`). */
@@ -215,6 +223,10 @@ export const tucked = (z: number | undefined) => U.plugsHidden && (z ?? 0) <= U.
 export const docked = (id: PaneId) => isDocked(U.dock, id);
 /** The panel lives in a window of its own (when open). */
 export const detached = (id: PaneId) => U.detached.includes(id);
+/** The Playlist is a floating window when shown (not maximized, not docked). */
+export const plFloats = () => !U.plMax && !docked('pl');
+/** The Playlist is on screen as a floating window (the Mix view hides it like the pattern windows). */
+export const plFloating = () => U.playlistOpen && !U.mixView && plFloats();
 export const say = (msg: string) => { readoutPristine = false; setU('readout', msg); };
 export const closeMenu = () => { if (U.menu) setU('menu', null); };
 

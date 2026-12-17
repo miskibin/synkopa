@@ -26,7 +26,8 @@ import { peaksVersion } from '../state/peaks';
 import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
 import { curBeat, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
-import { closeMenu, openGradient, openMenu, openRename, revealReq, say, setU, U, type MenuItem } from '../state/ui';
+import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, type MenuItem } from '../state/ui';
+import { PlWinControls, PlWinGrip } from './PlaylistWindow';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
 import { openVariation } from '../state/variation';
@@ -160,7 +161,9 @@ interface LaneHit extends TakeRow { ti: number; k: number; take: Take; cb: numbe
 /** The shortest and tallest a lane gets (Alt+wheel, the vertical zoom scrollbar). */
 const LANE_H_MIN = 28, LANE_H_MAX = 220;
 
-export function Playlist() {
+/** `windowed`: the main window's Playlist, which is a window (maximized, floating or docked): its tools
+ *  row is then its title bar, with the window's handle and controls. Not on the phone or in the guide. */
+export function Playlist(props: { windowed?: boolean } = {}) {
   let scrollEl!: HTMLDivElement, gridEl!: HTMLDivElement, gridCv!: HTMLCanvasElement, fadeCv!: HTMLCanvasElement, rulerCv!: HTMLCanvasElement;
   let phGrid!: HTMLDivElement, phRuler!: HTMLDivElement;
   let mkCv: HTMLCanvasElement | undefined, mkRow: HTMLDivElement | undefined;
@@ -684,9 +687,14 @@ export function Playlist() {
 
   onMount(() => {
     geom.grid = gridEl; geom.scroll = scrollEl;
-    const ro = new ResizeObserver(() => { setVw(scrollEl.clientWidth); setVh(scrollEl.clientHeight); });
+    const ro = new ResizeObserver(() => {
+      // moved between the work area, a window and a dock strip (views/PlaylistWindow), it is out of the page
+      // for a moment: it keeps the size it had
+      const w = scrollEl.clientWidth;
+      if (w > 0) { setVw(w); setVh(scrollEl.clientHeight); }
+    });
     ro.observe(scrollEl);
-    const onScroll = () => setScroll({ x: scrollEl.scrollLeft, y: scrollEl.scrollTop });
+    const onScroll = () => { if (scrollEl.clientWidth > 0) setScroll({ x: scrollEl.scrollLeft, y: scrollEl.scrollTop }); };
     scrollEl.addEventListener('scroll', onScroll, { passive: true });
     scrollEl.addEventListener('wheel', onWheel, { passive: false });
     gridCv.style.transformOrigin = fadeCv.style.transformOrigin = '0 0';
@@ -2270,12 +2278,15 @@ export function Playlist() {
   }
 
   return (
-    <div class="plwrap" onPointerDown={() => A.playlistFront()}>
-      <div class="ovrow tools">
-        <PlaylistTools />
+    // a press sends the floating windows behind the Playlist — not a floating Playlist's own (its frame brings it to the front)
+    <div class="plwrap" onPointerDown={() => { if (!props.windowed || !plFloats()) A.playlistFront(); }}>
+      <div class={['ovrow tools', { plbar: !!props.windowed }]}>
+        <Show when={props.windowed}><PlWinGrip /></Show>
+        <PlaylistTools inset={props.windowed ? 25 : 0} tight={props.windowed && vw() < U.headW + 420} />
         <ZoomScrollbar orient="h" class="ov" range={ovView} limits={ovLimits} onChange={ovChange} title={tl('a.pl.ovTip')}
           paint={paintOverview} paintKey={ovVer} />
         <FitViewButton title={tl('a.pl.fitViewTip')} onClick={() => playlistZoom.fit()} />
+        <Show when={props.windowed}><PlWinControls /></Show>
       </div>
       <div class="plbody">
       <div ref={scrollEl} class="plscroll" onPointerDown={panDown} onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}

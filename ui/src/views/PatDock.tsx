@@ -1,5 +1,6 @@
 // The main window's work area (#90): the Browser, then the docked panels around the Playlist —
 // strips on the left and right edges beside it, strips at the bottom under everything — laid out
+// (the Playlist fills the middle when maximized; floating or docked, the backdrop does)
 // from `U.dock` (`lib/dock.ts`). A strip has a splitter on its Playlist side (its thickness is its
 // first panel's, `U.paneSize`, clamped by `fitStrips` so the Playlist keeps room) and splitters
 // between the panels sharing it. While a title bar is dragged the dock guides show (`DockGuides`).
@@ -15,7 +16,7 @@ import { rackDockFitWidth } from '../lib/rack';
 import { stepsOf } from '../lib/pattern';
 import { setU, U } from '../state/ui';
 import { tuckOnClick } from '../state/actions';
-import { guides, openDockMenu, paneDock, paneHeadDown, paneOpen } from '../state/docking';
+import { guides, openDockMenu, paneDock, paneHeadDown, paneOpen, plCentered } from '../state/docking';
 import { track } from '../ui/drag';
 import { Browser } from './Browser';
 import { ChannelRack } from './ChannelRack';
@@ -27,6 +28,7 @@ import { PlaylistBackdrop } from './PlaylistBackdrop';
 import { guardKeys, useSize } from './patternShared';
 import { WinControls } from './PanelFrame';
 import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
+import { PlaylistFrame, PlCenterSlot, usePlaylistHost } from './PlaylistWindow';
 import { hideMixer } from '../state/mixView';
 
 /** A strip as laid out: its edge and index and its panels shown (with their index in the strip). A strip with none shown takes no room. */
@@ -34,6 +36,10 @@ interface StripView { edge: Edge; si: number; panes: { p: DockPane; at: number }
 
 export function Workspace() {
   let col!: HTMLDivElement, row!: HTMLDivElement;
+  // the one Playlist, moved to where it is shown: here (maximized), a window or a dock strip
+  usePlaylistHost(() => <PanelBoundary name={t('d.ui.pn.playlist')}><Playlist windowed /></PanelBoundary>);
+  /** The Playlist is shown here, filling the work area (else the backdrop is). */
+  const plHere = () => U.playlistOpen && plCentered();
   const colSize = useSize(() => col), rowSize = useSize(() => row);
   // until the user drags its splitter, a rack docked on a side is as wide as the pattern's steps
   const autoW = () => { const pt = curPat(); return rackDockFitWidth(pt ? stepsOf(pt) : 16, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W }); };
@@ -148,10 +154,10 @@ export function Workspace() {
         {/* left strips: the outermost first, each with its splitter on the Playlist side */}
         <For each={keys(left()).reverse()}>{k => <Strip k={k} splitFirst={false} />}</For>
         <div class="plslot">
-          <div class={['plinner', { away: !U.playlistOpen }]} inert={!U.playlistOpen} aria-hidden={!U.playlistOpen ? 'true' : undefined}>
-            <PanelBoundary name={t('d.ui.pn.playlist')}><Playlist /></PanelBoundary>
+          <div class={['plinner', { away: !plHere() }]} inert={!plHere()} aria-hidden={!plHere() ? 'true' : undefined}>
+            <PlCenterSlot />
           </div>
-          <Show when={!U.playlistOpen}>
+          <Show when={!plHere()}>
             <PlaylistBackdrop />
           </Show>
         </div>
@@ -165,6 +171,7 @@ export function Workspace() {
 /** What a docked panel shows: the Channel Rack, the Piano roll (or why it cannot) or the Mixer. */
 export function PaneBody(props: { id: PaneId }): JSX.Element {
   if (props.id === 'history') return <HistoryDockPane />;
+  if (props.id === 'pl') return <PlaylistFrame docked />;
   if (props.id === 'mix') {
     return (
       <WindowBoundary name={t('c.mv.mixer')} class="mixdock" docked close={hideMixer} closeTip={t('c.mv.hideTip')}>

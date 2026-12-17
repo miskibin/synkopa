@@ -16,7 +16,9 @@ import * as A from './state/actions';
 import * as MK from './state/markers';
 import { arrVersion, findFx, rawOf, setS, S } from './state/store';
 import { swapTake } from './state/comp';
-import { closeMenu, detached, docked, openRename, say, setU, tucked, U } from './state/ui';
+import { closeMenu, detached, docked, openRename, plFloating, plFloats, say, setU, tucked, U } from './state/ui';
+import { closePlaylist, plFront, togglePlaylist } from './state/docking';
+import { PlaylistFrame } from './views/PlaylistWindow';
 import { ContextMenu } from './ui/Menu';
 import { openSampleSearch, osDragEnd, osDragOver, osDrop } from './views/Browser';
 import { FxWindow } from './views/FxWindow';
@@ -89,6 +91,7 @@ function closeFloating(f: Floating) {
     case 'rack': return closeRack();
     case 'roll': return closeRoll();
     case 'mix': return hideMixer();
+    case 'pl': return closePlaylist();
     case 'editor': return A.closeEditor();
     case 'chan': return closeChannelWindow();
     case 'pitch': return A.closePitchEditor();
@@ -102,6 +105,7 @@ function plugRank(z: number) {
   if (rackFloating() && U.rackWin!.z < z) r++;
   if (rollFloating() && U.rollWin!.z < z) r++;
   if (mixFloating() && U.mixWin.z < z) r++;
+  if (plFloating() && U.plWin.z < z) r++;
   return r;
 }
 
@@ -198,8 +202,9 @@ function onKey(e: KeyboardEvent) {
       if (inWin && top) return closeFloating(top);
       return void leaveMixView();
     }
-    // the window in front closes, whichever kind it is (FL: Esc closes the focused window)
-    if (top) { clipKeysAway = null; return closeFloating(top); }
+    // the window in front closes, whichever kind it is (FL: Esc closes the focused window) — not a
+    // floating Playlist: there Esc is what it is in the maximized one, the end of a selection
+    if (top && top.kind !== 'pl') { clipKeysAway = null; return closeFloating(top); }
     if (U.compSel) return setU('compSel', null);
     return setU('sel', []);
   }
@@ -253,7 +258,13 @@ function onKey(e: KeyboardEvent) {
   if (!m && !e.altKey && e.code === 'NumpadSubtract') { e.preventDefault(); return stepPattern(-1); }
   if (!m && !e.altKey && /^Numpad[1-9]$/.test(e.code)) { e.preventDefault(); return pickPatternNum(+e.code.slice(6)); }
   if (m && e.shiftKey && k === 'c') { e.preventDefault(); return clonePattern(); }
-  if (e.key === 'F5') { e.preventDefault(); clipKeysAway = null; if (!U.playlistOpen) { setU('playlistOpen', true); return; } return anyTucked() ? A.showPlugs() : A.playlistFront(); }
+  if (e.key === 'F5') {
+    e.preventDefault(); clipKeysAway = null;
+    if (!U.playlistOpen) { setU('playlistOpen', true); return plFront(); }
+    // a floating Playlist is a window like F6's / F7's: to the front, or hidden when it is in front
+    if (plFloats()) return togglePlaylist();
+    return anyTucked() ? A.showPlugs() : A.playlistFront();
+  }
   if (e.key === 'F9') { e.preventDefault(); return toggleMixer(); }
   // FL: route the selected Channel Rack channels to the selected mixer insert (Shift: one per insert from it on)
   if (m && !e.altKey && e.code === 'KeyL') { e.preventDefault(); return routeSelectedChannels(U.mixSel, e.shiftKey); }
@@ -504,6 +515,9 @@ export function App() {
         )}</For>
         <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
         <Show when={!guiding() && !docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && plFloating()}>
+          <div class={['tuck', { hidden: tucked(U.plWin.z) }]}><PlaylistFrame z={plugRank(U.plWin.z)} /></div>
+        </Show>
         <Show when={!guiding() && mixFloating()}>
           <div class={['tuck', { hidden: tucked(U.mixWin.z) }]}>
             <WindowBoundary name={tl('c.mv.mixer')} class="patwin mixwin" geom={() => U.mixWin} z={plugRank(U.mixWin.z)} front={mixFront} close={hideMixer} closeTip={tl('c.mv.hideTip')}

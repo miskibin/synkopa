@@ -56,7 +56,7 @@ const winName = (id: PaneId) => 'synkopa-' + id;
 /** The input a dialog in the main window keeps from a detached window. */
 const BLOCKED = ['pointerdown', 'mousedown', 'pointerup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'keydown', 'keyup'] as const;
 /** A new window's size when the panel has never been detached: its floating size in the main window. */
-const DEFAULT: Record<PaneId, { w: number; h: number }> = { rack: { w: 720, h: 420 }, roll: { w: 1100, h: 620 }, mix: { w: 1100, h: 460 }, history: { w: 340, h: 560 } };
+const DEFAULT: Record<PaneId, { w: number; h: number }> = { rack: { w: 720, h: 420 }, roll: { w: 1100, h: 620 }, mix: { w: 1100, h: 460 }, history: { w: 340, h: 560 }, pl: { w: 1200, h: 640 } };
 
 /** Screen coordinates at or below this are a minimized window's parking spot, not a place. */
 const MINIMIZED = -30000;

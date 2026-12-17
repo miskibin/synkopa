@@ -3,7 +3,7 @@
 import { createSignal } from '../lib/reactive';
 import type { Id } from '../api/types';
 import { rackFloating, rollFloating } from './pattern';
-import { detached, docked, tucked, U } from './ui';
+import { detached, docked, plFloating, tucked, U } from './ui';
 
 /** The open channel window (synth / Synkopa Instruments / plugin settings) and its place; null when closed. */
 export type Win = { id: Id; x: number; y: number; w: number; z: number };
@@ -19,7 +19,7 @@ export const [win, setWin] = createSignal<Win | null>(null);
  * used last is on top. `z` is the window's place in the stacking order (`UiState.zTop`).
  */
 export function outerZ(z: number | undefined): number {
-  const layer = [...U.plugs.map(p => p.z), rackFloating() ? U.rackWin!.z : 0, rollFloating() ? U.rollWin!.z : 0, mixFloating() ? U.mixWin.z : 0].filter(v => !tucked(v));
+  const layer = [...U.plugs.map(p => p.z), rackFloating() ? U.rackWin!.z : 0, rollFloating() ? U.rollWin!.z : 0, mixFloating() ? U.mixWin.z : 0, plFloating() ? U.plWin.z : 0].filter(v => !tucked(v));
   const over = (v: number) => layer.every(o => v > o);
   const me = z ?? 0, above = over(me);
   const peers = [U.editor?.z, win()?.z, U.pitchEd?.z].filter((v): v is number => v != null && over(v) === above);
@@ -28,7 +28,7 @@ export function outerZ(z: number | undefined): number {
 }
 
 /** A floating window on screen: what it is, its place in the stacking order, and its id (effect windows). */
-export type FloatKind = 'plug' | 'rack' | 'roll' | 'mix' | 'editor' | 'chan' | 'pitch';
+export type FloatKind = 'plug' | 'rack' | 'roll' | 'mix' | 'pl' | 'editor' | 'chan' | 'pitch';
 export interface Floating { kind: FloatKind; z: number; id?: Id }
 
 /**
@@ -45,6 +45,7 @@ function openFloating(): Floating[] {
   if (!U.mixView && rackFloating()) l.push({ kind: 'rack', z: U.rackWin!.z });
   if (!U.mixView && rollFloating()) l.push({ kind: 'roll', z: U.rollWin!.z });
   if (!U.mixView && mixFloating()) l.push({ kind: 'mix', z: U.mixWin.z });
+  if (plFloating()) l.push({ kind: 'pl', z: U.plWin.z });
   if (U.editor) l.push({ kind: 'editor', z: U.editor.z ?? 0 });
   const w = win(); if (w) l.push({ kind: 'chan', z: w.z });
   if (U.pitchEd) l.push({ kind: 'pitch', z: U.pitchEd.z ?? 0 });

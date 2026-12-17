@@ -61,7 +61,7 @@ export function toggleSelect(cur: readonly Id[], anchor: Id | null, id: Id): Id[
 }
 
 /** The parts of the layout the Mix view hides and must give back exactly as they were. */
-const ARRANGE_KEYS = ['rackWin', 'rollWin', 'dock', 'paneSize', 'dockHome', 'rollMax', 'rackFloat', 'rollFloat',
+const ARRANGE_KEYS = ['rackWin', 'rollWin', 'dock', 'paneSize', 'dockHome', 'rollMax', 'rackFloat', 'rollFloat', 'plMax', 'plWin',
   'plugsHidden', 'mixMin', 'pickOpen', 'pickW'] as const;
 export type Arrange = Pick<UiState, (typeof ARRANGE_KEYS)[number]>;
 

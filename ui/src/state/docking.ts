@@ -1,4 +1,4 @@
-// Docking the Channel Rack, the Piano roll and the Mixer (#90): to the left, right or bottom edge,
+// Docking the Channel Rack, the Piano roll, the Mixer and the Playlist (#90): to the left, right or bottom edge,
 // beside or sharing a strip with another docked panel, or floating. The where is `lib/dock.ts`; this
 // is the doing: the title bar's dock button and right-click menu, the View menu, and dragging a
 // title bar onto the dock guides (Visual Studio's), docked panels included (they float off first).
@@ -11,7 +11,8 @@ import {
 } from '../lib/dock';
 import { track } from '../ui/drag';
 import type { MenuItem } from './ui';
-import { detached, docked, openMenu, say, setU, U } from './ui';
+import { detached, docked, openMenu, plFloating, plFloats, say, setU, tucked, U } from './ui';
+import { topFloating } from './winOrder';
 import { hideMixer, leaveMixView, mixFloated, mixFront, showMixer } from './mixView';
 import { closeRack, closeRoll, curPat, openRack, openRoll, patWinFloated, rackLeft, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
 import { addDetached, bindPanes, removeDetached } from './detach';
@@ -20,18 +21,20 @@ import { prefs, setPref } from './prefs';
 import { stepsOf } from '../lib/pattern';
 import { isMobile } from './mobile';
 
-const NAME: Record<PaneId, TranslationKey> = { rack: 'a.mn.rack', roll: 'a.mn.roll', mix: 'a.mn.mixer', history: 'a.mn.history' };
+const NAME: Record<PaneId, TranslationKey> = { rack: 'a.mn.rack', roll: 'a.mn.roll', mix: 'a.mn.mixer', history: 'a.mn.history', pl: 'a.mn.playlist' };
 const WHERE: Record<Edge, TranslationKey> = { left: 'b.dk.atLeft', right: 'b.dk.atRight', bottom: 'b.dk.atBottom' };
 export const paneName = (id: PaneId) => t(NAME[id]);
 
 /** The panel is open (shown), docked or floating. */
-export const paneOpen = (id: PaneId) => (id === 'rack' ? !!U.rackWin : id === 'roll' ? !!U.rollWin : id === 'history' ? U.historyOpen : !U.mixMin);
+export const paneOpen = (id: PaneId) => (id === 'rack' ? !!U.rackWin : id === 'roll' ? !!U.rollWin : id === 'history' ? U.historyOpen : id === 'pl' ? U.playlistOpen : !U.mixMin);
 function showPane(id: PaneId) {
   if (id === 'rack') openRack(); else if (id === 'roll') openRoll(); else if (id === 'history') openHistory();
+  else if (id === 'pl') openPlaylist();
   else showMixer();
 }
 function closePane(id: PaneId) {
   if (id === 'rack') closeRack(); else if (id === 'roll') closeRoll(); else if (id === 'history') closeHistory();
+  else if (id === 'pl') closePlaylist();
   else hideMixer();
 }
 bindPanes({ open: paneOpen, close: closePane, name: paneName, dock: id => dockPaneTo(id, U.dockHome[id].edge) });
@@ -51,6 +54,7 @@ export function dockPane(id: PaneId, target: DockTarget) {
 export function floatPane(id: PaneId) {
   if (detached(id)) return attachPane(id);
   if (id === 'history') return detachPane(id);
+  if (id === 'pl') return floatPlaylist();
   if (!docked(id)) return;
   leaveMixView();
   setU({ dockHome: { ...U.dockHome, [id]: homeOf(U.dock, id, U.dockHome[id]) }, dock: removePane(U.dock, id) });
@@ -93,7 +97,7 @@ export function attachPane(id: PaneId) {
   say(t('b.dk.attached', { name: paneName(id) }));
   if (id === 'mix') { if (!U.mixMin) mixFloated(); }
   else if (id === 'history') dockPaneTo(id, U.dockHome[id].edge);
-  else if (paneOpen(id)) patWinFloated(id);
+  else if (id !== 'pl' && paneOpen(id)) patWinFloated(id); // the Playlist never detaches
 }
 /** The title bar menu's and the View menu's Detached switch. */
 export function toggleDetach(id: PaneId) { if (detached(id)) attachPane(id); else detachPane(id); }
@@ -110,17 +114,85 @@ export function openHistory() {
 }
 export function closeHistory() { setU('historyOpen', false); }
 export function toggleHistory() { if (paneOpen('history')) closeHistory(); else openHistory(); }
-/** View → Reset window layout: the first-launch layout (the Mixer docked at the bottom, the pattern windows floating). */
-/** Show or hide the Playlist workspace; in Mix view, return to arrange with the Playlist shown. */
-export function togglePlaylist() {
-  if (leaveMixView()) { setU('playlistOpen', true); return; }
-  setU('playlistOpen', !U.playlistOpen);
-}
+// ---------------------------------------------------------------- the Playlist as a window
+// FL Studio's Playlist is a window like the others: maximized by default (here: the work area
+// between the docked panels, where it always was), restored to a floating window, or docked to an
+// edge. Its place among those is the dock layout's (`docked('pl')`) and `U.plMax`; the floating
+// place is `U.plWin`. It has no detached form.
 
-/** Reset every panel to its default dock edge and size. */
+/** The smallest floating Playlist: its tools row, a few lanes and a few bars. */
+export const PL_FLOAT_MIN = { w: 480, h: 220 };
+/** A floating Playlist's place, whole on screen (a smaller app window, a layout from a bigger monitor). */
+function plOnScreen(g: { x: number; y: number; w: number; h: number }) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const w = Math.round(clamp(g.w, PL_FLOAT_MIN.w, Math.max(PL_FLOAT_MIN.w, W - 20))), h = Math.round(clamp(g.h, PL_FLOAT_MIN.h, Math.max(PL_FLOAT_MIN.h, H - 60)));
+  return { x: Math.round(clamp(g.x, 0, Math.max(0, W - w))), y: Math.round(clamp(g.y, 0, Math.max(0, H - h))), w, h };
+}
+/** Where the Playlist floats the first time: most of the work area, centred on it (a restore that visibly shrinks it). */
+function plFirstPlace() {
+  const r = document.querySelector('.workrow > .plslot')?.getBoundingClientRect();
+  const a = r && r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: 0, y: 60, w: window.innerWidth, h: window.innerHeight - 60 };
+  const w = Math.max(PL_FLOAT_MIN.w, Math.round(a.w * 0.78)), h = Math.max(PL_FLOAT_MIN.h, Math.round(a.h * 0.72));
+  return plOnScreen({ x: a.x + (a.w - w) / 2, y: a.y + (a.h - h) / 2, w, h });
+}
+/** The floating Playlist to the front of the window layer (shown again if it was tucked away). */
+export function plFront() {
+  if (!plFloating()) return;
+  if (U.plWin.z === U.zTop && !tucked(U.plWin.z)) return;
+  const z = U.zTop + 1;
+  setU('zTop', z); setU('plWin', 'z', z);
+}
+/** Show the Playlist where it is (maximized, floating or docked); a floating one comes to the front. */
+export function openPlaylist() {
+  leaveMixView();
+  // a hidden floating Playlist comes back whole on screen (the app window may have shrunk meanwhile)
+  if (!U.playlistOpen && plFloats() && U.plWin.w) setU('plWin', w => ({ ...w, ...plOnScreen(w) }));
+  if (!U.playlistOpen) setU('playlistOpen', true);
+  plFront();
+}
+export function closePlaylist() { setU('playlistOpen', false); }
+/**
+ * Show or hide the Playlist (the toolbar button, View → Playlist); in Mix view, return to arrange
+ * with the Playlist shown. A floating Playlist behind another window comes to the front first.
+ */
+export function togglePlaylist() {
+  if (leaveMixView()) { openPlaylist(); return; }
+  if (plFloating() && (tucked(U.plWin.z) || topFloating()?.kind !== 'pl')) return plFront();
+  if (U.playlistOpen) closePlaylist(); else openPlaylist();
+}
+/** The Playlist as a floating window, shown and in front: from maximized, or off the dock (its dock place is remembered). */
+export function floatPlaylist() {
+  leaveMixView();
+  if (docked('pl')) setU({ dockHome: { ...U.dockHome, pl: homeOf(U.dock, 'pl', U.dockHome.pl) }, dock: removePane(U.dock, 'pl') });
+  else if (!U.plMax) return openPlaylist();
+  const z = U.zTop + 1;
+  setU({ zTop: z, plMax: false, plWin: { ...(U.plWin.w ? plOnScreen(U.plWin) : plFirstPlace()), z }, playlistOpen: true });
+  say(t('b.dk.floats', { name: paneName('pl') }));
+}
+/** The Playlist fills the work area between the docked panels again (off the dock too), shown. */
+export function maximizePlaylist() {
+  leaveMixView();
+  if (docked('pl')) setU({ dockHome: { ...U.dockHome, pl: homeOf(U.dock, 'pl', U.dockHome.pl) }, dock: removePane(U.dock, 'pl') });
+  setU({ plMax: true, playlistOpen: true });
+  say(t('b.dk.maxed', { name: paneName('pl') }));
+}
+/** The Playlist's maximize button and title double-click: maximized ↔ floating; docked, it maximizes. */
+export function togglePlMax() {
+  if (!docked('pl') && U.plMax) floatPlaylist(); else maximizePlaylist();
+}
+/** The Playlist fills the work area (not docked, not floating). */
+export const plCentered = () => !docked('pl') && U.plMax;
+// a smaller app window keeps the floating Playlist reachable
+if (typeof window !== 'undefined') window.addEventListener('resize', () => {
+  if (!U.plWin.w || !plFloats()) return;
+  const g = plOnScreen(U.plWin);
+  if (g.x !== U.plWin.x || g.y !== U.plWin.y || g.w !== U.plWin.w || g.h !== U.plWin.h) setU('plWin', w => ({ ...w, ...g }));
+});
+
+/** View → Reset window layout: the first-launch layout (the Mixer docked at the bottom, the pattern windows floating, the Playlist maximized). */
 export function resetLayout() {
   leaveMixView();
-  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], mixMin: false, historyOpen: false, pickOpen: true, playlistOpen: true });
+  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], mixMin: false, historyOpen: false, pickOpen: true, playlistOpen: true, plMax: true });
   say(t('b.dk.reset'));
 }
 
@@ -135,13 +207,18 @@ export function dockMenu(id: PaneId): MenuItem[] {
   // action (selecting Float there detaches — the Detached row below says that in its own words)
   const float: MenuItem = id === 'history'
     ? { t: 'item', label: t('b.dk.toFloat'), disabled: true, title: t('b.dk.noFloatHist'), act: () => {} }
-    : { t: 'item', label: t('b.dk.toFloat'), paletteLabel: t('b.dk.panelFloat', { name }), checked: !docked(id) && !detached(id), act: () => (docked(id) || detached(id) ? floatPane(id) : showPane(id)) };
+    : id === 'pl'
+      ? { t: 'item', label: t('b.dk.toFloat'), paletteLabel: t('b.dk.panelFloat', { name }), checked: plFloats(), act: floatPlaylist }
+      : { t: 'item', label: t('b.dk.toFloat'), paletteLabel: t('b.dk.panelFloat', { name }), checked: !docked(id) && !detached(id), act: () => (docked(id) || detached(id) ? floatPane(id) : showPane(id)) };
   return [
     item('left', 'b.dk.toLeft', 'b.dk.panelLeft'),
     item('right', 'b.dk.toRight', 'b.dk.panelRight'),
     item('bottom', 'b.dk.toBottom', 'b.dk.panelBottom'),
     float,
-    { t: 'item', label: t('b.dk.toDetach'), title: t('b.dk.detachTip'), paletteLabel: t('b.dk.panelDetach', { name }), checked: detached(id), act: () => toggleDetach(id) },
+    // the Playlist's own place: the work area between the docked panels (it has no detached form)
+    id === 'pl'
+      ? { t: 'item', label: t('b.dk.toMax'), title: t('b.dk.toMaxTip'), paletteLabel: t('b.dk.panelMax', { name }), checked: plCentered(), act: maximizePlaylist }
+      : { t: 'item', label: t('b.dk.toDetach'), title: t('b.dk.detachTip'), paletteLabel: t('b.dk.panelDetach', { name }), checked: detached(id), act: () => toggleDetach(id) },
     ...(id === 'rack' ? [{ t: 'sep' } as MenuItem, {
       t: 'item', label: t('b.dk.autoH'), title: t('b.dk.autoHTip'), checked: prefs().rackAutoH,
       act: () => { const on = !prefs().rackAutoH; setPref('rackAutoH', on); say(t(on ? 'b.dk.autoHOn' : 'b.dk.autoHOff')); },
@@ -185,6 +262,7 @@ function readGuides(id: PaneId): Guide[] {
 
 /** A panel's floating place, read and moved through the same paths as its frame. */
 function floatGeo(id: PaneId) {
+  if (id === 'pl') return { get: () => U.plWin, set: (x: number, y: number) => setU('plWin', w => ({ ...w, x, y })) };
   if (id === 'mix') return { get: () => U.mixWin, set: (x: number, y: number) => setU('mixWin', w => ({ ...w, x, y })) };
   const k = id === 'rack' ? 'rackWin' : 'rollWin';
   return { get: () => U[k], set: (x: number, y: number) => { if (k === 'rollWin') rollMoved(); setU(k, w => w && { ...w, x, y }); } };
@@ -207,11 +285,14 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
   e.preventDefault();
   const sx = e.clientX, sy = e.clientY, head = (e.currentTarget as HTMLElement).getBoundingClientRect();
   let off: { dx: number; dy: number } | null = null;
+  /** Where the window was when the drag began: a drop on a dock guide leaves its floating place there, not at the guide. */
+  let home: { x: number; y: number } | null = null;
   const g = floatGeo(id);
   track(ev => {
     if (!off) {
       if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
-      if (docked(id)) {
+      // a maximized Playlist comes out of the work area the same way (FL's restore on drag)
+      if (docked(id) || (id === 'pl' && U.plMax)) {
         // off the dock under the pointer, at its floating size, held where the title bar was grabbed
         // (a full-screen Piano roll comes off at a window's size: full screen it could not be dropped anywhere)
         const wasMax = id === 'roll' && U.rollMax;
@@ -225,6 +306,7 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
         const o = g.get(); if (!o) return;
         off = { dx: sx - o.x, dy: sy - o.y };
       }
+      const h = g.get(); if (h) home = { x: h.x, y: h.y };
       if (id === 'mix') mixFront();
       setGuides({ list: readGuides(id), hot: null });
     }
@@ -237,7 +319,7 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
     setGuides(null);
     if (!off || !gs) return;
     const hot = guideAt(gs.list, ev.clientX, ev.clientY);
-    if (hot) dockPane(id, hot.target);
+    if (hot) { if (home) g.set(home.x, home.y); dockPane(id, hot.target); }
   }, 'grabbing');
 }
 

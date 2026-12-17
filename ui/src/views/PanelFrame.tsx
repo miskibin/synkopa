@@ -25,7 +25,8 @@ const RESTORE_ICON = 'M8 9h11v10H8z M8 12h11 M5 15V5h11v4';
 export function WinControls(props: {
   dock?: { docked: boolean; toggle: () => void; tip: string; icon: string };
   max?: { on: boolean; toggle: () => void };
-  close: { tip: string; act: () => void };
+  /** Optional only for the maximized Playlist: the main view, hidden from the toolbar and the View menu. */
+  close?: { tip: string; act: () => void };
 }) {
   return (
     <>
@@ -42,7 +43,9 @@ export function WinControls(props: {
           </button>
         );
       }}</Show>
-      <button class="closebtn" title={props.close.tip} aria-label={props.close.tip} onClick={() => props.close.act()}>×</button>
+      <Show when={props.close}>{c => (
+        <button class="closebtn" title={c().tip} aria-label={c().tip} onClick={() => c().act()}>×</button>
+      )}</Show>
     </>
   );
 }
@@ -57,10 +60,14 @@ export function PanelFrame(props: {
   /** A dockable panel: its title bar drags it onto the dock guides (docked too) and right-clicks to its dock menu. */
   dockId?: PaneId;
   front: () => void; onKey?: (e: KeyboardEvent) => void;
+  /** No title bar: the content draws its own (the Playlist's tools row, which also moves it). */
+  bare?: boolean;
   /** Left part of the title bar: the window's icon, name and its own controls. */
-  head: JSX.Element;
+  head?: JSX.Element;
   /** Right end of the title bar: a `WinControls`. */
-  controls: JSX.Element;
+  controls?: JSX.Element;
+  /** The keys pressed in it go on to the app's shortcuts untouched (the Playlist: its clip keys and tool letters are the app's). */
+  freeKeys?: boolean;
   /** Snaps a width dragged with the grip (the Channel Rack: whole beats, FL). */
   snapW?: (w: number) => number;
   /** The height follows the content (the Channel Rack's Auto height): the grip only resizes sideways. */
@@ -96,7 +103,8 @@ export function PanelFrame(props: {
     <div ref={[e => (root = e), captureOn('pointerdown', () => { if (!props.docked) props.front(); })]} tabindex={0} class={['win patwin ' + props.class, { docked: !!props.docked, detached: !!props.dockId && detached(props.dockId), compact: compact() }]}
       style={props.docked ? undefined : { left: props.geom().x + 'px', top: props.geom().y + 'px', width: props.geom().w + 'px', height: props.geom().h + 'px', 'z-index': props.z }}
       onPointerDown={e => { const tg = (e.target as HTMLElement).tagName; if (tg !== 'SELECT' && tg !== 'INPUT') root.focus({ preventScroll: true }); }}
-      onKeyDown={e => guardKeys(e, props.onKey)}>
+      onKeyDown={e => { if (!props.freeKeys) guardKeys(e, props.onKey); }}>
+      <Show when={!props.bare}>
       <div class="winhd" onPointerDown={e => { if (props.dockId) paneHeadDown(e, props.dockId); else if (!props.docked) moveWindow(e, () => props.geom(), (x, y) => put({ x, y })); }} onWheel={e => props.onHeadWheel?.(e)}
         onContextMenu={e => { if (props.dockId) openDockMenu(e, props.dockId); }}
         onDblClick={e => { if (!props.docked && !(e.target as HTMLElement).closest('button, select, input, .numf, .seg')) props.onHeadDbl?.(); }}>
@@ -104,6 +112,7 @@ export function PanelFrame(props: {
         <div style={{ flex: 1 }} />
         {props.controls}
       </div>
+      </Show>
       {/* the content behind an error boundary: a failure shows in the window, whose title bar still moves, docks and closes it */}
       <PanelBoundary name={props.name}>{props.children}</PanelBoundary>
       {!props.docked && <div class={['resizer', { ew: !!props.fixedH?.() }]} onPointerDown={resize} title={t(props.fixedH?.() ? 'b.pe.resizeW' : 'b.pe.resize')} />}

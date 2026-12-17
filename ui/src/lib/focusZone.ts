@@ -15,8 +15,9 @@ export interface ZoneEl {
 
 /** Panels that keep the keyboard while you work in them. */
 export const FOCUS_ZONES = '.win, .browser, .mixdock, .mixview';
-/** Panels whose clicks mean "I am not editing clips": the clip keys (Delete, Ctrl+X/C/V/B, nudge) stay out. */
-export const AWAY_ZONES = '.win, .mixdock, .mixview';
+/** Panels whose clicks mean "I am not editing clips": the clip keys (Delete, Ctrl+X/C/V/B, nudge) stay out.
+ *  Not the Playlist's own window frame (`.plwin`, floating or docked): the clip keys are its keys. */
+export const AWAY_ZONES = '.win:not(.plwin), .mixdock, .mixview';
 /** A press here says nothing about where the user works (a menu belongs to whatever opened it). */
 export const NEUTRAL = '.menu, .backdrop';
 

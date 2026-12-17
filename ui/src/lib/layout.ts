@@ -42,10 +42,10 @@ export function parseGeo(v: unknown): Geo | undefined {
   return x === undefined || y === undefined || w === undefined || h === undefined ? undefined : { x, y, w, h };
 }
 
-/** The detached panels (each in a window of its own, `state/detach.ts`), known ids once each. */
+/** The detached panels (each in a window of its own, `state/detach.ts`), known ids once each. The Playlist does not detach. */
 export function parseDetached(v: unknown): PaneId[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  return PANES.filter(id => v.includes(id));
+  return PANES.filter(id => id !== 'pl' && v.includes(id));
 }
 /** Where each detached panel's window was last, in screen pixels (it may be off every screen now: the window manager places it then). */
 export function parseDetachRects(v: unknown): Partial<Record<PaneId, Geo>> | undefined {
@@ -71,6 +71,7 @@ export function parseLayout(raw: string | null): Partial<UiState> {
     browserSec: parseSec(v.browserSec),
     rackFloat: parseGeo(v.rackFloat), rollFloat: parseGeo(v.rollFloat), rollMax: bool(v.rollMax), rollLaneH: num(v.rollLaneH, 60, 2000),
     mixWin: ((g: Geo | undefined) => g && { ...g, z: 0 })(parseGeo(v.mixFloat)),
+    plMax: bool(v.plMax), plWin: ((g: Geo | undefined) => g && { ...g, z: 0 })(parseGeo(v.plFloat)),
     detached: parseDetached(v.detached), detachRect: parseDetachRects(v.detachRect),
     // where the panels are docked; a layout from before panels could go anywhere is translated
     ...(v.dock !== undefined

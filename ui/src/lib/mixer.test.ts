@@ -77,6 +77,7 @@ describe('Mix view snapshot of the arrange layout', () => {
     rackWin: { x: 10, y: 60, w: 700, h: 400, z: 3 }, rollWin: null,
     dock: { left: [], right: [], bottom: [[{ id: 'roll', share: 1 }], [{ id: 'mix', share: 1 }]] }, paneSize: defaultSizes(), dockHome: defaultHomes(),
     rollMax: false, rackFloat: { x: 10, y: 60, w: 700, h: 400 }, rollFloat: null, plugsHidden: false, mixMin: true, pickOpen: true, pickW: 240,
+    plMax: false, plWin: { x: 40, y: 90, w: 900, h: 500, z: 4 },
   });
   it('gives back exactly what was taken', () => {
     const u = arrange();

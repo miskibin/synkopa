@@ -13,12 +13,14 @@ import { TOOL_HINT, TOOLS } from './Toolbar';
 
 const PHONE_TOOLS = new Set(['draw', 'erase']);
 
-export function PlaylistTools() {
+/** `inset`: px of the track header column already taken by what sits before it (the window handle).
+ *  `tight`: a narrow Playlist window — the tools give up their width (clipped) before its window controls do. */
+export function PlaylistTools(props: { inset?: number; tight?: boolean } = {}) {
   // a tool picked on a computer (Slice, Slip …) has no button on a phone: back to Draw
   if (isMobile() && !PHONE_TOOLS.has(U.tool)) setU('tool', 'draw');
   const tools = () => TOOLS.filter(([id]) => !isMobile() || PHONE_TOOLS.has(id));
   return (
-    <div class="pltools" style={{ 'min-width': U.headW + 'px' }} onPointerDown={e => e.stopPropagation()}>
+    <div class={['pltools', { tight: !!props.tight }]} style={{ 'min-width': props.tight ? '0' : Math.max(0, U.headW - (props.inset ?? 0)) + 'px' }} onPointerDown={e => e.stopPropagation()}>
       <ToolSeg label={t('a.pl.toolsLabel')} size={15} sw={1.9} value={U.tool} onPick={id => setU('tool', id)}
         tools={tools().map(([id, key, title]) => ({ id, icon: ICONS[id], title: t(title) + ' (' + key + ') — ' + t(TOOL_HINT[id]) }))} />
       <Show when={!isMobile()}>

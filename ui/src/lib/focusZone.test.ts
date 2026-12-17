@@ -7,9 +7,10 @@ function el(tagName: string, cls: string[] = [], parent: ZoneEl | null = null, t
     tagName, cls, parent,
     getAttribute: n => (n === 'type' ? type ?? null : null),
     closest(sel) {
-      const want = sel.split(',').map(s => s.trim().replace(/^\./, ''));
+      // `.a` or `.a:not(.b)`, comma-separated
+      const want = sel.split(',').map(s => { const m = /^\.([\w-]+)(?::not\(\.([\w-]+)\))?$/.exec(s.trim())!; return { is: m[1], not: m[2] }; });
       let cur: (ZoneEl & { cls?: string[]; parent?: ZoneEl | null }) | null = self as ZoneEl;
-      while (cur) { if (cur.cls?.some(c => want.includes(c))) return cur; cur = cur.parent ?? null; }
+      while (cur) { const c = cur.cls ?? []; if (want.some(w => c.includes(w.is) && !(w.not && c.includes(w.not)))) return cur; cur = cur.parent ?? null; }
       return null;
     },
     contains(other: ZoneEl | null) {
@@ -69,6 +70,12 @@ describe('clip keys follow the panel you work in (awayZone)', () => {
     expect(awayZone(recBtn)).toBeNull();
     // a sample dragged from the Browser lands selected in the Playlist: Delete must reach it
     expect(awayZone(sampleRow)).toBeNull();
+  });
+  it('a press in the floating or docked Playlist keeps them: its window frame is the Playlist, not another panel', () => {
+    const plFrame = el('DIV', ['win', 'patwin', 'plwin']), plCanvas = el('CANVAS', ['plgrid'], el('DIV', ['plhost'], plFrame));
+    expect(awayZone(plCanvas)).toBeNull();
+    // a Piano roll beside it still takes them away
+    expect(awayZone(rackGrid)).toBe(rack);
   });
   it('a press in a menu changes nothing', () => {
     expect(awayZone(menuItem)).toBeUndefined();

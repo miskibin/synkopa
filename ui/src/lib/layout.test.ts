@@ -11,7 +11,7 @@ describe('parseLayout', () => {
     expect(p).toEqual({
       // the rack left, the roll at the bottom above the mixer, as they were
       dock: { left: [[{ id: 'rack', share: 1 }]], right: [], bottom: [[{ id: 'roll', share: 1 }], [{ id: 'mix', share: 1 }]] },
-      paneSize: { rack: { w: 700, h: defaultSizes().rack.h }, roll: { w: defaultSizes().roll.w, h: 360 }, mix: { w: defaultSizes().mix.w, h: 280 }, history: defaultSizes().history },
+      paneSize: { rack: { w: 700, h: defaultSizes().rack.h }, roll: { w: defaultSizes().roll.w, h: 360 }, mix: { w: defaultSizes().mix.w, h: 280 }, history: defaultSizes().history, pl: defaultSizes().pl },
       rollMax: false, rackFloat: { x: 40, y: 80, w: 900, h: 400 }, rollFloat: { x: 0, y: 54, w: 1280, h: 600 },
     });
     // the floating mixer of an old layout stays floating

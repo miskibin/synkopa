@@ -9,14 +9,14 @@ import { scaleMask } from '../lib/pitch';
 import { sampleMixBands, samplePitchClasses, type BandLevels } from '../lib/backdropAudio';
 import { BACKDROP_STYLES, prefs, setPref, type BackdropStyle } from '../state/prefs';
 import { backdropImage, pickBackdropImage, setBackdropImage } from '../state/backdropImage';
-import { togglePlaylist } from '../state/docking';
+import { maximizePlaylist, openPlaylist, paneName } from '../state/docking';
 import { midiHeld } from '../state/midi';
 import { curPat } from '../state/pattern';
 import { songKey } from '../state/songKey';
 import { rawOf, S } from '../state/store';
 import { tele } from '../state/telemetry';
 import { typingHeld } from '../state/typingKeys';
-import { openMenu, say, type MenuItem } from '../state/ui';
+import { openMenu, say, U, type MenuItem } from '../state/ui';
 import { addFrameTask } from '../ui/frameLoop';
 import { motionOK } from '../ui/editMotion';
 import { useSize } from './patternShared';
@@ -528,7 +528,10 @@ export function PlaylistBackdrop() {
         } as MenuItem,
       ] : []),
       { t: 'sep' },
-      { t: 'item', label: t('d.set.backdrop.showPl'), act: togglePlaylist },
+      // the backdrop also fills the work area behind a floating or docked Playlist: bring it back here
+      U.playlistOpen
+        ? { t: 'item', label: t('b.dk.panelMax', { name: paneName('pl') }), act: maximizePlaylist }
+        : { t: 'item', label: t('d.set.backdrop.showPl'), act: openPlaylist },
     ];
     openMenu(e.clientX, e.clientY, items);
   };
