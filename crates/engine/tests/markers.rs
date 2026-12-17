@@ -127,19 +127,17 @@ fn marker_colors_round_trip_and_old_markers_have_none() {
     let f = Engine::new(Project::sketch(), Arc::new(NoPlugins));
     f.open(&path).unwrap();
     assert_eq!(f.project().markers, e.project().markers);
-    // the colour's length is bounded like the name's (snapshots clone it; 32 is far above any picker's output)
-    e.apply(
-        &[Op::PutMarker {
-            marker: Marker { id: 7001, at: 4.0, name: "Edge".into(), color: Some("#4f8ef7".to_string() + &"0".repeat(25)) },
-        }],
-        false,
-        None,
-    )
-    .unwrap();
-    let err = e
-        .apply(&[Op::PutMarker { marker: Marker { id: 7002, at: 4.0, name: "Bloat".into(), color: Some("#".repeat(33)) } }], false, None)
-        .unwrap_err();
-    assert!(err.to_string().contains("colour is longer than 32"), "{err}");
+    // a colour must be #rrggbb (the flag paints it as-is; the label and the ruler tick go
+    // through the hex converter — a named colour would draw two different colours on one marker)
+    e.apply(&[Op::PutMarker { marker: Marker { id: 7001, at: 4.0, name: "Edge".into(), color: Some("#4F8EF7".into()) } }], false, None)
+        .unwrap();
+    let long = "#".repeat(33);
+    for bad in ["red", "#4f8e", "#4f8ef", "#4f8ef77", "4f8ef7", long.as_str()] {
+        let err = e
+            .apply(&[Op::PutMarker { marker: Marker { id: 7002, at: 4.0, name: "Bad".into(), color: Some(bad.into()) } }], false, None)
+            .unwrap_err();
+        assert!(err.to_string().contains("colour must look like"), "{bad}: {err}");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 

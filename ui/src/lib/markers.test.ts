@@ -37,9 +37,11 @@ describe('marker ops (the engine port; ops.json pins the parity)', () => {
     expect('color' in p.markers![0]).toBe(false); // the engine omits `color: null`
     putMarker(p, { ...mk(1, 8), color: '#4f8ef7' });
     expect(layoutMarkers(p.markers, 10, mono)[0].color).toBe('#4f8ef7');
-    // bounded like the engine's: 32 characters, no interpretation of the text
-    putMarker(p, { ...mk(1, 8), color: '#4f8ef7' + '0'.repeat(25) });
-    expect(() => putMarker(p, { ...mk(1, 8), color: '#'.repeat(33) })).toThrow('marker 1: colour is longer than 32 characters');
+    // bounded to #rrggbb, like the engine: the flag paints the text as-is while the label and
+    // tick go through the hex converter — a named colour would draw two different colours
+    putMarker(p, { ...mk(1, 8), color: '#4F8EF7' });
+    for (const bad of ['red', '#4f8e', '#4f8ef77', '4f8ef7', '#'.repeat(33)])
+      expect(() => putMarker(p, { ...mk(1, 8), color: bad })).toThrow('marker 1: colour must look like "#rrggbb"');
   });
 });
 

@@ -218,9 +218,17 @@ function chopCount(notes: readonly Note[], len: number): number {
   return notes.reduce((s, n) => s + (isTrig(n) || n.len <= f(l + f(1e-4)) ? 1 : Math.ceil(f(f(n.len - f(1e-4)) / l))), 0);
 }
 
-/** How many notes `flam` makes (the engine's `flam_count`). */
-function flamCount(notes: readonly Note[], times: number): number {
-  return notes.reduce((s, n) => s + (n.slide === true ? 1 : Math.max(1, times)), 0);
+/** How many notes `flam` makes (the engine's `flam_count`): only echoes that fit inside the
+ * pattern count, with the same end check as `flamNotes` — a valid edit near the end must not
+ * be refused because the count imagined echoes past the end. */
+function flamCount(notes: readonly Note[], times: number, spread: number, lenSteps: number): number {
+  const hits = (n: Note) => {
+    if (n.slide === true) return 1;
+    let c = 1;
+    for (let k = 1; k < Math.max(1, times); k++) if (f(n.step + f(k * spread)) < lenSteps) c++;
+    return c;
+  };
+  return notes.reduce((s, n) => s + hits(n), 0);
 }
 
 /** FL's flam (engine `transform::flam`): every note stays put and gains `times` − 1
@@ -347,7 +355,7 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
     throw new Error('select: a note index is out of range');
   const idx = generative || !select
     ? notes.map((_, i) => i)
-    : select.kind === 'indices' ? [...select.indices]
+    : select.kind === 'indices' ? [...new Set(select.indices)] // the same note twice is one note (the engine dedupes too)
       : notes.map((n, i) => (n.step >= Math.min(select.from, select.to) && n.step < Math.max(select.from, select.to) && (!select.ch || n.ch === select.ch) ? i : -1))
           .filter(i => i >= 0);
   let target: Note[] = idx.map(i => ({ ...notes[i] }));
@@ -369,7 +377,7 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
   }
   const made = verb.kind === 'chop' ? chopCount(target, verb.len ?? 1)
     : verb.kind === 'arpeggiate' ? arpCount(target, verb.rate ?? 1)
-    : verb.kind === 'flam' ? flamCount(target, verb.times ?? 3) : 0;
+    : verb.kind === 'flam' ? flamCount(target, verb.times ?? 3, verb.spread ?? 0.5, lenSteps) : 0;
   if (made > MAX_MADE) throw new Error(`that would make ${made} notes (at most ${MAX_MADE}): pick fewer notes or a longer step`);
 
   switch (verb.kind) {

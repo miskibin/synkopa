@@ -101,6 +101,13 @@ fn the_command_line_on_a_file() {
     run(&["markers", "--marker", "Bridge", "--color", ""]);
     let list = run(&["markers"]);
     assert!(bridge(&list).get("color").is_none(), "{list}");
+    // a bare `--color` (no value) is a usage error, not a silently dropped flag
+    let e = wave_cli::execute(
+        vec!["--project".into(), file.clone(), "markers".into(), "--marker".into(), "Bridge".into(), "--color".into()],
+        Some(&Files),
+    )
+    .unwrap_err();
+    assert!(e.contains("`--color` needs a value"), "{e}");
     // the file holds what was done
     let text = std::fs::read_to_string(&f).unwrap();
     assert!(text.contains("\"Verse 1\"") && !text.contains("\"Hook\""), "{text}");

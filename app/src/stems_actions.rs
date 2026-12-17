@@ -41,39 +41,28 @@ pub struct StemModelStatus {
     pub stems: Vec<&'static str>,
 }
 
-pub fn status() -> StemModelStatus {
-    let path = wave_stems::model_path();
+fn status_of(m: &'static wave_stems::ModelInfo) -> StemModelStatus {
+    let path = wave_stems::model_path_for(m.id);
     StemModelStatus {
-        id: wave_stems::MODEL_ID,
-        name: wave_stems::MODEL_NAME,
-        bytes: wave_stems::MODEL_BYTES,
+        id: m.id,
+        name: m.name,
+        bytes: m.bytes,
         installed: path.is_file(),
         license_note: wave_stems::LICENSE_NOTE,
         license_url: wave_stems::LICENSE_URL,
         path: path.display().to_string(),
-        stems: STEMS.iter().map(|s| s.0).collect(),
+        stems: m.stems.to_vec(),
     }
+}
+
+pub fn status() -> StemModelStatus {
+    status_of(&wave_stems::STANDARD)
 }
 
 /// Every model the build lists ([`wave_stems::MODELS`]), each with its own install state —
 /// the model picker's data (the 6-source export joins the table when its file is published).
 pub fn statuses() -> Vec<StemModelStatus> {
-    wave_stems::MODELS
-        .iter()
-        .map(|m| {
-            let path = wave_stems::model_path_for(m.id);
-            StemModelStatus {
-                id: m.id,
-                name: m.name,
-                bytes: m.bytes,
-                installed: path.is_file(),
-                license_note: wave_stems::LICENSE_NOTE,
-                license_url: wave_stems::LICENSE_URL,
-                path: path.display().to_string(),
-                stems: m.stems.to_vec(),
-            }
-        })
-        .collect()
+    wave_stems::MODELS.iter().map(status_of).collect()
 }
 
 /// The model an install (or the `stems`/`extract_stems` verb) is for: the `model` argument's
@@ -102,13 +91,14 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) 
     Some(match cmd {
         "stems_model" => Ok(json!(status())),
         "stems_models" => Ok(json!(statuses())),
-        // the download (~90 MB) is checked inside `fetch`; session requests run on their own thread
+        // the install answers with the installed model's own status, as it always has —
+        // the whole table is the `stems_models` listing, not an install response
         "stems_model_install" => {
             let m = match model_of(a) {
                 Ok(m) => m,
                 Err(e) => return Some(Err(e)),
             };
-            models::fetch(&download_for(m), None, |_, _| {}).map(|_| json!(statuses()))
+            models::fetch(&download_for(m), None, |_, _| {}).map(|_| json!(status_of(m)))
         }
         "extract_stems" => (|| {
             let clip = need_u64(a, "clipId")?;
