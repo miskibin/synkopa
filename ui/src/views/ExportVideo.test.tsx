@@ -1,6 +1,6 @@
-// The video export's own dialog: its settings (layout, resolution, frame rate, style, quality,
-// container, cover art) reach `exportVideo`, the audio export dialog stays untouched, and the
-// footer names the container the export writes.
+// The video export's own dialog: its settings (scene, colours, accent, layout, resolution, frame
+// rate, quality, container, cover art) reach `exportVideo`, the scene previews are drawn in the
+// video's look, the audio export dialog stays untouched, and the footer names the container.
 import { fireEvent, render } from '@solidjs/testing-library';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,14 +35,21 @@ const open = async () => {
   ui.setU('videoExportOpen', true);
   await vi.waitFor(() => expect(document.querySelector('.exdlg')).toBeTruthy());
 };
-const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
+/** A button by its text, its own label, or its bold value (the file settings show `1080` over `1920×1080`). */
+const button = (label: string) => [...document.querySelectorAll('button')].find(b =>
+  b.textContent?.trim() === label || b.getAttribute('aria-label') === label || b.querySelector(':scope > b')?.textContent === label) as HTMLButtonElement;
+const scene = (id: string) => document.querySelector(`[data-video-style="${id}"]`) as HTMLButtonElement;
 
 describe('ExportVideo dialog', () => {
   it('shows every setting group and names a WebM by default', async () => {
     await open();
-    for (const label of ['16:9', '9:16', '1080', '720', '30', '60', 'Blue', 'Emerald', 'Amber', 'Mono', 'WebM', 'MP4', 'Cover art…']) {
+    for (const label of ['16:9', '9:16', '1080', '720', '30', '60', 'Project', 'Accent', 'Blue', 'Emerald', 'Amber', 'Mono', 'WebM', 'MP4', 'Cover art…']) {
       expect(button(label), label).toBeTruthy();
     }
+    // the six scenes, named like the workspace backgrounds, Horizon picked
+    expect([...document.querySelectorAll('[data-video-style]')].map(b => b.textContent)).toEqual(['Horizon', 'Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic']);
+    expect(scene('horizon').getAttribute('aria-checked')).toBe('true');
+    expect(scene('songmap').querySelector('canvas')).toBeTruthy();
     expect(button('Smaller file')).toBeTruthy();
     expect(document.querySelector('.exfile')?.textContent).toMatch(/\.webm$/);
     // the audio dialog's range/tail labels are reused; its quality slider is not here
@@ -57,11 +64,14 @@ describe('ExportVideo dialog', () => {
     fireEvent.click(button('Emerald'));
     fireEvent.click(button('MP4'));
     fireEvent.click(button('Best quality'));
+    fireEvent.click(scene('schematic'));
+    fireEvent.click(button('Accent'));
     const spy = vi.spyOn(mock, 'exportVideo');
     fireEvent.click(button('Export…'));
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
     expect(spy.mock.calls[0][0]).toMatchObject({
       portrait: true, resolution: 720, fps: 60, accent: 'emerald', quality: 'high', container: 'mp4', coverArt: undefined,
+      style: 'schematic', colors: 'accent',
     });
     await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
     spy.mockRestore();
@@ -72,7 +82,7 @@ describe('ExportVideo dialog', () => {
     const spy = vi.spyOn(mock, 'exportVideo');
     fireEvent.click(button('Export…'));
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
-    expect(spy.mock.calls[0][0]).toMatchObject({ portrait: false, resolution: 1080, fps: 30, accent: 'blue', quality: 'balanced', container: 'webm' });
+    expect(spy.mock.calls[0][0]).toMatchObject({ portrait: false, resolution: 1080, fps: 30, accent: 'blue', quality: 'balanced', container: 'webm', style: 'horizon', colors: 'project' });
     await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
     spy.mockRestore();
   });
@@ -89,11 +99,38 @@ describe('ExportVideo dialog', () => {
   it('keeps its settings for the next export', async () => {
     await open();
     fireEvent.click(button('MP4'));
+    fireEvent.click(scene('keys'));
+    fireEvent.click(button('Accent'));
     ui.setU('videoExportOpen', false);
     settle();
     ui.setU('videoExportOpen', true);
     await vi.waitFor(() => expect(button('MP4')).toBeTruthy());
     expect(document.querySelector('.exfile')?.textContent).toMatch(/\.mp4$/);
+    expect(scene('keys').getAttribute('aria-checked')).toBe('true');
+    expect(button('Accent').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('arrow keys move through the scenes', async () => {
+    await open();
+    scene('horizon').focus();
+    fireEvent.keyDown(scene('horizon'), { key: 'ArrowRight' });
+    expect(scene('songmap').getAttribute('aria-checked')).toBe('true');
+    fireEvent.keyDown(scene('songmap'), { key: 'End' });
+    expect(scene('schematic').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('an unreadable cover shows why and is left out of the export', async () => {
+    await open();
+    vi.spyOn(mock, 'pickCoverArt').mockResolvedValueOnce('C:/Pictures/cover.gif');
+    fireEvent.click(button('Cover art…'));
+    await vi.waitFor(() => expect(document.querySelector('.excov.bad')).toBeTruthy());
+    expect(document.querySelector('.excov-pick')?.getAttribute('title')).toMatch(/not a JPEG or PNG/);
+    const spy = vi.spyOn(mock, 'exportVideo');
+    fireEvent.click(button('Export…'));
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(spy.mock.calls[0][0].coverArt).toBeUndefined();
+    await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
+    spy.mockRestore();
   });
 });
 

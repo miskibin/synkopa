@@ -7,14 +7,12 @@ use realfft::{num_complex::Complex32, RealFftPlanner};
 
 /// FFT size; matching the structure spectrogram keeps the math comparable and the bin count small.
 const FFT: usize = 2048;
-/// Oscilloscope min/max pairs per video frame.
-pub const SEGMENTS: usize = 256;
 /// The spectrum's display range in decades of magnitude (of log10(1 + x)): anything below the
 /// render's loudest moment by this much maps to 0, like a fixed 50 dB analyzer scale.
 const RANGE: f32 = 2.5;
 
 /// Analysis of one mixdown at a video frame rate. `spectrum` is `frames * bands` row-major,
-/// `scope` is `frames * SEGMENTS` min/max sample pairs, all normalized to 0..1 (the scope to -1..1).
+/// normalized to 0..1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Analysis {
     pub fps: u32,
@@ -23,8 +21,6 @@ pub struct Analysis {
     pub spectrum: Vec<f32>,
     /// Peak |sample| per video frame, 0..1.
     pub wave: Vec<f32>,
-    /// `SEGMENTS` min/max pairs per video frame, -1..1, for the oscilloscope line.
-    pub scope: Vec<f32>,
 }
 
 /// The bands' center frequencies in Hz, ascending — for tests and future band labels.
@@ -79,7 +75,6 @@ pub fn analyze(interleaved: &[f32], rate: u32, fps: u32) -> Analysis {
     let bands = filters.len();
     let mut spectrum = vec![0f32; frames * bands];
     let mut wave = vec![0f32; frames];
-    let mut scope = vec![0f32; frames * SEGMENTS * 2];
     let mut mags = vec![0f32; FFT / 2];
     let mut peak = 0f32;
     for (frame, raw) in spectrum.chunks_exact_mut(bands).enumerate() {
@@ -106,25 +101,9 @@ pub fn analyze(interleaved: &[f32], rate: u32, fps: u32) -> Analysis {
         let frame_peak = slice.iter().fold(0f32, |m, s| m.max(s.abs()));
         wave[frame] = frame_peak;
         peak = peak.max(frame_peak);
-        // proportional boundaries: every segment describes its share of the frame (a ceil step
-        // would leave the last segments empty, reading as a flat scope tail in every frame)
-        for seg in 0..SEGMENTS {
-            let (from, to) = (seg * slice.len() / SEGMENTS, (seg + 1) * slice.len() / SEGMENTS);
-            if from >= to {
-                continue;
-            }
-            let (mut lo, mut hi) = (0f32, 0f32);
-            for &s in &slice[from..to] {
-                lo = lo.min(s);
-                hi = hi.max(s);
-            }
-            let pair = &mut scope[frame * SEGMENTS * 2 + seg * 2..frame * SEGMENTS * 2 + seg * 2 + 2];
-            pair[0] = lo;
-            pair[1] = hi;
-        }
     }
     // one consistent scale for the whole video: the spectrum as a fixed range under the loudest
-    // moment, waveform and scope against the render's peak sample
+    // moment, the waveform against the render's peak sample
     let spec_peak = spectrum.iter().copied().fold(0f32, f32::max);
     let floor = (spec_peak - RANGE).max(0.0);
     let scale = (spec_peak - floor).max(1e-9);
@@ -135,10 +114,7 @@ pub fn analyze(interleaved: &[f32], rate: u32, fps: u32) -> Analysis {
     for v in &mut wave {
         *v = (*v * inv).clamp(0.0, 1.0);
     }
-    for v in &mut scope {
-        *v = (*v * inv).clamp(-1.0, 1.0);
-    }
-    Analysis { fps, bands, frames, spectrum, wave, scope }
+    Analysis { fps, bands, frames, spectrum, wave }
 }
 
 #[cfg(test)]
@@ -187,7 +163,6 @@ mod tests {
         assert_eq!(a.frames, 30);
         assert!(a.spectrum.iter().all(|v| *v == 0.0));
         assert!(a.wave.iter().all(|v| *v == 0.0));
-        assert!(a.scope.iter().all(|v| *v == 0.0));
         let square = (0..48_000 * 2).map(|i| if (i / 48) % 2 == 0 { 4.0f32 } else { -4.0 }).collect::<Vec<_>>();
         let a = analyze(&square, 48_000, 30);
         assert!(a.wave.iter().all(|w| (w - 1.0).abs() < 0.01));
@@ -239,21 +214,5 @@ mod review_tests {
         let mix = vec![0.4f32; 22050];
         let a = analyze(&mix, 22_050, 30);
         assert!(a.spectrum.iter().all(|v| v.is_finite()));
-    }
-
-    #[test]
-    fn every_scope_segment_describes_its_frame() {
-        // a full second of tone: 1600 samples per frame, so every one of the 256 segments
-        // owns samples and none stays at zero
-        let mix: Vec<f32> =
-            (0..48_000 * 2).map(|i| 0.5 * (std::f64::consts::TAU * 440.0 * (i / 2) as f64 / 48_000.0).sin() as f32).collect();
-        let a = analyze(&mix, 48_000, 30);
-        for frame in 0..a.frames {
-            let pairs = &a.scope[frame * SEGMENTS * 2..][..SEGMENTS * 2];
-            for seg in 0..SEGMENTS {
-                let (lo, hi) = (pairs[seg * 2], pairs[seg * 2 + 1]);
-                assert!(lo < 0.0 || hi > 0.0, "frame {frame} segment {seg} is flat");
-            }
-        }
     }
 }

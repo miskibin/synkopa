@@ -1,25 +1,29 @@
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { settleSelection } from '../ui/editMotion';
 // ExportVideo: the video export's own dialog — what to render (pattern, song or the ruler
-// selection, drawn as a small overview with the tail) and how the visualizer looks: the layout
-// (16:9 or 9:16), the resolution, the frame rate, the accent style, the size-vs-quality stop,
-// the container (WebM or MP4) and optional cover art behind the visuals. While it renders, the
-// dialog shows the render, a possible one-time ffmpeg download and the encode, each with its
-// own progress.
-import { Show } from 'solid-js';
+// selection, drawn as a small overview with the tail), what the video shows (a gallery of the
+// scenes, each drawn from the open project the way the video draws it: dark, in the chosen
+// colours, over the cover art), and the file: the layout (16:9 or 9:16), the resolution, the
+// frame rate, the container (WebM or MP4), the size-vs-quality stop and the tail. While it
+// renders, the dialog shows the render, a possible one-time ffmpeg download and the encode, each
+// with its own progress.
+import { For, Show } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { baseName, fmtBytes } from '../lib/format';
 import { exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, videoOverall, wavePath } from '../lib/export';
-import type { AutoTailResult, ExportProgress, ExportVideoOptions } from '../api/types';
+import { VIDEO_STYLES, type AutoTailResult, type ExportProgress, type ExportVideoOptions, type VideoStyle } from '../api/types';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import { cancelVideoExportOrClose } from '../state/actions';
 import { modePattern, patMode, previewPattern } from '../state/pattern';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+import { radioKeys } from '../ui/radioKeys';
 import { RangeMap } from './exportRangeMap';
+import { SceneThumb, type VideoLook } from './BackdropPicker';
+import { backdropLabel } from './backdropLook';
 
 type Accent = 'blue' | 'emerald' | 'amber' | 'mono';
 type Quality = 'small' | 'balanced' | 'high';
@@ -30,17 +34,17 @@ type TailMode = 'cut' | 'auto';
 const FKEY = 'wave.exportVideo';
 const RATES = [48000, 44100] as const;
 
-/** The accent swatches, as CSS colors for the dialog's dots (same values the renderer draws). */
-const ACCENTS: [Accent, string, 'a.ev.styleBlue' | 'a.ev.styleEmerald' | 'a.ev.styleAmber' | 'a.ev.styleMono'][] = [
-  ['blue', '#4f8ef7', 'a.ev.styleBlue'],
-  ['emerald', '#4ec08a', 'a.ev.styleEmerald'],
-  ['amber', '#e0a44a', 'a.ev.styleAmber'],
-  ['mono', '#a8b0bb', 'a.ev.styleMono'],
+/** The accents: base and highlight, the values the renderer draws (wave-video `Accent::colors`). */
+const ACCENTS: [Accent, string, string, 'a.ev.styleBlue' | 'a.ev.styleEmerald' | 'a.ev.styleAmber' | 'a.ev.styleMono'][] = [
+  ['blue', '#4f8ef7', '#8fb6ff', 'a.ev.styleBlue'],
+  ['emerald', '#4ec08a', '#93e6c0', 'a.ev.styleEmerald'],
+  ['amber', '#e0a44a', '#f2cd92', 'a.ev.styleAmber'],
+  ['mono', '#a8b0bb', '#eef1f5', 'a.ev.styleMono'],
 ];
 
 type Saved = {
   portrait?: boolean; small?: boolean; fps?: number; accent?: string; quality?: string; container?: string;
-  cover?: string; tailMode?: TailMode; rate?: number;
+  cover?: string; tailMode?: TailMode; rate?: number; style?: string; colors?: string;
 };
 
 /** `aria-checked` takes the strings. */
@@ -72,19 +76,52 @@ function ExportVideoDialog() {
   const [cover, setCover] = createSignal(saved.cover && typeof saved.cover === 'string' ? saved.cover : '');
   const [tailMode, setTailMode] = createSignal<TailMode>(saved.tailMode === 'auto' ? 'auto' : 'cut');
   const [rateI, setRateI] = createSignal(Math.max(0, RATES.indexOf((saved.rate ?? 48000) as 48000)));
+  const [style, setStyle] = createSignal<VideoStyle>(VIDEO_STYLES.includes(saved.style as VideoStyle) ? saved.style as VideoStyle : 'horizon');
+  const [projectColors, setProjectColors] = createSignal(saved.colors !== 'accent');
   const [more, setMore] = createSignal(false);
   const remember = () => {
     try {
       localStorage.setItem(FKEY, JSON.stringify({
         portrait: portrait(), small: small(), fps: fps(), accent: accent(), quality: quality(), container: container(),
-        cover: cover(), tailMode: tailMode(), rate: RATES[rateI()],
+        cover: cover(), tailMode: tailMode(), rate: RATES[rateI()], style: style(), colors: projectColors() ? 'project' : 'accent',
       } satisfies Saved));
     } catch { /* ignore */ }
   };
 
+  // the cover's thumbnail: shown on the picker and, dimmed, behind the scene previews (as the
+  // video draws it); an image the export could not read shows why and never rides along
+  const [coverImg, setCoverImg] = createSignal<HTMLImageElement | null>(null);
+  const [coverThumb, setCoverThumb] = createSignal<string | null>(null);
+  const [coverErr, setCoverErr] = createSignal('');
+  let coverSeq = 0;
+  const fetchCover = (path: string) => {
+    const mine = ++coverSeq;
+    if (!path) return;
+    be().coverThumb(path).then(
+      url => {
+        if (mine !== coverSeq) return;
+        setCoverThumb(url);
+        const im = new Image();
+        im.onload = () => { if (mine === coverSeq) setCoverImg(im); };
+        im.src = url;
+      },
+      e => { if (mine === coverSeq) setCoverErr(String(e).replace(/^Error: /, '')); },
+    );
+  };
+  /** A new cover (or none): drop the old one's preview and error, then read the new one. */
+  const loadCover = (path: string) => { setCoverThumb(null); setCoverImg(null); setCoverErr(''); fetchCover(path); };
+  fetchCover(cover());
+  const look = (): VideoLook => {
+    const a = ACCENTS.find(([n]) => n === accent()) ?? ACCENTS[0];
+    return { accent: a[1], hi: a[2], project: projectColors(), cover: coverImg() };
+  };
+
   const size = () => portrait() ? (small() ? [720, 1280] : [1080, 1920]) : (small() ? [1280, 720] : [1920, 1080]);
   const vName = () => (S.path ? baseName(S.path).replace(/\.(synkopa|wave)$/i, '') : 'Song') + '.' + container();
-  const pickCover = async () => { const p = await be().pickCoverArt(); if (p) { setCover(p); remember(); } };
+  const pickCover = async () => {
+    try { const p = await be().pickCoverArt(); if (p) { setCover(p); remember(); loadCover(p); } } catch (e) { say(String(e)); }
+  };
+  const clearCover = () => { setCover(''); remember(); loadCover(''); };
   const coverName = () => cover().split(/[\\/]/).pop() ?? '';
   const range = () => exportRange(S.project, useLoop(), patId());
   // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode); the song's
@@ -153,7 +190,8 @@ function ExportVideoDialog() {
       const options: ExportVideoOptions = {
         useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailMode() === 'auto', sampleRate: RATES[rateI()],
         container: container(), portrait: portrait(), resolution: small() ? 720 : 1080, fps: fps(),
-        accent: accent(), quality: quality(), coverArt: cover() || undefined,
+        accent: accent(), quality: quality(), coverArt: cover() && !coverErr() ? cover() : undefined,
+        style: style(), colors: projectColors() ? 'project' : 'accent',
       };
       const r = await be().exportVideo(options);
       if (mine !== exportRun) return; // a newer export owns the dialog now
@@ -178,7 +216,7 @@ function ExportVideoDialog() {
 
   return (
     <div class="overlay" onPointerDown={() => close()}>
-      <div class="dialog exdlg" aria-label={t('a.ev.title')} ref={el => modal(el, { close: () => void cancelVideoExportOrClose() })} onPointerDown={e => e.stopPropagation()}
+      <div class="dialog exdlg evdlg" aria-label={t('a.ev.title')} ref={el => modal(el, { close: () => void cancelVideoExportOrClose() })} onPointerDown={e => e.stopPropagation()}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.repeat && !busy() && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); void start(); }
         }}>
@@ -226,8 +264,48 @@ function ExportVideoDialog() {
               <span class="mono">{fmtExportLen(seconds())}</span>
             </div>
 
-            <div class="expair">
-              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.shape')} title={t('a.ev.shapeTip')}>
+            <div class="evscenes" role="radiogroup" aria-label={t('a.ev.scene')} onKeyDown={radioKeys}>
+              <For each={VIDEO_STYLES}>{id => (
+                <button type="button" role="radio" class={['bdtile', { on: style() === id }]} aria-checked={ck(style() === id)} tabindex={style() === id ? 0 : -1}
+                  data-video-style={id} title={t(`a.ev.sceneTip.${id}`)} onClick={() => { setStyle(id); remember(); }}>
+                  <span class="bdtile-im"><SceneThumb id={id} look={look} /></span>
+                  <span class="bdtile-nm">{backdropLabel(id)}</span>
+                </button>
+              )}</For>
+            </div>
+
+            <div class="evlook">
+              <div class="exseg" role="radiogroup" aria-label={t('a.ev.colors')} onKeyDown={radioKeys}>
+                <button role="radio" aria-checked={ck(projectColors())} class={{ on: projectColors() }} title={t('a.ev.colProjectTip')}
+                  onClick={() => { setProjectColors(true); remember(); }}>
+                  <span class="evdots" aria-hidden="true"><i /><i /><i /></span>{t('a.ev.colProject')}
+                </button>
+                <button role="radio" aria-checked={ck(!projectColors())} class={{ on: !projectColors() }} title={t('a.ev.colAccentTip')}
+                  onClick={() => { setProjectColors(false); remember(); }}>
+                  <span class="evdots one" aria-hidden="true"><i /></span>{t('a.ev.colAccent')}
+                </button>
+              </div>
+              <div class="exseg evaccent" role="radiogroup" aria-label={t('a.ev.style')} title={t('a.ev.styleTip')} onKeyDown={radioKeys}>
+                {ACCENTS.map(([name, color, , label]) => (
+                  <button role="radio" aria-checked={ck(accent() === name)} class={{ on: accent() === name }} title={t(label)} aria-label={t(label)}
+                    onClick={() => { setAccent(name); remember(); }}>
+                    <i style={{ background: color }} />
+                  </button>
+                ))}
+              </div>
+              <div class={['excov', { bad: !!coverErr() }]}>
+                <button class="excov-pick" title={coverErr() ? t('a.ex.coverBad', { err: coverErr() }) : cover() || t('a.ev.coverTip')} onClick={() => void pickCover()}>
+                  <Show when={coverThumb()} fallback={<svg class="excov-ph" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" /><circle cx="13" cy="7.6" r="1.6" /><path d="M3 14.5l4.5-4.8 3.4 3.4 2-2 4.1 3.9" /></svg>}>{u => <img src={u()} alt="" />}</Show>
+                  <span>{cover() ? coverName() : t('a.ev.coverPick')}</span>
+                </button>
+                <Show when={cover()}>
+                  <button class="excov-x" aria-label={t('a.ev.coverClear')} title={t('a.ev.coverClear')} onClick={clearCover}>×</button>
+                </Show>
+              </div>
+            </div>
+
+            <div class="evfile">
+              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.shape')} title={t('a.ev.shapeTip')} onKeyDown={radioKeys}>
                 <button role="radio" aria-checked={ck(!portrait())} class={{ on: !portrait() }} onClick={e => { if (portrait()) settleSelection(e.currentTarget.querySelector('svg')); setPortrait(false); remember(); }}>
                   <svg viewBox="0 0 30 14" aria-hidden="true"><rect x="4" y="3" width="22" height="8" rx="1.5" /></svg>16:9
                 </button>
@@ -235,56 +313,32 @@ function ExportVideoDialog() {
                   <svg viewBox="0 0 30 14" aria-hidden="true"><rect x="11" y="1" width="8" height="12" rx="1.5" /></svg>9:16
                 </button>
               </div>
-              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.size')} title={t('a.ev.sizeTip')}>
-                <button role="radio" aria-checked={ck(!small())} class={{ on: !small() }} onClick={() => { setSmall(false); remember(); }}>1080</button>
-                <button role="radio" aria-checked={ck(small())} class={{ on: small() }} onClick={() => { setSmall(true); remember(); }}>720</button>
+              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.size')} title={t('a.ev.sizeTip')} onKeyDown={radioKeys}>
+                <button role="radio" aria-checked={ck(!small())} class={{ on: !small() }} onClick={() => { setSmall(false); remember(); }}><b>1080</b><small>{portrait() ? '1080×1920' : '1920×1080'}</small></button>
+                <button role="radio" aria-checked={ck(small())} class={{ on: small() }} onClick={() => { setSmall(true); remember(); }}><b>720</b><small>{portrait() ? '720×1280' : '1280×720'}</small></button>
               </div>
-              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.fps')} title={t('a.ev.fpsTip')}>
-                <button role="radio" aria-checked={ck(fps() === 30)} class={{ on: fps() === 30 }} onClick={() => { setFps(30); remember(); }}>30</button>
-                <button role="radio" aria-checked={ck(fps() === 60)} class={{ on: fps() === 60 }} onClick={() => { setFps(60); remember(); }}>60</button>
+              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.fps')} title={t('a.ev.fpsTip')} onKeyDown={radioKeys}>
+                <button role="radio" aria-checked={ck(fps() === 30)} class={{ on: fps() === 30 }} onClick={() => { setFps(30); remember(); }}><b>30</b><small>fps</small></button>
+                <button role="radio" aria-checked={ck(fps() === 60)} class={{ on: fps() === 60 }} onClick={() => { setFps(60); remember(); }}><b>60</b><small>fps</small></button>
+              </div>
+              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.vformat')} title={t('a.ev.formatTip')} onKeyDown={radioKeys}>
+                <button role="radio" aria-checked={ck(container() === 'webm')} class={{ on: container() === 'webm' }} title={t('a.ev.webmTip')} onClick={() => { setContainer('webm'); remember(); }}><b>WebM</b><small>VP9</small></button>
+                <button role="radio" aria-checked={ck(container() === 'mp4')} class={{ on: container() === 'mp4' }} title={t('a.ev.mp4Tip')} onClick={() => { setContainer('mp4'); remember(); }}><b>MP4</b><small>H.264</small></button>
               </div>
             </div>
 
-            <div class="expair">
-              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.style')} title={t('a.ev.styleTip')}>
-                {ACCENTS.map(([name, color, label]) => (
-                  <button role="radio" aria-checked={ck(accent() === name)} class={{ on: accent() === name }} title={t(label)}
-                    onClick={() => { setAccent(name); remember(); }}>
-                    <i style={{ background: color }} />{t(label)}
-                  </button>
-                ))}
-              </div>
-              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.quality')} title={t('a.ev.qualityTip')}>
+            <div class="expair evpair">
+              <div class="exseg" role="radiogroup" aria-label={t('a.ev.quality')} title={t('a.ev.qualityTip')} onKeyDown={radioKeys}>
                 <button role="radio" aria-checked={ck(quality() === 'small')} class={{ on: quality() === 'small' }} onClick={() => { setQuality('small'); remember(); }}>{t('a.ev.qSmall')}</button>
                 <button role="radio" aria-checked={ck(quality() === 'balanced')} class={{ on: quality() === 'balanced' }} onClick={() => { setQuality('balanced'); remember(); }}>{t('a.ev.qBalanced')}</button>
                 <button role="radio" aria-checked={ck(quality() === 'high')} class={{ on: quality() === 'high' }} onClick={() => { setQuality('high'); remember(); }}>{t('a.ev.qHigh')}</button>
               </div>
-            </div>
-
-            <div class="expair">
-              <div class="exseg tall" role="radiogroup" aria-label={t('a.ev.vformat')} title={t('a.ev.formatTip')}>
-                <button role="radio" aria-checked={ck(container() === 'webm')} class={{ on: container() === 'webm' }} title={t('a.ev.webmTip')} onClick={() => { setContainer('webm'); remember(); }}>WebM</button>
-                <button role="radio" aria-checked={ck(container() === 'mp4')} class={{ on: container() === 'mp4' }} title={t('a.ev.mp4Tip')} onClick={() => { setContainer('mp4'); remember(); }}>MP4</button>
-              </div>
-              <div class="exseg tall" role="radiogroup" aria-label={t('a.ex.tail')}>
+              <div class="exseg" role="radiogroup" aria-label={t('a.ex.tail')} onKeyDown={radioKeys}>
                 <button role="radio" aria-checked={ck(tailMode() === 'cut')} class={{ on: tailMode() === 'cut' }} title={t('a.ex.cutTip')}
-                  onClick={e => { if (tailMode() !== 'cut') settleSelection(e.currentTarget.querySelector('svg')); setTailMode('cut'); remember(); }}>
-                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M3 7l2-4 2 8 2-6 2 5 2-6 2 7 2-4M19 1v12" /></svg>{t('a.ex.cut')}
-                </button>
+                  onClick={() => { setTailMode('cut'); remember(); }}>{t('a.ex.cut')}</button>
                 <button role="radio" aria-checked={ck(tailMode() === 'auto')} class={{ on: tailMode() === 'auto' }} title={t('a.ex.tailTip')}
-                  onClick={e => { if (tailMode() !== 'auto') settleSelection(e.currentTarget.querySelector('svg')); setTailMode('auto'); remember(); }}>
-                  <svg viewBox="0 0 30 14" aria-hidden="true"><path d="M2 7l2-4 2 8 2-6 2 5 2-5 2 4 2-3 2 2 2-1.5 2 1 2-.5 2 .3H28" /></svg>{t('a.ex.auto')}
-                </button>
+                  onClick={() => { setTailMode('auto'); remember(); }}>{t('a.ex.auto')}</button>
               </div>
-            </div>
-
-            <div class="row excover">
-              <button class="smallbtn" onClick={() => void pickCover()}>{cover() ? t('a.ev.coverChange') : t('a.ev.coverPick')}</button>
-              <Show when={cover()}>
-                <button class="smallbtn" aria-label={t('a.ev.coverClear')} title={t('a.ev.coverClear')} onClick={() => { setCover(''); remember(); }}>×</button>
-              </Show>
-              <span class="mono" title={cover()}>{coverName()}</span>
-              <span class="mono exsize">≈ {fmtBytes(bytes())}</span>
             </div>
 
             <button class={['exmore', { open: more() }]} aria-expanded={ck(more())} onClick={() => setMore(!more())}><i />{t('a.ex.more')}</button>
@@ -308,6 +362,7 @@ function ExportVideoDialog() {
           </div>
           <div class="dlgfoot exfoot">
             <span class="exfile mono" title={vName()}>{vName()}</span>
+            <span class="mono exsize">≈ {fmtBytes(bytes())}</span>
             <button class="smallbtn" onClick={cancel}>{t('a.ex.cancel')}</button>
             <button class="smallbtn primary" data-autofocus disabled={songEmpty()} onClick={() => void start()}>{t('a.ex.go')}</button>
           </div>

@@ -10,16 +10,52 @@ import { backdropImage, pickBackdropImage, setBackdropImage } from '../state/bac
 import { songKey } from '../state/songKey';
 import { arrVersion, projVersion, rawOf, S } from '../state/store';
 import { say } from '../state/ui';
-import { themeVersion } from '../ui/theme';
+import { DARK, T, theme, themeVersion } from '../ui/theme';
 import { radioKeys } from '../ui/radioKeys';
 import * as Sc from './backdropScenes';
 import { backdropLabel, isScene, sceneOpts, sceneText } from './backdropLook';
 
 const VW = 480, VH = 270;
 
-function SceneThumb(p: { id: Sc.SceneId }) {
+/** How an exported video draws a scene: on its dark background or its dimmed cover art, with its
+ *  accent (and lighter highlight), in the project's colours or all in the accent. */
+export interface VideoLook { accent: string; hi: string; project: boolean; cover?: HTMLImageElement | null }
+
+let lookEpoch = 0;
+
+/** The video's background under a thumbnail drawn in its look: as the renderer draws it, the
+ *  cover art centre-cropped and dimmed, or its dark gradient. */
+function videoBackground(g: CanvasRenderingContext2D, cover: HTMLImageElement | null | undefined) {
+  if (cover && cover.naturalWidth) {
+    const k = Math.max(VW / cover.naturalWidth, VH / cover.naturalHeight);
+    const w = cover.naturalWidth * k, h = cover.naturalHeight * k;
+    g.drawImage(cover, (VW - w) / 2, (VH - h) / 2, w, h);
+    g.fillStyle = 'rgba(15,17,21,0.68)'; g.fillRect(0, 0, VW, VH);
+    return;
+  }
+  const grad = g.createLinearGradient(0, 0, 0, VH);
+  grad.addColorStop(0, '#0f1115'); grad.addColorStop(1, '#070809');
+  g.fillStyle = grad; g.fillRect(0, 0, VW, VH);
+}
+
+/** A scene drawn once from the open project. With `look`, it is drawn the way the video export
+ *  draws it (dark, in the video's accent) instead of in the app's theme and backdrop options. */
+export function SceneThumb(p: { id: Sc.SceneId; look?: () => VideoLook }) {
   let cv: HTMLCanvasElement | undefined;
   const draw = () => {
+    if (!cv) return;
+    const look = p.look?.();
+    // the scenes read the theme tokens at draw time: swap in the video's for this one draw
+    // (and a unique epoch, so caches keyed on the theme never mix the two looks)
+    const saved = look ? { ...T } : null;
+    const { light, epoch } = theme;
+    if (look) {
+      Object.assign(T, DARK, { blue: look.accent, blueHi: look.hi }, look.project ? {} : { green: look.accent, amber: look.hi });
+      theme.light = false; theme.epoch = --lookEpoch;
+    }
+    try { drawScene(look); } finally { if (saved) { Object.assign(T, saved); theme.light = light; theme.epoch = epoch; } }
+  };
+  const drawScene = (look: VideoLook | undefined) => {
     if (!cv) return;
     const proj = rawOf(S.project);
     const k = songKey();
@@ -27,7 +63,7 @@ function SceneThumb(p: { id: Sc.SceneId }) {
     const idx = Sc.buildSongIndex(proj);
     const L = Sc.previewLive(proj, idx, key);
     const s = new Sc.SceneState();
-    const o = sceneOpts();
+    const o = look ? { intensity: 1, trackColors: look.project, info: true } : sceneOpts();
     const ctx: Sc.SceneCtx = {
       hz: { bpm: proj.bpm, key: key.none ? '' : sceneText(key).keyName, sec: 20, total: idx.n ? Sc.secOf(idx, idx.len) : 0 },
       p: proj, idx, bands: Sc.insertBands(proj), key, s, L, o, tx: sceneText(key), phase: 1.2,
@@ -39,13 +75,14 @@ function SceneThumb(p: { id: Sc.SceneId }) {
     const g = cv.getContext('2d');
     if (!g) return;
     g.setTransform((W * dpr) / VW, 0, 0, (H * dpr) / VH, 0, 0);
+    if (look) videoBackground(g, look.cover);
     if (Sc.HAS_STATIC.has(p.id)) Sc.drawStatic(p.id, g, VW, VH, ctx);
     if (p.id === 'horizon') Sc.horizonPreview(s);
     if (p.id === 'glyphs') for (let i = 0; i < 8; i++) { L.beat += 0.25; Sc.glyphsFeed(s, idx, L, o); s.tick(0.03); }
     Sc.drawOverlay(p.id, g, VW, VH, ctx);
   };
   // redrawn when the project, the theme, the key or the look options change (never per frame)
-  effect(() => { arrVersion(); projVersion(); themeVersion(); prefs(); songKey(); draw(); });
+  effect(() => { arrVersion(); projVersion(); themeVersion(); prefs(); songKey(); p.look?.(); draw(); });
   onMount(draw);
   return <canvas ref={cv} aria-hidden="true" />;
 }

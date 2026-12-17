@@ -2218,6 +2218,31 @@ select option { background: var(--bg4); color: var(--fg); }
 .excov-x:hover { color: var(--fg2); }
 .exnote { gap: 8px; justify-content: space-between; }
 .exfoot { align-items: center; }
+.exfoot .exsize { font-size: 11px; color: var(--fg5); white-space: nowrap; margin-right: 6px; }
+/* Export video (views/ExportVideo.tsx): the scene gallery (the backdrop picker's tiles, drawn
+   the way the video draws them), the look row, then the file's settings */
+.dialog.evdlg { width: min(600px, 94vw); }
+.evdlg .exbody { gap: 16px; }
+.evscenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
+.evlook { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.evlook > .exseg:first-child { flex: 0 0 auto; }
+.evlook > .exseg:first-child > button { padding: 0 10px; }
+.evdots { display: inline-flex; gap: 2px; }
+.evdots > i { width: 6px; height: 6px; border-radius: 50%; background: #e05263; }
+.evdots > i:nth-child(2) { background: #e0a44a; }
+.evdots > i:nth-child(3) { background: #4ec08a; }
+.evdots.one > i { background: currentColor; }
+.evaccent { flex: 0 0 auto; }
+.evaccent > button { flex: 0 0 30px; padding: 0; }
+.evaccent > button > i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.evaccent > button.on > i { box-shadow: 0 0 0 2px var(--bg0), 0 0 0 3.5px currentColor; }
+.evlook > .excov { flex: 1; justify-content: flex-end; }
+.evfile { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.evfile .exseg.tall > button { gap: 1px; }
+.evfile .exseg.tall > button > b { font: 500 12px var(--sans); }
+.evfile .exseg.tall > button > small { font: 10px var(--mono); color: var(--fg5); }
+.evfile .exseg.tall > button.on > small { color: inherit; opacity: .7; }
+.evpair { grid-template-columns: 3fr 2fr; }
 .exfile { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg3); }
 .exprog { display: flex; flex-direction: column; gap: 10px; }
 .exhead { justify-content: space-between; gap: 12px; font: 600 12px var(--sans); color: var(--fg-hi); }
