@@ -1163,15 +1163,12 @@ select option { background: var(--bg4); color: var(--fg); }
    handle (drag, double-click, right-click) first, the window controls last */
 .ovrow.tools.plbar { grid-template-columns: auto minmax(0, max-content) 14px minmax(0, 1fr) 26px var(--editor-vbar) auto; gap: 0 3px; }
 .pltools.tight { overflow: hidden; }
-/* room to take hold of the window by: a grip strip either side of the overview (wider on its right), and
-   the row's top and bottom edges, drag it like the handle — views/PlaylistWindow plBarGrab. The strips
-   show a faint dot texture, so the place to grab is visible, brighter under the pointer */
+/* room to take hold of the window by: a bare strip either side of the overview (wider on its right), and
+   the row's top and bottom edges, drag it like the handle — views/PlaylistWindow plBarGrab */
 .ovrow.tools.plbar { cursor: grab; }
 :where(.ovrow.tools.plbar) > * { cursor: auto; } /* zero specificity: the tools keep their own cursors */
 .ovrow.tools.plbar > .plgrip { cursor: grab; }
-.ovrow.tools.plbar > .plgap { cursor: grab; align-self: stretch; margin: 2px 0; border-radius: 3px;
-  background: radial-gradient(circle, var(--fg3) 0.75px, transparent 1.1px) center / 4px 4px; opacity: .35; }
-.ovrow.tools.plbar > .plgap:hover { opacity: .8; background-color: var(--line); }
+.ovrow.tools.plbar > .plgap { cursor: grab; align-self: stretch; }
 .plgrip { display: flex; align-items: center; justify-content: center; align-self: center; height: 24px; width: 22px; padding: 0; box-sizing: border-box;
   color: var(--fg3); border-radius: 4px; cursor: grab; user-select: none; }
 .plgrip:hover { background: var(--line); color: var(--fg-hi); }
