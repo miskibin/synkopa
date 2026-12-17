@@ -1559,14 +1559,18 @@ fn follow_pattern_length(p: &mut Project, id: Id, old: f64, new: f64) {
     }
 }
 
-/// Checks a marker: a position on the playlist, a bounded name. The colour is a project
-/// colour like a track's (not validated, never affects what plays).
+/// Checks a marker: a position on the playlist, a bounded name and colour. The colour is a
+/// project colour like a track's (the text is not interpreted, never affects what plays) —
+/// only its length is bounded, for the same snapshot reason as the name.
 pub fn validate_marker(m: &Marker) -> Result<(), OpError> {
     if !(m.at.is_finite() && (0.0..=TOTAL_BEATS).contains(&m.at)) {
         return Err(OpError::Invalid(format!("marker {}: position must be 0..{TOTAL_BEATS} beats", m.id)));
     }
     if m.name.chars().count() > MARKER_NAME_MAX {
         return Err(OpError::Invalid(format!("marker {}: name is longer than {MARKER_NAME_MAX} characters", m.id)));
+    }
+    if m.color.as_ref().is_some_and(|c| c.chars().count() > MARKER_COLOR_MAX) {
+        return Err(OpError::Invalid(format!("marker {}: colour is longer than {MARKER_COLOR_MAX} characters", m.id)));
     }
     Ok(())
 }
