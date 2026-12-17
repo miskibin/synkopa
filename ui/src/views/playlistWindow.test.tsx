@@ -111,6 +111,17 @@ describe('the Playlist as a window', () => {
     expect(document.querySelector('.pl-backdrop')).not.toBeNull(); // the work area shows the backdrop behind it
     expect(document.querySelector('.plgrip')!.getAttribute('aria-label')).toBe('Playlist'); // the handle names the window
 
+    // the tools row's own gaps grab the window like the handle: a double-click there maximizes it and
+    // back; one on a tool inside the row does not
+    const bar = () => document.querySelector<HTMLElement>('.plwin .ovrow.tools.plbar')!;
+    bar().querySelector('.pltools')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(ui.U.plMax).toBe(false);
+    bar().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(ui.U.plMax).toBe(true);
+    dock.togglePlMax();
+    await settle();
+    expect(where()).toBe('float');
+
     // Delete pressed in the floating Playlist goes on to the app's clip keys (no window guard stops it)
     const seen: string[] = [];
     const onKey = (e: KeyboardEvent) => seen.push(e.key);

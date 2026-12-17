@@ -1116,6 +1116,12 @@ select option { background: var(--bg4); color: var(--fg); }
    handle (drag, double-click, right-click) first, the window controls last */
 .ovrow.tools.plbar { grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) var(--editor-vbar) auto; }
 .pltools.tight { overflow: hidden; }
+/* room to take hold of the window by: the row's own gaps (around the handle, before the window
+   buttons, its top and bottom edges) drag it like the handle — views/PlaylistWindow plBarGrab */
+.ovrow.tools.plbar { cursor: grab; }
+:where(.ovrow.tools.plbar) > * { cursor: auto; } /* zero specificity: the tools keep their own cursors */
+.ovrow.tools.plbar > .plgrip { cursor: grab; margin-right: 6px; }
+.ovrow.tools.plbar > .plwinctl { margin-left: 8px; }
 .plgrip { display: flex; align-items: center; justify-content: center; align-self: center; height: 24px; width: 22px; padding: 0; box-sizing: border-box;
   color: var(--fg3); border-radius: 4px; cursor: grab; user-select: none; }
 .plgrip:hover { background: var(--line); color: var(--fg-hi); }
