@@ -165,6 +165,62 @@ describe('#693 Playlist toggle & compact floating Channel Rack', () => {
     expect(ui.U.rackFloat?.w).toBe(320);
     expect(ui.U.rackFloat?.h).toBe(148);
   });
+
+  it('switches workspace backdrop presets, custom photo, and music-reactive toggle via right-click menu', async () => {
+    const { PlaylistBackdrop } = await import('./PlaylistBackdrop');
+    const { prefs, setPref } = await import('../state/prefs');
+    const { backdropImage, setBackdropImage } = await import('../state/backdropImage');
+
+    setBackdropImage(null);
+    setPref('backdrop', 'dots');
+    setPref('backdropReact', true);
+
+    const { unmount } = render(() => <PlaylistBackdrop />);
+    await settle();
+
+    const bd = document.querySelector<HTMLElement>('[data-playlist-backdrop]')!;
+    expect(bd.dataset.backdropStyle).toBe('dots');
+
+    // Right-click menu lists presets, React to music, and Show Playlist
+    bd.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }));
+    await settle();
+    const items = ui.U.menu!.items;
+    const aurora = items.find(i => i.t === 'item' && i.label === 'Soft glow') as Extract<MenuItem, { t: 'item' }>;
+    const pulse = items.find(i => i.t === 'item' && i.label === 'Music reactive') as Extract<MenuItem, { t: 'item' }>;
+    const react = items.find(i => i.t === 'item' && i.label === 'React to music') as Extract<MenuItem, { t: 'item' }>;
+    expect(aurora && pulse && react).toBeTruthy();
+
+    aurora.act();
+    await settle();
+    expect(prefs().backdrop).toBe('aurora');
+    expect(bd.dataset.backdropStyle).toBe('aurora');
+    expect(bd.querySelector('.pl-backdrop-aurora')).toBeTruthy();
+
+    pulse.act();
+    await settle();
+    expect(prefs().backdrop).toBe('pulse');
+    expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
+
+    react.act();
+    await settle();
+    expect(prefs().backdropReact).toBe(false);
+
+    // Custom photo: invalid URL rejected, valid data URL accepted and rendered
+    expect(setBackdropImage('https://example.com/nope.png')).toBe(false);
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    expect(setBackdropImage(tinyPng)).toBe(true);
+    expect(backdropImage()).toBe(tinyPng);
+    setPref('backdrop', 'image');
+    await settle();
+    expect(bd.dataset.backdropStyle).toBe('image');
+    expect(bd.querySelector('.pl-backdrop-img')).toBeTruthy();
+
+    // Clearing custom photo falls back cleanly
+    setBackdropImage(null);
+    setPref('backdrop', 'dots');
+    setPref('backdropReact', true);
+    unmount();
+  });
 });
 
 describe('#695 Toolbar live chord readout & Pattern/Song Key order', () => {

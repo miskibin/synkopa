@@ -23,6 +23,7 @@ import { MixDockPane } from './Mixer';
 import { HistoryDockPane } from './HistoryPane';
 import { PianoRoll } from './PianoRoll';
 import { Playlist } from './Playlist';
+import { PlaylistBackdrop } from './PlaylistBackdrop';
 import { guardKeys, useSize } from './patternShared';
 import { WinControls } from './PanelFrame';
 import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
@@ -151,7 +152,7 @@ export function Workspace() {
             <PanelBoundary name={t('d.ui.pn.playlist')}><Playlist /></PanelBoundary>
           </div>
           <Show when={!U.playlistOpen}>
-            <div class="pl-backdrop" data-playlist-backdrop aria-label={t('d.ui.pn.playlist')} />
+            <PlaylistBackdrop />
           </Show>
         </div>
         <For each={keys(right())}>{k => <Strip k={k} splitFirst />}</For>
