@@ -531,6 +531,37 @@ export class App {
     if (!r.extra?.playing) r.error = 'the transport was not playing';
     return r;
   }
+
+  /** Workspace backdrop styles with the Playlist hidden: idle (stopped) frame-loop work, then
+   *  playback (the backdrop reacts to the mixer, notes and playhead). One scenario per style. */
+  async backdrop(styles, idleMs, playMs) {
+    const out = {};
+    for (const st of styles) {
+      await this.ev(s => { window.__perf.P.setPatMode(false); window.__perf.setPref('backdrop', s); window.__perf.closePlaylist(); window.__perf.A.seek(0); }, st);
+      await this.frames(3);
+      const r = await this.measure(`backdrop_${st}`, [], null, async () => {
+        await this.ev(() => window.__wavePerf.reset());
+        await this.page.waitForTimeout(idleMs);
+        const idle = await this.ev(() => window.__wavePerf.work);
+        await this.ev(() => { window.__wavePerf.reset(); window.__perf.A.togglePlay(); });
+        await this.page.waitForTimeout(playMs);
+        const play = await this.ev(() => ({ playing: !!window.__perf.U.playing, shown: window.__perf.prefs().backdrop, work: window.__wavePerf.work }));
+        await this.ev(() => window.__perf.A.togglePlay());
+        return {
+          perSecond: true, extra: { playing: play.playing, style: play.shown },
+          values: {
+            'idleLoopWork.avg': { v: r2(idle.avg), unit: 'ms' }, 'idleLoopWork.p95': { v: r2(idle.p95), unit: 'ms' },
+            'playLoopWork.avg': { v: r2(play.work.avg), unit: 'ms' }, 'playLoopWork.p95': { v: r2(play.work.p95), unit: 'ms' },
+          },
+        };
+      });
+      if (!r.extra?.playing) r.error = 'the transport was not playing';
+      else if (r.extra.style !== st) r.error = `backdrop style ${st} is not offered (got ${r.extra.style})`;
+      out[`backdrop_${st}`] = r;
+    }
+    await this.ev(() => { window.__perf.setPref('backdrop', 'dots'); window.__perf.openPlaylist(); });
+    return out;
+  }
 }
 
 function diffCount(a, b) { if (!a || !b) return null; let n = 0; for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) n++; return n; }

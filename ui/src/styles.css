@@ -867,7 +867,7 @@ select option { background: var(--bg4); color: var(--fg); }
 }
 .pl-backdrop.bd-dots {
   background-image:
-    radial-gradient(color-mix(in srgb, var(--line2) 34%, transparent) 1px, transparent 1px),
+    radial-gradient(color-mix(in srgb, var(--line2) calc(34% * var(--bd-int, 1)), transparent) 1px, transparent 1px),
     radial-gradient(ellipse 70% 60% at 50% 42%, color-mix(in srgb, var(--bg2) 60%, var(--bg0)), var(--bg0) 78%);
   background-size: 20px 20px, 100% 100%;
 }
@@ -884,7 +884,7 @@ select option { background: var(--bg4); color: var(--fg); }
     radial-gradient(38% 42% at 68% 58%, color-mix(in srgb, var(--green) 18%, transparent), transparent 72%),
     radial-gradient(34% 34% at 52% 28%, color-mix(in srgb, var(--amber) 10%, transparent), transparent 75%);
   filter: blur(28px);
-  opacity: calc(0.55 + var(--bd-energy, 0) * 0.45);
+  opacity: calc((0.55 + var(--bd-energy, 0) * 0.45) * var(--bd-int, 1));
   transform: scale(calc(1 + var(--bd-energy, 0) * 0.06));
   animation: bd-drift 22s ease-in-out infinite alternate;
   will-change: transform, opacity;
@@ -897,7 +897,7 @@ select option { background: var(--bg4); color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
   .pl-backdrop-aurora { animation: none; transform: none; opacity: 0.55; }
 }
-.pl-backdrop.bd-pulse, .pl-backdrop.bd-constellation, .pl-backdrop.bd-spectrum, .pl-backdrop.bd-harmony {
+.pl-backdrop.bd-songmap, .pl-backdrop.bd-keys, .pl-backdrop.bd-stage, .pl-backdrop.bd-glyphs, .pl-backdrop.bd-schematic, .pl-backdrop.bd-constellation, .pl-backdrop.bd-harmony {
   background-image: radial-gradient(ellipse 72% 62% at 50% 46%, color-mix(in srgb, var(--bg2) 55%, var(--bg0)), var(--bg0) 82%);
 }
 .pl-backdrop-cv {
@@ -911,13 +911,53 @@ select option { background: var(--bg4); color: var(--fg); }
 .pl-backdrop.bd-image::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background:
-    radial-gradient(ellipse 75% 65% at 50% 45%, color-mix(in srgb, var(--bg0) 42%, transparent), color-mix(in srgb, var(--bg0) 72%, transparent)),
+    radial-gradient(ellipse 75% 65% at 50% 45%, color-mix(in srgb, var(--bg0) calc(70% - 28% * var(--bd-int, 1)), transparent), color-mix(in srgb, var(--bg0) calc(100% - 28% * var(--bd-int, 1)), transparent)),
     radial-gradient(ellipse 55% 45% at 50% 50%, color-mix(in srgb, var(--blue) calc(var(--bd-energy, 0) * 16%), transparent), transparent 70%);
 }
 @media (prefers-reduced-motion: reduce) {
   .pl-backdrop-img { transform: none; transition: none; }
 }
-.bd-set-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-end; }
+/* the backdrop's customize button: quiet until the backdrop is hovered or the panel is open */
+.bd-gear { position: absolute; top: 10px; right: 10px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--bg3) 80%, transparent); color: var(--fg4);
+  cursor: pointer; opacity: 0; transition: opacity 120ms ease; }
+.pl-backdrop:hover .bd-gear, .bd-gear:focus-visible, .bd-gear.on { opacity: 1; }
+.bd-gear:hover, .bd-gear.on { color: var(--fg-hi); border-color: var(--line2); }
+@media (prefers-reduced-motion: reduce) { .bd-gear { transition: none; } }
+.bdpanel { position: absolute; top: 46px; right: 10px; z-index: 3; width: min(452px, calc(100% - 20px)); max-height: calc(100% - 56px); overflow-y: auto;
+  background: var(--bg3); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); }
+.bdpanel-hd { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-bottom: 1px solid var(--line); font: 600 12px var(--sans); color: var(--fg-hi); }
+.bdpanel-hd > button { width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); cursor: pointer; font-size: 16px; line-height: 1; }
+.bdpanel-hd > button:hover { background: var(--line); color: var(--fg-hi); }
+.bdpanel .bdpick { padding: 0 12px 6px; gap: 4px; }
+.bdpanel .bdgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.bdpanel .bdglab { margin: 8px 0 5px; }
+.bdpanel .bdrow { min-height: 32px; }
+.bdpick { display: flex; flex-direction: column; gap: 10px; }
+.bdglab { font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--fg5); margin: 8px 0 6px; }
+.bdgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.bdtile { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--fg3); font: 500 11px var(--sans); text-align: left; cursor: pointer; min-width: 0; }
+.bdtile-im { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; border: 1px solid var(--line2); background: var(--bg0); }
+.bdtile-im > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bdtile-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bdtile:hover .bdtile-im { border-color: var(--line3); }
+.bdtile:hover { color: var(--fg-hi); }
+.bdtile.on { color: var(--fg-hi); }
+.bdtile.on .bdtile-im { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.bdtile:focus-visible { outline: none; }
+.bdtile:focus-visible .bdtile-im { outline: 2px solid var(--blue); outline-offset: 2px; }
+.bdthumb-css { position: absolute; inset: 0; }
+/* the CSS presets drawn at half scale so their grid and glow read like the real thing */
+.bdthumb-css > .pl-backdrop { width: 200%; height: 200%; transform: scale(.5); transform-origin: 0 0; }
+.bdthumb-css .pl-backdrop-aurora { animation: none; }
+.bdthumb-add { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; color: var(--fg5); }
+.bdrows { display: flex; flex-direction: column; }
+.bdrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; font: 500 12px var(--sans); color: var(--fg2); border-top: 1px solid var(--line); }
+.bdrow > input[type="range"] { flex: 1; max-width: 180px; margin-left: auto; accent-color: var(--blue); }
+.bdrow .bdval { width: 38px; text-align: right; font-size: 11px; color: var(--fg4); }
+.bdrow .seg2 > button:disabled, .bdrow .setswitch:disabled { opacity: .45; cursor: default; }
+.bdbtns { display: flex; gap: 6px; }
+.bdset-tip { margin: 8px 0 4px; font: 12px/1.45 var(--sans); color: var(--fg3); }
 /* compact floating Channel Rack: tuck secondary header chrome as it narrows while keeping essential controls and hit targets full size */
 .rackwin:not(.docked) { container: rack / inline-size; }
 @container rack (max-width: 540px) {

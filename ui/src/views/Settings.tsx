@@ -13,8 +13,8 @@ import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import './Settings.css';
 import { SettingsHeading } from './SettingsHeading';
-import { BACKDROP_STYLES, prefs, resetPrefs, setPref, UI_SCALES, type BackdropStyle } from '../state/prefs';
-import { backdropImage, pickBackdropImage, setBackdropImage } from '../state/backdropImage';
+import { prefs, resetPrefs, setPref, UI_SCALES } from '../state/prefs';
+import { BackdropPicker } from './BackdropPicker';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
 import { setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
 import { mix } from '../lib/color';
@@ -392,35 +392,10 @@ function LookSection() {
         <Row label={t('d.set.tempoLane')} desc={t('d.set.tempoLane.tip')}><OnOff label={t('d.set.tempoLane')} on={() => prefs().tempoLane} set={v => setPref('tempoLane', v)} /></Row>
         <Row label={t('d.set.rollKeyHl')} desc={t('d.set.rollKeyHl.tip')}><OnOff label={t('d.set.rollKeyHl')} on={() => prefs().rollKeyHl} set={v => setPref('rollKeyHl', v)} /></Row>
         <Row label={t('d.set.fullscreen')} desc={t('d.set.fullscreen.tip')}><OnOff label={t('d.set.fullscreen')} on={() => prefs().startFullscreen} set={v => setPref('startFullscreen', v)} /></Row>
-        <Row label={t('d.set.backdrop')} desc={t('d.set.backdrop.tip')}>
-          <div class="bd-set-ctl">
-            <select class="sel setchoice" aria-label={t('d.set.backdrop')}
-              value={prefs().backdrop}
-              onChange={e => {
-                const v = e.currentTarget.value as BackdropStyle;
-                if (v === 'image' && !backdropImage()) { pickBackdropImage(); return; }
-                setPref('backdrop', v);
-              }}>
-              <For each={BACKDROP_STYLES}>{k => <option value={k}>{t(`d.set.backdrop.${k}`)}</option>}</For>
-            </select>
-            <Show when={prefs().backdrop === 'image' || backdropImage()}>
-              <button class="smallbtn" type="button" onClick={pickBackdropImage}>
-                {t(backdropImage() ? 'd.set.backdrop.change' : 'd.set.backdrop.pick')}
-              </button>
-            </Show>
-            <Show when={backdropImage()}>
-              <button class="smallbtn" type="button" onClick={() => {
-                setBackdropImage(null);
-                if (prefs().backdrop === 'image') setPref('backdrop', 'dots');
-                say(t('d.set.backdrop.cleared'));
-              }}>{t('d.set.backdrop.clear')}</button>
-            </Show>
-          </div>
-        </Row>
-        <Row label={t('d.set.backdropReact')} desc={t('d.set.backdropReact.tip')}>
-          <OnOff label={t('d.set.backdropReact')} on={() => prefs().backdropReact} set={v => setPref('backdropReact', v)} />
-        </Row>
       </div>
+      <SettingsHeading icon="theme" label={t('d.set.backdrop')} />
+      <p class="bdset-tip">{t('d.set.backdrop.tip')}</p>
+      <BackdropPicker />
     </>
   );
 }

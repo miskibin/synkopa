@@ -15,7 +15,8 @@
 //     --no-build           reuse perf/.cache builds
 //     --quick              fewer iterations (smoke test of the harness, not for comparisons)
 //     --only a,b           only these scenarios (boot, replace, clipDrag, noteDrag, noteEdit, fader, fxParam,
-//                          playlistNav, windows, playback)
+//                          playlistNav, windows, playback, backdrop)
+//     --backdrops a,b      backdrop styles the backdrop scenario plays (default: every canvas style)
 //     --gpu off            software GL (SwiftShader) instead of the real GPU
 //     --headed             show the browser
 //     --dump-profiles DIR  also write each scenario's raw CPU profile (profile pass) to DIR
@@ -46,6 +47,7 @@ const opt = {
   profile: !arg('no-profile', false), gpu: arg('gpu', 'on') !== 'off', build: !arg('no-build', false), quick: !!arg('quick', false), headed: !!arg('headed', false),
   only: arg('only', '') ? String(arg('only', '')).split(',') : null,
   dumpProfiles: arg('dump-profiles', null),
+  backdrops: String(arg('backdrops', 'songmap,keys,stage,constellation,harmony')).split(','),
 };
 const out = resolve(uiDir, arg('out', `perf/results/${opt.label}.json`));
 const cache = join(here, '.cache');
@@ -109,6 +111,7 @@ async function suite(url, { profile = false, maps = null } = {}) {
     if (want('playlistNav')) Object.assign(res, await app.playlistNav(N(10, 4), N(60, 16)));
     if (want('windows')) Object.assign(res, await app.windowCycles(N(3, 1), N(20, 5)));
     if (want('playback')) res.playback = await app.playback(N(6000, 2500));
+    if (want('backdrop')) Object.assign(res, await app.backdrop(opt.backdrops, N(2000, 1000), N(5000, 2000)));
     res.session_end = await app.counters('end');
     res.console_errors = app.errors.slice(0, 20);
   } finally {

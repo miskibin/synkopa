@@ -187,11 +187,12 @@ describe('#693 Playlist toggle & compact floating Channel Rack', () => {
     const items = ui.U.menu!.items;
     const aurora = items.find(i => i.t === 'item' && i.label === 'Soft glow') as Extract<MenuItem, { t: 'item' }>;
     const mesh = items.find(i => i.t === 'item' && i.label === 'Harmonic mesh') as Extract<MenuItem, { t: 'item' }>;
-    const terrain = items.find(i => i.t === 'item' && i.label === 'Mix terrain') as Extract<MenuItem, { t: 'item' }>;
+    const songmap = items.find(i => i.t === 'item' && i.label === 'Song map') as Extract<MenuItem, { t: 'item' }>;
     const halo = items.find(i => i.t === 'item' && i.label === 'Note halo') as Extract<MenuItem, { t: 'item' }>;
-    const wave = items.find(i => i.t === 'item' && i.label === 'Studio wave') as Extract<MenuItem, { t: 'item' }>;
+    const stage = items.find(i => i.t === 'item' && i.label === 'Mix stage') as Extract<MenuItem, { t: 'item' }>;
+    const customize = items.find(i => i.t === 'item' && i.label === 'Customize background…') as Extract<MenuItem, { t: 'item' }>;
     const react = items.find(i => i.t === 'item' && i.label === 'React to music') as Extract<MenuItem, { t: 'item' }>;
-    expect(aurora && mesh && terrain && halo && wave && react).toBeTruthy();
+    expect(aurora && mesh && songmap && halo && stage && customize && react).toBeTruthy();
 
     aurora.act();
     await settle();
@@ -204,9 +205,9 @@ describe('#693 Playlist toggle & compact floating Channel Rack', () => {
     expect(prefs().backdrop).toBe('constellation');
     expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
 
-    terrain.act();
+    songmap.act();
     await settle();
-    expect(prefs().backdrop).toBe('spectrum');
+    expect(prefs().backdrop).toBe('songmap');
     expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
 
     halo.act();
@@ -214,10 +215,24 @@ describe('#693 Playlist toggle & compact floating Channel Rack', () => {
     expect(prefs().backdrop).toBe('harmony');
     expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
 
-    wave.act();
+    stage.act();
     await settle();
-    expect(prefs().backdrop).toBe('pulse');
+    expect(prefs().backdrop).toBe('stage');
     expect(bd.querySelector('.pl-backdrop-cv')).toBeTruthy();
+
+    // Customize background… opens the panel; Escape closes it
+    customize.act();
+    await settle();
+    const panel = document.querySelector<HTMLElement>('.bdpanel')!;
+    expect(panel).toBeTruthy();
+    const tile = panel.querySelector<HTMLElement>('[data-backdrop-tile="keys"]')!;
+    tile.click();
+    await settle();
+    expect(prefs().backdrop).toBe('keys');
+    expect(tile.getAttribute('aria-checked')).toBe('true');
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(document.querySelector('.bdpanel')).toBeNull();
 
     react.act();
     await settle();

@@ -99,3 +99,25 @@ describe('channel rack icons preference', () => {
     expect(JSON.parse(store.get('wave.prefs')!).rackIcons).toBe(false);
   });
 });
+
+describe('workspace background preferences', () => {
+  beforeEach(() => store.clear());
+
+  it('moves the retired Studio wave and Mix terrain styles to Mix stage', async () => {
+    expect((await boot({ backdrop: 'pulse' })).prefs().backdrop).toBe('stage');
+    expect((await boot({ backdrop: 'spectrum' })).prefs().backdrop).toBe('stage');
+    expect((await boot({ backdrop: 'schematic' })).prefs().backdrop).toBe('schematic');
+    expect((await boot({ backdrop: 'nonsense' })).prefs().backdrop).toBe('dots');
+  });
+
+  it('defaults the look options and clamps or rejects bad saved values', async () => {
+    const d = (await boot({})).prefs();
+    expect([d.backdropIntensity, d.backdropColors, d.backdropInfo]).toEqual([1, 'tracks', true]);
+    const m = await boot({ backdropIntensity: 9, backdropColors: 'neon', backdropInfo: 'yes' });
+    expect(m.prefs().backdropIntensity).toBe(m.BACKDROP_INTENSITY.max);
+    expect(m.prefs().backdropColors).toBe('tracks');
+    expect(m.prefs().backdropInfo).toBe(true);
+    expect((await boot({ backdropIntensity: -1 })).prefs().backdropIntensity).toBe(m.BACKDROP_INTENSITY.min);
+    expect((await boot({ backdropColors: 'theme', backdropInfo: false })).prefs()).toMatchObject({ backdropColors: 'theme', backdropInfo: false });
+  });
+});

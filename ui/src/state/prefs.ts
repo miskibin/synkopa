@@ -89,10 +89,21 @@ export interface Prefs {
   backdrop: BackdropStyle;
   /** subtle music-reactive glow / animation on the hidden-Playlist backdrop (respects reduced motion) */
   backdropReact: boolean;
+  /** how strongly the backdrop draws, BACKDROP_INTENSITY.min..max (1 = as designed) */
+  backdropIntensity: number;
+  /** the project's own colours (clips, inserts, channels) or the theme's accents */
+  backdropColors: 'tracks' | 'theme';
+  /** section, bar, key, tempo and labels on the scenes that have them */
+  backdropInfo: boolean;
 }
 
-export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'constellation' | 'spectrum' | 'harmony' | 'pulse' | 'image';
-export const BACKDROP_STYLES: readonly BackdropStyle[] = ['dots', 'clean', 'aurora', 'constellation', 'spectrum', 'harmony', 'pulse', 'image'];
+export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'constellation' | 'harmony' | 'image';
+export const BACKDROP_STYLES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'constellation', 'harmony', 'aurora', 'dots', 'clean', 'image'];
+/** The scenes drawn from the project (colours, song info and intensity apply to them). */
+export const BACKDROP_SCENES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'constellation', 'harmony'];
+export const BACKDROP_INTENSITY = { min: 0.4, max: 1.6, step: 0.1 } as const;
+/** Styles an older version saved that are gone now, and what replaced them. */
+const BACKDROP_RENAMED: Record<string, BackdropStyle> = { pulse: 'stage', spectrum: 'stage' };
 
 export type MixStrip = 'compact' | 'normal' | 'wide';
 export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
@@ -101,16 +112,20 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true };
+const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true };
 
 function load(): Prefs {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const rackLabelWidth = Number.isInteger(v.rackLabelWidth) && v.rackLabelWidth >= RACK_LABELS.min && v.rackLabelWidth <= RACK_LABELS.max
     ? v.rackLabelWidth : RACK_LABELS.initial;
-    const backdrop: BackdropStyle = (BACKDROP_STYLES as readonly string[]).includes(v.backdrop) ? v.backdrop : 'dots';
+    const backdrop: BackdropStyle = (BACKDROP_STYLES as readonly string[]).includes(v.backdrop) ? v.backdrop : BACKDROP_RENAMED[v.backdrop] ?? 'dots';
     const backdropReact = typeof v.backdropReact === 'boolean' ? v.backdropReact : true;
-    return { ...DEFAULTS, ...v, rackLabelWidth, backdrop, backdropReact, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+    const backdropIntensity = typeof v.backdropIntensity === 'number' && Number.isFinite(v.backdropIntensity)
+      ? Math.min(BACKDROP_INTENSITY.max, Math.max(BACKDROP_INTENSITY.min, v.backdropIntensity)) : 1;
+    const backdropColors = v.backdropColors === 'theme' ? 'theme' : 'tracks';
+    const backdropInfo = typeof v.backdropInfo === 'boolean' ? v.backdropInfo : true;
+    return { ...DEFAULTS, ...v, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);
