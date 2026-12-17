@@ -3449,6 +3449,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.set.backdrop.stage": "Mix-Bühne",
   "d.set.backdrop.glyphs": "Signalraster",
   "d.set.backdrop.schematic": "Schaltplan",
+  "d.set.backdrop.horizon": "Horizont",
   "d.set.backdrop.customize": "Hintergrund anpassen…",
   "d.set.backdrop.bar": "TAKT {n} / {total}",
   "d.set.backdrop.noKey": "Keine Songtonart gesetzt",

@@ -1,5 +1,5 @@
 // Workspace backdrop scenes drawn from the project itself: Song map, Key & notes, Mix stage,
-// Signal grid and Schematic, plus the two older note/band visuals (Harmonic mesh, Note halo).
+// Signal grid, Schematic and Horizon, plus the two older note/band visuals (Harmonic mesh, Note halo).
 //
 // Performance contract (the backdrop runs inside the one rAF loop, next to the editors):
 // - every scene is split into a STATIC layer (frameLoop `Layer`, re-rendered only when its key
@@ -12,15 +12,21 @@
 //   changes, so "what plays now" is a binary search plus the few clips that overlap the playhead.
 import type { Id, Pattern, Project } from '../api/types';
 import { scaleMask } from '../lib/pitch';
+import { exportSeconds } from '../lib/export';
+import { loop16Of } from '../lib/pattern';
+import { keyShift } from '../lib/projectKey';
+import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
 import { chordName } from '../lib/transforms';
 import { classifyInsertBand } from '../lib/backdropAudio';
 import { T, theme } from '../ui/theme';
 import { fonts } from '../ui/frameLoop';
 
-export type SceneId = 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'constellation' | 'harmony';
+export type SceneId = 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'horizon' | 'constellation' | 'harmony';
 
 /** Mixer inserts the live arrays cover (the engine's own limit is higher; the rest are not drawn). */
 export const MAX_INS = 256;
+/** Channels whose drum hits are kept apart (the rest light nothing on Signal grid). */
+export const MAX_CH = 512;
 
 /** Live state the backdrop's frame task fills in place (allocated once per mount). */
 export interface SceneLive {
@@ -29,6 +35,11 @@ export interface SceneLive {
   playing: boolean;
   /** 16th steps into the looping pattern, -1 when no pattern loops. */
   patStep: number;
+  /** The looping pattern's length in 16ths (0 without one). */
+  patLen: number;
+  /** The playhead's bar (0-based) and where in it, 0..1, and its beat in that bar (0-based), on the
+   *  song's signature map; `sec` its time on the tempo map (`songClock`). */
+  bar: number; barFrac: number; barBeat: number; sec: number;
   /** Smoothed peak level per insert INDEX (0 = master), 0..1. */
   lv: Float32Array;
   /** Slow loudness per insert index (the Mix stage's depth), 0..1. */
@@ -40,16 +51,18 @@ export interface SceneLive {
   noteCh: Int32Array;
   /** Intensity per pitch class (derived from `notes`). */
   pc: Float32Array;
+  /** Drum (non-pitched) hits sounding now per channel index, 0..1: two drums on one key stay two. */
+  hits: Float32Array;
   /** Seconds, for idle drift. */
   time: number;
 }
 
 export function newLive(): SceneLive {
   return {
-    beat: 0, playing: false, patStep: -1,
+    beat: 0, playing: false, patStep: -1, patLen: 0, bar: 0, barFrac: 0, barBeat: 0, sec: 0,
     lv: new Float32Array(MAX_INS), loud: new Float32Array(MAX_INS),
     low: 0, mid: 0, high: 0, master: 0, pan: 0,
-    notes: new Float32Array(128), noteCh: new Int32Array(128).fill(-1), pc: new Float32Array(12), time: 0,
+    notes: new Float32Array(128), noteCh: new Int32Array(128).fill(-1), pc: new Float32Array(12), hits: new Float32Array(MAX_CH), time: 0,
   };
 }
 
@@ -93,13 +106,41 @@ export interface SongIndex {
   tracks: number;
   /** Channel id → index in `project.channels`. */
   chIndex: Map<Id, number>;
-  /** Channel index → is a one-shot (sample) channel, drawn by row instead of pitch. */
+  /** Channel index → plays no pitches (a drum, sliced or unknown sample): drawn by row, not pitch. */
   chDrum: Uint8Array;
+  /** Channel index → semitones its notes sound away from their key (a pitched sample's root and tuning). */
+  chShift: Int16Array;
+  /** Channel index → silent (muted, or another channel is soloed). */
+  chMuted: Uint8Array;
+  /** Beat where each bar starts on the signature map, `bars + 1` of them (the last is the song's end bar line). */
+  barStart: Float64Array;
+  bars: number;
+  /** Seconds at every quarter beat up to `len` on the tempo map, and the tempo after it. */
+  secAt: Float64Array;
+  endBpm: number;
   /** Channel colours by index. */
   chColor: string[];
 }
 
-/** The arrangement as sorted typed arrays (automation clips are not music and are skipped). */
+/** What the song index is built from beyond the arrangement version: insert order and mutes,
+ *  track routing, mute and solo, channel mute, solo and pitch, tempo and signature maps. Built
+ *  when the project version changes (never per frame); the index is rebuilt when it differs. */
+export function songIndexSig(p: Project): string {
+  let sig = p.bpm + '|';
+  for (const m of p.inserts) sig += m.id + (m.muted ? 'm,' : ',');
+  sig += '|';
+  for (const t of p.tracks) sig += t.insert + (t.muted ? 'm' : '') + (t.solo ? 's,' : ',');
+  sig += '|';
+  for (const c of p.channels ?? []) sig += c.id + (c.mute ? 'm' : '') + (c.solo ? 's' : '') + (c.kind === 'sample' ? `:${c.source}/${c.root}/${c.sampler?.semi ?? 0}/${c.slices?.length ?? 0},` : ',');
+  sig += '|';
+  for (const t of p.tempoPoints ?? []) sig += `${t.beat}:${t.bpm}${t.ramp ? 'r' : ''},`;
+  sig += '|';
+  for (const t of p.sigPoints ?? []) sig += `${t.beat}:${t.num}/${t.den},`;
+  return sig;
+}
+
+/** The arrangement as sorted typed arrays: the clips playback hears (automation clips are not
+ *  music; muted clips, tracks and inserts and tracks silenced by another's Solo are left out). */
 export function buildSongIndex(p: Project): SongIndex {
   const insIdx = new Map<Id, number>();
   p.inserts.forEach((m, i) => insIdx.set(m.id, i));
@@ -108,14 +149,28 @@ export function buildSongIndex(p: Project): SongIndex {
   const srcColor = new Map<Id, string>();
   for (const s of p.sources) srcColor.set(s.id, s.color);
   const chans = p.channels ?? [];
-  const clips = p.clips.filter(c => c.kind !== 'auto' && !c.muted && c.len > 0).sort((a, b) => a.start - b.start);
+  const trackSolo = p.tracks.some(t => t.solo), chanSolo = chans.some(c => c.solo);
+  const audible = (c: Project['clips'][number]) => {
+    const tr = p.tracks[c.track];
+    if (!tr || tr.muted || (trackSolo && !tr.solo)) return false;
+    const i = insIdx.get(tr.insert) ?? -1;
+    return !(i > 0 && p.inserts[i].muted);
+  };
+  const clips = p.clips.filter(c => c.kind !== 'auto' && !c.muted && c.len > 0 && audible(c)).sort((a, b) => a.start - b.start);
   const n = clips.length;
   const idx: SongIndex = {
     len: 4, n, start: new Float64Array(n), end: new Float64Array(n), row: new Int32Array(n), ins: new Int32Array(n),
     pat: new Array(n), offset: new Float64Array(n), color: new Array(n), maxLen: 0, tracks: p.tracks.length,
-    chIndex: new Map(), chDrum: new Uint8Array(chans.length), chColor: chans.map(c => c.color),
+    chIndex: new Map(), chDrum: new Uint8Array(chans.length), chShift: new Int16Array(chans.length), chMuted: new Uint8Array(chans.length),
+    chColor: chans.map(c => c.color), barStart: new Float64Array(0), bars: 1, secAt: new Float64Array(0), endBpm: p.bpm,
   };
-  chans.forEach((c, i) => { idx.chIndex.set(c.id, i); idx.chDrum[i] = c.kind === 'sample' ? 1 : 0; });
+  chans.forEach((c, i) => {
+    idx.chIndex.set(c.id, i);
+    const d = keyShift(p, c);
+    idx.chDrum[i] = d == null ? 1 : 0;
+    idx.chShift[i] = d ?? 0;
+    idx.chMuted[i] = c.mute || (chanSolo && !c.solo) ? 1 : 0;
+  });
   for (let i = 0; i < n; i++) {
     const c = clips[i];
     const tr = p.tracks[c.track];
@@ -130,8 +185,54 @@ export function buildSongIndex(p: Project): SongIndex {
     idx.maxLen = Math.max(idx.maxLen, c.len);
     idx.len = Math.max(idx.len, c.start + c.len);
   }
-  idx.len = Math.ceil(idx.len / 4) * 4;
+  songClockOf(p, idx);
   return idx;
+}
+
+/** Bars and seconds of the song on its signature and tempo maps (the transport's own clock). */
+function songClockOf(p: Project, idx: SongIndex) {
+  const sig = compiledSig(p.sigPoints);
+  const bars = Math.max(1, barAt(sig, idx.len - 1e-6) + 1);
+  idx.bars = bars;
+  idx.len = Math.max(idx.len, beatAtBar(sig, bars));
+  idx.barStart = new Float64Array(bars + 1);
+  for (let b = 0; b <= bars; b++) idx.barStart[b] = beatAtBar(sig, b);
+  const pts = p.tempoPoints ?? [];
+  const q = Math.ceil(idx.len * 4);
+  idx.secAt = new Float64Array(q + 1);
+  if (!pts.length) for (let i = 0; i <= q; i++) idx.secAt[i] = (i / 4) * 60 / Math.max(1, p.bpm);
+  else {
+    // quarter by quarter (on a tempo edit, never per frame), so steps and ramps land exactly
+    const sorted = [...pts].sort((x, y) => x.beat - y.beat);
+    for (let i = 1; i <= q; i++) idx.secAt[i] = idx.secAt[i - 1] + exportSeconds((i - 1) / 4, i / 4, p.bpm, 0, sorted);
+    let last = p.bpm, at = -Infinity;
+    for (const t of pts) if (t.beat <= idx.len && t.beat >= at) { last = t.bpm; at = t.beat; }
+    idx.endBpm = Math.max(1, last);
+  }
+}
+
+/** Fills the live clock (bar, place in the bar, seconds) for `beat`: a binary search, no allocation. */
+export function songClock(idx: SongIndex, beat: number, L: SceneLive) {
+  const bs = idx.barStart, last = idx.bars;
+  let bar: number, start: number, len: number;
+  if (beat >= bs[last]) {
+    len = Math.max(0.25, bs[last] - bs[last - 1]);
+    bar = last + Math.floor((beat - bs[last]) / len);
+    start = bs[last] + (bar - last) * len;
+  } else if (beat <= 0) { bar = 0; start = 0; len = Math.max(0.25, bs[1] - bs[0]); }
+  else {
+    let lo = 0, hi = last;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bs[m] <= beat + 1e-9) lo = m; else hi = m - 1; }
+    bar = lo; start = bs[lo]; len = Math.max(0.25, bs[lo + 1] - bs[lo]);
+  }
+  L.bar = bar; L.barFrac = Math.max(0, Math.min(1, (beat - start) / len)); L.barBeat = Math.floor(beat - start + 1e-9);
+  L.sec = secOf(idx, beat);
+}
+
+/** Seconds at `beat` on the song's tempo map. */
+export function secOf(idx: SongIndex, beat: number): number {
+  const sa = idx.secAt, n = sa.length - 1, q = Math.max(0, beat * 4), qi = Math.floor(q);
+  return qi >= n ? sa[n] + ((beat - n / 4) * 60) / idx.endBpm : sa[qi] + (sa[qi + 1] - sa[qi]) * (q - qi);
 }
 
 /** Writes the indices of the clips sounding at `beat` into `out`; returns how many. */
@@ -159,6 +260,7 @@ export function sampleNotes(
   const notes = live.notes, ch = live.noteCh;
   notes.fill(0);
   ch.fill(-1);
+  live.hits.fill(0);
   for (let i = 0; i < held.length; i++) { const k = held[i]; if (k >= 0 && k < 128) notes[k] = 1; }
   for (let i = 0; i < typing.length; i++) { const k = typing[i]; if (k >= 0 && k < 128) notes[k] = 1; }
   if (loopPat && live.patStep >= 0) litPattern(live, idx, loopPat, live.patStep);
@@ -178,20 +280,47 @@ export function sampleNotes(
 /** sampleNotes' "pitched only" for this pass (one-shot drum hits are not pitches for Key & notes). */
 let pitched = false;
 
+/** Channel loops (in 16ths) per pattern, as playback folds them (`lib/pattern` loop16Of); kept
+ *  while the pattern's loop and lane-rate maps are the same objects. */
+const loopCache = new WeakMap<Pattern, { loops: unknown; rates: unknown; m: Map<Id, number> }>();
+function loopsOf(pat: Pattern): Map<Id, number> | null {
+  if (!pat.channelLoops) return null;
+  let c = loopCache.get(pat);
+  if (!c || c.loops !== pat.channelLoops || c.rates !== pat.channelRates) {
+    const m = new Map<Id, number>();
+    for (const k of Object.keys(pat.channelLoops)) { const l = loop16Of(pat, Number(k)); if (l > 0) m.set(Number(k), l); }
+    c = { loops: pat.channelLoops, rates: pat.channelRates, m };
+    loopCache.set(pat, c);
+  }
+  return c.m.size ? c.m : null;
+}
+
+/** The notes of `pat` sounding at 16th `step` (looped channels at their own loop position; muted
+ *  notes and channels, and notes past the pattern's end, are silent): pitches into `notes` (at the
+ *  key they sound, a pitched sample's root and tuning applied), drum hits into `hits` by channel. */
 function litPattern(live: SceneLive, idx: SongIndex | null, pat: Pattern, step: number) {
   const len = Math.max(1, pat.len * 4);
   const pos = ((step % len) + len) % len;
+  const loops = loopsOf(pat);
   const ns = pat.notes;
   for (let i = 0; i < ns.length; i++) {
     const n = ns[i];
-    if (n.muted || n.v === 0) continue;
+    if (n.muted || n.v === 0 || n.step >= len) continue;
+    let at = pos;
+    const loop = loops ? loops.get(n.ch) ?? 0 : 0;
+    if (loop > 0) { if (n.step >= loop - 1e-4) continue; at = pos % loop; }
     const dur = n.trig ? 0.5 : Math.max(0.25, n.len);
-    if (pos < n.step || pos >= n.step + dur) continue;
-    const key = n.p ?? 60;
-    if (key < 0 || key > 127) continue;
+    if (at < n.step || at >= n.step + dur) continue;
     const ch = idx?.chIndex.get(n.ch) ?? -1;
-    if (pitched && ch >= 0 && idx!.chDrum[ch] === 1) continue;
+    if (ch >= 0 && idx!.chMuted[ch]) continue;
+    const drum = ch >= 0 && idx!.chDrum[ch] === 1;
     const v = Math.min(1, Math.max(0.45, n.v ?? 0.8));
+    if (drum) {
+      if (ch < MAX_CH && v > live.hits[ch]) live.hits[ch] = v;
+      if (pitched) continue;
+    }
+    const key = (n.p ?? 60) + (ch >= 0 ? idx!.chShift[ch] : 0);
+    if (key < 0 || key > 127) continue;
     if (v > live.notes[key]) {
       live.notes[key] = v;
       live.noteCh[key] = ch;
@@ -246,11 +375,12 @@ export class SceneState {
   // song map geometry
   x0 = 0; x1 = 0; top = 0; bot = 0; rowH = 0; pad = 0;
   // cached text
-  barText = ''; lastBar = -1; lastTotal = -1; lastSection = -1;
+  barText = ''; lastBar = -1; lastTotal = -1; lastSection = -1; lastBpm = -1;
+  lastTx: SceneText | null = null;
   chord = ''; chordSig = -1; chordBass = -1;
   // keys trail ring
   readonly trailNote = new Int16Array(96);
-  readonly trailAge = new Float32Array(96);
+  readonly trailAge = new Float32Array(96).fill(1);
   readonly trailCh = new Int32Array(96);
   trailHead = 0;
   readonly prevNotes = new Float32Array(128);
@@ -272,6 +402,18 @@ export class SceneState {
   glyphOf = new Uint8Array(0);
   lastStep = -1;
   gBar = -1; gBeat = -1; gText = '';
+  // horizon: the mix's envelope, newest sample at the centre (a ring of HZ_N per band)
+  readonly hzMaster = new Float32Array(HZ_N);
+  readonly hzLow = new Float32Array(HZ_N);
+  hzHead = 0; hzAcc = 0;
+  /** 1 while playing; fades to 0 over a moment once playback stops and the mix is silent. */
+  hzFade = 1;
+  /** Samples pushed since the last non-silent one; past HZ_N the ribbon is flat. */
+  hzQuiet = HZ_N + 1;
+  hzGrad = new Map<string, CanvasGradient>();
+  hzKey = '';
+  /** Insert whose colour the ribbon wears (track colours), and the readout's cached text. */
+  hzIns = -1; hzSec = -1; hzLeft = ''; hzRight = '';
   // time
   lastTime = 0;
 
@@ -287,7 +429,7 @@ export class SceneState {
   busy(): boolean {
     for (let i = 0; i < this.trailAge.length; i++) if (this.trailAge[i] < 1) return true;
     for (let i = 0; i < this.energy.length; i++) if (this.energy[i] > 0) return true;
-    return false;
+    return this.hzQuiet <= HZ_N;
   }
 }
 
@@ -319,7 +461,7 @@ export function songmapStatic(g: CanvasRenderingContext2D, w: number, h: number,
     if (i % 2) { g.fillStyle = T.fg; g.globalAlpha = 0.018 * o.intensity; g.fillRect(a, top - 24, b - a, bot - top + 30); }
     g.globalAlpha = 0.5; g.fillStyle = T.line2; g.fillRect(Math.round(a), top - 24, 1, bot - top + 32);
     const name = marks[i].name.toUpperCase();
-    if (g.measureText(name).width < b - a - 12) { g.globalAlpha = 0.75; g.fillStyle = T.fg5; g.fillText(name, a + 7, top - 13); }
+    if (o.info && g.measureText(name).width < b - a - 12) { g.globalAlpha = 0.75; g.fillStyle = T.fg5; g.fillText(name, a + 7, top - 13); }
   }
   g.globalAlpha = Math.min(1, 0.17 * o.intensity);
   g.beginPath();
@@ -385,9 +527,9 @@ export function songmapOverlay(g: CanvasRenderingContext2D, w: number, h: number
   g.globalAlpha = 1; g.fillRect(ph - 0.75, top - 28, 1.5, bot - top + 38);
   g.beginPath(); g.moveTo(ph - 5, top - 33); g.lineTo(ph + 5, top - 33); g.lineTo(ph, top - 27); g.fill();
   if (!o.info) { g.globalAlpha = 1; return; }
-  const bar = Math.floor(beat / 4) + 1, total = idx.len / 4;
-  if (bar !== s.lastBar || total !== s.lastTotal || sec !== s.lastSection) {
-    s.lastBar = bar; s.lastTotal = total; s.lastSection = sec;
+  const bar = Math.min(L.bar, idx.bars - 1) + 1, total = idx.bars;
+  if (bar !== s.lastBar || total !== s.lastTotal || sec !== s.lastSection || p.bpm !== s.lastBpm || tx !== s.lastTx) {
+    s.lastBar = bar; s.lastTotal = total; s.lastSection = sec; s.lastBpm = p.bpm; s.lastTx = tx;
     s.barText = `${tx.bar(bar, total)}  ·  ${Math.round(p.bpm)} BPM  ·  ${tx.keyName}`;
   }
   const ty = Math.round(h * 0.86);
@@ -628,7 +770,7 @@ export function stageOverlay(g: CanvasRenderingContext2D, w: number, h: number, 
     const wd = it.width ?? 1;
     g.globalAlpha = 0.4 * dim;
     g.beginPath(); g.ellipse(x, y, Math.max(3, r * (0.5 + 0.6 * wd)), Math.max(1.5, r * 0.26), 0, 0, Math.PI * 2); g.stroke();
-    if (x - lastLabel >= labelW) {
+    if (o.info && x - lastLabel >= labelW) {
       lastLabel = x;
       g.fillStyle = T.fg3; g.globalAlpha = 0.9 * dim;
       g.fillText(it.name, x, y + Math.max(6, r * 0.42) + 4, Math.max(gap, labelW) - 8);
@@ -683,11 +825,17 @@ export function glyphsFeed(s: SceneState, idx: SongIndex | null, L: SceneLive, o
     const v = L.notes[n];
     if (v < 0.3) continue;
     const ch = L.noteCh[n];
-    const drum = ch >= 0 && idx ? idx.chDrum[ch] === 1 : false;
-    const row = drum ? ch % s.rows : s.rows - 1 - (n % s.rows);
-    const k = row * s.cols + col;
-    s.energy[k] = Math.max(s.energy[k], v);
-    s.ecolor[k] = !o.trackColors ? (drum ? T.amber : T.blue) : ch >= 0 && idx?.chColor[ch] ? idx.chColor[ch] : T.blue;
+    if (ch >= 0 && idx && idx.chDrum[ch] === 1) continue; // drums light by channel below
+    const k = (s.rows - 1 - (n % s.rows)) * s.cols + col;
+    if (v > s.energy[k]) { s.energy[k] = v; s.ecolor[k] = o.trackColors && ch >= 0 && idx?.chColor[ch] ? idx.chColor[ch] : T.blue; }
+  }
+  // every drum channel hitting lights its own row: a kick and a snare on one key stay two hits
+  const nch = idx ? Math.min(idx.chDrum.length, MAX_CH) : 0;
+  for (let ch = 0; ch < nch; ch++) {
+    const v = L.hits[ch];
+    if (v < 0.3) continue;
+    const k = (ch % s.rows) * s.cols + col;
+    if (v > s.energy[k]) { s.energy[k] = v; s.ecolor[k] = o.trackColors && idx!.chColor[ch] ? idx!.chColor[ch] : T.amber; }
   }
   // song mode: each playing track lights its row (audio clips too), by its insert's level
   if (idx && L.patStep < 0 && L.playing) {
@@ -750,7 +898,8 @@ export function glyphsOverlay(g: CanvasRenderingContext2D, s: SceneState, L: Sce
       const col = ((step % s.cols) + s.cols) % s.cols;
       g.fillStyle = T.blue; g.globalAlpha = 0.85;
       g.font = '500 11px Geist Mono Variable, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const bar = Math.floor(step / 16) + 1, beat = Math.floor((step % 16) / 4) + 1;
+      // a looping pattern counts 4/4 bars of its own; the song, its signature map
+      const bar = L.patStep >= 0 ? Math.floor(step / 16) + 1 : L.bar + 1, beat = L.patStep >= 0 ? Math.floor((step % 16) / 4) + 1 : L.barBeat + 1;
       // one short label at the head: [bar.beat]
       if (bar !== s.gBar || beat !== s.gBeat) { s.gBar = bar; s.gBeat = beat; s.gText = `[${String(bar).padStart(2, '0')}.${String(beat).padStart(2, '0')}]`; }
       g.fillText(s.gText, s.gx0 + col * cell, s.gy0 - cell * 0.55 + cell);
@@ -846,7 +995,7 @@ export function schematicOverlay(g: CanvasRenderingContext2D, w: number, h: numb
   const accent = T.amber, blue = T.blue;
   const int = Math.min(1.3, o.intensity);
   // main: the bar as a clock (arm + marker), master level as an arc
-  const inBar = ((L.beat % 4) + 4) % 4 / 4;
+  const inBar = L.barFrac;
   const a = UP + inBar * TAU;
   g.lineWidth = 1.2 / k; g.strokeStyle = T.fg; g.globalAlpha = 0.5 * int;
   g.beginPath(); g.moveTo(MAIN.x + Math.cos(a) * MAIN.r * 0.62, MAIN.y + Math.sin(a) * MAIN.r * 0.62); g.lineTo(MAIN.x + Math.cos(a) * (MAIN.r - 22), MAIN.y + Math.sin(a) * (MAIN.r - 22)); g.stroke();
@@ -859,7 +1008,7 @@ export function schematicOverlay(g: CanvasRenderingContext2D, w: number, h: numb
   g.strokeStyle = T.fg; g.lineWidth = 1.2 / k; g.globalAlpha = 0.6 * int;
   g.beginPath(); g.moveTo(DIAL_A.x, DIAL_A.y); g.lineTo(DIAL_A.x + Math.cos(ba) * (DIAL_A.r - 12), DIAL_A.y + Math.sin(ba) * (DIAL_A.r - 12)); g.stroke();
   // B: pattern / section progress arc
-  const prog = L.patStep >= 0 ? (L.patStep % 64) / 64 : idx ? ((L.beat % 16) + 16) % 16 / 16 : 0;
+  const prog = L.patStep >= 0 && L.patLen > 0 ? (L.patStep % L.patLen) / L.patLen : idx ? ((L.bar % 4) + L.barFrac) / 4 : 0;
   g.strokeStyle = T.fg; g.lineWidth = 2 / k; g.globalAlpha = 0.75 * int;
   g.beginPath(); g.arc(DIAL_B.x, DIAL_B.y, DIAL_B.r - 14, UP, UP + prog * TAU); g.stroke();
   // C: song position marker
@@ -874,10 +1023,10 @@ export function schematicOverlay(g: CanvasRenderingContext2D, w: number, h: numb
   const dbH = (BOX_DB.h - 14) * Math.min(1, L.master);
   g.fillRect(BOX_DB.x + 44, BOX_DB.y + BOX_DB.h - 7 - dbH, BOX_DB.w - 52, dbH);
   const bw = (BOX_HZ.w - 28) / 3;
-  const lv3 = [L.low, L.mid, L.high] as const;
   for (let i = 0; i < 3; i++) {
-    const bh = (BOX_HZ.h - 40) * Math.min(1, lv3[i]);
-    g.globalAlpha = (0.14 + lv3[i] * 0.3) * int;
+    const v = i === 0 ? L.low : i === 1 ? L.mid : L.high;
+    const bh = (BOX_HZ.h - 40) * Math.min(1, v);
+    g.globalAlpha = (0.14 + v * 0.3) * int;
     g.fillRect(BOX_HZ.x + 10 + i * (bw + 4), BOX_HZ.y + BOX_HZ.h - 30 - bh, bw, bh);
   }
   // blocks: the six loudest inserts right now
@@ -1014,6 +1163,147 @@ export function harmonyDraw(g: CanvasRenderingContext2D, w: number, h: number, k
   g.globalAlpha = 1; g.textAlign = 'left';
 }
 
+// ---------------------------------------------------------------- 6. Horizon
+
+/** Envelope samples per second; HZ_N of them reach from the centre to either end (5 s). */
+const HZ_RATE = 30;
+export const HZ_N = 150;
+
+/** Pushes the mix's level into the envelope ring at a fixed rate, whatever the frame rate. */
+export function horizonFeed(s: SceneState, L: SceneLive, dt: number) {
+  s.hzAcc += dt;
+  let n = Math.floor(s.hzAcc * HZ_RATE + 1e-6);
+  s.hzAcc -= n / HZ_RATE;
+  if (n > HZ_N) n = HZ_N;
+  const loud = L.master > 0 || L.low > 0;
+  // stopped and silent: the shape fades out at once rather than draining for five seconds
+  if (!loud && !L.playing && L.patStep < 0) {
+    s.hzFade = Math.max(0, s.hzFade - dt / 0.6);
+    if (s.hzFade === 0) { s.hzQuiet = HZ_N + 1; s.hzMaster.fill(0); s.hzLow.fill(0); }
+  } else s.hzFade = 1;
+  for (; n > 0; n--) {
+    s.hzHead = (s.hzHead + 1) % HZ_N;
+    s.hzMaster[s.hzHead] = L.master;
+    s.hzLow[s.hzHead] = L.low;
+    s.hzQuiet = loud ? 0 : s.hzQuiet > HZ_N ? s.hzQuiet : s.hzQuiet + 1;
+  }
+}
+
+/** A still envelope for the picker's tile: a few bars of a song breathing out from the centre. */
+export function horizonPreview(s: SceneState) {
+  for (let i = 0; i < HZ_N; i++) {
+    const t = i / HZ_RATE, beat = (t * 2) % 1;
+    const v = 0.38 + 0.22 * Math.sin(t * 1.3) + 0.3 * Math.exp(-beat * 5);
+    const k = (s.hzHead - i + HZ_N) % HZ_N;
+    s.hzMaster[k] = Math.min(1, v);
+    s.hzLow[k] = Math.min(1, 0.5 * Math.exp(-beat * 3) + 0.25);
+  }
+  s.hzQuiet = 0;
+}
+
+export interface HorizonText { bpm: number; key: string; sec: number; total: number }
+
+/** A fade-in, fade-out gradient across the ribbon in `col` (cached per colour and geometry). */
+function hzGrad(g: CanvasRenderingContext2D, s: SceneState, x0: number, x1: number, col: string): CanvasGradient {
+  let gr = s.hzGrad.get(col);
+  if (!gr) {
+    if (s.hzGrad.size > 32) s.hzGrad.clear();
+    const c = hex6(col);
+    gr = g.createLinearGradient(x0, 0, x1, 0);
+    gr.addColorStop(0, c + '00');
+    gr.addColorStop(0.28, c);
+    gr.addColorStop(0.72, c);
+    gr.addColorStop(1, c + '00');
+    s.hzGrad.set(col, gr);
+  }
+  return gr;
+}
+
+/** One side of the envelope, from the left end through the centre to the right end, at `sign`
+ *  (-1 above the line, +1 below) and `scale` of the amplitude. `rev` walks right to left. */
+function hzEdge(g: CanvasRenderingContext2D, s: SceneState, ring: Float32Array, cx: number, cy: number, half: number, amp: number, sign: number, rev: boolean, move: boolean) {
+  const last = HZ_N - 1;
+  for (let j = 0; j <= 2 * last; j++) {
+    const k = rev ? 2 * last - j : j;
+    // k: 0 = left end … last = centre … 2·last = right end
+    const i = k <= last ? last - k : k - last;
+    const t = i / last;
+    const v = ring[(s.hzHead - i + HZ_N) % HZ_N];
+    // a cosine taper: the shape closes softly into the line at both ends
+    const y = cy + sign * Math.pow(v, 1.15) * amp * (0.5 + 0.5 * Math.cos(Math.PI * t));
+    const x = cx + (k <= last ? -t : t) * half;
+    if (move && j === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+}
+
+/**
+ * Horizon: one hairline across the workspace and the mix breathing out from its centre: the
+ * low end as a soft mass, the master as a crisp contour with a faint reflection below. Five
+ * seconds of history run outward, so the shape reads the song's dynamics at a glance; in
+ * silence it settles to the line.
+ */
+export function horizonDraw(g: CanvasRenderingContext2D, w: number, h: number, p: Project, s: SceneState, L: SceneLive, o: SceneOpts, info: HorizonText) {
+  const cx = w / 2, cy = Math.round(h * 0.5) + 0.5;
+  const half = Math.min(w * 0.42, 760), amp = Math.min(h * 0.22, 180) * s.hzFade;
+  const x0 = cx - half, x1 = cx + half;
+  const key = `${w}x${h}|${theme.epoch}`;
+  if (key !== s.hzKey) { s.hzKey = key; s.hzGrad.clear(); }
+  const k = o.intensity;
+  // the colour: the theme's accent, or the insert that leads the mix right now (held until another clearly takes over)
+  let col = T.blue;
+  if (o.trackColors) {
+    const n = Math.min(p.inserts.length, MAX_INS);
+    let best = s.hzIns >= 1 && s.hzIns < n ? s.hzIns : -1;
+    for (let i = 1; i < n; i++) if (L.lv[i] > 0.05 && (best < 0 || L.lv[i] > L.lv[best] * 1.35)) best = i;
+    s.hzIns = best;
+    if (best >= 1) col = p.inserts[best].color || T.blue;
+  }
+  const accent = hzGrad(g, s, x0, x1, col);
+  const line = hzGrad(g, s, x0, x1, T.fg3);
+  // the hairline
+  g.strokeStyle = line; g.lineWidth = 1; g.globalAlpha = Math.min(1, 0.42 * k);
+  g.beginPath(); g.moveTo(x0, cy); g.lineTo(x1, cy); g.stroke();
+  if (s.hzQuiet <= HZ_N) {
+    // the low end: a soft mass both sides of the line
+    g.fillStyle = accent; g.globalAlpha = Math.min(1, 0.13 * k);
+    g.beginPath();
+    hzEdge(g, s, s.hzLow, cx, cy, half, amp * 0.8, -1, false, true);
+    hzEdge(g, s, s.hzLow, cx, cy, half, amp * 0.8, 1, true, false);
+    g.closePath(); g.fill();
+    // the master: a contour above, its reflection below
+    g.strokeStyle = accent; g.lineJoin = 'round';
+    g.lineWidth = 1.5; g.globalAlpha = Math.min(1, 0.85 * k);
+    g.beginPath(); hzEdge(g, s, s.hzMaster, cx, cy, half, amp, -1, false, true); g.stroke();
+    g.lineWidth = 1; g.globalAlpha = Math.min(1, 0.28 * k);
+    g.beginPath(); hzEdge(g, s, s.hzMaster, cx, cy, half, amp * 0.62, 1, false, true); g.stroke();
+  }
+  // the now point at the centre
+  const now = L.master;
+  if (now > 0.02) {
+    const r = 18 + now * 34;
+    g.globalAlpha = Math.min(1, (0.25 + now * 0.5) * k);
+    g.drawImage(glow(hex6(col)), cx - r, cy - r, r * 2, r * 2);
+  }
+  g.fillStyle = T.fg; g.globalAlpha = Math.min(1, (0.55 + now * 0.45) * k);
+  g.beginPath(); g.arc(cx, cy, 2.5, 0, Math.PI * 2); g.fill();
+  if (o.info) {
+    const sec = Math.floor(info.sec);
+    if (sec !== s.hzSec || !s.hzLeft) {
+      s.hzSec = sec;
+      s.hzLeft = info.key ? `${Math.round(info.bpm)} BPM  ·  ${info.key}` : `${Math.round(info.bpm)} BPM`;
+      s.hzRight = info.total > 0 ? `${fmtClock(sec)} / ${fmtClock(info.total)}` : fmtClock(sec);
+    }
+    g.font = '500 10px Geist Mono Variable, monospace'; g.textBaseline = 'top'; g.fillStyle = T.fg5;
+    g.globalAlpha = 0.85;
+    g.textAlign = 'left'; g.fillText(s.hzLeft, x0 + half * 0.1, cy + 22);
+    g.textAlign = 'right'; g.fillText(s.hzRight, x1 - half * 0.1, cy + 22);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
+  g.globalAlpha = 1;
+}
+
+const fmtClock = (sec: number) => { const v = Math.max(0, Math.round(sec)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+
 // ---------------------------------------------------------------- dispatch
 
 export interface SceneCtx {
@@ -1026,6 +1316,8 @@ export interface SceneCtx {
   o: SceneOpts;
   tx: SceneText;
   sch: SchematicText;
+  /** Horizon's readout (tempo, key, position and length in seconds). */
+  hz?: HorizonText;
   /** Idle-drift phase (Harmonic mesh). */
   phase: number;
   /** Device pixels per CSS pixel of the target, for sprites drawn at full sharpness (default 1). */
@@ -1049,9 +1341,12 @@ export function drawOverlay(id: SceneId, g: CanvasRenderingContext2D, w: number,
   else if (id === 'stage') stageOverlay(g, w, h, c.p, c.bands, c.s, c.L, c.o);
   else if (id === 'glyphs') { glyphsFeed(c.s, c.idx, c.L, c.o); glyphsOverlay(g, c.s, c.L, c.o, c.dpr ?? 1); }
   else if (id === 'schematic') schematicOverlay(g, w, h, c.p, c.idx, c.s, c.L, c.o, c.sch);
+  else if (id === 'horizon') horizonDraw(g, w, h, c.p, c.s, c.L, c.o, c.hz ?? HZ_NONE);
   else if (id === 'constellation') constellationDraw(g, w, h, c.phase, c.L, c.s, c.o);
   else if (id === 'harmony') harmonyDraw(g, w, h, c.key, c.L, c.s, c.o);
 }
+
+const HZ_NONE: HorizonText = { bpm: 120, key: '', sec: 0, total: 0 };
 
 /** A still, representative frame for the style picker: the song a third of the way in, the
  *  mixer at its fader levels and a chord of the key sounding. */

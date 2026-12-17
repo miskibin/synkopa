@@ -29,6 +29,7 @@ function SceneThumb(p: { id: Sc.SceneId }) {
     const s = new Sc.SceneState();
     const o = sceneOpts();
     const ctx: Sc.SceneCtx = {
+      hz: { bpm: proj.bpm, key: key.none ? '' : sceneText(key).keyName, sec: 20, total: idx.n ? Sc.secOf(idx, idx.len) : 0 },
       p: proj, idx, bands: Sc.insertBands(proj), key, s, L, o, tx: sceneText(key), phase: 1.2,
       sch: { bpm: `${Math.round(proj.bpm)} BPM`, pattern: 'P.01', time: 'T 0:20', tracks: `TRK ${String(proj.tracks.length).padStart(2, '0')}`, bar: String(Math.floor(L.beat / 4) + 1).padStart(2, '0') },
     };
@@ -39,6 +40,7 @@ function SceneThumb(p: { id: Sc.SceneId }) {
     if (!g) return;
     g.setTransform((W * dpr) / VW, 0, 0, (H * dpr) / VH, 0, 0);
     if (Sc.HAS_STATIC.has(p.id)) Sc.drawStatic(p.id, g, VW, VH, ctx);
+    if (p.id === 'horizon') Sc.horizonPreview(s);
     if (p.id === 'glyphs') for (let i = 0; i < 8; i++) { L.beat += 0.25; Sc.glyphsFeed(s, idx, L, o); s.tick(0.03); }
     Sc.drawOverlay(p.id, g, VW, VH, ctx);
   };

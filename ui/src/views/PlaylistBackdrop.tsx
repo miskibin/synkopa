@@ -1,6 +1,6 @@
 // Configurable workspace backdrop shown when the Playlist is hidden (#693).
 // Defaults to the quiet studio dot-grid; offers scenes drawn from the project itself (Song map,
-// Key & notes, Mix stage, Signal grid, Schematic, Harmonic mesh, Note halo — backdropScenes.ts),
+// Key & notes, Mix stage, Signal grid, Schematic, Horizon, Harmonic mesh, Note halo — backdropScenes.ts),
 // theme-matched presets and a custom photo. Scenes react to the live Mixer, notes and playhead
 // with cached static layers, zero per-frame allocations, an idle stop and full reduced-motion support.
 import { Show } from 'solid-js';
@@ -45,7 +45,9 @@ export function PlaylistBackdrop() {
     const ctx = {} as Sc.SceneCtx;
     let drawing: Sc.SceneId = 'songmap';
     const drawStaticFn = (lg: CanvasRenderingContext2D, W: number, H: number) => Sc.drawStatic(drawing, lg, W, H, ctx);
-    let idx: Sc.SongIndex | null = null, idxVer = -1;
+    // the song index: rebuilt when the arrangement changes, or when what it is built from beyond
+    // the clips does (insert order, mutes and solos, pitches, tempo and signature maps)
+    let idx: Sc.SongIndex | null = null, idxVer = -1, idxArr = -1, idxPv = -1, idxSig = '';
     let bands: ('low' | 'mid' | 'high')[] = [], bandsVer = -1;
     let markerSig = '', markerVer = -1;
     let tx: Sc.SceneText | null = null, tk = '';
@@ -54,6 +56,10 @@ export function PlaylistBackdrop() {
     let staticKey = '', skStyle = '', skIdx = -1, skMarks = '', skTk = '';
     let skOpts: Sc.SceneOpts | null = null;
     let opts = sceneOpts(), optsRef = prefs();
+    const hz: Sc.HorizonText = { bpm: 120, key: '', sec: 0, total: 0 };
+    // what the last drawn frame showed: any change redraws a settled scene (a seek while stopped,
+    // a pan or an option), not only playback
+    let drawnPv = -1, drawnOpts: Sc.SceneOpts | null = null, drawnTx: Sc.SceneText | null = null;
     const sch: Sc.SchematicText = { bpm: '', pattern: '', time: '', tracks: '', bar: '' };
     let schSec = -1, schBar = -1, schBpm = 0;
     let schPat: unknown = null;
@@ -97,7 +103,7 @@ export function PlaylistBackdrop() {
       // per-insert levels: the scenes that draw the mixer
       const nIns = Math.min(proj.inserts.length, Sc.MAX_INS);
       let anyLv = false;
-      if (cur === 'songmap' || cur === 'stage' || cur === 'schematic' || cur === 'glyphs') {
+      if (cur === 'songmap' || cur === 'stage' || cur === 'schematic' || cur === 'glyphs' || cur === 'horizon') {
         for (let i = 0; i < nIns; i++) {
           const e = react ? tele.frame.ins.get(proj.inserts[i].id) : undefined;
           L.lv[i] = smooth(L.lv[i], e ? Math.min(1, Math.max(e.l, e.r)) : 0, 0.86);
@@ -109,15 +115,23 @@ export function PlaylistBackdrop() {
           }
         }
       }
-      L.playing = tele.frame.playing;
-      L.beat = curBeat();
-      L.patStep = tele.frame.patBeat >= 0 ? tele.frame.patBeat * 4 : -1;
+      // with React to music off (or reduced motion) playback does not move the scene: the
+      // position follows only seeks made while stopped
+      const playing = tele.frame.playing;
+      if (react || !playing) L.beat = curBeat();
+      L.playing = react && playing;
+      L.patStep = react && tele.frame.patBeat >= 0 ? tele.frame.patBeat * 4 : -1;
       L.time += dt;
 
-      // the arrangement index, rebuilt when the arrangement changes
       const av = arrVersion();
-      if (av !== idxVer || !idx) { idxVer = av; idx = Sc.buildSongIndex(proj); }
       const pv = projVersion();
+      let rebuild = av !== idxArr || !idx;
+      if (!rebuild && pv !== idxPv) { const sig = Sc.songIndexSig(proj); rebuild = sig !== idxSig; idxSig = sig; }
+      if (rebuild) { idxArr = av; idxPv = pv; idxSig = Sc.songIndexSig(proj); idx = Sc.buildSongIndex(proj); idxVer++; }
+      idxPv = pv;
+      Sc.songClock(idx!, L.beat, L);
+      const lp = L.patStep >= 0 ? curPat() : undefined;
+      L.patLen = lp ? lp.len * 4 : 0;
       if (pv !== markerVer) {
         markerVer = pv;
         let sig = '';
@@ -129,12 +143,12 @@ export function PlaylistBackdrop() {
       // notes: held keys, the looping pattern, else the pattern clips under the playhead
       let anyNote = false;
       if (react && (cur === 'keys' || cur === 'glyphs' || cur === 'constellation' || cur === 'harmony')) {
-        Sc.sampleNotes(L, idx, midiHeld(), typingHeld(), L.patStep >= 0 ? curPat() : undefined, st.active, cur === 'keys' || cur === 'harmony');
+        Sc.sampleNotes(L, idx, midiHeld(), typingHeld(), lp, st.active, cur === 'keys' || cur === 'harmony');
         for (let k = 0; k < 128; k++) if (L.notes[k] > 0) { anyNote = true; break; }
         notesLit = anyNote;
       } else if (notesLit) {
         notesLit = false;
-        L.notes.fill(0); L.pc.fill(0);
+        L.notes.fill(0); L.pc.fill(0); L.hits.fill(0);
       }
 
       const key = songKey();
@@ -158,34 +172,38 @@ export function PlaylistBackdrop() {
 
       // what moves: the playhead (by a pixel on the song map), levels, notes, trails, idle drift
       const px = cur === 'songmap' && idx ? Math.round((L.beat / idx.len) * w * 2) : Math.round(L.beat * 64);
-      const moving = L.playing || L.patStep >= 0 ? px !== lastPx : false;
+      const moving = px !== lastPx;
+      const changed = pv !== drawnPv || opts !== drawnOpts || tx !== drawnTx;
       const active = anyLv || anyNote || L.master > 0 || L.low > 0 || L.mid > 0 || L.high > 0 || st.busy() || moving;
       const drift = react && cur === 'constellation';
-      if (!resized && !active && !drift) {
-        if (settled) return;
-      }
-      lastPx = px;
+      if (!resized && !active && !drift && !changed && settled) return;
+      lastPx = px; drawnPv = pv; drawnOpts = opts; drawnTx = tx;
 
       lastW = w; lastH = h; lastStyle = cur; lastStatic = staticKey; lastEpoch = theme.epoch;
       if (react) phase += dt * (0.72 + L.master * 3.9);
       st.tick(react ? dt : 1);
+      if (cur === 'horizon') {
+        Sc.horizonFeed(st, L, react ? dt : 1);
+        hz.bpm = proj.bpm; hz.key = tx!.keyName; hz.sec = L.sec; hz.total = idx!.n ? Sc.secOf(idx!, idx!.len) : 0;
+      }
 
       // schematic labels: rebuilt when their values change
       if (cur === 'schematic') {
-        const sec = Math.floor(tele.frame.playing ? L.beat * 60 / proj.bpm : 0);
+        const sec = Math.floor(L.sec);
         const pat = curPat();
-        const bar = Math.floor(L.beat / 4) + 1;
+        const bar = L.bar + 1;
         if (sec !== schSec || pat !== schPat || bar !== schBar || proj.bpm !== schBpm) {
           schSec = sec; schPat = pat; schBar = bar; schBpm = proj.bpm;
           sch.bpm = `${Math.round(proj.bpm)} BPM`;
           sch.pattern = pat ? `P.${String(proj.patterns.findIndex(x => x.id === pat.id) + 1).padStart(2, '0')}` : '';
-          sch.time = `T ${fmtTime(L.beat * 60 / proj.bpm)} / ${fmtTime((idx?.len ?? 0) * 60 / proj.bpm)}`;
+          sch.time = `T ${fmtTime(L.sec)} / ${fmtTime(idx ? Sc.secOf(idx, idx.len) : 0)}`;
           sch.tracks = `TRK ${String(proj.tracks.length).padStart(2, '0')}`;
           sch.bar = String(bar).padStart(2, '0');
         }
       }
 
-      ctx.p = proj; ctx.idx = idx; ctx.bands = bands; ctx.key = keyObj; ctx.s = st; ctx.L = L; ctx.o = opts; ctx.tx = tx; ctx.sch = sch; ctx.phase = phase;
+      ctx.hz = hz;
+      ctx.p = proj; ctx.idx = idx!; ctx.bands = bands; ctx.key = keyObj; ctx.s = st; ctx.L = L; ctx.o = opts; ctx.tx = tx; ctx.sch = sch; ctx.phase = phase;
 
       // Cap DPR at 1.5 for backdrop visuals: visually identical on soft layers, much lower fill cost on HiDPI
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);

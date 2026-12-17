@@ -258,11 +258,12 @@
           <h3 id="workspace-background">Workspace background</h3>
           <p>When the Playlist is hidden, the space behind the floating windows shows a background. The styles under <strong>From your project</strong> are drawn from the open song and follow playback:</p>
           <ul>
-            <li><strong>Song map</strong>: the whole arrangement in miniature, with the markers as section names, the current bar and the playhead.</li>
+            <li><strong>Song map</strong>: the whole arrangement in miniature, with the markers as section names, the current bar (counted on the song’s time signatures) and the playhead. Muted clips and tracks, and tracks silenced by another track’s Solo, are left out.</li>
             <li><strong>Key &amp; notes</strong>: a keyboard with the song’s key marked. The notes that sound now (from the playing patterns, your MIDI keyboard or the typing keyboard) light up and rise, and the chord is named. Drum hits are left out.</li>
             <li><strong>Mix stage</strong>: each mixer insert as a light on a stage, in its pan order from left to right. The louder it has been playing, the closer to the front; the ring around it shows its stereo width.</li>
             <li><strong>Signal grid</strong>: a field of glyphs that light up with the notes and the tracks playing now, with the bar and beat.</li>
             <li><strong>Schematic</strong>: a technical drawing of the transport: dials for the bar, the beat, the pattern and the song position, the master level and spectrum, and the six loudest inserts.</li>
+            <li><strong>Horizon</strong>: one quiet line with the mix breathing out from its centre over the last few seconds: the low end as a soft shape, the master level as a fine outline. It shows the tempo, the key and the song position under the line, and settles to a still line when the music stops. With <strong>Project</strong> colours it takes the colour of the insert leading the mix.</li>
             <li><strong>Harmonic mesh</strong> and <strong>Note halo</strong>: abstract shapes that move with the notes and the mix.</li>
           </ul>
           <p><strong>Presets</strong> are still backgrounds: <strong>Soft glow</strong>, <strong>Studio grid</strong>, <strong>Minimal</strong> or your own photo (<strong>Choose photo…</strong>).</p>
@@ -270,8 +271,8 @@
           <ul>
             <li><strong>Colours</strong>: <strong>Project</strong> uses your track and insert colours; <strong>Theme</strong> uses the theme’s accent colours (bass, mids and highs).</li>
             <li><strong>Intensity</strong>: how bright and strong the background is, from 10% to 160%. Below 100% it also dims the whole background, labels included, so a low setting keeps it quiet behind the Piano roll and the Channel Rack. It dims or brightens a photo and the presets too.</li>
-            <li><strong>Song info</strong>: show or hide the section names, bar, key and labels.</li>
-            <li><strong>React to music</strong>: when off, the background stays still while you play.</li>
+            <li><strong>Song info</strong>: show or hide the section names, bar, key, tempo, time and insert names.</li>
+            <li><strong>React to music</strong>: when off, the background stays still while you play (it still follows where you move the playhead while stopped). With reduced motion turned on in your system, it stays still too.</li>
           </ul>
           <p>Colours and Song info apply only to the styles from your project. When the transport is stopped and nothing sounds, the background stops redrawing, and with reduced motion turned on in your system it does not animate.</p>
           <figure class="annotated-shot">

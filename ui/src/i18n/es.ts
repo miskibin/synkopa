@@ -3462,6 +3462,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.set.backdrop.stage": "Escenario de mezcla",
   "d.set.backdrop.glyphs": "Rejilla de señales",
   "d.set.backdrop.schematic": "Esquema",
+  "d.set.backdrop.horizon": "Horizonte",
   "d.set.backdrop.customize": "Personalizar fondo…",
   "d.set.backdrop.bar": "COMPÁS {n} / {total}",
   "d.set.backdrop.noKey": "Sin tonalidad de canción",

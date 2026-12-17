@@ -47,7 +47,7 @@ const opt = {
   profile: !arg('no-profile', false), gpu: arg('gpu', 'on') !== 'off', build: !arg('no-build', false), quick: !!arg('quick', false), headed: !!arg('headed', false),
   only: arg('only', '') ? String(arg('only', '')).split(',') : null,
   dumpProfiles: arg('dump-profiles', null),
-  backdrops: String(arg('backdrops', 'songmap,keys,stage,constellation,harmony')).split(','),
+  backdrops: String(arg('backdrops', 'songmap,keys,stage,glyphs,schematic,horizon,constellation,harmony')).split(','),
 };
 const out = resolve(uiDir, arg('out', `perf/results/${opt.label}.json`));
 const cache = join(here, '.cache');

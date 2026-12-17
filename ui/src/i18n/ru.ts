@@ -3453,6 +3453,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.set.backdrop.stage": "Сцена микса",
   "d.set.backdrop.glyphs": "Сетка сигналов",
   "d.set.backdrop.schematic": "Схема",
+  "d.set.backdrop.horizon": "Горизонт",
   "d.set.backdrop.customize": "Настроить фон…",
   "d.set.backdrop.bar": "ТАКТ {n} / {total}",
   "d.set.backdrop.noKey": "Тональность трека не задана",

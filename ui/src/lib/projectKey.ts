@@ -34,13 +34,21 @@ export function estimateKey(c: number[]): { root: number; minor: boolean; confid
 /** engine `project_key::mode_of`: by the scale's third. */
 export const modeOf = (scale: number): boolean | null => ([1, 3, 9, 10, 11].includes(scale) ? false : [2, 4, 5, 6, 7, 8].includes(scale) ? true : null);
 
-export function pitchClass(p: Project, ch: Channel, key: number): number | null {
-  if (ch.kind !== 'sample') return ((key % 12) + 12) % 12;
+/** engine `project_key::sounding_key` as a shift: semitones a channel's note key sounds away from
+ *  itself (0 for synths, instruments and plugins; a pitched library sample's root and tuning), or
+ *  null when the channel plays no pitches (drum, sliced and unknown samples). */
+export function keyShift(p: Project, ch: Channel): number | null {
+  if (ch.kind !== 'sample') return 0;
   if (ch.slices?.length) return null;
   const src = p.sources.find(s => s.id === ch.source);
   const f = src ? factoryFile(src.path) : undefined;
   if (!f?.pitched) return null;
-  return (((f.root + key - ch.root + (ch.sampler?.semi ?? 0)) % 12) + 12) % 12;
+  return f.root - ch.root + (ch.sampler?.semi ?? 0);
+}
+
+export function pitchClass(p: Project, ch: Channel, key: number): number | null {
+  const d = keyShift(p, ch);
+  return d == null ? null : (((key + d) % 12) + 12) % 12;
 }
 
 /** engine `model::played_notes`: channel loops repeat their cell across the pattern, muted notes never sound. */

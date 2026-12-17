@@ -103,9 +103,9 @@ describe('channel rack icons preference', () => {
 describe('workspace background preferences', () => {
   beforeEach(() => store.clear());
 
-  it('moves the retired Studio wave and Mix terrain styles to Mix stage', async () => {
-    expect((await boot({ backdrop: 'pulse' })).prefs().backdrop).toBe('stage');
-    expect((await boot({ backdrop: 'spectrum' })).prefs().backdrop).toBe('stage');
+  it('moves the retired Studio wave and Mix terrain styles to Horizon, which replaces both', async () => {
+    expect((await boot({ backdrop: 'pulse' })).prefs().backdrop).toBe('horizon');
+    expect((await boot({ backdrop: 'spectrum' })).prefs().backdrop).toBe('horizon');
     expect((await boot({ backdrop: 'schematic' })).prefs().backdrop).toBe('schematic');
     expect((await boot({ backdrop: 'nonsense' })).prefs().backdrop).toBe('dots');
   });
