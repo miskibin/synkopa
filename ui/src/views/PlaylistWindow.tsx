@@ -94,8 +94,8 @@ export function PlWinGrip(): JSX.Element {
   );
 }
 /**
- * The tools row's bare gaps — around the handle and before the window buttons, and its top and
- * bottom edges — grab the window the same as the handle, so there is always room to take hold of it.
+ * The tools row's bare gaps — either side of the overview (wider on its right), and the row's top
+ * and bottom edges — grab the window the same as the handle, so there is always room to take hold of it.
  * Only a press on the row itself: the tools and the overview inside it keep their own gestures.
  */
 export const plBarGrab = {
