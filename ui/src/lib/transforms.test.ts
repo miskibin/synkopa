@@ -379,6 +379,17 @@ describe('flam (engine mirror)', () => {
     expect(a.filter(x => x.trig).map(x => x.step)).toEqual([2, 2.25]);
     expect(a.filter(x => x.slide)).toHaveLength(1);
     expect(a.filter(x => x.ch === 2)).toHaveLength(1); // unselected notes stay
+
+    // a repeated index is one note (the engine dedupes the selection the same way)
+    const b: Note[] = [note(1, 4, 60, 0.8)];
+    applyTransform(b, { kind: 'flam', times: 3, spread: 0.5, falloff: 0.7 }, 0, { kind: 'indices', indices: [0, 0] }, [{ id: 1, root: 60 }], null, 1, 16);
+    expect(b.map(x => x.step)).toEqual([4, 4.5, 5]);
+
+    // the made-bound counts only echoes that fit: 3 334 hits a step and a half from the end
+    // make 6 668 notes, not 20 004 — the edit is not refused as over the bound
+    const big: Note[] = Array.from({ length: 3_334 }, () => note(1, 14, 60, 0.9));
+    applyTransform(big, { kind: 'flam', times: 6, spread: 1.5, falloff: 0.7 }, 0, null, [{ id: 1, root: 60 }], null, 1, 16);
+    expect(big.length).toBe(6_668);
   });
 
   it('validates like the engine', () => {
