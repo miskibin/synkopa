@@ -43,7 +43,10 @@ for (const theme of ['dark', 'light']) {
     await boot(page, { width: 760, height: 600 });
     const update = page.getByRole('button', { name: 'Restart to update' });
     await expect(update).toBeVisible({ timeout: 30_000 });
-    // the compact levels reflow as fonts settle on a loaded runner: give the bar room to land
+    // the compact levels reflow as fonts settle (the first test waits for the same thing):
+    // on a loaded runner the bar measures wider mid-settle and the fit check would lie
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await toolbarSettled(page);
     await expect(page.locator('.toolbar')).toHaveClass(/(^| )f11( |$)/, { timeout: 15_000 });
     await expect(update.locator('.lbl')).toBeHidden({ timeout: 15_000 });
     await expect(async () => {

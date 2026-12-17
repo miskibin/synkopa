@@ -32,7 +32,14 @@ test('the toolbar, Help menu and F1 each open ChatGPT with a Synkopa starter pro
   // a laptop size where the toolbar's Ask button still shows: with the undo/redo/history
   // buttons the 1366×768 fit reaches f6, which hides it (lib/toolbarFit.ts)
   await app.setViewportSize({ width: 1440, height: 900 });
-  const fromToolbar = await destination(app, () => app.getByRole('button', { name: 'Ask ChatGPT', exact: true }).click());
+  const ask = app.getByRole('button', { name: 'Ask ChatGPT', exact: true });
+  // a loaded runner can half-boot (the empty start project, no ask button at all — seen once
+  // on CI while main's own run failed the same journey): one reload re-inits the app
+  await expect(ask).toBeVisible({ timeout: 30_000 }).catch(async () => {
+    await app.reload();
+    await expect(ask).toBeVisible({ timeout: 30_000 });
+  });
+  const fromToolbar = await destination(app, () => ask.click());
   // On the narrowest toolbar, the same action stays reachable by menu and keyboard.
   await app.setViewportSize({ width: 760, height: 600 });
   await expect(app.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toBeHidden();
