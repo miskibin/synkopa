@@ -56,9 +56,11 @@ fn the_demo_synth_plays_the_same_samples_in_its_own_process() {
     let list = wave_vst3::testing::scan_instrument_roots(&[root], None);
     let info = list.iter().find(|i| std::path::Path::new(&i.path) == bundle).expect("the bundle lists an instrument");
 
-    let (mut local, _h) = wave_vst3::instantiate_instrument(&info.path, &info.cid, None, 48_000.0, 512, false).unwrap();
-    let (host, IsolatedAudio::Instrument(mut remote)) = Host::open(&spawn(), spec("vst3", &info.path, &info.cid, true, 512)).unwrap()
-    else {
+    // Compare audio samples, not the live deadline on a shared CI runner.
+    // The sandbox tests exercise the live deadline and recovery separately.
+    let (mut local, _h) = wave_vst3::instantiate_instrument(&info.path, &info.cid, None, 48_000.0, 512, true).unwrap();
+    let offline = OpenSpec { offline: true, ..spec("vst3", &info.path, &info.cid, true, 512) };
+    let (host, IsolatedAudio::Instrument(mut remote)) = Host::open(&spawn(), offline).unwrap() else {
         panic!("an instrument was asked for")
     };
     let mut beat = 0.0;
