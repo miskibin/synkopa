@@ -696,6 +696,8 @@ function keysGeom(s: SceneState, w: number, h: number, idx: SongIndex | null) {
     // too wide for the screen: keep the octaves around the middle of the range
     while (((hi - lo) / 12) * 7 + 1 > maxWhites && hi - lo > 24) { if ((idx.pHi - lo) > (hi - idx.pLo)) lo += 12; else hi -= 12; }
   } else { lo = 48; hi = 84; }
+  // MIDI ends at G9 (127): the octave above the top C stops there
+  hi = Math.min(hi, 127);
   s.lo = lo; s.hi = hi;
   let whites = 0;
   for (let n = lo; n <= hi; n++) if (!BLACK[n % 12]) whites++;

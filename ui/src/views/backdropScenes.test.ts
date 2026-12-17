@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoProject } from '../lib/factory';
 import type { Project } from '../api/types';
-import { activeClips, buildSongIndex, FALL, fallNotes, horizonFeed, HZ_N, newLive, sampleNotes, SceneState, secOf, songClock, songIndexSig } from './backdropScenes';
+import { activeClips, buildSongIndex, drawStatic, FALL, fallNotes, horizonFeed, HZ_N, newLive, sampleNotes, SceneState, secOf, songClock, songIndexSig } from './backdropScenes';
 
 // The live backdrop scenes read the arrangement through a sorted index so each frame is a binary
 // search, not a scan of every clip: it must agree with the plain definition of "sounding now".
@@ -263,5 +263,19 @@ describe('Key & notes: the song falls onto the keys', () => {
     expect(lane).toBeGreaterThanOrEqual(0);
     expect(idx.drums[lane]).toBe(idx.chIndex.get(drum.id));
     expect(idx.chName[idx.drums[lane]]).toBe(drum.name);
+  });
+
+  it('stops the keyboard at the top of MIDI when the song plays its highest notes', () => {
+    const { p, pat, synth } = setup();
+    pat.notes = [{ ch: synth.id, step: 0, len: 4, p: 127, v: 0.8 }, { ch: synth.id, step: 4, len: 4, p: 121, v: 0.8 }];
+    const idx = buildSongIndex(p);
+    const s = new SceneState();
+    // a 2D context that draws nothing: only the layout is under test
+    const noop: unknown = new Proxy(() => noop, { get: (_t, k) => (k === 'width' ? 0 : noop), apply: () => noop, set: () => true });
+    const g = noop as CanvasRenderingContext2D;
+    drawStatic('keys', g, 1600, 900, { p, idx, s, key: { root: 0, scale: 0, none: true }, o: {} } as never);
+    expect(s.hi).toBe(127);
+    expect(s.keyX[127]).toBeGreaterThan(0);
+    expect(s.keyX[121]).toBeGreaterThan(0);
   });
 });

@@ -132,6 +132,24 @@ describe('ExportVideo dialog', () => {
     await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
     spy.mockRestore();
   });
+
+  it('an export started while the cover is still being read waits to know if it is readable', async () => {
+    await open();
+    let fail: (e: Error) => void = () => {};
+    vi.spyOn(mock, 'pickCoverArt').mockResolvedValueOnce('C:/Pictures/gone.png');
+    const thumb = vi.spyOn(mock, 'coverThumb').mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    fireEvent.click(button('Cover art…'));
+    await vi.waitFor(() => expect(thumb).toHaveBeenCalled());
+    const spy = vi.spyOn(mock, 'exportVideo');
+    fireEvent.click(button('Export…'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(spy).not.toHaveBeenCalled();
+    fail(new Error('cover art: file not found'));
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(spy.mock.calls[0][0].coverArt).toBeUndefined();
+    await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
+    spy.mockRestore(); thumb.mockRestore();
+  });
 });
 
 describe('ExportVideo dialog: overlapping exports', () => {

@@ -481,6 +481,8 @@ impl Scenes {
                 hi -= 12;
             }
         }
+        // MIDI ends at G9 (127): the octave above the top C stops there
+        let hi = hi.min(127);
         let black = |n: i32| matches!(n.rem_euclid(12), 1 | 3 | 6 | 8 | 10);
         let whites = (lo..=hi).filter(|n| !black(*n)).count() as f32;
         let units = whites + if drums.is_empty() { 0.0 } else { 0.8 + nd * 1.4 };

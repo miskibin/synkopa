@@ -142,3 +142,50 @@ fn the_video_song_is_what_playback_hears() {
     assert_eq!(one.clips[0].pattern, Some(0));
     assert!(one.markers.is_empty());
 }
+
+#[test]
+fn the_video_follows_each_clip_and_channel_to_the_insert_it_plays_on() {
+    use crate::actions::{video_song, Bounce};
+    let mut p = wave_engine::demo::demo_project();
+    let bounce = Bounce { from: 0.0, to: 64.0, tail: 0.0, rate: 48_000, wrap: false, auto_tail: false, pattern: None };
+    let tap = || wave_engine::LevelTap::new(1600);
+    // a pattern clip whose pattern plays two channels
+    let (ci, pi, a, b) = p
+        .clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.kind == wave_engine::ClipKind::Pat && !c.muted && c.len > 0.0)
+        .find_map(|(ci, c)| {
+            let pi = p.patterns.iter().position(|x| x.id == c.source)?;
+            let mut chs: Vec<u64> = p.patterns[pi].notes.iter().map(|n| n.ch).collect();
+            chs.dedup();
+            chs.sort_unstable();
+            chs.dedup();
+            (chs.len() >= 2).then(|| (ci, pi, chs[0], chs[1]))
+        })
+        .expect("a pattern clip playing two channels");
+    // its track plays into an insert that is muted; channel `a` is routed past it, `b` follows the track
+    let row = p.clips[ci].track as usize;
+    let (muted, own) = (p.inserts[1].id, p.inserts[2].id);
+    p.tracks[row].insert = muted;
+    p.inserts[1].muted = true;
+    p.channels.iter_mut().find(|c| c.id == a).unwrap().insert = Some(own);
+    p.channels.iter_mut().find(|c| c.id == b).unwrap().insert = None;
+    let (ia, ib) = (p.channels.iter().position(|c| c.id == a).unwrap(), p.channels.iter().position(|c| c.id == b).unwrap());
+    let song = video_song(&p, &bounce, tap());
+    let clip = song
+        .clips
+        .iter()
+        .find(|c| c.row == row as u32 && (c.start - p.clips[ci].start).abs() < 1e-9)
+        .expect("the clip stays: a channel in it is still heard");
+    let notes = &song.patterns[clip.pattern.unwrap()].notes;
+    assert!(notes.iter().any(|n| n.ch == ia), "the channel routed past the muted track plays");
+    assert!(notes.iter().all(|n| n.ch != ib), "the channel following the muted track is silent");
+    // the pattern itself is untouched for clips on heard tracks
+    assert!(song.patterns[pi].notes.iter().any(|n| n.ch == ib));
+    // with the channel's own insert muted too, nothing of the clip is heard
+    p.inserts[2].muted = true;
+    let quiet = video_song(&p, &bounce, tap());
+    assert!(!quiet.clips.iter().any(|c| c.row == row as u32 && (c.start - p.clips[ci].start).abs() < 1e-9));
+    assert!(quiet.patterns.iter().all(|x| x.notes.iter().all(|n| n.ch != ia)));
+}

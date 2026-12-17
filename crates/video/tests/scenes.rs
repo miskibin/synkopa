@@ -166,6 +166,22 @@ fn a_song_with_nothing_in_it_still_renders() {
 }
 
 #[test]
+fn notes_at_the_top_and_bottom_of_midi_draw_on_the_keyboard() {
+    let analysis = analyze(&mix(), RATE, FPS);
+    let frames = analysis.frames;
+    for keys in [[120u8, 127], [0, 7], [0, 127]] {
+        let mut s = song(frames);
+        s.patterns[2].notes = keys.iter().enumerate().map(|(i, &k)| note(2, i as f32 * 4.0, 3.0, k)).collect();
+        s.patterns[1].notes.clear();
+        for (w, h) in [(320, 180), (180, 320), (1920, 1080)] {
+            let o = opts(Style::Keys, w, h);
+            let r = FrameRenderer::new(&o, analysis.clone(), None, Some(s.clone()));
+            frame(&r, &o, 140);
+        }
+    }
+}
+
+#[test]
 fn write_frames_for_review() {
     let Ok(dir) = std::env::var("WAVE_SCENE_PNG") else { return };
     std::fs::create_dir_all(&dir).unwrap();

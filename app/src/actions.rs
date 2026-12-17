@@ -1873,6 +1873,14 @@ pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave
     let chan_index: std::collections::HashMap<u64, usize> = p.channels.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     let insert_index: std::collections::HashMap<u64, usize> = p.inserts.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
     let pat_index: std::collections::HashMap<u64, usize> = p.patterns.iter().enumerate().map(|(i, x)| (x.id, i)).collect();
+    // what the soundtrack holds: an insert is heard when mute and solo let it through and it
+    // reaches the master (sends included), as the engine routes it
+    let heard = wave_engine::routing::audible(p);
+    let master = p.inserts.first().map_or(0, |m| m.id);
+    let reaches = |id: u64| wave_engine::chord_coach::feeds(p, &heard, id, master);
+    // a channel routed to its own insert plays there whatever track its clip is on
+    let own_route: Vec<Option<bool>> =
+        p.channels.iter().map(|c| c.insert.filter(|id| insert_index.contains_key(id)).map(reaches)).collect();
     let channels: Vec<SongChannel> = p
         .channels
         .iter()
@@ -1882,7 +1890,7 @@ pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave
             pitched: wave_engine::project_key::sounding_key(p, c, 60).is_some(),
         })
         .collect();
-    let patterns: Vec<SongPattern> = p
+    let mut patterns: Vec<SongPattern> = p
         .patterns
         .iter()
         .map(|pat| SongPattern {
@@ -1892,7 +1900,7 @@ pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave
                 .filter_map(|n| {
                     let ch = *chan_index.get(&n.ch)?;
                     let c = &p.channels[ch];
-                    if c.mute || (chan_solo && !c.solo) {
+                    if c.mute || (chan_solo && !c.solo) || own_route[ch] == Some(false) {
                         return None;
                     }
                     let key = n.p.unwrap_or(60);
@@ -1904,6 +1912,7 @@ pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave
         })
         .collect();
     let mut clips: Vec<SongClip> = vec![];
+    let mut past_track: std::collections::HashMap<usize, Option<usize>> = std::collections::HashMap::new();
     if let Some(id) = bounce.pattern {
         let pat = pat_index.get(&id).copied();
         let color = pat.map_or([0x4f, 0x8e, 0xf7], |i| rgb_of(&p.patterns[i].color));
@@ -1914,13 +1923,24 @@ pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave
             if c.muted || c.len <= 0.0 || c.kind == ClipKind::Auto || tr.muted || (track_solo && !tr.solo) {
                 continue;
             }
-            let insert = insert_index.get(&tr.insert).copied();
-            if insert.is_some_and(|i| i > 0 && p.inserts[i].muted) {
-                continue;
+            let route = p.clip_insert(c);
+            let insert = insert_index.get(&route).copied();
+            let mut pattern = if c.kind == ClipKind::Pat { pat_index.get(&c.source).copied() } else { None };
+            if !reaches(route) {
+                // a silent track: only its channels routed past it still play
+                let Some(i) = pattern else { continue };
+                let k = *past_track.entry(i).or_insert_with(|| {
+                    let notes: Vec<SongNote> = patterns[i].notes.iter().filter(|n| own_route[n.ch] == Some(true)).cloned().collect();
+                    (!notes.is_empty()).then(|| {
+                        patterns.push(SongPattern { len: patterns[i].len, notes });
+                        patterns.len() - 1
+                    })
+                });
+                let Some(k) = k else { continue };
+                pattern = Some(k);
             }
-            let pattern = if c.kind == ClipKind::Pat { pat_index.get(&c.source).copied() } else { None };
             let color = match pattern {
-                Some(i) => rgb_of(&p.patterns[i].color),
+                Some(_) => pat_index.get(&c.source).map_or_else(|| rgb_of(&tr.color), |&i| rgb_of(&p.patterns[i].color)),
                 None => p.sources.iter().find(|s| s.id == c.source).map_or_else(|| rgb_of(&tr.color), |s| rgb_of(&s.color)),
             };
             clips.push(SongClip { row: c.track, start: c.start, end: c.start + c.len, offset: c.offset, color, insert, pattern });

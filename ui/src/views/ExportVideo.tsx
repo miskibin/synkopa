@@ -94,10 +94,12 @@ function ExportVideoDialog() {
   const [coverThumb, setCoverThumb] = createSignal<string | null>(null);
   const [coverErr, setCoverErr] = createSignal('');
   let coverSeq = 0;
+  /** The latest cover read, settled either way: an export waits for it to know if the cover is readable. */
+  let coverCheck: Promise<void> = Promise.resolve();
   const fetchCover = (path: string) => {
     const mine = ++coverSeq;
-    if (!path) return;
-    be().coverThumb(path).then(
+    if (!path) { coverCheck = Promise.resolve(); return; }
+    coverCheck = be().coverThumb(path).then(
       url => {
         if (mine !== coverSeq) return;
         setCoverThumb(url);
@@ -187,6 +189,9 @@ function ExportVideoDialog() {
     const mine = ++exportRun;
     setBusy(true); setU('videoExportBusy', true); setErr(null); setProg(null);
     try {
+      // an unreadable cover is left out, not a failed export: wait until the latest read says which
+      for (let c = coverCheck; ; c = coverCheck) { await c; if (c === coverCheck) break; }
+      if (mine !== exportRun) return;
       const options: ExportVideoOptions = {
         useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailMode() === 'auto', sampleRate: RATES[rateI()],
         container: container(), portrait: portrait(), resolution: small() ? 720 : 1080, fps: fps(),
