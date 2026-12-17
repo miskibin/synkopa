@@ -205,8 +205,8 @@ function onKey(e: KeyboardEvent) {
   }
   // playlist zoom (FL): Page Up / Down around the pointer, Shift+1–3 presets, Shift+4 the whole song.
   // Not while the Channel Rack or the Piano roll has the keyboard: they zoom their own view.
-  if (!m && !e.altKey && !patWinFocused() && (e.key === 'PageUp' || e.key === 'PageDown')) { e.preventDefault(); return playlistZoom.step(e.key === 'PageUp' ? 1.25 : 0.8); }
-  if (e.shiftKey && !m && !e.altKey && !patWinFocused() && /^Digit[1-4]$/.test(e.code)) {
+  if (!m && !e.altKey && !patWinFocused() && U.playlistOpen && (e.key === 'PageUp' || e.key === 'PageDown')) { e.preventDefault(); return playlistZoom.step(e.key === 'PageUp' ? 1.25 : 0.8); }
+  if (e.shiftKey && !m && !e.altKey && !patWinFocused() && U.playlistOpen && /^Digit[1-4]$/.test(e.code)) {
     e.preventDefault();
     const n = +e.code.slice(5);
     return n === 4 ? playlistZoom.fit() : playlistZoom.preset(n - 1);
@@ -268,14 +268,14 @@ function onKey(e: KeyboardEvent) {
   if (m && e.shiftKey && k === 'r') { e.preventDefault(); return setU('exportOpen', true); }
   // FL: Ctrl+M is the metronome, wherever the keyboard is
   if (m && !e.altKey && !e.shiftKey && k === 'm') { e.preventDefault(); return void A.setTransportFlag('metro', !S.transport.metro); }
-  // the clip keys edit the Playlist only while you work there: not in the Mix view (which hides it), nor
+  // the clip keys edit the Playlist only while you work there: not in the Mix view or when the Playlist is hidden, nor
   // right after a press in an effect window, the Mixer or an editor (FL: keys go to the focused window)
   const clipKey = (m && !e.altKey && 'abdcxvg'.includes(k) && k.length === 1) || e.key === 'Delete' || e.key === 'Backspace' || (e.shiftKey && e.key.startsWith('Arrow')) || (e.altKey && !m && (e.code === 'KeyM' || e.code === 'KeyG')) || (e.shiftKey && !m && !e.altKey && e.code === 'KeyG')
     // Ctrl+Up/Down swaps the take of the selected comp clip: a clip edit too
     || (m && !e.shiftKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown'));
-  if (clipKey && (U.mixView || clipKeysBlocked())) {
+  if (clipKey && (U.mixView || !U.playlistOpen || clipKeysBlocked())) {
     e.preventDefault(); // also stops Ctrl+D / Ctrl+B reaching the browser (bookmarks)
-    if (!U.mixView && (U.sel.length || (m && (k === 'v' || k === 'a')))) say(tl('a.app.clipKeysAway'));
+    if (!U.mixView && U.playlistOpen && (U.sel.length || (m && (k === 'v' || k === 'a')))) say(tl('a.app.clipKeysAway'));
     return;
   }
   if (m && k === 'a') { e.preventDefault(); return A.selectAll(); }

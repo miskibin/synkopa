@@ -146,16 +146,21 @@ describe('#693 Playlist toggle & compact floating Channel Rack', () => {
     expect(ui.U.playlistOpen).toBe(true);
   });
 
-  it('preserves a compact floating Channel Rack geometry across close/reopen while keeping docked RACK_MIN_W at 480', () => {
+  it('preserves a compact floating Channel Rack geometry across mount/close/reopen while keeping docked RACK_MIN_W at 480', async () => {
+    const { ChannelRack } = await import('./ChannelRack');
     expect(pat.RACK_MIN_W).toBe(480);
     expect(pat.RACK_FLOAT_MIN_W).toBe(320);
     expect(pat.RACK_FLOAT_MIN_H).toBe(148);
 
     ui.setU('rackFloat', { x: 40, y: 80, w: 320, h: 148 });
     pat.openRack();
+    const { unmount } = render(() => <ChannelRack z={1} />);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await settle();
     expect(ui.U.rackWin?.w).toBe(320);
     expect(ui.U.rackWin?.h).toBe(148);
 
+    unmount();
     pat.closeRack();
     expect(ui.U.rackFloat?.w).toBe(320);
     expect(ui.U.rackFloat?.h).toBe(148);
@@ -204,6 +209,14 @@ describe('#695 Toolbar live chord readout & Pattern/Song Key order', () => {
     await acts.silence();
     await settle();
     expect(tk.typingHeld()).toEqual([]);
+    expect(document.querySelector('[data-chord-chip]')).toBeNull();
+
+    // Unnamed cluster pressed highest-first (D5, C4, C#4) still displays lowest note (C4+2)
+    down('KeyW'); down('KeyZ'); down('KeyS');
+    await settle();
+    expect(document.querySelector('[data-chord-chip]')?.textContent).toContain('C4+2');
+    up('KeyW'); up('KeyZ'); up('KeyS');
+    await settle();
     expect(document.querySelector('[data-chord-chip]')).toBeNull();
 
     // Releasing keys clears the chip as well

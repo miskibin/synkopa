@@ -41,15 +41,18 @@ test.describe('UI ergonomics (#692, #693, #695)', () => {
     await expect(plBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(app.locator('[data-playlist-backdrop]')).toBeHidden();
 
-    // Hide Playlist -> quiet theme-matched workspace backdrop shows
+    // Select all clips on the Playlist, then hide Playlist and press Delete -> nothing is deleted
+    await app.keyboard.press(`${MOD}+a`);
     await plBtn.click();
     await expect(plBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(app.locator('[data-playlist-backdrop]')).toBeVisible();
+    await app.keyboard.press('Delete');
 
-    // F5 restores the hidden Playlist
+    // F5 restores the hidden Playlist with Undo still disabled (nothing was deleted while hidden)
     await app.keyboard.press('F5');
     await expect(plBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(app.locator('[data-playlist-backdrop]')).toBeHidden();
+    await expect(app.locator('.undobtn')).toBeDisabled();
 
     // Hide again, shrink viewport to narrow width, and restore via View -> Playlist
     await plBtn.click();
@@ -59,7 +62,7 @@ test.describe('UI ergonomics (#692, #693, #695)', () => {
     await app.getByRole('menuitemcheckbox', { name: 'Playlist', exact: true }).click();
     await expect(app.locator('[data-playlist-backdrop]')).toBeHidden();
 
-    // Restore viewport and resize floating Channel Rack below 480x200
+    // Restore viewport and resize floating Channel Rack below 480x200, then close and reopen -> height stays compact
     await app.setViewportSize({ width: 1440, height: 900 });
     await app.keyboard.press('F6');
     const rack = app.locator('.rackwin');
@@ -76,6 +79,14 @@ test.describe('UI ergonomics (#692, #693, #695)', () => {
     expect(compact.width).toBeGreaterThanOrEqual(320);
     expect(compact.height).toBeLessThan(200);
     expect(compact.height).toBeGreaterThanOrEqual(148);
+
+    await rack.getByRole('button', { name: 'Close (Esc)' }).click();
+    await expect(rack).toBeHidden();
+    await app.keyboard.press('F6');
+    await expect(rack).toBeVisible();
+    await app.waitForTimeout(150);
+    const reopened = (await rack.boundingBox())!;
+    expect(reopened.height).toBeLessThan(200);
   });
 
   test('#695 puts Pattern before Song Key and shows live chord readout for typing piano', async ({ app }) => {

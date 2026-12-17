@@ -30,6 +30,7 @@ describe('held MIDI keys', () => {
     expect(heldLabel([60, 63, 67, 71])).toEqual({ text: 'CmMaj7', chord: true });
     expect(heldLabel([60, 65, 67, 70])).toEqual({ text: 'C7sus4', chord: true });
     expect(heldLabel([60, 61, 62])).toEqual({ text: 'C4+2', chord: false });
+    expect(heldLabel([74, 60, 61])).toEqual({ text: 'C4+2', chord: false });
   });
   it('drops what was held when the keyboard goes away or another one takes its place', () => {
     const on = (id: string) => ({ connected: { id, name: id } }) as never;

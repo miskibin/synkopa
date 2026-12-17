@@ -146,9 +146,14 @@ export function Workspace() {
         <Show when={U.pickOpen}><Browser /></Show>
         {/* left strips: the outermost first, each with its splitter on the Playlist side */}
         <For each={keys(left()).reverse()}>{k => <Strip k={k} splitFirst={false} />}</For>
-        <Show when={U.playlistOpen} fallback={<div class="pl-backdrop" data-playlist-backdrop aria-label={t('d.ui.pn.playlist')} />}>
-          <PanelBoundary name={t('d.ui.pn.playlist')}><Playlist /></PanelBoundary>
-        </Show>
+        <div class="plslot">
+          <div class={['plinner', { away: !U.playlistOpen }]} inert={!U.playlistOpen} aria-hidden={!U.playlistOpen ? 'true' : undefined}>
+            <PanelBoundary name={t('d.ui.pn.playlist')}><Playlist /></PanelBoundary>
+          </div>
+          <Show when={!U.playlistOpen}>
+            <div class="pl-backdrop" data-playlist-backdrop aria-label={t('d.ui.pn.playlist')} />
+          </Show>
+        </div>
         <For each={keys(right())}>{k => <Strip k={k} splitFirst />}</For>
       </div>
       <For each={keys(bottom())}>{k => <Strip k={k} splitFirst />}</For>

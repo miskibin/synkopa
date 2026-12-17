@@ -103,7 +103,7 @@ export function heldClears(beforeId: string | null, st: MidiStatus | null): bool
 /** What the toolbar shows for the held keys: nothing held → null; one → its name ("C4");
  * a chord it knows → the chord ("Cmaj7"); anything else → the lowest key and how many more ("C4+2"). */
 export function heldLabel(keys: readonly number[]): { text: string; chord: boolean } | null {
-  const uniq = [...new Set(keys)];
+  const uniq = [...new Set(keys)].sort((a, b) => a - b);
   if (!uniq.length) return null;
   if (uniq.length === 1) return { text: keyName(uniq[0]), chord: false };
   const name = chordName(uniq);

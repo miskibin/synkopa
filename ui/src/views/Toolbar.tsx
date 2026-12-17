@@ -285,7 +285,7 @@ export function Toolbar() {
   const wins = () => U.plugs.length + (rackFloating() ? 1 : 0) + (rollFloating() ? 1 : 0);
   const liveHeld = () => {
     const m = midiHeld(), tk = typingHeld();
-    if (!m.length) return tk;
+    if (!m.length) return [...tk].sort((a, b) => a - b);
     if (!tk.length) return m;
     return [...m, ...tk].sort((a, b) => a - b);
   };

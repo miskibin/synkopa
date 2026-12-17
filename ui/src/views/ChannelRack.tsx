@@ -494,8 +494,10 @@ function Rack(props: { z: number; docked?: boolean }) {
     const h = Math.round(Math.max(PANE_MIN.rack.h, want));
     if (Math.abs(h - U.paneSize.rack.h) > 1) setU('paneSize', 'rack', 'h', h);
   };
+  let skipInitialFit = !props.docked && U.rackFloat != null;
   effect(() => {
     void chans().length; void graph(); void prefs().rackAutoH; void prefs().hints; void props.docked; void U.mixView; // hints: the status line comes or goes; Mix view: fit on return
+    if (skipInitialFit) { skipInitialFit = false; return; }
     if (!fitRaf) fitRaf = requestAnimationFrame(fitHeight);
   });
   // The window's width follows the pattern's length: the pattern and its greyed bar at the
