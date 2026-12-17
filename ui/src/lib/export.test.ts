@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mockCatalog, sketchProject } from '../api/mockData';
-import { TOTAL_BEATS, type Project } from '../api/types';
+import { TOTAL_BEATS } from '../api/types';
 import { exportBytes, exportRange, patternProject, exportOverall, videoOverall, exportRemaining, fmtMs, overviewRuns, QUALITY_STOPS, qualityIndex, qualityText, safeFileStem, songEnd, stemInserts, uniqueFileStems, wavePath } from './export';
 
 const sketch = () => sketchProject(mockCatalog());
@@ -157,12 +157,14 @@ describe('pattern export project', () => {
 // last clip ends in, never at the 16384-beat cap, so a song bounce trims to the content
 describe('song end at the raised cap', () => {
   it('trims a single far clip to its bar, not to the cap', () => {
-    const p = { clips: [{ track: 0, start: TOTAL_BEATS - 8, len: 2 }], sigPoints: [] } as Pick<Project, 'clips' | 'sigPoints'>;
+    const p = sketch();
+    p.clips = [{ ...p.clips[0], start: TOTAL_BEATS - 8, len: 2 }];
     expect(songEnd(p)).toBe(TOTAL_BEATS - 4);
-    expect(exportRange(p as Project, false).to).toBe(TOTAL_BEATS - 4);
+    expect(exportRange(p, false).to).toBe(TOTAL_BEATS - 4);
   });
   it('a clip ending exactly on the cap keeps the song at the cap', () => {
-    const p = { clips: [{ track: 0, start: TOTAL_BEATS - 4, len: 4 }], sigPoints: [] } as Pick<Project, 'clips' | 'sigPoints'>;
+    const p = sketch();
+    p.clips = [{ ...p.clips[0], start: TOTAL_BEATS - 4, len: 4 }];
     expect(songEnd(p)).toBe(TOTAL_BEATS);
   });
 });
