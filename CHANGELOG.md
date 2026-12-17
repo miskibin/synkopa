@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.61 — 2026-12-17
+
+### Fixed
+
+- Synkopa for Mac is available again. 0.9.60 came out for Windows and Linux only, so on a Mac this update brings everything new in 0.9.60 too: the Undo history panel, Start for me in the Piano roll, Spanish, toolbar undo and redo, and the Community effects preview.
+
 ## 0.9.60 — 2026-12-16
 
 ### Highlights
