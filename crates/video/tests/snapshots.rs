@@ -84,7 +84,7 @@ fn frames_match_their_snapshots() {
         height: 180,
         fps: 30,
         accent: Accent::Blue,
-        style: wave_video::scenes::Style::Spectrum,
+        style: wave_video::scenes::Style::Horizon,
         project_colors: false,
     };
     let port = VideoOptions {
@@ -92,7 +92,7 @@ fn frames_match_their_snapshots() {
         height: 320,
         fps: 30,
         accent: Accent::Blue,
-        style: wave_video::scenes::Style::Spectrum,
+        style: wave_video::scenes::Style::Horizon,
         project_colors: false,
     };
     snap("land-quiet", &draw(&land, 3, None));
@@ -112,7 +112,7 @@ fn the_swell_reaches_the_visuals() {
         height: 180,
         fps: 30,
         accent: Accent::Blue,
-        style: wave_video::scenes::Style::Spectrum,
+        style: wave_video::scenes::Style::Horizon,
         project_colors: false,
     };
     let a = analyze(&mix(), RATE, opts.fps);
@@ -130,7 +130,7 @@ fn every_pixel_is_opaque_for_the_encoder() {
             height: 180,
             fps: 30,
             accent: Accent::Blue,
-            style: wave_video::scenes::Style::Spectrum,
+            style: wave_video::scenes::Style::Horizon,
             project_colors: false,
         },
         VideoOptions {
@@ -138,7 +138,7 @@ fn every_pixel_is_opaque_for_the_encoder() {
             height: 320,
             fps: 30,
             accent: Accent::Blue,
-            style: wave_video::scenes::Style::Spectrum,
+            style: wave_video::scenes::Style::Horizon,
             project_colors: false,
         },
     ] {

@@ -28,7 +28,7 @@ fn webm_and_mp4_come_out_valid() {
         height: 180,
         fps: 30,
         accent: Accent::Mono,
-        style: wave_video::scenes::Style::Spectrum,
+        style: wave_video::scenes::Style::Horizon,
         project_colors: false,
     };
     // half a second, fading in, so the visuals and the soundtrack both have content
@@ -118,7 +118,7 @@ fn a_cancel_during_the_final_mux_removes_the_file() {
         height: 180,
         fps: 30,
         accent: wave_video::render::Accent::Blue,
-        style: wave_video::scenes::Style::Spectrum,
+        style: wave_video::scenes::Style::Horizon,
         project_colors: false,
     };
     let mix = vec![0.4f32; RATE as usize];

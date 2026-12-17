@@ -1,6 +1,6 @@
-//! The song scenes of the visualizer video: the workspace backgrounds of the app (Song map, Key &
-//! notes, Mix stage, Signal grid, Schematic) drawn at video size from the song itself — its
-//! arrangement, notes and the per-insert levels of the very render the video carries.
+//! The scenes of the visualizer video: the workspace backgrounds of the app (Horizon, Song map,
+//! Key & notes, Mix stage, Signal grid, Schematic) drawn at video size from the song itself — its
+//! audio, arrangement, notes and the per-insert levels of the very render the video carries.
 //!
 //! Like the app's, every scene is a STATIC layer (background, grid, the arrangement: drawn once)
 //! under a per-frame OVERLAY. Levels are smoothed once, ahead of time, so every frame is still a
@@ -14,16 +14,16 @@ use crate::song::{chord_name, events, first_at, note_name, Event, Song};
 use crate::text::{Align, Text};
 use std::f32::consts::{PI, TAU};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point, RadialGradient, Rect, SpreadMode,
-    Stroke, StrokeDash, Transform,
+    Color, FillRule, GradientStop, LineCap, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point, RadialGradient, Rect, Shader,
+    SpreadMode, Stroke, StrokeDash, Transform,
 };
 
 /// What the video draws over its background.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Style {
-    /// Spectrum bars and an oscilloscope from the mixdown.
+    /// One hairline with the mix breathing out from its centre: needs only the audio.
     #[default]
-    Spectrum,
+    Horizon,
     SongMap,
     Keys,
     Stage,
@@ -32,16 +32,20 @@ pub enum Style {
 }
 
 impl Style {
-    pub const ALL: [Style; 6] = [Style::Spectrum, Style::SongMap, Style::Keys, Style::Stage, Style::Glyphs, Style::Schematic];
+    pub const ALL: [Style; 6] = [Style::Horizon, Style::SongMap, Style::Keys, Style::Stage, Style::Glyphs, Style::Schematic];
 
-    /// `"spectrum" | "songmap" | "keys" | "stage" | "glyphs" | "schematic"` (the app's names).
+    /// `"horizon" | "songmap" | "keys" | "stage" | "glyphs" | "schematic"` (the app's names);
+    /// `"spectrum"`, the look Horizon replaced, still reads as Horizon.
     pub fn from_name(name: &str) -> Option<Self> {
+        if name == "spectrum" {
+            return Some(Style::Horizon);
+        }
         Self::ALL.into_iter().find(|s| s.name() == name)
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            Style::Spectrum => "spectrum",
+            Style::Horizon => "horizon",
             Style::SongMap => "songmap",
             Style::Keys => "keys",
             Style::Stage => "stage",
@@ -222,7 +226,7 @@ impl Scenes {
             Style::Stage => s.stage_static(&mut base),
             Style::Glyphs => s.glyphs_static(&mut base),
             Style::Schematic => s.schematic_static(&mut base),
-            Style::Spectrum => {}
+            Style::Horizon => s.horizon_static(&mut base),
         }
         s.base = base;
         s
@@ -238,7 +242,7 @@ impl Scenes {
             Style::Stage => self.stage_overlay(f, pix),
             Style::Glyphs => self.glyphs_overlay(f, pix),
             Style::Schematic => self.schematic_overlay(f, pix),
-            Style::Spectrum => {}
+            Style::Horizon => self.horizon_overlay(f, pix),
         }
     }
 
@@ -767,6 +771,122 @@ impl Scenes {
         } else {
             let mut b = [0u8; 4];
             self.text.draw(pix, gl.encode_utf8(&mut b), x, y + 7.0 * u, 20.0 * u, rgb, a, Align::Center, 0.0);
+        }
+    }
+
+    // ---- 0. Horizon
+
+    /// `(centre x, line y, half width, amplitude)`.
+    fn horizon_geom(&self) -> (f32, f32, f32, f32) {
+        let (w, h, u) = (self.w, self.h, self.u);
+        let half = (w * 0.42).min(1100.0 * u);
+        (w / 2.0, (h * 0.5).round() + 0.5, half, (h * 0.22).min(240.0 * u))
+    }
+
+    /// A fade-in, fade-out shader across the ribbon in `rgb`.
+    fn horizon_shader(&self, rgb: [u8; 3], a: f32) -> Option<Shader<'static>> {
+        let (cx, _, half, _) = self.horizon_geom();
+        let c = |al: f32| Color::from_rgba8(rgb[0], rgb[1], rgb[2], (al.clamp(0.0, 1.0) * 255.0) as u8);
+        LinearGradient::new(
+            Point::from_xy(cx - half, 0.0),
+            Point::from_xy(cx + half, 0.0),
+            vec![
+                GradientStop::new(0.0, c(0.0)),
+                GradientStop::new(0.28, c(a)),
+                GradientStop::new(0.72, c(a)),
+                GradientStop::new(1.0, c(0.0)),
+            ],
+            SpreadMode::Pad,
+            Transform::identity(),
+        )
+    }
+
+    fn horizon_static(&mut self, pix: &mut Pixmap) {
+        let (cx, cy, half, _) = self.horizon_geom();
+        let u = self.u;
+        if let (Some(shader), Some(r)) = (self.horizon_shader(FG3, 0.42), Rect::from_xywh(cx - half, cy - 0.75 * u, 2.0 * half, 1.5 * u)) {
+            let p = Paint { shader, anti_alias: true, ..Default::default() };
+            pix.fill_path(&PathBuilder::from_rect(r), &p, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+
+    /// One edge of the envelope over the last five seconds (newest at the centre, older outward
+    /// both ways), at `sign` (-1 above, +1 below) and `amp`; `rev` walks it right to left.
+    fn horizon_edge(&self, pb: &mut PathBuilder, f: usize, vals: &dyn Fn(usize) -> f32, amp: f32, sign: f32, rev: bool, mv: bool) {
+        let (cx, cy, half, _) = self.horizon_geom();
+        let n = ((5.0 * self.fps) as usize).max(2);
+        let last = n - 1;
+        for j in 0..=2 * last {
+            let k = if rev { 2 * last - j } else { j };
+            let i = last.abs_diff(k);
+            let t = i as f32 / last as f32;
+            let v = if i > f { 0.0 } else { vals(f - i) };
+            let y = cy + sign * v.max(0.0).powf(1.15) * amp * (0.5 + 0.5 * (PI * t).cos());
+            let x = cx + if k <= last { -t } else { t } * half;
+            if mv && j == 0 {
+                pb.move_to(x, y);
+            } else {
+                pb.line_to(x, y);
+            }
+        }
+    }
+
+    fn horizon_overlay(&self, f: usize, pix: &mut Pixmap) {
+        let (cx, cy, half, amp) = self.horizon_geom();
+        let u = self.u;
+        // the colour: the accent, or the insert leading the mix now (project colours)
+        let mut col = self.pal.accent;
+        if self.pal.project {
+            let mut best: Option<usize> = None;
+            for i in 1..self.song.inserts.len().min(self.song.levels.inserts) {
+                let v = self.lv(f, i);
+                if v > 0.05 && best.is_none_or(|b| v > self.lv(f, b)) {
+                    best = Some(i);
+                }
+            }
+            if let Some(b) = best {
+                col = self.song.inserts[b].color;
+            }
+        }
+        let low = |k: usize| self.bands[k][0];
+        let master = |k: usize| self.master[k];
+        // the low end: a soft mass both sides of the line
+        let mut pb = PathBuilder::new();
+        self.horizon_edge(&mut pb, f, &low, amp * 0.8, -1.0, false, true);
+        self.horizon_edge(&mut pb, f, &low, amp * 0.8, 1.0, true, false);
+        pb.close();
+        if let (Some(path), Some(shader)) = (pb.finish(), self.horizon_shader(col, 0.13)) {
+            pix.fill_path(&path, &Paint { shader, anti_alias: true, ..Default::default() }, FillRule::Winding, Transform::identity(), None);
+        }
+        // the master: a contour above, its reflection below
+        for (sign, scale, a, width) in [(-1.0, 1.0, 0.85, 1.6), (1.0, 0.62, 0.28, 1.1)] {
+            let mut pb = PathBuilder::new();
+            self.horizon_edge(&mut pb, f, &master, amp * scale, sign, false, true);
+            if let (Some(path), Some(shader)) = (pb.finish(), self.horizon_shader(col, a)) {
+                let p = Paint { shader, anti_alias: true, ..Default::default() };
+                let st = Stroke { width: width * u.max(0.6), line_join: tiny_skia::LineJoin::Round, ..Default::default() };
+                pix.stroke_path(&path, &p, &st, Transform::identity(), None);
+            }
+        }
+        // the now point
+        let now = self.master[f];
+        if now > 0.02 {
+            glow(pix, cx, cy, (18.0 + now * 34.0) * u * 1.6, col, 0.25 + now * 0.5);
+        }
+        fill_circle(pix, cx, cy, 3.2 * u.max(0.5), FG, 0.55 + now * 0.45);
+        // tempo and key at the left, time at the right
+        if self.song.bpm > 0.0 {
+            let px = 15.0 * u;
+            let mut left = format!("{} BPM", self.song.bpm.round());
+            if !self.song.key_name.is_empty() {
+                left.push_str("  ·  ");
+                left.push_str(&self.song.key_name);
+            }
+            let total = self.frames as f64 / self.fps;
+            let right = format!("{} / {}", clock(f as f64 / self.fps), clock(total));
+            let y = cy + 34.0 * u;
+            self.text.draw(pix, &left, cx - half * 0.9, y, px, FG5, 0.9, Align::Left, 1.0 * u);
+            self.text.draw(pix, &right, cx + half * 0.9, y, px, FG5, 0.9, Align::Right, 1.0 * u);
         }
     }
 

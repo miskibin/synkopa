@@ -1,19 +1,15 @@
-//! Frame rendering: the visualizer canvas — dimmed cover art (or a dark gradient), then either
-//! the spectrum bars and an oscilloscope line or one of the song scenes ([`crate::scenes`]), and
-//! a progress line. Every frame is a pure function of (frame index, analysis, song, options), so
+//! Frame rendering: the visualizer canvas — dimmed cover art (or a dark gradient), one of the
+//! scenes over it ([`crate::scenes`]: Horizon from the audio alone, or a song scene) and a
+//! progress line. Every frame is a pure function of (frame index, analysis, song, options), so
 //! exports are deterministic and snapshot-testable.
 
-use crate::analysis::{Analysis, SEGMENTS};
+use crate::analysis::Analysis;
 use crate::scenes::{Palette, Scenes, Style};
 use crate::song::Song;
-use tiny_skia::{
-    Color, ColorU8, FillRule, GradientStop, LineCap, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
-};
+use tiny_skia::{Color, ColorU8, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, SpreadMode, Transform};
 
 /// The dark theme's `viz` surface token (`ui/src/ui/theme.ts`); the video keeps the app's look.
 const BG: [u8; 3] = [0x0f, 0x11, 0x15];
-/// Response curve of the bars: expands quiet bands so the low end reads without clipping peaks.
-const GAMMA: f32 = 0.7;
 
 /// The looks the export dialog offers: each is one accent color, whose lighter companion
 /// highlights. The names are the dialog's; the colors are the app theme's accents.
@@ -69,170 +65,70 @@ pub struct CoverArt {
     pub height: u32,
 }
 
-/// Precomputes the layout once, then draws frames.
+/// Draws frames: the background once, then the scene over it per frame.
 pub struct FrameRenderer {
     w: u32,
     h: u32,
-    analysis: Analysis,
-    cover: Option<Pixmap>,
-    /// `(x, width)` per spectrum band.
-    bars: Vec<(f32, f32)>,
-    baseline: f32,
-    max_bar: f32,
-    scope_y: f32,
-    scope_amp: f32,
-    scope_span: (f32, f32),
-    accent: [u8; 3],
+    frames: usize,
+    fps: u32,
     accent_hi: [u8; 3],
-    /// The song scene, when the style is one (the spectrum draws without).
-    scene: Option<Scenes>,
+    scene: Scenes,
 }
 
 impl FrameRenderer {
-    /// `song`: what the song scenes draw from; a scene style without one falls back to the spectrum.
+    /// `song`: what the scenes draw from beyond the mixdown (the arrangement, notes, levels,
+    /// tempo and key). A song scene without one draws Horizon, which needs only the audio.
     pub fn new(opts: &VideoOptions, analysis: Analysis, cover: Option<&CoverArt>, song: Option<Song>) -> Self {
-        let (w, h) = (opts.width as f32, opts.height as f32);
-        let portrait = opts.height > opts.width;
-        let (bar_from, bar_to) = if portrait { (0.10, 0.90) } else { (0.12, 0.88) };
-        let span = w * (bar_to - bar_from);
-        let bands = analysis.bands.max(1);
-        let slot = span / bands as f32;
-        let bars = (0..bands).map(|b| (w * bar_from + b as f32 * slot + slot * 0.18, slot * 0.64)).collect();
-        let (baseline, max_bar, scope_y, scope_amp) =
-            if portrait { (h * 0.58, h * 0.20, h * 0.72, h * 0.06) } else { (h * 0.62, h * 0.24, h * 0.78, h * 0.07) };
         let (accent, accent_hi) = opts.accent.colors();
-        let mut me = Self {
-            w: opts.width,
-            h: opts.height,
-            cover: cover.map(|c| cover_fit(c, opts.width, opts.height)),
-            analysis,
-            bars,
-            baseline,
-            max_bar,
-            scope_y,
-            scope_amp,
-            scope_span: (w * bar_from, w * bar_to),
-            accent,
-            accent_hi,
-            scene: None,
-        };
-        if let (Some(song), true) = (song, opts.style != Style::Spectrum) {
-            let mut base = Pixmap::new(opts.width, opts.height).expect("canvas size");
-            me.background(&mut base);
-            let pal = Palette { accent, accent_hi, project: opts.project_colors };
-            me.scene = Some(Scenes::new(opts.style, song, &me.analysis, pal, base));
-        }
-        me
+        let mut base = Pixmap::new(opts.width, opts.height).expect("canvas size");
+        background(&mut base, cover.map(|c| cover_fit(c, opts.width, opts.height)).as_ref());
+        let pal = Palette { accent, accent_hi, project: opts.project_colors };
+        let style = if song.is_some() { opts.style } else { Style::Horizon };
+        let scene = Scenes::new(style, song.unwrap_or_default(), &analysis, pal, base);
+        Self { w: opts.width, h: opts.height, frames: analysis.frames, fps: analysis.fps, accent_hi, scene }
     }
 
     pub fn frames(&self) -> usize {
-        self.analysis.frames
+        self.frames
     }
 
     pub fn fps(&self) -> u32 {
-        self.analysis.fps
+        self.fps
     }
 
     /// Draw video frame `frame` onto `pix` (its size must match the options this renderer was
     /// built with). Clamps the index so a tail race can't panic.
     pub fn draw(&self, frame: usize, pix: &mut Pixmap) {
-        let frame = frame.min(self.analysis.frames - 1);
-        if let Some(scene) = &self.scene {
-            scene.draw(frame, pix);
-            self.progress(frame, pix);
-            return;
-        }
-        self.background(pix);
-        let bands = self.analysis.bands;
-        for (band, &(x, bw)) in self.bars.iter().enumerate() {
-            let v = self.analysis.spectrum[frame * bands + band];
-            let bh = v.powf(GAMMA) * self.max_bar;
-            if bh < 1.0 {
-                continue;
-            }
-            let t = (x - self.scope_span.0) / (self.scope_span.1 - self.scope_span.0).max(1.0);
-            let rect = Rect::from_xywh(x, self.baseline - bh, bw, bh).expect("bar rect");
-            let path = PathBuilder::from_rect(rect);
-            pix.fill_path(
-                &path,
-                &paint(lerp(&self.accent, &self.accent_hi, t.clamp(0.0, 1.0)), 0.92),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
-        }
-        self.scope(frame, pix);
-        self.progress(frame, pix);
-    }
-
-    /// The progress line: the audio is the timeline, so frame index is the song position.
-    fn progress(&self, frame: usize, pix: &mut Pixmap) {
-        let frac = (frame + 1) as f32 / self.analysis.frames as f32;
+        let frame = frame.min(self.frames - 1);
+        self.scene.draw(frame, pix);
+        // the progress line: the audio is the timeline, so frame index is the song position
+        let frac = (frame + 1) as f32 / self.frames as f32;
         let rect = Rect::from_xywh(0.0, self.h as f32 - 3.0, self.w as f32 * frac, 3.0).expect("progress rect");
-        let path = PathBuilder::from_rect(rect);
-        pix.fill_path(&path, &paint(self.accent_hi, 0.9), FillRule::Winding, Transform::identity(), None);
+        pix.fill_path(&PathBuilder::from_rect(rect), &paint(self.accent_hi, 0.9), FillRule::Winding, Transform::identity(), None);
     }
+}
 
-    fn background(&self, pix: &mut Pixmap) {
-        let (w, h) = (self.w as f32, self.h as f32);
-        let rect = Rect::from_xywh(0.0, 0.0, w, h).expect("background rect");
-        let path = PathBuilder::from_rect(rect);
-        if let Some(cover) = &self.cover {
-            pix.data_mut().copy_from_slice(cover.data());
-            // dim the art so the visuals read on top of it
-            pix.fill_path(&path, &paint(BG, 0.68), FillRule::Winding, Transform::identity(), None);
-            return;
-        }
-        let mut p = paint(BG, 1.0);
-        p.shader = LinearGradient::new(
-            Point::from_xy(0.0, 0.0),
-            Point::from_xy(0.0, h),
-            vec![stop(0.0, BG, 1.0), stop(1.0, darker(&BG, 0.45), 1.0)],
-            SpreadMode::Pad,
-            Transform::identity(),
-        )
-        .expect("gradient");
-        pix.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+/// Dimmed cover art, or the app's dark gradient.
+fn background(pix: &mut Pixmap, cover: Option<&Pixmap>) {
+    let (w, h) = (pix.width() as f32, pix.height() as f32);
+    let rect = Rect::from_xywh(0.0, 0.0, w, h).expect("background rect");
+    let path = PathBuilder::from_rect(rect);
+    if let Some(cover) = cover {
+        pix.data_mut().copy_from_slice(cover.data());
+        // dim the art so the visuals read on top of it
+        pix.fill_path(&path, &paint(BG, 0.68), FillRule::Winding, Transform::identity(), None);
+        return;
     }
-
-    /// The oscilloscope: a filled min/max ribbon (how DAWs draw waveforms, so real music reads
-    /// as its envelope) with the segment midpoints stroked over it as the live line.
-    fn scope(&self, frame: usize, pix: &mut Pixmap) {
-        let (x0, x1) = self.scope_span;
-        let step = (x1 - x0) / SEGMENTS as f32;
-        let pairs = &self.analysis.scope[frame * SEGMENTS * 2..][..SEGMENTS * 2];
-        let mut ribbon = PathBuilder::new();
-        let mut line = PathBuilder::new();
-        // screen Y grows downward, so a sample's height is `scope_y - sample * amp`: the
-        // minimum lands at the bottom edge, the maximum at the top
-        let at = |sample: f32| self.scope_y - sample * self.scope_amp;
-        for seg in 0..SEGMENTS {
-            let x = x0 + seg as f32 * step + step * 0.5;
-            let top = at(pairs[seg * 2 + 1]);
-            let mid = (at(pairs[seg * 2]) + top) * 0.5;
-            if seg == 0 {
-                ribbon.move_to(x, top);
-                line.move_to(x, mid);
-            } else {
-                ribbon.line_to(x, top);
-                line.line_to(x, mid);
-            }
-        }
-        for seg in (0..SEGMENTS).rev() {
-            let x = x0 + seg as f32 * step + step * 0.5;
-            let top = at(pairs[seg * 2 + 1]);
-            let bottom = at(pairs[seg * 2]).max(top + 0.75);
-            ribbon.line_to(x, bottom);
-        }
-        ribbon.close();
-        if let Some(path) = ribbon.finish() {
-            pix.fill_path(&path, &paint(self.accent, 0.45), FillRule::Winding, Transform::identity(), None);
-        }
-        if let Some(path) = line.finish() {
-            let stroke = Stroke { width: 1.6, line_cap: LineCap::Round, ..Stroke::default() };
-            pix.stroke_path(&path, &paint(self.accent_hi, 0.9), &stroke, Transform::identity(), None);
-        }
-    }
+    let mut p = paint(BG, 1.0);
+    p.shader = LinearGradient::new(
+        Point::from_xy(0.0, 0.0),
+        Point::from_xy(0.0, h),
+        vec![stop(0.0, BG, 1.0), stop(1.0, darker(&BG, 0.45), 1.0)],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )
+    .expect("gradient");
+    pix.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
 }
 
 fn paint(color: [u8; 3], alpha: f32) -> Paint<'static> {
@@ -248,14 +144,6 @@ fn stop(position: f32, color: [u8; 3], alpha: f32) -> GradientStop {
 
 fn darker(c: &[u8; 3], k: f32) -> [u8; 3] {
     [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8]
-}
-
-fn lerp(a: &[u8; 3], b: &[u8; 3], t: f32) -> [u8; 3] {
-    [
-        (a[0] as f32 + (b[0] - a[0]) as f32 * t) as u8,
-        (a[1] as f32 + (b[1] - a[1]) as f32 * t) as u8,
-        (a[2] as f32 + (b[2] - a[2]) as f32 * t) as u8,
-    ]
 }
 
 /// Scale `art` to cover the canvas (center crop), bilinear, over the background color.

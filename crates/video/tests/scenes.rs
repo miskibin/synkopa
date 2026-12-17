@@ -1,4 +1,4 @@
-//! The song scenes: every style draws something of the song on top of its background, moves with
+//! The scenes: every style draws something of the song on top of its background, moves with
 //! the music, stays still in silence and is a pure function of the frame (deterministic, and a
 //! frame drawn on its own equals the same frame drawn in sequence).
 //! `WAVE_SCENE_PNG=<dir> cargo test -p wave-video --test scenes` writes a frame per style to look at.
@@ -106,13 +106,11 @@ fn frame(r: &FrameRenderer, o: &VideoOptions, f: usize) -> tiny_skia::Pixmap {
     pix
 }
 
-const SCENES: [Style; 5] = [Style::SongMap, Style::Keys, Style::Stage, Style::Glyphs, Style::Schematic];
+const SCENES: [Style; 6] = Style::ALL;
 
 #[test]
 fn every_scene_draws_the_song_and_moves_with_it() {
-    let spectrum = opts(Style::Spectrum, 320, 180);
-    let plain = frame(&renderer(&spectrum), &spectrum, 61);
-    let mut seen: Vec<Vec<u8>> = vec![plain.data().to_vec()];
+    let mut seen: Vec<Vec<u8>> = vec![];
     for style in SCENES {
         let o = opts(style, 320, 180);
         let r = renderer(&o);
@@ -140,8 +138,8 @@ fn scenes_fit_portrait_and_tiny_canvases() {
 }
 
 #[test]
-fn a_scene_without_a_song_falls_back_to_the_spectrum() {
-    let spectrum = opts(Style::Spectrum, 320, 180);
+fn a_song_scene_without_a_song_draws_horizon() {
+    let spectrum = opts(Style::Horizon, 320, 180);
     let keys = opts(Style::Keys, 320, 180);
     let analysis = || analyze(&mix(), RATE, FPS);
     let a = frame(&FrameRenderer::new(&spectrum, analysis(), None, None), &spectrum, 30);
@@ -180,4 +178,26 @@ fn write_frames_for_review() {
             std::fs::write(format!("{dir}/{}-{tag}.png", style.name()), pix.encode_png().unwrap()).unwrap();
         }
     }
+}
+
+#[test]
+fn the_retired_spectrum_name_reads_as_horizon() {
+    assert_eq!(Style::from_name("spectrum"), Some(Style::Horizon));
+    assert_eq!(Style::from_name("horizon"), Some(Style::Horizon));
+    for s in Style::ALL {
+        assert_eq!(Style::from_name(s.name()), Some(s));
+    }
+}
+
+#[test]
+fn horizon_is_still_in_silence_and_breathes_with_the_mix() {
+    let o = opts(Style::Horizon, 320, 180);
+    let silent = vec![0f32; 2 * RATE as usize * 2];
+    let r = FrameRenderer::new(&o, analyze(&silent, RATE, FPS), None, None);
+    // without a song, no readout; in silence frames differ only by the progress line
+    let (a, b) = (frame(&r, &o, 10), frame(&r, &o, 40));
+    let rows = |p: &tiny_skia::Pixmap| p.data()[..(p.width() * (p.height() - 4) * 4) as usize].to_vec();
+    assert_eq!(rows(&a), rows(&b));
+    let loud = renderer(&o);
+    assert_ne!(rows(&frame(&loud, &o, 60)), rows(&a));
 }

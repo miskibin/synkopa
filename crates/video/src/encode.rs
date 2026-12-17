@@ -292,7 +292,7 @@ mod tests {
             height: 360,
             fps: 30,
             accent: Accent::Blue,
-            style: crate::scenes::Style::Spectrum,
+            style: crate::scenes::Style::Horizon,
             project_colors: false,
         };
         let audio = Path::new("/tmp/a.wav");
