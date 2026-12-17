@@ -203,6 +203,43 @@
       "strings": []
     },
     {
+      "articulations": [
+        {
+          "key": 24,
+          "name": "Sustain"
+        },
+        {
+          "key": 25,
+          "name": "Staccato"
+        },
+        {
+          "key": 26,
+          "name": "Pizzicato"
+        }
+      ],
+      "auto": {
+        "long": 24,
+        "seconds": 0.12999999523162842,
+        "short": 25
+      },
+      "bundled": false,
+      "bytes": 131496100,
+      "category": "strings",
+      "credit": "Karoryfer x bigcat cello by Karoryfer Samples and bigcat instruments",
+      "description": "One cello for singing melodies and bass lines: legato sustain, staccato, pizzicato",
+      "id": "cello",
+      "kit": "cello",
+      "license": "CC0-1.0",
+      "name": "Solo Cello",
+      "range": [
+        36,
+        88
+      ],
+      "releaseNoise": false,
+      "stereo": false,
+      "strings": []
+    },
+    {
       "articulations": [],
       "auto": null,
       "bundled": false,

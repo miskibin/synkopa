@@ -84,8 +84,31 @@ pub struct InstrumentInfo {
     /// note is played on one of them, and a new note on a string stops the one it was ringing
     /// (see [`pick_string`]).
     pub strings: &'static [u8],
+    /// A bowed or blown instrument plays one line: a note that starts while another is held
+    /// (overlapping notes, or a key pressed before the last is let go) slurs from it, as
+    /// FL Studio's mono legato does: no new attack, a short glide from the old pitch.
+    #[serde(skip)]
+    pub legato: Option<Legato>,
     #[serde(skip)]
     pub sfz: &'static str,
+}
+
+/// How a slurred note continues the line (see [`InstrumentInfo::legato`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Legato {
+    /// The articulation that slurs (its keyswitch); the others are struck anew.
+    pub switch: u8,
+    /// Seconds of the new note's recording skipped: its bow attack.
+    pub skip: f32,
+    /// Seconds over which the old note fades out and the new one in.
+    pub fade: f32,
+    /// Seconds of the glide from the old note's pitch (a finger moving on the string) for a
+    /// step; a leap crosses strings and glides less, and a short note slurs faster.
+    pub glide: f32,
+    /// dB a held note of this articulation (of known length, 0.5 s or longer) swells by, as the
+    /// bow's pressure does: it blooms after its start and eases off before its end, the highs
+    /// following.
+    pub swell: f32,
 }
 
 /// Auto articulation, as in modern string libraries: a note shorter than `seconds` plays the
@@ -106,6 +129,11 @@ const STRINGS_AUTO: Option<AutoArticulation> = Some(AutoArticulation { short: 27
 const GUITAR_AUTO: Option<AutoArticulation> = Some(AutoArticulation { short: 37, long: 36, seconds: 0.15 });
 /// The flute: staccato (D1) under 0.13 s, sustain (C1) above.
 const FLUTE_AUTO: Option<AutoArticulation> = Some(AutoArticulation { short: 26, long: 24, seconds: 0.13 });
+/// The cello: staccato (C#1) under 0.13 s, sustain (C1) above.
+const CELLO_AUTO: Option<AutoArticulation> = Some(AutoArticulation { short: 25, long: 24, seconds: 0.13 });
+/// The cello's sustain slurs: its bow attack (about 0.12 s) skipped, a 50 ms crossfade, a
+/// 40 ms glide for a step; a held note swells by 2 dB.
+const CELLO_LEGATO: Option<Legato> = Some(Legato { switch: 24, skip: 0.12, fade: 0.05, glide: 0.04, swell: 2.0 });
 /// A guitar in standard tuning: E2 A2 D3 G3 B3 E4.
 const GUITAR_STRINGS: &[u8] = &[40, 45, 50, 55, 59, 64];
 /// The highest fret a note is placed on.
@@ -126,6 +154,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/grand-piano.sfz"),
     },
     InstrumentInfo {
@@ -141,6 +170,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/upright-piano.sfz"),
     },
     InstrumentInfo {
@@ -156,6 +186,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: false,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/wurlitzer.sfz"),
     },
     InstrumentInfo {
@@ -171,6 +202,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: false,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/cp80.sfz"),
     },
     InstrumentInfo {
@@ -186,6 +218,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: false,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/pianet.sfz"),
     },
     InstrumentInfo {
@@ -201,6 +234,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: false,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/fm-piano.sfz"),
     },
     InstrumentInfo {
@@ -216,6 +250,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: STRINGS_AUTO,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/strings.sfz"),
     },
     InstrumentInfo {
@@ -231,7 +266,24 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: STRINGS_AUTO,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/solo-violin.sfz"),
+    },
+    InstrumentInfo {
+        id: "cello",
+        name: "Solo Cello",
+        category: Category::Strings,
+        description: "One cello for singing melodies and bass lines: legato sustain, staccato, pizzicato",
+        kit: "cello",
+        bundled: false,
+        credit: "Karoryfer x bigcat cello by Karoryfer Samples and bigcat instruments",
+        license: "CC0-1.0",
+        range: (36, 88),
+        auto: CELLO_AUTO,
+        stereo: false,
+        strings: &[],
+        legato: CELLO_LEGATO,
+        sfz: include_str!("../instruments/cello.sfz"),
     },
     InstrumentInfo {
         id: "harp",
@@ -246,6 +298,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/harp.sfz"),
     },
     InstrumentInfo {
@@ -261,6 +314,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: FLUTE_AUTO,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/flute.sfz"),
     },
     InstrumentInfo {
@@ -276,6 +330,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: GUITAR_AUTO,
         stereo: false,
         strings: GUITAR_STRINGS,
+        legato: None,
         sfz: include_str!("../instruments/hollow-body-guitar.sfz"),
     },
     InstrumentInfo {
@@ -291,6 +346,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: GUITAR_AUTO,
         stereo: false,
         strings: GUITAR_STRINGS,
+        legato: None,
         sfz: include_str!("../instruments/jazz-guitar.sfz"),
     },
     InstrumentInfo {
@@ -306,6 +362,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/vibraphone.sfz"),
     },
     InstrumentInfo {
@@ -321,6 +378,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/marimba.sfz"),
     },
     InstrumentInfo {
@@ -336,6 +394,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/glockenspiel.sfz"),
     },
     InstrumentInfo {
@@ -351,6 +410,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/tubular-bells.sfz"),
     },
     InstrumentInfo {
@@ -366,6 +426,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         auto: None,
         stereo: true,
         strings: &[],
+        legato: None,
         sfz: include_str!("../instruments/kalimba.sfz"),
     },
 ];
@@ -513,11 +574,34 @@ pub struct Zone {
     /// Loop points in frames (`end` exclusive); `loop_len` 0 = no loop.
     pub loop_start: f64,
     pub loop_len: f64,
+    /// Frames before the loop's end that fade into the frames before its start (`loop_crossfade`).
+    pub loop_xf: f64,
+    pub pitch_lfo: sfz::Lfo,
+    pub amp_lfo: sfz::Lfo,
     pub group: i64,
     pub off_by: i64,
     pub sw_last: Option<u8>,
     pub note_mods: Box<[NoteMod]>,
     pub sample: u32,
+}
+
+impl Zone {
+    /// Frame `pos` of the zone's recording `pcm`. While the zone `looping`, the last
+    /// [`Zone::loop_xf`] frames of the loop fade (equal power) into the frames as far before
+    /// its start, so at the loop's end the sound is already what follows its start: no seam,
+    /// whatever the recording does. RT-safe.
+    #[inline]
+    pub fn read(&self, pcm: &Pcm, pos: f64, looping: bool) -> (f32, f32) {
+        let (l, r) = pcm.sample(pos);
+        let into = pos - (self.loop_start + self.loop_len - self.loop_xf);
+        if !looping || self.loop_xf <= 0.0 || into <= 0.0 || into >= self.loop_xf {
+            return (l, r);
+        }
+        let t = (into / self.loop_xf) as f32 * std::f32::consts::FRAC_PI_2;
+        let (a, b) = pcm.sample(pos - self.loop_len);
+        let (out, inn) = (t.cos(), t.sin());
+        (l * out + a * inn, r * out + b * inn)
+    }
 }
 
 /// What a note of a zone starts with: the gain, the rate's pitch part (semitones) and the
@@ -613,6 +697,8 @@ impl KeysBank {
                 }
                 _ => (0.0, 0.0),
             };
+            // the fade reads as far before the loop's start as it lasts
+            let loop_xf = (r.loop_crossfade as f64 * p.sr as f64).min(loop_start).min(loop_len);
             let velcurve = (!r.velcurve.is_empty()).then(|| {
                 let pts: Vec<(usize, f32)> = r.velcurve.iter().map(|&(v, g)| (v as usize, g)).collect();
                 let mut t = Box::new([0f32; 128]);
@@ -657,6 +743,9 @@ impl KeysBank {
                 loop_mode: r.loop_mode,
                 loop_start,
                 loop_len,
+                loop_xf,
+                pitch_lfo: r.pitch_lfo,
+                amp_lfo: r.amp_lfo,
                 group: r.group,
                 off_by: r.off_by,
                 sw_last: r.sw_last,
@@ -1031,6 +1120,24 @@ mod tests {
         let (l, r) = p.sample(3.0);
         assert!((l - 0.5).abs() < 1e-3 && l == r);
         assert_eq!(p.sample(10.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_loop_crossfade_meets_the_loop_start_at_its_end() {
+        // a rising ramp: without the fade the wrap from frame 1999 to 1000 would jump by half
+        let ramp: Vec<f32> = (0..2400).flat_map(|i| [i as f32 / 2400.0; 2]).collect();
+        let b = bank_from(
+            "<region> sample=a loop_mode=loop_continuous loop_start=1000 loop_end=1999 loop_crossfade=0.005",
+            vec![("a", Audio::from_stereo(ramp, 48000, 2))],
+        )
+        .unwrap();
+        let z = b.zone(0).unwrap();
+        let p = b.pcm(z);
+        let (end, start) = (z.read(p, 1999.0, true).0, z.read(p, 1000.0, true).0);
+        assert!((end - start).abs() < 0.01, "{end} at the end, {start} at the start");
+        // before the fade, and once the loop is let go, the recording plays as it is
+        assert!((z.read(p, 1500.0, true).0 - 1500.0 / 2400.0).abs() < 0.001);
+        assert!((z.read(p, 1999.0, false).0 - 1999.0 / 2400.0).abs() < 0.001);
     }
 
     #[test]

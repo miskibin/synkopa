@@ -1,0 +1,482 @@
+// Synkopa Instruments: Solo Cello.
+// Karoryfer x bigcat cello by Karoryfer Samples and bigcat instruments, played by Kamila Borowiak, CC0-1.0.
+// https://github.com/sfzinstruments/karoryfer-bigcat.cello (6fd75fbfc1)
+// Mapping by Synkopa: three articulations on keyswitches C0..D0 (keys 24..26), every recorded
+// dynamic and round robin (the two sustain takes are a down and an up bow); each note levelled
+// against its neighbours, and every sustain looped through a crossfade (scripts/keys-kits.mjs
+// measures the recordings).
+
+<global> sw_lokey=24 sw_hikey=26 sw_default=24
+
+<master> sw_last=24 sw_label=Sustain ampeg_attack=0.01 ampeg_release=0.4 amp_veltrack=45 global_volume=4 pitchlfo_depth=12 pitchlfo_freq=5.6 pitchlfo_delay=0.3 pitchlfo_fade=0.6 amplfo_depth=0.5 amplfo_freq=5.6 amplfo_delay=0.3 amplfo_fade=0.6
+<group> lovel=1 hivel=40
+<region> sample=sus-C1_p_d.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=1 volume=0.8 loop_mode=loop_continuous loop_start=131489 loop_end=284444 loop_crossfade=0.200
+<region> sample=sus-C1_p_g.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=2 volume=0.8 loop_mode=loop_continuous loop_start=97570 loop_end=286649 loop_crossfade=0.200
+<region> sample=sus-Eb1_p_d.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=82198 loop_end=196244 loop_crossfade=0.200
+<region> sample=sus-Eb1_p_g.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=83590 loop_end=266804 loop_crossfade=0.200
+<region> sample=sus-Gb1_p_d.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=1 volume=-3.7 loop_mode=loop_continuous loop_start=35280 loop_end=134504 loop_crossfade=0.200
+<region> sample=sus-Gb1_p_g.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=2 volume=-3.7 loop_mode=loop_continuous loop_start=90701 loop_end=198449 loop_crossfade=0.200
+<region> sample=sus-A1_p_d.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=1 volume=-0.8 loop_mode=loop_continuous loop_start=78777 loop_end=209474 loop_crossfade=0.200
+<region> sample=sus-A1_p_g.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=2 volume=-0.8 loop_mode=loop_continuous loop_start=45484 loop_end=211679 loop_crossfade=0.200
+<region> sample=sus-C2_p_d.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=1 volume=-5.1 loop_mode=loop_continuous loop_start=50240 loop_end=205064 loop_crossfade=0.200
+<region> sample=sus-C2_p_g.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=2 volume=-5.1 loop_mode=loop_continuous loop_start=122846 loop_end=266804 loop_crossfade=0.200
+<region> sample=sus-Eb2_p_d.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=1 volume=-2.0 loop_mode=loop_continuous loop_start=57119 loop_end=218294 loop_crossfade=0.200
+<region> sample=sus-Eb2_p_g.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=2 volume=-2.0 loop_mode=loop_continuous loop_start=88081 loop_end=244754 loop_crossfade=0.200
+<region> sample=sus-Gb2_p_d.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=1 volume=5.4 loop_mode=loop_continuous loop_start=50952 loop_end=156554 loop_crossfade=0.200
+<region> sample=sus-Gb2_p_g.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=2 volume=5.4 loop_mode=loop_continuous loop_start=69664 loop_end=240344 loop_crossfade=0.200
+<region> sample=sus-A2_p_d.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=1 volume=-6.0 loop_mode=loop_continuous loop_start=35452 loop_end=176399 loop_crossfade=0.200
+<region> sample=sus-A2_p_g.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=2 volume=-6.0 loop_mode=loop_continuous loop_start=110249 loop_end=291059 loop_crossfade=0.200
+<region> sample=sus-C3_p_d.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=1 volume=-1.4 loop_mode=loop_continuous loop_start=39999 loop_end=152144 loop_crossfade=0.200
+<region> sample=sus-C3_p_g.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=2 volume=-1.4 loop_mode=loop_continuous loop_start=66172 loop_end=191834 loop_crossfade=0.200
+<region> sample=sus-Eb3_p_d.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=37682 loop_end=189629 loop_crossfade=0.200
+<region> sample=sus-Eb3_p_g.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=35280 loop_end=222704 loop_crossfade=0.200
+<region> sample=sus-Gb3_p_d.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=1 volume=3.1 loop_mode=loop_continuous loop_start=52857 loop_end=227114 loop_crossfade=0.200
+<region> sample=sus-Gb3_p_g.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=2 volume=3.1 loop_mode=loop_continuous loop_start=37841 loop_end=240344 loop_crossfade=0.200
+<region> sample=sus-A3_p_d.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=1 volume=6.0 loop_mode=loop_continuous loop_start=83488 loop_end=216089 loop_crossfade=0.200
+<region> sample=sus-A3_p_g.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=2 volume=6.0 loop_mode=loop_continuous loop_start=108228 loop_end=269009 loop_crossfade=0.200
+<region> sample=sus-C4_p_d.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=1 volume=0.6 loop_mode=loop_continuous loop_start=60676 loop_end=216089 loop_crossfade=0.200
+<region> sample=sus-C4_p_g.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=2 volume=0.6 loop_mode=loop_continuous loop_start=95917 loop_end=231524 loop_crossfade=0.200
+<region> sample=sus-Eb4_p_d.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=1 volume=1.0 loop_mode=loop_continuous loop_start=41635 loop_end=185219 loop_crossfade=0.200
+<region> sample=sus-Eb4_p_g.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=2 volume=1.0 loop_mode=loop_continuous loop_start=103344 loop_end=238139 loop_crossfade=0.200
+<region> sample=sus-Gb4_p_d.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=1 volume=0.6 loop_mode=loop_continuous loop_start=42667 loop_end=191834 loop_crossfade=0.200
+<region> sample=sus-Gb4_p_g.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=2 volume=0.6 loop_mode=loop_continuous loop_start=113465 loop_end=291059 loop_crossfade=0.200
+<region> sample=sus-A4_p_d.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=1 volume=6.0 loop_mode=loop_continuous loop_start=91558 loop_end=200654 loop_crossfade=0.200
+<region> sample=sus-A4_p_g.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=2 volume=6.0 loop_mode=loop_continuous loop_start=44951 loop_end=251369 loop_crossfade=0.200
+<region> sample=sus-C5_p_d.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=36219 loop_end=158759 loop_crossfade=0.200
+<region> sample=sus-C5_p_g.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=2
+<group> lovel=41 hivel=75
+<region> sample=sus-C1_mp_d.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=101556 loop_end=238139 loop_crossfade=0.200
+<region> sample=sus-C1_mp_g.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=35829 loop_end=222704 loop_crossfade=0.200
+<region> sample=sus-Eb1_mp_d.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=1 volume=-1.7 loop_mode=loop_continuous loop_start=68450 loop_end=249164 loop_crossfade=0.200
+<region> sample=sus-Eb1_mp_g.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=2 volume=-1.7 loop_mode=loop_continuous loop_start=92610 loop_end=202859 loop_crossfade=0.200
+<region> sample=sus-Gb1_mp_d.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=1 volume=-0.9 loop_mode=loop_continuous loop_start=103812 loop_end=224909 loop_crossfade=0.200
+<region> sample=sus-Gb1_mp_g.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=2 volume=-0.9 loop_mode=loop_continuous loop_start=52834 loop_end=196244 loop_crossfade=0.200
+<region> sample=sus-A1_mp_d.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=1 volume=-2.3 loop_mode=loop_continuous loop_start=35494 loop_end=163169 loop_crossfade=0.200
+<region> sample=sus-A1_mp_g.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=2 volume=-2.3 loop_mode=loop_continuous loop_start=44114 loop_end=191834 loop_crossfade=0.200
+<region> sample=sus-C2_mp_d.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=1 volume=-3.9 loop_mode=loop_continuous loop_start=107526 loop_end=251369 loop_crossfade=0.200
+<region> sample=sus-C2_mp_g.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=2 volume=-3.9 loop_mode=loop_continuous loop_start=133274 loop_end=315314 loop_crossfade=0.200
+<region> sample=sus-Eb2_mp_d.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=1 volume=-1.2 loop_mode=loop_continuous loop_start=68313 loop_end=174194 loop_crossfade=0.200
+<region> sample=sus-Eb2_mp_g.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=2 volume=-1.2 loop_mode=loop_continuous loop_start=55725 loop_end=196244 loop_crossfade=0.200
+<region> sample=sus-Gb2_mp_d.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=1 volume=2.6 loop_mode=loop_continuous loop_start=35307 loop_end=180809 loop_crossfade=0.200
+<region> sample=sus-Gb2_mp_g.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=2 volume=2.6 loop_mode=loop_continuous loop_start=36657 loop_end=196244 loop_crossfade=0.200
+<region> sample=sus-A2_mp_d.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=1 volume=-6.0 loop_mode=loop_continuous loop_start=107043 loop_end=231524 loop_crossfade=0.200
+<region> sample=sus-A2_mp_g.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=2 volume=-6.0 loop_mode=loop_continuous loop_start=60742 loop_end=211679 loop_crossfade=0.200
+<region> sample=sus-C3_mp_d.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=1 volume=-1.1 loop_mode=loop_continuous loop_start=41346 loop_end=211679 loop_crossfade=0.200
+<region> sample=sus-C3_mp_g.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=2 volume=-1.1 loop_mode=loop_continuous loop_start=97058 loop_end=211679 loop_crossfade=0.200
+<region> sample=sus-Eb3_mp_d.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=92376 loop_end=202859 loop_crossfade=0.200
+<region> sample=sus-Eb3_mp_g.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=65275 loop_end=196244 loop_crossfade=0.200
+<region> sample=sus-Gb3_mp_d.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=1 volume=4.3 loop_mode=loop_continuous loop_start=36033 loop_end=227114 loop_crossfade=0.200
+<region> sample=sus-Gb3_mp_g.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=2 volume=4.3 loop_mode=loop_continuous loop_start=67999 loop_end=176399 loop_crossfade=0.200
+<region> sample=sus-A3_mp_d.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=1 volume=6.0 loop_mode=loop_continuous loop_start=56627 loop_end=198449 loop_crossfade=0.200
+<region> sample=sus-A3_mp_g.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=2 volume=6.0 loop_mode=loop_continuous loop_start=48009 loop_end=202859 loop_crossfade=0.200
+<region> sample=sus-C4_mp_d.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=1 volume=0.8 loop_mode=loop_continuous loop_start=87927 loop_end=207269 loop_crossfade=0.200
+<region> sample=sus-C4_mp_g.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=2 volume=0.8 loop_mode=loop_continuous loop_start=75922 loop_end=187424 loop_crossfade=0.200
+<region> sample=sus-Eb4_mp_d.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=39416 loop_end=145529 loop_crossfade=0.200
+<region> sample=sus-Eb4_mp_g.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=50488 loop_end=156554 loop_crossfade=0.200
+<region> sample=sus-Gb4_mp_d.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=99880 loop_end=231524 loop_crossfade=0.200
+<region> sample=sus-Gb4_mp_g.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=37543 loop_end=235934 loop_crossfade=0.200
+<region> sample=sus-A4_mp_d.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=1 volume=6.0 loop_mode=loop_continuous loop_start=64947 loop_end=231524 loop_crossfade=0.200
+<region> sample=sus-A4_mp_g.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=2 volume=6.0 loop_mode=loop_continuous loop_start=82688 loop_end=216089 loop_crossfade=0.200
+<region> sample=sus-C5_mp_d.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=1 volume=1.8 loop_mode=loop_continuous loop_start=35293 loop_end=132299 loop_crossfade=0.200
+<region> sample=sus-C5_mp_g.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=2 volume=1.8 loop_mode=loop_continuous loop_start=61861 loop_end=169784 loop_crossfade=0.200
+<group> lovel=76 hivel=105
+<region> sample=sus-C1_mf_d.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=1 volume=-1.5 loop_mode=loop_continuous loop_start=45196 loop_end=220499 loop_crossfade=0.200
+<region> sample=sus-C1_mf_g.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=2 volume=-1.5 loop_mode=loop_continuous loop_start=57197 loop_end=209474 loop_crossfade=0.200
+<region> sample=sus-Eb1_mf_d.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=1 volume=-1.2 loop_mode=loop_continuous loop_start=37758 loop_end=213884 loop_crossfade=0.200
+<region> sample=sus-Eb1_mf_g.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=2 volume=-1.2 loop_mode=loop_continuous loop_start=35917 loop_end=218294 loop_crossfade=0.200
+<region> sample=sus-Gb1_mf_d.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=1 volume=0.7 loop_mode=loop_continuous loop_start=88078 loop_end=224909 loop_crossfade=0.200
+<region> sample=sus-Gb1_mf_g.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=2 volume=0.7 loop_mode=loop_continuous loop_start=83516 loop_end=227114 loop_crossfade=0.200
+<region> sample=sus-A1_mf_d.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=1 volume=-1.9 loop_mode=loop_continuous loop_start=35481 loop_end=180809 loop_crossfade=0.200
+<region> sample=sus-A1_mf_g.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=2 volume=-1.9 loop_mode=loop_continuous loop_start=40491 loop_end=185219 loop_crossfade=0.200
+<region> sample=sus-C2_mf_d.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=1 volume=-2.1 loop_mode=loop_continuous loop_start=58097 loop_end=180809 loop_crossfade=0.200
+<region> sample=sus-C2_mf_g.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=2 volume=-2.1 loop_mode=loop_continuous loop_start=52379 loop_end=255779 loop_crossfade=0.200
+<region> sample=sus-Eb2_mf_d.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=1 volume=-1.6 loop_mode=loop_continuous loop_start=39286 loop_end=169784 loop_crossfade=0.200
+<region> sample=sus-Eb2_mf_g.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=2 volume=-1.6 loop_mode=loop_continuous loop_start=71896 loop_end=209474 loop_crossfade=0.200
+<region> sample=sus-Gb2_mf_d.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=1 volume=2.6 loop_mode=loop_continuous loop_start=53658 loop_end=180809 loop_crossfade=0.200
+<region> sample=sus-Gb2_mf_g.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=2 volume=2.6 loop_mode=loop_continuous loop_start=36019 loop_end=174194 loop_crossfade=0.200
+<region> sample=sus-A2_mf_d.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=1 volume=-6.0 loop_mode=loop_continuous loop_start=54990 loop_end=160964 loop_crossfade=0.200
+<region> sample=sus-A2_mf_g.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=2 volume=-6.0 loop_mode=loop_continuous loop_start=35280 loop_end=178604 loop_crossfade=0.200
+<region> sample=sus-C3_mf_d.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=35430 loop_end=194039 loop_crossfade=0.200
+<region> sample=sus-C3_mf_g.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=35503 loop_end=165374 loop_crossfade=0.200
+<region> sample=sus-Eb3_mf_d.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=35616 loop_end=187424 loop_crossfade=0.200
+<region> sample=sus-Eb3_mf_g.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=43857 loop_end=211679 loop_crossfade=0.200
+<region> sample=sus-Gb3_mf_d.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=1 volume=2.4 loop_mode=loop_continuous loop_start=48685 loop_end=200654 loop_crossfade=0.200
+<region> sample=sus-Gb3_mf_g.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=2 volume=2.4 loop_mode=loop_continuous loop_start=35924 loop_end=174194 loop_crossfade=0.200
+<region> sample=sus-A3_mf_d.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=1 volume=4.4 loop_mode=loop_continuous loop_start=51033 loop_end=163169 loop_crossfade=0.200
+<region> sample=sus-A3_mf_g.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=2 volume=4.4 loop_mode=loop_continuous loop_start=37685 loop_end=169784 loop_crossfade=0.200
+<region> sample=sus-C4_mf_d.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=1 volume=-1.5 loop_mode=loop_continuous loop_start=35289 loop_end=185219 loop_crossfade=0.200
+<region> sample=sus-C4_mf_g.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=2 volume=-1.5 loop_mode=loop_continuous loop_start=46016 loop_end=189629 loop_crossfade=0.200
+<region> sample=sus-Eb4_mf_d.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=1 volume=1.1 loop_mode=loop_continuous loop_start=54832 loop_end=169784 loop_crossfade=0.200
+<region> sample=sus-Eb4_mf_g.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=2 volume=1.1 loop_mode=loop_continuous loop_start=65998 loop_end=171989 loop_crossfade=0.200
+<region> sample=sus-Gb4_mf_d.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=1 volume=0.8 loop_mode=loop_continuous loop_start=57983 loop_end=200654 loop_crossfade=0.200
+<region> sample=sus-Gb4_mf_g.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=2 volume=0.8 loop_mode=loop_continuous loop_start=76398 loop_end=205064 loop_crossfade=0.200
+<region> sample=sus-A4_mf_d.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=1 volume=6.0 loop_mode=loop_continuous loop_start=35330 loop_end=132299 loop_crossfade=0.200
+<region> sample=sus-A4_mf_g.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=2 volume=6.0 loop_mode=loop_continuous loop_start=74773 loop_end=180809 loop_crossfade=0.200
+<region> sample=sus-C5_mf_d.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=1 volume=-0.5 loop_mode=loop_continuous loop_start=60484 loop_end=286649 loop_crossfade=0.200
+<region> sample=sus-C5_mf_g.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=2 volume=-0.5 loop_mode=loop_continuous loop_start=35497 loop_end=152144 loop_crossfade=0.200
+<group> lovel=106 hivel=127
+<region> sample=sus-C1_f_d.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=1 volume=-1.4 loop_mode=loop_continuous loop_start=80853 loop_end=218294 loop_crossfade=0.200
+<region> sample=sus-C1_f_g.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=2 seq_position=2 volume=-1.4 loop_mode=loop_continuous loop_start=56019 loop_end=253574 loop_crossfade=0.200
+<region> sample=sus-Eb1_f_d.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=1 volume=-1.4 loop_mode=loop_continuous loop_start=57087 loop_end=218294 loop_crossfade=0.200
+<region> sample=sus-Eb1_f_g.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=2 seq_position=2 volume=-1.4 loop_mode=loop_continuous loop_start=50014 loop_end=218294 loop_crossfade=0.200
+<region> sample=sus-Gb1_f_d.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=1 volume=0.8 loop_mode=loop_continuous loop_start=60878 loop_end=238139 loop_crossfade=0.200
+<region> sample=sus-Gb1_f_g.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=2 seq_position=2 volume=0.8 loop_mode=loop_continuous loop_start=60365 loop_end=231524 loop_crossfade=0.200
+<region> sample=sus-A1_f_d.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=1 volume=-1.6 loop_mode=loop_continuous loop_start=64946 loop_end=202859 loop_crossfade=0.200
+<region> sample=sus-A1_f_g.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=2 seq_position=2 volume=-1.6 loop_mode=loop_continuous loop_start=72131 loop_end=187424 loop_crossfade=0.200
+<region> sample=sus-C2_f_d.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=1 volume=-1.4 loop_mode=loop_continuous loop_start=42957 loop_end=185219 loop_crossfade=0.200
+<region> sample=sus-C2_f_g.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=2 seq_position=2 volume=-1.4 loop_mode=loop_continuous loop_start=70653 loop_end=194039 loop_crossfade=0.200
+<region> sample=sus-Eb2_f_d.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=43162 loop_end=176399 loop_crossfade=0.200
+<region> sample=sus-Eb2_f_g.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=40550 loop_end=191834 loop_crossfade=0.200
+<region> sample=sus-Gb2_f_d.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=1 volume=4.0 loop_mode=loop_continuous loop_start=62062 loop_end=191834 loop_crossfade=0.200
+<region> sample=sus-Gb2_f_g.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=2 seq_position=2 volume=4.0 loop_mode=loop_continuous loop_start=75539 loop_end=198449 loop_crossfade=0.200
+<region> sample=sus-A2_f_d.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=1 volume=-3.7 loop_mode=loop_continuous loop_start=35280 loop_end=141119 loop_crossfade=0.200
+<region> sample=sus-A2_f_g.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=2 seq_position=2 volume=-3.7 loop_mode=loop_continuous loop_start=35468 loop_end=171989 loop_crossfade=0.200
+<region> sample=sus-C3_f_d.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=1 volume=1.3 loop_mode=loop_continuous loop_start=43165 loop_end=178604 loop_crossfade=0.200
+<region> sample=sus-C3_f_g.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=2 seq_position=2 volume=1.3 loop_mode=loop_continuous loop_start=59446 loop_end=207269 loop_crossfade=0.200
+<region> sample=sus-Eb3_f_d.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=43810 loop_end=178604 loop_crossfade=0.200
+<region> sample=sus-Eb3_f_g.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=70285 loop_end=229319 loop_crossfade=0.200
+<region> sample=sus-Gb3_f_d.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=1 loop_mode=loop_continuous loop_start=35455 loop_end=158759 loop_crossfade=0.200
+<region> sample=sus-Gb3_f_g.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=2 seq_position=2 loop_mode=loop_continuous loop_start=35390 loop_end=171989 loop_crossfade=0.200
+<region> sample=sus-A3_f_d.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=1 volume=4.5 loop_mode=loop_continuous loop_start=37184 loop_end=169784 loop_crossfade=0.200
+<region> sample=sus-A3_f_g.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=2 seq_position=2 volume=4.5 loop_mode=loop_continuous loop_start=60638 loop_end=213884 loop_crossfade=0.200
+<region> sample=sus-C4_f_d.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=1 volume=-2.2 loop_mode=loop_continuous loop_start=38339 loop_end=147734 loop_crossfade=0.200
+<region> sample=sus-C4_f_g.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=2 seq_position=2 volume=-2.2 loop_mode=loop_continuous loop_start=36323 loop_end=189629 loop_crossfade=0.200
+<region> sample=sus-Eb4_f_d.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=1 volume=1.2 loop_mode=loop_continuous loop_start=41105 loop_end=149939 loop_crossfade=0.200
+<region> sample=sus-Eb4_f_g.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=2 seq_position=2 volume=1.2 loop_mode=loop_continuous loop_start=41924 loop_end=147734 loop_crossfade=0.200
+<region> sample=sus-Gb4_f_d.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=1 volume=-1.6 loop_mode=loop_continuous loop_start=43435 loop_end=180809 loop_crossfade=0.200
+<region> sample=sus-Gb4_f_g.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=2 seq_position=2 volume=-1.6 loop_mode=loop_continuous loop_start=62632 loop_end=180809 loop_crossfade=0.200
+<region> sample=sus-A4_f_d.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=1 volume=2.7 loop_mode=loop_continuous loop_start=39239 loop_end=145529 loop_crossfade=0.200
+<region> sample=sus-A4_f_g.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=2 seq_position=2 volume=2.7 loop_mode=loop_continuous loop_start=62592 loop_end=174194 loop_crossfade=0.200
+<region> sample=sus-C5_f_d.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=1 volume=0.8 loop_mode=loop_continuous loop_start=42313 loop_end=149939 loop_crossfade=0.200
+<region> sample=sus-C5_f_g.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=2 seq_position=2 volume=0.8 loop_mode=loop_continuous loop_start=36952 loop_end=176399 loop_crossfade=0.200
+
+<master> sw_last=25 sw_label=Staccato ampeg_release=0.35 amp_veltrack=45 global_volume=3
+<group> lovel=1 hivel=40
+<region> sample=staccato-C1_p_1.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=1 volume=-0.9
+<region> sample=staccato-C1_p_2.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=2 volume=-0.9
+<region> sample=staccato-C1_p_3.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=3 volume=-0.9
+<region> sample=staccato-C1_p_4.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=4 volume=-0.9
+<region> sample=staccato-Eb1_p_1.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=1 volume=-1.7
+<region> sample=staccato-Eb1_p_2.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=2 volume=-1.7 offset=42
+<region> sample=staccato-Eb1_p_3.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=3 volume=-1.7 offset=106
+<region> sample=staccato-Eb1_p_4.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=4 volume=-1.7
+<region> sample=staccato-Gb1_p_1.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=1 volume=6.0
+<region> sample=staccato-Gb1_p_2.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=2 volume=6.0
+<region> sample=staccato-Gb1_p_3.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=3 volume=6.0
+<region> sample=staccato-Gb1_p_4.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=4 volume=6.0
+<region> sample=staccato-A1_p_1.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=1 volume=0.7
+<region> sample=staccato-A1_p_2.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=2 volume=0.7
+<region> sample=staccato-A1_p_3.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=3 volume=0.7
+<region> sample=staccato-A1_p_4.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=4 volume=0.7
+<region> sample=staccato-C2_p_1.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=1 volume=-2.0
+<region> sample=staccato-C2_p_2.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=2 volume=-2.0
+<region> sample=staccato-C2_p_3.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=3 volume=-2.0 offset=19
+<region> sample=staccato-C2_p_4.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=4 volume=-2.0
+<region> sample=staccato-Eb2_p1.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=1 volume=1.1
+<region> sample=staccato-Eb2_p2.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=2 volume=1.1
+<region> sample=staccato-Eb2_p3.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=3 volume=1.1
+<region> sample=staccato-Eb2_p4.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=4 volume=1.1
+<region> sample=staccato-Gb2_p1.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=1 volume=4.4
+<region> sample=staccato-Gb2_p2.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=2 volume=4.4 offset=77
+<region> sample=staccato-Gb2_p3.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=3 volume=4.4
+<region> sample=staccato-Gb2_p4.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=4 volume=4.4 offset=825
+<region> sample=staccato-A2_p_1.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=1 volume=-5.6
+<region> sample=staccato-A2_p_2.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=2 volume=-5.6
+<region> sample=staccato-A2_p_3.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=3 volume=-5.6
+<region> sample=staccato-A2_p_4.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=4 volume=-5.6 offset=70
+<region> sample=staccato-C3_p_1.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=1
+<region> sample=staccato-C3_p_2.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=2
+<region> sample=staccato-C3_p_3.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=3
+<region> sample=staccato-C3_p_4.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=4
+<region> sample=staccato-Eb3_p1.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=1 volume=-4.1 offset=186
+<region> sample=staccato-Eb3_p2.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=2 volume=-4.1
+<region> sample=staccato-Eb3_p3.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=3 volume=-4.1
+<region> sample=staccato-Eb3_p4.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=4 volume=-4.1
+<region> sample=staccato-Gb3_p1.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=1 volume=1.1 offset=47
+<region> sample=staccato-Gb3_p2.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=2 volume=1.1 offset=122
+<region> sample=staccato-Gb3_p3.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=3 volume=1.1
+<region> sample=staccato-Gb3_p4.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=4 volume=1.1 offset=42
+<region> sample=staccato-A3_p_1.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=1 volume=6.0
+<region> sample=staccato-A3_p_2.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=2 volume=6.0
+<region> sample=staccato-A3_p_3.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=3 volume=6.0
+<region> sample=staccato-A3_p_4.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=4 volume=6.0
+<region> sample=staccato-C4_p_1.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=1 volume=-6.0 offset=197
+<region> sample=staccato-C4_p_2.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=2 volume=-6.0 offset=138
+<region> sample=staccato-C4_p_3.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=3 volume=-6.0 offset=409
+<region> sample=staccato-C4_p_4.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=4 volume=-6.0 offset=24
+<region> sample=staccato-Eb4_p1.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=1 volume=-0.8
+<region> sample=staccato-Eb4_p2.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=2 volume=-0.8 offset=40
+<region> sample=staccato-Eb4_p3.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=3 volume=-0.8
+<region> sample=staccato-Eb4_p4.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=4 volume=-0.8
+<region> sample=staccato-Gb4_p1.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=1 volume=-2.1
+<region> sample=staccato-Gb4_p2.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=2 volume=-2.1 offset=73
+<region> sample=staccato-Gb4_p3.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=3 volume=-2.1
+<region> sample=staccato-Gb4_p4.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=4 volume=-2.1 offset=82
+<region> sample=staccato-A4_p_1.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=1 volume=6.0
+<region> sample=staccato-A4_p_2.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=2 volume=6.0
+<region> sample=staccato-A4_p_3.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=3 volume=6.0
+<region> sample=staccato-A4_p_4.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=4 volume=6.0
+<region> sample=staccato-C5_p_1.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=1
+<region> sample=staccato-C5_p_2.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=2 offset=132
+<region> sample=staccato-C5_p_3.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=3
+<region> sample=staccato-C5_p_4.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=4
+<group> lovel=41 hivel=75
+<region> sample=staccato-C1_mp_1.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=1 volume=-1.7
+<region> sample=staccato-C1_mp_2.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=2 volume=-1.7
+<region> sample=staccato-C1_mp_3.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=3 volume=-1.7
+<region> sample=staccato-C1_mp_4.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=4 volume=-1.7
+<region> sample=staccato-Eb1_mp_1.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=1 volume=-1.3 offset=2
+<region> sample=staccato-Eb1_mp_2.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=2 volume=-1.3 offset=134
+<region> sample=staccato-Eb1_mp_3.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=3 volume=-1.3
+<region> sample=staccato-Eb1_mp_4.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=4 volume=-1.3
+<region> sample=staccato-Gb1_mp_1.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=1 volume=5.4
+<region> sample=staccato-Gb1_mp_2.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=2 volume=5.4
+<region> sample=staccato-Gb1_mp_3.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=3 volume=5.4 offset=13
+<region> sample=staccato-Gb1_mp_4.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=4 volume=5.4
+<region> sample=staccato-A1_mp_1.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=1 volume=1.0
+<region> sample=staccato-A1_mp_2.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=2 volume=1.0
+<region> sample=staccato-A1_mp_3.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=3 volume=1.0
+<region> sample=staccato-A1_mp_4.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=4 volume=1.0
+<region> sample=staccato-C2_mp_1.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=1 offset=138
+<region> sample=staccato-C2_mp_2.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=2
+<region> sample=staccato-C2_mp_3.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=3
+<region> sample=staccato-C2_mp_4.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=4
+<region> sample=staccato-Eb2_mp1.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=1 volume=1.2
+<region> sample=staccato-Eb2_mp2.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=2 volume=1.2 offset=406
+<region> sample=staccato-Eb2_mp3.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=3 volume=1.2 offset=362
+<region> sample=staccato-Eb2_mp4.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=4 volume=1.2
+<region> sample=staccato-Gb2_mp1.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=1 volume=4.4
+<region> sample=staccato-Gb2_mp2.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=2 volume=4.4
+<region> sample=staccato-Gb2_mp3.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=3 volume=4.4
+<region> sample=staccato-Gb2_mp4.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=4 volume=4.4 offset=35
+<region> sample=staccato-A2_mp_1.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=1 volume=-5.6
+<region> sample=staccato-A2_mp_2.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=2 volume=-5.6 offset=210
+<region> sample=staccato-A2_mp_3.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=3 volume=-5.6
+<region> sample=staccato-A2_mp_4.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=4 volume=-5.6
+<region> sample=staccato-C3_mp_1.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=1 volume=1.6 offset=2
+<region> sample=staccato-C3_mp_2.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=2 volume=1.6
+<region> sample=staccato-C3_mp_3.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=3 volume=1.6
+<region> sample=staccato-C3_mp_4.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=4 volume=1.6
+<region> sample=staccato-Eb3_mp1.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=1 volume=-3.0
+<region> sample=staccato-Eb3_mp2.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=2 volume=-3.0 offset=10
+<region> sample=staccato-Eb3_mp3.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=3 volume=-3.0
+<region> sample=staccato-Eb3_mp4.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=4 volume=-3.0
+<region> sample=staccato-Gb3_mp1.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=1 offset=176
+<region> sample=staccato-Gb3_mp2.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=2 offset=284
+<region> sample=staccato-Gb3_mp3.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=3 offset=504
+<region> sample=staccato-Gb3_mp4.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=4
+<region> sample=staccato-A3_mp_1.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=1 volume=6.0
+<region> sample=staccato-A3_mp_2.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=2 volume=6.0
+<region> sample=staccato-A3_mp_3.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=3 volume=6.0 offset=235
+<region> sample=staccato-A3_mp_4.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=4 volume=6.0
+<region> sample=staccato-C4_mp_1.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=1 volume=-6.0 offset=439
+<region> sample=staccato-C4_mp_2.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=2 volume=-6.0
+<region> sample=staccato-C4_mp_3.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=3 volume=-6.0 offset=272
+<region> sample=staccato-C4_mp_4.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=4 volume=-6.0
+<region> sample=staccato-Eb4_mp1.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=1 volume=-1.2
+<region> sample=staccato-Eb4_mp2.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=2 volume=-1.2 offset=115
+<region> sample=staccato-Eb4_mp3.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=3 volume=-1.2 offset=560
+<region> sample=staccato-Eb4_mp4.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=4 volume=-1.2 offset=66
+<region> sample=staccato-Gb4_mp1.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=1 volume=-2.7
+<region> sample=staccato-Gb4_mp2.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=2 volume=-2.7 offset=239
+<region> sample=staccato-Gb4_mp3.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=3 volume=-2.7 offset=360
+<region> sample=staccato-Gb4_mp4.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=4 volume=-2.7
+<region> sample=staccato-A4_mp_1.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=1 volume=6.0 offset=203
+<region> sample=staccato-A4_mp_2.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=2 volume=6.0
+<region> sample=staccato-A4_mp_3.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=3 volume=6.0
+<region> sample=staccato-A4_mp_4.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=4 volume=6.0 offset=139
+<region> sample=staccato-C5_mp_1.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=1 volume=-0.9 offset=70
+<region> sample=staccato-C5_mp_2.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=2 volume=-0.9 offset=122
+<region> sample=staccato-C5_mp_3.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=3 volume=-0.9 offset=120
+<region> sample=staccato-C5_mp_4.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=4 volume=-0.9 offset=15
+<group> lovel=76 hivel=105
+<region> sample=staccato-C1_mf_1.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=3 seq_position=1 volume=-1.1
+<region> sample=staccato-C1_mf_2.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=3 seq_position=2 volume=-1.1
+<region> sample=staccato-C1_mf_3.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=3 seq_position=3 volume=-1.1
+<region> sample=staccato-Eb1_mf_1.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=1 volume=-1.4
+<region> sample=staccato-Eb1_mf_2.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=2 volume=-1.4
+<region> sample=staccato-Eb1_mf_3.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=3 volume=-1.4 offset=150
+<region> sample=staccato-Eb1_mf_4.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=4 volume=-1.4
+<region> sample=staccato-Gb1_mf_1.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=1 volume=4.2
+<region> sample=staccato-Gb1_mf_2.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=2 volume=4.2
+<region> sample=staccato-Gb1_mf_3.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=3 volume=4.2
+<region> sample=staccato-Gb1_mf_4.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=4 volume=4.2
+<region> sample=staccato-A1_mf_1.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=1 volume=2.8
+<region> sample=staccato-A1_mf_2.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=2 volume=2.8
+<region> sample=staccato-A1_mf_3.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=3 volume=2.8
+<region> sample=staccato-A1_mf_4.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=4 volume=2.8
+<region> sample=staccato-C2_mf_1.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=1 volume=-1.1
+<region> sample=staccato-C2_mf_2.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=2 volume=-1.1
+<region> sample=staccato-C2_mf_3.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=3 volume=-1.1 offset=5
+<region> sample=staccato-C2_mf_4.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=4 volume=-1.1
+<region> sample=staccato-Eb2_mf_1.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=1 volume=1.3
+<region> sample=staccato-Eb2_mf_2.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=2 volume=1.3
+<region> sample=staccato-Eb2_mf_3.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=3 volume=1.3 offset=18
+<region> sample=staccato-Eb2_mf_4.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=4 volume=1.3 offset=36
+<region> sample=staccato-Gb2_mf_1.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=1 volume=4.6
+<region> sample=staccato-Gb2_mf_2.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=2 volume=4.6
+<region> sample=staccato-Gb2_mf_3.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=3 volume=4.6
+<region> sample=staccato-Gb2_mf_4.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=4 volume=4.6
+<region> sample=staccato-A2_mf_1.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=1 volume=-6.0
+<region> sample=staccato-A2_mf_2.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=2 volume=-6.0 offset=777
+<region> sample=staccato-A2_mf_3.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=3 volume=-6.0
+<region> sample=staccato-A2_mf_4.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=4 volume=-6.0
+<region> sample=staccato-C3_mf_1.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=1 volume=1.8
+<region> sample=staccato-C3_mf_2.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=2 volume=1.8
+<region> sample=staccato-C3_mf_3.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=3 volume=1.8
+<region> sample=staccato-C3_mf_4.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=4 volume=1.8
+<region> sample=staccato-Eb3_mf_1.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=1 volume=-3.5
+<region> sample=staccato-Eb3_mf_2.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=2 volume=-3.5
+<region> sample=staccato-Eb3_mf_3.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=3 volume=-3.5
+<region> sample=staccato-Eb3_mf_4.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=4 volume=-3.5
+<region> sample=staccato-Gb3_mf_1.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=1
+<region> sample=staccato-Gb3_mf_2.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=2
+<region> sample=staccato-Gb3_mf_3.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=3 offset=57
+<region> sample=staccato-Gb3_mf_4.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=4
+<region> sample=staccato-A3_mf_1.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=1 volume=5.7
+<region> sample=staccato-A3_mf_2.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=2 volume=5.7
+<region> sample=staccato-A3_mf_3.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=3 volume=5.7
+<region> sample=staccato-A3_mf_4.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=4 volume=5.7
+<region> sample=staccato-C4_mf_1.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=1 volume=-4.7
+<region> sample=staccato-C4_mf_2.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=2 volume=-4.7 offset=99
+<region> sample=staccato-C4_mf_3.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=3 volume=-4.7 offset=215
+<region> sample=staccato-C4_mf_4.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=4 seq_position=4 volume=-4.7
+<region> sample=staccato-Eb4_mf_1.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=1 volume=-1.3 offset=207
+<region> sample=staccato-Eb4_mf_2.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=2 volume=-1.3
+<region> sample=staccato-Eb4_mf_3.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=3 volume=-1.3
+<region> sample=staccato-Eb4_mf_4.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=4 volume=-1.3
+<region> sample=staccato-Gb4_mf_1.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=1 volume=-3.5
+<region> sample=staccato-Gb4_mf_2.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=2 volume=-3.5 offset=115
+<region> sample=staccato-Gb4_mf_3.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=3 volume=-3.5
+<region> sample=staccato-Gb4_mf_4.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=4 volume=-3.5 offset=86
+<region> sample=staccato-A4_mf_1.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=1 volume=6.0
+<region> sample=staccato-A4_mf_2.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=2 volume=6.0
+<region> sample=staccato-A4_mf_3.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=3 volume=6.0
+<region> sample=staccato-A4_mf_4.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=4 volume=6.0
+<region> sample=staccato-C5_mf_1.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=1 volume=-0.7 offset=251
+<region> sample=staccato-C5_mf_2.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=2 volume=-0.7
+<region> sample=staccato-C5_mf_3.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=3 volume=-0.7 offset=57
+<region> sample=staccato-C5_mf_4.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=4 volume=-0.7
+<group> lovel=106 hivel=127
+<region> sample=staccato-C1_f_1.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=1 volume=-1.0
+<region> sample=staccato-C1_f_2.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=2 volume=-1.0
+<region> sample=staccato-C1_f_3.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=3 volume=-1.0
+<region> sample=staccato-C1_f_4.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=4 volume=-1.0
+<region> sample=staccato-Eb1_f_1.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=1 offset=78
+<region> sample=staccato-Eb1_f_2.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=2
+<region> sample=staccato-Eb1_f_3.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=3 offset=120
+<region> sample=staccato-Eb1_f_4.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=4
+<region> sample=staccato-Gb1_f_1.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=1 volume=2.5 offset=55
+<region> sample=staccato-Gb1_f_2.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=2 volume=2.5
+<region> sample=staccato-Gb1_f_3.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=3 volume=2.5 offset=153
+<region> sample=staccato-Gb1_f_4.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=4 volume=2.5
+<region> sample=staccato-A1_f_1.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=1
+<region> sample=staccato-A1_f_2.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=2
+<region> sample=staccato-A1_f_3.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=3
+<region> sample=staccato-A1_f_4.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=4
+<region> sample=staccato-C2_f_1.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=1
+<region> sample=staccato-C2_f_2.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=2
+<region> sample=staccato-C2_f_3.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=3
+<region> sample=staccato-C2_f_4.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=4
+<region> sample=staccato-Eb2_f_1.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=1 volume=2.7
+<region> sample=staccato-Eb2_f_2.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=2 volume=2.7
+<region> sample=staccato-Eb2_f_3.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=3 volume=2.7
+<region> sample=staccato-Eb2_f_4.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=4 volume=2.7
+<region> sample=staccato-Gb2_f_1.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=1 volume=1.8
+<region> sample=staccato-Gb2_f_2.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=2 volume=1.8
+<region> sample=staccato-Gb2_f_3.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=3 volume=1.8
+<region> sample=staccato-Gb2_f_4.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=4 volume=1.8
+<region> sample=staccato-A2_f_1.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=1 volume=-4.0
+<region> sample=staccato-A2_f_2.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=2 volume=-4.0
+<region> sample=staccato-A2_f_3.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=3 volume=-4.0
+<region> sample=staccato-A2_f_4.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=4 volume=-4.0
+<region> sample=staccato-C3_f_1.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=1 volume=1.7
+<region> sample=staccato-C3_f_2.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=2 volume=1.7
+<region> sample=staccato-C3_f_3.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=3 volume=1.7
+<region> sample=staccato-C3_f_4.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=4 volume=1.7
+<region> sample=staccato-Eb3_f_1.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=1 volume=-0.6
+<region> sample=staccato-Eb3_f_2.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=2 volume=-0.6
+<region> sample=staccato-Eb3_f_3.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=3 volume=-0.6
+<region> sample=staccato-Eb3_f_4.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=4 volume=-0.6
+<region> sample=staccato-Gb3_f_1.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=1 volume=-1.4 offset=366
+<region> sample=staccato-Gb3_f_2.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=2 volume=-1.4
+<region> sample=staccato-Gb3_f_3.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=3 volume=-1.4 offset=42
+<region> sample=staccato-Gb3_f_4.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=4 volume=-1.4
+<region> sample=staccato-A3_f_1.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=1 volume=4.2 offset=10
+<region> sample=staccato-A3_f_2.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=2 volume=4.2
+<region> sample=staccato-A3_f_3.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=3 volume=4.2
+<region> sample=staccato-A3_f_4.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=4 volume=4.2
+<region> sample=staccato-C4_f_1.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=3 seq_position=1 volume=-1.7
+<region> sample=staccato-C4_f_2.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=3 seq_position=2 volume=-1.7
+<region> sample=staccato-C4_f_3.wav lokey=71 hikey=73 pitch_keycenter=72 seq_length=3 seq_position=3 volume=-1.7
+<region> sample=staccato-Eb4_f_1.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=1 volume=-0.8 offset=307
+<region> sample=staccato-Eb4_f_2.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=2 volume=-0.8 offset=39
+<region> sample=staccato-Eb4_f_3.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=3 volume=-0.8
+<region> sample=staccato-Eb4_f_4.wav lokey=74 hikey=76 pitch_keycenter=75 seq_length=4 seq_position=4 volume=-0.8 offset=38
+<region> sample=staccato-Gb4_f_1.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=1 volume=-2.7
+<region> sample=staccato-Gb4_f_2.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=2 volume=-2.7
+<region> sample=staccato-Gb4_f_3.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=3 volume=-2.7
+<region> sample=staccato-Gb4_f_4.wav lokey=77 hikey=79 pitch_keycenter=78 seq_length=4 seq_position=4 volume=-2.7
+<region> sample=staccato-A4_f_1.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=1 volume=4.0
+<region> sample=staccato-A4_f_2.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=2 volume=4.0
+<region> sample=staccato-A4_f_3.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=3 volume=4.0
+<region> sample=staccato-A4_f_4.wav lokey=80 hikey=82 pitch_keycenter=81 seq_length=4 seq_position=4 volume=4.0
+<region> sample=staccato-C5_f_1.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=1 volume=-0.9
+<region> sample=staccato-C5_f_2.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=2 volume=-0.9
+<region> sample=staccato-C5_f_3.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=3 volume=-0.9
+<region> sample=staccato-C5_f_4.wav lokey=83 hikey=88 pitch_keycenter=84 seq_length=4 seq_position=4 volume=-0.9 offset=38
+
+<master> sw_last=26 sw_label=Pizzicato ampeg_release=0.6 amp_veltrack=70 global_volume=8
+<group>
+<region> sample=pizz-C1_1.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=1
+<region> sample=pizz-C1_2.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=2
+<region> sample=pizz-C1_3.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=3
+<region> sample=pizz-C1_4.wav lokey=36 hikey=37 pitch_keycenter=36 seq_length=4 seq_position=4
+<region> sample=pizz-Eb1_1.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=1 volume=2.0
+<region> sample=pizz-Eb1_2.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=2 volume=2.0
+<region> sample=pizz-Eb1_3.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=3 volume=2.0
+<region> sample=pizz-Eb1_4.wav lokey=38 hikey=40 pitch_keycenter=39 seq_length=4 seq_position=4 volume=2.0
+<region> sample=pizz-Gb1_1.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=1 volume=-0.7
+<region> sample=pizz-Gb1_2.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=2 volume=-0.7
+<region> sample=pizz-Gb1_3.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=3 volume=-0.7 offset=5
+<region> sample=pizz-Gb1_4.wav lokey=41 hikey=43 pitch_keycenter=42 seq_length=4 seq_position=4 volume=-0.7
+<region> sample=pizz-A1_1.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=1 volume=-4.5
+<region> sample=pizz-A1_2.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=2 volume=-4.5
+<region> sample=pizz-A1_3.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=3 volume=-4.5
+<region> sample=pizz-A1_4.wav lokey=44 hikey=46 pitch_keycenter=45 seq_length=4 seq_position=4 volume=-4.5
+<region> sample=pizz-C2_1.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=1
+<region> sample=pizz-C2_2.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=2
+<region> sample=pizz-C2_3.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=3
+<region> sample=pizz-C2_4.wav lokey=47 hikey=49 pitch_keycenter=48 seq_length=4 seq_position=4
+<region> sample=pizz-Eb2_1.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=1
+<region> sample=pizz-Eb2_2.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=2
+<region> sample=pizz-Eb2_3.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=3
+<region> sample=pizz-Eb2_4.wav lokey=50 hikey=52 pitch_keycenter=51 seq_length=4 seq_position=4
+<region> sample=pizz-Gb2_1.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=1 volume=1.7
+<region> sample=pizz-Gb2_2.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=2 volume=1.7
+<region> sample=pizz-Gb2_3.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=3 volume=1.7
+<region> sample=pizz-Gb2_4.wav lokey=53 hikey=55 pitch_keycenter=54 seq_length=4 seq_position=4 volume=1.7
+<region> sample=pizz-A2_1.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=1 volume=-4.2
+<region> sample=pizz-A2_2.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=2 volume=-4.2
+<region> sample=pizz-A2_3.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=3 volume=-4.2
+<region> sample=pizz-A2_4.wav lokey=56 hikey=58 pitch_keycenter=57 seq_length=4 seq_position=4 volume=-4.2
+<region> sample=pizz-C3_1.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=1 volume=3.3
+<region> sample=pizz-C3_2.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=2 volume=3.3
+<region> sample=pizz-C3_3.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=3 volume=3.3
+<region> sample=pizz-C3_4.wav lokey=59 hikey=61 pitch_keycenter=60 seq_length=4 seq_position=4 volume=3.3
+<region> sample=pizz-Eb3_1.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=1 volume=5.0
+<region> sample=pizz-Eb3_2.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=2 volume=5.0
+<region> sample=pizz-Eb3_3.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=3 volume=5.0
+<region> sample=pizz-Eb3_4.wav lokey=62 hikey=64 pitch_keycenter=63 seq_length=4 seq_position=4 volume=5.0
+<region> sample=pizz-Gb3_1.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=1 volume=-2.7
+<region> sample=pizz-Gb3_2.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=2 volume=-2.7
+<region> sample=pizz-Gb3_3.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=3 volume=-2.7
+<region> sample=pizz-Gb3_4.wav lokey=65 hikey=67 pitch_keycenter=66 seq_length=4 seq_position=4 volume=-2.7
+<region> sample=pizz-A3_1.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=1 volume=-0.7
+<region> sample=pizz-A3_2.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=2 volume=-0.7
+<region> sample=pizz-A3_3.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=3 volume=-0.7
+<region> sample=pizz-A3_4.wav lokey=68 hikey=70 pitch_keycenter=69 seq_length=4 seq_position=4 volume=-0.7
+<region> sample=pizz-C4_1.wav lokey=71 hikey=76 pitch_keycenter=72 seq_length=4 seq_position=1 volume=1.0
+<region> sample=pizz-C4_2.wav lokey=71 hikey=76 pitch_keycenter=72 seq_length=4 seq_position=2 volume=1.0
+<region> sample=pizz-C4_3.wav lokey=71 hikey=76 pitch_keycenter=72 seq_length=4 seq_position=3 volume=1.0
+<region> sample=pizz-C4_4.wav lokey=71 hikey=76 pitch_keycenter=72 seq_length=4 seq_position=4 volume=1.0

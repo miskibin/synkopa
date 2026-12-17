@@ -1531,6 +1531,7 @@ export const de: Record<keyof typeof en, string> = {
   "b.kp.d.harp": "Gezupfte Konzertharfe, die lange nachklingt, für Arpeggios und Glissandi",
   "b.kp.d.vibraphone": "Vibraphon mit weichen Schlägeln und ausgeschaltetem Motor: zwei Dynamikstufen",
   "b.kp.d.fm-piano": "Gläsernes digitales E-Piano der 80er-Balladen und des R&B: drei Dynamikstufen",
+  "b.kp.d.cello": "Ein Cello, nah und trocken, für gesungene Melodien und Basslinien: Sustain mit Legato, Staccato, Pizzicato",
   "b.kp.d.flute": "Konzertflöte für Melodien und Gegenlinien: Sustain, Vibrato, Staccato",
   "b.kp.d.marimba": "Warme Holzplatten mit rundem, kurzem Ton: drei Dynamikstufen",
   "b.kp.d.glockenspiel": "Helle Stahlplatten für hohe, funkelnde Melodien: drei Dynamikstufen",

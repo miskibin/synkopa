@@ -1,45 +1,62 @@
-//! Renders a MIDI file on a Synkopa Instruments instrument (all parts merged on one channel).
-//!   cargo run --release -p wave-engine --example keys_midi -- <kit folder | file.sfz> <instrument> <file.mid> <out.wav> [tempo scale] [articulation key]
+//! Renders a MIDI file (its notes, all parts merged) on one Synkopa Instruments instrument.
+//!   cargo run --release -p wave-engine --example keys_midi -- <kit dir> <instrument[@keyswitch]> <in.mid> <out.wav> [from-beat] [beats] [transpose] [bpm]
 use std::path::Path;
 use std::sync::Arc;
-use wave_engine::keys::{instrument, KeysBank};
+
+use wave_engine::keys::KeysBank;
 use wave_engine::*;
+
+const SR: u32 = 48000;
+const CH: Id = 7;
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let info = instrument(&a[1]).expect("instrument");
-    // `<kit folder>` may also be an .sfz file: its own mapping over its recordings (to compare mappings)
-    let bank =
-        if a[0].ends_with(".sfz") { KeysBank::load_sfz(Path::new(&a[0])) } else { KeysBank::load_instrument(info, Path::new(&a[0])) }
-            .unwrap();
+    let (id, art) = a[1].split_once('@').map_or((a[1].clone(), None), |(i, k)| (i.to_string(), k.parse::<u8>().ok()));
     let m = wave_engine::midi_file::parse(&std::fs::read(&a[2]).unwrap()).unwrap();
-    let bpm = m.bpm.unwrap_or(120.0) * a.get(4).and_then(|s| s.parse::<f64>().ok()).unwrap_or(1.0);
-    const CH: Id = 7;
-    let notes: Vec<Note> = m
-        .parts
-        .iter()
-        .flat_map(|p| p.notes.iter())
-        .map(|n| Note { v: n.vel as f32 / 127.0, ..Note::new(CH, (n.start * 4.0) as f32, (n.len * 4.0).max(0.25) as f32, Some(n.key)) })
-        .collect();
-    let end = m.end.ceil();
+    let from: f64 = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(0.0);
+    let beats: f64 = a.get(5).and_then(|x| x.parse().ok()).unwrap_or(m.end - from);
+    let tr: i16 = a.get(6).and_then(|x| x.parse().ok()).unwrap_or(0);
+    let bpm: f64 = a.get(7).and_then(|x| x.parse().ok()).unwrap_or(m.bpm.unwrap_or(120.0));
+    let mut notes = vec![];
+    for p in &m.parts {
+        for n in &p.notes {
+            if n.start >= from && n.start < from + beats {
+                let k = (n.key as i16 + tr).clamp(0, 127) as u8;
+                notes.push(Note {
+                    v: n.vel as f32 / 127.0,
+                    ..Note::new(CH, ((n.start - from) * 4.0) as f32, (n.len * 4.0) as f32, Some(k))
+                });
+            }
+        }
+    }
+    let info = wave_engine::keys::instrument(&id).expect("instrument");
+    let bank = KeysBank::load_instrument(info, Path::new(&a[0])).unwrap();
+    let steps = beats * 4.0;
     let mut p = Project::empty();
     p.bpm = bpm;
     p.inserts[0].fx.clear();
-    let articulation = a.get(5).and_then(|s| s.parse().ok());
-    let keys = KeysState { instrument: info.id.into(), articulation, ..Default::default() };
+    // REVERB=1: a hall on the master, as a cello is usually heard
+    if std::env::var("REVERB").is_ok() {
+        let fx: Fx = serde_json::from_str(
+            r#"{"id":900,"type":"reverb","bypass":false,"mix":1,"params":{"size":2.2,"pre":18,"lo":120,"hi":7500,"mix":24,"space":2}}"#,
+        )
+        .unwrap();
+        p.inserts[0].fx.push(fx);
+    }
+    let keys = KeysState { instrument: id.clone(), articulation: art, ..Default::default() };
     p.channels.push(Channel { name: "Keys".into(), root: 60, ..Channel::new(CH, "", "#4f8ef7", ChannelSrc::Keys { keys }) });
     p.patterns = vec![Pattern {
         id: 1,
         name: "P".into(),
         color: "#4f8ef7".into(),
-        len: end,
-        min_len: end,
+        len: steps,
+        min_len: steps,
         bar: 4.0,
         notes,
         swing: 0.0,
-        channel_loops: std::collections::BTreeMap::new(),
-        channel_rates: std::collections::BTreeMap::new(),
-        channel_loop_modes: std::collections::BTreeMap::new(),
+        channel_loops: Default::default(),
+        channel_rates: Default::default(),
+        channel_loop_modes: Default::default(),
     }];
     p.clips = vec![Clip {
         warp: Vec::new(),
@@ -48,7 +65,7 @@ fn main() {
         id: 1,
         track: 0,
         start: 0.0,
-        len: end,
+        len: steps,
         offset: 0.0,
         kind: ClipKind::Pat,
         source: 1,
@@ -69,30 +86,7 @@ fn main() {
         group: None,
     }];
     let e = Engine::new(p, Arc::new(NoPlugins));
-    e.set_keys_bank(info.id, Some(Arc::new(bank)));
-    let x = e.render(0.0, end, 2.0, 48000).unwrap();
-    let pk = x.iter().fold(0f32, |a, b| a.max(b.abs()));
-    let g = 0.7 / pk.max(1e-6); // normalise for listening
-    let data: Vec<u8> = x.iter().flat_map(|v| (((v * g).clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
-    let mut h = vec![];
-    h.extend(b"RIFF");
-    h.extend((36 + data.len() as u32).to_le_bytes());
-    h.extend(b"WAVEfmt ");
-    h.extend(16u32.to_le_bytes());
-    h.extend(1u16.to_le_bytes());
-    h.extend(2u16.to_le_bytes());
-    h.extend(48000u32.to_le_bytes());
-    h.extend((48000u32 * 4).to_le_bytes());
-    h.extend(4u16.to_le_bytes());
-    h.extend(16u16.to_le_bytes());
-    h.extend(b"data");
-    h.extend((data.len() as u32).to_le_bytes());
-    h.extend(data);
-    std::fs::write(&a[3], h).unwrap();
-    println!(
-        "{} notes, {:.0} beats at {bpm:.0} BPM, peak {:.1} dBFS",
-        m.parts.iter().map(|p| p.notes.len()).sum::<usize>(),
-        end,
-        20.0 * pk.log10()
-    );
+    e.set_keys_bank(&id, Some(Arc::new(bank)));
+    let x = e.render(0.0, beats, 2.5, SR).unwrap();
+    wave_engine::sources::write_wav_pcm16(Path::new(&a[3]), &x, SR, true).unwrap();
 }

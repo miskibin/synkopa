@@ -10,7 +10,9 @@
 //! `transpose`, `volume`, `amplitude`, `pan`, `amp_veltrack`, `amp_velcurve_N`, velocity and
 //! key crossfades (`xfin_*`/`xfout_*`), `trigger` (attack, release, first, legato),
 //! round robins (`seq_length`/`seq_position`, `lorand`/`hirand`), the amplitude envelope
-//! (`ampeg_*`), `rt_decay`, `offset`, `end`, loops (`loop_mode`, `loop_start`, `loop_end`),
+//! (`ampeg_*`), `rt_decay`, `offset`, `end`, loops (`loop_mode`, `loop_start`, `loop_end`,
+//! `loop_crossfade`),
+//! the pitch and amplitude LFOs (`pitchlfo_*`, `amplfo_*`: depth, freq, delay, fade),
 //! `group`/`off_by`, keyswitches (`sw_lokey`/`sw_hikey`/`sw_last`/`sw_default`), and
 //! `*_onccN` modulation of those opcodes.
 //!
@@ -84,6 +86,16 @@ pub struct Eg {
     pub release: f32,
 }
 
+/// An LFO of SFZ v1 (`pitchlfo_*` in cents, `amplfo_*` in dB): a sine of `depth` at `freq` Hz
+/// that starts `delay` seconds into the note and reaches its depth over `fade` more.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lfo {
+    pub depth: f32,
+    pub freq: f32,
+    pub delay: f32,
+    pub fade: f32,
+}
+
 impl Default for Eg {
     fn default() -> Self {
         Self { delay: 0.0, attack: 0.0, hold: 0.0, decay: 0.0, sustain: 1.0, release: 0.0 }
@@ -136,6 +148,12 @@ pub struct Region {
     pub loop_mode: LoopMode,
     pub loop_start: u64,
     pub loop_end: Option<u64>,
+    /// Seconds before the loop's end over which it fades into the frames before its start,
+    /// so a loop through a recording that does not repeat itself has no seam.
+    pub loop_crossfade: f32,
+    /// Vibrato (cents) and its bow-pressure swell (dB).
+    pub pitch_lfo: Lfo,
+    pub amp_lfo: Lfo,
     pub group: i64,
     pub off_by: i64,
     /// Keyswitch this region answers to (`sw_last`), if any, and the articulation's name.
@@ -177,6 +195,9 @@ impl Default for Region {
             loop_mode: LoopMode::NoLoop,
             loop_start: 0,
             loop_end: None,
+            loop_crossfade: 0.0,
+            pitch_lfo: Lfo::default(),
+            amp_lfo: Lfo::default(),
             group: 0,
             off_by: 0,
             sw_last: None,
@@ -782,6 +803,15 @@ fn resolve<'a>(ops: impl Iterator<Item = &'a (String, String)>, ctx: &mut Ctx, s
             }
             "loop_start" | "loopstart" => r.loop_start = v.parse().unwrap_or(0),
             "loop_end" | "loopend" => r.loop_end = v.parse().ok(),
+            "loop_crossfade" => r.loop_crossfade = f().unwrap_or(0.0).max(0.0),
+            "pitchlfo_depth" => r.pitch_lfo.depth = f().unwrap_or(0.0).clamp(-1200.0, 1200.0),
+            "pitchlfo_freq" => r.pitch_lfo.freq = f().unwrap_or(0.0).clamp(0.0, 20.0),
+            "pitchlfo_delay" => r.pitch_lfo.delay = f().unwrap_or(0.0).max(0.0),
+            "pitchlfo_fade" => r.pitch_lfo.fade = f().unwrap_or(0.0).max(0.0),
+            "amplfo_depth" => r.amp_lfo.depth = f().unwrap_or(0.0).clamp(-10.0, 10.0),
+            "amplfo_freq" => r.amp_lfo.freq = f().unwrap_or(0.0).clamp(0.0, 20.0),
+            "amplfo_delay" => r.amp_lfo.delay = f().unwrap_or(0.0).max(0.0),
+            "amplfo_fade" => r.amp_lfo.fade = f().unwrap_or(0.0).max(0.0),
             "group" => r.group = v.parse().unwrap_or(0),
             "off_by" => r.off_by = v.parse().unwrap_or(0),
             "sw_last" => r.sw_last = key(),

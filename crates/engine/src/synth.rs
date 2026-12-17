@@ -112,6 +112,68 @@ impl NoteTaps {
 /// Voice without a channel (the metronome).
 pub const NO_CHAN: usize = usize::MAX;
 
+/// A Keys note's vibrato and its swell: a player never repeats one exactly, so each note
+/// takes its region's LFOs with its own phase, a rate within ±8 % and a depth within ±15 %.
+#[derive(Clone, Copy, Debug, Default)]
+struct Vib {
+    /// Pitch: phase and step (radians), depth (cents); amplitude: the same in dB.
+    ph: f32,
+    inc: f32,
+    cents: f32,
+    aph: f32,
+    ainc: f32,
+    db: f32,
+    /// Frames before each starts and over which it fades in.
+    delay: u32,
+    fade: f32,
+    adelay: u32,
+    afade: f32,
+}
+
+impl Vib {
+    #[inline]
+    fn on(&self) -> bool {
+        self.cents != 0.0 || self.db != 0.0
+    }
+
+    /// The rate factor and the gain at frame `t` of the note; advances the phases.
+    #[inline]
+    fn tick(&mut self, t: u32) -> (f64, f32) {
+        let ramp = |t: u32, delay: u32, fade: f32| {
+            if t < delay {
+                0.0
+            } else if fade <= 0.0 {
+                1.0
+            } else {
+                ((t - delay) as f32 / fade).min(1.0)
+            }
+        };
+        let mut rate = 1.0;
+        let mut gain = 1.0;
+        if self.cents != 0.0 {
+            let c = self.cents * ramp(t, self.delay, self.fade) * self.ph.sin();
+            rate = (c as f64 / 1200.0).exp2();
+            self.ph = (self.ph + self.inc) % std::f32::consts::TAU;
+        }
+        if self.db != 0.0 {
+            gain = db_gain(self.db * ramp(t, self.adelay, self.afade) * self.aph.sin());
+            self.aph = (self.aph + self.ainc) % std::f32::consts::TAU;
+        }
+        (rate, gain)
+    }
+}
+
+/// Smoothstep 0..1.
+#[inline]
+fn smooth(x: f32) -> f32 {
+    x * x * (3.0 - 2.0 * x)
+}
+
+#[inline]
+fn db_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
 #[derive(Clone, Copy)]
 pub struct Voice {
     pub kind: VoiceKind,
@@ -161,9 +223,17 @@ pub struct Voice {
     /// whether a new note on that string stops it (it then fades over [`CHOKE_SECONDS`]).
     string: u8,
     choked: bool,
+    /// Keys, mono legato: the next note slurred from this one; it fades over [`SLUR_SECONDS`].
+    slurred: bool,
     k_tone: f32,
     k_width: f32,
     k_noise: f32,
+    /// Keys: the region's LFOs as this note plays them (each note's own rate, depth and phase).
+    vib: Vib,
+    /// Keys, a held bowed note of known length: how many dB it swells by (0 = none), and
+    /// whether it was slurred into (it starts full: the line goes on).
+    swell: f32,
+    slur_in: bool,
     /// Music Box: the sounding note's tine model.
     pub mb: crate::musicbox::Tine,
     /// Resonator: index into `VoicePool::res_voices` (`NO_RES` when not a Resonator voice).
@@ -276,9 +346,13 @@ impl Voice {
             tlp: (0.0, 0.0),
             string: NO_STRING,
             choked: false,
+            slurred: false,
             k_tone: 1.0,
             k_width: 1.0,
             k_noise: 1.0,
+            vib: Vib::default(),
+            swell: 0.0,
+            slur_in: false,
             mb: crate::musicbox::Tine::default(),
             res_slot: NO_RES,
             env: 1.0,
@@ -402,6 +476,8 @@ const CUT_SECONDS: f32 = 0.006;
 /// A guitar string's old note under a new pick: the pick damps it over a few tens of ms
 /// (a 6 ms cut of a ringing string is heard as a click).
 const CHOKE_SECONDS: f32 = 0.03;
+/// How long a note slurred from fades (−60 dB) under the next one's crossfade.
+const SLUR_SECONDS: f32 = 0.35;
 /// Fade at a trimmed edge of a sample, where the waveform does not start or end at zero.
 const EDGE_SECONDS: f32 = 0.0015;
 /// Fades at the start and the end of a slice, seconds.
@@ -625,6 +701,29 @@ impl VoicePool {
         v.k_tone = ch.keys_knobs.tone;
         v.k_width = ch.keys_knobs.width;
         v.k_noise = ch.keys_knobs.noise;
+        let (pl, al) = (z.pitch_lfo, z.amp_lfo);
+        let mut vib = Vib::default();
+        if !rel && ((pl.depth != 0.0 && pl.freq > 0.0) || (al.depth != 0.0 && al.freq > 0.0)) {
+            let sr = self.sr;
+            let tau = std::f32::consts::TAU;
+            let speed = 0.92 + 0.16 * self.rand();
+            let deep = 0.85 + 0.3 * self.rand();
+            let ph = tau * self.rand();
+            vib = Vib {
+                ph,
+                inc: tau * pl.freq * speed / sr,
+                cents: if pl.freq > 0.0 { pl.depth * deep } else { 0.0 },
+                // the swell rides the same bow: in step with the vibrato when their rates match
+                aph: ph,
+                ainc: tau * al.freq * speed / sr,
+                db: if al.freq > 0.0 { al.depth * deep } else { 0.0 },
+                delay: (pl.delay * sr) as u32,
+                fade: pl.fade * sr,
+                adelay: (al.delay * sr) as u32,
+                afade: al.fade * sr,
+            };
+        }
+        self.voices[i].vib = vib;
         Some(i)
     }
 
@@ -864,12 +963,83 @@ impl VoicePool {
                         _ => a.long,
                     })
                 });
+                // mono legato: a note that starts while the line's last is still held (and began
+                // earlier: not a chord) slurs from it; that note fades under the new one
+                let slur_from = ch.keys_legato.filter(|l| sw.or(bank.sw_default) == Some(l.switch)).and_then(|l| {
+                    let min_lead = (0.03 * self.sr) as u32;
+                    let from = self
+                        .voices
+                        .iter()
+                        .filter(|v| {
+                            v.alive
+                                && v.kind == VoiceKind::Keys
+                                && v.chan_id == ch.id
+                                && !v.rel
+                                && v.key != key
+                                && v.delay < delay
+                                && v.t.saturating_add(delay - v.delay) >= min_lead
+                                && held_at(v, delay)
+                        })
+                        // the line's latest note
+                        .min_by_key(|v| v.t.saturating_add(delay - v.delay))
+                        .map(|v| v.key)?;
+                    for v in
+                        self.voices.iter_mut().filter(|v| v.alive && v.kind == VoiceKind::Keys && v.chan_id == ch.id && held_at(v, delay))
+                    {
+                        if v.rel {
+                            if v.delay > delay {
+                                v.alive = false;
+                            }
+                        } else if v.delay < delay && v.cut_at == u32::MAX {
+                            v.cut_at = v.t.saturating_add(delay - v.delay);
+                            v.slurred = true;
+                        }
+                    }
+                    Some((l, from))
+                });
                 let mut first = None;
+                let sr = self.sr;
+                // a held note of the line's articulation, of known length, swells
+                let note_s = end.seconds().filter(|s| *s < LIVE_SECONDS);
+                let swell = ch
+                    .keys_legato
+                    .filter(|l| sw.or(bank.sw_default) == Some(l.switch) && note_s.is_some_and(|s| s >= 0.5))
+                    .map_or(0.0, |l| l.swell);
                 bank.pick(crate::sfz::Trigger::Attack, key, vel, rr, rand, sw, ch.keys_dynamics, 0.0, |h| {
                     let i = self.keys_zone(ch, &bank, idx, dest, delay, end, key, vel, gain, pan, h, false);
                     if let Some(i) = i {
-                        self.voices[i].string = string;
-                        self.voices[i].tune = tune;
+                        let v = &mut self.voices[i];
+                        v.string = string;
+                        v.tune = tune;
+                        v.swell = swell;
+                        v.slur_in = slur_from.is_some();
+                        if let Some((l, from)) = slur_from {
+                            // a short note slurs fast; a leap crosses strings rather than sliding
+                            let short = note_s.map_or(1.0, |s| (s / 0.4).min(1.0));
+                            let leap = match (from as i32 - key as i32).abs() {
+                                0..=2 => 1.0,
+                                3..=5 => 0.6,
+                                _ => 0.3,
+                            };
+                            let l = crate::keys::Legato { fade: l.fade * short.max(0.4), glide: l.glide * short * leap, ..l };
+                            // past the bow's attack, faded in, gliding from the old pitch; the
+                            // vibrato carries on through the slur
+                            if let Some(z) = bank.zone(v.zone) {
+                                v.pos = (v.pos + (l.skip * bank.pcm(z).sr as f32) as f64).min(z.end - 1.0).max(v.pos);
+                            }
+                            v.eg.attack = l.fade;
+                            let n = (l.glide * sr) as u32;
+                            if n > 0 {
+                                v.st = from as f32 - key as f32;
+                                v.st_goal = 0.0;
+                                v.st_left = n;
+                                v.st_step = -v.st / n as f32;
+                            }
+                            v.vib.delay = 0;
+                            v.vib.adelay = 0;
+                            v.vib.fade = v.vib.fade.min(0.15 * sr);
+                            v.vib.afade = v.vib.afade.min(0.15 * sr);
+                        }
                     }
                     first = first.or(i);
                 });
@@ -1134,6 +1304,7 @@ impl VoicePool {
                 let dcoef = if eg.decay > 0.0 { 10f32.powf(-3.0 / (eg.decay * sr)) } else { 0.0 };
                 let looping = z.loop_len > 0.0;
                 let (cut, choke) = (10f32.powf(-3.0 / (CUT_SECONDS * sr)), 10f32.powf(-3.0 / (CHOKE_SECONDS * sr)));
+                let slur = 10f32.powf(-3.0 / (SLUR_SECONDS * sr));
                 // the tone shelf: a one-pole low-pass splits off the highs, which the tone scales
                 let tone_a = 1.0 - (-std::f32::consts::TAU * crate::keys::TONE_HZ / sr).exp();
                 // knobs glide over ~10 ms
@@ -1142,7 +1313,8 @@ impl VoicePool {
                 let flat = (knobs.tone - 1.0).abs() < 1e-6 && (v.k_tone - 1.0).abs() < 1e-6;
                 let rate = v.rate * knobs.tune;
                 for i in start..n {
-                    if looping && (z.loop_mode == crate::sfz::LoopMode::Continuous || v.t < v.len) && v.pos >= z.loop_start + z.loop_len {
+                    let looping_now = looping && (z.loop_mode == crate::sfz::LoopMode::Continuous || v.t < v.len);
+                    if looping_now && v.pos >= z.loop_start + z.loop_len {
                         v.pos -= z.loop_len * ((v.pos - z.loop_start) / z.loop_len).floor();
                     }
                     if v.pos >= z.end {
@@ -1150,7 +1322,13 @@ impl VoicePool {
                         break;
                     }
                     if v.cut_at != u32::MAX && v.t >= v.cut_at {
-                        v.env *= if v.choked { choke } else { cut };
+                        v.env *= if v.slurred {
+                            slur
+                        } else if v.choked {
+                            choke
+                        } else {
+                            cut
+                        };
                         if v.env < 1e-4 {
                             v.alive = false;
                             break;
@@ -1201,27 +1379,41 @@ impl VoicePool {
                             break;
                         }
                     }
-                    let (mut x, mut y) = p.sample(v.pos);
+                    let (mut x, mut y) = z.read(p, v.pos, looping_now);
                     v.k_width += (knobs.width - v.k_width) * glide;
                     v.k_noise += (noise_goal - v.k_noise) * glide;
                     if p.channels == 2 {
                         let (m, sd) = ((x + y) * 0.5, (x - y) * 0.5 * v.k_width);
                         (x, y) = (m + sd, m - sd);
                     }
-                    if !flat {
+                    // the bow's swell: the note blooms over its first quarter (unless it was slurred
+                    // into: the line goes on), holds, and eases off in its last sixth; the highs
+                    // follow the level (pressure brightens a string)
+                    let (sg, sb) = if v.swell > 0.0 {
+                        let ph = (v.t as f32 / v.len.max(1) as f32).min(1.0);
+                        let bloom = if v.slur_in { 1.0 } else { smooth((ph / 0.25).min(1.0)) };
+                        let ease = smooth(((1.0 - ph) / 0.17).min(1.0));
+                        let d = v.swell * (bloom.min(ease) - 1.0);
+                        (db_gain(d), db_gain(0.5 * d))
+                    } else {
+                        (1.0, 1.0)
+                    };
+                    if !flat || v.swell > 0.0 {
                         v.k_tone += (knobs.tone - v.k_tone) * glide;
                         v.tlp.0 += tone_a * (x - v.tlp.0);
                         v.tlp.1 += tone_a * (y - v.tlp.1);
-                        x = v.tlp.0 + v.k_tone * (x - v.tlp.0);
-                        y = v.tlp.1 + v.k_tone * (y - v.tlp.1);
+                        let kt = v.k_tone * sb;
+                        x = v.tlp.0 + kt * (x - v.tlp.0);
+                        y = v.tlp.1 + kt * (y - v.tlp.1);
                     }
-                    let a = v.lvl * v.env * v.k_noise;
+                    let (vr, vg) = if v.vib.on() { v.vib.tick(v.t) } else { (1.0, 1.0) };
+                    let a = v.lvl * v.env * v.k_noise * vg * sg;
                     let (gl, gr) = side(i);
                     out_l[i] += x * gl * a;
                     if stereo {
                         out_r[i] += y * gr * a;
                     }
-                    v.pos += rate * bend as f64 * v.slide_tick();
+                    v.pos += rate * vr * bend as f64 * v.slide_tick();
                     v.t += 1;
                 }
                 continue;
@@ -1676,6 +1868,7 @@ mod resonator_pool_tests {
             keys_dynamics: 1.0,
             keys_knobs: crate::rt::KeysKnobs::from_state(&crate::model::KeysState::default()),
             keys_strings: &[],
+            keys_legato: None,
             mb_ring: 0.0,
             mb_brightness: 0.0,
             mb_body: 0.0,

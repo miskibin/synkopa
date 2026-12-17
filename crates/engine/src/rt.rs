@@ -1537,6 +1537,8 @@ pub struct ChanRt {
     pub keys_knobs: KeysKnobs,
     /// A fretted instrument's open strings (`crate::keys::InstrumentInfo::strings`), empty else.
     pub keys_strings: &'static [u8],
+    /// A bowed or blown instrument's mono legato (`crate::keys::InstrumentInfo::legato`).
+    pub keys_legato: Option<crate::keys::Legato>,
     /// Music Box channels: the knobs (see `crate::musicbox`; the release in seconds, the
     /// rest normalized 0..1).
     pub mb_ring: f32,

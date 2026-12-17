@@ -621,3 +621,102 @@ fn the_notes_of_a_guitar_chord_take_their_own_strings() {
         assert!(tone_level(w, hz) > 0.02, "{hz} Hz: {}", tone_level(w, hz));
     }
 }
+
+/// A bowed line for the cello's legato and swell (sustain on C0, staccato on C#0): its sustain
+/// recording starts with a loud 0.12 s bow attack and then holds a quiet tone, so whether a note
+/// was struck or slurred into is plain in its level.
+fn bowed() -> Arc<KeysBank> {
+    let mapping = "<global> sw_lokey=24 sw_hikey=26 sw_default=24
+        <master> sw_last=24 sw_label=Sustain <region> sample=bow lokey=36 hikey=88 pitch_keycenter=60
+        <master> sw_last=25 sw_label=Staccato <region> sample=stac lokey=36 hikey=88 pitch_keycenter=60";
+    let mut bow = tone_for(261.63, 0.1, 2.0);
+    let attack = (0.12 * SR as f64) as usize;
+    let mut d = bow.content().to_vec();
+    for v in &mut d[..attack * 2] {
+        *v *= 9.0;
+    }
+    bow = Audio::from_stereo(d, SR, 2);
+    Arc::new(bank_from(mapping, vec![("bow", bow), ("stac", tone_for(261.63, 0.5, 0.5))]).unwrap())
+}
+
+fn render_cello(notes: Vec<Note>, bank: Arc<KeysBank>) -> Vec<f32> {
+    let keys = KeysState { instrument: "cello".into(), ..Default::default() };
+    let e = Engine::new(project(notes, keys), Arc::new(NoPlugins));
+    e.set_keys_bank("cello", Some(bank));
+    e.render(0.0, 4.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect()
+}
+
+#[test]
+fn overlapping_notes_slur_without_a_new_bow_attack() {
+    // just after D4 starts, past its fade-in
+    let at = |x: &[f32]| rms(&x[4 * STEP + 3500..4 * STEP + 5500]);
+    // C4 overlaps D4: slurred
+    let slur = render_cello(vec![note(0.0, 5.0, 60, 0.9), note(4.0, 8.0, 62, 0.9)], bowed());
+    // a gap before D4: a new stroke
+    let stroke = render_cello(vec![note(0.0, 3.0, 60, 0.9), note(4.0, 8.0, 62, 0.9)], bowed());
+    assert!(at(&stroke) > 3.0 * at(&slur), "struck {} vs slurred {}", at(&stroke), at(&slur));
+    // the slurred-from note is gone: one voice, at D4
+    let later = &slur[7 * STEP..10 * STEP];
+    let one = rms(&render_cello(vec![note(4.0, 8.0, 62, 0.9)], bowed())[7 * STEP..10 * STEP]);
+    assert!((rms(later) / one - 1.0).abs() < 0.15, "{} vs one voice {one}", rms(later));
+    assert!((freq(later) - 293.66).abs() < 5.0, "on D4, got {:.1}", freq(later));
+}
+
+#[test]
+fn a_chord_and_a_short_articulation_are_struck_not_slurred() {
+    // two notes starting together each bow their own attack
+    let chord = render_cello(vec![note(0.0, 8.0, 60, 0.9), note(0.0, 8.0, 64, 0.9)], bowed());
+    let single = render_cello(vec![note(0.0, 8.0, 60, 0.9)], bowed());
+    assert!(rms(&chord[200..4000]) > 1.2 * rms(&single[200..4000]));
+    // staccato chosen: an overlapping note is struck anew
+    let keys = KeysState { instrument: "cello".into(), articulation: Some(25), ..Default::default() };
+    let e = Engine::new(project(vec![note(0.0, 5.0, 60, 0.9), note(4.0, 4.0, 62, 0.9)], keys), Arc::new(NoPlugins));
+    e.set_keys_bank("cello", Some(bowed()));
+    let x: Vec<f32> = e.render(0.0, 4.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect();
+    // the first note still sounds under the second (no slur cut it)
+    assert!((freq(&x[4 * STEP + 1000..4 * STEP + 3000]) - 293.66).abs() > 5.0);
+}
+
+#[test]
+fn a_held_bowed_note_blooms_after_its_start() {
+    let plain = || {
+        Arc::new(
+            bank_from(
+                "<global> sw_default=24 <master> sw_last=24 <region> sample=a lokey=36 hikey=88 pitch_keycenter=60",
+                vec![("a", tone(261.63, 0.3))],
+            )
+            .unwrap(),
+        )
+    };
+    let x = render_cello(vec![note(0.0, 16.0, 60, 0.9)], plain());
+    let (start, middle) = (rms(&x[1000..3000]), rms(&x[7 * STEP..9 * STEP]));
+    assert!(middle / start > 1.15, "start {start} middle {middle}");
+    // an instrument without the bowed line plays the note flat
+    let flat = render_with(project(vec![note(0.0, 16.0, 60, 0.9)], KeysState::default()), Some(plain()));
+    let (start, middle) = (rms(&flat[1000..3000]), rms(&flat[7 * STEP..9 * STEP]));
+    assert!((middle / start - 1.0).abs() < 0.05);
+}
+
+#[test]
+fn a_pitch_lfo_adds_vibrato() {
+    let spread = |mapping: &str| {
+        let b = Arc::new(bank_from(mapping, vec![("a", tone(261.63, 0.5))]).unwrap());
+        let x = render_with(project(vec![note(0.0, 16.0, 60, 0.9)], KeysState::default()), Some(b));
+        // the pitch of each 1/16 s: periods between its first and last rising zero crossing,
+        // the crossings placed between samples
+        let pitch = |w: &[f32]| {
+            let c: Vec<f64> = w
+                .windows(2)
+                .enumerate()
+                .filter(|(_, p)| p[0] <= 0.0 && p[1] > 0.0)
+                .map(|(i, p)| i as f64 + (-p[0] / (p[1] - p[0])) as f64)
+                .collect();
+            (c.len() - 1) as f64 * SR as f64 / (c[c.len() - 1] - c[0])
+        };
+        let f: Vec<f64> = (0..20).map(|i| pitch(&x[6000 + i * 3000..9000 + i * 3000])).collect();
+        f.iter().cloned().fold(f64::MIN, f64::max) - f.iter().cloned().fold(f64::MAX, f64::min)
+    };
+    // 50 cents is ±7.6 Hz at C4
+    assert!(spread("<region> sample=a key=60 pitchlfo_depth=50 pitchlfo_freq=4") > 6.0);
+    assert!(spread("<region> sample=a key=60") < 3.0);
+}

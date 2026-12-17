@@ -20,6 +20,7 @@ const VSCO = { repo: 'sgossner/VSCO-2-CE', commit: '440300901dfe9275fd84e0b7763a
 const VCSL = { repo: 'sgossner/VCSL', commit: 'c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e', author: 'Versilian Studios LLC', ...CC0 };
 const GSEP = { repo: 'sfzinstruments/GregSullivan.E-Pianos', commit: '8c3e581acda3594b553948ff0222d4f84a698376', author: 'Greg Sullivan', ...CCBY3 };
 const BG = { repo: 'sfzinstruments/karoryfer.black-and-green-guitars', commit: 'b3b3249d37dc977a1a297bd2dc053e6d9b6b805c', author: 'Karoryfer Samples (Brian Wood)', ...CC0 };
+const KBC = { repo: 'sfzinstruments/karoryfer-bigcat.cello', commit: '6fd75fbfc1dbb3109bf26220ba1adea46188a18b', author: 'Karoryfer Samples and bigcat instruments (played by Kamila Borowiak)', ...CC0 };
 const SAL = { repo: 'sfzinstruments/SalamanderGrandPiano', commit: '3382bf9496bba2486f5ab0de55a264d1dfc38404', author: 'Alexander Holm', ...CCBY3 };
 
 const NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
@@ -259,7 +260,7 @@ function vcslKit({ kit, id, name, title, description, what, dir, lo, hi, parse, 
  *  swells, and all of its rise is kept. */
 const ATTACK_FROM = new Map([
   ['upright-piano', 8], ['harp', 8], ['vibraphone', 8], ['glockenspiel-keys', 8], ['tubular-bells', 8], ['kalimba', 8], ['marimba-keys', 8],
-  ['flute', Infinity],
+  ['flute', Infinity], ['cello', Infinity],
 ]);
 
 /** The frame a recording's note starts at: 2 ms before its attack. The attack begins at the first
@@ -362,6 +363,106 @@ function bgGuitar({ id, name, folder, description, attribution, gain }) {
     },
   };
 }
+
+/** Loop points for a sustained recording that does not loop by itself (a bowed note):
+ *  `[start, end, crossfade]` in frames, or null when the recording is too short. The loop
+ *  ends before the recording fades out (its last steady frame) and starts as early as the
+ *  note is steady (`from` seconds), at the point whose `crossfade` frames before it best
+ *  match the loop's last ones: the player fades one into the other, so similar sound there
+ *  (level and waveform) makes the pass through the loop's end unheard. */
+function loopPoints({ x, sr }, key, { from = 0.8, minLen = 1.2, fade = 0.2 } = {}) {
+  const win = Math.round(0.05 * sr);
+  const rms = [];
+  for (let i = 0; i + win <= x.length; i += win) { let e = 0; for (let j = i; j < i + win; j++) e += x[j] * x[j]; rms.push(Math.sqrt(e / win)); }
+  const steady = rms.slice(Math.floor(from * sr / win)).sort((a, b) => a - b)[Math.floor((rms.length - from * sr / win) / 2)] ?? 0;
+  // the last 50 ms block within 1.5 dB of the steady level (the bow keeps the note even to
+  // there), less a block for safety
+  let last = rms.length - 1;
+  while (last > 0 && rms[last] < steady * 0.84) last--;
+  const end = (last - 1) * win;
+  const xf = Math.round(fade * sr);
+  // as long a loop as the recording allows, at least `minLen` (a short loop is heard repeating)
+  const lo = Math.max(Math.round(from * sr), xf);
+  const hi = Math.max(Math.min(end - Math.round(2 * minLen * sr), Math.round((lo + end - minLen * sr) / 2)), Math.min(lo, end - Math.round(minLen * sr)));
+  if (end - lo < minLen * sr) return null;
+  const period = sr / (440 * 2 ** ((key - 69) / 12));
+  const tail = x.subarray(end - xf, end);
+  let te = 0; for (const v of tail) te += v * v;
+  // correlation of the crossfade window before `s` with the loop's last one (1 = the same sound)
+  const score = (s, step = 1) => {
+    let c = 0, e = 0;
+    for (let j = 0; j < xf; j += step) { const a = x[s - xf + j]; c += a * tail[j]; e += a * a; }
+    // a level step is heard as much as a mismatched waveform: 1 dB costs 0.1
+    return c / Math.sqrt(e * te / step + 1e-12) - 0.1 * Math.abs(10 * Math.log10((e * step + 1e-12) / (te + 1e-12)));
+  };
+  let best = lo, bs = -2;
+  // coarse: whole periods back from the end, every 4th frame of the window; then the frame
+  for (let m = Math.floor((end - hi) / period); end - m * period >= lo; m++) {
+    const s = Math.round(end - m * period), sc = score(s, 4);
+    if (sc > bs) { bs = sc; best = s; }
+  }
+  const around = best, half = Math.ceil(period / 2);
+  for (let s = Math.max(lo, around - half); s <= Math.min(hi, around + half); s++) {
+    const sc = score(s);
+    if (sc > bs) { bs = sc; best = s; }
+  }
+  return [best, end - 1, xf / sr];
+}
+
+/** Karoryfer x bigcat cello: Kamila Borowiak's cello, close and dry, at every minor third from
+ *  C2 to C6. Sustain (4 dynamics, down and up bow), staccato (4 dynamics x 4 round robins) and
+ *  pizzicato (4 round robins, to A4). Their files name C4 as middle C an octave down (C1 is the
+ *  open C string, key 36: checked by pitch). The sustains last 3.5 to 5 s and are looped. */
+const cello = {
+  id: 'cello',
+  name: 'Solo Cello',
+  description: 'Karoryfer x bigcat solo cello for Synkopa Instruments: sustain (4 dynamics, 2 bowings), staccato (4 x 4 round robins), pizzicato',
+  attribution: 'Karoryfer x bigcat cello by Karoryfer Samples and bigcat instruments, played by Kamila Borowiak, released to the public domain under CC0-1.0. Source: https://github.com/sfzinstruments/karoryfer-bigcat.cello',
+  source: KBC,
+  files: async () => {
+    const tree = await repoTree(KBC, 'cello');
+    const dyn = { p: 0, mp: 1, mf: 2, f: 3 };
+    const arts = [
+      { dir: 'sus', sw: 24, label: 'Sustain', hi: 88, re: /^([A-G]b?\d)_(p|mp|mf|f)_(d|g)$/, rr: m => (m[3] === 'd' ? 1 : 2), level: 1.5 },
+      { dir: 'staccato', sw: 25, label: 'Staccato', hi: 88, re: /^([A-G]b?\d)_(p|mp|mf|f)_?(\d)$/, rr: m => Number(m[3]), level: 0.25 },
+      { dir: 'pizzcato', sw: 26, label: 'Pizzicato', hi: 76, re: /^([A-G]b?\d)_(\d)$/, rr: m => Number(m[2]), level: 0.3 },
+    ].map(a => ({
+      ...a,
+      r: folderRegions({
+        tree, dir: `Samples/${a.dir}`, lo: 36, hi: a.hi, prefix: `${a.dir === 'pizzcato' ? 'pizz' : a.dir}-`,
+        parse: n => { const m = a.re.exec(n); return m && { k: key(m[1], 72), v: a.dir === 'pizzcato' ? 0 : dyn[m[2]], rr: a.rr(m) }; },
+      }),
+    }));
+    const env = {
+      Sustain: 'ampeg_attack=0.01 ampeg_release=0.4 amp_veltrack=45 global_volume=4 pitchlfo_depth=12 pitchlfo_freq=5.6 pitchlfo_delay=0.3 pitchlfo_fade=0.6 amplfo_depth=0.5 amplfo_freq=5.6 amplfo_delay=0.3 amplfo_fade=0.6',
+      Staccato: 'ampeg_release=0.35 amp_veltrack=45 global_volume=3',
+      Pizzicato: 'ampeg_release=0.6 amp_veltrack=70 global_volume=8',
+    };
+    const after = async cache => {
+      let o = header('Solo Cello', 'Karoryfer x bigcat cello by Karoryfer Samples and bigcat instruments, played by Kamila Borowiak', KBC, [
+        'Mapping by Synkopa: three articulations on keyswitches C0..D0 (keys 24..26), every recorded',
+        'dynamic and round robin (the two sustain takes are a down and an up bow); each note levelled',
+        'against its neighbours, and every sustain looped through a crossfade (scripts/keys-kits.mjs',
+        'measures the recordings).',
+      ]);
+      o += '\n<global> sw_lokey=24 sw_hikey=26 sw_default=24\n';
+      for (const a of arts) {
+        let text = a.r.text(await evened(cache, a.r.files, { level: a.level }));
+        if (a.dir === 'sus') {
+          const lp = new Map();
+          for (const f of a.r.files) lp.set(f.file, loopPoints(await readMono(join(cache, f.file)), f.k));
+          text = text.replace(/^(<region> sample=(\S+).*)$/gm, (line, l, file) => {
+            const p = lp.get(file);
+            return p ? `${l} loop_mode=loop_continuous loop_start=${p[0]} loop_end=${p[1]} loop_crossfade=${p[2].toFixed(3)}` : l;
+          });
+        }
+        o += `\n<master> sw_last=${a.sw} sw_label=${a.label} ${env[a.label]}\n` + text;
+      }
+      return { cello: o };
+    };
+    return { files: arts.flatMap(a => a.r.files), after };
+  },
+};
 
 const KITS = [
   {
@@ -681,6 +782,7 @@ const KITS = [
     parse: n => { const m = /^FMPiano_([A-G]#?\d)_vl(\d)$/.exec(n); return m && { k: key(m[1], FM_C4), v: Number(m[2]) }; },
     global: 'ampeg_release=0.3 amp_veltrack=65 global_volume=11.5',
   }),
+  cello,
   bgGuitar({
     id: 'hollow-body-guitar', name: 'Hollow Body Guitar', folder: 'green', gain: 12.5,
     description: 'Karoryfer Black And Green Guitars, the green Gretsch Anniversary: every semitone, 3 dynamics x 4 round robins, staccato, release noises',

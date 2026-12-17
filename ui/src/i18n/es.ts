@@ -1528,6 +1528,7 @@ export const es: Record<keyof typeof en, string> = {
   "b.kp.d.harp": "Arpa de concierto pulsada de larga resonancia, para arpegios y glissandi",
   "b.kp.d.vibraphone": "Vibráfono con baquetas blandas y motor apagado: dos dinámicas",
   "b.kp.d.fm-piano": "Piano eléctrico digital cristalino de baladas de los 80 y R&B: tres dinámicas",
+  "b.kp.d.cello": "Un violonchelo cercano y seco para melodías cantables y líneas de bajo: sostenido con legato, staccato y pizzicato",
   "b.kp.d.flute": "Flauta travesera de concierto para melodías y contramelodías: sustain, vibrato y staccato",
   "b.kp.d.marimba": "Láminas cálidas de madera con tono redondo y corto: tres dinámicas",
   "b.kp.d.glockenspiel": "Láminas brillantes de acero para melodías agudas y chispeantes: tres dinámicas",

@@ -767,6 +767,7 @@ fn build_patterns(
                 keys_dynamics,
                 keys_knobs,
                 keys_strings: ks.and_then(|k| crate::keys::instrument(&k.instrument)).map_or(&[], |i| i.strings),
+                keys_legato: ks.and_then(|k| crate::keys::instrument(&k.instrument)).and_then(|i| i.legato),
                 mb_ring: mb.ring,
                 mb_brightness: mb.brightness,
                 mb_body: mb.body,

@@ -18,6 +18,7 @@ slide notes glide it.
 | Pianet T | `pianet` | plucked-reed piano | same | CC-BY-3.0 | |
 | String Section | `strings` | violins, violas, cellos: sustain, tremolo, pizzicato, spiccato | VSCO 2 CE, Versilian Studios | CC0 | 198 MB |
 | Solo Violin | `solo-violin` | one violin: arco with vibrato, tremolo, pizzicato, spiccato | VSCO 2 CE, Versilian Studios | CC0 | 135 MB |
+| Solo Cello | `cello` | one cello, close and dry: sustain (looped, with vibrato, legato and bow swell), staccato, pizzicato | [Karoryfer x bigcat cello](https://github.com/sfzinstruments/karoryfer-bigcat.cello), Karoryfer Samples and bigcat instruments (played by Kamila Borowiak) | CC0 | 131 MB |
 | Concert Harp | `harp` | rings out on its own | VSCO 2 CE | CC0 | 35 MB |
 | Hollow Body Guitar | `hollow-body-guitar` | Gretsch Anniversary, clean: every semitone E2–D6, 3 dynamics × up to 4 round robins, staccato, hand-damping noises | [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), Karoryfer Samples (Brian Wood) | CC0 | 306 MB |
 | Jazz Club Guitar | `jazz-guitar` | Höfner Club archtop: the same | same | CC0 | 211 MB |
@@ -76,7 +77,18 @@ staccato against the sustain; `scripts/keys-kits.mjs` measures the files when it
 For a natural strum, spread a chord's notes by a few milliseconds per string (the piano roll's
 strum tool), lighter on the upstrokes.
 
-Instruments with articulations (the strings, the flute) show them as buttons; the choice is saved with the
+The solo cello plays one line like a cellist: on **Sustain** (C1) a note that starts while the
+previous one is still held is slurred into, FL Studio's mono legato. The held note fades out over
+0.35 s, the new one starts past its bow attack and glides from the old pitch (a full step glide
+for a step, shorter for leaps and for short notes); notes that start together (a chord) are each
+bowed. Leave a gap between notes for a new bow stroke. A held note of known length (from the piano
+roll) blooms by about 2 dB over its first quarter and eases off over its last sixth, a little
+brighter as it swells; a slurred-into note skips the bloom. Vibrato (about 12 cents at 5.6 Hz,
+varied a little per note) sets in after 0.3 s and carries through a slur. The recordings are
+looped, so a note lasts as long as it is held. **Staccato** (C♯1) and **Pizzicato** (D1) are
+struck as usual, and **Auto** plays notes shorter than 0.13 s staccato.
+
+Instruments with articulations (the strings, the flute, the cello) show them as buttons; the choice is saved with the
 channel. The strings default to **Auto**, as modern string libraries do: a note shorter than
 0.13 s plays spiccato, a longer one sustain (arco); a note played live, whose length is unknown when
 it starts, plays sustain. The flute does the same with its staccato (C1 sustain, C#1 vibrato, D1
@@ -106,7 +118,10 @@ the files of its kit. `crates/engine/src/sfz.rs` parses the part of SFZ the play
 ranges, `pitch_keycenter`/`pitch_keytrack`, `tune`/`transpose`, `volume`/`amplitude`/`pan`
 (and `global_/master_/group_volume`), `amp_veltrack` and `amp_velcurve_N`, velocity and key
 crossfades, `trigger=release` with `rt_decay`, round robins (`seq_length`/`seq_position`,
-`lorand`/`hirand`), the amplitude envelope (`ampeg_*`), `offset`/`end`, loops, `group`/`off_by`,
+`lorand`/`hirand`), the amplitude envelope (`ampeg_*`), `offset`/`end`, loops with
+`loop_crossfade` (an equal-power fade into the frames before the loop start), the SFZ 1 pitch and
+amplitude LFOs (`pitchlfo_`/`amplfo_` `depth`, `freq`, `delay`, `fade`; each note varies the rate by
+±8 % and the depth by ±15 % from a random phase, so a line does not waver in lockstep), `group`/`off_by`,
 keyswitches with `sw_label`, and `*_onccN` modulation of those. CCs are not routed into a playing
 instrument (except the sustain pedal): a CC modulation is evaluated at load from the CC's default
 (`set_cc`/`set_hdcc`), the extended CCs 131 (velocity) and 133 (key) per note. Unknown opcodes are
@@ -164,8 +179,19 @@ recordings had 100 ms before the pluck, the harp's
 up to 68 ms, and a note sounded that much late. A kit id must not be one the Library already
 uses (`marimba`, `glockenspiel` are its one-shot kits, hence `marimba-keys`, `glockenspiel-keys`). Only recordings whose licence allows redistribution qualify (CC0, CC-BY, public domain).
 
+Bowed instruments with `legato` in `CATALOG` (the cello) get the mono legato and bow swell above;
+it is the engine's, not SFZ's, and needs no legato recordings. `loopPoints` in the kit script
+finds a sustain loop for each recording: it ends where the level is still within 1.5 dB of the
+steady tone and starts where the waveform and level best match that end, preferring loops over
+2.2 s, with a 0.2 s crossfade.
+
+`cargo run --release -p wave-engine --example keys_midi -- target/keys-kits cello song.mid out.wav`
+renders a MIDI file on one instrument (`cello@25` forces an articulation, `REVERB=1` adds a hall),
+for listening to an instrument play real music.
+
 Not there (yet): streaming from disk (every recording is in memory while an instrument plays),
-importing your own `.sfz` files, filters and LFOs from SFZ, legato transitions, and loops for the
-strings: a sustained string note lasts as long as its recording (a few seconds, at most 9 s), not
+importing your own `.sfz` files, filters from SFZ, legato recordings (the cello's legato is made
+from its sustains), the mod wheel shaping a played note, and loops for the String Section and Solo
+Violin: their sustained notes last as long as their recordings (a few seconds, at most 9 s), not
 as long as the note. Range and directional keyswitches (`sw_lolast`, `sw_up`, ...) are counted as
 ignored opcodes, not played.

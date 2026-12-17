@@ -1392,14 +1392,15 @@ impl Voice {
                         if !ly.on {
                             continue;
                         }
-                        if z.loop_len > 0.0 && (held || z.loop_mode == LoopMode::Continuous) && ly.pos >= z.loop_start + z.loop_len {
+                        let looping = z.loop_len > 0.0 && (held || z.loop_mode == LoopMode::Continuous);
+                        if looping && ly.pos >= z.loop_start + z.loop_len {
                             ly.pos -= z.loop_len * ((ly.pos - z.loop_start) / z.loop_len).floor();
                         }
                         if ly.pos >= z.end {
                             ly.on = false;
                             continue;
                         }
-                        let (a, b) = pcm.sample(ly.pos);
+                        let (a, b) = z.read(pcm, ly.pos, looping);
                         yl += a * ly.gl;
                         yr += b * ly.gr;
                         ly.pos += ly.rate * step;
