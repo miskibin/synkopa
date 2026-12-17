@@ -879,7 +879,7 @@ mod tests {
     #[test]
     fn notes_stay_inside_the_arrangement() {
         // a melody ending near the arrangement limit cannot push chords past TOTAL_BEATS
-        let melody = vec![n(2046.0, 2.0, 60), n(2047.0, 1.0, 64)];
+        let melody = vec![n(crate::model::TOTAL_BEATS - 2.0, 2.0, 60), n(crate::model::TOTAL_BEATS - 1.0, 1.0, 64)];
         let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 4.0).unwrap();
         for alt in &p.alternatives {
             for x in &alt.notes {
@@ -890,8 +890,8 @@ mod tests {
 
     #[test]
     fn the_last_slot_clips_at_the_arrangement_on_odd_bars() {
-        // a 3.5-beat bar rounds the final slot past 2048: the chord itself must clip
-        let melody = vec![n(2047.5, 0.5, 60)];
+        // a 3.5-beat bar rounds the final slot past the arrangement limit: the chord itself must clip
+        let melody = vec![n(crate::model::TOTAL_BEATS - 0.5, 0.5, 60)];
         let p = plan(&melody, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 1, 3.5).unwrap();
         for alt in &p.alternatives {
             for x in &alt.notes {
