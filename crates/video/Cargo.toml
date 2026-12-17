@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 realfft.workspace = true
 tiny-skia.workspace = true
+# MIT/Apache; draws the scenes' labels with the Geist font the plugin windows already bundle (SIL OFL)
+fontdue = "0.9"
 hound.workspace = true
 # MIT; the download feature (default) pulls ureq + tar/xz2 on Linux, zip on Windows, and knows
 # the per-platform release URLs so the app can fetch ffmpeg on first video export.

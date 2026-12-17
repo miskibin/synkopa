@@ -350,7 +350,7 @@ impl Engine {
             }
             p
         };
-        let mut context = self.render_scoped(&scope, cfrom, cto, RenderTail::Seconds(0.0), 48000, cancel, &mut |_| {}, None)?.0;
+        let mut context = self.render_scoped(&scope, cfrom, cto, RenderTail::Seconds(0.0), 48000, cancel, &mut |_| {}, None, None)?.0;
         let frames = ((end_s - start_s) * 48000.0).round() as usize;
         context.resize(frames * 2, 0.0);
         if context.iter().all(|v| v.abs() < 1e-6) {

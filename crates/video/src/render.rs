@@ -1,8 +1,11 @@
-//! Frame rendering: the visualizer canvas — dimmed cover art (or a dark gradient), the spectrum
-//! bars, an oscilloscope line and a progress line. Every frame is a pure function of
-//! (frame index, analysis, options), so exports are deterministic and snapshot-testable.
+//! Frame rendering: the visualizer canvas — dimmed cover art (or a dark gradient), then either
+//! the spectrum bars and an oscilloscope line or one of the song scenes ([`crate::scenes`]), and
+//! a progress line. Every frame is a pure function of (frame index, analysis, song, options), so
+//! exports are deterministic and snapshot-testable.
 
 use crate::analysis::{Analysis, SEGMENTS};
+use crate::scenes::{Palette, Scenes, Style};
+use crate::song::Song;
 use tiny_skia::{
     Color, ColorU8, FillRule, GradientStop, LineCap, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
 };
@@ -52,6 +55,10 @@ pub struct VideoOptions {
     pub height: u32,
     pub fps: u32,
     pub accent: Accent,
+    /// What is drawn over the background.
+    pub style: Style,
+    /// The song scenes draw with the project's own colours; off, everything is in the accent.
+    pub project_colors: bool,
 }
 
 /// Decoded cover art pixels (RGBA8, row-major, `width * height * 4`).
@@ -77,10 +84,13 @@ pub struct FrameRenderer {
     scope_span: (f32, f32),
     accent: [u8; 3],
     accent_hi: [u8; 3],
+    /// The song scene, when the style is one (the spectrum draws without).
+    scene: Option<Scenes>,
 }
 
 impl FrameRenderer {
-    pub fn new(opts: &VideoOptions, analysis: Analysis, cover: Option<&CoverArt>) -> Self {
+    /// `song`: what the song scenes draw from; a scene style without one falls back to the spectrum.
+    pub fn new(opts: &VideoOptions, analysis: Analysis, cover: Option<&CoverArt>, song: Option<Song>) -> Self {
         let (w, h) = (opts.width as f32, opts.height as f32);
         let portrait = opts.height > opts.width;
         let (bar_from, bar_to) = if portrait { (0.10, 0.90) } else { (0.12, 0.88) };
@@ -91,7 +101,7 @@ impl FrameRenderer {
         let (baseline, max_bar, scope_y, scope_amp) =
             if portrait { (h * 0.58, h * 0.20, h * 0.72, h * 0.06) } else { (h * 0.62, h * 0.24, h * 0.78, h * 0.07) };
         let (accent, accent_hi) = opts.accent.colors();
-        Self {
+        let mut me = Self {
             w: opts.width,
             h: opts.height,
             cover: cover.map(|c| cover_fit(c, opts.width, opts.height)),
@@ -104,7 +114,15 @@ impl FrameRenderer {
             scope_span: (w * bar_from, w * bar_to),
             accent,
             accent_hi,
+            scene: None,
+        };
+        if let (Some(song), true) = (song, opts.style != Style::Spectrum) {
+            let mut base = Pixmap::new(opts.width, opts.height).expect("canvas size");
+            me.background(&mut base);
+            let pal = Palette { accent, accent_hi, project: opts.project_colors };
+            me.scene = Some(Scenes::new(opts.style, song, &me.analysis, pal, base));
         }
+        me
     }
 
     pub fn frames(&self) -> usize {
@@ -119,6 +137,11 @@ impl FrameRenderer {
     /// built with). Clamps the index so a tail race can't panic.
     pub fn draw(&self, frame: usize, pix: &mut Pixmap) {
         let frame = frame.min(self.analysis.frames - 1);
+        if let Some(scene) = &self.scene {
+            scene.draw(frame, pix);
+            self.progress(frame, pix);
+            return;
+        }
         self.background(pix);
         let bands = self.analysis.bands;
         for (band, &(x, bw)) in self.bars.iter().enumerate() {
@@ -139,7 +162,11 @@ impl FrameRenderer {
             );
         }
         self.scope(frame, pix);
-        // progress: the audio is the timeline, so frame index is the song position
+        self.progress(frame, pix);
+    }
+
+    /// The progress line: the audio is the timeline, so frame index is the song position.
+    fn progress(&self, frame: usize, pix: &mut Pixmap) {
         let frac = (frame + 1) as f32 / self.analysis.frames as f32;
         let rect = Rect::from_xywh(0.0, self.h as f32 - 3.0, self.w as f32 * frac, 3.0).expect("progress rect");
         let path = PathBuilder::from_rect(rect);

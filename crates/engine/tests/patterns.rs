@@ -1525,3 +1525,38 @@ fn the_loop_bound_counts_a_part_step_at_the_pattern_end() {
     // 5957 hits x 11 = 65 527 notes still fit
     e.apply(&[Op::PutPattern { pattern: pt(5957) }], false, None).unwrap();
 }
+
+/// The visualizer video's mixer scenes read every insert's level per video frame from the bounce
+/// itself: one row per `hop` output frames, aligned with the kept audio, the beat walking with it,
+/// and the level on the insert that plays (the kick's) and nowhere silent.
+#[test]
+fn a_bounce_samples_every_insert_level_per_video_frame() {
+    let mut p = Project::empty();
+    p.inserts[0].fx.clear();
+    let kick = chan(&p, "Kick");
+    p.patterns[0].notes = (0..4).map(|b| Note::trigger(kick, b as f32 * 4.0, None)).collect();
+    p.patterns[0].fit_len();
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let pid = e.project().patterns[0].id;
+    let no = std::sync::atomic::AtomicBool::new(false);
+    let hop = (SR / 30) as usize;
+    let mut tap = LevelTap::new(hop);
+    let (audio, _) =
+        e.render_bounce_levels(None, Some(pid), 0.0, 4.0, RenderTail::Seconds(0.0), SR, &no, &mut |_| {}, Some(&mut tap)).unwrap();
+    let frames = audio.len() / 2;
+    assert_eq!(tap.rows(), frames.div_ceil(hop), "one row per video frame of the kept audio");
+    assert_eq!(tap.inserts, e.project().inserts.len());
+    assert_eq!(tap.peak.len(), tap.rows() * tap.inserts);
+    assert!(tap.beats.windows(2).all(|w| w[1] >= w[0]), "the beat walks forward");
+    assert!((tap.beats[tap.rows() - 1] - 4.0).abs() < 0.05, "ends on the range's end: {}", tap.beats[tap.rows() - 1]);
+    let kick_ins = e.project().inserts.iter().position(|m| m.id == 1).unwrap();
+    let col = |k: usize| (0..tap.rows()).map(|r| tap.peak[r * tap.inserts + k]).fold(0f32, f32::max);
+    assert!(col(kick_ins) > 0.05, "the kick's insert meters: {}", col(kick_ins));
+    // the first kick lands on row 0, and rows between hits fall back toward silence
+    assert!(tap.peak[kick_ins] > 0.05);
+    let silent = e.project().inserts.iter().position(|m| m.id == 4).unwrap();
+    assert!(col(silent) < 1e-6, "the snare's insert plays nothing: {}", col(silent));
+    // without a tap the bounce is the same audio
+    let (plain, _) = e.render_bounce_report(None, Some(pid), 0.0, 4.0, RenderTail::Seconds(0.0), SR, &no, &mut |_| {}).unwrap();
+    assert_eq!(plain, audio);
+}

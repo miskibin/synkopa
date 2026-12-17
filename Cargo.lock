@@ -7130,6 +7130,7 @@ name = "wave-video"
 version = "0.4.0"
 dependencies = [
  "ffmpeg-sidecar",
+ "fontdue",
  "hound",
  "realfft",
  "serde_json",

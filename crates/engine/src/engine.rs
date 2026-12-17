@@ -57,7 +57,7 @@ pub(crate) use project_files::project_document;
 use project_files::{audio_dir, fresh_path, load_library_sources, sanitize};
 pub use project_files::{backup_path, scratch_dir};
 pub use render::{
-    consolidate_clips, consolidated_track, decay_hold_s, pattern_project, unfreeze_ops, AppliedCleanup, CleanupTarget, InPlace,
+    consolidate_clips, consolidated_track, decay_hold_s, pattern_project, unfreeze_ops, AppliedCleanup, CleanupTarget, InPlace, LevelTap,
     PlacedStems, StemFile, StemRegion, TailReport, IN_PLACE_MAX_TAIL_S, STEMS_MAX_S,
 };
 

@@ -287,7 +287,14 @@ mod tests {
 
     #[test]
     fn the_command_matches_the_container_and_quality() {
-        let opts = VideoOptions { width: 640, height: 360, fps: 30, accent: Accent::Blue };
+        let opts = VideoOptions {
+            width: 640,
+            height: 360,
+            fps: 30,
+            accent: Accent::Blue,
+            style: crate::scenes::Style::Spectrum,
+            project_colors: false,
+        };
         let audio = Path::new("/tmp/a.wav");
         let out = Path::new("/tmp/v.webm");
         let a = ffmpeg_args(Container::Webm, Quality::Balanced, &opts, &Tags::default(), audio, out);

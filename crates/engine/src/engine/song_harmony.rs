@@ -253,6 +253,7 @@ impl Engine {
             &mut |_| {},
             None,
             true,
+            None,
         )?;
         request.check(&self.core.lock())?;
         let audio = Arc::new(Audio::from_stereo(pcm, RATE, 2));

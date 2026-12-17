@@ -301,6 +301,7 @@ impl Engine {
             &mut |_| {},
             None,
             true,
+            None,
         )?;
         if mode == SoundMode::Pattern {
             fold_tail(&mut pcm, (loop_secs * f64::from(RATE)).round() as usize);
@@ -367,8 +368,18 @@ impl Engine {
         let mut project = dry_project(project, candidate, id, pattern);
         project.next_id = project.next_id.max(id + 2);
         let cancel = AtomicBool::new(false);
-        let (pcm, _) =
-            self.render_projection(|_| Ok((project, bank)), 0.0, beats, RenderTail::Seconds(tail), RATE, &cancel, &mut |_| {}, None, true)?;
+        let (pcm, _) = self.render_projection(
+            |_| Ok((project, bank)),
+            0.0,
+            beats,
+            RenderTail::Seconds(tail),
+            RATE,
+            &cancel,
+            &mut |_| {},
+            None,
+            true,
+            None,
+        )?;
         Ok(pcm)
     }
 }

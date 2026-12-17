@@ -23,7 +23,14 @@ fn webm_and_mp4_come_out_valid() {
         return;
     };
     let dir = scratch_dir();
-    let opts = VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Mono };
+    let opts = VideoOptions {
+        width: 320,
+        height: 180,
+        fps: 30,
+        accent: Accent::Mono,
+        style: wave_video::scenes::Style::Spectrum,
+        project_colors: false,
+    };
     // half a second, fading in, so the visuals and the soundtrack both have content
     let mix: Vec<f32> = (0..RATE as usize / 2)
         .flat_map(|i| {
@@ -32,7 +39,7 @@ fn webm_and_mp4_come_out_valid() {
             [s, s]
         })
         .collect();
-    let renderer = FrameRenderer::new(&opts, analyze(&mix, RATE, opts.fps), None);
+    let renderer = FrameRenderer::new(&opts, analyze(&mix, RATE, opts.fps), None, None);
     for container in [Container::Webm, Container::Mp4] {
         let audio = dir.join("a.wav");
         let out = dir.join(format!("v.{}", container.ext()));
@@ -106,9 +113,16 @@ fn a_cancel_during_the_final_mux_removes_the_file() {
         return;
     };
     let dir = scratch_dir();
-    let opts = VideoOptions { width: 320, height: 180, fps: 30, accent: wave_video::render::Accent::Blue };
+    let opts = VideoOptions {
+        width: 320,
+        height: 180,
+        fps: 30,
+        accent: wave_video::render::Accent::Blue,
+        style: wave_video::scenes::Style::Spectrum,
+        project_colors: false,
+    };
     let mix = vec![0.4f32; RATE as usize];
-    let renderer = FrameRenderer::new(&opts, analyze(&mix, RATE, opts.fps), None);
+    let renderer = FrameRenderer::new(&opts, analyze(&mix, RATE, opts.fps), None, None);
     let audio = dir.join("c.wav");
     let out = dir.join("c.webm");
     write_wav(&mix, RATE, &audio).unwrap();

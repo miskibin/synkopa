@@ -71,7 +71,7 @@ fn snap(name: &str, pix: &tiny_skia::Pixmap) {
 }
 
 fn draw(opts: &VideoOptions, frame: usize, cover: Option<&CoverArt>) -> tiny_skia::Pixmap {
-    let renderer = FrameRenderer::new(opts, analyze(&mix(), RATE, opts.fps), cover);
+    let renderer = FrameRenderer::new(opts, analyze(&mix(), RATE, opts.fps), cover, None);
     let mut pix = tiny_skia::Pixmap::new(opts.width, opts.height).unwrap();
     renderer.draw(frame, &mut pix);
     pix
@@ -79,8 +79,22 @@ fn draw(opts: &VideoOptions, frame: usize, cover: Option<&CoverArt>) -> tiny_ski
 
 #[test]
 fn frames_match_their_snapshots() {
-    let land = VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Blue };
-    let port = VideoOptions { width: 180, height: 320, fps: 30, accent: Accent::Blue };
+    let land = VideoOptions {
+        width: 320,
+        height: 180,
+        fps: 30,
+        accent: Accent::Blue,
+        style: wave_video::scenes::Style::Spectrum,
+        project_colors: false,
+    };
+    let port = VideoOptions {
+        width: 180,
+        height: 320,
+        fps: 30,
+        accent: Accent::Blue,
+        style: wave_video::scenes::Style::Spectrum,
+        project_colors: false,
+    };
     snap("land-quiet", &draw(&land, 3, None));
     snap("land-loud", &draw(&land, 45, None));
     snap("port-mid", &draw(&port, 15, None));
@@ -93,7 +107,14 @@ fn frames_match_their_snapshots() {
 
 #[test]
 fn the_swell_reaches_the_visuals() {
-    let opts = VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Blue };
+    let opts = VideoOptions {
+        width: 320,
+        height: 180,
+        fps: 30,
+        accent: Accent::Blue,
+        style: wave_video::scenes::Style::Spectrum,
+        project_colors: false,
+    };
     let a = analyze(&mix(), RATE, opts.fps);
     let sum = |f: usize| a.spectrum[f * a.bands..][..a.bands].iter().sum::<f32>();
     assert!(sum(45) > sum(3) * 2.0, "loud {} vs quiet {}", sum(45), sum(3));
@@ -104,8 +125,22 @@ fn the_swell_reaches_the_visuals() {
 fn every_pixel_is_opaque_for_the_encoder() {
     // the encoder pipes the pixmap buffer as straight RGBA; opacity makes premultiplied == straight
     for opts in [
-        VideoOptions { width: 320, height: 180, fps: 30, accent: Accent::Blue },
-        VideoOptions { width: 180, height: 320, fps: 30, accent: Accent::Blue },
+        VideoOptions {
+            width: 320,
+            height: 180,
+            fps: 30,
+            accent: Accent::Blue,
+            style: wave_video::scenes::Style::Spectrum,
+            project_colors: false,
+        },
+        VideoOptions {
+            width: 180,
+            height: 320,
+            fps: 30,
+            accent: Accent::Blue,
+            style: wave_video::scenes::Style::Spectrum,
+            project_colors: false,
+        },
     ] {
         let pix = draw(&opts, 12, Some(&cover()));
         assert!(pix.data().iter().skip(3).step_by(4).all(|&a| a == 255), "transparent pixels would be misread by ffmpeg");

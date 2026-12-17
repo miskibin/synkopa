@@ -150,6 +150,24 @@ impl Engine {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        self.render_bounce_levels(stem, pattern, from, to, tail, sample_rate, cancel, progress, None)
+    }
+
+    /// [`Self::render_bounce_report`] that also samples every mixer insert's level into
+    /// `levels` (see [`LevelTap`]): what the visualizer video draws its mixer scenes from.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_bounce_levels(
+        &self,
+        stem: Option<Id>,
+        pattern: Option<Id>,
+        from: f64,
+        to: f64,
+        tail: RenderTail,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+        levels: Option<&mut LevelTap>,
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
         if let Some(id) = pattern {
             if !self.core.lock().project.patterns.iter().any(|p| p.id == id) {
                 return Err(EngineError::Msg(format!("no pattern {id}")));
@@ -171,7 +189,7 @@ impl Engine {
                 None => p,
             }
         };
-        self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None)
+        self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None, levels)
     }
 
     /// How long [`Self::render_bounce`] of `from..to` plays before its tail, in seconds: the
@@ -189,7 +207,7 @@ impl Engine {
     /// the agent API, where no stream is running.
     pub fn masking_scan(&self, from: f64, to: f64, cancel: &AtomicBool) -> Result<Vec<crate::masking::Collision>, EngineError> {
         let mut d = crate::masking::Detector::new(48000.0);
-        self.render_scoped(&|p| p, from, to, RenderTail::Seconds(0.0), 48000, cancel, &mut |_| {}, Some(&mut d))?;
+        self.render_scoped(&|p| p, from, to, RenderTail::Seconds(0.0), 48000, cancel, &mut |_| {}, Some(&mut d), None)?;
         Ok(d.collisions())
     }
 
@@ -224,7 +242,7 @@ impl Engine {
             }
             p
         };
-        self.render_scoped(&scope, 0.0, end, RenderTail::Seconds(2.0), 48000, cancel, progress, None).map(|r| r.0)
+        self.render_scoped(&scope, 0.0, end, RenderTail::Seconds(2.0), 48000, cancel, progress, None, None).map(|r| r.0)
     }
 
     /// The Master's assistant on effect `fx_id` (`mastering::listen`): renders what reaches it
@@ -275,6 +293,7 @@ impl Engine {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
         mask: Option<&mut crate::masking::Detector>,
+        levels: Option<&mut LevelTap>,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
         self.render_projection(
             |c| {
@@ -289,6 +308,7 @@ impl Engine {
             progress,
             mask,
             false,
+            levels,
         )
     }
 
@@ -304,6 +324,7 @@ impl Engine {
         progress: &mut dyn FnMut(RenderProgress),
         mut mask: Option<&mut crate::masking::Detector>,
         audition: bool,
+        mut levels: Option<&mut LevelTap>,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
         if !from.is_finite() || !to.is_finite() || to <= from {
             return Err(EngineError::Msg("render range must be finite and `to` must be after `from`".into()));
@@ -431,7 +452,11 @@ impl Engine {
             taps.output.push(c2);
             keep.push((b, d));
         }
-        let mut rt = Rt::new(sr, block, cmd_rx, gb_tx, Arc::new(Shared::new()), taps, rec_tx);
+        let shared = Arc::new(Shared::new());
+        let mut rt = Rt::new(sr, block, cmd_rx, gb_tx, shared.clone(), taps, rec_tx);
+        if let Some(t) = levels.as_deref_mut() {
+            t.start(project.inserts.len().min(crate::rt::MAX_INSERTS));
+        }
         let mut mask_rx = vec![];
         if let Some(d) = mask.as_deref_mut() {
             d.configure(&project);
@@ -583,6 +608,9 @@ impl Engine {
                     }
                     keep(&mut out, done, &l[..k], &r[..k]);
                     done += k;
+                    if let Some(t) = levels.as_deref_mut() {
+                        t.sample(&shared, done.saturating_sub(discard), beat_at(done));
+                    }
                     progress(RenderProgress::Rendering { done, total, peak: peak_of(&l[..k], &r[..k]), beat: beat_at(done) });
                 }
                 let _ = cmd_tx.push(Cmd::Stop);
@@ -601,6 +629,9 @@ impl Engine {
             }
             keep(&mut out, done, &l[..n], &r[..n]);
             done += n;
+            if let Some(t) = levels.as_deref_mut() {
+                t.sample(&shared, done.saturating_sub(discard), beat_at(done));
+            }
             // the discarded warm-up and delay-compensation frames do not reach the file
             let peak = if done > discard { peak_of(&l[..n], &r[..n]) } else { 0.0 };
             progress(RenderProgress::Rendering { done, total, peak, beat: beat_at(done) });
@@ -641,6 +672,71 @@ impl Engine {
 pub struct TailReport {
     pub play_s: f64,
     pub limited: bool,
+}
+
+/// Every mixer insert's level during an offline render, sampled once per `hop` frames of the
+/// kept audio (the visualizer video asks for one sample per video frame): the same peak and
+/// RMS meters the Mixer reads live, so a scene drawn from them moves like the Mixer would.
+/// Row `i` covers output frames `i * hop .. (i + 1) * hop`; columns are insert *indices*
+/// (`project.inserts` order, at most [`crate::rt::MAX_INSERTS`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LevelTap {
+    /// Output frames per row (≥ 1).
+    pub hop: usize,
+    /// Columns per row: the render's inserts.
+    pub inserts: usize,
+    /// The song beat at the end of each row.
+    pub beats: Vec<f64>,
+    /// Peak |sample| of either channel per row and insert, `rows × inserts`.
+    pub peak: Vec<f32>,
+    /// Smoothed RMS of the louder channel at the end of each row, `rows × inserts`.
+    pub rms: Vec<f32>,
+}
+
+impl LevelTap {
+    /// An empty tap sampling every `hop` output frames.
+    pub fn new(hop: usize) -> Self {
+        Self { hop: hop.max(1), ..Self::default() }
+    }
+
+    /// Rows sampled so far.
+    pub fn rows(&self) -> usize {
+        self.beats.len()
+    }
+
+    fn start(&mut self, inserts: usize) {
+        self.inserts = inserts;
+        self.beats.clear();
+        self.peak.clear();
+        self.rms.clear();
+    }
+
+    /// After a block that ends at output frame `kept` (0 while still in the discarded warm-up
+    /// or delay compensation): fold the meters into the row that frame falls in.
+    fn sample(&mut self, shared: &Shared, kept: usize, beat: f64) {
+        if kept == 0 || self.inserts == 0 {
+            // the meters still collect the discarded frames: drop what they hold
+            for k in 0..self.inserts {
+                let _ = shared.take_meter(k);
+            }
+            return;
+        }
+        let row = (kept - 1) / self.hop;
+        while self.beats.len() <= row {
+            self.beats.push(beat);
+            self.peak.extend(std::iter::repeat_n(0.0, self.inserts));
+            self.rms.extend(std::iter::repeat_n(0.0, self.inserts));
+        }
+        self.beats[row] = beat;
+        let at = row * self.inserts;
+        for k in 0..self.inserts {
+            let (l, r) = shared.take_meter(k);
+            let p = &mut self.peak[at + k];
+            *p = p.max(l.max(r));
+            let (l, r) = shared.take_rms(k);
+            self.rms[at + k] = l.max(r);
+        }
+    }
 }
 
 /// The silence that ends a decaying render: longer than the longest gap before an echo the
@@ -809,7 +905,7 @@ impl Engine {
             p
         };
         let tail = RenderTail::Decay { max: IN_PLACE_MAX_TAIL_S };
-        let data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None)?.0;
+        let data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None, None)?.0;
         // the render's own tempo turns its length into beats: the span plus the tail, laid
         // on the map from where the selection plays (not the base tempo)
         let len = (tempo.beat_at(tempo.seconds_at(from) + (data.len() / 2) as f64 / f64::from(sample_rate)) - from).max(to - from);
