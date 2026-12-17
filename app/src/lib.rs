@@ -2776,7 +2776,7 @@ pub fn run_community_viz_qualify(out_path: Option<&str>) -> std::process::ExitCo
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![community_viz_qualify_report])
-        .run(tauri::generate_context!());
+        .run(tauri_context());
 
     if let Err(e) = res {
         eprintln!("qualify-community-viz: tauri run error: {e}");
@@ -3078,7 +3078,7 @@ pub fn run(project_arg: Option<&str>) {
             open_docs,
             open_source_code
         ])
-        .build(tauri::generate_context!())
+        .build(tauri_context())
         .expect("error while building Synkopa");
     boot.mark("tauri built, entering the event loop");
     tapp.run(|h, ev| {
@@ -3501,4 +3501,10 @@ mod locale_tests {
         ensure_c_numeric_locale();
         assert_eq!(parse("0.4"), 0.4, "after ensure_c_numeric_locale, {loc} must not break decimal parsing");
     }
+}
+
+/// The app's Tauri context, generated once: on macOS each `generate_context!` defines the
+/// `_EMBED_INFO_PLIST` symbol, so a second expansion in this crate fails to link.
+fn tauri_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
 }
