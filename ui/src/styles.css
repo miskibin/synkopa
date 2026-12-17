@@ -1116,11 +1116,10 @@ select option { background: var(--bg4); color: var(--fg); }
    handle (drag, double-click, right-click) first, the window controls last */
 .ovrow.tools.plbar { grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) var(--editor-vbar) auto; }
 .pltools.tight { overflow: hidden; }
-.plgrip { display: flex; align-items: center; gap: 6px; align-self: center; height: 24px; min-width: 22px; padding: 0 4px 0 6px; box-sizing: border-box;
+.plgrip { display: flex; align-items: center; justify-content: center; align-self: center; height: 24px; width: 22px; padding: 0; box-sizing: border-box;
   color: var(--fg3); border-radius: 4px; cursor: grab; user-select: none; }
 .plgrip:hover { background: var(--line); color: var(--fg-hi); }
-.plgrip .wintitle { font: 600 11px var(--sans); color: var(--fg2); letter-spacing: .02em; white-space: nowrap; }
-.plwin:focus-within .plgrip .wintitle { color: var(--fg-hi); }
+.plwin:focus-within .plgrip { color: var(--fg-hi); }
 .plwinctl { display: flex; align-items: center; gap: 1px; padding: 0 3px 0 2px; }
 .plwinctl .dockbtn { width: 24px; height: 22px; }
 .plwinctl .closebtn:hover { background: var(--line); color: var(--fg-hi); }

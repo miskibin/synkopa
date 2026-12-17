@@ -109,7 +109,7 @@ describe('the Playlist as a window', () => {
     expect(where()).toBe('float');
     expect(document.querySelector('.plhost')).toBe(first); // moved, not built again
     expect(document.querySelector('.pl-backdrop')).not.toBeNull(); // the work area shows the backdrop behind it
-    expect(document.querySelectorAll('.plgrip .wintitle').length).toBe(1); // a window names itself
+    expect(document.querySelector('.plgrip')!.getAttribute('aria-label')).toBe('Playlist'); // the handle names the window
 
     // Delete pressed in the floating Playlist goes on to the app's clip keys (no window guard stops it)
     const seen: string[] = [];

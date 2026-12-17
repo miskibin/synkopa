@@ -4,7 +4,6 @@
 // it into the place it is shown in (a slot), so its scroll, zoom and hover state survive a move,
 // and switching places costs no rebuild of the arrangement view.
 import type { JSX } from '@solidjs/web';
-import { Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { closePlaylist, openDockMenu, paneHeadDown, PL_FLOAT_MIN, plCentered, plFront, togglePlMax } from '../state/docking';
@@ -81,7 +80,8 @@ export function PlaylistFrame(props: { docked?: boolean; z?: number }): JSX.Elem
 /**
  * The start of the Playlist's tools row: its handle as a window. Drag it to float the Playlist (out
  * of the work area or off the dock) and onto a dock guide; double-click to maximize / restore;
- * right-click for where it goes. Out of the work area it also names the window.
+ * right-click for where it goes. Just the icon, in every place: the tools beside it say which
+ * window it is, and the row's width belongs to the overview.
  */
 export function PlWinGrip(): JSX.Element {
   return (
@@ -90,7 +90,6 @@ export function PlWinGrip(): JSX.Element {
       onDblClick={e => { e.stopPropagation(); togglePlMax(); }}
       onContextMenu={e => openDockMenu(e, 'pl')}>
       <PanelIcon name="playlist" size={13} />
-      <Show when={!plCentered()}><span class="wintitle">{t('a.mn.playlist')}</span></Show>
     </div>
   );
 }
