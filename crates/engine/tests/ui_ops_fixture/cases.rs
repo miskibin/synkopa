@@ -401,7 +401,7 @@ pub fn cases() -> Vec<Case> {
     c.push((
         "main",
         "putPattern refuses notes past the arrangement's end",
-        vec![Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, vec![Note::new(30, 8188.0, 8.0, None)]) }],
+        vec![Op::PutPattern { pattern: pat(20, "Verse", 8.0, 4.0, vec![Note::new(30, (TOTAL_BEATS * 4.0) as f32 - 1.0, 8.0, None)]) }],
     ));
     c.push((
         "main",
@@ -1579,7 +1579,11 @@ pub fn cases() -> Vec<Case> {
         vec![Op::PutMarker { marker: marker(90, 16.0, "B") }, Op::PutMarker { marker: marker(85, 16.0, "A") }],
     ));
     c.push(("main", "putMarker refuses a negative position", vec![Op::PutMarker { marker: marker(82, -1.0, "x") }]));
-    c.push(("main", "putMarker refuses a position past the playlist", vec![Op::PutMarker { marker: marker(82, 4096.0, "x") }]));
+    c.push((
+        "main",
+        "putMarker refuses a position past the playlist",
+        vec![Op::PutMarker { marker: marker(82, TOTAL_BEATS + 512.0, "x") }],
+    ));
     c.push((
         "main",
         "putMarker refuses a name longer than 80 characters",

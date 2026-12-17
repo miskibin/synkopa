@@ -506,11 +506,11 @@ describe('review round: the gesture fixes', () => {
   it('Shift-draw near the song\u2019s end starts at one grid step, not the last length', () => {
     const c = makeEnv([]);
     c.ctx.setLastLen(4, false);
-    scoreDown(c.env, ptr(atEnv(c.env, 8191, 28), { shift: true }));
+    scoreDown(c.env, ptr(atEnv(c.env, MAX - 1, 28), { shift: true }));
     expect(c.live).toHaveLength(1); // the last length would have rejected the start outright
     expect(c.live[0].len).toBe(1);
-    c.drag()?.move(mv(atEnv(c.env, 8192, 28)));
-    c.drag()?.up(mv(atEnv(c.env, 8192, 28)));
+    c.drag()?.move(mv(atEnv(c.env, MAX, 28)));
+    c.drag()?.up(mv(atEnv(c.env, MAX, 28)));
     endScoreGesture();
   });
 
