@@ -1231,7 +1231,12 @@ impl Engine {
     fn dto(&self, c: &Core) -> StateDto {
         let (stretching, stretch_errors) = c.sources.stretch_status(&c.project.clips);
         let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
-        let pdc = playback_latency_with(&c.project, sr, &c.plugin_lat);
+        // while a take holds a latency change back (`graph_deferred`), the live graph still
+        // runs at the latency the take started with — report that, not the pending one
+        let pdc = match c.take.as_ref().filter(|_| c.graph_deferred) {
+            Some(t) => t.pdc,
+            None => playback_latency_with(&c.project, sr, &c.plugin_lat),
+        };
         StateDto {
             project: c.project.clone(),
             revision: c.revision,

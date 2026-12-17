@@ -507,10 +507,21 @@ mod tests {
                 url = m.url
             );
             assert!(m.stems.len() >= 4, "{}: stems", m.id);
-            assert!(model_path_for(m.id).ends_with(format!("{id}.onnx", id = m.id)), "{}: path", m.id);
+            // a WAVE_STEMS_MODEL override wins for every id (the test rig's escape hatch):
+            // with one set, every path is that file; without it, the documented shapes hold
+            match std::env::var_os("WAVE_STEMS_MODEL") {
+                Some(over) => {
+                    let over = std::path::PathBuf::from(over);
+                    assert_eq!(model_path_for(m.id), over, "{}: path", m.id);
+                    assert_eq!(model_path(), over);
+                }
+                None => {
+                    assert!(model_path_for(m.id).ends_with(format!("{id}.onnx", id = m.id)), "{}: path", m.id);
+                    // the standard model keeps its documented path shape
+                    assert!(model_path().ends_with("htdemucs.onnx"));
+                }
+            }
         }
-        // the standard model keeps its documented path shape
-        assert!(model_path().ends_with("htdemucs.onnx"));
     }
 
     #[test]

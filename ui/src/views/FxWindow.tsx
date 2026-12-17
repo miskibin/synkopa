@@ -1113,6 +1113,11 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     if (next === null) { say(t('c.viz.scale.lastNote')); return; }
     const cur = findFx(props.fxId)?.f;
     if (!cur) return;
+    // a scale envelope would otherwise win the next block: mark both params' automations
+    // overridden, like a knob tweak does (no automation, no-op)
+    const target = (param: 'scale' | 'customScale') => ({ kind: 'fx' as const, fxId: props.fxId, param });
+    noteManualTweak(target('scale'));
+    noteManualTweak(target('customScale'));
     const op = A.fxOp({ ...plain(cur), params: { ...plain(cur.params), scale: TUNE_SCALE_CUSTOM, customScale: next } });
     if (op) commit([op], t('c.viz.scale.customUndo'));
   };

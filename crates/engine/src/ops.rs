@@ -1184,7 +1184,10 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     if indices.iter().any(|&i| i >= notes.len()) {
                         return Err(OpError::Invalid("select: a note index is out of range".into()));
                     }
-                    indices.clone()
+                    // the same note twice would be transformed twice (`0,0` read as two notes):
+                    // keep the first occurrence's order, still refusing out-of-range ones above
+                    let mut seen = std::collections::HashSet::new();
+                    indices.iter().filter(|&&i| seen.insert(i)).copied().collect()
                 }
                 Some(crate::ops::TransformSelect::Range { from, to, ch }) => {
                     let (from, to) = ((*from).min(*to), (*to).max(*from));
@@ -1204,7 +1207,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             let made = match verb {
                 crate::transform::TransformVerb::Chop { len } => crate::transform::chop_count(&target, *len),
                 crate::transform::TransformVerb::Arpeggiate { rate, .. } => crate::transform::arpeggiate_count(&target, *rate),
-                crate::transform::TransformVerb::Flam { times, .. } => crate::transform::flam_count(&target, *times),
+                crate::transform::TransformVerb::Flam { times, spread, .. } => {
+                    crate::transform::flam_count(&target, *times, *spread, len_steps)
+                }
                 _ => 0,
             };
             if made > MAX_MADE {
@@ -1612,9 +1617,10 @@ fn follow_pattern_length(p: &mut Project, id: Id, old: f64, new: f64) {
     }
 }
 
-/// Checks a marker: a position on the playlist, a bounded name and colour. The colour is a
-/// project colour like a track's (the text is not interpreted, never affects what plays) —
-/// only its length is bounded, for the same snapshot reason as the name.
+/// Checks a marker: a position on the playlist, a bounded name, a colour that draws as
+/// written. The colour must be `#rrggbb` (case-insensitive): the strip's flag paints it
+/// as-is, while the label and the ruler tick go through the theme's hex converter — a
+/// named colour would draw two different colours on one marker. It never affects what plays.
 pub fn validate_marker(m: &Marker) -> Result<(), OpError> {
     if !(m.at.is_finite() && (0.0..=TOTAL_BEATS).contains(&m.at)) {
         return Err(OpError::Invalid(format!("marker {}: position must be 0..{TOTAL_BEATS} beats", m.id)));
@@ -1622,8 +1628,11 @@ pub fn validate_marker(m: &Marker) -> Result<(), OpError> {
     if m.name.chars().count() > MARKER_NAME_MAX {
         return Err(OpError::Invalid(format!("marker {}: name is longer than {MARKER_NAME_MAX} characters", m.id)));
     }
-    if m.color.as_ref().is_some_and(|c| c.chars().count() > MARKER_COLOR_MAX) {
-        return Err(OpError::Invalid(format!("marker {}: colour is longer than {MARKER_COLOR_MAX} characters", m.id)));
+    if let Some(c) = &m.color {
+        let hex = c.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        if !hex {
+            return Err(OpError::Invalid(format!("marker {}: colour must look like \"#rrggbb\"", m.id)));
+        }
     }
     Ok(())
 }

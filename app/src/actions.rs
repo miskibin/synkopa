@@ -188,6 +188,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "consolidate_track",
     "unfreeze_track",
     "stems_model",
+    "stems_models",
     "stems_model_install",
     "extract_stems",
     "cleanup_model",

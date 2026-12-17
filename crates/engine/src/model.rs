@@ -3136,8 +3136,6 @@ pub struct Marker {
 /// Limits of the markers (a bad CLI script must not bloat every undo snapshot).
 pub const MARKERS_MAX: usize = 256;
 pub const MARKER_NAME_MAX: usize = 80;
-/// Any colour a picker can emit fits far below this; the bound is for the snapshots, not the look.
-pub const MARKER_COLOR_MAX: usize = 32;
 
 /// Limits of a notebook (a bad CLI script must not bloat every undo snapshot).
 pub const NOTEBOOK_MAX_PAGES: usize = 64;

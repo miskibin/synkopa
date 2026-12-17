@@ -636,8 +636,26 @@ pub fn strum(notes: &mut [Note], width: f32, ramp: f32, keep_ends: bool) {
 }
 
 /// How many notes [`flam`] makes of `notes` (for a bound checked before anything allocates).
-pub fn flam_count(notes: &[Note], times: u32) -> usize {
-    notes.iter().map(|n| if n.slide { 1 } else { times.max(1) as usize }).sum()
+/// Only echoes that fit inside the pattern count, with the same check as [`flam`]: a valid
+/// edit near the end must not be refused because the count imagined echoes past the end.
+pub fn flam_count(notes: &[Note], times: u32, spread: f32, len_steps: u32) -> usize {
+    let end = len_steps as f32;
+    notes
+        .iter()
+        .map(|n| {
+            if n.slide {
+                1
+            } else {
+                let mut hits = 1;
+                for k in 1..times.max(1) {
+                    if n.step + k as f32 * spread < end {
+                        hits += 1;
+                    }
+                }
+                hits
+            }
+        })
+        .sum()
 }
 
 /// FL's flam (see [`TransformVerb::Flam`]). Every note stays where it is and gains
@@ -648,7 +666,7 @@ pub fn flam_count(notes: &[Note], times: u32) -> usize {
 /// like any note — they are the drum hits a flam is for.
 pub fn flam(notes: &mut Vec<Note>, times: u32, spread: f32, falloff: f32, len_steps: u32) {
     let end = len_steps as f32;
-    let mut out = Vec::with_capacity(flam_count(notes, times));
+    let mut out = Vec::with_capacity(flam_count(notes, times, spread, len_steps));
     for n in notes.drain(..) {
         if n.slide {
             out.push(n);

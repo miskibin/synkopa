@@ -1087,6 +1087,11 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "channels", args)
         }
         "markers" => {
+            // `--color` needs a value: an empty one clears the colour, a bare flag would
+            // otherwise be dropped silently and add an uncolored marker
+            if a.has("color") && a.get("color").is_none() {
+                return Err(u("`--color` needs a value: \"#rrggbb\" to set one, \"\" to clear it".into()));
+            }
             let mut args = json!({});
             for k in ["add", "name", "color"] {
                 if let Some(v) = a.get(k) {
