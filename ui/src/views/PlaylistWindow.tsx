@@ -94,6 +94,16 @@ export function PlWinGrip(): JSX.Element {
   );
 }
 /**
+ * The tools row's bare gaps — around the handle and before the window buttons, and its top and
+ * bottom edges — grab the window the same as the handle, so there is always room to take hold of it.
+ * Only a press on the row itself: the tools and the overview inside it keep their own gestures.
+ */
+export const plBarGrab = {
+  onPointerDown: (e: PointerEvent) => { if (e.target === e.currentTarget) { e.stopPropagation(); paneHeadDown(e, 'pl'); } },
+  onDblClick: (e: MouseEvent) => { if (e.target === e.currentTarget) togglePlMax(); },
+  onContextMenu: (e: MouseEvent) => { if (e.target === e.currentTarget) openDockMenu(e, 'pl'); },
+};
+/**
  * The end of the Playlist's tools row, kept small (it shares the row with the overview): maximize /
  * restore, and hide when it is a window. No dock button — the handle drags onto the dock guides, and
  * its right-click menu (and View → Window layout) names the edges; maximized it has no × either (the
