@@ -56,7 +56,7 @@ pub fn mode_of(scale: u32) -> Option<bool> {
 
 /// The key in use: the project's, else the first Pitch Correct with a scale (its detected key).
 /// Returns (root, mode by the third, scale id).
-fn current_key(p: &Project) -> Option<(u8, Option<bool>, u32)> {
+pub fn current_key(p: &Project) -> Option<(u8, Option<bool>, u32)> {
     if let Some(k) = p.key {
         return Some((k % 12, mode_of(p.scale), p.scale));
     }

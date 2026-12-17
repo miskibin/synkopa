@@ -85,6 +85,7 @@ fn song(frames: usize) -> Song {
             SongChannel { color: inserts[3].1, pitched: true },
         ],
         markers: vec![(0.0, "Intro".into()), (16.0, "Drop".into())],
+        bar_starts: (0..=8).map(|b| f64::from(b) * 4.0).collect(),
         inserts: inserts.iter().map(|&(name, color, pan)| SongInsert { name: name.into(), color, pan, width: 1.0, muted: false }).collect(),
         levels: Levels { inserts: n, beats, peak, rms },
     }

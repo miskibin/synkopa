@@ -92,8 +92,53 @@ fn the_video_look_parses_with_defaults_and_truthful_errors() {
     assert!(look.small && look.fps == 60 && look.quality == wave_video::encode::Quality::High);
     assert_eq!(look.size(), (720, 1280));
     assert_eq!(look.accent, wave_video::render::Accent::Emerald);
-    for (field, value) in [("resolution", json!(1440)), ("fps", json!(24)), ("accent", json!("crimson")), ("quality", json!("tiny"))] {
+    // the look: Horizon in project colours unless asked; the retired spectrum reads as Horizon
+    let look = VideoLook::parse(&json!({}), Path::new("v.webm")).unwrap();
+    assert_eq!(look.style, wave_video::scenes::Style::Horizon);
+    assert!(look.project_colors);
+    let look = VideoLook::parse(&json!({ "style": "stage", "colors": "accent" }), Path::new("v.webm")).unwrap();
+    assert_eq!(look.style, wave_video::scenes::Style::Stage);
+    assert!(!look.project_colors);
+    assert_eq!(VideoLook::parse(&json!({ "style": "spectrum" }), Path::new("v.webm")).unwrap().style, wave_video::scenes::Style::Horizon);
+    for (field, value) in [
+        ("resolution", json!(1440)),
+        ("fps", json!(24)),
+        ("accent", json!("crimson")),
+        ("quality", json!("tiny")),
+        ("style", json!("lava")),
+        ("colors", json!("rainbow")),
+    ] {
         let err = VideoLook::parse(&json!({ field: value }), Path::new("v.webm")).unwrap_err();
         assert!(err.contains(&format!("`{field}`")), "{field}: {err}");
     }
+}
+
+#[test]
+fn the_video_song_is_what_playback_hears() {
+    use crate::actions::{video_song, Bounce};
+    let mut p = wave_engine::demo::demo_project();
+    let bounce = Bounce { from: 0.0, to: 32.0, tail: 0.0, rate: 48_000, wrap: false, auto_tail: false, pattern: None };
+    let tap = || wave_engine::LevelTap::new(1600);
+    let song = video_song(&p, &bounce, tap());
+    let audible = p.clips.iter().filter(|c| !c.muted && c.len > 0.0 && c.kind != wave_engine::ClipKind::Auto).count();
+    assert_eq!(song.clips.len(), audible);
+    assert!(song.clips.windows(2).all(|w| w[0].start <= w[1].start), "sorted by start");
+    assert_eq!(song.inserts.len(), p.inserts.len());
+    assert_eq!(song.channels.len(), p.channels.len());
+    assert!(song.bars() >= 1 && song.bar_starts.len() as i64 > song.bars());
+    // a muted track leaves the map; a muted channel's notes leave every pattern
+    let row = song.clips.iter().find(|c| c.pattern.is_some()).expect("a pattern clip").row;
+    p.tracks[row as usize].muted = true;
+    let ch = p.patterns.iter().flat_map(|x| &x.notes).next().expect("a note").ch;
+    p.channels.iter_mut().find(|c| c.id == ch).unwrap().mute = true;
+    let quiet = video_song(&p, &bounce, tap());
+    assert!(quiet.clips.iter().all(|c| c.row != row));
+    let ci = p.channels.iter().position(|c| c.id == ch).unwrap();
+    assert!(quiet.patterns.iter().all(|x| x.notes.iter().all(|n| n.ch != ci)));
+    // a pattern export is that one pattern on one row
+    let pat = p.patterns[0].id;
+    let one = video_song(&p, &Bounce { pattern: Some(pat), to: p.patterns[0].len, ..bounce }, tap());
+    assert_eq!(one.clips.len(), 1);
+    assert_eq!(one.clips[0].pattern, Some(0));
+    assert!(one.markers.is_empty());
 }

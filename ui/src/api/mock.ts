@@ -69,7 +69,7 @@ import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, 
 /** engine `sample_info::FIT_MAX_BEATS`: the longest file a drop stretches to the song. */
 const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault, tuneActive } from './types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault, tuneActive, VIDEO_STYLES } from './types';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
 import { routeNewChannels } from '../lib/mixer';
@@ -4267,6 +4267,8 @@ export class MockBackend implements Backend {
     const tail = mockTail(opts);
     // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
     const secs = exportSeconds(from, to, this.p.bpm, tail, opts.pattern != null ? undefined : this.p.tempoPoints);
+    if (opts.style != null && !(VIDEO_STYLES as readonly string[]).includes(opts.style)) throw new Error(`\`style\` is "horizon", "songmap", "keys", "stage", "glyphs" or "schematic", not \`${opts.style}\``);
+    if (opts.colors != null && opts.colors !== 'project' && opts.colors !== 'accent') throw new Error(`\`colors\` is "project" or "accent", not \`${opts.colors}\``);
     const container = opts.container ?? 'webm';
     const name = (this.path ? this.path.replace(/\.(synkopa|wave)$/i, '') : 'C:\\Users\\michal\\Music\\Song') + '.' + container;
     if (!(await this.mockBounce(0, 1, name.split(/[\\/]/).pop()!, from, to, 12))) return { cancelled: true };
@@ -4289,6 +4291,7 @@ export class MockBackend implements Backend {
       height: opts.resolution === 720 ? (opts.portrait ? 1280 : 720) : opts.portrait ? 1920 : 1080,
       fps: opts.fps ?? 30,
       frames: Math.max(1, Math.round(secs * (opts.fps ?? 30))),
+      style: opts.style ?? 'horizon',
       stats: {
         seconds: secs,
         sampleRate: opts.sampleRate,

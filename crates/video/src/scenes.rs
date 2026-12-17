@@ -328,8 +328,8 @@ impl Scenes {
     }
 
     fn bar_text(&self, beat: f64) -> String {
-        let total = (self.song.len / 4.0).ceil().max(1.0) as i64;
-        let bar = (beat / 4.0).floor() as i64 + 1;
+        let total = self.song.bars().max(1);
+        let bar = self.song.bar_of(beat).0 + 1;
         format!("BAR {} / {total}", bar.clamp(1, total))
     }
 
@@ -746,8 +746,8 @@ impl Scenes {
                 }
             }
         }
-        let bar = (last / 16) + 1;
-        let b = (last % 16) / 4 + 1;
+        let (bar, start, _) = self.song.bar_of(last as f64 / 4.0);
+        let (bar, b) = (bar + 1, ((last as f64 / 4.0 - start + 1e-9).floor() as i64) + 1);
         let label = format!("[{bar:02}.{b:02}]");
         self.text.draw(
             pix,
@@ -960,7 +960,8 @@ impl Scenes {
         let lw = 1.2 * self.u.max(k * 0.9);
         let master = self.master[f].min(1.0);
         // main: the bar as a clock (arm + marker), the master level as an arc
-        let a = up + ((beat.rem_euclid(4.0) / 4.0) as f32) * TAU;
+        let (bar, start, len) = self.song.bar_of(beat);
+        let a = up + (((beat - start) / len).clamp(0.0, 1.0) as f32) * TAU;
         let at = |r: f32, a: f32| p(mx + a.cos() * r, my + a.sin() * r);
         let (a0, a1) = (at(mr * 0.62, a), at(mr - 22.0, a));
         line_seg(pix, a0.0, a0.1, a1.0, a1.1, lw, FG, 0.5);
@@ -984,7 +985,7 @@ impl Scenes {
         line_seg(pix, ca.0, ca.1, ca.0 + ba.cos() * 42.0 * k, ca.1 + ba.sin() * 42.0 * k, lw, FG, 0.6);
         // B: the 4-bar phrase
         let cb = p(225.0, 285.0);
-        let prog = (beat.rem_euclid(16.0) / 16.0) as f32;
+        let prog = ((bar.rem_euclid(4) as f64 + ((beat - start) / len).clamp(0.0, 1.0)) / 4.0) as f32;
         stroke_arc(pix, cb.0, cb.1, 54.0 * k, up, up + prog.max(0.005) * TAU, FG, 0.75, 2.0 * k);
         // C: where in the song
         let cc = p(805.0, 420.0);
@@ -1022,7 +1023,7 @@ impl Scenes {
         let now = f as f64 / self.fps;
         let total = self.frames as f64 / self.fps;
         t(pix, &format!("T {} / {}", clock(now), clock(total)), p(885.0, 484.0), Align::Left);
-        t(pix, &format!("{:02}", (beat / 4.0).floor() as i64 + 1), p(910.0, 80.0), Align::Left);
+        t(pix, &format!("{:02}", self.song.bar_of(beat).0 + 1), p(910.0, 80.0), Align::Left);
     }
 }
 

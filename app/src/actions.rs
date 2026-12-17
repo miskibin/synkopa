@@ -1613,7 +1613,7 @@ impl ExportFormat {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Bounce {
     pub from: f64,
     pub to: f64,
@@ -1644,6 +1644,18 @@ impl Bounce {
         cancel: &std::sync::atomic::AtomicBool,
         tracker: &mut Tracker,
     ) -> R<(Vec<f32>, wave_engine::TailReport)> {
+        self.render_levels(engine, insert, cancel, tracker, None)
+    }
+
+    /// [`Self::render`] that also samples every insert's level into `levels` (the video's song scenes).
+    fn render_levels(
+        self,
+        engine: &wave_engine::Engine,
+        insert: Option<u64>,
+        cancel: &std::sync::atomic::AtomicBool,
+        tracker: &mut Tracker,
+        levels: Option<&mut wave_engine::LevelTap>,
+    ) -> R<(Vec<f32>, wave_engine::TailReport)> {
         use wave_engine::RenderTail;
         let tail = if self.wrap {
             RenderTail::Wrap
@@ -1653,7 +1665,7 @@ impl Bounce {
             RenderTail::Seconds(self.tail)
         };
         engine
-            .render_bounce_report(insert, self.pattern, self.from, self.to, tail, self.rate, cancel, &mut |p| tracker.on(p))
+            .render_bounce_levels(insert, self.pattern, self.from, self.to, tail, self.rate, cancel, &mut |p| tracker.on(p), levels)
             .map_err(|e| e.to_string())
     }
 
@@ -1735,13 +1747,18 @@ pub struct VideoLook {
     pub fps: u32,
     pub accent: wave_video::render::Accent,
     pub quality: wave_video::encode::Quality,
+    /// What the video draws: Horizon (from the audio) or a scene drawn from the song.
+    pub style: wave_video::scenes::Style,
+    /// The song scenes in the project's track and insert colours (else the accent).
+    pub project_colors: bool,
 }
 
 impl VideoLook {
     /// `container`: "webm" (default) or "mp4" — `out`'s extension decides when the argument is
     /// absent; `portrait` for 1080×1920; `resolution`: 1080 (default) or 720; `fps`: 30 (default)
     /// or 60; `accent`: "blue" (default) | "emerald" | "amber" | "mono"; `quality`:
-    /// "balanced" (default) | "small" | "high".
+    /// "balanced" (default) | "small" | "high"; `style`: "horizon" (default) | "songmap" |
+    /// "keys" | "stage" | "glyphs" | "schematic"; `colors`: "project" (default) | "accent".
     pub fn parse(a: &Value, out: &Path) -> R<Self> {
         let by_ext =
             out.extension().and_then(|e| e.to_str()).and_then(|ext| ["webm", "mp4"].into_iter().find(|f| ext.eq_ignore_ascii_case(f)));
@@ -1770,7 +1787,27 @@ impl VideoLook {
             Some(name) => wave_video::encode::Quality::from_name(name)
                 .ok_or_else(|| format!("`quality` is \"small\", \"balanced\" or \"high\", not `{name}`"))?,
         };
-        Ok(Self { container, portrait: arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false), small, fps, accent, quality })
+        let style = match arg(a, "style").and_then(Value::as_str) {
+            None => wave_video::scenes::Style::Horizon,
+            Some(name) => wave_video::scenes::Style::from_name(name).ok_or_else(|| {
+                format!("`style` is \"horizon\", \"songmap\", \"keys\", \"stage\", \"glyphs\" or \"schematic\", not `{name}`")
+            })?,
+        };
+        let project_colors = match arg(a, "colors").and_then(Value::as_str) {
+            None | Some("project") => true,
+            Some("accent") => false,
+            Some(c) => return Err(format!("`colors` is \"project\" or \"accent\", not `{c}`")),
+        };
+        Ok(Self {
+            container,
+            portrait: arg(a, "portrait").and_then(Value::as_bool).unwrap_or(false),
+            small,
+            fps,
+            accent,
+            quality,
+            style,
+            project_colors,
+        })
     }
 
     /// The video's pixel size.
@@ -1812,6 +1849,126 @@ fn read_cover(path: &Path) -> R<wave_video::render::CoverArt> {
     let rgba = img.to_rgba8();
     let (width, height) = (rgba.width(), rgba.height());
     Ok(wave_video::render::CoverArt { rgba: rgba.into_raw(), width, height })
+}
+
+/// `#rrggbb` as RGB (the app's colours); anything else is the theme's blue.
+fn rgb_of(hex: &str) -> [u8; 3] {
+    let h = hex.trim_start_matches('#');
+    let byte = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok());
+    match (h.len(), byte(0), byte(2), byte(4)) {
+        (6, Some(r), Some(g), Some(b)) => [r, g, b],
+        _ => [0x4f, 0x8e, 0xf7],
+    }
+}
+
+/// What the video's song scenes draw from: the arrangement playback hears (audible clips;
+/// patterns as played, channel loops expanded, muted and solo-silenced channels left out,
+/// pitched samples at their sounding key), the inserts, markers, key, signature map and the
+/// render's own per-frame levels. A pattern export is one clip of that pattern.
+pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave_engine::LevelTap) -> wave_video::song::Song {
+    use wave_engine::ClipKind;
+    use wave_video::song::{Levels, Song, SongChannel, SongClip, SongInsert, SongNote, SongPattern};
+    let chan_solo = p.channels.iter().any(|c| c.solo);
+    let track_solo = p.tracks.iter().any(|t| t.solo);
+    let chan_index: std::collections::HashMap<u64, usize> = p.channels.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
+    let insert_index: std::collections::HashMap<u64, usize> = p.inserts.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
+    let pat_index: std::collections::HashMap<u64, usize> = p.patterns.iter().enumerate().map(|(i, x)| (x.id, i)).collect();
+    let channels: Vec<SongChannel> = p
+        .channels
+        .iter()
+        .map(|c| SongChannel { color: rgb_of(&c.color), pitched: wave_engine::project_key::sounding_key(p, c, 60).is_some() })
+        .collect();
+    let patterns: Vec<SongPattern> = p
+        .patterns
+        .iter()
+        .map(|pat| SongPattern {
+            len: pat.len,
+            notes: wave_engine::played_notes(pat)
+                .iter()
+                .filter_map(|n| {
+                    let ch = *chan_index.get(&n.ch)?;
+                    let c = &p.channels[ch];
+                    if c.mute || (chan_solo && !c.solo) {
+                        return None;
+                    }
+                    let key = n.p.unwrap_or(60);
+                    let key = wave_engine::project_key::sounding_key(p, c, key).unwrap_or(key);
+                    let len = if n.trig == Some(true) { 0.5 } else { n.len.max(0.25) };
+                    Some(SongNote { ch, step: n.step, len, key, vel: n.v })
+                })
+                .collect(),
+        })
+        .collect();
+    let mut clips: Vec<SongClip> = vec![];
+    if let Some(id) = bounce.pattern {
+        let pat = pat_index.get(&id).copied();
+        let color = pat.map_or([0x4f, 0x8e, 0xf7], |i| rgb_of(&p.patterns[i].color));
+        clips.push(SongClip { row: 0, start: bounce.from, end: bounce.to, offset: 0.0, color, insert: None, pattern: pat });
+    } else {
+        for c in &p.clips {
+            let Some(tr) = p.tracks.get(c.track as usize) else { continue };
+            if c.muted || c.len <= 0.0 || c.kind == ClipKind::Auto || tr.muted || (track_solo && !tr.solo) {
+                continue;
+            }
+            let insert = insert_index.get(&tr.insert).copied();
+            if insert.is_some_and(|i| i > 0 && p.inserts[i].muted) {
+                continue;
+            }
+            let pattern = if c.kind == ClipKind::Pat { pat_index.get(&c.source).copied() } else { None };
+            let color = match pattern {
+                Some(i) => rgb_of(&p.patterns[i].color),
+                None => p.sources.iter().find(|s| s.id == c.source).map_or_else(|| rgb_of(&tr.color), |s| rgb_of(&s.color)),
+            };
+            clips.push(SongClip { row: c.track, start: c.start, end: c.start + c.len, offset: c.offset, color, insert, pattern });
+        }
+    }
+    clips.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let len = clips.iter().map(|c| c.end).fold(bounce.to, f64::max).max(4.0);
+    let sig = wave_engine::SigMap::compile(&p.sig_points);
+    let bars = sig.bar_at(len - 1e-6) as i64 + 1;
+    let bar_starts = (0..=bars.max(1)).map(|b| sig.beat_at_bar(b as f64)).collect();
+    const SCALES: [&str; 12] = [
+        "chromatic",
+        "major",
+        "minor",
+        "major pentatonic",
+        "minor pentatonic",
+        "harmonic minor",
+        "blues",
+        "dorian",
+        "phrygian",
+        "phrygian dominant",
+        "lydian",
+        "mixolydian",
+    ];
+    const NOTES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    let key = wave_engine::project_key::current_key(p);
+    let key_name = key.map_or(String::new(), |(root, _, scale)| match SCALES.get(scale as usize) {
+        Some(name) if scale > 0 => format!("{} {name}", NOTES[root as usize % 12]),
+        _ => NOTES[root as usize % 12].to_string(),
+    });
+    let mut markers: Vec<(f64, String)> = p.markers.iter().map(|m| (m.at, m.name.clone())).collect();
+    markers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Song {
+        title: p.meta.title.clone().unwrap_or_default(),
+        bpm: p.bpm,
+        key_name,
+        key: key.map(|(root, _, scale)| (root, wave_engine::pitch::scale_mask(scale))),
+        from: bounce.from,
+        len: if bounce.pattern.is_some() { bounce.to } else { len },
+        tracks: if bounce.pattern.is_some() { 1 } else { p.tracks.len() as u32 },
+        clips,
+        patterns,
+        channels,
+        markers: if bounce.pattern.is_some() { vec![] } else { markers },
+        bar_starts,
+        inserts: p
+            .inserts
+            .iter()
+            .map(|m| SongInsert { name: m.name.clone(), color: rgb_of(&m.color), pan: m.pan, width: m.width, muted: m.muted })
+            .collect(),
+        levels: Levels { inserts: levels.inserts, beats: levels.beats, peak: levels.peak, rms: levels.rms },
+    }
 }
 
 /// Offline visualizer video, shared by the GUI export dialog and `synkopa render --video`: bounce
@@ -1866,13 +2023,24 @@ pub fn export_video_to_file(
         return Err("cancelled".into());
     }
     let art = cover.map(read_cover).transpose()?;
-    let (audio, report) = bounce.render(app.engine(), None, cancel, &mut tracker)?;
+    // every insert's level per video frame, from this very render: what the song scenes move with
+    let hop = ((f64::from(bounce.rate) / f64::from(look.fps)).round() as usize).max(1);
+    let mut levels = wave_engine::LevelTap::new(hop);
+    let (audio, report) = bounce.render_levels(app.engine(), None, cancel, &mut tracker, Some(&mut levels))?;
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("cancelled".into());
     }
+    let song = video_song(&app.engine().state().project, &bounce, levels);
     let analysis = wave_video::analysis::analyze(&audio, bounce.rate, look.fps);
-    let opts = wave_video::render::VideoOptions { width, height, fps: look.fps, accent: look.accent };
-    let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref());
+    let opts = wave_video::render::VideoOptions {
+        width,
+        height,
+        fps: look.fps,
+        accent: look.accent,
+        style: look.style,
+        project_colors: look.project_colors,
+    };
+    let renderer = wave_video::render::FrameRenderer::new(&opts, analysis, art.as_ref(), Some(song));
     let frames = renderer.frames();
     // the soundtrack rides in as its own exclusively created temporary WAV, removed by the
     // guard on every path (a second export in the same process must never share it); a video
@@ -1917,6 +2085,7 @@ pub fn export_video_to_file(
         "height": height,
         "fps": look.fps,
         "frames": frames,
+        "style": look.style.name(),
         "stats": stats(&audio, bounce.rate),
     }))
 }

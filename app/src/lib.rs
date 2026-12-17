@@ -1903,9 +1903,9 @@ async fn cover_thumb(path: String) -> R<String> {
     tauri::async_runtime::spawn_blocking(move || actions::cover_thumb(Path::new(&path))).await.map_err(es)?
 }
 
-/// Render a visualizer video of the song, loop or pattern — spectrum bands, an oscilloscope and
-/// optional cover art drawn from the mixdown, with the mix as the soundtrack — as WebM (default)
-/// or MP4. Same range and tail options as `export_audio`. The ffmpeg binary comes from the PATH,
+/// Render a visualizer video of the song, loop or pattern — Horizon (the mix breathing out from a
+/// line) or a scene drawn from the song (`style`: songmap, keys, stage, glyphs, schematic) over
+/// optional cover art, with the mix as the soundtrack — as WebM (default) or MP4. Same range and tail options as `export_audio`. The ffmpeg binary comes from the PATH,
 /// or is downloaded once into the app's Tools directory (progress emits the `download` stage).
 /// The render runs off the UI thread; call `export_cancel` to abort before the file is finished.
 #[tauri::command]
@@ -1923,6 +1923,8 @@ async fn export_video(
     fps: Option<f64>,
     accent: Option<String>,
     quality: Option<String>,
+    style: Option<String>,
+    colors: Option<String>,
     cover_art: Option<String>,
     wrap_tail: Option<bool>,
     auto_tail: Option<bool>,
@@ -1950,7 +1952,7 @@ async fn export_video(
     let look = actions::VideoLook::parse(
         &json!({
             "container": container, "portrait": portrait, "resolution": resolution,
-            "fps": fps, "accent": accent, "quality": quality,
+            "fps": fps, "accent": accent, "quality": quality, "style": style, "colors": colors,
         }),
         Path::new(&format!("v.{ext}")),
     )?;

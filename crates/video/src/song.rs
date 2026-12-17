@@ -80,8 +80,35 @@ pub struct Song {
     pub channels: Vec<SongChannel>,
     /// `(beat, name)`, sorted.
     pub markers: Vec<(f64, String)>,
+    /// Beat where each bar starts on the song's signature map, ascending from 0; empty = 4/4.
+    pub bar_starts: Vec<f64>,
     pub inserts: Vec<SongInsert>,
     pub levels: Levels,
+}
+
+impl Song {
+    /// The 0-based bar `beat` falls in, where it starts and how long it is (in beats), on the
+    /// signature map; past its end (and without one) bars of the last length (4/4) go on.
+    pub fn bar_of(&self, beat: f64) -> (i64, f64, f64) {
+        let b = &self.bar_starts;
+        if b.len() < 2 {
+            let bar = (beat / 4.0).floor();
+            return (bar as i64, bar * 4.0, 4.0);
+        }
+        let last = b.len() - 1;
+        if beat >= b[last] {
+            let len = (b[last] - b[last - 1]).max(0.25);
+            let k = ((beat - b[last]) / len).floor();
+            return (last as i64 + k as i64, b[last] + k * len, len);
+        }
+        let i = b.partition_point(|x| *x <= beat + 1e-9).saturating_sub(1);
+        (i as i64, b[i], (b[i + 1] - b[i]).max(0.25))
+    }
+
+    /// Bars in the song (the bar holding its last beat, counted).
+    pub fn bars(&self) -> i64 {
+        self.bar_of((self.len - 1e-6).max(0.0)).0 + 1
+    }
 }
 
 /// A note as it plays in the arrangement, in beats.
@@ -228,5 +255,23 @@ mod tests {
         assert_eq!(chord_name(m(&[9, 4]), 9).as_deref(), Some("A5"));
         assert_eq!(chord_name(m(&[0]), 0), None);
         assert_eq!(chord_name(m(&[0, 1, 2]), 0), None);
+    }
+}
+
+#[cfg(test)]
+mod bar_tests {
+    use super::*;
+
+    #[test]
+    fn bars_follow_the_signature_map() {
+        let four = Song { len: 16.0, ..Song::default() };
+        assert_eq!(four.bar_of(5.0), (1, 4.0, 4.0));
+        assert_eq!(four.bars(), 4);
+        // 3/4 for two bars, then 4/4
+        let mixed = Song { len: 14.0, bar_starts: vec![0.0, 3.0, 6.0, 10.0, 14.0], ..Song::default() };
+        assert_eq!(mixed.bar_of(4.5), (1, 3.0, 3.0));
+        assert_eq!(mixed.bar_of(7.0), (2, 6.0, 4.0));
+        assert_eq!(mixed.bar_of(15.0), (4, 14.0, 4.0));
+        assert_eq!(mixed.bars(), 4);
     }
 }

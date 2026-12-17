@@ -1379,14 +1379,22 @@ export interface ExportVideoOptions extends ExportRangeOptions {
   accent?: 'blue' | 'emerald' | 'amber' | 'mono';
   /** Size against fidelity: "small" | "balanced" (default) | "high". */
   quality?: 'small' | 'balanced' | 'high';
+  /** What the video draws (the workspace background's scenes): Horizon from the audio (default),
+   *  or a scene drawn from the song. */
+  style?: VideoStyle;
+  /** The song scenes in the project's track and insert colours (default) or in the accent. */
+  colors?: 'project' | 'accent';
   /** Path of an image (PNG/JPEG) drawn dimmed behind the visuals. */
   coverArt?: string;
   wrapTail?: boolean;
 }
+/** The video's looks: the workspace background scenes the renderer draws at video size. */
+export type VideoStyle = 'horizon' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic';
+export const VIDEO_STYLES: readonly VideoStyle[] = ['horizon', 'songmap', 'keys', 'stage', 'glyphs', 'schematic'];
 /** Result of `exportVideo`; `{ cancelled: true }` when the save dialog or the render was aborted. */
 export type ExportVideoResult =
   | { cancelled: true }
-  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; container: 'webm' | 'mp4'; width: number; height: number; fps: number; frames: number; stats: ExportStats } & AutoTailResult;
+  | { cancelled?: false; out: string; fromBeat: number; toBeat: number; tail: number; container: 'webm' | 'mp4'; width: number; height: number; fps: number; frames: number; style: VideoStyle; stats: ExportStats } & AutoTailResult;
 
 /** Result of `projectOpen`; `{ cancelled: true }` when the file dialog was dismissed. */
 export type OpenResult =
