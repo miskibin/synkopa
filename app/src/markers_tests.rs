@@ -64,6 +64,9 @@ fn colors_set_and_clear() {
     assert_eq!(r[0]["color"], json!("#e05a8a"));
     let r = call(&*doc, "markers", json!({"marker": "Drop", "color": ""}));
     assert!(r[0].get("color").is_none(), "{}", r[0]);
+    // a colour that is not text refuses instead of being dropped silently
+    let e = doc.call("markers", &json!({"add": "A", "color": 5}), None).unwrap_err();
+    assert!(e.contains("`color` is text"), "{e}");
     // and the summary's marker carries no colour after the clear
     let ctx = call(&*doc, "context", json!({}));
     assert!(ctx["markers"][0].get("color").is_none(), "{}", ctx["markers"][0]);

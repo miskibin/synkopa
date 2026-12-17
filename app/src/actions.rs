@@ -2805,13 +2805,22 @@ pub fn markers(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
     let e = app.engine();
     let mut p = e.project();
     let list = |p: &wave_engine::Project| p.markers.iter().map(|m| marker_json(p, m)).collect::<Vec<_>>();
-    let color = arg(a, "color").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|c| !c.is_empty());
+    // A colour argument is three-state: absent (keep), an empty string (clear), a value (set).
+    // Anything else is a usage error, not a silent keep.
+    let color: Option<Option<String>> = match arg(a, "color") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => {
+            let s = s.trim();
+            Some(if s.is_empty() { None } else { Some(s.to_string()) })
+        }
+        Some(_) => return Err("`color` is text like \"#4f8ef7\"; an empty one clears the colour".into()),
+    };
     let mut added = None;
     let (op, label) = if let Some(n) = arg(a, "add") {
         let at = marker_pos(&p, a)?.unwrap_or_else(|| e.state().transport.start_beat.max(0.0));
         let id = p.alloc_id();
         added = Some(id);
-        (Op::PutMarker { marker: wave_engine::Marker { id, at, name: marker_name(n)?, color: color.clone() } }, "Add marker")
+        (Op::PutMarker { marker: wave_engine::Marker { id, at, name: marker_name(n)?, color: color.clone().flatten() } }, "Add marker")
     } else if let Some(v) = arg(a, "remove") {
         (Op::RemoveMarker { id: find_marker(&p, v)?.id }, "Delete marker")
     } else if let Some(v) = arg(a, "loop") {
@@ -2831,7 +2840,7 @@ pub fn markers(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
         }
         let recolored = color.is_some();
         if let Some(c) = color {
-            m.color = Some(c);
+            m.color = c;
         }
         (
             Op::PutMarker { marker: m },
