@@ -529,3 +529,13 @@ fn track_option_counts_from_one_like_the_playlist() {
         assert!(usage_of(&["import", "a.wav", "--track", bad]).contains("Track 1 = 1"), "--track {bad}");
     }
 }
+
+#[test]
+fn a_video_render_sends_its_scene_and_colours() {
+    // a flag the CLI forgets to forward would silently render the default scene
+    let (c, v) = sent_for(&["render", "--video", "--out", "x.mp4", "--style", "keys", "--colors", "accent", "--accent", "amber"]);
+    assert_eq!(c, "render");
+    assert_eq!(v["style"], json!("keys"));
+    assert_eq!(v["colors"], json!("accent"));
+    assert_eq!(v["accent"], json!("amber"));
+}

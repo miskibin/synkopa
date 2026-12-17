@@ -864,7 +864,12 @@ select option { background: var(--bg4); color: var(--fg); }
   position: absolute; inset: 0; overflow: hidden;
   background-color: var(--bg0);
   --bd-energy: 0;
+  /* how far the music moves a preset; calm motion moves it less, and slower */
+  --bd-swing: 1;
 }
+.pl-backdrop.bd-calm { --bd-swing: 0.4; }
+.pl-backdrop.bd-calm .pl-backdrop-aurora { animation-duration: 48s; }
+.pl-backdrop.bd-calm .pl-backdrop-img { transition-duration: 240ms; }
 .pl-backdrop.bd-dots {
   background-image:
     radial-gradient(color-mix(in srgb, var(--line2) calc(34% * var(--bd-int, 1)), transparent) 1px, transparent 1px),
@@ -884,8 +889,8 @@ select option { background: var(--bg4); color: var(--fg); }
     radial-gradient(38% 42% at 68% 58%, color-mix(in srgb, var(--green) 18%, transparent), transparent 72%),
     radial-gradient(34% 34% at 52% 28%, color-mix(in srgb, var(--amber) 10%, transparent), transparent 75%);
   filter: blur(28px);
-  opacity: calc((0.55 + var(--bd-energy, 0) * 0.45) * var(--bd-int, 1));
-  transform: scale(calc(1 + var(--bd-energy, 0) * 0.06));
+  opacity: calc((0.55 + var(--bd-energy, 0) * var(--bd-swing) * 0.45) * var(--bd-int, 1));
+  transform: scale(calc(1 + var(--bd-energy, 0) * var(--bd-swing) * 0.06));
   animation: bd-drift 22s ease-in-out infinite alternate;
   will-change: transform, opacity;
 }
@@ -907,14 +912,14 @@ select option { background: var(--bg4); color: var(--fg); }
 }
 .pl-backdrop-img {
   position: absolute; inset: 0; background-size: cover; background-position: center; pointer-events: none;
-  transform: scale(calc(1 + var(--bd-energy, 0) * 0.02));
+  transform: scale(calc(1 + var(--bd-energy, 0) * var(--bd-swing) * 0.02));
   transition: transform 80ms linear;
 }
 .pl-backdrop.bd-image::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background:
     radial-gradient(ellipse 75% 65% at 50% 45%, color-mix(in srgb, var(--bg0) calc(70% - 28% * var(--bd-int, 1)), transparent), color-mix(in srgb, var(--bg0) calc(100% - 28% * var(--bd-int, 1)), transparent)),
-    radial-gradient(ellipse 55% 45% at 50% 50%, color-mix(in srgb, var(--blue) calc(var(--bd-energy, 0) * 16%), transparent), transparent 70%);
+    radial-gradient(ellipse 55% 45% at 50% 50%, color-mix(in srgb, var(--blue) calc(var(--bd-energy, 0) * var(--bd-swing) * 16%), transparent), transparent 70%);
 }
 @media (prefers-reduced-motion: reduce) {
   .pl-backdrop-img { transform: none; transition: none; }

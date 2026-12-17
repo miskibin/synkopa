@@ -187,9 +187,11 @@ FILES
   render --video --out file.webm|.mp4 [--portrait] [--cover IMAGE] [--container webm|mp4]
                                            [--resolution 720] [--fps 60] [--accent blue|emerald|amber|mono]
                                            [--quality small|balanced|high]
-                                           visualizer video of the song (or --from/--to/--pattern): spectrum
-                                           bands, an oscilloscope and optional cover art, with the mix as the
-                                           soundtrack; ffmpeg comes from the PATH or is downloaded once
+                                           [--style horizon|songmap|keys|stage|glyphs|schematic]
+                                           [--colors project|accent]
+                                           video of the song (or --from/--to/--pattern): a scene drawn from
+                                           its notes, arrangement and levels over optional cover art, with the
+                                           mix as the soundtrack; ffmpeg comes from the PATH or is downloaded once
   render --stems --out FOLDER [--no-master] [--from B --to B --tail SEC|auto --rate HZ --format wav|flac|mp3 --kbps 128|192|256|320]
                                            one file per mixer insert with sound, plus the optional master mix
   WAV options: --wav-bits 16|24|32 (default 32-bit float); --dither (16/24-bit PCM only)
@@ -1388,6 +1390,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     "video": a.has("video"), "container": a.get("container"), "portrait": a.has("portrait"),
                     "cover": a.get("cover").map(|p| std::path::absolute(p).map(|x| x.display().to_string()).unwrap_or_else(|_| p.to_string())), "resolution": a.num("resolution").map_err(u)?, "fps": a.num("fps").map_err(u)?,
                     "accent": a.get("accent"), "quality": a.get("quality"),
+                    "style": a.get("style"), "colors": a.get("colors"),
                 }),
             )
         }

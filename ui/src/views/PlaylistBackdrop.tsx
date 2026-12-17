@@ -23,7 +23,7 @@ import { theme } from '../ui/theme';
 import { useSize } from './patternShared';
 import * as Sc from './backdropScenes';
 import { BackdropPanel } from './BackdropPicker';
-import { backdropLabel, fmtTime, isScene, sceneOpts, sceneText } from './backdropLook';
+import { backdropLabel, fmtTime, isCalm, isScene, sceneOpts, sceneText } from './backdropLook';
 
 export { backdropLabel } from './backdropLook';
 
@@ -71,9 +71,12 @@ export function PlaylistBackdrop() {
     let lastPx = -1, lastEpoch = -1, notesLit = false;
     let lastT = performance.now();
 
+    // meter ballistics; calm motion rises a third as fast, falls about half as fast and swings less
+    let calm = false;
+    const pcCalm = new Float32Array(12);
     const smooth = (curVal: number, raw: number, decay: number) => {
-      const shaped = raw > 0.002 ? Math.pow(raw, 0.72) : 0;
-      const next = shaped > curVal ? curVal + (shaped - curVal) * 0.34 : curVal * decay;
+      const shaped = raw > 0.002 ? Math.pow(raw, 0.72) * (calm ? 0.75 : 1) : 0;
+      const next = shaped > curVal ? curVal + (shaped - curVal) * (calm ? 0.12 : 0.34) : curVal * (calm ? Math.pow(decay, 0.45) : decay);
       return next < 0.002 ? 0 : next;
     };
 
@@ -84,6 +87,9 @@ export function PlaylistBackdrop() {
       const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000));
       lastT = now;
       const proj = rawOf(S.project);
+      if (optsRef !== prefs()) { optsRef = prefs(); opts = sceneOpts(); }
+      calm = opts.calm === true;
+      st.calm = calm;
 
       // Mixer bands (Low / Mid / High / Master / Pan)
       if (react) sampleMixBands(tele.frame.ins, proj.inserts, proj.channels, rawBands);
@@ -150,6 +156,14 @@ export function PlaylistBackdrop() {
         notesLit = false;
         L.notes.fill(0); L.pc.fill(0); L.hits.fill(0);
       }
+      // calm motion: the pitch classes (Harmonic mesh, Note halo) fade in and out instead of switching
+      if (calm) {
+        for (let k = 0; k < 12; k++) {
+          pcCalm[k] += (L.pc[k] - pcCalm[k]) * Math.min(1, dt * 3);
+          if (pcCalm[k] < 0.01) pcCalm[k] = 0; else anyNote = true;
+          L.pc[k] = pcCalm[k];
+        }
+      } else pcCalm.set(L.pc);
 
       const key = songKey();
       const lang = prefs().lang;
@@ -159,7 +173,6 @@ export function PlaylistBackdrop() {
         tk = `${lang}|${keyObj.root}|${keyObj.scale}|${keyObj.none}`;
         tx = sceneText(keyObj);
       }
-      if (optsRef !== prefs()) { optsRef = prefs(); opts = sceneOpts(); }
       // the static layer's key, rebuilt only when one of its inputs changed (no string per frame)
       if (cur !== skStyle || idxVer !== skIdx || markerSig !== skMarks || tk !== skTk || opts !== skOpts) {
         skStyle = cur; skIdx = idxVer; skMarks = markerSig; skTk = tk; skOpts = opts;
@@ -180,7 +193,7 @@ export function PlaylistBackdrop() {
       lastPx = px; drawnPv = pv; drawnOpts = opts; drawnTx = tx;
 
       lastW = w; lastH = h; lastStyle = cur; lastStatic = staticKey; lastEpoch = theme.epoch;
-      if (react) phase += dt * (0.72 + L.master * 3.9);
+      if (react) phase += dt * (calm ? 0.36 + L.master * 1.2 : 0.72 + L.master * 3.9);
       st.tick(react ? dt : 1);
       if (cur === 'horizon') {
         Sc.horizonFeed(st, L, react ? dt : 1);
@@ -203,6 +216,7 @@ export function PlaylistBackdrop() {
       }
 
       ctx.hz = hz;
+      ctx.pat = lp;
       ctx.p = proj; ctx.idx = idx!; ctx.bands = bands; ctx.key = keyObj; ctx.s = st; ctx.L = L; ctx.o = opts; ctx.tx = tx; ctx.sch = sch; ctx.phase = phase;
 
       // Cap DPR at 1.5 for backdrop visuals: visually identical on soft layers, much lower fill cost on HiDPI
@@ -274,7 +288,7 @@ export function PlaylistBackdrop() {
   return (
     <div
       ref={root}
-      class={['pl-backdrop', 'bd-' + effectiveStyle(), { 'bd-react': prefs().backdropReact }]}
+      class={['pl-backdrop', 'bd-' + effectiveStyle(), { 'bd-react': prefs().backdropReact, 'bd-calm': isCalm(effectiveStyle()) }]}
       style={{ '--bd-int': String(prefs().backdropIntensity) }}
       data-playlist-backdrop
       data-backdrop-style={effectiveStyle()}

@@ -80,9 +80,9 @@ fn song(frames: usize) -> Song {
         clips: vec![clip(0, 0.0, 32.0, 1, 0), clip(1, 0.0, 32.0, 2, 1), clip(2, 8.0, 24.0, 3, 2), clip(3, 16.0, 32.0, 4, 0)],
         patterns: vec![drums, chords, lead],
         channels: vec![
-            SongChannel { color: inserts[1].1, pitched: false },
-            SongChannel { color: inserts[2].1, pitched: true },
-            SongChannel { color: inserts[3].1, pitched: true },
+            SongChannel { name: "Kick".into(), color: inserts[1].1, pitched: false },
+            SongChannel { name: "Bass".into(), color: inserts[2].1, pitched: true },
+            SongChannel { name: "Keys".into(), color: inserts[3].1, pitched: true },
         ],
         markers: vec![(0.0, "Intro".into()), (16.0, "Drop".into())],
         bar_starts: (0..=8).map(|b| f64::from(b) * 4.0).collect(),

@@ -73,6 +73,8 @@ export interface SceneOpts {
   trackColors: boolean;
   /** Section, bar, key, tempo and labels on the scene. */
   info: boolean;
+  /** Calm motion: slower, softer movement (each style remembers its own). */
+  calm?: boolean;
 }
 
 export interface SceneText {
@@ -120,7 +122,20 @@ export interface SongIndex {
   endBpm: number;
   /** Channel colours by index. */
   chColor: string[];
+  /** Channel names by index (the drum lanes' labels). */
+  chName: string[];
+  /** Lowest and highest key the pitched notes of the project's patterns sound (-1 without any). */
+  pLo: number; pHi: number;
+  /** Drum channels with notes, in Channel Rack order (Key & notes' pad lanes), at most MAX_DRUMS. */
+  drums: Int32Array;
+  /** Channel index → its drum lane, -1 for none. */
+  drumLane: Int16Array;
+  /** Longest note in beats (how far back a still-sounding note can have started). */
+  maxNote: number;
 }
+
+/** Drum lanes Key & notes draws beside the keyboard (the rest of a big kit is left out). */
+export const MAX_DRUMS = 16;
 
 /** What the song index is built from beyond the arrangement version: insert order and mutes,
  *  track routing, mute and solo, channel mute, solo and pitch, tempo and signature maps. Built
@@ -163,6 +178,7 @@ export function buildSongIndex(p: Project): SongIndex {
     pat: new Array(n), offset: new Float64Array(n), color: new Array(n), maxLen: 0, tracks: p.tracks.length,
     chIndex: new Map(), chDrum: new Uint8Array(chans.length), chShift: new Int16Array(chans.length), chMuted: new Uint8Array(chans.length),
     chColor: chans.map(c => c.color), barStart: new Float64Array(0), bars: 1, secAt: new Float64Array(0), endBpm: p.bpm,
+    chName: chans.map(c => c.name), pLo: -1, pHi: -1, drums: new Int32Array(0), drumLane: new Int16Array(chans.length).fill(-1), maxNote: 0.25,
   };
   chans.forEach((c, i) => {
     idx.chIndex.set(c.id, i);
@@ -186,8 +202,126 @@ export function buildSongIndex(p: Project): SongIndex {
     idx.len = Math.max(idx.len, c.start + c.len);
   }
   songClockOf(p, idx);
+  notesOf(p, idx);
   return idx;
 }
+
+/** What Key & notes lays out from every pattern (placed or not: a pattern can play on its own):
+ *  the pitched notes' key range, the drum channels that play, the longest note. */
+function notesOf(p: Project, idx: SongIndex) {
+  const hasDrum = new Uint8Array(idx.chDrum.length);
+  let lo = 128, hi = -1, longest = 0.25;
+  for (const pat of p.patterns) {
+    for (const n of pat.notes) {
+      if (n.muted || n.v === 0) continue;
+      const ch = idx.chIndex.get(n.ch) ?? -1;
+      if (ch < 0 || idx.chMuted[ch]) continue;
+      longest = Math.max(longest, (n.trig ? 0.5 : Math.max(0.25, n.len)) / 4);
+      if (idx.chDrum[ch]) { hasDrum[ch] = 1; continue; }
+      const k = (n.p ?? 60) + idx.chShift[ch];
+      if (k < 0 || k > 127) continue;
+      if (k < lo) lo = k;
+      if (k > hi) hi = k;
+    }
+  }
+  if (hi >= 0) { idx.pLo = lo; idx.pHi = hi; }
+  const drums: number[] = [];
+  for (let c = 0; c < hasDrum.length && drums.length < MAX_DRUMS; c++) if (hasDrum[c]) { idx.drumLane[c] = drums.length; drums.push(c); }
+  idx.drums = Int32Array.from(drums);
+  idx.maxNote = longest;
+}
+
+/** The notes Key & notes draws falling: every note sounding or starting within `win` beats of
+ *  the playhead, written into the fixed `FALL` buffers (no allocation); returns how many. Song
+ *  mode reads the pattern clips the window overlaps (each pattern looped over its clip from the
+ *  clip's offset, cut at its end); with a looping pattern (`pat`, `patBeat` beats into it) the
+ *  pattern repeats on its own. Muted notes and channels are left out, looped channels repeat at
+ *  their own loop, a pitched sample's notes are placed at the key they sound. */
+export function fallNotes(idx: SongIndex, beat: number, win: number, pat: Pattern | undefined, patBeat: number): number {
+  let k = 0;
+  if (pat && patBeat >= 0) {
+    if (pat.len <= 0) return 0;
+    const base0 = beat - (patBeat % pat.len);
+    const first = Math.floor(-idx.maxNote / pat.len) - 1;
+    for (let r = first; base0 + r * pat.len < beat + win && k < FALL_MAX; r++) k = fallPattern(idx, pat, base0 + r * pat.len, -Infinity, Infinity, beat, win, k);
+    return k;
+  }
+  const from = beat - idx.maxNote, to = beat + win;
+  // the last clip starting before the window's end, back to the first that can still reach it
+  let lo = 0, hi = idx.n;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (idx.start[m] < to) lo = m + 1; else hi = m; }
+  for (let i = lo - 1; i >= 0 && k < FALL_MAX; i--) {
+    if (idx.start[i] < from - idx.maxLen) break;
+    if (idx.end[i] <= from) continue;
+    const pt = idx.pat[i];
+    if (!pt || pt.len <= 0) continue;
+    const origin = idx.start[i] - idx.offset[i];
+    const rFrom = Math.floor((Math.max(idx.start[i], from) - origin) / pt.len) - 1;
+    for (let r = Math.max(Math.floor(idx.offset[i] / pt.len), rFrom); origin + r * pt.len < Math.min(idx.end[i], to) && k < FALL_MAX; r++) {
+      k = fallPattern(idx, pt, origin + r * pt.len, idx.start[i], idx.end[i], beat, win, k);
+    }
+  }
+  return k;
+}
+
+/** A pattern's notes as Key & notes reads them each frame, resolved once per pattern edit or
+ *  index rebuild: start (16ths), every how many 16ths it repeats, length in beats, key (or drum
+ *  lane), channel index, velocity; silent notes (muted, past the end, past their channel's loop,
+ *  on a muted channel or off the keyboard) are left out. */
+interface FallNotes { notes: Pattern['notes']; idx: SongIndex; loops: unknown; len: number; n: number;
+  step: Float32Array; every: Float32Array; dur: Float32Array; key: Int16Array; ch: Int32Array; drum: Uint8Array; v: Float32Array }
+const fallCache = new WeakMap<Pattern, FallNotes>();
+function fallOf(idx: SongIndex, pat: Pattern): FallNotes {
+  const c = fallCache.get(pat);
+  if (c && c.notes === pat.notes && c.idx === idx && c.loops === pat.channelLoops && c.len === pat.len) return c;
+  const len = Math.max(1, pat.len * 4);
+  const loops = loopsOf(pat);
+  const ns = pat.notes, m = ns.length;
+  const f: FallNotes = { notes: ns, idx, loops: pat.channelLoops, len: pat.len, n: 0,
+    step: new Float32Array(m), every: new Float32Array(m), dur: new Float32Array(m), key: new Int16Array(m), ch: new Int32Array(m), drum: new Uint8Array(m), v: new Float32Array(m) };
+  for (const n of ns) {
+    if (n.muted || n.v === 0 || n.step >= len) continue;
+    const ch = idx.chIndex.get(n.ch) ?? -1;
+    if (ch < 0 || idx.chMuted[ch]) continue;
+    const drum = idx.chDrum[ch] === 1;
+    const key = drum ? idx.drumLane[ch] : (n.p ?? 60) + idx.chShift[ch];
+    if (key < 0 || key > 127) continue;
+    const loop = loops ? loops.get(n.ch) ?? 0 : 0;
+    if (loop > 0 && n.step >= loop - 1e-4) continue;
+    const i = f.n++;
+    f.step[i] = n.step; f.every[i] = loop > 0 ? loop : len; f.dur[i] = (n.trig ? 0.5 : Math.max(0.25, n.len)) / 4;
+    f.key[i] = key; f.ch[i] = ch; f.drum[i] = drum ? 1 : 0; f.v[i] = Math.min(1, Math.max(0.45, n.v ?? 0.8));
+  }
+  fallCache.set(pat, f);
+  return f;
+}
+
+/** One pass of `pat` starting at song beat `base`, inside the clip [`c0`, `c1`). */
+function fallPattern(idx: SongIndex, pat: Pattern, base: number, c0: number, c1: number, beat: number, win: number, k: number): number {
+  const f = fallOf(idx, pat);
+  const len = Math.max(1, pat.len * 4);
+  // only notes this pass can still show: started before the window's end, ending after the playhead
+  if (base + len / 4 + idx.maxNote <= beat || base >= beat + win) return k;
+  for (let i = 0; i < f.n && k < FALL_MAX; i++) {
+    for (let pos = f.step[i]; pos < len && k < FALL_MAX; pos += f.every[i]) {
+      const at = base + pos / 4;
+      if (at < c0 || at >= c1 || at >= beat + win) continue;
+      const end = Math.min(at + f.dur[i], c1);
+      if (end <= beat) continue;
+      FALL.at[k] = at; FALL.end[k] = end; FALL.key[k] = f.key[i]; FALL.ch[k] = f.ch[i]; FALL.drum[k] = f.drum[i]; FALL.v[k] = f.v[i];
+      k++;
+    }
+  }
+  return k;
+}
+
+/** Notes Key & notes draws in one frame at most (a dense passage beyond this is thinned). */
+export const FALL_MAX = 2048;
+/** `fallNotes`' output: start and end beat, key (or drum lane), channel index, drum, velocity. */
+export const FALL = {
+  at: new Float64Array(FALL_MAX), end: new Float64Array(FALL_MAX), key: new Int16Array(FALL_MAX),
+  ch: new Int32Array(FALL_MAX), drum: new Uint8Array(FALL_MAX), v: new Float32Array(FALL_MAX),
+};
 
 /** Bars and seconds of the song on its signature and tempo maps (the transport's own clock). */
 function songClockOf(p: Project, idx: SongIndex) {
@@ -378,15 +512,11 @@ export class SceneState {
   barText = ''; lastBar = -1; lastTotal = -1; lastSection = -1; lastBpm = -1;
   lastTx: SceneText | null = null;
   chord = ''; chordSig = -1; chordBass = -1;
-  // keys trail ring
-  readonly trailNote = new Int16Array(96);
-  readonly trailAge = new Float32Array(96).fill(1);
-  readonly trailCh = new Int32Array(96);
-  trailHead = 0;
-  readonly prevNotes = new Float32Array(128);
-  // keys geometry
-  lo = 36; hi = 84; kx0 = 0; kw = 0; ky = 0; kh = 0;
+  // keys geometry: the keyboard, the drum pads beside it (lane centres), where notes fall from
+  lo = 36; hi = 84; kx0 = 0; kw = 0; ky = 0; kh = 0; ktop = 0;
   readonly keyX = new Float32Array(128);
+  nDrum = 0; dw = 0;
+  readonly drumX = new Float32Array(MAX_DRUMS);
   // beam gradients per colour (absolute coordinates: valid for one geometry)
   beams = new Map<string, CanvasGradient>();
   beamKey = '';
@@ -417,17 +547,17 @@ export class SceneState {
   // time
   lastTime = 0;
 
-  /** Called once per drawn frame before the overlay: advances trails and decays (dt in s). */
+  /** Calm motion: glyphs fade slower. */
+  calm = false;
+  /** Called once per drawn frame before the overlay: advances decays (dt in s). */
   tick(dt: number) {
-    for (let i = 0; i < this.trailAge.length; i++) if (this.trailAge[i] < 1) this.trailAge[i] = Math.min(1, this.trailAge[i] + dt / 2.4);
     if (this.energy.length) {
-      const k = Math.pow(0.12, dt); // ~0.9 per 60 Hz frame
+      const k = Math.pow(this.calm ? 0.45 : 0.12, dt); // ~0.9 per 60 Hz frame (calm ~0.99)
       for (let i = 0; i < this.energy.length; i++) { const e = this.energy[i] * k; this.energy[i] = e < 0.02 ? 0 : e; }
     }
   }
-  /** Any animation still settling (trails rising, glyphs fading). */
+  /** Any animation still settling (glyphs fading, the horizon flattening). */
   busy(): boolean {
-    for (let i = 0; i < this.trailAge.length; i++) if (this.trailAge[i] < 1) return true;
     for (let i = 0; i < this.energy.length; i++) if (this.energy[i] > 0) return true;
     return this.hzQuiet <= HZ_N;
   }
@@ -549,32 +679,64 @@ export function songmapOverlay(g: CanvasRenderingContext2D, w: number, h: number
 
 // ---------------------------------------------------------------- 2. Key & notes
 
-function keysGeom(s: SceneState, w: number, h: number) {
-  const avail = w * 0.84;
-  const oct = Math.max(2, Math.min(6, Math.floor(avail / (7 * 18))));
-  s.lo = 60 - 12 * Math.floor(oct / 2); // centred on C4
+/** Seconds a note takes to fall from the top to the keys (calm motion: slower). */
+export const FALL_S = 3, FALL_CALM_S = 4.5;
 
-  s.hi = s.lo + 12 * oct;
+/** The keyboard spans the octaves the song's pitched notes use (3 at least, as many as fit), with
+ *  a pad lane per drum channel to its right; notes fall from `ktop` to the keys at `ky`. */
+function keysGeom(s: SceneState, w: number, h: number, idx: SongIndex | null) {
+  const nDrum = idx ? Math.min(MAX_DRUMS, idx.drums.length) : 0;
+  const avail = w * 0.88;
+  // white keys at least 12 px: the widest keyboard that fits beside the drum lanes
+  const maxWhites = Math.max(14, Math.floor((avail - nDrum * 1.4 * 12) / 12));
+  let lo: number, hi: number;
+  if (idx && idx.pHi >= 0) {
+    lo = Math.floor(idx.pLo / 12) * 12; hi = (Math.floor(idx.pHi / 12) + 1) * 12;
+    while (hi - lo < 36) { if (lo >= 12 && (hi > 108 || (hi - lo) % 24 === 12)) lo -= 12; else hi += 12; }
+    // too wide for the screen: keep the octaves around the middle of the range
+    while (((hi - lo) / 12) * 7 + 1 > maxWhites && hi - lo > 24) { if ((idx.pHi - lo) > (hi - idx.pLo)) lo += 12; else hi -= 12; }
+  } else { lo = 48; hi = 84; }
+  s.lo = lo; s.hi = hi;
   let whites = 0;
-  for (let n = s.lo; n <= s.hi; n++) if (!BLACK[n % 12]) whites++;
-  s.kw = avail / whites;
-  s.kx0 = (w - s.kw * whites) / 2;
-  s.ky = Math.round(h * 0.68);
-  s.kh = Math.min(h * 0.18, s.kw * 4.4);
+  for (let n = lo; n <= hi; n++) if (!BLACK[n % 12]) whites++;
+  const units = whites + (nDrum ? 0.8 + nDrum * 1.4 : 0);
+  s.kw = Math.min(40, avail / units);
+  s.kx0 = (w - s.kw * units) / 2;
+  s.ky = Math.round(h * 0.7);
+  s.kh = Math.min(h * 0.17, s.kw * 4.4);
+  s.ktop = Math.round(h * 0.06);
   s.keyX.fill(-1);
   let wi = 0;
-  for (let n = s.lo; n <= s.hi; n++) {
+  for (let n = lo; n <= hi; n++) {
     if (BLACK[n % 12]) s.keyX[n] = s.kx0 + wi * s.kw;
     else { s.keyX[n] = s.kx0 + wi * s.kw + s.kw / 2; wi++; }
   }
+  s.nDrum = nDrum;
+  s.dw = s.kw * 1.4;
+  const dx0 = s.kx0 + whites * s.kw + 0.8 * s.kw;
+  for (let i = 0; i < nDrum; i++) s.drumX[i] = dx0 + (i + 0.5) * s.dw;
 }
 
-export function keysStatic(g: CanvasRenderingContext2D, w: number, h: number, key: { root: number; scale: number; none: boolean }, s: SceneState, o: SceneOpts) {
-  keysGeom(s, w, h);
+/** A drum channel's name cut to fit `max` px (an ellipsis when cut). */
+function fitName(g: CanvasRenderingContext2D, name: string, max: number): string {
+  if (g.measureText(name).width <= max) return name;
+  let t = name;
+  while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1);
+  return t.length > 1 ? t + '…' : '';
+}
+
+export function keysStatic(g: CanvasRenderingContext2D, w: number, h: number, key: { root: number; scale: number; none: boolean }, idx: SongIndex | null, s: SceneState, o: SceneOpts) {
+  keysGeom(s, w, h, idx);
   const mask = key.none ? 0 : scaleMask(key.scale);
   const inKey = (n: number) => mask !== 0 && ((mask >> ((n - key.root + 120) % 12)) & 1) === 1;
-  const { kw, ky, kh } = s;
+  const { kw, ky, kh, ktop } = s;
   g.lineWidth = 1;
+  // the lanes notes fall down: a faint line at every C, and one per drum lane
+  g.strokeStyle = T.fg; g.globalAlpha = 0.05;
+  g.beginPath();
+  for (let n = s.lo; n <= s.hi; n++) if (n % 12 === 0) { const x = Math.round(s.keyX[n] - kw / 2) + 0.5; g.moveTo(x, ktop); g.lineTo(x, ky); }
+  for (let i = 0; i <= s.nDrum && s.nDrum; i++) { const x = Math.round(s.drumX[0] - s.dw / 2 + i * s.dw) + 0.5; g.moveTo(x, ktop); g.lineTo(x, ky); }
+  g.stroke();
   for (let n = s.lo; n <= s.hi; n++) {
     if (BLACK[n % 12]) continue;
     const x = s.keyX[n] - kw / 2;
@@ -584,7 +746,7 @@ export function keysStatic(g: CanvasRenderingContext2D, w: number, h: number, ke
     g.globalAlpha = Math.min(1, inKey(n) ? (root ? 0.26 : 0.12) * o.intensity : 0.05);
     g.fill();
     g.strokeStyle = T.line3; g.globalAlpha = 0.8; g.stroke();
-    if (root && o.info) {
+    if (root && o.info && kw >= 14) {
       g.font = '600 10px Geist Mono Variable, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = T.amber; g.globalAlpha = 0.9;
       g.fillText(NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1), s.keyX[n], ky + kh - 11);
@@ -599,6 +761,21 @@ export function keysStatic(g: CanvasRenderingContext2D, w: number, h: number, ke
     if (inKey(n)) { g.fillStyle = T.blue; g.globalAlpha = Math.min(1, 0.34 * o.intensity); g.fill(); }
     g.strokeStyle = T.line3; g.globalAlpha = 0.8; g.stroke();
   }
+  // a pad per drum channel, named under it
+  for (let i = 0; i < s.nDrum; i++) {
+    const ch = idx!.drums[i];
+    const x = s.drumX[i], pw = s.dw - 4, ph = Math.min(kh * 0.62, pw * 1.2);
+    g.beginPath(); rrect(g, x - pw / 2, ky, pw, ph, 3);
+    g.fillStyle = o.trackColors && idx!.chColor[ch] ? idx!.chColor[ch] : T.amber; g.globalAlpha = Math.min(1, 0.12 * o.intensity); g.fill();
+    g.strokeStyle = T.line3; g.globalAlpha = 0.8; g.stroke();
+    if (o.info) {
+      g.save(); g.translate(x, ky + ph + 6); g.rotate(Math.PI / 2);
+      g.font = '500 10px Geist Variable, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.fillStyle = T.fg4; g.globalAlpha = 0.9;
+      g.fillText(fitName(g, idx!.chName[ch] ?? '', h - (ky + ph + 10)), 0, 0);
+      g.restore();
+    }
+  }
   g.globalAlpha = 1; g.textAlign = 'left';
 }
 
@@ -608,54 +785,72 @@ function noteColor(L: SceneLive, idx: SongIndex | null, n: number, o: SceneOpts)
   return ch >= 0 && idx && idx.chColor[ch] ? idx.chColor[ch] : T.blue;
 }
 
-export function keysOverlay(g: CanvasRenderingContext2D, w: number, h: number, idx: SongIndex | null, s: SceneState, L: SceneLive, o: SceneOpts, tx: SceneText) {
-  const { kw, ky, kh } = s;
-  const beamTop = Math.round(h * 0.07);
-  // onsets push a note into the rising trail
-  for (let n = s.lo; n <= s.hi; n++) {
-    const v = L.notes[n];
-    if (v > 0.3 && s.prevNotes[n] < 0.1) {
-      const i = s.trailHead; s.trailHead = (s.trailHead + 1) % s.trailNote.length;
-      s.trailNote[i] = n; s.trailAge[i] = 0; s.trailCh[i] = L.noteCh[n];
-    }
-    s.prevNotes[n] = v;
+/** The falling roll: chord name behind, the notes of the song (or the looping pattern) falling to
+ *  the keys at their length, drum hits into their pads, and what sounds now lit on the keys. */
+export function keysOverlay(g: CanvasRenderingContext2D, w: number, h: number, p: Project, idx: SongIndex | null, s: SceneState, L: SceneLive, o: SceneOpts, tx: SceneText, pat?: Pattern) {
+  const { kw, ky, kh, ktop } = s;
+  if (o.info) keysChord(g, w, h, s, L, o, tx);
+  // notes reach the keys when they start and leave as they end; `win` beats are on screen
+  const fall = ky - ktop;
+  const win = Math.min(16, Math.max(1.5, ((o.calm ? FALL_CALM_S : FALL_S) * Math.max(20, p.bpm)) / 60));
+  const n = idx ? fallNotes(idx, L.beat, win, pat, L.patStep >= 0 ? L.patStep / 4 : -1) : 0;
+  const fadeH = fall * 0.16;
+  let lastCol = '';
+  for (let i = 0; i < n; i++) {
+    const drum = FALL.drum[i] === 1, kk = FALL.key[i], ch = FALL.ch[i];
+    let x: number, nw: number;
+    if (drum) { if (kk >= s.nDrum) continue; x = s.drumX[kk]; nw = s.dw * 0.62; }
+    else { if (kk < s.lo || kk > s.hi) continue; x = s.keyX[kk]; nw = BLACK[kk % 12] ? kw * 0.5 : kw * 0.74; }
+    let yb = ky - ((FALL.at[i] - L.beat) / win) * fall;
+    let yt = ky - ((FALL.end[i] - L.beat) / win) * fall;
+    if (yb > ky) yb = ky;
+    if (yt < ktop) yt = ktop;
+    if (yb - yt < (drum ? 5 : 3)) yt = yb - (drum ? 5 : 3);
+    if (yb <= ktop) continue;
+    const sounding = FALL.at[i] <= L.beat;
+    const col = !o.trackColors ? (drum ? T.amber : T.blue) : idx!.chColor[ch] || (drum ? T.amber : T.blue);
+    const enter = Math.min(1, (yb - ktop) / fadeH);
+    g.globalAlpha = Math.min(1, enter * (sounding ? 0.95 : 0.45 + 0.35 * FALL.v[i]) * o.intensity);
+    // plain rectangles: a rounded path per note costs several times as much to fill
+    if (col !== lastCol) { g.fillStyle = col; lastCol = col; }
+    g.fillRect(x - nw / 2, yt, nw, yb - yt);
   }
-  const bk = `${beamTop}|${ky}|${theme.epoch}`;
+  // what sounds now (the song, the pattern, MIDI and the typing keys): lit keys with a short glow
+  const bk = `${ky}|${theme.epoch}`;
   if (s.beamKey !== bk) { s.beamKey = bk; s.beams.clear(); }
-  // beams
-  for (let n = s.lo; n <= s.hi; n++) {
-    const v = L.notes[n];
+  const glowH = Math.min(36, fall * 0.12);
+  for (let k = s.lo; k <= s.hi; k++) {
+    const v = L.notes[k];
     if (v < 0.02) continue;
-    const col = noteColor(L, idx, n, o);
+    const col = noteColor(L, idx, k, o);
     let gr = s.beams.get(col);
     if (!gr) {
-      gr = g.createLinearGradient(0, ky, 0, beamTop);
-      gr.addColorStop(0, hex6(col) + '80'); gr.addColorStop(1, hex6(col) + '00');
+      gr = g.createLinearGradient(0, ky, 0, ky - glowH);
+      gr.addColorStop(0, hex6(col) + '70'); gr.addColorStop(1, hex6(col) + '00');
       s.beams.set(col, gr);
     }
-    const bw = BLACK[n % 12] ? kw * 0.6 : kw * 0.84;
-    g.globalAlpha = Math.min(1, v * o.intensity);
-    g.fillStyle = gr; g.fillRect(s.keyX[n] - bw / 2, beamTop, bw, ky - beamTop);
-    g.fillStyle = col; g.globalAlpha = 0.35 + 0.5 * v;
-    if (BLACK[n % 12]) g.fillRect(s.keyX[n] - kw * 0.32, ky, kw * 0.64, kh * 0.6);
-    else g.fillRect(s.keyX[n] - kw / 2 + 1, ky + kh * 0.62, kw - 2, kh * 0.38);
+    const bw = BLACK[k % 12] ? kw * 0.64 : kw - 2;
+    g.globalAlpha = Math.min(1, v * o.intensity * (o.calm ? 0.6 : 1));
+    g.fillStyle = gr; g.fillRect(s.keyX[k] - bw / 2, ky - glowH, bw, glowH);
+    g.fillStyle = col; g.globalAlpha = (o.calm ? 0.3 : 0.35) + (o.calm ? 0.35 : 0.5) * v;
+    if (BLACK[k % 12]) g.fillRect(s.keyX[k] - kw * 0.32, ky, kw * 0.64, kh * 0.6);
+    else g.fillRect(s.keyX[k] - kw / 2 + 1, ky + kh * 0.62, kw - 2, kh * 0.38);
   }
-  // rising trail
-  for (let i = 0; i < s.trailNote.length; i++) {
-    const age = s.trailAge[i];
-    if (age >= 1) continue;
-    const n = s.trailNote[i];
-    if (n < s.lo || n > s.hi) continue;
-    const ch = s.trailCh[i];
-    g.fillStyle = !o.trackColors ? (ch < 0 ? T.green : T.blue) : ch >= 0 && idx && idx.chColor[ch] ? idx.chColor[ch] : T.blue;
-    g.globalAlpha = (1 - age) * 0.85 * Math.min(1, o.intensity);
-    const y = ky - 14 - age * (ky - h * 0.12);
-    const tw = BLACK[n % 12] ? kw * 0.5 : kw * 0.66;
-    g.beginPath(); rrect(g, s.keyX[n] - tw / 2, y - 18, tw, 18, 3); g.fill();
+  for (let i = 0; i < s.nDrum; i++) {
+    const ch = idx!.drums[i];
+    const v = ch < MAX_CH ? L.hits[ch] : 0;
+    if (v < 0.02) continue;
+    const pw = s.dw - 4, ph = Math.min(kh * 0.62, pw * 1.2);
+    g.fillStyle = o.trackColors && idx!.chColor[ch] ? idx!.chColor[ch] : T.amber;
+    g.globalAlpha = Math.min(1, ((o.calm ? 0.3 : 0.4) + (o.calm ? 0.3 : 0.5) * v) * o.intensity);
+    g.beginPath(); rrect(g, s.drumX[i] - pw / 2, ky, pw, ph, 3); g.fill();
   }
   g.globalAlpha = 1;
-  if (!o.info) return;
-  // chord name: recomputed only when the sounding set changes
+}
+
+/** The chord the sounding notes spell, large and faint behind the falling notes, with the key. */
+function keysChord(g: CanvasRenderingContext2D, w: number, h: number, s: SceneState, L: SceneLive, o: SceneOpts, tx: SceneText) {
+  // recomputed only when the sounding set changes
   let sig = 0, bass = -1, count = 0;
   for (let n = 0; n < 128; n++) if (L.notes[n] > 0.25) { sig |= 1 << (n % 12); if (bass < 0) bass = n; count++; }
   if (sig !== s.chordSig || bass !== s.chordBass) {
@@ -669,10 +864,10 @@ export function keysOverlay(g: CanvasRenderingContext2D, w: number, h: number, i
   }
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   if (s.chord) {
-    g.font = '600 44px Geist Variable, sans-serif'; g.fillStyle = T.fg; g.globalAlpha = Math.min(1, 0.18 + 0.1 * o.intensity);
+    g.font = '600 44px Geist Variable, sans-serif'; g.fillStyle = T.fg; g.globalAlpha = Math.min(1, 0.12 + 0.08 * o.intensity);
     g.fillText(s.chord, w / 2, h * 0.3);
   }
-  g.font = '500 12px Geist Mono Variable, monospace'; g.fillStyle = T.fg5; g.globalAlpha = 0.85;
+  g.font = '500 12px Geist Mono Variable, monospace'; g.fillStyle = T.fg5; g.globalAlpha = 0.7;
   g.fillText(tx.keyName || tx.noKey, w / 2, h * 0.3 + 24);
   g.textAlign = 'left'; g.globalAlpha = 1;
 }
@@ -1094,8 +1289,8 @@ export function constellationDraw(g: CanvasRenderingContext2D, w: number, h: num
     const band = nodeBand[i];
     const bLv = band === 0 ? L.low : band === 1 ? L.mid : L.high;
     const drift = ph * nodeSpd[i] + nodePh[i];
-    const amp = (band === 2 ? 12 : 8) + bLv * 14;
-    const breathe = 1 + (band === 0 ? L.low * 0.12 : band === 1 ? L.mid * 0.06 : L.high * 0.04);
+    const amp = (band === 2 ? 12 : 8) + bLv * (o.calm ? 6 : 14);
+    const breathe = 1 + (band === 0 ? L.low * 0.12 : band === 1 ? L.mid * 0.06 : L.high * 0.04) * (o.calm ? 0.5 : 1);
     nodeX[i] = cx + (nodeBx[i] - 0.5) * w * breathe + Math.cos(drift) * amp + panShift * (band === 2 ? 1.2 : 0.5);
     nodeY[i] = cy + (nodeBy[i] - 0.48) * h * breathe + Math.sin(drift * 0.85) * amp * 0.7;
     nodeLit[i] = Math.min(1, bLv * 0.75 + L.pc[nodePc[i]] * 0.9);
@@ -1244,7 +1439,7 @@ function hzEdge(g: CanvasRenderingContext2D, s: SceneState, ring: Float32Array, 
  */
 export function horizonDraw(g: CanvasRenderingContext2D, w: number, h: number, p: Project, s: SceneState, L: SceneLive, o: SceneOpts, info: HorizonText) {
   const cx = w / 2, cy = Math.round(h * 0.5) + 0.5;
-  const half = Math.min(w * 0.42, 760), amp = Math.min(h * 0.22, 180) * s.hzFade;
+  const half = Math.min(w * 0.42, 760), amp = Math.min(h * 0.22, 180) * s.hzFade * (o.calm ? 0.65 : 1);
   const x0 = cx - half, x1 = cx + half;
   const key = `${w}x${h}|${theme.epoch}`;
   if (key !== s.hzKey) { s.hzKey = key; s.hzGrad.clear(); }
@@ -1322,6 +1517,8 @@ export interface SceneCtx {
   phase: number;
   /** Device pixels per CSS pixel of the target, for sprites drawn at full sharpness (default 1). */
   dpr?: number;
+  /** The looping pattern while one plays (Key & notes lets it fall on its own). */
+  pat?: Pattern;
 }
 
 /** Scenes with a cached static layer under their overlay. */
@@ -1329,7 +1526,7 @@ export const HAS_STATIC: ReadonlySet<SceneId> = new Set(['songmap', 'keys', 'sta
 
 export function drawStatic(id: SceneId, g: CanvasRenderingContext2D, w: number, h: number, c: SceneCtx) {
   if (id === 'songmap') songmapStatic(g, w, h, c.p, c.idx, c.s, c.o, c.tx);
-  else if (id === 'keys') keysStatic(g, w, h, c.key, c.s, c.o);
+  else if (id === 'keys') keysStatic(g, w, h, c.key, c.idx, c.s, c.o);
   else if (id === 'stage') stageStatic(g, w, h, c.o, c.tx);
   else if (id === 'glyphs') glyphsStatic(g, w, h, c.s, c.o);
   else if (id === 'schematic') schematicStatic(g, w, h, c.o);
@@ -1337,7 +1534,7 @@ export function drawStatic(id: SceneId, g: CanvasRenderingContext2D, w: number, 
 
 export function drawOverlay(id: SceneId, g: CanvasRenderingContext2D, w: number, h: number, c: SceneCtx) {
   if (id === 'songmap') songmapOverlay(g, w, h, c.p, c.idx, c.s, c.L, c.o, c.tx);
-  else if (id === 'keys') keysOverlay(g, w, h, c.idx, c.s, c.L, c.o, c.tx);
+  else if (id === 'keys') keysOverlay(g, w, h, c.p, c.idx, c.s, c.L, c.o, c.tx, c.pat);
   else if (id === 'stage') stageOverlay(g, w, h, c.p, c.bands, c.s, c.L, c.o);
   else if (id === 'glyphs') { glyphsFeed(c.s, c.idx, c.L, c.o); glyphsOverlay(g, c.s, c.L, c.o, c.dpr ?? 1); }
   else if (id === 'schematic') schematicOverlay(g, w, h, c.p, c.idx, c.s, c.L, c.o, c.sch);

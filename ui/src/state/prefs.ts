@@ -95,6 +95,8 @@ export interface Prefs {
   backdropColors: 'tracks' | 'theme';
   /** section, bar, key, tempo and labels on the scenes that have them */
   backdropInfo: boolean;
+  /** the styles set to calm motion (slower, softer movement): each style remembers its own */
+  backdropCalm: BackdropStyle[];
 }
 
 export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'horizon' | 'constellation' | 'harmony' | 'image';
@@ -112,7 +114,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true };
+const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [] };
 
 function load(): Prefs {
   try {
@@ -125,7 +127,10 @@ function load(): Prefs {
       ? Math.min(BACKDROP_INTENSITY.max, Math.max(BACKDROP_INTENSITY.min, v.backdropIntensity)) : 1;
     const backdropColors = v.backdropColors === 'theme' ? 'theme' : 'tracks';
     const backdropInfo = typeof v.backdropInfo === 'boolean' ? v.backdropInfo : true;
-    return { ...DEFAULTS, ...v, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+    const backdropCalm = Array.isArray(v.backdropCalm)
+      ? [...new Set((v.backdropCalm as unknown[]).map(x => (typeof x === 'string' ? BACKDROP_RENAMED[x] ?? x : '')).filter((x): x is BackdropStyle => (BACKDROP_STYLES as readonly string[]).includes(x)))]
+      : [];
+    return { ...DEFAULTS, ...v, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);

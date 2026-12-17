@@ -89,9 +89,12 @@ impl Palette {
     }
 }
 
-/// Seconds a note keeps rising on Key & notes, and a cell keeps glowing on Signal grid.
-const TRAIL_S: f64 = 2.4;
+/// Seconds a note takes to fall to the keys on Key & notes (as in the app), and a cell keeps
+/// glowing on Signal grid.
+const FALL_S: f64 = 3.0;
 const GLOW_S: f64 = 2.0;
+/// Drum lanes Key & notes draws beside the keyboard.
+const MAX_DRUMS: usize = 16;
 const GLYPHS: [char; 18] = ['·', '·', '·', '·', '+', '·', '□', '—', '·', '/', '\\', '_', '×', '|', '·', '+', '□', '·'];
 
 pub struct Scenes {
@@ -127,7 +130,14 @@ struct KeysGeom {
     kw: f32,
     ky: f32,
     kh: f32,
+    /// Where notes start falling.
+    top: f32,
     x: Vec<f32>,
+    /// Drum lane width, the drum channels with a lane, their centres, and channel → lane.
+    dw: f32,
+    drums: Vec<usize>,
+    drum_x: Vec<f32>,
+    lane: Vec<Option<usize>>,
 }
 
 #[derive(Default)]
@@ -433,34 +443,52 @@ impl Scenes {
         self.text.draw(pix, &info, x, y, 20.0 * u, FG3, 0.9, Align::Left, 1.0 * u);
     }
 
-    // ---- 2. Key & notes
+    // ---- 2. Key & notes: the song falling onto a keyboard, its drums into pads beside it
 
     fn keys_static(&mut self, pix: &mut Pixmap) {
         let (w, h, u) = (self.w, self.h, self.u);
-        // the octaves the song's pitched notes use, 3 to 7 of them
-        let keys: Vec<u8> = self.ev.iter().filter(|e| self.pitched(e.ch)).map(|e| e.key).collect();
+        // the drum channels that play, in Channel Rack order, a lane each (at most MAX_DRUMS)
+        let mut lane = vec![None; self.song.channels.len()];
+        let mut drums = vec![];
+        for (ch, c) in self.song.channels.iter().enumerate() {
+            if !c.pitched && drums.len() < MAX_DRUMS && self.ev.iter().any(|e| e.ch == ch) {
+                lane[ch] = Some(drums.len());
+                drums.push(ch);
+            }
+        }
+        let nd = drums.len() as f32;
+        let avail = w * 0.88;
+        let min_kw = 16.0 * u;
+        let max_whites = ((avail - nd * 1.4 * min_kw) / min_kw).floor().max(14.0) as i32;
+        // the octaves the pitched notes use, three at least, as many as fit around their middle
+        let keys: Vec<i32> = self.ev.iter().filter(|e| self.pitched(e.ch)).map(|e| i32::from(e.key)).collect();
         let (mut lo, mut hi) = match (keys.iter().min(), keys.iter().max()) {
-            (Some(a), Some(b)) => (i32::from(*a / 12) * 12, (i32::from(*b / 12) + 1) * 12),
+            (Some(&a), Some(&b)) => (a.div_euclid(12) * 12, (b.div_euclid(12) + 1) * 12),
             _ => (48, 84),
         };
-        let max_oct = ((w * 0.86) / (7.0 * 26.0 * u)).floor().clamp(2.0, 7.0) as i32;
-        while hi - lo < 36.min(max_oct * 12) {
-            if lo > 12 {
+        let (plo, phi) = (keys.iter().min().copied().unwrap_or(48), keys.iter().max().copied().unwrap_or(84));
+        while hi - lo < 36 {
+            if lo >= 12 && (hi > 108 || (hi - lo) % 24 == 12) {
                 lo -= 12;
-            }
-            if hi - lo < 36 && hi < 120 {
+            } else {
                 hi += 12;
             }
         }
-        while hi - lo > max_oct * 12 {
-            hi -= 12;
+        while (hi - lo) / 12 * 7 + 1 > max_whites && hi - lo > 24 {
+            if phi - lo > hi - plo {
+                lo += 12;
+            } else {
+                hi -= 12;
+            }
         }
-        let black = |n: i32| matches!(n % 12, 1 | 3 | 6 | 8 | 10);
+        let black = |n: i32| matches!(n.rem_euclid(12), 1 | 3 | 6 | 8 | 10);
         let whites = (lo..=hi).filter(|n| !black(*n)).count() as f32;
-        let kw = w * 0.86 / whites;
-        let kx0 = (w - kw * whites) / 2.0;
-        let ky = if h > w { h * 0.62 } else { h * 0.66 };
-        let kh = (h * 0.2).min(kw * 4.4);
+        let units = whites + if drums.is_empty() { 0.0 } else { 0.8 + nd * 1.4 };
+        let kw = (avail / units).min(56.0 * u);
+        let kx0 = (w - kw * units) / 2.0;
+        let ky = if h > w { h * 0.76 } else { h * 0.7 };
+        let kh = (h * 0.17).min(kw * 4.4);
+        let top = h * 0.06;
         let mut x = vec![-1f32; 128];
         let mut wi = 0.0;
         for n in lo..=hi {
@@ -471,8 +499,25 @@ impl Scenes {
                 wi += 1.0;
             }
         }
-        self.keys = KeysGeom { lo: lo as u8, hi: hi as u8, kw, ky, kh, x };
+        let dw = kw * 1.4;
+        let dx0 = kx0 + whites * kw + 0.8 * kw;
+        let drum_x = (0..drums.len()).map(|i| dx0 + (i as f32 + 0.5) * dw).collect();
+        self.keys = KeysGeom { lo: lo as u8, hi: hi as u8, kw, ky, kh, top, x, dw, drums, drum_x, lane };
         let k = &self.keys;
+        // the lanes the notes fall down: a faint line at every C and between the drum lanes
+        for n in lo..=hi {
+            if n % 12 == 0 {
+                let lx = k.x[n as usize] - kw / 2.0;
+                line_seg(pix, lx, top, lx, ky, 1.0 * u, FG, 0.05);
+            }
+        }
+        for i in 0..=k.drums.len() {
+            if k.drums.is_empty() {
+                break;
+            }
+            let lx = k.drum_x[0] - dw / 2.0 + i as f32 * dw;
+            line_seg(pix, lx, top, lx, ky, 1.0 * u, FG, 0.05);
+        }
         let (root, mask) = self.song.key.unwrap_or((0, 0));
         let in_key = |n: i32| mask != 0 && mask & (1 << ((n - i32::from(root)).rem_euclid(12))) != 0;
         let is_root = |n: i32| self.song.key.is_some() && (n - i32::from(root)).rem_euclid(12) == 0;
@@ -484,9 +529,9 @@ impl Scenes {
             let (col, a) = if in_key(n) { (self.pal.accent, if is_root(n) { 0.26 } else { 0.12 }) } else { (FG, 0.06) };
             fill_rrect(pix, x0 + 1.0 * u, ky, kw - 2.0 * u, kh, 4.0 * u, col, a);
             stroke_rrect(pix, x0 + 1.0 * u, ky, kw - 2.0 * u, kh, 4.0 * u, FG, 0.14, 1.0 * u);
-            if is_root(n) {
+            if is_root(n) && kw >= 18.0 * u {
                 let label = format!("{}{}", note_name((n % 12) as u8), n / 12 - 1);
-                self.text.draw(pix, &label, k.x[n as usize], ky + kh - 12.0 * u, 14.0 * u, self.pal.warm(), 0.9, Align::Center, 0.0);
+                self.text.draw(pix, &label, k.x[n as usize], ky + kh - 12.0 * u, 13.0 * u, self.pal.warm(), 0.9, Align::Center, 0.0);
             }
         }
         for n in lo..=hi {
@@ -500,49 +545,35 @@ impl Scenes {
             }
             stroke_rrect(pix, x0, ky, kw * 0.64, kh * 0.6, 3.0 * u, FG, 0.14, 1.0 * u);
         }
+        // a pad per drum channel, its name running down under it
+        let (pw, ph) = (dw - 5.0 * u, (kh * 0.62).min((dw - 5.0 * u) * 1.2));
+        for (i, &ch) in k.drums.iter().enumerate() {
+            let px = k.drum_x[i] - pw / 2.0;
+            fill_rrect(pix, px, ky, pw, ph, 4.0 * u, self.drum_color(ch), 0.12);
+            stroke_rrect(pix, px, ky, pw, ph, 4.0 * u, FG, 0.14, 1.0 * u);
+            let name = self.song.channels[ch].name.as_str();
+            let size = (13.0 * u).min(pw * 0.6);
+            let room = h - (ky + ph + 10.0 * u) - 8.0 * u;
+            let name = self.text.fit(name, size, room);
+            self.text.draw_down(pix, &name, k.drum_x[i], ky + ph + 10.0 * u, size, FG3, 0.85);
+        }
+    }
+
+    /// A drum channel's colour: its own, or the accent's highlight.
+    fn drum_color(&self, ch: usize) -> [u8; 3] {
+        if self.pal.project {
+            self.song.channels.get(ch).map_or(AMBER, |c| c.color)
+        } else {
+            self.pal.warm()
+        }
     }
 
     fn keys_overlay(&self, f: usize, pix: &mut Pixmap) {
         let (w, h, u, k) = (self.w, self.h, self.u, &self.keys);
         let beat = self.beat(f);
         let black = |n: u8| matches!(n % 12, 1 | 3 | 6 | 8 | 10);
-        let top = h * 0.08;
         let sounding = self.sounding(beat, true);
-        for &(n, v, col) in &sounding {
-            if n < k.lo || n > k.hi {
-                continue;
-            }
-            let x = k.x[n as usize];
-            let bw = if black(n) { k.kw * 0.6 } else { k.kw * 0.84 };
-            fill_vgrad(pix, x - bw / 2.0, top, bw, k.ky - top, col, 0.0, 0.5 * v);
-            if black(n) {
-                fill_rrect(pix, x - k.kw * 0.32, k.ky, k.kw * 0.64, k.kh * 0.6, 3.0 * u, col, 0.4 + 0.5 * v);
-            } else {
-                fill_rect(pix, x - k.kw / 2.0 + 1.0 * u, k.ky + k.kh * 0.62, k.kw - 2.0 * u, k.kh * 0.38, col, 0.4 + 0.5 * v);
-            }
-        }
-        // the notes that started lately rise off their keys
-        let window = TRAIL_S * self.song.bpm / 60.0;
-        let (lo, hi) = (first_at(&self.ev, beat - window), first_at(&self.ev, beat + 1e-9));
-        for e in &self.ev[lo..hi] {
-            if !self.pitched(e.ch) || e.key < k.lo || e.key > k.hi {
-                continue;
-            }
-            let age = (self.secs(beat - e.at) / TRAIL_S) as f32;
-            let y = k.ky - 16.0 * u - age * (k.ky - h * 0.12);
-            let tw = if black(e.key) { k.kw * 0.5 } else { k.kw * 0.66 };
-            fill_rrect(
-                pix,
-                k.x[e.key as usize] - tw / 2.0,
-                y - 22.0 * u,
-                tw,
-                22.0 * u,
-                4.0 * u,
-                self.ch_color(e.ch),
-                (1.0 - age) * 0.85 * e.vel.max(0.5),
-            );
-        }
-        // the chord they spell
+        // the chord the sounding notes spell, faint behind the falling notes
         let mut mask = 0u16;
         let mut bass = None;
         let mut keys: Vec<u8> = sounding.iter().filter(|s| s.1 > 0.25).map(|s| s.0).collect();
@@ -560,10 +591,68 @@ impl Scenes {
         };
         let cy = h * 0.3;
         if !chord.is_empty() {
-            self.text.draw(pix, &chord, w / 2.0, cy, 84.0 * u, FG, 0.6, Align::Center, 0.0);
+            self.text.draw(pix, &chord, w / 2.0, cy, 84.0 * u, FG, 0.22, Align::Center, 0.0);
         }
         if !self.song.key_name.is_empty() {
-            self.text.draw(pix, &self.song.key_name, w / 2.0, cy + 40.0 * u, 20.0 * u, FG5, 0.95, Align::Center, 1.0 * u);
+            self.text.draw(pix, &self.song.key_name, w / 2.0, cy + 40.0 * u, 20.0 * u, FG5, 0.75, Align::Center, 1.0 * u);
+        }
+        // every note within `win` beats falls to the keys at its length: it lands as it starts
+        let fall = k.ky - k.top;
+        let win = (FALL_S * self.song.bpm.max(20.0) / 60.0).clamp(1.5, 16.0);
+        let (lo, hi) = (first_at(&self.ev, beat - self.max_note), first_at(&self.ev, beat + win));
+        let fade = fall * 0.16;
+        let mut pads = vec![0f32; k.drums.len()];
+        for e in &self.ev[lo..hi] {
+            if e.end <= beat {
+                continue;
+            }
+            let pitched = self.pitched(e.ch);
+            let (x, nw, col) = if pitched {
+                if e.key < k.lo || e.key > k.hi {
+                    continue;
+                }
+                (k.x[e.key as usize], if black(e.key) { k.kw * 0.5 } else { k.kw * 0.74 }, self.ch_color(e.ch))
+            } else {
+                let Some(i) = k.lane.get(e.ch).copied().flatten() else { continue };
+                if e.at <= beat {
+                    pads[i] = pads[i].max(e.vel.max(0.45));
+                }
+                (k.drum_x[i], k.dw * 0.62, self.drum_color(e.ch))
+            };
+            let y = |b: f64| k.ky - ((b - beat) / win) as f32 * fall;
+            let yb = y(e.at).min(k.ky);
+            let mut yt = y(e.end).max(k.top);
+            let min_h = if pitched { 3.0 } else { 6.0 } * u;
+            if yb - yt < min_h {
+                yt = yb - min_h;
+            }
+            if yb <= k.top {
+                continue;
+            }
+            let sounding_now = e.at <= beat;
+            let a = ((yb - k.top) / fade).min(1.0) * if sounding_now { 0.95 } else { 0.45 + 0.35 * e.vel };
+            fill_rrect(pix, x - nw / 2.0, yt, nw, yb - yt, (3.0 * u).min((yb - yt) / 2.0).min(nw / 2.0), col, a);
+        }
+        // what sounds now: lit keys with a short glow, lit pads
+        let glow = (36.0 * u).min(fall * 0.12);
+        for &(n, v, col) in &sounding {
+            if n < k.lo || n > k.hi {
+                continue;
+            }
+            let x = k.x[n as usize];
+            let bw = if black(n) { k.kw * 0.64 } else { k.kw - 2.0 * u };
+            fill_vgrad(pix, x - bw / 2.0, k.ky - glow, bw, glow, col, 0.0, 0.45 * v);
+            if black(n) {
+                fill_rrect(pix, x - k.kw * 0.32, k.ky, k.kw * 0.64, k.kh * 0.6, 3.0 * u, col, 0.4 + 0.5 * v);
+            } else {
+                fill_rect(pix, x - k.kw / 2.0 + 1.0 * u, k.ky + k.kh * 0.62, k.kw - 2.0 * u, k.kh * 0.38, col, 0.4 + 0.5 * v);
+            }
+        }
+        let (pw, ph) = (k.dw - 5.0 * u, (k.kh * 0.62).min((k.dw - 5.0 * u) * 1.2));
+        for (i, &v) in pads.iter().enumerate() {
+            if v > 0.0 {
+                fill_rrect(pix, k.drum_x[i] - pw / 2.0, k.ky, pw, ph, 4.0 * u, self.drum_color(k.drums[i]), 0.4 + 0.5 * v);
+            }
         }
     }
 

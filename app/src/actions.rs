@@ -1876,7 +1876,11 @@ pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave
     let channels: Vec<SongChannel> = p
         .channels
         .iter()
-        .map(|c| SongChannel { color: rgb_of(&c.color), pitched: wave_engine::project_key::sounding_key(p, c, 60).is_some() })
+        .map(|c| SongChannel {
+            name: c.name.clone(),
+            color: rgb_of(&c.color),
+            pitched: wave_engine::project_key::sounding_key(p, c, 60).is_some(),
+        })
         .collect();
     let patterns: Vec<SongPattern> = p
         .patterns

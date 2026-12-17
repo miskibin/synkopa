@@ -54,3 +54,32 @@ test('customize the workspace background from the backdrop itself', async ({ app
   await expect(panel).toBeVisible();
   await expect(panel.getByText('140%')).toBeVisible();
 });
+
+// Calm motion belongs to each style: on for Key & notes it stays off for Song map, the backdrop
+// takes it at once, and a background that never moves has nothing to calm.
+test('calm motion is remembered per background', async ({ app }) => {
+  await app.getByRole('button', { name: 'Playlist', exact: true }).click();
+  const bd = app.locator('[data-playlist-backdrop]');
+  await bd.hover({ position: { x: 300, y: 200 } });
+  await app.locator('.bd-gear').click();
+  const panel = app.getByRole('dialog', { name: 'Workspace background' });
+  const calm = panel.getByRole('switch', { name: 'Calm motion' });
+
+  await expect(panel.getByRole('radio', { name: 'Studio grid' })).toHaveAttribute('aria-checked', 'true');
+  await expect(calm).toBeDisabled();
+
+  await panel.getByRole('radio', { name: 'Key & notes' }).click();
+  await expect(calm).toBeEnabled();
+  await expect(calm).toHaveAttribute('aria-checked', 'false');
+  await calm.click();
+  await expect(calm).toHaveAttribute('aria-checked', 'true');
+  await expect(bd).toHaveClass(/bd-calm/);
+
+  await panel.getByRole('radio', { name: 'Song map' }).click();
+  await expect(calm).toHaveAttribute('aria-checked', 'false');
+  await expect(bd).not.toHaveClass(/bd-calm/);
+
+  await panel.getByRole('radio', { name: 'Key & notes' }).click();
+  await expect(calm).toHaveAttribute('aria-checked', 'true');
+  await expect(bd).toHaveClass(/bd-calm/);
+});

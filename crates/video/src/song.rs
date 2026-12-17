@@ -37,6 +37,8 @@ pub struct SongPattern {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SongChannel {
+    /// The Channel Rack name (a drum lane's label on Key & notes).
+    pub name: String,
     pub color: [u8; 3],
     /// Plays pitches (a synth, an instrument, a pitched sample): drum hits are not notes of a chord.
     pub pitched: bool,

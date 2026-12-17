@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoProject } from '../lib/factory';
 import type { Project } from '../api/types';
-import { activeClips, buildSongIndex, horizonFeed, HZ_N, newLive, sampleNotes, SceneState, secOf, songClock, songIndexSig } from './backdropScenes';
+import { activeClips, buildSongIndex, FALL, fallNotes, horizonFeed, HZ_N, newLive, sampleNotes, SceneState, secOf, songClock, songIndexSig } from './backdropScenes';
 
 // The live backdrop scenes read the arrangement through a sorted index so each frame is a binary
 // search, not a scan of every clip: it must agree with the plain definition of "sounding now".
@@ -213,5 +213,55 @@ describe('Horizon', () => {
     horizonFeed(s, L, 0.4);
     expect(s.busy()).toBe(false);
     expect(s.hzMaster.every(v => v === 0)).toBe(true);
+  });
+});
+
+describe('Key & notes: the song falls onto the keys', () => {
+  /** The demo with one clip of a two-note pattern: beats 8..16, reading the pattern from beat 2. */
+  const setup = () => {
+    const p = demoProject();
+    const kind = new Map((p.channels ?? []).map(c => [c.id, c.kind]));
+    const synth = p.channels!.find(c => c.kind !== 'sample')!;
+    const drum = p.channels!.find(c => c.kind === 'sample')!;
+    expect(kind.get(drum.id)).toBe('sample');
+    const clip = p.clips.find(c => c.kind === 'pat')!;
+    const pat = { ...p.patterns[0], id: 9999, len: 4, channelLoops: undefined, notes: [
+      { ch: synth.id, step: 0, len: 4, p: 60, v: 0.8 }, { ch: synth.id, step: 8, len: 2, p: 64, v: 0.8 }, { ch: drum.id, step: 4, len: 1, p: 60, v: 0.9 },
+    ] };
+    p.patterns.push(pat);
+    p.clips = [{ ...clip, ref: 9999, start: 8, len: 8, offset: 2, muted: false }];
+    return { p, pat, synth, drum };
+  };
+  const got = (k: number) => Array.from({ length: k }, (_, i) => `${FALL.at[i]}-${FALL.end[i]}:${FALL.drum[i] ? 'd' : ''}${FALL.key[i]}`).sort();
+
+  it('places every note at its real start and length, from the clip offset, cut at the clip end', () => {
+    const { p } = setup();
+    const idx = buildSongIndex(p);
+    // the pass holding the clip start begins at beat 6: its note at 6 is before the clip
+    expect(got(fallNotes(idx, 8, 4, undefined, -1))).toEqual(['10-11:60', '11-11.25:d0', '8-8.5:64']);
+    // late in the clip: the last pass's note is cut where the clip ends; finished notes are gone
+    expect(got(fallNotes(idx, 14, 4, undefined, -1))).toEqual(['14-15:60', '15-15.25:d0']);
+    // a note that started earlier and still sounds keeps falling past the keys
+    expect(got(fallNotes(idx, 10.5, 0.25, undefined, -1))).toEqual(['10-11:60']);
+  });
+
+  it('lets a looping pattern fall on its own, and leaves muted channels out', () => {
+    const { p, pat, synth } = setup();
+    const idx = buildSongIndex(p);
+    // three beats into the pattern at song beat 100: its next pass starts at 101
+    expect(got(fallNotes(idx, 100, 4, pat, 3))).toEqual(['101-102:60', '102-102.25:d0', '103-103.5:64']);
+    p.channels!.find(c => c.id === synth.id)!.mute = true;
+    expect(got(fallNotes(buildSongIndex(p), 100, 4, pat, 3))).toEqual(['102-102.25:d0']);
+  });
+
+  it('lays out the pitch range and a drum lane per playing drum channel', () => {
+    const { p, drum } = setup();
+    const idx = buildSongIndex(p);
+    expect(idx.pLo).toBeLessThanOrEqual(60);
+    expect(idx.pHi).toBeGreaterThanOrEqual(64);
+    const lane = idx.drumLane[idx.chIndex.get(drum.id)!];
+    expect(lane).toBeGreaterThanOrEqual(0);
+    expect(idx.drums[lane]).toBe(idx.chIndex.get(drum.id));
+    expect(idx.chName[idx.drums[lane]]).toBe(drum.name);
   });
 });

@@ -160,9 +160,76 @@ impl Text {
     }
 }
 
+impl Text {
+    /// Draw `s` turned a quarter clockwise (reading top to bottom), starting at `y` and centred
+    /// on the vertical line `x` (the drum lanes' names).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_down(&self, pix: &mut Pixmap, s: &str, x: f32, y: f32, px: f32, rgb: [u8; 3], alpha: f32) {
+        if alpha <= 0.0 || s.is_empty() {
+            return;
+        }
+        let (pw, ph) = (pix.width() as i32, pix.height() as i32);
+        let a = alpha.clamp(0.0, 1.0);
+        let data = pix.data_mut();
+        // turned clockwise, the letters' tops face right: the baseline runs down the screen left of
+        // `x`, so the x-height is centred on it
+        let base_x = x - px * 0.35;
+        let mut pen = y;
+        for c in s.chars() {
+            let g = self.glyph(c, px);
+            let m = &g.metrics;
+            for row in 0..m.height as i32 {
+                // glyph rows above the baseline go to the right of the screen's baseline
+                let up = (m.height as i32 + m.ymin) - row;
+                let xx = (base_x + up as f32).round() as i32;
+                if xx < 0 || xx >= pw {
+                    continue;
+                }
+                for col in 0..m.width as i32 {
+                    let yy = (pen + m.xmin as f32).round() as i32 + col;
+                    if yy < 0 || yy >= ph {
+                        continue;
+                    }
+                    let cov = g.coverage[(row * m.width as i32 + col) as usize];
+                    if cov == 0 {
+                        continue;
+                    }
+                    let sa = cov as f32 / 255.0 * a;
+                    let o = ((yy * pw + xx) * 4) as usize;
+                    for (k, ch) in rgb.iter().enumerate() {
+                        let d = data[o + k] as f32;
+                        data[o + k] = (*ch as f32 * sa + d * (1.0 - sa)).round().min(255.0) as u8;
+                    }
+                    let da = data[o + 3] as f32;
+                    data[o + 3] = (255.0 * sa + da * (1.0 - sa)).round().min(255.0) as u8;
+                }
+            }
+            pen += m.advance_width;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turned_text_reads_top_to_bottom_with_its_tops_facing_right() {
+        // turned clockwise an "L" reads as a "Γ": its stem becomes the top bar (the letter's top
+        // facing right), its foot runs down the left; mirrored, the foot would hang on the right
+        let t = Text::default();
+        let mut pix = Pixmap::new(60, 60).unwrap();
+        pix.fill(tiny_skia::Color::BLACK);
+        t.draw_down(&mut pix, "L", 30.0, 10.0, 40.0, [255, 255, 255], 1.0);
+        let lit = |x0: u32, x1: u32, y0: u32, y1: u32| {
+            (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| pix.data()[((y * 60 + x) * 4) as usize] > 128).count()
+        };
+        let (min_x, max_x) = (0..60u32).filter(|&x| lit(x, x + 1, 0, 60) > 0).fold((60, 0), |(a, b), x| (a.min(x), b.max(x)));
+        let mid = (min_x + max_x) / 2;
+        assert!(lit(min_x, mid, 22, 34) > 0, "the foot runs down the left");
+        assert_eq!(lit(mid + 2, 60, 22, 34), 0, "nothing hangs on the right below the bar");
+        assert!(lit(mid + 2, 60, 8, 18) > 0, "the bar reaches right at the top");
+    }
 
     #[test]
     fn text_draws_ink_where_it_says_and_fits_long_names() {

@@ -120,4 +120,10 @@ describe('workspace background preferences', () => {
     expect((await boot({ backdropIntensity: -1 })).prefs().backdropIntensity).toBe(m.BACKDROP_INTENSITY.min);
     expect((await boot({ backdropColors: 'theme', backdropInfo: false })).prefs()).toMatchObject({ backdropColors: 'theme', backdropInfo: false });
   });
+
+  it('keeps calm motion per style: off by default, unknown styles dropped, retired ones moved', async () => {
+    expect((await boot({})).prefs().backdropCalm).toEqual([]);
+    expect((await boot({ backdropCalm: 'keys' })).prefs().backdropCalm).toEqual([]);
+    expect((await boot({ backdropCalm: ['keys', 'nonsense', 7, 'spectrum', 'horizon', 'keys'] })).prefs().backdropCalm).toEqual(['keys', 'horizon']);
+  });
 });

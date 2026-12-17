@@ -13,7 +13,7 @@ import { say } from '../state/ui';
 import { DARK, T, theme, themeVersion } from '../ui/theme';
 import { radioKeys } from '../ui/radioKeys';
 import * as Sc from './backdropScenes';
-import { backdropLabel, isScene, sceneOpts, sceneText } from './backdropLook';
+import { STILL_STYLES, backdropLabel, isCalm, isScene, sceneOpts, sceneText, setCalm } from './backdropLook';
 
 const VW = 480, VH = 270;
 
@@ -77,7 +77,13 @@ export function SceneThumb(p: { id: Sc.SceneId; look?: () => VideoLook }) {
     g.setTransform((W * dpr) / VW, 0, 0, (H * dpr) / VH, 0, 0);
     if (look) videoBackground(g, look.cover);
     if (Sc.HAS_STATIC.has(p.id)) Sc.drawStatic(p.id, g, VW, VH, ctx);
-    if (p.id === 'horizon') Sc.horizonPreview(s);
+    if (p.id === 'keys') {
+      // the keys light what really sounds at the preview's place (the sample chord when nothing does)
+      const chord = L.notes.slice();
+      Sc.sampleNotes(L, idx, [], [], undefined, s.active, true);
+      if (!L.notes.some(v => v > 0)) L.notes.set(chord);
+    }
+        if (p.id === 'horizon') Sc.horizonPreview(s);
     if (p.id === 'glyphs') for (let i = 0; i < 8; i++) { L.beat += 0.25; Sc.glyphsFeed(s, idx, L, o); s.tick(0.03); }
     Sc.drawOverlay(p.id, g, VW, VH, ctx);
   };
@@ -120,6 +126,7 @@ function Tile(p: { id: BackdropStyle }) {
 /** The gallery and the look controls. */
 export function BackdropPicker() {
   const scene = () => isScene(prefs().backdrop);
+  const still = () => STILL_STYLES.includes(prefs().backdrop);
   const presets = BACKDROP_STYLES.filter(s => !(BACKDROP_SCENES as readonly string[]).includes(s));
   return (
     <div class="bdpick">
@@ -151,6 +158,11 @@ export function BackdropPicker() {
           <span>{t('d.set.backdrop.info')}</span>
           <button type="button" class="setswitch" role="switch" disabled={!scene()} aria-label={t('d.set.backdrop.info')}
             aria-checked={prefs().backdropInfo ? 'true' : 'false'} onClick={() => setPref('backdropInfo', !prefs().backdropInfo)} />
+        </div>
+        <div class="bdrow" title={still() ? t('d.set.backdrop.calm.still') : t('d.set.backdrop.calm.tip', { name: backdropLabel(prefs().backdrop) })}>
+          <span>{t('d.set.backdrop.calm')}</span>
+          <button type="button" class="setswitch" role="switch" disabled={still()} aria-label={t('d.set.backdrop.calm')}
+            aria-checked={!still() && isCalm(prefs().backdrop) ? 'true' : 'false'} onClick={() => setCalm(prefs().backdrop, !isCalm(prefs().backdrop))} />
         </div>
         <div class="bdrow" title={t('d.set.backdropReact.tip')}>
           <span>{t('d.set.backdropReact')}</span>
