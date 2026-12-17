@@ -43,12 +43,16 @@ for (const theme of ['dark', 'light']) {
     await boot(page, { width: 760, height: 600 });
     const update = page.getByRole('button', { name: 'Restart to update' });
     await expect(update).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.toolbar')).toHaveClass(/(^| )f11( |$)/);
-    await expect(update.locator('.lbl')).toBeHidden();
-    expect(await update.evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-    const b = (await update.boundingBox())!;
-    expect(b.x + b.width).toBeLessThanOrEqual(760);
+    // the compact levels reflow as fonts settle on a loaded runner: give the bar room to land
+    await expect(page.locator('.toolbar')).toHaveClass(/(^| )f11( |$)/, { timeout: 15_000 });
+    await expect(update.locator('.lbl')).toBeHidden({ timeout: 15_000 });
+    await expect(async () => {
+      expect(await update.evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+      const b = (await update.boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(760);
+    }).toPass({ timeout: 15_000 });
     await update.click({ trial: true }); // it fits and can be reached by a pointer
+
   });
 }
 
