@@ -39,7 +39,7 @@ import { fetModes, FetViz } from './fx/fet';
 import { ReverbViz, verbDrag, verbHit, verbLayout, type VerbHandle } from './fx/reverb';
 import { SatViz } from './fx/satDelay';
 import { DelayViz } from './fx/delay';
-import { TuneViz } from './fx/tune';
+import { TuneViz, tuneNextMask, tuneNoteAt, TUNE_SCALE_CUSTOM } from './fx/tune';
 import { RiderViz } from './fx/rider';
 import { halfHit, HalfViz, halfXf } from './fx/half';
 import { ChorusViz, PhaserViz } from './fx/modulation';
@@ -809,8 +809,8 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
     lay.forEach(s => walk(s.items));
     barIds(props.fx.type).forEach(id => placed.add(id));
     const known = new Set(defs.map(p => p.id));
-    // the tuner's key/scale/voice have their own row; Warp's slots are picked on its slot strip
-    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
+    // the tuner's key/scale/voice have their own row and customScale is the ribbon's clicks; Warp's slots are picked on its slot strip
+    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice', 'customScale'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
       && !(props.fx.type === 'multiband' && MB_THRESHOLDS.includes(p.id)));
     // drop layout items the engine does not define (older catalog), then sections left empty
     const keep = (xs: Item[]): Item[] => xs.flatMap((x): Item[] => {
@@ -947,6 +947,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     else if (got.f.type === 'multiband') mbDown(e, got.f);
     else if (got.f.type === 'master') msDown(e, got.f);
     else if (got.f.type === 'warp') warpDown(e, cv, props.fxId, viz as WarpViz, () => version++);
+    else if (got.f.type === 'tune') tuneDown(e, got.f);
     else if (got.f.type === 'bloom') bloomDown(e, got.f);
     else if (got.f.type === 'pump') pumpDown(e, got.f);
     else if (got.f.type === 'fet' && e.button === 0) {
@@ -977,6 +978,9 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       cv.style.cursor = on ? 'ew-resize' : 'default';
     } else if (got.f.type === 'warp') {
       if (warpHover(e, cv, props.fxId, viz as WarpViz)) version++;
+    } else if (got.f.type === 'tune') {
+      const { x, y, W, H } = rel(e);
+      cv.style.cursor = tuneNoteAt(x, y, W, H) !== null ? 'pointer' : 'default';
     } else if (got.f.type === 'half') {
       const v = viz as HalfViz, { x, y, W, H } = rel(e), on = halfHit(got.f, x, y, W, H);
       if (on !== v.hover) { v.hover = on; version++; }
@@ -1089,6 +1093,19 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     };
     at(e.clientX, e.clientY);
     track(ev => at(ev.clientX, ev.clientY), () => g.end(), 'grabbing');
+  };
+  /** The tuner's note ribbon: clicking a note toggles it in/out of the scale (one undo step); while a
+   *  named scale is active the click starts from its notes, and the last enabled note cannot go off. */
+  const tuneDown = (e: PointerEvent, f: Fx) => {
+    if (e.button !== 0) return;
+    const { x, y, W, H } = rel(e);
+    const k = tuneNoteAt(x, y, W, H);
+    if (k === null) return;
+    e.preventDefault();
+    const next = tuneNextMask(f, k);
+    if (next === null) { say(t('c.viz.scale.lastNote')); return; }
+    const ops = [setParam(props.fxId, 'scale', TUNE_SCALE_CUSTOM), setParam(props.fxId, 'customScale', next)].filter(op => op) as Op[];
+    if (ops.length) commit(ops, t('c.viz.scale.customUndo'));
   };
   /** Pump: drag the display left/right = move the curve's slope so the duck fits the kick (the knee
    *  follows the pointer); double-click / Alt+click = back to the curve as drawn; right-click = automate. */

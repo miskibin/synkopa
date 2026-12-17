@@ -268,6 +268,22 @@ fn a_preset_recalls_and_an_unknown_index_is_refused_by_name() {
     assert_eq!(e, "no effect 4242", "{e}");
 }
 
+#[test]
+fn the_tuner_takes_a_custom_scale_mask() {
+    let (h, _, insert) = with_an_fx();
+    let r = control(&h, "add_fx", &json!({ "insertId": insert, "type": "tune" }), None, None).unwrap();
+    let fx_id = r["fxId"].as_u64().unwrap();
+    // the shared `set_param` verb (the CLI's `fx set`) carries the custom mask and the Custom scale choice
+    control(&h, "set_param", &json!({ "fxId": fx_id, "param": "scale", "value": 12.0 }), None, None).unwrap();
+    control(&h, "set_param", &json!({ "fxId": fx_id, "param": "customScale", "value": 2741.0 }), None, None).unwrap();
+    let f = fx(&h, fx_id);
+    assert_eq!(f.params["scale"], json!(12.0));
+    assert_eq!(f.params["customScale"], json!(2741.0));
+    // the named scales still validate; out of range refuses like any choice param
+    let e = control(&h, "set_param", &json!({ "fxId": fx_id, "param": "scale", "value": 13.0 }), None, None).unwrap_err();
+    assert!(e.contains("must be within 0..12"), "{e}");
+}
+
 // ---------------------------------------------------------------- hosted plugins
 
 #[test]
