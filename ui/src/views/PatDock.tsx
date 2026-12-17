@@ -222,6 +222,8 @@ export function DockGuides() {
     <Show when={guides()}>{gs => (
       <div class="dockguides" aria-hidden="true">
         <Show when={gs().hot}>{h => <div class="dockpreview" style={{ left: h().preview.x + 'px', top: h().preview.y + 'px', width: h().preview.w + 'px', height: h().preview.h + 'px' }} />}</Show>
+        {/* the pointer at the top edge: the area the window fills when let go (snap to maximize) */}
+        <Show when={gs().max}>{r => <div class="dockpreview maxpreview" style={{ left: r().x + 'px', top: r().y + 'px', width: r().w + 'px', height: r().h + 'px' }} />}</Show>
         <For each={gs().list}>{g => (
           <div class={['dockguide', { hot: gs().hot === g, faint: gs().hot !== g }]} style={{ left: g.x - 16 + 'px', top: g.y - 16 + 'px' }}>
             <svg viewBox="0 0 24 24" width="18" height="18"><path d={ARROW[g.dir]} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>

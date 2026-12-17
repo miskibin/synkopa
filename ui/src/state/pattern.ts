@@ -256,7 +256,7 @@ export function openRoll(ch?: Id) {
   setU({ zTop: z, rollMax: true, rollWin: { ...fullArea(), z } });
 }
 /** Everything under the toolbar: where the maximised Piano roll goes (it covers the browser and the mixer too). */
-function fullArea() {
+export function fullArea() {
   const W = window.innerWidth, H = window.innerHeight;
   const y = Math.round(document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 54);
   return { x: 0, y, w: Math.max(640, W), h: Math.max(360, H - y) };
@@ -270,6 +270,13 @@ export function toggleRollMax() {
   const b = rollRestore ?? { w: clamp(Math.round(W * 0.62), 640, W - 40), h: clamp(Math.round(H * 0.58), 360, H - 100), x: Math.round(W * 0.19), y: 96 };
   setU('rollMax', false);
   setU('rollWin', v => v && { ...v, ...b });
+}
+/** The floating Piano roll fills the screen (dragged to the top edge); restore brings back `from`. */
+export function maximizeRoll(from: { x: number; y: number; w: number; h: number }) {
+  if (!U.rollWin || placed('roll')) return;
+  rollRestore = { ...from };
+  setU('rollMax', true);
+  setU('rollWin', v => v && { ...v, ...fullArea() });
 }
 /** A drag or resize of the Piano roll's frame: it is no longer full screen. */
 export function rollMoved() { if (U.rollMax) setU('rollMax', false); }

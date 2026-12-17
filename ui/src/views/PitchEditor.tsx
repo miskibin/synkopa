@@ -39,6 +39,7 @@ import { rgba, T, theme, themeVersion } from '../ui/theme';
 import { moveWindow } from './FxWindow';
 import { drawRuler, rulerCursor, rulerDown as rulerPress, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
+import { FIT_ICON } from '../ui/FitViewButton';
 import type { ZRange } from '../lib/zoomBar';
 import { TOTAL } from '../lib/clipOps';
 import { PitchCorrectButton } from './PitchCorrectButton';
@@ -753,7 +754,7 @@ function PitchBody(props: { clipId: number }) {
         </span>
         <button class={['smallbtn', { playing: U.playing }]} title={t('d.pitch.play.tip')} onPointerDown={e => e.stopPropagation()} onClick={() => void A.toggleSong()}>{U.playing ? t('d.pitch.stop') : t('d.pitch.play')}</button>
         <button class={['smallbtn', { playing: previewing() }]} title={t('d.pitch.solo.tip')} onPointerDown={e => e.stopPropagation()} onClick={solo}>{previewing() ? t('d.pitch.stop') : t('d.pitch.solo')}</button>
-        <button class="iconbtn" title={t('d.pitch.fit.tip')} onPointerDown={e => e.stopPropagation()} onClick={() => fitView()}><Icon d="M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5" size={13} /></button>
+        <button class="iconbtn" title={t('d.pitch.fit.tip')} onPointerDown={e => e.stopPropagation()} onClick={() => fitView()}><Icon d={FIT_ICON} size={13} /></button>
         <PitchCorrectButton insert={() => S.project.tracks[c().track]?.insert ?? null} keyScale={() => ({ key: key(), scale: scale() })} />
         <button class="closebtn" title={t('d.pitch.close')} onClick={A.closePitchEditor}>×</button>
       </div>

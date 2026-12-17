@@ -1066,6 +1066,7 @@ export const es: Record<keyof typeof en, string> = {
   "b.dk.panelMax": "Maximizar {name}",
   "b.dk.maxed": "{name} ocupa el área de trabajo — arrastra su barra de título para hacerlo flotar",
   "b.dk.closePl": "Ocultar la Playlist (el botón Playlist de la barra la vuelve a mostrar)",
+  "b.dk.plHidden": "Playlist oculta — F5 o el botón Playlist de la barra la vuelve a mostrar",
   "b.dk.plGrip": "Playlist — arrastra para flotar o acoplar · doble clic: maximizar / restaurar · clic derecho: opciones de ventana",
   "b.dk.detachTip": "Coloca el panel en su propia ventana para poder moverlo a otro monitor; desactívalo para devolver el panel",
   "b.dk.panelDetach": "Desacoplar {name} en su propia ventana",

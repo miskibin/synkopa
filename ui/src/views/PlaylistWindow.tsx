@@ -94,15 +94,18 @@ export function PlWinGrip(): JSX.Element {
   );
 }
 /**
- * The tools row's bare gaps — either side of the overview (wider on its right), and the row's top
- * and bottom edges — grab the window the same as the handle, so there is always room to take hold of it.
- * Only a press on the row itself: the tools and the overview inside it keep their own gestures.
+ * The tools row's grip strips (`PlGap`, either side of the overview, wider on its right) and its bare
+ * top and bottom edges grab the window the same as the handle, so there is always room to take hold
+ * of it. Only a press on the row itself or a strip: the tools and the overview keep their own gestures.
  */
+const isGrab = (e: Event) => e.target === e.currentTarget || (e.target as HTMLElement).classList?.contains('plgap');
 export const plBarGrab = {
-  onPointerDown: (e: PointerEvent) => { if (e.target === e.currentTarget) { e.stopPropagation(); paneHeadDown(e, 'pl'); } },
-  onDblClick: (e: MouseEvent) => { if (e.target === e.currentTarget) togglePlMax(); },
-  onContextMenu: (e: MouseEvent) => { if (e.target === e.currentTarget) openDockMenu(e, 'pl'); },
+  onPointerDown: (e: PointerEvent) => { if (isGrab(e)) { e.stopPropagation(); paneHeadDown(e, 'pl'); } },
+  onDblClick: (e: MouseEvent) => { if (isGrab(e)) togglePlMax(); },
+  onContextMenu: (e: MouseEvent) => { if (isGrab(e)) openDockMenu(e, 'pl'); },
 };
+/** A grip strip of the tools row (the window's handle, beside the overview). */
+export const PlGap = () => <div class="plgap" title={t('b.dk.plGrip')} />;
 /**
  * The end of the Playlist's tools row, kept small (it shares the row with the overview): maximize /
  * restore, and hide when it is a window. No dock button — the handle drags onto the dock guides, and

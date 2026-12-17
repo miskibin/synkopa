@@ -18,8 +18,10 @@ import { detached } from '../state/ui';
 
 export interface Geom { x: number; y: number; w: number; h: number }
 
-const MAX_ICON = 'M5 5h14v14H5z M5 8h14';
-const RESTORE_ICON = 'M8 9h11v10H8z M8 12h11 M5 15V5h11v4';
+// the operating system's own glyphs (one square / two stacked squares), so they read as maximize and
+// restore at a glance; the dock button beside them uses arrows (docking.ts), never a window shape
+const MAX_ICON = 'M5 5h14v14H5z';
+const RESTORE_ICON = 'M5 9h10v10H5z M9 9V5h10v10h-4';
 
 /** The controls every window ends its title bar with: dock / float, maximize / restore, close. */
 export function WinControls(props: {
