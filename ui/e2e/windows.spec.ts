@@ -105,10 +105,19 @@ test.describe('Windows', () => {
     await expect(app.locator('.maxpreview')).toHaveCount(0);
     await expect(roll.getByRole('button', { name: /^Restore the window size/ })).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await roll.boundingBox())!.width).toBe(full.width);
+    // a maximized window dragged comes off at its window size; snapped back, restore still knows that size
+    const g2 = (await roll.locator('.winhd > div[style*="flex"]').first().boundingBox())!;
+    await app.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
+    await app.mouse.down();
+    await app.mouse.move(g2.x + g2.width / 2 + 30, g2.y + 120, { steps: 6 });
+    await expect.poll(async () => Math.round((await roll.boundingBox())!.width)).toBe(Math.round(small.width));
+    await app.mouse.move(g2.x + g2.width / 2 + 30, 2, { steps: 6 });
+    await app.mouse.up();
+    await expect.poll(async () => (await roll.boundingBox())!.width).toBe(full.width);
     // restore goes back to the size and place it had before the drag
     await roll.getByRole('button', { name: /^Restore the window size/ }).click();
-    await expect.poll(async () => { const b = (await roll.boundingBox())!; return [b.x, b.y, b.width, b.height].map(Math.round); })
-      .toEqual([small.x, small.y, small.width, small.height].map(Math.round));
+    await expect.poll(async () => { const b = (await roll.boundingBox())!; return [b.width, b.height].map(Math.round); })
+      .toEqual([small.width, small.height].map(Math.round));
   });
 
   test('Esc works the same in every window: first the selection, then the window itself', async ({ app }) => {

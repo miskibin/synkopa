@@ -14,7 +14,7 @@ import type { MenuItem } from './ui';
 import { detached, docked, openMenu, plFloating, plFloats, say, setU, tucked, U } from './ui';
 import { topFloating } from './winOrder';
 import { enterMixView, hideMixer, leaveMixView, mixFloated, mixFront, showMixer } from './mixView';
-import { closeRack, closeRoll, curPat, fullArea, maximizeRoll, openRack, openRoll, patWinFloated, rackLeft, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
+import { closeRack, closeRoll, curPat, fullArea, maximizeRoll, toggleRollMax, openRack, openRoll, patWinFloated, rackLeft, RACK_MIN_W, RACK_FRAME_X, rollMoved, stepW } from './pattern';
 import { addDetached, bindPanes, removeDetached } from './detach';
 import { rackDockFitWidth } from '../lib/rack';
 import { prefs, setPref } from './prefs';
@@ -325,6 +325,12 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
         const o = g.get(); if (!o) return;
         if (wasMax) setU('rollWin', v => v && { ...v, w: Math.round(window.innerWidth * 0.62), h: Math.round(window.innerHeight * 0.58) });
         const w = g.get()!.w;
+        off = { dx: Math.round(clamp(((sx - head.left) / Math.max(1, head.width)) * w, 40, Math.max(40, w - 40))), dy: clamp(sy - head.top, 4, 24) };
+      } else if (id === 'roll' && U.rollMax) {
+        // a maximized floating Piano roll comes off at its window size (as on the desktop), held where
+        // the title bar was grabbed; its restored place is where the drag began, for a snap back to the top
+        toggleRollMax();
+        const w = g.get()?.w; if (!w) return;
         off = { dx: Math.round(clamp(((sx - head.left) / Math.max(1, head.width)) * w, 40, Math.max(40, w - 40))), dy: clamp(sy - head.top, 4, 24) };
       } else {
         const o = g.get(); if (!o) return;

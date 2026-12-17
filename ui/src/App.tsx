@@ -115,7 +115,7 @@ function plugRank(z: number) {
 function reclaimFocus(e: PointerEvent) {
   const tg = e.target as HTMLElement, doc = tg.ownerDocument ?? document, ae = doc.activeElement as HTMLElement | null;
   lastClickInWin = !!tg.closest('.win');
-  lastPress = tg;
+  markWorked(tg);
   // also from the Browser (its search box, its list) and from a toolbar button or dropdown: Space typed
   // a space into the search, Enter pressed Record again
   if (releasesFocus(ae, tg, ae === doc.body)) ae!.blur();
@@ -129,7 +129,11 @@ let lastClickInWin = false;
  * by a key gives itself the focus) — whichever came later. Which window Esc acts on (`escWindow`).
  */
 let lastPress: HTMLElement | null = null;
-const onFocusIn = (e: FocusEvent) => { if (e.target instanceof Element) lastPress = e.target as HTMLElement; };
+/** The top of the window stack (`UiState.zTop`) right after that press: a window opened or raised since
+ *  (a sample editor from a double-click, which takes no focus) is newer than the press, and Esc closes it first. */
+let pressZ = 0;
+const markWorked = (el: HTMLElement) => { lastPress = el; setTimeout(() => (pressZ = U.zTop)); };
+const onFocusIn = (e: FocusEvent) => { if (e.target instanceof Element) markWorked(e.target as HTMLElement); };
 /**
  * The window you are working in, for Esc — one rule for every window (FL: Esc closes the focused
  * window): the Playlist or a docked panel when you last worked there (`lastPress`), else the floating
@@ -137,6 +141,8 @@ const onFocusIn = (e: FocusEvent) => { if (e.target instanceof Element) lastPres
  */
 function escWindow(): { pane: PaneId } | { float: Floating } | null {
   const top = topFloating();
+  // a window opened or brought up after you last worked somewhere is the one in front of you
+  if (top && top.z > pressZ) return top.kind === 'pl' ? { pane: 'pl' } : { float: top };
   const el = lastPress?.isConnected ? lastPress : null;
   if (el) {
     if (el.closest('.plwrap, .plwin') && U.playlistOpen) return { pane: 'pl' };
