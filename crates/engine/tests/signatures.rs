@@ -157,7 +157,8 @@ fn the_song_ends_on_the_maps_next_bar_line() {
 fn set_sig_points_sorts_clamps_and_caps() {
     let mut p = Project::routed();
     let mut list = pts(&[(16.0, 5, 4), (0.0, 250, 3), (8.0, 7, 9)]);
-    list.push(SigPoint { beat: 4096.0, num: 1, den: 4 });
+    // past the cap (a literal probe would stop being past it if the cap is raised)
+    list.push(SigPoint { beat: TOTAL_BEATS + 512.0, num: 1, den: 4 });
     ops::apply(&mut p, &Op::SetSigPoints { points: list }).unwrap();
     let got: Vec<(f64, u8, u8)> = p.sig_points.iter().map(|s| (s.beat, s.num, s.den)).collect();
     assert_eq!(got, [(0.0, MAX_SIG_NUM, 4), (8.0, 7, 4), (16.0, 5, 4), (TOTAL_BEATS, 1, 4)], "sorted, clamped, den-snapped, beat-capped");

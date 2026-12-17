@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Changed
+
+- **Songs can be eight times longer:** 4096 bars instead of 512 — over two hours at 120 BPM — for DJ sets, live sets, podcasts and long scores. Nothing changes for existing projects: the Playlist still ends where your last clip ends, and exports never run into silence.
+
 ## 0.9.62 — 2026-12-18
 
 ### Highlights

@@ -6,7 +6,7 @@
 // MuseScore's duration keys). The wheel's undo-step machinery is the roll's own wheelEdit —
 // mocked here; the hover/nudge split is what this file pins.
 import { describe, expect, it, vi } from 'vitest';
-import type { Channel, Note, NotationEvent, NotationScore, Op, Pattern } from '../api/types';
+import { TOTAL_BEATS, type Channel, type Note, type NotationEvent, type NotationScore, type Op, type Pattern } from '../api/types';
 import { KW, type Mods, type Pt, type RollCtx, type RollMove } from './roll/types';
 import { scoreHeadW, scorePlane } from './scoreView';
 import { endScoreGesture, moveDiatonic, scoreDown, scoreErase, scoreGestureOpen, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
@@ -23,6 +23,8 @@ vi.mock('../state/pattern', () => ({
 const CH = { id: 3, name: 'Lead', color: '#38a', root: 60, mute: false } as unknown as Channel;
 const GEO = { pps: 16, sx: 0, sy: 0, rowH: 18, kw: KW + scoreHeadW(0), steps: 64 };
 const note = (step: number, key: number, len = 4): Note => ({ ch: CH.id, step, len, p: key });
+// the roll's far end, in steps (the score editor bounds notes by the song, not the view)
+const MAX = TOTAL_BEATS * 4;
 
 const ev = (over: Partial<NotationEvent>): NotationEvent => ({
   measure: 0, staff: 1, voice: 1, rest: false, step: 0, alter: 0, octave: 4,
@@ -513,19 +515,19 @@ describe('review round: the gesture fixes', () => {
   });
 
   it('a resize never pushes an end past the song\u2019s bound', () => {
-    const c = makeEnv([note(8184, 60, 8)]);
-    const endX = GEO.kw + 8192 * GEO.pps;
-    scoreDown(c.env, ptr({ x: endX + 2, y: yOf(c.env, 28), step: 8192.125, key: 60 }));
+    const c = makeEnv([note(MAX - 8, 60, 8)]);
+    const endX = GEO.kw + MAX * GEO.pps;
+    scoreDown(c.env, ptr({ x: endX + 2, y: yOf(c.env, 28), step: MAX + 0.125, key: 60 }));
     const g = c.rec.gestures[0];
     expect(g.label).toBe('Note length');
-    c.drag()?.move(mv({ x: endX + 2 + 4 * GEO.pps, y: yOf(c.env, 28), step: 8196.125, key: 60 }));
+    c.drag()?.move(mv({ x: endX + 2 + 4 * GEO.pps, y: yOf(c.env, 28), step: MAX + 4.125, key: 60 }));
     expect(notesOf(g)[0].len).toBe(8); // the room is zero: the drag is bounded, not rejected
-    c.drag()?.up(mv({ x: endX + 2, y: yOf(c.env, 28), step: 8192.125, key: 60 }));
+    c.drag()?.up(mv({ x: endX + 2, y: yOf(c.env, 28), step: MAX + 0.125, key: 60 }));
     expect(c.live[0].len).toBe(8);
   });
 
   it('a value key that would not fit says so and keeps the default', () => {
-    const c = makeEnv([note(8184, 60, 8)]);
+    const c = makeEnv([note(MAX - 8, 60, 8)]);
     c.ctx.setSel(new Set([0]), true);
     expect(scoreKey(c.env, keyEv({ key: 'w' }))).toBe(true);
     expect(c.rec.commits).toHaveLength(0);
@@ -543,8 +545,8 @@ describe('review round: the gesture fixes', () => {
   });
 
   it('a move never pushes an end past the song\u2019s bound', () => {
-    const r = moveDiatonic([note(8186, 60, 4)], [0], 4, 0, 0, CH);
-    expect(r.notes[0].step).toBe(8188); // the end at 8192 caps the move at +2
+    const r = moveDiatonic([note(MAX - 6, 60, 4)], [0], 4, 0, 0, CH);
+    expect(r.notes[0].step).toBe(MAX - 4); // the end at MAX caps the move at +2
   });
 
   it('a press before the notation lands starts no gesture', () => {
