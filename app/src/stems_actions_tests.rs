@@ -74,7 +74,7 @@ fn the_model_table_lists_every_model_with_its_own_state() {
     let doc = Files.create("sketch").unwrap();
     let list = doc.call("stems_models", &json!({}), None).unwrap();
     let list = list.as_array().unwrap();
-    assert_eq!(list.len(), wave_stems::MODELS.len(), "{list}");
+    assert_eq!(list.len(), wave_stems::MODELS.len(), "{list:?}");
     let standard = list.iter().find(|m| m["id"] == "htdemucs").expect("the standard model is listed");
     assert_eq!(standard["stems"], json!(["drums", "bass", "other", "vocals"]));
     assert_eq!(standard["bytes"].as_u64().unwrap(), wave_stems::STANDARD.bytes);

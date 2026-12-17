@@ -84,7 +84,7 @@ pub fn model_of(a: &Value) -> R<&'static wave_stems::ModelInfo> {
         Some(v) => {
             let id = v.as_str().ok_or("`model`: a model id (see `stems_models`)")?;
             wave_stems::model_info(id).ok_or_else(|| {
-                format!("no stem model `{id}` (has: {})", wave_stems::MODELS.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")).into()
+                format!("no stem model `{id}` (has: {})", wave_stems::MODELS.iter().map(|m| m.id).collect::<Vec<_>>().join(", "))
             })
         }
     }
