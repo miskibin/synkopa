@@ -16,6 +16,17 @@ export function exportRange(project: Project, useLoop: boolean, pattern?: Id | n
   return { from: 0, to: songEnd(project) };
 }
 
+/**
+ * What an export dialog renders when it opens: the song whenever the Playlist holds clips, the
+ * current pattern only when the Playlist is empty (the song would be silence). Unlike FL Studio,
+ * PAT mode does not make the pattern the default: playing a pattern from the Piano roll lights
+ * PAT, and an export that then bounced that one pattern (the bass alone, the melody missing) was
+ * the most common surprise. Pattern stays one click away in the dialog.
+ */
+export function defaultExportKind(project: Pick<Project, 'clips'>, hasPattern: boolean): 'pattern' | 'song' {
+  return hasPattern && !project.clips.length ? 'pattern' : 'song';
+}
+
 /** How far (beats) a clip may run past a bar line before the song gets that extra bar (model.rs `SONG_END_SLACK`). */
 export const SONG_END_SLACK = 0.25;
 /**

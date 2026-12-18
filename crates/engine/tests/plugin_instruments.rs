@@ -64,6 +64,8 @@ struct Factory {
     params: Arc<Mutex<Vec<(u32, f32)>>>,
     /// New instances no longer start (as a plugin whose separate process cannot start).
     broken: AtomicBool,
+    /// The next this many offline instances do not start (a process slow to come up).
+    flaky_offline: AtomicUsize,
 }
 
 impl PluginFactory for Factory {
@@ -76,6 +78,10 @@ impl PluginFactory for Factory {
         }
         if self.broken.load(Relaxed) {
             return Err(format!("{}: the plugin process could not start", p.name));
+        }
+        if !live && self.flaky_offline.load(Relaxed) > 0 {
+            self.flaky_offline.fetch_sub(1, Relaxed);
+            return Err(format!("{}: the plugin process did not answer", p.name));
         }
         let level = p.state.as_deref().and_then(|s| s.strip_prefix("level=")).and_then(|v| v.parse().ok()).unwrap_or(1.0);
         if live { &self.live } else { &self.offline }.fetch_add(1, Relaxed);
@@ -609,4 +615,30 @@ fn a_learned_controller_drives_the_instruments_parameter_with_pickup() {
     cc(10);
     run(&mut rt, BLOCK * 20);
     assert!(f.params.lock().unwrap().len() > n, "pickup at the manual value");
+}
+
+/// An instrument that plays live but whose render instance does not start would leave its part
+/// out of the file without a word: the export retries it once, then fails naming it, and never
+/// writes a file with the part missing.
+#[test]
+fn an_export_never_drops_an_instrument_that_plays_live() {
+    let (p, _) = song(None, &[(0.0, 4.0, 60)], 4.0);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let full = e.render(0.0, 1.0, 0.0, SR).unwrap();
+    assert!(first_sound(&full).is_some());
+    // slow to start once: the retry loads it, and the file is the same
+    f.flaky_offline.store(1, Relaxed);
+    assert_eq!(e.render(0.0, 1.0, 0.0, SR).unwrap(), full);
+    // does not start at all: an error that names it, no silent file
+    f.flaky_offline.store(2, Relaxed);
+    let err = e.render(0.0, 1.0, 0.0, SR).unwrap_err().to_string();
+    assert!(err.contains("Toy Synth") && err.contains("did not load") && err.contains("did not answer"), "{err}");
+    // an instrument with no notes in the song does not stop the export
+    let (mut q, id) = song(None, &[], 4.0);
+    q.patterns[0].notes.clear();
+    let g = Arc::new(Factory::default());
+    let e2 = Engine::new(q, g.clone());
+    g.flaky_offline.store(2, Relaxed);
+    assert!(e2.render(0.0, 1.0, 0.0, SR).is_ok(), "{id}");
 }

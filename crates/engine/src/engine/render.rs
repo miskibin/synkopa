@@ -335,10 +335,13 @@ impl Engine {
         if cancel.load(Relaxed) {
             return Err(EngineError::Cancelled);
         }
-        let (project, mut store_snapshot, stretches, takes, keys, mut smp_ready, smp_jobs) = {
+        let (project, mut store_snapshot, stretches, takes, keys, mut smp_ready, smp_jobs, live_failed) = {
             let mut guard = self.core.lock();
             let c = &mut *guard;
             let (project, piano) = project(c)?;
+            // instruments that do not play live either (not installed, refused): the file is
+            // what the musician hears, without them
+            let live_failed: HashSet<Id> = c.fx_errors.keys().copied().collect();
             let mut map = HashMap::new();
             let mut stretches = vec![];
             let bpm = project.bpm;
@@ -386,7 +389,7 @@ impl Engine {
             if let Some((id, bank)) = piano {
                 keys.insert(id, bank);
             }
-            (project, map, stretches, audio, keys, smp_ready, smp_jobs)
+            (project, map, stretches, audio, keys, smp_ready, smp_jobs, live_failed)
         };
         // time-stretches nobody played yet are rendered here, without holding the project
         let mut rendered: HashMap<crate::sources::StretchKey, (Arc<Audio>, f64)> = HashMap::new();
@@ -454,9 +457,6 @@ impl Engine {
         }
         let shared = Arc::new(Shared::new());
         let mut rt = Rt::new(sr, block, cmd_rx, gb_tx, shared.clone(), taps, rec_tx);
-        if let Some(t) = levels.as_deref_mut() {
-            t.start(project.inserts.len().min(crate::rt::MAX_INSERTS));
-        }
         let mut mask_rx = vec![];
         if let Some(d) = mask.as_deref_mut() {
             d.configure(&project);
@@ -512,16 +512,33 @@ impl Engine {
         }
         // plugin instruments: the render's own instances, from the saved state, in offline mode
         // (a frozen channel plays nothing: its consolidated clip is what is heard)
+        // An instrument that plays notes here, and plays live, but does not load for the render
+        // would leave its part out of the file without a word (the intro melody missing, the
+        // rest fine): the render fails and says which one. One retry first: a plugin process
+        // that was slow to start loads then.
+        let mut plays = played_channels(&project);
+        plays.retain(|id| !live_failed.contains(id));
         for ch in project.channels.iter().filter(|c| !c.frozen) {
             if let ChannelSrc::Plugin { plugin } = &ch.src {
-                match self.factory.create_instrument(ch.id, plugin, sr, block, false) {
+                let made = self.factory.create_instrument(ch.id, plugin, sr, block, false);
+                let made = match made {
+                    Err(_) if !audition && plays.contains(&ch.id) => self.factory.create_instrument(ch.id, plugin, sr, block, false),
+                    m => m,
+                };
+                match made {
                     Ok(inst) => {
                         let _ = cmd_tx.push(Cmd::PlugAdd(Box::new(crate::plug::PlugInst::new(ch.id, inst, block))));
                     }
                     Err(e) if audition => {
                         return Err(EngineError::Msg(format!("could not audition instrument '{}': {e}", plugin.name)));
                     }
-                    Err(e) => log::warn!("render: plugin instrument '{}' is silent: {e}", plugin.name),
+                    Err(e) if plays.contains(&ch.id) => {
+                        return Err(EngineError::Msg(format!(
+                            "the plugin instrument '{}' (channel '{}') did not load for the export, so its part would be missing: {e}. Nothing was written.",
+                            plugin.name, ch.name
+                        )));
+                    }
+                    Err(e) => log::warn!("render: plugin instrument '{}' plays no notes and did not load: {e}", plugin.name),
                 }
             }
         }
@@ -551,6 +568,11 @@ impl Engine {
         // longer and drop it from the front, so the file starts on `from` and the last
         // `pdc` frames of the song are not cut off
         let pdc = playback_latency_with(&project, sr, &hosted);
+        if let Some(t) = levels.as_deref_mut() {
+            let mut lead = super::graph::meter_leads(&project, sr, &hosted);
+            lead.truncate(crate::rt::MAX_INSERTS);
+            t.start(lead);
+        }
         let too_long = || EngineError::Msg("render is too long".into());
         let discard = warmup.checked_add(pdc).ok_or_else(too_long)?;
         // the silence that ends a decaying tail outlasts the gap before the first echo of the
@@ -609,7 +631,7 @@ impl Engine {
                     keep(&mut out, done, &l[..k], &r[..k]);
                     done += k;
                     if let Some(t) = levels.as_deref_mut() {
-                        t.sample(&shared, done.saturating_sub(discard), beat_at(done));
+                        t.sample(&shared, done, discard, beat_at(done));
                     }
                     progress(RenderProgress::Rendering { done, total, peak: peak_of(&l[..k], &r[..k]), beat: beat_at(done) });
                 }
@@ -630,7 +652,7 @@ impl Engine {
             keep(&mut out, done, &l[..n], &r[..n]);
             done += n;
             if let Some(t) = levels.as_deref_mut() {
-                t.sample(&shared, done.saturating_sub(discard), beat_at(done));
+                t.sample(&shared, done, discard, beat_at(done));
             }
             // the discarded warm-up and delay-compensation frames do not reach the file
             let peak = if done > discard { peak_of(&l[..n], &r[..n]) } else { 0.0 };
@@ -660,9 +682,20 @@ impl Engine {
         if let Some(why) = watch.failure() {
             return Err(EngineError::Msg(why));
         }
+        if let Some(t) = levels {
+            t.finish();
+        }
         // a decay that rendered all it may without its closing silence was cut at its limit
         Ok((out, TailReport { play_s: duration, limited: decay && !ended_on_silence }))
     }
+}
+
+/// Channels the render's project plays notes on: unmuted ones with notes in a pattern an unmuted
+/// clip plays (a pattern export's project has its pattern as such a clip).
+fn played_channels(p: &Project) -> HashSet<Id> {
+    let pats: HashSet<Id> = p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted).map(|c| c.source).collect();
+    let muted: HashSet<Id> = p.channels.iter().filter(|c| c.mute).map(|c| c.id).collect();
+    p.patterns.iter().filter(|x| pats.contains(&x.id)).flat_map(|x| x.notes.iter().map(|n| n.ch)).filter(|ch| !muted.contains(ch)).collect()
 }
 
 /// How a render's tail ended ([`Engine::render_bounce_report`]): how long the range played,
@@ -691,6 +724,8 @@ pub struct LevelTap {
     pub peak: Vec<f32>,
     /// Smoothed RMS of the louder channel at the end of each row, `rows × inserts`.
     pub rms: Vec<f32>,
+    /// How many frames each insert's meter runs ahead of the output (see `graph::meter_leads`).
+    lead: Vec<usize>,
 }
 
 impl LevelTap {
@@ -704,38 +739,54 @@ impl LevelTap {
         self.beats.len()
     }
 
-    fn start(&mut self, inserts: usize) {
-        self.inserts = inserts;
+    fn start(&mut self, lead: Vec<usize>) {
+        self.inserts = lead.len();
+        self.lead = lead;
         self.beats.clear();
         self.peak.clear();
         self.rms.clear();
     }
 
-    /// After a block that ends at output frame `kept` (0 while still in the discarded warm-up
-    /// or delay compensation): fold the meters into the row that frame falls in.
-    fn sample(&mut self, shared: &Shared, kept: usize, beat: f64) {
-        if kept == 0 || self.inserts == 0 {
-            // the meters still collect the discarded frames: drop what they hold
-            for k in 0..self.inserts {
-                let _ = shared.take_meter(k);
+    /// After a block that ends at render frame `done`, of which the first `discard` are not
+    /// kept (warm-up, delay compensation): fold the meters into the rows of the output they
+    /// sound in. An insert's meter runs `lead` frames ahead of the output (it reads the insert
+    /// before its delay-compensation line and the master chain), so its level lands that much
+    /// later: the scene moves when the sound is heard, not when the mixer first saw it.
+    fn sample(&mut self, shared: &Shared, done: usize, discard: usize, beat: f64) {
+        let kept = done.saturating_sub(discard);
+        if kept > 0 {
+            let row = (kept - 1) / self.hop;
+            while self.beats.len() <= row {
+                self.beats.push(beat);
             }
-            return;
+            self.beats[row] = beat;
         }
-        let row = (kept - 1) / self.hop;
-        while self.beats.len() <= row {
-            self.beats.push(beat);
-            self.peak.extend(std::iter::repeat_n(0.0, self.inserts));
-            self.rms.extend(std::iter::repeat_n(0.0, self.inserts));
+        let n = self.inserts;
+        for k in 0..n {
+            // the meters still collect the discarded frames: what they hold is taken either way
+            let (pl, pr) = shared.take_meter(k);
+            let (rl, rr) = shared.take_rms(k);
+            let at = (done + self.lead[k]).saturating_sub(discard);
+            if at == 0 {
+                continue;
+            }
+            let row = (at - 1) / self.hop;
+            if self.peak.len() < (row + 1) * n {
+                self.peak.resize((row + 1) * n, 0.0);
+                self.rms.resize((row + 1) * n, 0.0);
+            }
+            let p = &mut self.peak[row * n + k];
+            *p = p.max(pl.max(pr));
+            self.rms[row * n + k] = rl.max(rr);
         }
-        self.beats[row] = beat;
-        let at = row * self.inserts;
-        for k in 0..self.inserts {
-            let (l, r) = shared.take_meter(k);
-            let p = &mut self.peak[at + k];
-            *p = p.max(l.max(r));
-            let (l, r) = shared.take_rms(k);
-            self.rms[at + k] = l.max(r);
-        }
+    }
+
+    /// After the render: one row of levels per row of output, the rows an insert's lead pushed
+    /// past the end dropped.
+    fn finish(&mut self) {
+        let len = self.beats.len() * self.inserts;
+        self.peak.resize(len, 0.0);
+        self.rms.resize(len, 0.0);
     }
 }
 

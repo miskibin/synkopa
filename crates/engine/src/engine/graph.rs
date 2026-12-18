@@ -623,6 +623,17 @@ pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, u
     lat.first().copied().unwrap_or(0) + routes.at_master
 }
 
+/// How far each insert's meter runs ahead of the mixer's output, frames, by insert index: a meter
+/// reads the insert after its chain and fader, before the delay-compensation line that holds it
+/// back for slower parallel paths and before the master chain. The master's own lead is 0.
+/// `hosted` as in [`playback_latency_with`].
+pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> Vec<usize> {
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
+    let routes = crate::routing::latency(p, &crate::routing::order(p), &lat);
+    let total = lat.first().copied().unwrap_or(0) + routes.at_master;
+    (0..p.inserts.len()).map(|k| if k == 0 { 0 } else { total.saturating_sub(routes.input[k] + lat[k]) }).collect()
+}
+
 /// The delay one effect adds: `catalog::latency` for built-in effects, the reported value
 /// for hosted plugins (0 when bypassed or not loaded).
 fn fx_latency(f: &crate::model::Fx, sr: f32, hosted: &HashMap<Id, usize>) -> usize {

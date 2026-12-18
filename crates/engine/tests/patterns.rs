@@ -1560,3 +1560,37 @@ fn a_bounce_samples_every_insert_level_per_video_frame() {
     let (plain, _) = e.render_bounce_report(None, Some(pid), 0.0, 4.0, RenderTail::Seconds(0.0), SR, &no, &mut |_| {}).unwrap();
     assert_eq!(plain, audio);
 }
+
+/// An insert's meter reads it before the delay compensation that holds it back for a slower
+/// parallel path: the video's levels are shifted by that much, so a hit moves the scene on the
+/// frame where it is heard, not a compensation delay earlier.
+#[test]
+fn bounce_levels_line_up_with_the_audio_under_delay_compensation() {
+    let mut p = Project::empty();
+    p.inserts[0].fx.clear();
+    let kick = chan(&p, "Kick");
+    p.patterns[0].notes = (0..4).map(|b| Note::trigger(kick, b as f32 * 4.0, None)).collect();
+    p.patterns[0].fit_len();
+    // a pitch corrector on the (silent) snare insert: every other path to the master waits for it
+    let snare = p.inserts.iter().position(|m| m.id == 4).unwrap();
+    p.inserts[snare].fx.push(wave_engine::catalog::new_fx(9000, FxKind::Tune, p.bpm));
+    let lead = wave_engine::vocal::tune_latency(SR as f32);
+    assert!(lead > 1500, "the compensation is longer than a render block: {lead}");
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let pid = e.project().patterns[0].id;
+    let no = std::sync::atomic::AtomicBool::new(false);
+    let hop = 64;
+    let mut tap = LevelTap::new(hop);
+    let (audio, _) =
+        e.render_bounce_levels(None, Some(pid), 0.0, 4.0, RenderTail::Seconds(0.0), SR, &no, &mut |_| {}, Some(&mut tap)).unwrap();
+    assert_eq!(tap.peak.len(), tap.rows() * tap.inserts);
+    assert_eq!(tap.rows(), (audio.len() / 2).div_ceil(hop));
+    let kick_ins = e.project().inserts.iter().position(|m| m.id == 1).unwrap();
+    // the second hit: the first frame it is heard in the file, and the first row its meter shows it
+    let after = SR as usize / 4;
+    let heard = (after..audio.len() / 2).find(|&i| audio[2 * i].abs().max(audio[2 * i + 1].abs()) > 0.05).expect("the hit is heard");
+    let shown = (after / hop..tap.rows()).find(|&r| tap.peak[r * tap.inserts + kick_ins] > 0.05).expect("the meter shows it");
+    let off = shown as i64 * hop as i64 - heard as i64;
+    // a meter reads once per render block, so the row is up to a block late, never early
+    assert!((-(hop as i64)..=512).contains(&off), "the level moves {off} frames from the sound (lead {lead})");
+}

@@ -11,7 +11,7 @@ import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { baseName, fmtBytes } from '../lib/format';
 import {
-  exportBytes, exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, patternProject,
+  defaultExportKind, exportBytes, exportOverall, exportRange, exportRemaining, exportSeconds, fmtExportLen, fmtMs, hasLoop, patternProject,
   QUALITY_STOPS, qualityIndex, qualityText, stemInserts, wavePath,
   type ExportEncoding,
 } from '../lib/export';
@@ -20,7 +20,7 @@ import { RangeMap } from './exportRangeMap';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import { cancelExportOrClose } from '../state/actions';
-import { modePattern, patMode, previewPattern } from '../state/pattern';
+import { modePattern, previewPattern } from '../state/pattern';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 import { coverFor, rememberCover } from '../lib/exportCover';
@@ -66,10 +66,10 @@ export function Export() {
 function ExportDialog() {
   const saved: Saved = (() => { try { return (JSON.parse(localStorage.getItem(FKEY) ?? '{}') ?? {}) as Saved; } catch { return {}; } })();
   const loopOk = () => hasLoop(S.project.loop);
-  // FL's export modes: the pattern PAT mode plays, or the song (or its loop). The pattern is the
-  // default in PAT mode and while the Playlist is empty, where the song would be silence.
+  // FL's export modes: the pattern PAT mode plays, or the song (or its loop). The song is the
+  // default unless the Playlist is empty (`defaultExportKind`).
   const pat = () => { const id = previewPattern(); return S.project.patterns.find(p => p.id === id) ?? modePattern() ?? null; };
-  const [kind, setKind] = createSignal<'pattern' | 'song' | 'loop'>(pat() && (patMode() || !S.project.clips.length) ? 'pattern' : 'song');
+  const [kind, setKind] = createSignal<'pattern' | 'song' | 'loop'>(defaultExportKind(S.project, !!pat()));
   const rangeKind = () => kind() === 'pattern' ? (pat() ? 'pattern' : 'song') : kind() === 'loop' && !loopOk() ? 'song' : kind();
   const useLoop = () => rangeKind() === 'loop';
   const patId = () => rangeKind() === 'pattern' ? pat()!.id : null;

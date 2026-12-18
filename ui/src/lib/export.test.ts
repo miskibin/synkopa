@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mockCatalog, sketchProject } from '../api/mockData';
 import { TOTAL_BEATS } from '../api/types';
-import { exportBytes, exportRange, patternProject, exportOverall, videoOverall, exportRemaining, fmtMs, overviewRuns, QUALITY_STOPS, qualityIndex, qualityText, safeFileStem, songEnd, stemInserts, uniqueFileStems, wavePath } from './export';
+import { defaultExportKind, exportBytes, exportRange, patternProject, exportOverall, videoOverall, exportRemaining, fmtMs, overviewRuns, QUALITY_STOPS, qualityIndex, qualityText, safeFileStem, songEnd, stemInserts, uniqueFileStems, wavePath } from './export';
 
 const sketch = () => sketchProject(mockCatalog());
 const names = (p = sketch()) => stemInserts(p).map(m => m.name);
@@ -166,5 +166,17 @@ describe('song end at the raised cap', () => {
     const p = sketch();
     p.clips = [{ ...p.clips[0], start: TOTAL_BEATS - 4, len: 4 }];
     expect(songEnd(p)).toBe(TOTAL_BEATS);
+  });
+});
+
+describe('what an export dialog renders when it opens', () => {
+  it('is the song whenever the Playlist has clips, PAT mode or not', () => {
+    expect(defaultExportKind(sketch(), true)).toBe('song');
+    expect(defaultExportKind(sketch(), false)).toBe('song');
+  });
+  it('is the current pattern only while the Playlist is empty', () => {
+    const empty = { ...sketch(), clips: [] };
+    expect(defaultExportKind(empty, true)).toBe('pattern');
+    expect(defaultExportKind(empty, false)).toBe('song');
   });
 });
