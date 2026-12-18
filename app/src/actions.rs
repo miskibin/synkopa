@@ -2455,6 +2455,12 @@ pub fn context(app: &dyn Host, full: bool) -> Value {
 }
 
 pub fn schema() -> Value {
+    // the marker range follows the engine's cap, the same one validate_marker enforces —
+    // a literal here goes stale when the cap moves
+    let markers = format!(
+        "Playlist time markers (labels only, never played): `at` in beats on the song timeline (0..{}), name up to 80 characters, at most 256; kept sorted by `at`. putMarker adds, moves or renames (by id), removeMarker deletes. A marker's section runs to the next marker (the last one: to the song end). Easier: `synkopa markers --add Hook --bar 9`, `synkopa markers --loop Hook`",
+        wave_engine::TOTAL_BEATS
+    );
     json!({
         "automation": "an automation plays through a clip of kind `auto` whose `ref` is the automation id; points t = beats from the automation start, v = 0..1 normalised (log params normalised logarithmically); optional per point, for the segment ending there: tension -1..1 (0 = straight) and shape curve|double|hold|stairs (stairs: tension sets 2..16 steps). While the app records with its Automation filter on, control tweaks during playback send these same putAutomation ops (touch: until release; Latch holds until stop); a manual tweak on an automated control while playing overrides its envelope until the transport stops",
         "units": "time in beats (quarter notes); pattern len in beats (a bar = the pattern's own grid: the signature where it was created, 4/4 by default; derived from the notes, at least minLen), note step/len in sixteenths, note v (velocity) 0..1, swing 0..1; fades in seconds; vol = fader 0..1 (0.7937 = 0 dB); clip gain in dB; pan -1..1",
@@ -2492,7 +2498,7 @@ pub fn schema() -> Value {
             "putMarker": {"marker": {"id": 0, "at": 32, "name": "Hook"}},
             "removeMarker": {"id": 0},
         },
-        "markers": "Playlist time markers (labels only, never played): `at` in beats on the song timeline (0..2048), name up to 80 characters, at most 256; kept sorted by `at`. putMarker adds, moves or renames (by id), removeMarker deletes. A marker's section runs to the next marker (the last one: to the song end). Easier: `synkopa markers --add Hook --bar 9`, `synkopa markers --loop Hook`",
+        "markers": markers,
         "notebook": "lyrics notebook (text only, never played): pages in tab order; each line of `text` is one bar counted from `startBar` (1-based, a bar is the signature's length at that bar), an empty line is a bar of rest, a line wrapped in [brackets] is a header and takes no bar. putNotebook replaces all pages; the full text is in `synkopa context --full`",
         "comps": "take lanes: a clip of kind `comp` plays comp `ref`; takes/regions are in comp beats (comp beat = clip.offset + timeline beat − clip.start); regions sorted, non-overlapping, gaps are silent; xfade in seconds (equal-power crossfade centred on each region start, default 0.01). Easier: `synkopa takes --track N`, `synkopa comp --track N --set '[{\"take\":ID,\"from\":B,\"to\":B}]'` (timeline beats)",
         "maskIgnore": "pairs of inserts the mix assistant does not report as masking each other (`synkopa mix ignore N`); setMaskIgnore replaces them (sorted within a pair, no repeats, not the master). The fix (`synkopa mix fix N`) is an EQ whose dynamic band is keyed (`fx.key`) from the protected insert: with a sidechain, every dynamic band of an EQ follows the key in its band instead of its own signal",
@@ -4486,6 +4492,9 @@ mod autovocal_tests;
 #[cfg(test)]
 #[path = "master_actions_tests.rs"]
 mod master_tests;
+#[cfg(test)]
+#[path = "schema_tests.rs"]
+mod schema_tests;
 
 #[cfg(test)]
 #[path = "export_in_place_tests.rs"]
