@@ -47,6 +47,12 @@ const [last, setLast] = createSignal<LastTweaked | null>(null, { equals: sameNot
 /** The control tweaked last, or null before the first tweak of this session. */
 export const lastTweaked = () => last();
 
+// Every tweak counts, a re-tweak of the same control too (the record itself stays equal): the
+// status line shows the tweak in its slot when a tweak is newer than the last status message.
+const [tweaks, setTweaks] = createSignal(0);
+/** How many tweaks this session has noted: it changes on every one. */
+export const tweakCount = () => tweaks();
+
 /** The global-only selection targets are bindings, not controls a clip can follow. */
 const notAutomatable = (t: AutoTarget | null): t is null | Extract<AutoTarget, { kind: 'selChanVol' | 'selChanPan' }> =>
   t == null || t.kind === 'selChanVol' || t.kind === 'selChanPan';
@@ -57,6 +63,7 @@ const notAutomatable = (t: AutoTarget | null): t is null | Extract<AutoTarget, {
  * parameter's name and value) unless the call says better. */
 export function noteLastTweaked(target: AutoTarget | null, opts?: { current?: number; paramLabel?: string; color?: string }): void {
   if (notAutomatable(target)) return;
+  setTweaks(n => n + 1);
   // the poll compares against the values it last saw: a value the UI itself wrote (the parameter
   // list's `set`, a capture drag's last move) must become the new baseline, or the next read would
   // replay the write as if a hand in the plugin's window had made it

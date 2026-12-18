@@ -227,7 +227,11 @@ export const detached = (id: PaneId) => U.detached.includes(id);
 export const plFloats = () => !U.plMax && !docked('pl');
 /** The Playlist is on screen as a floating window (the Mix view hides it like the pattern windows). */
 export const plFloating = () => U.playlistOpen && !U.mixView && plFloats();
-export const say = (msg: string) => { readoutPristine = false; setU('readout', msg); };
+// every message counts, the same text said again too: it takes the status line back from a tweak
+const [says, setSays] = createSignal(0);
+/** How many status messages were said: it changes on every `say`. */
+export const sayCount = () => says();
+export const say = (msg: string) => { readoutPristine = false; setU('readout', msg); setSays(n => n + 1); };
 export const closeMenu = () => { if (U.menu) setU('menu', null); };
 
 /**

@@ -1291,7 +1291,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbview .loopText { color: var(--green); max-width: 200px; cursor: default; }
 /* "Last tweaked" (issue #360) sits in the status line beside the status text, in the amber of the
    automation clips it makes (a native button so the keyboard opens its menu, no button chrome) */
-.tbstatus .lastTwd { background: none; border: 0; padding: 0; color: var(--amber); max-width: 200px; cursor: default; flex: none; }
+/* the last tweak in the status text's slot: the same line, amber, and a button (its menu automates it) */
+.tbstatus .lastTwd { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0; font: inherit; color: var(--amber); cursor: default; }
 .tbstatus .lastTwd:hover { color: color-mix(in srgb, var(--amber) 80%, var(--fg)); }
 /* the update, a row 2 switch like Follow: coloured text, no pill; while downloading a thin bar under it fills */
 .toolbar .updsw { position: relative; flex: none; color: var(--blue-hi); }
@@ -1328,7 +1329,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f1 .panelbtn .lbl { display: none; }
 .toolbar.f2 .rollbtn, .toolbar.f2 .undopair { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
-.toolbar.f4 .loopText, .toolbar.f4 .lastTwd { display: none; }
+.toolbar.f4 .loopText { display: none; }
 .toolbar.f5 .askbtn span, .toolbar.f5 .cmdbtn kbd { display: none; }
 .toolbar.f7 .askbtn { display: none; }
 .toolbar.f6 .keybadge .kname, .toolbar.f6 .keybadge .kauto { display: none; }

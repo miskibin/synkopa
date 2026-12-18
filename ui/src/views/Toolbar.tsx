@@ -17,6 +17,7 @@ import { noteName } from '../lib/pitch';
 import { prefs, setPref, UI_SCALES } from '../state/prefs';
 import { tempoLaneMenuItem } from '../state/tempoLaneView';
 import { createMemo, For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
 import { notify } from '../state/notice';
@@ -30,7 +31,7 @@ import * as MK from '../state/markers';
 import { commit, enqueue, Gesture, wheelEdit } from '../state/edit';
 import { S } from '../state/store';
 import { curBeat, tele } from '../state/telemetry';
-import { closeMenu, openMenu, openRename, say, setU, U, type MenuItem, type Tool } from '../state/ui';
+import { closeMenu, openMenu, openRename, say, sayCount, setU, U, type MenuItem, type Tool } from '../state/ui';
 import { anyTucked } from '../state/winOrder';
 import { checkUpdates, showWhatsNew } from '../state/updates';
 import { toggleMixer, toggleMixView } from '../state/mixView';
@@ -41,7 +42,7 @@ import { addFrameTask } from '../ui/frameLoop';
 import { Icon } from '../ui/icons';
 import { autoValueText, isPluginTarget, normalize, readTarget, targetAlive, targetLabel } from '../lib/automation';
 import { automateLastTweaked } from '../state/automation';
-import { lastTweaked } from '../state/lastTweaked';
+import { lastTweaked, tweakCount } from '../state/lastTweaked';
 import { UpdateChip } from './Updates';
 import { GenerateChip } from './GenerateDialog';
 import { AskButton, AskSlot, askChatGPT } from './Ask';
@@ -73,12 +74,12 @@ const clampBpm = (v: number) => clamp(Math.round(v * 100) / 100, 20, 999);
 /**
  * "Last tweaked" (issue #360): the control the user touched last — a knob, a fader, a plugin
  * parameter (also one moved in the plugin's own window) — ready to become an automation clip,
- * like FL's Tools → Last tweaked. It sits in the status line beside the status text
- * (miskibin's review of this PR). Nothing tweaked yet: nothing shows (the control appears at
- * the first tweak, and disappears again if what it belonged to is deleted). A click or a
- * right-click opens its menu; Ctrl+Shift+E creates the clip without it.
+ * like FL's Tools → Last tweaked. It takes the status line's slot (amber) while a tweak is the newest
+ * thing that happened; the next status message takes the slot back. Nothing tweaked yet, or what
+ * it belonged to deleted: the status text shows (`fallback`). A click or a right-click opens its
+ * menu; Ctrl+Shift+E creates the clip without it.
  */
-function LastTweakedChip() {
+function LastTweakedChip(p: { fallback: JSX.Element }) {
   const lt = () => lastTweaked();
   // the item is the issue's "shows which control" answer: its label, at its current value
   const label = () => lt() ? targetLabel(S.project, S.catalog, lt()!.target, lt()!.paramLabel) : '';
@@ -99,8 +100,8 @@ function LastTweakedChip() {
     ], 190);
   };
   return (
-    <Show when={lt() && alive()}>
-      <button type="button" class="loopText lastTwd" title={t('a.au.lastTip', { name: label() })} aria-haspopup="menu"
+    <Show when={lt() && alive()} fallback={p.fallback}>
+      <button type="button" class="lastTwd" title={t('a.au.lastTip', { name: label() })} aria-haspopup="menu"
         aria-label={t('a.au.lastTip', { name: label() })}
         onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); menu(r.left, r.bottom + 4); }}
         onContextMenu={e => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
@@ -335,6 +336,17 @@ export function Toolbar() {
     return [...m, ...tk].sort((a, b) => a - b);
   };
   const liveLabel = () => heldLabel(liveHeld());
+  // The status slot belongs to whatever happened last: a tweak takes it, the next message takes it
+  // back. A message in the tweak's own gesture (a knob says its value on every move of the drag,
+  // a wheel tick both notes and says) is the tweak speaking: only one after the next press, key
+  // or wheel tick ends it.
+  const [tweakNewest, setTweakNewest] = createSignal(false);
+  let gesture = 0, tweakGesture = -1;
+  const nextGesture = () => { gesture++; };
+  for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(ev, nextGesture, { capture: true, passive: true });
+  onCleanup(() => { for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.removeEventListener(ev, nextGesture, { capture: true }); });
+  watch(tweakCount, () => { tweakGesture = gesture; setTweakNewest(true); }, { defer: true });
+  watch([sayCount, () => U.readout], () => { if (tweakGesture !== gesture) setTweakNewest(false); }, { defer: true });
   // Two rows on shared columns (FL's bar): row 1 holds what is used all the time — menus, transport,
   // tempo and key, pattern, output, panels — at one height; row 2, quieter, holds what belongs to
   // the control above it: the status line under the menus, the song position under the transport,
@@ -362,13 +374,13 @@ export function Toolbar() {
         <div class="tbc tbstatus" data-drag>
           <ChipBoundary name={t('d.ui.pn.menus')}>
             <span class="hled" style={{ background: S.transport.rec && U.playing ? 'var(--red)' : U.playing ? 'var(--green)' : 'var(--fg6)' }} />
-            <Show when={shownPreview()} fallback={<>
-              <span class="readout" data-readout title={U.readout}><DemoMessage text={U.readout} /></span>
-            </>}>
+            {/* one slot: the Browser's preview, else the newest of the status message and the last tweak (issue #360) */}
+            <Show when={shownPreview()} fallback={(() => {
+              const text = () => <span class="readout" data-readout title={U.readout}><DemoMessage text={U.readout} /></span>;
+              return <Show when={tweakNewest()} fallback={text()}><LastTweakedChip fallback={text()} /></Show>;
+            })()}>
               <PreviewLine />
             </Show>
-            {/* Last tweaked (issue #360), beside the status text: what the maintainer's review asked for */}
-            <LastTweakedChip />
             <Show when={U.alt}><span class="offgrid">OFF GRID</span></Show>
             {/* Record armed: where the recording goes (the first free track, a new one, the looping pattern) */}
             <Show when={T().rec}>

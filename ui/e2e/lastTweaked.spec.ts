@@ -39,10 +39,13 @@ test('last tweaked: tweak a knob, the top bar names it, one click or shortcut ma
   expect(auto.target).toEqual({ kind: 'chanVol', id: ch });
   expect(auto.points[0].v, 'the envelope starts from the fader where it stands').toBeCloseTo(vol, 5);
 
-  // one undo removes it; the item stays: it is session state, only the clip is project state
+  // the status line is one slot: the tweak shows in it until the next message (here: the clip made)
+  await expect(chip).toHaveCount(0);
+  await expect(app.locator('.toolbar .readout')).toBeVisible();
+
+  // one undo removes it; the record stays (session state, only the clip is project state)
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'auto').length).toBe(0);
-  await expect(chip).toBeVisible();
 
   // the shortcut, without the menu: the pan knob (the header strip is pan then volume), Ctrl+Shift+E
   const panOf = () => engine(app).then(s => s.project.channels!.find(c => c.id === ch)!.pan);
@@ -51,6 +54,7 @@ test('last tweaked: tweak a knob, the top bar names it, one click or shortcut ma
   const from2 = await centre(dial2);
   await drag(app, from2, { x: from2.x, y: from2.y + 40 });
   await pollEngine(app, panOf).not.toBe(pan0);
+  await expect(chip, 'a new tweak takes the slot back from the message').toBeVisible();
   await app.keyboard.press(`${MOD}+Shift+E`);
   await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'auto').length).toBe(1);
   const auto2 = (await engine(app)).project.automations!.at(-1)!;
