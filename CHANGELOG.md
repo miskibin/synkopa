@@ -4,7 +4,11 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.63 — 2026-12-18
+
+### Fixed
+
+- **The window moves from the toolbar again:** grabbing an empty spot of the top bar — beside the song key, the tempo or the transport switches — sometimes did nothing. Every empty spot of the bar now drags the window, and a double-click there maximizes it.
 
 ### Changed
 
