@@ -21474,6 +21474,768 @@
           "bytes": 165582
         }
       ]
+    },
+    {
+      "id": "clarinet",
+      "name": "Clarinet",
+      "description": "VSCO 2 clarinet for Synkopa Instruments: sustain (3 dynamics, looped), staccato (3 dynamics x 2 round robins)",
+      "attribution": "Clarinet from VSCO 2 Community Edition by Versilian Studios LLC, released to the public domain under CC0-1.0.",
+      "source": {
+        "repo": "https://github.com/sgossner/VSCO-2-CE",
+        "commit": "440300901dfe9275fd84e0b7763af1f8443ae62e",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Versilian Studios LLC"
+      },
+      "samples": [
+        {
+          "file": "susLong-DCClar_susLong_D2_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D2_v1_rr1_sum.wav",
+          "sha256": "359344f125ee42ea30b1143ef7ad3ea0d8a19f871d400a07bf784bd691b1a72a",
+          "bytes": 806612
+        },
+        {
+          "file": "susLong-DCClar_susLong_F2_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F2_v1_rr1_sum.wav",
+          "sha256": "008d2f0894c90e912f8315639ff8ed2687454195be14054e5fadee8e0db3b559",
+          "bytes": 1527412
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#2_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%232_v1_rr1_sum.wav",
+          "sha256": "f4e51e4addda4e87e84b0a57b1de21cb447adff0a2c1aa5c71b5d3ef5618a93e",
+          "bytes": 1825324
+        },
+        {
+          "file": "susLong-DCClar_susLong_D3_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D3_v1_rr1_sum.wav",
+          "sha256": "74ba0ec6cb0698f314b07cee2f63cd309d5fd30db262d10d1f69e6aec9cd5896",
+          "bytes": 2230948
+        },
+        {
+          "file": "susLong-DCClar_susLong_F3_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F3_v1_rr1_sum.wav",
+          "sha256": "0677787afa8d1fdc99e267a1518a49dacf3f1899dc27239c1fbe93568fda2222",
+          "bytes": 1762976
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#3_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%233_v1_rr1_sum.wav",
+          "sha256": "c314aa26ec148ffa30afe988d7f4f178941a38ca401f487ea2633ce635e78d3f",
+          "bytes": 1599888
+        },
+        {
+          "file": "susLong-DCClar_susLong_D4_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D4_v1_rr1_sum.wav",
+          "sha256": "61ff877d4b500c2e1b6b51f693cd1ea8df05c7473c2ea458a207b1450495e430",
+          "bytes": 1987372
+        },
+        {
+          "file": "susLong-DCClar_susLong_F4_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F4_v1_rr1_sum.wav",
+          "sha256": "e7b54b1ac626a6c54db3fa320a38acd3f099c33c936fca0d82259f9f9641e4f3",
+          "bytes": 2034208
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#4_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%234_v1_rr1_sum.wav",
+          "sha256": "9669ede565f46af967a1ff72cb106a14736e0325680aa3b62ee148f8750efd88",
+          "bytes": 1996064
+        },
+        {
+          "file": "susLong-DCClar_susLong_D5_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D5_v1_rr1_sum.wav",
+          "sha256": "0ed79db13dc312c9f5adaf11492f6fd871a5619a9e452434043c33d7a1608697",
+          "bytes": 1692352
+        },
+        {
+          "file": "susLong-DCClar_susLong_F#5_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F%235_v1_rr1_sum.wav",
+          "sha256": "26fcfdba581d7251cf96007650890bbb3f8c61d020278b45441113d47ce1c05e",
+          "bytes": 1025344
+        },
+        {
+          "file": "susLong-DCClar_susLong_D2_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D2_v2_rr1_sum.wav",
+          "sha256": "b1a793ff45d8f068dd83b591924b1a29bbece98e6e8177b31fc003f2f426fe00",
+          "bytes": 1689164
+        },
+        {
+          "file": "susLong-DCClar_susLong_F2_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F2_v2_rr1_sum.wav",
+          "sha256": "36348e1fd1a1e53485c7f48983cfd758ced036f6af1a832671bf5ef1f8b00448",
+          "bytes": 1835164
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#2_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%232_v2_rr1_sum.wav",
+          "sha256": "82be872b7915c833e06910846e3398b55591f69bfe6474c39dd4051742db2700",
+          "bytes": 1909388
+        },
+        {
+          "file": "susLong-DCClar_susLong_D3_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D3_v2_rr1_sum.wav",
+          "sha256": "30e686ffc58caa48bbfae309a06f1c27c75b192fb653729ffdf8586cbd9b8405",
+          "bytes": 1876188
+        },
+        {
+          "file": "susLong-DCClar_susLong_F3_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F3_v2_rr1_sum.wav",
+          "sha256": "3c9a237651cd049cacdf4052ef85ff406da1d9e5d4f59439c20f45a7578ff431",
+          "bytes": 2069572
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#3_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%233_v2_rr1_sum.wav",
+          "sha256": "779e2cad84f6f5103272f17cb4637a94d8e9c533a5811233595960cad61b391f",
+          "bytes": 1791140
+        },
+        {
+          "file": "susLong-DCClar_susLong_D4_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D4_v2_rr1_sum.wav",
+          "sha256": "4bdc53f3ef917cc9146e10cec5eb33744524e8b510c4a39c080dc5c774b3c956",
+          "bytes": 2047596
+        },
+        {
+          "file": "susLong-DCClar_susLong_F4_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F4_v2_rr1_sum.wav",
+          "sha256": "9988142d8fd2856af4217e3983316a42ef1d91b6381afd9fa138072d91122c2e",
+          "bytes": 2142808
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#4_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%234_v2_rr1_sum.wav",
+          "sha256": "569e902693e7d04ecd20507f0a3dd0be92a7a3cdf14ab685d89aefacff2a34cb",
+          "bytes": 1823220
+        },
+        {
+          "file": "susLong-DCClar_susLong_D5_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D5_v2_rr1_sum.wav",
+          "sha256": "4cedd1d7bd779fe357529e34ff398bc0e80c5088fc3908944962d65fcdc94823",
+          "bytes": 1772224
+        },
+        {
+          "file": "susLong-DCClar_susLong_F#5_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F%235_v2_rr1_sum.wav",
+          "sha256": "2f024789f1b2ecc25f0e07dcff06084e4c2def83ff74e693c098c28fbec319fc",
+          "bytes": 1252444
+        },
+        {
+          "file": "susLong-DCClar_susLong_D2_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D2_v3_rr1_sum.wav",
+          "sha256": "346775f54394b9cf5e9513a4ab8292274f20370f2ac4cd47cea6319c1fa494ff",
+          "bytes": 1381704
+        },
+        {
+          "file": "susLong-DCClar_susLong_F2_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F2_v3_rr1_sum.wav",
+          "sha256": "7049e55a73851574d5e11a518aeaa3c646bdd0f2323780a10abc379410dad2cf",
+          "bytes": 1747440
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#2_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%232_v3_rr1_sum.wav",
+          "sha256": "45db5a4eda1927cb627006145cd751d99bfd4449576730009d521191bfb8d746",
+          "bytes": 2335540
+        },
+        {
+          "file": "susLong-DCClar_susLong_D3_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D3_v3_rr1_sum.wav",
+          "sha256": "bec366e903704a8d267202b16c3f170c513aef18fc6727f5bc4ec424c27efeb3",
+          "bytes": 1856124
+        },
+        {
+          "file": "susLong-DCClar_susLong_F3_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F3_v3_rr1_sum.wav",
+          "sha256": "6b434e88f724e46116dd71bdfe52dc82c9b1ec7cec5f512bf9719be51e646671",
+          "bytes": 1743712
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#3_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%233_v3_rr1_sum.wav",
+          "sha256": "29fc72eb3b93cc297095d6cdeb54b3d819de8e4070855c565302bb0a471b0a5c",
+          "bytes": 2059160
+        },
+        {
+          "file": "susLong-DCClar_susLong_D4_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D4_v3_rr1_sum.wav",
+          "sha256": "f913c749eb6b5a1c621e13548d5c30c8f67a6007a2992a6f85deb977c2d41b1f",
+          "bytes": 2087348
+        },
+        {
+          "file": "susLong-DCClar_susLong_F4_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F4_v3_rr1_sum.wav",
+          "sha256": "8d9bcdf56ed0c2adebb38242d7b5bb0e2da6884fa9f42a6d4226fb21c1bc7f68",
+          "bytes": 2373520
+        },
+        {
+          "file": "susLong-DCClar_susLong_A#4_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_A%234_v3_rr1_sum.wav",
+          "sha256": "6867f47637a3a869504911814be53dbc5e01fa52c2705a87afee20d2b71fc5aa",
+          "bytes": 1885948
+        },
+        {
+          "file": "susLong-DCClar_susLong_D5_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_D5_v3_rr1_sum.wav",
+          "sha256": "4bcff7aa31fe94c9d4a23acde1a9c2cb437dd4ee9c9804c981bbfb184c76509a",
+          "bytes": 1593652
+        },
+        {
+          "file": "susLong-DCClar_susLong_F#5_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/susLong/DCClar_susLong_F%235_v3_rr1_sum.wav",
+          "sha256": "13355ccf2ead9ed98142c0062682aecf3ed3c443df619e94a9b3ec7ef523f057",
+          "bytes": 1586272
+        },
+        {
+          "file": "stac-DCClar_stac_D2_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D2_v1_rr1_sum.wav",
+          "sha256": "5730b264624e636e261af60e9939588d9dc603f87adf34c0ef49bcdb4f71fa1c",
+          "bytes": 93372
+        },
+        {
+          "file": "stac-DCClar_stac_D2_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D2_v1_rr2_sum.wav",
+          "sha256": "0941d8e0b631b7b587d0203a81279f1c840848579fc103d1bacc68a7971ea1ec",
+          "bytes": 94044
+        },
+        {
+          "file": "stac-DCClar_stac_F2_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F2_v1_rr1_sum.wav",
+          "sha256": "4f9da33089de27197f01fba0a68bb61b38e240d3912f3536ef55237040a3fe06",
+          "bytes": 81372
+        },
+        {
+          "file": "stac-DCClar_stac_F2_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F2_v1_rr2_sum.wav",
+          "sha256": "1337d8a970ca7090ef4c94a086f89715b2f312e77d7f12baeee4362da153a15b",
+          "bytes": 79300
+        },
+        {
+          "file": "stac-DCClar_stac_A#2_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%232_v1_rr1_sum.wav",
+          "sha256": "7b189aa8a3a8f5fd1d08152d7377c7d2fdc8f490b97360b8194b4f3e606c3743",
+          "bytes": 99496
+        },
+        {
+          "file": "stac-DCClar_stac_A#2_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%232_v1_rr2_sum.wav",
+          "sha256": "a6e292260a175ab95b121402e429f53f0b4c2cbea6ca43e1cb07f29ff90b8674",
+          "bytes": 98508
+        },
+        {
+          "file": "stac-DCClar_stac_D3_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D3_v1_rr1_sum.wav",
+          "sha256": "86f8fcb56a1b89a5e467bb846912c6a001b07b3b3e5cdeacc0e745f7a9feae28",
+          "bytes": 92400
+        },
+        {
+          "file": "stac-DCClar_stac_D3_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D3_v1_rr2_sum.wav",
+          "sha256": "b58f04fe4eb46ed124c843d355e6dcdfcc39ca6314de10062055ef4bd21eb275",
+          "bytes": 94472
+        },
+        {
+          "file": "stac-DCClar_stac_F3_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F3_v1_rr1_sum.wav",
+          "sha256": "8df1cd6255c8d23e821236e3de39865e4f09016e34fb9725d20ed494741e6044",
+          "bytes": 94108
+        },
+        {
+          "file": "stac-DCClar_stac_F3_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F3_v1_rr2_sum.wav",
+          "sha256": "d705180718a8bd1216d6a85d2e6375a4c160c1898b8650f3752493d455415b06",
+          "bytes": 93172
+        },
+        {
+          "file": "stac-DCClar_stac_A#3_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%233_v1_rr1_sum.wav",
+          "sha256": "502b786af28107bde66d78a000edc14705f512dc1aa07bc03de4ff1bccf1d729",
+          "bytes": 89440
+        },
+        {
+          "file": "stac-DCClar_stac_A#3_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%233_v1_rr2_sum.wav",
+          "sha256": "e166dc75df4447d8f07aa5915175ab38c9195929377b5e94a34245febf0383f8",
+          "bytes": 101440
+        },
+        {
+          "file": "stac-DCClar_stac_D4_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D4_v1_rr1_sum.wav",
+          "sha256": "eb4305356c58c5c14e3bcbe24aa888ee361024412016ac02acdda15668387c40",
+          "bytes": 122248
+        },
+        {
+          "file": "stac-DCClar_stac_D4_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D4_v1_rr2_sum.wav",
+          "sha256": "2afe370c01385d1b5a611017a71bc697af4e4dbcc0f8d3433c34cc25be61baa7",
+          "bytes": 119296
+        },
+        {
+          "file": "stac-DCClar_stac_F4_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F4_v1_rr1_sum.wav",
+          "sha256": "3847b0cdfd6ccb17b53d1c6d4cec84b5c93cd96fda1b946c274d0504328def83",
+          "bytes": 123916
+        },
+        {
+          "file": "stac-DCClar_stac_F4_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F4_v1_rr2_sum.wav",
+          "sha256": "7fc6d52f8064332fcb94204d89a04906c2f29be5ae771d9177529cf677b4347d",
+          "bytes": 114456
+        },
+        {
+          "file": "stac-DCClar_stac_A#4_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%234_v1_rr1_sum.wav",
+          "sha256": "2ca2e962c6a478feccc2d6ae97db0c3112bb88390e6238d867a02efe58e8e9d1",
+          "bytes": 105220
+        },
+        {
+          "file": "stac-DCClar_stac_A#4_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%234_v1_rr2_sum.wav",
+          "sha256": "28e0eecc4aae957185f5381ce183a1a927c39824d0a76ff5829666f666a0f414",
+          "bytes": 108592
+        },
+        {
+          "file": "stac-DCClar_stac_D5_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D5_v2_rr1_sum.wav",
+          "sha256": "69176eaeebf433de17bf86b55e7c4824c758503668d5b4e5df4ac0e8b19646fa",
+          "bytes": 101480
+        },
+        {
+          "file": "stac-DCClar_stac_D5_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D5_v2_rr2_sum.wav",
+          "sha256": "4e4ea32b83cfabf7277fa6b5c9992c2b4db981a7fb971c3de8611f98bb3c6b64",
+          "bytes": 105860
+        },
+        {
+          "file": "stac-DCClar_stac_F5_v1_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F5_v1_rr1_sum.wav",
+          "sha256": "bbfac051219848c7bfdc1e2356e6499162ff939343a6680f7b9130828402eb54",
+          "bytes": 99084
+        },
+        {
+          "file": "stac-DCClar_stac_F5_v1_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F5_v1_rr2_sum.wav",
+          "sha256": "7e838381ffa4376bb83e2245be807d16444baecd82c4daa04acdade6007117a4",
+          "bytes": 110972
+        },
+        {
+          "file": "stac-DCClar_stac_D2_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D2_v2_rr1_sum.wav",
+          "sha256": "d9ab058176af0671a3913eb814a01a7dea05d9e128e8fe724ab47fbd2a9b7f60",
+          "bytes": 101608
+        },
+        {
+          "file": "stac-DCClar_stac_D2_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D2_v2_rr2_sum.wav",
+          "sha256": "7dc717ad90fe1d0421efa28b8e5ec3dd0ab4a550a6544ee47896dda33760f7fb",
+          "bytes": 97340
+        },
+        {
+          "file": "stac-DCClar_stac_F2_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F2_v2_rr1_sum.wav",
+          "sha256": "091b60dc2b1847e8c3dd2662d8063d473c5731b57c704653b7edb2bb00aa22e8",
+          "bytes": 91188
+        },
+        {
+          "file": "stac-DCClar_stac_F2_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F2_v2_rr2_sum.wav",
+          "sha256": "a417a1277eae1e56a3b2e9a9df76196f2a531073101bf47c0cd24b3e0d09bc37",
+          "bytes": 86608
+        },
+        {
+          "file": "stac-DCClar_stac_A#2_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%232_v2_rr1_sum.wav",
+          "sha256": "db1ed41aed911f7148a08c8c74b2bcac056c68f0bb4a32d589a928585bc9d6b0",
+          "bytes": 103516
+        },
+        {
+          "file": "stac-DCClar_stac_A#2_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%232_v2_rr2_sum.wav",
+          "sha256": "003155b931aaebfec089b9823c8bc903147f3b6d8d9a98878af8e421bef0230d",
+          "bytes": 110812
+        },
+        {
+          "file": "stac-DCClar_stac_D3_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D3_v2_rr1_sum.wav",
+          "sha256": "ffd6122784c9acb0e49890955be3130d9634c25b99fed501d03eed4e6d882d98",
+          "bytes": 101040
+        },
+        {
+          "file": "stac-DCClar_stac_D3_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D3_v2_rr2_sum.wav",
+          "sha256": "3764f6639bdf0f54dc7abe1216764ecd3a3605595f01d0c56084c439aaa45dae",
+          "bytes": 101680
+        },
+        {
+          "file": "stac-DCClar_stac_F3_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F3_v2_rr1_sum.wav",
+          "sha256": "07bed093b00a621f95f3237fa9e6d66b7b644b20efae0824ad54e419c127aadf",
+          "bytes": 98364
+        },
+        {
+          "file": "stac-DCClar_stac_F3_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F3_v2_rr2_sum.wav",
+          "sha256": "e3e64224a05dc9bba490c84635cf5cd0f319c762ab2590e25095c25ae45a3e9e",
+          "bytes": 98020
+        },
+        {
+          "file": "stac-DCClar_stac_A#3_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%233_v2_rr1_sum.wav",
+          "sha256": "1461ca3338c041c893957498a11480d7b9caa6112e9c991bc4667a22ff8a61df",
+          "bytes": 115828
+        },
+        {
+          "file": "stac-DCClar_stac_A#3_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%233_v2_rr2_sum.wav",
+          "sha256": "558f2d5487dd02de5f8b5fe7d7c4bfa9ec36d7705a344bb0bbf2a5076b54160d",
+          "bytes": 93840
+        },
+        {
+          "file": "stac-DCClar_stac_D4_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D4_v2_rr1_sum.wav",
+          "sha256": "d691b4b3c557a1fe2c3ed674f0264457e801b653ef007ac26cbafbd2b36cbd99",
+          "bytes": 116956
+        },
+        {
+          "file": "stac-DCClar_stac_D4_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D4_v2_rr2_sum.wav",
+          "sha256": "fad7878627c2abf5e0586df61434e1492968d09f91c655ae697fcc0c17641b7e",
+          "bytes": 110680
+        },
+        {
+          "file": "stac-DCClar_stac_F4_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F4_v2_rr1_sum.wav",
+          "sha256": "317a52552509405422a4b76d8671a9c2287a2b36f96382e00213f3e2d6903318",
+          "bytes": 105552
+        },
+        {
+          "file": "stac-DCClar_stac_F4_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F4_v2_rr2_sum.wav",
+          "sha256": "18b12ceade7643c51ee2efec569216ede2af9f1dd4b3faf54257e7f95476a693",
+          "bytes": 117176
+        },
+        {
+          "file": "stac-DCClar_stac_A#4_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%234_v2_rr1_sum.wav",
+          "sha256": "b498829247cbd00089d92a5636ab673b2f0a5f977c4754f71360d58f24c9f07a",
+          "bytes": 113488
+        },
+        {
+          "file": "stac-DCClar_stac_A#4_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%234_v2_rr2_sum.wav",
+          "sha256": "60a47b700781088f934a598e582bb2a8ddc4ab5201bbb88618e793d39cae6137",
+          "bytes": 109304
+        },
+        {
+          "file": "stac-DCClar_stac_F5_v2_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F5_v2_rr1_sum.wav",
+          "sha256": "fb4dd1633ee38dfdf5fa843191fe17721398a09abf7b5042f7dabdc8cf252eca",
+          "bytes": 100148
+        },
+        {
+          "file": "stac-DCClar_stac_F5_v2_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F5_v2_rr2_sum.wav",
+          "sha256": "c8ed3700784728becc7834007b710356a3ee2003c68c2102e12b1a396696c57d",
+          "bytes": 145576
+        },
+        {
+          "file": "stac-DCClar_stac_D2_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D2_v3_rr1_sum.wav",
+          "sha256": "e851b6b1410dda92348aebc043053de1e1ba12b0ede62fdfac467cfd90dafe3d",
+          "bytes": 101936
+        },
+        {
+          "file": "stac-DCClar_stac_D2_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D2_v3_rr2_sum.wav",
+          "sha256": "92399f890b826399c0e0a08eab49b3e2ccf55aecc120594d020d9f1c69530953",
+          "bytes": 98436
+        },
+        {
+          "file": "stac-DCClar_stac_F2_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F2_v3_rr1_sum.wav",
+          "sha256": "82ec219175f4cadb109f833e27c91f5b2f3b6080eddd1c0af1b371a78666ee44",
+          "bytes": 92644
+        },
+        {
+          "file": "stac-DCClar_stac_F2_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F2_v3_rr2_sum.wav",
+          "sha256": "cc59c5dd3b32cd0db8cbfb545e85e81adb7a6acfaa6adaf19779a8ad461c027c",
+          "bytes": 89504
+        },
+        {
+          "file": "stac-DCClar_stac_A#2_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%232_v3_rr1_sum.wav",
+          "sha256": "f63242a3e71269f387eef432dd419d6e4b63b4a558dd3695a3c49bb6eabc2c5e",
+          "bytes": 103712
+        },
+        {
+          "file": "stac-DCClar_stac_A#2_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%232_v3_rr2_sum.wav",
+          "sha256": "e0da437154dbff49447f416a66247211ce91b6aa403a05b08fd702b7787b8db4",
+          "bytes": 104200
+        },
+        {
+          "file": "stac-DCClar_stac_D3_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D3_v3_rr1_sum.wav",
+          "sha256": "1086ee354b1bcd04e09994097b0c63f8ef3a6fffaae497f143843f2bd523163c",
+          "bytes": 117624
+        },
+        {
+          "file": "stac-DCClar_stac_D3_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D3_v3_rr2_sum.wav",
+          "sha256": "0f229fd1bcd3b80ee8a0957d9747594d5a53d6c44bc7421e8b8cca09ee64dbdb",
+          "bytes": 111700
+        },
+        {
+          "file": "stac-DCClar_stac_F3_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F3_v3_rr1_sum.wav",
+          "sha256": "9198f696e1b7138c6e0185f03f8db51b95b737d24fc6a5710d88a6b0c0e9f133",
+          "bytes": 94568
+        },
+        {
+          "file": "stac-DCClar_stac_F3_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F3_v3_rr2_sum.wav",
+          "sha256": "27adbdf8c00d990bf674661564aaa69b02fa2451d69b0a9c6c38edb123bed571",
+          "bytes": 94872
+        },
+        {
+          "file": "stac-DCClar_stac_A#3_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%233_v3_rr1_sum.wav",
+          "sha256": "8de93277e8d4a52d37723b4ea929d3235eb8fabdcdd9222675542d4fbb67c26a",
+          "bytes": 108136
+        },
+        {
+          "file": "stac-DCClar_stac_A#3_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%233_v3_rr2_sum.wav",
+          "sha256": "e06dc8d1b9912bb7fd253f5b050ea60d592ee5f7045e7d281106aea8292e37d0",
+          "bytes": 128332
+        },
+        {
+          "file": "stac-DCClar_stac_D4_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D4_v3_rr1_sum.wav",
+          "sha256": "f181c58a5a9337106722aaf5f1b4e0a9231c6ab74d46444838d914a6af6efcad",
+          "bytes": 110360
+        },
+        {
+          "file": "stac-DCClar_stac_D4_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D4_v3_rr2_sum.wav",
+          "sha256": "8facca86fa70f3d589d5d984a8a66fee1772d792c5cca6aa9522d8eb7128c7c9",
+          "bytes": 118440
+        },
+        {
+          "file": "stac-DCClar_stac_F4_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F4_v3_rr1_sum.wav",
+          "sha256": "c77eec8fac60d790a481a2c7793fc035f5ac8b50439da7c3766dd673a17a674f",
+          "bytes": 107756
+        },
+        {
+          "file": "stac-DCClar_stac_F4_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F4_v3_rr2_sum.wav",
+          "sha256": "d11cca3ad73f3d8d50842a5279cd5d22ca331ab28eb9bc4616fdaabbd62c8c0f",
+          "bytes": 108896
+        },
+        {
+          "file": "stac-DCClar_stac_A#4_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%234_v3_rr1_sum.wav",
+          "sha256": "7eb645355b9b8a09a1e6c819e37fe4c726c3129364e40c6f9fc6f3e70bb170de",
+          "bytes": 111108
+        },
+        {
+          "file": "stac-DCClar_stac_A#4_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_A%234_v3_rr2_sum.wav",
+          "sha256": "901bdf950b17714db939300c21379847436e7cbdec8f61761caa491b9f8e3de3",
+          "bytes": 116068
+        },
+        {
+          "file": "stac-DCClar_stac_D5_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D5_v3_rr1_sum.wav",
+          "sha256": "3a65c0e360d463c28bdce410900c48f0c72c982b7dd5b29c8f493df610d1d534",
+          "bytes": 98224
+        },
+        {
+          "file": "stac-DCClar_stac_D5_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_D5_v3_rr2_sum.wav",
+          "sha256": "889fde8bca6a9fb88cad5acf405bf5972d62f1cccb1de126531e4dbfd5b0add6",
+          "bytes": 111700
+        },
+        {
+          "file": "stac-DCClar_stac_F5_v3_rr1_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F5_v3_rr1_sum.wav",
+          "sha256": "aba72683bcf7bf689dd801fe403d56c5dcdce9ea4cc2f6c404f68ebb333b37f8",
+          "bytes": 117132
+        },
+        {
+          "file": "stac-DCClar_stac_F5_v3_rr2_sum.wav",
+          "url": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Clarinet/stac/DCClar_stac_F5_v3_rr2_sum.wav",
+          "sha256": "b68eef92f29ee717ddbcc78a44f0ac7397e005753d74835b40e9a73e9559f75e",
+          "bytes": 117868
+        }
+      ]
+    },
+    {
+      "id": "celesta",
+      "name": "Celesta",
+      "description": "Celesta for Synkopa Instruments: 12 notes x 2 dynamics, key-release mechanism noise",
+      "attribution": "Celeste Samples by stamperadam (Freesound pack 6166), released to the public domain under CC0-1.0. Source: https://freesound.org/people/stamperadam/packs/6166/, mirrored at https://github.com/miskibin/synkopa/releases/tag/samples-celesta-v1",
+      "source": {
+        "repo": "https://github.com/miskibin/synkopa",
+        "release": "samples-celesta-v1",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "stamperadam"
+      },
+      "samples": [
+        {
+          "file": "celesta-C4-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C4-soft.wav",
+          "sha256": "0306d10812f51fca236c735c8b711b8f7f76e1e857553c5c6578bb292634c738",
+          "bytes": 1598656
+        },
+        {
+          "file": "celesta-E4-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E4-soft.wav",
+          "sha256": "ef6a0543a6b1b054ffb2d77d6d3fd08c57697e279e3a8cf47860274b4fb6a0b7",
+          "bytes": 919654
+        },
+        {
+          "file": "celesta-Gs4-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs4-soft.wav",
+          "sha256": "0541ee3888de36fd15504c8cb6e515ae47b4bc0e92bc41d976049bb2b9573d28",
+          "bytes": 1082908
+        },
+        {
+          "file": "celesta-C5-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C5-soft.wav",
+          "sha256": "43a4a67aaddbc4c97eb28f12796b935b8bd26427f0491fc9a0138ed2a79c7430",
+          "bytes": 1951870
+        },
+        {
+          "file": "celesta-E5-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E5-soft.wav",
+          "sha256": "ac585e99891059c6f32a49238a511c01e19b98bd08b404380cee535a8a730e8c",
+          "bytes": 2465782
+        },
+        {
+          "file": "celesta-Gs5-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs5-soft.wav",
+          "sha256": "909b5406d0fb6d6cb2646dfed5a7280e370189f92a27de7fd5e158b1c1243464",
+          "bytes": 2911510
+        },
+        {
+          "file": "celesta-C6-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C6-soft.wav",
+          "sha256": "673b7ef8de787fd790dd9c3e0c74c71dcdf71ba52690966c5aba1c891cdd01ca",
+          "bytes": 2355286
+        },
+        {
+          "file": "celesta-E6-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E6-soft.wav",
+          "sha256": "80dfdb567fd26a4260b2fea7a9090c79478abb738eacb01c134be1dcf183a60b",
+          "bytes": 1652716
+        },
+        {
+          "file": "celesta-Gs6-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs6-soft.wav",
+          "sha256": "f844a8b76edbbf616cf78c047858d8e1b3f55b27b115621810e5f02d100bb866",
+          "bytes": 1207522
+        },
+        {
+          "file": "celesta-C7-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C7-soft.wav",
+          "sha256": "8c8d570391cf0a35c882dd4e3de9fa728c6a427fd980ff4c9332201fc649957d",
+          "bytes": 1302550
+        },
+        {
+          "file": "celesta-E7-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E7-soft.wav",
+          "sha256": "b5f3f8fb9f9332813747eaac54de53f316d62b8f5f02fbf69f2592a66d05d744",
+          "bytes": 1015066
+        },
+        {
+          "file": "celesta-Gs7-soft.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs7-soft.wav",
+          "sha256": "779e3dc81f6acccb9dcf68212f583dfc34bb32f48560c319b7d822108bbb6833",
+          "bytes": 1311232
+        },
+        {
+          "file": "celesta-C4-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C4-hard.wav",
+          "sha256": "9c2f597e811c0adc376354d2a27cfe969daab4e1b45ec8e54d1d0a66e9ce7396",
+          "bytes": 2401372
+        },
+        {
+          "file": "celesta-E4-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E4-hard.wav",
+          "sha256": "3df8fb48717309fb8cf7ccacf253b781bae7934d8d0eab763d74a549a8a6c6f1",
+          "bytes": 1887508
+        },
+        {
+          "file": "celesta-Gs4-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs4-hard.wav",
+          "sha256": "5774d706912f703cab549ff1fe048f45b258bccd8069a620a59bc0e573066c59",
+          "bytes": 2233366
+        },
+        {
+          "file": "celesta-C5-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C5-hard.wav",
+          "sha256": "669c2e6cabbc3816306ef31717a9f8bb4015165c8f7e46a021d4549cc6b33286",
+          "bytes": 2286016
+        },
+        {
+          "file": "celesta-E5-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E5-hard.wav",
+          "sha256": "cb7fbc88a1f29a5063a11bb6529c658a32d25ec4ac3bb0b27e3d7904b05c8d5d",
+          "bytes": 2796988
+        },
+        {
+          "file": "celesta-Gs5-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs5-hard.wav",
+          "sha256": "f1bb3c94880b124bb4fb5bd520fa3970fc4eefeca1895cc6d0b85ee20981593c",
+          "bytes": 4065682
+        },
+        {
+          "file": "celesta-C6-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C6-hard.wav",
+          "sha256": "d21dabbc5cb918efdcb5c6bcc39bd7cb4556fd30c5663d6730e35f2607e7836c",
+          "bytes": 3148720
+        },
+        {
+          "file": "celesta-E6-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E6-hard.wav",
+          "sha256": "daa16bb99b17216c5b81e1c6eae40faffb2dec62cb537a74296d56da4f5fa30e",
+          "bytes": 2549836
+        },
+        {
+          "file": "celesta-Gs6-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs6-hard.wav",
+          "sha256": "b6322dea4661c1aeca724243fc8c89290a492866157719070580f020c242b438",
+          "bytes": 1353652
+        },
+        {
+          "file": "celesta-C7-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-C7-hard.wav",
+          "sha256": "1302b292c13214c9099f8fe0ce3dc39e852c529caecb02ad8e6733b00946334b",
+          "bytes": 1309678
+        },
+        {
+          "file": "celesta-E7-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-E7-hard.wav",
+          "sha256": "255f719beb7cf4a1729de38e212b4f4d79446e6ff13bf846565851aa6af630af",
+          "bytes": 1023112
+        },
+        {
+          "file": "celesta-Gs7-hard.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-Gs7-hard.wav",
+          "sha256": "bf9152930c429533442954c3f68753f2ba2f7e4f46ead21e5603fd8f6006c814",
+          "bytes": 1211758
+        },
+        {
+          "file": "celesta-mech.wav",
+          "url": "https://github.com/miskibin/synkopa/releases/download/samples-celesta-v1/celesta-mech.wav",
+          "sha256": "c2960adcfe5e45460449cae06d9fdc4a2e01c4c6e90da7136365643b9366e25f",
+          "bytes": 19810
+        }
+      ]
     }
   ],
   "factory": {

@@ -21,6 +21,9 @@ const VCSL = { repo: 'sgossner/VCSL', commit: 'c1ea7bcc3c7309650ab0da9d15c9cd1fb
 const GSEP = { repo: 'sfzinstruments/GregSullivan.E-Pianos', commit: '8c3e581acda3594b553948ff0222d4f84a698376', author: 'Greg Sullivan', ...CCBY3 };
 const BG = { repo: 'sfzinstruments/karoryfer.black-and-green-guitars', commit: 'b3b3249d37dc977a1a297bd2dc053e6d9b6b805c', author: 'Karoryfer Samples (Brian Wood)', ...CC0 };
 const KBC = { repo: 'sfzinstruments/karoryfer-bigcat.cello', commit: '6fd75fbfc1dbb3109bf26220ba1adea46188a18b', author: 'Karoryfer Samples and bigcat instruments (played by Kamila Borowiak)', ...CC0 };
+/** Recordings mirrored as assets of a Synkopa pre-release (their original host needs a login):
+ *  downloaded from `releases/download/<tag>/<file>`, never from a commit. */
+const CELESTA = { repo: 'miskibin/synkopa', release: 'samples-celesta-v1', author: 'stamperadam', ...CC0 };
 const SAL = { repo: 'sfzinstruments/SalamanderGrandPiano', commit: '3382bf9496bba2486f5ab0de55a264d1dfc38404', author: 'Alexander Holm', ...CCBY3 };
 
 const NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
@@ -42,7 +45,7 @@ function spans(roots, lo, hi) {
 }
 
 const header = (title, credit, src, notes = []) =>
-  [`// Synkopa Instruments: ${title}.`, `// ${credit}, ${src.license}.`, `// https://github.com/${src.repo} (${src.commit.slice(0, 10)})`, ...notes.map(n => `// ${n}`), ''].join('\n');
+  [`// Synkopa Instruments: ${title}.`, `// ${credit}, ${src.license}.`, (src.release ? `// https://github.com/${src.repo}/releases/tag/${src.release}` : `// https://github.com/${src.repo} (${src.commit.slice(0, 10)})`), ...notes.map(n => `// ${n}`), ''].join('\n');
 
 // ------------------------------------------------------------------ the kits
 
@@ -260,7 +263,7 @@ function vcslKit({ kit, id, name, title, description, what, dir, lo, hi, parse, 
  *  swells, and all of its rise is kept. */
 const ATTACK_FROM = new Map([
   ['upright-piano', 8], ['harp', 8], ['vibraphone', 8], ['glockenspiel-keys', 8], ['tubular-bells', 8], ['kalimba', 8], ['marimba-keys', 8],
-  ['flute', Infinity], ['cello', Infinity],
+  ['flute', Infinity], ['cello', Infinity], ['clarinet', Infinity], ['celesta', 8],
 ]);
 
 /** The frame a recording's note starts at: 2 ms before its attack. The attack begins at the first
@@ -448,26 +451,98 @@ const cello = {
       o += '\n<global> sw_lokey=24 sw_hikey=26 sw_default=24\n';
       for (const a of arts) {
         let text = a.r.text(await evened(cache, a.r.files, { level: a.level }));
-        if (a.dir === 'sus') {
-          const lp = new Map();
-          for (const f of a.r.files) {
-            // a short take (sus-C5_p_g is 2.2 s) loops sooner and shorter; a sustain that cannot
-            // loop would stop while held, so none ships without one
-            const m = await readMono(join(cache, f.file));
-            const p = loopPoints(m, f.k) ?? loopPoints(m, f.k, { from: 0.3, minLen: 0.6, fade: 0.12 });
-            if (!p) throw new Error(`cello: no loop in ${f.file}`);
-            lp.set(f.file, p);
-          }
-          text = text.replace(/^(<region> sample=(\S+).*)$/gm, (line, l, file) => {
-            const p = lp.get(file);
-            return p ? `${l} loop_mode=loop_continuous loop_start=${p[0]} loop_end=${p[1]} loop_crossfade=${p[2].toFixed(3)}` : l;
-          });
-        }
+        if (a.dir === 'sus') text = (await sustainLoops('cello', cache, a.r.files))(text);
         o += `\n<master> sw_last=${a.sw} sw_label=${a.label} ${env[a.label]}\n` + text;
       }
       return { cello: o };
     };
     return { files: arts.flatMap(a => a.r.files), after };
+  },
+};
+
+/** Loop points for every sustain of a kit (see [`loopPoints`]); a short take loops sooner and
+ *  shorter, and a sustain that cannot loop stops the build: it would stop while held. */
+async function sustainLoops(kit, cache, files) {
+  const lp = new Map();
+  for (const f of files) {
+    const m = await readMono(join(cache, f.file));
+    const p = loopPoints(m, f.k) ?? loopPoints(m, f.k, { from: 0.3, minLen: 0.6, fade: 0.12 });
+    if (!p) throw new Error(`${kit}: no loop in ${f.file}`);
+    lp.set(f.file, p);
+  }
+  return text => text.replace(/^(<region> sample=(\S+).*)$/gm, (line, l, file) => {
+    const p = lp.get(file);
+    return p ? `${l} loop_mode=loop_continuous loop_start=${p[0]} loop_end=${p[1]} loop_crossfade=${p[2].toFixed(3)}` : l;
+  });
+}
+
+/** VSCO 2 CE B-flat clarinet: sustains (3 dynamics) and staccatos (3 dynamics x 2 round robins)
+ *  at every third from concert D3 up. VSCO names its notes with C3 = middle C. */
+const clarinet = {
+  id: 'clarinet',
+  name: 'Clarinet',
+  description: 'VSCO 2 clarinet for Synkopa Instruments: sustain (3 dynamics, looped), staccato (3 dynamics x 2 round robins)',
+  attribution: 'Clarinet from VSCO 2 Community Edition by Versilian Studios LLC, released to the public domain under CC0-1.0.',
+  source: VSCO,
+  files: async () => {
+    const tree = await vscoTree();
+    const parse = re => n => { const m = re.exec(n); return m && { k: key(m[1], 72), v: Number(m[2]), rr: Number(m[3]) }; };
+    const arts = [
+      ['susLong', 24, 'Sustain', /^DCClar_susLong_([A-G]#?\d)_v(\d)_rr(\d)_sum$/, 1.5],
+      ['stac', 25, 'Staccato', /^DCClar_stac_([A-G]#?\d)_v(\d)_rr(\d)_sum$/, 0.25],
+    ].map(([dir, sw, label, re, level]) => ({ dir, sw, label, level, r: folderRegions({ tree, dir: `Woodwinds/Clarinet/${dir}`, parse: parse(re), lo: 50, hi: 94, prefix: `${dir}-` }) }));
+    const env = {
+      Sustain: 'ampeg_attack=0.01 ampeg_release=0.25 amp_veltrack=50 global_volume=6',
+      Staccato: 'ampeg_release=0.18 amp_veltrack=50 global_volume=9',
+    };
+    const after = async cache => {
+      let o = header('Clarinet', 'Clarinet from VSCO 2 Community Edition by Versilian Studios', VSCO, [
+        'Mapping by Synkopa: two articulations on keyswitches C0 and C#0 (keys 24, 25), round robins',
+        'where they were recorded; each note levelled against its neighbours, and every sustain looped',
+        'through a crossfade (scripts/keys-kits.mjs measures the recordings).',
+      ]);
+      o += '\n<global> sw_lokey=24 sw_hikey=25 sw_default=24\n';
+      for (const a of arts) {
+        let text = a.r.text(await evened(cache, a.r.files, { level: a.level, tune: 5 }));
+        if (a.dir === 'susLong') text = (await sustainLoops('clarinet', cache, a.r.files))(text);
+        o += `\n<master> sw_last=${a.sw} sw_label=${a.label} ${env[a.label]}\n` + text;
+      }
+      return { clarinet: o };
+    };
+    return { files: arts.flatMap(a => a.r.files), after };
+  },
+};
+
+/** stamperadam's celesta (Freesound pack 6166, CC0), mirrored as the `samples-celesta-v1`
+ *  pre-release because Freesound needs a login to download: C, E and G# from C4 to G#7 at two
+ *  dynamics, and the key mechanism's release noise. */
+const celesta = {
+  id: 'celesta',
+  name: 'Celesta',
+  description: 'Celesta for Synkopa Instruments: 12 notes x 2 dynamics, key-release mechanism noise',
+  attribution: 'Celeste Samples by stamperadam (Freesound pack 6166), released to the public domain under CC0-1.0. Source: https://freesound.org/people/stamperadam/packs/6166/, mirrored at https://github.com/miskibin/synkopa/releases/tag/samples-celesta-v1',
+  source: CELESTA,
+  files: async () => {
+    // the release's assets, as a tree for folderRegions
+    const notes = ['C', 'E', 'Gs'].flatMap(n => [4, 5, 6, 7].map(o => `${n}${o}`));
+    const tree = notes.flatMap(n => ['soft', 'hard'].map(d => `celesta/celesta-${n}-${d}.wav`));
+    const r = folderRegions({
+      tree, dir: 'celesta', lo: 60, hi: 108,
+      parse: n => { const m = /^celesta-([A-G])(s?)(\d)-(soft|hard)$/.exec(n); return m && { k: key(`${m[1]}${m[2] ? '#' : ''}${m[3]}`), v: m[4] === 'hard' ? 1 : 0 }; },
+    });
+    const mech = { file: 'celesta-mech.wav', path: 'celesta-mech.wav' };
+    const after = async cache => {
+      let o = header('Celesta', 'Celeste Samples by stamperadam', CELESTA, [
+        'Mapping by Synkopa: every recorded note and both dynamics, each note levelled against its',
+        'neighbours and tuned onto its key (scripts/keys-kits.mjs measures the recordings); the',
+        "dampers fall as a key comes up, with the mechanism's own noise.",
+      ]);
+      o += '\n<global> ampeg_release=0.35 amp_veltrack=60 global_volume=1\n<master>\n';
+      o += r.text(await evened(cache, r.files, { level: 0.5, tune: 8 }));
+      o += `\n<master> trigger=release rt_decay=4 amp_veltrack=40\n<region> sample=${mech.file} lokey=60 hikey=108 pitch_keytrack=0 volume=-14\n`;
+      return { celesta: o };
+    };
+    return { files: [...r.files, mech], after };
   },
 };
 
@@ -790,6 +865,8 @@ const KITS = [
     global: 'ampeg_release=0.3 amp_veltrack=65 global_volume=11.5',
   }),
   cello,
+  clarinet,
+  celesta,
   bgGuitar({
     id: 'hollow-body-guitar', name: 'Hollow Body Guitar', folder: 'green', gain: 12.5,
     description: 'Karoryfer Black And Green Guitars, the green Gretsch Anniversary: every semitone, 3 dynamics x 4 round robins, staccato, release noises',
@@ -837,7 +914,9 @@ for (const kit of KITS.filter(k => !only.length || only.includes(k.id))) {
   const queue = [...files];
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let f; (f = queue.shift()); ) {
-      const url = raw(kit.source.repo, kit.source.commit, f.path);
+      const url = kit.source.release
+        ? `https://github.com/${kit.source.repo}/releases/download/${kit.source.release}/${encodeURIComponent(f.file)}`
+        : raw(kit.source.repo, kit.source.commit, f.path);
       const buf = await fetchCached(url, join(cache, f.file));
       samples.push({ file: f.file, url, sha256: sha(buf), bytes: buf.length });
     }
@@ -852,7 +931,7 @@ for (const kit of KITS.filter(k => !only.length || only.includes(k.id))) {
     attribution: kit.attribution,
     source: {
       repo: `https://github.com/${kit.source.repo}`,
-      commit: kit.source.commit,
+      ...(kit.source.release ? { release: kit.source.release } : { commit: kit.source.commit }),
       license: kit.source.license,
       license_url: kit.source.license_url,
       author: kit.source.author,

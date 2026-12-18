@@ -1,0 +1,117 @@
+// Synkopa Instruments: Clarinet.
+// Clarinet from VSCO 2 Community Edition by Versilian Studios, CC0-1.0.
+// https://github.com/sgossner/VSCO-2-CE (440300901d)
+// Mapping by Synkopa: two articulations on keyswitches C0 and C#0 (keys 24, 25), round robins
+// where they were recorded; each note levelled against its neighbours, and every sustain looped
+// through a crossfade (scripts/keys-kits.mjs measures the recordings).
+
+<global> sw_lokey=24 sw_hikey=25 sw_default=24
+
+<master> sw_last=24 sw_label=Sustain ampeg_attack=0.01 ampeg_release=0.25 amp_veltrack=50 global_volume=6
+<group> lovel=1 hivel=50
+<region> sample=susLong-DCClar_susLong_D2_v1_rr1_sum.wav lokey=50 hikey=51 pitch_keycenter=50 volume=2.1 loop_mode=loop_continuous loop_start=50456 loop_end=156554 loop_crossfade=0.200 offset=146
+<region> sample=susLong-DCClar_susLong_F2_v1_rr1_sum.wav lokey=52 hikey=55 pitch_keycenter=53 volume=5.0 loop_mode=loop_continuous loop_start=106927 loop_end=231524 loop_crossfade=0.200
+<region> sample=susLong-DCClar_susLong_A#2_v1_rr1_sum.wav lokey=56 hikey=60 pitch_keycenter=58 volume=4.5 loop_mode=loop_continuous loop_start=163790 loop_end=410129 loop_crossfade=0.200
+<region> sample=susLong-DCClar_susLong_D3_v1_rr1_sum.wav lokey=61 hikey=63 pitch_keycenter=62 loop_mode=loop_continuous loop_start=81137 loop_end=526994 loop_crossfade=0.200
+<region> sample=susLong-DCClar_susLong_F3_v1_rr1_sum.wav lokey=64 hikey=67 pitch_keycenter=65 loop_mode=loop_continuous loop_start=84339 loop_end=361619 loop_crossfade=0.200 offset=1277
+<region> sample=susLong-DCClar_susLong_A#3_v1_rr1_sum.wav lokey=68 hikey=72 pitch_keycenter=70 volume=-2.1 loop_mode=loop_continuous loop_start=60165 loop_end=321929 loop_crossfade=0.200 offset=314
+<region> sample=susLong-DCClar_susLong_D4_v1_rr1_sum.wav lokey=73 hikey=75 pitch_keycenter=74 volume=-0.9 loop_mode=loop_continuous loop_start=153733 loop_end=423359 loop_crossfade=0.200 offset=771
+<region> sample=susLong-DCClar_susLong_F4_v1_rr1_sum.wav lokey=76 hikey=79 pitch_keycenter=77 volume=2.9 loop_mode=loop_continuous loop_start=200237 loop_end=447614 loop_crossfade=0.200 offset=289
+<region> sample=susLong-DCClar_susLong_A#4_v1_rr1_sum.wav lokey=80 hikey=84 pitch_keycenter=82 volume=1.8 loop_mode=loop_continuous loop_start=156288 loop_end=447614 loop_crossfade=0.200 offset=602
+<region> sample=susLong-DCClar_susLong_D5_v1_rr1_sum.wav lokey=85 hikey=88 pitch_keycenter=86 volume=-6.0 loop_mode=loop_continuous loop_start=177140 loop_end=377054 loop_crossfade=0.200 offset=3621
+<region> sample=susLong-DCClar_susLong_F#5_v1_rr1_sum.wav lokey=89 hikey=94 pitch_keycenter=90 volume=-3.0 tune=24 loop_mode=loop_continuous loop_start=73031 loop_end=196244 loop_crossfade=0.200 offset=751
+<group> lovel=51 hivel=95
+<region> sample=susLong-DCClar_susLong_D2_v2_rr1_sum.wav lokey=50 hikey=51 pitch_keycenter=50 volume=2.6 tune=-6 loop_mode=loop_continuous loop_start=35491 loop_end=326339 loop_crossfade=0.200 offset=2070
+<region> sample=susLong-DCClar_susLong_F2_v2_rr1_sum.wav lokey=52 hikey=55 pitch_keycenter=53 volume=2.2 loop_mode=loop_continuous loop_start=144275 loop_end=306494 loop_crossfade=0.200
+<region> sample=susLong-DCClar_susLong_A#2_v2_rr1_sum.wav lokey=56 hikey=60 pitch_keycenter=58 volume=3.3 loop_mode=loop_continuous loop_start=44932 loop_end=416744 loop_crossfade=0.200 offset=87
+<region> sample=susLong-DCClar_susLong_D3_v2_rr1_sum.wav lokey=61 hikey=63 pitch_keycenter=62 volume=-1.1 loop_mode=loop_continuous loop_start=169020 loop_end=421154 loop_crossfade=0.200 offset=656
+<region> sample=susLong-DCClar_susLong_F3_v2_rr1_sum.wav lokey=64 hikey=67 pitch_keycenter=65 loop_mode=loop_continuous loop_start=62241 loop_end=434384 loop_crossfade=0.200 offset=2624
+<region> sample=susLong-DCClar_susLong_A#3_v2_rr1_sum.wav lokey=68 hikey=72 pitch_keycenter=70 volume=-3.6 loop_mode=loop_continuous loop_start=175724 loop_end=403514 loop_crossfade=0.200 offset=1454
+<region> sample=susLong-DCClar_susLong_D4_v2_rr1_sum.wav lokey=73 hikey=75 pitch_keycenter=74 volume=-1.2 loop_mode=loop_continuous loop_start=39720 loop_end=355004 loop_crossfade=0.200 offset=757
+<region> sample=susLong-DCClar_susLong_F4_v2_rr1_sum.wav lokey=76 hikey=79 pitch_keycenter=77 volume=4.5 tune=-6 loop_mode=loop_continuous loop_start=53441 loop_end=474074 loop_crossfade=0.200 offset=419
+<region> sample=susLong-DCClar_susLong_A#4_v2_rr1_sum.wav lokey=80 hikey=84 pitch_keycenter=82 volume=3.8 loop_mode=loop_continuous loop_start=190456 loop_end=399104 loop_crossfade=0.200 offset=593
+<region> sample=susLong-DCClar_susLong_D5_v2_rr1_sum.wav lokey=85 hikey=88 pitch_keycenter=86 volume=-5.9 loop_mode=loop_continuous loop_start=174205 loop_end=403514 loop_crossfade=0.200 offset=3302
+<region> sample=susLong-DCClar_susLong_F#5_v2_rr1_sum.wav lokey=89 hikey=94 pitch_keycenter=90 volume=-2.7 tune=20 loop_mode=loop_continuous loop_start=48715 loop_end=255779 loop_crossfade=0.200 offset=986
+<group> lovel=96 hivel=127
+<region> sample=susLong-DCClar_susLong_D2_v3_rr1_sum.wav lokey=50 hikey=51 pitch_keycenter=50 volume=-0.7 loop_mode=loop_continuous loop_start=40450 loop_end=284444 loop_crossfade=0.200 offset=2701
+<region> sample=susLong-DCClar_susLong_F2_v3_rr1_sum.wav lokey=52 hikey=55 pitch_keycenter=53 volume=4.3 loop_mode=loop_continuous loop_start=101340 loop_end=319724 loop_crossfade=0.200 offset=1450
+<region> sample=susLong-DCClar_susLong_A#2_v3_rr1_sum.wav lokey=56 hikey=60 pitch_keycenter=58 volume=4.5 loop_mode=loop_continuous loop_start=234518 loop_end=511559 loop_crossfade=0.200 offset=26
+<region> sample=susLong-DCClar_susLong_D3_v3_rr1_sum.wav lokey=61 hikey=63 pitch_keycenter=62 volume=-0.7 loop_mode=loop_continuous loop_start=167311 loop_end=374849 loop_crossfade=0.200 offset=3359
+<region> sample=susLong-DCClar_susLong_F3_v3_rr1_sum.wav lokey=64 hikey=67 pitch_keycenter=65 volume=0.9 loop_mode=loop_continuous loop_start=113388 loop_end=377054 loop_crossfade=0.200 offset=15
+<region> sample=susLong-DCClar_susLong_A#3_v3_rr1_sum.wav lokey=68 hikey=72 pitch_keycenter=70 volume=-4.0 loop_mode=loop_continuous loop_start=215785 loop_end=456434 loop_crossfade=0.200 offset=204
+<region> sample=susLong-DCClar_susLong_D4_v3_rr1_sum.wav lokey=73 hikey=75 pitch_keycenter=74 volume=-1.1 loop_mode=loop_continuous loop_start=173553 loop_end=447614 loop_crossfade=0.200 offset=3407
+<region> sample=susLong-DCClar_susLong_F4_v3_rr1_sum.wav lokey=76 hikey=79 pitch_keycenter=77 volume=2.5 loop_mode=loop_continuous loop_start=154813 loop_end=544634 loop_crossfade=0.200 offset=1426
+<region> sample=susLong-DCClar_susLong_A#4_v3_rr1_sum.wav lokey=80 hikey=84 pitch_keycenter=82 volume=2.9 tune=-6 loop_mode=loop_continuous loop_start=163164 loop_end=416744 loop_crossfade=0.200 offset=1277
+<region> sample=susLong-DCClar_susLong_D5_v3_rr1_sum.wav lokey=85 hikey=88 pitch_keycenter=86 volume=-3.9 loop_mode=loop_continuous loop_start=69061 loop_end=350594 loop_crossfade=0.200 offset=2817
+<region> sample=susLong-DCClar_susLong_F#5_v3_rr1_sum.wav lokey=89 hikey=94 pitch_keycenter=90 volume=-3.0 tune=30 loop_mode=loop_continuous loop_start=145646 loop_end=352799 loop_crossfade=0.200 offset=1575
+
+<master> sw_last=25 sw_label=Staccato ampeg_release=0.18 amp_veltrack=50 global_volume=9
+<group> lovel=1 hivel=50
+<region> sample=stac-DCClar_stac_D2_v1_rr1_sum.wav lokey=50 hikey=51 pitch_keycenter=50 seq_length=2 seq_position=1 volume=-4.0
+<region> sample=stac-DCClar_stac_D2_v1_rr2_sum.wav lokey=50 hikey=51 pitch_keycenter=50 seq_length=2 seq_position=2 volume=-4.0 tune=8
+<region> sample=stac-DCClar_stac_F2_v1_rr1_sum.wav lokey=52 hikey=55 pitch_keycenter=53 seq_length=2 seq_position=1 volume=6.0 tune=-30
+<region> sample=stac-DCClar_stac_F2_v1_rr2_sum.wav lokey=52 hikey=55 pitch_keycenter=53 seq_length=2 seq_position=2 volume=6.0 tune=-30
+<region> sample=stac-DCClar_stac_A#2_v1_rr1_sum.wav lokey=56 hikey=60 pitch_keycenter=58 seq_length=2 seq_position=1 volume=5.5 tune=6
+<region> sample=stac-DCClar_stac_A#2_v1_rr2_sum.wav lokey=56 hikey=60 pitch_keycenter=58 seq_length=2 seq_position=2 volume=5.5 tune=10
+<region> sample=stac-DCClar_stac_D3_v1_rr1_sum.wav lokey=61 hikey=63 pitch_keycenter=62 seq_length=2 seq_position=1 volume=-1.9
+<region> sample=stac-DCClar_stac_D3_v1_rr2_sum.wav lokey=61 hikey=63 pitch_keycenter=62 seq_length=2 seq_position=2 volume=-1.9 tune=12
+<region> sample=stac-DCClar_stac_F3_v1_rr1_sum.wav lokey=64 hikey=67 pitch_keycenter=65 seq_length=2 seq_position=1 tune=18
+<region> sample=stac-DCClar_stac_F3_v1_rr2_sum.wav lokey=64 hikey=67 pitch_keycenter=65 seq_length=2 seq_position=2 tune=24
+<region> sample=stac-DCClar_stac_A#3_v1_rr1_sum.wav lokey=68 hikey=72 pitch_keycenter=70 seq_length=2 seq_position=1 tune=-14
+<region> sample=stac-DCClar_stac_A#3_v1_rr2_sum.wav lokey=68 hikey=72 pitch_keycenter=70 seq_length=2 seq_position=2 tune=-12
+<region> sample=stac-DCClar_stac_D4_v1_rr1_sum.wav lokey=73 hikey=75 pitch_keycenter=74 seq_length=2 seq_position=1
+<region> sample=stac-DCClar_stac_D4_v1_rr2_sum.wav lokey=73 hikey=75 pitch_keycenter=74 seq_length=2 seq_position=2 tune=12
+<region> sample=stac-DCClar_stac_F4_v1_rr1_sum.wav lokey=76 hikey=79 pitch_keycenter=77 seq_length=2 seq_position=1 volume=-0.7 tune=28
+<region> sample=stac-DCClar_stac_F4_v1_rr2_sum.wav lokey=76 hikey=79 pitch_keycenter=77 seq_length=2 seq_position=2 volume=-0.7 tune=30
+<region> sample=stac-DCClar_stac_A#4_v1_rr1_sum.wav lokey=80 hikey=84 pitch_keycenter=82 seq_length=2 seq_position=1 volume=-0.5 tune=6
+<region> sample=stac-DCClar_stac_A#4_v1_rr2_sum.wav lokey=80 hikey=84 pitch_keycenter=82 seq_length=2 seq_position=2 volume=-0.5 tune=6
+<region> sample=stac-DCClar_stac_D5_v2_rr1_sum.wav lokey=85 hikey=87 pitch_keycenter=86 seq_length=2 seq_position=1 volume=-3.0 offset=253
+<region> sample=stac-DCClar_stac_D5_v2_rr2_sum.wav lokey=85 hikey=87 pitch_keycenter=86 seq_length=2 seq_position=2 volume=-3.0 offset=429
+<region> sample=stac-DCClar_stac_F5_v1_rr1_sum.wav lokey=88 hikey=94 pitch_keycenter=89 seq_length=2 seq_position=1 volume=-2.9
+<region> sample=stac-DCClar_stac_F5_v1_rr2_sum.wav lokey=88 hikey=94 pitch_keycenter=89 seq_length=2 seq_position=2 volume=-2.9
+<group> lovel=51 hivel=95
+<region> sample=stac-DCClar_stac_D2_v2_rr1_sum.wav lokey=50 hikey=51 pitch_keycenter=50 seq_length=2 seq_position=1
+<region> sample=stac-DCClar_stac_D2_v2_rr2_sum.wav lokey=50 hikey=51 pitch_keycenter=50 seq_length=2 seq_position=2 tune=-8
+<region> sample=stac-DCClar_stac_F2_v2_rr1_sum.wav lokey=52 hikey=55 pitch_keycenter=53 seq_length=2 seq_position=1 volume=3.0 tune=-6
+<region> sample=stac-DCClar_stac_F2_v2_rr2_sum.wav lokey=52 hikey=55 pitch_keycenter=53 seq_length=2 seq_position=2 volume=3.0 tune=-14
+<region> sample=stac-DCClar_stac_A#2_v2_rr1_sum.wav lokey=56 hikey=60 pitch_keycenter=58 seq_length=2 seq_position=1 volume=3.0 tune=14
+<region> sample=stac-DCClar_stac_A#2_v2_rr2_sum.wav lokey=56 hikey=60 pitch_keycenter=58 seq_length=2 seq_position=2 volume=3.0 tune=18 offset=344
+<region> sample=stac-DCClar_stac_D3_v2_rr1_sum.wav lokey=61 hikey=63 pitch_keycenter=62 seq_length=2 seq_position=1 volume=-0.8 tune=30 offset=72
+<region> sample=stac-DCClar_stac_D3_v2_rr2_sum.wav lokey=61 hikey=63 pitch_keycenter=62 seq_length=2 seq_position=2 volume=-0.8 tune=30 offset=89
+<region> sample=stac-DCClar_stac_F3_v2_rr1_sum.wav lokey=64 hikey=67 pitch_keycenter=65 seq_length=2 seq_position=1 offset=111
+<region> sample=stac-DCClar_stac_F3_v2_rr2_sum.wav lokey=64 hikey=67 pitch_keycenter=65 seq_length=2 seq_position=2 tune=6
+<region> sample=stac-DCClar_stac_A#3_v2_rr1_sum.wav lokey=68 hikey=72 pitch_keycenter=70 seq_length=2 seq_position=1 volume=-3.2 tune=6
+<region> sample=stac-DCClar_stac_A#3_v2_rr2_sum.wav lokey=68 hikey=72 pitch_keycenter=70 seq_length=2 seq_position=2 volume=-3.2 tune=-18 offset=9
+<region> sample=stac-DCClar_stac_D4_v2_rr1_sum.wav lokey=73 hikey=75 pitch_keycenter=74 seq_length=2 seq_position=1 volume=1.6
+<region> sample=stac-DCClar_stac_D4_v2_rr2_sum.wav lokey=73 hikey=75 pitch_keycenter=74 seq_length=2 seq_position=2 volume=1.6 offset=407
+<region> sample=stac-DCClar_stac_F4_v2_rr1_sum.wav lokey=76 hikey=79 pitch_keycenter=77 seq_length=2 seq_position=1 volume=-1.5 tune=18 offset=523
+<region> sample=stac-DCClar_stac_F4_v2_rr2_sum.wav lokey=76 hikey=79 pitch_keycenter=77 seq_length=2 seq_position=2 volume=-1.5 tune=20 offset=89
+<region> sample=stac-DCClar_stac_A#4_v2_rr1_sum.wav lokey=80 hikey=84 pitch_keycenter=82 seq_length=2 seq_position=1 volume=-1.0 tune=26 offset=138
+<region> sample=stac-DCClar_stac_A#4_v2_rr2_sum.wav lokey=80 hikey=84 pitch_keycenter=82 seq_length=2 seq_position=2 volume=-1.0 tune=12 offset=52
+<region> sample=stac-DCClar_stac_D5_v2_rr1_sum.wav lokey=85 hikey=87 pitch_keycenter=86 seq_length=2 seq_position=1 volume=-3.0 offset=253
+<region> sample=stac-DCClar_stac_D5_v2_rr2_sum.wav lokey=85 hikey=87 pitch_keycenter=86 seq_length=2 seq_position=2 volume=-3.0 offset=429
+<region> sample=stac-DCClar_stac_F5_v2_rr1_sum.wav lokey=88 hikey=94 pitch_keycenter=89 seq_length=2 seq_position=1 volume=4.9 tune=-10
+<region> sample=stac-DCClar_stac_F5_v2_rr2_sum.wav lokey=88 hikey=94 pitch_keycenter=89 seq_length=2 seq_position=2 volume=4.9 tune=-6
+<group> lovel=96 hivel=127
+<region> sample=stac-DCClar_stac_D2_v3_rr1_sum.wav lokey=50 hikey=51 pitch_keycenter=50 seq_length=2 seq_position=1 tune=-22
+<region> sample=stac-DCClar_stac_D2_v3_rr2_sum.wav lokey=50 hikey=51 pitch_keycenter=50 seq_length=2 seq_position=2 tune=-20 offset=266
+<region> sample=stac-DCClar_stac_F2_v3_rr1_sum.wav lokey=52 hikey=55 pitch_keycenter=53 seq_length=2 seq_position=1 volume=5.5 tune=-22
+<region> sample=stac-DCClar_stac_F2_v3_rr2_sum.wav lokey=52 hikey=55 pitch_keycenter=53 seq_length=2 seq_position=2 volume=5.5 tune=-30 offset=61
+<region> sample=stac-DCClar_stac_A#2_v3_rr1_sum.wav lokey=56 hikey=60 pitch_keycenter=58 seq_length=2 seq_position=1 volume=4.3 tune=-10
+<region> sample=stac-DCClar_stac_A#2_v3_rr2_sum.wav lokey=56 hikey=60 pitch_keycenter=58 seq_length=2 seq_position=2 volume=4.3
+<region> sample=stac-DCClar_stac_D3_v3_rr1_sum.wav lokey=61 hikey=63 pitch_keycenter=62 seq_length=2 seq_position=1 volume=-0.7 tune=10
+<region> sample=stac-DCClar_stac_D3_v3_rr2_sum.wav lokey=61 hikey=63 pitch_keycenter=62 seq_length=2 seq_position=2 volume=-0.7 tune=14 offset=453
+<region> sample=stac-DCClar_stac_F3_v3_rr1_sum.wav lokey=64 hikey=67 pitch_keycenter=65 seq_length=2 seq_position=1 volume=1.2 tune=28
+<region> sample=stac-DCClar_stac_F3_v3_rr2_sum.wav lokey=64 hikey=67 pitch_keycenter=65 seq_length=2 seq_position=2 volume=1.2 offset=59
+<region> sample=stac-DCClar_stac_A#3_v3_rr1_sum.wav lokey=68 hikey=72 pitch_keycenter=70 seq_length=2 seq_position=1 volume=-2.8 tune=34 offset=163
+<region> sample=stac-DCClar_stac_A#3_v3_rr2_sum.wav lokey=68 hikey=72 pitch_keycenter=70 seq_length=2 seq_position=2 volume=-2.8 tune=-28 offset=247
+<region> sample=stac-DCClar_stac_D4_v3_rr1_sum.wav lokey=73 hikey=75 pitch_keycenter=74 seq_length=2 seq_position=1 offset=473
+<region> sample=stac-DCClar_stac_D4_v3_rr2_sum.wav lokey=73 hikey=75 pitch_keycenter=74 seq_length=2 seq_position=2 offset=619
+<region> sample=stac-DCClar_stac_F4_v3_rr1_sum.wav lokey=76 hikey=79 pitch_keycenter=77 seq_length=2 seq_position=1 volume=-0.5 tune=16 offset=322
+<region> sample=stac-DCClar_stac_F4_v3_rr2_sum.wav lokey=76 hikey=79 pitch_keycenter=77 seq_length=2 seq_position=2 volume=-0.5 offset=227
+<region> sample=stac-DCClar_stac_A#4_v3_rr1_sum.wav lokey=80 hikey=84 pitch_keycenter=82 seq_length=2 seq_position=1 volume=-2.7 offset=92
+<region> sample=stac-DCClar_stac_A#4_v3_rr2_sum.wav lokey=80 hikey=84 pitch_keycenter=82 seq_length=2 seq_position=2 volume=-2.7 tune=16 offset=118
+<region> sample=stac-DCClar_stac_D5_v3_rr1_sum.wav lokey=85 hikey=87 pitch_keycenter=86 seq_length=2 seq_position=1 volume=-2.6 offset=85
+<region> sample=stac-DCClar_stac_D5_v3_rr2_sum.wav lokey=85 hikey=87 pitch_keycenter=86 seq_length=2 seq_position=2 volume=-2.6 tune=-12 offset=215
+<region> sample=stac-DCClar_stac_F5_v3_rr1_sum.wav lokey=88 hikey=94 pitch_keycenter=89 seq_length=2 seq_position=1 offset=355
+<region> sample=stac-DCClar_stac_F5_v3_rr2_sum.wav lokey=88 hikey=94 pitch_keycenter=89 seq_length=2 seq_position=2

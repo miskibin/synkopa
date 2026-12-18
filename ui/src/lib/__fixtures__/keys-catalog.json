@@ -299,6 +299,39 @@
     {
       "articulations": [
         {
+          "key": 24,
+          "name": "Sustain"
+        },
+        {
+          "key": 25,
+          "name": "Staccato"
+        }
+      ],
+      "auto": {
+        "long": 24,
+        "seconds": 0.12999999523162842,
+        "short": 25
+      },
+      "bundled": false,
+      "bytes": 66052016,
+      "category": "winds",
+      "credit": "VSCO 2 Community Edition by Versilian Studios",
+      "description": "Warm B-flat clarinet for melodies and inner lines: legato sustain, staccato",
+      "id": "clarinet",
+      "kit": "clarinet",
+      "license": "CC0-1.0",
+      "name": "Clarinet",
+      "range": [
+        50,
+        94
+      ],
+      "releaseNoise": false,
+      "stereo": true,
+      "strings": []
+    },
+    {
+      "articulations": [
+        {
           "key": 36,
           "name": "Sustain"
         },
@@ -393,6 +426,26 @@
         91
       ],
       "releaseNoise": false,
+      "stereo": true,
+      "strings": []
+    },
+    {
+      "articulations": [],
+      "auto": null,
+      "bundled": false,
+      "bytes": 46062250,
+      "category": "mallets",
+      "credit": "Celeste Samples by stamperadam",
+      "description": "Sparkling keyboard bells of music boxes and winter scores: two dynamics",
+      "id": "celesta",
+      "kit": "celesta",
+      "license": "CC0-1.0",
+      "name": "Celesta",
+      "range": [
+        60,
+        108
+      ],
+      "releaseNoise": true,
       "stereo": true,
       "strings": []
     },

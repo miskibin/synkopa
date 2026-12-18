@@ -23,8 +23,10 @@ slide notes glide it.
 | Hollow Body Guitar | `hollow-body-guitar` | Gretsch Anniversary, clean: every semitone E2–D6, 3 dynamics × up to 4 round robins, staccato, hand-damping noises | [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), Karoryfer Samples (Brian Wood) | CC0 | 306 MB |
 | Jazz Club Guitar | `jazz-guitar` | Höfner Club archtop: the same | same | CC0 | 211 MB |
 | Vibraphone | `vibraphone` | soft mallets, motor off, 2 dynamics | [VCSL](https://github.com/sgossner/VCSL), Versilian Studios | CC0 | 42 MB |
+| Celesta | `celesta` | C4–G#7, 2 dynamics, key-release noise | [Celeste Samples](https://freesound.org/people/stamperadam/packs/6166/), stamperadam (mirrored as the `samples-celesta-v1` pre-release) | CC0 | 46 MB |
 | FM Electric Piano | `fm-piano` | Yamaha TX81Z FM piano, 3 dynamics, mono | VCSL, Versilian Studios | CC0 | 53 MB |
 | Flute | `flute` | concert flute: sustain, vibrato, staccato (2 round robins) | VSCO 2 CE, Versilian Studios | CC0 | 84 MB |
+| Clarinet | `clarinet` | B-flat clarinet: sustain (3 dynamics, looped, with legato and swell), staccato (3 dynamics × 2 round robins) | VSCO 2 CE, Versilian Studios | CC0 | 66 MB |
 | Marimba | `marimba` | 10 notes, 3 dynamics | VCSL, Versilian Studios | CC0 | 32 MB |
 | Glockenspiel | `glockenspiel` | 7 notes, 3 dynamics, F5–C8 | VCSL, Versilian Studios | CC0 | 17 MB |
 | Tubular Bells | `tubular-bells` | 11 notes, 2 dynamics | VCSL, Versilian Studios | CC0 | 76 MB |
@@ -88,7 +90,11 @@ varied a little per note) sets in after 0.3 s and carries through a slur. The re
 looped, so a note lasts as long as it is held. **Staccato** (C♯1) and **Pizzicato** (D1) are
 struck as usual, and **Auto** plays notes shorter than 0.13 s staccato.
 
-Instruments with articulations (the strings, the flute, the cello) show them as buttons; the choice is saved with the
+The clarinet slurs the same way on **Sustain** (C1), quicker than a bow: its tongued onset (about
+70 ms) is skipped, the notes cross over in 40 ms and a step glides for 25 ms. It plays a straight
+tone, without vibrato, as clarinettists do. **Staccato** (C♯1) and **Auto** work as on the cello.
+
+Instruments with articulations (the strings, the flute, the cello, the clarinet) show them as buttons; the choice is saved with the
 channel. The strings default to **Auto**, as modern string libraries do: a note shorter than
 0.13 s plays spiccato, a longer one sustain (arco); a note played live, whose length is unknown when
 it starts, plays sustain. The flute does the same with its staccato (C1 sustain, C#1 vibrato, D1
@@ -141,7 +147,10 @@ browsing does not pile them up in memory (about 190 MB for the piano, 140 MB the
 40 MB the others). An offline bounce (`synkopa render`, Export) waits for every instrument the
 project plays and refuses to start silently when one is missing.
 
-Levels: the same four-bar phrase rendered on every instrument sits at −28 ± 1.5 dBFS RMS
+Levels: the same four-bar phrase rendered on every instrument sits at −28 ± 1.5 dBFS RMS. The
+phrase is a melody over held chords, which a legato instrument plays as one line (each melody note
+takes over from the chord), so the cello and the clarinet measure about 5 dB lower there; they are
+levelled against each other
 (`cargo run --release -p wave-engine --example keys_demo -- target/keys-kits target/keys-demo`).
 
 ## The grand piano's mapping
@@ -165,7 +174,9 @@ writes and stops the build if any sample is more than 1.6 steps of 16-bit from t
 
 `node scripts/keys-kits.mjs [kit ...]` builds the downloadable kits: for each it downloads the
 recordings it plays (pinned to a commit, cached in `target/keys-kits`), writes their SHA-256 and
-size into `assets-manifest.json`, and writes the instrument's SFZ mapping. Add the instrument to
+size into `assets-manifest.json`, and writes the instrument's SFZ mapping. Recordings whose own
+host needs a login (Freesound) are mirrored as assets of a `samples-<kit>-v1` pre-release of
+this repository, with their licence file, and a kit's `source.release` names it instead of a commit. Add the instrument to
 `CATALOG` in `keys.rs`, level it with `keys_demo`, and run
 `WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test keys_catalog_fixture` so the browser mock
 lists it. A kit mapped from one folder of recordings is a `vcslKit({...})` entry: `even: { level, tune }`
@@ -179,7 +190,7 @@ recordings had 100 ms before the pluck, the harp's
 up to 68 ms, and a note sounded that much late. A kit id must not be one the Library already
 uses (`marimba`, `glockenspiel` are its one-shot kits, hence `marimba-keys`, `glockenspiel-keys`). Only recordings whose licence allows redistribution qualify (CC0, CC-BY, public domain).
 
-Bowed instruments with `legato` in `CATALOG` (the cello) get the mono legato and bow swell above;
+Instruments with `legato` in `CATALOG` (the cello, the clarinet) get the mono legato and swell above;
 it is the engine's, not SFZ's, and needs no legato recordings. `loopPoints` in the kit script
 finds a sustain loop for each recording: it ends where the level is still within 1.5 dB of the
 steady tone and starts where the waveform and level best match that end, preferring loops over

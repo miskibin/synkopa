@@ -1,0 +1,38 @@
+// Synkopa Instruments: Celesta.
+// Celeste Samples by stamperadam, CC0-1.0.
+// https://github.com/miskibin/synkopa/releases/tag/samples-celesta-v1
+// Mapping by Synkopa: every recorded note and both dynamics, each note levelled against its
+// neighbours and tuned onto its key (scripts/keys-kits.mjs measures the recordings); the
+// dampers fall as a key comes up, with the mechanism's own noise.
+
+<global> ampeg_release=0.35 amp_veltrack=60 global_volume=1
+<master>
+<group> lovel=1 hivel=80
+<region> sample=celesta-C4-soft.wav lokey=60 hikey=62 pitch_keycenter=60 volume=-1.6 tune=-10
+<region> sample=celesta-E4-soft.wav lokey=63 hikey=66 pitch_keycenter=64 volume=6.0
+<region> sample=celesta-Gs4-soft.wav lokey=67 hikey=70 pitch_keycenter=68 volume=-1.0
+<region> sample=celesta-C5-soft.wav lokey=71 hikey=74 pitch_keycenter=72 volume=-4.0
+<region> sample=celesta-E5-soft.wav lokey=75 hikey=78 pitch_keycenter=76 volume=5.2
+<region> sample=celesta-Gs5-soft.wav lokey=79 hikey=82 pitch_keycenter=80 volume=-2.1
+<region> sample=celesta-C6-soft.wav lokey=83 hikey=86 pitch_keycenter=84 volume=4.6
+<region> sample=celesta-E6-soft.wav lokey=87 hikey=90 pitch_keycenter=88 volume=-5.3
+<region> sample=celesta-Gs6-soft.wav lokey=91 hikey=94 pitch_keycenter=92 volume=1.3 tune=-28
+<region> sample=celesta-C7-soft.wav lokey=95 hikey=98 pitch_keycenter=96 volume=1.7 tune=-24
+<region> sample=celesta-E7-soft.wav lokey=99 hikey=102 pitch_keycenter=100 volume=-6.0 tune=-40
+<region> sample=celesta-Gs7-soft.wav lokey=103 hikey=108 pitch_keycenter=104 volume=2.9 tune=-62
+<group> lovel=81 hivel=127
+<region> sample=celesta-C4-hard.wav lokey=60 hikey=62 pitch_keycenter=60 volume=-2.4
+<region> sample=celesta-E4-hard.wav lokey=63 hikey=66 pitch_keycenter=64 volume=0.9
+<region> sample=celesta-Gs4-hard.wav lokey=67 hikey=70 pitch_keycenter=68 volume=-6.0
+<region> sample=celesta-C5-hard.wav lokey=71 hikey=74 pitch_keycenter=72 volume=0.9
+<region> sample=celesta-E5-hard.wav lokey=75 hikey=78 pitch_keycenter=76 volume=4.7
+<region> sample=celesta-Gs5-hard.wav lokey=79 hikey=82 pitch_keycenter=80 volume=-2.9
+<region> sample=celesta-C6-hard.wav lokey=83 hikey=86 pitch_keycenter=84 volume=4.4
+<region> sample=celesta-E6-hard.wav lokey=87 hikey=90 pitch_keycenter=88 volume=-6.0
+<region> sample=celesta-Gs6-hard.wav lokey=91 hikey=94 pitch_keycenter=92 volume=3.3 tune=-28
+<region> sample=celesta-C7-hard.wav lokey=95 hikey=98 pitch_keycenter=96 volume=3.0 tune=-24
+<region> sample=celesta-E7-hard.wav lokey=99 hikey=102 pitch_keycenter=100 volume=-4.4 tune=-40
+<region> sample=celesta-Gs7-hard.wav lokey=103 hikey=108 pitch_keycenter=104 volume=1.7 tune=-62
+
+<master> trigger=release rt_decay=4 amp_veltrack=40
+<region> sample=celesta-mech.wav lokey=60 hikey=108 pitch_keytrack=0 volume=-14

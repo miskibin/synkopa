@@ -134,6 +134,11 @@ const CELLO_AUTO: Option<AutoArticulation> = Some(AutoArticulation { short: 25, 
 /// The cello's sustain slurs: its bow attack (about 0.12 s) skipped, a 50 ms crossfade, a
 /// 40 ms glide for a step; a held note swells by 2 dB.
 const CELLO_LEGATO: Option<Legato> = Some(Legato { switch: 24, skip: 0.12, fade: 0.05, glide: 0.04, swell: 2.0 });
+/// The clarinet: staccato (C#1) under 0.13 s, sustain (C1) above.
+const CLARINET_AUTO: Option<AutoArticulation> = Some(AutoArticulation { short: 25, long: 24, seconds: 0.13 });
+/// The clarinet's sustain slurs: its tongued onset (about 70 ms) skipped, a 40 ms crossfade, a
+/// 25 ms glide for a step (a wind slur is quicker than a bow's); a held note swells by 2 dB.
+const CLARINET_LEGATO: Option<Legato> = Some(Legato { switch: 24, skip: 0.07, fade: 0.04, glide: 0.025, swell: 2.0 });
 /// A guitar in standard tuning: E2 A2 D3 G3 B3 E4.
 const GUITAR_STRINGS: &[u8] = &[40, 45, 50, 55, 59, 64];
 /// The highest fret a note is placed on.
@@ -318,6 +323,22 @@ pub const CATALOG: &[InstrumentInfo] = &[
         sfz: include_str!("../instruments/flute.sfz"),
     },
     InstrumentInfo {
+        id: "clarinet",
+        name: "Clarinet",
+        category: Category::Winds,
+        description: "Warm B-flat clarinet for melodies and inner lines: legato sustain, staccato",
+        kit: "clarinet",
+        bundled: false,
+        credit: "VSCO 2 Community Edition by Versilian Studios",
+        license: "CC0-1.0",
+        range: (50, 94),
+        auto: CLARINET_AUTO,
+        stereo: true,
+        strings: &[],
+        legato: CLARINET_LEGATO,
+        sfz: include_str!("../instruments/clarinet.sfz"),
+    },
+    InstrumentInfo {
         id: "hollow-body-guitar",
         name: "Hollow Body Guitar",
         category: Category::Guitar,
@@ -364,6 +385,22 @@ pub const CATALOG: &[InstrumentInfo] = &[
         strings: &[],
         legato: None,
         sfz: include_str!("../instruments/vibraphone.sfz"),
+    },
+    InstrumentInfo {
+        id: "celesta",
+        name: "Celesta",
+        category: Category::Mallets,
+        description: "Sparkling keyboard bells of music boxes and winter scores: two dynamics",
+        kit: "celesta",
+        bundled: false,
+        credit: "Celeste Samples by stamperadam",
+        license: "CC0-1.0",
+        range: (60, 108),
+        auto: None,
+        stereo: true,
+        strings: &[],
+        legato: None,
+        sfz: include_str!("../instruments/celesta.sfz"),
     },
     InstrumentInfo {
         id: "marimba",
@@ -997,6 +1034,21 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), CATALOG.len());
         assert!(instrument(DEFAULT_INSTRUMENT).is_some_and(|i| i.bundled));
+    }
+
+    #[test]
+    fn every_sustain_of_a_legato_instrument_loops() {
+        // a slurred line holds its notes as long as they are written: a sustain that ends with its
+        // recording would drop out mid-phrase
+        for i in CATALOG.iter().filter(|i| i.legato.is_some()) {
+            let l = i.legato.unwrap();
+            let inst = sfz::parse(i.sfz, Path::new(".")).unwrap();
+            let sus: Vec<_> = inst.regions.iter().filter(|r| r.sw_last == Some(l.switch)).collect();
+            assert!(!sus.is_empty(), "{}: no regions on its legato keyswitch", i.id);
+            for r in sus {
+                assert_eq!(r.loop_mode, sfz::LoopMode::Continuous, "{}: {} does not loop", i.id, r.sample);
+            }
+        }
     }
 
     #[test]
