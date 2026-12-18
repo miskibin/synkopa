@@ -260,8 +260,7 @@ function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; colo
   const val = () => autoDisplay(target()) ?? fx()?.params[props.p.id] ?? props.p.def;
   const p = props.p;
   let g: Tweak | null = null;
-  // armed automation recording leaves the latency parameters alone (see fxParamMenu)
-  const recordable = () => (fx() && setsLatency(fx()!.type, p.id) ? null : target());
+  const recordable = () => target();
   const reset = () => { const op = setParam(props.fxId, p.id, p.def); if (op) { const r = recordable(); if (r) noteManualTweak(r); commit([op], tName(p.label)); } };
   const staticOps = (t: number) => { const op = setParam(props.fxId, p.id, knobVal(p, t)); return op ? [op] : null; };
   return (
@@ -303,10 +302,10 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
     onMenu={(x, y) => fxParamMenu(x, y, fx(), props.p, target(), () => pick(props.p.def), clipColor(props.color, fx()))} />;
 }
 
-/** A parameter's right-click menu; one that moves the effect's latency cannot be automated, and says why. */
+/** A parameter's right-click menu; one that moves the effect's latency notes that sweeping it re-syncs the mixer. */
 function fxParamMenu(x: number, y: number, fx: Fx | undefined, p: ParamDef, target: AutoTarget, reset: () => void, color?: string) {
-  if (fx && setsLatency(fx.type, p.id)) controlMenu(x, y, tName(p.label), reset, t('c.fx.latNoAuto'));
-  else paramMenu(x, y, target, reset, color);
+  const note = fx && setsLatency(fx.type, p.id) ? t('c.fx.latReplan') : undefined;
+  paramMenu(x, y, target, reset, color, { note });
 }
 
 /** One catalog parameter, as a knob (size tier) or segmented buttons — tinted with the effect's colour. */
