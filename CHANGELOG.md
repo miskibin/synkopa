@@ -4,6 +4,15 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
+- **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.
+- **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.
+- **See the delay compensation.** While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
+
 ## 0.9.65 — 2026-12-20
 
 ### Added
@@ -35,17 +44,6 @@ shown in the app after an update and is published as the release notes (see
 ### Fixed
 
 - **The window moves from the toolbar again:** grabbing an empty spot of the top bar — beside the song key, the tempo or the transport switches — sometimes did nothing. Every empty spot of the bar now drags the window, and a double-click there maximizes it.
-
-### Added
-
-- **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
-- **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.
-- **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.
-- **See the delay compensation.** While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
-
-### Changed
-
-- **Songs can be eight times longer:** 4096 bars instead of 512 — over two hours at 120 BPM — for DJ sets, live sets, podcasts and long scores. Nothing changes for existing projects: the Playlist still ends where your last clip ends, and exports never run into silence.
 
 ## 0.9.62 — 2026-12-18
 
