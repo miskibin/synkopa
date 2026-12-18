@@ -274,7 +274,9 @@ export function Toolbar() {
     if (!win || e.button !== 0) return;
     const el = e.target as HTMLElement;
     // Drag only from the bar itself or an element marked data-drag, never from a
-    // child of one (the cells hold every button: closest() swallowed their clicks).
+    // child of one (the cells hold every button: closest() swallowed their clicks). Every cell
+    // is data-drag: a cell is as wide as its column, so a short control (the key badge over the
+    // switches) leaves empty room in its cell that must still move the window.
     if (el !== e.currentTarget && !el.hasAttribute('data-drag')) return;
     const now = performance.now();
     if (isFullscreen()) return; // nothing to drag or maximize: the window is the screen
@@ -333,7 +335,7 @@ export function Toolbar() {
             </div>
           </ChipBoundary>
         </div>
-        <div class="tbc tbtransport">
+        <div class="tbc tbtransport" data-drag>
           <ChipBoundary name={t('d.ui.pn.transport')}>
             <div class="seg patsong" title={t('a.tb.patSongTip')}>
               <button class={['pat', { on: patMode() }]} onClick={() => A.switchMode(true)}>PAT</button>
@@ -350,8 +352,8 @@ export function Toolbar() {
             </div>
           </ChipBoundary>
         </div>
-        <div class="tbc tbpos"><ChipBoundary name={t('d.ui.pn.transport')}><SongPos /></ChipBoundary></div>
-        <div class="tbc tbtempo">
+        <div class="tbc tbpos" data-drag><ChipBoundary name={t('d.ui.pn.transport')}><SongPos /></ChipBoundary></div>
+        <div class="tbc tbtempo" data-drag>
           <ChipBoundary name={t('d.ui.pn.transport')}>
             <div class="clockbox" onContextMenu={bpmMenu}>
               <Show when={bpmEditing()} fallback={
@@ -379,9 +381,9 @@ export function Toolbar() {
           </ChipBoundary>
         </div>
         <div class="tbc tbtime" data-drag><PosReadout /></div>
-        <div class="tbc tbpat"><ChipBoundary name={t('d.ui.pn.transport')}><KeyBadge /></ChipBoundary></div>
+        <div class="tbc tbpat" data-drag><ChipBoundary name={t('d.ui.pn.transport')}><KeyBadge /></ChipBoundary></div>
         {/* the transport's switches, under the pattern: plain icons, lit when on */}
-        <div class="tbc tbtoggles">
+        <div class="tbc tbtoggles" data-drag>
           <ChipBoundary name={t('d.ui.pn.transport')}>
             <button title={t('a.tb.monTip')} class={['tsw monbtn', { on: T().monitor }]} aria-pressed={T().monitor ? 'true' : 'false'} onClick={A.toggleMonitor}>
               <Icon d="M3 16v-4a9 9 0 0 1 18 0v4 M3 14h3q2 0 2 2v3q0 2-2 2H5q-2 0-2-2z M21 14h-3q-2 0-2 2v3q0 2 2 2h1q2 0 2-2z" size={13} sw={1.9} />
@@ -401,7 +403,7 @@ export function Toolbar() {
         </div>
         <div class="tbc tbfill" data-drag>
           <Show when={!midiStatus()?.selected && liveLabel()}>{l => (
-            <span class="chordchip" data-chord-chip aria-live="off" title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>
+            <span class="chordchip" data-chord-chip data-drag aria-live="off" title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>
               <span class="midinote">
                 <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
                 <span class={['mono', { chord: l().chord }]}>{l().text}</span>
@@ -417,7 +419,7 @@ export function Toolbar() {
             <Show when={prefs().cpuMeter}><CpuMeter /></Show>
           </ChipBoundary>
         </div>
-        <div class="tbc tbpanels">
+        <div class="tbc tbpanels" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
             <Show when={wins()}>
               <button class={['tbtn icon winsbtn', { on: !anyTucked() }]} onClick={() => (anyTucked() ? A.showPlugs() : A.playlistFront())}
