@@ -690,12 +690,22 @@ impl Engine {
     }
 }
 
-/// Channels the render's project plays notes on: unmuted ones with notes in a pattern an unmuted
-/// clip plays (a pattern export's project has its pattern as such a clip).
+/// Channels the render's project plays notes on: notes that sound (not muted, channel loops
+/// expanded) of channels that are heard (mute, Solo), in patterns an unmuted clip on a heard
+/// track plays (a pattern export's project has its pattern as such a clip).
 fn played_channels(p: &Project) -> HashSet<Id> {
-    let pats: HashSet<Id> = p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted).map(|c| c.source).collect();
-    let muted: HashSet<Id> = p.channels.iter().filter(|c| c.mute).map(|c| c.id).collect();
-    p.patterns.iter().filter(|x| pats.contains(&x.id)).flat_map(|x| x.notes.iter().map(|n| n.ch)).filter(|ch| !muted.contains(ch)).collect()
+    let track_solo = p.tracks.iter().any(|t| t.solo);
+    let heard_track = |i: u32| p.tracks.get(i as usize).is_some_and(|t| p.track_audible_with(t, track_solo));
+    let pats: HashSet<Id> =
+        p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted && heard_track(c.track)).map(|c| c.source).collect();
+    let chan_solo = p.channels.iter().any(|c| c.solo);
+    let heard: HashSet<Id> = p.channels.iter().filter(|c| !c.mute && (!chan_solo || c.solo)).map(|c| c.id).collect();
+    p.patterns
+        .iter()
+        .filter(|x| pats.contains(&x.id))
+        .flat_map(|x| crate::model::played_notes(x).into_iter().map(|n| n.ch))
+        .filter(|ch| heard.contains(ch))
+        .collect()
 }
 
 /// How a render's tail ended ([`Engine::render_bounce_report`]): how long the range played,

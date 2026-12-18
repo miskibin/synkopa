@@ -634,11 +634,21 @@ fn an_export_never_drops_an_instrument_that_plays_live() {
     f.flaky_offline.store(2, Relaxed);
     let err = e.render(0.0, 1.0, 0.0, SR).unwrap_err().to_string();
     assert!(err.contains("Toy Synth") && err.contains("did not load") && err.contains("did not answer"), "{err}");
-    // an instrument with no notes in the song does not stop the export
-    let (mut q, id) = song(None, &[], 4.0);
-    q.patterns[0].notes.clear();
-    let g = Arc::new(Factory::default());
-    let e2 = Engine::new(q, g.clone());
-    g.flaky_offline.store(2, Relaxed);
-    assert!(e2.render(0.0, 1.0, 0.0, SR).is_ok(), "{id}");
+    // an instrument the song does not let sound does not stop the export: no notes, only
+    // muted notes, its channel muted or out-soloed, or its clip's track muted
+    let silenced: [&dyn Fn(&mut Project, Id); 5] = [
+        &|q, _| q.patterns[0].notes.clear(),
+        &|q, _| q.patterns[0].notes.iter_mut().for_each(|n| n.muted = true),
+        &|q, id| q.channels.iter_mut().find(|c| c.id == id).unwrap().mute = true,
+        &|q, id| q.channels.iter_mut().filter(|c| c.id != id).for_each(|c| c.solo = true),
+        &|q, _| q.tracks[0].muted = true,
+    ];
+    for (i, silence) in silenced.iter().enumerate() {
+        let (mut q, id) = song(None, &[(0.0, 4.0, 60)], 4.0);
+        silence(&mut q, id);
+        let g = Arc::new(Factory::default());
+        let e2 = Engine::new(q, g.clone());
+        g.flaky_offline.store(2, Relaxed);
+        assert!(e2.render(0.0, 1.0, 0.0, SR).is_ok(), "case {i}");
+    }
 }
