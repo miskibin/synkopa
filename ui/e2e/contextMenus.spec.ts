@@ -67,6 +67,9 @@ test('Channel Rack menu: fill steps directly, then burn an active loop', async (
       channelLoops: { ...pattern.channelLoops, [channelId]: 4 },
     } }]);
   }, { patternId, channelId: hat.id });
+  // the menu reads the UI store: wait for the seeded loop to reach it, or the menu builds
+  // without the burn item (the state event may still be in flight when the right-click lands)
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === patternId)?.channelLoops?.[hat.id]).toBe(4);
   await open();
   await burn.click();
   await steps().toEqual([0, 4, 8, 12]);

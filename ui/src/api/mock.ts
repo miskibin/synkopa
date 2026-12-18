@@ -1,4 +1,4 @@
-import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, CommunityReleaseView, CommunityStoreCatalogView, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyAlternative, HarmonyKeyChoice, HarmonyLock, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonySlotAlternative, HarmonyStyle, HarmonizeSlotArgs, CommunityReleaseView, CommunityStoreCatalogView, ImportResult, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -282,17 +282,83 @@ function voicePeaks(phrase: { midi: number; lyric: string; durS: number }[], hea
 /** A canned `HarmonyPlan` for the dev mock: shape and refusals of `harmonize_plan` without a second
  *  harmonizer. Triads from the key's scale, one chord per slot, a V–I at the end, voiced under the
  *  melody; the alternatives rotate the middle chords. */
+const HARM_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+/** The seven chord identities the mock's canned vocabulary can voice for a key and style —
+ *  the candidates locks and slot alternatives are validated against (one source with
+ *  chordForSlot, so a refusal never contradicts what the mock can build). */
+function mockVocab(key: { root: number; minor: boolean }, style: HarmonyStyle): { root: number; suffix: string }[] {
+  const pc = (n: number) => ((n % 12) + 12) % 12;
+  const seventh = style === 'jazz';
+  return [0, 1, 2, 3, 4, 5, 6].map(deg => {
+    const chordRoot = key.root + (key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11])[deg];
+    const isMinor = key.minor ? deg === 0 || deg === 3 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
+    const isDim = key.minor ? deg === 1 : deg === 6;
+    const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
+    return { root: pc(chordRoot), suffix };
+  });
+}
+
+/** The identities a LOCK may name: the style's own vocabulary, and — like the engine, whose
+ *  diatonic triad loop is shared by every style — the plain triads when jazz, so a chord
+ *  pinned in Basic or Emotional stays valid when the style turns to Jazz. */
+function mockLockVocab(key: { root: number; minor: boolean }, style: HarmonyStyle): { root: number; suffix: string }[] {
+  const ids = mockVocab(key, style);
+  if (style !== 'jazz') return ids;
+  return [...ids, ...mockVocab(key, 'basic').filter(p => !ids.some(i => i.root === p.root && i.suffix === p.suffix))];
+}
+
+/** A slot's chord from a scale degree: display strings, the candidate identity the locks and
+ *  slot alternatives name, and the triad (plus a seventh when jazz) voiced under the melody. */
+function chordForSlot(
+  melody: { start: number; len: number; key: number }[],
+  key: { root: number; minor: boolean },
+  style: HarmonyStyle, deg: number, slot: number, slotLen: number,
+): { chord: HarmonyPlanChord; notes: HarmonyPlanNote[]; deg: number } {
+  const pc = (n: number) => ((n % 12) + 12) % 12;
+  const seventh = style === 'jazz';
+  const start = slot * slotLen;
+  const { root: chordRoot, suffix } = mockVocab(key, style)[deg];
+  const isMinor = suffix === 'm' || suffix === 'm7';
+  const isDim = suffix === 'dim';
+  const roman = key.minor ? ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'][deg] : ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'][deg];
+  const chord: HarmonyPlanChord = { start, len: slotLen, name: `${HARM_NAMES[pc(chordRoot)]}${suffix}`, roman, root: pc(chordRoot), suffix };
+  // a diminished triad's fifth is diminished: interval 6, not the perfect 7
+  const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, isDim ? 6 : 7].map(t => pc(chordRoot + t));
+  if (seventh) pcs.push(pc(chordRoot + (isMinor ? 10 : 11)));
+  // a bass line (under G3) is not the tune: it does not push the chord down (the engine's TUNE_FLOOR)
+  const ceiling = Math.min(...melody.filter(n => n.key >= 55 && n.start < start + slotLen && n.start + n.len > start).map(n => n.key), 72) - 1;
+  let top = ceiling;
+  while (pc(top) !== pcs[0]) top--;
+  const pitches = [top];
+  for (let k = 1; k < pcs.length; k++) {
+    let q = pitches[k - 1] - 1;
+    while (pc(q) !== pcs[k]) q--;
+    pitches.push(q);
+  }
+  const notes = pitches.map(pitch => ({ step: start * 4, len: slotLen * 4, key: pitch, v: 0.8 }));
+  return { chord, notes, deg };
+}
+
 function cannedPlan(
   melody: { start: number; len: number; key: number }[],
   key: { root: number; minor: boolean },
   style: HarmonyStyle, density: number, bar: number, inferred = false,
+  locked: HarmonyLock[] = [],
 ): HarmonyPlan {
-  const slot = bar / (density === 2 ? 2 : 1);
-  const slots = Math.max(1, Math.ceil((melody[melody.length - 1].start + melody[melody.length - 1].len) / slot));
+  const slotLen = bar / (density === 2 ? 2 : 1);
+  const slots = Math.max(1, Math.ceil((melody[melody.length - 1].start + melody[melody.length - 1].len) / slotLen));
+  // the engine refuses a lock past the plan and a chord its vocabulary does not know — the
+  // mock refuses the same inputs the same way instead of synthesizing something
+  const vocab = mockLockVocab(key, style);
+  for (const l of locked) {
+    const root = ((l.root % 12) + 12) % 12;
+    if (l.slot >= slots) throw new Error(`harmonize: the locked chord names slot ${l.slot} past the plan's ${slots} slots`);
+    if (!vocab.some(v => v.root === root && v.suffix === l.suffix)) {
+      throw new Error(`harmonize: ${HARM_NAMES[root]}${l.suffix} is not in this style's vocabulary`);
+    }
+  }
   const degs = key.minor ? [0, 2, 3, 5, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
-  const roman = key.minor ? ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'] : ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
-  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const seventh = style === 'jazz';
   const progression = (rotate: number): number[] => {
     const d: number[] = [];
     for (let i = 0; i < slots; i++) d.push(degs[(i * 2 + rotate) % 4]);
@@ -300,36 +366,43 @@ function cannedPlan(
     return d;
   };
   const alternative = (rotate: number): HarmonyAlternative => {
-    const degrees = progression(rotate);
     const chords: HarmonyPlanChord[] = [];
     const notes: HarmonyPlanNote[] = [];
-    degrees.forEach((deg, i) => {
-      const start = i * slot;
-      const chordRoot = key.root + (key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11])[deg];
-      const isMinor = key.minor ? deg === 0 || deg === 3 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
-      const isDim = key.minor ? deg === 1 : deg === 6;
-      const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
-      chords.push({ start, len: slot, name: `${NAMES[((chordRoot % 12) + 12) % 12]}${suffix}`, roman: roman[deg] });
-      // root-position triad (plus a seventh when jazz), voiced under the slot's lowest melody note
-      const pc = (n: number) => ((n % 12) + 12) % 12;
-      const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, 7].map(t => pc(chordRoot + t));
-      if (seventh) pcs.push(pc(chordRoot + (isMinor ? 10 : 11)));
-      // a bass line (under G3) is not the tune: it does not push the chord down (the engine's TUNE_FLOOR)
-      const ceiling = Math.min(...melody.filter(n => n.key >= 55 && n.start < start + slot && n.start + n.len > start).map(n => n.key), 72) - 1;
-      let top = ceiling;
-      while (pc(top) !== pcs[0]) top--;
-      const pitches = [top];
-      for (let k = 1; k < pcs.length; k++) {
-        let q = pitches[k - 1] - 1;
-        while (pc(q) !== pcs[k]) q--;
-        pitches.push(q);
+    progression(rotate).forEach((deg, i) => {
+      const lock = locked.find(l => l.slot === i);
+      if (lock) {
+        // the musician pinned this slot: the locked chord stays whatever the rotation did
+        const pc = (n: number) => ((n % 12) + 12) % 12;
+        const lroot = pc(lock.root);
+        // 'maj7'.startsWith('m') is true: guard the major family before the minor triad
+        const minorish = lock.suffix.startsWith('m') && !lock.suffix.startsWith('maj');
+        const pcs = (lock.suffix.startsWith('dim') ? [0, 3, 6] : minorish ? [0, 3, 7] : [0, 4, 7])
+          .map(t => pc(lroot + t));
+        if (lock.suffix.endsWith('7')) pcs.push(pc(lroot + (minorish ? 10 : 11)));
+        const start = i * slotLen;
+        const ceiling = Math.min(...melody.filter(n => n.start < start + slotLen && n.start + n.len > start).map(n => n.key), 72) - 1;
+        let top = ceiling;
+        while (pc(top) !== pcs[0]) top--;
+        const pitches = [top];
+        for (let k = 1; k < pcs.length; k++) {
+          let q = pitches[k - 1] - 1;
+          while (pc(q) !== pcs[k]) q--;
+          pitches.push(q);
+        }
+        const name = `${HARM_NAMES[lroot]}${lock.suffix}`;
+        chords.push({ start, len: slotLen, name, roman: name, root: lroot, suffix: lock.suffix });
+        pitches.forEach(pitch => notes.push({ step: start * 4, len: slotLen * 4, key: pitch, v: 0.8 }));
+        return;
       }
-      pitches.forEach(pitch => notes.push({ step: start * 4, len: slot * 4, key: pitch, v: 0.8 }));
+      const built = chordForSlot(melody, key, style, deg, i, slotLen);
+      chords.push(built.chord);
+      notes.push(...built.notes);
     });
-    return { roman: degrees.map(d => roman[d]).join('–'), chords, notes };
+    return { roman: chords.map(c => c.roman).join('–'), chords, notes };
   };
   return { root: key.root, minor: key.minor, inferred, alternatives: [alternative(0), alternative(1), alternative(2)] };
 }
+
 
 export class MockBackend implements Backend {
   readonly isMock = true;
@@ -2070,7 +2143,59 @@ export class MockBackend implements Backend {
     const { key, inferred } = this.harmonyKey(melody, a.keyChoice);
     // the dev mock serves a canned plan (the public demo runs the real engine; the Rust tests
     // cover the algorithm): same shape and refusals as `harmonize_plan`, no second implementation
-    return cannedPlan(melody, key, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4, inferred);
+    return cannedPlan(melody, key, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4, inferred, a.locked ?? []);
+  }
+
+  /** The canned slot alternatives: every other degree's chord at the slot, voiced under the
+   *  melody; the current chord is not its own option. Ordered closest to the current rotation. */
+  async harmonizeSlotAlternatives(a: HarmonizeSlotArgs): Promise<{ slot: number; alternatives: HarmonySlotAlternative[] }> {
+    const pt = this.p.patterns.find(x => x.id === a.pattern);
+    if (!pt) throw new Error(`no pattern ${a.pattern}`);
+    const chan = (this.p.channels ?? []).find(c => c.id === a.channel);
+    const sings = (n: Note) => n.ch === a.channel && !n.muted && !n.slide && (n.v ?? 1) > 0;
+    // the selection narrows the melody like harmonizePlan's does: the options must be scored
+    // against the same melody the displayed plan used
+    const picked: Note[] = (() => {
+      if (!a.select) return pt.notes.filter(sings);
+      if (a.select.kind === 'indices') {
+        if (a.select.indices.some(i => i >= pt.notes.length)) throw new Error('harmonize: a note index is out of range');
+        return a.select.indices.map(i => pt.notes[i]).filter(sings);
+      }
+      const from = Math.min(a.select.from, a.select.to), to = Math.max(a.select.from, a.select.to);
+      const sel = a.select;
+      return sel.kind === 'range'
+        ? pt.notes.filter(n => n.step >= from && n.step < to && sings(n) && (sel.ch == null || sel.ch === a.channel))
+        : pt.notes.filter(sings);
+    })();
+    const melody = picked.map(n => ({ start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60 }));
+    if (!melody.length) throw new Error('harmonize needs melody notes on the channel');
+    const { key } = this.harmonyKey(melody, a.keyChoice ?? { kind: 'project' });
+    const slotLen = (pt.bar ?? 4) / ((a.density ?? 1) === 2 ? 2 : 1);
+    const slots = Math.max(1, Math.ceil((melody[melody.length - 1].start + melody[melody.length - 1].len) / slotLen));
+    if (a.slot >= slots) throw new Error(`harmonize: the slot is past the plan's ${slots} slots`);
+    if (a.progression.length !== slots) {
+      throw new Error(`harmonize: the progression has ${a.progression.length} chords but the melody spans ${slots} slots — re-plan first`);
+    }
+    const pc = (n: number) => ((n % 12) + 12) % 12;
+    // every chord of the displayed progression must be one the style can voice, like the
+    // engine's vocabulary check — an unknown suffix refuses instead of being scored around
+    const vocab = mockVocab(key, a.style ?? 'basic');
+    for (const c of a.progression) {
+      const root = pc(c.root);
+      if (!vocab.some(v => v.root === root && v.suffix === c.suffix)) {
+        throw new Error(`harmonize: ${HARM_NAMES[root]}${c.suffix} is not in this style's vocabulary — re-plan first`);
+      }
+    }
+    const cur = a.progression[a.slot];
+    const alternatives: HarmonySlotAlternative[] = [];
+    for (let deg = 0; deg <= 6 && alternatives.length < 5; deg++) {
+      const built = chordForSlot(melody, key, a.style ?? 'basic', deg, a.slot, slotLen);
+      // the displayed chord is not its own option (identity: root pitch class + suffix)
+      if (built.chord.root === pc(cur.root) && built.chord.suffix === cur.suffix) continue;
+      alternatives.push({ name: built.chord.name, roman: built.chord.roman, chord: built.chord, notes: built.notes });
+    }
+    if (!alternatives.length) throw new Error('harmonize: the style has no other chord for this slot');
+    return { slot: a.slot, alternatives };
   }
 
   /** The engine's `harmonize_preview`: a looping preview of the pattern with the alternative's chords on a

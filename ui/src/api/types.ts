@@ -753,11 +753,26 @@ export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; l
 export type HarmonyStyle = 'basic' | 'emotional' | 'jazz';
 export type HarmonyKeyChoice = { kind: 'project' } | { kind: 'infer' } | { kind: 'pick'; root: number; minor: boolean };
 export interface HarmonyPlanNote { key: number; step: number; len: number; v: number }
-export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string }
+export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string; root: number; suffix: string }
 export interface HarmonyAlternative { roman: string; chords: HarmonyPlanChord[]; notes: HarmonyPlanNote[] }
 export interface HarmonyPlan { root: number; minor: boolean; inferred: boolean; alternatives: HarmonyAlternative[] }
+/** A chord pinned to its slot (FL's padlock): a re-plan keeps it. The chord is named like the
+ *  plan names its chords — root pitch class + symbol suffix, which the vocabulary looks up. */
+export interface HarmonyLock { slot: number; root: number; suffix: string }
+/** One replacement for a single slot: the chord and the voiced notes the apply writes for it. */
+export interface HarmonySlotAlternative { name: string; roman: string; chord: HarmonyPlanChord; notes: HarmonyPlanNote[] }
+export interface HarmonizeSlotArgs {
+  pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
+  /** The slot (0-based from the plan's start) asking for options. */
+  slot: number;
+  /** The displayed progression, each chord named like the plan names its candidates (the
+   *  dialog's working copy — locks and per-slot swaps included). */
+  progression: { root: number; suffix: string }[];
+}
 export interface HarmonizePlanArgs {
   pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
+  /** Chords pinned to their slots: a re-plan keeps them. */
+  locked?: HarmonyLock[];
 }
 /** `harmonize_preview`: loops the pattern with an alternative's chords on a temporary piano. Not an edit.
  *  `exclude` names the channel Apply will replace, so the audition hears the replacement alone; `token`

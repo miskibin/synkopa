@@ -10,7 +10,7 @@
 import { For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 
-import type { Clip, HarmonyAlternative, HarmonyKeyChoice, HarmonyPlan, HarmonyStyle, Op, Pattern, Project } from '../api/types';
+import type { Clip, HarmonyAlternative, HarmonyKeyChoice, HarmonyLock, HarmonyPlan, HarmonySlotAlternative, HarmonyStyle, Op, Pattern, Project } from '../api/types';
 import { be } from '../api/backend';
 import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
@@ -88,6 +88,15 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   const [density, setDensity] = createSignal(1);
   const [chosen, setChosen] = createSignal(0);
   const [playing, setPlaying] = createSignal<number | null>(null);
+  /** The working progression: the chosen alternative with the user's per-slot swaps applied.
+   *  Preview and Apply speak this, not the stored plan. */
+  const [current, setCurrent] = createSignal<HarmonyAlternative | null>(null);
+  /** Locked slots (FL's padlock): a re-plan keeps their chords. Locked by slot, cleared when
+   *  the melody's shape changes (a density change re-numbers slots). */
+  const [locks, setLocks] = createSignal(new Map<number, HarmonyLock>());
+  /** Per-slot alternative lists, fetched when a card's menu opens. */
+  const [slotAlts, setSlotAlts] = createSignal<Record<number, HarmonySlotAlternative[]>>({});
+  const [slotMenu, setSlotMenu] = createSignal<number | null>(null);
   /** The audition token allowed to publish or speak: a stop clears it, so a delayed stale
    *  response does nothing (it cannot stop a newer preview or surface its own cancellation). */
   let live = 0;
@@ -105,8 +114,13 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     void fetchPlan(props.req, { keyChoice: keyChoice(), style: style(), density: density() });
   });
   let run = 0;
+  /** Which generation of the working progression a slot-alternatives response belongs to:
+   *  anything that changes the progression (a re-plan, a pick, a swap) invalidates every
+   *  cached list and every reply still in flight. */
+  let slotGen = 0;
   const fetchPlan = async (req: HarmonizeRequest, opts: { keyChoice: HarmonyKeyChoice; style: HarmonyStyle; density: number }) => {
     const mine = ++run;
+    slotGen++;
     setBusy(true);
     setErr('');
     try {
@@ -118,10 +132,14 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
           pattern: (req as PatternRequest).pattern, channel: (req as PatternRequest).channel,
           select: (req as PatternRequest).sel ? { kind: 'indices', indices: (req as PatternRequest).sel! } : null,
           ...opts,
+          locked: [...locks().values()],
         });
       if (mine !== run) return;
       setChosen(0);
       setPlan(got);
+      setCurrent(JSON.parse(JSON.stringify(got.alternatives[0])) as HarmonyAlternative);
+      setSlotAlts({});
+      setSlotMenu(null);
     } catch (e) {
       if (mine !== run) return;
       setPlan(null);
@@ -260,6 +278,107 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   };
   const change = <T,>(set: (v: T) => void) => (v: T) => { stopPreview(); set(v); };
 
+  /** Choose a whole progression: the working copy follows it — except where a lock pins a
+   *  slot. An alternative was planned before the newest locks, so a locked slot keeps the
+   *  chord and notes the padlock labels (the next re-plan replays that same pin). */
+  const pickAlternative = (i: number) => {
+    setChosen(i);
+    const alt = plan()?.alternatives[i];
+    if (!alt) return;
+    const next = JSON.parse(JSON.stringify(alt)) as HarmonyAlternative;
+    const cur = current();
+    if (cur) {
+      for (const slot of locks().keys()) {
+        const c = cur.chords[slot];
+        if (!c || slot >= next.chords.length) continue;
+        next.chords[slot] = c;
+        const { from, to } = slotSteps(cur, slot);
+        const inSlot = (step: number) => {
+          const b = step / 4;
+          return b >= from && b < to;
+        };
+        next.notes = [...next.notes.filter(n => !inSlot(n.step)), ...cur.notes.filter(n => inSlot(n.step))];
+      }
+    }
+    setCurrent(next);
+    slotGen++;
+    setSlotAlts({});
+    setSlotMenu(null);
+  };
+
+  /** Lock a slot to its chord (FL's padlock): re-plans keep it until unlocked. */
+  const toggleLock = (slot: number) => {
+    const next = new Map(locks());
+    if (next.has(slot)) next.delete(slot);
+    else {
+      const c = current()?.chords[slot];
+      if (!c) return;
+      next.set(slot, { slot, root: c.root, suffix: c.suffix });
+    }
+    setLocks(next);
+  };
+
+  /** The slot's alternatives (fetched when its menu opens) — then picking one swaps only
+   *  that slot: the chord and its voiced notes, the rest of the working copy untouched. */
+  const openSlotMenu = async (slot: number) => {
+    if (slotMenu() === slot) { setSlotMenu(null); return; }
+    // per-slot options live on a pattern's plan; a song plan's alternatives are whole progressions
+    const req = props.req;
+    if (req.kind === 'song') return;
+    setSlotMenu(slot);
+    // the response is only accepted while the working progression it was scored against is
+    // still the one on screen: anything that changes it (a swap, another pick, a re-plan)
+    // bumps the generation, so a delayed reply cannot repopulate a cleared cache
+    const mine = ++slotGen;
+    try {
+      const got = await be().harmonizeSlotAlternatives({
+        pattern: req.pattern, channel: req.channel,
+        select: req.sel ? { kind: 'indices', indices: req.sel } : null,
+        keyChoice: keyChoice(), style: style(), density: density(),
+        slot,
+        progression: (current()?.chords ?? []).map(c => ({ root: c.root, suffix: c.suffix })),
+      });
+      if (mine !== slotGen) return;
+      setSlotAlts({ ...slotAlts(), [slot]: got.alternatives });
+    } catch (e) {
+      if (mine !== slotGen) return;
+      say(String(e instanceof Error ? e.message : e));
+      setSlotMenu(null);
+    }
+  };
+
+  /** The steps of one slot of the working copy: slots start where the plan started (the
+   *  melody's first slot, not beat 0), so the anchor is the chord's own start. */
+  const slotSteps = (cur: HarmonyAlternative, slot: number) => {
+    const slotLen = (S.project.patterns.find(x => x.id === (props.req as PatternRequest).pattern)?.bar ?? 4) / density();
+    const chordStart = cur.chords[slot]?.start ?? 0;
+    return { from: chordStart, to: chordStart + slotLen };
+  };
+
+  const swapSlot = (slot: number, opt: HarmonySlotAlternative) => {
+    const cur = current();
+    if (!cur) return;
+    // what plays must be what is shown: the old chord's loop stops before the swap
+    stopPreview();
+    const { from, to } = slotSteps(cur, slot);
+    const inSlot = (step: number) => {
+      const b = step / 4;
+      return b >= from && b < to;
+    };
+    setCurrent({
+      ...cur,
+      chords: cur.chords.map((c, ix) => (ix === slot ? opt.chord : c)),
+      notes: [...cur.notes.filter(n => !inSlot(n.step)), ...opt.notes],
+    });
+    const next = new Map(locks());
+    if (next.has(slot)) next.set(slot, { slot, root: opt.chord.root, suffix: opt.chord.suffix });
+    setLocks(next);
+    // the working progression changed: every cached option list was scored against the old one
+    slotGen++;
+    setSlotAlts({});
+    setSlotMenu(null);
+  };
+
   const usedKey = () => {
     const p = plan();
     if (!p) return '';
@@ -311,8 +430,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
           </div>
           <label>{t('b.pr.harm.density')}</label>
           <div class="seg" role="radiogroup">
-            <button role="radio" aria-checked={density() === 1 ? 'true' : 'false'} class={{ on: density() === 1 }} onClick={() => change(setDensity)(1)}>{t('b.pr.harm.perBar')}</button>
-            <button role="radio" aria-checked={density() === 2 ? 'true' : 'false'} class={{ on: density() === 2 }} onClick={() => change(setDensity)(2)}>{t('b.pr.harm.perHalf')}</button>
+            <button role="radio" aria-checked={density() === 1 ? 'true' : 'false'} class={{ on: density() === 1 }} onClick={() => { setLocks(new Map()); change(setDensity)(1); }}>{t('b.pr.harm.perBar')}</button>
+            <button role="radio" aria-checked={density() === 2 ? 'true' : 'false'} class={{ on: density() === 2 }} onClick={() => { setLocks(new Map()); change(setDensity)(2); }}>{t('b.pr.harm.perHalf')}</button>
           </div>
         </div>
         <Show when={busy()}><div class="harm-note">{t('b.pr.harm.busy')}</div></Show>
@@ -325,9 +444,9 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
                 <For each={p().alternatives}>{(alt, i) => (
                   <div class={['harm-alt', { on: chosen() === i() && !busy(), stale: busy() }]} role="option" aria-selected={chosen() === i() ? 'true' : 'false'} aria-disabled={busy() ? 'true' : 'false'}
                     tabindex={busy() ? -1 : (0 as unknown as number)}
-                    onClick={() => { if (!busy()) setChosen(i()); }} onKeyDown={e => { if (e.key === 'Enter' && !busy()) { e.preventDefault(); setChosen(i()); } }}>
+                    onClick={() => { if (!busy()) pickAlternative(i()); }} onKeyDown={e => { if (e.key === 'Enter' && !busy()) { e.preventDefault(); pickAlternative(i()); } }}>
                     <button class="smallbtn" disabled={busy()} title={playing() === i() ? t('b.pe.previewStop') : t(songOf(props.req) ? 'b.pl.autoChordsPreviewTip' : 'b.pr.harm.previewTip')}
-                      onClick={e => { e.stopPropagation(); void preview(alt, i()); }}>
+                      onClick={e => { e.stopPropagation(); const alt2 = chosen() === i() && current() ? current() : alt; if (alt2) void preview(alt2, i()); }}>
                       <Show when={playing() === i()} fallback="▶">■</Show>
                     </button>
                     <div class="harm-alt-main">
@@ -337,9 +456,48 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
                   </div>
                 )}</For>
               </div>
-              <div class="harm-note">{destText()}</div>
+              <Show when={current()}>
+                {cur => (
+                  <>
+                    <div class="harm-cards" role="listbox" aria-label={t('b.pr.harm.chords')}>
+                      <For each={cur().chords}>{(c, i) => (
+                        <div class={['harm-card', { locked: locks().has(i()) }]} role="group" aria-label={c.name}>
+                          <div class="harm-card-main">
+                            <b>{c.name}</b>
+                            <span>{c.roman}</span>
+                          </div>
+                          <div class="harm-card-btns">
+                            <button class="smallbtn" title={songOf(props.req) ? t('b.pr.harm.songNoPerChord') : locks().has(i()) ? t('b.pr.harm.lockedTip') : t('b.pr.harm.lockTip')}
+                              aria-pressed={locks().has(i()) ? 'true' : 'false'}
+                              disabled={busy() || !!songOf(props.req)} onClick={e => { e.stopPropagation(); toggleLock(i()); }}>
+                              {locks().has(i()) ? '🔒' : '🔓'}
+                            </button>
+                            <button class="smallbtn" title={songOf(props.req) ? t('b.pr.harm.songNoPerChord') : t('b.pr.harm.slotAltsTip')} aria-haspopup="listbox"
+                              aria-expanded={slotMenu() === i() ? 'true' : 'false'}
+                              disabled={busy() || !!songOf(props.req)} onClick={e => { e.stopPropagation(); void openSlotMenu(i()); }}>▾</button>
+                          </div>
+                          <Show when={slotMenu() === i()}>
+                            <div class="harm-slotmenu" role="listbox" aria-label={t('b.pr.harm.slotAlts', { name: c.name })}>
+                              <Show when={slotAlts()[i()]} fallback={<div class="harm-note">{t('b.pr.harm.busy')}</div>}>
+                                {alts => (
+                                  <For each={alts()}>{(opt: HarmonySlotAlternative) => (
+                                    <button role="option" aria-selected="false" disabled={busy()} onClick={e => { e.stopPropagation(); swapSlot(i(), opt); }}>
+                                      <b>{opt.name}</b><span>{opt.roman}</span>
+                                    </button>
+                                  )}</For>
+                                )}
+                              </Show>
+                            </div>
+                          </Show>
+                        </div>
+                      )}</For>
+                    </div>
+                    <div class="harm-note">{destText()}</div>
+                  </>
+                )}
+              </Show>
               <div style={{ display: 'flex', 'justify-content': 'flex-end', gap: '8px' }}>
-                <button class="smallbtn primary" disabled={busy() || !p().alternatives[chosen()]} onClick={() => { const alt = p().alternatives[chosen()]; if (alt) apply(alt); }}>{t('b.pr.harm.apply')}</button>
+                <button class="smallbtn primary" disabled={busy() || !current()} onClick={() => { const alt = current(); if (alt) apply(alt); }}>{t('b.pr.harm.apply')}</button>
               </div>
             </>
           )}
