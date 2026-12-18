@@ -1,5 +1,6 @@
 import { PanelIcon, panels } from '../ui/PanelIcon';
 import { DemoMessage } from '../ui/DownloadSynkopa';
+import { listenAll } from '../ui/surfaces';
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
 import { openPluginStore } from '../state/pluginStore';
 import { openNebula } from '../state/nebula';
@@ -343,8 +344,9 @@ export function Toolbar() {
   const [tweakNewest, setTweakNewest] = createSignal(false);
   let gesture = 0, tweakGesture = -1;
   const nextGesture = () => { gesture++; };
-  for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(ev, nextGesture, { capture: true, passive: true });
-  onCleanup(() => { for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.removeEventListener(ev, nextGesture, { capture: true }); });
+  // every surface: a detached panel's press, key or wheel ends the tweak's gesture too
+  const unlisten = (['pointerdown', 'keydown', 'wheel'] as const).map(ev => listenAll(ev, nextGesture, true));
+  onCleanup(() => { for (const u of unlisten) u(); });
   watch(tweakCount, () => { tweakGesture = gesture; setTweakNewest(true); }, { defer: true });
   watch([sayCount, () => U.readout], () => { if (tweakGesture !== gesture) setTweakNewest(false); }, { defer: true });
   // Two rows on shared columns (FL's bar): row 1 holds what is used all the time — menus, transport,
