@@ -111,8 +111,9 @@ function scheduleReconcile(dto: StateDto) {
   if (!first) return;
   idle(() => {
     const d = idleDto; idleDto = null;
-    // a newer edit or gesture since then: its own state will settle later
-    if (!d || inflight > 0 || gestures > 0 || d.revision !== lastReplyRev) return;
+    // a newer edit or gesture since then: its own state will settle later; a newer state
+    // installed meanwhile (a change from outside the UI) must not be rolled back to this one
+    if (!d || inflight > 0 || gestures > 0 || d.revision !== lastReplyRev || d.revision < reconciledRev) return;
     install(d); reconciledRev = d.revision;
   });
 }
