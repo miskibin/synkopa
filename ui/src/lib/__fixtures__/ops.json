@@ -14706,7 +14706,7 @@
     },
     {
       "base": "main",
-      "error": "pattern 20: notes must end within 2048 beats",
+      "error": "pattern 20: notes must end within 16384 beats",
       "name": "putPattern refuses notes past the arrangement's end",
       "ops": [
         {
@@ -14721,7 +14721,7 @@
               {
                 "ch": 30,
                 "len": 8.0,
-                "step": 8188.0,
+                "step": 65535.0,
                 "trig": false
               }
             ]
@@ -60221,7 +60221,7 @@
     },
     {
       "base": "main",
-      "error": "marker 82: position must be 0..2048 beats",
+      "error": "marker 82: position must be 0..16384 beats",
       "name": "putMarker refuses a negative position",
       "ops": [
         {
@@ -60790,12 +60790,12 @@
     },
     {
       "base": "main",
-      "error": "marker 82: position must be 0..2048 beats",
+      "error": "marker 82: position must be 0..16384 beats",
       "name": "putMarker refuses a position past the playlist",
       "ops": [
         {
           "marker": {
-            "at": 4096.0,
+            "at": 16896.0,
             "id": 82,
             "name": "x"
           },
