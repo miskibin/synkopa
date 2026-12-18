@@ -43,11 +43,17 @@ for (const theme of ['dark', 'light']) {
     await boot(page, { width: 760, height: 600 });
     const update = page.getByRole('button', { name: 'Restart to update' });
     await expect(update).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.toolbar')).toHaveClass(/(^| )f11( |$)/);
-    await expect(update.locator('.lbl')).toBeHidden();
-    expect(await update.evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-    const b = (await update.boundingBox())!;
-    expect(b.x + b.width).toBeLessThanOrEqual(760);
+    // the compact levels reflow as fonts settle (the first test waits for the same thing):
+    // on a loaded runner the bar measures wider mid-settle and the fit check would lie
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await toolbarSettled(page);
+    await expect(page.locator('.toolbar')).toHaveClass(/(^| )f11( |$)/, { timeout: 15_000 });
+    await expect(update.locator('.lbl')).toBeHidden({ timeout: 15_000 });
+    await expect(async () => {
+      expect(await update.evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+      const b = (await update.boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(760);
+    }).toPass({ timeout: 15_000 });
     await update.click({ trial: true }); // it fits and can be reached by a pointer
   });
 }

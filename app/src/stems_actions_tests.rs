@@ -70,6 +70,21 @@ fn refuses_bad_requests_before_doing_any_work() {
 }
 
 #[test]
+fn the_model_table_lists_every_model_with_its_own_state() {
+    let doc = Files.create("sketch").unwrap();
+    let list = doc.call("stems_models", &json!({}), None).unwrap();
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), wave_stems::MODELS.len(), "{list:?}");
+    let standard = list.iter().find(|m| m["id"] == "htdemucs").expect("the standard model is listed");
+    assert_eq!(standard["stems"], json!(["drums", "bass", "other", "vocals"]));
+    assert_eq!(standard["bytes"].as_u64().unwrap(), wave_stems::STANDARD.bytes);
+    assert_eq!(standard["installed"].as_bool().unwrap(), wave_stems::model_path_for("htdemucs").is_file());
+    // an unknown model id refuses by name, naming what there is
+    let e = doc.call("stems_model_install", &json!({ "model": "htdemucs_6s" }), None).unwrap_err();
+    assert!(e.contains("no stem model `htdemucs_6s` (has: htdemucs)"), "{e}");
+}
+
+#[test]
 fn stem_names_parse_from_a_list_or_the_cli_string() {
     let p = |v: Value| crate::stems_actions::stems_arg(&json!({ "stems": v })).unwrap();
     assert_eq!(p(json!(["vocals", "drums"])), ["vocals", "drums"]);

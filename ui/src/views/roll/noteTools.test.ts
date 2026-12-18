@@ -88,4 +88,11 @@ describe('chop, glue and arpeggiate', () => {
     expect(buildTransformOp('arp', ['upDown', 2, 0.5, 2], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'arpeggiate', mode: 'upDown', rate: 2, gate: 0.5, octaves: 2 });
     expect(buildTransformOp('arp', ['sideways', 0, 9, 7.6], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'arpeggiate', mode: 'up', rate: 0.25, gate: 1, octaves: 4 });
   });
+  it('flam clamps hits into 2..6, the spread above a 64th, the falloff into 0.05..1', () => {
+    expect(buildTransformOp('flam', [0, 0, 0.7], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'flam', times: 2, spread: 0.25, falloff: 0.7 });
+    expect(buildTransformOp('flam', [9, 1.5, 0.2], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'flam', times: 6, spread: 1.5, falloff: 0.2 });
+    // scoped like the other positional tools: the selection, else the shown channel
+    expect(buildTransformOp('flam', [3, 0.5, 0.7], '', 7, 64, 16, 3, new Set([2])).select).toEqual({ kind: 'indices', indices: [2] });
+    expect(buildTransformOp('flam', [3, 0.5, 0.7], '', 7, 64, 16, 3, new Set()).select).toEqual({ kind: 'range', from: 0, to: 1e9, ch: 3 });
+  });
 });

@@ -1171,6 +1171,12 @@ function MixHead() {
           {tr('c.mv.cables')}
         </button>
       </Show>
+      {/* the path's latency, compensated (FL hides it, REAPER shows it): hidden while nothing reports any,
+          and the plugin windows chip their own share. In the bar, not the master strip — the strip's
+          readout row is 72 px and a third item would overlap the dB readout. */}
+      <Show when={S.playbackLatency > 0}>
+        <span class="pdc" title={tr('c.mix.pdcTip', { ms: S.playbackLatencyMs.toFixed(1), n: S.playbackLatency })}>{tr('c.mix.pdc', { ms: S.playbackLatencyMs.toFixed(1) })}</span>
+      </Show>
       {/* channels picked in the Channel rack can be sent to the selected insert from here (Ctrl+L); nothing picked, nothing shown */}
       <Show when={n()}>
         <button class="chip mvroute" title={tr('c.mv.selHint', { n: n() })} onPointerDown={e => e.stopPropagation()} onClick={e => routeSelectedChannels(U.mixSel, e.shiftKey)}>

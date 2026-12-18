@@ -50,7 +50,9 @@ impl Engine {
     }
 }
 pub use clip_sampler::ClipSample;
-use graph::{build_graph, build_timeline, c_watch, comp_audio, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio};
+use graph::{
+    build_graph, build_timeline, c_watch, comp_audio, fx_latency, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio,
+};
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
 pub(crate) use project_files::project_document;
@@ -207,6 +209,17 @@ pub struct StateDto {
     /// Sources whose audio is not loaded (file moved, deleted, unreadable; they play
     /// silence): source id → why. Relink them with [`Engine::relink_sources`].
     pub missing: HashMap<Id, String>,
+    /// Frames between the timeline and the speakers — what the plugin delay compensation
+    /// lines every path up with: the slowest path through the mixer, hosted plugins and
+    /// built-in look-aheads included. 0 when nothing reports latency. It moves on graph
+    /// rebuilds and when a plugin reports a new value; live only, never undone.
+    pub playback_latency: u64,
+    /// The same, in ms at the audio sample rate.
+    pub playback_latency_ms: f32,
+    /// Delaying effects (a hosted plugin's reported latency, a built-in's look-ahead):
+    /// fx id → ms. Effects that delay nothing are left out, so the UI can name the insert
+    /// a laggy path runs through. Live only.
+    pub fx_latency_ms: HashMap<Id, f32>,
 }
 
 /// One row of [`Engine::undo_history`]: the step's place in the whole history
@@ -1199,6 +1212,13 @@ impl Engine {
 
     fn dto(&self, c: &Core) -> StateDto {
         let (stretching, stretch_errors) = c.sources.stretch_status(&c.project.clips);
+        let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
+        // while a take holds a latency change back (`graph_deferred`), the live graph still
+        // runs at the latency the take started with — report that, not the pending one
+        let pdc = match c.take.as_ref().filter(|_| c.graph_deferred) {
+            Some(t) => t.pdc,
+            None => playback_latency_with(&c.project, sr, &c.plugin_lat),
+        };
         StateDto {
             project: c.project.clone(),
             revision: c.revision,
@@ -1224,6 +1244,20 @@ impl Engine {
                 let mut v: Vec<Id> = c.auto_overrides.iter().copied().collect();
                 v.sort_unstable();
                 v
+            },
+            playback_latency: pdc as u64,
+            playback_latency_ms: pdc as f32 * 1000.0 / sr,
+            fx_latency_ms: {
+                let mut m: HashMap<Id, f32> = HashMap::new();
+                for ins in &c.project.inserts {
+                    for f in &ins.fx {
+                        let lat = fx_latency(f, sr, &c.plugin_lat);
+                        if lat > 0 {
+                            m.insert(f.id, lat as f32 * 1000.0 / sr);
+                        }
+                    }
+                }
+                m
             },
         }
     }

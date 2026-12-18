@@ -7096,7 +7096,7 @@
           "id": "scale",
           "label": "Scale",
           "log": false,
-          "max": 11.0,
+          "max": 12.0,
           "min": 0.0,
           "options": [
             "Chromatic",
@@ -7110,7 +7110,8 @@
             "Phrygian",
             "Phryg dom",
             "Lydian",
-            "Mixolydian"
+            "Mixolydian",
+            "Custom"
           ],
           "unit": ""
         },
@@ -7182,6 +7183,15 @@
             "Female",
             "Soprano"
           ],
+          "unit": ""
+        },
+        {
+          "def": 4095.0,
+          "id": "customScale",
+          "label": "Custom notes",
+          "log": false,
+          "max": 4095.0,
+          "min": 0.0,
           "unit": ""
         }
       ]

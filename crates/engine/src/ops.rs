@@ -1074,6 +1074,17 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         return Err(OpError::Invalid("arpeggiate octaves must be 1..4".into()));
                     }
                 }
+                crate::transform::TransformVerb::Flam { times, spread, falloff } => {
+                    if !(2..=6).contains(times) {
+                        return Err(OpError::Invalid("flam times must be 2..6".into()));
+                    }
+                    if !(spread.is_finite() && *spread >= crate::transform::MIN_PIECE) {
+                        return Err(OpError::Invalid("flam spread must be at least 0.25 steps (a 64th)".into()));
+                    }
+                    if !(falloff.is_finite() && (0.05..=1.0).contains(falloff)) {
+                        return Err(OpError::Invalid("flam falloff must be 0.05..1".into()));
+                    }
+                }
                 crate::transform::TransformVerb::Lfo { rate, phase, fade, .. } => {
                     if !(rate.is_finite() && *rate >= crate::transform::LFO_MIN_RATE) {
                         return Err(OpError::Invalid("lfo rate must be at least 0.25 beats (a 16th)".into()));
@@ -1101,14 +1112,15 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     | crate::transform::TransformVerb::Melody { .. }
                     | crate::transform::TransformVerb::Progression { .. }
             );
-            // `chord` grows the selection; chop, glue and the arpeggiator reshape it (more or
-            // fewer notes in place of the selected ones): all of them merge the same way
+            // `chord` grows the selection; chop, glue, the arpeggiator and the flam reshape it
+            // (more or fewer notes in place of the selected ones): all of them merge the same way
             let growing = matches!(
                 verb,
                 crate::transform::TransformVerb::Chord { .. }
                     | crate::transform::TransformVerb::Chop { .. }
                     | crate::transform::TransformVerb::Glue {}
                     | crate::transform::TransformVerb::Arpeggiate { .. }
+                    | crate::transform::TransformVerb::Flam { .. }
             );
             let all_notes = select.is_none() || unscoped;
             // a copy: every refusal below leaves the pattern as it was (`apply` promises that)
@@ -1119,7 +1131,10 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     if indices.iter().any(|&i| i >= notes.len()) {
                         return Err(OpError::Invalid("select: a note index is out of range".into()));
                     }
-                    indices.clone()
+                    // the same note twice would be transformed twice (`0,0` read as two notes):
+                    // keep the first occurrence's order, still refusing out-of-range ones above
+                    let mut seen = std::collections::HashSet::new();
+                    indices.iter().filter(|&&i| seen.insert(i)).copied().collect()
                 }
                 Some(crate::ops::TransformSelect::Range { from, to, ch }) => {
                     let (from, to) = ((*from).min(*to), (*to).max(*from));
@@ -1134,11 +1149,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             // (the selection is still validated above, so a bad index fails either way)
             let idx: Vec<usize> = if unscoped { (0..notes.len()).collect() } else { idx };
             let mut target: Vec<Note> = idx.iter().map(|&i| notes[i].clone()).collect();
-            // chop and the arpeggiator multiply notes: bounded before they allocate
+            // chop, the arpeggiator and the flam multiply notes: bounded before they allocate
             const MAX_MADE: usize = 20_000;
             let made = match verb {
                 crate::transform::TransformVerb::Chop { len } => crate::transform::chop_count(&target, *len),
                 crate::transform::TransformVerb::Arpeggiate { rate, .. } => crate::transform::arpeggiate_count(&target, *rate),
+                crate::transform::TransformVerb::Flam { times, spread, .. } => {
+                    crate::transform::flam_count(&target, *times, *spread, len_steps)
+                }
                 _ => 0,
             };
             if made > MAX_MADE {
@@ -1189,6 +1207,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 }
                 crate::transform::TransformVerb::Chop { len } => crate::transform::chop(&mut target, *len),
                 crate::transform::TransformVerb::Glue {} => crate::transform::glue(&mut target, &roots),
+                crate::transform::TransformVerb::Flam { times, spread, falloff } => {
+                    crate::transform::flam(&mut target, *times, *spread, *falloff, len_steps);
+                }
                 crate::transform::TransformVerb::Arpeggiate { mode, rate, gate, octaves } => {
                     crate::transform::arpeggiate(&mut target, &roots, mode, *rate, *gate, *octaves, rng);
                 }
@@ -1543,13 +1564,22 @@ fn follow_pattern_length(p: &mut Project, id: Id, old: f64, new: f64) {
     }
 }
 
-/// Checks a marker: a position on the playlist, a bounded name.
+/// Checks a marker: a position on the playlist, a bounded name, a colour that draws as
+/// written. The colour must be `#rrggbb` (case-insensitive): the strip's flag paints it
+/// as-is, while the label and the ruler tick go through the theme's hex converter — a
+/// named colour would draw two different colours on one marker. It never affects what plays.
 pub fn validate_marker(m: &Marker) -> Result<(), OpError> {
     if !(m.at.is_finite() && (0.0..=TOTAL_BEATS).contains(&m.at)) {
         return Err(OpError::Invalid(format!("marker {}: position must be 0..{TOTAL_BEATS} beats", m.id)));
     }
     if m.name.chars().count() > MARKER_NAME_MAX {
         return Err(OpError::Invalid(format!("marker {}: name is longer than {MARKER_NAME_MAX} characters", m.id)));
+    }
+    if let Some(c) = &m.color {
+        let hex = c.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        if !hex {
+            return Err(OpError::Invalid(format!("marker {}: colour must look like \"#rrggbb\"", m.id)));
+        }
     }
     Ok(())
 }

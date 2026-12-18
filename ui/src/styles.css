@@ -856,6 +856,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .patwin .winhd .numf { padding: 1px 6px; min-width: 0; }
 .patwin .winhd .numf .lab { font-size: 10px; }
 .patwin .winhd .vsep { height: 18px; }
+/* a latency chip (a plugin window's own delay; the Mixer bar's compensated path total) */
+.winhd .pdc { flex: none; font: 600 10px var(--mono); color: var(--fg4); padding: 2px 6px; border: 1px solid var(--sep); border-radius: 3px; background: var(--bg5); white-space: nowrap; }
 /* quiet theme-matched workspace backdrop when the Playlist is hidden (Playlist stays mounted underneath to keep scroll/zoom state) */
 .plslot { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; }
 .plinner { flex: 1; min-width: 0; min-height: 0; display: flex; }

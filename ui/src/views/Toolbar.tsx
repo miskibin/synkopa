@@ -611,7 +611,21 @@ function MenuBar() {
     ];
     if (none) return items;
     items.push({ t: 'sec', label: t('a.mk.inSong', { n: ms.length }) });
-    for (const m of ms) items.push({ t: 'item', label: (m.name || t('a.mk.unnamed')) + ' · ' + fmtPos(m.at, sigs()), title: t('a.mk.jumpTip'), act: () => MK.jumpTo(m.id) });
+    // each marker carries the ruler menu's actions (the canvas right-click), so colours and
+    // renames are reachable from the keyboard too — the canvas itself has no key focus
+    for (const m of ms)
+      items.push({
+        t: 'sub',
+        label: (m.name || t('a.mk.unnamed')) + ' · ' + fmtPos(m.at, sigs()),
+        items: [
+          { t: 'item', label: t('a.mk.jumpHere'), act: () => MK.jumpTo(m.id) },
+          { t: 'item', label: t('a.mk.loop'), kbd: t('a.mk.dblClick'), title: t('a.mk.loopTip'), act: () => MK.loopSection(m.id) },
+          { t: 'item', label: t('a.mk.rename'), act: () => MK.renameMarker(m.id) },
+          { t: 'swatches', current: m.color, pick: col => MK.setMarkerColor(m.id, col) },
+          { t: 'sep' },
+          { t: 'item', label: t('a.mk.delete'), danger: true, act: () => MK.deleteMarker(m.id) },
+        ],
+      });
     return items;
   };
   const menus: [TranslationKey, () => MenuItem[]][] = [
@@ -744,6 +758,7 @@ function MenuBar() {
         {([key], i) => (
           <button class={['mbtn', { on: open() === i() }]} role="menuitem" aria-haspopup="menu" aria-expanded={open() === i() ? 'true' : 'false'}
             onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); if (open() === i()) { if (byPress) closeMenu(); } else { byPress = true; show(i(), e.currentTarget); } }}
+            onClick={e => { if (e.detail !== 0) return; if (open() === i()) { if (byPress) closeMenu(); } else { byPress = true; show(i(), e.currentTarget); } }}
             onPointerEnter={e => { if (open() >= 0 && open() !== i()) { byPress = false; show(i(), e.currentTarget); } }}>{t(key)}</button>
         )}
       </For>
