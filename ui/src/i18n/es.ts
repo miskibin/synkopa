@@ -67,7 +67,6 @@ export const es: Record<keyof typeof en, string> = {
   "a.au.lfoApplyCreate": "Crear automatización",
   "a.au.lfoApplyRegen": "Regenerar",
   "a.au.label": "Automatización",
-  "a.au.lastTag": "ÚLTIMO",
   "a.au.lastTip": "Último ajuste: {name}. Clic o clic derecho para automatizarlo; Ctrl+Shift+E crea el clip al instante.",
   "a.au.lastCreate": "Crear clip de automatización",
   "a.au.lastCreateMenu": "Clip de automatización del último ajuste",

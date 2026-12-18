@@ -16,7 +16,6 @@ export const en = {
   'a.au.automate': 'Automate on the playlist',
   'a.au.bars4': '4 bars',
   // last tweaked (issue #360): the toolbar item and its menu
-  'a.au.lastTag': 'LAST',
   'a.au.lastTip': 'Last tweaked: {name}. Click or right-click to automate it; Ctrl+Shift+E creates the clip at once.',
   'a.au.lastCreate': 'Create automation clip',
   'a.au.lastCreateMenu': 'Automation clip from last tweaked',
@@ -1007,7 +1006,6 @@ export const pl: Record<keyof typeof en, string> = {
   'a.au.automate': 'Automatyzuj na playliście',
   'a.au.bars4': '4 takty',
   // ostatnio zmieniane (zgłoszenie #360): element paska narzędzi i jego menu
-  'a.au.lastTag': 'OST.',
   'a.au.lastTip': 'Ostatnio zmienione: {name}. Kliknij, aby zautomatyzować; Ctrl+Shift+E od razu tworzy klip.',
   'a.au.lastCreate': 'Utwórz klip automatyzacji',
   'a.au.lastCreateMenu': 'Klip automatyzacji z ostatnio zmienionego',

@@ -36,7 +36,6 @@ export const de: Record<keyof typeof en, string> = {
   "a.app.tool": "Werkzeug: {name}",
   "a.au.automate": "In der Playlist automatisieren",
   "a.au.bars4": "4 Takte",
-  "a.au.lastTag": "ZULETZT",
   "a.au.lastTip": "Zuletzt geändert: {name}. Zum Automatisieren klicken; Ctrl+Shift+E erzeugt den Clip sofort.",
   "a.au.lastCreate": "Automations-Clip erzeugen",
   "a.au.lastCreateMenu": "Automations-Clip vom Zuletzt-Geänderten",

@@ -40,7 +40,6 @@ export const ru: Record<keyof typeof en, string> = {
   "a.app.tool": "Инструмент: {name}",
   "a.au.automate": "Автоматизировать в плейлисте",
   "a.au.bars4": "4 такта",
-  "a.au.lastTag": "ПОСЛ.",
   "a.au.lastTip": "Последнее изменённое: {name}. Щёлкните для автоматизации; Ctrl+Shift+E сразу создаёт клип.",
   "a.au.lastCreate": "Создать клип автоматизации",
   "a.au.lastCreateMenu": "Клип автоматизации из последнего изменённого",

@@ -106,7 +106,7 @@ function LastTweakedChip(p: { fallback: JSX.Element }) {
         aria-label={t('a.au.lastTip', { name: label() })}
         onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); menu(r.left, r.bottom + 4); }}
         onContextMenu={e => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
-        {t('a.au.lastTag')} {label()} {value()}
+        {label()} {value()}
       </button>
     </Show>
   );
