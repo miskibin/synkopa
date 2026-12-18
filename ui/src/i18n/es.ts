@@ -2428,7 +2428,7 @@ export const es: Record<keyof typeof en, string> = {
   "c.fx.reload": "Recargar",
   "c.fx.reloadTip": "Inicia el plugin de nuevo en un proceso nuevo, con los ajustes que tenía cuando se detuvo.",
   "c.fx.instNotLoaded": "No cargado, por lo que este canal está en silencio: {e}. El canal, sus notas y los ajustes guardados del plugin se conservan en el proyecto.",
-  "c.fx.latNoAuto": "Este ajuste cambia el retardo que compensa el Mixer, por lo que se ajusta a mano y no se automatiza",
+  "c.fx.latReplan": "Automatizar este parámetro replanifica la compensación de retardo del Mixer: la mezcla se realinea brevemente en cada paso",
   "c.fx.guiOpen": "Mostrar ventana del plugin",
   "c.fx.hint.deess": "Arrastra la línea THR = umbral · tirador de frecuencia = banda de detección",
   "c.fx.hint.denoise": "El perfil de ruido se aprende solo en los silencios · Mantener = congelar · Escuchar = oír lo que se elimina",

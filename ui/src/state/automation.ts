@@ -130,8 +130,9 @@ export function controlMenu(x: number, y: number, label: string, reset: () => vo
 }
 
 /** The shared right-click menu of an automatable control. `opts` carries a hosted
- * plugin parameter's live value and name (see `automate`). */
-export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() => void) | null, color?: string, opts?: { current?: number; paramLabel?: string }) {
+ * plugin parameter's live value and name (see `automate`), and `note` — an informational
+ * line for parameters whose automation re-syncs the mixer (a look-ahead sweep). */
+export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() => void) | null, color?: string, opts?: { current?: number; paramLabel?: string; note?: string }) {
   const auto = isAutomated(target);
   const clips = () => S.project.clips.filter(c => c.kind === 'auto' && S.project.automations?.find(a => a.id === c.ref && targetKey(a.target) === targetKey(target)));
   const label = targetLabel(S.project, S.catalog, target, opts?.paramLabel);
@@ -190,6 +191,7 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
     // the reset is a manual tweak like a drag: it records last tweaked (issue #360) and, while
     // playing, marks the control's envelope overridden — the same record the knob's own reset makes
     ...(reset ? [{ t: 'item' as const, label: tl('a.au.reset'), kbd: tl('a.au.altClick'), act: () => { noteManualTweak(target); reset(); } }] : []),
+    ...(opts?.note ? [{ t: 'item' as const, label: opts.note, disabled: true, title: opts.note, act: () => {} }] : []),
   ], 170);
 }
 

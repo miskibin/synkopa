@@ -375,7 +375,19 @@ pub struct FxSlot {
     /// The processor did not run in the last block (`run_chain` skipped it): the next block
     /// it runs starts with a `reset`, as what it holds is from before the gap.
     idle: bool,
+    /// Set for built-in effects with latency-affecting parameters (`catalog::latency_param_ids`):
+    /// a drive (automation envelope or learned MIDI CC) writing one reports the latency class
+    /// when its value crosses a step, so the engine re-plans the compensation.
+    pub lat_watch: Option<LatWatch>,
+    /// The latency class this slot runs at (`catalog::latency_class` of its parameters, 0
+    /// bypassed) — what the engine's compensation was planned for, and what a watch compares
+    /// against.
+    pub lat_class: usize,
 }
+
+/// See [`FxSlot::lat_watch`]: the sample rate the latency class is computed at.
+#[derive(Clone, Copy)]
+pub struct LatWatch(pub f32);
 
 impl FxSlot {
     /// `latency` in samples (allocates; call off the audio thread).
@@ -403,11 +415,20 @@ impl FxSlot {
             dly_w: 0,
             key: None,
             idle: false,
+            lat_watch: None,
+            lat_class: latency,
         }
     }
 
     pub fn with_key(mut self, key: Option<usize>) -> Self {
         self.key = key;
+        self
+    }
+
+    /// Watches the effect's latency parameters when it has any (a built-in look-ahead or
+    /// quality switch; hosted plugins report their latency on their own).
+    pub fn with_lat_watch(mut self, watch: Option<LatWatch>) -> Self {
+        self.lat_watch = watch;
         self
     }
 
@@ -1862,6 +1883,10 @@ pub struct Rt {
     max_block: usize,
     cmds: rtrb::Consumer<Cmd>,
     garbage: rtrb::Producer<Garbage>,
+    /// Where a watched effect's latency-class change goes (`FxSlot::lat_watch`): the engine
+    /// drains it (housekeeping, never the audio callback) and re-plans the compensation.
+    /// `None` until the stream hands one over (tests render without one).
+    lat_reports: Option<rtrb::Producer<(u64, u32)>>,
     shared: Arc<Shared>,
     graph: Box<Graph>,
     timeline: Box<Timeline>,
@@ -2047,6 +2072,7 @@ impl Rt {
             max_block,
             cmds,
             garbage,
+            lat_reports: None,
             shared,
             graph: Box::new(Graph::new(vec![], vec![], None, max_block)),
             timeline: Box::new(Timeline {
@@ -2166,7 +2192,7 @@ impl Rt {
     /// Moves every automated target to its value at the playhead at once (no glide from the
     /// previous value). Allocation-free.
     fn settle_automation(&mut self) {
-        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, self.beat);
+        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, &mut self.lat_reports, self.beat);
         for c in self.timeline.chans.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
@@ -2307,6 +2333,12 @@ impl Rt {
         self.mask_taps = taps;
     }
 
+    /// Hands the latency-report ring over (the live stream and the offline render do; a
+    /// report without a ring is a class change nobody re-plans).
+    pub fn set_lat_reports(&mut self, ring: rtrb::Producer<(u64, u32)>) {
+        self.lat_reports = Some(ring);
+    }
+
     pub fn set_midi_ring(&mut self, ring: rtrb::Consumer<Cmd>) {
         self.midi = Some(ring);
     }
@@ -2406,6 +2438,11 @@ impl Rt {
                                         slot.idle = old.idle;
                                         slot.fade = old.fade;
                                         slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
+                                        // the carried instance keeps the class it runs at (a bypass
+                                        // flip re-planned through the mixer rebuild instead)
+                                        if old.bypass == slot.bypass {
+                                            slot.lat_class = old.lat_class;
+                                        }
                                         took = true;
                                     }
                                 } else if old.kind == slot.kind && old.proc.is_some() {
@@ -2418,6 +2455,9 @@ impl Rt {
                                     slot.idle = old.idle;
                                     slot.fade = old.fade;
                                     slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
+                                    if old.bypass == slot.bypass {
+                                        slot.lat_class = old.lat_class;
+                                    }
                                     took = true;
                                 }
                                 if old.dly_l.len() == slot.dly_l.len() {
@@ -2527,6 +2567,12 @@ impl Rt {
                             s.params = Some(params);
                             if let Some(p) = s.proc.as_mut() {
                                 p.set_params(&params);
+                            }
+                            // project parameters landed: the watch follows the project's class
+                            // (no report — a latency-affecting project change re-planned through
+                            // the mixer rebuild already, see `ops` `PutFx`)
+                            if let Some(w) = s.lat_watch {
+                                s.lat_class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &params.values, w.0) };
                             }
                         }
                     }
@@ -3606,6 +3652,7 @@ impl Rt {
             &mut self.graph,
             &mut self.synths,
             &mut self.plugs,
+            &mut self.lat_reports,
             &mut self.cc_state,
             &self.shared,
             n,
@@ -3613,7 +3660,7 @@ impl Rt {
             self.playing.then_some(block_beat),
         );
         if self.playing {
-            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, block_beat);
+            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, &mut self.lat_reports, block_beat);
         }
         let shared_beat = if self.playing { self.beat } else { block_beat };
         self.shared.beat.store(shared_beat.to_bits(), Relaxed);
@@ -4931,17 +4978,32 @@ fn res_onset(tl: &Timeline, chan: usize, beat: f64) -> Option<crate::resonator::
 }
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.
-fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, beat: f64) {
+fn apply_automation(
+    tl: &mut Timeline,
+    g: &mut Graph,
+    synths: &mut crate::poly::SynthBank,
+    plugs: &mut PlugBank,
+    reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    beat: f64,
+) {
     for di in 0..tl.drives.len() {
         let Some(v) = drive_value(tl, &tl.drives[di], beat) else { continue };
-        write_target(tl, g, synths, plugs, tl.drives[di].target, v);
+        write_target(tl, g, synths, plugs, reports, tl.drives[di].target, v);
     }
 }
 
 /// Writes one target in the normalized envelope domain (0..1 over the parameter's own
 /// range) — the one place a target kind's units live, shared by the automation envelopes
 /// and the learned MIDI CC bindings. Allocation-free.
-fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, target: TargetRt, v: f32) {
+fn write_target(
+    tl: &mut Timeline,
+    g: &mut Graph,
+    synths: &mut crate::poly::SynthBank,
+    plugs: &mut PlugBank,
+    reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    target: TargetRt,
+    v: f32,
+) {
     match target {
         TargetRt::Param { fx, idx, min, max, log } => {
             if let Some(s) = slot(g, fx) {
@@ -4952,6 +5014,21 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
                         let pb = *pb;
                         if let Some(p) = s.proc.as_mut() {
                             p.set_params(&pb);
+                        }
+                        // an automated look-ahead or quality switch: when the value crossed into
+                        // the next latency class (a whole millisecond of look-ahead, the choice's
+                        // own step), the engine re-plans the compensation — the same path a
+                        // hosted plugin's latency report takes. Values inside one class change
+                        // nothing, and a bypassed effect delays nothing.
+                        if let Some(w) = s.lat_watch {
+                            let class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &pb.values, w.0) };
+                            if class != s.lat_class {
+                                // a full ring keeps the old class: the next write retries (a
+                                // sweep writes every block; the engine drains twice a second)
+                                if reports.as_mut().is_some_and(|r| r.push((s.id, class as u32)).is_ok()) {
+                                    s.lat_class = class;
+                                }
+                            }
                         }
                     }
                 }
@@ -5089,6 +5166,7 @@ fn apply_cc(
     g: &mut Graph,
     synths: &mut crate::poly::SynthBank,
     plugs: &mut PlugBank,
+    reports: &mut Option<rtrb::Producer<(u64, u32)>>,
     state: &mut [CcState],
     shared: &Shared,
     n: usize,
@@ -5132,7 +5210,7 @@ fn apply_cc(
         // own editor and the generic slider); the rest are cheap and change-checked, and
         // rewritten every block so the held value survives an engine resync
         if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
-            write_target(tl, g, synths, plugs, target, st.glide);
+            write_target(tl, g, synths, plugs, reports, target, st.glide);
         }
         st.overridden = false;
         if moved {

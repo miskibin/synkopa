@@ -86,17 +86,17 @@ describe('gate transfer curve', () => {
 });
 
 describe('latency parameters', () => {
-  it("are the engine's list (catalog::sets_latency): automation leaves them alone", () => {
+  it("are the engine's list (catalog::sets_latency): the ones whose sweep re-plans the compensation", () => {
     const ui = eng.order.flatMap(k => eng.types[k].params.filter(p => setsLatency(k, p.id)).map(p => k + '.' + p.id));
     expect(ui.sort()).toEqual([...eng.latencyParams].sort());
   });
-  it("an old automation of the gate's look-ahead does not drive the control", () => {
+  it("an automation of the gate's look-ahead drives the control like any other (the engine re-plans on a class step)", () => {
     const p = {
       inserts: [{ id: 1, fx: [{ id: 7, type: 'gate', params: { look: 0 } }] }],
       clips: [{ id: 1, kind: 'auto', ref: 3 }, { id: 2, kind: 'auto', ref: 4 }],
       automations: [{ id: 3, target: { kind: 'fx', fxId: 7, param: 'look' }, points: [] }, { id: 4, target: { kind: 'fx', fxId: 7, param: 'thr' }, points: [] }],
     } as unknown as Project;
-    expect([...automatedKeys(p)]).toEqual(['fx:7:thr']);
+    expect([...automatedKeys(p)].sort()).toEqual(['fx:7:look', 'fx:7:thr']);
   });
 });
 
