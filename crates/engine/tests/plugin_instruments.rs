@@ -617,6 +617,9 @@ fn a_learned_controller_drives_the_instruments_parameter_with_pickup() {
     assert!(f.params.lock().unwrap().len() > n, "pickup at the manual value");
 }
 
+/// Edits a song so its plugin channel (the id) does not sound.
+type Silence = dyn Fn(&mut Project, Id);
+
 /// An instrument that plays live but whose render instance does not start would leave its part
 /// out of the file without a word: the export retries it once, then fails naming it, and never
 /// writes a file with the part missing.
@@ -636,7 +639,7 @@ fn an_export_never_drops_an_instrument_that_plays_live() {
     assert!(err.contains("Toy Synth") && err.contains("did not load") && err.contains("did not answer"), "{err}");
     // an instrument the song does not let sound does not stop the export: no notes, only
     // muted notes, its channel muted or out-soloed, or its clip's track muted
-    let silenced: [&dyn Fn(&mut Project, Id); 5] = [
+    let silenced: [&Silence; 5] = [
         &|q, _| q.patterns[0].notes.clear(),
         &|q, _| q.patterns[0].notes.iter_mut().for_each(|n| n.muted = true),
         &|q, id| q.channels.iter_mut().find(|c| c.id == id).unwrap().mute = true,
