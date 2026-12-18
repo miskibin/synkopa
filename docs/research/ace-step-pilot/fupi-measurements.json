@@ -1,0 +1,22 @@
+{
+  "cover": {
+    "frames": 921600,
+    "source_frames": 921600,
+    "outside_gain": 0.03246850847998959,
+    "outside_corr": 0.025814140653285644,
+    "outside_residual_db": -0.002896113403679541,
+    "inside_corr": 0.01741403229636321,
+    "inside_residual_db": -0.001297216705673784,
+    "chroma_similarity": 0.6874296882335578
+  },
+  "repaint": {
+    "frames": 921600,
+    "source_frames": 921600,
+    "outside_gain": 1.0481578025782514,
+    "outside_corr": 0.9998962764168806,
+    "outside_residual_db": -36.8309957167174,
+    "inside_corr": -0.05536781469106885,
+    "inside_residual_db": 1.7189975352774174,
+    "chroma_similarity": 0.34443367681817694
+  }
+}
