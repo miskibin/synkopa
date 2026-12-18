@@ -260,6 +260,14 @@ impl Default for DeEss {
     }
 }
 
+/// Look-ahead of the de-esser in samples for `look` ms at `sr` (the effect's latency).
+/// Whole milliseconds, so the delay line and the compensation class
+/// ([`crate::catalog::latency_class`]) move in the same steps.
+pub fn deess_latency_samples(look_ms: f32, sr: f32) -> usize {
+    let ms = look_ms.clamp(0.0, 15.0).round();
+    (ms / 1000.0 * sr).round() as usize
+}
+
 impl DeEss {
     fn apply(&mut self) {
         let Some(p) = self.params else { return };
@@ -268,7 +276,7 @@ impl DeEss {
         self.range = v[1].max(0.0);
         self.freq = v[2].clamp(2000.0, 16000.0);
         self.split = v[3] < 0.5;
-        self.look = ((v[4].clamp(0.0, 15.0) / 1000.0) * self.sr) as usize;
+        self.look = deess_latency_samples(v[4], self.sr);
         self.listen = v[5] > 0.5;
         self.relative = v[6] > 0.5;
         self.hp_det.set(FilterType::Highpass, self.sr, self.freq, 0.707, 0.0);

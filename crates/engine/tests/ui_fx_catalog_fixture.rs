@@ -11,7 +11,8 @@ fn the_ui_fx_catalog_fixture_matches() {
     let mut v = serde_json::json!({ "types": c.types, "presets": c.presets });
     // only what the mock mirrors: built-in types and their presets
     v["order"] = serde_json::to_value(BUILTIN).unwrap();
-    // the parameters automation leaves alone because they move latency (`sets_latency`)
+    // the parameters whose automation re-plans the delay compensation (`sets_latency`): the
+    // UI shows its note next to them where they are automated
     let lat: Vec<String> = BUILTIN
         .iter()
         .flat_map(|&k| {

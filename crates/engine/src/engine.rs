@@ -50,7 +50,10 @@ impl Engine {
     }
 }
 pub use clip_sampler::ClipSample;
-use graph::{build_graph, build_timeline, c_watch, comp_audio, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio};
+use graph::{
+    build_graph, build_timeline, c_watch, comp_audio, latency_driven, live_audition, mix_state, monitor_of, playback_latency_with,
+    sample_audio,
+};
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
 pub(crate) use project_files::project_document;
@@ -433,6 +436,10 @@ struct Wires {
     cmds: rtrb::Producer<Cmd>,
     garbage: rtrb::Consumer<Garbage>,
     record: rtrb::Consumer<f32>,
+    /// What watched built-in effects reported: an automated latency parameter crossing a
+    /// class step (`rt::FxSlot::lat_watch`). The engine drains it (housekeeping, a mixer
+    /// sync) and re-plans the compensation; clones of the producer ride every graph.
+    lat_reports: rtrb::Consumer<(u64, u32)>,
     analyzer: Analyzer,
     sr: f32,
     max_block: usize,
@@ -572,6 +579,12 @@ pub(crate) struct Core {
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
+    /// Latency class the audio thread reported for built-in effects whose latency-affecting
+    /// parameters something automated (an envelope or a MIDI CC binding) — the truth about
+    /// the running instances, which the project's own values would not tell. Entries exist
+    /// only while something drives the parameter (`graph::latency_driven` prunes the rest at
+    /// every rebuild); the compensation plans with them like with `plugin_lat`.
+    builtin_lat: HashMap<Id, usize>,
     /// The live hosted plugin effects whose instance has a sidechain input
     /// (`Processor::has_sidechain_input`): what `StateDto::fx_sidechain` reports.
     plugin_side: HashSet<Id>,
@@ -842,6 +855,7 @@ impl Engine {
                 sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
+                builtin_lat: HashMap::new(),
                 plugin_side: HashSet::new(),
                 plugin_gen: 0,
                 source_errors: HashMap::new(),
@@ -1010,6 +1024,9 @@ impl Engine {
         let (mout_tx, mout_rx) = rtrb::RingBuffer::<crate::midi::MidiOutEv>::new(1024);
         let (gb_tx, gb_rx) = rtrb::RingBuffer::<Garbage>::new(4096);
         let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize * 2 * 20);
+        // watched effects' latency-class reports (rt::FxSlot::lat_watch): a handful at most
+        // between the polls, and a missed one is retried by the next write
+        let (lat_tx, lat_rx) = rtrb::RingBuffer::<(u64, u32)>::new(256);
         let mut inputs = vec![];
         let mut outputs = vec![];
         let mut ain = vec![];
@@ -1047,6 +1064,7 @@ impl Engine {
             *current = shared.clone();
         }
         let mut rt = Rt::new(sample_rate, max_block, cmd_rx, gb_tx, shared.clone(), Taps { input: inputs, output: outputs }, rec_tx);
+        rt.set_lat_reports(lat_tx);
         rt.set_skip_silent(self.skip_silent.load(Relaxed));
         // synth instances and insert chains spread over several cores while playing too
         rt.set_workers(self.render_workers.load(Relaxed));
@@ -1080,6 +1098,7 @@ impl Engine {
             self.factory.release(id);
         }
         c.plugin_lat.clear();
+        c.builtin_lat.clear();
         c.plugin_side.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
@@ -1107,6 +1126,7 @@ impl Engine {
             cmds: cmd_tx,
             garbage: gb_rx,
             record: rec_rx,
+            lat_reports: lat_rx,
             analyzer: Analyzer::new(ain, aout, sample_rate),
             sr: sample_rate,
             max_block,
@@ -2015,7 +2035,7 @@ impl Engine {
     fn new_take(&self, c: &Core, track: usize, start: f64, lap: Option<(f64, f64)>) -> Option<RecBuf> {
         let w = c.wires.as_ref()?;
         let sr = w.sr as u32;
-        let pdc = playback_latency_with(&c.project, w.sr, &c.plugin_lat);
+        let pdc = playback_latency_with(&c.project, w.sr, &c.plugin_lat, &c.builtin_lat);
         let shared = self.shared();
         let skip = shared.io_latency() as usize + pdc;
         shared.reset_take_latency();

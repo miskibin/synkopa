@@ -2214,16 +2214,48 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
     }
 }
 
-/// Whether parameter `id` of `kind` changes the effect's latency (`latency`). Delay
-/// compensation is planned when the mixer graph is built, not while it plays, so automation
-/// cannot move these: the insert would drift out of time with the rest of the mix.
-pub fn sets_latency(kind: FxKind, id: &str) -> bool {
+/// The parameters of `kind` that change the effect's latency (`latency`): look-aheads and
+/// quality switches.
+pub fn latency_param_ids(kind: FxKind) -> &'static [&'static str] {
     match kind {
-        FxKind::Gate | FxKind::Limit | FxKind::Deess => id == "look",
-        FxKind::Rider => id == "look" || id == "speed",
-        FxKind::Sat => id == "hq",
-        FxKind::Vocoder => id == "engine",
-        _ => false,
+        FxKind::Gate | FxKind::Limit | FxKind::Deess => &["look"],
+        FxKind::Rider => &["look", "speed"],
+        FxKind::Sat => &["hq"],
+        FxKind::Vocoder => &["engine"],
+        _ => &[],
+    }
+}
+
+/// Whether parameter `id` of `kind` changes the effect's latency (`latency`). Automating one
+/// is allowed: when the automation moves it across a latency class ([`latency_class`]), the
+/// engine re-plans the delay compensation the same way it follows a hosted plugin's latency
+/// report.
+pub fn sets_latency(kind: FxKind, id: &str) -> bool {
+    latency_param_ids(kind).contains(&id)
+}
+
+/// The effect's latency class for `values` (a [`ParamBlock`]'s `values`, in `params(kind)`
+/// order), in samples. Quantized to the parameter's discrete step (whole milliseconds of
+/// look-ahead, the choice's own steps), the step the effect's delay line moves in too: an
+/// automation sweep re-plans delay compensation once per class it crosses, and never
+/// inside one. Bypass is the caller's business ([`latency`] answers 0 there).
+pub fn latency_class(kind: FxKind, values: &[f32], sample_rate: f32) -> usize {
+    let v = |id: &str| -> f32 { params(kind).iter().position(|d| d.id == id).and_then(|i| values.get(i).copied()).unwrap_or(0.0) };
+    match kind {
+        FxKind::Tune | FxKind::Voice => crate::vocal::tune_latency(sample_rate),
+        FxKind::Sat => crate::dsp::saturator::latency_samples(v("hq") >= 0.5),
+        FxKind::Denoise => crate::denoise::latency(sample_rate),
+        FxKind::Rider => crate::rider::latency_samples(v("speed"), v("look"), sample_rate),
+        // look-ahead delays the audio so the gain is already down when the "s" arrives
+        FxKind::Limit => crate::dsp::limiter_v2::latency_samples(v("look"), sample_rate),
+        FxKind::Warp => crate::dsp::warp::LATENCY,
+        FxKind::Patina => crate::dsp::patina::latency_samples(),
+        FxKind::Master => crate::dsp::master::latency_samples(sample_rate),
+        // look-ahead delays the sound so the gate is open when a hit arrives
+        FxKind::Gate => crate::dsp::gate::latency_samples(f64::from(v("look")), sample_rate),
+        FxKind::Deess => crate::vocal::deess_latency_samples(v("look"), sample_rate),
+        FxKind::Vocoder => crate::dsp::vocoder::latency_samples(f64::from(v("engine")), sample_rate),
+        _ => 0,
     }
 }
 
@@ -2232,26 +2264,7 @@ pub fn latency(fx: &Fx, sample_rate: f32) -> usize {
     if fx.bypass {
         return 0;
     }
-    match fx.kind {
-        FxKind::Tune | FxKind::Voice => crate::vocal::tune_latency(sample_rate),
-        FxKind::Sat => crate::dsp::saturator::latency_samples(fx.params.get("hq").copied().unwrap_or(0.0) >= 0.5),
-        FxKind::Denoise => crate::denoise::latency(sample_rate),
-        FxKind::Rider => crate::rider::latency_samples(
-            fx.params.get("speed").copied().unwrap_or(0.0) as f32,
-            fx.params.get("look").copied().unwrap_or(0.0) as f32,
-            sample_rate,
-        ),
-        // look-ahead delays the audio so the gain is already down when the "s" arrives
-        FxKind::Limit => crate::dsp::limiter_v2::latency_samples(fx.params.get("look").copied().unwrap_or(3.0) as f32, sample_rate),
-        FxKind::Warp => crate::dsp::warp::LATENCY,
-        FxKind::Patina => crate::dsp::patina::latency_samples(),
-        FxKind::Master => crate::dsp::master::latency_samples(sample_rate),
-        // look-ahead delays the sound so the gate is open when a hit arrives
-        FxKind::Gate => crate::dsp::gate::latency_samples(fx.params.get("look").copied().unwrap_or(0.0), sample_rate),
-        FxKind::Deess => ((fx.params.get("look").copied().unwrap_or(5.0).clamp(0.0, 15.0) / 1000.0) * sample_rate as f64) as usize,
-        FxKind::Vocoder => crate::dsp::vocoder::latency_samples(fx.params.get("engine").copied().unwrap_or(0.0), sample_rate),
-        _ => 0,
-    }
+    latency_class(fx.kind, &param_block(fx).values, sample_rate)
 }
 
 /// Loads preset `index` into `fx`. `_bpm` is unused: synced delay presets store beats, which
@@ -2389,21 +2402,38 @@ mod tests {
         assert_eq!(on_bands("Flat").len(), 5, "Flat keeps the tone bands ready");
     }
 
-    /// Automation skips the parameters that move latency (`sets_latency`): every parameter that
-    /// does must be on that list, or automating it would put the insert out of time.
+    /// The latency-moving parameters (`sets_latency`) may be automated: when a sweep crosses
+    /// a quantized class step, the engine re-plans the compensation. Every parameter that
+    /// moves `latency` must be on the list (it gets a watch), and the class must be
+    /// quantized — a value inside one step (its nearest integer, the step the DSP's delay
+    /// line moves in) answers the same class, so a sweep re-plans once per step, not once
+    /// per sample.
     #[test]
-    fn every_latency_parameter_is_kept_from_automation() {
+    fn latency_parameters_are_automatable_and_their_class_is_quantized() {
         for kind in BUILTIN {
             let fx = new_fx(1, kind, 120.0);
             let base = latency(&fx, 48_000.0);
             for d in params(kind) {
-                let moves = [d.min, d.max, d.def, (d.min + d.max) / 2.0].into_iter().any(|v| {
+                let probes = [d.min, d.max, d.def, (d.min + d.max) / 2.0];
+                let mut moves = false;
+                for v in probes {
                     let mut f = fx.clone();
                     f.params.insert(d.id.to_string(), v);
-                    latency(&f, 48_000.0) != base
-                });
-                if moves {
-                    assert!(sets_latency(kind, d.id), "{kind:?}.{} moves latency but can be automated", d.id);
+                    moves |= latency(&f, 48_000.0) != base;
+                }
+                if !moves {
+                    continue;
+                }
+                assert!(sets_latency(kind, d.id), "{kind:?}.{} moves latency but is not watched", d.id);
+                for v in probes.into_iter().chain([d.min + 0.3, d.max - 0.4, d.def + 0.25]) {
+                    if !(d.min..=d.max).contains(&v) {
+                        continue;
+                    }
+                    let mut f = fx.clone();
+                    f.params.insert(d.id.to_string(), v);
+                    let mut g = fx.clone();
+                    g.params.insert(d.id.to_string(), v.round());
+                    assert_eq!(latency(&f, 48_000.0), latency(&g, 48_000.0), "{kind:?}.{} moves its class inside a step, at {v}", d.id);
                 }
             }
         }

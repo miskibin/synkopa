@@ -472,7 +472,9 @@ impl Engine {
             keep.push((b, d));
         }
         let shared = Arc::new(Shared::new());
+        let (lat_tx, mut lat_rx) = rtrb::RingBuffer::<(u64, u32)>::new(256);
         let mut rt = Rt::new(sr, block, cmd_rx, gb_tx, shared.clone(), taps, rec_tx);
+        rt.set_lat_reports(lat_tx);
         let mut mask_rx = vec![];
         if let Some(d) = mask.as_deref_mut() {
             d.configure(&project);
@@ -494,7 +496,14 @@ impl Engine {
         let watch = crate::processor::OfflineWatch::start();
         let mut errs = HashMap::new();
         let mut hosted = HashMap::new();
-        let graph = build_graph(&project, &HashMap::new(), sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut HashSet::new());
+        let mut side = HashSet::new();
+        // what watched effects report mid-render: an automated look-ahead crossing a class
+        // step re-plans the compensation here, so the file aligns like the live mix does
+        let mut builtin: HashMap<Id, usize> = HashMap::new();
+        // the ids the running graph holds: a re-plan rebuild keeps their processors
+        let mut live: HashMap<Id, FxKind> = HashMap::new();
+        let graph = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
+        live = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
         // the offline render is the song itself: a live tweak's override does not apply to it,
         // and neither do the app-level global bindings (a render has no controller, no selection)
         let mut tl = build_timeline(
@@ -589,9 +598,11 @@ impl Engine {
         // plugin delay compensation delays everything by `pdc` frames: render that much
         // longer and drop it from the front, so the file starts on `from` and the last
         // `pdc` frames of the song are not cut off
-        let pdc = playback_latency_with(&project, sr, &hosted);
+        let mut pdc = playback_latency_with(&project, sr, &hosted, &builtin);
+        // what an automated latency parameter currently drives: re-plans prune to these
+        let driven = latency_driven(&project, &[]);
         if let Some(t) = levels.as_deref_mut() {
-            let mut lead = super::graph::meter_leads(&project, sr, &hosted);
+            let mut lead = super::graph::meter_leads(&project, sr, &hosted, &builtin);
             lead.truncate(crate::rt::MAX_INSERTS);
             t.start(lead);
         }
@@ -603,7 +614,7 @@ impl Engine {
         // what plays there is never kept (the file ends on the last audible frame, and at
         // most at the limit)
         let hold = if decay { (decay_hold_s(&project) * f64::from(sample_rate)) as usize } else { 0 };
-        let total = frames.checked_add(discard).and_then(|t| t.checked_add(hold)).ok_or_else(too_long)?;
+        let mut total = frames.checked_add(discard).and_then(|t| t.checked_add(hold)).ok_or_else(too_long)?;
         let mut out = Vec::new();
         out.try_reserve_exact(frames.checked_add(hold).and_then(|f| f.checked_mul(2)).ok_or_else(too_long)?).map_err(|_| too_long())?;
         let mut l = vec![0f32; block];
@@ -612,7 +623,7 @@ impl Engine {
         let mut stopped = false;
         let mut ended_on_silence = false;
         let mut quiet = 0usize;
-        let beat_at = |done: usize| {
+        let beat_at = |done: usize, pdc: usize| {
             let rendered = done.saturating_sub(pdc);
             let at = if wrap { rendered % frames } else { rendered };
             if tempo.is_constant() {
@@ -653,15 +664,37 @@ impl Engine {
                     keep(&mut out, done, &l[..k], &r[..k]);
                     done += k;
                     if let Some(t) = levels.as_deref_mut() {
-                        t.sample(&shared, done, discard, beat_at(done));
+                        t.sample(&shared, done, discard, beat_at(done, pdc));
                     }
-                    progress(RenderProgress::Rendering { done, total, peak: peak_of(&l[..k], &r[..k]), beat: beat_at(done) });
+                    progress(RenderProgress::Rendering { done, total, peak: peak_of(&l[..k], &r[..k]), beat: beat_at(done, pdc) });
                 }
                 let _ = cmd_tx.push(Cmd::Stop);
                 stopped = true;
                 continue;
             }
             rt.process(&mut l[..n], &mut r[..n], None);
+            // an automated look-ahead that crossed a class step: re-plan here too, so the
+            // file lines up like the live mix does. The compensation growing means the song
+            // needs the extra frames (the re-plan's gap is part of the audio); shrinking
+            // ends the loop that much earlier.
+            let mut replan = false;
+            while let Ok((id, lat)) = lat_rx.pop() {
+                replan |= builtin.get(&id) != Some(&(lat as usize));
+                builtin.insert(id, lat as usize);
+            }
+            if replan {
+                builtin.retain(|id, _| driven.contains(id));
+                let g = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
+                live = g.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
+                let _ = cmd_tx.push(Cmd::Graph(Box::new(g)));
+                let now = playback_latency_with(&project, sr, &hosted, &builtin);
+                if now > pdc {
+                    let extra = now - pdc;
+                    total += extra;
+                    out.try_reserve_exact(extra * 2).map_err(|_| too_long())?;
+                }
+                pdc = now;
+            }
             // every ~1 s of audio: a stopped plugin process ends the render early
             if (done / block) % 96 == 0 {
                 if let Some(why) = watch.failure() {
@@ -674,11 +707,11 @@ impl Engine {
             keep(&mut out, done, &l[..n], &r[..n]);
             done += n;
             if let Some(t) = levels.as_deref_mut() {
-                t.sample(&shared, done, discard, beat_at(done));
+                t.sample(&shared, done, discard, beat_at(done, pdc));
             }
             // the discarded warm-up and delay-compensation frames do not reach the file
             let peak = if done > discard { peak_of(&l[..n], &r[..n]) } else { 0.0 };
-            progress(RenderProgress::Rendering { done, total, peak, beat: beat_at(done) });
+            progress(RenderProgress::Rendering { done, total, peak, beat: beat_at(done, pdc) });
             while gb_rx.pop().is_ok() {}
             if decay && stopped && done > discard {
                 quiet = if peak < DECAY_FLOOR { quiet + n } else { 0 };

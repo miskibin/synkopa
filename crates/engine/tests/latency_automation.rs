@@ -1,0 +1,377 @@
+//! Automation of latency-affecting parameters (a look-ahead, the saturator's oversampling,
+//! the vocoder's engine): the sweep re-plans the delay compensation the way a hosted
+//! plugin's latency report does, the mix stays aligned, and nothing re-plans inside one
+//! quantized class step.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use wave_engine::catalog::{new_fx, params};
+use wave_engine::sources::Audio;
+use wave_engine::*;
+
+const SR: u32 = 48000;
+const BLOCK: usize = 256;
+
+/// Norm (0..1 over the parameter's own range) of a parameter value, as the envelope drives it.
+fn norm(kind: FxKind, param: &str, v: f64) -> f32 {
+    let d = params(kind).iter().find(|d| d.id == param).unwrap();
+    ((v - d.min) / (d.max - d.min)) as f32
+}
+
+/// A limiter with a 1 ms look-ahead (the shortest class).
+fn limiter(id: Id, look_ms: f64, bpm: f64) -> Fx {
+    let mut f = new_fx(id, FxKind::Limit, bpm);
+    f.params.insert("look".into(), look_ms);
+    f
+}
+
+fn add_fx(p: &mut Project, track: usize, fx: Fx) {
+    let ins = p.tracks[track].insert;
+    p.inserts.iter_mut().find(|m| m.id == ins).unwrap().fx.push(fx);
+}
+
+fn frames(beats: f64, bpm: f64) -> usize {
+    (beats * 60.0 / bpm * SR as f64).round() as usize
+}
+
+/// Two tracks playing the same burst, track `wet`'s insert carrying `fx`: delay compensation
+/// has to line the two copies up in the mix.
+fn two_paths(fx: Fx, wet: usize) -> Project {
+    let mut p = Project::routed();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    add_fx(&mut p, wet, fx);
+    p
+}
+
+/// A short loud burst as a clip on `track` at `beat`.
+fn burst(e: &Engine, track: u32, beat: f64, tag: &str) {
+    let dir = std::env::temp_dir().join(format!("wave-lata-wav-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join(format!("burst{track}.wav"));
+    let mut x = vec![0.9f32; 200];
+    x.extend(std::iter::repeat_n(0.0, 2000));
+    wave_engine::sources::write_wav(&wav, &x, SR).unwrap();
+    e.import_audio(&[wav], Some((track, beat))).unwrap();
+}
+
+fn onsets(x: &[f32], th: f32) -> Vec<usize> {
+    onsets_from(x, th, 0)
+}
+
+/// Same, scanning from `from` (a saturator's DC blocker dips inside a rectangular burst).
+fn onsets_from(x: &[f32], th: f32, from: usize) -> Vec<usize> {
+    let mut out = vec![];
+    let mut armed = true;
+    for (i, v) in x.iter().enumerate().skip(from) {
+        if armed && v.abs() > th {
+            out.push(i);
+            armed = false;
+        } else if !armed && v.abs() < th * 0.3 {
+            armed = true;
+        }
+    }
+    out
+}
+
+/// Step automation of `param`: `from` until `at_beats`, then `to`.
+fn step(id: Id, fx_id: Id, kind: FxKind, param: &str, from: f64, to: f64, at_beats: f64) -> (Automation, Clip) {
+    let a = Automation {
+        id,
+        name: "look".into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::Fx { fx_id, param: param.into() },
+        points: vec![
+            AutoPoint::at(0.0, norm(kind, param, from)),
+            AutoPoint::at(at_beats - 0.01, norm(kind, param, from)),
+            AutoPoint::at(at_beats, norm(kind, param, to)),
+            AutoPoint::at(16.0, norm(kind, param, to)),
+        ],
+    };
+    let c = Clip {
+        warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
+        id: id + 1,
+        track: 7,
+        start: 0.0,
+        len: 16.0,
+        offset: 0.0,
+        kind: ClipKind::Auto,
+        source: id,
+        muted: false,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        pan: 0.0,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.0,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.0,
+        insert: None,
+        root: 60,
+        group: None,
+    };
+    (a, c)
+}
+
+/// The playback latency the mix is planned for at project values (the manual baseline).
+fn pdc(p: &Project) -> usize {
+    wave_engine::engine::playback_latency(p, SR as f32)
+}
+
+#[test]
+fn an_automated_look_ahead_stays_aligned_like_a_manual_change() {
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 1.0, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+    burst(&e, 0, 1.0, "sweep");
+    burst(&e, 1, 1.0, "sweep");
+    burst(&e, 0, 4.0, "sweep");
+    burst(&e, 1, 4.0, "sweep");
+    let out = e.render(0.0, 6.0, 0.0, SR).unwrap();
+    let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+
+    // the manual baseline: what the knob gives at each value (static renders, both bursts)
+    let mut p1 = two_paths(limiter(7000, 1.0, bpm), 0);
+    p1.automations.clear();
+    p1.clips.retain(|c| c.kind != ClipKind::Auto);
+    let e1 = Engine::new(p1.clone(), Arc::new(NoPlugins));
+    burst(&e1, 0, 1.0, "man");
+    burst(&e1, 1, 1.0, "man");
+    burst(&e1, 0, 4.0, "man");
+    burst(&e1, 1, 4.0, "man");
+    let man1 = e1.render(0.0, 6.0, 0.0, SR).unwrap();
+    let mut p5 = p1.clone();
+    *p5.inserts.iter_mut().find(|m| m.id == p5.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 5.0, bpm);
+    let pdc5 = pdc(&p5);
+    let e5 = Engine::new(p5, Arc::new(NoPlugins));
+    burst(&e5, 0, 1.0, "man5");
+    burst(&e5, 1, 1.0, "man5");
+    burst(&e5, 0, 4.0, "man5");
+    burst(&e5, 1, 4.0, "man5");
+    let man5 = e5.render(0.0, 6.0, 0.0, SR).unwrap();
+
+    let pdc1 = pdc(&p1);
+    assert!(pdc5 > pdc1, "the classes must differ: {} vs {pdc1}", pdc5);
+
+    // the file starts on `from`, trimmed by the compensation of the moment: in the sweep the
+    // front was the 1 ms class, so the growth over that era lands late by the difference
+    let first = onsets(&left, 0.3);
+    assert_eq!(first.len(), 2, "two bursts expected, got {first:?}");
+    assert!(first[0].abs_diff(frames(1.0, bpm)) <= 1, "early onset at {}, want {}", first[0], frames(1.0, bpm));
+    assert!(
+        first[1].abs_diff(frames(4.0, bpm) + (pdc5 - pdc1)) <= 1,
+        "late onset at {}, want {} (the re-plan did not follow the sweep)",
+        first[1],
+        frames(4.0, bpm) + (pdc5 - pdc1)
+    );
+
+    // and every era lands exactly where the manual change of the same value puts it: the
+    // static 1 ms render is trimmed by pdc1 like the sweep's front, the static 5 ms render
+    // by pdc5 — the sweep's late era carries the growth the static one never had
+    let man1o = onsets(&man1.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0.3);
+    let man5o = onsets(&man5.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0.3);
+    assert_eq!(man1o.len(), 2, "two bursts in the manual 1 ms render");
+    assert_eq!(man5o.len(), 2, "two bursts in the manual 5 ms render");
+    assert_eq!(first[0], man1o[0], "the automated 1 ms era differs from the manual 1 ms render");
+    assert_eq!(first[1], man5o[1] + (pdc5 - pdc1), "the automated 5 ms era differs from the manual 5 ms render");
+
+    // both copies line up: the summed peak reaches what two aligned bursts give
+    let at1 = frames(1.0, bpm);
+    let peak: f32 = left[at1..at1 + 150].iter().fold(0.0, |a, b| a.max(b.abs()));
+    assert!(peak > 1.2, "the two paths do not line up in the 1 ms era (peak {peak})");
+    let at2 = frames(4.0, bpm) + (pdc5 - pdc1);
+    let peak: f32 = left[at2..at2 + 150].iter().fold(0.0, |a, b| a.max(b.abs()));
+    assert!(peak > 1.2, "the two paths do not line up in the 5 ms era (peak {peak})");
+}
+
+#[test]
+fn a_wiggle_inside_one_class_step_never_moves_the_mix() {
+    let bpm = 120.0;
+    // 1.0 → 1.3 ms stays inside the 1 ms class: no re-plan, the mix never shifts
+    let mut p = two_paths(limiter(7000, 1.0, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 1.3, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+    for b in [1.0, 3.0, 5.0] {
+        burst(&e, 0, b, "wig");
+        burst(&e, 1, b, "wig");
+    }
+    let out = e.render(0.0, 6.0, 0.0, SR).unwrap();
+    let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+    let got = onsets(&left, 0.3);
+    assert_eq!(got.len(), 3, "three bursts expected, got {got:?}");
+    for (k, b) in [1.0, 3.0, 5.0].into_iter().enumerate() {
+        assert!(got[k].abs_diff(frames(b, bpm)) <= 1, "burst {k} at {}, want {} (a within-step wiggle re-planned)", got[k], frames(b, bpm));
+    }
+}
+
+#[test]
+fn a_bypassed_limiter_sweeps_without_a_replan_and_unbypassing_plans_once() {
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 5.0, bpm), 0);
+    let ins = p.tracks[0].insert;
+    p.inserts.iter_mut().find(|m| m.id == ins).unwrap().fx.last_mut().unwrap().bypass = true;
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let e = Arc::new(Engine::new(p.clone(), Arc::new(NoPlugins)));
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let mut replans = 0;
+    for _ in 0..(8 * SR as usize / BLOCK) {
+        rt.process(&mut l, &mut r, None);
+        if e.refresh_plugin_latency() {
+            replans += 1;
+        }
+    }
+    let _ = e.stop();
+    assert_eq!(replans, 0, "a bypassed effect delays nothing: its sweep must not re-plan");
+    assert_eq!(e.playback_latency(), 0);
+
+    // un-bypassing is a project change: the compensation plans once, for the project's values
+    let mut f = e.project().find_fx(7000).unwrap().1.clone();
+    f.bypass = false;
+    e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+    let mut pu = p.clone();
+    pu.inserts.iter_mut().find(|m| m.id == ins).unwrap().fx.last_mut().unwrap().bypass = false;
+    assert_eq!(e.playback_latency(), pdc(&pu));
+}
+
+#[test]
+fn the_engine_follows_a_live_sweep_once_per_class_step() {
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 1.0, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let e = Arc::new(Engine::new(p.clone(), Arc::new(NoPlugins)));
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let mut replans = 0;
+    let blocks = 6 * SR as usize / BLOCK;
+    for _ in 0..blocks {
+        rt.process(&mut l, &mut r, None);
+        if e.refresh_plugin_latency() {
+            replans += 1;
+        }
+    }
+    let _ = e.stop();
+    // four classes (1..5 ms): each reports once, the engine coalesces per poll — bounded,
+    // never one per block
+    assert!((1..=4).contains(&replans), "{replans} re-plans for a 4-step sweep");
+    let mut p5 = p.clone();
+    *p5.inserts.iter_mut().find(|m| m.id == p5.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 5.0, bpm);
+    assert_eq!(e.playback_latency(), pdc(&p5), "the compensation followed the sweep to the 5 ms class");
+
+    // and the override lives only while something drives the parameter: take the automation
+    // away (its record and its clip) — the mix plans the project's values again at once
+    e.apply(&[Op::RemoveAutomation { id: 9300 }, Op::RemoveClips { ids: vec![9301] }], false, None).unwrap();
+    assert_eq!(e.playback_latency(), pdc(&p), "the report outlived its automation");
+}
+
+#[test]
+fn an_automated_oversampling_flip_moves_the_compensation_too() {
+    let bpm = 120.0;
+    let mut p = two_paths(new_fx(7000, FxKind::Sat, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Sat, "hq", 0.0, 1.0, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+    burst(&e, 0, 1.0, "hq");
+    burst(&e, 1, 1.0, "hq");
+    burst(&e, 0, 4.0, "hq");
+    burst(&e, 1, 4.0, "hq");
+    let out = e.render(0.0, 6.0, 0.0, SR).unwrap();
+    let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+
+    let mut p1 = p.clone();
+    p1.automations.clear();
+    p1.clips.retain(|c| c.kind != ClipKind::Auto);
+    let pdc0 = pdc(&p1);
+    *p1.inserts.iter_mut().find(|m| m.id == p1.tracks[0].insert).unwrap().fx.last_mut().unwrap().params.get_mut("hq").unwrap() = 1.0;
+    let pdc1 = pdc(&p1);
+    assert!(pdc1 > pdc0, "4× oversampling adds latency: {} vs {pdc0}", pdc1);
+
+    // one onset per era: the saturator's DC blocker dips inside a rectangular burst, so a
+    // whole-signal onset scan would re-arm mid-burst
+    let early = onsets(&left, 0.3);
+    assert!(!early.is_empty(), "nothing came out");
+    assert!(early[0].abs_diff(frames(1.0, bpm)) <= 1, "early onset at {}, want {}", early[0], frames(1.0, bpm));
+    let late = onsets_from(&left, 0.3, frames(3.0, bpm));
+    assert!(!late.is_empty(), "no burst after the hq flip");
+    assert!(
+        late[0].abs_diff(frames(4.0, bpm) + (pdc1 - pdc0)) <= 1,
+        "late onset at {}, want {} (the hq flip did not re-plan)",
+        late[0],
+        frames(4.0, bpm) + (pdc1 - pdc0)
+    );
+}
+
+#[test]
+fn a_swept_look_ahead_does_not_shift_a_running_take() {
+    // a take's alignment assumes the latency at its start: the sweep (and its re-plan) is
+    // held back while the take records, and the take lands where the singer sang
+    let mut p = Project::routed();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    for t in p.tracks.iter_mut() {
+        t.arm = false;
+    }
+    p.tracks[0].arm = true;
+    let bpm = p.bpm;
+    add_fx(&mut p, 1, limiter(7000, 1.0, bpm));
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let dir = std::env::temp_dir().join(format!("wave-lata-take-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    e.save(&dir.join("song.wave")).unwrap();
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(2.0);
+    // the singer sings when they hear beat 1 of the take — the mix's own compensation (the
+    // 1 ms look-ahead) after the engine plays it; the device round trip is zero here
+    let hit = frames(1.0, bpm) + pdc(&e.project());
+    let total = frames(4.0, bpm);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let mut at = 0usize;
+    let mut fed = 0usize;
+    while fed < total {
+        let n = BLOCK.min(total - fed);
+        let inp: Vec<f32> = (0..n).map(|i| if at + i == hit { 0.9 } else { 0.0 }).collect();
+        rt.process(&mut l[..n], &mut r[..n], Some((&inp[..], &inp[..])));
+        // the engine follows the sweep while the take runs (its rebuild is held back)
+        let _ = e.refresh_plugin_latency();
+        at += n;
+        fed += n;
+    }
+    let _ = e.stop();
+    drop(rt);
+    let p = e.project();
+    let clip = p.clips.iter().find(|c| c.kind == ClipKind::Audio).expect("a take");
+    let s = p.sources.iter().find(|s| s.id == clip.source).expect("take source");
+    let audio = Audio::load(Path::new(&s.path)).unwrap();
+    let body: Vec<f32> = audio.content().chunks(2).map(|f| f[0]).collect();
+    let got = body.iter().position(|x| x.abs() > 0.5).expect("the hit was recorded");
+    assert_eq!(got, frames(1.0, bpm), "the take's hit sits {} frames off where the singer sang it", got as i64 - frames(1.0, bpm) as i64);
+    let _ = std::fs::remove_dir_all(&dir);
+}

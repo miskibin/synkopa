@@ -2445,7 +2445,7 @@ export const de: Record<keyof typeof en, string> = {
   "c.fx.reload": "Neu laden",
   "c.fx.reloadTip": "Das Plugin in einem neuen Prozess wieder starten, mit den Einstellungen, die es beim Stoppen hatte.",
   "c.fx.instNotLoaded": "Nicht geladen, daher ist dieser Kanal stumm: {e}. Der Kanal, seine Noten und die gespeicherten Einstellungen des Plugins bleiben im Projekt erhalten.",
-  "c.fx.latNoAuto": "Diese Einstellung ändert die Verzögerung, die der Mixer ausgleicht, daher wird sie von Hand eingestellt, nicht automatisiert",
+  "c.fx.latReplan": "Die Automatisierung dieses Parameters plant die Verzögerungskompensation des Mixers neu: Der Mix richtet sich bei jedem Schritt kurz neu aus",
   "c.fx.guiOpen": "Plugin-Fenster anzeigen",
   "c.fx.hint.deess": "THR-Linie ziehen = Schwelle · Frequenzgriff = Erkennungsband",
   "c.fx.hint.denoise": "Das Rauschprofil lernt selbstständig in den Pausen · Halten = einfrieren · Hören = hören, was entfernt wird",
