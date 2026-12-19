@@ -29,11 +29,11 @@ export interface Track {
 export interface Consolidated { track: Id; clips: Id[]; channels: Id[] }
 
 /** `plugin`: a hosted VST3 or LV2 effect (`Fx.plugin.format`); `community`: a sandboxed Wasm effect (`Fx.community`). */
-export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'vocoder' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'chords' | 'plugin' | 'community';
+export type FxKind = 'eq' | 'comp' | 'sat' | 'delay' | 'reverb' | 'limit' | 'fet' | 'deess' | 'tune' | 'denoise' | 'voice' | 'vocoder' | 'rider' | 'half' | 'warp' | 'pump' | 'chorus' | 'phaser' | 'gate' | 'filter' | 'stereo' | 'multiband' | 'patina' | 'bloom' | 'master' | 'analyzer' | 'chords' | 'plugin' | 'community' | 'patcher';
 /** Built-in kinds the effect picker lists (the views keep a label and blurb per kind). */
-export type BuiltinKind = Exclude<FxKind, 'plugin' | 'community'>;
-/** Every built-in kind, including ones the picker does not list yet ('rider': added by "Auto wokal"). */
-export type AnyBuiltinKind = Exclude<FxKind, 'plugin' | 'community'>;
+export type BuiltinKind = Exclude<FxKind, 'plugin' | 'community' | 'patcher'>;
+/** Every built-in kind, including ones the picker does not list yet ('rider': added by "Auto wokal"). The Patcher is not one: it holds effects. */
+export type AnyBuiltinKind = Exclude<FxKind, 'plugin' | 'community' | 'patcher'>;
 export type BandType = 'lowcut' | 'lowshelf' | 'peak' | 'highshelf' | 'highcut' | 'notch' | 'bandpass' | 'tilt';
 /** Which part of the stereo image a band works on. */
 export type Placement = 'stereo' | 'left' | 'right' | 'mid' | 'side';
@@ -152,7 +152,35 @@ export interface Fx {
   key?: Id;
   /** Master only: what its last whole-song listen measured and decided (`master_listen`). */
   listen?: MasterListen;
+  /** Patcher only: its graph (crates/engine/src/model.rs `Patch`). Changed by `editPatch`; a `putFx` on an existing Patcher leaves it alone. */
+  patch?: Patch;
 }
+
+/** Most modules and cables one Patcher holds; loudest cable level (linear). */
+export const PATCH_MAX_MODULES = 32;
+export const PATCH_MAX_CABLES = 128;
+export const PATCH_MAX_GAIN = 2;
+
+/** A Patcher's graph: effects (modules) and the stereo cables between them (#679). */
+export interface Patch { modules: PatchModule[]; cables: Cable[] }
+/** One effect on a Patcher's map. `label` empty or absent: the effect's own name. */
+export interface PatchModule { fx: Fx; label?: string; x: number; y: number }
+/** A cable with its own level (linear 0..2; absent = 1) and mute (absent = off). */
+export interface Cable { id: Id; from: PatchEnd; to: PatchEnd; gain?: number; mute?: boolean }
+/** "From Synkopa" (`input`), "To Synkopa" (`output`) or a module. */
+export type PatchEnd = { kind: 'input' } | { kind: 'output' } | { kind: 'module'; id: Id };
+/** One change of an `editPatch` batch (crates/engine/src/patch.rs `PatchChange`). */
+export type PatchChange =
+  | { change: 'add'; module: PatchModule }
+  | { change: 'remove'; id: Id }
+  | { change: 'replace'; id: Id; fx: Fx }
+  | { change: 'duplicate'; id: Id; newId: Id; x?: number | null; y?: number | null }
+  | { change: 'rename'; id: Id; label: string }
+  | { change: 'move'; id: Id; x: number; y: number }
+  | { change: 'connect'; cable: Cable }
+  | { change: 'disconnect'; id: Id }
+  | { change: 'level'; id: Id; gain: number }
+  | { change: 'mute'; id: Id; mute: boolean };
 
 /** A Master's whole-song listen (crates/engine/src/model.rs `MasterListen`). */
 export interface MasterListen {
@@ -1076,6 +1104,7 @@ export type Op =
   | { op: 'putFx'; insertId: Id; fx: Fx; index?: number }
   | { op: 'removeFx'; fxId: Id }
   | { op: 'moveFx'; fxId: Id; to: number }
+  | { op: 'editPatch'; patcherId: Id; changes: PatchChange[] }
   | { op: 'putPattern'; pattern: Pattern }
   | { op: 'putChannel'; channel: Channel; index?: number | null }
   | { op: 'removeChannel'; id: Id }

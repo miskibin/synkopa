@@ -870,3 +870,42 @@ fn a_hybrid_plays_a_source_of_the_project_and_lets_it_go() {
     let s = control(&h, "channels", &json!({ "synth": "" }), None, None).unwrap()["added"].as_u64().unwrap();
     assert!(control(&h, "channels", &json!({ "ch": s, "sample": "my loop" }), None, None).unwrap_err().contains("is not a Hybrid"));
 }
+
+/// The Patcher (#679) from the app and the CLI: `add_fx` makes one (From Synkopa → To Synkopa),
+/// `apply` rewires it with `editPatch`, `context` shows its map, and the effect inside takes
+/// `set_param` and `preset` by its id like any effect.
+#[test]
+fn the_patcher_is_made_rewired_shown_and_its_effects_addressed_from_the_cli() {
+    let h = Headless::new(Project::empty());
+    let r = control(&h, "add_fx", &json!({ "insertId": 1, "type": "patcher" }), None, None).unwrap();
+    let pid = r["fxId"].as_u64().unwrap();
+    let id = h.engine().project().next_id;
+    let ops = json!([{ "op": "editPatch", "patcherId": pid, "changes": [
+        { "change": "add", "module": { "fx": { "id": id, "type": "comp", "bypass": false, "params": {} }, "label": "Glue", "x": 200, "y": 140 } },
+        { "change": "connect", "cable": { "id": id + 1, "from": { "kind": "input" }, "to": { "kind": "module", "id": id } } },
+        { "change": "connect", "cable": { "id": id + 2, "from": { "kind": "module", "id": id }, "to": { "kind": "output" }, "gain": 0.5 } },
+    ] }]);
+    control(&h, "apply", &json!({ "ops": ops }), None, None).unwrap();
+    // a loop is refused and changes nothing
+    let rev = h.engine().revision();
+    let looped = json!([{ "op": "editPatch", "patcherId": pid, "changes": [
+        { "change": "connect", "cable": { "id": id + 3, "from": { "kind": "module", "id": id }, "to": { "kind": "module", "id": id } } },
+    ] }]);
+    assert!(control(&h, "apply", &json!({ "ops": looped }), None, None).is_err());
+    assert_eq!(h.engine().revision(), rev);
+    // the map in context
+    let ctx = control(&h, "context", &json!({}), None, None).unwrap();
+    let fx = ctx["inserts"].as_array().unwrap().iter().flat_map(|m| m["fx"].as_array().unwrap().clone()).find(|f| f["id"] == pid).unwrap();
+    let g = &fx["patch"];
+    assert_eq!(g["modules"][0]["id"], id);
+    assert_eq!(g["modules"][0]["label"], "Glue");
+    let cables: Vec<(Value, Value)> = g["cables"].as_array().unwrap().iter().map(|c| (c["from"].clone(), c["to"].clone())).collect();
+    assert!(cables.contains(&(json!("input"), json!(id))) && cables.contains(&(json!(id), json!("output"))), "{cables:?}");
+    // the effect inside, by id
+    control(&h, "set_param", &json!({ "fxId": id, "param": "thr", "value": -30.0 }), None, None).unwrap();
+    let thr = h.engine().project().locate_fx(id).unwrap().fx.params["thr"];
+    assert_eq!(thr, -30.0);
+    control(&h, "load_preset", &json!({ "fxId": id, "index": 1 }), None, None).unwrap();
+    assert_eq!(h.engine().project().locate_fx(id).unwrap().fx.preset, Some(1));
+    assert_eq!(h.engine().project().locate_fx(id).unwrap().owner, Some(pid));
+}

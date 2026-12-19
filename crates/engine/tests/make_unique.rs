@@ -82,7 +82,10 @@ fn the_clip_gets_its_own_source_and_track_with_the_old_routing() {
 
     // one undo step restores everything, redo brings it back
     assert!(e.undo());
-    assert_eq!(e.project(), before);
+    // the ids the undone edit handed out stay used (the id high-water mark survives undo)
+    let back = e.project();
+    assert!(back.next_id > before.next_id);
+    assert_eq!(Project { next_id: before.next_id, ..back }, before);
     assert!(e.redo());
     assert_eq!(e.project(), p);
     let _ = std::fs::remove_dir_all(dir);
@@ -145,6 +148,9 @@ fn refuses_what_it_cannot_do_and_changes_nothing() {
     assert!(e.make_unique_audio(&[70_100]).is_err(), "a pattern clip");
     assert_eq!(e.project(), before_pat);
     assert!(e.undo());
-    assert_eq!(e.project(), before);
+    // the ids the undone edit handed out stay used (the id high-water mark survives undo)
+    let back = e.project();
+    assert!(back.next_id > before.next_id);
+    assert_eq!(Project { next_id: before.next_id, ..back }, before);
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -130,7 +130,10 @@ fn stems_go_below_the_clip_play_what_it_played_and_undo_in_one_step() {
     assert!(err < 1e-4, "max difference {err}");
 
     assert!(e.undo());
-    assert_eq!(e.project(), before);
+    // the ids the undone edit handed out stay used (the id high-water mark survives undo)
+    let back = e.project();
+    assert!(back.next_id > before.next_id);
+    assert_eq!(Project { next_id: before.next_id, ..back }, before);
     assert!(e.redo());
     assert_eq!(e.project().tracks.len(), before.tracks.len() + 3);
 }

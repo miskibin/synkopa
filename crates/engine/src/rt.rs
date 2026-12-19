@@ -13,6 +13,8 @@ use crate::model::{CcCurve, FxKind, Id, MidiMap, SamplerState};
 use crate::plug::{PlugBank, PlugInst};
 use crate::poly::{Patch, SynthBank, SynthInst};
 use crate::processor::{ParamBlock, ProcessCtx, Processor, METERS};
+
+pub mod patcher;
 use crate::sources::Audio;
 use crate::synth::{Dest, MetronomeSound, NoteEnd, VoiceKind, VoicePool};
 
@@ -375,6 +377,9 @@ pub struct FxSlot {
     /// The processor did not run in the last block (`run_chain` skipped it): the next block
     /// it runs starts with a `reset`, as what it holds is from before the gap.
     idle: bool,
+    /// A Patcher ran in low-latency monitoring without its compensation (`patcher::monitor`):
+    /// its dry-path line is cleared before it runs normally again.
+    mon: bool,
 }
 
 impl FxSlot {
@@ -403,6 +408,7 @@ impl FxSlot {
             dly_w: 0,
             key: None,
             idle: false,
+            mon: false,
         }
     }
 
@@ -658,6 +664,9 @@ pub struct Graph {
     /// Per insert index: the frame offsets of this block's note-ons on channels routed to it
     /// (capacity `pump::MAX_NOTE_ONS`, only for inserts something listens to).
     pub note_ons: Vec<Vec<u32>>,
+    /// Patcher graphs retired at the swap that installed this graph, freed with it off the
+    /// audio thread. Sized for one per Patcher slot when built, so the swap never allocates.
+    retired: Vec<Box<dyn Processor>>,
 }
 
 /// One sidechain source's buffers for the current block (`Graph::keys`): the insert's
@@ -709,7 +718,9 @@ impl Graph {
         let track_bufs = tracks.iter().map(|_| (vec![0.0; max_block], vec![0.0; max_block])).collect();
         let track_dirty = vec![false; tracks.len()];
         let depth = inserts.iter().skip(1).map(|i| i.level).max().unwrap_or(0);
+        let patchers = inserts.iter().flat_map(|i| i.fx.iter()).filter(|s| s.kind == FxKind::Patcher).count();
         Self {
+            retired: Vec::with_capacity(patchers),
             inserts,
             tracks,
             track_bufs,
@@ -1846,6 +1857,8 @@ pub enum Garbage {
     Plug(Box<PlugInst>),
     Patch(Box<Patch>),
     FxData(crate::processor::FxData),
+    /// A Patcher's retired graph (`patcher::PatcherRt::adopt`).
+    Fx(Box<dyn Processor>),
 }
 
 pub struct Taps {
@@ -2383,6 +2396,9 @@ impl Rt {
         {
             match cmd {
                 Cmd::Graph(mut g) => {
+                    // retired Patcher graphs leave with the old graph (no allocation: the
+                    // vector has room for every slot of the new graph, see `Graph::retired`)
+                    let mut retired = std::mem::take(&mut g.retired);
                     // carry running processors (and their tails) over by effect id
                     for ins in g.inserts.iter_mut() {
                         // silence bookkeeping follows the processors that are carried over;
@@ -2408,6 +2424,18 @@ impl Rt {
                                         slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
                                         took = true;
                                     }
+                                } else if slot.kind == FxKind::Patcher && old.kind == slot.kind && old.proc.is_some() {
+                                    // a Patcher always comes with its new graph: it takes over
+                                    // the running one (modules, cable state, fades)
+                                    if let (Some(new), Some(prev)) = (slot.proc.as_mut().and_then(|p| p.as_patcher()), old.proc.take()) {
+                                        if let Some(gone) = new.adopt(prev) {
+                                            retired.push(gone);
+                                        }
+                                    }
+                                    slot.idle = old.idle;
+                                    slot.fade = old.fade;
+                                    slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
+                                    took = true;
                                 } else if old.kind == slot.kind && old.proc.is_some() {
                                     // a same-kind rebuild (a bypass flip, new params) keeps the
                                     // running processor: its tail must not die at the swap. The
@@ -2477,7 +2505,9 @@ impl Rt {
                     }
                     g.click.carry(&mut self.graph.click);
                     mark_unfed(&mut g.inserts, &self.timeline.unfed);
-                    let old = std::mem::replace(&mut self.graph, g);
+                    let mut old = std::mem::replace(&mut self.graph, g);
+                    // the old graph carries the retired Patcher graphs off the audio thread
+                    old.retired = retired;
                     self.trash(Garbage::Graph(old));
                 }
                 Cmd::Timeline(mut t) => {
@@ -2521,7 +2551,7 @@ impl Rt {
                     self.trash(Garbage::Mix(m));
                 }
                 Cmd::Params { fx, params, mix } => {
-                    if let Some(s) = self.graph.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()).find(|s| s.id == fx) {
+                    if let Some(s) = slot(&mut self.graph, fx) {
                         s.mix = mix;
                         if let Some(params) = params {
                             s.params = Some(params);
@@ -2532,14 +2562,7 @@ impl Rt {
                     }
                 }
                 Cmd::FxData { fx, data } => {
-                    let back = match self
-                        .graph
-                        .inserts
-                        .iter_mut()
-                        .flat_map(|i| i.fx.iter_mut())
-                        .find(|s| s.id == fx)
-                        .and_then(|s| s.proc.as_mut())
-                    {
+                    let back = match slot(&mut self.graph, fx).and_then(|s| s.proc.as_mut()) {
                         Some(p) => p.swap_data(data),
                         None => Some(data),
                     };
@@ -3826,7 +3849,7 @@ impl Rt {
                     // the pool's threads take this level's chains one by one. A chain with a
                     // watched effect writes the analysis taps: this thread runs it.
                     let shared = &*self.shared;
-                    let watched = |ins: &InsertRt| !watch.is_empty() && ins.fx.iter().any(|s| watch.contains(&s.id));
+                    let watched = |ins: &InsertRt| !watch.is_empty() && ins.fx.iter().any(|s| patcher::watched(s, watch));
                     pool.for_each_mut(&mut g.inserts[1..], &|j, ins| {
                         if ins.level == lv && !watched(ins) {
                             // allocation-free: run_chain pushes taps only for ids found in the
@@ -4576,7 +4599,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: u
     if !ins.parked {
         let mut tail = 0usize;
         for s in ins.fx.iter() {
-            if !watch.is_empty() && watch.contains(&s.id) {
+            if patcher::watched(s, watch) {
                 return Gate::Run;
             }
             if s.bypass {
@@ -4633,7 +4656,7 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
     let declick = 1.0 / (0.005 * ctx.sample_rate);
     for slot in ins.fx.iter_mut() {
         let delayed = !slot.dly_l.is_empty();
-        if low_lat && delayed {
+        if low_lat && delayed && !patcher::monitors(slot) {
             slot.idle = true;
             continue; // low-latency monitoring: look-ahead effects are bypassed
         }
@@ -4641,83 +4664,24 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
         if let Some(w) = w {
             push_tap(&mut taps.input[w], &ins.l[..n], &ins.r[..n]);
         }
-        // the wet path runs while it is audible or still ramping out: a bypassed slot whose
-        // fade has reached 0 costs nothing again
-        let fading = (!slot.bypass && slot.mix > 0.0005) || (slot.bypass && slot.fade > 0.0);
-        // the wet is gone, but the dry path still sits on the old latency: hand it back in a
-        // second declick (dropping the delay in one step would click with a phase jump)
-        let releasing = slot.bypass && slot.fade <= 0.0 && slot.dly_fade > 0.0 && delayed;
-        // every path below but the wet one leaves the processor without this block's input
-        let was_idle = std::mem::replace(&mut slot.idle, !fading);
-        if !slot.bypass && slot.mix <= 0.0005 && delayed {
-            // fully dry: still late by the latency PDC is compensating for
-            slot.delay_dry(&mut ins.l[..n], &mut ins.r[..n]);
-        } else if releasing {
-            ins.dry_l[..n].copy_from_slice(&ins.l[..n]);
-            ins.dry_r[..n].copy_from_slice(&ins.r[..n]);
-            slot.delay_dry(&mut ins.l[..n], &mut ins.r[..n]);
-            let mut w = slot.dly_fade;
-            for i in 0..n {
-                w -= declick;
-                if w < 0.0 {
-                    w = 0.0;
-                }
-                ins.l[i] += (ins.dry_l[i] - ins.l[i]) * (1.0 - w);
-                ins.r[i] += (ins.dry_r[i] - ins.r[i]) * (1.0 - w);
+        // modules inside a Patcher an editor shows (#679): their own inlets and outlets
+        let inner = slot.kind == FxKind::Patcher && patcher::watch(slot, watch);
+        if low_lat && delayed {
+            // a Patcher keeps its zero-latency modules audible (see `patcher::monitor`)
+            patcher::monitor(slot, &mut ins.l[..n], &mut ins.r[..n], &mut ins.dry_l[..n], &mut ins.dry_r[..n], ctx);
+        } else {
+            if slot.mon {
+                // monitoring is over: what the compensation lines held from before it must
+                // not play now (a Patcher clears its own inner lines the same way)
+                slot.mon = false;
+                slot.dly_l.fill(0.0);
+                slot.dly_r.fill(0.0);
             }
-            slot.dly_fade = w;
-            if w == 0.0 {
-                slot.clear_delay();
-            }
-        } else if fading {
-            if let Some(p) = slot.proc.as_mut() {
-                if was_idle {
-                    // back after skipped blocks: its tails, delay lines and (for an effect
-                    // computed on another thread) results in flight are stale
-                    p.reset();
-                }
-                let mix = slot.mix.min(1.0);
-                let mut g = slot.fade;
-                let down = slot.bypass;
-                // the ramp must run whenever the wet scale is not settled: a bypass flip at
-                // full Mix arrives with g == 1.0 and still has to ramp down to dry
-                let blending = mix < 0.9995 || g < 0.9995 || down;
-                if blending || delayed {
-                    ins.dry_l[..n].copy_from_slice(&ins.l[..n]);
-                    ins.dry_r[..n].copy_from_slice(&ins.r[..n]);
-                }
-                match slot.key.and_then(|k| keys.get(k)).and_then(|key| key.block(n)) {
-                    Some(key) => p.process_sidechain(&mut ins.l[..n], &mut ins.r[..n], key, ctx),
-                    None => p.process(&mut ins.l[..n], &mut ins.r[..n], ctx),
-                }
-                // a misbehaving (hosted) effect must not poison the effects after it and the
-                // mix: a filter fed one NaN stays NaN for good
-                finite_or_silent(&mut ins.l[..n]);
-                finite_or_silent(&mut ins.r[..n]);
-                if delayed {
-                    // the line runs at every Mix so lowering it never plays stale audio
-                    slot.delay_dry(&mut ins.dry_l[..n], &mut ins.dry_r[..n]);
-                }
-                if blending {
-                    for i in 0..n {
-                        if down {
-                            g -= declick;
-                            if g < 0.0 {
-                                g = 0.0;
-                            }
-                        } else {
-                            g += declick;
-                            if g > 1.0 {
-                                g = 1.0;
-                            }
-                        }
-                        let wet = mix * g;
-                        ins.l[i] = ins.dry_l[i] + (ins.l[i] - ins.dry_l[i]) * wet;
-                        ins.r[i] = ins.dry_r[i] + (ins.r[i] - ins.dry_r[i]) * wet;
-                    }
-                }
-                slot.fade = g;
-            }
+            let key = slot.key.and_then(|k| keys.get(k)).and_then(|key| key.block(n));
+            run_slot(slot, &mut ins.l[..n], &mut ins.r[..n], &mut ins.dry_l[..n], &mut ins.dry_r[..n], ctx, key, declick);
+        }
+        if inner {
+            patcher::push_taps(slot, taps, shared);
         }
         if let Some(w) = w {
             let wet = if slot.bypass { None } else { slot.proc.as_ref().and_then(|p| p.wet_tap()) };
@@ -4734,6 +4698,102 @@ fn run_chain(ins: &mut InsertRt, n: usize, ctx: &ProcessCtx, watch: &[Id], taps:
             for (a, v) in shared.fx_meters[w].iter().zip(m) {
                 fset(a, v);
             }
+        }
+    }
+}
+
+/// One effect slot, in place on `l`/`r` (one block): the wet path at its Mix, the dry path's
+/// latency delay and the bypass declicks. `dry_l`/`dry_r` are scratch of the same length.
+/// Shared by insert chains and the modules inside a Patcher (`patcher`).
+#[allow(clippy::too_many_arguments)]
+fn run_slot(
+    slot: &mut FxSlot,
+    l: &mut [f32],
+    r: &mut [f32],
+    dry_l: &mut [f32],
+    dry_r: &mut [f32],
+    ctx: &ProcessCtx,
+    key: Option<crate::processor::Sidechain<'_>>,
+    declick: f32,
+) {
+    let n = l.len();
+    let delayed = !slot.dly_l.is_empty();
+    // the wet path runs while it is audible or still ramping out: a bypassed slot whose
+    // fade has reached 0 costs nothing again
+    let fading = (!slot.bypass && slot.mix > 0.0005) || (slot.bypass && slot.fade > 0.0);
+    // the wet is gone, but the dry path still sits on the old latency: hand it back in a
+    // second declick (dropping the delay in one step would click with a phase jump)
+    let releasing = slot.bypass && slot.fade <= 0.0 && slot.dly_fade > 0.0 && delayed;
+    // every path below but the wet one leaves the processor without this block's input
+    let was_idle = std::mem::replace(&mut slot.idle, !fading);
+    if !slot.bypass && slot.mix <= 0.0005 && delayed {
+        // fully dry: still late by the latency PDC is compensating for
+        slot.delay_dry(l, r);
+    } else if releasing {
+        dry_l.copy_from_slice(l);
+        dry_r.copy_from_slice(r);
+        slot.delay_dry(l, r);
+        let mut w = slot.dly_fade;
+        for i in 0..n {
+            w -= declick;
+            if w < 0.0 {
+                w = 0.0;
+            }
+            l[i] += (dry_l[i] - l[i]) * (1.0 - w);
+            r[i] += (dry_r[i] - r[i]) * (1.0 - w);
+        }
+        slot.dly_fade = w;
+        if w == 0.0 {
+            slot.clear_delay();
+        }
+    } else if fading {
+        if let Some(p) = slot.proc.as_mut() {
+            if was_idle {
+                // back after skipped blocks: its tails, delay lines and (for an effect
+                // computed on another thread) results in flight are stale
+                p.reset();
+            }
+            let mix = slot.mix.min(1.0);
+            let mut g = slot.fade;
+            let down = slot.bypass;
+            // the ramp must run whenever the wet scale is not settled: a bypass flip at
+            // full Mix arrives with g == 1.0 and still has to ramp down to dry
+            let blending = mix < 0.9995 || g < 0.9995 || down;
+            if blending || delayed {
+                dry_l.copy_from_slice(l);
+                dry_r.copy_from_slice(r);
+            }
+            match key {
+                Some(key) => p.process_sidechain(l, r, key, ctx),
+                None => p.process(l, r, ctx),
+            }
+            // a misbehaving (hosted) effect must not poison the effects after it and the
+            // mix: a filter fed one NaN stays NaN for good
+            finite_or_silent(l);
+            finite_or_silent(r);
+            if delayed {
+                // the line runs at every Mix so lowering it never plays stale audio
+                slot.delay_dry(dry_l, dry_r);
+            }
+            if blending {
+                for i in 0..n {
+                    if down {
+                        g -= declick;
+                        if g < 0.0 {
+                            g = 0.0;
+                        }
+                    } else {
+                        g += declick;
+                        if g > 1.0 {
+                            g = 1.0;
+                        }
+                    }
+                    let wet = mix * g;
+                    l[i] = dry_l[i] + (l[i] - dry_l[i]) * wet;
+                    r[i] = dry_r[i] + (r[i] - dry_r[i]) * wet;
+                }
+            }
+            slot.fade = g;
         }
     }
 }
@@ -4759,8 +4819,20 @@ fn push_stereo(p: &mut rtrb::Producer<f32>, l: &[f32], r: &[f32]) {
     }
 }
 
+/// The slot of effect `fx`: one in an insert chain, or a module running inside a Patcher.
+/// Allocation-free.
 fn slot(g: &mut Graph, fx: Id) -> Option<&mut FxSlot> {
-    g.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()).find(|s| s.id == fx)
+    for s in g.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
+        if s.id == fx {
+            return Some(s);
+        }
+        if s.kind == FxKind::Patcher {
+            if let Some(m) = s.proc.as_mut().and_then(|p| p.as_patcher()).and_then(|pt| pt.module_mut(fx)) {
+                return Some(m);
+            }
+        }
+    }
+    None
 }
 
 /// The Music Box knobs a [`TargetRt`] can drive (they carry only under a live Drive).

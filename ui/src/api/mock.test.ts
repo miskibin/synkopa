@@ -179,7 +179,10 @@ describe('make unique (audio) in the mock', () => {
     expect(await clip(be, 70001)).toMatchObject({ track: 0, ref: src });
     expect(await clip(be, 70002)).toMatchObject({ track: 2, ref: src });
     await be.undo();
-    expect((await be.getState()).project).toEqual(before);
+    // like the engine (time_travel_locked): the ids the edit handed out stay used after the undo
+    const back = (await be.getState()).project;
+    expect(back.nextId).toBeGreaterThan(before.nextId);
+    expect({ ...back, nextId: before.nextId }).toEqual(before);
   });
   it('moves several clips together and counts names up', async () => {
     const { be, a } = await setup();
@@ -252,7 +255,10 @@ describe('extract stems in the mock', () => {
       expect(p.sources.find(s => s.id === c.ref)!.dur).toBeCloseTo(36, 6);
     }
     await be.undo();
-    expect((await be.getState()).project).toEqual(before);
+    // like the engine (time_travel_locked): the ids the edit handed out stay used after the undo
+    const back = (await be.getState()).project;
+    expect(back.nextId).toBeGreaterThan(before.nextId);
+    expect({ ...back, nextId: before.nextId }).toEqual(before);
   });
   it('cancels without leaving anything, and refuses bad requests', async () => {
     const { be, clipId } = await setup();
@@ -300,7 +306,10 @@ describe('routing channels to inserts in the mock (like the engine)', () => {
     expect(p.channels!.find(c => c.id === kick.id)!.insert).toBe(last.id);
     expect(p.channels!.find(c => c.id === clap.id)!.insert).toBe(90001);
     await be.undo();
-    expect((await be.getState()).project).toEqual(before);
+    // like the engine (time_travel_locked): the ids the edit handed out stay used after the undo
+    const back = (await be.getState()).project;
+    expect(back.nextId).toBeGreaterThan(before.nextId);
+    expect({ ...back, nextId: before.nextId }).toEqual(before);
   });
   it('refuses a channel routed to an insert that does not exist, changing nothing', async () => {
     const be = new MockBackend();
@@ -788,7 +797,10 @@ describe('sampler from a clip in the mock', () => {
     expect(c.sampler!.end).toBeCloseTo(0.75);
     expect(c.sampler!.fadeInMs).toBeCloseTo(50);
     await be.undo();
-    expect((await be.getState()).project).toEqual(before);
+    // like the engine (time_travel_locked): the ids the edit handed out stay used after the undo
+    const back = (await be.getState()).project;
+    expect(back.nextId).toBeGreaterThan(before.nextId);
+    expect({ ...back, nextId: before.nextId }).toEqual(before);
   });
   it('mirrors a reversed clip and turns a turntable stretch into pitch', async () => {
     const { be, a, dur } = await setup();
@@ -862,7 +874,10 @@ describe('clean up recording in the mock', () => {
     expect(after.sources.find(s => s.id === res.sourceId)!.name).toContain('Clean');
 
     await be.undo();
-    expect((await be.getState()).project).toEqual(before);
+    // like the engine (time_travel_locked): the ids the edit handed out stay used after the undo
+    const back = (await be.getState()).project;
+    expect(back.nextId).toBeGreaterThan(before.nextId);
+    expect({ ...back, nextId: before.nextId }).toEqual(before);
   });
 
   it('requires installing the DeepFilterNet3 model before speech denoising', async () => {

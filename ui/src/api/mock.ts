@@ -608,14 +608,17 @@ export class MockBackend implements Backend {
   }
   async undo() {
     const step = this.undoStack.pop();
-    if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; this.changed(); }
+    if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
     return this.dto();
   }
   async redo() {
     const step = this.redoStack.pop();
-    if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; this.changed(); }
+    if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
     return this.dto();
   }
+  /** engine.rs `time_travel_locked`: a snapshot comes back with the id high-water mark of now, so an
+   *  id handed out before the undo (a Patcher's cables and modules included) is never handed out again. */
+  private restore(p: Project): Project { p.nextId = Math.max(p.nextId, this.p.nextId); return p; }
   async undoHistory() {
     // engine.rs `undo_history`: labels and step ids only (never clone the snapshots); the now
     // sits at undo.length, between the two arrays, and no row lists it
@@ -644,8 +647,8 @@ export class MockBackend implements Backend {
     }
     this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false;
     for (let k = 0; k < Math.abs(hops); k++) {
-      if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; }
-      else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = step.p; }
+      if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
+      else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
     }
     if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
     return this.dto();
@@ -900,8 +903,15 @@ export class MockBackend implements Backend {
     return out;
   }
 
+  /** As the engine's `locate_fx`: a slot, or a module inside a Patcher (on its Patcher's insert). */
   private findFx(id: Id): { fx: Fx; ins: Id } | null {
-    for (const m of this.p.inserts) { const f = m.fx.find(x => x.id === id); if (f) return { fx: f, ins: m.id }; }
+    for (const m of this.p.inserts) {
+      for (const f of m.fx) {
+        if (f.id === id) return { fx: f, ins: m.id };
+        const mod = f.patch?.modules.find(x => x.fx.id === id);
+        if (mod) return { fx: mod.fx, ins: m.id };
+      }
+    }
     return null;
   }
 
@@ -3170,6 +3180,7 @@ export class MockBackend implements Backend {
     const n = this.chainName(name), m = this.p.inserts.find(x => x.id === insert);
     if (!m) throw new Error(`no insert ${insert}`);
     if (!m.fx.length) throw new Error(`${m.name.trim() || 'the insert'} has no effects to save`);
+    if (m.fx.some(f => f.type === 'patcher')) throw new Error('an FX chain preset holds effects in a row: a chain with a Patcher cannot be saved or loaded as one yet');
     if (this.chains.has(n.toLowerCase()) && !overwrite) throw new Error(`${ERR_EXISTS} a preset called ${n} already exists`);
     this.chains.set(n.toLowerCase(), { name: n, fx: m.fx.map(f => ({ ...structuredClone(f), id: 0 })) });
     return { name: n, effects: m.fx.length };

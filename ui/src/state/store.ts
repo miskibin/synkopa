@@ -13,7 +13,8 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
 import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Op, Project, ProjectMeta, StateDto, TransportDto } from '../api/types';
 import { projectEq as same } from '../lib/projectEq';
-import { applyOp, cleanMeta, writeClips } from '../lib/applyOps';
+import { applyOp, cleanMeta, validateFx, writeClips } from '../lib/applyOps';
+import { editPatch } from '../lib/patch';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { copyClip } from '../lib/clipOps';
 import { promoteAfterRemoval } from '../lib/trackGroups';
@@ -471,8 +472,12 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
     }
     case 'putFx': {
       for (const m of p.inserts) {
-        const f = m.fx.find(x => x.id === op.fx.id);
-        if (f) { assignFx(f, op.fx); return; }
+        for (const f of m.fx) {
+          if (f.id === op.fx.id) { assignFx(f, op.fx); return; }
+          // an effect inside a Patcher (#679) is edited where it is, never added as a slot
+          const mod = f.patch?.modules.find(x => x.fx.id === op.fx.id);
+          if (mod) { assignFx(mod.fx, op.fx); return; }
+        }
       }
       const m = p.inserts.find(x => x.id === op.insertId); if (!m) return;
       m.fx.splice(Math.min(op.index ?? m.fx.length, m.fx.length), 0, clone(op.fx));
@@ -480,6 +485,10 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
       return;
     }
     case 'removeFx': for (const m of p.inserts) { const i = m.fx.findIndex(f => f.id === op.fxId); if (i >= 0) m.fx.splice(i, 1); } return;
+    case 'editPatch':
+      // all or nothing, like the engine: a refused batch leaves the project as it was until the reply resyncs
+      try { editPatch(p, op.patcherId, op.changes, validateFx); } catch { /* the engine's reply resyncs */ }
+      return;
     case 'moveFx': {
       const m = p.inserts.find(x => x.fx.some(f => f.id === op.fxId)); if (!m) return;
       const i = m.fx.findIndex(f => f.id === op.fxId), to = Math.min(op.to, m.fx.length - 1);
@@ -674,8 +683,19 @@ export const anyTrackSolo = createRoot(() => createMemo(() => S.project.tracks.s
 export const anyInsertSolo = createRoot(() => createMemo(() => S.project.inserts.some(x => x.id !== 0 && x.solo)));
 /** The inserts heard (mute, and solo along the routing: lib/routing.ts). */
 export const heardInserts = createRoot(() => createMemo(() => audibleInserts(S.project)));
-export function findFx(fxId: Id): { m: Insert; f: Fx } | null {
-  for (const m of S.project.inserts) { const f = m.fx.find(x => x.id === fxId); if (f) return { m, f }; }
+/**
+ * Any effect the project can name by id (crates/engine/src/fx_locate.rs `locate_fx`): a slot of
+ * an insert's chain, or a module inside a Patcher (#679), with `owner` the Patcher's slot. `m` is
+ * the insert whose chain holds the effect (or its Patcher): a `putFx` names it either way.
+ */
+export function findFx(fxId: Id): { m: Insert; f: Fx; owner?: Fx } | null {
+  for (const m of S.project.inserts) {
+    for (const f of m.fx) {
+      if (f.id === fxId) return { m, f };
+      const mod = f.patch?.modules.find(x => x.fx.id === fxId);
+      if (mod) return { m, f: mod.fx, owner: f };
+    }
+  }
   return null;
 }
 export const insertById = (id: Id) => S.project.inserts.find(m => m.id === id);

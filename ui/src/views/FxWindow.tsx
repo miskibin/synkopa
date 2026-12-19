@@ -60,6 +60,7 @@ import { MasterHeader } from './fx/MasterHeader';
 import { PatinaViz } from './fx/patina';
 import { bloomGeom, bloomHit, BloomViz, cloudBack, cloudSt } from './fx/bloom';
 import { BloomPanel } from './fx/BloomPanel';
+import { PatcherMap } from './fx/PatcherMap';
 import { ChordsCoach } from './fx/ChordsCoach';
 import { onVocoderPlot, vocoderPointToParams, VocoderViz } from './fx/vocoder';
 import { CommunityBody } from './fx/CommunityBody';
@@ -121,6 +122,7 @@ const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   patina: 'c.fx.hint.patina',
   bloom: 'c.fx.hint.bloom',
   chords: 'c.fx.hint.chords',
+  patcher: 'c.fx.hint.patcher',
 };
 
 export { moveWindow };
@@ -150,7 +152,8 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                   pick={i => A.swapFxType(fx().id, i ? 'fet' : 'comp')} title={t('c.fx.compTypeTip')} />
               </Show>
               <span style={{ width: '6px', height: '6px', flex: 'none', 'border-radius': '2px', background: m().color }} />
-              <span class="sub">{insName(m())}</span>
+              {/* inside a Patcher: which Patcher, and its insert */}
+              <span class="sub">{(got().owner ? A.fxName(got().owner!) + ' · ' : '') + insName(m())}</span>
               <Show when={fx().bypass}><span class="bypasstag">BYPASS</span></Show>
               <div style={{ flex: 1 }} />
               <HintIcon fx={fx()} />
@@ -174,6 +177,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
               <div class={'fxbody' + (FX_FACE[fx().type] ? ` face face-${FX_FACE[fx().type]}` : '')}>
               <Show when={!isVst()} fallback={<PluginBody id={fx().id} plugin={fx().plugin} />}>
                 <Show when={!isCommunity()} fallback={<CommunityBody fx={fx()} insertId={m().id} />}>
+                <Show when={fx().type !== 'patcher'} fallback={<PatcherMap fx={fx()} width={props.pw.w - 24} />}>
                 <Show when={fx().type !== 'chords'} fallback={
                   <ChordsCoach fx={fx()} controls={<>
                     <Ctl fx={fx()} id="detail" small labels={[t('c.coach.full'), t('c.coach.simple')]} />
@@ -193,6 +197,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                     </div>
                   </Show>
                   <Body fx={fx()} />
+                </Show>
                 </Show>
                 </Show>
               </Show>
@@ -730,6 +735,8 @@ function keyText(fx: Fx): { tip: TranslationKey; on: TranslationKey } {
 
 /** A sidechain picker (Compressor, Gate, Filter, EQ): what its detector hears (its own input, or another insert's sound). */
 function KeyPicker(props: { fx: Fx; compact?: boolean }) {
+  // an effect inside a Patcher takes no sidechain from another insert (crates/engine/src/patch.rs)
+  if (findFx(props.fx.id)?.owner) return null;
   const plugin = () => props.fx.type === 'plugin';
   const src = () => (props.fx.key == null ? undefined : S.project.inserts.find(m => m.id === props.fx.key));
   const open = (e: MouseEvent) => { openChoice(e, keyMenu(props.fx.id)); };

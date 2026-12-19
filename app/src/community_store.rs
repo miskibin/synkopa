@@ -311,10 +311,8 @@ pub fn inspect_digest_usage(project: &Project, recent_paths: &[String], sha256: 
 }
 
 fn project_uses_digest(project: &Project, sha256: &str) -> bool {
-    project
-        .inserts
-        .iter()
-        .any(|ins| ins.fx.iter().any(|fx| fx.kind == FxKind::Community && fx.community.as_ref().is_some_and(|c| c.sha256 == sha256)))
+    // a module inside a Patcher (#679) uses it too
+    project.addressable_fx().any(|at| at.fx.kind == FxKind::Community && at.fx.community.as_ref().is_some_and(|c| c.sha256 == sha256))
 }
 
 fn file_uses_digest(path: &Path, sha256: &str) -> Result<bool, ()> {

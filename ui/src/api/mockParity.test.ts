@@ -45,7 +45,7 @@ function withRawDefaults(): MockBackend {
 describe('MockBackend parity with the engine (ops.json)', () => {
   it('keeps the fixture broad across operation kinds, accepts and rejections', () => {
     const kinds = new Set(rows.flatMap(r => r.ops.map(o => o.op)));
-    expect(kinds.size).toBe(33);
+    expect(kinds.size).toBe(34);
     expect(rows.filter(r => r.error).length).toBeGreaterThanOrEqual(50);
     expect(rows.filter(r => !r.error).length).toBeGreaterThanOrEqual(30);
   });
@@ -174,5 +174,22 @@ describe('MockBackend parity with the engine (ops.json)', () => {
     expect(afterUndo.canRedo).toBe(true);
     const afterRedo = await be.redo();
     expect(afterRedo.project.bpm).toBe(140);
+  });
+
+  it('a Patcher edit is one undo step, and its ids are not handed out again after the undo', async () => {
+    // like the engine (tests/patcher.rs): undo restores the graph, the id high-water mark stays
+    const be = withBase('patcher');
+    const owner = () => be.getState().then(s => s.project.inserts[2].fx.find(f => f.id === 970)!);
+    await be.applyOps([{ op: 'editPatch', patcherId: 970, changes: [
+      { change: 'add', module: { fx: { id: 980, type: 'comp', bypass: false, mix: 1, preset: null, params: {} }, x: 0, y: 0 } },
+      { change: 'connect', cable: { id: 981, from: { kind: 'module', id: 972 }, to: { kind: 'module', id: 980 }, gain: 1 } },
+    ] }]);
+    expect((await owner()).patch!.modules.map(m => m.fx.id)).toEqual([971, 972, 980]);
+    const undone = await be.undo();
+    expect((await owner()).patch).toEqual(bases.patcher.inserts[2].fx.find(f => f.id === 970)!.patch);
+    expect(undone.project.nextId).toBe(982);
+    const redone = await be.redo();
+    expect(redone.project.nextId).toBe(982);
+    expect((await owner()).patch!.cables.map(c => c.id)).toEqual([973, 974, 975, 981]);
   });
 });

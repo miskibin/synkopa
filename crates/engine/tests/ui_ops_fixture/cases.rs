@@ -7,6 +7,7 @@ use serde_json::json;
 use super::common::*;
 use wave_engine::model::*;
 use wave_engine::ops::TransformSelect;
+use wave_engine::patch::PatchChange;
 use wave_engine::transform::TransformVerb;
 use wave_engine::{tune_edit::TuneEdit, Id, Op};
 
@@ -1658,6 +1659,162 @@ pub fn cases() -> Vec<Case> {
             Op::RemoveTrack { id: 1 },
         ],
     ));
+
+    // ---- Patcher (#679): its graph is data, edited by `editPatch` in one checked batch
+    let m = |id: Id| PatchEnd::Module { id };
+    let edit = |changes: Vec<PatchChange>| vec![Op::EditPatch { patcher_id: 970, changes }];
+    let comp_at = |id: Id| patch_module(fx(id, FxKind::Comp), 200.0, 200.0);
+    c.push((
+        "main",
+        "putFx makes a Patcher that passes the sound through",
+        vec![Op::PutFx { insert_id: 2, fx: fx(990, FxKind::Patcher), index: None }],
+    ));
+    c.push((
+        "main",
+        "putInsert brings a Patcher with its graph, without hosted plugins",
+        vec![Op::PutInsert {
+            insert: Insert {
+                id: 3,
+                name: "Bus".into(),
+                fx: vec![Fx {
+                    patch: Some(Patch {
+                        modules: vec![
+                            patch_module(delay_fx(991, &[]), 100.0, 0.0),
+                            patch_module(plugin_fx(992, "C:\\Serum.vst3"), 300.0, 0.0),
+                        ],
+                        cables: vec![cable(993, PatchEnd::Input, m(991)), cable(994, m(991), m(992)), cable(995, m(991), PatchEnd::Output)],
+                    }),
+                    ..fx(990, FxKind::Patcher)
+                }],
+                ..base().inserts[2].clone()
+            },
+        }],
+    ));
+    c.push((
+        "main",
+        "putFx refuses a Patcher whose graph is broken",
+        vec![Op::PutFx {
+            insert_id: 2,
+            fx: Fx {
+                patch: Some(Patch { modules: vec![], cables: vec![cable(991, PatchEnd::Output, PatchEnd::Input)] }),
+                ..fx(990, FxKind::Patcher)
+            },
+            index: None,
+        }],
+    ));
+    c.push((
+        "main",
+        "putFx refuses a graph on an effect that is not a Patcher",
+        vec![Op::PutFx { insert_id: 2, fx: Fx { patch: Some(Patch::default()), ..delay_fx(990, &[]) }, index: None }],
+    ));
+    c.push((
+        "patcher",
+        "editPatch adds a module and wires it in",
+        edit(vec![
+            PatchChange::Add { module: comp_at(980) },
+            PatchChange::Connect { cable: cable(981, m(972), m(980)) },
+            PatchChange::Connect { cable: cable(982, m(980), PatchEnd::Output) },
+        ]),
+    ));
+    c.push(("patcher", "editPatch removes a module with its cables, automation and binding", edit(vec![PatchChange::Remove { id: 971 }])));
+    c.push((
+        "patcher",
+        "editPatch replaces a module in place under a new id",
+        edit(vec![PatchChange::Rename { id: 971, label: "Echo".into() }, PatchChange::Replace { id: 971, fx: fx(980, FxKind::Chorus) }]),
+    ));
+    c.push((
+        "patcher",
+        "editPatch duplicates a module, unwired and offset",
+        edit(vec![
+            PatchChange::Duplicate { id: 972, new_id: 980, x: None, y: None },
+            PatchChange::Duplicate { id: 971, new_id: 981, x: Some(10.0), y: Some(20.0) },
+        ]),
+    ));
+    c.push((
+        "patcher",
+        "editPatch names, moves, levels and mutes",
+        edit(vec![
+            PatchChange::Rename { id: 972, label: "Tone".into() },
+            PatchChange::Move { id: 971, x: -40.0, y: 12.5 },
+            PatchChange::Level { id: 974, gain: 0.5 },
+            PatchChange::Mute { id: 975, mute: true },
+            PatchChange::Rename { id: 972, label: String::new() },
+        ]),
+    ));
+    c.push((
+        "patcher",
+        "editPatch splits the signal and joins it again",
+        edit(vec![
+            PatchChange::Disconnect { id: 974 },
+            PatchChange::Connect { cable: cable(980, PatchEnd::Input, m(972)) },
+            PatchChange::Connect { cable: cable(981, m(971), PatchEnd::Output) },
+        ]),
+    ));
+    c.push((
+        "patcher",
+        "putFx changes a module inside a Patcher",
+        vec![Op::PutFx { insert_id: 2, fx: delay_fx(971, &[("fb", 0.6)]), index: None }],
+    ));
+    c.push((
+        "patcher",
+        "putFx on a Patcher keeps its graph",
+        vec![Op::PutFx { insert_id: 2, fx: Fx { bypass: true, ..fx(970, FxKind::Patcher) }, index: None }],
+    ));
+    c.push(("patcher", "removeFx of a Patcher drops what drove its modules", vec![Op::RemoveFx { fx_id: 970 }]));
+    c.push(("patcher", "removeInsert drops what drove its Patcher's modules", vec![Op::RemoveInsert { id: 2 }]));
+    c.push(("patcher", "moveFx moves a Patcher with its graph", vec![Op::MoveFx { fx_id: 970, to: 0 }]));
+    let refuse: Vec<(&str, Vec<PatchChange>)> = vec![
+        ("editPatch refuses a loop", vec![PatchChange::Connect { cable: cable(980, m(972), m(971)) }]),
+        ("editPatch refuses a module wired to itself", vec![PatchChange::Connect { cable: cable(980, m(971), m(971)) }]),
+        ("editPatch refuses a second cable on one route", vec![PatchChange::Connect { cable: cable(980, PatchEnd::Input, m(971)) }]),
+        ("editPatch refuses a cable out of To Synkopa", vec![PatchChange::Connect { cable: cable(980, PatchEnd::Output, m(971)) }]),
+        ("editPatch refuses a cable into From Synkopa", vec![PatchChange::Connect { cable: cable(980, m(972), PatchEnd::Input) }]),
+        ("editPatch refuses a level above 2", vec![PatchChange::Level { id: 974, gain: 2.5 }]),
+        ("editPatch refuses a cable to a missing module", vec![PatchChange::Connect { cable: cable(980, m(971), m(99)) }]),
+        ("editPatch refuses an id the project uses", vec![PatchChange::Add { module: comp_at(901) }]),
+        (
+            "editPatch refuses an id used twice in one batch",
+            vec![PatchChange::Add { module: comp_at(980) }, PatchChange::Connect { cable: cable(980, m(980), PatchEnd::Output) }],
+        ),
+        ("editPatch refuses a replacement under the same id", vec![PatchChange::Replace { id: 971, fx: fx(971, FxKind::Chorus) }]),
+        (
+            "editPatch refuses a Patcher inside a Patcher",
+            vec![PatchChange::Add { module: patch_module(fx(980, FxKind::Patcher), 0.0, 0.0) }],
+        ),
+        ("editPatch refuses a sidechain inside a Patcher", vec![PatchChange::Add { module: patch_module(keyed(980, 1), 0.0, 0.0) }]),
+        (
+            "editPatch refuses a module the effect rules refuse",
+            vec![PatchChange::Add { module: patch_module(fx(980, FxKind::Eq), 0.0, 0.0) }],
+        ),
+        ("editPatch refuses a name over 64 characters", vec![PatchChange::Rename { id: 971, label: "x".repeat(65) }]),
+        ("editPatch refuses a missing module", vec![PatchChange::Remove { id: 99 }]),
+        ("editPatch refuses a missing cable", vec![PatchChange::Disconnect { id: 99 }]),
+        ("editPatch refuses a 33rd module", (0..31).map(|i| PatchChange::Add { module: comp_at(1000 + i) }).collect()),
+        ("editPatch refuses a failing batch whole", vec![PatchChange::Remove { id: 971 }, PatchChange::Level { id: 974, gain: 1.0 }]),
+    ];
+    for (name, changes) in refuse {
+        c.push(("patcher", name, edit(changes)));
+    }
+    c.push(("patcher", "editPatch refuses an effect that is not a Patcher", vec![Op::EditPatch { patcher_id: 901, changes: vec![] }]));
+    c.push(("patcher", "editPatch refuses a missing Patcher", vec![Op::EditPatch { patcher_id: 99, changes: vec![] }]));
+    c.push(("patcher", "editPatch refuses a module as the Patcher", vec![Op::EditPatch { patcher_id: 971, changes: vec![] }]));
+    c.push((
+        "patcher",
+        "putFx refuses a slot index inside a Patcher",
+        vec![Op::PutFx { insert_id: 2, fx: delay_fx(971, &[]), index: Some(0) }],
+    ));
+    c.push((
+        "patcher",
+        "putFx refuses to move a module to another insert",
+        vec![Op::PutFx { insert_id: 1, fx: delay_fx(971, &[]), index: None }],
+    ));
+    c.push((
+        "patcher",
+        "putFx refuses a sidechain on a module",
+        vec![Op::PutFx { insert_id: 2, fx: Fx { key: Some(1), ..delay_fx(971, &[]) }, index: None }],
+    ));
+    c.push(("patcher", "removeFx refuses a module inside a Patcher", vec![Op::RemoveFx { fx_id: 971 }]));
+    c.push(("patcher", "moveFx refuses a module inside a Patcher", vec![Op::MoveFx { fx_id: 971, to: 0 }]));
 
     // ---- batches
     c.push((

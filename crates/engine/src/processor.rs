@@ -218,6 +218,17 @@ pub trait Processor: Send {
     fn wet_tap(&self) -> Option<&[f32]> {
         None
     }
+
+    /// The Patcher's graph (`rt::patcher`), for the graph swap that carries its modules and
+    /// for messages to a module inside it. Every other processor says `None`.
+    fn as_patcher(&mut self) -> Option<&mut crate::rt::patcher::PatcherRt> {
+        None
+    }
+
+    /// [`Processor::as_patcher`], read only.
+    fn as_patcher_ref(&self) -> Option<&crate::rt::patcher::PatcherRt> {
+        None
+    }
 }
 
 /// What a hosted instrument is told within a block. `id` pairs a note-off with its note-on,

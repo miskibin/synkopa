@@ -318,7 +318,7 @@ impl Engine {
             }
             let downstream: HashSet<Id> = p.inserts.iter().filter(|m| dry || m.id == 0).map(|m| m.id).collect();
             let fx_downstream: HashSet<Id> =
-                p.inserts.iter().filter(|m| downstream.contains(&m.id)).flat_map(|m| m.fx.iter().map(|f| f.id)).collect();
+                p.inserts.iter().filter(|m| downstream.contains(&m.id)).flat_map(|m| m.fx.iter().flat_map(crate::patch::ids_of)).collect();
             p.automations.retain(|a| match &a.target {
                 AutoTarget::TrackVol { .. } => false,
                 AutoTarget::InsertVol { id }

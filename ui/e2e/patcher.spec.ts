@@ -1,0 +1,74 @@
+// The Patcher (#679): found in the picker, it opens on its map (From Synkopa → To Synkopa); an effect
+// added from the map is wired by dragging from an outlet to an inlet, a box moves by dragging, a
+// cable's level and mute are set from the bar above the map, a loop is refused without a cable left
+// behind, and a double-click opens the effect's own window, which names its Patcher.
+import { centre, drag, engine, expect, pollEngine, test } from './fixtures';
+
+type S = Awaited<ReturnType<typeof engine>>;
+const ins1 = (s: S) => s.project.inserts.find(m => m.id === 1)!;
+
+test('make a Patcher, wire an effect into it, set a cable, refuse a loop, open the effect', async ({ app }) => {
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  const n0 = ins1(await engine(app)).fx.length;
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
+  // found by what people call it
+  await search.fill('parallel');
+  await expect(app.locator('[data-i]').getByText('Patcher', { exact: true }).first()).toBeVisible();
+  await search.fill('patcher');
+  await search.press('Enter');
+  await pollEngine(app, s => ins1(s).fx.length).toBe(n0 + 1);
+  const p = ins1(await engine(app)).fx[n0];
+  expect(p.type).toBe('patcher');
+  expect(p.patch!.cables).toHaveLength(1); // From → To
+
+  const win = app.locator(`[data-fxwin="${p.id}"]`);
+  const map = win.locator('[data-patchmap]');
+  await expect(map).toBeVisible();
+  await expect(map.locator('[data-cable]')).toHaveCount(1);
+
+  // add a Saturator through the effect picker, which puts it inside this Patcher
+  await map.locator('[data-patch-add]').click();
+  const picker = app.locator('.fxpick');
+  await expect(picker.locator('.fxp-dest')).toContainText('Patcher');
+  await picker.getByLabel('Search effects, presets and plugins').fill('Saturator');
+  await picker.getByLabel('Search effects, presets and plugins').press('Enter');
+  await expect(picker).toHaveCount(0);
+  await pollEngine(app, s => ins1(s).fx[n0].patch!.modules.length).toBe(1);
+  const sat = ins1(await engine(app)).fx[n0].patch!.modules[0].fx.id;
+  const box = map.locator(`[data-module="${sat}"]`);
+  await expect(box).toBeVisible();
+
+  // wire it: From → Saturator, Saturator → To
+  await drag(app, await centre(map.locator('[data-port-out="input"]')), await centre(box.locator(`[data-port-in="${sat}"]`)));
+  await drag(app, await centre(box.locator(`[data-port-out="${sat}"]`)), await centre(map.locator('[data-port-in="output"]')));
+  await pollEngine(app, s => ins1(s).fx[n0].patch!.cables.length).toBe(3);
+  await expect(map.locator('[data-cable]')).toHaveCount(3);
+
+  // a loop (its outlet into its own inlet) is refused: no cable in the engine or on the map
+  await drag(app, await centre(box.locator(`[data-port-out="${sat}"]`)), await centre(box.locator(`[data-port-in="${sat}"]`)));
+  await expect(map.locator('[data-cable]')).toHaveCount(3);
+  expect(ins1(await engine(app)).fx[n0].patch!.cables).toHaveLength(3);
+
+  // move the box: one edit when it is let go
+  const x0 = ins1(await engine(app)).fx[n0].patch!.modules[0].x;
+  const c = await centre(box.locator('rect').first());
+  await drag(app, c, { x: c.x + 60, y: c.y + 40 });
+  await pollEngine(app, s => ins1(s).fx[n0].patch!.modules[0].x).toBeGreaterThan(x0 + 30);
+
+  // the direct cable From → To: select it, mute it, then turn its level down
+  const direct = ins1(await engine(app)).fx[n0].patch!.cables.find(k => k.from.kind === 'input' && k.to.kind === 'output')!;
+  await map.locator(`[data-cable="${direct.id}"] .hit`).click({ force: true });
+  await expect(map.locator('[data-patch-level]')).toBeVisible();
+  await map.locator('[data-patch-mute]').click();
+  await pollEngine(app, s => ins1(s).fx[n0].patch!.cables.find(k => k.id === direct.id)!.mute).toBe(true);
+  const lv = (await map.locator('[data-patch-level]').boundingBox())!;
+  await app.mouse.click(lv.x + lv.width * 0.25, lv.y + lv.height / 2);
+  await pollEngine(app, s => ins1(s).fx[n0].patch!.cables.find(k => k.id === direct.id)!.gain ?? 1).toBeLessThan(0.6);
+
+  // double-click: the Saturator's own window, which says which Patcher it is in
+  await box.locator('rect').first().dblclick();
+  const inner = app.locator(`[data-fxwin="${sat}"]`);
+  await expect(inner).toBeVisible();
+  await expect(inner.locator('.winhd .sub')).toContainText('Patcher');
+});

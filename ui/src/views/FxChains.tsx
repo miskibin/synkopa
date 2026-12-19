@@ -22,6 +22,7 @@ const errText = (e: unknown) => String(e).replace(/^Error: /, '');
 export function saveFxChain(insId: Id, x: number, y: number) {
   const m = S.project.inserts.find(i => i.id === insId);
   if (!m?.fx.length) return;
+  if (m.fx.some(f => f.type === 'patcher')) { say(t('c.patch.chainRefused')); return; }
   const save = async (name: string, overwrite: boolean) => {
     try {
       await enqueue(() => Promise.resolve());

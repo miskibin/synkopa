@@ -60,13 +60,11 @@ pub fn current_key(p: &Project) -> Option<(u8, Option<bool>, u32)> {
     if let Some(k) = p.key {
         return Some((k % 12, mode_of(p.scale), p.scale));
     }
-    p.inserts.iter().flat_map(|i| i.fx.iter()).find(|f| f.kind == FxKind::Tune && f.params.get("scale").copied().unwrap_or(0.0) > 0.0).map(
-        |f| {
-            let k = f.params.get("key").copied().unwrap_or(0.0).round() as i64;
-            let scale = f.params.get("scale").copied().unwrap_or(1.0) as u32;
-            (k.rem_euclid(12) as u8, mode_of(scale), scale)
-        },
-    )
+    p.addressable_fx().map(|at| at.fx).find(|f| f.kind == FxKind::Tune && f.params.get("scale").copied().unwrap_or(0.0) > 0.0).map(|f| {
+        let k = f.params.get("key").copied().unwrap_or(0.0).round() as i64;
+        let scale = f.params.get("scale").copied().unwrap_or(1.0) as u32;
+        (k.rem_euclid(12) as u8, mode_of(scale), scale)
+    })
 }
 
 /// The key a note on a channel sounds, when the channel plays pitches: synths, instruments and

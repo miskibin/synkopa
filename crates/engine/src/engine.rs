@@ -561,6 +561,8 @@ pub(crate) struct Core {
     sent_params: HashMap<Id, (Option<ParamBlock>, f32)>,
     /// Warp maps the audio thread has, by effect id (a change is sent as `Cmd::FxData`).
     sent_maps: HashMap<Id, crate::model::WarpMaps>,
+    /// Per Patcher: the cable levels the audio thread was last sent (`rt::patcher::Levels`).
+    sent_levels: HashMap<Id, Vec<(Id, f32)>>,
     /// Audio clip id → the audio (read rate, source) the live timeline last sent plays, to
     /// crossfade a clip whose audio is replaced (see `graph::mark_swaps`).
     sent_clip_audio: HashMap<Id, graph::SentClipAudio>,
@@ -609,6 +611,14 @@ pub(crate) struct Core {
     /// Resonator routes or parameters did not fit in the audio command queue: the next sync
     /// sends them again.
     res_retry: bool,
+    /// The last mixer graph did not fit in the audio command queue: the next sync rebuilds and
+    /// sends it again.
+    graph_retry: bool,
+    /// Levels, effect parameters or Warp maps did not fit in the audio command queue: the next
+    /// sync sends what changed again.
+    mix_retry: bool,
+    /// Patchers whose graph error is in `fx_errors` (`refresh_patch_errors`).
+    patch_errors: HashSet<Id>,
     /// Plugin-instrument channels an instance was made for (or failed to be: the error is in
     /// `fx_errors`), with the plugin it hosts. A failed one is retried when its plugin changes
     /// or the audio device is rebuilt, not on every edit.
@@ -825,6 +835,7 @@ impl Engine {
                 reloads: HashMap::new(),
                 sent_params: HashMap::new(),
                 sent_maps: HashMap::new(),
+                sent_levels: HashMap::new(),
                 sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
@@ -850,6 +861,9 @@ impl Engine {
                 resonator_routes: Vec::new(),
                 timeline_retry: false,
                 res_retry: false,
+                graph_retry: false,
+                mix_retry: false,
+                patch_errors: HashSet::new(),
                 plugs: HashMap::new(),
                 keys: HashMap::new(),
                 layer_loads: HashSet::new(),
@@ -1066,6 +1080,7 @@ impl Engine {
         c.plugin_side.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
+        c.sent_levels.clear();
         c.sent_clip_audio.clear();
         c.synths.clear();
         c.resonators.clear();
@@ -1278,6 +1293,19 @@ impl Engine {
                 Op::PutChannel { channel, .. } => channel.plugin().map(|p| (channel.id, p, true)),
                 _ => None,
             })
+            // a hosted effect added to, or put in a module's place inside, a Patcher (#679)
+            .chain(
+                ops.iter()
+                    .flat_map(|op| match op {
+                        Op::EditPatch { changes, .. } => changes.as_slice(),
+                        _ => &[],
+                    })
+                    .filter_map(|ch| match ch {
+                        crate::patch::PatchChange::Add { module } => module.fx.plugin.as_ref().map(|p| (module.fx.id, p, false)),
+                        crate::patch::PatchChange::Replace { fx, .. } => fx.plugin.as_ref().map(|p| (fx.id, p, false)),
+                        _ => None,
+                    }),
+            )
             .collect();
         if !added.is_empty() {
             self.factory.vet(&added);
@@ -1287,7 +1315,7 @@ impl Engine {
 
     /// [`PluginFactory::vet`] for every hosted plugin of `p` (outside the lock).
     fn vet_project(&self, p: &Project) {
-        let fx = p.inserts.iter().flat_map(|m| m.fx.iter()).filter_map(|f| f.plugin.as_ref().map(|p| (f.id, p, false)));
+        let fx = p.addressable_fx().filter_map(|at| at.fx.plugin.as_ref().map(|p| (at.fx.id, p, false)));
         let inst = p.channels.iter().filter_map(|c| c.plugin().map(|p| (c.id, p, true)));
         let all: Vec<(Id, &PluginRef, bool)> = fx.chain(inst).collect();
         if !all.is_empty() {
@@ -1318,6 +1346,23 @@ impl Engine {
         // snapshots just the (small) track list, to carry heights into the history below.
         let track_before =
             if !ops.is_empty() && ops.iter().all(|op| matches!(op, Op::PutTrack { .. })) { Some(c.project.tracks.clone()) } else { None };
+        // a hosted effect a Patcher edit removes, replaces, copies or unplugs (#679): its running
+        // state goes into the project first, so undo brings it back, the copy starts from it, and
+        // a module taken off every path (no instance while it is heard nowhere) comes back with
+        // the sound it had when it is wired in again
+        let takes_module = |ch: &crate::patch::PatchChange| {
+            use crate::patch::PatchChange::*;
+            matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. } | Disconnect { .. })
+        };
+        let hosts = |id: Id| {
+            c.project.fx_slot(id).and_then(|at| at.fx.patch.as_ref()).is_some_and(|g| g.modules.iter().any(|m| m.fx.plugin.is_some()))
+        };
+        if ops
+            .iter()
+            .any(|op| matches!(op, Op::EditPatch { patcher_id, changes } if changes.iter().any(takes_module) && hosts(*patcher_id)))
+        {
+            self.snapshot_plugin_states(&mut c.project);
+        }
         let before = if in_gesture { None } else { Some(c.project.clone()) };
         // plugin automation targets are validated here, not in `ops::apply_all`:
         // whether a parameter id exists is knowledge the plugin factory holds
@@ -1329,7 +1374,7 @@ impl Engine {
                     continue;
                 }
                 if let AutoTarget::Plugin { fx_id, param_id } = &automation.target {
-                    let in_project = c.project.find_fx(*fx_id).is_some_and(|(_, f)| f.kind == FxKind::Plugin);
+                    let in_project = c.project.locate_fx(*fx_id).is_some_and(|at| at.fx.kind == FxKind::Plugin);
                     if !in_project || !self.factory.has_plugin_param(*fx_id, *param_id) {
                         return Err(EngineError::Msg(format!(
                             "{ERR_INVALID_TARGET} effect {fx_id} has no plugin parameter {param_id} to automate"
@@ -1464,6 +1509,9 @@ impl Engine {
         };
         let step = pop.pop()?;
         let cur = std::mem::replace(&mut *project, step.project);
+        // an id handed out before the hop is not handed out again after it (a Patcher's
+        // modules and cables, an editor or a plugin state still holding one)
+        project.next_id = project.next_id.max(cur.next_id);
         push.push(UndoStep { id: step.id, project: cur, label: step.label });
         let need = sources.reconcile(&project.sources);
         c.revision += 1;
@@ -1500,6 +1548,9 @@ impl Engine {
         if project.inserts.first().map(|m| m.id) != Some(0) {
             return Err(EngineError::Msg("the project has no master insert".into()));
         }
+        // a nested Patcher or an inner sidechain is refused on every write path; another fault in
+        // a graph is kept and reported on its Patcher, as on open
+        crate::patch::forbidden(&project).map_err(|e| EngineError::Msg(e.to_string()))?;
         self.vet_project(&project);
         let have =
             |c: &Core, s: &Source| c.sources.get(s.id).is_some() && c.project.sources.iter().any(|o| o.id == s.id && o.path == s.path);
@@ -1541,6 +1592,8 @@ impl Engine {
         midi_cc::close_cc_burst(&mut c);
         c.gesture = None;
         c.gesture_unreported = false;
+        // ids handed out stay handed out: the new project's counter never falls behind
+        project.next_id = project.next_id.max(c.project.next_id);
         let before = std::mem::replace(&mut c.project, project);
         push_undo(&mut c, before, label.map(str::to_owned));
         gc_sources(&mut c);
@@ -2332,7 +2385,7 @@ impl Engine {
             // finished time-stretches replace their resampled stand-ins
             let mut c = self.core.lock();
             // what a full audio command queue turned away goes out once there is room again
-            if c.timeline_retry || c.res_retry {
+            if c.timeline_retry || c.res_retry || c.graph_retry || c.mix_retry {
                 self.sync(&mut c, Dirty::default());
             }
             if c.sources.poll_stretch() {
@@ -2364,15 +2417,8 @@ impl Engine {
             let analysis = if c.watch.is_empty() {
                 None
             } else {
-                let detail: Vec<crate::analysis::Detail> = c
-                    .watch
-                    .iter()
-                    .map(|id| {
-                        crate::analysis::Detail::of(
-                            c.project.inserts.iter().flat_map(|m| m.fx.iter()).find(|f| f.id == *id).map(|f| f.kind),
-                        )
-                    })
-                    .collect();
+                let detail: Vec<crate::analysis::Detail> =
+                    c.watch.iter().map(|id| crate::analysis::Detail::of(c.project.locate_fx(*id).map(|at| at.fx.kind))).collect();
                 Some(w.analyzer.analyze(&c_watch(&c.watch), &detail, &shared))
             };
             let w = c.wires.as_mut().unwrap();
@@ -2730,17 +2776,20 @@ fn armed_insert(c: &Core) -> Option<usize> {
     p.inserts.iter().position(|m| m.id == t.insert)
 }
 
-fn send(c: &mut Core, cmd: Cmd) {
+/// Queues `cmd` for the audio thread. Returns whether it went out: a full queue turns it away
+/// (and with no audio device there is nowhere to send it).
+fn send(c: &mut Core, cmd: Cmd) -> bool {
     if matches!(&cmd, Cmd::Preview(_) | Cmd::LoopPreview(..) | Cmd::Play { .. } | Cmd::PatPlay { .. } | Cmd::Stop | Cmd::Silence) {
         c.preview_generation += 1;
         c.pending_chord_token = None;
         c.chord_preview_token = None;
     }
-    if let Some(w) = c.wires.as_mut() {
-        if w.cmds.push(cmd).is_err() {
-            log::warn!("audio command queue full; dropping a command");
-        }
+    let Some(w) = c.wires.as_mut() else { return false };
+    let sent = w.cmds.push(cmd).is_ok();
+    if !sent {
+        log::warn!("audio command queue full; dropping a command");
     }
+    sent
 }
 
 fn wait_for_take_input(shared: &Shared, timeout: Duration) {
@@ -2900,6 +2949,45 @@ mod full_queue_tests {
             assert_eq!(c.resonators.get(&RES), Some(&want));
             assert!(!c.res_retry && !c.timeline_retry);
         }
+    }
+
+    /// A mixer graph or an effect parameter the full queue turned away is not recorded as sent:
+    /// the next sync (housekeeping, with nothing marked dirty) sends it, without another edit.
+    #[test]
+    fn a_dropped_graph_and_dropped_params_go_out_again() {
+        let (e, mut rt) = engine();
+        drain(&mut rt);
+        fill_queue(&e);
+        let fx = crate::catalog::new_fx(9200, FxKind::Comp, 120.0);
+        e.apply(&[Op::PutFx { insert_id: 0, fx: fx.clone(), index: None }], false, None).unwrap();
+        {
+            let c = e.core.lock();
+            assert!(!c.live_fx.contains_key(&9200), "the graph did not reach the audio thread");
+            assert!(!c.sent_params.contains_key(&9200));
+            assert!(c.graph_retry);
+        }
+        drain(&mut rt);
+        {
+            let mut c = e.core.lock();
+            e.sync(&mut c, Dirty::default());
+            assert!(c.live_fx.contains_key(&9200) && c.sent_params.contains_key(&9200));
+            assert!(!c.graph_retry);
+        }
+        drain(&mut rt);
+        fill_queue(&e);
+        let mut louder = fx;
+        louder.mix = 0.5;
+        e.apply(&[Op::PutFx { insert_id: 0, fx: louder, index: None }], false, None).unwrap();
+        {
+            let c = e.core.lock();
+            assert_ne!(c.sent_params[&9200].1, 0.5, "the cache must not run ahead of the audio thread");
+            assert!(c.mix_retry);
+        }
+        drain(&mut rt);
+        let mut c = e.core.lock();
+        e.sync(&mut c, Dirty::default());
+        assert_eq!(c.sent_params[&9200].1, 0.5);
+        assert!(!c.mix_retry);
     }
 
     /// New Resonator routes and the timeline whose notes use them go out together: with no room

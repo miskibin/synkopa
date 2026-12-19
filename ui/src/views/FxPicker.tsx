@@ -15,9 +15,9 @@ import { presetList } from '../lib/presets';
 import { FX_ALIASES, matchScore, prepare, type Prepared } from '../lib/fxSearch';
 import { decayed, insertSound, parseUsage, recordUse, suggest, type Sound, type Usage, type Why } from '../lib/fxSuggest';
 import * as A from '../state/actions';
-import { S } from '../state/store';
+import { findFx, S } from '../state/store';
 import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan';
-import { say, setU, U } from '../state/ui';
+import { say, setU, U, type PickInto } from '../state/ui';
 import { openNotebook } from '../state/notebook';
 import { NOTEBOOK_ICON } from './Notebook';
 import { FX_ORDER, FXMETA, FxTile, Icon } from '../ui/icons';
@@ -25,6 +25,7 @@ import { DeviceIcon, pluginDevice } from '../ui/deviceIcons';
 import { pluginThumb } from '../state/pluginThumbs';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+import { putIntoPatcher } from './fx/PatcherMap';
 
 /** What each built-in effect is for, in one line (the tooltip of its row). */
 const DESC: Record<BuiltinKind, TranslationKey> = {
@@ -67,7 +68,7 @@ const soundLabel = (s: Sound) => (s === 'other' ? '' : tr(SOUND_LABEL[s]));
 
 /** A row or tile: a built-in effect, a scanned plugin, a project tool, or (in search) one preset of a built-in. */
 /** `base`: a preset row's effect key (usage and pins belong to the effect; plugin keys may hold any character, so it is never parsed out of `key`). */
-type Entry = { key: string; base?: string; builtin?: BuiltinKind; plugin?: PluginInfo; community?: CommunityDescriptor; tool?: 'notebook'; name: string; desc: string; preset?: number; presetName?: string };
+type Entry = { key: string; base?: string; builtin?: BuiltinKind; plugin?: PluginInfo; community?: CommunityDescriptor; tool?: 'notebook'; patcher?: true; name: string; desc: string; preset?: number; presetName?: string };
 /** The key usage and pins are kept under: the effect's, also for one of its preset rows. */
 const effectKey = (e: Entry) => e.base ?? e.key;
 /** What a list position holds: the entry, and under a suggestion, why it is there. */
@@ -98,6 +99,8 @@ const togglePin = (key: string, name: string) => {
 
 /** Project tools that open their own window instead of adding an effect. */
 const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc') }];
+/** The Patcher (#679): effects on a map, side by side and in series, in one slot. */
+const routing = (): Entry[] => [{ key: 'patcher', patcher: true, name: tr('c.picker.patcher'), desc: tr('c.picker.patcherDesc') }];
 
 /** Usage/pin key of a plugin (VST3 keeps the key it had before LV2/CLAP support). */
 const pluginKey = (p: { format: string; cid: string }) => (p.format === 'vst3' ? 'vst:' : p.format + ':') + p.cid;
@@ -111,19 +114,21 @@ const presetsOf = (t: BuiltinKind) => {
 };
 
 /** Opens the picker for an insert, anchored at (x, y) — or centred when no point is given (F8). */
-export function openFxPicker(insId: Id, x?: number, y?: number) {
-  setU('fxPicker', { insId, x: x ?? -1, y: y ?? -1 });
+export function openFxPicker(insId: Id, x?: number, y?: number, into?: PickInto) {
+  setU('fxPicker', { insId, x: x ?? -1, y: y ?? -1, into });
 }
 
 export function FxPickerHost() {
-  return <Show when={U.fxPicker}>{p => <DialogBoundary name={tr('d.ui.pn.fxPicker')} close={() => setU('fxPicker', null)}><FxPicker insId={p().insId} /></DialogBoundary>}</Show>;
+  return <Show when={U.fxPicker}>{p => <DialogBoundary name={tr('d.ui.pn.fxPicker')} close={() => setU('fxPicker', null)}><FxPicker insId={p().insId} into={p().into} /></DialogBoundary>}</Show>;
 }
 
 const W = 880, H = 560;
 /** Presets shown in search results at most (the effect's full list is in the preset column). */
 const MAX_PRESET_HITS = 8;
 
-function FxPicker(props: { insId: Id }) {
+/** With `into`, the picker puts the chosen effect inside a Patcher (beside a box, on a cable or
+ *  in a module's place); a Patcher, the notebook and the Chords tool are not offered there. */
+function FxPicker(props: { insId: Id; into?: PickInto }) {
   const [q, setQ] = createSignal('');
   const [focus, setFocus] = createSignal(0);
   const [presetFocus, setPresetFocus] = createSignal(-1); // -1: the list has the keyboard
@@ -139,8 +144,9 @@ function FxPicker(props: { insId: Id }) {
   const ins = () => S.project.inserts.find(i => i.id === props.insId);
   const insName = () => { const m = ins(); return m ? (m.id === 0 ? 'Master' : m.name) : ''; };
   const sound = createMemo(() => insertSound(S.project, props.insId));
+  const replaced = () => { const id = props.into?.replace; const f = id != null ? findFx(id)?.f : undefined; return f ? A.fxName(f) : ''; };
 
-  const builtins = createMemo<Entry[]>(() => FX_ORDER.filter(t => t !== 'fet' && S.catalog?.types[t]).map(t => ({
+  const builtins = createMemo<Entry[]>(() => FX_ORDER.filter(t => t !== 'fet' && !(props.into && t === 'chords') && S.catalog?.types[t]).map(t => ({
     key: t, builtin: t, name: t === 'comp' ? tr('c.picker.compressor') : tName(S.catalog!.types[t]!.name), desc: DESC[t] ? tr(DESC[t]) : tr(FXMETA[t].tag),
   })));
   /** Installed Community effects: newest compatible non-revoked version per ID for new slots. */
@@ -161,7 +167,8 @@ function FxPicker(props: { insId: Id }) {
     key: pluginKey(p), plugin: p, name: p.name,
     desc: p.unsupported ? tr('c.picker.unsupported') : [p.vendor, p.category].filter(Boolean).join(' · '),
   })).sort((a, b) => a.name.localeCompare(b.name)));
-  const all = createMemo(() => [...builtins(), ...community(), ...plugins(), ...tools()]);
+  const routes = () => props.into ? [] : routing(), tooling = () => props.into ? [] : tools();
+  const all = createMemo(() => [...builtins(), ...routes(), ...community(), ...plugins(), ...tooling()]);
   const byKey = createMemo(() => new Map(all().map(e => [e.key, e] as const)));
   /** Why a plugin format is missing on this machine (LV2 without liblilv), shown above the plugin list. */
   const unavailable = () => Object.values(pluginScan()?.unavailable ?? {}).filter((s): s is string => !!s);
@@ -174,15 +181,17 @@ function FxPicker(props: { insId: Id }) {
   });
   const groups = createMemo(() => [
     ...GROUPS.map(g => ({ label: tr(g.label), items: g.types.map(t => byKey().get(t)).filter((e): e is Entry => !!e) })).filter(g => g.items.length),
-    { label: tr('c.picker.cat.tools'), items: tools() },
-  ]);
+    { label: tr('c.picker.cat.routing'), items: routes() },
+    { label: tr('c.picker.cat.tools'), items: tooling() },
+  ].filter(g => g.items.length));
 
   // ---- search: one ranked list of effects, community effects, plugins and matching presets
   const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, prepare(
     e.builtin ? { name: e.name, category: tr(FXMETA[e.builtin].tag), keywords: tr(KW[e.builtin]) + (e.builtin === 'comp' ? ' ' + tr(KW.fet) : ''), aliases: e.builtin === 'comp' ? [...FX_ALIASES.comp, ...FX_ALIASES.fet] : FX_ALIASES[e.builtin], desc: e.desc }
       : e.community ? { name: e.name, vendor: e.community.manifest.author, category: 'community native', keywords: 'community native wasm', desc: e.desc }
         : e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: tr('c.picker.kwVst') }
-          : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
+          : e.patcher ? { name: e.name, category: tr('c.picker.cat.routing'), keywords: tr('c.picker.kw.patcher'), desc: e.desc }
+            : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
   )] as const)));
   /** Each built-in's presets, built once per catalog and language (stable rows for the preset column). */
   const presetCache = createMemo(() => new Map(builtins().map(e => [e.builtin!, presetsOf(e.builtin!)] as const)));
@@ -221,7 +230,15 @@ function FxPicker(props: { insId: Id }) {
   const add = (e: Entry | undefined, preset?: number, to = props.insId) => {
     if (!e) return;
     if (e.tool === 'notebook') { openNotebook(); close(); return; }
+    if (props.into) {
+      const p = e.builtin && preset != null ? presetCache().get(e.builtin)?.[preset] : undefined;
+      const fx = e.builtin ? A.builtinFx(p?.type ?? e.builtin, p?.idx) : e.community ? A.communityFx(e.community) : e.plugin ? A.pluginFx(e.plugin) : null;
+      if (!fx || !putIntoPatcher(props.into, fx)) return;
+      remember(insertSound(S.project, to), e.builtin ?? e.key);
+      close(); return;
+    }
     if (e.builtin) { const p = preset != null ? presetCache().get(e.builtin)?.[preset] : undefined; A.addFx(to, p?.type ?? e.builtin, p?.idx); }
+    else if (e.patcher) { A.addPatcher(to); }
     else if (e.community) { A.addCommunityFx(to, e.community); }
     else if (e.plugin) { if (!A.addPlugin(to, e.plugin)) return; }
     remember(insertSound(S.project, to), e.builtin ?? e.key);
@@ -309,7 +326,7 @@ function FxPicker(props: { insId: Id }) {
       const target = dragging ? insAt(u.clientX, u.clientY) : null;
       setDrag(null);
       if (!dragging) return add(e, e.preset);
-      if (e.tool || target == null) return;
+      if (e.tool || target == null || props.into) return;
       add(e, e.preset, target);
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
@@ -358,7 +375,7 @@ function FxPicker(props: { insId: Id }) {
             <input ref={input} data-autofocus placeholder={tr('c.picker.search')} value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={onKey} spellcheck="false" aria-label={tr('c.picker.search')} />
             <Show when={q()}><button class="fxp-clear" title={tr('c.picker.clear')} onClick={() => { setQ(''); input.focus(); }}>×</button></Show>
           </span>
-          <span class="fxp-dest">{tr('c.picker.to')} <b>{insName()}</b></span>
+          <span class="fxp-dest">{props.into?.replace != null ? <>{tr('c.picker.replace')} <b>{replaced()}</b></> : props.into ? <>{tr('c.picker.to')} <b>{tr('c.picker.patcher')}</b> · {insName()}</> : <>{tr('c.picker.to')} <b>{insName()}</b></>}</span>
           <button class="fxp-x" onClick={close} title={tr('c.fx.close')}>×</button>
         </div>
         <div class="fxp-body">
@@ -508,10 +525,10 @@ function PinMark() {
   return <span class="fxp-pin" title={tr('c.picker.why.pinned')}><Icon d="M9 4h6l-1 5 3 3v2H7v-2l3-3z M12 14v6" size={11} /></span>;
 }
 
-/** A picker entry's icon: a built-in effect's artwork, a plugin's outline, the Notebook's tile. */
+/** A picker entry's icon: a built-in effect's artwork (the Patcher's too), a plugin's outline, the Notebook's tile. */
 function EntryIcon(p: { e: Entry; size: number }) {
   return (
-    <Show when={p.e.builtin} fallback={
+    <Show when={p.e.builtin ?? (p.e.patcher ? 'patcher' as const : undefined)} fallback={
       <Show when={p.e.plugin} fallback={
         <span style={{ display: "inline-flex", color: "var(--blue-hi)" }}><Icon d={NOTEBOOK_ICON} size={p.size} /></span>
       }>{pl => <DeviceIcon d={pluginDevice(pl(), false)} size={p.size} />}</Show>

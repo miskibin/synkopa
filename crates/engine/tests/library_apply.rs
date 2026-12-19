@@ -21,7 +21,10 @@ fn samples_and_ops_are_one_undo_step() {
     assert_eq!(p.sources.len(), p0.sources.len() + 2);
     assert_eq!(p.channels.len(), p0.channels.len() + 1);
     assert!(e.undo());
-    assert_eq!(e.project(), p0, "one undo removes the samples and the channel");
+    // the ids the undone edit handed out stay used (the id high-water mark survives undo)
+    let back = e.project();
+    assert!(back.next_id > p0.next_id);
+    assert_eq!(Project { next_id: p0.next_id, ..back }, p0, "one undo removes the samples and the channel");
     assert!(!e.state().can_undo);
 }
 

@@ -536,7 +536,7 @@ impl Engine {
         let (all_clips, excluded_insert, bpm) = {
             let c = self.core.lock();
             let p = &c.project;
-            let ex_ins = exclude_insert.or_else(|| exclude_fx.and_then(|fid| p.find_fx(fid).map(|(ins, _)| ins.id)));
+            let ex_ins = exclude_insert.or_else(|| exclude_fx.and_then(|fid| p.locate_fx(fid).map(|at| at.insert.id)));
             let any_solo = p.tracks.iter().any(|t| t.solo);
             let active: Vec<(Clip, bool)> = p
                 .clips

@@ -132,6 +132,7 @@ fn community_fx(id: Id, pkg: &VerifiedPackage, bypass: bool) -> Fx {
         maps: None,
         key: None,
         listen: None,
+        patch: None,
     }
 }
 

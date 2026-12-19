@@ -20,6 +20,7 @@ pub fn fx(id: Id, kind: FxKind) -> Fx {
         maps: None,
         key: None,
         listen: None,
+        patch: None,
     }
 }
 
@@ -326,5 +327,50 @@ pub fn serum() -> Project {
         curve: CcCurve::Linear,
         time_ms: 0,
     });
+    p
+}
+
+pub fn patch_module(fx: Fx, x: f32, y: f32) -> PatchModule {
+    PatchModule { fx, label: String::new(), x, y }
+}
+
+pub fn cable(id: Id, from: PatchEnd, to: PatchEnd) -> Cable {
+    Cable { id, from, to, gain: 1.0, mute: false }
+}
+
+/// `base()` with a Patcher (970) last on insert 2: From Synkopa → delay 971 → EQ 972 → To
+/// Synkopa (cables 973..975). An automation (976, played by clip 977) and a MIDI binding
+/// (978, CC 22) drive the delay's feedback inside it.
+pub fn patcher() -> Project {
+    let mut p = base();
+    let mut owner = fx(970, FxKind::Patcher);
+    let m = |id| PatchEnd::Module { id };
+    owner.patch = Some(Patch {
+        modules: vec![
+            patch_module(delay_fx(971, &[("fb", 0.4)]), 120.0, 80.0),
+            patch_module(eq_fx(972, vec![eq_band(400.0, -3.0)]), 300.0, 80.0),
+        ],
+        cables: vec![cable(973, PatchEnd::Input, m(971)), cable(974, m(971), m(972)), cable(975, m(972), PatchEnd::Output)],
+    });
+    p.inserts[2].fx.push(owner);
+    p.automations.push(Automation {
+        id: 976,
+        name: "Delay · Feedback".into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::Fx { fx_id: 971, param: "fb".into() },
+        points: vec![AutoPoint::at(0.0, 0.2), AutoPoint::at(8.0, 0.9)],
+    });
+    p.clips.push(clip(977, 1, 24.0, 8.0, ClipKind::Auto, 976));
+    p.cc_maps.push(MidiMap {
+        id: 978,
+        cc: 22,
+        target: AutoTarget::Fx { fx_id: 971, param: "fb".into() },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    });
+    p.next_id = 979;
     p
 }

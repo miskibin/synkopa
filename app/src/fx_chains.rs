@@ -74,6 +74,9 @@ fn find(dir: &Path, name: &str) -> Option<PathBuf> {
     })
 }
 
+/// Why a chain with a Patcher is neither saved nor loaded as a `.wavechain`.
+pub const ERR_PATCHER: &str = "an FX chain preset holds effects in a row: a chain with a Patcher cannot be saved or loaded as one yet";
+
 fn read(path: &Path) -> R<Vec<Fx>> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let head: Value = serde_json::from_str(&text).map_err(|_| "not an FX chain preset (the file is damaged)".to_string())?;
@@ -90,6 +93,11 @@ fn read(path: &Path) -> R<Vec<Fx>> {
             format!("the preset is damaged: {e}")
         }
     })?;
+    // the serial format has no room for a graph: a Patcher in it would come back without its
+    // modules, or reuse their ids
+    if file.fx.iter().any(|f| f.kind == FxKind::Patcher || f.patch.is_some()) {
+        return Err(ERR_PATCHER.into());
+    }
     Ok(file.fx)
 }
 
@@ -135,6 +143,9 @@ pub fn save(engine: &Engine, dir: &Path, insert: u64, name: &str, overwrite: boo
     let m = p.insert(insert).ok_or(format!("no insert {insert}"))?;
     if m.fx.is_empty() {
         return Err(format!("{} has no effects to save", if m.name.trim().is_empty() { "the insert" } else { m.name.trim() }));
+    }
+    if m.fx.iter().any(|f| f.kind == FxKind::Patcher) {
+        return Err(ERR_PATCHER.into());
     }
     let existing = find(dir, &name);
     if existing.is_some() && !overwrite {

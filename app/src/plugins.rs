@@ -779,7 +779,8 @@ impl Plugins {
                 slots.insert(c.id, self.request(pl, true));
             }
         }
-        for f in p.inserts.iter().flat_map(|m| &m.fx) {
+        // a hosted effect inside a Patcher (#679) waits for the safety check like a slot's
+        for f in p.addressable_fx().map(|at| at.fx) {
             if let Some(pl) = &f.plugin {
                 slots.insert(f.id, self.request(pl, false));
             }

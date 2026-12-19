@@ -16,7 +16,7 @@ use common::base;
 
 /// `{"bases": …, "cases": …}` — bases are shared by key so the file stays readable.
 fn fixture() -> Value {
-    let bases = json!({ "main": base(), "one": common::one_track(), "serum": common::serum() });
+    let bases = json!({ "main": base(), "one": common::one_track(), "serum": common::serum(), "patcher": common::patcher() });
     let rows: Vec<Value> = cases::cases()
         .into_iter()
         .map(|(bk, name, ops)| {

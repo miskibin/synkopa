@@ -89,6 +89,8 @@ pub fn create(kind: FxKind) -> Option<Box<dyn Processor>> {
         FxKind::Stereo => Box::new(stereo::Stereo::default()),
         FxKind::Analyzer => Box::new(loudness::Loudness::default()),
         FxKind::Chords => Box::new(Thru),
+        // its graph is not processed yet (#679): the slot passes the sound through
+        FxKind::Patcher => Box::new(Thru),
         FxKind::Multiband => Box::new(multiband::Multiband::default()),
         FxKind::Patina => Box::new(patina::Patina::default()),
         FxKind::Bloom => Box::new(bloom::Bloom::default()),

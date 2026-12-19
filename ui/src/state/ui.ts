@@ -8,6 +8,10 @@ import type { DeviceRef } from '../ui/deviceIcons';
 import { parseLayout, type Geo } from '../lib/layout';
 import { activeSurface } from '../ui/surfaces';
 import { defaultDock, defaultHomes, defaultSizes, isDocked, type DockHomes, type DockLayout, type PaneId, type PaneSizes } from '../lib/dock';
+/** Where the effect picker puts its effect inside a Patcher (#679): beside a box, on a cable (its
+ *  source → the effect → its end), or in place of a module; `width` is the map's, for placing. */
+export type PickInto = { patcher: Id; width: number; beside?: Id; cable?: Id; replace?: Id };
+
 export { parseLayout } from '../lib/layout';
 
 export type Tool = 'draw' | 'paint' | 'erase' | 'mute' | 'slip' | 'slice' | 'select';
@@ -95,7 +99,8 @@ export interface UiState {
   openingProject: boolean;
   vstPicker: { insId: Id } | null;
   /** add-effect picker, anchored at (x, y) (−1 = centred) */
-  fxPicker: { insId: Id; x: number; y: number } | null;
+  /** `into`: the effect goes inside a Patcher (#679), not on the insert's chain. */
+  fxPicker: { insId: Id; x: number; y: number; into?: PickInto } | null;
   /** "Load FX chain preset" list for an insert, opened at x/y. */
   fxChainWin: { insId: Id; x: number; y: number } | null;
   musicWin: MusicWin | null;

@@ -17,15 +17,14 @@ impl Engine {
 
     pub(crate) fn snapshot_plugin_states(&self, project: &mut Project) {
         let factory = &self.factory;
-        for m in project.inserts.iter_mut() {
-            for f in m.fx.iter_mut() {
-                if let Some(pl) = f.plugin.as_mut() {
-                    if let Some(st) = factory.state(f.id) {
-                        pl.state = Some(st);
-                    }
+        // a hosted effect inside a Patcher (#679) keeps its state the same way
+        project.for_each_addressable_mut(|at| {
+            if let Some(pl) = at.fx.plugin.as_mut() {
+                if let Some(st) = factory.state(at.fx.id) {
+                    pl.state = Some(st);
                 }
             }
-        }
+        });
         for ch in project.channels.iter_mut() {
             if let ChannelSrc::Plugin { plugin } = &mut ch.src {
                 if let Some(st) = factory.state(ch.id) {
@@ -36,7 +35,7 @@ impl Engine {
     }
 
     /// Pushes the project to the audio thread.
-    pub(crate) fn sync(&self, c: &mut Core, d: Dirty) {
+    pub(crate) fn sync(&self, c: &mut Core, mut d: Dirty) {
         if d.timeline {
             // Evict before building the timeline and before the app checks has_keys_bank
             // to schedule a background reload. Source ids can survive relinks and project swaps.
@@ -61,8 +60,14 @@ impl Engine {
             }
         }
         self.refresh_midi(c);
+        if d.mixer {
+            refresh_patch_errors(c);
+        }
         let Some(w) = c.wires.as_ref() else { return };
         let (sr, max_block) = (w.sr, w.max_block);
+        // a graph or mix the full queue dropped last time goes out again with this sync
+        d.mixer |= std::mem::take(&mut c.graph_retry);
+        d.params |= std::mem::take(&mut c.mix_retry);
         // synth & resonator instances first, so a new timeline never plays a channel without one
         sync_synths(c, sr);
         // a timeline the full queue dropped last time goes out again with this sync
@@ -79,7 +84,7 @@ impl Engine {
             c.plugin_gen += 1;
             // by id and kind: an id whose kind changed is a different effect, whose processor
             // must be rebuilt, not carried (the builder only skips ids it holds as live)
-            let now: HashMap<Id, FxKind> = c.project.inserts.iter().flat_map(|m| m.fx.iter().map(|f| (f.id, f.kind))).collect();
+            let now: HashMap<Id, FxKind> = c.project.addressable_fx().map(|at| (at.fx.id, at.fx.kind)).collect();
             let stale: Vec<Id> = c.live_fx.iter().filter_map(|(id, k)| (now.get(id) != Some(k)).then_some(*id)).collect();
             for gone in stale {
                 self.factory.release(gone);
@@ -90,41 +95,64 @@ impl Engine {
             let mut side = std::mem::take(&mut c.plugin_side);
             let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted, &mut side);
             graph.monitor_track = monitor_of(c);
-            for s in graph.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
-                s.fresh = c.replace_fx.contains(&s.id);
-            }
-            c.replace_fx.clear();
+            for_each_slot(&mut graph, |s| s.fresh = c.replace_fx.contains(&s.id));
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.plugin_side = side;
-            c.live_fx = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
-            c.sent_params =
-                c.project.inserts.iter().flat_map(|m| m.fx.iter()).map(|f| (f.id, fx_send(f, &c.project, &*self.factory))).collect();
-            // fresh processors got their maps in `build_graph`; carried ones keep what they had
-            let fresh: HashSet<Id> = graph.inserts.iter().flat_map(|i| i.fx.iter()).filter(|s| s.proc.is_some()).map(|s| s.id).collect();
-            c.sent_maps.retain(|id, _| now.contains_key(id) && !fresh.contains(id));
-            for f in c.project.inserts.iter().flat_map(|m| m.fx.iter()) {
-                if let (true, Some(m)) = (fresh.contains(&f.id), f.maps.as_ref()) {
-                    c.sent_maps.insert(f.id, m.clone());
+            let (mut live, mut fresh) = (HashMap::new(), HashSet::new());
+            for_each_slot(&mut graph, |s| {
+                live.insert(s.id, s.kind);
+                // fresh processors got their maps in `build_graph`; carried ones keep what they had
+                if s.proc.is_some() && s.kind != FxKind::Patcher {
+                    fresh.insert(s.id);
                 }
+            });
+            // what the audio thread holds moves only once it has the graph: a full queue leaves
+            // the caches behind, so the next sync (housekeeping, see `graph_retry`) rebuilds
+            // the same graph and sends it again
+            if send(c, Cmd::Graph(Box::new(graph))) {
+                c.replace_fx.clear();
+                c.live_fx = live;
+                c.sent_params = c.project.addressable_fx().map(|at| (at.fx.id, fx_send(at.fx, &c.project, &*self.factory))).collect();
+                c.sent_levels = patch_levels(&c.project);
+                c.sent_maps.retain(|id, _| now.contains_key(id) && !fresh.contains(id));
+                for f in c.project.addressable_fx().map(|at| at.fx) {
+                    if let (true, Some(m)) = (fresh.contains(&f.id), f.maps.as_ref()) {
+                        c.sent_maps.insert(f.id, m.clone());
+                    }
+                }
+            } else {
+                c.graph_retry = true;
             }
-            send(c, Cmd::Graph(Box::new(graph)));
         } else if d.params || defer {
             send_mix(c, &*self.factory);
         }
         if d.mixer || d.params || defer {
             let changed: Vec<(Id, crate::model::WarpMaps)> = c
                 .project
-                .inserts
-                .iter()
-                .flat_map(|m| m.fx.iter())
-                .filter_map(|f| f.maps.as_ref().map(|m| (f.id, m)))
+                .addressable_fx()
+                .filter_map(|at| at.fx.maps.as_ref().map(|m| (at.fx.id, m)))
                 .filter(|(id, m)| c.sent_maps.get(id) != Some(*m))
                 .map(|(id, m)| (id, m.clone()))
                 .collect();
             for (id, m) in changed {
-                send(c, Cmd::FxData { fx: id, data: Box::new(m.clone()) });
-                c.sent_maps.insert(id, m);
+                if send(c, Cmd::FxData { fx: id, data: Box::new(m.clone()) }) {
+                    c.sent_maps.insert(id, m);
+                } else {
+                    c.mix_retry = true;
+                }
+            }
+            // a cable's level or mute glides on the running graph, without a rebuild
+            let levels = patch_levels(&c.project);
+            for (id, lv) in levels {
+                if c.sent_levels.get(&id) == Some(&lv) {
+                    continue;
+                }
+                if send(c, Cmd::FxData { fx: id, data: Box::new(crate::rt::patcher::Levels(lv.clone())) }) {
+                    c.sent_levels.insert(id, lv);
+                } else {
+                    c.mix_retry = true;
+                }
             }
         }
         // A mixer rebuild can shift insert indices without changing the song timeline.
@@ -241,7 +269,7 @@ impl Engine {
         }
         let mut any = false;
         for (id, why) in failed {
-            let present = c.project.find_fx(id).is_some() || c.project.channel(id).is_some();
+            let present = c.project.locate_fx(id).is_some() || c.project.channel(id).is_some();
             if present && c.fx_errors.get(&id) != Some(&why) {
                 c.fx_errors.insert(id, why);
                 any = true;
@@ -278,11 +306,10 @@ impl Engine {
         let project = &mut c.project;
         // a Community effect has no saved state of its own: a reload is a fresh instance with
         // the slot's parameters (after its guest code faulted)
-        let community = project.find_fx(id).is_some_and(|(_, f)| f.kind == FxKind::Community);
+        let community = project.locate_fx(id).is_some_and(|at| at.fx.kind == FxKind::Community);
         if !community {
-            let fx = project.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == id);
-            let plugin = match fx {
-                Some(f) => f.plugin.as_mut(),
+            let plugin = match project.locate_fx_mut(id) {
+                Some(at) => at.fx.plugin.as_mut(),
                 None => project.channels.iter_mut().find(|ch| ch.id == id).and_then(|ch| match &mut ch.src {
                     ChannelSrc::Plugin { plugin } => Some(plugin),
                     _ => None,
@@ -385,23 +412,50 @@ pub(crate) fn c_watch(w: &[Id]) -> Vec<Id> {
 /// Brings the audio thread's synth instances in line with the project's synth channels:
 /// new channels get an instance (built here, off the audio thread), changed ones their new
 /// patch, removed ones are dropped.
+/// A Patcher whose graph breaks a rule (read from a file that way) keeps it and says why, on
+/// its slot, with or without an audio device. The error goes once the graph is repaired or the
+/// Patcher is gone.
+fn refresh_patch_errors(c: &mut Core) {
+    let now: Vec<(Id, Option<String>)> = c
+        .project
+        .chain_fx()
+        .filter(|at| at.fx.kind == FxKind::Patcher)
+        .map(|at| (at.fx.id, crate::patch::problem(&c.project, at.fx)))
+        .collect();
+    for id in std::mem::take(&mut c.patch_errors) {
+        c.fx_errors.remove(&id);
+    }
+    for (id, why) in now {
+        if let Some(why) = why {
+            c.fx_errors.insert(id, format!("this Patcher's graph cannot be used: {why}. It passes the sound through until it is repaired"));
+            c.patch_errors.insert(id);
+        }
+    }
+}
+
 /// The mixer's fast path: every insert's, track's and channel's level and pan, and the
 /// effect parameters that changed since they were last sent.
 fn send_mix(c: &mut Core, factory: &dyn PluginFactory) {
     let mut m = mix_state(&c.project);
     m.monitor_track = monitor_of(c);
-    send(c, Cmd::Mix(Box::new(m)));
+    // a dropped level or parameter is sent again by the next sync (`mix_retry`): the cache of
+    // sent parameters moves only for what the audio thread got
+    let mut sent = send(c, Cmd::Mix(Box::new(m)));
     let changed: Vec<(Id, (Option<ParamBlock>, f32))> = c
         .project
-        .inserts
-        .iter()
-        .flat_map(|m| m.fx.iter())
-        .map(|f| (f.id, fx_send(f, &c.project, factory)))
+        .addressable_fx()
+        .map(|at| (at.fx.id, fx_send(at.fx, &c.project, factory)))
         .filter(|(id, pb)| c.sent_params.get(id) != Some(pb))
         .collect();
     for (id, (params, mix)) in changed {
-        c.sent_params.insert(id, (params, mix));
-        send(c, Cmd::Params { fx: id, params, mix });
+        if send(c, Cmd::Params { fx: id, params, mix }) {
+            c.sent_params.insert(id, (params, mix));
+        } else {
+            sent = false;
+        }
+    }
+    if !sent {
+        c.mix_retry = true;
     }
 }
 
@@ -618,7 +672,7 @@ pub fn playback_latency(p: &Project, sr: f32) -> usize {
 
 /// [`playback_latency`] with the latency each hosted plugin reports (`hosted`, by effect id).
 pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted)).sum()).collect();
     let routes = crate::routing::latency(p, &crate::routing::order(p), &lat);
     lat.first().copied().unwrap_or(0) + routes.at_master
 }
@@ -636,10 +690,11 @@ pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> 
 
 /// The delay one effect adds: `catalog::latency` for built-in effects, the reported value
 /// for hosted plugins (0 when bypassed or not loaded).
-fn fx_latency(f: &crate::model::Fx, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
+fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
     match f.kind {
         FxKind::Plugin | FxKind::Community if f.bypass => 0,
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
+        FxKind::Patcher => crate::patch::latency(p, f, sr, |m| fx_latency(m, p, sr, hosted)).unwrap_or(0),
         _ => crate::catalog::latency(f, sr),
     }
 }
@@ -907,72 +962,11 @@ pub(crate) fn build_graph(
     let procs: Vec<Vec<Option<Box<dyn Processor>>>> = p
         .inserts
         .iter()
-        .map(|m| {
-            m.fx.iter()
-                .map(|f| {
-                    // live by id *and* kind: the audio thread carries the running processor
-                    // over only for the same kind (see `Rt::apply`), so a kind change must
-                    // build fresh here, or the slot would sit without a processor
-                    if live.get(&f.id) == Some(&f.kind) {
-                        None
-                    } else if f.kind == FxKind::Plugin {
-                        match factory.create(f.id, f.plugin.as_ref().unwrap(), sr, max_block, live_instances) {
-                            Ok(p) => {
-                                errs.remove(&f.id);
-                                hosted.insert(f.id, p.latency_samples());
-                                if p.has_sidechain_input() {
-                                    side.insert(f.id);
-                                } else {
-                                    side.remove(&f.id);
-                                }
-                                Some(p)
-                            }
-                            Err(e) => {
-                                errs.insert(f.id, e);
-                                hosted.remove(&f.id);
-                                side.remove(&f.id);
-                                None
-                            }
-                        }
-                    } else if f.kind == FxKind::Community {
-                        let comm = f.community.as_ref().unwrap();
-                        match factory.create_community(f.id, comm, sr, max_block, live_instances) {
-                            Ok(mut pr) => {
-                                errs.remove(&f.id);
-                                hosted.insert(f.id, pr.latency_samples());
-                                side.remove(&f.id);
-                                if let Some(ids) = factory.community_param_ids(comm) {
-                                    pr.set_params(&crate::catalog::param_block_community(f, &ids));
-                                }
-                                Some(pr)
-                            }
-                            Err(e) => {
-                                errs.insert(f.id, e.clone());
-                                hosted.remove(&f.id);
-                                side.remove(&f.id);
-                                if !live_instances && !f.bypass {
-                                    let diag = format!("Community effect slot {} (sha256 {}): {}", f.id, comm.sha256, e);
-                                    crate::processor::watch_offline_failure(move || Some(diag.clone()));
-                                }
-                                None
-                            }
-                        }
-                    } else {
-                        let mut pr = crate::dsp::create(f.kind).unwrap();
-                        pr.prepare(sr, max_block);
-                        pr.set_params(&param_block_in(f, p.key, p.scale));
-                        if let Some(m) = &f.maps {
-                            let _ = pr.swap_data(Box::new(m.clone()));
-                        }
-                        Some(pr)
-                    }
-                })
-                .collect()
-        })
+        .map(|m| m.fx.iter().map(|f| make_proc(f, p, live, sr, max_block, factory, live_instances, errs, hosted, side)).collect())
         .collect();
-    hosted.retain(|id, _| p.find_fx(*id).is_some_and(|(_, f)| matches!(f.kind, FxKind::Plugin | FxKind::Community)));
+    hosted.retain(|id, _| p.locate_fx(*id).is_some_and(|at| matches!(at.fx.kind, FxKind::Plugin | FxKind::Community)));
     side.retain(|id| hosted.contains_key(id));
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, sr, hosted)).sum()).collect();
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted)).sum()).collect();
     let order = crate::routing::order(p);
     let routes = crate::routing::latency(p, &order, &lat);
     let fed: Vec<bool> = (0..p.inserts.len()).map(|k| order.sends.iter().any(|v| v.iter().any(|s| s.0 == k))).collect();
@@ -992,7 +986,7 @@ pub(crate) fn build_graph(
                     .zip(procs)
                     .map(|(f, proc)| {
                         let (params, _) = fx_send(f, p, factory);
-                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, sr, hosted))
+                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted))
                             .with_key(key_of(k, f))
                     })
                     .collect();
@@ -1019,13 +1013,191 @@ pub(crate) fn build_graph(
     let realtime: Vec<usize> = p
         .inserts
         .iter()
-        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, sr, hosted)).sum())
+        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, p, sr, hosted)).sum())
         .collect();
     let realtime = crate::routing::latency(p, &order, &realtime).at_master + realtime.first().copied().unwrap_or(0);
     Graph::new(inserts, tracks, monitor_track(p), max_block)
         .with_latency(routes.at_master, lat.first().copied().unwrap_or(0))
         .with_realtime(realtime)
         .with_keys(&sources, max_block)
+}
+
+/// The processor for one effect (a slot, or a module inside a Patcher): `None` keeps the
+/// running one with this id and kind, or marks a hosted effect that could not be loaded.
+#[allow(clippy::too_many_arguments)]
+fn make_proc(
+    f: &crate::model::Fx,
+    p: &Project,
+    live: &HashMap<Id, FxKind>,
+    sr: f32,
+    max_block: usize,
+    factory: &dyn PluginFactory,
+    live_instances: bool,
+    errs: &mut HashMap<Id, String>,
+    hosted: &mut HashMap<Id, usize>,
+    side: &mut HashSet<Id>,
+) -> Option<Box<dyn Processor>> {
+    // a Patcher always comes with its graph as built now; the audio thread hands its running
+    // modules over (`PatcherRt::adopt`)
+    if f.kind == FxKind::Patcher {
+        return Some(Box::new(build_patcher(f, p, live, sr, max_block, factory, live_instances, errs, hosted, side)));
+    }
+    // live by id *and* kind: the audio thread carries the running processor
+    // over only for the same kind (see `Rt::apply`), so a kind change must
+    // build fresh here, or the slot would sit without a processor
+    if live.get(&f.id) == Some(&f.kind) {
+        None
+    } else if f.kind == FxKind::Plugin {
+        match factory.create(f.id, f.plugin.as_ref().unwrap(), sr, max_block, live_instances) {
+            Ok(p) => {
+                errs.remove(&f.id);
+                hosted.insert(f.id, p.latency_samples());
+                if p.has_sidechain_input() {
+                    side.insert(f.id);
+                } else {
+                    side.remove(&f.id);
+                }
+                Some(p)
+            }
+            Err(e) => {
+                errs.insert(f.id, e);
+                hosted.remove(&f.id);
+                side.remove(&f.id);
+                None
+            }
+        }
+    } else if f.kind == FxKind::Community {
+        let comm = f.community.as_ref().unwrap();
+        match factory.create_community(f.id, comm, sr, max_block, live_instances) {
+            Ok(mut pr) => {
+                errs.remove(&f.id);
+                hosted.insert(f.id, pr.latency_samples());
+                side.remove(&f.id);
+                if let Some(ids) = factory.community_param_ids(comm) {
+                    pr.set_params(&crate::catalog::param_block_community(f, &ids));
+                }
+                Some(pr)
+            }
+            Err(e) => {
+                errs.insert(f.id, e.clone());
+                hosted.remove(&f.id);
+                side.remove(&f.id);
+                if !live_instances && !f.bypass {
+                    let diag = format!("Community effect slot {} (sha256 {}): {}", f.id, comm.sha256, e);
+                    crate::processor::watch_offline_failure(move || Some(diag.clone()));
+                }
+                None
+            }
+        }
+    } else {
+        let mut pr = crate::dsp::create(f.kind).unwrap();
+        pr.prepare(sr, max_block);
+        pr.set_params(&param_block_in(f, p.key, p.scale));
+        if let Some(m) = &f.maps {
+            let _ = pr.swap_data(Box::new(m.clone()));
+        }
+        Some(pr)
+    }
+}
+
+/// A Patcher's graph for the audio thread, laid out by `patch::plan`. A broken graph (kept from
+/// a file and reported by `refresh_patch_errors`) or one past the delay budget passes the
+/// sound through.
+#[allow(clippy::too_many_arguments)]
+fn build_patcher(
+    f: &crate::model::Fx,
+    p: &Project,
+    live: &HashMap<Id, FxKind>,
+    sr: f32,
+    max_block: usize,
+    factory: &dyn PluginFactory,
+    live_instances: bool,
+    errs: &mut HashMap<Id, String>,
+    hosted: &mut HashMap<Id, usize>,
+    side: &mut HashSet<Id>,
+) -> crate::rt::patcher::PatcherRt {
+    use crate::rt::patcher::{CableSpec, Dst, PatcherRt, Src};
+    // a graph `problem` reports (a loop, an id another effect also has, ...) does not run
+    let Some(g) = crate::patch::runnable(p, f) else {
+        return PatcherRt::passthrough(sr, max_block);
+    };
+    // which modules run does not depend on latency; their processors come first, as a hosted
+    // module's latency is only known once it exists
+    let order = crate::patch::plan(g, |_| 0).order;
+    let mut procs: HashMap<usize, Option<Box<dyn Processor>>> = HashMap::new();
+    for &i in &order {
+        let m = &g.modules[i].fx;
+        procs.insert(i, make_proc(m, p, live, sr, max_block, factory, live_instances, errs, hosted, side));
+    }
+    let plan = crate::patch::plan(g, |m| fx_latency(m, p, sr, hosted));
+    if plan.delay_total() > crate::patch::budget(sr) {
+        errs.insert(
+            f.id,
+            format!(
+                "this Patcher needs more than {} s of delay to line its branches up. It passes the sound through until a branch is shortened",
+                crate::patch::PATCH_MAX_DELAY_S
+            ),
+        );
+        return PatcherRt::passthrough(sr, max_block);
+    }
+    if errs.get(&f.id).is_some_and(|e| e.starts_with("this Patcher needs more than")) {
+        errs.remove(&f.id);
+    }
+    let pos: HashMap<Id, usize> = plan.order.iter().enumerate().map(|(k, &i)| (g.modules[i].fx.id, k)).collect();
+    let mods = plan
+        .order
+        .iter()
+        .map(|&i| {
+            let m = &g.modules[i].fx;
+            let lat = fx_latency(m, p, sr, hosted);
+            let (params, _) = fx_send(m, p, factory);
+            (FxSlot::new(m.id, m.kind, m.bypass, m.mix.clamp(0.0, 1.0), procs.remove(&i).flatten(), params, lat), lat)
+        })
+        .collect();
+    let cables = g
+        .cables
+        .iter()
+        .zip(&plan.delay)
+        .filter_map(|(c, d)| {
+            let delay = (*d)?;
+            let from = match c.from.module() {
+                Some(id) => Src::Module(*pos.get(&id)?),
+                None => Src::Input,
+            };
+            let to = match c.to.module() {
+                Some(id) => Dst::Module(*pos.get(&id)?),
+                None => Dst::Output,
+            };
+            Some(CableSpec { id: c.id, from, to, ends: (c.from.module(), c.to.module()), gain: cable_level(c), delay })
+        })
+        .collect();
+    PatcherRt::new(sr, max_block, mods, cables, plan.latency)
+}
+
+/// Every slot of `g` and every module running inside its Patchers.
+pub(crate) fn for_each_slot(g: &mut crate::rt::Graph, mut f: impl FnMut(&mut FxSlot)) {
+    for s in g.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
+        if let Some(pt) = s.proc.as_mut().and_then(|p| p.as_patcher()) {
+            pt.modules_mut().for_each(&mut f);
+        }
+        f(s);
+    }
+}
+
+/// Per Patcher: every cable's level as the audio thread plays it.
+fn patch_levels(p: &Project) -> HashMap<Id, Vec<(Id, f32)>> {
+    p.chain_fx()
+        .filter_map(|at| at.fx.patch.as_ref().map(|g| (at.fx.id, g.cables.iter().map(|c| (c.id, cable_level(c))).collect())))
+        .collect()
+}
+
+/// A cable's level as the audio thread plays it: 0 when muted.
+pub(crate) fn cable_level(c: &crate::model::Cable) -> f32 {
+    if c.mute || !c.gain.is_finite() {
+        0.0
+    } else {
+        c.gain.clamp(0.0, crate::model::PATCH_MAX_GAIN)
+    }
 }
 
 /// `takes`: loaded audio by source id of every comp take and sampler channel.
@@ -1399,7 +1571,7 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
 pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn PluginFactory) -> Option<TargetRt> {
     Some(match t {
         AutoTarget::Fx { fx_id, param } => {
-            let (_, f) = p.find_fx(*fx_id)?;
+            let f = p.locate_fx(*fx_id)?.fx;
             if f.kind == FxKind::Community {
                 let ids = f.community.as_ref().and_then(|c| factory.community_param_ids(c))?;
                 let idx = ids.iter().position(|id| id == param)?;
@@ -1431,7 +1603,7 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
             }
         }
         AutoTarget::Mix { fx_id } => {
-            p.find_fx(*fx_id)?;
+            p.locate_fx(*fx_id)?;
             TargetRt::Mix { fx: *fx_id }
         }
         AutoTarget::InsertVol { id } => TargetRt::InsVol(p.inserts.iter().position(|m| m.id == *id)?),
@@ -1504,7 +1676,7 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
             TargetRt::ResKnob(i, k)
         }
         AutoTarget::Plugin { fx_id, param_id } => {
-            p.find_fx(*fx_id).filter(|(_, f)| f.kind == FxKind::Plugin)?;
+            p.locate_fx(*fx_id).filter(|at| at.fx.kind == FxKind::Plugin)?;
             TargetRt::PluginParam { fx: *fx_id, param_id: *param_id }
         }
         AutoTarget::PluginInst { chan_id, param_id } => {

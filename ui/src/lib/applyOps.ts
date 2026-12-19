@@ -14,6 +14,7 @@ import { putMarker, removeMarker } from './markers';
 import { applyPatternOp, copyPattern, barOf, checkChannelLoops, fitAutoLoops, fitLenIn as fitPatternLenIn, followPatternLength, PatternOpError } from './pattern';
 import { applyTransform } from './transforms';
 import { applyTuneEdit } from './pitch';
+import { checkModuleFx, createPatcher, dropFxTargets, dropHosted, editPatch, fxSlot, idsOf, idsOutside, locateFx, moduleIds, PatchError } from './patch';
 
 export class OpError extends Error {}
 
@@ -126,8 +127,18 @@ export function applyOp(p: Project, op: Op): void {
       if (i >= 0) p.inserts[i] = { ...structuredClone(op.insert), fx: p.inserts[i].fx };
       else {
         const m = structuredClone(op.insert);
-        for (const f of m.fx) bump(p, f.id);
         m.fx = m.fx.filter(f => f.type !== 'plugin');
+        // a Patcher comes with its graph, checked like any new one, without hosted plugins
+        const taken = idsOutside(p, null);
+        for (let i = 0; i < m.fx.length; i++) {
+          const f = m.fx[i];
+          if (f.type === 'patcher') {
+            if (f.patch) dropHosted(f.patch);
+            m.fx[i] = patchOp(() => createPatcher(p, f, taken, validateFx));
+          } else if (f.patch) throw new OpError('only a Patcher has `patch`');
+          for (const id of idsOf(m.fx[i])) taken.add(id);
+        }
+        for (const id of [...op.insert.fx, ...m.fx].flatMap(idsOf)) bump(p, id);
         p.inserts.push(m);
       }
       return;
@@ -166,37 +177,51 @@ export function applyOp(p: Project, op: Op): void {
     }
     case 'putFx': {
       const fx = op.fx;
-      if (fx.type === 'eq' && (!fx.bands || fx.bands.length > MAX_BANDS)) throw new OpError(`an EQ has 0..${MAX_BANDS} bands`);
-      if (fx.type === 'plugin' && !fx.plugin) throw new OpError('a plugin slot needs `plugin`');
-      if (fx.type === 'warp' && !fx.maps) throw new OpError('a Warp needs `maps` (see fx_catalog().warp for the factory slots)');
-      if (fx.type !== 'warp' && fx.maps) throw new OpError('only a Warp has `maps`');
-      for (const [k, v] of Object.entries(fx.params)) if (!isFinite(v)) throw new OpError(`parameter ${k} is not a number`);
-      const keyWhy = keyError(p, op.insertId, fx);
-      if (keyWhy) throw new OpError(keyWhy);
-      for (const m of p.inserts) {
-        const j = m.fx.findIndex(f => f.id === fx.id);
-        if (j < 0) continue;
-        const old = m.fx[j];
-        if (m.id !== op.insertId || old.type !== fx.type) throw new OpError(`effect ${fx.id} cannot change insert or type; remove and add it`);
-        const ident = (f: Fx) => [f.plugin?.format ?? '', f.plugin?.path ?? '', f.plugin?.cid ?? ''].join('\n');
-        if (ident(old) !== ident(fx)) throw new OpError('a plugin slot cannot swap its plugin; remove and add it');
-        m.fx[j] = structuredClone(fx);
+      validateFx(fx);
+      const inner = locateFx(p, fx.id);
+      if (inner && inner.owner != null) {
+        const old = inner.fx;
+        if (inner.insert.id !== op.insertId || old.type !== fx.type) throw new OpError(`effect ${fx.id} cannot change insert or type; remove and add it`);
+        if (op.index != null) throw new OpError(`effect ${fx.id} is inside Patcher ${inner.owner}: it has no slot index`);
+        patchOp(() => checkModuleFx(fx));
+        checkSameEngine(old, fx);
+        inner.insert.fx[inner.slot].patch!.modules[inner.module!].fx = structuredClone(fx);
         return;
       }
+      const keyWhy = keyError(p, op.insertId, fx);
+      if (keyWhy) throw new OpError(keyWhy);
+      const at0 = locateFx(p, fx.id);
+      if (at0) {
+        const old = at0.fx;
+        if (at0.insert.id !== op.insertId || old.type !== fx.type) throw new OpError(`effect ${fx.id} cannot change insert or type; remove and add it`);
+        checkSameEngine(old, fx);
+        // a Patcher's own controls: its graph changes only by `editPatch`
+        const now = structuredClone(fx);
+        if (old.type === 'patcher') { if (old.patch) now.patch = structuredClone(old.patch); else delete now.patch; }
+        at0.insert.fx[at0.slot] = now;
+        return;
+      }
+      if ([...addressableIds(p)].includes(fx.id)) throw new OpError(`id ${fx.id} is used more than once in the project`);
       const m = p.inserts.find(x => x.id === op.insertId);
       if (!m) throw new OpError(`no insert with id ${op.insertId}`);
+      const put = fx.type === 'patcher' ? patchOp(() => createPatcher(p, fx, idsOutside(p, null), validateFx)) : structuredClone(fx);
+      for (const id of idsOf(put)) bump(p, id);
       const at = Math.min(op.index ?? m.fx.length, m.fx.length);
-      m.fx.splice(at, 0, structuredClone(fx));
-      bump(p, fx.id);
+      m.fx.splice(at, 0, put);
       return;
     }
+    case 'editPatch':
+      patchOp(() => editPatch(p, op.patcherId, op.changes, validateFx));
+      return;
     case 'removeFx': {
+      refuseInner(p, op.fxId, 'remove');
       let found = false;
       for (const m of p.inserts) { const n = m.fx.length; m.fx = m.fx.filter(f => f.id !== op.fxId); found ||= m.fx.length !== n; }
       if (!found) throw new OpError(`no effect with id ${op.fxId}`);
       return;
     }
     case 'moveFx': {
+      refuseInner(p, op.fxId, 'move');
       const m = p.inserts.find(x => x.fx.some(f => f.id === op.fxId));
       if (!m) throw new OpError(`no effect with id ${op.fxId}`);
       const from = m.fx.findIndex(f => f.id === op.fxId);
@@ -415,6 +440,40 @@ export function applyOp(p: Project, op: Op): void {
 
 /** Removes the automations (with their clips) and MIDI bindings of channel `chan`'s plugin
  * instrument parameters (ops.rs `drop_plugin_inst_targets`). */
+/** ops.rs `validate_fx`, as far as the port checks a slot: shared by `putFx` and a Patcher's modules. */
+export function validateFx(fx: Fx): void {
+  if (fx.patch && fx.type !== 'patcher') throw new OpError('only a Patcher has `patch`');
+  if (fx.type === 'eq' && (!fx.bands || fx.bands.length > MAX_BANDS)) throw new OpError(`an EQ has 0..${MAX_BANDS} bands`);
+  if (fx.type === 'plugin' && !fx.plugin) throw new OpError('a plugin slot needs `plugin`');
+  if (fx.type === 'warp' && !fx.maps) throw new OpError('a Warp needs `maps` (see fx_catalog().warp for the factory slots)');
+  if (fx.type !== 'warp' && fx.maps) throw new OpError('only a Warp has `maps`');
+  for (const [k, v] of Object.entries(fx.params)) if (!isFinite(v)) throw new OpError(`parameter ${k} is not a number`);
+}
+
+/** A hosted plugin or community effect keeps what it hosts (ops.rs `check_same_engine`). */
+function checkSameEngine(old: Fx, fx: Fx): void {
+  const ident = (f: Fx) => [f.plugin?.format ?? '', f.plugin?.path ?? '', f.plugin?.cid ?? ''].join('\n');
+  if (ident(old) !== ident(fx)) throw new OpError('a plugin slot cannot swap its plugin; remove and add it');
+  if (JSON.stringify(old.community ?? null) !== JSON.stringify(fx.community ?? null)) throw new OpError('a community effect slot cannot swap its package; remove and add it');
+}
+
+/** An effect inside a Patcher is changed by `editPatch`, not by the slot ops. */
+function refuseInner(p: Project, id: Id, verb: string): void {
+  if (fxSlot(p, id)) return;
+  const owner = locateFx(p, id)?.owner;
+  if (owner != null) throw new OpError(`effect ${id} is inside Patcher ${owner}: ${verb} it with editPatch`);
+}
+
+function* chainSlots(p: Project): Generator<Fx> { for (const m of p.inserts) yield* m.fx; }
+function* addressableIds(p: Project): Generator<Id> {
+  for (const f of chainSlots(p)) { yield f.id; for (const m of f.patch?.modules ?? []) yield m.fx.id; }
+}
+
+/** The patch port throws its own error type; the batch reports it like any op error. */
+function patchOp<T>(run: () => T): T {
+  try { return run(); } catch (e) { if (e instanceof PatchError) throw new OpError(e.message); throw e; }
+}
+
 function dropPluginInstTargets(p: Project, chan: Id) {
   const hit = (t: AutoTarget) => t.kind === 'pluginInst' && t.chanId === chan;
   const gone = new Set((p.automations ?? []).filter(a => hit(a.target)).map(a => a.id));
@@ -443,9 +502,16 @@ export function copyProject({ clips, patterns, ...rest }: Project): Project {
 }
 
 /** All ops or none. Returns the new project (the input is not modified). */
+/** Ids of every effect inside a Patcher, in any insert. */
+const innerIds = (p: Project): Set<Id> => new Set([...chainSlots(p)].flatMap(moduleIds));
+
 export function applyAll(p: Project, ops: Op[]): Project {
   const work = copyProject(p);
+  const inner = innerIds(p);
   for (const op of ops) applyOp(work, op);
+  // what addressed an effect inside a Patcher goes with it once the batch is done (as in
+  // ops.rs `apply_all`): moving a Patcher (removeFx, then putFx with the same ids) keeps them
+  if (inner.size) { const now = innerIds(work); dropFxTargets(work, new Set([...inner].filter(id => !now.has(id)))); }
   normalizeGroups(work);
   thawPlayed(work);
   return work;

@@ -30,7 +30,7 @@ export function keyBlock(on: Id, key: Id, fx: Pick<Fx, 'type' | 'plugin'> = { ty
 
 /** Points the effect's detector at insert `key` (null = its own input). One undo step. */
 export async function setKey(fxId: Id, key: Id | null) {
-  const ff = findFx(fxId); if (!ff || !fxTakesKey(ff.f) || (ff.f.key ?? null) === key) return;
+  const ff = findFx(fxId); if (!ff || ff.owner || !fxTakesKey(ff.f) || (ff.f.key ?? null) === key) return;
   try {
     await enqueue(() => be().sidechain({ fxId, from: key ?? undefined, off: key == null, label: t('c.sc.undo') }));
     await resync();
@@ -43,7 +43,7 @@ export async function setKey(fxId: Id, key: Id | null) {
 
 /** The Compressor window's source menu: its own input, or any other insert (greyed with why). */
 export function keyMenu(fxId: Id): MenuItem[] {
-  const ff = findFx(fxId); if (!ff) return [];
+  const ff = findFx(fxId); if (!ff || ff.owner) return [];
   const own = ff.m.id, cur = ff.f.key ?? null;
   const others = S.project.inserts.filter(m => m.id !== 0 && m.id !== own);
   return [

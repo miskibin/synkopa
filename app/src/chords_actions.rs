@@ -94,7 +94,8 @@ pub fn insert_chords(e: &Engine, a: &Value) -> R<wave_engine::chord_coach::Inser
     let p = e.project();
     let (insert_id, own_detail) = match (opt_u64(a, "fxId"), opt_u64(a, "insertId")) {
         (Some(fx), _) => {
-            let (m, f) = p.find_fx(fx).ok_or_else(|| format!("no effect {fx}"))?;
+            let at = p.locate_fx(fx).ok_or_else(|| format!("no effect {fx}"))?;
+            let (m, f) = (at.insert, at.fx);
             if f.kind != wave_engine::FxKind::Chords {
                 return Err(format!("effect {fx} is not a Chords effect"));
             }

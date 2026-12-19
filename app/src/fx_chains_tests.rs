@@ -57,6 +57,7 @@ fn with_chain() -> (Arc<Engine>, u64) {
         community: None,
         maps: None,
         listen: None,
+        patch: None,
         key: None,
     };
     ops.extend([eq, comp, delay, vst].into_iter().map(|fx| Op::PutFx { insert_id: insert, fx, index: None }));
@@ -231,5 +232,29 @@ fn a_plugin_that_will_not_load_is_named_and_keeps_its_slot() {
         "the slot stays, so the project can be opened where the plugin is"
     );
     assert_eq!(list(&dir)[0]["effects"].as_array().unwrap().len(), 4, "the preset is untouched");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The serial `.wavechain` has no room for a Patcher's graph: saving an insert that holds one
+/// is refused with the reason, and a file that carries one (written by hand) does not load.
+/// Ordinary chains still save and load.
+#[test]
+fn a_chain_with_a_patcher_is_neither_saved_nor_loaded() {
+    let dir = tmp("patcher");
+    let (e, src) = with_chain();
+    save(&e, &dir, src, "Plain", false).unwrap();
+    let id = e.project().next_id;
+    e.apply(&[Op::PutFx { insert_id: src, fx: new_fx(id, FxKind::Patcher, 120.0), index: None }], false, None).unwrap();
+    assert_eq!(save(&e, &dir, src, "Graph", false).unwrap_err(), crate::fx_chains::ERR_PATCHER);
+    assert!(find(&dir, "Graph").is_none(), "nothing is written");
+    std::fs::write(
+        dir.join("Hand.wavechain"),
+        r#"{"format":"wave-fx-chain","version":1,"fx":[{"id":0,"type":"patcher","bypass":false,"patch":{"modules":[],"cables":[]}}]}"#,
+    )
+    .unwrap();
+    let before = e.project();
+    assert_eq!(load(&e, &dir, src, "Hand", Some(Mode::Append), None).unwrap_err(), crate::fx_chains::ERR_PATCHER);
+    assert_eq!(e.project().inserts, before.inserts);
+    load(&e, &dir, src, "Plain", Some(Mode::Replace), None).unwrap();
     std::fs::remove_dir_all(&dir).ok();
 }

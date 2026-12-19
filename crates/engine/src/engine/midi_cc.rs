@@ -101,9 +101,9 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
             AutoTarget::ChanPan { id } => pan(channel(*id)?.pan),
             AutoTarget::ClipGain { id } => lin(clip(*id)?.gain, CLIP_GAIN_DB.0, CLIP_GAIN_DB.1),
             AutoTarget::ClipPan { id } => pan(clip(*id)?.pan),
-            AutoTarget::Mix { fx_id } => p.find_fx(*fx_id)?.1.mix,
+            AutoTarget::Mix { fx_id } => p.locate_fx(*fx_id)?.fx.mix,
             AutoTarget::Fx { fx_id, .. } => {
-                let f = p.find_fx(*fx_id)?.1;
+                let f = p.locate_fx(*fx_id)?.fx;
                 let block = crate::catalog::param_block(f);
                 match graph::resolve_target(p, target)? {
                     TargetRt::Param { idx, min, max, log: true, .. } => log(block.values[idx], min, max),
@@ -413,11 +413,11 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
             put(&mut c.pan, pan, timeline_d)
         }
         AutoTarget::Mix { fx_id } => {
-            let f = p.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == *fx_id)?;
+            let f = p.locate_fx_mut(*fx_id)?.fx;
             put(&mut f.mix, v, params_d)
         }
         AutoTarget::Fx { fx_id, .. } => {
-            let f = p.inserts.iter_mut().flat_map(|m| m.fx.iter_mut()).find(|f| f.id == *fx_id)?;
+            let f = p.locate_fx_mut(*fx_id)?.fx;
             match rt_target? {
                 TargetRt::Param { idx, min, max, log: is_log, .. } => {
                     let x = if is_log { log(min, max) } else { lin(min, max) } as f64;

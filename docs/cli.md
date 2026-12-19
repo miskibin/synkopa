@@ -213,6 +213,7 @@ synkopa sidechain --fx 1204 --from 1                        # this compressor (o
 synkopa sidechain --from 1 --to 3 --label "Duck the bass"   # names the undo step (defaults to "Sidechain")
 synkopa set-param --fx 1203 --param mix --value 30
 synkopa preset --fx 1203 --index 4
+synkopa add-fx --insert 1 --type patcher                    # a Patcher: From Synkopa → To Synkopa (rewire it with apply)
 synkopa import kick.wav loop.wav --track 3 --beat 16       # Track 3 in the Playlist, from beat 16
 synkopa missing                                          # sources whose audio file is missing (they play silence)
 synkopa relink --folder D:/Backup/Samples                # find them there by name; relinks unambiguous matches of the same length
@@ -247,6 +248,26 @@ synkopa undo
 ```
 
 Every note names its channel with `ch` (see `synkopa channels`).
+
+A Patcher (fx type `patcher`) holds effects on a map. `context` shows each one's `patch`:
+its `modules` (an effect, a label and a place on the map) and `cables` (`from` an outlet, `to`
+an inlet, `gain` 0..2 linear, `mute`), where `{"kind": "input"}` is From Synkopa and
+`{"kind": "output"}` To Synkopa. Change the map with one `editPatch` op: its changes are checked
+as a whole and are one undo step, and a batch that would make a loop is refused without changing
+anything. This adds a Saturator beside the dry sound at half level:
+
+```json
+[{"op": "editPatch", "patcherId": 1210, "changes": [
+  {"change": "add", "module": {"fx": {"id": 1211, "type": "sat", "bypass": false, "params": {}}, "label": "Crunch", "x": 200, "y": 140}},
+  {"change": "connect", "cable": {"id": 1212, "from": {"kind": "input"}, "to": {"kind": "module", "id": 1211}, "gain": 1, "mute": false}},
+  {"change": "connect", "cable": {"id": 1213, "from": {"kind": "module", "id": 1211}, "to": {"kind": "output"}, "gain": 0.5, "mute": false}}
+]}]
+```
+
+The other changes are `disconnect`, `level`, `mute`, `remove`, `replace`, `duplicate`, `rename`
+and `move` (see `synkopa schema`). An effect inside is addressed by its id like any other:
+`set-param`, `preset`, automation and MIDI learn reach it. A Patcher holds at most 32 effects and
+128 cables, no Patcher, and no effect keyed from another insert.
 
 Units: playlist time in **beats**; pattern `step`/`len` in **sixteenths**;
 fades in seconds; track/insert `vol` is a fader position, gain = 2·vol³
@@ -868,7 +889,8 @@ library (`%LOCALAPPDATA%\WAVE\FX Chains`, one `.wavechain` file per preset) and 
 any insert of any project. Loading is one undo step and never changes the insert's volume, pan,
 name, colour or routing. An insert that already has effects needs `--mode replace` or
 `--mode append`. In the app: the **Presets** button above an insert's effects, or the insert's
-right-click menu.
+right-click menu. An insert with a Patcher cannot be saved or loaded as a chain preset yet
+(`fxchain save` refuses it).
 
 ## Plugins
 

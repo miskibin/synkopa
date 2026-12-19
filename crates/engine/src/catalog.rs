@@ -524,7 +524,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         FxKind::Delay => DELAY,
         FxKind::Reverb => REVERB,
         FxKind::Limit => LIMIT,
-        FxKind::Plugin | FxKind::Community => &[],
+        FxKind::Plugin | FxKind::Community | FxKind::Patcher => &[],
     }
 }
 
@@ -559,6 +559,7 @@ pub fn type_name(kind: FxKind) -> &'static str {
         FxKind::Master => "Master",
         FxKind::Plugin => "Plugin",
         FxKind::Community => "Community",
+        FxKind::Patcher => "Patcher",
     }
 }
 
@@ -624,6 +625,7 @@ pub fn new_fx(id: Id, kind: FxKind, bpm: f64) -> Fx {
         community: None,
         maps: None,
         listen: None,
+        patch: None,
         key: None,
     };
     if kind == FxKind::Eq {
@@ -2208,7 +2210,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
             ),
         ],
         FxKind::Master => vec![],
-        FxKind::Chords | FxKind::Plugin | FxKind::Community => vec![],
+        FxKind::Chords | FxKind::Plugin | FxKind::Community | FxKind::Patcher => vec![],
     }
 }
 

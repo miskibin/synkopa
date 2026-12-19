@@ -353,6 +353,7 @@ mod community {
             maps: None,
             key: None,
             listen: None,
+            patch: None,
         }
     }
 

@@ -102,7 +102,9 @@ export function openFxMenu(x: number, y: number, insId: Id) {
 /** Save / load the insert's whole effect chain as a preset in the user's library. */
 function chainItems(x: number, y: number, m: Insert): MenuItem[] {
   return [
-    { t: 'item', label: tr('e.fxc.mnSave'), disabled: !m.fx.length, title: m.fx.length ? undefined : tr('e.fxc.mnSaveNone'), act: () => saveFxChain(m.id, x, y) },
+    // a chain preset is effects in a row: one with a Patcher (#679) says so instead of failing on save
+    { t: 'item', label: tr('e.fxc.mnSave'), disabled: !m.fx.length || m.fx.some(f => f.type === 'patcher'),
+      title: !m.fx.length ? tr('e.fxc.mnSaveNone') : m.fx.some(f => f.type === 'patcher') ? tr('c.patch.chainRefused') : undefined, act: () => saveFxChain(m.id, x, y) },
     { t: 'item', label: tr('e.fxc.mnLoad'), act: () => openFxChains(m.id, x, y) },
   ];
 }

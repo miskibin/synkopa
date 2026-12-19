@@ -484,6 +484,93 @@ pub enum FxKind {
     Plugin,
     /// A sandboxed community Wasm effect identified by exact package digest (`Fx::community`).
     Community,
+    /// Several effects wired into one graph in a single slot (`Fx::patch`, #679). Not offered
+    /// in the effect picker yet; until its graph is processed it passes the sound through.
+    Patcher,
+}
+
+/// Most modules one Patcher holds.
+pub const PATCH_MAX_MODULES: usize = 32;
+/// Most cables one Patcher holds.
+pub const PATCH_MAX_CABLES: usize = 128;
+/// Loudest cable level (linear gain, about +6 dB).
+pub const PATCH_MAX_GAIN: f32 = 2.0;
+
+/// A Patcher's graph: effects (modules) and the stereo cables between them, from the slot's
+/// input ("From Synkopa") to its output ("To Synkopa"). Every module and cable has a project
+/// id of its own, so windows, automation and saved plugin state can address it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Patch {
+    #[serde(default)]
+    pub modules: Vec<PatchModule>,
+    #[serde(default)]
+    pub cables: Vec<Cable>,
+}
+
+impl Patch {
+    /// A new Patcher's graph: one unity cable from its input to its output.
+    pub fn passthrough(cable_id: Id) -> Self {
+        Patch { modules: vec![], cables: vec![Cable { id: cable_id, from: PatchEnd::Input, to: PatchEnd::Output, gain: 1.0, mute: false }] }
+    }
+
+    pub fn module(&self, id: Id) -> Option<&PatchModule> {
+        self.modules.iter().find(|m| m.fx.id == id)
+    }
+
+    pub fn cable(&self, id: Id) -> Option<&Cable> {
+        self.cables.iter().find(|c| c.id == id)
+    }
+}
+
+/// One effect in a Patcher's map, where it sits and what it is called there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchModule {
+    pub fx: Fx,
+    /// The name shown on the map; empty: the effect's own name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Position on the map, in map units.
+    pub x: f32,
+    pub y: f32,
+}
+
+/// A stereo cable between two ends of a Patcher's graph, with its own level and mute.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cable {
+    pub id: Id,
+    pub from: PatchEnd,
+    pub to: PatchEnd,
+    /// Linear gain, 0..=[`PATCH_MAX_GAIN`].
+    #[serde(default = "one")]
+    pub gain: f32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute: bool,
+}
+
+/// An end of a cable: the Patcher's input (only a cable's `from`), its output (only a `to`),
+/// or a module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PatchEnd {
+    /// "From Synkopa": the sound entering the slot.
+    Input,
+    /// "To Synkopa": the sound leaving the slot.
+    Output,
+    Module {
+        id: Id,
+    },
+}
+
+impl PatchEnd {
+    pub fn module(self) -> Option<Id> {
+        match self {
+            PatchEnd::Module { id } => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// Exact package identity for a Community effect slot (`FxKind::Community`).
@@ -563,6 +650,11 @@ pub struct Fx {
     /// Master only: what its last whole-song listen measured and decided (`mastering::listen`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen: Option<MasterListen>,
+    /// Patcher only: its graph. `putFx` of a new Patcher without one starts with a unity
+    /// cable from input to output; on an existing Patcher it is ignored (`editPatch` changes
+    /// the graph, `putFx` the slot's own controls).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch: Option<Patch>,
 }
 
 /// A Master's whole-song listen: the song as it reaches the effect, the decisions taken, and
@@ -3287,6 +3379,9 @@ impl Project {
             .map(|c| c.id)
             .chain(self.sources.iter().map(|s| s.id))
             .chain(self.cc_maps.iter().map(|m| m.id))
+            // a Patcher's modules and cables too: their ids address windows, automation and
+            // plugin state
+            .chain(self.chain_fx().flat_map(|at| crate::patch::ids_of(at.fx)))
             .max()
             .unwrap_or(0);
         if max >= self.next_id {
@@ -3385,10 +3480,6 @@ impl Project {
 
     pub fn insert(&self, id: Id) -> Option<&Insert> {
         self.inserts.iter().find(|m| m.id == id)
-    }
-
-    pub fn find_fx(&self, fx_id: Id) -> Option<(&Insert, &Fx)> {
-        self.inserts.iter().find_map(|m| m.fx.iter().find(|f| f.id == fx_id).map(|f| (m, f)))
     }
 
     /// A track plays: not muted, and when any track is soloed only the soloed ones do —
