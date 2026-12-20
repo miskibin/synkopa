@@ -496,6 +496,11 @@ impl ReverbV2 {
         self.dry_g = (2.0 * (1.0 - m)).min(1.0);
     }
 
+    /// The exponential ramp never reaches zero exactly. Park below -100 dB.
+    pub(crate) fn wet_faded(&self) -> bool {
+        self.wet_g == 0.0 && self.wet_cur < 1e-5
+    }
+
     fn apply(&mut self, first: bool) {
         if self.sr <= 0.0 {
             return;

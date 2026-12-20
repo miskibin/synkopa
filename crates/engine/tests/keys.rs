@@ -803,6 +803,25 @@ fn effects_keep_note_gain_and_ensemble_folds_down_to_dry() {
 }
 
 #[test]
+fn channel_pan_moves_the_keys_return_after_the_note_ends() {
+    let k = KeysState { space: 44.0, ensemble: 60.0, release: Some(40.0), ..Default::default() };
+    let mut p = project(vec![note(0.0, 2.0, 60, 0.7)], k);
+    p.automations.push(Automation {
+        id: 700,
+        name: "Pan".into(),
+        color: "#123456".into(),
+        target: AutoTarget::ChanPan { id: CH },
+        points: vec![AutoPoint::at(0.0, 0.0), AutoPoint::at(0.75, 0.0), AutoPoint::at(1.0, 1.0)],
+    });
+    p.clips.push(Clip { id: 701, track: 1, source: 700, kind: ClipKind::Auto, ..p.clips[0].clone() });
+    let (l, r) = render_lr(p, one_tone(180.0));
+    assert!(rms(&l[2000..15000]) > 1e-3);
+    assert!(rms(&r[2000..15000]) < 1e-7, "the hard-left channel leaks right");
+    assert!(rms(&l[25000..32000]) < 1e-7, "the tail stayed on the left");
+    assert!(rms(&r[25000..32000]) > 1e-6, "the tail should now be on the right");
+}
+
+#[test]
 fn keys_effect_automation_reaches_the_audio_path() {
     let p = project(vec![note(0.0, 12.0, 60, 0.7)], KeysState::default());
     let (dry, _) = render_lr(p.clone(), one_tone(170.0));

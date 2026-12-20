@@ -66,10 +66,12 @@ instrument and are dropped. Effects take the new instrument’s preset. The rema
 | Channel | Volume, Pan | | the channel's own |
 
 The three effects run on each channel’s summed voices before the mixer, separately for each
-destination. The route and its buffers are prepared off the audio thread. Body and Ensemble
+destination. Channel pan and volume also affect the sound as it decays after note-off.
+The route and its buffers are prepared off the audio thread. Body and Ensemble
 glide over about 8 ms. Space uses ReverbV2’s smoothed mix with fixed room (8 ms pre-delay,
 0.82 s decay) or hall (22 ms, 2.1 s) settings. Double-click an effect to recall its catalog
-value. Zero bypasses it. Older projects without these fields stay dry.
+value. At zero, Space fades out and stops processing even if Body or Ensemble stays on.
+Older projects without these fields stay dry.
 
 Every knob can be automated (right-click → **Automate on the playlist**). Tone, Width, Tune and Noise glide over
 about 10 ms when turned or automated; Attack applies to notes that start after it changes.

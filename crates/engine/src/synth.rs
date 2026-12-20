@@ -1297,6 +1297,8 @@ impl VoicePool {
                 // Leave the original summation order intact for dry (including legacy) channels.
                 let mut effect = res_fx_for(&mut self.res_fx, v.chan_id, v.dest)
                     .filter(|fx| n <= fx.buf_l.len() && (fx.active() || knobs.space > 0.0 || knobs.body > 0.0 || knobs.ensemble > 0.0));
+                // Only the note and SFZ region place the voice inside the stereo effect.
+                let (note_l, note_r) = pan_gains(v.pan);
                 let p = bank.pcm(z);
                 // a key-release noise plays out; otherwise the channel's release (if set) or the region's
                 let release = if release_override >= 0.0 { release_override } else { v.eg.release };
@@ -1413,10 +1415,9 @@ impl VoicePool {
                     let (vr, vg) = if v.vib.on() { v.vib.tick(v.t) } else { (1.0, 1.0) };
                     let a = v.lvl * v.env * v.k_noise * vg * sg;
                     if let Some(fx) = effect.as_deref_mut() {
-                        let t = i as f32 * inv_n;
                         let a = a * v.vel;
-                        fx.buf_l[i] += x * (pl0 + (pl - pl0) * t) * a;
-                        fx.buf_r[i] += y * (pr0 + (pr - pr0) * t) * a;
+                        fx.buf_l[i] += x * note_l * a;
+                        fx.buf_r[i] += y * note_r * a;
                         fx.dirty = true;
                     } else {
                         let (gl, gr) = side(i);
@@ -1818,13 +1819,22 @@ impl VoicePool {
                 },
                 Dest::Click => continue,
             };
-            // the channel's pan was applied per voice on the way in (added to the note's)
+            // Keys pan moves the whole return, even after the last voice stops.
+            // Resonator already applied channel pan at the voice input.
+            let (l0, r0, l1, r1) = if c.kind == VoiceKind::Keys {
+                let (l0, r0) = pan_gains(c.pan0);
+                let (l1, r1) = pan_gains(c.pan);
+                (l0, r0, l1, r1)
+            } else {
+                (1.0, 1.0, 1.0, 1.0)
+            };
             let g1 = if c.on { c.gain } else { 0.0 };
             let g0 = if c.on { c.gain0 } else { 0.0 };
             for i in 0..len {
-                let g = g0 + (g1 - g0) * (i as f32 * inv_n);
-                out_l[i] += fx.buf_l[i] * g;
-                out_r[i] += fx.buf_r[i] * g;
+                let t = i as f32 * inv_n;
+                let g = g0 + (g1 - g0) * t;
+                out_l[i] += fx.buf_l[i] * g * (l0 + (l1 - l0) * t);
+                out_r[i] += fx.buf_r[i] * g * (r0 + (r1 - r0) * t);
             }
         }
     }

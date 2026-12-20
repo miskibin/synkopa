@@ -1278,6 +1278,7 @@ pub struct ChannelFx {
     ensemble: BbdEnsemble,
     reverb: ReverbV2,
     colour: Option<crate::keys_fx::Colour>,
+    keys_space_active: bool,
     rv_vals: [f32; crate::processor::MAX_PARAMS],
     /// Preallocated stereo scratch buffer where this channel's voices sum before FX.
     pub buf_l: Vec<f32>,
@@ -1300,6 +1301,7 @@ impl ChannelFx {
             ensemble: BbdEnsemble::new(sr),
             reverb,
             colour: None,
+            keys_space_active: false,
             rv_vals: [f32::NAN; crate::processor::MAX_PARAMS],
             buf_l: vec![0.0; cap],
             buf_r: vec![0.0; cap],
@@ -1312,6 +1314,7 @@ impl ChannelFx {
     pub fn reset(&mut self) {
         self.ensemble.reset();
         self.reverb.reset();
+        self.keys_space_active = false;
         if let Some(c) = &mut self.colour {
             c.reset();
         }
@@ -1372,9 +1375,16 @@ impl ChannelFx {
             let tail = if k.space > 0.0 { v[rv_idx::SIZE] * 1.8 } else { 0.15 };
             self.tail_left = self.tail_left.max((tail * sr) as usize);
         }
-        self.reverb.process(l, r, &ProcessCtx { sample_rate: sr, bpm, beat: 0.0, playing: false });
+        // Keep processing during the wet fade, then clear the lines exactly once.
+        // Body and Ensemble can keep receiving notes without feeding a hidden tail.
+        if k.space > 0.0 || self.keys_space_active {
+            self.reverb.process(l, r, &ProcessCtx { sample_rate: sr, bpm, beat: 0.0, playing: false });
+            self.keys_space_active = self.tail_left > 0 && !self.reverb.wet_faded();
+            if !self.keys_space_active {
+                self.reverb.park();
+            }
+        }
         if self.tail_left == 0 {
-            self.reverb.park();
             colour.reset();
         }
     }
@@ -2018,6 +2028,43 @@ mod tests {
             v.modes[1].a1
         };
         assert_ne!(coefficient(10), coefficient(12), "keys 10 and 12 must not share a resonance");
+    }
+
+    #[test]
+    fn keys_space_sleeps_after_fading_and_does_not_store_bypassed_audio() {
+        for (sr, n) in [(44_100.0, 127), (96_000.0, 512)] {
+            let mut fx = ChannelFx::for_keys(sr, n);
+            let mut knobs = crate::rt::KeysKnobs { body: 0.3, ensemble: 0.2, ..Default::default() };
+            let block = |fx: &mut ChannelFx, knobs, input| {
+                fx.clear_input();
+                fx.buf_l[..n].fill(input);
+                fx.buf_r[..n].fill(input);
+                fx.dirty = true;
+                fx.process_keys(n, knobs, 120.0);
+            };
+            block(&mut fx, knobs, 0.2);
+            assert!(!fx.keys_space_active);
+            knobs.space = 0.6;
+            for _ in 0..(sr as usize / n / 10) {
+                block(&mut fx, knobs, 0.3);
+            }
+            knobs.space = 0.0;
+            block(&mut fx, knobs, 0.0);
+            assert!(fx.keys_space_active, "fade before bypassing");
+            for _ in 0..(sr as usize / n / 2) {
+                block(&mut fx, knobs, 0.0);
+            }
+            assert!(!fx.keys_space_active);
+            block(&mut fx, knobs, 0.5);
+            for _ in 0..(sr as usize / n / 12) {
+                block(&mut fx, knobs, 0.0);
+            }
+            knobs.space = 0.5;
+            for _ in 0..(sr as usize / n / 5) {
+                block(&mut fx, knobs, 0.0);
+                assert!(fx.buf_l[..n].iter().chain(&fx.buf_r[..n]).all(|s| s.abs() < 1e-6));
+            }
+        }
     }
 
     /// Space turned down while notes still feed the channel: the tail drains instead of parking
