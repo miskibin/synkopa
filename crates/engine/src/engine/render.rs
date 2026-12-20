@@ -534,6 +534,7 @@ impl Engine {
         // that was slow to start loads then.
         let mut plays = played_channels(&project);
         plays.retain(|id| !live_failed.contains(id));
+        let mut loading: Vec<Loading> = vec![];
         for ch in project.channels.iter().filter(|c| !c.frozen) {
             if let ChannelSrc::Plugin { plugin } = &ch.src {
                 let made = self.factory.create_instrument(ch.id, plugin, sr, block, false);
@@ -542,9 +543,7 @@ impl Engine {
                     m => m,
                 };
                 match made {
-                    Ok(inst) => {
-                        let _ = cmd_tx.push(Cmd::PlugAdd(Box::new(crate::plug::PlugInst::new(ch.id, inst, block))));
-                    }
+                    Ok(inst) => loading.push((ch.id, inst, probe_keys(&project, ch))),
                     Err(e) if audition => {
                         return Err(EngineError::Msg(format!("could not audition instrument '{}': {e}", plugin.name)));
                     }
@@ -557,6 +556,13 @@ impl Engine {
                     Err(e) => log::warn!("render: plugin instrument '{}' plays no notes and did not load: {e}", plugin.name),
                 }
             }
+        }
+        // a fresh instance may still be loading its instrument in the background (Kontakt loads
+        // its samples after the state is restored): rendered at once, the first bars of the song
+        // would come out without it. Each one sounds once before the song starts.
+        wait_until_loaded(&mut loading, sr, block, project.bpm, from, cancel, progress)?;
+        for (id, inst, _) in loading {
+            let _ = cmd_tx.push(Cmd::PlugAdd(Box::new(crate::plug::PlugInst::new(id, inst, block))));
         }
         let _ = cmd_tx.push(Cmd::Timeline(Box::new(tl)));
         let _ = cmd_tx.push(Cmd::Play { from, count_in: 0.0, rec: false, rec_loop: false });
@@ -722,6 +728,135 @@ fn played_channels(p: &Project) -> HashSet<Id> {
         .flat_map(|x| crate::model::played_notes(x).into_iter().map(|n| n.ch))
         .filter(|ch| heard.contains(ch))
         .collect()
+}
+
+/// A render's own plugin instrument before it joins the render: its channel, the instance and
+/// the keys that probe whether it has loaded ([`probe_keys`]).
+type Loading = (Id, Box<dyn crate::processor::Instrument>, Vec<(u8, f32)>);
+
+/// How long an export waits, wall clock, for a plugin instrument to sound before it renders
+/// anyway (an instrument silent on every probed key: a keyswitch-only channel).
+const LOAD_WAIT_S: f64 = 30.0;
+/// How often a probe key is pressed again while the instrument loads: a sampler that is still
+/// loading drops the notes it receives (Kontakt: "certain keys may not sound immediately").
+const PROBE_RETRIGGER_S: f64 = 0.25;
+/// Above this (−120 dBFS) an instrument has made a sound: it has loaded.
+const LOADED_FLOOR: f32 = 1e-6;
+/// The probe's release rings out until this much audio has been silent, at most
+/// [`PROBE_TAIL_MAX_S`]: the song then starts from a quiet instrument.
+const PROBE_QUIET_S: f64 = 0.5;
+const PROBE_TAIL_MAX_S: f64 = 10.0;
+/// Most keys a probe cycles through.
+const PROBE_KEYS: usize = 4;
+
+/// The keys (with their velocity) a plugin channel plays most in the song's unmuted pattern
+/// clips, most played first: what an export presses to hear whether the instrument has loaded.
+/// Slide notes start no sound and are left out. Empty when the channel plays nothing.
+pub(crate) fn probe_keys(p: &Project, ch: &Channel) -> Vec<(u8, f32)> {
+    let pats: HashSet<Id> = p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted).map(|c| c.source).collect();
+    let mut count: HashMap<u8, (usize, f32)> = HashMap::new();
+    for pat in p.patterns.iter().filter(|x| pats.contains(&x.id)) {
+        for n in crate::model::played_notes(pat).iter().filter(|n| n.ch == ch.id && !n.slide) {
+            let e = count.entry(n.p.unwrap_or(ch.root).min(127)).or_insert((0, 0.0));
+            e.0 += 1;
+            e.1 = e.1.max(n.v);
+        }
+    }
+    let mut keys: Vec<(u8, usize, f32)> = count.into_iter().map(|(k, (n, v))| (k, n, v)).collect();
+    keys.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    keys.into_iter().take(PROBE_KEYS).map(|(k, _, v)| (k, v.clamp(0.1, 1.0))).collect()
+}
+
+/// Plays each instrument's probe keys until it makes a sound (it has loaded), pressing them again
+/// every [`PROBE_RETRIGGER_S`] and pacing the calls in wall-clock time so a background loader
+/// gets to run; gives up on an instrument after [`LOAD_WAIT_S`]. Then releases the probe and
+/// lets every instrument ring out, so the song starts from silence. An instrument with no probe
+/// keys plays nothing in the song and is not waited for.
+fn wait_until_loaded(
+    insts: &mut [Loading],
+    sr: f32,
+    block: usize,
+    bpm: f64,
+    beat: f64,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(RenderProgress),
+) -> Result<(), EngineError> {
+    use crate::processor::{InstEvent, InstMsg, ProcessCtx};
+    use std::time::Instant;
+    let total = insts.iter().filter(|x| !x.2.is_empty()).count();
+    if total == 0 {
+        return Ok(());
+    }
+    let ctx = ProcessCtx { sample_rate: sr, bpm, beat, playing: false };
+    let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
+    let peak = |l: &[f32], r: &[f32]| l.iter().chain(r).fold(0f32, |m, x| m.max(x.abs()));
+    // per instrument: the probe pressed now (key, note id), how many presses, when the last one was
+    let mut held: Vec<Option<(u8, i32)>> = vec![None; insts.len()];
+    let mut presses = vec![0usize; insts.len()];
+    let mut pressed_at: Vec<Option<Instant>> = vec![None; insts.len()];
+    let mut loaded: Vec<bool> = insts.iter().map(|x| x.2.is_empty()).collect();
+    let started = Instant::now();
+    let deadline = std::time::Duration::from_secs_f64(LOAD_WAIT_S);
+    let retrigger = std::time::Duration::from_secs_f64(PROBE_RETRIGGER_S);
+    progress(RenderProgress::LoadingInstruments { done: 0, total });
+    while loaded.iter().any(|x| !x) {
+        if cancel.load(Relaxed) {
+            return Err(EngineError::Cancelled);
+        }
+        if started.elapsed() >= deadline {
+            for ((id, ..), _) in insts.iter().zip(&loaded).filter(|(_, l)| !**l) {
+                log::warn!("render: plugin instrument of channel {id} made no sound in {LOAD_WAIT_S} s of probing; rendering anyway");
+            }
+            break;
+        }
+        for (i, (_, inst, keys)) in insts.iter_mut().enumerate() {
+            if loaded[i] {
+                continue;
+            }
+            let mut ev: Vec<InstEvent> = vec![];
+            if pressed_at[i].is_none_or(|t| t.elapsed() >= retrigger) {
+                if let Some((key, id)) = held[i].take() {
+                    ev.push(InstEvent { offset: 0, msg: InstMsg::NoteOff { key, id } });
+                }
+                let (key, vel) = keys[presses[i] % keys.len()];
+                // ids the song never uses (its notes count up from 0; VST3 reads -1 as "no id")
+                let id = i32::MAX - (presses[i] % 1_000_000) as i32;
+                ev.push(InstEvent { offset: 0, msg: InstMsg::NoteOn { key, vel, id, tuning: 0.0 } });
+                held[i] = Some((key, id));
+                presses[i] += 1;
+                pressed_at[i] = Some(Instant::now());
+            }
+            inst.process(&ev, &mut l, &mut r, &ctx);
+            if peak(&l, &r) > LOADED_FLOOR {
+                loaded[i] = true;
+                progress(RenderProgress::LoadingInstruments { done: loaded.iter().filter(|x| **x).count().min(total), total });
+            }
+        }
+        if loaded.iter().any(|x| !x) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+    // release the probe and let it ring out, as fast as the instrument renders
+    let quiet_frames = (PROBE_QUIET_S * f64::from(sr)) as usize;
+    let max_frames = (PROBE_TAIL_MAX_S * f64::from(sr)) as usize;
+    for (i, (_, inst, _)) in insts.iter_mut().enumerate() {
+        let mut ev: Vec<InstEvent> =
+            held[i].take().map(|(key, id)| InstEvent { offset: 0, msg: InstMsg::NoteOff { key, id } }).into_iter().collect();
+        if presses[i] == 0 {
+            continue;
+        }
+        let (mut quiet, mut done) = (0usize, 0usize);
+        while quiet < quiet_frames && done < max_frames {
+            if cancel.load(Relaxed) {
+                return Err(EngineError::Cancelled);
+            }
+            inst.process(&ev, &mut l, &mut r, &ctx);
+            ev.clear();
+            quiet = if peak(&l, &r) > LOADED_FLOOR { 0 } else { quiet + block };
+            done += block;
+        }
+    }
+    Ok(())
 }
 
 /// How a render's tail ended ([`Engine::render_bounce_report`]): how long the range played,

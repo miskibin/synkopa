@@ -164,6 +164,7 @@ function ExportVideoDialog() {
     const p = prog();
     if (!p) return t('a.ex.waitPick');
     if (p.stage === 'prepare') return t('a.ex.sPrepare');
+    if (p.stage === 'load') return t('a.ex.sLoad');
     if (p.stage === 'download') return t('a.ev.sDownload');
     if (p.stage === 'write') return t('a.ev.sEncode');
     return t('a.ex.pMix', { name: p.name || vName() });
@@ -232,7 +233,7 @@ function ExportVideoDialog() {
               <span class="exname" title={prog()?.name}>{stageText()}</span>
               <span class="mono">{Math.floor(overall() * 100)} %</span>
             </div>
-            <div class={['exwave', { idle: !prog() || prog()!.stage === 'prepare' }]}>
+            <div class={['exwave', { idle: !prog() || (prog()!.stage === 'prepare' || prog()!.stage === 'load') }]}>
               <svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true">
                 <path d={wavePath(prog()?.wave ?? [], 240, 48)} />
                 <Show when={prog()?.stage === 'render'}><rect class="head" x={Math.min(239.5, (prog()!.frac) * 240)} y="0" width="0.6" height="48" /></Show>

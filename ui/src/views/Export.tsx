@@ -172,7 +172,7 @@ function ExportDialog() {
   const speed = () => {
     const p = prog();
     if (!p || elapsed() < 600) return null;
-    const audio = (p.done + (p.stage === 'render' ? p.frac : p.stage === 'prepare' ? 0 : 1)) * seconds();
+    const audio = (p.done + (p.stage === 'render' ? p.frac : p.stage === 'prepare' || p.stage === 'load' ? 0 : 1)) * seconds();
     return audio / (elapsed() / 1000);
   };
   const peakDb = () => {
@@ -191,6 +191,7 @@ function ExportDialog() {
     const p = prog();
     if (!p) return stems() ? t('a.ex.waitFolder') : t('a.ex.waitPick');
     if (p.stage === 'prepare') return t('a.ex.sPrepare');
+    if (p.stage === 'load') return t('a.ex.sLoad');
     if (p.stage === 'write') return t('a.ex.sWrite', { fmt: mp3() ? 'MP3' : flac() ? 'FLAC' : 'WAV' });
     return stems() ? t('a.ex.pStem', { i: Math.min(p.done + 1, p.total), n: p.total, name: p.name }) : t('a.ex.pMix', { name: p.name || songName() });
   };
@@ -275,7 +276,7 @@ function ExportDialog() {
               <span class="exname" title={prog()?.name}>{stageText()}</span>
               <span class="mono">{Math.floor(overall() * 100)} %</span>
             </div>
-            <div class={['exwave', { idle: !prog() || prog()!.stage === 'prepare' }]}>
+            <div class={['exwave', { idle: !prog() || (prog()!.stage === 'prepare' || prog()!.stage === 'load') }]}>
               <svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true">
                 <path d={wavePath(prog()?.wave ?? [], 240, 48)} />
                 <Show when={prog()?.stage === 'render'}><rect class="head" x={Math.min(239.5, (prog()!.frac) * 240)} y="0" width="0.6" height="48" /></Show>

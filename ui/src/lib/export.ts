@@ -190,7 +190,7 @@ export function exportOverall(p: { done: number; total: number; stage: string; f
   const total = Math.max(1, p.total);
   if (p.stage === 'done' || p.done >= total) return 1;
   const f = Math.min(1, Math.max(0, p.frac));
-  const inFile = p.stage === 'prepare' ? PREPARE * f : p.stage === 'render' ? PREPARE + (WRITE - PREPARE) * f : WRITE;
+  const inFile = p.stage === 'prepare' || p.stage === 'load' ? PREPARE * f : p.stage === 'render' ? PREPARE + (WRITE - PREPARE) * f : WRITE;
   return Math.min(1, (p.done + inFile) / total);
 }
 
@@ -201,7 +201,7 @@ export function videoOverall(p: { stage: string; frac: number }): number {
   const f = Math.min(1, Math.max(0, p.frac));
   switch (p.stage) {
     case 'done': return 1;
-    case 'prepare': return 0.02 * f;
+    case 'prepare': case 'load': return 0.02 * f;
     case 'render': return 0.02 + 0.18 * f;
     case 'write': return 0.2 + 0.8 * f;
     default: return 0; // 'download'

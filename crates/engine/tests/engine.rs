@@ -918,7 +918,7 @@ fn an_offline_render_reports_its_progress_block_by_block() {
         .iter()
         .filter_map(|p| match *p {
             RenderProgress::Rendering { done, total, peak, beat } => Some((done, total, peak, beat)),
-            RenderProgress::Preparing { .. } => None,
+            RenderProgress::Preparing { .. } | RenderProgress::LoadingInstruments { .. } => None,
         })
         .collect();
     let (done, total, _, _) = *rendering.last().unwrap();

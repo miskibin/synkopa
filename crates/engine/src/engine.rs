@@ -323,6 +323,9 @@ pub const AUTO_TAIL_MAX_S: f64 = 30.0;
 pub enum RenderProgress {
     /// Time-stretching clips nobody has played yet: `done` of `total` finished.
     Preparing { done: usize, total: usize },
+    /// Waiting for the render's own plugin instruments to finish loading (a sampler such as
+    /// Kontakt loads its instrument in the background): `done` of `total` have sounded.
+    LoadingInstruments { done: usize, total: usize },
     /// `done` of `total` frames rendered (a wrapped loop's warm-up pass and the delay
     /// compensation count too); `peak` is the largest |sample| since the previous report and
     /// `beat` the song position just rendered (past `to` while the tail rings out).

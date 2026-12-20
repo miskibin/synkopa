@@ -1533,8 +1533,13 @@ impl<'a> Tracker<'a> {
     }
 
     fn on(&mut self, p: wave_engine::RenderProgress) {
-        use wave_engine::RenderProgress::{Preparing, Rendering};
+        use wave_engine::RenderProgress::{LoadingInstruments, Preparing, Rendering};
         match p {
+            LoadingInstruments { done, total } => {
+                self.status.stage = "load";
+                self.status.frac = done as f64 / total.max(1) as f64;
+                self.send(false);
+            }
             Preparing { done, total } => {
                 self.status.stage = "prepare";
                 self.status.frac = done as f64 / total.max(1) as f64;

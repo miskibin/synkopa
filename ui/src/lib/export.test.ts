@@ -71,6 +71,12 @@ describe('export summary and progress', () => {
     expect(v.every((x, i) => i === 0 || x >= v[i - 1])).toBe(true);
     expect(v[5]).toBeCloseTo(0.75, 5);
   });
+  it('keeps the bar at the start of the file while plugin instruments load', () => {
+    const load = exportOverall({ done: 1, total: 2, stage: 'load', frac: 0.5 });
+    expect(load).toBe(exportOverall({ done: 1, total: 2, stage: 'prepare', frac: 0.5 }));
+    expect(load).toBeLessThan(exportOverall({ done: 1, total: 2, stage: 'render', frac: 0 }) + 1e-9);
+    expect(videoOverall({ stage: 'load', frac: 1 })).toBe(videoOverall({ stage: 'prepare', frac: 1 }));
+  });
   it('moves the video bar through the encode instead of parking at the end of the mixdown', () => {
     const v = [
       { stage: 'download', frac: 0.5 }, { stage: 'prepare', frac: 0 }, { stage: 'render', frac: 1 },

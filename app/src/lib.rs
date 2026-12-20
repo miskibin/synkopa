@@ -779,7 +779,7 @@ async fn consolidate_track(app: St<'_>, handle: AppHandle, track: u32, from_song
         let mut last = -1i32;
         let mut progress = |p: wave_engine::RenderProgress| {
             let frac = match p {
-                wave_engine::RenderProgress::Preparing { .. } => 0.0,
+                wave_engine::RenderProgress::Preparing { .. } | wave_engine::RenderProgress::LoadingInstruments { .. } => 0.0,
                 wave_engine::RenderProgress::Rendering { done, total, .. } => (done as f64 / total.max(1) as f64).min(1.0),
             };
             let pc = (frac * 100.0) as i32;

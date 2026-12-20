@@ -1379,13 +1379,13 @@ export interface FxChainLoadResult { revision: number; fxIds: Id[]; replaced: bo
 
 /** `export-progress` while a mix or stems export runs (throttled to ~20 per second while rendering).
  *  `done` files finished of `total`; `name` the file in progress ('' at the end); `stage`:
- *  time-stretching audio (`prepare`), rendering, encoding (`write`), the video export's one-time
+ *  time-stretching audio (`prepare`), waiting for plugin instruments to load (`load`), rendering, encoding (`write`), the video export's one-time
  *  ffmpeg download (`download`), or `done`; `frac` 0‥1 through
  *  that stage; `beat` the song position just rendered (past the end in the tail); `peak` the
  *  current file's largest |sample| so far; `wave` its peak per slice, 0‥255 (`WAVE_SLICES` long). */
 export interface ExportProgress {
   done: number; total: number; name: string;
-  stage: 'prepare' | 'render' | 'write' | 'download' | 'done'; frac: number; beat: number; peak: number; wave: number[];
+  stage: 'prepare' | 'load' | 'render' | 'write' | 'download' | 'done'; frac: number; beat: number; peak: number; wave: number[];
 }
 /** Result of `exportStems`; `{ cancelled: true }` when the folder dialog or the render was aborted.
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */

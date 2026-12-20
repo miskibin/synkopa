@@ -4489,6 +4489,7 @@ export const de: Record<keyof typeof en, string> = {
   "a.ex.pMix": "{name} wird gerendert",
   "a.ex.pStem": "Stem {i} von {n}: {name}",
   "a.ex.sPrepare": "Zeitgestrecktes Audio wird vorbereitet…",
+  "a.ex.sLoad": "Warte, bis die Plugin-Instrumente geladen sind…",
   "a.ex.sWrite": "{fmt}-Datei wird geschrieben…",
   "a.ex.sTail": "Effekt-Ausklang",
   "a.ex.pos": "Takt {pos} von {end}",

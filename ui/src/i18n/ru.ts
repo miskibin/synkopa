@@ -4493,6 +4493,7 @@ export const ru: Record<keyof typeof en, string> = {
   "a.ex.pMix": "Рендеринг {name}",
   "a.ex.pStem": "Стем {i} из {n}: {name}",
   "a.ex.sPrepare": "Подготовка аудио с растяжением по времени…",
+  "a.ex.sLoad": "Ожидание загрузки инструментов-плагинов…",
   "a.ex.sWrite": "Запись файла {fmt}…",
   "a.ex.sTail": "Хвост эффектов",
   "a.ex.pos": "Такт {pos} из {end}",

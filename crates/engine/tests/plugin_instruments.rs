@@ -66,6 +66,30 @@ struct Factory {
     broken: AtomicBool,
     /// The next this many offline instances do not start (a process slow to come up).
     flaky_offline: AtomicUsize,
+    /// Offline instances load their instrument in the background for this many ms after they
+    /// are made, dropping the notes they get until then (Kontakt).
+    background_load_ms: AtomicUsize,
+}
+
+/// A [`Toy`] that is still loading in the background until `ready`: it ignores the notes it
+/// gets until then and plays nothing, as a sampler whose samples are not in memory yet.
+struct Loading {
+    ready: std::time::Instant,
+    toy: Toy,
+}
+
+impl Instrument for Loading {
+    fn prepare(&mut self, sr: f32, block: usize) {
+        self.toy.prepare(sr, block);
+    }
+    fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
+        if std::time::Instant::now() < self.ready {
+            l.fill(0.0);
+            r.fill(0.0);
+            return;
+        }
+        self.toy.process(events, l, r, ctx);
+    }
 }
 
 impl PluginFactory for Factory {
@@ -85,13 +109,19 @@ impl PluginFactory for Factory {
         }
         let level = p.state.as_deref().and_then(|s| s.strip_prefix("level=")).and_then(|v| v.parse().ok()).unwrap_or(1.0);
         if live { &self.live } else { &self.offline }.fetch_add(1, Relaxed);
-        Ok(Box::new(Toy {
+        let toy = Toy {
             level,
             on: vec![],
             events: Arc::clone(&self.events),
             editor_key: Arc::clone(&self.editor_key),
             params: Arc::clone(&self.params),
-        }))
+        };
+        let load = self.background_load_ms.load(Relaxed);
+        if !live && load > 0 {
+            let ready = std::time::Instant::now() + std::time::Duration::from_millis(load as u64);
+            return Ok(Box::new(Loading { ready, toy }));
+        }
+        Ok(Box::new(toy))
     }
     fn release(&self, id: Id) {
         self.released.lock().unwrap().push(id);
@@ -654,4 +684,37 @@ fn an_export_never_drops_an_instrument_that_plays_live() {
         g.flaky_offline.store(2, Relaxed);
         assert!(e2.render(0.0, 1.0, 0.0, SR).is_ok(), "case {i}");
     }
+}
+
+/// A plugin that loads its instrument in the background after it is made (Kontakt) must not
+/// lose the song's first notes: the export waits until its own instance sounds, then renders
+/// the intro the same as the same notes later in the song, and the file starts from silence.
+#[test]
+fn an_export_waits_for_an_instrument_that_loads_in_the_background() {
+    // the same note in the intro (beat 0) and in the hook (beat 8)
+    let (p, _) = song(None, &[(0.0, 4.0, 60), (32.0, 4.0, 60)], 12.0);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let ready = e.render(0.0, 12.0, 0.0, SR).unwrap();
+    f.background_load_ms.store(300, Relaxed);
+    let mut seen = vec![];
+    let t = std::time::Instant::now();
+    let loading =
+        e.render_export_with(None, 0.0, 12.0, RenderTail::Seconds(0.0), SR, &AtomicBool::new(false), &mut |p| seen.push(p)).unwrap();
+    assert!(t.elapsed() >= std::time::Duration::from_millis(300), "it waited for the load");
+    assert_eq!(loading, ready, "the intro plays as if the instrument had been loaded all along");
+    assert_eq!(first_sound(&loading), Some(0), "the first note sounds at the start, not later");
+    assert!(seen.contains(&RenderProgress::LoadingInstruments { done: 0, total: 1 }), "{seen:?}");
+    assert!(seen.contains(&RenderProgress::LoadingInstruments { done: 1, total: 1 }), "{seen:?}");
+    // cancelling while it waits stops the export
+    f.background_load_ms.store(60_000, Relaxed);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let c2 = Arc::clone(&cancel);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        c2.store(true, Relaxed);
+    });
+    let t = std::time::Instant::now();
+    assert!(matches!(e.render_cancelable(0.0, 12.0, 0.0, SR, &cancel), Err(EngineError::Cancelled)));
+    assert!(t.elapsed() < std::time::Duration::from_secs(5), "the cancel ended the wait");
 }
