@@ -101,8 +101,48 @@ impl PlugInst {
         self.dest = Some(dest);
         self.route = if route.is_finite() { route.max(0.0) } else { 1.0 };
         let key = key.min(127);
+        // Most plugins end a note by its key, not its id (JUCE-built VST3s map every note-off
+        // to a MIDI one), so two notes of one key must never overlap: the older one's off,
+        // even a sample late, would silence the newer. As in FL Studio, a note ends where the
+        // next note of its key starts, its off delivered just before that note's on.
+        self.end_key_at(key, at);
+        let mut off = at + u64::from(len.max(1));
+        for &(t, m) in &self.pending {
+            if matches!(m, InstMsg::NoteOn { key: k, .. } if k == key) && t > at && t < off {
+                off = t;
+            }
+        }
         self.push(at, InstMsg::NoteOn { key, vel: vel.clamp(0.0, 1.0), id, tuning: if fine.is_finite() { fine } else { 0.0 } });
-        self.push(at + u64::from(len.max(1)), InstMsg::NoteOff { key, id });
+        self.push_first(off, InstMsg::NoteOff { key, id });
+    }
+
+    /// Queues `msg` at `at` ahead of what is already queued for that instant (a note-off
+    /// before the note-on it makes room for).
+    fn push_first(&mut self, at: u64, msg: InstMsg) {
+        if self.pending.len() < self.pending.capacity() {
+            let i = self.pending.partition_point(|(t, _)| *t < at);
+            self.pending.insert(i, (at, msg));
+        }
+    }
+
+    /// Moves to `at` the note-off of every note of `key` that starts before `at` and would
+    /// still sound after it.
+    fn end_key_at(&mut self, key: u8, at: u64) {
+        let mut i = 0;
+        while i < self.pending.len() {
+            let (t, m) = self.pending[i];
+            i += 1;
+            let InstMsg::NoteOff { key: k, id } = m else { continue };
+            if k != key || t <= at {
+                continue;
+            }
+            // its on is either delivered already or still queued, and then must come first
+            let starts = self.pending.iter().find_map(|&(s, m)| matches!(m, InstMsg::NoteOn { id: o, .. } if o == id).then_some(s));
+            if starts.is_none_or(|s| s < at) {
+                self.pending.remove(i - 1);
+                self.push_first(at, m);
+            }
+        }
     }
 
     /// A live key went down; it sounds until [`Self::key_up`] (the plugin applies the pedal).
@@ -425,14 +465,59 @@ mod tests {
         assert_eq!(times(&log.lock())[0].0, 70);
     }
 
+    fn on(key: u8, id: i32) -> InstMsg {
+        InstMsg::NoteOn { key, vel: 1.0, id, tuning: 0.0 }
+    }
+
+    fn off(key: u8, id: i32) -> InstMsg {
+        InstMsg::NoteOff { key, id }
+    }
+
     #[test]
-    fn overlapping_notes_of_one_key_end_by_their_own_ids() {
+    fn an_overlapping_note_of_one_key_ends_where_the_next_starts() {
         let (mut p, log) = probe(256);
         p.note(0, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
         p.note(50, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
         p.process(256, &ctx(), 1.0, 1.0, |_, _, _| {});
-        let offs: Vec<_> = times(&log.lock()).into_iter().filter(|(_, m)| matches!(m, InstMsg::NoteOff { .. })).collect();
-        assert_eq!(offs, vec![(100, InstMsg::NoteOff { key: 60, id: 1 }), (150, InstMsg::NoteOff { key: 60, id: 2 })]);
+        assert_eq!(times(&log.lock()), vec![(0, on(60, 1)), (50, off(60, 1)), (50, on(60, 2)), (150, off(60, 2))]);
+        assert_eq!(p.sounding(), 0);
+    }
+
+    /// Issue #731: back-to-back notes of one key whose boundaries round a sample apart (the
+    /// second scheduled a block later) — the first note's off must not land after the
+    /// second's on, or a plugin that ends notes by key silences the second.
+    #[test]
+    fn a_late_off_never_follows_the_next_note_of_its_key() {
+        let (mut p, log) = probe(64);
+        p.note(10, 55, 60, 1.0, Dest::Insert(0), 1.0, 0.0); // off at 65
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        p.note(0, 40, 60, 1.0, Dest::Insert(0), 1.0, 0.0); // on at 64
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(times(&log.lock()), vec![(10, on(60, 1)), (64, off(60, 1)), (64, on(60, 2)), (104, off(60, 2))]);
+    }
+
+    #[test]
+    fn back_to_back_notes_queued_latest_first_end_before_the_next_starts() {
+        let (mut p, log) = probe(256);
+        p.note(100, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(0, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(0, 100, 62, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.process(256, &ctx(), 1.0, 1.0, |_, _, _| {});
+        let got: Vec<_> = times(&log.lock())
+            .into_iter()
+            .filter(|(_, m)| !matches!(m, InstMsg::NoteOn { key: 62, .. } | InstMsg::NoteOff { key: 62, .. }))
+            .collect();
+        assert_eq!(got, vec![(0, on(60, 2)), (100, off(60, 2)), (100, on(60, 1)), (200, off(60, 1))]);
+        assert_eq!(p.sounding(), 0);
+    }
+
+    #[test]
+    fn stacked_notes_of_one_key_keep_their_own_lengths() {
+        let (mut p, log) = probe(256);
+        p.note(0, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(0, 50, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.process(256, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(times(&log.lock()), vec![(0, on(60, 1)), (0, on(60, 2)), (50, off(60, 2)), (100, off(60, 1))]);
     }
 
     #[test]

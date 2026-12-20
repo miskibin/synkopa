@@ -87,18 +87,26 @@ export function ContextMenu() {
 }
 
 /** One menu panel (`ctxmenu` marks it for the press dismissal; `sub` items open a nested panel on hover). */
-function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolean; panelRef?: (panel: HTMLDivElement) => void; onEnter?: () => void }) {
-  const [open, setOpen] = createSignal<{ i: number; x: number; y: number } | null>(null);
+function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: number; leftward?: boolean; sub?: boolean; panelRef?: (panel: HTMLDivElement) => void; onEnter?: () => void }) {
+  const [open, setOpen] = createSignal<{ i: number; x: number; flip: number; y: number } | null>(null);
   let el!: HTMLDivElement;
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
+  const [leftward, setLeftward] = createSignal(false);
   // Fit the measured menu again when a palette expands.
   onMount(() => {
     const fit = () => {
       const { width, height } = el.getBoundingClientRect();
       const w = winOf(el);
       const zoom = parseFloat(w.document.documentElement.style.getPropertyValue('--ui-zoom')) || 1;
+      // a submenu with no room on the right opens on the left, its own measured width away
+      // from its row (not a guessed width: a narrow one would leave a gap the pointer
+      // cannot cross to reach it); once a cascade turns left it keeps going left while it fits
+      const flip = props.flip;
+      const left = flip != null && (props.x + width > w.innerWidth - 4 || (!!props.leftward && flip - width >= 4));
+      const x = flip != null && left ? flip - width : props.x;
+      setLeftward(left);
       setPos({
-        x: clamp(props.x, 4, Math.max(4, (w.innerWidth - width) / zoom - 4)),
+        x: clamp(x, 4, Math.max(4, (w.innerWidth - width) / zoom - 4)),
         y: clamp(props.y, 4, Math.max(4, (w.innerHeight - height) / zoom - 4)),
       });
     };
@@ -108,8 +116,8 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
     onCleanup(() => resize.disconnect());
   });
   const openSub = (i: number, b: HTMLElement) => {
-    const r = b.getBoundingClientRect(), W = 230;
-    setOpen({ i, x: r.right + W > winOf(b).innerWidth ? r.left - W : r.right - 2, y: r.top - 5 });
+    const r = b.getBoundingClientRect();
+    setOpen({ i, x: r.right - 2, flip: r.left + 2, y: r.top - 5 });
   };
   // Keep the active submenu while the mouse travels diagonally toward its measured bounds.
   // Client coordinates match getBoundingClientRect even under UI zoom or viewport fitting.
@@ -281,7 +289,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; sub?: boolea
           {/* keyed: hovering another submenu row must swap the panel, not keep the first one */}
           <Show when={open()} keyed>{o => {
             const it = props.items[o.i];
-            return it && it.t === 'sub' ? <MenuList items={it.items} x={o.x} y={o.y} sub panelRef={node => { child = node; }} onEnter={cancelAim} /> : null;
+            return it && it.t === 'sub' ? <MenuList items={it.items} x={o.x} flip={o.flip} leftward={leftward()} y={o.y} sub panelRef={node => { child = node; }} onEnter={cancelAim} /> : null;
           }}</Show>
     </>
   );

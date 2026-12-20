@@ -718,3 +718,49 @@ fn an_export_waits_for_an_instrument_that_loads_in_the_background() {
     assert!(matches!(e.render_cancelable(0.0, 12.0, 0.0, SR, &cancel), Err(EngineError::Cancelled)));
     assert!(t.elapsed() < std::time::Duration::from_secs(5), "the cancel ended the wait");
 }
+
+/// Issue #731: back-to-back notes of one key on a plugin that ends notes by key, not by id
+/// (JUCE-built VST3s such as Vital). The earlier note's off must reach the plugin before the
+/// later note's on — never after it, not even a sample late from rounding (44.1 kHz at 140
+/// BPM put a quarter note's off one sample past the next note's on) — or the plugin silences
+/// the later note. Played live at awkward rates, tempos and block sizes, so boundaries fall
+/// on fractional samples and across block edges.
+#[test]
+fn back_to_back_notes_of_one_key_each_sound_on_a_key_addressed_plugin() {
+    for sr in [44100u32, 48000] {
+        for block in [64usize, 256, 441, 1024] {
+            for (bpm, step) in [(140.0, 4.0f32), (120.0, 4.0), (91.0, 4.0 / 3.0), (137.0, 1.0)] {
+                let notes: Vec<_> = (0..8).map(|i| (i as f32 * step, step, 47u8)).collect();
+                let beats = (8.0 * f64::from(step) / 4.0).ceil();
+                let (mut p, _) = song(None, &notes, beats);
+                p.bpm = bpm;
+                let f = Arc::new(Factory::default());
+                let e = Engine::new(p, f.clone());
+                let mut rt = e.create_rt(sr as f32, block);
+                e.play(0.0);
+                let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
+                for _ in 0..(1.25 * beats * 60.0 / bpm * f64::from(sr)) as usize / block {
+                    rt.process(&mut l, &mut r, None);
+                }
+                // a key-addressed synth: a note-off ends whatever plays its key
+                let case = format!("{sr} Hz, block {block}, {bpm} BPM, {step}-step notes");
+                let (mut sounding, mut started) = (None, 0);
+                for m in f.events.lock().unwrap().iter() {
+                    match *m {
+                        InstMsg::NoteOn { key: 47, id, .. } => {
+                            assert!(sounding.is_none(), "{case}: note {id} starts while another is held");
+                            sounding = Some(id);
+                            started += 1;
+                        }
+                        InstMsg::NoteOff { key: 47, id } => {
+                            assert_eq!(sounding, Some(id), "{case}: the off of note {id} ends another note");
+                            sounding = None;
+                        }
+                        _ => {}
+                    }
+                }
+                assert!(started >= 8, "{case}: {started} notes played");
+            }
+        }
+    }
+}

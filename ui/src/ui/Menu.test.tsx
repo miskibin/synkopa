@@ -64,6 +64,27 @@ describe('ContextMenu', () => {
     expect(U.menu).toBeNull();
   });
 
+  it('a submenu with no room on the right opens flush against its row on the left (#731)', () => {
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      // the row sits at the window's right edge; a submenu panel is 195 px wide (narrower than the guess that left a gap)
+      if (this.matches('button.mi')) return rect(800, 100, 220, 24);
+      if (this.matches('.menu.submenu')) return rect(0, 0, 195, 60);
+      return rect(0, 0, 220, 200);
+    });
+    try {
+      openMenu(790, 90, items());
+      fireEvent.pointerEnter(screen.getByText('Colour').closest('button')!);
+      settle();
+      const sub = document.querySelector<HTMLElement>('.menu.submenu')!;
+      // its right edge meets the row's left edge (+2 px overlap), no gap to cross
+      expect(sub.style.left).toBe(800 + 2 - 195 + 'px');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('a press outside closes it and is swallowed: the control under it does not fire', () => {
     openMenu(10, 10, items());
     press(screen.getByText('Outside'));
