@@ -1587,6 +1587,71 @@ async fn library_remove_folder(app: St<'_>, path: String) -> R<Vec<String>> {
     Ok(s.folders.clone())
 }
 
+// ---------------------------------------------------------------- main window
+
+/// The main window opens at the configured 1440×900 (logical) size, which is larger than the
+/// usable area of a 13" laptop once the menu bar and Dock are taken out: its edges ended up off
+/// screen until the user tiled it. A window that does not fit is shrunk to the screen's work
+/// area and placed inside it; one that fits keeps its size and centred position.
+fn fit_main_window_to_screen(window: &tauri::WebviewWindow) {
+    let monitor = match window.current_monitor() {
+        Ok(Some(m)) => Some(m),
+        _ => window.primary_monitor().ok().flatten(),
+    };
+    let (Some(monitor), Ok(size)) = (monitor, window.outer_size()) else { return };
+    let area = monitor.work_area();
+    let work = (area.position.x, area.position.y, area.size.width, area.size.height);
+    if let Some((x, y, w, h)) = fit_rect((size.width, size.height), work) {
+        let _ = window.set_size(tauri::PhysicalSize::new(w, h));
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/// The rectangle (x, y, width, height) a window of `size` should take to fit inside the work
+/// area `work` (x, y, width, height), all in physical pixels; `None` when it already fits.
+fn fit_rect(size: (u32, u32), work: (i32, i32, u32, u32)) -> Option<(i32, i32, u32, u32)> {
+    let (wx, wy, ww, wh) = work;
+    if ww == 0 || wh == 0 || (size.0 <= ww && size.1 <= wh) {
+        return None;
+    }
+    let (w, h) = (size.0.min(ww), size.1.min(wh));
+    let x = wx + ((ww - w) / 2) as i32;
+    let y = wy + ((wh - h) / 2) as i32;
+    Some((x, y, w, h))
+}
+
+#[cfg(test)]
+mod fit_rect_tests {
+    use super::fit_rect;
+
+    #[test]
+    fn a_window_that_fits_is_left_alone() {
+        assert_eq!(fit_rect((1440, 900), (0, 0, 1920, 1040)), None);
+        assert_eq!(fit_rect((1920, 1040), (0, 0, 1920, 1040)), None);
+    }
+
+    #[test]
+    fn a_window_taller_than_a_laptop_work_area_is_shrunk_below_the_menu_bar() {
+        // 13" MacBook at 2×: 1440×900 pt screen, 25 pt menu bar, 70 pt Dock
+        assert_eq!(fit_rect((2880, 1800), (0, 50, 2880, 1610)), Some((0, 50, 2880, 1610)));
+    }
+
+    #[test]
+    fn only_the_side_that_overflows_shrinks_and_the_window_is_centred() {
+        assert_eq!(fit_rect((1440, 900), (0, 0, 1366, 1000)), Some((0, 50, 1366, 900)));
+    }
+
+    #[test]
+    fn a_secondary_monitor_offset_is_kept() {
+        assert_eq!(fit_rect((3000, 900), (-2560, 0, 2560, 1400)), Some((-2560, 250, 2560, 900)));
+    }
+
+    #[test]
+    fn an_unknown_work_area_changes_nothing() {
+        assert_eq!(fit_rect((1440, 900), (0, 0, 0, 0)), None);
+    }
+}
+
 // ---------------------------------------------------------------- project files
 
 struct ProjectOpenRequests(Mutex<Vec<String>>);
@@ -2865,6 +2930,7 @@ pub fn run(project_arg: Option<&str>) {
             let main = tauri::WebviewWindowBuilder::from_config(tapp.handle(), &main_cfg)?
                 .on_new_window(move |url, features| detach::new_window(&opener, url, features))
                 .build()?;
+            fit_main_window_to_screen(&main);
             // the detached panels go with the main window (their script lives there; on macOS
             // they are not owned by it and would stay open, empty)
             let closer = tapp.handle().clone();
