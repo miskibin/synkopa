@@ -163,7 +163,7 @@ VK = {
     "alt": 0x12, "ctrl": 0x11, "shift": 0x10, "esc": 0x1B, "enter": 0x0D, "space": 0x20, "tab": 0x09,
     "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74, "f6": 0x75, "f7": 0x76, "f8": 0x77, "f9": 0x78,
     "f10": 0x79, "f11": 0x7A, "f12": 0x7B, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "delete": 0x2E,
-    "home": 0x24, "end": 0x23, "pgup": 0x21, "pgdn": 0x22, "backspace": 0x08,
+    "add": 0x6B, "subtract": 0x6D, "home": 0x24, "end": 0x23, "pgup": 0x21, "pgdn": 0x22, "backspace": 0x08,
 }
 
 
@@ -174,8 +174,10 @@ def _vk(k: str) -> int:
 def key(combo: str) -> float:
     """Presses e.g. "f7", "shift+f9", "ctrl+z"; returns the time the key went down."""
     keys = [_vk(k) for k in combo.lower().split("+")]
-    downs = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, 0, 0, 0, 0))) for k in keys]
-    ups = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, 0, KEYEVENTF_KEYUP, 0, 0))) for k in reversed(keys)]
+    # with its scan code, as a keyboard sends it: a browser derives `KeyboardEvent.code` from it
+    sc = {k: user32.MapVirtualKeyW(k, 0) for k in keys}
+    downs = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, sc[k], 0, 0, 0))) for k in keys]
+    ups = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, sc[k], KEYEVENTF_KEYUP, 0, 0))) for k in reversed(keys)]
     t = _send(*downs)
     time.sleep(0.02)
     _send(*ups)
@@ -230,11 +232,56 @@ def wheel(x: int, y: int, clicks: int) -> float:
 # ------------------------------------------------------------------ screen
 
 
+def monitor_attached() -> bool:
+    """A physical display is attached to the primary output (a headless machine has only
+    Windows' fallback output, with no monitor behind it)."""
+
+    class DD(ctypes.Structure):
+        _fields_ = [("cb", wt.DWORD), ("name", ctypes.c_wchar * 32), ("string", ctypes.c_wchar * 128),
+                    ("flags", wt.DWORD), ("id", ctypes.c_wchar * 128), ("key", ctypes.c_wchar * 128)]
+
+    a = DD(cb=ctypes.sizeof(DD))
+    if not user32.EnumDisplayDevicesW(None, 0, ctypes.byref(a), 0):
+        return False
+    m = DD(cb=ctypes.sizeof(DD))
+    return bool(user32.EnumDisplayDevicesW(a.name, 0, ctypes.byref(m), 0))
+
+
+def refresh_hz() -> int:
+    return ctypes.windll.gdi32.GetDeviceCaps(user32.GetDC(0), 116)  # VREFRESH
+
+
+class _Compose:
+    """With no monitor attached, DWM composes only when someone asks for frames, so Desktop
+    Duplication alone never sees a change. A Windows Graphics Capture session of the screen
+    asks for them: DWM then composes at the fallback output's refresh rate, as it would for a
+    display."""
+
+    def __init__(self) -> None:
+        from windows_capture import WindowsCapture
+
+        cap = WindowsCapture(cursor_capture=False, draw_border=False, monitor_index=1)
+
+        @cap.event
+        def on_frame_arrived(frame, control):
+            pass
+
+        @cap.event
+        def on_closed():
+            pass
+
+        self.control = cap.start_free_threaded()
+
+
 class Screen:
     """Desktop Duplication: `grab` returns a new frame only when the desktop changed."""
 
     def __init__(self) -> None:
         import dxcam
+
+        self.headless = not monitor_attached()
+        self._keep = _Compose() if self.headless else None
+        time.sleep(0.5 if self.headless else 0)
 
         self.cam = dxcam.create(output_color="GRAY")
         self.w, self.h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)

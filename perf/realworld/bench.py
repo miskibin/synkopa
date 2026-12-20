@@ -27,7 +27,12 @@ SONG = ROOT / "perf/.cache/song/song.wave"
 FL_EXE = Path(os.environ.get("FL_EXE", r"C:\Program Files\Image-Line\FL Studio 20\FL64.exe"))
 FL_SONG = FL_EXE.parent / "Data/Demo projects/Demo songs/WiseLabs - Nahash (Original Mix).flp"
 WAVE_EXE = Path(os.environ.get("WAVE_EXE", ROOT / "target/release/wave-app.exe"))
-WAVE_SETTINGS = Path(os.environ["LOCALAPPDATA"]) / "WAVE/settings.json"
+# Synkopa runs on a profile of its own (it keeps its data under %LOCALAPPDATA%): no "What's
+# new" or "Recover unsaved project?" from the user's own sessions, and the copies of the
+# sessions the script kills never land among the user's.
+WAVE_PROFILE = ROOT / "perf/.cache/profile"
+WAVE_SETTINGS = WAVE_PROFILE / "WAVE/settings.json"
+USER_SETTINGS = Path(os.environ["LOCALAPPDATA"]) / "WAVE/settings.json"
 
 # toasts (bottom right) and the taskbar never count as the app's own changes
 SCREEN = (0, 0, 1920, 1030)
@@ -53,8 +58,10 @@ class App:
     def front(self):
         rw.focus(self.win().hwnd)
 
+    env: dict | None = None
+
     def launch(self, *args) -> subprocess.Popen:
-        return subprocess.Popen([str(self.exe), *map(str, args)])
+        return subprocess.Popen([str(self.exe), *map(str, args)], env=self.env)
 
     def prepare_cold(self):
         pass
@@ -67,6 +74,7 @@ class Wave(App):
     image = "wave-app.exe"
     exe = WAVE_EXE
     song = SONG
+    env = {**os.environ, "LOCALAPPDATA": str(WAVE_PROFILE)}
 
     def prepare_cold(self):
         # the song exactly as generated (an earlier run may have saved edits into it)
@@ -74,10 +82,15 @@ class Wave(App):
         if not pristine.exists():
             shutil.copyfile(SONG, pristine)
         shutil.copyfile(pristine, SONG)
-        # a launch with no project to reopen (like FL Studio starting on its template)
-        s = json.loads(WAVE_SETTINGS.read_text(encoding="utf-8"))
-        s["lastProject"] = None
+        # a launch with no project to reopen (like FL Studio starting on its template), the
+        # user's audio setup, this version's notes already seen, no update check
+        s = json.loads(USER_SETTINGS.read_text(encoding="utf-8")) if USER_SETTINGS.exists() else {}
+        conf = json.loads((ROOT / "app/tauri.conf.json").read_text(encoding="utf-8"))
+        s.update(lastProject=None, recent=[], seenVersion=conf["version"], noAutoUpdate=True)
+        WAVE_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
         WAVE_SETTINGS.write_text(json.dumps(s, indent=2), encoding="utf-8")
+        # the copies left by the sessions this script killed (they would offer a recovery)
+        shutil.rmtree(WAVE_PROFILE / "WAVE/Recovery", ignore_errors=True)
 
     def after_open(self):
         # the Channel rack window, open on top of the Playlist after a load: F6 closes it
@@ -85,11 +98,17 @@ class Wave(App):
         time.sleep(0.5)
 
     def setup_roll(self):
-        # select a synth channel in the Channel rack: click its name (opens the synth), close
+        # Pattern 52, the song's first synth part (8 bars, ~95 notes of channel 1): Pattern 0,
+        # current after a load, is a drum pattern, so the roll would open empty
+        for _ in range(52):
+            rw.key("add")  # numpad +: next pattern, as in FL Studio
+            time.sleep(0.03)
+        time.sleep(0.5)
+        # select its synth channel in the Channel rack: click its name (opens the synth), close
         # the synth, hide the rack
         rw.key("f6")
         time.sleep(0.8)
-        rw.click(175, 151)  # Pad Cieply
+        rw.click(300, 179)  # channel 1
         time.sleep(0.8)
         rw.key("esc")
         time.sleep(0.4)
@@ -116,7 +135,7 @@ class Wave(App):
         return rw.key("enter")
 
     def fx_close(self):
-        rw.click(900, 80)  # the effect window's close button (where it opens, maximized)
+        rw.click(1357, 130)  # the effect window's close button (where it opens)
         time.sleep(0.5)
 
 
@@ -395,7 +414,7 @@ def task_dropouts(app: App, minutes: float, clip: tuple[int, int]) -> dict:
 
 COORDS = {
     # (clip in the Playlist, note in the Piano roll), screen pixels at 1920x1080, maximized
-    "wave": {"clip": (600, 530), "note": None},
+    "wave": {"clip": (900, 192), "note": None},  # the title bar of the first track's clip
     "fl": {"clip": (1300, 376), "note": None}  # the clip's title bar (its body edits the curve),
 }
 
@@ -412,7 +431,8 @@ def main():
     app = Wave(scr) if a.app == "wave" else Fl(scr)
     out_path = Path(a.out or ROOT / f"perf/results/realworld-{a.app}.json")
     res = json.loads(out_path.read_text()) if out_path.exists() else {}
-    res["meta"] = {"date": time.strftime("%Y-%m-%d %H:%M"), "exe": str(app.exe), "song": str(app.song)}
+    res["meta"] = {"date": time.strftime("%Y-%m-%d %H:%M"), "exe": str(app.exe), "song": str(app.song),
+                   "display": f"{'no monitor (fallback output)' if scr.headless else 'monitor'} at {rw.refresh_hz()} Hz"}
     c = COORDS[a.app]
     for t in a.tasks.split(","):
         print(f"[{a.app}] {t}", flush=True)
