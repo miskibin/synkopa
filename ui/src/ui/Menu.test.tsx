@@ -80,7 +80,15 @@ describe('ContextMenu', () => {
       const sub = document.querySelector<HTMLElement>('.menu.submenu')!;
       // its right edge meets the row's left edge (+2 px overlap), no gap to cross
       expect(sub.style.left).toBe(800 + 2 - 195 + 'px');
+      // under a CSS UI zoom the measured (zoomed) place becomes CSS pixels
+      closeMenu();
+      document.documentElement.style.setProperty('--ui-zoom', '0.8');
+      openMenu(790, 90, items());
+      fireEvent.pointerEnter(screen.getByText('Colour').closest('button')!);
+      settle();
+      expect(document.querySelector<HTMLElement>('.menu.submenu')!.style.left).toBe((800 + 2 - 195) / 0.8 + 'px');
     } finally {
+      document.documentElement.style.removeProperty('--ui-zoom');
       spy.mockRestore();
     }
   });

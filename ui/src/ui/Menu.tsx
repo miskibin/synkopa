@@ -105,9 +105,12 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
       const left = flip != null && (props.x + width > w.innerWidth - 4 || (!!props.leftward && flip - width >= 4));
       const x = flip != null && left ? flip - width : props.x;
       setLeftward(left);
+      // a submenu's place is measured from its row (zoomed client pixels under a CSS UI
+      // zoom); its left/top are CSS pixels
+      const css = flip != null ? zoom : 1;
       setPos({
-        x: clamp(x, 4, Math.max(4, (w.innerWidth - width) / zoom - 4)),
-        y: clamp(props.y, 4, Math.max(4, (w.innerHeight - height) / zoom - 4)),
+        x: clamp(x / css, 4, Math.max(4, (w.innerWidth - width) / zoom - 4)),
+        y: clamp(props.y / css, 4, Math.max(4, (w.innerHeight - height) / zoom - 4)),
       });
     };
     fit();
