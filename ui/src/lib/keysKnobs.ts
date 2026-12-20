@@ -13,11 +13,13 @@ export function keysValue(k: KeysState, p: KeysParam): number {
     case 'tone': return k.tone ?? KEYS_TONE.def;
     case 'width': return k.width ?? KEYS_WIDTH.def;
     case 'tune': return k.tune ?? KEYS_TUNE.def;
+    case 'space': case 'body': case 'ensemble': return k[p] ?? 0;
     case 'noise': return k.noise ?? KEYS_NOISE.def;
   }
 }
 
-const RANGE = { release: KEYS_RELEASE, dynamics: KEYS_DYNAMICS, attack: KEYS_ATTACK, tone: KEYS_TONE, width: KEYS_WIDTH, tune: KEYS_TUNE, noise: KEYS_NOISE } as const;
+const EFFECT = { min: 0, max: 100, def: 0 } as const;
+const RANGE = { space: EFFECT, body: EFFECT, ensemble: EFFECT, release: KEYS_RELEASE, dynamics: KEYS_DYNAMICS, attack: KEYS_ATTACK, tone: KEYS_TONE, width: KEYS_WIDTH, tune: KEYS_TUNE, noise: KEYS_NOISE } as const;
 export const keysRange = (p: KeysParam) => RANGE[p];
 export const keysDefault = (p: KeysParam) => RANGE[p].def;
 

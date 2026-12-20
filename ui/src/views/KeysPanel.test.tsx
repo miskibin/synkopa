@@ -158,7 +158,7 @@ describe('KeysPanel failure paths', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     for (let i = 0; i < 4; i++) { await nextTask(); settle(); }
     expect(document.querySelector('.keysmsg.bad')).toBeNull(); // the retry dismissed the banner
-    expect(document.querySelector('.knm')).not.toBeNull(); // the face recovered with its instrument
+    expect(document.querySelector('.kportrait .instrument-art')).not.toBeNull(); // the face recovered with its instrument
   });
   it('a loaded-but-empty catalog says so instead of an empty face', async () => {
     const spy = vi.spyOn(mock, 'keysStatus').mockResolvedValue({ instruments: [] } as never);

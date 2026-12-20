@@ -71,7 +71,7 @@ import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, 
 const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault, tuneActive, VIDEO_STYLES } from './types';
-import { KEYS_CATALOG } from '../lib/keysCatalog';
+import { KEYS_CATALOG, keysInstrument } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
@@ -2111,7 +2111,7 @@ export class MockBackend implements Backend {
     let ch = pl.channel;
     if (ch == null) {
       ch = next++;
-      ops.push({ op: 'putChannel', channel: { id: ch, name: KEYS_CATALOG.find(i => i.id === KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: pl.color, kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 } });
+      ops.push({ op: 'putChannel', channel: { id: ch, name: KEYS_CATALOG.find(i => i.id === KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: pl.color, kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def, ...keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.effects }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 } });
     }
     const start = pl.start;
     // whole bars of the signature where the pattern lands; the pattern keeps that grid
@@ -2832,7 +2832,7 @@ export class MockBackend implements Backend {
       const b = p.becomes;
       const ch: Channel = b.kind === 'synth'
         ? { ...newSynthChannel(this.cat.synth!, id, b.preset), ...base, root: /Bas|808/.test(b.preset) ? 36 : 60 }
-        : { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, root: 60 };
+        : { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def, ...keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.effects }, root: 60 };
       ops.push({ op: 'putChannel', channel: ch });
       channelIds.push(id); made.push(ch);
       for (const n of p.raw) notes.push(note(id, n, true));
@@ -2967,7 +2967,7 @@ export class MockBackend implements Backend {
     for (const p of picks) {
       const id = next++;
       const base = { id, name: p.name, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
-      const ch: Channel = { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, root: 60 };
+      const ch: Channel = { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def, ...keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.effects }, root: 60 };
       ops.push({ op: 'putChannel', channel: ch });
       channelIds.push(id); made.push(ch);
       for (const n of p.raw) notes.push(note(id, n));

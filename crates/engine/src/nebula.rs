@@ -532,7 +532,7 @@ pub fn factory_sounds() -> Vec<Sound> {
         });
     }
     for info in crate::keys::CATALOG {
-        let src = ChannelSrc::Keys { keys: crate::model::KeysState { instrument: info.id.into(), ..Default::default() } };
+        let src = ChannelSrc::Keys { keys: crate::model::KeysState::preset(info.id) };
         out.push(Sound {
             id: format!("keys/{}", info.id),
             source: "keys",

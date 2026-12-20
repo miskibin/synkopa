@@ -35,12 +35,12 @@ slide notes glide it.
 Only the grand piano ships inside the app. The others are library kits: the instrument's
 **Download** button (or Library → the kit) fetches the files once into the sample library, each
 checked against the SHA-256 pinned in `assets-manifest.json`. A CC-BY instrument's credit is shown
-under its knobs; a song that uses it should credit the recordings.
+under **ⓘ** beside **Instruments**; a song that uses it should credit the recordings.
 
 ## The window and the project
 
 The window opens on the instrument's face. **‹ ›** on the plate step to the previous / next
-instrument while you play (FL's preset arrows); its name or **Instruments** opens the library:
+instrument while you play (FL's preset arrows); **Instruments** opens the library:
 every instrument as a card with its artwork, category filters (All, Pianos, Electric pianos,
 Guitars, Strings, Winds, Mallets), and what is on this computer (**in app**, **Ready**, or a **Download**
 button with its size). A click on a card makes the channel play it and keeps the library open, so
@@ -49,20 +49,29 @@ card, **Back** or Esc returns to its face. Arrow keys move between cards, Enter 
 
 Changing the instrument is one undo step. A channel still named after its instrument (a new channel
 is named "Grand Piano") takes the new name. The release and the articulation belong to the old
-instrument and are dropped; the other knobs stay. Knobs, in four sections:
+instrument and are dropped. Effects take the new instrument’s preset. The remaining knobs stay.
 
 | section | knob | range | what it does |
 | --- | --- | --- | --- |
 | Sound | Tone (`tone`) | −100 … +100, default 0 | darker or brighter: a shelf of ±9 dB over the highs above about 1.8 kHz |
-| | Width (`width`) | 0 – 150 %, default 100 % | stereo width of the recordings (0 = mono). Dimmed for instruments recorded in mono (the electric pianos, the guitars): use Pan |
+| | Width (`width`) | 0 – 150 %, default 100 % | stereo width of the recordings (0 = mono). Dimmed for instruments recorded in mono (the electric pianos, the guitars). Use Ensemble for mono recordings |
 | | Tune (`tune`) | ±100 cents | fine tune, e.g. to match a recording |
 | Envelope | Attack (`attack`) | 0 – 2 s, default 0 | a fade-in on every note, for swells and pads; it only slows an instrument's own attack |
 | | Release (`release`) | Auto, or 40 ms – 3 s | how long a note rings after its key is let go (−60 dB at the end). **Auto** (2× click) = each region's own time as the instrument was mapped: the piano's dampers 0.5 s, its top two octaves (no dampers) 3–4 s, the strings 1.4 s |
 | Playing | Dynamics (`dynamics`) | 0 – 100 %, default 100 % | how much the velocity changes the level; the timbre always follows it |
 | | Noise (`noise`) | 0 – 100 %, default 100 % | level of the key-release noises (the piano's dampers, fingers leaving guitar strings). Dimmed for instruments without them |
+| Effects | Space (`space`) | 0–100% | room for pianos, guitars and mallets, hall for strings and winds |
+| | Body (`body`) | 0–100% | low-mid shelf blended with soft saturation |
+| | Ensemble (`ensemble`) | 0–100% | two fixed taps in the side signal widen even a mono recording without pitch modulation |
 | Channel | Volume, Pan | | the channel's own |
 
-Every knob can be automated (right-click → automation clip). Tone, Width, Tune and Noise glide over
+The three effects run on each channel’s summed voices before the mixer, separately for each
+destination. The route and its buffers are prepared off the audio thread. Body and Ensemble
+glide over about 8 ms. Space uses ReverbV2’s smoothed mix with fixed room (8 ms pre-delay,
+0.82 s decay) or hall (22 ms, 2.1 s) settings. Double-click an effect to recall its catalog
+value. Zero bypasses it. Older projects without these fields stay dry.
+
+Every knob can be automated (right-click → **Automate on the playlist**). Tone, Width, Tune and Noise glide over
 about 10 ms when turned or automated; Attack applies to notes that start after it changes.
 
 ### Guitars
@@ -102,14 +111,15 @@ staccato). Their keyswitches (C1–D#1 for the strings) are tinted on the keyboa
 playing: a note on one picks the articulation instead of sounding, until the next edit. Keys outside
 an instrument's range are dimmed (they still play, pitched from the nearest recording).
 
-Project format: `{"kind": "keys", "keys": {"instrument": "strings", "dynamics": 100, "articulation": 26, "attack": 0, "tone": 0, "width": 100, "tune": 0, "noise": 100}}`
-(projects without the last five play them at their defaults).
+Project format: `{"kind": "keys", "keys": {"instrument": "strings", "dynamics": 100, "articulation": 26, "attack": 0, "tone": 0, "width": 100, "tune": 0, "noise": 100, "space": 19, "body": 14, "ensemble": 0}}`
+
 `instrument` defaults to `grand-piano`, `release` (ms) is absent for Auto, `articulation` absent for
 the instrument's first one. Projects made before there was a choice (`{"release": 350, "dynamics":
 100}`) play the grand piano with their saved release, as they did.
 
 ```sh
 synkopa channels --keys --instrument wurlitzer
+synkopa channels --ch "Wurlitzer EP200" --param space --value 0
 synkopa channels --ch "String Section" --articulation pizzicato
 synkopa channels --ch "Grand Piano" --param release --value 600    # 0 = Auto
 synkopa channels --ch "Grand Piano" --param tone --value -30        # attack, tone, width, tune, noise too

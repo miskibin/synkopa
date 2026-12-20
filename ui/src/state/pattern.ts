@@ -573,13 +573,13 @@ export function addHybrid(name: string | null) {
 }
 /** A new channel's colour: harmonious shade within its semantic role family, cycling so neighbours differ. */
 const freshColor = (role?: string | null) => nextRoleColor(role, channels().map(c => c.color));
-export const keysChannel = (id: Id): Channel => ({ id, name: keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
+export const keysChannel = (id: Id): Channel => ({ id, name: keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.name ?? 'Grand Piano', color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def, ...keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.effects }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
 /** A Keys channel playing `instrument` (named after it); unknown ids fall back to the default piano. */
 const keysChannelOf = (id: Id, instrument: string): Channel => {
   const inst = keysInstrument(instrument);
   if (!inst) return keysChannel(id);
   const c = keysChannel(id);
-  return { ...c, name: inst.name, keys: { ...(c.kind === 'keys' ? c.keys : {}), instrument } } as Channel;
+  return { ...c, name: inst.name, keys: { ...(c.kind === 'keys' ? c.keys : {}), instrument, ...inst.effects } } as Channel;
 };
 /** A Resonator channel loaded with factory preset `name` (as its preset menu loads it). */
 const resonatorPresetChannel = (id: Id, name: string): Channel => {
@@ -840,7 +840,7 @@ export function setKeysInstrument(id: Id, instrument: string) {
   const named = c.name === 'Synkopa Keys' || c.name === keysInstrument(was)?.name;
   // the sound-shaping knobs stay (browsing instruments keeps the channel's tone); the release and
   // the articulation were the old instrument's
-  const keys = { ...c.keys, instrument };
+  const keys = { ...c.keys, instrument, ...inst.effects };
   delete keys.release;
   delete keys.articulation;
   commit([chanOp(c, { name: named ? inst.name : c.name, keys } as Partial<Channel>)], t('b.kp.instCh'));

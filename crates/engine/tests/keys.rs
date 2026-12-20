@@ -552,6 +552,9 @@ fn keys_knobs_out_of_range_are_rejected() {
         KeysState { width: -1.0, ..Default::default() },
         KeysState { tune: f32::NAN, ..Default::default() },
         KeysState { noise: 120.0, ..Default::default() },
+        KeysState { space: -1.0, ..Default::default() },
+        KeysState { body: 101.0, ..Default::default() },
+        KeysState { ensemble: f32::NAN, ..Default::default() },
     ] {
         let c = Channel { src: ChannelSrc::Keys { keys: bad }, ..ch.clone() };
         assert!(ops::apply(&mut p, &Op::PutChannel { channel: c, index: None }).is_err());
@@ -765,4 +768,56 @@ fn the_attack_knob_slows_a_slurred_note_too() {
     let x: Vec<f32> = e.render(0.0, 4.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect();
     let (early, late) = (rms(&x[4 * STEP + 2000..4 * STEP + 4000]), rms(&x[13 * STEP..15 * STEP]));
     assert!(late > 2.0 * early, "a 1 s attack: {early} soon after the slur, {late} later");
+}
+
+#[test]
+fn legacy_keys_are_dry_and_catalog_effects_round_trip() {
+    let dry: KeysState = serde_json::from_str(r#"{"instrument":"cello","dynamics":100}"#).unwrap();
+    assert_eq!((dry.space, dry.body, dry.ensemble), (0.0, 0.0, 0.0));
+    assert_eq!(KeysState::preset("cello").space, 25.0);
+    for info in wave_engine::keys::CATALOG {
+        let k = KeysState::preset(info.id);
+        assert!(k.space > 0.0 && k.body > 0.0);
+        let saved = serde_json::to_string(&k).unwrap();
+        assert_eq!(serde_json::from_str::<KeysState>(&saved).unwrap(), k);
+    }
+}
+
+#[test]
+fn effects_keep_note_gain_and_ensemble_folds_down_to_dry() {
+    let play = |body, ensemble, space| {
+        let k = KeysState { body, ensemble, space, release: Some(40.0), ..Default::default() };
+        render_lr(project(vec![note(0.0, 2.0, 60, 0.7)], k), one_tone(180.0))
+    };
+    let (dry, _) = play(0.0, 0.0, 0.0);
+    let (l, r) = play(0.0, 60.0, 0.0);
+    assert!(l.iter().zip(&r).any(|(l, r)| (l - r).abs() > 0.001));
+    for ((l, r), x) in l.iter().zip(&r).zip(&dry) {
+        assert!(((l + r) * 0.5 - x).abs() < 1e-6);
+    }
+    let (warm, _) = play(70.0, 0.0, 0.0);
+    assert!(rms(&warm) > rms(&dry) * 1.1 && rms(&warm) < rms(&dry) * 1.6);
+    let (wet, _) = play(0.0, 0.0, 30.0);
+    assert!(rms(&dry[16000..]) < 1e-7);
+    assert!(rms(&wet[16000..]) > 1e-5);
+}
+
+#[test]
+fn keys_effect_automation_reaches_the_audio_path() {
+    let p = project(vec![note(0.0, 12.0, 60, 0.7)], KeysState::default());
+    let (dry, _) = render_lr(p.clone(), one_tone(170.0));
+    for param in ["space", "body", "ensemble"] {
+        let mut p = p.clone();
+        p.automations.push(Automation {
+            id: 700,
+            name: param.into(),
+            color: "#123456".into(),
+            target: AutoTarget::Keys { chan_id: CH, param: param.into() },
+            points: vec![AutoPoint::at(0.0, 0.0), AutoPoint::at(1.0, 0.0), AutoPoint::at(2.0, 0.7)],
+        });
+        p.clips.push(Clip { id: 701, track: 1, source: 700, kind: ClipKind::Auto, ..p.clips[0].clone() });
+        let (wet, _) = render_lr(p, one_tone(170.0));
+        assert_eq!(&dry[..10000], &wet[..10000]);
+        assert!(wet[48000..60000].iter().zip(&dry[48000..60000]).any(|(w, d)| (w - d).abs() > 1e-4), "{param}");
+    }
 }

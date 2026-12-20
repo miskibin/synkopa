@@ -1234,6 +1234,8 @@ pub struct FxRoute {
     pub chan: Id,
     pub dest: crate::synth::Dest,
     pub bus_id: Id,
+    /// A different instrument needs fresh delay lines. None is Resonator.
+    pub instrument: Option<&'static str>,
 }
 
 /// The insert index of an unrouted channel's audition route: one effect serves every insert its
@@ -1244,7 +1246,7 @@ pub const AUDITION: usize = usize::MAX;
 impl FxRoute {
     /// The unrouted channel's audition route (see [`AUDITION`]).
     pub fn audition(chan: Id) -> Self {
-        Self { chan, dest: crate::synth::Dest::Insert(AUDITION), bus_id: 0 }
+        Self { chan, dest: crate::synth::Dest::Insert(AUDITION), bus_id: 0, instrument: None }
     }
 
     /// Same channel, same kind of destination and the same bus: the running effect (and its
@@ -1257,7 +1259,7 @@ impl FxRoute {
             Dest::Insert(_) => 2,
             Dest::Click => 3,
         };
-        self.chan == other.chan && self.bus_id == other.bus_id && kind(self.dest) == kind(other.dest)
+        self.instrument == other.instrument && self.chan == other.chan && self.bus_id == other.bus_id && kind(self.dest) == kind(other.dest)
     }
 }
 
@@ -1275,6 +1277,7 @@ pub struct ChannelFx {
     sr: f32,
     ensemble: BbdEnsemble,
     reverb: ReverbV2,
+    colour: Option<crate::keys_fx::Colour>,
     rv_vals: [f32; crate::processor::MAX_PARAMS],
     /// Preallocated stereo scratch buffer where this channel's voices sum before FX.
     pub buf_l: Vec<f32>,
@@ -1296,6 +1299,7 @@ impl ChannelFx {
             sr,
             ensemble: BbdEnsemble::new(sr),
             reverb,
+            colour: None,
             rv_vals: [f32::NAN; crate::processor::MAX_PARAMS],
             buf_l: vec![0.0; cap],
             buf_r: vec![0.0; cap],
@@ -1308,6 +1312,9 @@ impl ChannelFx {
     pub fn reset(&mut self) {
         self.ensemble.reset();
         self.reverb.reset();
+        if let Some(c) = &mut self.colour {
+            c.reset();
+        }
         self.clear_input();
         self.tail_left = 0;
     }
@@ -1329,6 +1336,47 @@ impl ChannelFx {
     #[inline]
     pub fn active(&self) -> bool {
         self.dirty || self.tail_left > 0
+    }
+
+    pub(crate) fn for_keys(sr: f32, block: usize) -> Self {
+        Self { colour: Some(crate::keys_fx::Colour::new(sr)), ..Self::new(sr, block) }
+    }
+
+    pub(crate) fn process_keys(&mut self, n: usize, k: crate::rt::KeysKnobs, bpm: f64) {
+        let Some(colour) = &mut self.colour else { return };
+        self.written = true;
+        let sr = self.sr;
+        let (l, r) = (&mut self.buf_l[..n], &mut self.buf_r[..n]);
+        colour.process(l, r, k);
+
+        let mut v = [0.0; crate::processor::MAX_PARAMS];
+        v[rv_idx::SPACE] = if k.hall { 2.0 } else { 1.0 };
+        v[rv_idx::SIZE] = if k.hall { 2.1 } else { 0.82 };
+        v[rv_idx::PRE] = if k.hall { 22.0 } else { 8.0 };
+        v[rv_idx::EARLY] = if k.hall { 36.0 } else { 68.0 };
+        v[rv_idx::LO] = 155.0;
+        v[rv_idx::HI] = 7900.0;
+        v[rv_idx::WIDTH] = 100.0;
+        v[rv_idx::MIX] = k.space * 100.0;
+        v[rv_idx::TONE] = -6.0;
+        v[rv_idx::BASS] = 0.85;
+        v[rv_idx::MOD] = 28.0;
+        if self.rv_vals[rv_idx::SPACE] != v[rv_idx::SPACE] {
+            self.rv_vals = v;
+            self.reverb.set_params(&ParamBlock { values: v, ..Default::default() });
+        } else {
+            self.reverb.set_mix(v[rv_idx::MIX]);
+        }
+        self.tail_left = self.tail_left.saturating_sub(n);
+        if self.dirty {
+            let tail = if k.space > 0.0 { v[rv_idx::SIZE] * 1.8 } else { 0.15 };
+            self.tail_left = self.tail_left.max((tail * sr) as usize);
+        }
+        self.reverb.process(l, r, &ProcessCtx { sample_rate: sr, bpm, beat: 0.0, playing: false });
+        if self.tail_left == 0 {
+            self.reverb.park();
+            colour.reset();
+        }
     }
 
     /// Processes `buf_l[..n]` and `buf_r[..n]` in place through Ensemble → Space (`ReverbV2`).

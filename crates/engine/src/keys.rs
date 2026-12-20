@@ -58,6 +58,32 @@ pub enum Category {
     Mallets,
 }
 
+/// Factory settings in percent. Missing fields in saved projects always mean bypass.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct Effects {
+    pub space: u8,
+    pub body: u8,
+    pub ensemble: u8,
+}
+
+impl InstrumentInfo {
+    pub fn apply_effects(&self, k: &mut crate::model::KeysState) {
+        k.space = self.effects.space.into();
+        k.body = self.effects.body.into();
+        k.ensemble = self.effects.ensemble.into();
+    }
+}
+
+impl crate::model::KeysState {
+    pub fn preset(id: &str) -> Self {
+        let mut k = Self { instrument: id.into(), ..Self::default() };
+        if let Some(i) = instrument(id) {
+            i.apply_effects(&mut k);
+        }
+        k
+    }
+}
+
 /// One instrument Synkopa Instruments can play.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +91,7 @@ pub struct InstrumentInfo {
     pub id: &'static str,
     pub name: &'static str,
     pub category: Category,
+    pub effects: Effects,
     /// One line on what it is and what it suits.
     pub description: &'static str,
     /// Library kit whose files the mapping plays.
@@ -148,6 +175,7 @@ pub const FRETS: u8 = 22;
 pub const CATALOG: &[InstrumentInfo] = &[
     InstrumentInfo {
         id: "grand-piano",
+        effects: Effects { space: 13, body: 10, ensemble: 0 },
         name: "Grand Piano",
         category: Category::Piano,
         description: "Yamaha C5 concert grand: four dynamic layers, key-release noises",
@@ -164,6 +192,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "upright-piano",
+        effects: Effects { space: 17, body: 26, ensemble: 0 },
         name: "Upright Piano",
         category: Category::Piano,
         description: "Intimate upright with felt and wood: three dynamics, two round robins",
@@ -180,6 +209,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "wurlitzer",
+        effects: Effects { space: 15, body: 22, ensemble: 22 },
         name: "Wurlitzer EP200",
         category: Category::Electric,
         description: "Reedy, barking electric piano of soul and pop records",
@@ -196,6 +226,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "cp80",
+        effects: Effects { space: 17, body: 24, ensemble: 24 },
         name: "Electric Grand CP80",
         category: Category::Electric,
         description: "Yamaha's stringed electric grand: bright, glassy 80s ballads",
@@ -212,6 +243,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "pianet",
+        effects: Effects { space: 12, body: 22, ensemble: 18 },
         name: "Pianet T",
         category: Category::Electric,
         description: "Hohner's plucked-reed piano: soft, woody, short",
@@ -228,6 +260,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "fm-piano",
+        effects: Effects { space: 20, body: 30, ensemble: 30 },
         name: "FM Electric Piano",
         category: Category::Electric,
         description: "Glassy digital electric piano of 80s ballads and R&B: three dynamics",
@@ -244,6 +277,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "strings",
+        effects: Effects { space: 19, body: 14, ensemble: 0 },
         name: "String Section",
         category: Category::Strings,
         description: "Violins, violas and cellos sustaining with vibrato, blended across the keyboard",
@@ -260,6 +294,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "solo-violin",
+        effects: Effects { space: 24, body: 24, ensemble: 0 },
         name: "Solo Violin",
         category: Category::Strings,
         description: "One violin for melodies and runs: arco with vibrato, tremolo, pizzicato, spiccato",
@@ -276,6 +311,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "cello",
+        effects: Effects { space: 25, body: 28, ensemble: 18 },
         name: "Solo Cello",
         category: Category::Strings,
         description: "One cello for singing melodies and bass lines: legato sustain, staccato, pizzicato",
@@ -292,6 +328,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "harp",
+        effects: Effects { space: 21, body: 14, ensemble: 0 },
         name: "Concert Harp",
         category: Category::Strings,
         description: "Plucked concert harp for arpeggios and glissandi",
@@ -308,6 +345,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "flute",
+        effects: Effects { space: 23, body: 19, ensemble: 0 },
         name: "Flute",
         category: Category::Winds,
         description: "Concert flute for melodies and counter-lines: sustain, vibrato, staccato",
@@ -324,6 +362,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "clarinet",
+        effects: Effects { space: 21, body: 16, ensemble: 0 },
         name: "Clarinet",
         category: Category::Winds,
         description: "Warm B-flat clarinet for melodies and inner lines: legato sustain, staccato",
@@ -340,6 +379,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "hollow-body-guitar",
+        effects: Effects { space: 15, body: 22, ensemble: 24 },
         name: "Hollow Body Guitar",
         category: Category::Guitar,
         description: "Gretsch Anniversary hollow body, clean: chords, rhythm and lines; staccato for short notes",
@@ -356,6 +396,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "jazz-guitar",
+        effects: Effects { space: 13, body: 15, ensemble: 20 },
         name: "Jazz Club Guitar",
         category: Category::Guitar,
         description: "Höfner Club archtop, warm and round: jazz comping and mellow melodies",
@@ -372,6 +413,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "vibraphone",
+        effects: Effects { space: 18, body: 14, ensemble: 0 },
         name: "Vibraphone",
         category: Category::Mallets,
         description: "Soft-mallet vibraphone with the motor off: two dynamics",
@@ -388,6 +430,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "celesta",
+        effects: Effects { space: 22, body: 18, ensemble: 0 },
         name: "Celesta",
         category: Category::Mallets,
         description: "Sparkling keyboard bells of music boxes and winter scores: two dynamics",
@@ -404,6 +447,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "marimba",
+        effects: Effects { space: 13, body: 20, ensemble: 0 },
         name: "Marimba",
         category: Category::Mallets,
         description: "Warm wooden bars with a round, short tone: three dynamics",
@@ -420,6 +464,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "glockenspiel",
+        effects: Effects { space: 19, body: 15, ensemble: 0 },
         name: "Glockenspiel",
         category: Category::Mallets,
         description: "Bright steel bars for high, sparkling melodies: three dynamics",
@@ -436,6 +481,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "tubular-bells",
+        effects: Effects { space: 16, body: 10, ensemble: 0 },
         name: "Tubular Bells",
         category: Category::Mallets,
         description: "Orchestral chimes with a long, dark ring, best one note at a time: two dynamics",
@@ -452,6 +498,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "kalimba",
+        effects: Effects { space: 17, body: 24, ensemble: 0 },
         name: "Kalimba",
         category: Category::Mallets,
         description: "Thumb piano from Tanzania: plucked metal tines, soft and woody",

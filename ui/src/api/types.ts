@@ -285,6 +285,10 @@ export interface KeysState {
   tune?: number;
   /** Level of the key-release noises, % — `KEYS_NOISE`. */
   noise?: number;
+  /** Built-in effects, 0..100%. Missing in legacy projects = off. */
+  space?: number;
+  body?: number;
+  ensemble?: number;
 }
 /** `def`: where the knob sits when the instrument's own release applies (and automation's neutral value). */
 export const KEYS_RELEASE = { min: 40, max: 3000, def: 350 } as const;
@@ -295,7 +299,7 @@ export const KEYS_WIDTH = { min: 0, max: 150, def: 100 } as const;
 export const KEYS_TUNE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_NOISE = { min: 0, max: 100, def: 100 } as const;
 /** A Keys channel's automatable knobs. */
-export type KeysParam = 'release' | 'dynamics' | 'attack' | 'tone' | 'width' | 'tune' | 'noise';
+export type KeysParam = 'release' | 'dynamics' | 'attack' | 'tone' | 'width' | 'tune' | 'noise' | 'space' | 'body' | 'ensemble';
 export const KEYS_DEFAULT_INSTRUMENT = 'grand-piano';
 export type KeysCategory = 'piano' | 'electric' | 'strings' | 'guitar' | 'winds' | 'mallets';
 export type KeysPhase = 'idle' | 'missing' | 'loading' | 'ready' | 'error';

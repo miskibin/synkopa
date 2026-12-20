@@ -370,7 +370,12 @@ pub fn put_pattern_under_clip(e: &Engine, plan: &PatternPlan, if_revision: Optio
                     let c = id();
                     let name =
                         wave_engine::keys::instrument(wave_engine::keys::DEFAULT_INSTRUMENT).map(|i| i.name).unwrap_or("Grand Piano");
-                    let mut chan = Channel::new(c, name, plan.color, ChannelSrc::Keys { keys: Default::default() });
+                    let mut chan = Channel::new(
+                        c,
+                        name,
+                        plan.color,
+                        ChannelSrc::Keys { keys: wave_engine::KeysState::preset(wave_engine::keys::DEFAULT_INSTRUMENT) },
+                    );
                     chan.root = 60;
                     ops.push(Op::PutChannel { channel: chan, index: None });
                     c

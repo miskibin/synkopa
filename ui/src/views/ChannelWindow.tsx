@@ -21,6 +21,8 @@ import { Knob, type KnobSize } from '../ui/Knob';
 import { PianoKeys } from '../ui/PianoKeys';
 import { InsertPicker } from '../ui/InsertPicker';
 import { PluginBody } from './FxWindow';
+import { KEYS_DEFAULT_INSTRUMENT } from '../api/types';
+import { keysInstrument } from '../lib/keysCatalog';
 import { KeysPanel, keysKeyboard } from './KeysPanel';
 import { MusicBoxPanel } from './MusicBoxPanel';
 import { ResonatorPanel } from './ResonatorPanel';
@@ -90,7 +92,7 @@ export function toggleChannelWindow(id: Id, settings = false) {
   if (kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
   if (settings && chanWin()?.id === id) return;
   if (chanWin()?.id === id) { closeChannelWindow(); return; }
-  const width = kind === 'hybrid' ? Math.min(1180, window.innerWidth - 20) : kind === 'synth' ? Math.min(1060, window.innerWidth - 20) : kind === 'keys' ? 980 : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? Math.min(640, window.innerWidth - 20) : Math.min(620, window.innerWidth - 20);
+  const width = kind === 'hybrid' ? Math.min(1180, window.innerWidth - 20) : kind === 'synth' ? Math.min(1060, window.innerWidth - 20) : kind === 'keys' ? Math.min(850, window.innerWidth - 20) : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? Math.min(640, window.innerWidth - 20) : Math.min(620, window.innerWidth - 20);
   // beside the Channel Rack: the floating window, or the docked panel's place on screen
   const dk = docked('rack') ? document.querySelector('.rackwin')?.getBoundingClientRect() : undefined;
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;
@@ -144,6 +146,10 @@ function Body(props: { w: Win; c: Channel }) {
   const inlineHybrid = () => c().kind === 'hybrid' && props.w.w >= 980 && chPage() !== 'func';
   const channelTitle = () => {
     const ch = c();
+    if (ch.kind === 'keys') {
+      const instrument = keysInstrument(ch.keys.instrument ?? KEYS_DEFAULT_INSTRUMENT)?.name;
+      return instrument && ch.name !== instrument ? ch.name + ' · ' + instrument : ch.name;
+    }
     return inlineHybrid() && ch.kind === 'hybrid' && ch.name === ch.hybrid.preset ? '' : ch.name;
   };
   const setPos = (x: number, y: number) => setWin(v => v && { ...v, x, y });
@@ -152,7 +158,7 @@ function Body(props: { w: Win; c: Channel }) {
     <ChannelFrame geom={() => props.w} front={chanFront} move={setPos} close={closeChannelWindow} closeTip={t('b.cw.close')} channelId={c().id}
       icon={<ChannelIcon c={c()} size={14} deviceSize={18} />} color={c().color} name={channelTitle()}
       toolbar={<Show when={inlineHybrid()}><div class="hyb-host" ref={el => { setToolbar(el); }} /></Show>}
-      description={inlineHybrid() ? '' : t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : 'b.cw.kKeys')}
+      description={inlineHybrid() || c().kind === 'keys' ? '' : t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : 'b.cw.kKeys')}
       showInsert={() => showInsert(chanHeardInsert(c()) ?? 0)}
       // first in the title bar, where FL has its wrench: the instrument fills the body, the gear swaps it for what the channel does to its notes
       lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}

@@ -316,7 +316,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                 }
                 let cid = id();
                 let mut ch = match midi_file::instrument_for(part.program, keys) {
-                    Instrument::Keys => Channel::new(cid, &part.name, "#e0a44a", ChannelSrc::Keys { keys: Default::default() }),
+                    Instrument::Keys => Channel::new(cid, &part.name, "#e0a44a", ChannelSrc::Keys { keys: wave_engine::KeysState::preset(wave_engine::keys::DEFAULT_INSTRUMENT) }),
                     Instrument::Synth { preset } => {
                         let synth = wave_engine::poly::preset_state(preset).ok_or(format!("no synth preset {preset}"))?;
                         let bass = wave_engine::poly::presets::all().iter().any(|x| x.name == preset && matches!(x.category, "808" | "Bas"));

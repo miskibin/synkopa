@@ -1391,6 +1391,9 @@ pub enum KeysKnob {
     Width,
     Tune,
     Noise,
+    Space,
+    Body,
+    Ensemble,
 }
 
 /// A Resonator channel control an automation or MIDI CC drives.
@@ -1456,7 +1459,7 @@ impl ResKnob {
     }
 }
 
-/// A Keys channel's attack, tone, width, tune and noise as the voices use them.
+/// Keys voice and post-effect controls in DSP units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeysKnobs {
     /// Seconds of fade-in at least.
@@ -1469,6 +1472,10 @@ pub struct KeysKnobs {
     pub tune: f64,
     /// Gain of the key-release noises.
     pub noise: f32,
+    pub space: f32,
+    pub body: f32,
+    pub ensemble: f32,
+    pub hall: bool,
 }
 
 impl Default for KeysKnobs {
@@ -1485,6 +1492,11 @@ impl KeysKnobs {
             width: k.width / 100.0,
             tune: 2f64.powf(k.tune as f64 / 1200.0),
             noise: k.noise / 100.0,
+            space: k.space / 100.0,
+            body: k.body / 100.0,
+            ensemble: k.ensemble / 100.0,
+            hall: crate::keys::instrument(&k.instrument)
+                .is_some_and(|i| matches!(i.category, crate::keys::Category::Strings | crate::keys::Category::Winds)),
         }
     }
 
@@ -1499,6 +1511,9 @@ impl KeysKnobs {
             KeysKnob::Width => self.width = lin(WIDTH) / 100.0,
             KeysKnob::Tune => self.tune = 2f64.powf(lin(TUNE) as f64 / 1200.0),
             KeysKnob::Noise => self.noise = lin(NOISE) / 100.0,
+            KeysKnob::Space => self.space = v.clamp(0.0, 1.0),
+            KeysKnob::Body => self.body = v.clamp(0.0, 1.0),
+            KeysKnob::Ensemble => self.ensemble = v.clamp(0.0, 1.0),
         }
     }
 
@@ -1509,6 +1524,9 @@ impl KeysKnobs {
             KeysKnob::Width => self.width = o.width,
             KeysKnob::Tune => self.tune = o.tune,
             KeysKnob::Noise => self.noise = o.noise,
+            KeysKnob::Space => self.space = o.space,
+            KeysKnob::Body => self.body = o.body,
+            KeysKnob::Ensemble => self.ensemble = o.ensemble,
         }
     }
 }

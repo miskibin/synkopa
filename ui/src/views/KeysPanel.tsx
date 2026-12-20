@@ -2,7 +2,7 @@ import { DemoMessage } from '../ui/DownloadSynkopa';
 // Synkopa Instruments: the sampled-instrument player in the channel window. Two views share the panel,
 // as in the library players musicians know (Kontakt's library, Arturia's and Spitfire's tile
 // browsers, FL's preset arrows):
-// - the instrument's face: its artwork, name and character, where its recordings stand (loading,
+// - the instrument's face: its artwork and range, where its recordings stand (loading,
 //   not downloaded, failed), its articulations, its knobs in sections, and the credit its licence
 //   asks for; arrows step to the previous / next instrument while you play;
 // - the library: every instrument of the catalog as a card with its artwork, category filters,
@@ -23,6 +23,7 @@ import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
 import { chanById, chanOp, setKeysArticulation, setKeysInstrument } from '../state/pattern';
 import { say } from '../state/ui';
+import { InstrumentArt } from './InstrumentArt';
 import { Knob } from '../ui/Knob';
 
 type KeysChannel = Extract<Channel, { kind: 'keys' }>;
@@ -126,7 +127,7 @@ export function KeysPanel(props: { c: KeysChannel }) {
     const doReset = () => commit([chanOp(live(), { keys: reset() } as Partial<Channel>)], t('b.kp.gest', { name: t(lab) }));
     const text = opts.text ?? (() => keysText(param, shown(param)));
     return (
-      <Knob key={'keys' + param + props.c.id} color={opts.color ?? props.c.color} label={t(lab)} title={t('b.kp.knobTitle', { title: t((lab + 'Tip') as TranslationKey) })}
+      <Knob key={'keys' + param + props.c.id} color={opts.color ?? 'var(--dial-color)'} label={t(lab)} title={t('b.kp.knobTitle', { title: t((lab + 'Tip') as TranslationKey) })}
         t={() => keysNorm(param, shown(param))} text={text} zero={opts.zero != null ? () => opts.zero! : undefined}
         automated={() => isAutomated(target(param))}
         overridden={() => isOverridden(target(param))}
@@ -139,6 +140,9 @@ export function KeysPanel(props: { c: KeysChannel }) {
         onWheel={v => autoWheel(target(param), 'keys' + param + props.c.id, t('b.kp.gest', { name: t(lab) }), v, op)} />
     );
   };
+  const effect = (param: 'space' | 'body' | 'ensemble') => knob(param, {
+    reset: () => ({ ...keys(), [param]: keysInstrument(instId())?.effects[param] ?? 0 }),
+  });
   /** A knob the instrument has nothing for: dimmed, and its tooltip says why. */
   const unavailable = (why: () => string, k: JSX.Element) => <div class="kna" title={why()} aria-disabled="true">{k}</div>;
 
@@ -147,15 +151,6 @@ export function KeysPanel(props: { c: KeysChannel }) {
   const busy = () => busyOf(cur());
   const missing = () => !!cur() && !cur()!.installed;
   const failed = () => err() ?? dlErr() ?? (state() === 'error' ? cur()?.error ?? t('b.kp.loadFail') : null);
-  const badge = () => {
-    if (busy() != null) return { cls: 'busy', text: Math.round(busy()! * 100) + ' %' };
-    switch (state()) {
-      case 'ready': return { cls: 'ok', text: t('b.kp.stLoaded') };
-      case 'loading': return { cls: 'busy', text: t('b.kp.stLoading') };
-      case 'error': return { cls: 'bad', text: t('b.kp.stError') };
-      default: return missing() ? { cls: 'off', text: t('b.kp.stMissing') } : null;
-    }
-  };
   const art = () => keys().articulation ?? null;
   const arts = () => cur()?.articulations ?? [];
   const auto = () => cur()?.auto ?? null;
@@ -189,7 +184,7 @@ export function KeysPanel(props: { c: KeysChannel }) {
   const closeLib = () => {
     setView('face');
     // the keyboard stays in the window (on the name that opens the library again)
-    queueMicrotask(() => root?.querySelector<HTMLElement>('.knm')?.focus());
+    queueMicrotask(() => root?.querySelector<HTMLElement>('.kbrowsebtn')?.focus());
   };
   let root: HTMLDivElement | undefined;
   const onGridKey = (e: KeyboardEvent) => {
@@ -219,102 +214,108 @@ export function KeysPanel(props: { c: KeysChannel }) {
     <div class={['keyspanel', view() === 'lib' ? 'is-lib' : 'is-face']} ref={root}>
       <Show when={view() === 'lib'} fallback={
         <section class="kface">
-          <div class="kplate" style={{ '--kc': props.c.color }}>
-            <Show when={ART[instId()]}>{src => <img class="kart-img" src={src()} alt="" draggable={false} />}</Show>
+          <div class="kplate">
             <div class="ktop">
               <div class="kstep">
                 <button class="kstepbtn" title={t('b.kp.prev')} aria-label={t('b.kp.prev')} onClick={() => step(-1)}>‹</button>
                 <button class="kstepbtn" title={t('b.kp.next')} aria-label={t('b.kp.next')} onClick={() => step(1)}>›</button>
               </div>
-              <span class="kcatlbl">{cur() ? catName(cur()!.category) : ''}</span>
-              <div style={{ flex: 1 }} />
-              <Show when={badge()}>{b => <span class={'kbadge ' + b().cls}>{b().text}</span>}</Show>
               <button class="kbrowsebtn" title={t('b.kp.browseTip')} onClick={openLib}>
                 <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 1h4v4H1zM7 1h4v4H7zM1 7h4v4H1zM7 7h4v4H7z" fill="currentColor" /></svg>
                 {t('b.kp.browse')}
               </button>
-            </div>
-            <div class="ktitle">
-              <button class="knm" title={t('b.kp.browseTip')} onClick={openLib}>{cur()?.name ?? instId()}<span class="kchev" aria-hidden="true">▾</span></button>
-              <div class="kdesc">{cur() ? instDesc(cur()!) : ''}</div>
+              <Show when={missing() && busy() == null}>
+                <button class="kdownload" title={t('b.kp.missing', { name: cur()!.name, size: fmtBytes(cur()!.bytes) })}
+                  onClick={() => void download(cur()!)}>{t('b.kp.download', { size: fmtBytes(cur()!.bytes) })}</button>
+              </Show>
+              <Show when={cur()}>{i => (
+                <details class="kcredits">
+                  <summary aria-label={i().license} title={i().credit + ' · ' + i().license}>ⓘ</summary>
+                  <div>{t(i().license.startsWith('CC0') ? 'b.kp.creditFree' : 'b.kp.creditBy', { credit: i().credit, license: i().license })}</div>
+                </details>
+              )}</Show>
             </div>
           </div>
+          <div class="kportrait">
+            <Show when={ART[instId()]}>{src => <InstrumentArt slot="face" id={instId()} src={src()} />}</Show>
+            <Show when={cur()}>{i => <span class="krange">{noteName(i().range[0])} – {noteName(i().range[1])}</span>}</Show>
+          </div>
+          <div class="kdesk">
+            <Show when={busy() != null}>
+              <div class="keysmsg">
+                <span>{t('b.kp.downloading', { name: cur()!.name, n: Math.round(busy()! * 100) })}</span>
+                <div class="keysbar"><div style={{ width: Math.round(busy()! * 100) + '%' }} /></div>
+              </div>
+            </Show>
+            <Show when={state() === 'loading' && busy() == null}><div class="keysmsg"><span>{t('b.kp.loading')}</span></div></Show>
+            <Show when={failed()}>
+              {m => <div class="keysmsg bad"><span><DemoMessage text={m()} /></span><button class="smallbtn" onClick={retry}>{t('b.kp.retry')}</button></div>}
+            </Show>
+            <Show when={st() != null && !err() && state() === 'idle' && all().length === 0}>
+              <div class="keysmsg"><span>{t('b.kp.libEmpty')}</span></div>
+            </Show>
 
-          <Show when={missing() && busy() == null}>
-            <div class="keysmsg">
-              <span>{t('b.kp.missing', { name: cur()!.name, size: fmtBytes(cur()!.bytes) })}</span>
-              <button class="smallbtn primary" onClick={() => void download(cur()!)}>{t('b.kp.download', { size: fmtBytes(cur()!.bytes) })}</button>
-            </div>
-          </Show>
-          <Show when={busy() != null}>
-            <div class="keysmsg">
-              <span>{t('b.kp.downloading', { name: cur()!.name, n: Math.round(busy()! * 100) })}</span>
-              <div class="keysbar"><div style={{ width: Math.round(busy()! * 100) + '%' }} /></div>
-            </div>
-          </Show>
-          <Show when={state() === 'loading' && busy() == null}><div class="keysmsg"><span>{t('b.kp.loading')}</span></div></Show>
-          <Show when={failed()}>
-            {m => <div class="keysmsg bad"><span><DemoMessage text={m()} /></span><button class="smallbtn" onClick={retry}>{t('b.kp.retry')}</button></div>}
-          </Show>
-          <Show when={st() != null && !err() && state() === 'idle' && all().length === 0}>
-            <div class="keysmsg"><span>{t('b.kp.libEmpty')}</span></div>
-          </Show>
-
-          <Show when={arts().length > 0}>
-            <div class="kart">
-              <span class="lab">{t('b.kp.art')}</span>
-              <div class="seg" role="radiogroup" aria-label={t('b.kp.art')}>
-                <Show when={auto()}>
-                  {au => (
-                    <button class={{ on: activeArt() == null }} role="radio" aria-checked={activeArt() == null ? 'true' : 'false'}
-                      title={t('b.kp.autoTip', { short: nameOf(au().short), long: nameOf(au().long), ms: Math.round(au().seconds * 1000) })}
-                      onClick={() => setKeysArticulation(props.c.id, undefined)}>
-                      {t('b.kp.auto')}
+            <Show when={arts().length > 0}>
+              <div class="kart">
+                <span class="lab">{t('b.kp.art')}</span>
+                <div class="seg" role="radiogroup" aria-label={t('b.kp.art')}>
+                  <Show when={auto()}>
+                    {au => (
+                      <button class={{ on: activeArt() == null }} role="radio" aria-checked={activeArt() == null ? 'true' : 'false'}
+                        title={t('b.kp.autoTip', { short: nameOf(au().short), long: nameOf(au().long), ms: Math.round(au().seconds * 1000) })}
+                        onClick={() => setKeysArticulation(props.c.id, undefined)}>
+                        {t('b.kp.auto')}
+                      </button>
+                    )}
+                  </Show>
+                  <For each={arts()}>{a => (
+                    <button class={{ on: a.key === activeArt() }} role="radio" aria-checked={a.key === activeArt() ? 'true' : 'false'}
+                      title={t('b.kp.artTip', { name: a.name, note: noteName(a.key) })}
+                      onClick={() => setKeysArticulation(props.c.id, !auto() && a.key === arts()[0].key ? undefined : a.key)}>
+                      {a.name}
                     </button>
-                  )}
-                </Show>
-                <For each={arts()}>{a => (
-                  <button class={{ on: a.key === activeArt() }} role="radio" aria-checked={a.key === activeArt() ? 'true' : 'false'}
-                    title={t('b.kp.artTip', { name: a.name, note: noteName(a.key) })}
-                    onClick={() => setKeysArticulation(props.c.id, !auto() && a.key === arts()[0].key ? undefined : a.key)}>
-                    {a.name}
-                  </button>
-                )}</For>
+                  )}</For>
+                </div>
               </div>
-            </div>
-          </Show>
+            </Show>
 
-          <div class="keysknobs">
-            <div class="ksec">
-              <span class="ksec-lab">{t('b.kp.secSound')}</span>
-              <div class="ksec-row">
-                {knob('tone', { zero: 0.5 })}
-                <Show when={cur()?.stereo !== false} fallback={unavailable(() => t('b.kp.widthMono', { name: cur()?.name ?? '' }), knob('width'))}>
-                  {knob('width')}
-                </Show>
-                {knob('tune', { zero: 0.5 })}
+            <div class="keysknobs">
+              <div class="ksec">
+                <span class="ksec-lab">{t('b.kp.secSound')}</span>
+                <div class="ksec-row">
+                  {knob('tone', { zero: 0.5 })}
+                  <Show when={cur()?.stereo !== false} fallback={unavailable(() => t('b.kp.widthMono', { name: cur()?.name ?? '' }), knob('width'))}>
+                    {knob('width')}
+                  </Show>
+                  {knob('tune', { zero: 0.5 })}
+                </div>
               </div>
-            </div>
-            <div class="ksec">
-              <span class="ksec-lab">{t('b.kp.secShape')}</span>
-              <div class="ksec-row">
-                {knob('attack')}
-                {knob('release', { text: () => (release() == null ? t('b.kp.auto') : keysText('release', release()!)), reset: withoutRelease })}
+              <div class="ksec">
+                <span class="ksec-lab">{t('b.kp.secShape')}</span>
+                <div class="ksec-row">
+                  {knob('attack')}
+                  {knob('release', { text: () => (release() == null ? t('b.kp.auto') : keysText('release', release()!)), reset: withoutRelease })}
+                </div>
               </div>
-            </div>
-            <div class="ksec">
-              <span class="ksec-lab">{t('b.kp.secPlay')}</span>
-              <div class="ksec-row">
-                {knob('dynamics')}
-                <Show when={cur()?.releaseNoise !== false} fallback={unavailable(() => t('b.kp.noiseNone', { name: cur()?.name ?? '' }), knob('noise'))}>
-                  {knob('noise')}
-                </Show>
+              <div class="ksec">
+                <span class="ksec-lab">{t('b.kp.secPlay')}</span>
+                <div class="ksec-row">
+                  {knob('dynamics')}
+                  <Show when={cur()?.releaseNoise !== false} fallback={unavailable(() => t('b.kp.noiseNone', { name: cur()?.name ?? '' }), knob('noise'))}>
+                    {knob('noise')}
+                  </Show>
+                </div>
+              </div>
+              <div class="ksec">
+                <span class="ksec-lab">{t('b.kp.secEffects')}</span>
+                <div class="ksec-row">
+                  {effect('space')}
+                  {effect('body')}
+                  {effect('ensemble')}
+                </div>
               </div>
             </div>
           </div>
-          <Show when={cur()}>
-            {i => <div class="keyscredit">{t(i().license.startsWith('CC0') ? 'b.kp.creditFree' : 'b.kp.creditBy', { credit: i().credit, license: i().license })}</div>}
-          </Show>
         </section>
       }>
         <section class="klib" aria-label={t('b.kp.lib')}>
@@ -336,7 +337,7 @@ export function KeysPanel(props: { c: KeysChannel }) {
                 aria-selected={i().id === instId() ? 'true' : 'false'} title={t('b.kp.cardTip', { name: i().name, desc: instDesc(i()) })}
                 onClick={() => pick(i())} onDblClick={() => { pick(i()); closeLib(); }}>
                 <div class="kcard-art">
-                  <Show when={ART[i().id]} fallback={<span class="kcard-ph">{i().name.slice(0, 1)}</span>}>{src => <img src={src()} alt="" draggable={false} loading="lazy" />}</Show>
+                  <Show when={ART[i().id]} fallback={<span class="kcard-ph">{i().name.slice(0, 1)}</span>}>{src => <InstrumentArt slot="card" id={i().id} src={src()} />}</Show>
                 </div>
                 <div class="kcard-txt">
                   <div class="kcard-hd"><span class="nm ell">{i().name}</span><Show when={i().id === instId()}><span class="kcard-on">{t('b.kp.playing')}</span></Show></div>

@@ -488,6 +488,14 @@ impl ReverbV2 {
         a * (b / a).powf(t) * jitter
     }
 
+    /// Change just the smoothed mix targets. Instrument macros keep the room design fixed.
+    pub(crate) fn set_mix(&mut self, percent: f32) {
+        self.v[idx::MIX] = percent;
+        let m = percent.clamp(0.0, 100.0) / 100.0;
+        self.wet_g = (2.0 * m).min(1.0);
+        self.dry_g = (2.0 * (1.0 - m)).min(1.0);
+    }
+
     fn apply(&mut self, first: bool) {
         if self.sr <= 0.0 {
             return;
@@ -546,9 +554,7 @@ impl ReverbV2 {
         }
         self.mod_depth = v[idx::MOD].clamp(0.0, 100.0) / 100.0 * MAX_MOD_MS / 1000.0 * sr;
         self.width = v[idx::WIDTH].clamp(0.0, 100.0) / 100.0;
-        let m = v[idx::MIX].clamp(0.0, 100.0) / 100.0;
-        self.wet_g = (2.0 * m).min(1.0);
-        self.dry_g = (2.0 * (1.0 - m)).min(1.0);
+        self.set_mix(v[idx::MIX]);
         self.norm = wet_norm(d.t_mid);
         self.duck.set_depth_db(v[idx::DUCK]);
         if first {

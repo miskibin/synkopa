@@ -186,7 +186,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
             for &ix in &picks {
                 let part = &f.parts[ix];
                 let cid = id();
-                let mut ch = Channel::new(cid, &part.name, "#e0a44a", ChannelSrc::Keys { keys: Default::default() });
+                let mut ch = Channel::new(cid, &part.name, "#e0a44a", ChannelSrc::Keys { keys: wave_engine::KeysState::preset(wave_engine::keys::DEFAULT_INSTRUMENT) });
                 if let Some(r) = router.as_mut() {
                     r.route(&mut ops, p, &mut id, &mut ch);
                 }

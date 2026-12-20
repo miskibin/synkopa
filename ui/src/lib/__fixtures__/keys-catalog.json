@@ -8,6 +8,11 @@
       "category": "piano",
       "credit": "Salamander Grand Piano V3 by Alexander Holm",
       "description": "Yamaha C5 concert grand: four dynamic layers, key-release noises",
+      "effects": {
+        "body": 10,
+        "ensemble": 0,
+        "space": 13
+      },
       "id": "grand-piano",
       "kit": "salamander-piano",
       "license": "CC-BY-3.0",
@@ -28,6 +33,11 @@
       "category": "piano",
       "credit": "VSCO 2 Community Edition by Versilian Studios",
       "description": "Intimate upright with felt and wood: three dynamics, two round robins",
+      "effects": {
+        "body": 26,
+        "ensemble": 0,
+        "space": 17
+      },
       "id": "upright-piano",
       "kit": "upright-piano",
       "license": "CC0-1.0",
@@ -48,6 +58,11 @@
       "category": "electric",
       "credit": "Wurlitzer EP200 by Greg Sullivan (SFZ mapping by kinwie)",
       "description": "Reedy, barking electric piano of soul and pop records",
+      "effects": {
+        "body": 22,
+        "ensemble": 22,
+        "space": 15
+      },
       "id": "wurlitzer",
       "kit": "e-pianos",
       "license": "CC-BY-3.0",
@@ -68,6 +83,11 @@
       "category": "electric",
       "credit": "Yamaha CP80 by Greg Sullivan (SFZ mapping by kinwie)",
       "description": "Yamaha's stringed electric grand: bright, glassy 80s ballads",
+      "effects": {
+        "body": 24,
+        "ensemble": 24,
+        "space": 17
+      },
       "id": "cp80",
       "kit": "e-pianos",
       "license": "CC-BY-3.0",
@@ -88,6 +108,11 @@
       "category": "electric",
       "credit": "Hohner Pianet T by Greg Sullivan (SFZ mapping by kinwie)",
       "description": "Hohner's plucked-reed piano: soft, woody, short",
+      "effects": {
+        "body": 22,
+        "ensemble": 18,
+        "space": 12
+      },
       "id": "pianet",
       "kit": "e-pianos",
       "license": "CC-BY-3.0",
@@ -108,6 +133,11 @@
       "category": "electric",
       "credit": "VCSL by Versilian Studios",
       "description": "Glassy digital electric piano of 80s ballads and R&B: three dynamics",
+      "effects": {
+        "body": 30,
+        "ensemble": 30,
+        "space": 20
+      },
       "id": "fm-piano",
       "kit": "fm-piano",
       "license": "CC0-1.0",
@@ -149,6 +179,11 @@
       "category": "strings",
       "credit": "VSCO 2 Community Edition by Versilian Studios",
       "description": "Violins, violas and cellos sustaining with vibrato, blended across the keyboard",
+      "effects": {
+        "body": 14,
+        "ensemble": 0,
+        "space": 19
+      },
       "id": "strings",
       "kit": "string-section",
       "license": "CC0-1.0",
@@ -190,6 +225,11 @@
       "category": "strings",
       "credit": "VSCO 2 Community Edition by Versilian Studios",
       "description": "One violin for melodies and runs: arco with vibrato, tremolo, pizzicato, spiccato",
+      "effects": {
+        "body": 24,
+        "ensemble": 0,
+        "space": 24
+      },
       "id": "solo-violin",
       "kit": "solo-violin",
       "license": "CC0-1.0",
@@ -227,6 +267,11 @@
       "category": "strings",
       "credit": "Karoryfer x bigcat cello by Karoryfer Samples and bigcat instruments",
       "description": "One cello for singing melodies and bass lines: legato sustain, staccato, pizzicato",
+      "effects": {
+        "body": 28,
+        "ensemble": 18,
+        "space": 25
+      },
       "id": "cello",
       "kit": "cello",
       "license": "CC0-1.0",
@@ -247,6 +292,11 @@
       "category": "strings",
       "credit": "VSCO 2 Community Edition by Versilian Studios",
       "description": "Plucked concert harp for arpeggios and glissandi",
+      "effects": {
+        "body": 14,
+        "ensemble": 0,
+        "space": 21
+      },
       "id": "harp",
       "kit": "harp",
       "license": "CC0-1.0",
@@ -284,6 +334,11 @@
       "category": "winds",
       "credit": "VSCO 2 Community Edition by Versilian Studios",
       "description": "Concert flute for melodies and counter-lines: sustain, vibrato, staccato",
+      "effects": {
+        "body": 19,
+        "ensemble": 0,
+        "space": 23
+      },
       "id": "flute",
       "kit": "flute",
       "license": "CC0-1.0",
@@ -317,6 +372,11 @@
       "category": "winds",
       "credit": "VSCO 2 Community Edition by Versilian Studios",
       "description": "Warm B-flat clarinet for melodies and inner lines: legato sustain, staccato",
+      "effects": {
+        "body": 16,
+        "ensemble": 0,
+        "space": 21
+      },
       "id": "clarinet",
       "kit": "clarinet",
       "license": "CC0-1.0",
@@ -350,6 +410,11 @@
       "category": "guitar",
       "credit": "Black And Green Guitars by Karoryfer Samples",
       "description": "Gretsch Anniversary hollow body, clean: chords, rhythm and lines; staccato for short notes",
+      "effects": {
+        "body": 22,
+        "ensemble": 24,
+        "space": 15
+      },
       "id": "hollow-body-guitar",
       "kit": "hollow-body-guitar",
       "license": "CC0-1.0",
@@ -390,6 +455,11 @@
       "category": "guitar",
       "credit": "Black And Green Guitars by Karoryfer Samples",
       "description": "Höfner Club archtop, warm and round: jazz comping and mellow melodies",
+      "effects": {
+        "body": 15,
+        "ensemble": 20,
+        "space": 13
+      },
       "id": "jazz-guitar",
       "kit": "jazz-guitar",
       "license": "CC0-1.0",
@@ -417,6 +487,11 @@
       "category": "mallets",
       "credit": "VCSL by Versilian Studios",
       "description": "Soft-mallet vibraphone with the motor off: two dynamics",
+      "effects": {
+        "body": 14,
+        "ensemble": 0,
+        "space": 18
+      },
       "id": "vibraphone",
       "kit": "vibraphone",
       "license": "CC0-1.0",
@@ -437,6 +512,11 @@
       "category": "mallets",
       "credit": "Celeste Samples by stamperadam",
       "description": "Sparkling keyboard bells of music boxes and winter scores: two dynamics",
+      "effects": {
+        "body": 18,
+        "ensemble": 0,
+        "space": 22
+      },
       "id": "celesta",
       "kit": "celesta",
       "license": "CC0-1.0",
@@ -457,6 +537,11 @@
       "category": "mallets",
       "credit": "VCSL by Versilian Studios",
       "description": "Warm wooden bars with a round, short tone: three dynamics",
+      "effects": {
+        "body": 20,
+        "ensemble": 0,
+        "space": 13
+      },
       "id": "marimba",
       "kit": "marimba-keys",
       "license": "CC0-1.0",
@@ -477,6 +562,11 @@
       "category": "mallets",
       "credit": "VCSL by Versilian Studios",
       "description": "Bright steel bars for high, sparkling melodies: three dynamics",
+      "effects": {
+        "body": 15,
+        "ensemble": 0,
+        "space": 19
+      },
       "id": "glockenspiel",
       "kit": "glockenspiel-keys",
       "license": "CC0-1.0",
@@ -497,6 +587,11 @@
       "category": "mallets",
       "credit": "VCSL by Versilian Studios",
       "description": "Orchestral chimes with a long, dark ring, best one note at a time: two dynamics",
+      "effects": {
+        "body": 10,
+        "ensemble": 0,
+        "space": 16
+      },
       "id": "tubular-bells",
       "kit": "tubular-bells",
       "license": "CC0-1.0",
@@ -517,6 +612,11 @@
       "category": "mallets",
       "credit": "VCSL by Versilian Studios",
       "description": "Thumb piano from Tanzania: plucked metal tines, soft and woody",
+      "effects": {
+        "body": 24,
+        "ensemble": 0,
+        "space": 17
+      },
       "id": "kalimba",
       "kit": "kalimba",
       "license": "CC0-1.0",

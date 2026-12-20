@@ -829,6 +829,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     ("width", keys.width, WIDTH, "%"),
                     ("tune", keys.tune, TUNE, "cents"),
                     ("noise", keys.noise, NOISE, "%"),
+                    ("space", keys.space, (0.0, 100.0, 0.0), "%"),
+                    ("body", keys.body, (0.0, 100.0, 0.0), "%"),
+                    ("ensemble", keys.ensemble, (0.0, 100.0, 0.0), "%"),
                 ] {
                     if !(v.is_finite() && (lo..=hi).contains(&v)) {
                         return Err(OpError::Invalid(format!("keys {name} must be {lo}..{hi} {unit}").trim_end().to_string()));

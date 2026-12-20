@@ -541,7 +541,7 @@ fn sync_resonators(c: &mut Core, sr: f32, max_block: usize, timeline: bool) -> b
     routes_held
 }
 
-/// All destinations a Resonator can reach. Song notes of an unrouted channel follow their clip's
+/// All destinations a Resonator or Keys channel can reach. Song notes of an unrouted channel follow their clip's
 /// track. Its pattern playback and live auditions go straight to an insert (see `Rt`) through
 /// one shared audition route ([`crate::resonator::AUDITION`]).
 pub(super) fn resonator_routes(p: &Project) -> Vec<crate::resonator::FxRoute> {
@@ -549,24 +549,30 @@ pub(super) fn resonator_routes(p: &Project) -> Vec<crate::resonator::FxRoute> {
     use std::collections::BTreeSet;
 
     let ins_by_id: HashMap<_, _> = p.inserts.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
-    let resonators: HashMap<_, _> = p
+    let buses: HashMap<_, _> = p
         .channels
         .iter()
-        .filter(|ch| matches!(ch.src, ChannelSrc::Resonator { .. }))
-        .map(|ch| (ch.id, ch.insert.and_then(|id| ins_by_id.get(&id).copied())))
+        .filter_map(|ch| {
+            let instrument = match &ch.src {
+                ChannelSrc::Resonator { .. } => None,
+                ChannelSrc::Keys { keys } => Some(crate::keys::instrument(&keys.instrument)?.id),
+                _ => return None,
+            };
+            Some((ch.id, (ch.insert.and_then(|id| ins_by_id.get(&id).copied()), instrument)))
+        })
         .collect();
-    if resonators.is_empty() {
+    if buses.is_empty() {
         return Vec::new();
     }
 
     let mut routes = BTreeSet::new();
-    for (&chan, &insert) in &resonators {
+    for (&chan, &(insert, instrument)) in &buses {
         match insert {
-            Some(i) => routes.insert(FxRoute { chan, dest: Dest::Insert(i), bus_id: p.inserts[i].id }),
+            Some(i) => routes.insert(FxRoute { chan, instrument, dest: Dest::Insert(i), bus_id: p.inserts[i].id }),
             // live and pattern-mode notes of an unrouted channel can go to any insert (the
             // master, the armed track's, the home of the pattern being edited): one effect
             // follows them, so the memory stays one reverb per channel whatever the project holds
-            None => routes.insert(FxRoute::audition(chan)),
+            None => routes.insert(FxRoute { instrument, ..FxRoute::audition(chan) }),
         };
     }
 
@@ -576,10 +582,17 @@ pub(super) fn resonator_routes(p: &Project) -> Vec<crate::resonator::FxRoute> {
     }
     for pat in &p.patterns {
         let Some(tracks) = tracks_by_pattern.get(&pat.id) else { continue };
-        let chans: BTreeSet<_> = pat.notes.iter().map(|n| n.ch).filter(|ch| resonators.get(ch) == Some(&None)).collect();
-        for chan in chans {
+        let chans: BTreeSet<_> = pat
+            .notes
+            .iter()
+            .filter_map(|n| match buses.get(&n.ch) {
+                Some((None, instrument)) => Some((n.ch, *instrument)),
+                _ => None,
+            })
+            .collect();
+        for (chan, instrument) in chans {
             for &i in tracks {
-                routes.insert(FxRoute { chan, dest: Dest::Track(i), bus_id: p.tracks[i].id });
+                routes.insert(FxRoute { chan, instrument, dest: Dest::Track(i), bus_id: p.tracks[i].id });
             }
         }
     }
@@ -598,7 +611,13 @@ pub(super) fn make_resonator_fx(
         .iter()
         .map(|&route| crate::resonator::FxSlot {
             route,
-            effect: (!old.iter().any(|o| o.same_bus(&route))).then(|| Box::new(crate::resonator::ChannelFx::new(sr, block))),
+            effect: (!old.iter().any(|o| o.same_bus(&route))).then(|| {
+                Box::new(if route.instrument.is_some() {
+                    crate::resonator::ChannelFx::for_keys(sr, block)
+                } else {
+                    crate::resonator::ChannelFx::new(sr, block)
+                })
+            }),
             out: route.dest,
         })
         .collect()
@@ -1637,6 +1656,9 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
                 "width" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Width),
                 "tune" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Tune),
                 "noise" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Noise),
+                "space" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Space),
+                "body" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Body),
+                "ensemble" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Ensemble),
                 _ => return None,
             }
         }
@@ -1934,18 +1956,24 @@ mod resonator_route_tests {
         p.patterns.iter_mut().find(|pt| pt.id == 500).unwrap().notes.push(crate::model::Note::new(9000, 0.0, 1.0, Some(60)));
         let routes = resonator_routes(&p);
         assert_eq!(routes.len(), 17);
-        assert!(routes.contains(&FxRoute { chan: 9000, dest: Dest::Track(0), bus_id: p.tracks[0].id }));
+        assert!(routes.contains(&FxRoute { instrument: None, chan: 9000, dest: Dest::Track(0), bus_id: p.tracks[0].id }));
     }
 
     /// A bus that only moved to another index keeps its running effect (its Space tail).
     #[test]
     fn a_moved_bus_keeps_its_effect() {
-        let old = [FxRoute { chan: 1, dest: Dest::Insert(5), bus_id: 77 }, FxRoute { chan: 1, dest: Dest::Track(2), bus_id: 12 }];
-        let new = [FxRoute { chan: 1, dest: Dest::Insert(4), bus_id: 77 }, FxRoute { chan: 1, dest: Dest::Track(1), bus_id: 12 }];
+        let old = [
+            FxRoute { instrument: None, chan: 1, dest: Dest::Insert(5), bus_id: 77 },
+            FxRoute { instrument: None, chan: 1, dest: Dest::Track(2), bus_id: 12 },
+        ];
+        let new = [
+            FxRoute { instrument: None, chan: 1, dest: Dest::Insert(4), bus_id: 77 },
+            FxRoute { instrument: None, chan: 1, dest: Dest::Track(1), bus_id: 12 },
+        ];
         let fx = make_resonator_fx(&new, &old, 48_000.0, 512);
         assert!(fx.iter().all(|s| s.effect.is_none()), "moved buses reuse the running effects");
         // the same index on another bus is a different effect
-        let other = [FxRoute { chan: 1, dest: Dest::Insert(5), bus_id: 78 }];
+        let other = [FxRoute { instrument: None, chan: 1, dest: Dest::Insert(5), bus_id: 78 }];
         assert!(make_resonator_fx(&other, &old, 48_000.0, 512)[0].effect.is_some());
     }
 }

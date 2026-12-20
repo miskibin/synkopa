@@ -143,6 +143,9 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                     "width" => range(k.width, keys::WIDTH),
                     "tune" => range(k.tune, keys::TUNE),
                     "noise" => range(k.noise, keys::NOISE),
+                    "space" => range(k.space, keys::DYNAMICS),
+                    "body" => range(k.body, keys::DYNAMICS),
+                    "ensemble" => range(k.ensemble, keys::DYNAMICS),
                     _ => return None,
                 }
             }
@@ -465,6 +468,9 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
                 "width" => put(&mut k.width, range(keys::WIDTH), timeline_d),
                 "tune" => put(&mut k.tune, range(keys::TUNE), timeline_d),
                 "noise" => put(&mut k.noise, range(keys::NOISE), timeline_d),
+                "space" => put(&mut k.space, range(keys::DYNAMICS), timeline_d),
+                "body" => put(&mut k.body, range(keys::DYNAMICS), timeline_d),
+                "ensemble" => put(&mut k.ensemble, range(keys::DYNAMICS), timeline_d),
                 _ => None,
             }
         }

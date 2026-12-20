@@ -1350,6 +1350,12 @@ pub struct KeysState {
     /// Level of the key-release noises, %, `crate::keys::NOISE`.
     #[serde(default = "keys_noise")]
     pub noise: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub space: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub body: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ensemble: f32,
 }
 
 fn keys_instrument() -> String {
@@ -1377,6 +1383,9 @@ impl Default for KeysState {
             width: keys_width(),
             tune: crate::keys::TUNE.2,
             noise: keys_noise(),
+            space: 0.0,
+            body: 0.0,
+            ensemble: 0.0,
         }
     }
 }

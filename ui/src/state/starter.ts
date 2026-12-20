@@ -195,7 +195,7 @@ function sampleLane(p: Project, lane: Lane, source: Id, insert: Id, color: strin
  *  recipe's synth preset. */
 function laneChannel(p: Project, lane: Lane, insert: Id, color: string, vol: number, src?: Id): { id: Id; ops: Op[] } {
   if (lane.keys) {
-    const c: Channel = { id: allocId(), name: keysInstrument(lane.keys)?.name ?? lane.keys, group: INSTRUMENTS, color, kind: 'keys', keys: { instrument: lane.keys, dynamics: KEYS_DYNAMICS.def }, vol, pan: 0, mute: false, solo: false, insert, root: 60 };
+    const c: Channel = { id: allocId(), name: keysInstrument(lane.keys)?.name ?? lane.keys, group: INSTRUMENTS, color, kind: 'keys', keys: { instrument: lane.keys, dynamics: KEYS_DYNAMICS.def, ...keysInstrument(lane.keys)?.effects }, vol, pan: 0, mute: false, solo: false, insert, root: 60 };
     return { id: c.id, ops: [{ op: 'putChannel', channel: c }] };
   }
   if (lane.file) {

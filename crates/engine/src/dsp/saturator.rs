@@ -243,6 +243,12 @@ struct Curve {
     k: f64,
 }
 
+/// Patina's symmetric soft curve, without the oversampling pipeline's latency.
+#[inline]
+pub(crate) fn soft_curve(x: f32) -> f32 {
+    Curve { wt: 1.0, wa: 0.0, wc: 0.0, k: 1.0 }.f(x.into()) as f32
+}
+
 impl Curve {
     #[inline]
     fn f(&self, u: f64) -> f64 {

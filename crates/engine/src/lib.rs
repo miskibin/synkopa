@@ -53,6 +53,7 @@ pub mod dsp;
 pub mod engine;
 pub mod errors;
 pub mod keys;
+mod keys_fx;
 pub mod masking;
 pub mod mastering;
 pub mod midi_file;

@@ -1645,63 +1645,79 @@ select option { background: var(--bg4); color: var(--fg); }
 .chanwin .chinst .nm { font: 600 13px var(--sans); color: var(--fg-hi); letter-spacing: .04em; }
 .chanwin .chinst .note { font-size: 11.5px; color: var(--fg3); margin-top: 3px; }
 
-/* Synkopa Instruments: one fixed-height panel for both views, so stepping between the face and the
-   library never resizes the window under the pointer; tall enough for four whole rows of library
-   cards (the catalog at the window's default width), so no row is cut at the bottom */
-.chanwin .keyspanel { display: flex; flex-direction: column; height: 468px; margin-bottom: 14px; border-bottom: 1px solid var(--sep); }
-.chanwin .kface { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-/* the plate takes the room the messages and articulations leave */
-.chanwin .kplate { position: relative; display: flex; flex-direction: column; justify-content: space-between; flex: 1 1 auto; min-height: 150px; margin: 12px 12px 0; padding: 10px 14px 16px;
-  border-radius: 6px; overflow: hidden; background: #0c0e12; border: 1px solid var(--line2); isolation: isolate; }
-/* the instrument's artwork fills the plate; the text side fades to the plate's black so it stays readable */
-.chanwin .kplate .kart-img { position: absolute; top: 0; right: 0; height: 100%; width: auto; z-index: -2; pointer-events: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 34%); mask-image: linear-gradient(90deg, transparent 0%, #000 34%); }
-/* the plate's own dark studio backdrop, lit warm behind the instrument like its artwork */
-.chanwin .kplate::before { content: ''; position: absolute; inset: 0; z-index: -3; pointer-events: none;
-  background: radial-gradient(60% 120% at 85% 40%, #1d2230 0%, #10131a 55%, #0b0d11 100%); }
-.chanwin .kplate .ktop { display: flex; align-items: center; gap: 8px; }
-.chanwin .kplate .kstep { display: flex; gap: 2px; }
-/* the plate is always dark (it is the artwork's backdrop), in either theme */
-.chanwin .kplate { --green: #4ec08a; --amber: #e0a44a; --red: #e05263; --blue: #4f8ef7; --blue-hi: #8fb6ff; --line: #2a303b; --fg3: #a8b0bb; }
-.chanwin .kplate .kstepbtn, .chanwin .kplate .kbrowsebtn { height: 22px; border: 1px solid rgba(255,255,255,.12); border-radius: 4px; background: rgba(12,14,18,.55);
-  color: #dde1e8; font: 500 11px var(--sans); cursor: pointer; backdrop-filter: blur(6px); }
-.chanwin .kplate .kstepbtn { width: 22px; padding: 0; font-size: 15px; line-height: 18px; }
-.chanwin .kplate .kbrowsebtn { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; }
-.chanwin .kplate .kstepbtn:hover, .chanwin .kplate .kbrowsebtn:hover { background: rgba(40,46,58,.8); color: #fff; border-color: rgba(255,255,255,.22); }
-.chanwin .kplate .kstepbtn:focus-visible, .chanwin .kplate .kbrowsebtn:focus-visible, .chanwin .kplate .knm:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-.chanwin .kplate .ktitle { min-width: 0; }
-.chanwin .kplate .kcatlbl { font: 600 10px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: #a8b0bb; }
-.chanwin .kplate .knm { display: inline-flex; align-items: baseline; gap: 8px; max-width: 60%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
-  font: 600 24px var(--sans); color: #f4f6f9; letter-spacing: .01em; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
-.chanwin .kplate .knm .kchev { font-size: 12px; color: #a8b0bb; transition: color .09s; }
-.chanwin .kplate .knm:hover .kchev { color: #f4f6f9; }
-.chanwin .kplate .kdesc { margin-top: 4px; max-width: 56%; font-size: 12px; line-height: 1.4; color: #c0c6cf; text-shadow: 0 1px 6px rgba(0,0,0,.7); }
-.chanwin .kbadge { flex: none; backdrop-filter: blur(6px); padding: 2px 7px; border-radius: 10px; font: 600 10px var(--sans); letter-spacing: .04em; background: var(--line); color: var(--fg3); }
-.chanwin .kbadge.ok { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
-.chanwin .kbadge.busy { color: var(--blue-hi); background: color-mix(in srgb, var(--blue) 16%, transparent); }
-.chanwin .kbadge.bad { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
-.chanwin .kbadge.off { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
-.chanwin .keysmsg { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 8px 10px; border-radius: 4px; background: var(--line); font-size: 11.5px; color: var(--fg); }
+/* Synkopa Instruments */
+.chanwin .keyspanel {
+  --brass: #e7b97e; --paper: #f7eddd; --ink: #19191b; --rule: #403c38; --sel-bg: #443426; --sel-ring: #96734b;
+  --fg: #e4dfd8; --fg2: #d7d0c8; --fg3: #c3bbb2; --fg4: #bfb6ad; --fg5: #a9a19a; --fg-hi: var(--paper);
+  --line: var(--rule); --bg2: #222224; --bg3: #2e2c2a; --blue: var(--brass); --blue-hi: #f1c994;
+  background: var(--ink); color: var(--fg); container-type: inline-size;
+}
+.chanwin .kface {
+  display: grid; grid-template-columns: minmax(424px, 58%) 1fr; grid-template-rows: auto 1fr;
+  grid-template-areas: 'nav portrait' 'desk portrait';
+}
+.chanwin .kplate { grid-area: nav; }
+.chanwin .ktop, .chanwin .kstep, .chanwin .kbrowsebtn { display: flex; align-items: center; gap: 9px; }
+.chanwin .ktop { padding: 17px 0 0 24px; flex-wrap: wrap; }
+.chanwin .kstep { gap: 3px; }
+.chanwin .kcredits { position: relative; margin-left: auto; }
+.chanwin .kcredits summary { list-style: none; cursor: pointer; color: var(--fg5); font-size: 15px; padding: 4px; }
+.chanwin .kcredits summary:hover { color: var(--paper); }
+.chanwin .kcredits div { position: absolute; z-index: 3; right: 0; top: 100%; width: min(320px, 80cqw); padding: 12px;
+  background: var(--bg2); border: 1px solid var(--rule); border-radius: 6px; font-size: 12px; line-height: 1.5; box-shadow: 0 5px 16px #0006; }
+.chanwin .kstepbtn, .chanwin .kbrowsebtn {
+  height: 26px; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg2); color: var(--paper); cursor: pointer;
+}
+.chanwin .kstepbtn { width: 28px; padding: 0 0 2px; font: 18px/1 var(--sans); }
+.chanwin .kbrowsebtn { padding: 0 10px; font: 550 12px var(--sans); }
+.chanwin .kbrowsebtn svg { color: var(--brass); }
+.chanwin .kstepbtn:hover, .chanwin .kbrowsebtn:hover { background: var(--bg3); border-color: var(--brass); }
+.chanwin .kface button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.chanwin .krange { font: 500 11px var(--mono); color: var(--fg4); }
+.chanwin .kportrait { grid-area: portrait; position: relative; margin: 15px 20px 12px; display: flex; align-items: end; justify-content: center; }
+.chanwin .instrument-art { width: 100%; height: 100%; display: block; pointer-events: none; }
+.chanwin .kportrait .instrument-art { position: absolute; top: 0; height: calc(100% - 25px); filter: drop-shadow(0 10px 8px #0007); }
+.chanwin .krange { display: flex; align-items: center; gap: 10px; }
+.chanwin .krange::before, .chanwin .krange::after { content: ''; width: 32px; height: 1px; background: var(--rule); }
+.chanwin .kdesk { grid-area: desk; padding: 17px 0 15px 24px; display: flex; flex-direction: column; gap: 10px; }
+.chanwin .kdownload { height: 26px; border: 0; border-radius: 4px; background: var(--brass); color: var(--ink); padding: 0 10px; font: 600 11px var(--sans); cursor: pointer; }
+.chanwin .kdownload:hover { background: var(--paper); }
+.chanwin .keysmsg { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 4px; background: var(--bg3); font-size: 11.5px; color: var(--fg); }
 .chanwin .keysmsg span { flex: 1; min-width: 0; line-height: 1.4; }
 .chanwin .keysmsg.bad { color: var(--red); }
 .chanwin .keysbar { flex: 0 0 120px; height: 4px; border-radius: 2px; background: var(--line2); overflow: hidden; }
 .chanwin .keysbar div { height: 100%; background: var(--blue); }
-.chanwin .kart { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; }
+.chanwin .kart { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .chanwin .kart .lab { font: 600 10px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg4); }
 .chanwin .kart .seg > button { width: auto; padding: 0 10px; font: 500 11px var(--sans); color: var(--fg2); }
-.chanwin .kart .seg > button.on { color: var(--blue-hi); }
-/* the knobs in labelled sections: what the sound is, how a note starts and ends, how it answers the
-   player, and the channel's own level */
-.chanwin .keysknobs { display: flex; align-items: stretch; margin: 12px 12px 0; }
-.chanwin .ksec { display: flex; flex-direction: column; gap: 6px; padding: 0 16px; border-left: 1px solid var(--line); }
-.chanwin .ksec:first-child { padding-left: 4px; border-left: 0; }
-.chanwin .ksec-lab { font: 600 10px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg5); }
-.chanwin .ksec-row { display: flex; align-items: flex-end; gap: 14px; }
-.chanwin .kna { opacity: .38; }
+.chanwin .kart .seg > button.on { background: var(--sel-bg); color: var(--blue-hi); }
+.chanwin .keysknobs { display: grid; grid-template-columns: 3fr 2fr; gap: 15px 20px; margin-top: auto; padding-top: 5px;
+  --knob-track: #44413f; --knob-cap: linear-gradient(150deg,#625e56,#262528); --knob-ptr: var(--paper); }
+.chanwin .ksec { --dial-color: var(--brass); min-width: 0; }
+.chanwin .ksec:last-child { grid-row: 2; grid-column: 1; --dial-color: #82cebf; }
+.chanwin .ksec-lab { display: flex; align-items: center; gap: 9px; font: 600 10px var(--sans); letter-spacing: .13em; text-transform: uppercase; color: var(--dial-color); }
+.chanwin .ksec-lab::after { content: ''; height: 1px; flex: 1; background: var(--rule); }
+.chanwin .ksec-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 6px; }
+.chanwin .ksec .knob { min-width: 0; width: auto; }
+.chanwin .ksec .knob .val { color: var(--paper); font-size: 11px; }
+.chanwin .ksec .knob .lab { color: var(--fg3); text-transform: none; font-size: 11px; letter-spacing: 0; font-weight: 500; }
+.chanwin .kna { opacity: .46; }
 .chanwin .kna > * { pointer-events: none; }
-.chanwin .keyscredit { margin-top: auto; padding: 8px 14px 10px; font-size: 10.5px; line-height: 1.4; color: var(--fg5); }
+@container (max-width: 620px) {
+  .chanwin .kface { grid-template-columns: 1fr 100px; grid-template-areas: 'nav portrait' 'desk desk'; }
+  .chanwin .kportrait { height: 72px; margin: 4px; }
+  .chanwin .kportrait .instrument-art { height: 100%; }
+  .chanwin .krange { display: none; }
+  .chanwin .ktop, .chanwin .kdesk { padding: 12px; }
+  .chanwin .keysknobs { gap: 12px; }
+  .chanwin .ksec .knob .lab { font-size: 10px; }
+}
+@container (max-width: 410px) {
+  .chanwin .keysknobs { grid-template-columns: 1fr; }
+  .chanwin .ksec:last-child { grid-row: 2; }
+}
 /* the library: category filters over a grid of instrument cards */
-.chanwin .klib { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.chanwin .klib { height: 438px; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .chanwin .klibhd { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px; }
 .chanwin .kchips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chanwin .kchip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: transparent;
@@ -1712,15 +1728,13 @@ select option { background: var(--bg4); color: var(--fg); }
 .chanwin .kchip.on .n { color: var(--fg3); }
 .chanwin .kchip:focus-visible, .chanwin .kcard:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .chanwin .kback { height: 24px; }
-.chanwin .kgrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-auto-rows: 96px; gap: 8px;
+.chanwin .kgrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); grid-auto-rows: 121px; gap: 8px;
   align-content: start; padding: 0 12px 12px; }
 .chanwin .kcard { position: relative; display: flex; gap: 10px; min-width: 0; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg2); cursor: pointer;
   transition: border-color .09s, background-color .09s; }
 .chanwin .kcard:hover { border-color: var(--line3); background: var(--bg3); }
 .chanwin .kcard.on { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, var(--bg2)); box-shadow: 0 0 0 1px var(--blue) inset; }
-.chanwin .kcard-art { flex: none; width: 82px; height: 82px; border-radius: 4px; overflow: hidden; background: radial-gradient(70% 90% at 60% 40%, #1d2230 0%, #0b0d11 100%); }
-.chanwin .kcard-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.chanwin .kcard.off .kcard-art img { filter: saturate(.55) brightness(.8); }
+.chanwin .kcard-art { flex: none; width: 72px; height: 100%; padding: 4px; }
 .chanwin .kcard-ph { display: grid; place-items: center; height: 100%; font: 600 28px var(--sans); color: #a8b0bb; }
 .chanwin .kcard-txt { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .chanwin .kcard-hd { display: flex; align-items: center; gap: 6px; }
