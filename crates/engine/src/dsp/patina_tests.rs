@@ -315,11 +315,12 @@ fn no_parameter_is_left_unread() {
         (idx::OUT, "out"),
         (idx::CRACKLE, "crackle"),
         (idx::RADIO, "radio"),
+        (idx::GLUE, "glue"),
     ];
     for (i, id) in ids {
         assert_eq!(defs[i].id, id);
     }
-    assert_eq!(defs.len(), idx::RADIO + 1);
+    assert_eq!(defs.len(), idx::GLUE + 1);
 }
 
 #[test]
@@ -364,6 +365,25 @@ fn inactive_drive_band_is_phase_neutral_in_parallel() {
                 let parallel = run(&[("drive", drive), ("amount", magnitude), ("dlow", 200.0), ("dhigh", 8000.0)], &input, sr);
                 assert!(dry.iter().zip(parallel).all(|(a, b)| (a - b).abs() < 1e-6));
             }
+        }
+    }
+}
+
+#[test]
+fn glue_responds_to_level_and_brightness_only_with_wear() {
+    for sr in [44100.0, 96000.0] {
+        let response = |f, amp| {
+            let x = sine(f, amp, sr, sr as usize);
+            let measure = |glue| rms(&run(&[("wear", 40.0), ("wander", 0.0), ("glue", glue)], &x, sr)[8000..]);
+            db(measure(100.0) / measure(0.0))
+        };
+        let soft = response(440.0, 0.02);
+        let loud = response(440.0, 0.5);
+        let bright = response(6000.0, 0.5);
+        assert!(soft > loud + 3.0 && loud > bright + 4.0, "{soft} {loud} {bright}");
+        let x = sine(3150.0, 0.3, sr, 16000);
+        for settings in [vec![("glue", 100.0)], vec![("glue", 100.0), ("amount", 0.0), ("wear", 100.0)]] {
+            assert_eq!(run(&settings, &x, sr), run(&[], &x, sr));
         }
     }
 }

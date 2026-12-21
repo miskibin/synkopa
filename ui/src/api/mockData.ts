@@ -129,7 +129,7 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
     p('wear', 'Wear', 0, 100, 0, '%'), choice('tape', 'Tape', 0, ['Kaseta', 'Taśma 19 cm/s', 'Taśma 38 cm/s']), p('drops', 'Dropouts', 0, 100, 0, '%'), choice('dstereo', 'Dropouts stereo', 0, ['Mono', 'Stereo']),
     p('wander', 'Wander', 0, 100, 30, '%'), p('lowcut', 'Low cut', 20, 1000, 20, 'Hz', true), p('highcut', 'High cut', 1000, 20000, 20000, 'Hz', true),
     p('tone', 'Tone', -100, 100, 0, '%'), p('width', 'Width', 0, 200, 100, '%'), p('out', 'Output', -24, 12, 0, 'dB'),
-    p('crackle', 'Crackle', -100, 100, 0, '%'), p('radio', 'Radio', 0, 100, 0, '%')],
+    p('crackle', 'Crackle', -100, 100, 0, '%'), p('radio', 'Radio', 0, 100, 0, '%'), p('glue', 'Glue', 0, 100, 0, '%')],
   // catalog.rs BLOOM (dsp::bloom::idx order)
   bloom: [choice('route', 'Routing', 0, ['Serial', 'Modal', 'Parallel']),
     p('gmix', 'Grains', 0, 100, 100, '%'), p('gsize', 'Grain size', 10, 800, 240, 'ms', true), p('gdens', 'Density', 1, 48, 18, '/s', true),
@@ -329,10 +329,10 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
     pr('Telefon / radio AM', { noise: 30, ntype: 5, drive: 45, dstyle: 4, dlow: 400, dhigh: 3200, digital: 60, srate: 8000, bits: 8, dsmooth: 30, wear: 20, lowcut: 380, highcut: 3400, tone: 5, width: 0, out: 3 }),
     pr('Zepsuta kaseta', { noise: 32, ntype: 3, nroute: 1, nfollow: 30, wobble: 80, wrate: 0.7, flutter: 55, wstereo: 60, drive: 45, dstyle: 4, dlow: 150, dhigh: 7000, wear: 70, drops: 65, dstereo: 1, wander: 65, lowcut: 70, highcut: 8000, tone: -20, out: 1.5 }),
     pr('Totalna destrukcja', { noise: 40, ntype: 2, nroute: 1, nfollow: 60, wobble: 90, wrate: 0.85, flutter: 80, wstereo: 90, drive: 85, dstyle: 4, dlow: 100, dhigh: 12000, digital: 80, srate: 7500, bits: 6, dsmooth: 30, wear: 75, drops: 75, dstereo: 1, wander: 70, lowcut: 65, highcut: 6000 }),
-    pr('Ciepły winyl', { noise: 38, ntype: 0, crackle: 85, ntone: -18, nfollow: 18, wobble: 25, wrate: 0.556, flutter: 13, wstereo: 15, drive: 31, wear: 28, tape: 1, lowcut: 32, highcut: 12400, tone: -13, width: 104, wander: 43, radio: 12 }),
-    pr('Zakurzony winyl', { noise: 46, ntype: 1, crackle: 95, ntone: -26, nfollow: 24, wobble: 39, wrate: 0.556, flutter: 18, wstereo: 24, drive: 38, dstyle: 3, wear: 40, tape: 1, drops: 9, lowcut: 75, highcut: 7900, width: 78, wander: 62, radio: 32, out: 1 }),
-    pr('Stare radio', { noise: 27, ntype: 3, ntone: -24, nfollow: 16, wobble: 16, wrate: 0.7, flutter: 18, drive: 35, dstyle: 3, wear: 19, tape: 1, lowcut: 145, highcut: 4650, tone: -12, width: 9, wander: 35, radio: 100, out: 1 }),
-    pr('Lo-fi po północy', { noise: 36, ntype: 1, crackle: 81, ntone: -20, nfollow: 35, wobble: 47, wrate: 0.42, flutter: 12, wstereo: 48, drive: 37, digital: 26, srate: 15500, bits: 11, dsmooth: 78, wear: 41, drops: 12, lowcut: 38, highcut: 8400, width: 112, wander: 53, radio: 21, out: 1 }),
+    pr('Ciepły winyl', { noise: 38, ntype: 0, crackle: 85, ntone: -18, nfollow: 18, wobble: 25, wrate: 0.556, flutter: 13, wstereo: 15, drive: 31, wear: 28, tape: 1, lowcut: 32, highcut: 12400, tone: -13, width: 104, wander: 43, radio: 12, glue: 52 }),
+    pr('Zakurzony winyl', { noise: 46, ntype: 1, crackle: 95, ntone: -26, nfollow: 24, wobble: 39, wrate: 0.556, flutter: 18, wstereo: 24, drive: 38, dstyle: 3, wear: 40, tape: 1, drops: 9, lowcut: 75, highcut: 7900, width: 78, wander: 62, radio: 32, glue: 83, out: 1 }),
+    pr('Stare radio', { noise: 27, ntype: 3, ntone: -24, nfollow: 16, wobble: 16, wrate: 0.7, flutter: 18, drive: 35, dstyle: 3, wear: 19, tape: 1, lowcut: 145, highcut: 4650, tone: -12, width: 9, wander: 35, radio: 100, glue: 61, out: 1 }),
+    pr('Lo-fi po północy', { noise: 36, ntype: 1, crackle: 81, ntone: -20, nfollow: 35, wobble: 47, wrate: 0.42, flutter: 12, wstereo: 48, drive: 37, digital: 26, srate: 15500, bits: 11, dsmooth: 78, wear: 41, drops: 12, lowcut: 38, highcut: 8400, width: 112, wander: 53, radio: 21, glue: 92, out: 1 }),
   ],
   analyzer: [pr('Streaming (−14 LUFS)', { target: 1 }), pr('Głośno (−9 LUFS)', { target: 2 }), pr('Broadcast (−23 LUFS)', { target: 3 })],
   multiband: [

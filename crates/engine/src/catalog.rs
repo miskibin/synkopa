@@ -376,6 +376,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         p("out", "Output", -24.0, 12.0, 0.0, "dB", false),
         p("crackle", "Crackle", -100.0, 100.0, 0.0, "%", false),
         p("radio", "Radio", 0.0, 100.0, 0.0, "%", false),
+        p("glue", "Glue", 0.0, 100.0, 0.0, "%", false),
     ];
     // order = dsp::bloom::idx. Three stages (each with its mix; 0 = off), routing, four
     // macros (bipolar: 0 = the preset as designed), and the wet path's duck and cuts
@@ -1532,6 +1533,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
                     ("width", 104.0),
                     ("wander", 43.0),
                     ("radio", 12.0),
+                    ("glue", 52.0),
                 ],
             ),
             pr(
@@ -1556,6 +1558,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
                     ("width", 78.0),
                     ("wander", 62.0),
                     ("radio", 32.0),
+                    ("glue", 83.0),
                     ("out", 1.0),
                 ],
             ),
@@ -1579,6 +1582,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
                     ("width", 9.0),
                     ("wander", 35.0),
                     ("radio", 100.0),
+                    ("glue", 61.0),
                     ("out", 1.0),
                 ],
             ),
@@ -1606,6 +1610,7 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
                     ("width", 112.0),
                     ("wander", 53.0),
                     ("radio", 21.0),
+                    ("glue", 92.0),
                     ("out", 1.0),
                 ],
             ),

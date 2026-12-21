@@ -1220,7 +1220,8 @@ export class MockBackend implements Backend {
       sim.m[0] = Math.max(0, (sim.m[0] ?? 0) - dt * 6);
       if (Math.random() < (0.15 + 3.4 * k[5] * k[5]) * dt && k[5] > 0) sim.m[0] = Math.sqrt(k[5]);
       meters[6] = sim.m[0]; meters[7] = (pr.dstereo ?? 0) >= 0.5 ? 0 : sim.m[0];
-      meters[8] = wearCutoff(k[4], pr.tape ?? 0); meters[9] = level > 0.25 ? -k[4] * 2 : 0;
+      meters[8] = wearCutoff(k[4], pr.tape ?? 0); const density = (pr.glue ?? 0) / 100 * Math.min(1, k[4] * 2.5);
+      meters[9] = (level > 0.25 ? -k[4] * 2 : 0) - 4.2 * density * Math.log10(1 + (level / 0.09) ** 2);
       for (let i = 0; i < 5; i++) meters[10 + i] = k[i];
       meters[15] = (pr.amount ?? 100) / 100;
       sim.m[1] = ((sim.m[1] ?? 0) + CLICK_RATE[ty] * dt * (k[0] > 0 ? 1 : 0)) % 16777216; meters[16] = sim.m[1];

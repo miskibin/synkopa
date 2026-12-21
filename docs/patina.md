@@ -18,7 +18,7 @@ all at once. Code: `crates/engine/src/dsp/patina.rs`; window: `ui/src/views/fx/p
 | **Wobble** | pitch swing | Wow rate, Flutter (share of the fast 9 Hz flutter), Wobble stereo (linked … independent sides) |
 | **Drive** | drive | Style (the Saturator's Tape, Console, Transformer, Triode, Pentode), Band low / Band high |
 | **Digital** | mix of the crushed sound | Rate (sample rate), Bits, Smooth (a 4-pole low-pass after the crush) |
-| **Wear** | head loss + glue | Tape (cassette, 7.5 ips, 15 ips), Dropouts, Dropouts stereo |
+| **Wear** | head loss + glue | Tape (cassette, 7.5 ips, 15 ips), Glue, Dropouts, Dropouts stereo |
 
 **Magnitude** (0–100 %) scales every module on its own curve: drive and wear come in with the
 knob, wobble and digital a little later, noise later still (Magnitude^1.5) and dropouts last
@@ -36,7 +36,13 @@ response with soft peak control and contact variation tied to the record revolut
 
 **Radio** in Output blends in a small speaker after the tone shelves and before stereo width.
 A 235 Hz high-pass feeds a broad 1.18 kHz resonance, soft saturation and a 3.45 kHz low-pass.
-Magnitude scales the blend. Both new parameters default to zero in existing projects.
+Magnitude scales the blend. Crackle, Radio and Glue default to zero in existing projects.
+
+**Glue** in Wear adds stereo-linked compression with a soft knee around −21 dBFS.
+A second detector follows the brighter of the two channels above a one-pole split at 1.85 kHz,
+reducing treble on strong attacks. Both detectors use a 2 ms attack and 85 ms release.
+The effect ramps up with Wear and reaches the selected intensity at 40% Wear.
+At zero Drive or Magnitude, the Drive crossovers disengage to avoid cancellation in parallel mixes.
 
 ## How it works
 

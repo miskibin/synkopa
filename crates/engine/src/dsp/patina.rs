@@ -76,6 +76,7 @@ pub mod idx {
     pub const OUT: usize = 27;
     pub const CRACKLE: usize = 28;
     pub const RADIO: usize = 29;
+    pub const GLUE: usize = 30;
 }
 
 /// Noise types, in parameter order.
@@ -744,6 +745,7 @@ pub struct Settings {
     pub out_db: f32,
     pub crackle: f32,
     pub radio: f32,
+    pub glue: f32,
 }
 
 impl Default for Settings {
@@ -787,6 +789,7 @@ impl Settings {
             width: (v[idx::WIDTH] / 100.0).clamp(0.0, 2.0),
             crackle: bip(idx::CRACKLE),
             radio: pct(idx::RADIO),
+            glue: pct(idx::GLUE),
             out_db: v[idx::OUT].clamp(-24.0, 12.0),
         }
     }
@@ -886,6 +889,10 @@ pub struct Patina {
     loss: [Svf; 2],
     bump: [Biquad; 2],
     bump_db: f32,
+    s_glue: Smooth,
+    tape_low: [f32; 2],
+    tape_k: f32,
+    bright_env: f32,
     glue_env: f32,
     glue_att: f32,
     glue_rel: f32,
@@ -975,6 +982,10 @@ impl Default for Patina {
             loss: [Svf::default(); 2],
             bump: [Biquad::default(); 2],
             bump_db: f32::NAN,
+            s_glue: Smooth::default(),
+            tape_low: [0.0; 2],
+            tape_k: 0.0,
+            bright_env: 0.0,
             glue_env: 0.0,
             glue_att: 0.0,
             glue_rel: 0.0,
@@ -1304,6 +1315,7 @@ impl Patina {
         let mut gr_min = 0.0f32;
         for i in 0..n {
             let k = self.s_wear.next(target);
+            let density = self.s_glue.next(self.want.glue) * (k * 2.5).min(1.0);
             let dropping = self.drop_env[0] > 0.0 || self.drop_env[1] > 0.0;
             if k < 1e-5 && !dropping {
                 // keep the filters warm (no click when the knob comes up)
@@ -1315,10 +1327,28 @@ impl Patina {
             let c = if det > self.glue_env { self.glue_att } else { self.glue_rel };
             self.glue_env = flush(self.glue_env + (det - self.glue_env) * c);
             let over = (self.glue_env / 0.25).max(1.0);
-            let glue = over.powf(-0.45 * k);
+            let mut glue = over.powf(-0.45 * k);
+            let mut x = [l[i], r[i]];
+            // Tape loses treble headroom first. Detect both sides together
+            // so a hard attack on one side cannot move the stereo image.
+            for (low, sample) in self.tape_low.iter_mut().zip(x) {
+                *low = flush(*low + self.tape_k * (sample - *low));
+            }
+            let edge = (x[0] - self.tape_low[0]).abs().max((x[1] - self.tape_low[1]).abs());
+            let speed = if edge > self.bright_env { self.glue_att } else { self.glue_rel };
+            self.bright_env = flush(self.bright_env + speed * (edge - self.bright_env));
+            if density > 1e-5 {
+                // Smooth knee around -21 dBFS, plus faster softening of
+                // bright peaks before the existing playback loss filter.
+                let level = self.glue_env / 0.09;
+                glue *= (1.0 + level * level).powf(-0.21 * density);
+                let darken = density * self.bright_env / (0.055 + self.bright_env);
+                for (v, low) in x.iter_mut().zip(self.tape_low) {
+                    *v += (low - *v) * darken;
+                }
+            }
             gr_min = gr_min.min(gain_to_db(glue));
-            let level = glue * (1.0 + k * (0.08 * am + 0.025 * fl));
-            let x = [l[i], r[i]];
+            let level = glue * (1.0 + 0.24 * density) * (1.0 + k * (0.08 * am + 0.025 * fl));
             let mut y = [0.0f32; 2];
             for ch in 0..2 {
                 let b = self.bump[ch].tick(x[ch]);
@@ -1420,6 +1450,8 @@ impl Processor for Patina {
         self.run_up = 1.0 / (0.005 * sr);
         self.run_down = 1.0 / (0.3 * sr);
         self.tone_k = 1.0 - (-TAU * 1000.0 / sr).exp();
+        self.s_glue.setup(sr, 25.0);
+        self.tape_k = 1.0 - (-TAU * 1850.0 / sr).exp();
         self.glue_att = 1.0 - (-1.0 / (0.002 * sr)).exp();
         self.glue_rel = 1.0 - (-1.0 / (0.085 * sr)).exp();
         self.wet.prepare(sr, 2);
@@ -1454,6 +1486,7 @@ impl Processor for Patina {
                     self.s_dmix.v = self.eff[3];
                     self.s_split.v = self.split;
                     self.s_wear.v = self.eff[4];
+                    self.s_glue.v = self.want.glue;
                     let m = self.want.magnitude;
                     self.s_radio.v = self.want.radio * m;
                     self.s_crackle.v = self.want.crackle;
@@ -1507,6 +1540,8 @@ impl Processor for Patina {
         self.held = [0.0; 2];
         self.prev_x = [0.0; 2];
         self.glue_env = 0.0;
+        self.tape_low = [0.0; 2];
+        self.bright_env = 0.0;
         self.drop_env = [0.0; 2];
         for d in &mut self.drops {
             d.state = DropState::Idle;

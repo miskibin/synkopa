@@ -48,5 +48,7 @@ test('add Patina from the picker, turn a module and change preset', async ({ app
   for (let i = 0; i < 4; i++) await win.locator('.presetbar .arrow').first().click();
   await pollEngine(app, s => ins(1)(s).fx[n0].params.crackle).toBe(95);
   await pollEngine(app, s => ins(1)(s).fx[n0].params.radio).toBe(32);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.glue).toBe(83);
+  await expect(win.getByText('Glue', { exact: true })).toBeVisible();
   if (process.env.PATINA_SHOT) await win.screenshot({ path: process.env.PATINA_SHOT });
 });
