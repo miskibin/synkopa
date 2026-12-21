@@ -42,5 +42,28 @@ test('add Patina from the picker, turn a module and change preset', async ({ app
   await pollEngine(app, s => ins(1)(s).fx[n0].preset).toBe(1);
   await pollEngine(app, s => ins(1)(s).fx[n0].params.noise).toBe(0);
 
+  await expect(win.getByText('Crackle', { exact: true })).toBeVisible();
+  await expect(win.getByText('Radio', { exact: true })).toBeVisible();
+  // Wrap back to Dust After Dark, then check the new tape and clock controls.
+  for (let i = 0; i < 5; i++) await win.locator('.presetbar .arrow').first().click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.crackle).toBe(92);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.radio).toBe(16);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.glue).toBe(89);
+  await expect(win.getByText('Glue', { exact: true })).toBeVisible();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.slip).toBe(55);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.jitter).toBe(47);
+  for (const label of ['Slip', 'Jitter']) await expect(win.getByText(label, { exact: true })).toBeVisible();
+  await win.getByRole('button', { name: 'Sizzle', exact: true }).click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.sizzle).toBe(1);
+  await expect(win.getByRole('button', { name: 'Dust', exact: true })).toHaveCount(0);
+  await expect(win.getByText('Crackle', { exact: true })).toBeVisible();
+  await expect(win.getByText('Hiss', { exact: true })).toBeVisible();
+  await win.getByRole('button', { name: 'Media', exact: true }).click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.sizzle).toBe(0);
+  await expect(win.getByRole('button', { name: 'Dust', exact: true })).toBeVisible();
+  await expect(win.getByText('Hiss', { exact: true })).toHaveCount(0);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.ntype).toBe(1);
+  for (let i = 0; i < 2; i++) await win.locator('.presetbar .arrow').last().click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.hiss).toBe(22);
   if (process.env.PATINA_SHOT) await win.screenshot({ path: process.env.PATINA_SHOT });
 });

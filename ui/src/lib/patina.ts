@@ -22,4 +22,11 @@ export function wearCutoff(w: number, tape: number, sr = 48000): number {
 }
 
 /** Clicks + pops per second of each noise type (dsp::patina TYPES), for the readout and the mock. */
-export const CLICK_RATE = [74.2, 194.6, 142.2, 0, 0, 0];
+const CLICK_RATE = [74.2, 194.6, 142.2, 0, 0, 0];
+export function patinaClickRate(type: number, crackle: number): number {
+  if (type !== 6) return CLICK_RATE[type] ?? 0;
+  // Mean cluster length divided by the expected duration of a cluster and its gap.
+  const density = clamp((crackle + 100) / 200, 0, 1);
+  const grains = 1.5 + 4 * density;
+  return grains / ((0.002 + 0.049 / 3) / (0.55 + 1.65 * density) + (grains - 1) * 0.00202);
+}

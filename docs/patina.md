@@ -7,18 +7,18 @@ all at once. Code: `crates/engine/src/dsp/patina.rs`; window: `ui/src/views/fx/p
 ```text
           ┌─────────── noise (vinyl, shellac, tape, hum) ───────────┐
           │ Pre: through the modules               Post: added clean │
- in ─ + ──┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ─────────────┴─ low/high cut ─ tone ─ width ─ output
+ in ─ + ──┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ─────────────┴─ low/high cut ─ tone ─ Radio ─ width ─ output
 ```
 
 ## Modules
 
 | Module | Big knob | Details |
 |---|---|---|
-| **Noise** | level | Type, Route (Post / Pre), Follow (left: duck under the music, right: ride with it), Noise tone (dark … bright) |
-| **Wobble** | pitch swing | Wow rate, Flutter (share of the fast 9 Hz flutter), Wobble stereo (linked … independent sides) |
+| **Noise** | level | Type, Route (Post / Pre), Follow (left: duck under the music, right: ride with it), Noise tone (dark … bright), Crackle (records and Sizzle) |
+| **Wobble** | pitch swing | Wow rate, Slip, Flutter (share of the fast 9 Hz flutter), Wobble stereo (linked … independent sides) |
 | **Drive** | drive | Style (the Saturator's Tape, Console, Transformer, Triode, Pentode), Band low / Band high |
-| **Digital** | mix of the crushed sound | Rate (sample rate), Bits, Smooth (a 4-pole low-pass after the crush) |
-| **Wear** | head loss + glue | Tape (cassette, 7.5 ips, 15 ips), Dropouts, Dropouts stereo |
+| **Digital** | mix of the crushed sound | Rate (sample rate), Jitter, Bits, Smooth (a 4-pole low-pass after the crush) |
+| **Wear** | head loss + glue | Tape (cassette, 7.5 ips, 15 ips), Glue, Dropouts, Dropouts stereo |
 
 **Magnitude** (0–100 %) scales every module on its own curve: drive and wear come in with the
 knob, wobble and digital a little later, noise later still (Magnitude^1.5) and dropouts last
@@ -29,6 +29,35 @@ of the wobble is random rather than a steady sine).
 
 The window's header **MIX** is a plain dry/wet. With Wobble up, mixing dry and wet makes a
 chorus (two copies a few milliseconds apart); turn Magnitude down instead for less effect.
+
+**Sizzle** generates clusters of short bipolar pulses with a smooth attack and return to zero.
+Nearby grains share a stereo position and an intensity range. At zero **Hiss** the gaps are silent.
+Soft Sizzle adds a separate 350 Hz–9.5 kHz noise layer at 22%. It uses an independent
+random stream so changing Hiss leaves the timing and level of the grains intact. In this mode **Crackle** controls density, **Noise**
+sets the overall level and **Noise tone** sets brightness. The Ember, Soft Sizzle and Hot Groove
+presets isolate this layer so it can be added to a clean track.
+
+For the other record types, **Crackle** keeps the surface bed independent of the ticks, grit and pops. At −100% only the bed
+remains. Zero preserves the original sum. Positive settings blend towards a rounded stylus
+response with soft peak control and contact variation tied to the record revolution.
+
+**Radio** in Output blends in a small speaker after the tone shelves and before stereo width.
+A 235 Hz high-pass feeds a broad 1.18 kHz resonance, soft saturation and a 3.45 kHz low-pass.
+Magnitude scales the blend. Crackle, Radio and Glue default to zero in existing projects.
+
+**Glue** in Wear adds stereo-linked compression with a soft knee around −21 dBFS.
+A second detector follows the brighter of the two channels above a one-pole split at 1.85 kHz,
+reducing treble on strong attacks. Both detectors use a 2 ms attack and 85 ms release.
+The effect ramps up with Wear and reaches the selected intensity at 40% Wear.
+At zero Drive or Magnitude, the Drive crossovers disengage to avoid cancellation in parallel mixes.
+
+**Slip** adds occasional stereo-linked tape snags to Wobble. Each one builds delay for
+105–215 ms and releases over 220–500 ms, returning to the original pitch and timing.
+At full Wobble and Slip the peak extra delay is 2–4 ms. Try Melted Tape on sustained chords.
+
+**Jitter** varies the time between Digital samples around the nominal Rate. Both channels
+share one clock. Its variation narrows to zero at the host rate. Try Pocket Sampler on drums,
+then Lost Signal for a rougher texture. Slip and Jitter both default to zero.
 
 ## How it works
 

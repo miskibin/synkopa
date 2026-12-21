@@ -57,7 +57,7 @@ import { AnalyzerViz } from './fx/analyzer';
 import { dbOf, fOf, mbGeom, mbHit, MultibandViz } from './fx/multiband';
 import { MasterViz, msBalDb, msFreq, msGeom, msHit, msLvlDb } from './fx/master';
 import { MasterHeader } from './fx/MasterHeader';
-import { PatinaViz } from './fx/patina';
+import { PATINA_COLORS, PatinaViz } from './fx/patina';
 import { bloomGeom, bloomHit, BloomViz, cloudBack, cloudSt } from './fx/bloom';
 import { BloomPanel } from './fx/BloomPanel';
 import { PatcherMap } from './fx/PatcherMap';
@@ -318,7 +318,7 @@ function fxParamMenu(x: number, y: number, fx: Fx | undefined, p: ParamDef, targ
 function Ctl(props: { fx: Fx; id: string; ends?: [string, string]; danger?: number; labels?: string[]; small?: boolean; hideLabel?: boolean; size?: KnobSize }) {
   const d = () => defOf(props.fx, props.id);
   // on a faceplate the big knobs and switches take the plate's own accent, not the effect's app colour
-  const color = () => (FX_FACE[props.fx.type] ? 'var(--face-arc)' : FXMETA[props.fx.type].color);
+  const color = () => props.fx.type === 'patina' ? 'var(--fxc)' : (FX_FACE[props.fx.type] ? 'var(--face-arc)' : FXMETA[props.fx.type].color);
   return (
     <Show when={d()}>
       {p => p().options
@@ -589,16 +589,17 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
   // (columns: the five modules line up under their pictures; Magnitude and the output below)
   patina: [
     { title: 'c.fx.sec.noise', items: [
-      { id: 'noise', size: 'lg' },
-      { stack: [{ id: 'ntype', small: true, hideLabel: true, labels: ['c.fx.pt.nt0', 'c.fx.pt.nt1', 'c.fx.pt.nt2', 'c.fx.pt.nt3', 'c.fx.pt.nt4', 'c.fx.pt.nt5'] }, { id: 'nroute', small: true }] },
+      { id: 'noise', size: 'lg' }, { id: 'crackle', size: 'sm', when: fx => (fx.params.sizzle ?? 0) >= 0.5 || Math.round(fx.params.ntype ?? 0) < 3 },
+      { stack: [{ id: 'sizzle', small: true, hideLabel: true }, { id: 'ntype', when: fx => (fx.params.sizzle ?? 0) < 0.5, small: true, hideLabel: true, labels: ['c.fx.pt.nt0', 'c.fx.pt.nt1', 'c.fx.pt.nt2', 'c.fx.pt.nt3', 'c.fx.pt.nt4', 'c.fx.pt.nt5'] }] },
+      { id: 'nroute', small: true }, { id: 'hiss', size: 'sm', when: fx => (fx.params.sizzle ?? 0) >= 0.5 },
       { id: 'nfollow', size: 'sm', ends: ['c.fx.end.duck', 'c.fx.end.follow'] }, { id: 'ntone', size: 'sm', ends: ['c.fx.end.dark', 'c.fx.end.bright'] },
     ] },
-    { title: 'c.fx.sec.wobble', items: [{ id: 'wobble', size: 'lg' }, { id: 'wrate', size: 'sm' }, { id: 'flutter', size: 'sm' }, { id: 'wstereo', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.stereo'] }] },
+    { title: 'c.fx.sec.wobble', items: [{ id: 'wobble', size: 'lg' }, { id: 'wrate', size: 'sm' }, { id: 'slip', size: 'sm' }, { id: 'flutter', size: 'sm' }, { id: 'wstereo', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.stereo'] }] },
     { title: 'c.fx.sec.drive', items: [{ id: 'drive', size: 'lg' }, { stack: [{ id: 'dstyle', small: true, hideLabel: true }] }, { id: 'dlow', size: 'sm' }, { id: 'dhigh', size: 'sm' }] },
-    { title: 'c.fx.sec.digital', items: [{ id: 'digital', size: 'lg' }, { id: 'srate', size: 'sm' }, { id: 'bits', size: 'sm' }, { id: 'dsmooth', size: 'sm' }] },
-    { title: 'c.fx.sec.wear', items: [{ id: 'wear', size: 'lg' }, { stack: [{ id: 'tape', small: true, hideLabel: true, labels: ['c.fx.pt.tape0', 'c.fx.pt.tape1', 'c.fx.pt.tape2'] }, { id: 'dstereo', small: true }] }, { id: 'drops', size: 'sm' }] },
+    { title: 'c.fx.sec.digital', items: [{ id: 'digital', size: 'lg' }, { id: 'srate', size: 'sm' }, { id: 'jitter', size: 'sm' }, { id: 'bits', size: 'sm' }, { id: 'dsmooth', size: 'sm' }] },
+    { title: 'c.fx.sec.wear', items: [{ id: 'wear', size: 'lg' }, { id: 'glue', size: 'sm' }, { stack: [{ id: 'tape', small: true, hideLabel: true, labels: ['c.fx.pt.tape0', 'c.fx.pt.tape1', 'c.fx.pt.tape2'] }, { id: 'dstereo', small: true }] }, { id: 'drops', size: 'sm' }] },
     { title: 'c.fx.sec.magnitude', items: [{ id: 'amount', size: 'lg' }, { id: 'wander', size: 'sm' }] },
-    { title: 'c.fx.sec.output', items: [{ id: 'lowcut', size: 'sm' }, { id: 'highcut', size: 'sm' }, { id: 'tone', size: 'sm', ends: ['c.fx.end.dark', 'c.fx.end.bright'] }, { id: 'width', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.wide'] }, { id: 'out', size: 'sm' }] },
+    { title: 'c.fx.sec.output', items: [{ id: 'lowcut', size: 'sm' }, { id: 'highcut', size: 'sm' }, { id: 'tone', size: 'sm', ends: ['c.fx.end.dark', 'c.fx.end.bright'] }, { id: 'radio', size: 'sm' }, { id: 'width', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.wide'] }, { id: 'out', size: 'sm' }] },
   ],
   half: [
     { title: 'c.fx.sec.slowdown', items: [{ stack: [{ id: 'speed', labels: ['c.fx.lab.halfFifth', 'c.fx.lab.halfOctave', 'c.fx.lab.halfTwoOct'], small: true }, { id: 'loop', small: true }] }] },
@@ -829,7 +830,7 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
       <For each={shown()}>
         {(sec, i) => (
           <>
-            <div class={['fxsec', { adv: !!sec.adv }]}>
+            <div class={['fxsec', { adv: !!sec.adv }]} style={props.fx.type === 'patina' && i() < 5 ? { '--fxc': PATINA_COLORS[i()] } : undefined}>
               <div class="fxsec-h">{L(sec.title)}</div>
               <div class="fxsec-b"><For each={sec.items}>{it => <LayoutItem fx={props.fx} it={it} />}</For></div>
             </div>

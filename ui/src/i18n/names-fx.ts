@@ -48,6 +48,10 @@ export const names: Record<string, string> = {
   'Stara płyta 78': 'Old 78 record',
   'Telefon / radio AM': 'Telephone / AM radio',
   'Zepsuta kaseta': 'Broken cassette',
+  'Ciepły winyl': 'Warm Vinyl',
+  'Zakurzony winyl': 'Dusty Vinyl',
+  'Stare radio': 'Old Radio',
+  'Lo-fi po północy': 'Midnight Lo-Fi',
   'Totalna destrukcja': 'Total destruction',
   // warp: slot names (crates/engine/src/warp_factory.json), hold options, presets
   'Bez zmian': 'No change',
