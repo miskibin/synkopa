@@ -877,7 +877,7 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
-        "chop refuses a piece shorter than a 64th",
+        "chop refuses a piece shorter than a 128th",
         vec![Op::TransformNotes {
             pattern: 20,
             verb: TransformVerb::Chop { len: 0.1 },

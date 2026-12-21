@@ -1792,10 +1792,10 @@ mod chop_glue_arp {
             ]
         );
         assert_eq!(chop_count(&[held(1, 0.0, 4.0, 60), held(1, 8.0, 2.5, 62), Note::trigger(1, 12.0, None)], 1.0), 8);
-        // a piece is never shorter than a 64th
+        // a piece is never shorter than a 128th
         let mut n = vec![held(1, 0.0, 1.0, 60)];
         chop(&mut n, 0.01);
-        assert_eq!(n.len(), 4);
+        assert_eq!(n.len(), 8);
     }
 
     #[test]
