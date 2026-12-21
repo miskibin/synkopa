@@ -542,11 +542,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     const { own, lo, hi } = roll();
     // an empty channel: the guided start's melody register, else the channel's root
     const mid = own.length ? (lo + hi) / 2 : (rollCentreHint(id) ?? ch().root);
-    setViewS(v => { const rh = Math.max(v.rowH, rowMin()); return { ...v, sy: clamp(rowAt(Math.round(mid)) * rh - h / 2, 0, maxSyAt(rh)) }; });
+    setViewS(v => { const rh = Math.max(v.rowH, rowMin()); return { ...v, sy: clamp((foldedRows() ? rowAt(Math.round(mid)) : 127 - mid) * rh - h / 2, 0, maxSyAt(rh)) }; });
     setSel(new Set<number>());
   });
   // folding or unfolding keeps the key at the view's centre where it was
-  let lastRows = foldedRows();
+  let lastRows = untrack(foldedRows);
   watch(foldedRows, now => {
     const was = lastRows; lastRows = now;
     const h = size().h; if (!h) return;
