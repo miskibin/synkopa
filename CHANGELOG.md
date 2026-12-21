@@ -12,6 +12,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Changed
 
+- **Nebula: play the sound you picked.** While **Find a sound** is open, the MIDI keyboard plays the sound you selected last, so you can try it by hand before adding it. The window wastes less space: the search sits beside the title, sounds and instruments have icons, and the map is drawn as a soft cloud coloured by role.
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.

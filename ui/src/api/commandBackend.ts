@@ -76,6 +76,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),
     chordsAudition: args => invoke('chords_audition', { args }),
     soundAudition: args => invoke('sound_audition', { args }),
+    soundKeysOff: () => invoke('sound_keys_off'),
     harmonizePlan: a => invoke('harmonize_plan', { args: a ?? {} }),
     harmonizePreview: a => invoke('harmonize_preview', { args: a }),
     harmonizeSong: a => invoke('harmonize_song', { args: a }),

@@ -127,6 +127,7 @@ export async function openNebula(replace?: Id, from: HTMLElement | null = null) 
 
 export function closeNebula() {
   stopAudition();
+  if (st.open) void be().soundKeysOff().catch(() => {});
   setSt({ open: false, confirm: false });
 }
 
@@ -139,6 +140,7 @@ let token: number | null = null;
 export function selectSound(id: string | null, hear = true, soon = false) {
   setSt({ sel: id, confirm: false });
   clearTimeout(timer);
+  if (!id) void be().soundKeysOff().catch(() => {});
   if (!id || !hear) return;
   if (soon) timer = setTimeout(() => void audition(id), 120);
   else void audition(id);

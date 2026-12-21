@@ -183,6 +183,8 @@ export interface Backend {
   chordsAudition(args: ChordAuditionArgs): Promise<ChordAuditionResult>;
   /** Nebula: hear a factory instrument on the selected channel's notes (see `SoundAuditionArgs`). Not an edit. */
   soundAudition(args: SoundAuditionArgs): Promise<SoundAuditionResult>;
+  /** Nebula closed or its selection cleared: the MIDI keyboard, which plays the sound last auditioned, plays its own channel again. */
+  soundKeysOff(): Promise<void>;
   chordsToPattern(args: ChordsToPatternArgs): Promise<ChordsToPatternResult>;
   /** "Harmonize" (issue #570): chord progression alternatives under the melody notes of `channel` in `pattern`
    *  (a `select` narrows them; key from the project, inferred or picked). Read-only; the alternatives' `notes`

@@ -252,7 +252,9 @@ impl Engine {
 
     /// Publishes the channel and insert the keyboard plays for the lock-free event path.
     pub(crate) fn refresh_midi(&self, c: &Core) {
-        self.midi_fast.chan.store(midi_channel(c).unwrap_or(u64::MAX), Relaxed);
+        // a sound being tried in Nebula takes the keys; what records is still the channel's
+        let chan = if c.sound_keys.is_some() { Some(sound_audition::KEYS_CHAN) } else { midi_channel(c) };
+        self.midi_fast.chan.store(chan.unwrap_or(u64::MAX), Relaxed);
         self.midi_fast.ins.store(armed_insert(c).unwrap_or(usize::MAX), Relaxed);
     }
 

@@ -10,7 +10,11 @@ import {
   addSelected, cancelReplace, closeNebula, fallbackText, lostAutomation, NEB, nebOpener, replaceSelected, results, selectSound, setNebFavsOnly, setNebMode, setNebQuery,
   setNebRole, setNebSource, setNebView, soundById, soundName, stopAudition, toggleFav,
 } from '../state/nebula';
+import { midiStatus } from '../state/midi';
 import { chanById, curPat } from '../state/pattern';
+import { DeviceIcon } from '../ui/deviceIcons';
+import { Glyph } from '../ui/Glyph';
+import { APP_GLYPH, ROLE_GLYPH } from '../ui/menuIcons';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 import { useSize } from './patternShared';
@@ -23,10 +27,44 @@ export const ROLE_COLOR: Record<Role, string> = {
 const roleLabel = (r: Role) => t(`d.neb.r.${r}` as 'd.neb.r.bass');
 const traitLabel = (x: string) => t(`d.neb.t.${x}` as 'd.neb.t.warm');
 const srcLabel = (s: Source) => t(`d.neb.src.${s}` as 'd.neb.src.synth');
+/** A sound's role as its coloured glyph. */
+function RoleGlyph(p: { r: Role; size: number }) {
+  return <span class="neb-role-ic" style={{ color: ROLE_COLOR[p.r] }}><Glyph g={ROLE_GLYPH[p.r]} size={p.size} /></span>;
+}
+/** Which instrument makes a sound: its own artwork, named on hover. */
+function SrcIcon(p: { s: Source; size: number }) {
+  return <span class="neb-src" role="img" title={srcLabel(p.s)} aria-label={srcLabel(p.s)}><DeviceIcon d={{ t: 'inst', kind: p.s }} size={p.size} /></span>;
+}
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const trait = (s: NebSound, x: Trait) => (s.t ? s.t[TRAITS.indexOf(x)] : 0);
 /** The traits a sound is most known for (score 70+), strongest first. */
 const strongest = (s: NebSound, n = 4) => (s.t ? TRAITS.filter(x => trait(s, x) >= 70).sort((a, b) => trait(s, b) - trait(s, a)).slice(0, n) : []);
+
+/** Whether a CSS hex colour is a light one (the cloud adds light on dark themes, tints on light ones). */
+const isLight = (hex: string) => {
+  const h = hex.replace('#', ''), full = h.length === 3 ? [...h].map(c => c + c).join('') : h;
+  const n = parseInt(full.slice(0, 6), 16);
+  return Number.isFinite(n) && ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 140;
+};
+const GLOW = 64;
+const glows = new Map<string, HTMLCanvasElement>();
+/** A colour's soft round glow, drawn once: the cloud stamps hundreds of them per redraw. */
+function glow(color: string): HTMLCanvasElement {
+  let c = glows.get(color);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = c.height = GLOW * 2;
+    const g = c.getContext('2d');
+    if (g) {
+      const grad = g.createRadialGradient(GLOW, GLOW, 0, GLOW, GLOW, GLOW);
+      // eased stops: a straight ramp shows its edge
+      for (const [at, a] of [[0, 'ff'], [0.2, 'b0'], [0.45, '4a'], [0.7, '14'], [1, '00']] as const) grad.addColorStop(at, color + a);
+      g.fillStyle = grad; g.fillRect(0, 0, GLOW * 2, GLOW * 2);
+    }
+    glows.set(color, c);
+  }
+  return c;
+}
 
 /** `matching`: the sounds that pass the search and filters; null when nothing filters (all lit). */
 function NebMap(props: { matching: Set<string> | null }) {
@@ -61,55 +99,81 @@ function NebMap(props: { matching: Set<string> | null }) {
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const g = cv.getContext('2d'); if (!g) return;
     const css = getComputedStyle(wrap);
-    const fg = css.getPropertyValue('--fg-hi').trim() || '#fff', fg5 = css.getPropertyValue('--fg5').trim() || '#888', bg = css.getPropertyValue('--bg1').trim() || '#000';
+    const fg = css.getPropertyValue('--fg-hi').trim() || '#fff', fg3 = css.getPropertyValue('--fg3').trim() || '#aaa', bg = css.getPropertyValue('--bg1').trim() || '#000';
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    // regions, named by what most of their sounds are
-    g.font = '500 11px ' + (css.getPropertyValue('--sans') || 'sans-serif');
-    g.textAlign = 'center';
-    for (const r of NEB.data?.regions ?? []) {
-      const [x, y] = toScreen(r.x, r.y), rad = r.r * scale() * NEB.view.k;
-      const grad = g.createRadialGradient(x, y, 0, x, y, rad + 18);
-      grad.addColorStop(0, ROLE_COLOR[r.role] + '1c'); grad.addColorStop(1, ROLE_COLOR[r.role] + '00');
-      g.fillStyle = grad; g.beginPath(); g.arc(x, y, rad + 18, 0, Math.PI * 2); g.fill();
-    }
-    const sel = soundById(NEB.sel), playing = NEB.status.kind === 'playing' ? NEB.status.id : null;
+    const sans = css.getPropertyValue('--sans') || 'sans-serif', light = isLight(bg);
+    const sel = soundById(NEB.sel), playing = NEB.status.kind === 'playing' ? NEB.status.id : null, over = hover();
     const near = new Set(sel?.nn?.map(n => n[0]) ?? []);
+    const lit = (s: NebSound) => !props.matching || props.matching.has(s.id) || s.id === NEB.sel;
+    const seen: { s: NebSound; x: number; y: number }[] = [];
+    // the haze reaches past a sound's dot, so it is kept a little past the edges
+    const haze = Math.min(110, Math.max(34, scale() * 0.1 * Math.sqrt(NEB.view.k)));
+    for (const s of placed()) {
+      const [x, y] = toScreen(s.x!, s.y!);
+      if (x > -haze && y > -haze && x < w + haze && y < h + haze) seen.push({ s, x, y });
+    }
+    // the cloud: every sound adds its role's colour, so where alike sounds gather it is dense
+    g.globalCompositeOperation = light ? 'source-over' : 'lighter';
+    for (const { s, x, y } of seen) {
+      g.globalAlpha = (light ? 0.13 : 0.19) * (lit(s) ? 1 : 0.12);
+      g.drawImage(glow(ROLE_COLOR[s.role]), x - haze, y - haze, haze * 2, haze * 2);
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
     if (sel?.x != null) {
-      const [sx, sy] = toScreen(sel.x, sel.y!);
-      g.setLineDash([3, 3]); g.lineWidth = 1; g.strokeStyle = fg5;
+      const [ax, ay] = toScreen(sel.x, sel.y!);
+      g.lineWidth = 1.25;
       for (const id of near) {
         const o = soundById(id); if (o?.x == null) continue;
         const [x, y] = toScreen(o.x, o.y!);
-        g.beginPath(); g.moveTo(sx, sy); g.lineTo(x, y); g.stroke();
+        const line = g.createLinearGradient(ax, ay, x, y);
+        line.addColorStop(0, ROLE_COLOR[sel.role]); line.addColorStop(1, ROLE_COLOR[o.role] + '55');
+        g.strokeStyle = line;
+        g.beginPath(); g.moveTo(ax, ay); g.lineTo(x, y); g.stroke();
       }
-      g.setLineDash([]);
     }
-    for (const s of placed()) {
-      const [x, y] = toScreen(s.x!, s.y!);
-      if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
-      const on = !props.matching || props.matching.has(s.id) || s.id === NEB.sel;
-      g.globalAlpha = on ? 1 : 0.16;
-      g.fillStyle = ROLE_COLOR[s.role];
-      const r = s.id === NEB.sel ? 6.5 : near.has(s.id) ? 5 : 4;
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    const grow = Math.min(1.7, Math.max(0.85, Math.sqrt(NEB.view.k)));
+    for (const { s, x, y } of seen) {
+      const on = lit(s), picked = s.id === NEB.sel, c = ROLE_COLOR[s.role];
+      const r = (picked ? 5.5 : s.id === over ? 4.8 : near.has(s.id) ? 4.2 : 3.2) * grow;
+      if (on) {
+        g.globalAlpha = picked || s.id === over ? 0.9 : light ? 0.3 : 0.5;
+        const halo = r * (picked ? 5 : 3);
+        g.drawImage(glow(c), x - halo, y - halo, halo * 2, halo * 2);
+      }
+      g.globalAlpha = on ? 1 : 0.2;
+      g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      if (on && !light) { g.globalAlpha = 0.6; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r * 0.42, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
       if (NEB.favs.includes(s.id)) { g.strokeStyle = fg; g.lineWidth = 1; g.beginPath(); g.arc(x, y, r + 2.5, 0, Math.PI * 2); g.stroke(); }
-      if (s.id === NEB.sel || s.id === playing) { g.strokeStyle = fg; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + 3, 0, Math.PI * 2); g.stroke(); }
+      if (picked || s.id === playing) { g.strokeStyle = fg; g.lineWidth = 1.75; g.beginPath(); g.arc(x, y, r + 3.5, 0, Math.PI * 2); g.stroke(); }
     }
     g.globalAlpha = 1;
-    for (const r of NEB.data?.regions ?? []) {
-      const [x, y] = toScreen(r.x, r.y);
-      const label = cap(t('d.neb.region', { trait: traitLabel(r.trait), role: roleLabel(r.role).toLowerCase() }));
-      g.lineWidth = 3; g.strokeStyle = bg; g.fillStyle = fg5;
-      g.strokeText(label, x, y - r.r * scale() * NEB.view.k - 6); g.fillText(label, x, y - r.r * scale() * NEB.view.k - 6);
-    }
-    // the hovered and the selected sound's names
-    for (const id of new Set([hover(), NEB.sel])) {
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    // names last, the pointed and the picked sound's first: a region's label that would cover another is left out
+    const taken: [number, number, number, number][] = [];
+    const free = (x: number, y: number, hw: number, hh: number) => !taken.some(([a, b, c, d]) => Math.abs(a - x) < c + hw && Math.abs(b - y) < d + hh);
+    g.font = `600 12px ${sans}`;
+    for (const id of new Set([over, NEB.sel])) {
       const s = soundById(id); if (s?.x == null) continue;
-      const [x, y] = toScreen(s.x, s.y!);
-      g.font = '600 12px ' + (css.getPropertyValue('--sans') || 'sans-serif');
-      g.lineWidth = 4; g.strokeStyle = bg; g.fillStyle = fg;
-      g.strokeText(soundName(s), x, y - 11); g.fillText(soundName(s), x, y - 11);
+      const name = soundName(s), hw = g.measureText(name).width / 2 + 9;
+      const [px, py] = toScreen(s.x, s.y!);
+      // kept inside the map: a sound at its edge still shows its whole name
+      const x = Math.min(w - hw - 4, Math.max(hw + 4, px)), y = py < 40 ? py + 25 : py - 25;
+      if (!free(x, y, hw, 11)) continue;
+      taken.push([x, y, hw, 11]);
+      g.globalAlpha = 0.9; g.fillStyle = bg; g.beginPath(); g.roundRect(x - hw, y - 11, hw * 2, 22, 11); g.fill();
+      g.globalAlpha = 1; g.strokeStyle = ROLE_COLOR[s.role]; g.lineWidth = 1; g.stroke();
+      g.fillStyle = fg; g.fillText(name, x, y + 0.5);
+    }
+    g.font = `600 11px ${sans}`;
+    for (const r of NEB.data?.regions ?? []) {
+      const label = cap(t('d.neb.region', { trait: traitLabel(r.trait), role: roleLabel(r.role).toLowerCase() }));
+      const [x, cy] = toScreen(r.x, r.y), y = cy - r.r * scale() * NEB.view.k * 0.45, hw = g.measureText(label).width / 2 + 4;
+      if (!free(x, y, hw, 9)) continue;
+      taken.push([x, y, hw, 9]);
+      g.lineWidth = 4; g.strokeStyle = bg; g.globalAlpha = 0.75; g.strokeText(label, x, y);
+      g.globalAlpha = 1; g.fillStyle = fg3; g.fillText(label, x, y);
     }
   };
   let raf = 0;
@@ -178,11 +242,14 @@ function Detail(props: { s: NebSound; matched: string[] }) {
   return (
     <div class="neb-detail" data-neb-detail={s().id}>
       <div class="neb-dtitle">
-        <i class="neb-dot" style={{ background: ROLE_COLOR[s().role] }} />
+        <SrcIcon s={s().src} size={30} />
         <span class="neb-dname sel-text">{soundName(s())}</span>
         <button class={['neb-fav', { on: fav() }]} aria-pressed={fav() ? 'true' : 'false'} title={fav() ? t('d.neb.favRemove') : t('d.neb.favAdd')} aria-label={fav() ? t('d.neb.favRemove') : t('d.neb.favAdd')} onClick={() => toggleFav(s().id)} data-neb-fav>★</button>
       </div>
       <div class="neb-dsub">{srcLabel(s().src)} · {tName(s().cat)} · {roleLabel(s().role)}<For each={s().roles ?? []}>{r => <span> · {roleLabel(r)}</span>}</For></div>
+      <Show when={midiStatus()?.connected}>
+        {d => <div class="neb-midi" data-neb-midi><Glyph g={APP_GLYPH.shortcuts} size={13} /><span class="ell" title={d().name}>{t('d.neb.midi', { device: d().name })}</span></div>}
+      </Show>
       <Show when={props.matched.length}><div class="neb-dlabel">{t('d.neb.matched')}</div></Show>
       <div class="neb-chips">
         <For each={chips()}>{c => <span class={['neb-chip', { hit: c.hit }]} data-neb-trait={c.x}>{traitLabel(c.x)}</span>}</For>
@@ -201,9 +268,9 @@ function Detail(props: { s: NebSound; matched: string[] }) {
                 <Show when={o()}>
                   {n => (
                     <button class="neb-near-row" onClick={() => selectSound(id)} data-neb-near={id}>
-                      <i class="neb-dot" style={{ background: ROLE_COLOR[n().role] }} />
+                      <RoleGlyph r={n().role} size={12} />
                       <span class="ell">{soundName(n())}</span>
-                      <span class="neb-src">{srcLabel(n().src)}</span>
+                      <SrcIcon s={n().src} size={18} />
                     </button>
                   )}
                 </Show>
@@ -251,28 +318,32 @@ export function Nebula() {
       <DialogBoundary name={t('d.neb.title')} close={closeNebula}>
         <div class="overlay" onPointerDown={closeNebula}>
           <div class="dialog neb" aria-labelledby="neb-title" ref={el => modal(el, { close: esc }, nebOpener())} onPointerDown={e => e.stopPropagation()} data-nebula>
-            <div class="stems-hd">
-              <div class="stems-hd-txt">
-                <span id="neb-title" class="stems-title">{t('d.neb.title')}</span>
-                <span class="stems-sub">{t('d.neb.sub')}</span>
+            <div class="neb-hd">
+              <span id="neb-title" class="stems-title">{t('d.neb.title')}</span>
+              <label class="neb-search">
+                <Glyph g={APP_GLYPH.findSound} size={12} />
+                <input class="pstore-q" type="search" placeholder={t('d.neb.search')} aria-label={t('d.neb.search')} title={t('d.neb.search')} value={NEB.q} data-autofocus data-neb-q
+                  onInput={e => setNebQuery(e.currentTarget.value)} onKeyDown={keys} />
+              </label>
+              <div class="pstore-kinds" role="group" aria-label={t('d.neb.allSrc')}>
+                <For each={SOURCES}>
+                  {s => (
+                    <button class={['pstore-kind neb-srcbtn', { on: NEB.src === s, off: NEB.src !== 'all' && NEB.src !== s }]} aria-pressed={NEB.src === s ? 'true' : 'false'}
+                      title={srcLabel(s)} aria-label={srcLabel(s)} onClick={() => setNebSource(NEB.src === s ? 'all' : s)} data-neb-src={s}>
+                      <DeviceIcon d={{ t: 'inst', kind: s }} size={20} />
+                    </button>
+                  )}
+                </For>
               </div>
+              <button class={['pstore-kind', 'neb-favs', { on: NEB.favsOnly }]} aria-pressed={NEB.favsOnly ? 'true' : 'false'} title={t('d.neb.favs')} aria-label={t('d.neb.favs')} onClick={() => setNebFavsOnly(!NEB.favsOnly)} data-neb-favs>★</button>
               <button class="stems-x" onClick={closeNebula} title={t('d.neb.close')} aria-label={t('d.neb.close')}>×</button>
-            </div>
-            <div class="pstore-bar-top">
-              <input class="pstore-q" type="search" placeholder={t('d.neb.search')} aria-label={t('d.neb.search')} value={NEB.q} data-autofocus data-neb-q
-                onInput={e => setNebQuery(e.currentTarget.value)} onKeyDown={keys} />
-              <select class="sel" value={NEB.src} aria-label={t('d.neb.allSrc')} onChange={e => setNebSource(e.currentTarget.value as Source | 'all')} data-neb-src>
-                <option value="all">{t('d.neb.allSrc')}</option>
-                <For each={SOURCES}>{s => <option value={s}>{srcLabel(s)}</option>}</For>
-              </select>
-              <button class={['pstore-kind', 'neb-favs', { on: NEB.favsOnly }]} aria-pressed={NEB.favsOnly ? 'true' : 'false'} onClick={() => setNebFavsOnly(!NEB.favsOnly)} data-neb-favs>★ {t('d.neb.favs')}</button>
             </div>
             <div class="neb-roles" role="tablist">
               <button role="tab" aria-selected={NEB.role == null ? 'true' : 'false'} class={['pstore-kind', { on: NEB.role == null }]} onClick={() => setNebRole(null)} data-neb-role="all">{t('d.neb.all')}</button>
               <For each={ROLES}>
                 {r => (
                   <button role="tab" aria-selected={NEB.role === r ? 'true' : 'false'} class={['pstore-kind', { on: NEB.role === r }]} onClick={() => setNebRole(NEB.role === r ? null : r)} data-neb-role={r}>
-                    <i class="neb-dot" style={{ background: ROLE_COLOR[r] }} />{roleLabel(r)}
+                    <RoleGlyph r={r} size={12} />{roleLabel(r)}
                   </button>
                 )}
               </For>
@@ -287,10 +358,10 @@ export function Nebula() {
                   <For each={res().hits} fallback={<div class="pstore-none">{t('d.neb.noMatch')}</div>}>
                     {h => (
                       <div role="option" aria-selected={NEB.sel === h.s.id ? 'true' : 'false'} class={['neb-row', { on: NEB.sel === h.s.id }]} onClick={() => selectSound(h.s.id)} data-neb-row={h.s.id}>
-                        <i class="neb-dot" style={{ background: ROLE_COLOR[h.s.role] }} />
+                        <RoleGlyph r={h.s.role} size={13} />
                         <span class="neb-row-name ell">{soundName(h.s)}</span>
                         <Show when={NEB.favs.includes(h.s.id)}><span class="neb-star" aria-hidden="true">★</span></Show>
-                        <span class="neb-src">{srcLabel(h.s.src)}</span>
+                        <SrcIcon s={h.s.src} size={20} />
                       </div>
                     )}
                   </For>
