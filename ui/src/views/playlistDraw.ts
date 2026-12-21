@@ -575,7 +575,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     let tx = cx + 5;
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; }
     if (c.group != null && cw > 24) tx = drawGroupMark(g, tx, cy);
-    if (icon && cw > 30) { drawGlyph(g, icon, tx, cy + 2.5, 10); tx += 13; }
+    if (icon && cw > 30) { drawGlyph(g, icon, tx, cy + 2, 11, src.name); tx += 14; }
     g.font = FONT; g.fillText(src.name, tx, cy + 11);
     const st = isAudio ? c.stretch ?? 1 : 1, pt = isAudio ? c.pitch ?? 0 : 0;
     const status0 = v.stretching?.[c.id];
