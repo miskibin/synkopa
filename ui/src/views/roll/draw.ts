@@ -5,7 +5,7 @@ import { cloneNotes } from '../../lib/noteClone';
 import { keyOf, moveNotes, notesText, resizeNotes, snapStep } from '../../lib/pattern';
 import { MAX_STEP } from '../../lib/rollEdit';
 import type { Note } from '../../api/types';
-import { snapToScale, stepDegrees, degreesBetween } from '../../lib/scaleLock';
+import { snapToScale, shiftDegrees, degreesBetween } from '../../lib/scaleLock';
 import { noteShape, velProp, unitOf, lockOf, grewSay, type Mods, type Pt, type RollCtx, type RollGesture, type RollPtr, type RollMove, type RollTool } from './types';
 
 /** Drags notes `idx` (the last one leads). `clone`: Shift+drag — once the pointer really
@@ -23,7 +23,8 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
   // Axis lock (FL): Shift pressed after the drag started = time only, Ctrl = pitch only. Held
   // at pointer-down they keep their meaning (clone / select) and lock nothing.
   const shift0 = e.shift, ctrl0 = e.ctrl;
-  let mods = { shift: shift0, ctrl: ctrl0 }, lastMove: RollMove | null = null, lockSaid = '';
+  let mods = { shift: shift0, ctrl: ctrl0, alt: e.alt }, lastMove: RollMove | null = null, lockSaid = '';
+  let lastLocked = false;
   const run = (m: RollMove) => {
     lastMove = m;
     const q = m.p;
@@ -48,18 +49,24 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
     let notes: Note[];
     if (mode === 'move') {
       // Pointer events and auto-scroll ticks inside a snap cell need no new pattern.
-      const step = snapStep(delta, unit);
-      if (step === lastStep && dKey === lastPitch) return;
+      const step = snapStep(delta, unit), scale = lockOf(ctx, m);
+      // the lock (Alt frees it) changes the pitches as much as a move does
+      if (step === lastStep && dKey === lastPitch && !!scale === lastLocked) return;
       lastStep = step;
       lastPitch = dKey;
-      const scale = lockOf(ctx, m);
+      lastLocked = !!scale;
       if (scale && dKey !== 0) {
-        // locked: the pointer's move counted in degrees of the key, and every note of the drag
-        // moves that many degrees, so a chord stays diatonic (a note off the key reaches the
-        // nearest degree on its first step; one dragged back to where it was is untouched)
-        const deg = degreesBetween(snapToScale(p0.key, scale, -1), snapToScale(q.key, scale, -1), scale);
+        // locked: the lead goes to the degree nearest the row it is dragged to (the lower one on
+        // a tie), and every note of the drag moves as many degrees, so a chord stays diatonic.
+        // Counted from the lead's own pitch, so a note off the key reaches the row next to it.
+        // At the ends of the MIDI range the chord stops as a whole.
+        const leadKey = keyOf(lead, ctx.ch()), target = snapToScale(leadKey + dKey, scale, -1);
+        const deg = degreesBetween(leadKey, target, scale);
         notes = moveNotes(orig, idx, delta, 0, unit, ctx.ch());
-        if (deg !== 0) for (const i of idx) notes[i] = { ...notes[i], p: stepDegrees(keyOf(orig[i], ctx.ch()), deg, scale) };
+        if (deg !== 0) {
+          const keys = shiftDegrees(idx.map(i => keyOf(orig[i], ctx.ch())), deg, scale);
+          idx.forEach((i, j) => { notes[i] = { ...notes[i], p: keys[j] }; });
+        }
       } else notes = moveNotes(orig, idx, delta, dKey, unit, ctx.ch());
     } else {
       // Ends snap independently. An off-grid chord can change even if the lead didn't.
@@ -75,11 +82,11 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
   const es = ctx.autoScroll(run, mode === 'resize' ? { x: true } : undefined);
   // a modifier pressed or released without moving the mouse applies at once
   const unmods = ctx.bindMods(m => {
-    if (m.shift === mods.shift && m.ctrl === mods.ctrl) return;
+    if (m.shift === mods.shift && m.ctrl === mods.ctrl && m.alt === mods.alt) return;
     mods = m;
-    if (lastMove) run(lastMove);
+    if (lastMove) run({ ...lastMove, alt: m.alt });
   });
-  ctx.beginDrag({ frame: true }, m => { mods = { shift: m.shift, ctrl: m.ctrl }; run(m); if (moved) es.move(m); }, () => {
+  ctx.beginDrag({ frame: true }, m => { mods = { shift: m.shift, ctrl: m.ctrl, alt: m.alt }; run(m); if (moved) es.move(m); }, () => {
     if (moved) ctx.setDragCursor(null);
     unmods();
     es.stop();
