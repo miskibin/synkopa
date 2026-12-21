@@ -1705,7 +1705,7 @@ pub fn render_to_file(
         MixTags { cover, ..MixTags::from_project(&st.project.meta, st.path.as_deref()) }
     };
     tracker.stage("write");
-    fmt.write(out, &audio, bounce.rate, &tags)?;
+    write_beside(out, |part| fmt.write(part, &audio, bounce.rate, &tags))?;
     tracker.finish();
     let kept = bounce.kept_tail(audio.len() / 2, report);
     Ok(json!({
@@ -1720,6 +1720,18 @@ pub fn render_to_file(
         "format": fmt.extension(),
         "stats": stats(&audio, bounce.rate),
     }))
+}
+
+/// Writes `out` through a file beside it that takes its place when it is complete: a full disk or
+/// a crash half way never costs the user the export that was there before.
+fn write_beside(out: &Path, write: impl FnOnce(&Path) -> R<()>) -> R<()> {
+    let name = out.file_name().ok_or("the export needs a file name")?.to_string_lossy();
+    let part = out.with_file_name(format!(".{name}.{}.part", std::process::id()));
+    let done = write(&part).and_then(|()| std::fs::rename(&part, out).map_err(|e| format!("cannot write {}: {e}", out.display())));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
 }
 
 // ---- the visualizer video export ----
@@ -4143,6 +4155,22 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
     use wave_engine::{Engine, NoPlugins, Project};
+
+    #[test]
+    fn a_failed_export_keeps_the_file_that_was_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("song.wav");
+        std::fs::write(&out, b"last week's mix").unwrap();
+        let err = super::write_beside(&out, |part| {
+            std::fs::write(part, b"half").unwrap();
+            Err("disk full".into())
+        });
+        assert_eq!(err.unwrap_err(), "disk full");
+        assert_eq!(std::fs::read(&out).unwrap(), b"last week's mix");
+        super::write_beside(&out, |part| std::fs::write(part, b"new mix").map_err(|e| e.to_string())).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"new mix");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no partial file stays behind");
+    }
 
     #[test]
     fn save_new_version_counts_up_and_never_lands_on_an_existing_file() {

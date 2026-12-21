@@ -28,7 +28,7 @@ import { keyError } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
-import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
+import { acceptReply, commit, endWheelGestures, enqueue, inGesture, onProjectLanded, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
@@ -275,16 +275,26 @@ export function toggleMonitor() {
 }
 
 // ---------- history / project ----------
-export async function undo() { if (!S.canUndo) return say(t('d.act.noUndo')); flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().undo())); say(t('d.act.undone')); }
-export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().redo())); say(t('d.act.redone')); }
+let travelling = false;
+/** True while the state an undo, redo or history jump brought is being installed (effects run
+ *  inside it): an editor that selects by index drops what the jump made stale. */
+export const historyMoving = () => travelling;
+const travelled = (dto: Parameters<typeof acceptReply>[0]) => {
+  travelling = true;
+  try { acceptReply(dto); } finally { travelling = false; }
+};
+export async function undo() { if (!S.canUndo && !inGesture()) return say(t('d.act.noUndo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().undo())); say(t('d.act.undone')); }
+export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().redo())); say(t('d.act.redone')); }
 /** Jump to any state in the undo history (the browser's row click): one command ending in one
  *  state event — the skipped steps become redo entries (or replay), like repeated undo/redo. */
-export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().timeTravelTo(index, expect))); }
+export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().timeTravelTo(index, expect))); }
 /** A take lives in memory until Stop: land it before asking about unsaved changes, so the question
  *  covers it and Save keeps it. False = it could not be written. */
 async function landTake(): Promise<boolean> {
   if (!(S.transport.rec && (U.playing || U.patPlaying))) return true;
   if (!(await stop())) return false;
+  // a latched control writes until the transport stops: its tail closes on the next frames
+  for (let n = 0; n < 30 && inGesture(); n++) await new Promise(r => setTimeout(r, 16));
   await resync();
   return true;
 }
@@ -306,6 +316,8 @@ export async function guardUnsaved(what: string, { archiveDraft = true } = {}): 
 /** A new empty project, or with `demo` the built-in demo project (asks about unsaved changes first). */
 export async function projectNew(demo: boolean | 'obsidian' = false): Promise<boolean> {
   endWheelGestures();
+  if (U.openingProject) { say(t('d.act.guard.busy')); return false; }
+  if (!(await landTake())) return false;
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   if (!(await guardUnsaved(t(demo ? 'd.act.guard.demo' : 'd.act.guard.new'), { archiveDraft: false }))) return false;
   try {
@@ -373,8 +385,9 @@ export async function projectOpen(path?: string, draftId?: string, withoutPlugin
   endWheelGestures();
   flushNotebook();
   await enqueue(() => Promise.resolve());
-  if (U.openingProject || inGesture()) { say(t('d.act.guard.busy.open')); return; }
+  if (U.openingProject) { say(t('d.act.guard.busy.open')); return; }
   if (!(await landTake())) return;
+  if (U.openingProject || inGesture()) { say(t('d.act.guard.busy.open')); return; }
   const revision = projectRevision();
   const answer = await confirmUnsaved(t('d.act.guard.open'));
   if (answer === 'busy') { say(t('d.act.guard.busy.open')); return; }
@@ -407,8 +420,9 @@ export async function templateNew(name: string): Promise<boolean> {
   endWheelGestures();
   flushNotebook();
   await enqueue(() => Promise.resolve());
-  if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
+  if (U.openingProject) { say(t('d.act.guard.busy')); return false; }
   if (!(await landTake())) return false;
+  if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   const revision = projectRevision(); // before the prompt: a mid-prompt edit must not ride along
   const answer = await confirmUnsaved(t('d.act.guard.new'));
   if (answer === 'busy') { say(t('d.act.guard.busy')); return false; }
@@ -603,6 +617,8 @@ function selClips(ids: readonly Id[] = U.sel): Clip[] {
 let clipboard: Clip[] = [];
 /** Where Ctrl+V puts the next copy: right after the copied block, then after each paste (chains like the piano roll). */
 let pasteAt: number | null = null;
+// the copies name patterns, sources and tracks of the project they came from
+onProjectLanded(() => { clipboard = []; pasteAt = null; });
 export const hasClipboard = () => clipboard.length > 0;
 
 /** Delete / Backspace with envelope points selected: they go (one undo step; one point always stays). */
