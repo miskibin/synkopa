@@ -10,7 +10,7 @@ import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, ProjectMeta, MidiActionConfig, MidiActionEvent, MidiLearnResult, MidiMonitor,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch, StaffViewArgs, StaffViewResult,
-  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, UndoHistoryDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, PluginWho, StoreCatalog, StoreLink,
+  KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, McuSurfaceConfig, McuSurfaceState, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, UndoHistoryDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, PluginWho, StoreCatalog, StoreLink,
   AudioToMidiArgs, AudioToMidiResult, RenderVoiceResult, VoiceBanksResult, ExtractStemsResult, StemId, StemModelStatus, StemsProgress,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   ChordAnalysis, ChordDetail, ChordModelStatus, InsertChords, StructureModelStatus, StructureProgress, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult,
@@ -94,6 +94,8 @@ export interface EventMap {
   /** A controller change arrived (MIDI learn binds the next one). */
   'midi-action': MidiActionEvent;
   'midi-learn': MidiLearnResult;
+  /** The hardware's Select button chose a mixer insert (the UI follows it). */
+  'mcu-select': { insertId: number };
 }
 
 export interface VariationChoices {
@@ -400,6 +402,12 @@ export interface Backend {
   midiListDevices(): Promise<MidiDevice[]>;
   midiListOutputs(): Promise<MidiOutputs>;
   midiSetClockPorts(names: string[]): Promise<void>;
+  /** The Mackie Control surface (Settings ▸ MIDI mappings ▸ Mackie Control): saved setup and live status. */
+  mcuGetConfig(): Promise<McuSurfaceState>;
+  /** Applies the surface setup: claims the in/out port pair at once and persists app-wide. */
+  mcuSetConfig(config: McuSurfaceConfig): Promise<McuSurfaceState>;
+  /** The UI selected a mixer insert: the surface's Select LEDs follow. */
+  mcuSelectInsert(id: Id | null): Promise<void>;
   /** Choose the MIDI keyboard (null = none) and open it. Saved with the audio settings and reopened at startup. */
   midiSelectDevice(id: string | null): Promise<MidiStatus>;
   /** The app-wide action bindings (buttons that run Play, Record, Undo…) and the control port. */

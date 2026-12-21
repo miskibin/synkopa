@@ -82,6 +82,7 @@
         <a href="#midi-actions">Hardware buttons</a>
         <a href="#midi-global">Links that survive projects</a>
         <a href="#midi-out">Hardware out and clock</a>
+        <a href="#mcu-surface">Control surfaces (Mackie)</a>
         <a href="#record-notes">Record notes</a>
         <a href="#import-midi">Import a MIDI file</a>
         <a href="#export-midi">Export MIDI</a>
@@ -361,6 +362,19 @@
           <h3>Sync gear with MIDI clock</h3>
           <p>Tick a port in <strong>Outputs</strong> to send it the transport: start and stop, the song position when you start from the middle, and 24 pulses per beat while playing — through every tempo change, so the gear follows a tempo map just like the audio does. A count-in runs first without any clock: the slave starts exactly on the downbeat with the music. On stop the port receives stop and all-notes-off on every channel, so nothing hangs.</p>
           <p>Notes and clock are independent: a port can carry just the clock (a drum machine following along while the song plays on built-in instruments), just notes, or both.</p>
+          <h2 id="mcu-surface">Drive the mixer from a control surface (Mackie)</h2>
+          <p>A device in <dfn>Mackie Control</dfn> mode — Behringer X-Touch, iCon, Akai, Korg, a FaderPort in MCU mode — turns the mixer into a mixing desk: eight motorized faders over the mixer's visible inserts with the master on the ninth, mute/solo/record-arm/select buttons with LED feedback, transport buttons with lights, and bank paging over however many inserts the song has.</p>
+          <h3>Set it up</h3>
+          <ol>
+            <li>Put the device in its Mackie/DAW mode (not its plain MIDI mode) and plug it in.</li>
+            <li>Open <strong>Ctrl+Alt+M</strong> (the MIDI mappings manager) and expand <strong>Mackie Control (MCU)</strong>.</li>
+            <li>Tick <strong>Enable control surface</strong>, then pick the device's input port under <strong>Surface input</strong> and its output port under <strong>Surface output</strong>.<span class="result">The faders jump to the song's volumes and the LEDs light: the surface is live.</span></li>
+          </ol>
+          <p>The setup is saved for all projects. While the surface is enabled its two ports belong to it alone: they disappear from the keyboard picker, the transport profiles and MIDI learn, and a channel route or clock switch on the same port is refused — music bytes would fight the surface's own LED feedback.</p>
+          <h3>How it behaves</h3>
+          <p>A hardware fader move is an ordinary mixer edit: sweeping a fader is <strong>one undo step</strong>, and if the hardware position sits far from the value on screen the first move <em>picks up</em> relative to where the fader was grabbed (FL Studio's), so grabbing a fader never jumps the volume. Mute follows the strip's light, Solo is exclusive (pressing the only soloed one again releases it), Rec arms every playlist track routed to that insert, Select follows and drives the mixer's selection, and the transport buttons work like the toolbar's.</p>
+          <p>The street runs both ways: an automation move, a UI drag, undo and redo all move the hardware faders and relight the LEDs (a strip under your hands holds still until you let go). Unplug the device mid-session and nothing complains — when it comes back, Synkopa re-sends the faders and LEDs on its own.</p>
+          <p>The first press of Play and Record behaves like the toolbar: Play starts from the playhead (or stops), Record arms recording. What the surface does <em>not</em> do yet: V-Pots (pan) and the LCD text are planned; the timecode display and HUI are out of scope.</p>
           <h2 id="record-notes">Record a performance as editable notes</h2>
           <p>Recording notes captures what you play into a pattern, so you can fix single notes later in the Piano roll. First tell the Record button to capture notes only.</p>
           <ol>

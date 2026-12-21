@@ -1063,6 +1063,8 @@ export function selectInsert(id: Id) {
   // a plain click on a strip outside the group drops the group; inside it, the group stays (to drag its faders)
   if (U.mixMulti.length && !U.mixMulti.includes(id)) setU('mixMulti', []);
   if (m && U.mixSel !== id) setU({ mixSel: id, fxSel: m.fx[0]?.id ?? null });
+  // the control surface's Select LEDs follow the UI's selection too
+  void be().mcuSelectInsert(id).catch(() => {});
 }
 /**
  * The selected mixer strips: the current one first, then the rest of its group (Ctrl+Shift+click).

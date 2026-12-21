@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+# pnpm 12 ignores the `pnpm` key in package.json; upstream declares this patch there (performance: O(K²) release in the signals store)
+patchedDependencies:
+  "@solidjs/signals@2.0.3": patches/@solidjs__signals@2.0.3.patch

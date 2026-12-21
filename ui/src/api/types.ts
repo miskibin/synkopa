@@ -1319,6 +1319,30 @@ export interface MidiControlStatus { connected: MidiDevice | null; shared: boole
 export interface MidiActionEvent { action: MidiAction; generation: number }
 /** Settings ▸ Outputs: the ports the system offers plus the saved clock set. */
 export interface MidiOutputs { devices: MidiDevice[]; clock: string[] }
+
+/** Settings ▸ Outputs also names the port the Mackie Control surface claimed, so the clock picker
+ *  leaves it alone (music never speaks into a surface: its LEDs light on note-ons). */
+export interface MidiOutputs {
+  devices: MidiDevice[];
+  clock: string[];
+  /** The claimed control-surface output port's exact name, or null. */
+  surface: string | null;
+}
+
+/** Settings ▸ MIDI mappings ▸ Mackie Control: the surface's setup, persisted app-wide like the
+ *  clock ports. One device in Mackie/DAW mode, one input and one output port. */
+export interface McuSurfaceConfig {
+  enabled: boolean;
+  input: MidiDevice | null;
+  /** The output port by exact name (midi-out claims ports by name). */
+  output: string | null;
+}
+
+/** Whether the claimed surface ports are open right now (the device can be unplugged). */
+export interface SurfaceStatus { enabled: boolean; inputConnected: boolean; outputConnected: boolean }
+
+/** The surface's saved setup and live status in one read. */
+export interface McuSurfaceState { config: McuSurfaceConfig; status: SurfaceStatus }
 /** The last key event, for an activity light. `velocity` is what the instrument plays, 1..127 after
  *  the velocity curve or fixed velocity (0 on a release); `inVelocity` what the keyboard sent. */
 export interface MidiLastNote { key: number; velocity: number; inVelocity: number; on: boolean }

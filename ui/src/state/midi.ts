@@ -51,6 +51,10 @@ export function startMidi() {
     if (ev.note.on) setLastHit(ev.note.inVelocity);
     if (ev.note.on) { setFlash(true); clearTimeout(flashTimer); flashTimer = setTimeout(() => setFlash(false), 120); }
   });
+  // the hardware's Select button chose a mixer insert: the UI follows it
+  void be().on('mcu-select', ev => {
+    void import('../state/actions').then(A => A.selectInsert(ev.insertId));
+  });
   // called from App's onMount: a root of its own (Solid 2 creates no primitive in a callback)
   createDetachedRoot(() => effect(() => {
     const ch = U.selCh ?? null;

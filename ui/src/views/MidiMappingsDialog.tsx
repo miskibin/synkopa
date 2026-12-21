@@ -32,6 +32,7 @@ import { findFx, S } from '../state/store';
 import { U, openMenu, setU, type MenuItem } from '../state/ui';
 import { NumField } from '../ui/Knob';
 import { ChannelIcon } from '../ui/ChannelIcon';
+import { McuSurfaceSection } from './McuSurfaceSection';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { Icon, ICONS } from '../ui/icons';
 import { DialogBoundary, savesOrUndoes } from '../ui/PanelBoundary';
@@ -491,6 +492,7 @@ export function MidiMappingsDialog() {
               <div class="mm-list mm-actions">
                 <For each={MIDI_ACTIONS}>{a => <ActionRow action={a} ports={ports()} />}</For>
               </div>
+              <McuSurfaceSection />
             </div>
             <div class="mm-foot">
               <button class="mm-done" onClick={close}>{t('d.mm.done')}</button>
