@@ -193,8 +193,9 @@ fn parse_sysex(bytes: &[u8]) -> Result<Option<(usize, Option<Event>)>, DecodeErr
     let body = &bytes[1..end];
     let len = end + 1;
     // Frames we cannot even shape are consumed and unhandled, so one alien
-    // frame never desynchronises the stream.
-    if body.len() < 4 || body[0..3] != crate::SYSEX_MFR {
+    // frame never desynchronises the stream. `body[4]` is the command byte:
+    // fewer than five body bytes cannot carry one.
+    if body.len() < 5 || body[0..3] != crate::SYSEX_MFR {
         return Ok(Some((len, Some(Event::Unhandled))));
     }
     let cmd = body[4];
@@ -233,6 +234,13 @@ mod tests {
         }
         // Channels 9..15 are not faders.
         let ev = decode(&[0xE9, 0x01, 0x40]).unwrap();
+        assert_eq!(ev, vec![Event::Unhandled]);
+    }
+
+    #[test]
+    fn a_sysex_with_no_command_byte_is_unhandled_not_a_crash() {
+        // the manufacturer tag matches but the body stops before the command byte
+        let ev = decode(&[0xF0, 0x00, 0x00, 0x66, 0x14, 0xF7]).unwrap();
         assert_eq!(ev, vec![Event::Unhandled]);
     }
 

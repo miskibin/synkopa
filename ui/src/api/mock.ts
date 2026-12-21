@@ -3938,11 +3938,13 @@ export class MockBackend implements Backend {
       return s ? { ...s } : null;
     };
     if (note >= MCU_NOTES.muteBase && note < MCU_NOTES.muteBase + MCU_STRIPS) {
-      const m = stripOf(MCU_NOTES.muteBase)!;
+      const m = stripOf(MCU_NOTES.muteBase);
+      if (!m) return;
       const muted = !m.muted;
       void this.applyOps([{ op: 'putInsert', insert: { ...m, muted, solo: muted ? false : m.solo } } as Op], { label: 'Mute' });
     } else if (note >= MCU_NOTES.soloBase && note < MCU_NOTES.soloBase + MCU_STRIPS) {
-      const m = stripOf(MCU_NOTES.soloBase)!;
+      const m = stripOf(MCU_NOTES.soloBase);
+      if (!m) return;
       const soloed = this.p.inserts.filter(x => x.solo).length;
       const release = m.solo && soloed === 1;
       const ops = this.p.inserts
@@ -3955,7 +3957,8 @@ export class MockBackend implements Backend {
         .map(insert => ({ op: 'putInsert', insert } as Op));
       void this.applyOps(ops, { label: 'Solo' });
     } else if (note >= MCU_NOTES.recBase && note < MCU_NOTES.recBase + MCU_STRIPS) {
-      const m = stripOf(MCU_NOTES.recBase)!;
+      const m = stripOf(MCU_NOTES.recBase);
+      if (!m) return;
       const routed = this.p.tracks.filter(t => t.insert === m.id);
       if (!routed.length) return;
       const arm = !routed.some(t => t.arm);

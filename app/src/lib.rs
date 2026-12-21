@@ -1489,6 +1489,38 @@ async fn mcu_get_config(app: St<'_>) -> R<mcu::McuSurfaceState> {
     Ok(mcu::McuSurfaceState { config: app.mcu.config(), status: app.mcu.status() })
 }
 
+/// Whether the Mackie surface claims the port `d` names.
+fn mcu_claims(a: &App, d: Option<&MidiDevice>) -> bool {
+    d.map(|d| a.mcu.claims(&d.name)).unwrap_or(false)
+}
+
+/// A claimed port is the surface's alone (two openers on one port break WinMM): when a
+/// claim appears over the keyboard's port or a transport mapping's, that connection is
+/// dropped; when the claim is gone, the saved choices go back to work.
+fn mcu_sync_claims(a: &App) {
+    let transport = a.settings.lock().midi_transport.clone();
+    let device = a.settings.lock().midi_device.clone();
+    if mcu_claims(a, a.midi.status().selected.as_ref()) {
+        log::info!("Mackie surface claimed the keyboard's port; the keyboard connection steps aside");
+        a.midi.select(None, None); // the watcher closes the port and stops reopening it
+    }
+    if mcu_claims(a, transport.input.as_ref()) {
+        a.midi.set_actions(Default::default());
+    }
+    if let Some(d) = &device {
+        if !mcu_claims(a, Some(d)) {
+            let held = a.midi.status().selected.as_ref().map(|c| c.id == d.id || c.name == d.name).unwrap_or(false);
+            if !held && a.midi.list().iter().any(|p| p.id == d.id || p.name == d.name) {
+                log::info!("Mackie surface released its ports; the keyboard connection returns");
+                a.midi.select(Some(&d.id), Some(&d.name));
+            }
+        }
+    }
+    if !mcu_claims(a, transport.input.as_ref()) && transport.validate().is_ok() {
+        a.midi.set_actions(transport);
+    }
+}
+
 /// Applies the surface setup: claims and releases the ports, persists like the clock ports.
 #[tauri::command]
 async fn mcu_set_config(app: St<'_>, config: mcu::McuSurfaceConfig) -> R<mcu::McuSurfaceState> {
@@ -1499,6 +1531,8 @@ async fn mcu_set_config(app: St<'_>, config: mcu::McuSurfaceConfig) -> R<mcu::Mc
         s.midi_surface = config;
         s.save();
     }
+    // the claim just appeared or vanished: the keyboard and transport keep their hands off it
+    mcu_sync_claims(app.inner());
     Ok(mcu::McuSurfaceState { config: app.mcu.config(), status: app.mcu.status() })
 }
 
@@ -3408,12 +3442,16 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     std::thread::spawn(move || {
         let settings = a.settings.lock();
         // Open the keyboard before a separately configured control port, so an explicit
-        // choice of that same port never creates a second connection.
+        // choice of that same port never creates a second connection. A port the surface
+        // claims (its config was applied just above) is not a keyboard while it is.
         if let Some(d) = &settings.midi_device {
-            a.midi.select(Some(&d.id), Some(&d.name));
+            if !a.mcu.claims(&d.name) {
+                a.midi.select(Some(&d.id), Some(&d.name));
+            }
         }
-        if settings.midi_transport.validate().is_ok() {
-            a.midi.set_actions(settings.midi_transport.clone());
+        let transport = &settings.midi_transport;
+        if transport.validate().is_ok() && !transport.input.as_ref().map(|d| a.mcu.claims(&d.name)).unwrap_or(false) {
+            a.midi.set_actions(transport.clone());
         }
     });
     let h = tapp.handle().clone();

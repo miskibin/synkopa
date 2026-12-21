@@ -239,8 +239,10 @@ impl SurfaceEngine {
         }
         st.cfg = cfg.clone();
         st.page = 0;
+        if st.holds_gesture {
+            self.end_engine_gesture(&mut st); // the open undo step must not leak past the reset
+        }
         st.gestures = Default::default();
-        st.holds_gesture = false;
         st.full_resend = true;
         self.midi_out.set_surface_port(cfg.enabled.then_some(cfg.output).flatten());
     }
@@ -405,6 +407,13 @@ impl SurfaceEngine {
             return self.apply_fader(st, slot, raw);
         };
         let g = StripGesture { last_move: Instant::now(), ..g };
+        // the strip keeps driving what it grabbed: an undo, a removal or a re-page mid
+        // gesture (the bank moved under it) makes it let go — applying anyway would
+        // resurrect the gone insert, because `putInsert` upserts
+        if insert_id != g.insert.id {
+            self.release_gesture(st, slot);
+            return;
+        }
         st.gestures[slot] = Some(g);
         self.apply_fader(st, slot, raw);
     }
@@ -422,8 +431,29 @@ impl SurfaceEngine {
         let insert = g.insert.clone();
         if self.engine.apply_labeled(&[Op::PutInsert { insert }], true, None, None).is_err() {
             // the insert vanished mid-gesture (an undo, a script): the strip lets go
-            st.gestures[slot] = None;
+            self.release_gesture(st, slot);
         }
+    }
+
+    /// One strip lets go: drop its gesture, and when it was the last one and this engine
+    /// holds the undo gesture, close it — a leak would swallow every later sweep's undo.
+    fn release_gesture(&self, st: &mut St, slot: usize) {
+        st.gestures[slot] = None;
+        if st.gestures.iter().any(|g| g.is_some()) || !st.holds_gesture {
+            return;
+        }
+        self.end_engine_gesture(st);
+        st.full_resend = true;
+    }
+
+    /// Closes the engine-level undo gesture this engine opened. Its ops fire `on_change`
+    /// on this very thread: the listener must see `busy` and not block on the state lock.
+    fn end_engine_gesture(&self, st: &mut St) {
+        st.holds_gesture = false;
+        self.busy.store(true, Ordering::Relaxed);
+        self.engine.end_gesture();
+        self.busy.store(false, Ordering::Relaxed);
+        st.snap = Some(Snap::of(&self.engine.state()));
     }
 
     /// Ends the fader gestures idle for longer than [`GESTURE_IDLE`] — one undo step for
@@ -438,13 +468,11 @@ impl SurfaceEngine {
         }
         st.gestures = Default::default();
         if st.holds_gesture {
-            st.holds_gesture = false;
-            self.busy.store(true, Ordering::Relaxed);
-            self.engine.end_gesture();
-            self.busy.store(false, Ordering::Relaxed);
-            st.snap = Some(Snap::of(&self.engine.state()));
-            st.full_resend = true; // the gesture suppressed echoes; the next pass catches up
+            self.end_engine_gesture(&mut st);
         }
+        // the gesture suppressed echoes; the next pass catches up — a UI drag's gesture
+        // needs this just as much as one this engine opened
+        st.full_resend = true;
     }
 
     /// A button press (releases carry no action; the protocol's press is the note bang's
@@ -627,7 +655,8 @@ impl SurfaceEngine {
                 dirty = true;
             }
         }
-        if send_all || st.sent.faders[8] != target.faders[8] {
+        // the master strip sits under the same no-echo rule as the bank strips
+        if st.gestures[MASTER_STRIP as usize].is_none() && (send_all || st.sent.faders[8] != target.faders[8]) {
             self.midi_out.surface_sink(&fader_position(MASTER_STRIP, target.faders[8]));
             dirty = true;
         }
@@ -1095,5 +1124,82 @@ mod tests {
         pass(&r);
         let bank = r.surface.st.lock().sent.bank;
         assert_eq!(bank, [Some(10), None, None, None, None, None, None, None]);
+    }
+
+    #[test]
+    fn an_insert_removed_mid_sweep_is_not_resurrected_by_the_next_fader_move() {
+        let r = rig(2);
+        activate(&r);
+        // a sweep opens on strip 0 (insert 1)
+        r.input.device_send(&fader_position(0, 15000));
+        pass(&r);
+        // the insert is removed while the hardware holds (a UI delete, an undo, a script)
+        r.engine.apply_labeled(&[Op::RemoveInsert { id: 1 }], false, None, Some("del")).unwrap();
+        r.surface.on_state(&r.engine.state());
+        // the next move must let go, not re-create the gone insert (`putInsert` upserts)
+        r.input.device_send(&fader_position(0, 15600));
+        pass(&r);
+        let p = r.engine.project();
+        assert!(!p.inserts.iter().any(|m| m.id == 1), "the removed insert stayed gone");
+        assert!(r.surface.st.lock().gestures[0].is_none(), "the strip let go");
+        assert!(!r.engine.in_gesture(), "the interrupted sweep closed its undo step");
+    }
+
+    #[test]
+    fn a_config_reset_mid_sweep_closes_the_undo_gesture() {
+        let r = rig(2);
+        activate(&r);
+        r.input.device_send(&fader_position(0, 15000));
+        pass(&r);
+        assert!(r.surface.st.lock().holds_gesture);
+        // re-applying the config (a Settings save) mid-sweep must not leak the open undo
+        // gesture: a leak would swallow the one-undo-step property of every later sweep
+        r.surface.apply_config(r.surface.config());
+        assert!(!r.engine.in_gesture(), "no engine gesture left open");
+        assert!(!r.surface.st.lock().holds_gesture);
+        // and a fresh sweep afterwards still undoes as one step
+        r.input.device_send(&fader_position(0, 15000));
+        pass(&r);
+        r.input.device_send(&fader_position(0, 16000));
+        pass(&r);
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        r.engine.undo();
+        assert!((insert_vol(&r, 1) - VOL_UNITY).abs() < 1e-4, "the fresh sweep undid as one step");
+    }
+
+    #[test]
+    fn the_master_fader_does_not_echo_while_under_the_hands() {
+        let r = rig(1);
+        activate(&r);
+        pass(&r);
+        let before = fader_sends(&r, MASTER_STRIP).len();
+        r.input.device_send(&fader_position(MASTER_STRIP, 16383));
+        pass(&r);
+        r.input.device_send(&fader_position(MASTER_STRIP, 15000));
+        pass(&r);
+        assert_eq!(fader_sends(&r, MASTER_STRIP).len(), before, "no echo under the hands");
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        r.surface.on_state(&r.engine.state());
+        pass(&r);
+        assert!(fader_sends(&r, MASTER_STRIP).len() > before, "release catches the master up");
+    }
+
+    #[test]
+    fn a_fader_suppressed_under_the_hands_catches_up_after_unrelated_traffic() {
+        let r = rig(2);
+        activate(&r);
+        pass(&r);
+        // strip 0 grabs; while it sweeps, a UI edit to ANOTHER strip marks the diff pass
+        // dirty — the suppressed fader must not then be recorded as already sent
+        r.input.device_send(&fader_position(0, 16383));
+        pass(&r);
+        let before = fader_sends(&r, 0).len();
+        r.engine.apply_labeled(&[Op::PutInsert { insert: plain_insert(2, 1.0) }], false, None, Some("ui")).unwrap();
+        r.surface.on_state(&r.engine.state());
+        pass(&r); // strip 1's fader goes out; strip 0 stays silent under the hands
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        r.surface.on_state(&r.engine.state());
+        pass(&r);
+        assert!(fader_sends(&r, 0).len() > before, "the suppressed fader caught up on release");
     }
 }

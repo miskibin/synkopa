@@ -49,7 +49,7 @@ export function McuSurfaceSection() {
             onFocus={refresh}
             onChange={e => {
               const id = e.currentTarget.value || null;
-              save({ ...config(), input: ports().find(d => d.id === id) ?? config().input });
+              save({ ...config(), input: id ? ports().find(d => d.id === id) ?? config().input : null });
             }}
           >
             <option value="">{t('d.mcu.pick')}</option>

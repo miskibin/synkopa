@@ -1,6 +1,6 @@
 import { createDetachedRoot, createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { Id, MidiDevice, MidiStatus, VelocityCurve } from '../api/types';
+import type { Id, MidiDevice, MidiOutputs, MidiStatus, VelocityCurve } from '../api/types';
 import { U } from './ui';
 import { chordName } from '../lib/transforms';
 
@@ -24,6 +24,12 @@ const [outs, setOuts] = createSignal<MidiDevice[]>([]);
 const [clockPorts, setClockPorts] = createSignal<string[]>([]);
 export const midiOutputs = outs;
 export const midiClockPorts = clockPorts;
+/** The Mackie surface's claimed output never reaches the pickers that consume `midiOutputs`
+ *  (Settings ▸ Outputs, the channel "plays on" menu): the surface speaks that port alone. */
+const claimOuts = (o: MidiOutputs) => {
+  setOuts(o.devices.filter(d => d.name !== o.surface));
+  setClockPorts(o.clock);
+};
 export const midiHeld = held;
 /** Clear any held MIDI keys (e.g. on panic / Stop sound, where note-offs may never arrive). */
 export function clearMidiHeld() { setHeld([]); }
@@ -39,7 +45,7 @@ let flashTimer: ReturnType<typeof setTimeout> | undefined;
 export function startMidi() {
   if (started) return; started = true;
   be().midiStatus().then(s => { setStatus(s); if (s.lastNote?.on && s.lastNote.inVelocity) setLastHit(s.lastNote.inVelocity); }).catch(() => {});
-  void be().midiListOutputs().then(o => { setOuts(o.devices); setClockPorts(o.clock); }).catch(() => {});
+  void be().midiListOutputs().then(claimOuts).catch(() => {});
   void be().on('midi-status', st => {
     const before = status()?.connected?.id ?? null;
     setStatus(st);
@@ -63,7 +69,7 @@ export function startMidi() {
 }
 
 export async function selectMidiDevice(id: string | null) { setStatus(await be().midiSelectDevice(id)); }
-export async function refreshMidiOutputs() { const o = await be().midiListOutputs(); setOuts(o.devices); setClockPorts(o.clock); }
+export async function refreshMidiOutputs() { claimOuts(await be().midiListOutputs()); }
 export function setMidiClockPorts(names: string[]) {
   setClockPorts([...names]);
   void be().midiSetClockPorts(names).catch(() => {});

@@ -1317,11 +1317,9 @@ export interface MidiActionConfig { input: MidiDevice | null; bindings: MidiActi
 export interface MidiControlStatus { connected: MidiDevice | null; shared: boolean; error: string | null; generation: number }
 /** Event `midi-action`: a bound button was pressed. Dropped by the UI unless `generation` is the status's. */
 export interface MidiActionEvent { action: MidiAction; generation: number }
-/** Settings ▸ Outputs: the ports the system offers plus the saved clock set. */
-export interface MidiOutputs { devices: MidiDevice[]; clock: string[] }
-
-/** Settings ▸ Outputs also names the port the Mackie Control surface claimed, so the clock picker
- *  leaves it alone (music never speaks into a surface: its LEDs light on note-ons). */
+/** Settings ▸ Outputs: the ports the system offers plus the saved clock set. It also names the
+ *  port the Mackie Control surface claimed, so the pickers leave it alone (music never speaks
+ *  into a surface: its LEDs light on note-ons). */
 export interface MidiOutputs {
   devices: MidiDevice[];
   clock: string[];
