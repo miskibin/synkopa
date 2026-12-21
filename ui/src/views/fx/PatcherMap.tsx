@@ -2,23 +2,24 @@
 // left and "To Synkopa" on the right, and the cables between them. Every edit is one `editPatch`
 // batch and one undo step: a drag moves a box (committed on release), a drag from an outlet to an
 // inlet lays a cable (refused cables — a loop, a second cable between the same two ports — are
-// never drawn), a click selects a cable to set its level or mute it, a double-click opens an
-// effect's own window. The keyboard does all of it too: Tab walks boxes and cables, arrows move a
+// never drawn), pointing at a cable (or selecting it) shows its level knob, Mute and Unplug on the
+// cable itself, a double-click opens an effect's own window. The keyboard does all of it too: Tab walks boxes and cables, arrows move a
 // box, L lays a cable from the selected box (Tab picks the end, Enter lays it), Enter opens,
 // M mutes, Delete removes.
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { watch } from '../../lib/reactive';
-import type { Cable, Fx, Id, Patch, PatchChange, PatchEnd, PatchModule, Project } from '../../api/types';
+import type { Cable, Fx, Id, Op, Patch, PatchChange, PatchEnd, PatchModule, Project } from '../../api/types';
 import { clamp } from '../../lib/format';
 import { t, tName } from '../../lib/i18n';
 import { editPatch, PatchError } from '../../lib/patch';
 import { validateFx } from '../../lib/applyOps';
 import * as A from '../../state/actions';
-import { commit } from '../../state/edit';
+import { commit, Gesture, wheelEdit } from '../../state/edit';
 import { allocId, findFx, plain, S } from '../../state/store';
 import { openMenu, openRename, say, type PickInto } from '../../state/ui';
 import { track } from '../../ui/drag';
-import { FXMETA } from '../../ui/icons';
+import { FXMETA, Icon, ICONS } from '../../ui/icons';
+import { MiniKnob } from '../../ui/Knob';
 import { DeviceIcon, fxDevice } from '../../ui/deviceIcons';
 import { openFxPicker } from '../FxPicker';
 
@@ -28,6 +29,11 @@ export const BOX_W = 132, BOX_H = 46, MAP_H = 340;
 const END_W = 92, GAP = 28;
 /** Where a new box goes beside another, and how far it steps to find room. */
 const STEP_X = BOX_W + 40, STEP_Y = BOX_H + 18;
+
+/** The room a cable's controls take, and how long they stay once the pointer has left the cable
+ *  (long enough to reach them when they had to sit beside it). */
+export const CTL_W = 142, CTL_H = 30;
+const HOVER_MS = 350;
 
 type Sel = { kind: 'module'; id: Id } | { kind: 'cable'; id: Id } | { kind: 'input' } | null;
 type Port = { end: PatchEnd; x: number; y: number };
@@ -53,6 +59,31 @@ export function placeBox(modules: readonly PatchModule[], width: number, beside?
     if (y > MAP_H - BOX_H - 8) { y = 8; x = clamp(x + STEP_X / 2, lo, hi); }
   }
   return { x: Math.round(x), y: Math.round(clamp(y, 8, MAP_H - BOX_H - 8)) };
+}
+
+type Pt = { x: number; y: number };
+/** The point `u` (0..1) of the way along the cable drawn from `a` to `b` (`path` in the map). */
+function along(a: Pt, b: Pt, u: number): Pt {
+  const dx = Math.max(40, Math.abs(b.x - a.x) / 2), v = 1 - u;
+  const at = (p0: number, p1: number, p2: number, p3: number) => v * v * v * p0 + 3 * v * v * u * p1 + 3 * v * u * u * p2 + u * u * u * p3;
+  return { x: at(a.x, a.x + dx, b.x - dx, b.x), y: at(a.y, a.y, b.y, b.y) };
+}
+/** Where the controls of the cable `a` → `b` are centred: on the cable, as near its middle as they
+ *  fit without covering a box or a fixed end; above or below it when the cable is too short. */
+export function controlSpot(a: Pt, b: Pt, boxes: readonly Pt[], width: number): Pt {
+  const taken = [...boxes.map(p => ({ ...p, w: BOX_W, h: BOX_H })),
+    { x: 0, y: MAP_H / 2 - 34, w: END_W, h: 68 }, { x: width - END_W, y: MAP_H / 2 - 34, w: END_W, h: 68 }];
+  const free = (p: Pt) => p.x >= CTL_W / 2 + 4 && p.x <= width - CTL_W / 2 - 4 && p.y >= CTL_H / 2 + 4 && p.y <= MAP_H - CTL_H / 2 - 4
+    && !taken.some(r => p.x + CTL_W / 2 + 8 > r.x && p.x - CTL_W / 2 - 8 < r.x + r.w && p.y + CTL_H / 2 + 2 > r.y && p.y - CTL_H / 2 - 2 < r.y + r.h);
+  const beside = BOX_H / 2 + CTL_H / 2 + 4;
+  for (const dy of [0, -beside, beside]) {
+    for (const du of [0, -0.08, 0.08, -0.16, 0.16, -0.24, 0.24, -0.32, 0.32]) {
+      const p = along(a, b, 0.5 + du), q = { x: p.x, y: p.y + dy };
+      if (free(q)) return q;
+    }
+  }
+  const p = along(a, b, 0.5);
+  return { x: clamp(p.x, CTL_W / 2 + 4, width - CTL_W / 2 - 4), y: clamp(p.y, CTL_H / 2 + 4, MAP_H - CTL_H / 2 - 4) };
 }
 
 /** `s` cut to `n` characters, with an ellipsis when it was longer. */
@@ -115,8 +146,10 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
   const [laying, setLaying] = createSignal<{ from: PatchEnd; x: number; y: number; over: PatchEnd | null } | null>(null);
   /** Keyboard connect: the outlet, and the inlet Tab has picked. */
   const [linking, setLinking] = createSignal<{ from: PatchEnd; to: number } | null>(null);
-  /** A level being dragged: the cable and its level now. */
-  const [level, setLevel] = createSignal<{ id: Id; gain: number } | null>(null);
+  /** The cable whose level knob is being dragged. */
+  const [levelling, setLevelling] = createSignal<Id | null>(null);
+  /** The cable under the pointer (or whose controls are). */
+  const [hover, setHover] = createSignal<Id | null>(null);
   let svg!: SVGSVGElement;
 
   const edit = (changes: PatchChange[], label: string) => {
@@ -231,16 +264,32 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
   };
   // ---- cables
   const cableOf = (id: Id) => g().cables.find(c => c.id === id);
-  const gainOf = (c: Cable) => { const l = level(); return l && l.id === c.id ? l.gain : c.gain ?? 1; };
-  const setGain = (id: Id, gain: number) => edit([{ change: 'level', id, gain: Math.round(clamp(gain, 0, 2) * 1000) / 1000 }], t('c.patch.undo.level'));
+  const gainOf = (c: Cable) => c.gain ?? 1;
+  const levelChange = (id: Id, gain: number): PatchChange => ({ change: 'level', id, gain: Math.round(clamp(gain, 0, 2) * 1000) / 1000 });
+  const setGain = (id: Id, gain: number) => edit([levelChange(id, gain)], t('c.patch.undo.level'));
   const mute = (c: Cable) => { edit([{ change: 'mute', id: c.id, mute: !c.mute }], t('c.patch.undo.mute')); say(t(c.mute ? 'c.patch.unmuted' : 'c.patch.muted', { a: nameOf(c.from), b: nameOf(c.to) })); };
   const unplug = (c: Cable) => { if (edit([{ change: 'disconnect', id: c.id }], t('c.patch.undo.disconnect'))) setSel(null); };
-  const dragLevel = (e: PointerEvent, c: Cable) => {
-    e.preventDefault();
-    const bar = e.currentTarget as HTMLElement, r = bar.getBoundingClientRect();
-    const at = (x: number) => clamp((x - r.left) / r.width, 0, 1) * 2;
-    setLevel({ id: c.id, gain: at(e.clientX) });
-    track(ev => { setLevel({ id: c.id, gain: at(ev.clientX) }); say(db(at(ev.clientX))); }, () => { const l = level(); setLevel(null); if (l) setGain(c.id, l.gain); }, 'ew-resize');
+  const levelOp = (id: Id, gain: number): Op => ({ op: 'editPatch', patcherId: props.fx.id, changes: [levelChange(id, gain)] });
+  // heard while it turns: one gesture per drag, one undo step
+  let gesture: Gesture | null = null;
+  const levelStart = (id: Id) => { setSel({ kind: 'cable', id }); setLevelling(id); gesture = new Gesture(t('c.patch.undo.level')); };
+  const levelTo = (id: Id, gain: number) => { gesture?.update([levelOp(id, gain)]); say(db(gain)); };
+  const levelEnd = () => { gesture?.end(); gesture = null; setLevelling(null); };
+  const levelWheel = (id: Id, gain: number) => { wheelEdit('patchlvl' + id, t('c.patch.undo.level'), [levelOp(id, gain)]); say(db(gain)); };
+  let hoverOff = 0;
+  const hoverIn = (e: PointerEvent, id: Id) => { if (e.buttons || laying() || moving()) return; clearTimeout(hoverOff); setHover(id); };
+  const hoverOut = () => { clearTimeout(hoverOff); hoverOff = window.setTimeout(() => setHover(null), HOVER_MS); };
+  onCleanup(() => { clearTimeout(hoverOff); gesture?.end(); });
+  /** The cable that shows its controls: the one being turned, else pointed at, else selected. */
+  const shown = createMemo(() => {
+    if (laying() || linking()) return null;
+    const s = sel(), of = (id: Id | null) => id != null && cableOf(id) ? id : null;
+    return of(levelling()) ?? of(hover()) ?? of(s?.kind === 'cable' ? s.id : null);
+  });
+  /** That cable and where its controls go. */
+  const controls = () => {
+    const id = shown(), c = id != null ? cableOf(id) : undefined, a = c && outPort(c.from), b = c && inPort(c.to);
+    return c && a && b ? { c, at: controlSpot(a, b, g().modules.map(posOf), width()) } : null;
   };
 
   // ---- keyboard
@@ -294,7 +343,6 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
     }
   };
 
-  const selected = () => { const s = sel(); return s?.kind === 'cable' ? cableOf(s.id) : undefined; };
   const selModule = () => { const s = sel(); return s?.kind === 'module' ? byId().get(s.id) : undefined; };
   const linkTarget = () => { const lk = linking(); return lk ? inlets()[lk.to] : null; };
   const errOf = (id: Id) => S.fxErrors[id];
@@ -308,19 +356,10 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
           <button class={['smallbtn', { on: m().fx.bypass }]} onClick={() => bypass(m().fx.id)}>{t('c.patch.bypass')}</button>
           <button class="smallbtn" onClick={e => moduleMenu(e, m())}>{t('c.patch.more')}</button>
         </>}</Show>
-        <Show when={selected()}>{c => <>
-          <span class="patchlvl-lab">{nameOf(c().from)} → {nameOf(c().to)}</span>
-          <div class="patchlvl" role="slider" aria-label={t('c.patch.level')} aria-valuemin={0} aria-valuemax={2} aria-valuenow={gainOf(c())} aria-valuetext={db(gainOf(c()))}
-            data-patch-level onPointerDown={e => dragLevel(e, c())} onDblClick={() => setGain(c().id, 1)}>
-            <div class="fill" style={{ width: (gainOf(c()) / 2) * 100 + '%' }} /><div class="unity" />
-          </div>
-          <span class="patchlvl-v">{db(gainOf(c()))}</span>
-          <button class={['smallbtn', { on: c().mute }]} data-patch-mute onClick={() => mute(c())}>{t('c.patch.mute')}</button>
-          <button class="smallbtn" onClick={() => unplug(c())}>{t('c.patch.unplug')}</button>
-        </>}</Show>
         <div style={{ flex: 1 }} />
         <span class="patchhint">{linking() ? t('c.patch.linkHint') : t('c.patch.hint')}</span>
       </div>
+      <div class="patchview">
       <svg ref={svg} class="patchsvg" viewBox={`0 0 ${width()} ${MAP_H}`} width={width()} height={MAP_H} onPointerDown={() => setSel(null)}>
         <defs>
           <pattern id={'pgrid' + props.fx.id} width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" class="pgrid" /></pattern>
@@ -333,13 +372,14 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
             return (
               <Show when={a() && b()}>
                 <g class={['pcable', { sel: sel()?.kind === 'cable' && (sel() as { id: Id }).id === c.id, mute: c.mute }]} data-cable={c.id}
-                  onPointerDown={e => { e.stopPropagation(); setSel({ kind: 'cable', id: c.id }); announce({ kind: 'cable', id: c.id }); }}>
+                  onPointerDown={e => { e.stopPropagation(); setSel({ kind: 'cable', id: c.id }); announce({ kind: 'cable', id: c.id }); }}
+                  onPointerEnter={e => hoverIn(e, c.id)} onPointerLeave={hoverOut}>
                   <path class="hit" d={path(a()!, b()!)} />
                   <path class="wire" d={path(a()!, b()!)} style={{ 'stroke-width': 1.5 + 2.5 * Math.min(1, gainOf(c)) + 'px', opacity: c.mute ? 0.35 : 0.45 + 0.55 * Math.min(1, gainOf(c)) }} />
                   {/* which way the sound goes: an arrow halfway, and while playing a pulse along the cable */}
                   <Show when={!c.mute && S.transport.playing}><path class="flow" d={path(a()!, b()!)} /></Show>
                   {(() => { const h = () => mid(a()!, b()!); return <path class="arrow" d="M-4,-4 L3,0 L-4,4" transform={`translate(${h().x},${h().y}) rotate(${h().deg})`} />; })()}
-                  <Show when={gainOf(c) !== 1 || c.mute}>
+                  <Show when={(gainOf(c) !== 1 || c.mute) && shown() !== c.id}>
                     <text class="plbl" x={(a()!.x + b()!.x) / 2} y={(a()!.y + b()!.y) / 2 - 6} text-anchor="middle">{c.mute ? t('c.patch.mutedTag') : db(gainOf(c))}</text>
                   </Show>
                 </g>
@@ -386,6 +426,24 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
           }}
         </For>
       </svg>
+      {/* a cable's own controls, on the cable */}
+      <Show when={controls()}>{k => {
+        const c = () => k().c;
+        return (
+          <div class="patchctl" data-patch-controls={c().id} style={{ left: k().at.x / width() * 100 + '%', top: k().at.y / MAP_H * 100 + '%' }}
+            onPointerEnter={e => hoverIn(e, c().id)} onPointerLeave={hoverOut} onMouseDown={e => e.preventDefault()}>
+            <div role="slider" class="patchlvl" aria-label={t('c.patch.level')} aria-valuemin={0} aria-valuemax={2} aria-valuenow={gainOf(c())} aria-valuetext={db(gainOf(c()))} data-patch-level>
+              <MiniKnob key={'patchlvl' + c().id} title={t('c.patch.level')} t={() => gainOf(c()) / 2}
+                onStart={() => levelStart(c().id)} onChange={v => levelTo(c().id, v * 2)} onEnd={levelEnd}
+                onReset={() => setGain(c().id, 1)} onWheel={v => levelWheel(c().id, v * 2)} />
+            </div>
+            <span class="patchlvl-v">{db(gainOf(c()))}</span>
+            <button class={['iconbtn', { on: c().mute }]} data-patch-mute title={t('c.patch.mute') + ' (M)'} aria-label={t('c.patch.mute')} aria-pressed={c().mute ? 'true' : 'false'} onClick={() => mute(c())}><Icon d={ICONS.mute} size={13} /></button>
+            <button class="iconbtn danger" data-patch-unplug title={t('c.patch.unplug') + ' (Del)'} aria-label={t('c.patch.unplug')} onClick={() => unplug(c())}><Icon d="M6 6l12 12 M18 6L6 18" size={13} /></button>
+          </div>
+        );
+      }}</Show>
+      </div>
       <Show when={!g().modules.length}><div class="patchempty">{t('c.patch.empty')}</div></Show>
     </div>
   );
