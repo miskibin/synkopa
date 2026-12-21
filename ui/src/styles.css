@@ -1157,6 +1157,7 @@ select option { background: var(--bg4); color: var(--fg); }
 
 /* ---------- title bar (merged into the toolbar) ---------- */
 .toolbar .projName .dirty { margin-left: 4px; color: var(--amber); }
+.toolbar .projName.clean { visibility: hidden; }
 .toolbar.native { padding-right: 0; }
 /* the Playlist's tools and snap, left of its overview */
 .ovrow.tools { grid-template-columns: auto minmax(0, 1fr) var(--editor-vbar); gap: 3px; height: 32px; padding: 3px 1px 3px 0; }
