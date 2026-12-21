@@ -7,7 +7,7 @@
 // unscoped; `chord` is positional like humanize.
 import type { Id, TransformSelect, TransformVerb } from '../../api/types';
 import type { TranslationKey } from '../../lib/i18n';
-import { PROGRESSION_TEMPLATES } from '../../lib/transforms';
+import { MIN_PIECE, PROGRESSION_TEMPLATES } from '../../lib/transforms';
 import { ICONS } from '../../ui/icons';
 
 export type ToolId = 'humanize' | 'quantize' | 'euclid' | 'strum' | 'chop' | 'glue' | 'arp' | 'drums' | 'melody' | 'chord' | 'progression' | 'lfo';
@@ -61,7 +61,7 @@ export const TOOL_META: Record<ToolId, { label: TranslationKey; icon: string; fi
     { kind: 'check', label: 'b.pr.tool.strumEnds', def: true },
   ] },
   chop: { label: 'b.pr.tool.chop', icon: ICONS.slice, fields: [
-    { kind: 'num', label: 'b.pr.tool.chopA', def: 1, min: 0.25, max: 8, step: 0.25 },
+    { kind: 'num', label: 'b.pr.tool.chopA', def: 1, min: MIN_PIECE, max: 8, step: MIN_PIECE },
   ] },
   glue: { label: 'b.pr.tool.glue', icon: 'M4 12h16 M8 8l-4 4 4 4 M16 8l4 4-4 4', fields: [] },
   arp: { label: 'b.pr.tool.arp', icon: 'M4 18h3v-3 M9 15h3v-3 M14 12h3V9 M19 9h1', fields: [
@@ -121,7 +121,7 @@ export function buildTransformOp(
     : id === 'drums' ? { kind: 'euclidDrums', voices: [{ ch: chan, k: Math.max(1, Math.round(num(0, 4))), n: Math.max(1, Math.round(num(1, 16))) }], bars: Math.max(1, Math.round(patLen / bar)) }
     : id === 'melody' ? { kind: 'melody', ch: chan, bars: Math.max(1, Math.round(patLen / bar)), density: Math.min(1, Math.max(0.05, num(0, 0.5))), repeat: Math.max(1, Math.round(num(1, 2))) }
     : id === 'chord' ? { kind: 'chord', harmony: str(0) }
-    : id === 'chop' ? { kind: 'chop', len: Math.max(0.25, num(0, 1)) }
+    : id === 'chop' ? { kind: 'chop', len: Math.max(MIN_PIECE, num(0, 1)) }
     : id === 'glue' ? { kind: 'glue' }
     : id === 'arp' ? { kind: 'arpeggiate', mode: (['up', 'down', 'upDown', 'random'].includes(str(0)) ? str(0) : 'up') as 'up', rate: Math.max(0.25, num(1, 1)),
       gate: Math.min(1, Math.max(0.05, num(2, 0.9))), octaves: Math.min(4, Math.max(1, Math.round(num(3, 1)))) }

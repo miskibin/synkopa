@@ -6,6 +6,10 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Added
+
+- **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
+
 ### Changed
 
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
