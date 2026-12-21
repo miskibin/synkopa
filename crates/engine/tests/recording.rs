@@ -542,3 +542,62 @@ fn a_take_lands_on_the_beats_its_seconds_really_are() {
     let take = p.clips.iter().find(|c| c.kind == ClipKind::Audio).expect("the take clip");
     assert!((take.len - 8.0).abs() < 0.1, "the take is {} beats, want 8 (8 beats at the mapped 90)", take.len);
 }
+
+/// Records a second on track `target`, running `meanwhile` half way.
+fn record_with(e: &Engine, meanwhile: impl FnOnce(&Engine)) {
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(0.0);
+    let mut at = 0;
+    feed(&mut rt, &mut at, SR as usize / 2, &|_| 0.3);
+    meanwhile(e);
+    feed(&mut rt, &mut at, SR as usize / 2, &|_| 0.3);
+    let _ = e.stop();
+}
+
+/// The id of the track the take's clip is on.
+fn take_track_id(p: &Project) -> Option<Id> {
+    take_track(p).and_then(|i| p.tracks.get(i as usize)).map(|t| t.id)
+}
+
+#[test]
+fn a_take_follows_its_track_when_one_above_is_removed() {
+    let mut p = armed();
+    p.tracks[0].arm = false;
+    p.tracks[2].arm = true;
+    let (above, target) = (p.tracks[0].id, p.tracks[2].id);
+    let e = engine(p, "above");
+    record_with(&e, |e| {
+        e.apply(&[Op::RemoveTrack { id: above }], false, None).unwrap();
+    });
+    let p = e.project();
+    assert_eq!(take_track(&p), Some(1));
+    assert_eq!(take_track_id(&p), Some(target));
+}
+
+#[test]
+fn a_take_brings_its_removed_track_back() {
+    let p = armed();
+    let (n, target) = (p.tracks.len(), p.tracks[0].id);
+    let e = engine(p, "removed");
+    record_with(&e, |e| {
+        e.apply(&[Op::RemoveTrack { id: target }], false, None).unwrap();
+    });
+    let p = e.project();
+    assert_eq!(p.tracks.len(), n);
+    assert_eq!(take_track_id(&p), Some(target), "the take is on a track that exists");
+    e.undo();
+    assert_eq!(e.project().tracks.len(), n - 1, "undoing the take leaves the track removed");
+}
+
+#[test]
+fn undo_while_recording_on_an_added_track_keeps_the_take() {
+    let n = armed().tracks.len() as u32;
+    let all: Vec<u32> = (0..n).collect();
+    let e = engine(unarmed(&all, 0.0), "undo-added");
+    e.apply(&[Op::SetBpm { bpm: 97.0 }], false, None).unwrap();
+    record_with(&e, |e| {
+        assert!(e.undo());
+    });
+    assert!(take_track_id(&e.project()).is_some(), "the take is on a track that exists");
+}

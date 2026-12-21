@@ -3207,6 +3207,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.act.guard.demo": "abrir el proyecto de demostración",
   "d.act.guard.open": "abrir otro proyecto",
   "d.act.guard.close": "cerrar la aplicación",
+  "d.act.lanesHeld": "Detén primero la grabación y luego mueve las pistas.",
   "d.act.guard.busy": "Termina primero la acción actual y vuelve a intentarlo.",
   "d.act.guard.busy.open": "Termina la acción actual y vuelve a intentar abrir el proyecto.",
   "d.act.guard.opening": "Todavía se está abriendo un proyecto. Inténtalo de nuevo cuando termine de cargar.",

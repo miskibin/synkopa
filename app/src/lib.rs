@@ -2501,8 +2501,13 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
     let res = tauri::async_runtime::spawn_blocking(move || {
         let ready = updater::ready(&a.updater)?;
         // the installer may end the process without a normal exit: detach plugin editors and stop audio first
-        shutdown(&h, &a);
-        ready.update.install(ready.bytes.as_slice()).map_err(es)
+        let live = shutdown(&h, &a);
+        ready.update.install(ready.bytes.as_slice()).map_err(|e| {
+            // the old version keeps running: a crash from here on must still be recoverable
+            a.recovery.reopen();
+            a.plugins.keep_running(live);
+            es(e)
+        })
     })
     .await
     .map_err(es)?;
@@ -2561,8 +2566,9 @@ async fn cli_status(app: St<'_>) -> R<CliStatus> {
 
 // ---------------------------------------------------------------- boot
 
-/// Plugin editors detach first, then audio stops, then instances go.
-fn shutdown(h: &AppHandle, app: &App) {
+/// Plugin editors detach first, then audio stops, then instances go. Returns the plugins that
+/// were live, for an exit that does not happen after all ([`plugins::Plugins::keep_running`]).
+fn shutdown(h: &AppHandle, app: &App) -> plugins::Live {
     if let Some(w) = h.try_state::<wave_plugin_windows::Service>() {
         w.close_all();
     }
@@ -2570,8 +2576,9 @@ fn shutdown(h: &AppHandle, app: &App) {
     // a normal exit: the user already answered the unsaved-changes question
     app.recovery.close();
     // nothing is suspect when Synkopa left the front door
-    app.plugins.clean_exit();
+    let live = app.plugins.clean_exit();
     app.open_guard.clear();
+    live
 }
 
 /// Keeps `LC_NUMERIC` in the C locale. `gtk_init` runs `setlocale(LC_ALL, "")`,

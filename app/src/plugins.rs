@@ -369,6 +369,9 @@ fn write_marker_at(path: &std::path::Path, live: &[CrashSuspect]) {
     }
 }
 
+/// The plugins loaded now, by the id of the effect or channel they play in.
+pub type Live = HashMap<Id, CrashSuspect>;
+
 struct Factory(Arc<Plugins>);
 
 impl PluginFactory for Factory {
@@ -749,12 +752,24 @@ impl Plugins {
     /// Synkopa is exiting normally: the live marker is emptied (the plugins still loaded are not
     /// crash suspects at the next start), and a plugin loaded anyway that Synkopa survived is
     /// trusted for good even when its trial had not run out.
-    pub fn clean_exit(&self) {
+    /// Returns the plugins that were live, for [`Self::keep_running`].
+    pub fn clean_exit(&self) -> Live {
         self.clear_crash_suspects();
         let mut live = self.live.lock();
-        live.clear();
+        let was = std::mem::take(&mut *live);
         self.write_live(&live);
         self.safety.survived_all();
+        was
+    }
+
+    /// The exit [`Self::clean_exit`] prepared did not happen (an update that would not install):
+    /// the plugins still loaded are watched again.
+    pub fn keep_running(&self, was: Live) {
+        let mut live = self.live.lock();
+        for (id, p) in was {
+            live.entry(id).or_insert(p);
+        }
+        self.write_live(&live);
     }
 
     /// Keep a plugin's module out of future scans (the user asked, after a crash).
@@ -1311,8 +1326,11 @@ mod tests {
         assert_eq!(read_marker_at(&marker), vec![]);
         // a normal exit with a plugin still loaded leaves no suspect for the next start
         plugins.live_loaded(8, &p);
-        plugins.clean_exit();
+        let live = plugins.clean_exit();
         assert_eq!(read_marker_at(&marker), vec![]);
+        // the exit did not happen (a failed update): the plugin is watched again
+        plugins.keep_running(live);
+        assert_eq!(read_marker_at(&marker), vec![vitalium.clone()]);
         // a refused load (the factory's error path) never entered the marker
         std::fs::remove_dir_all(&dir).ok();
     }

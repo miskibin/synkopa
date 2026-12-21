@@ -129,7 +129,16 @@ export function resync(err?: unknown): Promise<void> {
   if (err) { console.warn('[wave] edit rejected:', err); say(tl('a.err', { e: String((err as Error)?.message ?? err) })); }
   recovery = (async () => {
     try {
-      const dto = await be().getState();
+      let dto = await be().getState();
+      // Only a refusal may overwrite what is on screen. After a save or a render the user may
+      // have gone on editing: those edits are on screen but not in this state yet, so it is
+      // read again once they have reached the engine, or waits for the open drag to end.
+      // A state read before an edit was answered is older than that edit, whoever asked for it.
+      for (let n = 0; ((!err && inflight > 0) || dto.revision < lastReplyRev) && gestures === 0 && n < 20; n++) {
+        await queue;
+        dto = await be().getState();
+      }
+      if (!err && (inflight > 0 || gestures > 0)) { resyncTries = 0; onStateEvent(dto); return; }
       resyncTries = 0;
       deferredResync = false;
       if (dto.revision < S.revision) return; // a newer state is already on screen
@@ -213,6 +222,9 @@ function opKey(op: Op): string {
   }
 }
 
+/** The gestures open now, oldest first. A latched automation stays open under later drags. */
+const open: Gesture[] = [];
+
 export class Gesture {
   private putClips = new Map<number, Clip>();
   private removed = new Set<number>();
@@ -226,6 +238,7 @@ export class Gesture {
   constructor(private label: string, wheel = false) {
     if (!wheel) endWheelGestures();
     gestures++;
+    open.push(this);
     setGestureDepth(gestures);
     enqueue(() => be().beginGesture(label)).catch(e => console.warn(e));
   }
@@ -285,7 +298,17 @@ export class Gesture {
     this.done = true;
     const ops = this.take();
     if (ops.length) enqueue(() => be().applyOps(ops, { label: this.label, transient: true })).then(noteRev, e => resync(e));
-    enqueue(() => be().endGesture(label ?? this.label)).catch(e => console.warn(e)).finally(() => { gestures--; setGestureDepth(gestures); settle(); });
+    const newest = open.at(-1) === this;
+    open.splice(open.indexOf(this), 1);
+    // The engine's gesture belongs to the newest one: opening that already closed this one's step,
+    // so ending here must not cut the drag that is still running in two.
+    if (!newest) { enqueue(() => Promise.resolve()).finally(() => { gestures--; setGestureDepth(gestures); settle(); }); return; }
+    // the engine holds one gesture: one still open under this drag goes on as a new step
+    const under = open.at(-1);
+    enqueue(async () => {
+      await be().endGesture(label ?? this.label);
+      if (under) await be().beginGesture(under.label);
+    }).catch(e => console.warn(e)).finally(() => { gestures--; setGestureDepth(gestures); settle(); });
   }
 }
 

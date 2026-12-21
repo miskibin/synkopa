@@ -254,6 +254,27 @@ export function fitLenIn(p: Pattern, bar: number): Pattern {
   p.len = Math.max(contentLenIn(p.notes, bar), p.minLen);
   return p;
 }
+/** [`fitLenIn`] on the pattern's own bar, keeping enough bars for every channel loop set by hand (the
+ *  engine's `fit_len_holding_loops`); in place. */
+function fitLenHoldingLoops(p: Pattern): Pattern {
+  let need = 0;
+  for (const k of Object.keys(p.channelLoops ?? {})) {
+    const ch = Number(k);
+    if (!loopModeOf(p, ch)) need = Math.max(need, loopStepsOf(p, ch) / laneRateOf(p, ch));
+  }
+  const bar = barOf(p);
+  if (need > (p.minLen ?? 0) && need > contentLenIn(p.notes, bar)) p.minLen = need;
+  return fitAutoLoops(fitLenIn(p, bar));
+}
+/** After a channel left with its notes: every pattern takes the length its remaining notes and loops give
+ *  it, and its clips follow (ops.rs `refit_patterns`). */
+function refitPatterns(p: Project) {
+  for (const pt of p.patterns) {
+    const old = pt.len;
+    fitLenHoldingLoops(pt);
+    if (Math.abs(pt.len - old) > 1e-9) followPatternLength(p, pt.id, old, pt.len);
+  }
+}
 /** The bar length in beats a pattern's bars use: its OWN stored grid (`Pattern.bar` — the
  *  signature where it was created, 4/4 otherwise). Kept stable afterwards: moving clips or
  *  editing the song's map never resizes a pattern (model.rs `Pattern::bar`). */
@@ -530,6 +551,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
         if (pt.channelRates) { delete pt.channelRates[op.id]; if (!Object.keys(pt.channelRates).length) delete pt.channelRates; }
         if (pt.channelLoopModes) { delete pt.channelLoopModes[op.id]; if (!Object.keys(pt.channelLoopModes).length) delete pt.channelLoopModes; }
       }
+      refitPatterns(p);
       return true;
     }
     case 'removeSource': {
@@ -554,6 +576,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
             if (!Object.keys(m).length) delete pt[k];
           }
         }
+        refitPatterns(p);
       }
       return false;
     }

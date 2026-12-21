@@ -50,6 +50,7 @@ fn lyric_project(_d: &Path) -> (Headless, u64) {
     (doc, 900)
 }
 
+#[cfg(unix)]
 fn clip_json(doc: &dyn wave_cli::Doc, id: u64) -> Value {
     let ctx = doc.call("context", &json!({ "full": true }), None).unwrap();
     let clips = ctx["clips"].as_array().or_else(|| ctx["project"]["clips"].as_array()).expect("context --full lists clips");
@@ -240,6 +241,7 @@ fn the_bake_sings_the_clip_and_re_bakes_from_the_cache() {
 
 /// The baked source's decoded samples (the wav the bake filed), for the
 /// cache-determinism check.
+#[cfg(unix)]
 fn baked_samples(doc: &dyn wave_cli::Doc, source: u64) -> Vec<f32> {
     let ctx = doc.call("context", &json!({ "full": true }), None).unwrap();
     let sources = ctx["project"]["sources"].as_array().expect("context --full lists sources");
