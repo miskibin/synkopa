@@ -13,6 +13,11 @@ shown in the app after an update and is published as the release notes (see
 - **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.
 - **See the delay compensation.** While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
 
+### Fixed
+
+- **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
+
+
 ## 0.9.65 — 2026-12-20
 
 ### Added

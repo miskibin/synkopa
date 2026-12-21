@@ -377,8 +377,10 @@ export function Toolbar() {
                 when compact it shrinks and then disappears with the button (f5 / f7) */}
             <Show when={prefs().askButton} fallback={<AskSlot />}><AskButton /></Show>
             <MissingChip />
-            {/* the project's name is the window's (taskbar) title; here only the unsaved mark, with the path on hover */}
-            <Show when={S.dirty}><span data-drag class="projName" title={(S.path ?? t('a.tb.unsavedProj')) + t('a.tb.unsavedChanges')}><span data-drag class="dirty">•</span></span></Show>
+            {/* the project's name is the window's (taskbar) title; here only the unsaved mark, with the path on hover.
+                Its room stays when the project is saved: the menus' column sets where the transport starts,
+                and the Play button must not move when an edit makes the project unsaved */}
+            <span data-drag class={['projName', { clean: !S.dirty }]} title={S.dirty ? (S.path ?? t('a.tb.unsavedProj')) + t('a.tb.unsavedChanges') : undefined}><span data-drag class="dirty">•</span></span>
           </ChipBoundary>
         </div>
         {/* the status line (FL's hint bar): the Browser's preview while it plays, else what the last action did and what the tool does */}
