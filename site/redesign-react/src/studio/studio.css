@@ -366,7 +366,7 @@ aside {
     fill 150ms;
 }
 #pins circle.ring {
-  pointer-events: all;
+  pointer-events: visible;
   cursor: pointer;
   fill: transparent;
   stroke: #ffe1a9;
@@ -389,6 +389,62 @@ aside {
 }
 #screen {
   overflow: hidden;
+}
+#pins .hit {
+  pointer-events: visible;
+  cursor: pointer;
+  fill: none;
+  stroke: none;
+}
+#pins .hit.idle {
+  cursor: default;
+}
+/* A light runs from each label to its gear until the visitor finds one. */
+#pins .glint {
+  stroke: #ffd498;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 22 200;
+  stroke-dashoffset: 23;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #pins:not(.found) .glint {
+    animation: glint 7s calc(1.2s + var(--turn) * 0.45s) 3 ease-in-out;
+  }
+  #pins:not(.found) .ring {
+    animation: arrive 7s calc(1.2s + var(--turn) * 0.45s) 3 ease-out;
+  }
+}
+@keyframes glint {
+  0% {
+    stroke-dashoffset: 23;
+    opacity: 1;
+  }
+  15% {
+    stroke-dashoffset: -100;
+    opacity: 1;
+  }
+  15.1%,
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  0%,
+  12% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  16% {
+    opacity: 0.9;
+  }
+  28%,
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
 }
 @media (min-width: 861px) {
   main {
@@ -606,5 +662,126 @@ video {
   }
   .download {
     padding: 0.55em 0.75em;
+  }
+}
+/* Small motion on the gear. It shares the coordinates of the photo. */
+#scene .fx {
+  pointer-events: none;
+  stroke: none;
+  filter: none;
+}
+.fx .cone,
+.fx .waves path {
+  opacity: 0;
+}
+.fx .cone {
+  transform-box: view-box;
+}
+.fx .speaker-l .cone {
+  transform-origin: 102px 584px;
+}
+.fx .speaker-r .cone {
+  transform-origin: 1547px 584px;
+}
+.fx .waves path {
+  transform-box: view-box;
+  stroke: #ffd498;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.fx .voice,
+.fx .chords g {
+  fill: #ffb65c;
+  opacity: 0;
+}
+.fx .voice {
+  mix-blend-mode: soft-light;
+}
+.fx .chords {
+  mix-blend-mode: multiply;
+}
+.fx .signal circle {
+  fill: none;
+  stroke: #9dff8a;
+  stroke-width: 2.5;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-focus='mic'] .voice {
+    animation: voice 2.6s linear infinite;
+  }
+  [data-focus='keys'] .chords g {
+    animation: chord 3s infinite;
+  }
+  .chords g:nth-child(2) {
+    animation-delay: 1s !important;
+  }
+  .chords g:nth-child(3) {
+    animation-delay: 2s !important;
+  }
+  [data-focus='scarlett'] .signal circle {
+    animation: signal 1.6s ease-out infinite;
+  }
+  .signal circle:nth-child(2) {
+    animation-delay: 0.4s !important;
+  }
+}
+@keyframes voice {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  8% {
+    opacity: 0.9;
+  }
+  20% {
+    opacity: 0.45;
+  }
+  30% {
+    opacity: 1;
+  }
+  46% {
+    opacity: 0.6;
+  }
+  54% {
+    opacity: 0.85;
+  }
+  70% {
+    opacity: 0.1;
+  }
+  78% {
+    opacity: 0.7;
+  }
+}
+@keyframes chord {
+  0% {
+    opacity: 0;
+  }
+  3% {
+    opacity: 0.85;
+  }
+  28% {
+    opacity: 0.5;
+  }
+  34%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes signal {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  15% {
+    opacity: 0.95;
+  }
+  60%,
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
   }
 }

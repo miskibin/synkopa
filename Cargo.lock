@@ -6763,7 +6763,6 @@ dependencies = [
  "wave-crash-record",
  "wave-engine",
  "wave-game",
- "wave-loop-sketchpad",
  "wave-lv2",
  "wave-midi-in",
  "wave-midi-out",
@@ -6941,16 +6940,6 @@ dependencies = [
  "flacenc",
  "wave-audio-file",
  "wave-engine",
-]
-
-[[package]]
-name = "wave-loop-sketchpad"
-version = "0.4.0"
-dependencies = [
- "hound",
- "serde",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, CommunityReleaseView, CommunityStoreCatalogView, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, CommunityReleaseView, CommunityStoreCatalogView, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -23,7 +23,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 
 /** Reverb mix (%) the engine computes for the research plate at a -18 dB send (autovocal::reverb_mix_for_send). */
 const MOCK_REVERB_MIX = 37.2;
-import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
+import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
@@ -2251,130 +2251,6 @@ export class MockBackend implements Backend {
     if (takeId == null) delete this.audition[compId]; else this.audition[compId] = takeId;
     this.emit('state', this.dto());
   }
-  private variationModels = new Set(['Turbo']);
-  async variationChoices() {
-    return {ready: true, devices: ['CPU'], models: ['Turbo','Base','XL Turbo','XL Base'].map(name => ({
-      name, id: 'acestep-v15-' + name.toLowerCase().replace(' ','-') + '-Q4_K_M.gguf',
-      bytes: name.startsWith('XL') ? 2989922688 : 1445710272, installed: this.variationModels.has(name),
-    }))};
-  }
-  private variationDownload: { stop: boolean } | null = null;
-  /** Streams in ten steps like the engine's chunked fetch, so the progress bar and Cancel are exercised. */
-  async downloadVariationModel(id: string, progress?: (done: number, total: number) => void) {
-    const model = (await this.variationChoices()).models.find(m => m.id === id);
-    if (!model) throw new Error('Unknown variation model.');
-    if (this.variationDownload) throw new Error('A model download is already running.');
-    const job = this.variationDownload = { stop: false };
-    try {
-      for (let i = 0; i <= 10; i++) {
-        if (job.stop) throw new Error('download cancelled');
-        progress?.(Math.round(model.bytes * i / 10), model.bytes);
-        if (i < 10) await delay(60);
-      }
-      this.variationModels.add(model.name);
-    } finally { this.variationDownload = null; }
-  }
-  async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
-  // ---------- AI variations (app/src/sketchpad.rs `vary_*`, engine/variation.rs) ----------
-  private vary: { session: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
-  /** engine/variation.rs `Content` and the tempo map: what the clip plays, as it was rendered. */
-  private varyContent(c: Clip) {
-    const pat = c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref) : undefined;
-    const channels = pat ? (this.p.channels ?? []).filter(ch => pat.notes.some(n => n.ch === ch.id)) : [];
-    const comp = c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref) : undefined;
-    const files = (comp ? comp.takes.map(t => t.ref) : c.kind === 'audio' ? [c.ref] : []).map(id => this.p.sources.find(x => x.id === id)?.path);
-    return JSON.stringify([this.p.bpm, this.p.tempoPoints ?? [], pat, channels, comp, files]);
-  }
-  private varyPeaks(seed: number) { return Array.from({ length: 240 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.21 + seed))); }
-  private varyCurrent(id: string) {
-    const v = this.vary;
-    if (!v || v.session !== id) throw new Error('Choose a clip range first.');
-    return v;
-  }
-  async sketchVarySource(id: string, clipId: Id, from: number, to: number) {
-    if (this.vary?.session === id && this.vary.busy) throw new Error('A render is already running.');
-    const c = this.p.clips.find(x => x.id === clipId);
-    if (!c) throw new Error('Clip no longer exists.');
-    if (c.kind === 'auto') throw new Error('Select an audio, comp or pattern clip.');
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from < c.start - 1e-8 || to > c.start + c.len + 1e-8 || from >= to) throw new Error('Select a range inside the clip.');
-    from = Math.max(from, c.start); to = Math.min(to, c.start + c.len);
-    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), duration = clock.secondsAt(to) - clock.secondsAt(from);
-    if (duration < 0.1 || duration > 60) throw new Error('Select between 0.1 and 60 seconds inside the clip.');
-    // engine: one destination insert renders before it; a pattern spread over several goes to the master
-    let insert = c.kind === 'pat' ? undefined : c.insert;
-    if (c.kind === 'pat') {
-      const pat = this.p.patterns.find(x => x.id === c.ref);
-      const own = c.insert ?? this.p.tracks[c.track]?.insert ?? 0;
-      const dests = [...new Set((this.p.channels ?? []).filter(ch => pat?.notes.some(n => n.ch === ch.id)).map(ch => (ch.insert != null && this.p.inserts.some(m => m.id === ch.insert) ? ch.insert : own)))]; // a deleted insert falls back, like clip_sources
-      insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
-    }
-    const busy = { stop: false };
-    const v = this.vary = { session: id, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
-    await delay(120);
-    v.busy = null;
-    if (busy.stop) { if (this.vary === v) this.vary = null; throw new Error('Cancelled.'); }
-    return { peaks: this.varyPeaks(0), takes: 0 };
-  }
-  async sketchVary(id: string, _direction: string, options = { model: '', device: '' }) {
-    const v = this.varyCurrent(id);
-    if (v.busy) throw new Error('A render is already running.');
-    if (v.takes >= 16) throw new Error('All 16 take slots are used.');
-    if (options.device && options.device !== 'CPU') throw new Error(`Device ${options.device} is unavailable. Select Auto or another device.`);
-    const busy = v.busy = { stop: false };
-    await delay(350);
-    v.busy = null;
-    if (busy.stop) throw new Error('Cancelled.');
-    if (this.vary !== v) throw new Error('The range changed during generation.');
-    const index = ++v.takes;
-    return { index, peaks: this.varyPeaks(index) };
-  }
-  async sketchVaryAudition(id: string, index: number | null) {
-    if (index == null) return;
-    const v = this.varyCurrent(id);
-    if (index > v.takes) throw new Error('Unknown take');
-  }
-  async sketchVaryReplace(id: string, index: number) {
-    const v = this.varyCurrent(id);
-    if (index === 0) throw new Error('Choose a variation.');
-    if (index > v.takes) throw new Error('Unknown take');
-    const cur = this.p.clips.find(x => x.id === v.clip.id);
-    // like the engine: takes of a changed clip are dropped; any other failure keeps them
-    this.vary = null;
-    if (this.replacedAt !== v.epoch || !cur || JSON.stringify(cur) !== JSON.stringify(v.clip) || this.varyContent(cur) !== v.content) throw new Error(VARY_CLIP_CHANGED);
-    const prev = structuredClone(this.p), c = v.clip, { from, to } = v;
-    const baseName = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref)?.name : this.srcMeta.get(c.ref)?.name) ?? 'Render';
-    const color = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.color : this.srcMeta.get(c.ref)?.color) ?? '#47b8a8';
-    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), name = baseName + ' variation';
-    const source = this.p.nextId++;
-    const meta: MockSource = { id: source, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: clock.secondsAt(to) - clock.secondsAt(from), sr: 48000, ch: 2, peakDb: -3, seed: source };
-    this.srcMeta.set(source, meta); this.p.sources.push(strip(meta));
-    const crop = (x: Clip, a: number, b: number): Clip => {
-      const s0 = Math.max(a, x.start), e0 = Math.min(b, x.start + x.len), r = { ...x, start: s0, len: e0 - s0 };
-      if (s0 > x.start) { r.offset = x.offset + (s0 - x.start); r.fadeIn = 0; }
-      if (e0 < x.start + x.len) r.fadeOut = 0;
-      return r;
-    };
-    const SEAM = 0.003, end = c.start + c.len, parts: Clip[] = [];
-    if (c.start < from - 1e-6) parts.push({ ...crop(c, c.start, from), fadeOut: SEAM });
-    if (end > to + 1e-6) parts.push({ ...crop(c, to, end), fadeIn: SEAM });
-    this.p.clips = this.p.clips.filter(x => x.id !== c.id);
-    parts.forEach((x, i) => {
-      if (!i) { this.p.clips.push(x); return; }
-      // the part after the range gets a copy of the clip's gain/pan automation and its clips
-      const id = this.p.nextId++;
-      this.p.clips.push({ ...x, id });
-      for (const a of (this.p.automations ?? []).filter(a => (a.target.kind === 'clipGain' || a.target.kind === 'clipPan') && a.target.id === c.id)) {
-        const copy: Automation = { ...structuredClone(a), id: this.p.nextId++, target: { kind: a.target.kind as 'clipGain' | 'clipPan', id } };
-        for (const ac of this.p.clips.filter(y => y.kind === 'auto' && y.ref === a.id)) this.p.clips.push({ ...ac, id: this.p.nextId++, ref: copy.id });
-        this.p.automations!.push(copy);
-      }
-    });
-    const clipId = this.p.nextId++;
-    this.p.clips.push({ ...newClip(clipId, c.track, from, to - from, 'audio', source), muted: c.muted,
-      fadeIn: from > c.start + 1e-6 ? SEAM : 0, fadeOut: to < end - 1e-6 ? SEAM : 0, ...(v.insert !== undefined ? { insert: v.insert } : {}) });
-    this.pushUndo(prev); this.changed();
-    return { clipId, revision: this.revision };
-  }
   async flattenComp(clipId: Id) {
     const c = this.p.clips.find(x => x.id === clipId);
     if (!c || c.kind !== 'comp') throw new Error('only comp clips can be flattened');
@@ -3602,14 +3478,6 @@ export class MockBackend implements Backend {
     const rate = 2 ** ((Math.min(127, a.key) - (c.root ?? SAMPLE_ROOT) + (c.pitch ?? 0)) / 12);
     this.replacePreview({ t0: performance.now(), dur: (b0 - a0) / rate, off: a0, rate });
   }
-  async sketchOpen() { return { ready: false, root: '', installable: false }; }
-  async sketchInstall() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchSlip(): Promise<{peaks:number[]; start:number}> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchClose(id: string) { const v = this.vary; if (v && v.session === id) { if (v.busy) v.busy.stop = true; this.vary = null; } }
-  async sketchCancel(id: string) { const v = this.vary; if (v && v.session === id && v.busy) v.busy.stop = true; }
-  async sketchGenerate(): Promise<{ index:number; peaks:number[]; start:number; maxStart:number }> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchAudition() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchPlace(): Promise<ImportResult> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async previewFile(path: string): Promise<PreviewWave> {
     const dur = 0.6 + (hash(path) % 400) / 100;
     this.replacePreview({ t0: performance.now(), dur, off: 0 });
@@ -4093,7 +3961,6 @@ export class MockBackend implements Backend {
   // ---------- project files ----------
   private resetTo(p: Project, path: string | null) {
     this.patPlay = null; this.patRec = null; // a pattern take never reaches another project
-    if (this.vary) void this.sketchClose(this.vary.session);
     // ids start over in a new project: the audio of the previous one must not answer to them
     this.srcMeta.clear(); this.recPeaks.clear();
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it
