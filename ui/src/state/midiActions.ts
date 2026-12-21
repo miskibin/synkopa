@@ -11,7 +11,7 @@ import { modalOpen } from '../ui/modal';
 import * as A from './actions';
 import { commit, projectRevision, replacedAtOf } from './edit';
 import { midiStatus } from './midi';
-import { addGlobalLinks } from './midiMaps';
+import { addGlobalLinks, loadGlobalMaps, mapsHearing } from './midiMaps';
 import { notify } from './notice';
 import { channels, patMode, selectChannel, stepPattern } from './pattern';
 import { S } from './store';
@@ -70,9 +70,10 @@ const setUp = (): string[] => { try { return JSON.parse(localStorage.getItem(SET
 async function autoSetup(device: MidiDevice, c: MidiActionConfig) {
   const profile = transportProfiles.find(p => detectProfilePort([device], p));
   if (!profile || setUp().includes(profile.id) || (c.input && c.input.id !== device.id)) return;
-  const next = applyTransportProfile(c, profile, device, device);
+  await loadGlobalMaps(); // at start-up the list may not be here yet
+  const next = applyTransportProfile(c, profile, device, device, (channel, cc) => mapsHearing(channel, cc).length > 0);
   if (next.bindings.length > c.bindings.length && !(await saveActions(next))) return; // tried again on the next connect
-  if (profile.links) await addGlobalLinks(profile.links);
+  if (profile.links && !(await addGlobalLinks(profile.links))) return;
   try { localStorage.setItem(SETUP_KEY, JSON.stringify([...setUp(), profile.id])); } catch { /* private window */ }
   if (next.bindings.length > c.bindings.length) {
     notify(t('d.mm.autoSetup', { name: profile.name }), [{ label: t('d.mm.autoSetupShow'), act: () => setU('midiMaps', true) }]);

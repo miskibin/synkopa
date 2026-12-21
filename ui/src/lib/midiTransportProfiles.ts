@@ -43,14 +43,16 @@ export const detectProfilePort = (devices: MidiDevice[], profile: TransportProfi
 export const detectAkaiControlPort = (devices: MidiDevice[]) =>
   uniquePort(devices, /^(?:akai )?mpk mini (?:iv|mk\s*4) software control(?: port)?$/i);
 
-/** User mappings win, both by action and by physical button. A profile only fills empty rows. */
+/** User mappings win, both by action and by physical button. A profile only fills empty rows.
+ *  `taken`: controls to leave alone (a parameter linked to one would go silent). */
 export function applyTransportProfile(
   cfg: MidiActionConfig, profile: TransportProfile, device: MidiDevice, keyboard: MidiDevice | null,
+  taken: (channel: number, cc: number) => boolean = () => false,
 ): MidiActionConfig {
   const input = device.id === keyboard?.id ? null : device;
   const bindings = [...cfg.bindings];
   for (const [action, number] of profile.controls) {
-    if (bindings.some(b => b.action === action || ((b.device.id === device.id || b.device.name === device.name)
+    if (taken(profile.channel, number) || bindings.some(b => b.action === action || ((b.device.id === device.id || b.device.name === device.name)
       && b.source.kind === 'cc' && b.source.channel === profile.channel && b.source.number === number))) continue;
     bindings.push({ action, device, source: { kind: 'cc', channel: profile.channel, number }, press: 'momentary' });
   }

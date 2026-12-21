@@ -8,13 +8,14 @@ import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
-import { copyPattern, MAX_LOOP_NOTES } from '../lib/pattern';
+import { barOf, copyPattern, MAX_LOOP_NOTES } from '../lib/pattern';
 import { clampMove, clipBounds, copyClip, duplicateSpan, insertTrackOps, moveClips, muteOps, newClip, pasteClips, sliceClip, TOTAL } from '../lib/clipOps';
 import { planSmartTracks } from '../lib/smartTrack';
 import { planMergePatternClips } from '../lib/mergePatterns';
 import { consolidateClips, consolidatedTrack } from '../lib/consolidate';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
+import { loopSpan } from '../lib/patLoop';
 import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
 import { createMemo } from 'solid-js';
 import { loadPreset as loadPresetFx, newFx, presetInfo, presetList } from '../lib/presets';
@@ -31,7 +32,7 @@ import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevis
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
-import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
+import { forgetAuditioned, modePattern, openRack, patFrom, patLoopOf, patMode, patPlayhead, setPatMode, setPatStart, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { dismissNotice, notify } from './notice';
@@ -171,10 +172,21 @@ export function toggleSong() {
 }
 /** A controller's « and »: to the start of this bar (of the one before when already there), or of the next. */
 export function stepBar(d: 1 | -1) {
-  if (U.playing && S.transport.rec) return; // moving the playhead would tear the take
-  const at = U.playing ? curBeat() : U.start, bar = barAt(sigs(), at), into = at - beatAtBar(sigs(), bar);
+  if (S.transport.rec && (U.playing || U.patPlaying)) return; // moving the playhead would tear the take
   // while it plays, the first half beat still counts as "at the start": a second press goes further back
-  seek(beatAtBar(sigs(), d > 0 ? bar + 1 : into > (U.playing ? 0.5 : 1e-6) ? bar : bar - 1));
+  const near = U.playing || U.patPlaying ? 0.5 : 1e-6;
+  const pt = U.patPlaying || (patMode() && !U.playing) ? modePattern() : undefined;
+  if (pt) {
+    const r = loopSpan(patLoopOf(pt.id), pt.len), len = barOf(pt), head = patPlayhead(pt);
+    const at = U.patPlaying && head >= 0 ? head : patFrom(pt), bar = Math.floor(at / len + 1e-9);
+    const to = (d > 0 ? bar + 1 : at - bar * len > near ? bar : bar - 1) * len;
+    const beat = to >= r.b - 1e-9 ? r.a : Math.max(r.a, to); // past the end it loops, like the pattern
+    setPatStart(pt.id, beat);
+    say('Start: ' + fmtPos(beat, compiledSig([{ beat: 0, num: len, den: 4 }])));
+    return;
+  }
+  const at = U.playing ? curBeat() : U.start, bar = barAt(sigs(), at);
+  seek(beatAtBar(sigs(), d > 0 ? bar + 1 : at - beatAtBar(sigs(), bar) > near ? bar : bar - 1));
 }
 export function seek(b: number) {
   setU('start', Math.max(0, b));
