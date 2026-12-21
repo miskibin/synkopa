@@ -32,6 +32,7 @@ jobs:
       rust: ${{ steps.filter.outputs.rust }}
       ui: ${{ steps.filter.outputs.ui }}
       site: ${{ steps.filter.outputs.site }}
+      deps: ${{ steps.filter.outputs.deps }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -73,6 +74,14 @@ jobs:
               - crates/engine/src/musicbox.rs
               - crates/engine/src/resonator.rs
               - crates/engine/tests/fixtures/**
+            # what can raise the glibc the Linux packages need, or change the WebKitGTK renderer test
+            deps:
+              - .github/workflows/ci.yml
+              - .github/scripts/**
+              - Cargo.lock
+              - '**/Cargo.toml'
+              - '**/build.rs'
+              - app/src/plugin_loop.rs
             site:
               - .github/workflows/ci.yml
               - site/**
@@ -85,7 +94,8 @@ jobs:
   linux-old-glibc:
     name: Linux — builds on Ubuntu 22.04 and needs at most glibc 2.35
     needs: changes
-    if: needs.changes.outputs.rust != 'false'
+    # a release build of its own: only dependency and build-script changes can raise the glibc
+    if: needs.changes.outputs.deps != 'false'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -282,8 +292,12 @@ jobs:
       # Build the real instrument used by crates/vst3-host/tests/instrument.rs.
       - name: Synkopa Demo Synth
         run: node scripts/build-demo-synth.mjs --debug
+      # The engine's integration tests (crates/engine/tests, ~90 binaries) render audio and have
+      # no Windows-specific code: Linux runs them. Its unit tests cover its Windows file paths.
       - name: Tests
-        run: cargo test --workspace
+        run: |
+          cargo test --workspace --exclude wave-engine
+          cargo test -p wave-engine --lib
         env:
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
 
