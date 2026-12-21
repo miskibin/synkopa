@@ -289,6 +289,13 @@ export interface KeysState {
   space?: number;
   body?: number;
   ensemble?: number;
+  /** Vibrato of an instrument that has one (`KeysInstrument.vibrato`): depth in cents, speed in Hz, ms before it
+   *  sets in — `KEYS_VIBRATO`, `KEYS_VIBRATO_RATE`, `KEYS_VIBRATO_DELAY`. Absent = the default. */
+  vibrato?: number;
+  vibratoRate?: number;
+  vibratoDelay?: number;
+  /** The speed snaps to the nearest note division at the song's tempo (`vibratoDivision`). Absent = free. */
+  vibratoSync?: boolean;
 }
 /** `def`: where the knob sits when the instrument's own release applies (and automation's neutral value). */
 export const KEYS_RELEASE = { min: 40, max: 3000, def: 350 } as const;
@@ -298,8 +305,12 @@ export const KEYS_TONE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_WIDTH = { min: 0, max: 150, def: 100 } as const;
 export const KEYS_TUNE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_NOISE = { min: 0, max: 100, def: 100 } as const;
+export const KEYS_VIBRATO = { min: 0, max: 50, def: 12 } as const;
+export const KEYS_VIBRATO_RATE = { min: 3, max: 8, def: 5.6 } as const;
+export const KEYS_VIBRATO_DELAY = { min: 0, max: 1500, def: 300 } as const;
 /** A Keys channel's automatable knobs. */
-export type KeysParam = 'release' | 'dynamics' | 'attack' | 'tone' | 'width' | 'tune' | 'noise' | 'space' | 'body' | 'ensemble';
+export type KeysParam = 'release' | 'dynamics' | 'attack' | 'tone' | 'width' | 'tune' | 'noise' | 'space' | 'body' | 'ensemble'
+  | 'vibrato' | 'vibratoRate' | 'vibratoDelay';
 export const KEYS_DEFAULT_INSTRUMENT = 'grand-piano';
 export type KeysCategory = 'piano' | 'electric' | 'strings' | 'guitar' | 'winds' | 'mallets';
 export type KeysPhase = 'idle' | 'missing' | 'loading' | 'ready' | 'error';
@@ -314,8 +325,9 @@ export interface KeysInstrument {
   credit: string; license: string; range: [number, number]; articulations: { key: number; name: string }[];
   /** Without a chosen articulation: notes shorter than `seconds` play `short`, longer ones `long` (strings). */
   auto: { short: number; long: number; seconds: number } | null;
-  /** Stereo recordings (Width changes their image); `releaseNoise`: it plays key-release noises (the Noise knob). */
-  stereo: boolean; releaseNoise: boolean;
+  /** Stereo recordings (Width changes their image); `releaseNoise`: it plays key-release noises (the Noise knob);
+   *  `vibrato`: it plays a vibrato the Vibrato knobs shape. */
+  stereo: boolean; releaseNoise: boolean; vibrato: boolean;
   bytes: number; installed: boolean; state: KeysPhase; error: string | null;
 }
 export interface KeysStatus { instruments: KeysInstrument[] }

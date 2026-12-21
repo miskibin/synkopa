@@ -114,15 +114,23 @@ pub const NO_CHAN: usize = usize::MAX;
 
 /// A Keys note's vibrato and its swell: a player never repeats one exactly, so each note
 /// takes its region's LFOs with its own phase, a rate within ±8 % and a depth within ±15 %.
+/// Synced to the tempo, it starts each note's cycle with the note and keeps the exact rate, so
+/// it stays in time; only the depth varies. The channel's knobs act on sounding notes too.
 #[derive(Clone, Copy, Debug, Default)]
 struct Vib {
-    /// Pitch: phase and step (radians), depth (cents); amplitude: the same in dB.
+    /// Pitch: phase and step (radians), the region's rate (Hz) and depth (cents); amplitude:
+    /// the same in dB.
     ph: f32,
     inc: f32,
+    hz: f32,
     cents: f32,
     aph: f32,
     ainc: f32,
+    ahz: f32,
     db: f32,
+    /// This note's rate factor when free, and the Vibrato knob's factor of the depth, gliding.
+    speed: f32,
+    amount: f32,
     /// Frames before each starts and over which it fades in.
     delay: u32,
     fade: f32,
@@ -134,6 +142,16 @@ impl Vib {
     #[inline]
     fn on(&self) -> bool {
         self.cents != 0.0 || self.db != 0.0
+    }
+
+    /// Takes the speed the knobs and the tempo ask for (once per block).
+    fn set_rate(&mut self, k: &crate::rt::KeysKnobs, bpm: f64, sr: f32) {
+        let step = |hz: f32| {
+            let hz = hz * k.vib_rate;
+            let hz = if k.vib_sync { crate::keys::tempo_rate(hz, bpm) } else { hz * self.speed };
+            std::f32::consts::TAU * hz / sr
+        };
+        (self.inc, self.ainc) = (step(self.hz), step(self.ahz));
     }
 
     /// The rate factor and the gain at frame `t` of the note; advances the phases.
@@ -151,12 +169,12 @@ impl Vib {
         let mut rate = 1.0;
         let mut gain = 1.0;
         if self.cents != 0.0 {
-            let c = self.cents * ramp(t, self.delay, self.fade) * self.ph.sin();
+            let c = self.cents * self.amount * ramp(t, self.delay, self.fade) * self.ph.sin();
             rate = (c as f64 / 1200.0).exp2();
             self.ph = (self.ph + self.inc) % std::f32::consts::TAU;
         }
         if self.db != 0.0 {
-            gain = db_gain(self.db * ramp(t, self.adelay, self.afade) * self.aph.sin());
+            gain = db_gain(self.db * self.amount.min(2.0) * ramp(t, self.adelay, self.afade) * self.aph.sin());
             self.aph = (self.aph + self.ainc) % std::f32::consts::TAU;
         }
         (rate, gain)
@@ -705,21 +723,26 @@ impl VoicePool {
         let mut vib = Vib::default();
         if !rel && ((pl.depth != 0.0 && pl.freq > 0.0) || (al.depth != 0.0 && al.freq > 0.0)) {
             let sr = self.sr;
-            let tau = std::f32::consts::TAU;
+            let k = &ch.keys_knobs;
             let speed = 0.92 + 0.16 * self.rand();
             let deep = 0.85 + 0.3 * self.rand();
-            let ph = tau * self.rand();
+            let ph = std::f32::consts::TAU * self.rand();
+            let ph = if k.vib_sync { 0.0 } else { ph };
             vib = Vib {
                 ph,
-                inc: tau * pl.freq * speed / sr,
+                inc: 0.0,
+                hz: pl.freq,
                 cents: if pl.freq > 0.0 { pl.depth * deep } else { 0.0 },
                 // the swell rides the same bow: in step with the vibrato when their rates match
                 aph: ph,
-                ainc: tau * al.freq * speed / sr,
+                ainc: 0.0,
+                ahz: al.freq,
                 db: if al.freq > 0.0 { al.depth * deep } else { 0.0 },
-                delay: (pl.delay * sr) as u32,
+                speed,
+                amount: k.vib_depth,
+                delay: (pl.delay * k.vib_delay * sr) as u32,
                 fade: pl.fade * sr,
-                adelay: (al.delay * sr) as u32,
+                adelay: (al.delay * k.vib_delay * sr) as u32,
                 afade: al.fade * sr,
             };
         }
@@ -1318,6 +1341,9 @@ impl VoicePool {
                 let noise_goal = if v.rel { knobs.noise } else { 1.0 };
                 let flat = (knobs.tone - 1.0).abs() < 1e-6 && (v.k_tone - 1.0).abs() < 1e-6;
                 let rate = v.rate * knobs.tune;
+                if v.vib.on() {
+                    v.vib.set_rate(&knobs, bpm, sr);
+                }
                 for i in start..n {
                     let looping_now = looping && (z.loop_mode == crate::sfz::LoopMode::Continuous || v.t < v.len);
                     if looping_now && v.pos >= z.loop_start + z.loop_len {
@@ -1412,7 +1438,12 @@ impl VoicePool {
                         x = v.tlp.0 + kt * (x - v.tlp.0);
                         y = v.tlp.1 + kt * (y - v.tlp.1);
                     }
-                    let (vr, vg) = if v.vib.on() { v.vib.tick(v.t) } else { (1.0, 1.0) };
+                    let (vr, vg) = if v.vib.on() {
+                        v.vib.amount += (knobs.vib_depth - v.vib.amount) * glide;
+                        v.vib.tick(v.t)
+                    } else {
+                        (1.0, 1.0)
+                    };
                     let a = v.lvl * v.env * v.k_noise * vg * sg;
                     if let Some(fx) = effect.as_deref_mut() {
                         let a = a * v.vel;

@@ -730,7 +730,7 @@ fn monitor_track(p: &Project) -> Option<usize> {
 /// The track the live input is monitored through: the armed one, else the one being recorded
 /// on. `None`: the input is heard dry on the master.
 pub(crate) fn monitor_of(c: &Core) -> Option<usize> {
-    monitor_track(&c.project).or_else(|| c.take.as_ref().map(|t| t.track))
+    monitor_track(&c.project).or_else(|| c.take.as_ref().and_then(|t| c.project.tracks.iter().position(|x| x.id == t.track)))
 }
 
 pub(crate) fn mix_state(p: &Project) -> MixState {
@@ -1665,6 +1665,9 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
                 "space" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Space),
                 "body" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Body),
                 "ensemble" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Ensemble),
+                "vibrato" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Vibrato),
+                "vibratoRate" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::VibratoRate),
+                "vibratoDelay" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::VibratoDelay),
                 _ => return None,
             }
         }

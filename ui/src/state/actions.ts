@@ -69,8 +69,9 @@ export async function play(from = U.start) {
   }
   catch (e) { setU('playing', false); say(t('d.act.playerr', { err: String(e) })); }
 }
-/** `rewind` also moves the start marker (and the stopped playhead) to the beginning of the song. */
-export async function stop(rewind = false) {
+/** `rewind` also moves the start marker (and the stopped playhead) to the beginning of the song.
+ *  False: a recording could not be written (the user was told). */
+export async function stop(rewind = false): Promise<boolean> {
   // Stop while nothing plays (the second press) also cuts what still rings: reverb and delay tails, held notes, a preview
   const again = !U.playing && !U.patPlaying;
   if (U.patPlaying) await stopPreview();
@@ -82,10 +83,11 @@ export async function stop(rewind = false) {
     // the engine stopped anyway; the error is a recording it could not write to disk
     setTransport({ playing: false });
     notify(t('d.act.stoperr', { err: String(e) }));
-    return;
+    return false;
   }
-  if (again) return silence(rewind);
-  say(rewind ? t('d.act.stop.rew') : 'Stop');
+  if (again) await silence(rewind);
+  else say(rewind ? t('d.act.stop.rew') : 'Stop');
+  return true;
 }
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {
@@ -278,9 +280,18 @@ export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); fl
 /** Jump to any state in the undo history (the browser's row click): one command ending in one
  *  state event — the skipped steps become redo entries (or replay), like repeated undo/redo. */
 export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().timeTravelTo(index, expect))); }
+/** A take lives in memory until Stop: land it before asking about unsaved changes, so the question
+ *  covers it and Save keeps it. False = it could not be written. */
+async function landTake(): Promise<boolean> {
+  if (!(S.transport.rec && (U.playing || U.patPlaying))) return true;
+  if (!(await stop())) return false;
+  await resync();
+  return true;
+}
 /** Ask about unsaved changes; false = the user cancelled (or the save failed). */
 export async function guardUnsaved(what: string, { archiveDraft = true } = {}): Promise<boolean> {
   if (U.openingProject) { say(t('d.act.guard.opening')); return false; }
+  if (!(await landTake())) return false;
   flushNotebook();
   const a = await confirmUnsaved(what);
   if (a === 'busy') { say(t('d.act.guard.busy')); return false; }
@@ -363,6 +374,7 @@ export async function projectOpen(path?: string, draftId?: string, withoutPlugin
   flushNotebook();
   await enqueue(() => Promise.resolve());
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy.open')); return; }
+  if (!(await landTake())) return;
   const revision = projectRevision();
   const answer = await confirmUnsaved(t('d.act.guard.open'));
   if (answer === 'busy') { say(t('d.act.guard.busy.open')); return; }
@@ -396,6 +408,7 @@ export async function templateNew(name: string): Promise<boolean> {
   flushNotebook();
   await enqueue(() => Promise.resolve());
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
+  if (!(await landTake())) return false;
   const revision = projectRevision(); // before the prompt: a mid-prompt edit must not ride along
   const answer = await confirmUnsaved(t('d.act.guard.new'));
   if (answer === 'busy') { say(t('d.act.guard.busy')); return false; }
@@ -1007,8 +1020,16 @@ export function gradientClips(ids: readonly Id[], colors: readonly string[]) {
   if (ops.length) commit(ops, t('a.ui.gradientUndo'));
 }
 
+/** Lanes keep their ids in place while the contents move, so a running take would land on the lane
+ *  that took its target's place: moving lanes waits for Stop. Says so when it does. */
+function lanesHeld(): boolean {
+  if (!(S.transport.rec && U.playing)) return false;
+  say(t('d.act.lanesHeld'));
+  return true;
+}
 /** A new lane at index `i`; `grouped`: it is a sub-track there (default: when it lands inside a group). */
 export function insertTrack(i: number, grouped?: boolean) {
+  if (i < S.project.tracks.length && lanesHeld()) return;
   const ids = S.project.tracks.map(t => t.id), movedId = allocId();
   commit(insertTrackOps(rawOf(S.project), i, movedId, grouped), t('d.act.op.addtrack'));
   shiftTakesOpen(ids, i, movedId);
@@ -1017,6 +1038,7 @@ export const addTrack = () => insertTrack(S.project.tracks.length);
 /** Apply a lane rearrangement (lib/trackGroups `planTrackMove` / `planStep`) as one undo step. What is keyed by a
  *  slot's id (ids stay with their slots) follows the lanes: the open take lanes. */
 function reorderTracks(plan: { order: number[]; grouped: boolean[] }, say_: string) {
+  if (lanesHeld()) return false;
   const ops = reorderTrackOps(rawOf(S.project), plan.order, plan.grouped);
   if (!ops.length) return false;
   const ids = S.project.tracks.map(tr => tr.id);

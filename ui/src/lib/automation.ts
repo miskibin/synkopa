@@ -548,7 +548,8 @@ export function targetLabel(p: Project, cat: Catalog | null, t: AutoTarget, para
     case 'trackVol': return (p.tracks.find(x => x.id === t.id)?.name ?? '?') + ' · ' + tl('a.au.trackVol');
     case 'chanVol': return (chanOf(p, t.id)?.name ?? '?') + ' · ' + tl('a.au.vol');
     case 'chanPan': return (chanOf(p, t.id)?.name ?? '?') + ' · ' + tl('a.au.pan');
-    case 'keys': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(('b.kp.' + t.param) as TranslationKey);
+    // Depth / Speed / Onset say what of only under their section's title
+    case 'keys': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + (t.param.startsWith('vibrato') ? tl('b.kp.secVibrato') + ' · ' : '') + tl(('b.kp.' + t.param) as TranslationKey);
     case 'musicBox': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(t.param === 'release' ? 'b.mb.release' : t.param === 'ring' ? 'b.mb.ring' : t.param === 'brightness' ? 'b.mb.brightness' : t.param === 'body' ? 'b.mb.body' : t.param === 'mechanical' ? 'b.mb.mechanical' : 'b.mb.spread');
     case 'resonator': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(RES_LABEL_KEY[t.param]);
     case 'synth': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tName((cat && synthDef(p, cat, t)?.label) ?? t.param);
