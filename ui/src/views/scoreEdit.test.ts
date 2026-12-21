@@ -7,7 +7,7 @@
 // mocked here; the hover/nudge split is what this file pins.
 import { describe, expect, it, vi } from 'vitest';
 import { TOTAL_BEATS, type Channel, type Note, type NotationEvent, type NotationScore, type Op, type Pattern } from '../api/types';
-import { fmtLen } from '../lib/rollEdit';
+import { fmtLen, MAX_STEP } from '../lib/rollEdit';
 import { KW, type Mods, type Pt, type RollCtx, type RollMove } from './roll/types';
 import { scoreHeadW, scorePlane } from './scoreView';
 import { endScoreGesture, moveDiatonic, scoreDown, scoreErase, scoreGestureOpen, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
@@ -352,6 +352,9 @@ describe('scoreWheel and scoreKey', () => {
     expect(g.label).toBe('New note');
     expect(g.ended).toBe(1);
     expect(notesOf(g).at(-1)).toMatchObject({ step: 8, len: 4 });
+    // the placement SELECTS its note: clear it — everything below is the pending path again
+    empty.ctx.setSel(new Set<number>(), true);
+    const seeded = empty.live[0].len;
     // `.` dots the pending length and un-dots again; Q/W halve and double it
     scoreKey(empty.env, keyEv({ key: '.' }));
     expect(empty.ctx.lastLen()).toBe(6);
@@ -364,6 +367,27 @@ describe('scoreWheel and scoreKey', () => {
     // a numpad digit stays a pattern shortcut (never a value), as with a selection
     expect(scoreKey(empty.env, keyEv({ key: '4', code: 'Numpad4' }))).toBe(false);
     expect(empty.ctx.lastLen()).toBe(4);
+    // the whole pending sequence edited nothing and left the seeded note alone
+    expect(empty.rec.commits).toHaveLength(0);
+    expect(empty.live[0].len).toBe(seeded);
+  });
+  it('the pending dot toggles past the value table, and a length past the song bound is refused', () => {
+    const c = makeEnv([note(0, 60)]);
+    scoreKey(c.env, keyEv({ key: '7' })); // whole = 16
+    scoreKey(c.env, keyEv({ key: 'w' }));
+    expect(c.ctx.lastLen()).toBe(32); // Q/W double past the 1–7 table…
+    scoreKey(c.env, keyEv({ key: '.' }));
+    expect(c.ctx.lastLen()).toBe(48); // …and the dot still comes back down
+    scoreKey(c.env, keyEv({ key: '.' }));
+    expect(c.ctx.lastLen()).toBe(32);
+    // doubling to the song's bound, then dotting past it: refused, the pending length retained
+    for (let len = 32; len < MAX_STEP; len = Math.min(MAX_STEP, len * 2)) scoreKey(c.env, keyEv({ key: 'w' }));
+    expect(c.ctx.lastLen()).toBe(MAX_STEP);
+    scoreKey(c.env, keyEv({ key: '.' }));
+    expect(c.rec.says.at(-1)).toBe('That length would not fit'); // noFit, not a silently unenterable length
+    expect(c.ctx.lastLen()).toBe(MAX_STEP);
+    scoreKey(c.env, keyEv({ key: '1' }));
+    expect(c.ctx.lastLen()).toBe(0.25); // a number key restores entry
   });
 });
 

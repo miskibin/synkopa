@@ -497,7 +497,13 @@ export function scoreWheel(env: ScoreEnv, e: WheelEvent): boolean {
 
 /** MuseScore's duration keys: 1 = 64th … 7 = whole, in steps (the pattern's own currency). */
 const DUR: [string, number][] = [['1', 0.25], ['2', 0.5], ['3', 1], ['4', 2], ['5', 4], ['6', 8], ['7', 16]];
-const isDotted = (len: number) => DUR.some(([, v]) => Math.abs(len / 1.5 - v) < 1e-6);
+/** The length a dot is already on: a whole number of 64ths over 1.5 — the family the value
+ *  keys actually reach (Q/W double past the 1–7 table, so 48 must un-dot back to 32 the same
+ *  way 6 un-dots to 4), not just the table itself. */
+const isDotted = (len: number) => {
+  const v = len / 1.5;
+  return v >= 0.25 - 1e-6 && Math.abs(v / 0.25 - Math.round(v / 0.25)) < 1e-6;
+};
 
 /** Keyboard edits on the selection. The roll's contract (Shift+↑↓ a semitone, Ctrl+↑↓ an
  *  octave, Shift+←→ one grid step, Delete removes) with the bare ↑↓ it leaves free — a degree,
@@ -537,6 +543,11 @@ export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
     if (dur || dot || qw) {
       e.preventDefault(); e.stopPropagation();
       const len = nextLenOf(ctx.lastLen() || 1);
+      // the pending length must still be writable somewhere (step 0 — the engine rejects an
+      // end past the song's bound, and createDown rejects every press that would not fit):
+      // a length past it would kill entry silently. Retain the old one and say so, as the
+      // selection path does; a number key always restores entry (1–7 are far under the bound).
+      if (len > MAX_STEP) { ctx.say(t('b.pe.noFit')); return true; }
       ctx.setLastLen(len, false);
       ctx.say(t('b.pr.scoreDurEntry', { len: fmtLen(len) }));
       return true;
