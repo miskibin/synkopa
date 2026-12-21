@@ -108,23 +108,26 @@ export class StatePipe {
 
   private async catchUp() {
     this.catching = true;
-    try {
-      for (let tries = 0; tries < 3; tries++) {
+    let done = false;
+    for (let tries = 0; tries < 3 && !done; tries++) {
+      try {
+        if (tries) await new Promise(r => setTimeout(r, 50 * tries));
         const whole = await this.last();
         if (whole == null) { this.have = false; break; }
         const w = JSON.parse(whole) as Message;
         this.take(w);
         const rest = this.queued.filter(q => q.seq > w.seq);
         this.queued = [];
-        if (rest.every(q => this.take(q))) break;
+        done = rest.every(q => this.take(q));
+      } catch (e) {
+        console.error('[wave] state catch-up failed', e);
       }
-    } catch (e) {
-      console.error('[wave] state catch-up failed', e);
-    } finally {
-      this.catching = false;
-      this.queued = [];
     }
-    if (this.have) this.deliver();
+    // not caught up: hold no chain, so the next message asks again instead of patching a stale state
+    if (!done) this.seq = -1;
+    this.catching = false;
+    this.queued = [];
+    if (done && this.have) this.deliver();
   }
 
   private build(): StateDto {

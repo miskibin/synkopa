@@ -59,6 +59,17 @@ describe('state pipe', () => {
     pipe.receive(steps[1].message);
     await expect(later).resolves.toEqual(steps[1].state);
   });
+
+  it('a window whose first catch-up request fails asks again and still catches up', async () => {
+    let calls = 0;
+    const pipe = new StatePipe(async () => { if (calls++ === 0) throw new Error('ipc'); return last; }), got: unknown[] = [];
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pipe.subscribe(s => got.push(s));
+    pipe.receive(steps[steps.length - 1].message); // a patch on a message it never had
+    await vi.waitFor(() => expect(got.length).toBe(1));
+    expect(calls).toBe(2);
+    expect(got[0]).toEqual(steps[steps.length - 1].state);
+  });
 });
 
 /** Message `i` of the run as the app's `state_last` would give it: whole. */
