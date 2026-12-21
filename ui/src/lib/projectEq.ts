@@ -18,15 +18,28 @@ export function projectEq(a: unknown, b: unknown): boolean {
     return true;
   }
   if (Array.isArray(b)) return false;
+  // Fast path: JSON objects without undefined values and matching key counts need one key pass.
+  const ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length === kb.length) {
+    let undef = false;
+    for (let i = 0; i < ka.length; i++) {
+      const k = ka[i], av = a[k];
+      if (av === undefined) { undef = true; break; }
+      const bv = b[k];
+      if (bv === undefined) return false;
+      if (av !== bv && (!isObj(av) || !isObj(bv) || !projectEq(av, bv))) return false;
+    }
+    if (!undef) return true;
+  }
   // Optional fields set to undefined are absent on the wire.
   let na = 0, nb = 0;
-  for (const k in a) {
-    const av = a[k];
+  for (let i = 0; i < ka.length; i++) {
+    const k = ka[i], av = a[k];
     if (av === undefined) continue;
     na++;
     const bv = b[k];
     if (av !== bv && (!isObj(av) || !isObj(bv) || !projectEq(av, bv))) return false;
   }
-  for (const k in b) if (b[k] !== undefined) nb++;
+  for (let i = 0; i < kb.length; i++) if (b[kb[i]] !== undefined) nb++;
   return na === nb;
 }

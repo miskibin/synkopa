@@ -60,7 +60,7 @@ import { bpmAt, compiledTempo } from '../lib/tempoLane';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
 import { cpuBand, cpuText, resetUnderruns, underrunFlash, underruns } from '../state/underruns';
 import { audioStatus, openAudioSettings } from '../state/audioWatch';
-import { fitLevel, FIT_MAX, gridFits } from '../lib/toolbarFit';
+import { fitLevel, gridFits } from '../lib/toolbarFit';
 import { KeyBadge } from './KeyBadge';
 import { PosReadout, PreviewLine, SongPos } from './ToolbarParts';
 import { shownPreview } from '../state/previewWave';
@@ -128,7 +128,13 @@ export function Toolbar() {
   let inEl!: HTMLDivElement, barEl!: HTMLDivElement, gridEl!: HTMLDivElement;
   // the fit (lib/toolbarFit.ts): measured again when the bar's width or what it shows changes
   onMount(() => {
-    const apply = (n: number) => { for (let i = 1; i <= FIT_MAX; i++) barEl.classList.toggle('f' + i, i <= n); };
+    let cur = 0;
+    const apply = (n: number) => {
+      if (n === cur) return;
+      const lo = Math.min(cur, n), hi = Math.max(cur, n);
+      for (let i = lo + 1; i <= hi; i++) barEl.classList.toggle('f' + i, i <= n);
+      cur = n;
+    };
     const fits = () => gridFits(gridEl);
     let raf = 0;
     const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitLevel(apply, fits); };

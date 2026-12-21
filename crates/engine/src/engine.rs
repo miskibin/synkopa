@@ -1476,9 +1476,14 @@ impl Engine {
                 // the gesture's start predates any file imported during it: that start is the
                 // state Ctrl+Z returns to, not the import's base (taken mid-gesture)
                 c.import_base = None;
+                // renders skipped during the drag (stretch/pitch edits on clips/samplers) happen now;
+                // a mixer fader or FX knob drag has nothing deferred to rebuild
+                let need_timeline =
+                    g.clips != c.project.clips || g.channels != c.project.channels || g.comps != c.project.comps || g.bpm != c.project.bpm;
                 push_undo(&mut c, g, label);
-                // renders skipped during the drag (pitch edits) happen now
-                self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+                if need_timeline {
+                    self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+                }
                 self.changed(c);
             } else if unreported {
                 // dragged and back: nothing to undo, but listeners have not seen the revisions
@@ -1487,10 +1492,36 @@ impl Engine {
         }
     }
 
+    /// What audio-thread structures differ between two project snapshots (used by undo/redo so
+    /// undoing a clip move or pattern edit does not rebuild the entire mixer graph).
+    fn dirty_between(before: &Project, after: &Project) -> Dirty {
+        let inserts_changed = before.inserts != after.inserts;
+        let tracks_routing_changed = before.tracks.len() != after.tracks.len()
+            || before.tracks.iter().zip(&after.tracks).any(|(a, b)| a.id != b.id || a.insert != b.insert);
+        let inserts_order_changed =
+            before.inserts.len() != after.inserts.len() || before.inserts.iter().zip(&after.inserts).any(|(a, b)| a.id != b.id);
+        let mixer = inserts_changed || tracks_routing_changed;
+        let params = mixer || before.tracks != after.tracks || before.channels != after.channels || before.bpm != after.bpm;
+        let timeline = inserts_order_changed
+            || before.bpm != after.bpm
+            || before.tempo_points != after.tempo_points
+            || before.sig_points != after.sig_points
+            || before.tracks != after.tracks
+            || before.patterns != after.patterns
+            || before.sources != after.sources
+            || before.clips != after.clips
+            || before.loop_range != after.loop_range
+            || before.automations != after.automations
+            || before.comps != after.comps
+            || before.channels != after.channels
+            || before.cc_maps != after.cc_maps;
+        Dirty { timeline, mixer, params }
+    }
+
     /// The shared body of [`Self::undo`] and [`Self::redo`]: drop any live gesture, pop one
     /// step off `dir`'s stack, push the displaced project onto the other, and reconcile the
     /// sources. `None` when the stack was empty (no revision bump, no state event).
-    fn time_travel(&self, dir: Travel) -> Option<Vec<(Id, String)>> {
+    fn time_travel(&self, dir: Travel) -> Option<(Vec<(Id, String)>, Dirty)> {
         let mut c = self.core.lock();
         // a controller burst still settling is the newest step: Ctrl+Z takes it back
         self.commit_cc(&mut c);
@@ -1498,9 +1529,9 @@ impl Engine {
         c.gesture = None;
         c.gesture_label = None;
         c.gesture_unreported = false;
-        let need = self.time_travel_locked(&mut c, dir)?;
+        let (need, dirty) = self.time_travel_locked(&mut c, dir)?;
         gc_sources(&mut c);
-        Some(need)
+        Some((need, dirty))
     }
 
     /// The stack move of [`Self::time_travel`] with the lock already held: a jump hops under
@@ -1508,7 +1539,7 @@ impl Engine {
     /// the gesture are the caller's business (a jump settles them once, up front), and so is
     /// [`gc_sources`]: a hop only moves snapshots between the stacks, so the set of sources any
     /// state uses is the same before and after — a jump collects once, not once per hop.
-    fn time_travel_locked(&self, c: &mut Core, dir: Travel) -> Option<Vec<(Id, String)>> {
+    fn time_travel_locked(&self, c: &mut Core, dir: Travel) -> Option<(Vec<(Id, String)>, Dirty)> {
         let Core { undo, redo, project, sources, .. } = &mut *c;
         let (pop, push) = match dir {
             Travel::Back => (undo, redo),
@@ -1519,26 +1550,30 @@ impl Engine {
         // an id handed out before the hop is not handed out again after it (a Patcher's
         // modules and cables, an editor or a plugin state still holding one)
         project.next_id = project.next_id.max(cur.next_id);
+        let dirty = Self::dirty_between(&cur, project);
         push.push(UndoStep { id: step.id, project: cur, label: step.label });
         let need = sources.reconcile(&project.sources);
         c.revision += 1;
-        Some(need)
+        Some((need, dirty))
     }
 
     /// The tail of [`Self::undo`]/[`Self::redo`]: a relink whose parked audio aged out is
-    /// decoded again, without the lock (a long file must not stall the engine); then the whole
-    /// UI is synced — the timeline, the mixer and the params all moved.
-    fn settle_travel(&self, need: Vec<(Id, String)>) {
+    /// decoded again, without the lock (a long file must not stall the engine); then the audio
+    /// thread and UI are synced for the parts that actually changed.
+    fn settle_travel(&self, need: Vec<(Id, String)>, mut dirty: Dirty) {
         let loaded = self.decode_again(need);
+        if !loaded.is_empty() {
+            dirty.timeline = true;
+        }
         let mut c = self.core.lock();
         self.adopt_redecoded(&mut c, loaded);
-        self.sync(&mut c, Dirty { timeline: true, mixer: true, params: true });
+        self.sync(&mut c, dirty);
         self.changed(c);
     }
 
     pub fn undo(&self) -> bool {
-        let Some(need) = self.time_travel(Travel::Back) else { return false };
-        self.settle_travel(need);
+        let Some((need, dirty)) = self.time_travel(Travel::Back) else { return false };
+        self.settle_travel(need, dirty);
         true
     }
     /// Replaces the whole project with `project` as one undo step, without stopping the
@@ -1612,8 +1647,8 @@ impl Engine {
     }
 
     pub fn redo(&self) -> bool {
-        let Some(need) = self.time_travel(Travel::Forward) else { return false };
-        self.settle_travel(need);
+        let Some((need, dirty)) = self.time_travel(Travel::Forward) else { return false };
+        self.settle_travel(need, dirty);
         true
     }
 
@@ -1689,11 +1724,13 @@ impl Engine {
         c.gesture_unreported = false;
         let (hops, dir) = if index < n { (n - index, Travel::Back) } else { (index - n, Travel::Forward) };
         let mut need: Vec<(Id, String)> = Vec::new();
+        let mut dirty = Dirty::default();
         let mut moved = 0usize;
         for _ in 0..hops {
             match self.time_travel_locked(&mut c, dir) {
-                Some(mut one) => {
+                Some((mut one, d)) => {
                     need.append(&mut one);
+                    dirty.merge(d);
                     moved += 1;
                 }
                 None => break, // unreachable under the hold (the bounds above hold); kept honest
@@ -1712,7 +1749,7 @@ impl Engine {
         }
         drop(c);
         if moved > 0 {
-            self.settle_travel(need);
+            self.settle_travel(need, dirty);
         }
         if moved != hops || landed != index {
             Err(EngineError::Msg("the history moved while jumping; the jump fell short".into()))
@@ -3024,5 +3061,33 @@ mod full_queue_tests {
         e.sync(&mut c, Dirty::default());
         assert_eq!(c.resonator_routes.len(), before.len() + 1);
         assert!(!c.timeline_retry && !c.res_retry);
+    }
+
+    #[test]
+    fn dirty_between_scopes_rebuilds() {
+        let base = Project::routed();
+        assert_eq!(Engine::dirty_between(&base, &base), Dirty::default());
+
+        // Moving a clip only dirties the timeline, never the mixer graph or params.
+        let mut clip_moved = base.clone();
+        let clip: Clip = serde_json::from_str(
+            r#"{"id":500,"track":0,"start":4,"len":4,"offset":0,"kind":"pat","ref":1,"muted":false,"gain":0,"fadeIn":0,"fadeOut":0,"pan":0,"norm":false,"rev":false}"#,
+        )
+        .unwrap();
+        clip_moved.clips.push(clip);
+        let d = Engine::dirty_between(&base, &clip_moved);
+        assert!(d.timeline && !d.mixer && !d.params);
+
+        // Changing a track's insert routing dirties mixer, params and timeline.
+        let mut routed = base.clone();
+        routed.tracks[0].insert = 0;
+        let d = Engine::dirty_between(&base, &routed);
+        assert!(d.mixer && d.params && d.timeline);
+
+        // Changing a mixer insert's volume dirties mixer/params without rebuilding the timeline.
+        let mut vol = base.clone();
+        vol.inserts[0].vol = 0.5;
+        let d = Engine::dirty_between(&base, &vol);
+        assert!(d.mixer && d.params && !d.timeline);
     }
 }

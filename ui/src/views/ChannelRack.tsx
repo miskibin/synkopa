@@ -117,6 +117,15 @@ function Rack(props: { z: number; docked?: boolean }) {
   const graphSize = useSize(() => graphWrap);
   const [scroll, setScroll] = createSignal({ x: 0, y: 0 });
   const [moveSlot, setMoveSlot] = createSignal<number | null>(null);
+  const [draggedCh, setDraggedCh] = createSignal<number | null>(null);
+  const ROW_MARGIN = 4;
+  const nearRow = (i: number, id: number) => {
+    if (id === draggedCh() || id === selCh()?.id) return true;
+    const y = scroll().y, h = size().h || 640;
+    const first = Math.floor(y / RACK_ROW) - ROW_MARGIN;
+    const end = Math.ceil((y + h) / RACK_ROW) + ROW_MARGIN;
+    return i >= first && i <= end;
+  };
   const layer = new Layer();
   // the pattern, and greyed steps past its end only where the window is wider than the pattern
   // (FL): a step clicked there makes the pattern longer. The greyed steps never widen the grid
@@ -618,6 +627,7 @@ function Rack(props: { z: number; docked?: boolean }) {
       return true;
     }, showSlot, { y: true });
     let dragging = false;
+    setDraggedCh(c.id);
     track(ev => {
       if (ev.pointerId !== e.pointerId) return;
       dragging ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 4;
@@ -627,6 +637,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     }, ev => {
       scroller.stop();
       setMoveSlot(null);
+      setDraggedCh(null);
       if (!dragging || ev.type !== 'pointerup' || ev.pointerId !== e.pointerId) return;
       const slot = slotAt(ev), channel = chanById(c.id);
       const to = slot == null ? null : destination(slot);
@@ -752,7 +763,11 @@ function Rack(props: { z: number; docked?: boolean }) {
             <div ref={labels} style={{ transform: `translateY(${-scroll().y}px)` }}>
               {/* keyed by id: every engine state brings new channel objects, and a row rebuilt under a
                   knob drag drops the knob's pointer lock mid-drag (the knob jumped) */}
-              <For each={chans()} keyed={c => c.id}>{c => <ChanRow c={c()} onMenu={openChannelMenu} onMove={startChannelMove} />}</For>
+              <For each={chans()} keyed={c => c.id}>{(c, i) => (
+                <Show when={nearRow(i(), c().id)} fallback={<div class="crow" data-ch={c().id} style={{ height: RACK_ROW + 'px' }} />}>
+                  <ChanRow c={c()} onMenu={openChannelMenu} onMove={startChannelMove} />
+                </Show>
+              )}</For>
               <div class="crow addrow" style={{ height: RACK_ROW + 'px' }}>
                 <button class="smallbtn addch" title={t('b.pe.addChTitle')}
                   onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); addChannelMenu(r.left, r.bottom + 4); }}>
@@ -776,7 +791,11 @@ function Rack(props: { z: number; docked?: boolean }) {
               (typing keyboard, MIDI, the piano roll) without opening its window */}
           <div class="racksel" style={{ width: RACK_SEL_W + 'px' }}>
             <div style={{ transform: `translateY(${-scroll().y}px)` }}>
-              <For each={chans()} keyed={c => c.id}>{c => <SelLight c={c()} />}</For>
+              <For each={chans()} keyed={c => c.id}>{(c, i) => (
+                <Show when={nearRow(i(), c().id)} fallback={<div class="rksel" style={{ height: RACK_ROW + 'px' }} />}>
+                  <SelLight c={c()} />
+                </Show>
+              )}</For>
             </div>
           </div>
           <Show when={isMobile() && vbar()}>{b => (

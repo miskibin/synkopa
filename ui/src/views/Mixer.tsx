@@ -3,7 +3,7 @@ import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 import { AudibilityLight } from '../ui/AudibilityLight';
 import { motionOK } from '../ui/reorderMotion';
-import { createMemo, For, Show } from 'solid-js';
+import { createMemo, For, Show, untrack } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, loadErrorText, stoppedReason, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
 import { clamp, panText, volText, widthText as widText } from '../lib/format';
@@ -83,13 +83,13 @@ function meterTask() {
     if (pl !== d[0]) {
       const wasZero = d[0] <= 0, isZero = pl <= 0;
       d[0] = pl;
-      els[0].style.top = `${(1000 - pl) / 10}%`;
+      els[0].style.transform = `translateY(${(1000 - pl) / 10}%)`;
       if (fresh || wasZero !== isZero) els[0].style.opacity = isZero ? '0' : '1';
     }
     if (pr !== d[1]) {
       const wasZero = d[1] <= 0, isZero = pr <= 0;
       d[1] = pr;
-      els[1].style.top = `${(1000 - pr) / 10}%`;
+      els[1].style.transform = `translateY(${(1000 - pr) / 10}%)`;
       if (fresh || wasZero !== isZero) els[1].style.opacity = isZero ? '0' : '1';
     }
   }
@@ -791,7 +791,8 @@ export function wheelStrips(row: HTMLElement, e: WheelEvent) {
 function Strips(props: { full: boolean }) {
   let el!: HTMLDivElement;
   const key = props.full ? 'full' : 'dock';
-  const [view, setView] = createSignal({ x: stripScroll[key], w: window.innerWidth, h: props.full ? Math.max(400, window.innerHeight - 90) : 0 });
+  const initH = props.full ? Math.max(400, window.innerHeight - 90) : untrack(() => (U.paneSize.mix?.h ? Math.max(0, U.paneSize.mix.h - 28) : 0));
+  const [view, setView] = createSignal({ x: stripScroll[key], w: window.innerWidth, h: initH });
   const updateView = (x: number, w: number, h: number) => {
     stripScroll[key] = x;
     const prev = view();
@@ -807,7 +808,8 @@ function Strips(props: { full: boolean }) {
   const lay = createMemo(() => stripLayout(prefs().mixStrip, view().h && Math.max(1, view().h - (routed() ? (props.full ? LANE_H : LANE_DOCK) : 0)), props.full, stripShow(), routed()), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   onMount(() => {
     if (stripScroll[key]) el.scrollLeft = stripScroll[key];
-    if (!props.full) sync();
+    const nativeRo = typeof ResizeObserver === 'function' && /\[native code\]/.test(String(ResizeObserver));
+    if (!props.full && !nativeRo) sync();
     const onScroll = () => updateView(el.scrollLeft, view().w, view().h);
     el.addEventListener('scroll', onScroll, { passive: true });
     const wheel = (e: WheelEvent) => wheelStrips(el, e);

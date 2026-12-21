@@ -55,7 +55,7 @@ function keep(key: string, v: Float32Array | 'loading' | Failed) {
 export function getPeaks(id: Id, norm = false, rev = false): Float32Array | null {
   const key = id + (norm ? 'n' : '') + (rev ? 'r' : '');
   const v = cache.get(key);
-  if (v instanceof Float32Array) { keep(key, v); return v; }
+  if (v instanceof Float32Array) { if (used > (PEAKS_CACHE_BYTES >> 1)) keep(key, v); return v; }
   if (v === 'loading') return null;
   if (v && (v.fails >= RETRY_ATTEMPTS || Date.now() < v.retryAt)) return null;
   const at = evictedAt.get(key);
@@ -183,12 +183,19 @@ function keepTile(key: string, v: Float32Array | 'loading' | Failed) {
 const tileAsked = new Map<string, number>();
 let tileSeq = 0;
 
+let versionQueued = false;
+function bumpPeaks() {
+  if (versionQueued) return;
+  versionQueued = true;
+  queueMicrotask(() => { versionQueued = false; setVersion(x => x + 1); });
+}
+
 /** Tile `i` of a source at `level`, or null while it loads (asked for here, at most
  *  `MAX_TILE_REQUESTS` at once; a failure is asked again after a pause, a few times). */
 export function getTile(id: Id, norm: boolean, rev: boolean, level: number, i: number): Float32Array | null {
   const key = tileKey(id, norm, rev, level, i);
   const v = tiles.get(key);
-  if (v instanceof Float32Array) { keepTile(key, v); return v; }
+  if (v instanceof Float32Array) { if (tileBytes > (TILES_BYTES >> 1)) keepTile(key, v); return v; }
   if (v === 'loading' || tileRequests >= MAX_TILE_REQUESTS) return null;
   if (v && (v.fails >= RETRY_ATTEMPTS || Date.now() < v.retryAt)) return null;
   const fails = v ? v.fails : 0, ep = epoch, seq = ++tileSeq;
@@ -199,13 +206,13 @@ export function getTile(id: Id, norm: boolean, rev: boolean, level: number, i: n
   // the source's tiles would otherwise store the old file's detail over the new request
   const current = () => ep === epoch && tiles.get(key) === 'loading' && tileAsked.get(key) === seq;
   be().sourceWaveTile(id, norm, rev, level, i)
-    .then(t => { if (current()) { tileAsked.delete(key); keepTile(key, t); setVersion(x => x + 1); } })
+    .then(t => { if (current()) { tileAsked.delete(key); keepTile(key, t); bumpPeaks(); } })
     .catch(e => {
       if (!current()) return;
       tileAsked.delete(key);
       console.warn('[wave] source_wave_tile', id, e);
       keepTile(key, { fails: fails + 1, retryAt: Date.now() + retryDelay(fails + 1) }); // the overview stays
-      setVersion(x => x + 1); // a slot is free: tiles skipped while all were busy are asked now
+      bumpPeaks(); // a slot is free: tiles skipped while all were busy are asked now
     })
     .finally(() => { if (ep === epoch) tileRequests--; });
   return null;
@@ -225,7 +232,21 @@ export type WaveRange = (c0: number, c1: number) => [number, number];
 
 /** Reads overview peaks only: what a view without detail (a pitch-edited render) draws. */
 export function overviewRange(pk: Float32Array): WaveRange {
-  return (c0, c1) => { const i0 = Math.floor(c0); return peakRange(pk, i0, Math.max(i0 + 1, Math.floor(c1))); };
+  const n = pk.length >> 1;
+  return (c0, c1) => {
+    const i0 = Math.floor(c0), i1 = Math.floor(c1);
+    const a = i0 > 0 ? i0 : 0;
+    const b0 = i1 > i0 + 1 ? i1 : i0 + 1;
+    const b = b0 < n ? b0 : n;
+    let mn = 0, mx = 0;
+    for (let j = a; j < b; j++) {
+      const lo = pk[j << 1], hi = pk[(j << 1) + 1];
+      if (lo < mn) mn = lo;
+      if (hi > mx) mx = hi;
+    }
+    rangeScratch[0] = mn; rangeScratch[1] = mx;
+    return rangeScratch;
+  };
 }
 
 /**
@@ -240,16 +261,29 @@ export function waveRange(id: Id, norm: boolean, rev: boolean, overview: Float32
   if (!level) return ov;
   const s = 1 << level, end = (overview.length >> 1) * s;
   let lastI = -1, last: Float32Array | null = null;
-  const tileAt = (i: number) => { if (i !== lastI) { lastI = i; last = getTile(id, norm, rev, level, i); } return last; };
   return (c0, c1) => {
-    const d0 = Math.max(0, Math.floor(c0 * s)), d1 = Math.min(end, Math.max(d0 + 1, Math.floor(c1 * s)));
+    const d0 = c0 > 0 ? Math.floor(c0 * s) : 0;
     if (d0 >= end) { waveScratch[0] = 0; waveScratch[1] = 0; return waveScratch; }
+    let d1 = Math.floor(c1 * s);
+    if (d1 <= d0) d1 = d0 + 1;
+    if (d1 > end) d1 = end;
+    const i0 = d0 >> 10, iEnd = (d1 - 1) >> 10;
     let mn = 0, mx = 0;
-    for (let i = Math.floor(d0 / TILE), iEnd = Math.floor((d1 - 1) / TILE); i <= iEnd; i++) {
-      const t = tileAt(i);
+    for (let i = i0; i <= iEnd; i++) {
+      if (i !== lastI) { lastI = i; last = getTile(id, norm, rev, level, i); }
+      const t = last;
       if (!t) return ov(c0, c1);
-      const [a, b] = peakRange(t, Math.max(d0 - i * TILE, 0), Math.min(d1 - i * TILE, TILE));
-      if (a < mn) mn = a; if (b > mx) mx = b;
+      const base = i << 10;
+      const tn = t.length >> 1;
+      const a = d0 > base ? d0 - base : 0;
+      const b0 = d1 - base;
+      const b1 = b0 > a + 1 ? b0 : a + 1;
+      const b = b1 < tn ? b1 : tn;
+      for (let j = a; j < b; j++) {
+        const lo = t[j << 1], hi = t[(j << 1) + 1];
+        if (lo < mn) mn = lo;
+        if (hi > mx) mx = hi;
+      }
     }
     waveScratch[0] = mn; waveScratch[1] = mx;
     return waveScratch;

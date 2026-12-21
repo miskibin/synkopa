@@ -37,11 +37,13 @@ export function ZoomScrollbar(props: {
   const [L, setL] = createSignal(0);
   onMount(() => {
     const measure = () => setL(vert ? el.clientHeight : el.clientWidth);
+    const nativeRo = typeof ResizeObserver === 'function' && /\[native code\]/.test(String(ResizeObserver));
     const ro = new ResizeObserver(entries => {
       const rect = entries[0]?.contentRect;
       setL(rect ? (vert ? rect.height : rect.width) : (vert ? el.clientHeight : el.clientWidth));
     });
-    ro.observe(el); measure();
+    ro.observe(el);
+    if (!nativeRo) measure();
     onCleanup(() => ro.disconnect());
   });
   // ---- the minimap (overview bars)

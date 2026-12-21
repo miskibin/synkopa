@@ -316,15 +316,19 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   const ZOOM_SETTLE_MS = 90;
   // Local to this Playlist. Clip moves and scrolling reuse the same source and preview data.
   let lookups: ReturnType<typeof gridLookups> | undefined;
-  /** The icon a lane header shows when its track has none and its name says nothing: its clips' (one pass per arrangement edit). */
-  const laneIcons = createMemo((): (string | null)[] => { arrVersion(); return laneAutoIcons(rawOf(S.project)); },
+  /** The icon a lane header shows when its track has none and its name says nothing: its clips' (only when track/clip membership or patterns change). */
+  const [iconVer, setIconVer] = createSignal(0);
+  const bumpIcons = () => setIconVer(v => v + 1);
+  const laneIcons = createMemo((): (string | null)[] => { iconVer(); return laneAutoIcons(rawOf(S.project)); },
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
   /** The automation clip under the pointer, and the point / tension handle there. */
   const [envHover, setEnvHover] = createSignal<NonNullable<View['env']> | null>(null);
   // what the grid canvas depends on (not mixer state), split so a zoom does not re-walk every clip.
   // The view's size is not here either: `planTile` asks for a full paint only when the tile's size changes.
   // Scrolling is not here: the canvases scroll with the content and redraw only strips (`draw`)
-  effect(() => { U.snap; U.tool; S.transport.rec; S.project.bpm; peaksVersion(); dirtyGrid = true; });
+  effect(() => { U.snap; U.tool; S.transport.rec; S.project.bpm; dirtyGrid = true; });
+  // detail tiles arriving mid-zoom must not abort the stretched preview (which repaints cleanly on settle)
+  effect(() => { peaksVersion(); if (!stretched) dirtyGrid = true; });
   const compTempo = createMemo(() => S.project.comps?.length && S.project.tempoPoints?.length
     ? tempoClock(S.project.tempoPoints, S.project.bpm) : undefined);
   watch(compTempo, () => { dirtyGrid = true; }, { defer: true });
@@ -390,14 +394,21 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     if (changedClips) {
       if (lookups) lookups.clipsDirty = true;
       dirtyOv = true;
-      for (const clip of changedClips) damageMove(clip.before, clip.after, before);
+      let iconsDirty = false;
+      for (const clip of changedClips) {
+        if (clip.before.track !== clip.after.track || clip.before.kind !== clip.after.kind || clip.before.ref !== clip.after.ref) iconsDirty = true;
+        damageMove(clip.before, clip.after, before);
+      }
+      if (iconsDirty) bumpIcons();
       return;
     }
-    if (!ops) { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; editedPats.clear(); dirtyLookupPats.clear(); return; }
+    if (!ops) { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; editedPats.clear(); dirtyLookupPats.clear(); bumpIcons(); return; }
     // A single clip drag needs one lookup, not an id table for the entire project.
     let byId: Map<Id, Clip> | undefined;
+    let iconsDirty = false;
     const change = (id: Id, next?: Clip) => {
       const prev = byId ? byId.get(id) : before.clips.find(c => c.id === id);
+      if (!prev || !next || prev.track !== next.track || prev.kind !== next.kind || prev.ref !== next.ref) iconsDirty = true;
       damageMove(prev, next, before);
     };
     for (const op of ops) {
@@ -410,6 +421,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         else for (const id of op.ids) change(id);
       }
       else if (op.op === 'putPattern') {
+        iconsDirty = true;
         dirtyLookupPats.add(op.pattern.id);
         const was = before.patterns.find(x => x.id === op.pattern.id);
         if (!was) continue; // a new pattern: no clip shows it yet
@@ -420,10 +432,15 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         else if (first !== was.len || ops.length > 1) editedPats.set(was.id, null);
         for (const c of before.clips) if (c.kind === 'pat' && c.ref === was.id) damageClip(c, before);
       }
-      else if (op.op === 'putTrack' && sameDrawnTrack(before.tracks.find(x => x.id === op.track.id), op.track)) continue;
+      else if (op.op === 'putTrack' && sameDrawnTrack(before.tracks.find(x => x.id === op.track.id), op.track)) {
+        const was = before.tracks.find(x => x.id === op.track.id);
+        if (!was || was.name !== op.track.name || was.icon !== op.track.icon) iconsDirty = true;
+        continue;
+      }
       else if (op.op === 'putChannel' && op.index == null && sameDrawnChannel(before.channels?.find(x => x.id === op.channel.id), op.channel)) continue;
-      else { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; dirtyLookupPats.clear(); }
+      else { iconsDirty = true; overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; dirtyLookupPats.clear(); }
     }
+    if (iconsDirty) bumpIcons();
   }));
   watch(() => prefs().clipIcons, () => { dirtyGrid = true; }, { defer: true });
   effect(() => {
@@ -512,7 +529,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   /** Follow playback: scrolls before anything is drawn, so grid, ruler and playhead change in one frame. */
   const follow = (b: number) => {
     if (!U.follow || followHold || !tele.frame.playing || b < 0) return;
-    const sl = scrollEl.scrollLeft, to = followScroll(b * U.bw, sl, cw());
+    const sl = scroll().x, to = followScroll(b * U.bw, sl, cw());
     if (to === sl) return;
     scrollEl.scrollLeft = to;
     // the scroll event comes a frame later: the overview follows now
@@ -550,7 +567,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     }
     const beat = curBeat();
     follow(beat);
-    const sx = scrollEl.scrollLeft, sy = scrollEl.scrollTop, W = cw(), H = ch();
+    const { x: sx, y: sy } = scroll(), W = cw(), H = ch();
     if (zoomed) {
       zoomed = false; zoomAt = now;
       if (tile && tileBw && !dirtyGrid) stretched = true; else dirtyGrid = true;
@@ -2307,11 +2324,35 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   };
   function paintOverview(g: CanvasRenderingContext2D, W: number, H: number, span: number) {
     const P = rawOf(S.project), n = Math.max(1, P.tracks.length);
-    const lh = Math.max(1, (H - 4) / n);
-    for (const c of P.clips) {
-      const t = P.tracks[c.track]; if (!t) continue;
-      g.globalAlpha = c.muted ? 0.25 : 0.75; g.fillStyle = t.color;
-      g.fillRect(c.start / span * W, 2 + c.track * lh, Math.max(1, c.len / span * W), Math.max(1, lh - (lh > 2 ? 0.5 : 0)));
+    const lh = Math.max(1, (H - 4) / n), bh = Math.max(1, lh - (lh > 2 ? 0.5 : 0));
+    const scale = W / span;
+    const byTrack = trackClipsOf(lookups ??= gridLookups(P), P);
+    for (let ti = 0; ti < P.tracks.length; ti++) {
+      const list = byTrack[ti];
+      if (!list || !list.length) continue;
+      const y = 2 + ti * lh;
+      g.fillStyle = P.tracks[ti].color;
+      let hasMuted = false;
+      g.globalAlpha = 0.75;
+      g.beginPath();
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c.muted) { hasMuted = true; continue; }
+        const w = c.len * scale;
+        g.rect(c.start * scale, y, w > 1 ? w : 1, bh);
+      }
+      g.fill();
+      if (hasMuted) {
+        g.globalAlpha = 0.25;
+        g.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
+          if (!c.muted) continue;
+          const w = c.len * scale;
+          g.rect(c.start * scale, y, w > 1 ? w : 1, bh);
+        }
+        g.fill();
+      }
     }
     g.globalAlpha = 1;
   }

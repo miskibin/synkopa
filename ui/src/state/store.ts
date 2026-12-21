@@ -326,18 +326,39 @@ export function replaceState(dto: StateDto) {
   // only the fields that differ are merged and announced, so the arrangement canvases are not
   // redrawn in full (and nothing re-runs) for a state that does not change what they draw.
   const changed: string[] = [];
-  for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) if (old[k] !== next[k] && !same(old[k], next[k])) changed.push(k);
+  let clipsDiff: ChangedClip[] | undefined;
+  const oldKeys = Object.keys(old);
+  for (let i = 0; i < oldKeys.length; i++) {
+    const k = oldKeys[i];
+    if (old[k] === next[k]) continue;
+    if (k === 'clips') {
+      clipsDiff = clipChanges(M.clips, dto.project.clips);
+      if (clipsDiff === undefined || clipsDiff.length > 0) changed.push(k);
+    } else if (!same(old[k], next[k])) {
+      changed.push(k);
+    }
+  }
+  const nextKeys = Object.keys(next);
+  for (let i = 0; i < nextKeys.length; i++) {
+    const k = nextKeys[i];
+    if (!(k in old) && next[k] !== undefined) changed.push(k);
+  }
   const arrangement = changed.some(k => !NOT_ARRANGEMENT_KEYS.has(k));
-  const changedClips = changed.length === 1 && changed[0] === 'clips' ? clipChanges(M.clips, dto.project.clips) : undefined;
+  const changedClips = changed.length === 1 && changed[0] === 'clips' ? clipsDiff : undefined;
   if (arrangement) tellArrangement(null, changedClips);
   // a relink (or its undo) gives a source other audio under the same id: its waveform is redrawn
-  const was = new Map(M.sources.map(s => [s.id, s.path]));
-  for (const s of dto.project.sources) { const p = was.get(s.id); if (p != null && p !== s.path) dropSourcePeaks(s.id); }
+  if (changed.includes('sources')) {
+    const was = new Map(M.sources.map(s => [s.id, s.path]));
+    for (const s of dto.project.sources) { const p = was.get(s.id); if (p != null && p !== s.path) dropSourcePeaks(s.id); }
+  }
   mChanged();
   // `M` keeps its own objects where nothing changed: what was read from it (a canvas's lookup
   // tables, kept while `arrVersion` holds) stays current, and the previous project is not kept alive
   const kept: Obj = { ...next };
-  for (const k of Object.keys(old)) if (!changed.includes(k)) kept[k] = old[k];
+  for (let i = 0; i < oldKeys.length; i++) {
+    const k = oldKeys[i];
+    if (!changed.includes(k)) kept[k] = old[k];
+  }
   M = kept as unknown as Project;
   batch(() => {
     if (changedClips) {
