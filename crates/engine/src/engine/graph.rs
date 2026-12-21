@@ -1665,6 +1665,9 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
                 "space" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Space),
                 "body" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Body),
                 "ensemble" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Ensemble),
+                "vibrato" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Vibrato),
+                "vibratoRate" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::VibratoRate),
+                "vibratoDelay" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::VibratoDelay),
                 _ => return None,
             }
         }
