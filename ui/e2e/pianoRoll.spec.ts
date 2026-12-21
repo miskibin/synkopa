@@ -447,11 +447,18 @@ for (const end of ['pointercancel', 'lostpointercapture', 'blur'] as const) {
     const grid = app.locator('.rollwin .parea canvas');
     await expect(grid).toBeVisible();
     const calls = await observeAuditions(app);
-    await grid.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.auditionPointer = String((e as PointerEvent).pointerId); }, { once: true }));
+    await grid.evaluate(el => {
+      el.addEventListener('pointerdown', e => { el.dataset.auditionPointer = String((e as PointerEvent).pointerId); }, { once: true });
+      el.addEventListener('gotpointercapture', () => { el.dataset.captured = '1'; }, { once: true });
+    });
     const b = (await grid.boundingBox())!;
     await app.mouse.move(b.x + 12, b.y + b.height * 0.4);
     await app.mouse.down();
     await expect.poll(() => calls.evaluate(a => a.map(n => n.on))).toEqual([true]);
+    // the browser grants the capture with the next pointer event: released before that, it was never
+    // there and no lostpointercapture comes
+    await app.mouse.move(b.x + 13, b.y + b.height * 0.4);
+    await expect(grid).toHaveAttribute('data-captured', '1');
     await grid.evaluate((el, reason) => {
       const id = Number(el.dataset.auditionPointer);
       if (reason === 'blur') window.dispatchEvent(new Event('blur'));
