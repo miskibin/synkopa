@@ -15,7 +15,7 @@ import { planMergePatternClips } from '../lib/mergePatterns';
 import { consolidateClips, consolidatedTrack } from '../lib/consolidate';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
-import { compiledSig } from '../lib/signatures';
+import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
 import { createMemo } from 'solid-js';
 import { loadPreset as loadPresetFx, newFx, presetInfo, presetList } from '../lib/presets';
 import { snapName, snapRes } from '../lib/snap';
@@ -168,6 +168,13 @@ export function toggleSong() {
   if (U.patPlaying) void stopPreview();
   if (patMode()) setPatMode(false);
   return play(U.start);
+}
+/** A controller's « and »: to the start of this bar (of the one before when already there), or of the next. */
+export function stepBar(d: 1 | -1) {
+  if (U.playing && S.transport.rec) return; // moving the playhead would tear the take
+  const at = U.playing ? curBeat() : U.start, bar = barAt(sigs(), at), into = at - beatAtBar(sigs(), bar);
+  // while it plays, the first half beat still counts as "at the start": a second press goes further back
+  seek(beatAtBar(sigs(), d > 0 ? bar + 1 : into > (U.playing ? 0.5 : 1e-6) ? bar : bar - 1));
 }
 export function seek(b: number) {
   setU('start', Math.max(0, b));

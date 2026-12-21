@@ -157,6 +157,17 @@ export function editGlobal(f: (maps: MidiMap[]) => MidiMap[] | null): Promise<Mi
   });
 }
 
+/** Links for every project that a known controller brings (`midiTransportProfiles.ts`), on any channel.
+ *  A control or a parameter that already has a global link keeps it. */
+export async function addGlobalLinks(links: readonly { cc: number; target: AutoTarget }[]) {
+  await be().globalMidiMaps().then(setGlobal, () => {}); // at start-up the list may not be here yet
+  return editGlobal(maps => {
+    const free = links.filter(l => !maps.some(m => m.cc === l.cc || targetKey(m.target) === targetKey(l.target)));
+    if (!free.length) return null;
+    return [...maps, ...free.map((l, i) => ({ id: allocGlobalId(maps) + i, cc: l.cc, target: { ...l.target }, min: 0, max: 1, enabled: true }))];
+  });
+}
+
 /** The fields a row edits; a same-value edit spins no undo step. */
 const sameRow = (a: MidiMap, b: MidiMap) =>
   a.min === b.min && a.max === b.max && a.enabled === b.enabled && (a.curve ?? 'linear') === (b.curve ?? 'linear')

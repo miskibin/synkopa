@@ -1,4 +1,4 @@
-import type { MidiAction, MidiActionConfig, MidiDevice } from '../api/types';
+import type { AutoTarget, MidiAction, MidiActionConfig, MidiDevice } from '../api/types';
 
 type Mapping = readonly [MidiAction, number];
 export interface TransportProfile {
@@ -8,15 +8,20 @@ export interface TransportProfile {
   port: RegExp;
   channel: number;
   controls: readonly Mapping[];
+  /** Knobs and faders with one fixed meaning, any channel: links for every project (global links). */
+  links?: readonly { cc: number; target: AutoTarget }[];
 }
 
 export const transportProfiles: readonly TransportProfile[] = [
   // USB Port Setup 000 / MIDI 1. Manufacturer setup instructions and CC facts:
   // https://support.nektartech.com/using-harrison-mixbus-or-ardour-with-impact/
   // https://github.com/Ardour/ardour/blob/master/share/midi_maps/Nektar_Impact_LX.map
+  // (the transport row and the track − / + buttons send on channel 16 whatever the preset is).
+  // The fader and the last pot are GM channel volume and pan in preset 1, as the user guide lists.
   { id: 'nektar', name: 'Nektar Impact LX+',
     port: /^(?:nektar )?impact lx(?:25|49|61|88) *(?:\+|plus)(?: midi\s*1(?: \(in\))?)?$/i,
-    channel: 15, controls: [['loop', 102], ['stop', 105], ['playPause', 106], ['record', 107]] },
+    channel: 15, controls: [['loop', 102], ['rewind', 103], ['forward', 104], ['stop', 105], ['playPause', 106], ['record', 107], ['prevChannel', 109], ['nextChannel', 110]],
+    links: [{ cc: 7, target: { kind: 'selChanVol' } }, { cc: 10, target: { kind: 'selChanPan' } }] },
   // nanoKONTROL2 CC mode, not the Mackie/DAW modes.
   // https://github.com/Ardour/ardour/blob/master/share/midi_maps/Korg_nanoKONTROL2.map
   { id: 'korg', name: 'Korg nanoKONTROL2',

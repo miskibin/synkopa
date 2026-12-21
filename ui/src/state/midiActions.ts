@@ -4,16 +4,18 @@
 import { be } from '../api/backend';
 import type { MidiAction, MidiActionBinding, MidiActionConfig, MidiDevice } from '../api/types';
 import { t } from '../lib/i18n';
-import { applyTransportProfile, type TransportProfile } from '../lib/midiTransportProfiles';
-import { createSignal } from '../lib/reactive';
+import { applyTransportProfile, detectProfilePort, transportProfiles, type TransportProfile } from '../lib/midiTransportProfiles';
+import { createDetachedRoot, createSignal, effect } from '../lib/reactive';
 import { sameSource } from '../lib/midiSource';
 import { modalOpen } from '../ui/modal';
 import * as A from './actions';
 import { commit, projectRevision, replacedAtOf } from './edit';
 import { midiStatus } from './midi';
+import { addGlobalLinks } from './midiMaps';
+import { notify } from './notice';
 import { channels, patMode, selectChannel, stepPattern } from './pattern';
 import { S } from './store';
-import { say, U } from './ui';
+import { say, setU, U } from './ui';
 
 const [config, setConfig] = createSignal<MidiActionConfig | null>(null);
 const [busy, setBusy] = createSignal(false);
@@ -58,6 +60,25 @@ export function installProfile(profile: TransportProfile, device: MidiDevice) {
   if (c) void saveActions(applyTransportProfile(c, profile, device, midiStatus()?.connected ?? null));
 }
 
+// The keyboards whose buttons were set up on this computer: each profile is applied once, so a
+// mapping the user removes stays removed.
+const SETUP_KEY = 'wave.midiProfiles';
+const setUp = (): string[] => { try { return JSON.parse(localStorage.getItem(SETUP_KEY) ?? '[]') as string[]; } catch { return []; } };
+
+/** A keyboard Synkopa knows was connected for the first time: its buttons (and the fader and knob
+ *  with a fixed meaning) work at once. Only free actions and free controls are taken. */
+async function autoSetup(device: MidiDevice, c: MidiActionConfig) {
+  const profile = transportProfiles.find(p => detectProfilePort([device], p));
+  if (!profile || setUp().includes(profile.id) || (c.input && c.input.id !== device.id)) return;
+  const next = applyTransportProfile(c, profile, device, device);
+  if (next.bindings.length > c.bindings.length && !(await saveActions(next))) return; // tried again on the next connect
+  if (profile.links) await addGlobalLinks(profile.links);
+  try { localStorage.setItem(SETUP_KEY, JSON.stringify([...setUp(), profile.id])); } catch { /* private window */ }
+  if (next.bindings.length > c.bindings.length) {
+    notify(t('d.mm.autoSetup', { name: profile.name }), [{ label: t('d.mm.autoSetupShow'), act: () => setU('midiMaps', true) }]);
+  }
+}
+
 let lastLoop: { project: ReturnType<typeof replacedAtOf>; range: { a: number; b: number } } | undefined;
 async function toggleLoop(project: ReturnType<typeof replacedAtOf>) {
   if (!patMode() && S.transport.rec && U.playing) return say(t('d.mm.act.recordingLoop'));
@@ -97,6 +118,8 @@ export function runAction(action: MidiAction, project = replacedAtOf()): Promise
     case 'nextChannel': return stepChannel(1);
     case 'prevPattern': return stepPattern(-1);
     case 'nextPattern': return stepPattern(1);
+    case 'rewind': return A.stepBar(-1);
+    case 'forward': return A.stepBar(1);
   }
 }
 
@@ -120,5 +143,15 @@ export function startMidiActions() {
       await runAction(ev.action, project);
     }).catch(e => say(String(e)));
   });
-  return () => { alive = false; void off.then(dispose => dispose()); };
+  let stopSetup = () => {};
+  createDetachedRoot(dispose => {
+    stopSetup = dispose;
+    let tried: string | null = null; // one attempt per connection: a save that fails must not loop
+    effect(() => {
+      const d = midiStatus()?.connected, c = config();
+      if (!d) tried = null;
+      else if (c && !busy() && tried !== d.id) { tried = d.id; void autoSetup(d, c); }
+    });
+  });
+  return () => { alive = false; stopSetup(); void off.then(dispose => dispose()); };
 }

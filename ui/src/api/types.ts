@@ -1308,8 +1308,8 @@ export interface MidiMonitorEntry { seq: number; device: string; source: MidiSou
 export interface MidiMonitor { seq: number; entries: MidiMonitorEntry[] }
 /** What a hardware button can run (crates/midi-in `controls::Action`). */
 export type MidiAction = 'playPause' | 'stop' | 'record' | 'loop' | 'undo' | 'redo' | 'togglePatternSong' | 'metronome'
-  | 'prevChannel' | 'nextChannel' | 'prevPattern' | 'nextPattern';
-export const MIDI_ACTIONS: readonly MidiAction[] = ['playPause', 'stop', 'record', 'loop', 'undo', 'redo', 'togglePatternSong',
+  | 'prevChannel' | 'nextChannel' | 'prevPattern' | 'nextPattern' | 'rewind' | 'forward';
+export const MIDI_ACTIONS: readonly MidiAction[] = ['playPause', 'stop', 'record', 'rewind', 'forward', 'loop', 'undo', 'redo', 'togglePatternSong',
   'metronome', 'prevChannel', 'nextChannel', 'prevPattern', 'nextPattern'];
 export interface MidiActionBinding { action: MidiAction; device: MidiDevice; source: MidiSource; press: MidiPress }
 /** The app-wide action bindings and the optional separate control port (`input` null = the keyboard's port). */
