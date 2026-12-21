@@ -103,8 +103,9 @@ class Wave(App):
         # a launch with no project to reopen (like FL Studio starting on its template), the
         # user's audio setup, this version's notes already seen, no update check
         s = json.loads(USER_SETTINGS.read_text(encoding="utf-8")) if USER_SETTINGS.exists() else {}
-        conf = json.loads((ROOT / "app/tauri.conf.json").read_text(encoding="utf-8"))
-        s.update(lastProject=None, recent=[], seenVersion=conf["version"], noAutoUpdate=True)
+        # (a version past any build's: the timed exe may be newer than this checkout, and a
+        # later "seen" version shows no notes)
+        s.update(lastProject=None, recent=[], seenVersion="999.0.0", noAutoUpdate=True)
         WAVE_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
         WAVE_SETTINGS.write_text(json.dumps(s, indent=2), encoding="utf-8")
         # the copies left by the sessions this script killed (they would offer a recovery), and
