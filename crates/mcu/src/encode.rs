@@ -16,12 +16,14 @@ pub fn fader_position(strip: u8, raw: u16) -> Vec<u8> {
 }
 
 /// Light a button's LED. The device lights it on the Note On alone; no
-/// Note Off is sent (that is the device→host press direction).
+/// Note Off is sent (that is the device→host press direction). The velocity
+/// carries the state: `0x7F` lights it solid, `0x01` flashes it, `0x00` is
+/// dark (values between read as off on most units).
 pub fn led(button: Button, state: Led) -> Vec<u8> {
     let vel = match state {
         Led::Off => 0x00,
-        Led::On => 0x01,
-        Led::Blink => 0x02,
+        Led::On => 0x7F,
+        Led::Blink => 0x01,
     };
     vec![0x90, button.note(), vel]
 }
@@ -101,10 +103,10 @@ mod tests {
     #[test]
     fn leds_pin_the_wire_bytes() {
         assert_eq!(led(Button::Mute(0), Led::Off), [0x90, 0x10, 0x00]);
-        assert_eq!(led(Button::Mute(0), Led::On), [0x90, 0x10, 0x01]);
-        assert_eq!(led(Button::Mute(0), Led::Blink), [0x90, 0x10, 0x02]);
-        assert_eq!(led(Button::Play, Led::On), [0x90, 0x5E, 0x01]);
-        assert_eq!(led(Button::RudeSoloLed, Led::On), [0x90, 0x73, 0x01]);
+        assert_eq!(led(Button::Mute(0), Led::On), [0x90, 0x10, 0x7F]);
+        assert_eq!(led(Button::Mute(0), Led::Blink), [0x90, 0x10, 0x01]);
+        assert_eq!(led(Button::Play, Led::On), [0x90, 0x5E, 0x7F]);
+        assert_eq!(led(Button::RudeSoloLed, Led::On), [0x90, 0x73, 0x7F]);
     }
 
     #[test]

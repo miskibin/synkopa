@@ -3949,6 +3949,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.mcu.pick": "Port wählen…",
   "d.mcu.connected": "Verbunden",
   "d.mcu.disconnected": "Nicht verbunden",
+  "d.mcu.unsupported": "Steuerpulte brauchen die Desktop-App: Dieses Backend hat keine MIDI-Hardware.",
   "d.mcu.hint": "Ein Gerät im Mackie-Control-Modus steuert den Mixer wie ein Mischpult: 8 Fader über die sichtbaren Inserts (der Master auf dem neunten), Mute/Solo/Arm/Select mit LED-Rückmeldung, Transport und Bank-Paging. Hardware-Bewegungen sind normale Bearbeitungen — ein Undo-Schritt pro Faderbewegung — und ihre Ports bleiben bei aktivem Pult außerhalb von MIDI-Lernen und Transportprofilen.",
   "d.mm.close": "Schließen",
   "d.mm.curve": "Zuordnungsformel",

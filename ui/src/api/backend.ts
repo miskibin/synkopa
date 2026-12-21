@@ -96,6 +96,9 @@ export interface EventMap {
   'midi-learn': MidiLearnResult;
   /** The hardware's Select button chose a mixer insert (the UI follows it). */
   'mcu-select': { insertId: number };
+  /** A hardware transport action failed where the hardware cannot show it (a take that
+   *  could not be written, a mic that would not open). */
+  'mcu-transport-error': { error: string };
 }
 
 export interface VariationChoices {

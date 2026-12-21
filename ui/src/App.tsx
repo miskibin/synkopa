@@ -432,6 +432,11 @@ export function App() {
   // bindings. ONE watcher in the component body (effects cannot be created inside onMount),
   // so no writer of the field can bypass it and none double-sends
   watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
+  // the control surface's Select LEDs follow the mixer selection: ONE watcher of U.mixSel
+  // (like the selCh one above), so addInsert, removeInsert and every other direct writer
+  // of the field — and the initial selection — reach it, and the backend is never told an
+  // id the UI did not select
+  watch(() => U.mixSel, id => { void be().mcuSelectInsert(id ?? null).catch(() => {}); });
   // a moved Play / stop, Save or window key works from a focused plugin window too (#723)
   watch(() => prefs().keys, keys => { void be().pluginHostKeys(pluginWindowKeys(keys)).catch(() => {}); });
   onMount(() => {

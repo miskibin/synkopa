@@ -2,7 +2,8 @@ import { For, Show } from 'solid-js';
 import { be } from '../api/backend';
 import type { McuSurfaceConfig, McuSurfaceState, MidiDevice, MidiOutputs } from '../api/types';
 import { t } from '../lib/i18n';
-import { createSignal } from '../lib/reactive';
+import { createSignal, onCleanup } from '../lib/reactive';
+import { refreshMidiOutputs } from '../state/midi';
 
 /**
  * Settings ▸ MIDI mappings ▸ Mackie Control (MCU): enable the surface and pick its in/out
@@ -13,23 +14,65 @@ export function McuSurfaceSection() {
   const [state, setState] = createSignal<McuSurfaceState | null>(null);
   const [ports, setPorts] = createSignal<MidiDevice[]>([]);
   const [outs, setOuts] = createSignal<MidiOutputs | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
+  /** The backend has no MCU commands (the browser preview's server): the section says so
+   *  instead of offering an Enable click that can never complete setup. */
+  const [unsupported, setUnsupported] = createSignal(false);
+  /** Field edits staged but not confirmed by a save response yet: every patch merges onto
+   *  the latest staged configuration, so an output chosen while an input's save is still in
+   *  flight cannot send that input's pre-edit snapshot. */
+  let staged: McuSurfaceConfig | null = null;
+  /** Saves run one after another, in edit order; an older response never lands after a newer one. */
+  let saving: Promise<unknown> = Promise.resolve();
+  /** The connection status is read at a slow rate while the section is open: the input
+   *  connects asynchronously after a save, and a device can be unplugged any time. */
+  let poll: ReturnType<typeof setInterval> | undefined;
 
+  const config = () => state()?.config ?? { enabled: false, input: null, output: null };
+  const status = () => state()?.status;
+  // a save response replaces the shown state only while nothing is staged — an older
+  // refresh (or save) must not wipe an edit the user just made
+  const showState = (st: McuSurfaceState) => {
+    if (!staged) setState(st);
+  };
   const refresh = () => {
-    void be().mcuGetConfig().then(setState).catch(() => {});
+    void be().mcuGetConfig().then(st => { setUnsupported(false); showState(st); }, () => setUnsupported(true));
     void be().midiListDevices().then(setPorts).catch(() => {});
     void be().midiListOutputs().then(setOuts).catch(() => {});
   };
-  const save = (next: McuSurfaceConfig) => {
-    void be().mcuSetConfig(next).then(setState).catch(() => {});
+  const save = (patch: Partial<McuSurfaceConfig>) => {
+    if (unsupported()) return;
+    setError(null);
+    staged = { ...(staged ?? config()), ...patch };
+    const next = staged;
+    saving = saving
+      .then(() => be().mcuSetConfig(next))
+      .then(st => {
+        if (staged === next) staged = null;
+        setState(st);
+        // the claim changed the surface port: the shared output pickers follow (on the
+        // success path only — a failed save changed nothing)
+        void refreshMidiOutputs().catch(() => {});
+      })
+      .catch(e => setError(String(e)));
   };
-  const config = () => state()?.config ?? { enabled: false, input: null, output: null };
-  const status = () => state()?.status;
+  const setOpen = (open: boolean) => {
+    if (open) {
+      refresh();
+      poll = setInterval(refresh, 1000);
+    } else if (poll) {
+      clearInterval(poll);
+      poll = undefined;
+    }
+  };
+  onCleanup(() => poll && clearInterval(poll));
   // a chosen-but-absent port stays in its select (it reopens when the device returns)
   const inputFor = (id: string | null) => ports().find(d => d.id === id) ?? null;
   const displayedInput = () => config().input?.id ?? '';
   const inputAbsent = () => !!config().input && !inputFor(displayedInput());
+  const disabled = () => unsupported() || !config().enabled;
 
-  return <details class="mt-section" onToggle={e => e.currentTarget.open && refresh()}>
+  return <details class="mt-section" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{t('d.mcu.title')} <span>· {t('d.mcu.global')}</span></summary>
     <div class="mt-controls">
       <label class="mt-row">
@@ -37,7 +80,8 @@ export function McuSurfaceSection() {
         <input
           type="checkbox"
           checked={config().enabled}
-          onChange={e => save({ ...config(), enabled: e.currentTarget.checked })}
+          disabled={unsupported()}
+          onChange={e => save({ enabled: e.currentTarget.checked })}
         />
       </label>
       <div class="mt-row">
@@ -45,11 +89,11 @@ export function McuSurfaceSection() {
           <select
             class="sel mt-port"
             value={displayedInput()}
-            disabled={!config().enabled}
+            disabled={disabled()}
             onFocus={refresh}
             onChange={e => {
               const id = e.currentTarget.value || null;
-              save({ ...config(), input: id ? ports().find(d => d.id === id) ?? config().input : null });
+              save({ input: id ? ports().find(d => d.id === id) ?? config().input : null });
             }}
           >
             <option value="">{t('d.mcu.pick')}</option>
@@ -61,9 +105,9 @@ export function McuSurfaceSection() {
           <select
             class="sel mt-port"
             value={config().output ?? ''}
-            disabled={!config().enabled}
+            disabled={disabled()}
             onFocus={refresh}
-            onChange={e => save({ ...config(), output: e.currentTarget.value || null })}
+            onChange={e => save({ output: e.currentTarget.value || null })}
           >
             <option value="">{t('d.mcu.pick')}</option>
             <Show when={config().output && !outs()?.devices.some(d => d.name === config().output)}>
@@ -73,6 +117,12 @@ export function McuSurfaceSection() {
           </select>
         </label>
       </div>
+      <Show when={unsupported()}>
+        <div class="mt-status" role="status">{t('d.mcu.unsupported')}</div>
+      </Show>
+      <Show when={error()}>
+        <div class="mt-error" role="alert">{error()}</div>
+      </Show>
       <div class="mt-status" role="status">
         {status()?.enabled
           ? `${t('d.mcu.connected')}: ${[

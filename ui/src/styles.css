@@ -3121,7 +3121,7 @@ button.chip { color: var(--fg); }
 .mm-port { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 26px; }
 .mm-port-l { color: var(--fg3); }
 .mm-port-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-port { min-width: 0; height: 24px; }
+.mt-port { min-width: 0; max-width: 18rem; height: 24px; } /* long device names truncate instead of widening the row */
 .mm-mon { display: flex; align-items: center; gap: 6px; margin: 6px 18px; padding: 5px 8px; min-height: 28px; border-radius: 6px; background: var(--sep);
   font: 500 11.5px "Geist Mono Variable", "Geist Mono", monospace; overflow: hidden; }
 .mm-mon-l { flex: none; color: var(--fg3); font: 600 10.5px "Geist Variable", Geist, sans-serif; text-transform: uppercase; letter-spacing: .05em; margin-right: 4px; }

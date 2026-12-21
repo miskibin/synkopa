@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockBackend } from './mock';
+import { MCU_NOTES, MCU_RAW_UNITY } from '../lib/mcu';
 
 // The mock MCU surface's edges: button presses on bank slots past the end (the real
 // engine's strips let go there — review round on PR #738), and the claimed output port
@@ -19,6 +20,9 @@ beforeEach(async () => {
   await mock.projectNew();
 });
 
+/** The mock's edits (and a button press's ops) wait for a timer before they land. */
+const flush = () => new Promise(r => setTimeout(r, 20));
+
 describe('mock MCU surface', () => {
   it('button presses on bank slots past the end are inert, not a crash', async () => {
     await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
@@ -28,14 +32,20 @@ describe('mock MCU surface', () => {
     const s = await mock.getState();
     const gone = s.project.inserts.slice(3).map(m => ({ op: 'removeInsert', id: m.id }));
     await mock.applyOps(gone as Parameters<typeof mock.applyOps>[0], { label: 'test' });
-    const undoBefore = (await mock.getState()).canUndo;
+    await flush();
+    const before = await mock.getState();
     // Mute 3, Solo 3, Rec 3 on an empty slot: the press falls flat, nothing throws
     expect(() => mock.mockMcuButton(0x12)).not.toThrow();
     expect(() => mock.mockMcuButton(0x0a)).not.toThrow();
     expect(() => mock.mockMcuButton(0x02)).not.toThrow();
+    // the presses' (non-existent) ops must have had their chance before the state is read
+    await flush();
     const after = await mock.getState();
-    expect(after.project.inserts.every(m => !m.muted && !m.solo)).toBe(true);
-    expect(after.canUndo).toBe(undoBefore);
+    // the whole project is unchanged — track arm values included — and the revision did
+    // not move (an extra edit would show there; canUndo cannot, it is already true)
+    expect(after.project).toEqual(before.project);
+    expect(after.revision).toBe(before.revision);
+    expect(after.canUndo).toBe(before.canUndo);
   });
 
   it('the claimed output leaves the output pickers and comes back when disabled', async () => {
@@ -52,5 +62,68 @@ describe('mock MCU surface', () => {
     await mock.mcuSetConfig({ enabled: false, input: null, output: null });
     await midi.refreshMidiOutputs();
     expect(midi.midiOutputs().map(d => d.name)).toContain('Mock Out A');
+  });
+
+  it("a claim over the keyboard's port suspends it and the release brings it back", async () => {
+    mock.mockMidiInputPorts([{ id: 'keys', name: 'Keystation' }, { id: 'x', name: 'X' }]);
+    await mock.midiSelectDevice('keys');
+    expect((await mock.midiStatus()).connected?.id).toBe('keys');
+    // the surface claims the keyboard's port: its connection steps aside
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'keys', name: 'Keystation' }, output: 'Mock Out A' });
+    expect((await mock.midiStatus()).connected).toBeNull();
+    expect((await mock.midiListDevices()).map(d => d.id)).not.toContain('keys');
+    // released: the saved choice returns
+    await mock.mcuSetConfig({ enabled: false, input: null, output: null });
+    expect((await mock.midiStatus()).connected?.id).toBe('keys');
+  });
+
+  it('paging to a partial bank quiets the empty slots', async () => {
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
+    mock.mockMidiInputPorts([{ id: 'x', name: 'X' }]);
+    // strip 0's insert muted, and two fresh inserts so the bank has a partial second page
+    const s = await mock.getState();
+    const m = s.project.inserts[1];
+    const mk = (id: number) => ({ id, name: `Insert ${id}`, color: '#8b93a1', vol: 1, pan: 0, width: 1, muted: false, solo: false, fx: [] });
+    await mock.applyOps(
+      [{ op: 'putInsert', insert: { ...m, muted: true } }, { op: 'putInsert', insert: mk(5_000) }, { op: 'putInsert', insert: mk(5_001) }] as Parameters<
+        typeof mock.applyOps
+      >[0],
+      { label: 'test' },
+    );
+    await flush();
+    mock.mockMcuOutClear();
+    mock.mockMcuButton(MCU_NOTES.bankRight);
+    await flush();
+    // the muted strip's slot now drives an unmuted insert and the empty slots are quiet:
+    // every mute LED on the page is OFF (a lit LED from the last page never survives)
+    const notes = mock.mockMcuOut().filter(b => b[0] === 0x90);
+    for (let s2 = 0; s2 < 8; s2++) {
+      const led = notes.find(b => b[1] === MCU_NOTES.muteBase + s2);
+      expect(led?.[2], `mute LED of strip ${s2}`).toBe(0);
+    }
+    // an empty slot's fader resets to unity too (strip 2 is the first past the end)
+    const faders = mock.mockMcuOut().filter(b => b[0] === (0xe0 | 2));
+    expect(faders.at(-1)).toEqual([0xe0 | 2, MCU_RAW_UNITY & 0x7f, MCU_RAW_UNITY >> 7]);
+  });
+
+  it("paging mid-sweep rebases the pickup anchor onto the strip's new insert", async () => {
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
+    mock.mockMidiInputPorts([{ id: 'x', name: 'X' }]);
+    const mk = (id: number, vol: number) => ({ id, name: `Insert ${id}`, color: '#8b93a1', vol, pan: 0, width: 1, muted: false, solo: false, fx: [] });
+    // grab strip 0 while it drives insert 1 (the grab is far from unity: the gesture picks
+    // up relative), then page so the strip drives another insert at a LOW volume
+    mock.mockMcuFader(0, 15_000);
+    await mock.applyOps([{ op: 'putInsert', insert: mk(5_000, 0.2) }] as Parameters<typeof mock.applyOps>[0], { label: 'test' });
+    await flush();
+    mock.mockMcuButton(MCU_NOTES.bankRight);
+    await flush();
+    // the next move on strip 0 must write the NEW insert from ITS value: rebased, the move
+    // (same raw as the hardware sits) applies near 0.2 — a stale anchor would apply the
+    // old grab's travel and land the insert near unity
+    mock.mockMcuFader(0, 15_200);
+    await flush();
+    const after = await mock.getState();
+    const moved = after.project.inserts.find(m => m.id === 5_000)!;
+    expect(Math.abs(moved.vol - 0.2)).toBeLessThan(0.06);
   });
 });

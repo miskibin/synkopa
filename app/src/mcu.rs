@@ -5,8 +5,10 @@
 //! * **Hardware → project.** Fader moves land as `putInsert` patches through an engine
 //!   gesture — one undo step per hardware gesture, with FL pickup when the hardware fader
 //!   sits far from the UI value (the first gesture is relative to where it was grabbed).
-//!   Mute/solo/rec-arm/select are ordinary op batches. The bank pages the Mixer's visible
-//!   insert order (`project.inserts`, master first); the master insert rides fader 9.
+//!   Mute/solo/rec-arm/select are ordinary op batches. The transport buttons ask the app's
+//!   shared handler (the same decisions the toolbar makes: input lifecycle, preview
+//!   handover, take-write reporting). The bank pages the Mixer's visible insert order
+//!   (`project.inserts`, master first); the master insert rides fader 9.
 //! * **Project → hardware.** Every state event snapshots what the bank shows; a ~30 Hz
 //!   thread diffs it against what the device was last told and sends only the changes
 //!   (faders as pitch bends, buttons as note-on LEDs). Undo/redo, automation and UI drags
@@ -26,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use wave_engine::{Engine, Id, Insert, Op, StateDto, Track, VOL_UNITY};
 use wave_mcu::{
     connection_response, fader_position, host_connection_reply, led, position_to_raw, raw_to_position, Button, Decoder, Event, Led,
@@ -38,6 +40,23 @@ use wave_midi_out::MidiOutManager;
 /// UI notifications from the surface engine (`"mcu-select"`): the app hands Tauri's emit
 /// in, tests record.
 type Emit = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
+
+/// What the surface's transport buttons ask the app for. The app answers through
+/// [`SurfaceEngine::set_transport_hook`] — the same shared transport decisions the
+/// toolbar's commands make (a playing pattern loop hands over, the mic follows
+/// record/monitor, a take that could not be written is reported), never a bare engine
+/// flag flip.
+pub enum SurfaceTransport {
+    /// Play the song from `from` beats (a playing pattern loop hands over).
+    Play(f64),
+    Stop,
+    /// Arm (`true`) or disarm recording.
+    Record(bool),
+}
+
+/// The app-side transport handler (installed once at startup; tests install the
+/// engine-level equivalent).
+type TransportHook = Arc<dyn Fn(SurfaceTransport) + Send + Sync>;
 
 /// A fader gesture ends this long after its last move (the CC burst commit uses 400 ms).
 const GESTURE_IDLE: Duration = Duration::from_millis(350);
@@ -132,18 +151,23 @@ impl Mirror {
     }
 }
 
-/// One strip's open fader gesture: where the hardware was grabbed, where the value started,
-/// and the insert as the last move applied it (`putInsert` replaces the whole record; the
-/// fx in the payload are ignored for an existing insert, and a concurrent edit of the same
-/// insert's other fields loses to the next move — the same last-wins as a second mouse on
-/// one fader).
+/// One strip's open fader gesture: the insert it grabbed, where the hardware was grabbed,
+/// where the value started, and the engine gesture it rides (each move re-reads the insert
+/// and applies the new volume onto the record as the project has it now, so a mute or a
+/// pan pressed mid-sweep survives the next move; concurrent volume edits still lose to
+/// the next move — the same last-wins as a second mouse on one fader).
 struct StripGesture {
-    insert: Insert,
+    id: Id,
     base_vol: f32,
     base_raw: u16,
     /// False when the grab point matched the UI within [`PICKUP`]: the fader speaks for
     /// itself. True when the gesture picks up relative to the grab point instead.
     relative: bool,
+    /// The engine gesture this sweep opened or joined (`Engine::gesture_token`): undo, a
+    /// project load or another gesture having taken the slot ends the sweep — writing
+    /// through a dead token would leak ordinary undo steps per move, or resurrect an
+    /// insert of a replaced project.
+    token: u64,
     last_move: Instant,
 }
 
@@ -154,14 +178,26 @@ struct St {
     selected: Option<Id>,
     /// The open input port; dropping the connection closes it.
     conn: Option<(MidiDevice, Connection)>,
+    /// The connection generation queued bytes belong to: work a retired connection left
+    /// in the inbox is dropped, never executed against the current bank and project.
+    epoch: u64,
     decoder: Decoder,
     gestures: [Option<StripGesture>; 9],
     /// Whether this engine opened the engine-level gesture (a UI drag holds its own; its
     /// moves merge into it and this engine must not end it).
     holds_gesture: bool,
+    /// The [`Engine::gesture_token`] this engine opened, for the cleanup check: only the
+    /// gesture this engine started is ended by it.
+    gesture_token: Option<u64>,
+    /// Faders with a hand on them right now (the devices' touch events): no motor echo
+    /// while a strip is touched, idle timeout or not.
+    touched: [bool; 9],
     snap: Option<Snap>,
     full_resend: bool,
-    was_connected: bool,
+    /// The [`MidiOutManager::surface_generation`] last spoken to: a change forces the
+    /// full resend, because a reconnect that lands between passes never flips the
+    /// boolean connected state.
+    out_gen: u64,
     sent: Mirror,
 }
 
@@ -173,12 +209,24 @@ pub struct SurfaceEngine {
     midi_out: Arc<MidiOutManager>,
     midi_in: Arc<dyn Backend>,
     emit: Emit,
-    inbox: Arc<Mutex<VecDeque<Vec<u8>>>>,
+    /// The app's transport handler (the shared toolbar decisions — see
+    /// [`SurfaceTransport`]).
+    #[allow(clippy::type_complexity)] // the hook slot reads fine as written
+    transport: Mutex<Option<TransportHook>>,
+    #[allow(clippy::type_complexity)] // the stamped frame queue reads fine as written
+    inbox: Arc<Mutex<VecDeque<(u64, Vec<u8>)>>>,
+    /// The connection generation the driver stamps queued bytes with (read at push time;
+    /// retired generations are dropped at drain).
+    conn_epoch: Arc<AtomicU64>,
     st: Mutex<St>,
     /// True while this engine's own thread is inside an engine call (its ops fire
     /// `on_change`, whose listener calls [`Self::on_state`] on the same thread — without
     /// the flag that listener would block on the state lock this thread already holds).
     busy: AtomicBool,
+    /// A state event arrived while the driver held the state lock and [`Self::on_state`]
+    /// could not take it without blocking: the driver refreshes its snapshot at the end
+    /// of the pass instead (the event must not be lost).
+    needs_snap: AtomicBool,
 }
 
 impl SurfaceEngine {
@@ -188,22 +236,34 @@ impl SurfaceEngine {
             midi_out,
             midi_in,
             emit,
+            transport: Mutex::new(None),
             inbox: Arc::new(Mutex::new(VecDeque::new())),
+            conn_epoch: Arc::new(AtomicU64::new(0)),
             busy: AtomicBool::new(false),
+            needs_snap: AtomicBool::new(false),
             st: Mutex::new(St {
                 cfg: McuSurfaceConfig::default(),
                 page: 0,
                 selected: None,
                 conn: None,
+                epoch: 0,
                 decoder: Decoder::new(),
                 gestures: Default::default(),
                 holds_gesture: false,
+                gesture_token: None,
+                touched: [false; 9],
                 snap: None,
                 full_resend: false,
-                was_connected: false,
+                out_gen: 0,
                 sent: Mirror::quiet(),
             }),
         })
+    }
+
+    /// Installs the app's transport handler (once, at startup, where the audio lifecycle
+    /// the buttons must share lives). Without one the transport buttons stay inert.
+    pub fn set_transport_hook(&self, f: TransportHook) {
+        *self.transport.lock() = Some(f);
     }
 
     /// The driver thread: input reconcile about once a second, everything else at the
@@ -236,6 +296,7 @@ impl SurfaceEngine {
         if input_changed || !cfg.enabled {
             st.conn = None; // dropping the connection closes the old port
             st.decoder.clear();
+            self.retire_connection(&mut st); // bytes the old connection queued are not executed
         }
         st.cfg = cfg.clone();
         st.page = 0;
@@ -243,8 +304,17 @@ impl SurfaceEngine {
             self.end_engine_gesture(&mut st); // the open undo step must not leak past the reset
         }
         st.gestures = Default::default();
+        st.touched = [false; 9];
         st.full_resend = true;
         self.midi_out.set_surface_port(cfg.enabled.then_some(cfg.output).flatten());
+    }
+
+    /// Retires the current connection's queued work: the generation moves on, and anything
+    /// still sitting in the inbox under it is dropped at the next drain.
+    fn retire_connection(&self, st: &mut St) {
+        st.epoch += 1;
+        self.conn_epoch.store(st.epoch, Ordering::Relaxed);
+        self.inbox.lock().clear();
     }
 
     pub fn config(&self) -> McuSurfaceConfig {
@@ -270,14 +340,21 @@ impl SurfaceEngine {
     }
 
     /// Every state event lands here (UI edits, undo/redo, automation, the surface's own
-    /// writes): a small snapshot for the next diff pass. Never sends synchronously. Calls
-    /// from this engine's own engine-writes are ignored — [`Self::drain_and_speak`] takes
-    /// a fresh snapshot itself once its ops are done.
+    /// writes): a small snapshot for the next diff pass. Never sends synchronously, and
+    /// never blocks: while the driver holds the state lock (it holds it across its engine
+    /// calls, whose `Engine::notify` runs the listeners) a blocking take here would lock
+    /// the two threads against each other — the event is flagged and the driver refreshes
+    /// its snapshot at the end of the pass instead. Calls from this engine's own
+    /// engine-writes are ignored — [`Self::drain_and_speak`] takes a fresh snapshot
+    /// itself once its ops are done.
     pub fn on_state(&self, dto: &StateDto) {
         if self.busy.load(Ordering::Relaxed) {
             return;
         }
-        self.st.lock().snap = Some(Snap::of(dto));
+        match self.st.try_lock() {
+            Some(mut st) => st.snap = Some(Snap::of(dto)),
+            None => self.needs_snap.store(true, Ordering::Relaxed),
+        }
     }
 
     // --------------------------------------------------------- device → project
@@ -286,30 +363,25 @@ impl SurfaceEngine {
     /// about once a second; silent when the device is absent.
     fn reconcile_input(&self) {
         let inbox = Arc::clone(&self.inbox);
+        let epoch = Arc::clone(&self.conn_epoch);
         let sink: RawSink = Box::new(move |bytes| {
+            let stamp = epoch.load(Ordering::Relaxed);
             let mut q = inbox.lock();
             if q.len() < 256 {
-                q.push_back(bytes.to_vec());
+                q.push_back((stamp, bytes.to_vec()));
             }
         });
         let mut st = self.st.lock();
         let Some(wanted) = (st.cfg.enabled).then(|| st.cfg.input.clone()).flatten() else {
             st.conn = None;
+            self.retire_connection(&mut st);
             return;
         };
         let listed = self.midi_in.list();
-        let healthy = match &st.conn {
-            Some((cur, _)) => {
-                let same = |d: &MidiDevice| d.id == cur.id || d.name == cur.name;
-                listed.iter().any(same) && (cur.id == wanted.id || cur.name == wanted.name)
-            }
-            None => false,
-        };
-        if healthy {
-            return;
-        }
-        // by id first, else by one unambiguous name (ids move between USB slots)
-        let found = listed
+        // resolve the wanted port first, then hold the live connection against it: ids
+        // move between USB slots, so a device that vanished and came back under a new id
+        // with the same name is a REPLACEMENT, not the connection we hold
+        let resolved = listed
             .iter()
             .find(|d| d.id == wanted.id)
             .or_else(|| {
@@ -318,17 +390,25 @@ impl SurfaceEngine {
                 same.next().is_none().then_some(first)
             })
             .cloned();
-        match found {
-            Some(dev) => match self.midi_in.connect(&dev.id, sink) {
+        let healthy = match (&st.conn, &resolved) {
+            (Some((cur, _)), Some(dev)) => cur.id == dev.id,
+            _ => false,
+        };
+        if healthy {
+            return;
+        }
+        st.conn = None; // stale, replaced or dead: close before any replacement opens
+        self.retire_connection(&mut st);
+        if let Some(dev) = resolved {
+            match self.midi_in.connect(&dev.id, sink) {
                 Ok(conn) => {
                     st.conn = Some((dev, conn));
                     st.decoder.clear();
                     st.full_resend = true; // the device (re)joined and knows nothing
                 }
                 Err(e) => log::debug!("MCU surface port {}: {e}", dev.name),
-            },
-            None => st.conn = None,
-        }
+            }
+        } // absent: silent until it is listed again
     }
 
     /// One pass of the driver thread: drain the device ring, decode, act; then speak the
@@ -340,11 +420,15 @@ impl SurfaceEngine {
             return;
         }
         let events = {
+            let epoch = st.epoch;
             let mut q = self.inbox.lock();
-            let drained: Vec<Vec<u8>> = q.drain(..).collect();
+            let drained: Vec<(u64, Vec<u8>)> = q.drain(..).collect();
             drop(q);
             let mut events = Vec::new();
-            for bytes in drained {
+            for (stamp, bytes) in drained {
+                if stamp != epoch {
+                    continue; // work a retired connection queued: never executed
+                }
                 match st.decoder.feed(&bytes) {
                     Ok(mut ev) => events.append(&mut ev),
                     Err(e) => {
@@ -366,7 +450,11 @@ impl SurfaceEngine {
                 match event {
                     Event::FaderMove { strip, raw } => self.on_fader(&mut st, strip, raw),
                     Event::Button { button, pressed } => {
-                        if pressed {
+                        if let Button::FaderTouch(_) = button {
+                            // a fader touch is state, not a click: it holds (and releases)
+                            // the motor-silence of the strip it names
+                            self.on_touch(&mut st, button, pressed);
+                        } else if pressed {
                             self.on_button(&mut st, button);
                         }
                     }
@@ -380,6 +468,11 @@ impl SurfaceEngine {
             self.busy.store(false, Ordering::Relaxed);
             st.snap = Some(Snap::of(&self.engine.state())); // the writes just changed the project
         }
+        if self.needs_snap.swap(false, Ordering::Relaxed) {
+            // a state event arrived while this pass held the state lock (see `on_state`):
+            // the engine has the newer project than the last snapshot taken
+            st.snap = Some(Snap::of(&self.engine.state()));
+        }
         self.speak_diffs(&mut st);
     }
 
@@ -390,27 +483,34 @@ impl SurfaceEngine {
         let Some(insert_id) = self.insert_at(st, strip) else { return };
         let Some(g) = st.gestures[slot].take() else {
             // the first move of a gesture: grab point, pickup decision, and the undo
-            // gesture (ours only when none was open — a UI drag keeps its own)
+            // gesture (ours only when none was open — a UI drag keeps its own). The target
+            // must exist before the gesture opens: a concurrent removal must not leak an
+            // open undo step with nothing in it.
             let Some(snap) = st.snap.clone() else { return };
             let Some((_, ui_vol, _, _)) = snap.inserts.iter().find(|(id, ..)| *id == insert_id) else { return };
             let ui_pos = *ui_vol;
             let hw_pos = raw_to_position(raw, VOL_UNITY);
             let relative = (hw_pos - ui_pos).abs() > PICKUP;
+            if self.engine.insert(insert_id).is_none() {
+                return;
+            }
             if !st.holds_gesture && !self.engine.in_gesture() {
                 self.engine.begin_gesture(Some("Control surface fader".into()));
                 st.holds_gesture = true;
+                st.gesture_token = self.engine.gesture_token();
             }
-            let project = self.engine.project();
-            let Some(m) = project.inserts.iter().find(|m| m.id == insert_id) else { return };
+            let Some(token) = self.engine.gesture_token() else { return };
             st.gestures[slot] =
-                Some(StripGesture { insert: m.clone(), base_vol: ui_pos, base_raw: raw, relative, last_move: Instant::now() });
+                Some(StripGesture { id: insert_id, base_vol: ui_pos, base_raw: raw, relative, token, last_move: Instant::now() });
             return self.apply_fader(st, slot, raw);
         };
         let g = StripGesture { last_move: Instant::now(), ..g };
-        // the strip keeps driving what it grabbed: an undo, a removal or a re-page mid
-        // gesture (the bank moved under it) makes it let go — applying anyway would
-        // resurrect the gone insert, because `putInsert` upserts
-        if insert_id != g.insert.id {
+        // the strip keeps driving what it grabbed — and only while the gesture it opened
+        // (or joined) is still the engine's live one: an undo, a removal, a project load
+        // or a re-page mid gesture (the bank moved under it) makes it let go. Applying
+        // anyway would resurrect the gone insert (`putInsert` upserts) or leak an
+        // ordinary undo step per move through the dead gesture.
+        if insert_id != g.id || self.engine.gesture_token() != Some(g.token) {
             self.release_gesture(st, slot);
             return;
         }
@@ -418,20 +518,33 @@ impl SurfaceEngine {
         self.apply_fader(st, slot, raw);
     }
 
-    /// The value this gesture says the fader is at now, applied as a transient op batch.
+    /// The value this gesture says the fader is at now, applied as a transient op batch
+    /// onto the insert as the project has it NOW (`putInsert` replaces the record whole:
+    /// a cached record would cancel a mute, a pan or a routing pressed mid-sweep).
     fn apply_fader(&self, st: &mut St, slot: usize, raw: u16) {
-        let Some(g) = st.gestures[slot].as_mut() else { return };
-        let value = if g.relative {
-            let travel = raw_to_position(raw, VOL_UNITY) - raw_to_position(g.base_raw, VOL_UNITY);
-            (g.base_vol + travel).clamp(0.0, 1.0)
-        } else {
-            raw_to_position(raw, VOL_UNITY)
+        let Some(g) = st.gestures[slot].as_ref() else { return };
+        let (id, value) = (
+            g.id,
+            if g.relative {
+                let travel = raw_to_position(raw, VOL_UNITY) - raw_to_position(g.base_raw, VOL_UNITY);
+                (g.base_vol + travel).clamp(0.0, 1.0)
+            } else {
+                raw_to_position(raw, VOL_UNITY)
+            },
+        );
+        let rev = self.engine.revision();
+        let mut insert = match self.engine.insert(id) {
+            Some(m) => m,
+            None => {
+                // the insert vanished mid-gesture (an undo, a script): the strip lets go
+                self.release_gesture(st, slot);
+                return;
+            }
         };
-        g.insert.vol = value;
-        let insert = g.insert.clone();
-        if self.engine.apply_labeled(&[Op::PutInsert { insert }], true, None, None).is_err() {
-            // the insert vanished mid-gesture (an undo, a script): the strip lets go
-            self.release_gesture(st, slot);
+        insert.vol = value;
+        if self.engine.apply_labeled(&[Op::PutInsert { insert }], true, Some(rev), None).is_err() {
+            // a UI edit raced the read: this frame loses (the edit stands — the guard did
+            // its job), the next move re-reads and re-applies
         }
     }
 
@@ -446,14 +559,30 @@ impl SurfaceEngine {
         st.full_resend = true;
     }
 
-    /// Closes the engine-level undo gesture this engine opened. Its ops fire `on_change`
+    /// Closes the engine-level undo gesture this engine opened — and only if it is still
+    /// the live one: undo ends it under us, and a UI drag opening its own gesture after
+    /// that must not be folded shut by this engine's idle timer. Its ops fire `on_change`
     /// on this very thread: the listener must see `busy` and not block on the state lock.
+    /// The previous `busy` value is restored, not cleared: called inside the event loop
+    /// (a sweep interrupted mid-batch), the rest of the batch keeps its protection.
     fn end_engine_gesture(&self, st: &mut St) {
         st.holds_gesture = false;
-        self.busy.store(true, Ordering::Relaxed);
-        self.engine.end_gesture();
-        self.busy.store(false, Ordering::Relaxed);
-        st.snap = Some(Snap::of(&self.engine.state()));
+        let token = st.gesture_token.take();
+        if token.is_some() && token == self.engine.gesture_token() {
+            let prev = self.busy.swap(true, Ordering::Relaxed);
+            self.engine.end_gesture();
+            self.busy.store(prev, Ordering::Relaxed);
+            st.snap = Some(Snap::of(&self.engine.state()));
+        }
+    }
+
+    /// A fader touch (a hand on a motor fader): while it is held the strip does not echo
+    /// — the idle timeout has already let go of the gesture, and the motor must not fight
+    /// the hand. The timeout stays as the fallback for devices that send no touch events.
+    fn on_touch(&self, st: &mut St, button: Button, pressed: bool) {
+        let Button::FaderTouch(strip) = button else { return };
+        let slot = strip.min(MASTER_STRIP) as usize;
+        st.touched[slot] = pressed;
     }
 
     /// Ends the fader gestures idle for longer than [`GESTURE_IDLE`] — one undo step for
@@ -515,19 +644,16 @@ impl SurfaceEngine {
                 }
             }
             Button::Play => {
-                let Some(snap) = st.snap.clone() else { return };
-                if snap.playing {
-                    let _ = self.engine.stop();
-                } else {
-                    self.engine.play(snap.start_beat);
-                }
+                // the toggle reads the LIVE transport, not this batch's snapshot: two
+                // presses drained from the device in one pass must each toggle
+                let from = st.snap.as_ref().map(|s| s.start_beat).unwrap_or(0.0);
+                let act = if self.engine.transport().playing { SurfaceTransport::Stop } else { SurfaceTransport::Play(from) };
+                self.ask_transport(act);
             }
-            Button::Stop => {
-                let _ = self.engine.stop();
-            }
+            Button::Stop => self.ask_transport(SurfaceTransport::Stop),
             Button::Record => {
-                let Some(snap) = st.snap.clone() else { return };
-                self.engine.set_transport(None, None, Some(!snap.rec), None);
+                let rec = self.engine.transport().rec;
+                self.ask_transport(SurfaceTransport::Record(!rec));
             }
             _ => {}
         }
@@ -545,6 +671,15 @@ impl SurfaceEngine {
         let page = st.page.min(pc.saturating_sub(1));
         let idx = page * STRIPS + strip as usize;
         ids.get(idx).copied()
+    }
+
+    /// Hands a transport request to the app's shared handler (the toolbar's decisions —
+    /// input lifecycle, preview handover, take-write reporting). Inert when none was
+    /// installed.
+    fn ask_transport(&self, act: SurfaceTransport) {
+        if let Some(h) = self.transport.lock().as_ref() {
+            h(act);
+        }
     }
 
     fn page_count(&self, st: &St) -> usize {
@@ -616,16 +751,21 @@ impl SurfaceEngine {
     /// the changes out (the throttle is the pass itself, at [`FEEDBACK_HZ_MS`]).
     fn speak_diffs(&self, st: &mut St) {
         let connected = self.midi_out.surface_connected();
-        if connected && !st.was_connected {
-            st.full_resend = true; // the port came back: the device knows nothing
+        let gen = self.midi_out.surface_generation();
+        if gen != st.out_gen {
+            // a new connection instance (the claim moved, a reconnect, a fresh open): the
+            // device now on the other end knows nothing. The boolean connected state can
+            // stay true across a swap that lands between passes — the generation cannot.
+            st.out_gen = gen;
+            st.full_resend = true;
         }
-        st.was_connected = connected;
         if !connected {
             return;
         }
         let Some(snap) = st.snap.clone() else { return };
         let target = target_mirror(&snap, st.page, st.selected);
         let send_all = st.full_resend || st.sent.bank != target.bank;
+        let held = |st: &St, s: usize| st.gestures[s].is_some() || st.touched[s];
         let mut dirty = false;
         for s in 0..STRIPS {
             let says = |on: bool| if on { Led::On } else { Led::Off };
@@ -645,9 +785,10 @@ impl SurfaceEngine {
                 self.midi_out.surface_sink(&led(Button::Select(s as u8), says(target.sel[s])));
                 dirty = true;
             }
-            // a strip under the user's hand does not echo (the motorized fader moves to the
-            // applied value when the gesture ends, pickup included)
-            if st.gestures[s].is_some() {
+            // a strip under the user's hand does not echo (a held gesture, or fingers on
+            // the fader: the motorized fader moves to the applied value when it lets go,
+            // pickup included)
+            if held(st, s) {
                 continue;
             }
             if send_all || st.sent.faders[s] != target.faders[s] {
@@ -656,7 +797,7 @@ impl SurfaceEngine {
             }
         }
         // the master strip sits under the same no-echo rule as the bank strips
-        if st.gestures[MASTER_STRIP as usize].is_none() && (send_all || st.sent.faders[8] != target.faders[8]) {
+        if !held(st, MASTER_STRIP as usize) && (send_all || st.sent.faders[8] != target.faders[8]) {
             self.midi_out.surface_sink(&fader_position(MASTER_STRIP, target.faders[8]));
             dirty = true;
         }
@@ -671,7 +812,18 @@ impl SurfaceEngine {
             dirty = true;
         }
         if dirty {
-            st.sent = target;
+            // the mirror records what the device was TOLD: a fader held silent (a gesture,
+            // a touch) keeps its last-sent value, so the pass after it lets go re-sends it
+            let mut sent = target;
+            for s in 0..STRIPS {
+                if held(st, s) {
+                    sent.faders[s] = st.sent.faders[s];
+                }
+            }
+            if held(st, MASTER_STRIP as usize) {
+                sent.faders[8] = st.sent.faders[8];
+            }
+            st.sent = sent;
         }
         st.full_resend = false;
     }
@@ -737,14 +889,16 @@ mod tests {
 
     use wave_midi_out::{MidiDevice as OutDevice, OutBackend, OutPort};
 
-    /// A scripted `Backend`: the tests push device bytes through the stored sink.
+    /// A scripted `Backend`: the tests push device bytes through the stored sink, and may
+    /// rewrite the device list (ids move, ports vanish).
     struct FakeIn {
         sink: Mutex<Option<RawSink>>,
+        devices: Mutex<Vec<MidiDevice>>,
     }
 
     impl Backend for FakeIn {
         fn list(&self) -> Vec<MidiDevice> {
-            vec![MidiDevice { id: "in1".into(), name: "Test MCU In".into() }]
+            self.devices.lock().clone()
         }
         fn connect(&self, _id: &str, on_msg: RawSink) -> Result<Connection, String> {
             *self.sink.lock() = Some(on_msg);
@@ -792,7 +946,10 @@ mod tests {
         engine.apply_labeled(&ops, false, None, Some("test")).unwrap();
         let log = Arc::new(Mutex::new(Vec::new()));
         let out = MidiOutManager::new(Arc::new(RecOut { log: Arc::clone(&log) }));
-        let input = Arc::new(FakeIn { sink: Mutex::new(None) });
+        let input = Arc::new(FakeIn {
+            sink: Mutex::new(None),
+            devices: Mutex::new(vec![MidiDevice { id: "in1".into(), name: "Test MCU In".into() }]),
+        });
         let emitted = Arc::new(Mutex::new(Vec::new()));
         let emitted_cb = Arc::clone(&emitted);
         let surface = SurfaceEngine::new(
@@ -809,8 +966,25 @@ mod tests {
     }
     const OUT_NAME: &str = "Test MCU Out";
 
-    /// Claim both ports, reconcile them, and let the surface see the project once.
+    /// Claim both ports, reconcile them, and let the surface see the project once. The
+    /// transport hook is the engine-level equivalent of the app's shared handler (the
+    /// input/mic lifecycle has no rig here).
     fn activate(r: &Rig) {
+        let e = Arc::clone(&r.engine);
+        r.surface.set_transport_hook(Arc::new(move |act| match act {
+            SurfaceTransport::Play(from) => {
+                if e.pattern_loop_playing() {
+                    let _ = e.pattern_play(None, 0.0, None);
+                }
+                e.play(from);
+            }
+            SurfaceTransport::Stop => {
+                let _ = e.stop();
+            }
+            SurfaceTransport::Record(on) => {
+                e.set_transport(None, None, Some(on), None);
+            }
+        }));
         r.surface.apply_config(McuSurfaceConfig { enabled: true, input: Some(in_device()), output: Some(OUT_NAME.to_owned()) });
         r.out.reconcile();
         r.surface.reconcile_input();
@@ -1201,5 +1375,141 @@ mod tests {
         r.surface.on_state(&r.engine.state());
         pass(&r);
         assert!(fader_sends(&r, 0).len() > before, "the suppressed fader caught up on release");
+    }
+
+    #[test]
+    fn an_undo_mid_sweep_starts_a_fresh_gesture_on_the_next_move() {
+        let r = rig(1);
+        // a second undo step, so the undo below does not remove the insert itself
+        r.engine.apply_labeled(&[Op::PutInsert { insert: plain_insert(1, 0.999) }], false, None, Some("seed")).unwrap();
+        activate(&r);
+        r.input.device_send(&fader_position(0, 14383));
+        pass(&r);
+        // the user undoes while the hardware holds: the engine gesture is gone under the
+        // surface's sweep
+        r.engine.undo();
+        r.surface.on_state(&r.engine.state());
+        // the stale sweep lets go; the next move opens a FRESH gesture (and is itself
+        // consumed by the release)
+        r.input.device_send(&fader_position(0, 15000));
+        pass(&r);
+        r.input.device_send(&fader_position(0, 15600));
+        pass(&r);
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        // the post-undo moves are ONE undo step back to the undone value — not one step
+        // per move leaking through the dead gesture token
+        r.engine.undo();
+        assert!((insert_vol(&r, 1) - VOL_UNITY).abs() < 1e-4, "the fresh sweep undid as one step");
+    }
+
+    #[test]
+    fn a_mute_pressed_mid_sweep_survives_the_next_fader_move() {
+        let r = rig(2);
+        activate(&r);
+        r.input.device_send(&fader_position(0, 14383));
+        pass(&r);
+        // the UI mutes the insert while the sweep holds
+        let mut m = plain_insert(1, VOL_UNITY);
+        m.muted = true;
+        r.engine.apply_labeled(&[Op::PutInsert { insert: m }], false, None, Some("ui mute")).unwrap();
+        r.surface.on_state(&r.engine.state());
+        // the next move applies the volume onto the record as the project has it NOW —
+        // a cached record would cancel the mute with the next `putInsert`
+        r.input.device_send(&fader_position(0, 15600));
+        pass(&r);
+        let p = r.engine.project();
+        let m = p.inserts.iter().find(|m| m.id == 1).unwrap();
+        assert!(m.muted, "the mute pressed mid-sweep survived the fader move");
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+    }
+
+    #[test]
+    fn the_idle_timer_never_ends_a_gesture_the_surface_no_longer_owns() {
+        let r = rig(1);
+        // a second undo step, so the undo below does not remove the insert itself
+        r.engine.apply_labeled(&[Op::PutInsert { insert: plain_insert(1, 0.999) }], false, None, Some("seed")).unwrap();
+        activate(&r);
+        r.input.device_send(&fader_position(0, 14383));
+        pass(&r);
+        assert!(r.surface.st.lock().holds_gesture);
+        // undo closes the surface's gesture under it; a UI drag then opens its own
+        r.engine.undo();
+        r.engine.begin_gesture(Some("ui drag".into()));
+        // the idle pass must not fold the UI drag shut with the surface's stale cleanup
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        assert!(r.engine.in_gesture(), "the UI drag survived the surface's idle pass");
+        r.engine.end_gesture();
+    }
+
+    #[test]
+    fn a_touched_fader_does_not_echo_until_the_hand_leaves() {
+        let r = rig(1);
+        activate(&r);
+        pass(&r);
+        let before = fader_sends(&r, 0).len();
+        // a hand lands on the fader (the touch press), then the UI moves the volume: no
+        // motor echo while the touch holds — not even after the idle timeout
+        r.input.device_send(&[0x90, 0x68, 0x7F]);
+        pass(&r);
+        r.engine.apply_labeled(&[Op::PutInsert { insert: plain_insert(1, 0.5) }], false, None, Some("ui")).unwrap();
+        r.surface.on_state(&r.engine.state());
+        pass(&r);
+        assert_eq!(fader_sends(&r, 0).len(), before, "no motor echo while touched");
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        pass(&r);
+        assert_eq!(fader_sends(&r, 0).len(), before, "still silent while the hand holds");
+        // the hand leaves: the fader catches up
+        r.input.device_send(&[0x80, 0x68, 0x00]);
+        pass(&r);
+        assert!(fader_sends(&r, 0).len() > before, "release catches the fader up");
+    }
+
+    #[test]
+    fn two_transport_presses_in_one_batch_toggle_twice() {
+        let r = rig(1);
+        activate(&r);
+        // both presses drain in one pass: each must toggle from the LIVE transport, not
+        // the pass's snapshot (twice the same value would leave rec on)
+        for _ in 0..2 {
+            r.input.device_send(&[0x90, Button::Record.note(), 0x7F]);
+            r.input.device_send(&[0x80, Button::Record.note(), 0x00]);
+        }
+        pass(&r);
+        assert!(!r.engine.transport().rec, "two record presses in one batch toggle twice");
+        for _ in 0..2 {
+            r.input.device_send(&[0x90, Button::Play.note(), 0x7F]);
+            r.input.device_send(&[0x80, Button::Play.note(), 0x00]);
+        }
+        pass(&r);
+        assert!(!r.engine.transport().playing, "two play presses in one batch toggle twice");
+    }
+
+    #[test]
+    fn bytes_queued_by_a_retired_connection_never_execute() {
+        let r = rig(2);
+        activate(&r);
+        // a press queues in the inbox, but the surface is disabled before the driver runs
+        r.input.device_send(&[0x90, Button::Mute(0).note(), 0x7F]);
+        r.surface.apply_config(McuSurfaceConfig::default());
+        assert!(r.surface.inbox.lock().is_empty(), "the disabled surface revoked the queued bytes");
+        pass(&r);
+        assert!(!r.engine.project().inserts.iter().find(|m| m.id == 1).unwrap().muted, "the retired press never executed");
+        // and re-enabling cannot resurrect them either
+        r.surface.apply_config(McuSurfaceConfig { enabled: true, input: Some(in_device()), output: Some(OUT_NAME.to_owned()) });
+        r.surface.reconcile_input();
+        pass(&r);
+        assert!(!r.engine.project().inserts.iter().find(|m| m.id == 1).unwrap().muted, "the re-enabled surface stayed clean");
+    }
+
+    #[test]
+    fn an_input_back_under_a_new_id_is_reopened() {
+        let r = rig(1);
+        activate(&r);
+        assert_eq!(r.surface.st.lock().conn.as_ref().map(|(d, _)| d.id.clone()), Some("in1".into()));
+        // the port vanishes and comes back under a new id with the same name (the USB
+        // slot moved): the held connection is stale and must be replaced, not kept
+        *r.input.devices.lock() = vec![MidiDevice { id: "in2".into(), name: "Test MCU In".into() }];
+        r.surface.reconcile_input();
+        assert_eq!(r.surface.st.lock().conn.as_ref().map(|(d, _)| d.id.clone()), Some("in2".into()), "the replacement was opened");
     }
 }

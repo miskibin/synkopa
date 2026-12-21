@@ -70,14 +70,29 @@ test('a Mackie Control surface drives the mixer and takes its state back', async
     )
     .toBe(true);
 
-  // the hardware Select button selects the insert and its LED comes back lit
+  // the hardware Select button selects the insert in the UI — the LED alone would light
+  // even if the event never reached the selection, so the strip's own state is asserted
+  const stripIds = await app.evaluate(() =>
+    (window as unknown as MockWindow).__waveMock.getState().then(s => [s.project.inserts[1].id, s.project.inserts[2].id]),
+  );
+  const stripOf = (id: number) => app.locator(`.strip[data-ins="${id}"]`);
+  // a different strip first: the fader drag above already selected the first strip
+  await app.evaluate(() => {
+    const m = (window as unknown as MockWindow).__waveMock;
+    m.mockMcuOutClear();
+    m.mockMcuButton(0x19); // Select 2
+  });
+  await expect(stripOf(stripIds[1])).toHaveClass(/\bon\b/, { timeout: 5000 });
   await app.evaluate(() => {
     const m = (window as unknown as MockWindow).__waveMock;
     m.mockMcuOutClear();
     m.mockMcuButton(0x18); // Select 1
   });
+  await expect(stripOf(stripIds[0])).toHaveClass(/\bon\b/, { timeout: 5000 });
+  await expect(stripOf(stripIds[1])).not.toHaveClass(/\bon\b/);
+  // and the strip's LED comes back lit (the velocity carries the state: 0x7F = solid)
   await expect
-    .poll(() => app.evaluate(() => (window as unknown as MockWindow).__waveMock.mockMcuOut().some(b => b[0] === 0x90 && b[1] === 0x18 && b[2] === 1)))
+    .poll(() => app.evaluate(() => (window as unknown as MockWindow).__waveMock.mockMcuOut().some(b => b[0] === 0x90 && b[1] === 0x18 && b[2] === 0x7f)))
     .toBe(true);
 
   // bank paging: fresh inserts appear on the next page and their fader speaks for them

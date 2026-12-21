@@ -502,6 +502,9 @@ pub(crate) struct Core {
     gesture: Option<Project>,
     /// What the open gesture is called (the drag's label).
     gesture_label: Option<String>,
+    /// The revision the open gesture was begun at: its identity for writers that must not
+    /// end (or keep feeding) a gesture that undo, a project load or another drag replaced.
+    gesture_rev: u64,
     /// A transient edit inside the open gesture was not reported to listeners yet.
     gesture_unreported: bool,
     /// A file imported on the way to another edit (`import_audio_with`, `step` false): the
@@ -808,6 +811,7 @@ impl Engine {
                 revision: 1,
                 step_gen: 1,
                 gesture: None,
+                gesture_rev: 0,
                 gesture_unreported: false,
                 import_base: None,
                 sources,
@@ -1259,6 +1263,19 @@ impl Engine {
         self.core.lock().project.clone()
     }
 
+    /// One mixer insert by id, read fresh. A control surface applies each fader move onto
+    /// the record as the project has it now, so a mute pressed mid-sweep survives the next
+    /// move (`putInsert` replaces the record whole).
+    pub fn insert(&self, id: Id) -> Option<Insert> {
+        self.core.lock().project.inserts.iter().find(|m| m.id == id).cloned()
+    }
+
+    /// The transport flags alone (the surface's Play/Record buttons toggle from the live
+    /// state, not from the last snapshot).
+    pub fn transport(&self) -> TransportDto {
+        self.core.lock().transport.clone()
+    }
+
     /// The project with every VST3 slot's state read from its running plugin, as a save writes it.
     pub fn project_with_plugin_states(&self) -> Project {
         let mut project = self.project();
@@ -1464,6 +1481,7 @@ impl Engine {
         if c.gesture.is_none() {
             c.gesture = Some(c.project.clone());
             c.gesture_label = label;
+            c.gesture_rev = c.revision;
         }
     }
 
@@ -1472,6 +1490,15 @@ impl Engine {
     /// ends it.
     pub fn in_gesture(&self) -> bool {
         self.core.lock().gesture.is_some()
+    }
+
+    /// The identity of the gesture open right now (`None` = none): the revision it was
+    /// begun at. A writer that captured this token releases its sweep and skips its
+    /// cleanup when the token changed — undo, a project load or another gesture having
+    /// taken the slot means what it opened (or joined) is gone.
+    pub fn gesture_token(&self) -> Option<u64> {
+        let c = self.core.lock();
+        c.gesture.as_ref().map(|_| c.gesture_rev)
     }
 
     pub fn end_gesture(&self) {

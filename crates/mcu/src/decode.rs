@@ -65,14 +65,18 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Event>, DecodeError> {
 
 /// A streaming decoder: feed it the chunks as the driver delivers them and
 /// collect the complete messages. SysEx frames may span any number of feeds.
+/// Running status is accepted: the last channel-voice status carries over
+/// into following messages that omit it (legal MIDI, and some units send
+/// compact fader/touch bursts that way).
 #[derive(Default)]
 pub struct Decoder {
     buf: Vec<u8>,
+    run: Option<u8>,
 }
 
 impl Decoder {
     pub fn new() -> Self {
-        Decoder { buf: Vec::new() }
+        Decoder { buf: Vec::new(), run: None }
     }
 
     /// Bytes held back waiting for the rest of a message.
@@ -83,6 +87,7 @@ impl Decoder {
     /// Forget anything held back (after an error).
     pub fn clear(&mut self) {
         self.buf.clear();
+        self.run = None;
     }
 
     /// Decode everything complete in `chunk`; keep an incomplete tail for
@@ -92,7 +97,7 @@ impl Decoder {
         let mut events = Vec::new();
         let mut at = 0;
         while at < self.buf.len() {
-            match parse(&self.buf[at..])? {
+            match parse(&self.buf[at..], &mut self.run)? {
                 None => break, // incomplete tail, wait for more
                 Some((len, event)) => {
                     if let Some(event) = event {
@@ -109,39 +114,58 @@ impl Decoder {
 
 /// Parse one message at the front of `bytes`: `Ok(None)` when the front is
 /// an incomplete message, `Ok(Some((len, event)))` when complete (`event`
-/// is `None` for skipped real-time bytes).
-fn parse(bytes: &[u8]) -> Result<Option<(usize, Option<Event>)>, DecodeError> {
+/// is `None` for skipped real-time bytes). `run` carries the running status
+/// across messages and feeds.
+fn parse(bytes: &[u8], run: &mut Option<u8>) -> Result<Option<(usize, Option<Event>)>, DecodeError> {
     let b0 = bytes[0];
-    // Real-time bytes may sit between messages; they are skipped.
+    // Real-time bytes may sit between messages; they are skipped (they do
+    // not disturb running status).
     if b0 >= 0xF8 {
         return Ok(Some((1, None)));
     }
     if b0 == 0xF0 {
+        *run = None; // SysEx cancels running status
         return parse_sysex(bytes);
     }
+    // The message either begins with its status byte, or (a data byte) with
+    // the running status of the last channel-voice message.
+    let (status, head) = if b0 >= 0x80 {
+        if (0x80..=0xEF).contains(&b0) {
+            *run = Some(b0);
+        } else {
+            *run = None; // system common cancels running status
+        }
+        (b0, 1)
+    } else {
+        match *run {
+            Some(s) => (s, 0),
+            None => return Err(DecodeError::BadStatus(b0)), // a stray data byte
+        }
+    };
     // Channel voice / system-common message: status, then a fixed number of
     // data bytes.
-    let data_bytes = match b0 {
+    let data_bytes = match status {
         0x80..=0xBF | 0xE0..=0xEF => 2,
         0xC0..=0xDF | 0xF1 | 0xF3 => 1,
         0xF2 => 2,
-        _ => return Err(DecodeError::BadStatus(b0)), // F4..F7 and stray data bytes
+        _ => return Err(DecodeError::BadStatus(status)), // F4..F7
     };
-    if bytes.len() < 1 + data_bytes {
+    if bytes.len() < head + data_bytes {
         return Ok(None);
     }
-    let data = &bytes[1..1 + data_bytes];
+    let data = &bytes[head..head + data_bytes];
     for d in data {
         if *d >= 0x80 {
+            *run = None;
             return Err(DecodeError::BadStatus(*d));
         }
     }
-    let event = match b0 {
-        0x80..=0x8F => note_event(b0 & 0x0F, data[0], false),
-        0x90..=0x9F => note_event(b0 & 0x0F, data[0], data[1] != 0),
+    let event = match status {
+        0x80..=0x8F => note_event(status & 0x0F, data[0], false),
+        0x90..=0x9F => note_event(status & 0x0F, data[0], data[1] != 0),
         0xB0 => cc_event(data[0], data[1]),
         0xE0..=0xEF => {
-            let ch = b0 & 0x0F;
+            let ch = status & 0x0F;
             let raw = ((data[1] as u16) << 7) | data[0] as u16;
             if ch <= 8 {
                 Event::FaderMove { strip: ch, raw }
@@ -154,7 +178,7 @@ fn parse(bytes: &[u8]) -> Result<Option<(usize, Option<Event>)>, DecodeError> {
         // commons: well-formed, out of scope.
         _ => Event::Unhandled,
     };
-    Ok(Some((1 + data_bytes, Some(event))))
+    Ok(Some((head + data_bytes, Some(event))))
 }
 
 /// Strip button presses land on channel 0; anything else is unhandled.
@@ -348,6 +372,38 @@ mod tests {
         assert_eq!(d.feed(&frame[..frame.len() - 1]).unwrap(), vec![whole[0]]);
         assert_eq!(d.pending(), &[0x90, 0x5E]);
         assert_eq!(d.feed(&frame[frame.len() - 1..]).unwrap(), vec![whole[1]]);
+    }
+
+    /// Running status: a fader burst that omits the repeated `E0` status
+    /// decodes as moves, across feeds too, and a real-time byte inside it
+    /// does not disturb the carried status.
+    #[test]
+    fn running_status_carries_the_last_channel_status() {
+        let mut d = Decoder::new();
+        let mut ev = d.feed(&[0xE0, 0x00, 0x40]).unwrap();
+        ev.extend(d.feed(&[0x01, 0x40]).unwrap()); // no status: continues the fader
+        ev.extend(d.feed(&[0xF8, 0x02, 0x20]).unwrap()); // a clock tick mid-burst
+        assert_eq!(
+            ev,
+            vec![
+                Event::FaderMove { strip: 0, raw: 0x2000 },
+                Event::FaderMove { strip: 0, raw: 0x2001 },
+                Event::FaderMove { strip: 0, raw: 0x1002 },
+            ]
+        );
+        // A fresh status resets the carry; without one, a leading data byte
+        // stays the error it was.
+        assert_eq!(decode(&[0x7F]).unwrap_err(), DecodeError::BadStatus(0x7F));
+        // System common cancels the carry: the next data byte is an error
+        // again, not a message on the old status.
+        let mut d = Decoder::new();
+        d.feed(&[0xE0, 0x00, 0x40, 0xF1, 0x10]).unwrap();
+        assert_eq!(d.feed(&[0x20]).unwrap_err(), DecodeError::BadStatus(0x20));
+        // And a clear (the driver's resync) forgets the carry.
+        let mut d = Decoder::new();
+        d.feed(&[0xE0, 0x00, 0x40]).unwrap();
+        d.clear();
+        assert_eq!(d.feed(&[0x01, 0x40]).unwrap_err(), DecodeError::BadStatus(0x01));
     }
 
     /// A fuzz of deterministic pseudo-random buffers must error or decode,

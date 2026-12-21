@@ -9,6 +9,7 @@
 //! (`FA`/`FB`/`F8`/`F2`). A stop flush (`FC` + all-notes-off) reaches every open port.
 
 use parking_lot::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -73,6 +74,11 @@ pub struct MidiOutManager {
     /// The open surface port, apart from `ports` so the music flush and note bookkeeping
     /// never touch it.
     surface_live: Mutex<Option<Live>>,
+    /// Bumped every time the surface connection instance changes (the claim moved, a
+    /// reconnect, a fresh open): a consumer that saw the generation change knows the
+    /// device on the other end knows nothing, even when `surface_connected` stayed true
+    /// across the swap.
+    surface_gen: AtomicU64,
 }
 
 struct Inner {
@@ -88,6 +94,7 @@ impl MidiOutManager {
             clock: Mutex::new(vec![]),
             surface: Mutex::new(None),
             surface_live: Mutex::new(None),
+            surface_gen: AtomicU64::new(0),
         })
     }
 
@@ -130,7 +137,11 @@ impl MidiOutManager {
     /// Claims (or releases) the control-surface port by exact name. The watcher picks the
     /// change up on its next pass; the caller reconciles to apply it at once.
     pub fn set_surface_port(&self, name: Option<String>) {
-        *self.surface.lock() = name;
+        let mut claim = self.surface.lock();
+        if *claim != name {
+            *claim = name;
+            self.surface_gen.fetch_add(1, Ordering::Relaxed); // the connection instance changes with the claim
+        }
     }
 
     /// The claimed surface port's name, if any (exclusion checks, the status line).
@@ -138,22 +149,37 @@ impl MidiOutManager {
         self.surface.lock().clone()
     }
 
-    /// Whether the surface port is open and taking bytes: when it flips back to true the
-    /// surface engine re-sends its whole state (faders, LEDs), because the device forgot
-    /// everything while it was gone.
+    /// Which connection instance the surface sits on right now. It changes with the claim
+    /// and on every (re)connect — the surface engine re-sends its whole state when it
+    /// moves, because the device on that connection knows nothing.
+    pub fn surface_generation(&self) -> u64 {
+        self.surface_gen.load(Ordering::Relaxed)
+    }
+
+    /// Whether the surface port is open and taking bytes: the live connection exists, is
+    /// alive, and IS the claimed port (a claim that moved leaves the old connection open
+    /// until the watcher's next pass — it is not the surface's port anymore, and neither
+    /// readiness nor feedback may ride it).
     pub fn surface_connected(&self) -> bool {
-        self.surface_live.lock().as_ref().map(|l| !l.dead).unwrap_or(false)
+        let name = self.surface.lock().clone();
+        let live = self.surface_live.lock();
+        match (name.as_deref(), live.as_ref()) {
+            (Some(claim), Some(l)) => !l.dead && l.name == claim,
+            _ => false,
+        }
     }
 
     /// Raw bytes to the claimed surface port only — pitch bends, note-on LEDs, whole SysEx
     /// frames (the music `sink` carries fixed 3-byte messages and never touches this port).
     pub fn surface_sink(&self, bytes: &[u8]) {
         let name = self.surface.lock().clone();
-        let Some(_) = name else { return };
         let mut live = self.surface_live.lock();
-        if let Some(live) = live.as_mut() {
-            if live.port.send(bytes).is_err() {
-                live.dead = true; // the watcher reconnects; the engine re-sends on the flip
+        if let (Some(claim), Some(l)) = (name.as_deref(), live.as_mut()) {
+            if l.name != claim {
+                return; // the claim moved: the old connection is retired, never spoken to
+            }
+            if l.port.send(bytes).is_err() {
+                l.dead = true; // the watcher reconnects; the engine re-sends on the generation change
             }
         }
     }
@@ -260,18 +286,22 @@ impl MidiOutManager {
         // a dead port reconnects only under its own exact name; before anything new leaves,
         // the gear is flushed (CC 123 + sustain off on all 16 channels — Nota's hygiene)
         for (name, clock) in want.iter_mut() {
-            let live = inner.ports.iter_mut().find(|l| &l.name == name);
-            match live {
-                Some(live) => {
-                    live.clock = *clock;
-                    if live.dead {
+            let idx = inner.ports.iter().position(|l| &l.name == name);
+            match idx {
+                Some(i) => {
+                    inner.ports[i].clock = *clock;
+                    if inner.ports[i].dead {
+                        // the dead handle is dropped before the reconnect opens: a second
+                        // open must not fight the first (WinMM refuses a device another
+                        // handle still holds)
+                        drop(inner.ports.remove(i));
                         if let Some(dev) = listed.iter().find(|d| &d.name == name) {
                             if let Ok(mut port) = self.backend.connect(&dev.id) {
                                 for n in 0u8..16 {
                                     let _ = port.send(&[0xB0 | n, 123, 0]);
                                     let _ = port.send(&[0xB0 | n, 64, 0]);
                                 }
-                                *live = Live { name: name.clone(), port, clock: *clock, owned: Vec::new(), dead: false };
+                                inner.ports.push(Live { name: name.clone(), port, clock: *clock, owned: Vec::new(), dead: false });
                             }
                         }
                     }
@@ -305,6 +335,9 @@ impl MidiOutManager {
     fn reconcile_surface(&self, listed: &[MidiDevice], surface_name: Option<&str>) {
         let mut live = self.surface_live.lock();
         let Some(name) = surface_name else {
+            if live.is_some() {
+                self.surface_gen.fetch_add(1, Ordering::Relaxed);
+            }
             *live = None;
             return;
         };
@@ -312,21 +345,26 @@ impl MidiOutManager {
         let matches: Vec<&MidiDevice> = listed.iter().filter(|d| d.name == name).collect();
         let Some(dev) = (matches.len() == 1).then(|| matches[0]) else {
             // the device is gone or ambiguous: nothing stays open
+            if live.is_some() {
+                self.surface_gen.fetch_add(1, Ordering::Relaxed);
+            }
             *live = None;
             return;
         };
-        if let Some(cur) = live.as_mut() {
+        if let Some(cur) = live.as_ref() {
             if !cur.dead && cur.name == name {
                 return; // healthy, still the claimed port
             }
-            if cur.name != name {
-                *live = None; // the claim moved: the old port closes
-            }
+            // the claim moved, or the connection died: the old port closes first — a dead
+            // handle must not survive under the reconnect, or a second open fights the
+            // first (WinMM refuses a device another handle still holds)
+            self.surface_gen.fetch_add(1, Ordering::Relaxed);
+            *live = None;
         }
         if let Ok(port) = self.backend.connect(&dev.id) {
-            // a new claim, or the port died and came back: the surface engine sees
-            // surface_connected() flip false→true and re-sends the faders and LEDs.
-            // A reconnect whose send fails keeps the dead entry; the next pass retries.
+            // a new claim, or the port died and came back: the surface engine sees the
+            // generation move and re-sends the faders and LEDs. A reconnect whose open or
+            // send fails keeps no stale entry behind; the next pass retries from scratch.
             *live = Some(Live { name: name.to_owned(), port, clock: false, owned: Vec::new(), dead: false });
         }
     }

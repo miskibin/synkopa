@@ -86,6 +86,12 @@ export async function stop(rewind = false) {
   if (again) return silence(rewind);
   say(rewind ? t('d.act.stop.rew') : 'Stop');
 }
+/** The control surface's transport button hit a problem the hardware cannot show (a take
+ *  that could not be written, a mic that would not open): the same report the toolbar's
+ *  Stop gives. */
+export function surfaceTransportError(err: string) {
+  notify(t('d.act.stoperr', { err }));
+}
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {
   if (U.patPlaying) await stopPreview();
@@ -1063,8 +1069,8 @@ export function selectInsert(id: Id) {
   // a plain click on a strip outside the group drops the group; inside it, the group stays (to drag its faders)
   if (U.mixMulti.length && !U.mixMulti.includes(id)) setU('mixMulti', []);
   if (m && U.mixSel !== id) setU({ mixSel: id, fxSel: m.fx[0]?.id ?? null });
-  // the control surface's Select LEDs follow the UI's selection too
-  void be().mcuSelectInsert(id).catch(() => {});
+  // the control surface's Select LEDs follow `U.mixSel` through one observer (App's mount,
+  // next to the selCh one): every writer is covered, not just this function's callers
 }
 /**
  * The selected mixer strips: the current one first, then the rest of its group (Ctrl+Shift+click).

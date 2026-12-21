@@ -3948,6 +3948,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.mcu.pick": "Elegir un puerto…",
   "d.mcu.connected": "Conectado",
   "d.mcu.disconnected": "Sin conexión",
+  "d.mcu.unsupported": "Las superficies de control necesitan la app de escritorio: este backend no tiene hardware MIDI.",
   "d.mcu.hint": "Un dispositivo en modo Mackie Control maneja el mezclador como una mesa de mezclas: 8 faders sobre los inserts visibles (el máster en el noveno), mute/solo/arm/select con realimentación LED, transporte y paginación de bancos. Los movimientos del hardware son ediciones normales — un paso de deshacer por barrido de fader — y sus puertos quedan fuera del aprendizaje MIDI y de los perfiles de transporte mientras está activada.",
   "d.mm.close": "Cerrar",
   "d.mm.curve": "Fórmula de asignación",

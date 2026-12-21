@@ -92,9 +92,13 @@ pub struct App {
     pub mcu: Arc<mcu::SurfaceEngine>,
     pub plugins: Arc<plugins::Plugins>,
     pub settings: Mutex<settings::Settings>,
-    pub status: Mutex<AudioStatus>,
+    pub status: Arc<Mutex<AudioStatus>>,
     /// Serializes Settings → Audio changes (opening a device can take seconds).
     pub audio_apply: Mutex<()>,
+    /// Serializes the control surface's claim changes against the keyboard and transport
+    /// commands: the check for a claimed port and the commit that opens one are one step,
+    /// so a selection can never slip past an admission check that a claim then flips.
+    pub claim_gate: Mutex<()>,
     pub cli: Mutex<CliStatus>,
     /// Set while an offline bounce is running; flipped by `export_cancel`.
     pub export_cancel: AtomicBool,
@@ -256,28 +260,50 @@ async fn fx_catalog() -> R<wave_engine::catalog::Catalog> {
 
 // ---------------------------------------------------------------- transport & telemetry
 
+/// The transport Play the toolbar and the control surface share: a playing pattern loop
+/// hands over first (a loop and the song are exclusive, like FL's PAT / SONG).
+fn shared_play(engine: &Engine, from: f64) -> Result<(), String> {
+    if engine.pattern_loop_playing() {
+        engine.pattern_play(None, 0.0, None).map_err(|e| e.to_string())?;
+    }
+    engine.play(from);
+    Ok(())
+}
+
+/// The transport Stop both share: the transport stops even when the take could not be
+/// written — the input is released either way, and only then is the write failure
+/// reported to the caller (stopped playback alone is not evidence the take was saved).
+fn shared_stop(engine: &Engine, audio: &AudioIo, status: &Mutex<AudioStatus>) -> Result<(), String> {
+    let written = engine.stop();
+    let t = engine.state().transport;
+    if !t.rec && !t.monitor {
+        *status.lock() = audio.set_input(false);
+    }
+    written.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Record arm/disarm both share: the mic is opened only while recording or monitoring
+/// needs it (Bluetooth headphones drop to the low-quality headset profile whenever a mic
+/// stream is open); notes-only recording needs no mic.
+fn shared_rec(engine: &Engine, on: bool, audio: &AudioIo, status: &Mutex<AudioStatus>) -> Result<(), String> {
+    let t = engine.set_transport(None, None, Some(on), None);
+    let need = t.rec && t.rec_audio || t.monitor;
+    if need || !t.playing {
+        *status.lock() = audio.set_input(need);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn transport_play(app: St<'_>, from_beat: f64) -> R<()> {
-    app.engine.play(from_beat);
-    Ok(())
+    let e = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || shared_play(&e, from_beat)).await.map_err(es)?
 }
 
 #[tauri::command]
 async fn transport_stop(app: St<'_>) -> R<()> {
     let a = app.inner().clone();
-    let (written, st) = tauri::async_runtime::spawn_blocking(move || {
-        // the transport stops even when the take could not be written: the input is
-        // released either way, and only then is the write failure reported
-        let written = a.engine.stop();
-        let t = a.engine.state().transport;
-        (written, (!t.rec && !t.monitor).then(|| a.audio.set_input(false)))
-    })
-    .await
-    .map_err(es)?;
-    if let Some(st) = st {
-        *app.status.lock() = st;
-    }
-    written.map(|_| ()).map_err(es)
+    tauri::async_runtime::spawn_blocking(move || shared_stop(&a.engine, &a.audio, &a.status)).await.map_err(es)?
 }
 
 #[tauri::command]
@@ -1354,6 +1380,9 @@ async fn midi_list_devices(app: St<'_>) -> R<Vec<MidiDevice>> {
 async fn midi_select_device(app: St<'_>, id: Option<String>) -> R<MidiStatus> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // the claim check and the open commit are one step against the surface's own
+        // claim pass: a selection must never slip past an admission check a claim flips
+        let _gate = a.claim_gate.lock();
         if let Some(id) = &id {
             let claimed = a.midi.list().iter().find(|d| &d.id == id).map(|d| a.mcu.claims(&d.name)).unwrap_or(false);
             if claimed {
@@ -1384,11 +1413,13 @@ async fn midi_get_actions(app: St<'_>) -> R<midi_controls::Config> {
 #[tauri::command]
 async fn midi_set_actions(app: St<'_>, config: midi_controls::Config) -> R<midi_controls::Config> {
     config.validate().map_err(es)?;
-    if config.input.as_ref().map(|d| app.mcu.claims(&d.name)).unwrap_or(false) {
-        return Err("the port is claimed by the Mackie control surface".into());
-    }
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // admission and commit are one step against the surface's own claim pass
+        let _gate = a.claim_gate.lock();
+        if config.input.as_ref().map(|d| a.mcu.claims(&d.name)).unwrap_or(false) {
+            return Err("the port is claimed by the Mackie control surface".into());
+        }
         let mut settings = a.settings.lock();
         let mut next = settings.clone();
         next.midi_transport = config.clone();
@@ -1510,7 +1541,11 @@ fn mcu_sync_claims(a: &App) {
     if let Some(d) = &device {
         if !mcu_claims(a, Some(d)) {
             let held = a.midi.status().selected.as_ref().map(|c| c.id == d.id || c.name == d.name).unwrap_or(false);
-            if !held && a.midi.list().iter().any(|p| p.id == d.id || p.name == d.name) {
+            if !held {
+                // restored even while the device is absent: `select` remembers the choice
+                // and the watcher reopens it when it plugs back in. Requiring it in the
+                // current list would lose an unplugged keyboard's automatic return for
+                // good. The claim check above keeps a surface-claimed port away.
                 log::info!("Mackie surface released its ports; the keyboard connection returns");
                 a.midi.select(Some(&d.id), Some(&d.name));
             }
@@ -1521,18 +1556,23 @@ fn mcu_sync_claims(a: &App) {
     }
 }
 
-/// Applies the surface setup: claims and releases the ports, persists like the clock ports.
+/// Applies the surface setup: claims and releases the ports, persists like the clock
+/// ports. The save is part of the answer — a setup that reports saved but could not
+/// persist would be quietly reversed at the next startup, with the older claim taking the
+/// port back.
 #[tauri::command]
 async fn mcu_set_config(app: St<'_>, config: mcu::McuSurfaceConfig) -> R<mcu::McuSurfaceState> {
+    // the claim change and the keyboard/transport commands' commits are one step
+    let _gate = app.claim_gate.lock();
     app.mcu.apply_config(config.clone());
     app.midi_out.reconcile();
+    // the claim just appeared or vanished: the keyboard and transport keep their hands off it
+    mcu_sync_claims(app.inner());
     {
         let mut s = app.settings.lock();
         s.midi_surface = config;
-        s.save();
+        s.try_save().map_err(es)?; // live application and a durable handoff are different answers
     }
-    // the claim just appeared or vanished: the keyboard and transport keep their hands off it
-    mcu_sync_claims(app.inner());
     Ok(mcu::McuSurfaceState { config: app.mcu.config(), status: app.mcu.status() })
 }
 
@@ -3302,15 +3342,17 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
             },
         )
     };
+    let audio_status = Arc::new(Mutex::new(AudioStatus::default()));
     let app = Arc::new(App {
         engine: engine.clone(),
-        audio,
+        audio: audio.clone(),
         midi,
         midi_out,
-        mcu,
+        mcu: mcu.clone(),
         plugins,
-        status: Mutex::new(AudioStatus::default()),
+        status: audio_status.clone(),
         audio_apply: Mutex::new(()),
+        claim_gate: Mutex::new(()),
         settings: Mutex::new(settings),
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
@@ -3330,6 +3372,29 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         boot: boot.clone(),
     });
     boot.mark("app state built");
+    // The surface's transport buttons go through the app's shared transport (the toolbar's
+    // decisions): a playing pattern loop hands over, the mic follows record/monitor, and a
+    // take that could not be written is reported — never a bare engine flag flip from a
+    // device. Blocking pieces run on the blocking pool; the surface thread keeps ticking.
+    {
+        let (h_engine, h_audio, h_status, h_events) = (engine.clone(), audio.clone(), audio_status.clone(), events.clone());
+        mcu.set_transport_hook(Arc::new(move |act| {
+            let (engine, audio, status, events) = (h_engine.clone(), h_audio.clone(), h_status.clone(), h_events.clone());
+            tauri::async_runtime::spawn_blocking(move || {
+                let r = match act {
+                    mcu::SurfaceTransport::Play(from) => shared_play(&engine, from),
+                    mcu::SurfaceTransport::Stop => shared_stop(&engine, &audio, &status),
+                    mcu::SurfaceTransport::Record(on) => shared_rec(&engine, on, &audio, &status),
+                };
+                if let Err(e) = r {
+                    log::warn!("control surface transport: {e}");
+                    if let Some(h) = events.get() {
+                        let _ = h.emit("mcu-transport-error", json!({ "error": e }));
+                    }
+                }
+            });
+        }));
+    }
     // the pitch model loads in the background; analysis uses YIN until it is ready
     let a = app.clone();
     std::thread::spawn(move || {
@@ -3440,6 +3505,8 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     a.mcu.apply_config(a.settings.lock().midi_surface.clone());
     a.midi_out.reconcile();
     std::thread::spawn(move || {
+        // the saved choices re-apply as one step against any claim change racing in
+        let _gate = a.claim_gate.lock();
         let settings = a.settings.lock();
         // Open the keyboard before a separately configured control port, so an explicit
         // choice of that same port never creates a second connection. A port the surface
