@@ -88,29 +88,28 @@ function windowWidth(kind: Channel['kind']): number {
 
 /**
  * Show the channel's instrument and never close it (FL's Replace opens the new instrument at once): a plugin its own
- * window (else Synkopa's), a sampler its editor, any other instrument the channel window. A window already showing
- * the channel stays where it is and takes the new instrument's width.
+ * window (else Synkopa's), a sampler its editor, any other instrument the channel window, in front and on its
+ * instrument page. `was`: the channel window before the edit (replacing a sampler closes its editor); one that showed
+ * this channel keeps its place and takes the new instrument's width.
  */
-export function showChannelWindow(id: Id) {
+export function showChannelWindow(id: Id, was = chanWin()) {
   const c = chanById(id); if (!c) return;
-  const cur = chanWin();
+  showInstrumentPage();
   if (c.kind === 'plugin') {
-    if (cur?.id === id) closeChannelWindow(); // the old instrument's page: the plugin's own window replaces it
+    if (chanWin()?.id === id) closeChannelWindow(); // the old instrument's page: the plugin's own window replaces it
     void showPlugin(id, () => toggleChannelWindow(id, true));
     return;
   }
-  if (cur?.id !== id) { toggleChannelWindow(id, true); return; }
-  const w = win();
-  if (w) {
-    // a sampler: the window's effect hands it to the sample editor at this place
-    if (c.kind !== 'sample') setWin({ ...w, w: windowWidth(c.kind) });
+  if (was?.id !== id) { toggleChannelWindow(id, true); return; }
+  if (c.kind === 'sample') {
+    setWin(null);
+    openSampleEditor({ kind: 'channel', id }, was);
     return;
   }
-  if (c.kind === 'sample') return; // the sample editor already shows it
-  closeEditor();
+  if (U.editor?.kind === 'channel') closeEditor();
   const z = U.zTop + 1;
   setU({ zTop: z });
-  setWin({ id, x: cur.x, y: cur.y, w: windowWidth(c.kind), z });
+  setWin({ id, x: was.x, y: was.y, w: windowWidth(c.kind), z });
 }
 
 /**

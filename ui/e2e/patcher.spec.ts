@@ -1,6 +1,6 @@
 // The Patcher (#679): found in the picker, it opens on its map (From Synkopa → To Synkopa); an effect
 // added from the map is wired by dragging from an outlet to an inlet, a box moves by dragging, a
-// cable's level and mute are set from the bar above the map, a loop is refused without a cable left
+// cable's level and mute are set from the controls on the cable, a loop is refused without a cable left
 // behind, and a double-click opens the effect's own window, which names its Patcher.
 import { centre, drag, engine, expect, pollEngine, test } from './fixtures';
 
@@ -62,9 +62,17 @@ test('make a Patcher, wire an effect into it, set a cable, refuse a loop, open t
   await expect(map.locator('[data-patch-level]')).toBeVisible();
   await map.locator('[data-patch-mute]').click();
   await pollEngine(app, s => ins1(s).fx[n0].patch!.cables.find(k => k.id === direct.id)!.mute).toBe(true);
-  const lv = (await map.locator('[data-patch-level]').boundingBox())!;
-  await app.mouse.click(lv.x + lv.width * 0.25, lv.y + lv.height / 2);
+  const lv = await centre(map.locator('[data-patch-level]'));
+  await drag(app, lv, { x: lv.x, y: lv.y + 50 });
   await pollEngine(app, s => ins1(s).fx[n0].patch!.cables.find(k => k.id === direct.id)!.gain ?? 1).toBeLessThan(0.6);
+
+  // pointing at another cable moves the controls to it; they leave with the pointer
+  const other = ins1(await engine(app)).fx[n0].patch!.cables.find(k => k.id !== direct.id)!;
+  const on = map.locator('[data-patch-controls]');
+  await map.locator(`[data-cable="${other.id}"] .hit`).hover({ force: true });
+  await expect(on).toHaveAttribute('data-patch-controls', String(other.id));
+  await map.locator('[data-patch-add]').hover();
+  await expect(on).toHaveAttribute('data-patch-controls', String(direct.id));
 
   // double-click: the Saturator's own window, which says which Patcher it is in
   await box.locator('rect').first().dblclick();
