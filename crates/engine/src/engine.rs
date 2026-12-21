@@ -1476,10 +1476,9 @@ impl Engine {
                 // the gesture's start predates any file imported during it: that start is the
                 // state Ctrl+Z returns to, not the import's base (taken mid-gesture)
                 c.import_base = None;
-                // renders skipped during the drag (stretch/pitch edits on clips/samplers) happen now;
-                // a mixer fader or FX knob drag has nothing deferred to rebuild
-                let need_timeline =
-                    g.clips != c.project.clips || g.channels != c.project.channels || g.comps != c.project.comps || g.bpm != c.project.bpm;
+                // renders skipped during the drag (stretch/pitch edits) and any timeline-affecting
+                // gesture settle here; mixer-only drags (faders, FX knobs) skip the timeline rebuild
+                let need_timeline = Self::dirty_between(&g, &c.project).timeline;
                 push_undo(&mut c, g, label);
                 if need_timeline {
                     self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
@@ -1500,9 +1499,11 @@ impl Engine {
             || before.tracks.iter().zip(&after.tracks).any(|(a, b)| a.id != b.id || a.insert != b.insert);
         let inserts_order_changed =
             before.inserts.len() != after.inserts.len() || before.inserts.iter().zip(&after.inserts).any(|(a, b)| a.id != b.id);
+        let unfed_changed = inserts_changed && graph::unfed_inserts(before) != graph::unfed_inserts(after);
         let mixer = inserts_changed || tracks_routing_changed;
         let params = mixer || before.tracks != after.tracks || before.channels != after.channels || before.bpm != after.bpm;
         let timeline = inserts_order_changed
+            || unfed_changed
             || before.bpm != after.bpm
             || before.tempo_points != after.tempo_points
             || before.sig_points != after.sig_points
@@ -3089,5 +3090,19 @@ mod full_queue_tests {
         vol.inserts[0].vol = 0.5;
         let d = Engine::dirty_between(&base, &vol);
         assert!(d.mixer && d.params && !d.timeline);
+
+        // Changing a sidechain key when a frozen channel makes inserts unfed must dirty timeline.
+        let mut frozen = base.clone();
+        for c in &mut frozen.channels {
+            c.frozen = true;
+        }
+        let last_ins = frozen.inserts.last().unwrap().id;
+        frozen.tracks.retain(|t| t.insert != last_ins);
+        let mut keyed = frozen.clone();
+        let mut comp = crate::catalog::new_fx(601, FxKind::Comp, 128.0);
+        comp.key = Some(frozen.inserts[1].id);
+        keyed.inserts.last_mut().unwrap().fx.push(comp);
+        let d = Engine::dirty_between(&frozen, &keyed);
+        assert!(d.mixer && d.params && d.timeline);
     }
 }

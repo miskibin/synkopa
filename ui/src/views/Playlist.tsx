@@ -257,7 +257,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     if (!rec || !scrollEl) return;
     const r = recTarget(S.project, U.start, recUntil(S.project)), i = r === 'new' ? S.project.tracks.length - 1 : r; if (i < 0) return;
     const y0 = tops()[i], y1 = y0 + laneHs()[i], top = scrollEl.scrollTop, vis = scrollEl.clientHeight - 30;
-    if (y0 < top || y1 > top + vis) scrollEl.scrollTop = Math.max(0, y0 - 10);
+    if (y0 < top || y1 > top + vis) { scrollEl.scrollTop = Math.max(0, y0 - 10); syncScroll(); }
   }, { defer: true });
   // something made off screen (an automation clip): scroll its track, and its start, into view
   // (next frame: a new bottom track has to be laid out before the view can scroll to it)
@@ -316,11 +316,16 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   const ZOOM_SETTLE_MS = 90;
   // Local to this Playlist. Clip moves and scrolling reuse the same source and preview data.
   let lookups: ReturnType<typeof gridLookups> | undefined;
-  /** The icon a lane header shows when its track has none and its name says nothing: its clips' (only when track/clip membership or patterns change). */
-  const [iconVer, setIconVer] = createSignal(0);
-  const bumpIcons = () => setIconVer(v => v + 1);
-  const laneIcons = createMemo((): (string | null)[] => { iconVer(); return laneAutoIcons(rawOf(S.project)); },
-    { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
+  /** The icon a lane header shows when its track has none and its name says nothing: its clips' (recomputed post-write only when track/clip membership or patterns change). */
+  let iconsNeedRefresh = true;
+  let cachedIcons: (string | null)[] | undefined;
+  const markIconsDirty = () => { iconsNeedRefresh = true; };
+  const laneIcons = createMemo((): (string | null)[] => {
+    arrVersion();
+    if (cachedIcons !== undefined && !iconsNeedRefresh) return cachedIcons;
+    iconsNeedRefresh = false;
+    return (cachedIcons = laneAutoIcons(rawOf(S.project)));
+  }, { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
   /** The automation clip under the pointer, and the point / tension handle there. */
   const [envHover, setEnvHover] = createSignal<NonNullable<View['env']> | null>(null);
   // what the grid canvas depends on (not mixer state), split so a zoom does not re-walk every clip.
@@ -394,21 +399,18 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     if (changedClips) {
       if (lookups) lookups.clipsDirty = true;
       dirtyOv = true;
-      let iconsDirty = false;
       for (const clip of changedClips) {
-        if (clip.before.track !== clip.after.track || clip.before.kind !== clip.after.kind || clip.before.ref !== clip.after.ref) iconsDirty = true;
+        if (clip.before.track !== clip.after.track || clip.before.kind !== clip.after.kind || clip.before.ref !== clip.after.ref) markIconsDirty();
         damageMove(clip.before, clip.after, before);
       }
-      if (iconsDirty) bumpIcons();
       return;
     }
-    if (!ops) { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; editedPats.clear(); dirtyLookupPats.clear(); bumpIcons(); return; }
+    if (!ops) { overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; editedPats.clear(); dirtyLookupPats.clear(); markIconsDirty(); return; }
     // A single clip drag needs one lookup, not an id table for the entire project.
     let byId: Map<Id, Clip> | undefined;
-    let iconsDirty = false;
     const change = (id: Id, next?: Clip) => {
       const prev = byId ? byId.get(id) : before.clips.find(c => c.id === id);
-      if (!prev || !next || prev.track !== next.track || prev.kind !== next.kind || prev.ref !== next.ref) iconsDirty = true;
+      if (!prev || !next || prev.track !== next.track || prev.kind !== next.kind || prev.ref !== next.ref) markIconsDirty();
       damageMove(prev, next, before);
     };
     for (const op of ops) {
@@ -421,7 +423,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         else for (const id of op.ids) change(id);
       }
       else if (op.op === 'putPattern') {
-        iconsDirty = true;
+        markIconsDirty();
         dirtyLookupPats.add(op.pattern.id);
         const was = before.patterns.find(x => x.id === op.pattern.id);
         if (!was) continue; // a new pattern: no clip shows it yet
@@ -434,13 +436,12 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       }
       else if (op.op === 'putTrack' && sameDrawnTrack(before.tracks.find(x => x.id === op.track.id), op.track)) {
         const was = before.tracks.find(x => x.id === op.track.id);
-        if (!was || was.name !== op.track.name || was.icon !== op.track.icon) iconsDirty = true;
+        if (!was || was.name !== op.track.name || was.icon !== op.track.icon) markIconsDirty();
         continue;
       }
       else if (op.op === 'putChannel' && op.index == null && sameDrawnChannel(before.channels?.find(x => x.id === op.channel.id), op.channel)) continue;
-      else { iconsDirty = true; overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; dirtyLookupPats.clear(); }
+      else { markIconsDirty(); overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; dirtyLookupPats.clear(); }
     }
-    if (iconsDirty) bumpIcons();
   }));
   watch(() => prefs().clipIcons, () => { dirtyGrid = true; }, { defer: true });
   effect(() => {
