@@ -103,6 +103,11 @@ describe('where a cable’s controls go', () => {
     const p = Map_.controlSpot({ x: 332, y: mid }, { x: 372, y: mid }, [l, r], W);
     expect(covers(p, l) || covers(p, r)).toBe(false);
   });
+  it('the nearest free spot when boxes crowd the whole cable', () => {
+    const boxes = [160, 334, 506].flatMap(x => [83, 147, 211].map(y => ({ x, y })));
+    const p = Map_.controlSpot({ x: 92, y: mid }, { x: 708, y: mid }, boxes, W);
+    expect(boxes.some(b => covers(p, b))).toBe(false);
+  });
 });
 
 describe('the map', () => {
@@ -158,6 +163,21 @@ describe('the map', () => {
     store.replaceState(await mock.getState());
     expect(cableBetween(PID + 1, 'output')?.mute ?? false).toBe(false);
     expect(cableBetween(PID + 1, 'output')?.gain).toBeCloseTo(0.9, 5);
+  });
+
+  it('hands the keyboard to the cable whose Mute was clicked', async () => {
+    const el = await open();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.pointerEnter(document.querySelector(`[data-cable="${PID + 3}"]`)!);
+    settle();
+    const btn = document.querySelector('[data-patch-mute]')!;
+    const cable = () => g().cables.find(k => k.id === PID + 3)!;
+    const was = !!cable().mute;
+    fireEvent.mouseDown(btn); fireEvent.click(btn);
+    await vi.waitFor(() => { settle(); expect(!!cable().mute).toBe(!was); });
+    expect(document.activeElement).toBe(el);
+    press(el, 'm');
+    await vi.waitFor(() => { settle(); expect(!!cable().mute).toBe(was); });
   });
 
   it('shows a cable’s controls on the cable while it is pointed at, and none above the map', async () => {

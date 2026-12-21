@@ -69,7 +69,8 @@ function along(a: Pt, b: Pt, u: number): Pt {
   return { x: at(a.x, a.x + dx, b.x - dx, b.x), y: at(a.y, a.y, b.y, b.y) };
 }
 /** Where the controls of the cable `a` → `b` are centred: on the cable, as near its middle as they
- *  fit without covering a box or a fixed end; above or below it when the cable is too short. */
+ *  fit without covering a box or a fixed end; above or below it when the cable is too short, and
+ *  the free spot nearest its middle when boxes crowd the cable. */
 export function controlSpot(a: Pt, b: Pt, boxes: readonly Pt[], width: number): Pt {
   const taken = [...boxes.map(p => ({ ...p, w: BOX_W, h: BOX_H })),
     { x: 0, y: MAP_H / 2 - 34, w: END_W, h: 68 }, { x: width - END_W, y: MAP_H / 2 - 34, w: END_W, h: 68 }];
@@ -83,6 +84,14 @@ export function controlSpot(a: Pt, b: Pt, boxes: readonly Pt[], width: number): 
     }
   }
   const p = along(a, b, 0.5);
+  let best: Pt | null = null, bestD = Infinity;
+  for (let y = CTL_H / 2 + 4; y <= MAP_H - CTL_H / 2 - 4; y += 6) {
+    for (let x = CTL_W / 2 + 4; x <= width - CTL_W / 2 - 4; x += 12) {
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d < bestD && free({ x, y })) { best = { x, y }; bestD = d; }
+    }
+  }
+  if (best) return best;
   return { x: clamp(p.x, CTL_W / 2 + 4, width - CTL_W / 2 - 4), y: clamp(p.y, CTL_H / 2 + 4, MAP_H - CTL_H / 2 - 4) };
 }
 
@@ -431,14 +440,15 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
         const c = () => k().c;
         return (
           <div class="patchctl" data-patch-controls={c().id} style={{ left: k().at.x / width() * 100 + '%', top: k().at.y / MAP_H * 100 + '%' }}
-            onPointerEnter={e => hoverIn(e, c().id)} onPointerLeave={hoverOut} onMouseDown={e => e.preventDefault()}>
+            onPointerEnter={e => hoverIn(e, c().id)} onPointerLeave={hoverOut}
+            onMouseDown={e => { e.preventDefault(); e.currentTarget.closest<HTMLElement>('.patchmap')?.focus({ preventScroll: true }); }}>
             <div role="slider" class="patchlvl" aria-label={t('c.patch.level')} aria-valuemin={0} aria-valuemax={2} aria-valuenow={gainOf(c())} aria-valuetext={db(gainOf(c()))} data-patch-level>
               <MiniKnob key={'patchlvl' + c().id} title={t('c.patch.level')} t={() => gainOf(c()) / 2}
                 onStart={() => levelStart(c().id)} onChange={v => levelTo(c().id, v * 2)} onEnd={levelEnd}
                 onReset={() => setGain(c().id, 1)} onWheel={v => levelWheel(c().id, v * 2)} />
             </div>
             <span class="patchlvl-v">{db(gainOf(c()))}</span>
-            <button class={['iconbtn', { on: c().mute }]} data-patch-mute title={t('c.patch.mute') + ' (M)'} aria-label={t('c.patch.mute')} aria-pressed={c().mute ? 'true' : 'false'} onClick={() => mute(c())}><Icon d={ICONS.mute} size={13} /></button>
+            <button class={['iconbtn', { on: c().mute }]} data-patch-mute title={t('c.patch.mute') + ' (M)'} aria-label={t('c.patch.mute')} aria-pressed={c().mute ? 'true' : 'false'} onClick={() => { setSel({ kind: 'cable', id: c().id }); mute(c()); }}><Icon d={ICONS.mute} size={13} /></button>
             <button class="iconbtn danger" data-patch-unplug title={t('c.patch.unplug') + ' (Del)'} aria-label={t('c.patch.unplug')} onClick={() => unplug(c())}><Icon d="M6 6l12 12 M18 6L6 18" size={13} /></button>
           </div>
         );
