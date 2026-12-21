@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal } from '../lib/reactive';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { settle } from '../test/settle';
-import { resetDblCheck, resetKnobClick } from './drag';
+import { flushDragCursor, resetDblCheck, resetKnobClick } from './drag';
 import { Knob, MiniKnob, NumField, parseNum, Segmented } from './Knob';
 
 beforeEach(() => { resetDblCheck(); resetKnobClick(); });
@@ -117,9 +117,9 @@ describe('Knob', () => {
 
   it('stops listening when the drag ends, and releases the drag cursor', () => {
     const k = knob();
-    fireEvent.pointerDown(k.dial, { button: 0, clientY: 200 });
+    fireEvent.pointerDown(k.dial, { button: 0, clientY: 200 }); flushDragCursor();
     expect(document.documentElement.classList.contains('dragcur')).toBe(true);
-    fireEvent.pointerUp(window, {});
+    fireEvent.pointerUp(window, {}); flushDragCursor();
     expect(document.documentElement.classList.contains('dragcur')).toBe(false);
     fireEvent.pointerMove(window, { clientY: 100 });
     expect(k.onChange).not.toHaveBeenCalled();

@@ -35,6 +35,7 @@ import { openStems } from '../state/stems';
 import { openCleanup } from '../state/cleanup';
 import { openAudioMidi } from '../state/audioMidi';
 import { autoChordsRange, HarmonizeDialog, type HarmonizeRequest } from './HarmonizeDialog';
+import { isMobile } from '../state/mobile';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
 import { fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
@@ -987,8 +988,36 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   };
 
   // ---------- pointer interactions ----------
+  /** Phone view: a finger on the lanes away from a clip scrolls the Playlist both ways, like any
+   *  list on a phone; a tap (a touch that did not travel) acts as a click there (Draw places
+   *  the pattern). A clip under the finger keeps its drags. */
+  let tapping = false;
+  const touchPan = (e: PointerEvent): boolean => {
+    if (tapping || !isMobile() || e.pointerType !== 'touch' || e.button !== 0) return false;
+    const p = pt(e);
+    if (hit(p.x, p.y)) return false;
+    e.preventDefault();
+    const x0 = e.clientX, y0 = e.clientY, sx = scrollEl.scrollLeft, sy = scrollEl.scrollTop;
+    let moved = false;
+    track(ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+      if (!moved) { holdFollow(); closeMenu(); }
+      moved = true;
+      scrollEl.scrollLeft = sx - (ev.clientX - x0);
+      scrollEl.scrollTop = sy - (ev.clientY - y0);
+      syncScroll();
+    }, ev => {
+      if (moved || ev.type !== 'pointerup') return;
+      tapping = true;
+      try { gridDown(e); } finally { tapping = false; }
+      // the click's own drag (if it began one) ends here: the finger is already up
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: e.pointerId, pointerType: 'touch', isPrimary: true, button: 0, buttons: 0, clientX: ev.clientX, clientY: ev.clientY }));
+    }, 'grabbing', e.pointerId);
+    return true;
+  };
   const gridDown = (e: PointerEvent) => {
     if (e.button === 1) return; // the scroll view pans
+    if (touchPan(e)) return;
     const modK = e.ctrlKey || e.metaKey;
     if (e.button === 2 && modK) return zoomBoxDrag(e);
     const p = pt(e), h = hit(p.x, p.y), id = h?.c.id ?? null;

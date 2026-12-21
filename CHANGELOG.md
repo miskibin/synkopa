@@ -7,13 +7,21 @@ shown in the app after an update and is published as the release notes (see
 ## Unreleased
 
 
+
 ### Added
 
 - **Look-aheads automate.** A limiter's, gate's or de-esser's **Lookahead**, the Rider's **Look-ahead** and **Speed**, the Saturator's **Oversampling** and the Vocoder's **Engine** can now be automated, drawn and MIDI-learned like any other knob. Sweeping one moves the effect's delay in whole-millisecond steps, and the mixer re-plans its delay compensation at each step, so parallel tracks stay in time (the mix briefly re-syncs at the step — while a take records, that waits until the take ends).
 
+### Changed
+
+- **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
+
+
 ### Fixed
 
 - **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
+- **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.
+- **The browser demo on a phone works upright.** The phone view no longer asks you to turn the phone: the top bar wraps and the Mixer stacks its effects under the channels. Swiping the Channel rack's steps now scrolls the pattern instead of lighting a line of steps (a tap still lights one), swiping empty Playlist lanes scrolls the song, and the horizontal scrollbar follows your finger.
 
 
 ## 0.9.65 — 2026-12-20

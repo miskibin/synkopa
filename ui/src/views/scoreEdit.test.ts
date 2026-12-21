@@ -75,6 +75,7 @@ function makeEnv(notes: Note[], fifths = 0) {
     pt: () => pat, ch: () => CH,
     notes: () => live, chanNotes: () => live.map((n, i) => ({ n, i })).filter(x => x.n.ch === CH.id),
     chans: () => new Map([[CH.id, CH]]),
+    scaleLock: () => null,
     geo: () => GEO, snap: () => 1,
     hit: () => -1, edgeHit: () => false, edgeAfter: () => -1, ghostAt: () => -1,
     tool: () => 'draw',

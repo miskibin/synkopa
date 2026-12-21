@@ -115,6 +115,43 @@ async function base64(f: File): Promise<string> {
   return url.slice(url.indexOf(',') + 1);
 }
 
+/** This browser's own storage for the demo (IndexedDB): the visitor's last project, kept
+ *  between visits. Every failure (a private window, storage full) only means nothing is kept. */
+const DB = 'synkopa-web', STORE = 'kept', LAST = 'last';
+type Kept = { name: string; data: Uint8Array };
+function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T | undefined> {
+  return new Promise(res => {
+    try {
+      const open = indexedDB.open(DB, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore(STORE);
+      open.onerror = () => res(undefined);
+      open.onsuccess = () => {
+        const db = open.result;
+        try {
+          const tx = db.transaction(STORE, mode), req = run(tx.objectStore(STORE));
+          tx.oncomplete = () => { db.close(); res(req.result as T); };
+          tx.onerror = tx.onabort = () => { db.close(); res(undefined); };
+        } catch { db.close(); res(undefined); }
+      };
+    } catch { res(undefined); }
+  });
+}
+export const keptLoad = () => idb<Kept>('readonly', s => s.get(LAST));
+export const keptSave = (k: Kept) => idb<unknown>('readwrite', s => s.put(k, LAST));
+export const keptForget = () => idb<unknown>('readwrite', s => s.delete(LAST));
+
+/** The release whose notes this browser has seen (the server keeps nothing between visits):
+ *  the welcome and the guided start come once, on the first visit. */
+const SEEN = 'synkopa.web.seenVersion';
+const seenGet = () => { try { return localStorage.getItem(SEEN); } catch { return null; } };
+const seenSet = (v: string) => { try { localStorage.setItem(SEEN, v); } catch { /* private window */ } };
+
+function bytesToBase64(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 const unavailable = (what: string) => Promise.reject(new Error(`${what} is not available in the browser demo: download Synkopa for it`));
 
 /** Where the engine server is: the build's `VITE_ENGINE_URL` (a path on this site, or a ws(s) URL).
@@ -303,6 +340,26 @@ export async function webBackend(url: string): Promise<Backend> {
   const engine = createCommandBackend({ invoke, listen }, platform);
   return {
     ...engine,
+    async appInfo() { return { ...(await engine.appInfo()), seenVersion: seenGet() }; },
+    async updateMarkSeen(version) { seenSet(version); },
+    async browserKeep() {
+      // [kind][file] as web_project_save; empty: the visitor's own audio is too big to keep
+      const buf = await invoke<ArrayBuffer>('web_project_snapshot');
+      if (!buf.byteLength) { await keptForget(); return false; }
+      const zip = new Uint8Array(buf, 0, 1)[0] === 1;
+      await keptSave({ name: `${downloadStem(document.title)}.${zip ? 'zip' : 'synkopa'}`, data: new Uint8Array(buf.slice(1)) });
+      return true;
+    },
+    async browserRestore() {
+      const k = await keptLoad();
+      if (!k?.data?.byteLength) return null;
+      try {
+        return await invoke<OpenResult>('web_project_open', { name: k.name, data: bytesToBase64(k.data) });
+      } catch (e) {
+        await keptForget(); // a copy that does not open is not offered again
+        throw e;
+      }
+    },
     // a stopped song must not keep playing what is still buffered
     transportStop: async () => { const r = await engine.transportStop(); player.flush(); return r; },
     transportSilence: async () => { const r = await engine.transportSilence(); player.flush(); return r; },
