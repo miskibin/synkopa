@@ -157,6 +157,28 @@ export function editGlobal(f: (maps: MidiMap[]) => MidiMap[] | null): Promise<Mi
   });
 }
 
+/** Reads the global list from the engine. */
+export const loadGlobalMaps = () => be().globalMidiMaps().then(setGlobal, () => {});
+
+/** Links for every project that a known controller brings (`midiTransportProfiles.ts`), on any channel.
+ *  A control or a parameter that already has a global link keeps it. False: they could not be saved. */
+export async function addGlobalLinks(links: readonly { cc: number; target: AutoTarget }[]): Promise<boolean> {
+  let added: MidiMap[] = [], wrote = false;
+  const out = await editGlobal(maps => {
+    const free = links.filter(l => !maps.some(m => m.cc === l.cc || targetKey(m.target) === targetKey(l.target)));
+    // after a failed save the engine holds the links but the file does not: write them again
+    if (!free.length && !linksUnsaved) return null;
+    wrote = true;
+    added = free.map((l, i) => ({ id: allocGlobalId(maps) + i, cc: l.cc, target: { ...l.target }, min: 0, max: 1, enabled: true }));
+    return [...maps, ...added];
+  });
+  linksUnsaved = wrote && !out;
+  // a link does nothing until it knows where its parameter is; a project link on the control drives it instead
+  if (out) for (const m of added) if (!shadowed(m)) armBinding(m, S.revision);
+  return !linksUnsaved;
+}
+let linksUnsaved = false;
+
 /** The fields a row edits; a same-value edit spins no undo step. */
 const sameRow = (a: MidiMap, b: MidiMap) =>
   a.min === b.min && a.max === b.max && a.enabled === b.enabled && (a.curve ?? 'linear') === (b.curve ?? 'linear')

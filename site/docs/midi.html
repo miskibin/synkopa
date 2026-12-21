@@ -285,6 +285,7 @@
           actions: <strong>Play / Stop</strong> (like Space), <strong>Stop</strong>,
           <strong>Record</strong>, <strong>Playlist loop</strong>, <strong>Undo</strong>,
           <strong>Redo</strong>, <strong>Pattern / Song</strong>, <strong>Metronome</strong>,
+          <strong>Rewind / Forward one bar</strong>,
           <strong>Previous / Next channel</strong> (the Channel Rack selection) and
           <strong>Previous / Next pattern</strong>.</p>
           <ol>
@@ -310,8 +311,14 @@
               so and waits for it.</li>
             <li><strong>Playlist loop</strong> toggles the last marked time selection; mark a range on
               the Playlist ruler first. It does not stop a pattern from looping.</li>
-            <li>The recognized <strong>Nektar Impact LX+</strong> (USB Port Setup 000 / MIDI 1) and
-              <strong>Korg nanoKONTROL2</strong> (CC mode, momentary buttons) offer a profile for Play,
+            <li><strong>Nektar Impact LX+</strong> (LX25+, LX49+, LX61+, LX88+) needs no learning. Choose it
+              under <strong>File → Settings… → MIDI</strong> and its Play, Stop, Record, Loop, « and »
+              buttons and the track buttons (previous / next channel) work at once. In the keyboard's
+              preset 1 the fader (CC 7) and the last knob (CC 10) also move the selected channel's volume
+              and pan. A message says it was set up; what you had mapped stays, and a mapping you remove
+              stays removed. The keyboard must be on its factory USB Port Setup (000); pick the port
+              named after the keyboard, not <em>MIDIIN2</em>.</li>
+            <li><strong>Korg nanoKONTROL2</strong> (CC mode, momentary buttons) offers a profile for Play,
               Stop, Record and Loop. <strong>Apply profile</strong> fills unassigned actions; it never
               replaces your mappings.</li>
           </ul>
