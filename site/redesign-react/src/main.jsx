@@ -1,3 +1,4 @@
+import {platform, installer} from './installer'
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
@@ -19,28 +20,13 @@ const smooth = () => (reducedMotion() ? 'auto' : 'smooth')
 // Chapters with AI tools announce themselves; the mode switch lights its AI side once per chapter.
 
 const Guide = ({href, children}) => <a className="guide" href={href}>{children}<ArrowUpRight size={14} /></a>
-// The visitor's desktop system and the installer that suits it. Phones and unknown
-// systems get the releases page, which lists every download.
-const platform = (() => {
-  const ua = navigator.userAgent, p = navigator.userAgentData?.platform || navigator.platform || ''
-  if (/android|iphone|ipad|ipod/i.test(ua) || navigator.userAgentData?.mobile) return null
-  if (/^win/i.test(p) || /windows/i.test(ua)) return {name: 'Windows', suffix: '_x64-setup.exe'}
-  if (/^mac/i.test(p) || /mac os x/i.test(ua)) return {name: 'macOS', suffix: '_aarch64.dmg'}
-  if (/linux/i.test(p) || /linux/i.test(ua)) return {name: 'Linux'}
-  return null
-})()
-let installerReq
 /** Direct link to the latest installer for this system; the releases page until it is known. */
 function useInstaller() {
   const [href, setHref] = useState(() => { try { return sessionStorage.getItem('synkopa-installer') || download } catch { return download } })
   useEffect(() => {
     if (!platform?.suffix || href !== download) return
-    installerReq ??= fetch('https://api.github.com/repos/miskibin/synkopa/releases/latest')
-      .then(r => (r.ok ? r.json() : null))
-      .then(j => j?.assets?.find(a => a.state === 'uploaded' && !a.name.startsWith('updater-') && a.name.endsWith(platform.suffix))?.browser_download_url ?? null)
-      .catch(() => null)
     let live = true
-    installerReq.then(url => {
+    installer().then(url => {
       if (!url || !live) return
       setHref(url)
       try { sessionStorage.setItem('synkopa-installer', url) } catch { /* storage unavailable */ }
