@@ -62,7 +62,9 @@ export function unfreezeOps(p: Project, track: number): Op[] {
 export function thawPlayed(p: Project): boolean {
   if (!p.channels?.some(c => c.frozen)) return false;
   const played = new Set<Id>();
-  for (const c of p.clips) if (c.kind === 'pat' && !c.muted && c.track < p.tracks.length) for (const n of notesOf(p, c.ref)) played.add(n.ch);
+  const pats = new Set<Id>();
+  for (const c of p.clips) if (c.kind === 'pat' && !c.muted && c.track < p.tracks.length) pats.add(c.ref);
+  for (const id of pats) for (const n of notesOf(p, id)) played.add(n.ch);
   if (!p.channels.some(c => c.frozen && played.has(c.id))) return false;
   p.channels = p.channels.map(c => (c.frozen && played.has(c.id) ? unfrozen(c) : c));
   return true;
