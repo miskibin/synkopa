@@ -7,6 +7,7 @@
 // mocked here; the hover/nudge split is what this file pins.
 import { describe, expect, it, vi } from 'vitest';
 import { TOTAL_BEATS, type Channel, type Note, type NotationEvent, type NotationScore, type Op, type Pattern } from '../api/types';
+import { fmtLen } from '../lib/rollEdit';
 import { KW, type Mods, type Pt, type RollCtx, type RollMove } from './roll/types';
 import { scoreHeadW, scorePlane } from './scoreView';
 import { endScoreGesture, moveDiatonic, scoreDown, scoreErase, scoreGestureOpen, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
@@ -327,16 +328,42 @@ describe('scoreWheel and scoreKey', () => {
     scoreKey(c.env, keyEv({ key: '1' }));
     expect(c.live[0].len).toBe(0.25); // a 64th
   });
-  it('Delete removes the selection; with none, the edit keys say so and bare arrows fall through', () => {
+  it('Delete removes the selection; with none it says so, bare arrows fall through', () => {
     const c = makeEnv([note(0, 60)]);
     c.ctx.setSel(new Set([0]), true);
     expect(scoreKey(c.env, keyEv({ key: 'Delete' }))).toBe(true);
     expect(c.live).toHaveLength(0);
     expect(c.rec.says.at(-1)).toBe('Deleted 1 note');
     const empty = makeEnv([note(0, 60)]);
-    expect(scoreKey(empty.env, keyEv({ key: '5' }))).toBe(true);
+    expect(scoreKey(empty.env, keyEv({ key: 'Delete' }))).toBe(true);
     expect(empty.rec.says.at(-1)).toBe('No selection');
     expect(scoreKey(empty.env, keyEv({ key: 'ArrowUp' }))).toBe(false);
+  });
+  it('with nothing selected the value keys pick the ENTRY length, and the next press writes it', () => {
+    const empty = makeEnv([note(0, 60)]);
+    // MuseScore's order: pick the value first, then place the notes with it
+    expect(scoreKey(empty.env, keyEv({ key: '5' }))).toBe(true);
+    expect(empty.ctx.lastLen()).toBe(4); // a quarter becomes the pending length
+    expect(empty.rec.says.at(-1)).toBe(`New notes: ${fmtLen(4)}`);
+    expect(empty.rec.commits).toHaveLength(0); // nothing edited — the existing notes stay
+    scoreDown(empty.env, ptr(atEnv(empty.env, 8, 30))); // the next press writes it
+    empty.drag()?.up(mv(atEnv(empty.env, 8, 30))); // release closes the move gesture
+    const g = empty.rec.gestures[0];
+    expect(g.label).toBe('New note');
+    expect(g.ended).toBe(1);
+    expect(notesOf(g).at(-1)).toMatchObject({ step: 8, len: 4 });
+    // `.` dots the pending length and un-dots again; Q/W halve and double it
+    scoreKey(empty.env, keyEv({ key: '.' }));
+    expect(empty.ctx.lastLen()).toBe(6);
+    scoreKey(empty.env, keyEv({ key: '.' }));
+    expect(empty.ctx.lastLen()).toBe(4);
+    scoreKey(empty.env, keyEv({ key: 'w' }));
+    expect(empty.ctx.lastLen()).toBe(8);
+    scoreKey(empty.env, keyEv({ key: 'q' }));
+    expect(empty.ctx.lastLen()).toBe(4);
+    // a numpad digit stays a pattern shortcut (never a value), as with a selection
+    expect(scoreKey(empty.env, keyEv({ key: '4', code: 'Numpad4' }))).toBe(false);
+    expect(empty.ctx.lastLen()).toBe(4);
   });
 });
 
