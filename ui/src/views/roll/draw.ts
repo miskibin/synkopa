@@ -5,7 +5,8 @@ import { cloneNotes } from '../../lib/noteClone';
 import { keyOf, moveNotes, notesText, resizeNotes, snapStep } from '../../lib/pattern';
 import { MAX_STEP } from '../../lib/rollEdit';
 import type { Note } from '../../api/types';
-import { noteShape, velProp, unitOf, grewSay, type Mods, type Pt, type RollCtx, type RollGesture, type RollPtr, type RollMove, type RollTool } from './types';
+import { snapToScale, stepDegrees, degreesBetween } from '../../lib/scaleLock';
+import { noteShape, velProp, unitOf, lockOf, grewSay, type Mods, type Pt, type RollCtx, type RollGesture, type RollPtr, type RollMove, type RollTool } from './types';
 
 /** Drags notes `idx` (the last one leads). `clone`: Shift+drag — once the pointer really
  * moves, copies of the notes are made and moved instead (originals stay), one undo step;
@@ -51,7 +52,15 @@ export function moveDrag(ctx: RollCtx, e: RollPtr, idx0: number[], mode: 'move' 
       if (step === lastStep && dKey === lastPitch) return;
       lastStep = step;
       lastPitch = dKey;
-      notes = moveNotes(orig, idx, delta, dKey, unit, ctx.ch());
+      const scale = lockOf(ctx, m);
+      if (scale && dKey !== 0) {
+        // locked: the pointer's move counted in degrees of the key, and every note of the drag
+        // moves that many degrees, so a chord stays diatonic (a note off the key reaches the
+        // nearest degree on its first step; one dragged back to where it was is untouched)
+        const deg = degreesBetween(snapToScale(p0.key, scale, -1), snapToScale(q.key, scale, -1), scale);
+        notes = moveNotes(orig, idx, delta, 0, unit, ctx.ch());
+        if (deg !== 0) for (const i of idx) notes[i] = { ...notes[i], p: stepDegrees(keyOf(orig[i], ctx.ch()), deg, scale) };
+      } else notes = moveNotes(orig, idx, delta, dKey, unit, ctx.ch());
     } else {
       // Ends snap independently. An off-grid chord can change even if the lead didn't.
       notes = resizeNotes(orig, idx, delta, unit);
@@ -92,7 +101,8 @@ export function paintDrag(ctx: RollCtx, e: RollPtr, g: RollGesture, startNotes: 
     lastCell = cell;
     const s = cell * u;
     if (notes.some(n => n.ch === ctx.ch().id && Math.abs(n.step - s) < 1e-3)) return;
-    notes = [...notes, { ch: ctx.ch().id, step: s, ...shape, p: q.key, ...velProp(ctx) }];
+    const sc = lockOf(ctx, m);
+    notes = [...notes, { ch: ctx.ch().id, step: s, ...shape, p: sc ? snapToScale(q.key, sc, -1) : q.key, ...velProp(ctx) }];
     g.update([ctx.notesOp(notes)]);
   };
   const es = ctx.autoScroll(run);
@@ -123,16 +133,19 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
   // row's key. The length is the last touched one's — or one grid step for the Shift-draw,
   // where the drag sets it (FL); slide mode still draws slide notes.
   const s = snapStep(e.p.step, unitOf(ctx, e));
+  // scale lock: a click on a row off the key writes on the nearest degree (the lower one when
+  // two are as near, as Ableton's Fit to Scale); Alt writes where it was clicked
+  const sc = lockOf(ctx, e), key = sc ? snapToScale(e.p.key, sc, -1) : e.p.key;
   // rounding up can land the start just right of the pointer, on a note already there: a
   // second click grabs that note instead of stacking a duplicate on it
-  const same = ctx.notes().findIndex(n => n.ch === ctx.ch().id && keyOf(n, ctx.ch()) === e.p.key && Math.abs(n.step - s) < 1e-6);
+  const same = ctx.notes().findIndex(n => n.ch === ctx.ch().id && keyOf(n, ctx.ch()) === key && Math.abs(n.step - s) < 1e-6);
   if (same >= 0 && !lenDraw) return noteToolDown(ctx, e, same, paint);
   const u = ctx.snap() || 1;
   const shape = lenDraw
     ? (ctx.slideMode() ? { len: u, trig: false, slide: true as const } : { len: u, trig: false })
     : noteShape(ctx);
   if (s < 0 || s + shape.len > MAX_STEP) return;
-  const n: Note = { ch: ctx.ch().id, step: s, ...shape, p: e.p.key, ...velProp(ctx) };
+  const n: Note = { ch: ctx.ch().id, step: s, ...shape, p: key, ...velProp(ctx) };
   const notes = [...ctx.notes(), n];
   const lenBefore = ctx.pt().len;
   const g = ctx.gest(paint ? t('b.pe.gestPaint') : t('b.pe.gestNew'));
@@ -140,7 +153,7 @@ const noteToolDown = (ctx: RollCtx, e: RollPtr, i: number, paint: boolean, lenDr
   grewSay(ctx, lenBefore);
   ctx.setSel(new Set([notes.length - 1]), true);
   // heard at the velocity it is written with, for as long as the button is held
-  if (paint) ctx.audition(e.p.key, ctx.lastVel()); else ctx.hold(e.p.key, ctx.lastVel());
+  if (paint) ctx.audition(key, ctx.lastVel()); else ctx.hold(key, ctx.lastVel());
   if (lenDraw) return lenFollowDrag(ctx, e, g, notes.length - 1, notes);
   if (paint) return paintDrag(ctx, e, g, notes);
   moveDrag(ctx, e, [notes.length - 1], 'move', g);

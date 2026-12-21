@@ -7,6 +7,7 @@
 import type { Channel, Id, Note, Op, Pattern } from '../../api/types';
 import { t } from '../../lib/i18n';
 import type { RollGeo } from '../patternDraw';
+import type { ScaleKey } from '../../lib/scaleLock';
 import { barOf } from '../../lib/pattern';
 
 /** The five pointer tools of the roll header's P/B/E/D/C strip. */
@@ -56,6 +57,8 @@ export interface RollCtx {
   // geometry, snap and hit tests
   geo(): RollGeo;
   snap(): number;
+  /** Scale mode Lock or Fold (#736): the key every placed, painted or dragged pitch lands on; null = free. */
+  scaleLock(): ScaleKey | null;
   /** The channel's note under (step, key), topmost first, or −1. */
   hit(step: number, key: number): number;
   /** True when `x` is on note `i`'s drag-right edge (resize). */
@@ -154,6 +157,8 @@ export const noteShape = (c: RollCtx): { len: number; trig: boolean; slide?: tru
 
 /** The snap unit the pointer's Alt picks: Alt = free, else the grid snap. */
 export const unitOf = (c: RollCtx, m: { alt: boolean }) => (m.alt ? 0 : c.snap());
+/** The scale a pitch snaps to during this gesture: the lock's, unless Alt frees it (as it frees the time grid). */
+export const lockOf = (c: RollCtx, m: { alt: boolean }) => (m.alt ? null : c.scaleLock());
 
 /** The pattern just grew past its end (a stamp or a new note drawn in the room to the right):
  * the loop follows the length, which is easy to miss while it plays. Returns the notice text,

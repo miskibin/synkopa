@@ -2351,6 +2351,17 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolpop .tprow > span::first-letter { text-transform: uppercase; }
 .toolpop .tprow .textin, .toolpop .tprow .sel { width: 96px; height: 26px; }
 .toolpop .smallbtn.primary { height: 28px; margin-top: 2px; }
+.scalemode > .chip { display: inline-flex; align-items: center; gap: 5px; }
+.scalemode > .chip:disabled { opacity: .45; cursor: default; }
+.scalepop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: 296px; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--bg4); border-radius: 9px; box-shadow: 0 0 0 1px color-mix(in srgb, #000 22%, transparent), 0 12px 32px var(--shadow), var(--lift); }
+.scalepop button { display: flex; align-items: flex-start; gap: 9px; padding: 7px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fg3); text-align: left; cursor: pointer; }
+.scalepop button > svg { flex: none; margin-top: 1px; color: var(--fg4); }
+.scalepop button:hover, .scalepop button:focus-visible { background: var(--bg6); outline: none; }
+.scalepop button.on { background: color-mix(in srgb, var(--blue) 24%, var(--bg4)); }
+.scalepop button.on > svg { color: var(--blue-hi); }
+.scalepop .smtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.scalepop .smtext b { font: 600 12.5px var(--sans); color: var(--fg-hi); }
+.scalepop .smtext small { font: 400 11.5px/1.35 var(--sans); color: var(--fg4); }
 .pstatus .hintlink { flex: none; height: 18px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); font: 500 11px var(--sans); cursor: pointer; }
 .pstatus .hintlink::before { content: '?'; display: inline-block; width: 13px; height: 13px; margin-right: 5px; border: 1px solid var(--line3); border-radius: 50%; font-size: 10px; line-height: 12px; text-align: center; }
 .pstatus .hintlink:hover { background: var(--bg5); color: var(--fg-hi); }
