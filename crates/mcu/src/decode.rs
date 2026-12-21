@@ -39,6 +39,16 @@ pub enum DecodeError {
     BadSysEx(&'static str),
 }
 
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DecodeError::Truncated => write!(f, "the stream ended inside a message"),
+            DecodeError::BadStatus(b) => write!(f, "byte {b:#04x} cannot appear here"),
+            DecodeError::BadSysEx(why) => write!(f, "bad SysEx frame: {why}"),
+        }
+    }
+}
+
 /// Decode a run of complete MIDI messages from a device, in the order they
 /// were sent.
 ///

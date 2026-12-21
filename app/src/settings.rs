@@ -21,6 +21,8 @@ pub struct Settings {
     pub midi_clock_ports: Vec<String>,
     /// The MIDI action buttons (saved under this name before actions grew past transport).
     pub midi_transport: wave_midi_in::controls::Config,
+    /// The Mackie Control surface: enabled flag and the claimed port pair (PR #738).
+    pub midi_surface: crate::mcu::McuSurfaceConfig,
     pub folders: Vec<String>,
     pub last_project: Option<String>,
     /// Projects opened or saved lately, newest first, at most [`RECENT_MAX`] (File → Open recent).

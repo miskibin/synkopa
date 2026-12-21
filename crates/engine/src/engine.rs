@@ -1467,6 +1467,13 @@ impl Engine {
         }
     }
 
+    /// Whether a gesture is open right now (a UI drag, or the control surface's fader): a
+    /// second starter joins the live one instead of opening its own, and only the starter
+    /// ends it.
+    pub fn in_gesture(&self) -> bool {
+        self.core.lock().gesture.is_some()
+    }
+
     pub fn end_gesture(&self) {
         let mut c = self.core.lock();
         let unreported = std::mem::take(&mut c.gesture_unreported);

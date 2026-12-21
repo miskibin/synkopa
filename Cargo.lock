@@ -6765,6 +6765,7 @@ dependencies = [
  "wave-game",
  "wave-loop-sketchpad",
  "wave-lv2",
+ "wave-mcu",
  "wave-midi-in",
  "wave-midi-out",
  "wave-plugin-sandbox",

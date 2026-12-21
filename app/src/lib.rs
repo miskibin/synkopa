@@ -29,6 +29,7 @@ mod library;
 mod links;
 #[cfg(test)]
 mod markers_tests;
+mod mcu;
 mod midi_actions;
 mod mix_assist;
 mod models;
@@ -87,6 +88,8 @@ pub struct App {
     pub midi: Arc<MidiInput>,
     /// MIDI out: the port manager the engine's drained messages go to (issue #477).
     pub midi_out: Arc<MidiOutManager>,
+    /// The Mackie Control surface engine: one claimed in/out port pair (PR #738).
+    pub mcu: Arc<mcu::SurfaceEngine>,
     pub plugins: Arc<plugins::Plugins>,
     pub settings: Mutex<settings::Settings>,
     pub status: Mutex<AudioStatus>,
@@ -1342,7 +1345,8 @@ async fn audio_measure_latency(app: St<'_>) -> R<LatencyReport> {
 #[tauri::command]
 async fn midi_list_devices(app: St<'_>) -> R<Vec<MidiDevice>> {
     let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || a.midi.list()).await.map_err(es)
+    // the Mackie surface's claimed port never reaches the pickers or MIDI learn
+    tauri::async_runtime::spawn_blocking(move || a.midi.list().into_iter().filter(|d| !a.mcu.claims(&d.name)).collect()).await.map_err(es)
 }
 
 /// Chooses the keyboard (`None` = none) and opens it; the choice is saved and reopened at startup.
@@ -1350,14 +1354,20 @@ async fn midi_list_devices(app: St<'_>) -> R<Vec<MidiDevice>> {
 async fn midi_select_device(app: St<'_>, id: Option<String>) -> R<MidiStatus> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if let Some(id) = &id {
+            let claimed = a.midi.list().iter().find(|d| &d.id == id).map(|d| a.mcu.claims(&d.name)).unwrap_or(false);
+            if claimed {
+                return Err("the port is claimed by the Mackie control surface".into());
+            }
+        }
         let st = a.midi.select(id.as_deref(), None);
         let mut s = a.settings.lock();
         s.midi_device = st.selected.clone();
         s.save();
-        st
+        Ok(st)
     })
     .await
-    .map_err(es)
+    .map_err(es)?
 }
 
 #[tauri::command]
@@ -1374,6 +1384,9 @@ async fn midi_get_actions(app: St<'_>) -> R<midi_controls::Config> {
 #[tauri::command]
 async fn midi_set_actions(app: St<'_>, config: midi_controls::Config) -> R<midi_controls::Config> {
     config.validate().map_err(es)?;
+    if config.input.as_ref().map(|d| app.mcu.claims(&d.name)).unwrap_or(false) {
+        return Err("the port is claimed by the Mackie control surface".into());
+    }
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut settings = a.settings.lock();
@@ -1439,6 +1452,8 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
 struct MidiOutputs {
     devices: Vec<wave_midi_out::MidiDevice>,
     clock: Vec<String>,
+    /// The claimed control-surface port, so the clock picker leaves it alone.
+    surface: Option<String>,
 }
 
 #[tauri::command]
@@ -1447,6 +1462,7 @@ async fn midi_list_outputs(app: St<'_>) -> R<MidiOutputs> {
     tauri::async_runtime::spawn_blocking(move || MidiOutputs {
         devices: a.midi_out.list(),
         clock: a.settings.lock().midi_clock_ports.clone(),
+        surface: a.midi_out.surface_port(),
     })
     .await
     .map_err(es)
@@ -1462,6 +1478,34 @@ async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
         s.midi_clock_ports = names;
         s.save();
     }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- MCU control surface
+
+/// The surface's saved setup and live status in one read (Settings ▸ MIDI mappings ▸ Mackie Control).
+#[tauri::command]
+async fn mcu_get_config(app: St<'_>) -> R<mcu::McuSurfaceState> {
+    Ok(mcu::McuSurfaceState { config: app.mcu.config(), status: app.mcu.status() })
+}
+
+/// Applies the surface setup: claims and releases the ports, persists like the clock ports.
+#[tauri::command]
+async fn mcu_set_config(app: St<'_>, config: mcu::McuSurfaceConfig) -> R<mcu::McuSurfaceState> {
+    app.mcu.apply_config(config.clone());
+    app.midi_out.reconcile();
+    {
+        let mut s = app.settings.lock();
+        s.midi_surface = config;
+        s.save();
+    }
+    Ok(mcu::McuSurfaceState { config: app.mcu.config(), status: app.mcu.status() })
+}
+
+/// The UI selected a mixer insert: the surface's Select LEDs follow it.
+#[tauri::command]
+async fn mcu_select_insert(app: St<'_>, id: Option<u64>) -> R<()> {
+    app.mcu.set_selected(id);
     Ok(())
 }
 
@@ -2995,6 +3039,9 @@ pub fn run(project_arg: Option<&str>) {
             midi_list_devices,
             midi_list_outputs,
             midi_set_clock_ports,
+            mcu_get_config,
+            mcu_set_config,
+            mcu_select_insert,
             midi_select_device,
             midi_status,
             midi_get_actions,
@@ -3145,6 +3192,28 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     }
     let loading = boot.loading();
     let events: Arc<std::sync::OnceLock<AppHandle>> = Arc::new(std::sync::OnceLock::new());
+    // MCU control surfaces (PR #738): the claimed in/out pair drives the mixer and the
+    // transport like a mixing desk and takes the bank's faders and LEDs back; a Select
+    // press reaches the UI as `mcu-select`. Its thread starts now; the saved setup is
+    // applied in the Tauri setup below, like the clock ports.
+    let mcu = {
+        let ev = events.clone();
+        mcu::SurfaceEngine::new(
+            engine.clone(),
+            midi_out.clone(),
+            Arc::new(wave_midi_in::MidirBackend),
+            Box::new(move |name, v| {
+                if let Some(h) = ev.get() {
+                    let _ = h.emit(name, v);
+                }
+            }),
+        )
+    };
+    mcu.start();
+    {
+        let m = mcu.clone();
+        engine.on_change(move |dto| m.on_state(dto));
+    }
     // Audio status changes are published in the order processed by the audio thread.
     let audio = {
         let ev = events.clone();
@@ -3204,6 +3273,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         audio,
         midi,
         midi_out,
+        mcu,
         plugins,
         status: Mutex::new(AudioStatus::default()),
         audio_apply: Mutex::new(()),
@@ -3333,6 +3403,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     }
     // MIDI out: reopen the clock switches' ports (routes re-resolve on the first state)
     a.midi_out.set_clock_ports(a.settings.lock().midi_clock_ports.clone());
+    a.mcu.apply_config(a.settings.lock().midi_surface.clone());
     a.midi_out.reconcile();
     std::thread::spawn(move || {
         let settings = a.settings.lock();
