@@ -1,4 +1,3 @@
-import { tempoClipChanges } from '../lib/tempoFollow';
 // The engine's state, mirrored. Rust owns the project and undo; this store holds the latest
 // StateDto plus local optimistic edits (applied immediately so drags feel instant).
 //
@@ -11,22 +10,15 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 // reference stays live (Solid 2's `reconcile` swaps in the engine's objects instead: a reference
 // taken before reads stale data afterwards). `M` never shares an object with the store.
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
-import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Op, Project, ProjectMeta, StateDto, TransportDto } from '../api/types';
+import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Op, Project, StateDto, TransportDto } from '../api/types';
 import { projectEq as same } from '../lib/projectEq';
-import { applyOp, cleanMeta, validControl, validateFx, writeClips } from '../lib/applyOps';
-import { sameKey } from '../lib/midiSource';
-import { editPatch } from '../lib/patch';
-import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
+import { applyOp, checkClips, finishBatch, innerIds, storedClip, writeClips } from '../lib/applyOps';
 import { copyClip } from '../lib/clipOps';
-import { promoteAfterRemoval } from '../lib/trackGroups';
-import { applyCompOp, compExtent } from '../lib/comp';
+import { compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
-import { audibleInserts, forgetInsert } from '../lib/routing';
+import { audibleInserts } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
-import { applyNotebookOp } from '../lib/notebook';
-import { putMarker, removeMarker } from '../lib/markers';
-import { applyPatternOp, copyPattern, followChanges, type FollowReport } from '../lib/pattern';
-import { applyTuneEdit } from '../lib/pitch';
+import { copyPattern, followChanges, type FollowReport } from '../lib/pattern';
 import { dropSourcePeaks } from './peaks';
 
 export interface EngineState {
@@ -363,23 +355,31 @@ export function replaceMeta(dto: StateDto) {
 }
 
 // ---- optimistic local application (mutates in place so identities and signals stay fine-grained) ----
-/** Resolve each edited clip once against the plain mirror. Only write changed fields
- * through Solid, including deletions when an edit resets an optional property. */
+// Every op is applied once, to the plain mirror `M`, by the port the mock backend runs and the
+// engine's fixtures pin (lib/applyOps.ts); the store then takes over what came out different. An op
+// the engine would refuse changes nothing here (its reply says why). storeParity.test.ts replays the
+// fixtures through this path.
+
+/** Clips are the hot path (a drag frame): each edited one is resolved once and only its changed
+ *  fields are written, including deletions when an edit resets an optional property. */
 function putClips(draft: Project, clips: Clip[]) {
-  writeClips(M.clips, clips, (clip, i) => {
+  try { checkClips(M, clips); } catch { return; }
+  writeClips(M.clips, clips, (c, i) => {
+    const clip = storedClip(c);
     if (i < 0) {
       draft.clips.push(copyClip(clip));
-      M.clips.push(copyClip(clip));
+      M.clips.push(clip);
     } else {
       const current = M.clips[i] as unknown as Obj, next = clip as unknown as Obj;
       const target = draft.clips[i] as unknown as Obj;
       for (const k in current) if (!(k in next)) { delete target[k]; delete current[k]; }
       for (const k in next) if (!same(current[k], next[k])) {
         target[k] = own(next[k]);
-        current[k] = own(next[k]);
+        current[k] = next[k];
       }
     }
-    if (clip.id >= M.nextId) draft.nextId = M.nextId = clip.id + 1;
+    const top = Math.max(clip.id, clip.group ?? 0);
+    if (top >= M.nextId) draft.nextId = M.nextId = top + 1;
   });
 }
 
@@ -391,10 +391,7 @@ function editPattern(draft: Project, op: NoteOp) {
   const id = op.op === 'putPattern' ? op.pattern.id : op.pattern;
   const i = M.patterns.findIndex(p => p.id === id);
   const { notes: _oldNotes, ...before } = M.patterns[i] ?? {};
-  if (op.op === 'putPattern') applyPatternOp(M, op, false);
-  else {
-    try { applyOp(M, op); } catch { return; } // the engine reports a refused transform
-  }
+  try { applyOp(M, op); } catch { return; }
   if (draft.nextId !== M.nextId) draft.nextId = M.nextId;
   if (i < 0) {
     draft.patterns.push(copyPattern(M.patterns[M.patterns.length - 1]));
@@ -408,229 +405,41 @@ function editPattern(draft: Project, op: NoteOp) {
   });
 }
 
-function assignFx(dst: Fx, src: Fx) {
-  if (dst.bypass !== src.bypass) dst.bypass = src.bypass;
-  if ((dst.mix ?? 1) !== (src.mix ?? 1)) dst.mix = src.mix ?? 1;
-  if (dst.preset !== src.preset) dst.preset = src.preset ?? null;
-  for (const k of Object.keys(src.params)) if (dst.params[k] !== src.params[k]) dst.params[k] = src.params[k];
-  for (const k of Object.keys(dst.params)) if (!(k in src.params)) delete dst.params[k];
-  if (src.bands) {
-    if (!dst.bands || dst.bands.length !== src.bands.length) dst.bands = src.bands.map(b => ({ ...b }));
-    else src.bands.forEach((b, i) => {
-      const d = dst.bands![i];
-      if (d.on !== b.on) d.on = b.on; if (d.type !== b.type) d.type = b.type; if (d.f !== b.f) d.f = b.f; if (d.g !== b.g) d.g = b.g; if (d.q !== b.q) d.q = b.q;
-      if (d.slope !== b.slope) d.slope = b.slope; if (d.place !== b.place) d.place = b.place;
-      const dd = d.dynamic ?? null, sd = b.dynamic ?? null;
-      if (!sd) { if (dd) d.dynamic = null; } else if (!dd || dd.range !== sd.range || dd.thr !== sd.thr) d.dynamic = { ...sd };
-    });
-  }
-  if (src.plugin) dst.plugin = { ...src.plugin };
-  // Warp maps: a drawn stroke shows (and is the base of the next edit) before the engine answers
-  if (src.maps && JSON.stringify(dst.maps ?? null) !== JSON.stringify(src.maps)) dst.maps = structuredClone(src.maps);
-}
-const clone = <T,>(v: T): T => structuredClone(v);
-
 type OtherOp = Exclude<Op, NoteOp | { op: 'putClips' }>;
-/** Other ops run on each project in order, first the draft and then the plain mirror. */
-function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
-  switch (op.op) {
-    case 'removeClips': { const s = new Set(op.ids); p.clips = p.clips.filter(c => !s.has(c.id)); return; }
-    case 'putTrack': {
-      const t = p.tracks.find(x => x.id === op.track.id);
-      if (t) Object.assign(t, op.track); else p.tracks.push(clone(op.track));
-      if (op.track.id >= p.nextId) p.nextId = op.track.id + 1;
-      return;
-    }
-    case 'removeTrack': {
-      // engine semantics (applyOps ported): clips on the track go, clips below it shift up
-      const idx = p.tracks.findIndex(t => t.id === op.id);
-      if (idx < 0 || p.tracks.length === 1) return; // refused: the engine's reply resyncs
-      const [gone] = p.tracks.splice(idx, 1);
-      promoteAfterRemoval(p.tracks, idx, gone);
-      p.clips = p.clips.filter(c => c.track !== idx);
-      for (const c of p.clips) if (c.track > idx) c.track -= 1;
-      return;
-    }
-    case 'putInsert': {
-      const m = p.inserts.find(x => x.id === op.insert.id);
-      const { fx, ...rest } = op.insert;
-      // the engine writes no `sends` / `master` for an unrouted insert: their absence resets them
-      if (m) Object.assign(m, { sends: undefined, master: undefined }, rest); else p.inserts.push({ ...clone(rest), fx: clone(fx.filter(f => f.type !== 'plugin')) } as Insert);
-      if (op.insert.id >= p.nextId) p.nextId = op.insert.id + 1;
-      return;
-    }
-    case 'removeInsert':
-      p.inserts = p.inserts.filter(m => m.id !== op.id);
-      forgetInsert(p, op.id);
-      for (const t of p.tracks) if (t.insert === op.id) t.insert = 0;
-      for (const c of p.clips) if (c.insert === op.id) c.insert = null;
-      return;
-    case 'moveInsert': {
-      const from = p.inserts.findIndex(m => m.id === op.id); if (from <= 0 || !Number.isInteger(op.to)) return; // refused: the engine's reply resyncs
-      const to = Math.min(Math.max(op.to, 1), p.inserts.length - 1);
-      if (from !== to) { const [m] = p.inserts.splice(from, 1); p.inserts.splice(to, 0, m); }
-      return;
-    }
-    case 'putFx': {
-      for (const m of p.inserts) {
-        for (const f of m.fx) {
-          if (f.id === op.fx.id) { assignFx(f, op.fx); return; }
-          // an effect inside a Patcher (#679) is edited where it is, never added as a slot
-          const mod = f.patch?.modules.find(x => x.fx.id === op.fx.id);
-          if (mod) { assignFx(mod.fx, op.fx); return; }
-        }
-      }
-      const m = p.inserts.find(x => x.id === op.insertId); if (!m) return;
-      m.fx.splice(Math.min(op.index ?? m.fx.length, m.fx.length), 0, clone(op.fx));
-      if (op.fx.id >= p.nextId) p.nextId = op.fx.id + 1;
-      return;
-    }
-    case 'removeFx': for (const m of p.inserts) { const i = m.fx.findIndex(f => f.id === op.fxId); if (i >= 0) m.fx.splice(i, 1); } return;
-    case 'editPatch':
-      // all or nothing, like the engine: a refused batch leaves the project as it was until the reply resyncs
-      try { editPatch(p, op.patcherId, op.changes, validateFx); } catch { /* the engine's reply resyncs */ }
-      return;
-    case 'moveFx': {
-      const m = p.inserts.find(x => x.fx.some(f => f.id === op.fxId)); if (!m) return;
-      const i = m.fx.findIndex(f => f.id === op.fxId), to = Math.min(op.to, m.fx.length - 1);
-      if (i === to) return;
-      const [f] = m.fx.splice(i, 1); m.fx.splice(to, 0, f);
-      return;
-    }
-    case 'putChannel': case 'removeChannel': applyPatternOp(p, op, false); return;
-    case 'putSource': { const s = p.sources.find(x => x.id === op.source.id); if (s) { s.name = op.source.name; s.color = op.source.color; } return; }
-    case 'putComp': case 'removeComp': applyCompOp(p, op, false); return;
-    case 'removeSource':
-      applyCompOp(p, op, false);
-      applyPatternOp(p, op, false);
-      p.sources = p.sources.filter(s => s.id !== op.id);
-      p.clips = p.clips.filter(c => !(c.kind === 'audio' && c.ref === op.id));
-      return;
-    case 'putNotebook': applyNotebookOp(p, op.notebook, false); return;
-    // refused (a bad position or name): left to the engine's reply, like the other ports
-    case 'putMarker': try { putMarker(p, op.marker); } catch { /* the reply resyncs */ } return;
-    case 'removeMarker': try { removeMarker(p, op.id); } catch { /* already gone */ } return;
-    // the knob edits the constant case: the map goes now, like the engine's SetBpm
-    case 'setBpm':
-      try {
-        for (const [i, clip] of tempoClipChanges(raw, op.bpm)) {
-          // Only timing changes; don't copy the source's nested tune data into the reactive draft.
-          p.clips[i].len = clip.len;
-          p.clips[i].offset = clip.offset;
-          if (clip.stretch == null) delete p.clips[i].stretch; else p.clips[i].stretch = clip.stretch;
-        }
-      } catch { return; } // the engine reports the rejected edit
-      p.bpm = op.bpm; delete p.tempoPoints; return;
-    case 'setLoop': p.loop = op.loop ? { ...op.loop } : null; return;
-    case 'setMaskIgnore': {
-      const out: [Id, Id][] = [];
-      for (const q of op.pairs) { const r: [Id, Id] = [Math.min(q[0], q[1]), Math.max(q[0], q[1])]; if (r[0] !== r[1] && !out.some(x => x[0] === r[0] && x[1] === r[1])) out.push(r); }
-      if (out.length) p.maskIgnore = out; else delete p.maskIgnore;
-      return;
-    }
-    case 'setKey': p.key = op.key; p.scale = op.scale ?? 1; return;
-    case 'setCcMaps': {
-      // a refused binding (over the cap, a reserved CC) is left to the engine's reply; the
-      // rest mirrors the op applier: non-finite endpoints read as the default full range,
-      // each end clamped with an inverted pair kept (min > max is the manager's swap — a
-      // local copy that un-inverts would flip the row back and poison a queued edit), one
-      // map per (channel, CC) — a repeat refuses the op, as the engine does — omit when empty
-      if (op.maps.length > MAX_CC_MAPS) return;
-      const out: MidiMap[] = [];
-      for (const m of op.maps) {
-        if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127 || RESERVED_CCS.includes(m.cc)) return;
-        const a = Number.isFinite(m.min) ? m.min : 0;
-        const b = Number.isFinite(m.max) ? m.max : 1;
-        // what the engine refuses (the whole op), the optimistic copy does not take either
-        if (m.timeMs !== undefined && (!Number.isInteger(m.timeMs) || m.timeMs < 0)) return;
-        if (m.curve !== undefined && !CC_CURVES.includes(m.curve)) return;
-        if (m.channel != null && (!Number.isInteger(m.channel) || m.channel < 0 || m.channel > 15)) return;
-        if (m.control && !validControl(m.control)) return;
-        const timeMs = Math.min(m.timeMs ?? 0, MAX_CC_SMOOTH_MS);
-        // the defaults ride along: the optimistic copy matches what the engine replies
-        const norm: MidiMap = { ...clone(m), curve: m.curve ?? 'linear', min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1), timeMs };
-        // the engine's defaults (any channel, a knob) are absent fields, as in its reply
-        if (norm.channel == null) delete norm.channel;
-        if (!norm.control || norm.control.kind === 'knob') delete norm.control;
-        if (out.some(x => sameKey(x, norm))) return;
-        out.push(norm);
-      }
-      if (out.length) p.ccMaps = out; else delete p.ccMaps;
-      return;
-    }
-    case 'putAutomation': {
-      const a = clone(op.automation); a.points.sort((x, y) => x.t - y.t);
-      if (!p.automations) p.automations = [];
-      const x = p.automations.find(q => q.id === a.id);
-      if (x) { x.name = a.name; x.color = a.color; x.target = a.target; x.points = a.points; } else p.automations.push(a);
-      if (a.id >= p.nextId) p.nextId = a.id + 1;
-      return;
-    }
-    case 'removePattern':
-      p.patterns = p.patterns.filter(x => x.id !== op.id);
-      p.clips = p.clips.filter(c => !(c.kind === 'pat' && c.ref === op.id));
-      // a harmony channel outlives its melody as an ordinary channel (as the engine does)
-      for (const c of p.channels ?? []) if (c.harmonyOf === op.id) delete c.harmonyOf;
-      return;
-    case 'removeAutomation':
-      p.automations = (p.automations ?? []).filter(a => a.id !== op.id);
-      p.clips = p.clips.filter(c => !(c.kind === 'auto' && c.ref === op.id));
-      return;
-    case 'editTune': {
-      // the engine's own semantics (tune_edit.rs, ported): an edit it would refuse is left to its reply to undo
-      const c = p.clips.find(x => x.id === op.clip); if (!c || c.kind !== 'audio') return;
-      try { c.tune = applyTuneEdit(c.tune, op.edit); } catch { /* refused: the engine's reply resyncs */ }
-      return;
-    }
-    case 'setTempoPoints': {
-      // the same normalization as `applyOps`, so the optimistic mirror matches the accepted
-      // project until the reconcile; too many points is refused there — left to the reply
-      if (op.points.length > MAX_TEMPO_POINTS) return;
-      const pts = op.points
-        .map(x => ({ beat: Math.min(Math.max(x.beat, 0), TOTAL_BEATS), bpm: Math.min(Math.max(x.bpm, MIN_TEMPO_BPM), MAX_TEMPO_BPM), ramp: x.ramp ?? false }))
-        .sort((x, y) => x.beat - y.beat);
-      if (!pts.length) delete p.tempoPoints;
-      else p.tempoPoints = pts;
-      return;
-    }
-    case 'setSigPoints': {
-      // the same normalization as `applyOps` (and `compiledSig`): the optimistic mirror
-      // matches the accepted project until the reconcile
-      if (op.points.length > MAX_SIG_POINTS) return;
-      const pts = op.points
-        .map(x => ({ beat: Math.min(Math.max(x.beat, 0), TOTAL_BEATS), num: Math.min(Math.max(Math.round(x.num), 1), MAX_SIG_NUM), den: SIG_DENS.includes(x.den) ? x.den : 4 }))
-        .sort((x, y) => x.beat - y.beat);
-      if (!pts.length) delete p.sigPoints;
-      else p.sigPoints = pts;
-      // a pattern keeps its own stored bar: the map changes nothing about its length
-      return;
-    }
-    case 'setProjectMeta': {
-      // the same trim as `applyOps` (and the engine): the optimistic mirror matches the
-      // accepted project until the reconcile, unset fields omitted like the engine's serde
-      const meta: ProjectMeta = {};
-      for (const [k, v] of [['title', op.meta.title], ['creator', op.meta.creator], ['license', op.meta.license]] as const) {
-        const c = cleanMeta(v);
-        if (c) meta[k] = c;
-      }
-      if (!meta.title && !meta.creator && !meta.license) delete p.meta;
-      else p.meta = meta;
-      return;
-    }
-    default: {
-      // a new Op kind must be applied optimistically too, or its edit stalls until the reconcile
-      const exhaustive: never = op;
-      return exhaustive;
-    }
+/** The project lists an op writes into in place: copied first, so the change can be told. A list it
+ *  replaces, or a plain field, needs no entry (storeParity.test.ts fails on a missing one). */
+const WRITES: Record<OtherOp['op'], readonly (keyof Project)[]> = {
+  removeClips: [], putTrack: ['tracks'], removeTrack: ['tracks', 'clips'],
+  putInsert: ['inserts'], removeInsert: ['inserts', 'tracks', 'clips'], moveInsert: ['inserts'],
+  putFx: ['inserts'], removeFx: ['inserts'], moveFx: ['inserts'], editPatch: ['inserts'],
+  putChannel: ['channels'], removeChannel: ['patterns', 'clips'], removePattern: ['channels'],
+  putSource: ['sources'], removeSource: ['patterns', 'clips', 'comps'],
+  putComp: ['comps', 'clips'], removeComp: ['comps', 'clips'],
+  putAutomation: ['automations'], removeAutomation: [], editTune: ['clips'],
+  putNotebook: ['notebook'], putMarker: ['markers'], removeMarker: ['markers'],
+  setBpm: ['clips'], setTempoPoints: [], setSigPoints: [], setLoop: [], setKey: [], setCcMaps: [], setMaskIgnore: [], setProjectMeta: [],
+};
+/** Runs `edit` on `M` and brings the draft in step with it. A refused edit leaves both as they were. */
+function mirrored(draft: Project, writes: readonly (keyof Project)[], edit: () => void) {
+  const was = { ...M } as unknown as Obj;
+  for (const k of writes) was[k] = own(was[k]);
+  const now = M as unknown as Obj;
+  try { edit(); } catch {
+    for (const k of Object.keys(now)) if (!(k in was)) delete now[k];
+    Object.assign(now, was);
+    return;
+  }
+  for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (was[k] !== now[k] && !same(was[k], now[k])) mergeInto(draft as unknown as Obj, k, was[k], now[k]);
   }
 }
-
-/** Ops whose application copies everything it keeps (the others are copied for the store: `M` must not share objects with it). */
-const SELF_COPYING = new Set<Op['op']>(['removeClips', 'removeTrack', 'putChannel', 'removeChannel', 'removeInsert', 'moveInsert', 'removeFx', 'moveFx', 'removeSource', 'removeComp', 'removePattern', 'removeAutomation', 'setBpm', 'setTempoPoints', 'setSigPoints', 'setCcMaps', 'setLoop', 'setKey', 'putAutomation', 'putMarker', 'removeMarker']);
+/** `M` must not share objects with an op the caller may keep. */
 const copyOp = (op: OtherOp): OtherOp => {
-  if (SELF_COPYING.has(op.op)) return op;
   try { return structuredClone(op); } catch { return plain(op); } // an op holding store proxies
 };
+/** Ops that cannot change what the end of a batch looks at (clip groups, folded tracks, frozen
+ *  channels, what drives a Patcher's modules): knob and fader drags skip it. */
+const NO_FINISH = new Set<Op['op']>(['putFx', 'moveFx', 'putInsert', 'moveInsert', 'putNotebook', 'setLoop', 'putMarker', 'removeMarker', 'setTempoPoints', 'setSigPoints', 'setCcMaps', 'setKey', 'setProjectMeta', 'setMaskIgnore', 'putAutomation', 'putSource']);
 
 /**
  * Told when a local edit changed a pattern's length and with it the Playlist clips that show it
@@ -663,15 +472,14 @@ export function applyLocal(ops: Op[]) {
   // one batch: memos that follow `arrVersion` are current before any effect of the edit runs
   batch(() => {
     mChanged();
+    const inner = innerIds(M);
     setS(d => {
       for (const op of ops) {
         if (op.op === 'putClips') putClips(d.project, op.clips);
         else if (op.op === 'putPattern' || op.op === 'transformNotes') editPattern(d.project, op);
-        else {
-          applyInPlace(d.project, copyOp(op), M);
-          applyInPlace(M, op);
-        }
+        else mirrored(d.project, WRITES[op.op], () => applyOp(M, copyOp(op)));
       }
+      if (ops.some(op => !NO_FINISH.has(op.op))) mirrored(d.project, [], () => finishBatch(M, inner));
     });
     mChanged(); // nothing cached while the edit was half applied
     bumpProject(arrangement, ops.some(op => PATTERN_DATA_OPS.has(op.op)));
