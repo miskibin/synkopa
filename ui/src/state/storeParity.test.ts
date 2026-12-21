@@ -5,7 +5,7 @@ import fixture from '../lib/__fixtures__/ops.json';
 import { close } from '../lib/closeCompare';
 import type { Op, Project, StateDto } from '../api/types';
 import { snapshot } from 'solid-js';
-import { applyLocal, rawOf, replaceState, S } from './store';
+import { applyLocal, arrVersion, onArrangementChange, rawOf, replaceState, S } from './store';
 
 vi.mock('../api/backend', () => ({ be: () => ({}), getBackend: async () => ({}) }));
 
@@ -27,4 +27,30 @@ describe('the optimistic store matches the engine (ops.json)', () => {
       close(JSON.parse(JSON.stringify(mirror)), row.result);
     });
   }
+});
+
+describe('what an edit takes along is redrawn', () => {
+  for (const name of ["removeFx of a Patcher drops what drove its modules", "putChannel with another plugin drops the old plugin's automations and bindings", 'a frozen channel a playing clip plays is unfrozen']) {
+    it(name, () => {
+      const row = rows.find(r => r.name === name)!;
+      show(bases[row.base]);
+      const version = arrVersion(), full: boolean[] = [];
+      const off = onArrangementChange(ops => { full.push(ops === null); });
+      applyLocal(structuredClone(row.ops));
+      off();
+      expect(full).toContain(true);
+      expect(arrVersion()).toBeGreaterThan(version);
+    });
+  }
+
+  it('an effect knob and a clip move ask for no full redraw', () => {
+    show(bases.main);
+    const full: boolean[] = [];
+    const off = onArrangementChange(ops => { full.push(ops === null); });
+    const m = bases.main.inserts.find(x => x.fx.some(f => f.type !== 'plugin'))!, fx = m.fx.find(f => f.type !== 'plugin')!;
+    applyLocal([{ op: 'putFx', insertId: m.id, fx: { ...structuredClone(fx), bypass: !fx.bypass } }]);
+    applyLocal([{ op: 'putClips', clips: [{ ...structuredClone(bases.main.clips[0]), start: 8 }] }]);
+    off();
+    expect(full).toEqual([false]);
+  });
 });

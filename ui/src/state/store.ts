@@ -419,19 +419,22 @@ const WRITES: Record<OtherOp['op'], readonly (keyof Project)[]> = {
   putNotebook: ['notebook'], putMarker: ['markers'], removeMarker: ['markers'],
   setBpm: ['clips'], setTempoPoints: [], setSigPoints: [], setLoop: [], setKey: [], setCcMaps: [], setMaskIgnore: [], setProjectMeta: [],
 };
-/** Runs `edit` on `M` and brings the draft in step with it. A refused edit leaves both as they were. */
-function mirrored(draft: Project, writes: readonly (keyof Project)[], edit: () => void) {
+/** Runs `edit` on `M` and brings the draft in step with it. A refused edit leaves both as they were.
+ *  Returns the project fields that changed. */
+function mirrored(draft: Project, writes: readonly (keyof Project)[], edit: () => void): string[] {
   const was = { ...M } as unknown as Obj;
   for (const k of writes) was[k] = own(was[k]);
   const now = M as unknown as Obj;
   try { edit(); } catch {
     for (const k of Object.keys(now)) if (!(k in was)) delete now[k];
     Object.assign(now, was);
-    return;
+    return [];
   }
+  const changed: string[] = [];
   for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-    if (was[k] !== now[k] && !same(was[k], now[k])) mergeInto(draft as unknown as Obj, k, was[k], now[k]);
+    if (was[k] !== now[k] && !same(was[k], now[k])) { mergeInto(draft as unknown as Obj, k, was[k], now[k]); changed.push(k); }
   }
+  return changed;
 }
 /** `M` must not share objects with an op the caller may keep. */
 const copyOp = (op: OtherOp): OtherOp => {
@@ -469,6 +472,10 @@ export function applyLocal(ops: Op[]) {
   // the length of the clips of edited patterns, to say which ones the edit resized
   const lens = followListeners.size ? patternLens(ops) : null;
   const clipLens = lens && new Map(M.clips.filter(c => c.kind === 'pat' && lens.has(c.ref)).map(c => [c.id, c.len]));
+  // What an edit takes along without naming it (a Patcher's automation clips, a frozen channel it
+  // plays): its ops do not say so to the canvases, and the engine's reply finds the mirror already
+  // equal, so a full redraw is asked for here.
+  let redraw = false, patternData = ops.some(op => PATTERN_DATA_OPS.has(op.op));
   // one batch: memos that follow `arrVersion` are current before any effect of the edit runs
   batch(() => {
     mChanged();
@@ -477,12 +484,17 @@ export function applyLocal(ops: Op[]) {
       for (const op of ops) {
         if (op.op === 'putClips') putClips(d.project, op.clips);
         else if (op.op === 'putPattern' || op.op === 'transformNotes') editPattern(d.project, op);
-        else mirrored(d.project, WRITES[op.op], () => applyOp(M, copyOp(op)));
+        else if (mirrored(d.project, WRITES[op.op], () => applyOp(M, copyOp(op))).includes('clips') && op.op !== 'removeClips') redraw = true;
       }
-      if (ops.some(op => !NO_FINISH.has(op.op))) mirrored(d.project, [], () => finishBatch(M, inner));
+      if (ops.some(op => !NO_FINISH.has(op.op))) {
+        const changed = mirrored(d.project, [], () => finishBatch(M, inner));
+        if (changed.some(k => !NOT_ARRANGEMENT_KEYS.has(k))) redraw = true;
+        if (changed.includes('channels')) patternData = true;
+      }
     });
     mChanged(); // nothing cached while the edit was half applied
-    bumpProject(arrangement, ops.some(op => PATTERN_DATA_OPS.has(op.op)));
+    if (redraw) tellArrangement(null);
+    bumpProject(arrangement || redraw, patternData);
     setS('dirty', true);
   });
   if (lens && clipLens!.size) {
