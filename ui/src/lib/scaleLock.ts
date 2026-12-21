@@ -41,13 +41,26 @@ export function stepDegrees(key: number, steps: number, s: ScaleKey): number {
   return k;
 }
 
-/** Degrees between two keys of the key (b − a): how far a dragged lead moved, counted on the
- * scale, so the other notes of a chord move the same number of degrees and stay diatonic. */
+/** The degree steps from `a` to `b` (negative: down), counted as `stepDegrees` walks: the
+ * degrees passed on the way, the one landed on included and `a` itself not. So
+ * `stepDegrees(a, degreesBetween(a, b))` is `b` for every degree `b`, whether or not `a` is one
+ * (C#→C in C major is one step down). */
 export function degreesBetween(a: number, b: number, s: ScaleKey): number {
-  const lo = Math.min(a, b), hi = Math.max(a, b);
   let n = 0;
-  for (let k = lo + 1; k <= hi; k++) if (inScale(k, s.root, s.mask)) n++;
-  return b >= a ? n : -n;
+  if (b >= a) { for (let k = a + 1; k <= b; k++) if (inScale(k, s.root, s.mask)) n++; return n; }
+  for (let k = b; k < a; k++) if (inScale(k, s.root, s.mask)) n++;
+  return -n;
+}
+
+/** Keys moved `steps` degrees together, the move shortened (towards 0) until every key can make
+ * it inside the MIDI range: a chord at the top or bottom stops as a whole, keeping its shape. */
+export function shiftDegrees(keys: readonly number[], steps: number, s: ScaleKey): number[] {
+  const dir = Math.sign(steps);
+  for (let n = steps; n !== 0; n -= dir) {
+    const out = keys.map(k => stepDegrees(k, n, s));
+    if (out.every((k, i) => degreesBetween(keys[i], k, s) === n)) return out;
+  }
+  return keys.slice();
 }
 
 /** The rows the folded grid shows, top to bottom (keys descending), and each key's row (−1:
@@ -70,13 +83,8 @@ export function foldRows(s: ScaleKey, keep: Iterable<number> = []): RollRows {
  * the ends of the MIDI range: when one note cannot move that far, none moves, so a chord keeps
  * its shape. */
 export function stepNotes(notes: readonly Note[], idx: readonly number[], steps: number, s: ScaleKey, chan: Channel | undefined): Note[] {
-  const moved = idx.map(i => stepDegrees(keyOf(notes[i], chan), steps, s));
-  const short = (i: number, j: number) => {
-    const k = keyOf(notes[i], chan);
-    // a note on the key must cover every degree; one off it only has to move at all
-    return inScale(k, s.root, s.mask) ? degreesBetween(k, moved[j], s) !== steps : moved[j] === k;
-  };
-  if (!idx.length || idx.some(short)) return notes as Note[];
+  const keys = idx.map(i => keyOf(notes[i], chan)), moved = keys.map(k => stepDegrees(k, steps, s));
+  if (!idx.length || moved.some((k, j) => degreesBetween(keys[j], k, s) !== steps)) return notes as Note[];
   const out = notes.slice();
   idx.forEach((i, j) => { out[i] = { ...notes[i], p: moved[j] }; });
   return out;
