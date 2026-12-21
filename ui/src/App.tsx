@@ -55,7 +55,6 @@ import { isTypingKey, pluginKeyEvent, releaseAll, setTypingOn, syncTypingToPlugi
 import { chanWin, closeChannelWindow, toggleChannelWindow } from './views/ChannelWindow';
 import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
-import { GenerateHost } from './views/GenerateDialog';
 import { NewProjectDialog } from './views/NewProjectDialog';
 import { GuidePicker, GuideShell } from './views/Guide';
 import { WebDemoNotice } from './views/WebDemoNotice';
@@ -627,7 +626,6 @@ export function App() {
       <PluginStore />
       <Nebula />
       <CleanupDialog />
-      <GenerateHost />
       <AudioMidiDialog />
       <MidiMappingsDialog />
       <MidiImport />
