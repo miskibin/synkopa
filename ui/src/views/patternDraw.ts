@@ -437,21 +437,21 @@ export function rollPalette() {
   const L = theme.light;
   const ink = T.fgHi;
   return {
-    white: L ? T.viz : mix(T.viz, 35, T.bg5),
-    black: L ? mix(T.bg5, 90, T.viz) : mix(T.viz, 70, T.bg0),
+    white: L ? T.viz : mix(T.bg3, 50, T.bg4),
+    black: L ? mix(T.bg5, 90, T.viz) : mix(T.bg1, 90, T.bg3),
     // the song's key (Settings → Look → Highlight the key): rows out of it go back under a veil
     // (black and white keep their order beneath it) and its own rows come up a touch, so the
     // scale reads as a pattern without hiding a note written out of it on purpose
-    outKey: L ? rgba(T.fg, 0.045) : rgba('#000000', 0.24),
-    inKey: L ? rgba(T.blue, 0.025) : rgba('#ffffff', 0.025),
-    root: rgba(T.blue, L ? 0.12 : 0.13),
-    seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.55),
-    octave: rgba(ink, L ? 0.2 : 0.13),
-    sub: rgba(ink, L ? 0.045 : 0.035),
+    outKey: L ? rgba(T.fg, 0.045) : rgba('#000000', 0.2),
+    inKey: L ? rgba(T.blue, 0.025) : rgba('#ffffff', 0.012),
+    root: rgba(T.blue, L ? 0.12 : 0.085),
+    seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.22),
+    octave: rgba(ink, L ? 0.2 : 0.16),
+    sub: rgba(ink, L ? 0.045 : 0.03),
     // beats read at a glance (FL's grid lines are the reference), bars a little softer than before;
     // sub stays a texture
-    beat: rgba(ink, L ? 0.14 : 0.12),
-    bar: rgba(ink, L ? 0.24 : 0.22),
+    beat: rgba(ink, L ? 0.14 : 0.085),
+    bar: rgba(ink, L ? 0.24 : 0.2),
   };
 }
 
