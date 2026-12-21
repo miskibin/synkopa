@@ -252,6 +252,16 @@ jobs:
           include-hidden-files: true
           path: ui/e2e/.results/**/channel-header-*.png
           if-no-files-found: ignore
+      # a journey that failed and passed on its retry leaves a trace of that retry: keep it, so
+      # the flake it reports can be fixed
+      - name: Upload the traces of flaky journeys
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-e2e-flaky-traces-${{ matrix.shard }}
+          path: ui/e2e/.results/**/trace.zip
+          include-hidden-files: true
+          if-no-files-found: ignore
       - name: Upload the traces of failed journeys
         if: failure()
         uses: actions/upload-artifact@v4
