@@ -1,6 +1,6 @@
 import { engine, expect, pollEngine, test as base } from './fixtures';
 
-// the browser demo's phone view: opened as `?mobile`, sideways on a phone
+// the browser demo's phone view: opened as `?mobile`, on a phone held sideways or upright
 const test = base.extend({});
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 // the first tap asks for full screen (state/mobile.ts): a test browser that took it cannot be
@@ -155,12 +155,62 @@ test('Phone view: rows that do not fit get a wide scrollbar beside the rack', as
   await expect.poll(offset).toBeLessThan(0);
 });
 
-test('Phone view: held upright it asks to turn the phone', async ({ page }) => {
+test('Phone view: works upright; a swipe on the steps scrolls the pattern instead of painting', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?mobile');
-  await expect(page.locator('.mobturn')).toBeVisible();
-  await page.setViewportSize({ width: 844, height: 390 });
-  await expect(page.locator('.mobturn')).toBeHidden();
+  const shell = page.getByTestId('mobile-shell');
+  const rack = shell.locator('.rackwin');
+  await expect(rack).toBeVisible();
+  // the bar wraps instead of running off the screen, and the names leave room for the steps
+  const overflow = await shell.evaluate(el => [...el.querySelectorAll('.mobbar *')].filter(c => c.getBoundingClientRect().right > innerWidth + 0.5).length);
+  expect(overflow).toBe(0);
+  await expect(shell.getByRole('button', { name: 'Tempo +1 BPM' })).toBeInViewport();
+  expect((await rack.locator('.rackleft').boundingBox())!.width).toBeLessThanOrEqual(390 * 0.3 + 1);
+  await page.screenshot({ path: process.env.MOBILE_UPRIGHT_SHOT ?? 'e2e/.results/mobile-upright.png' });
+
+  const notes = async () => JSON.stringify((await engine(page)).project.patterns.map(p => p.notes));
+  const before = await notes();
+  const grid = rack.locator('canvas').first();
+  const g = (await grid.boundingBox())!;
+  const thumb = rack.locator('.hbar > div');
+  const left = () => thumb.evaluate(el => parseFloat((el as HTMLElement).style.left));
+  expect(await left()).toBe(0);
+  // a finger swiping left and down across the steps: the grid scrolls, nothing is drawn
+  await grid.evaluate((el, at) => {
+    const ev = (type: string, dx: number, dy: number) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: at.x + dx, clientY: at.y + dy });
+    el.dispatchEvent(ev('pointerdown', 0, 0));
+    for (const d of [-6, -30, -80, -140]) window.dispatchEvent(ev('pointermove', d, d / 4));
+    window.dispatchEvent(ev('pointerup', -140, -35));
+  }, { x: g.x + g.width - 20, y: g.y + 30 });
+  await expect.poll(left).toBeGreaterThan(0);
+  expect(await notes()).toBe(before);
+  // the scrollbar's thumb follows a finger too (the browser no longer takes the touch for a pan)
+  expect(await thumb.evaluate(el => getComputedStyle(el).touchAction)).toBe('none');
+});
+
+test('Phone view: a finger on empty Playlist lanes scrolls it; a tap there still places the pattern', async ({ page }) => {
+  await page.goto('/?mobile');
+  const shell = page.getByTestId('mobile-shell');
+  await shell.getByRole('tab', { name: 'Playlist' }).tap();
+  const grid = shell.locator('.gridCanvas:not(.gridOverlay)');
+  await expect(grid).toBeVisible();
+  const clips = async () => (await engine(page)).project.clips.length;
+  const n = await clips();
+  const view = shell.locator('.plscroll');
+  const pos = () => view.evaluate(el => [el.scrollLeft, el.scrollTop]);
+  const g = (await view.boundingBox())!;
+  // the lowest lane of the demo is empty: a swipe up and left there
+  const at = { x: g.x + g.width - 60, y: g.y + g.height - 30 };
+  await grid.evaluate((el, at) => {
+    const ev = (type: string, d: number) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: at.x - d, clientY: at.y - d / 3 });
+    el.dispatchEvent(ev('pointerdown', 0));
+    for (const d of [5, 30, 90, 180]) window.dispatchEvent(ev('pointermove', d));
+    window.dispatchEvent(ev('pointerup', 180));
+  }, at);
+  await expect.poll(async () => (await pos())[0]).toBeGreaterThan(100);
+  expect(await clips()).toBe(n);
+  await page.touchscreen.tap(at.x, at.y);
+  await expect.poll(clips).toBe(n + 1);
 });
 
 test('Phone view: swiping the channel list scrolls rows that do not fit; tapping a name opens its window over the whole screen', async ({ page }) => {

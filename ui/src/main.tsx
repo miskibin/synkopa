@@ -26,6 +26,7 @@ import { langReady, t } from './lib/i18n';
 import { loadStdLib } from './state/library';
 import { offerRecovery, projectOpen } from './state/actions';
 import { applyStartup } from './state/startup';
+import { keepChanges, restoreKept } from './state/browserKeep';
 
 import { installSelectPopups } from './ui/SelectPopup';
 import { install as installModals } from './ui/modal';
@@ -50,6 +51,8 @@ async function boot() {
   setS('catalog', catalog);
   install(state); // also arms the CC bindings the project boots with
   await be.on('state', onStateEvent);
+  // the browser demo: the project this browser kept from the last visit, before anything is drawn
+  const restored = await restoreKept();
   await restoreRecFilter();
   await startTelemetry();
   void watchAudio(() => be.audioGetConfig(), cb => be.on('audio-status', cb), say)
@@ -92,7 +95,8 @@ async function boot() {
   // the first start of a fresh install offers the demo project, unless it began with the user's own file
   // — as the guided start (state/guide.ts): genre, beat, melody, song, export
   void Promise.all([updatesReady, projectOpens]).then(() => {
-    offerWelcome(!S.path && !S.dirty);
+    offerWelcome(!restored && !S.path && !S.dirty);
+    keepChanges(); // the browser demo: every change is kept in this browser from now on
     // the phone view is the studio itself: no guided start or demo picker on a phone
     if (upd().welcome) { closeWelcome(); if (!isMobile()) openGuide(); }
   });

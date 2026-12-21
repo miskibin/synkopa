@@ -2,7 +2,7 @@ import { rememberSample } from './recentSamples';
 // Pattern commands: the current pattern (FL's pattern selector), the Channel Rack and Piano roll
 // windows, pattern and channel edits, auditions and the pattern loop preview.
 // Every edit is an op (putPattern / putChannel / removeChannel) and one undo step.
-import { createRoot } from 'solid-js';
+import { createMemo, createRoot } from 'solid-js';
 import { createSignal, watch } from '../lib/reactive';
 import { inFilter, liveFilter, type RackFilter } from '../lib/rackGroups';
 import { topFloating } from './winOrder';
@@ -526,6 +526,10 @@ export function chanOp(c: Channel, patch: Partial<Channel> = {}, index?: number)
 export function setChannel(c: Channel, patch: Partial<Channel>, label: string) { commit([chanOp(c, patch)], label); }
 /** Channel audition uses the same mute and solo flags as the audio engine. */
 export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!all.some(x => x.solo) || !!c.solo);
+/** Is any channel soloed? Shared, so a view asking per channel does not scan every channel each time. */
+const anyChanSolo = createRoot(() => createMemo(() => channels().some(x => x.solo)));
+/** `chanAudible` among the project's channels (one row of the Channel rack per channel). */
+export const chanHeard = (c: Channel) => !c.mute && (!anyChanSolo() || !!c.solo);
 
 export function toggleChanMute(c: Channel) {
   const anySolo = channels().some(x => x.solo);

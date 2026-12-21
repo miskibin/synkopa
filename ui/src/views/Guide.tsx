@@ -3,13 +3,13 @@
 // card that says what to do next and ticks it off as the project changes.
 import { For, Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { be } from '../api/backend';
+import { be, isWebDemo } from '../api/backend';
 import { t } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
 import { keyName, songKey } from '../state/songKey';
 import { notify } from '../state/notice';
 import { Icon } from '../ui/icons';
-import { play, projectNew } from '../state/actions';
+import { play, projectLoadCount, projectNew } from '../state/actions';
 import { setU, U } from '../state/ui';
 import { S } from '../state/store';
 import { G, GUIDE_STAGES, backingNames, closeGuide, melodyLimits, guideHeard, goStage, guideBackToPicker, guideClear, guideFill, guidePlay, guideStart, stageDone, tasks, type GuideStage } from '../state/guide';
@@ -62,6 +62,15 @@ export function GuidePicker() {
       if (listen) await play(0);
     } finally { setOpening(false); }
   };
+  /** The browser demo starts on the demo song (the phone view, which has no picker, opens on
+   *  it): "Full studio" from the picker means a clean page there, as on the desktop. A project
+   *  the visitor already changed or opened stays. */
+  const studio = async () => {
+    if (busy()) return;
+    if (!isWebDemo() || S.path || S.dirty || projectLoadCount() > 0) { closeGuide(); return; }
+    setOpening(true);
+    try { if (await projectNew(false)) closeGuide(); } finally { setOpening(false); }
+  };
   const start = async (id: StarterId) => {
     if (await guideStart(id) && G.open && G.stage === 'drums') await play(0);
   };
@@ -94,7 +103,7 @@ export function GuidePicker() {
                 <Icon d="M5 12h14m-6-6 6 6-6 6" size={16} />
               </button>
             </div>
-            <button class="gstudio" disabled={busy()} onClick={closeGuide}>
+            <button class="gstudio" disabled={busy()} onClick={() => void studio()}>
               <span class="glisten"><Icon d="M3 4h18v16H3z M8 4v16m0-6h13" size={17} /></span>
               {t('g.full')} <Icon d="M5 12h14m-6-6 6 6-6 6" size={16} />
             </button>

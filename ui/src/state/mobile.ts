@@ -14,16 +14,13 @@ export const mobileLink = asked;
  *  report a fine pointer (their mouse or trackpad) and keep the small-screen note. */
 export const touchPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
-/** Full screen and the sideways lock are given only to a gesture: now when this runs inside one,
- *  else at the next touch (iPhone Safari offers neither; the portrait note stays). */
+/** Full screen is given only to a gesture: now when this runs inside one, else at the next
+ *  touch (iPhone Safari has none). The view works upright and sideways: nothing is locked. */
 function fullscreenOnGesture() {
   const go = () => {
     removeEventListener('pointerup', go, true);
     if (document.fullscreenElement) return;
-    const lock = (screen.orientation as { lock?: (o: string) => Promise<void> } | undefined)?.lock;
-    document.documentElement.requestFullscreen?.()
-      .then(() => lock?.call(screen.orientation, 'landscape'))
-      .catch(() => { /* refused or unsupported: the view still works, sideways by the portrait note */ });
+    document.documentElement.requestFullscreen?.().catch(() => { /* refused or unsupported: the view still works */ });
   };
   if ((navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive) go();
   else addEventListener('pointerup', go, true);

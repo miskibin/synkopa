@@ -292,6 +292,19 @@
           </table>
           <div class="note"><p>With nothing selected, <kbd>Ctrl</kbd> + <kbd>B</kbd>, <kbd>Ctrl</kbd> + <kbd>Q</kbd> and the arrow-key moves act on every note of the channel in this pattern. If quantize moved too much, undo, select only the notes to fix and try again.</p></div>
           <p>To edit a later bar while a pattern loops, scroll or zoom horizontally to that bar during playback. The Piano roll stays there across repeats. Restart playback or switch Follow off and on to follow the playhead again. In both the Piano roll and Playlist, hold <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on macOS) and scroll the wheel down to zoom out around the pointer.</p>
+          <h3 id="scale-lock">Keep notes in the song key (Lock and Fold)</h3>
+          <p>Once the song has a key (see <a href="arrangement.html#tempo-key">Song key</a>), the scale mode button next to the key in the Piano roll toolbar chooses how strictly the roll follows it. Without a song key the button is greyed out.</p>
+          <ol>
+            <li>In the Piano roll toolbar, click <strong>Highlight</strong> next to the song key (for example <strong>E minor</strong>).<span class="result">A list with three modes opens.</span></li>
+            <li>Choose a mode:
+              <ul>
+                <li><strong>Highlight</strong>: the rows of the key are shaded and notes can go on any row. This is the default.</li>
+                <li><strong>Lock to scale</strong>: notes you draw, paint or drag land only on notes of the key. A click on a row outside the key writes the nearest note of the key; when two are equally near, the lower one. Dragged notes move by steps of the scale, so a chord stays in the key. <kbd>Shift</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> moves the selection one step of the scale, and <kbd>Ctrl</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> still moves it an octave.</li>
+                <li><strong>Fold to scale</strong>: the grid shows only the rows of the key (seven per octave in a major or minor key) and locks as above. Rows that already hold a note outside the key stay visible and dimmed, so no note is hidden.</li>
+              </ul>
+              <span class="result">The button shows the mode, for example <strong>Lock</strong>. Synkopa remembers it for every project.</span></li>
+          </ol>
+          <p>To place or move one note outside the key, hold <kbd>Alt</kbd> while you click or drag (<kbd>Alt</kbd> also frees the note from the time grid), or press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> to move the selection one semitone. Notes that are already outside the key never move on their own: the lock only applies to what you edit. Pasting and recording keep the pitches you copied or played.</p>
           <h3 id="note-lane">Set each note's velocity, pan and fine pitch</h3>
           <p>The lane under the notes shows one bar per note. The switch at its left picks what the bars set: <strong>Vel</strong> (how hard the note is played), <strong>Pan</strong> (the note's own place between left and right, added to the channel's pan) or <strong>Fine</strong> (the note's tuning, up to an octave sharper or flatter; the middle line is in tune).</p>
           <table class="windows">
