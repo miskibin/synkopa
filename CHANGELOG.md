@@ -33,6 +33,15 @@ shown in the app after an update and is published as the release notes (see
 - **Ctrl+Z in the middle of a drag takes back that drag,** not the edit before it, and moving a control while latched automation is still recording no longer fills the undo history with tiny steps.
 - **Edits made while a project is being saved or a clip rendered stay on screen.**
 - **If an update fails to install, crash recovery stays on** for the rest of the session.
+- **A failed export no longer destroys the file it was replacing.** The new mix takes the old file's place only when it is complete.
+- **One unreadable setting no longer resets all of them.** Library folders, devices and recent projects survive a damaged settings file, and a copy of it is kept.
+- **Downloads give up on a server that does not answer,** with an error instead of a progress bar that stands still.
+- **Restore defaults in Settings → General resets only that page and the theme.** Your moved shortcuts, interface scale and language stay.
+- **A double-click resets again** on the synth's filter display and modulation amounts, and on the Hybrid's XY pad and sample display.
+- **Undo in the Piano roll no longer leaves other notes selected** when it adds or removes notes.
+- **Another project starts clean:** clips copied in the previous one are no longer pasted into it, and a pattern does not take over a loop set in the old project.
+- **Holding a key does its job once.** A held window key (F5–F9), tool letter, Ctrl+N or Ctrl+S no longer repeats.
+- **Convert to MIDI keeps the keyboard to itself,** so Delete or Space no longer reach the Playlist behind it.
 - **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
 - **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.
 - **The browser demo on a phone works upright.** The phone view no longer asks you to turn the phone: the top bar wraps and the Mixer stacks its effects under the channels. Swiping the Channel rack's steps now scrolls the pattern instead of lighting a line of steps (a tap still lights one), swiping empty Playlist lanes scrolls the song, and the horizontal scrollbar follows your finger.

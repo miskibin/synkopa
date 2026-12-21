@@ -16,7 +16,7 @@ import { SettingsHeading } from './SettingsHeading';
 import { KeyboardSection } from './SettingsKeys';
 import { templates, refreshRecent } from '../state/recent';
 import { STYLES } from '../state/starter';
-import { MIX_SLOT_CHOICES, prefs, resetPrefs, setPref, STARTUP_CHOICES, UI_SCALES, type StartupChoice } from '../state/prefs';
+import { MIX_SLOT_CHOICES, prefs, resetGeneralPrefs, setPref, STARTUP_CHOICES, UI_SCALES, type StartupChoice } from '../state/prefs';
 import { BackdropPicker } from './BackdropPicker';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
 import { setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
@@ -350,7 +350,7 @@ function GeneralSection() {
       </Show>
       <div class="setfoot">
         <span class="note">{t('d.set.reset.note')}</span>
-        <button class="smallbtn" onClick={() => { resetPrefs(); setTheme('dark'); say(t('d.set.reset.say')); }}>{t('d.set.reset')}</button>
+        <button class="smallbtn" onClick={() => { resetGeneralPrefs(); setTheme('dark'); say(t('d.set.reset.say')); }}>{t('d.set.reset')}</button>
       </div>
     </>
   );

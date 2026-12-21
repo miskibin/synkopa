@@ -101,6 +101,34 @@ describe('guardUnsaved', () => {
     expect([playing, dirty]).toEqual([false, true]);
   });
 
+  it('a latched control that is still writing does not make New or Open busy', async () => {
+    await mock.transportSet({ rec: true });
+    await sync();
+    await A.play(0);
+    // the latch tail: its gesture ends a frame after the transport stops
+    const latch = new edit.Gesture('latch');
+    const tail = setInterval(() => { if (!ui.U.playing) { clearInterval(tail); latch.end(); } }, 5);
+    const m = await confirmMock();
+    m.mockImplementation(async () => 'cancel');
+    await A.projectOpen('other.synkopa');
+    expect(m).toHaveBeenCalledTimes(1);
+    m.mockImplementation(async () => 'discard');
+  });
+
+  it('Ctrl+Z during the very first drag takes it back', async () => {
+    edit.acceptReply(await mock.projectNew());
+    expect(store.S.canUndo).toBe(false);
+    const vol = store.S.project.tracks[0].vol, track = store.plain(store.S.project.tracks[0]);
+    const g = new edit.Gesture('drag');
+    g.update([{ op: 'putTrack', track: { ...track, vol: 0.2 } }]);
+    await new Promise(r => setTimeout(r, 30));
+    await A.undo();
+    expect(store.S.project.tracks[0].vol).toBe(vol);
+    g.end();
+    await sync();
+    expect((await mock.getState()).project.tracks[0].vol).toBe(vol);
+  });
+
   it('lanes wait for Stop while a take runs, so it lands on the lane it was recorded on', async () => {
     const names = () => store.S.project.tracks.map(tr => tr.name);
     const before = names();

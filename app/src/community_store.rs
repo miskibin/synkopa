@@ -365,7 +365,13 @@ fn fetch_github_asset(initial_url: &str, expected_size: usize) -> Result<Vec<u8>
         return Err(format!("asset size {expected_size} exceeds {MAX_PACKAGE_BYTES} byte cap"));
     }
     let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).disable_verification(false).build();
-    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).max_redirects(0).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls)
+        .max_redirects(0)
+        .timeout_connect(Some(crate::net::CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(crate::net::RESPONSE_TIMEOUT))
+        .build()
+        .into();
     let mut current = initial_url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let resp = agent.get(&current).call().map_err(|e| crate::net::explain(&e))?;
