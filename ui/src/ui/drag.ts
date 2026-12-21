@@ -1,17 +1,49 @@
 // Pointer drag helper: window-level move/up listeners plus a forced cursor while dragging.
 import { clamp } from '../lib/format';
 import { edgeSpeed } from '../lib/viewNav';
-import { listenAll, listenGesture } from './surfaces';
+import { frameHost, listenAll, listenGesture } from './surfaces';
 
+/** The forced cursor asked for, the one on the page, and the frame still to wait for before showing
+ *  it, on the window whose clock it was asked from. */
+let cursorWant: string | null = null, cursorShown: string | null = null, cursorRaf = 0, cursorHost: Window | null = null;
+function cancelCursorFrame() {
+  if (!cursorRaf) return;
+  try { cursorHost?.cancelAnimationFrame(cursorRaf); } catch { /* that window closed */ }
+  cursorRaf = 0;
+}
+function showCursor() {
+  cursorRaf = 0;
+  if (cursorWant === cursorShown) return;
+  const el = document.documentElement;
+  if (cursorWant) { el.style.setProperty('--drag-cursor', cursorWant); el.classList.add('dragcur'); }
+  else { el.classList.remove('dragcur'); el.style.removeProperty('--drag-cursor'); }
+  cursorShown = cursorWant;
+}
 /**
  * Force `cursor` on the whole page until `null`: a drag shows its own cursor (a closed hand while
  * something is held) even over elements that set their own, such as a canvas showing `grab` on hover.
  * A body cursor alone loses to those (styles.css `html.dragcur`).
+ *
+ * The change lands a frame later: it restyles every element of the page (~15 ms on a big song's
+ * Channel rack), which done at once held back the frame showing what the press did. A press
+ * released before then (a click) never restyles the page at all.
  */
 export function dragCursor(cursor: string | null) {
-  const el = document.documentElement;
-  if (cursor) { el.style.setProperty('--drag-cursor', cursor); el.classList.add('dragcur'); }
-  else { el.classList.remove('dragcur'); el.style.removeProperty('--drag-cursor'); }
+  cursorWant = cursor;
+  if (cursorWant === cursorShown) return cancelCursorFrame();
+  if (cursorRaf) return;
+  // the clock of the window on screen: a minimized main window's frames stop while a detached
+  // panel is dragged in (`frameHost`, as the frame loop does)
+  const host = frameHost() ?? (typeof window === 'undefined' ? null : window);
+  if (!host || typeof host.requestAnimationFrame !== 'function') return showCursor();
+  cursorHost = host;
+  // the frame after the next: a frame requested now is the one that shows the press
+  cursorRaf = host.requestAnimationFrame(() => { cursorRaf = host.requestAnimationFrame(showCursor); });
+}
+/** Puts the asked-for drag cursor on the page now (tests). */
+export function flushDragCursor() {
+  cancelCursorFrame();
+  showCursor();
 }
 
 export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number): () => void {
