@@ -1,11 +1,9 @@
-# Synkopa website preview
+# Synkopa website
 
-React + Vite + Tailwind CSS 4. Button, Toggle, Toggle Group and Carousel come from the shadcn/ui registry; the carousel uses Embla.
+Run `npm ci`, then `npm run dev` or `npm run build`. Pages overlays the build on the rest of `site/` to supply the docs, blog and comparison page.
 
-Run `npm ci`, then `npm run dev` or `npm run build`.
+- `index.html` and `src/studio/` implement the interactive homepage. Keep the photo, SVG masks and hotspot coordinates in the same 1672 × 941 coordinate system. Media in `public/studio/` loads on demand. The waveform peaks in `waves.js` describe the four bundled loops.
+- `features.html` loads the React feature guide. Its annotations in `src/content.js` use percentage boxes measured on the committed captures in `public/media`.
+- Both pages use `src/installer.js` for direct downloads.
 
-- `src/content.js` holds the page copy and the screenshot annotations. Each annotated region is a percentage box (`x`, `y`, `w`, `h`) on the committed capture in `public/media`; re-measure it when a capture is replaced.
-- `src/Annotated.jsx` draws a screenshot with numbered regions and a legend. While it is on screen a spotlight steps through the regions; hovering pauses it, clicking takes over, and reduced-motion users get a static legend.
-- `src/AISection.jsx` lists every AI tool with the menu path that opens it in the app.
-
-Original raster dimensions are recorded in `src/sizes.json`. This is a redesign preview, not a change to the live website.
+When updating the homepage numbers, count visible entries in the engine's factory library, sounds in `ui/src/data/nebula.json`, and presets in the UI FX catalog. The effect picker groups FET under Compressor. The six instruments include the sampler. Downloadable packs come from `assets-manifest.json` and are separate from the bundled library.

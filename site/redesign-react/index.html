@@ -1,45 +1,307 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Synkopa · Free open-source DAW</title>
-<meta name="description" content="Synkopa is a free, open-source DAW for Windows, macOS and Linux that works the FL Studio way: patterns, Channel Rack, piano roll and playlist. Recording with comping and vocal pitch editing, mixing and mastering are included, plus AI tools that run on your computer. Rust audio engine, AGPL-3.0.">
-<link rel="canonical" href="https://miskibin.github.io/synkopa/">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://miskibin.github.io/synkopa/">
-<meta property="og:title" content="Synkopa: a free, open-source DAW that works the FL Studio way">
-<meta property="og:description" content="Patterns, Channel Rack, piano roll, playlist. Recording, mixing and mastering, with AI tools that help instead of replacing you. Windows, macOS and Linux, AGPL-3.0.">
-<meta property="og:image" content="https://miskibin.github.io/synkopa/img/social-preview.png">
-<meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "Synkopa",
-  "applicationCategory": "MultimediaApplication",
-  "applicationSubCategory": "Digital audio workstation",
-  "operatingSystem": "Windows, macOS, Linux",
-  "description": "Synkopa is a free, open-source DAW for Windows, macOS and Linux that works the FL Studio way: patterns, Channel Rack, piano roll and playlist, with recording, mixing, mastering and AI tools that run on your computer.",
-  "url": "https://miskibin.github.io/synkopa/",
-  "downloadUrl": "https://github.com/miskibin/synkopa/releases/latest",
-  "codeRepository": "https://github.com/miskibin/synkopa",
-  "license": "https://github.com/miskibin/synkopa/blob/main/LICENSE",
-  "isAccessibleForFree": true,
-  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "screenshot": "https://miskibin.github.io/synkopa/img/hero.png"
-}
-</script>
-<link rel="icon" type="image/png" href="./img/icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
-<script data-goatcounter="https://miskibin.goatcounter.com/count"
-        async src="https://gc.zgo.at/count.js"></script>
-</head>
-<body>
-<div id="root"></div>
-<noscript><p style="font:16px/1.5 system-ui;padding:24px">Synkopa is a free, open-source DAW for Windows, macOS and Linux. <a href="https://github.com/miskibin/synkopa/releases/latest">Download the latest release</a> or read the <a href="docs/">user guide</a>.</p></noscript>
-<script type="module" src="/src/main.jsx"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Synkopa · Free open-source DAW</title>
+    <meta
+      name="description"
+      content="Synkopa is a free, open-source DAW for Windows, macOS and Linux that works the FL Studio way: patterns, Channel Rack, piano roll and playlist. Recording with comping and vocal pitch editing, mixing and mastering are included, plus AI tools that run on your computer. Rust audio engine, AGPL-3.0."
+    />
+    <link rel="canonical" href="https://miskibin.github.io/synkopa/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://miskibin.github.io/synkopa/" />
+    <meta
+      property="og:title"
+      content="Synkopa: a free, open-source DAW that works the FL Studio way"
+    />
+    <meta
+      property="og:description"
+      content="Patterns, Channel Rack, piano roll, playlist. Recording, mixing and mastering, with AI tools that help instead of replacing you. Windows, macOS and Linux, AGPL-3.0."
+    />
+    <meta
+      property="og:image"
+      content="https://miskibin.github.io/synkopa/img/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Synkopa",
+        "applicationCategory": "MultimediaApplication",
+        "applicationSubCategory": "Digital audio workstation",
+        "operatingSystem": "Windows, macOS, Linux",
+        "description": "Synkopa is a free, open-source DAW for Windows, macOS and Linux that works the FL Studio way: patterns, Channel Rack, piano roll and playlist, with recording, mixing, mastering and AI tools that run on your computer.",
+        "url": "https://miskibin.github.io/synkopa/",
+        "downloadUrl": "https://github.com/miskibin/synkopa/releases/latest",
+        "codeRepository": "https://github.com/miskibin/synkopa",
+        "license": "https://github.com/miskibin/synkopa/blob/main/LICENSE",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "screenshot": "https://miskibin.github.io/synkopa/img/hero.png"
+      }
+    </script>
+    <link rel="icon" type="image/png" href="./img/icon.png" />
+    <script
+      data-goatcounter="https://miskibin.goatcounter.com/count"
+      async
+      src="https://gc.zgo.at/count.js"
+    ></script>
+  </head>
+  <body>
+    <header>
+      <h1>synkopa</h1>
+      <span>Free, open-source music studio</span>
+      <div id="mode" role="group" aria-label="Studio features">
+        <button aria-pressed="true">Basics</button
+        ><button aria-pressed="false">Advanced</button>
+      </div>
+      <nav>
+        <a
+          href="https://synkopa.vps3.simafri.cloud"
+          title="Early preview · Some desktop features are unavailable"
+          >Try in browser ↗</a
+        ><a
+          class="download"
+          href="https://github.com/miskibin/synkopa/releases/latest"
+          >Download</a
+        >
+      </nav>
+    </header>
+    <main>
+      <a class="down" href="#numbers">Sounds &amp; plugins ↓</a>
+      <div id="stage">
+        <div id="scene">
+          <img
+            class="photo"
+            src="/studio/room.webp"
+            alt="Home studio with a microphone, controller, interface and stereo speakers"
+          /><svg class="equipment" viewBox="0 0 1672 941" aria-hidden="true">
+            <defs>
+              <clipPath id="crop-mic">
+                <path
+                  d="M290 327V256Q290 238 307 238H344Q364 238 364 256V327H366V345H364V480H352V490H348V507H340V537H336V558H322V537H317V507H311V490H302V480H291V345H289V327Z M264 432H392V441H264Z M278 399H292V421H278Z M266 364L272 365L280 431H274Z M385 367L392 366L385 431H379Z M273 439H278L269 508H263Z M377 439H383L395 506H389Z"
+                />
+              </clipPath>
+              <clipPath id="crop-keys">
+                <path
+                  d="M409 780L480 682H502V679H523V682H682V670H700V682H714V670H731V682H746V670H764V682H780V670H797V682H815V670H833V682H848V670H866V682H1090L1169 779L1171 819H409Z"
+                />
+              </clipPath>
+              <clipPath id="crop-scarlett">
+                <path
+                  d="M1169 699Q1169 682 1185 681L1502 676L1571 715Q1578 718 1578 730L1576 797Q1575 807 1564 807L1220 816Q1210 816 1205 809L1169 768Z"
+                />
+              </clipPath>
+            </defs>
+            <image
+              class="cutout mic"
+              href="/studio/room.webp"
+              width="1672"
+              height="941"
+              clip-path="url(#crop-mic)"
+            />
+            <image
+              class="cutout keys"
+              href="/studio/room.webp"
+              width="1672"
+              height="941"
+              clip-path="url(#crop-keys)"
+            />
+            <image
+              class="cutout scarlett"
+              href="/studio/room.webp"
+              width="1672"
+              height="941"
+              clip-path="url(#crop-scarlett)"
+            />
+          </svg>
+          <div id="screen">
+            <img src="/img/hero.png" alt="Synkopa playlist and mixer" />
+          </div>
+        </div>
+        <div id="pins">
+          <svg viewBox="0 0 1672 941" aria-hidden="true"></svg>
+        </div>
+      </div>
+      <aside hidden>
+        <div class="top">
+          <small id="count"></small
+          ><button id="close" aria-label="Close feature">×</button>
+        </div>
+        <h2></h2>
+        <p id="desc"></p>
+        <div id="inline"></div>
+        <div class="controls">
+          <button id="shot">Expand video ↗</button><button id="listen"></button>
+        </div>
+        <div id="parts" hidden></div>
+        <div class="more">
+          <a id="guide" target="_blank" rel="noopener">User guide ↗</a
+          ><button id="next"></button>
+        </div>
+      </aside>
+    </main>
+    <div id="mobile"></div>
+    <div id="explore">
+      <div id="numbers" aria-label="Synkopa in numbers">
+        <dl>
+          <div>
+            <dt>Stock plugins</dt>
+            <dd>32</dd>
+            <dd>6 instruments · 26 effects</dd>
+          </div>
+          <div>
+            <dt>Sounds in Nebula</dt>
+            <dd>196</dd>
+            <dd>Including 112 synth presets</dd>
+          </div>
+          <div>
+            <dt>Bundled samples</dt>
+            <dd>345</dd>
+            <dd>309 one-shots · 36 loops</dd>
+          </div>
+          <div>
+            <dt>Effect presets</dt>
+            <dd>237</dd>
+            <dd>From vocal EQ to vinyl crackle</dd>
+          </div>
+        </dl>
+      </div>
+      <section id="loops">
+        <div class="spread">
+          <div>
+            <div class="eyebrow">Sample library</div>
+            <h2>Loops that follow<br />your tempo.</h2>
+            <p>
+              Drop a loop into your song. Synkopa matches the tempo and keeps
+              the pitch. Try four bundled loops at 120 BPM.
+            </p>
+            <div class="tempo" role="group" aria-label="Loop tempo">
+              <button aria-pressed="true">Original</button
+              ><button aria-pressed="false">120 BPM</button>
+            </div>
+          </div>
+          <div>
+            <div id="tracks"></div>
+            <small id="feedback" role="status"></small>
+            <div class="packs">
+              Download <b>24 free packs</b> with over <b>3,400 samples</b> from
+              inside Synkopa.
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="tools">
+        <div class="spread">
+          <div>
+            <div class="eyebrow">Built into Synkopa</div>
+            <h2>Instruments<br />&amp; effects.</h2>
+            <p>
+              Describe a sound and try it on your melody. Explore 20 sampled
+              instruments, from grand piano to solo cello. The grand piano comes
+              installed. Download the other 19 for free.
+            </p>
+            <div id="choices" role="group" aria-label="Explore the tools"></div>
+          </div>
+          <figure aria-live="polite">
+            <div id="window">
+              <img loading="lazy" src="/docs/images/nebula.webp" alt="Nebula" />
+            </div>
+            <figcaption><strong></strong><span></span></figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="plugins">
+        <div class="spread">
+          <div>
+            <div class="eyebrow">Free plugin catalog</div>
+            <h2>More sounds,<br />one click away.</h2>
+            <p>
+              Browse free VST3 instruments and effects inside Synkopa. See the
+              interface and check compatibility before you install. Each listing
+              is tested in Synkopa on Windows and Linux.
+            </p>
+            <a class="under" href="https://miskibin.github.io/awesome-free-vst/"
+              >Browse free plugins ↗</a
+            >
+          </div>
+          <img
+            loading="lazy"
+            class="store"
+            src="/img/plugin-store.webp"
+            alt="Synkopa’s free plugins browser showing OB-Xf and platform compatibility"
+          />
+        </div>
+        <div class="community">
+          <h3>Community effects</h3>
+          <p>
+            Build your own effect or install a shared package locally. It runs
+            in a WebAssembly sandbox with the same controls and automation as
+            built-in effects.
+          </p>
+          <a
+            class="under"
+            href="https://miskibin.github.io/synkopa/docs/plugins.html#community-effects"
+            >Build an effect ↗</a
+          >
+        </div>
+      </section>
+      <section id="mcp">
+        <div class="spread">
+          <div>
+            <div class="eyebrow">Built-in MCP server</div>
+            <h2>Work on a song<br />with your agent.</h2>
+            <p>
+              Connect Codex, Claude Code, Cursor or VS Code to the project open
+              in Synkopa. Ask for an edit, render a preview and check the
+              levels. You can undo the edits in Synkopa.
+            </p>
+            <a
+              class="under"
+              href="https://miskibin.github.io/synkopa/docs/cli.html#agent"
+              >MCP setup guide ↗</a
+            >
+          </div>
+          <div class="example">
+            <small>Example prompt</small>
+            <blockquote>
+              “Vary the hi-hat velocities in the second verse. Keep the kick and
+              snare as they are, then render a preview and check for clipping.”
+            </blockquote>
+            <div id="clients" role="group" aria-label="MCP client">
+              <button aria-pressed="true">Codex</button
+              ><button aria-pressed="false">Claude Code</button>
+            </div>
+            <div class="command">
+              <code>codex mcp add synkopa -- synkopa mcp</code
+              ><button id="copy" aria-live="polite">Copy</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer id="download">
+        <div>
+          <strong>synkopa</strong
+          ><small>Free and open source for Windows, macOS and Linux</small>
+        </div>
+        <div>
+          <a href="./features.html">All features</a><a href="./blog/rust-audio-engine-web-ui.html">Blog</a
+          ><a href="./compare.html">Compare</a><a href="./docs/">Docs ↗</a
+          ><a href="https://github.com/miskibin/synkopa">GitHub ↗</a
+          ><a
+            class="download"
+            href="https://github.com/miskibin/synkopa/releases/latest"
+            >Download ↓</a
+          >
+        </div>
+      </footer>
+    </div>
+    <dialog>
+      <button aria-label="Close video">×</button>
+      <div id="large"></div>
+    </dialog>
+    <script type="module" src="/src/studio/studio.js"></script>
+  </body>
 </html>

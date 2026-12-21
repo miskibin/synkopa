@@ -1,0 +1,610 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #151210;
+  color: #fffaf1;
+  font:
+    16px Arial,
+    sans-serif;
+  --accent: #ffd498;
+}
+a,
+button {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+}
+button {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+a:hover,
+button:hover {
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+header,
+nav,
+.top,
+.more {
+  display: flex;
+  align-items: center;
+}
+header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  gap: 2vw;
+  padding: 1.55vw 3.15vw 3vw;
+  background: linear-gradient(#0d090759, transparent);
+  pointer-events: none;
+  font-size: clamp(14px, 1.36vw, 26px);
+  text-shadow: 0 1px 5px #0005;
+}
+h1 {
+  font-size: clamp(30px, 2.65vw, 60px);
+  letter-spacing: -0.05em;
+  margin: 0;
+}
+nav {
+  margin-left: auto;
+  gap: 3vw;
+  pointer-events: auto;
+  font-size: 0.94em;
+}
+.download {
+  background: #fffcf3;
+  color: #171614;
+  padding: 0.6em 1em;
+  text-shadow: none;
+}
+.download:hover {
+  background: #ffd498;
+  color: black;
+}
+main {
+  position: relative;
+  overflow: hidden;
+  height: clamp(53vw, 100svh, 64vw);
+  background: #151210;
+}
+#stage,
+#scene,
+.photo,
+#pins,
+svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#stage {
+  height: auto;
+  aspect-ratio: 1672/941;
+  top: 50%;
+  transform: translateY(-50%);
+  container-type: inline-size;
+}
+#scene {
+  transition: transform 0.65s cubic-bezier(0.22, 0.74, 0.18, 1);
+}
+#screen {
+  position: absolute;
+  width: 50.1%;
+  aspect-ratio: 1918/1032;
+  top: 15.2%;
+  left: 24.95%;
+  background: #151a22;
+  box-shadow:
+    0 0 0 0.62cqw #090808,
+    0 0.5cqw 0 0.65cqw #100f0e,
+    0 1.1cqw 1.4cqw #0006;
+  border-radius: 0.1vw;
+}
+#screen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+#pins {
+  pointer-events: none;
+}
+svg {
+  stroke: #fffaf1;
+  stroke-width: 1.5;
+  fill: none;
+  filter: drop-shadow(0 1px 1px #0006);
+}
+circle {
+  fill: #fffaf1;
+  pointer-events: none;
+}
+.pin {
+  font-size: 1.33cqw;
+  position: absolute;
+  transform: translateY(-50%);
+  text-shadow: 0 1px 5px #0009;
+  white-space: nowrap;
+  pointer-events: auto;
+  padding: 0.28em 0.35em;
+  margin-left: -0.35em;
+  transition: color 0.18s;
+  z-index: 1;
+}
+.pin.over {
+  color: #ffdcac;
+}
+.active #pins {
+  visibility: hidden;
+}
+.active #stage {
+  cursor: zoom-out;
+}
+.active:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 36%, #110f0d 68%);
+  pointer-events: none;
+}
+.active:has(.left):after {
+  transform: scaleX(-1);
+}
+aside {
+  position: absolute;
+  z-index: 4;
+  right: 4%;
+  top: 53%;
+  transform: translateY(-50%);
+  width: 32%;
+  max-height: 80%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+aside.left {
+  left: 4%;
+  right: auto;
+}
+.top,
+.more {
+  justify-content: space-between;
+}
+.top small {
+  color: #c6b29a;
+  font: 13px monospace;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+#close,
+dialog button {
+  font: 30px/1 Arial;
+  width: 36px;
+  height: 36px;
+}
+h2 {
+  font-size: clamp(26px, 2.5vw, 46px);
+  letter-spacing: -0.04em;
+  margin: 10px 0;
+}
+p {
+  line-height: 1.46;
+  color: #d0cfc9;
+  margin: 0 0 18px;
+  font-size: clamp(14px, 1.1vw, 21px);
+}
+.more {
+  border-top: 1px solid #ffffff30;
+  padding: 14px 0;
+  font-size: 14px;
+}
+.more a {
+  color: #bbb;
+}
+#mobile {
+  display: none;
+}
+dialog {
+  border: none;
+  background: none;
+  padding: 0;
+  max-width: 96vw;
+  max-height: 95svh;
+}
+dialog::backdrop {
+  background: #000e;
+}
+dialog button {
+  margin: 0 0 8px auto;
+  display: block;
+  color: white;
+}
+@media (min-aspect-ratio: 19/10) {
+  main {
+    height: 53vw;
+  }
+}
+@media (max-width: 860px) {
+  header {
+    position: relative;
+    padding: 15px 4%;
+    font-size: 14px;
+  }
+  header span {
+    display: none;
+  }
+  h1 {
+    font-size: 25px;
+  }
+  main {
+    height: 56.28vw;
+  }
+  .pin,
+  svg {
+    display: none;
+  }
+  main.active {
+    height: auto;
+    padding-top: 56.28vw;
+  }
+  main.active #stage {
+    top: 0;
+    transform: none;
+    overflow: hidden;
+  }
+  aside,
+  aside.left {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    transform: none;
+    max-height: none;
+    width: 100%;
+    padding: 16px 5%;
+  }
+  #mobile {
+    display: block;
+    padding: 0 5% 30px;
+  }
+  #mobile button {
+    display: block;
+    text-align: left;
+    width: 100%;
+    padding: 14px 0;
+    border-bottom: 1px solid #ffffff26;
+  }
+  body:has(.active) #mobile,
+  .active:after {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+aside {
+  padding: 6px;
+  max-height: 79%;
+}
+@media (min-width: 861px) {
+  main {
+    height: clamp(53vw, 100svh, 70vw);
+  }
+  #scene:before,
+  #scene:after {
+    content: '';
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: 30%;
+    background: url(/studio/room.webp) center top/100% 2500%;
+    bottom: 99.9%;
+    transform: scaleY(-1);
+  }
+  #scene:after {
+    bottom: auto;
+    top: 99.9%;
+    background:
+      linear-gradient(to bottom, #151210, transparent),
+      url(/studio/room.webp) center bottom/100% 3400%;
+  }
+  header {
+    background: linear-gradient(#130e0a92, transparent);
+  }
+  main.active:after {
+    background: linear-gradient(90deg, transparent 47%, #110f0d 64%);
+  }
+  main.active:has(.left):after {
+    transform: scaleX(-1);
+  }
+}
+@media (max-width: 860px) {
+  aside,
+  aside.left {
+    padding: 16px 5%;
+    max-height: none;
+  }
+}
+#pins svg {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+#pins .pin {
+  z-index: 2;
+  transition:
+    translate 150ms ease-out,
+    color 150ms ease-out,
+    text-shadow 150ms ease-out;
+}
+#pins .pin.over {
+  translate: 0 -2px;
+  color: #ffe1a9;
+  text-shadow: 0 1px 5px #000b;
+}
+#pins polyline {
+  pointer-events: none;
+  transition:
+    stroke 150ms,
+    stroke-width 150ms;
+}
+#pins circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    transform 150ms ease-out,
+    opacity 150ms,
+    fill 150ms;
+}
+#pins circle.ring {
+  pointer-events: all;
+  cursor: pointer;
+  fill: transparent;
+  stroke: #ffe1a9;
+  stroke-width: 1.4;
+  opacity: 0;
+  transform: scale(1);
+}
+#pins .over circle:not(.ring) {
+  transform: scale(1.22);
+  fill: #ffe1a9;
+  stroke: #ffe1a9;
+}
+#pins .over circle.ring {
+  transform: scale(1.15);
+  opacity: 0.9;
+}
+#pins .over polyline {
+  stroke: #ffe1a9;
+  stroke-width: 2;
+}
+#screen {
+  overflow: hidden;
+}
+@media (min-width: 861px) {
+  main {
+    height: 100dvh;
+  }
+  #stage {
+    width: min(111vw, 195dvh);
+    left: 50%;
+    right: auto;
+    transform: translate(-50%, -50%);
+  }
+  #scene {
+    transition-duration: 0.42s;
+  }
+  header {
+    padding: clamp(10px, 2.4vh, 24px) 3vw 2vw;
+    font-size: min(1.36vw, 2.65vh);
+  }
+  h1 {
+    font-size: min(2.65vw, 5.1vh);
+  }
+  .pin {
+    font-size: 1.26cqw;
+  }
+  main:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(#16110fcc, #171310dd),
+      url(/studio/room.webp) center/cover;
+    filter: blur(18px);
+  }
+  #stage {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 4%,
+      #000 96%,
+      transparent
+    );
+  }
+  main.active #stage {
+    mask-image: none;
+  }
+}
+@media (min-width: 861px) and (max-aspect-ratio: 17/9) {
+  #stage {
+    mask-image: none;
+  }
+}
+@media (max-width: 860px) {
+  #mobile button {
+    padding: clamp(7px, 1.8dvh, 15px) 0;
+  }
+}
+#pins g {
+  transition: opacity 135ms ease;
+}
+#pins.previewing g:not(.over) {
+  opacity: 0.14;
+}
+#pins.previewing g.over {
+  opacity: 1;
+}
+#pins .pin {
+  font-weight: 500;
+  text-shadow:
+    0 1px 5px #000b,
+    0 1px 2px #0008;
+}
+/* Each mask uses the coordinates of the original photo. No separate transforms. */
+#scene .equipment {
+  pointer-events: none;
+  stroke: none;
+  filter: none;
+  fill: black;
+  overflow: hidden;
+}
+.cutout {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+#scene[data-focus='mic'] .mic,
+#scene[data-focus='keys'] .keys,
+#scene[data-focus='scarlett'] .scarlett {
+  opacity: 1;
+}
+.photo,
+#scene:before,
+#scene:after {
+  transition: filter 180ms ease-out;
+}
+#scene[data-focus] .photo,
+#scene[data-focus]:before,
+#scene[data-focus]:after {
+  filter: grayscale(0.86) brightness(0.57);
+}
+#pins .pin {
+  transition:
+    translate 150ms ease-out,
+    color 150ms ease-out,
+    opacity 160ms ease-out,
+    text-shadow 150ms ease-out;
+}
+#pins.previewing .pin:not(.lit):not(.over) {
+  opacity: 0.36;
+}
+#pins.previewing .pin.lit {
+  color: #ffe7bd;
+}
+#pins .pin:focus-visible {
+  opacity: 1 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .photo,
+  #scene:before,
+  #scene:after,
+  .cutout {
+    transition: none !important;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+#mode {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 1.55em;
+  pointer-events: auto;
+  font-size: 0.9em;
+}
+#mode button {
+  padding: 7px 0;
+  color: #fffc;
+  border-bottom: 1px solid transparent;
+  text-shadow: 0 1px 5px #0008;
+}
+#mode button[aria-pressed='true'],
+#parts button[aria-pressed='true'] {
+  color: white;
+  border-color: currentColor;
+}
+#mode button:hover,
+#parts button:hover {
+  color: var(--accent);
+}
+video {
+  display: block;
+  width: 100%;
+  background: #10141a;
+}
+#screen video {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.13s;
+}
+#screen video.ready {
+  opacity: 1;
+}
+#inline video {
+  max-height: 34vh;
+  object-fit: contain;
+}
+#large video {
+  width: min(94vw, 150vh);
+  max-height: 82svh;
+}
+.controls,
+#parts {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  padding: 12px 0 16px;
+}
+#parts {
+  padding-top: 0;
+}
+#parts button {
+  border-bottom: 1px solid transparent;
+  color: #ccc;
+  padding: 4px 0;
+}
+#listen {
+  color: var(--accent);
+  order: -1;
+}
+#listen:hover {
+  color: white;
+}
+#shot {
+  color: #ddd;
+}
+@media (max-width: 860px) {
+  header {
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+  #mode {
+    position: static;
+    transform: none;
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    font-size: 15px;
+  }
+  nav {
+    gap: 12px;
+  }
+  .download {
+    padding: 0.55em 0.75em;
+  }
+}
