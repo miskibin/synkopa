@@ -8,6 +8,9 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Nektar Impact LX+ keyboards work out of the box.** Choose the LX25+ (or LX49+, LX61+, LX88+) as your MIDI keyboard and its Play, Stop, Record, Loop, rewind, forward and track buttons run Synkopa at once; the fader and the last knob move the selected channel's volume and pan.
+- **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
+- **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**. With **Tempo** on (the default for a new cello) the vibrato runs in time with the song: the speed snaps to the nearest note division and follows tempo changes. Older projects keep the free vibrato until you turn it on.
 - **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
 
 ### Changed
@@ -25,6 +28,12 @@ shown in the app after an update and is published as the release notes (see
 
 - **Playlist clips show the same instrument icons as the track headers.** The bass, drum and other icons on patterns and audio clips were still the old filled ones; menus and the Browser's Library use the new ones too.
 - **The Mixer in its own window lists the effects on the right**, beside the channels and at full height, as in FL Studio. They used to sit in a short strip under the channels, however wide the window was. A Mixer docked at the side does the same once it is wide enough.
+- **A project always opens again after you delete a channel.** Removing the channel that kept a pattern long, while another channel had a longer loop, could save a project that refused to open. Such projects open now. When the removed channel was the only reason for the pattern's length, the pattern and its clips shorten right away instead of at the next open.
+- **Closing Synkopa or opening another project while recording keeps the take.** The recording is stopped and placed on its track first, then you are asked about unsaved changes.
+- **A take lands on the track you recorded it on,** even if you add, remove or undo tracks while recording. If the track itself is gone, it comes back with the take. Tracks can be reordered again after Stop.
+- **Ctrl+Z in the middle of a drag takes back that drag,** not the edit before it, and moving a control while latched automation is still recording no longer fills the undo history with tiny steps.
+- **Edits made while a project is being saved or a clip rendered stay on screen.**
+- **If an update fails to install, crash recovery stays on** for the rest of the session.
 - **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
 - **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.
 - **The browser demo on a phone works upright.** The phone view no longer asks you to turn the phone: the top bar wraps and the Mixer stacks its effects under the channels. Swiping the Channel rack's steps now scrolls the pattern instead of lighting a line of steps (a tap still lights one), swiping empty Playlist lanes scrolls the song, and the horizontal scrollbar follows your finger.

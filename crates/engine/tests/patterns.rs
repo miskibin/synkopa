@@ -1594,3 +1594,64 @@ fn bounce_levels_line_up_with_the_audio_under_delay_compensation() {
     // a meter reads once per render block, so the row is up to a block late, never early
     assert!((-(hop as i64)..=512).contains(&off), "the level moves {off} frames from the sound (lead {lead})");
 }
+
+#[test]
+fn a_project_opens_after_the_channel_that_kept_its_pattern_long_is_removed() {
+    let e = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+    let p = e.project();
+    let (a, b) = (p.channels[0].id, p.channels[1].id);
+    let long = |loops: std::collections::BTreeMap<Id, u32>| {
+        let mut pt = p.patterns[0].clone();
+        pt.notes = serde_json::from_value(serde_json::json!([{"ch":a,"step":20,"len":1},{"ch":b,"step":0,"len":1}])).unwrap();
+        pt.min_len = 4.0;
+        pt.channel_loops = loops;
+        pt.channel_rates.clear();
+        pt.channel_loop_modes.clear();
+        pt
+    };
+    let id = p.patterns[0].id;
+    let reopen = |e: &Engine| {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("song.synkopa");
+        e.save(&f).unwrap();
+        let o = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+        o.open(&f).unwrap();
+        o.project()
+    };
+    // a loop set by hand on the other channel keeps the bars it needs
+    e.apply(&[Op::PutPattern { pattern: long([(b, 24)].into()) }, Op::RemoveChannel { id: a }], false, None).unwrap();
+    let now = e.project();
+    assert_eq!((now.patterns[0].len, now.patterns[0].channel_loops[&b]), (8.0, 24));
+    assert_eq!(reopen(&e).patterns[0], now.patterns[0]);
+    // without one the pattern shortens at once, and its clips with it: not at the next open
+    e.undo();
+    e.apply(&[Op::PutPattern { pattern: long(Default::default()) }], false, None).unwrap();
+    let mut clip = e.project().clips.iter().find(|c| c.kind == ClipKind::Pat && c.source == id).unwrap().clone();
+    (clip.offset, clip.len) = (0.0, 8.0);
+    let cid = clip.id;
+    e.apply(&[Op::PutClips { clips: vec![clip] }], false, None).unwrap();
+    e.apply(&[Op::RemoveChannel { id: a }], false, None).unwrap();
+    let now = e.project();
+    assert_eq!(now.patterns[0].len, 4.0);
+    assert_eq!(now.clips.iter().find(|c| c.id == cid).unwrap().len, 4.0);
+    let open = reopen(&e);
+    assert_eq!((&open.patterns, &open.clips), (&now.patterns, &now.clips));
+}
+
+#[test]
+fn a_file_saved_with_a_loop_past_its_pattern_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("song.synkopa");
+    let e = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+    e.save(&f).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+    let pj = if doc.get("project").is_some() { &mut doc["project"] } else { &mut doc };
+    let ch = pj["channels"][0]["id"].as_u64().unwrap();
+    pj["patterns"][0]["notes"] = serde_json::json!([{"ch":ch,"step":0,"len":1}]);
+    pj["patterns"][0]["minLen"] = serde_json::json!(4);
+    pj["patterns"][0]["channelLoops"] = serde_json::json!({ ch.to_string(): 24 });
+    std::fs::write(&f, doc.to_string()).unwrap();
+    e.open(&f).unwrap();
+    assert_eq!(e.project().patterns[0].channel_loops[&ch], 24);
+    assert_eq!(e.project().patterns[0].len, 8.0);
+}

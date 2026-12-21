@@ -11,7 +11,8 @@
       "effects": {
         "body": 10,
         "ensemble": 0,
-        "space": 13
+        "space": 13,
+        "vibratoSync": false
       },
       "id": "grand-piano",
       "kit": "salamander-piano",
@@ -23,7 +24,8 @@
       ],
       "releaseNoise": true,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -36,7 +38,8 @@
       "effects": {
         "body": 26,
         "ensemble": 0,
-        "space": 17
+        "space": 17,
+        "vibratoSync": false
       },
       "id": "upright-piano",
       "kit": "upright-piano",
@@ -48,7 +51,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -61,7 +65,8 @@
       "effects": {
         "body": 22,
         "ensemble": 22,
-        "space": 15
+        "space": 15,
+        "vibratoSync": false
       },
       "id": "wurlitzer",
       "kit": "e-pianos",
@@ -73,7 +78,8 @@
       ],
       "releaseNoise": false,
       "stereo": false,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -86,7 +92,8 @@
       "effects": {
         "body": 24,
         "ensemble": 24,
-        "space": 17
+        "space": 17,
+        "vibratoSync": false
       },
       "id": "cp80",
       "kit": "e-pianos",
@@ -98,7 +105,8 @@
       ],
       "releaseNoise": false,
       "stereo": false,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -111,7 +119,8 @@
       "effects": {
         "body": 22,
         "ensemble": 18,
-        "space": 12
+        "space": 12,
+        "vibratoSync": false
       },
       "id": "pianet",
       "kit": "e-pianos",
@@ -123,7 +132,8 @@
       ],
       "releaseNoise": true,
       "stereo": false,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -136,7 +146,8 @@
       "effects": {
         "body": 30,
         "ensemble": 30,
-        "space": 20
+        "space": 20,
+        "vibratoSync": false
       },
       "id": "fm-piano",
       "kit": "fm-piano",
@@ -148,7 +159,8 @@
       ],
       "releaseNoise": false,
       "stereo": false,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [
@@ -182,7 +194,8 @@
       "effects": {
         "body": 14,
         "ensemble": 0,
-        "space": 19
+        "space": 19,
+        "vibratoSync": false
       },
       "id": "strings",
       "kit": "string-section",
@@ -194,7 +207,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [
@@ -228,7 +242,8 @@
       "effects": {
         "body": 24,
         "ensemble": 0,
-        "space": 24
+        "space": 24,
+        "vibratoSync": false
       },
       "id": "solo-violin",
       "kit": "solo-violin",
@@ -240,7 +255,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [
@@ -270,7 +286,8 @@
       "effects": {
         "body": 28,
         "ensemble": 18,
-        "space": 25
+        "space": 25,
+        "vibratoSync": true
       },
       "id": "cello",
       "kit": "cello",
@@ -282,7 +299,8 @@
       ],
       "releaseNoise": false,
       "stereo": false,
-      "strings": []
+      "strings": [],
+      "vibrato": true
     },
     {
       "articulations": [],
@@ -295,7 +313,8 @@
       "effects": {
         "body": 14,
         "ensemble": 0,
-        "space": 21
+        "space": 21,
+        "vibratoSync": false
       },
       "id": "harp",
       "kit": "harp",
@@ -307,7 +326,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [
@@ -337,7 +357,8 @@
       "effects": {
         "body": 19,
         "ensemble": 0,
-        "space": 23
+        "space": 23,
+        "vibratoSync": false
       },
       "id": "flute",
       "kit": "flute",
@@ -349,7 +370,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [
@@ -375,7 +397,8 @@
       "effects": {
         "body": 16,
         "ensemble": 0,
-        "space": 21
+        "space": 21,
+        "vibratoSync": false
       },
       "id": "clarinet",
       "kit": "clarinet",
@@ -387,7 +410,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [
@@ -413,7 +437,8 @@
       "effects": {
         "body": 22,
         "ensemble": 24,
-        "space": 15
+        "space": 15,
+        "vibratoSync": false
       },
       "id": "hollow-body-guitar",
       "kit": "hollow-body-guitar",
@@ -432,7 +457,8 @@
         55,
         59,
         64
-      ]
+      ],
+      "vibrato": false
     },
     {
       "articulations": [
@@ -458,7 +484,8 @@
       "effects": {
         "body": 15,
         "ensemble": 20,
-        "space": 13
+        "space": 13,
+        "vibratoSync": false
       },
       "id": "jazz-guitar",
       "kit": "jazz-guitar",
@@ -477,7 +504,8 @@
         55,
         59,
         64
-      ]
+      ],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -490,7 +518,8 @@
       "effects": {
         "body": 14,
         "ensemble": 0,
-        "space": 18
+        "space": 18,
+        "vibratoSync": false
       },
       "id": "vibraphone",
       "kit": "vibraphone",
@@ -502,7 +531,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -515,7 +545,8 @@
       "effects": {
         "body": 18,
         "ensemble": 0,
-        "space": 22
+        "space": 22,
+        "vibratoSync": false
       },
       "id": "celesta",
       "kit": "celesta",
@@ -527,7 +558,8 @@
       ],
       "releaseNoise": true,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -540,7 +572,8 @@
       "effects": {
         "body": 20,
         "ensemble": 0,
-        "space": 13
+        "space": 13,
+        "vibratoSync": false
       },
       "id": "marimba",
       "kit": "marimba-keys",
@@ -552,7 +585,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -565,7 +599,8 @@
       "effects": {
         "body": 15,
         "ensemble": 0,
-        "space": 19
+        "space": 19,
+        "vibratoSync": false
       },
       "id": "glockenspiel",
       "kit": "glockenspiel-keys",
@@ -577,7 +612,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -590,7 +626,8 @@
       "effects": {
         "body": 10,
         "ensemble": 0,
-        "space": 16
+        "space": 16,
+        "vibratoSync": false
       },
       "id": "tubular-bells",
       "kit": "tubular-bells",
@@ -602,7 +639,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     },
     {
       "articulations": [],
@@ -615,7 +653,8 @@
       "effects": {
         "body": 24,
         "ensemble": 0,
-        "space": 17
+        "space": 17,
+        "vibratoSync": false
       },
       "id": "kalimba",
       "kit": "kalimba",
@@ -627,7 +666,8 @@
       ],
       "releaseNoise": false,
       "stereo": true,
-      "strings": []
+      "strings": [],
+      "vibrato": false
     }
   ],
   "releaseMs": [

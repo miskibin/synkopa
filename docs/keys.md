@@ -63,6 +63,10 @@ instrument and are dropped. Effects take the new instrument’s preset. The rema
 | Effects | Space (`space`) | 0–100% | room for pianos, guitars and mallets, hall for strings and winds |
 | | Body (`body`) | 0–100% | low-mid shelf blended with soft saturation |
 | | Ensemble (`ensemble`) | 0–100% | two fixed taps in the side signal widen even a mono recording without pitch modulation |
+| Vibrato | Depth (`vibrato`) | 0 – 50 cents, default 12 | how far the pitch swings. The section shows for instruments whose mapping plays a vibrato (`pitchlfo_*`): the cello |
+| | Speed (`vibratoRate`) | 3 – 8 Hz, default 5.6 | how fast it swings |
+| | Onset (`vibratoDelay`) | 0 – 1.5 s, default 0.3 s | how long a note sounds straight first (a slurred note carries on the vibrato) |
+| | Tempo (`vibratoSync`) | on for a new cello, off in older projects | the speed snaps to the straight or triplet division nearest to Speed at the current tempo, never more than 23 % away, and each note's cycle starts with the note. Off: every note takes its own phase and a speed within ±8 % |
 | Channel | Volume, Pan | | the channel's own |
 
 The three effects run on each channel’s summed voices before the mixer, separately for each
