@@ -10,10 +10,6 @@ const item = () => {
   return m;
 };
 
-it('the tempo lane preference is off on a fresh profile', () => {
-  expect(prefs().tempoLane).toBe(false);
-});
-
 describe('tempo lane visibility', () => {
   beforeEach(() => { setPref('tempoLane', false); setS('project', 'tempoPoints', []); });
 

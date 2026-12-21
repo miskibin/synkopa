@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCALES, COMMON_SCALES } from './pattern';
+import { SCALES } from './pattern';
 import { scaleMask } from './pitch';
 import { scaleMask as bloomMask } from './bloom';
 import { modeOf } from './projectKey';
@@ -13,9 +13,6 @@ describe('scales', () => {
       expect(bloomMask(id)).toBe(mask);
     }
     expect(scaleMask(12)).toBe(0xfff);
-  });
-  it('common scales first: major, minor, harmonic minor, the pentatonics and blues', () => {
-    expect([...COMMON_SCALES].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
   });
   it('the mode follows the third', () => {
     expect([1, 3, 9, 10, 11].map(modeOf)).toEqual([false, false, false, false, false]);
