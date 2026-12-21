@@ -10,6 +10,8 @@ shown in the app after an update and is published as the release notes (see
 
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
+- **Quieter clips and Piano roll.** The fade handles of an audio clip show only while you point at it or have it selected, so waveforms are no longer covered by white squares. In dark themes the Piano roll's rows and grid lines are softer and the notes stand out.
+- **Windows and switches move into place.** Windows, the Mixer and dialogs open with a quick motion (about a tenth of a second) and close at once; the light of **PAT / SONG** and the line under the Browser's tabs slide to your choice. With *reduce motion* on in your system, nothing moves.
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
 
 ### Removed

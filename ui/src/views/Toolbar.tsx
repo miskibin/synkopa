@@ -406,7 +406,7 @@ export function Toolbar() {
         </div>
         <div class="tbc tbtransport" data-drag>
           <ChipBoundary name={t('d.ui.pn.transport')}>
-            <div class="seg patsong" title={t('a.tb.patSongTip')}>
+            <div class={['seg patsong', { insong: !patMode() }]} title={t('a.tb.patSongTip')}>
               <button class={['pat', { on: patMode() }]} onClick={() => A.switchMode(true)}>PAT</button>
               <button class={['song', { on: !patMode() }]} onClick={() => A.switchMode(false)}>SONG</button>
             </div>

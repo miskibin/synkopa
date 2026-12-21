@@ -1279,7 +1279,7 @@ export function Browser() {
   return (
     <>
       <div class="browser" style={{ width: U.pickW + 'px' }}>
-        <div class="btabs">
+        <div class="btabs" style={{ '--tab': BROWSER_TABS.indexOf(U.browserTab), '--tabs': BROWSER_TABS.length }}>
           <For each={BROWSER_TABS}>{k => <button class={{ on: U.browserTab === k }} onClick={() => setU('browserTab', k)}>{t(`d.br.tab.${k}`)}</button>}</For>
         </div>
         {/* each tab behind its own error boundary: a failed tab leaves the tabs and the splitter working */}
