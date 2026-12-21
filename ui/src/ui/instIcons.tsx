@@ -1,48 +1,24 @@
-import type { IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { factoryFile } from '../lib/factory';
 import { t, type TranslationKey } from '../lib/i18n';
-import {
-  faDrum, faGuitar, faHeadphones, faMicrophone, faMusic, faRecordVinyl, faWandMagicSparkles, faWaveSquare,
-} from '@fortawesome/free-solid-svg-icons';
 
-/** Filled instrument glyph: viewBox + path (Font Awesome Free, CC BY 4.0, or our own 24×24 drawings). */
-type Glyph = { vb: string; d: string; label: string; eo?: boolean };
+/** Instrument glyph: an outline on a 24×24 box, stroked at `strokeWidth` with round ends. The same
+ *  drawing everywhere: track headers, menus and the Playlist's clips (canvas). */
+type Glyph = { vb: string; d: string; label: string; strokeWidth: number };
 
-const fa = (i: IconDefinition, label: TranslationKey): Glyph => {
-  const [w, h, , , d] = i.icon;
-  return { vb: `0 0 ${w} ${h}`, d: Array.isArray(d) ? d.join(' ') : d, get label() { return t(label); } };
-};
-
-/** Own drawings where Font Awesome only has Pro icons (piano, bass guitar). */
-const PIANO = 'M4 9.5C4 5.91 6.91 3 10.5 3C14.09 3 17 5.91 17 9.5C17 10.74 17.78 11.83 18.96 12.22C20.78 12.83 22 14.54 22 16.46V18C22 19.66 20.66 21 19 21H7C5.34 21 4 19.66 4 18V9.5ZM6.5 14.5H7.75V17C7.75 17.41 8.09 17.75 8.5 17.75C8.91 17.75 9.25 17.41 9.25 17V14.5H10.25V17C10.25 17.41 10.59 17.75 11 17.75C11.41 17.75 11.75 17.41 11.75 17V14.5H12.75V17C12.75 17.41 13.09 17.75 13.5 17.75C13.91 17.75 14.25 17.41 14.25 17V14.5H16.25V17C16.25 17.41 16.59 17.75 17 17.75C17.41 17.75 17.75 17.41 17.75 17V14.5H19.5V18.5H6.5V14.5Z';
-const BASS = 'M20.2 1.8C20.9 1.1 22.1 1.1 22.8 1.8C23.4 2.4 23.5 3.3 23 4.1L20.6 7.3C20.1 8 19.2 8.2 18.5 7.8L13.8 12.5C15.1 12.4 16.3 13.2 16.7 14.4C17.2 15.8 16.6 17.3 15.5 18.4L13.4 20.5C11.3 22.6 7.9 22.6 5.8 20.5L4.5 19.2C2.4 17.1 2.4 13.7 4.5 11.6L7.6 8.5C8.7 7.4 10.4 7 11.7 7.7C12.5 8.1 12.9 9 12.6 9.8C12.3 10.5 11.5 10.8 10.8 10.5C10.3 10.3 9.7 10.4 9.3 10.8L8.8 11.3C9.6 11.8 10.6 11.8 11.4 11.2L17.2 5.4C16.8 4.7 17 3.8 17.6 3.2L19.1 1.8H20.2ZM8.3 13.6C8.6 13.3 9.1 13.3 9.4 13.6L11.4 15.6C11.7 15.9 11.7 16.4 11.4 16.7C11.1 17 10.6 17 10.3 16.7L8.3 14.7C8 14.4 8 13.9 8.3 13.6ZM6.2 15.7C6.5 15.4 7 15.4 7.3 15.7L9.3 17.7C9.6 18 9.6 18.5 9.3 18.8C9 19.1 8.5 19.1 8.2 18.8L6.2 16.8C5.9 16.5 5.9 16 6.2 15.7Z';
+const line = (d: string, label: TranslationKey): Glyph => ({ vb: '0 0 24 24', d, strokeWidth: 2.2, get label() { return t(label); } });
 
 /** Track icons in picker order. Ids are saved in the project, never rename them. */
 export const INST_ICONS: Record<string, Glyph> = {
-  vocal: fa(faMicrophone, 'b.ii.vocal'),
-  guitar: fa(faGuitar, 'b.ii.guitar'),
-  bass: { vb: '0 0 24 24', d: BASS, get label() { return t('b.ii.bass'); }, eo: true },
-  piano: { vb: '0 0 24 24', d: PIANO, get label() { return t('b.ii.piano'); }, eo: true },
-  drums: fa(faDrum, 'b.ii.drums'),
-  synth: fa(faWaveSquare, 'b.ii.synth'),
-  sample: fa(faRecordVinyl, 'b.ii.sample'),
-  fx: fa(faWandMagicSparkles, 'b.ii.fx'),
-  bus: fa(faHeadphones, 'b.ii.bus'),
-  other: fa(faMusic, 'b.ii.other'),
-};
-
-// Small stroke symbols for controls. Keep the filled glyphs for tiny canvas previews.
-const outlines: Record<string, string> = {
-  vocal: 'M8 6a4 4 0 0 1 8 0v5a4 4 0 0 1-8 0Z M4 10v1a8 8 0 0 0 16 0v-1 M12 19v3',
-  drums: 'M3 10q9-4 18 0v9q-9 4-18 0Z M3 10q9 4 18 0 M8 12v8 M16 12v8 M5 2l6 4 M20 2l-5 3',
-  synth: 'M2 12h3l3-9 5 18 3-14 3 5h3',
-  bass: 'M4 7c7-8 17 0 10 8l-7 6 M6 11a2 2 0 1 1 0-4 2 2 0 1 1 0 4 M20 8v.4 M20 13v.4',
-  piano: 'M3 4h18v16H3z M9 4v16 M15 4v16 M7 5v7 M13 5v7',
-  sample: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  guitar: 'M12 9c-2-2-4-1-5 2-5 0-6 5-3 8s8 2 8-3c3-1 4-3 2-5Z M10 13l10-10 M18 3h3v3',
-  bus: 'M3 15v-3a9 9 0 0 1 18 0v3 M3 14h5v6H3z M16 14h5v6h-5z',
-  fx: 'M10 4l2 7 7 2-7 2-2 7-2-7-6-2 6-2Z M19 2v6 M16 5h6',
-  other: 'M9 17V6l12-3v12 M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0 M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
+  vocal: line('M8 6a4 4 0 0 1 8 0v5a4 4 0 0 1-8 0Z M4 10v1a8 8 0 0 0 16 0v-1 M12 19v3', 'b.ii.vocal'),
+  guitar: line('M12 9c-2-2-4-1-5 2-5 0-6 5-3 8s8 2 8-3c3-1 4-3 2-5Z M10 13l10-10 M18 3h3v3', 'b.ii.guitar'),
+  bass: line('M4 7c7-8 17 0 10 8l-7 6 M6 11a2 2 0 1 1 0-4 2 2 0 1 1 0 4 M20 8v.4 M20 13v.4', 'b.ii.bass'),
+  piano: line('M3 4h18v16H3z M9 4v16 M15 4v16 M7 5v7 M13 5v7', 'b.ii.piano'),
+  drums: line('M3 10q9-4 18 0v9q-9 4-18 0Z M3 10q9 4 18 0 M8 12v8 M16 12v8 M5 2l6 4 M20 2l-5 3', 'b.ii.drums'),
+  synth: line('M2 12h3l3-9 5 18 3-14 3 5h3', 'b.ii.synth'),
+  sample: line('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0', 'b.ii.sample'),
+  fx: line('M10 4l2 7 7 2-7 2-2 7-2-7-6-2 6-2Z M19 2v6 M16 5h6', 'b.ii.fx'),
+  bus: line('M3 15v-3a9 9 0 0 1 18 0v3 M3 14h5v6H3z M16 14h5v6h-5z', 'b.ii.bus'),
+  other: line('M9 17V6l12-3v12 M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0 M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0', 'b.ii.other'),
 };
 
 // Distinguish neighbouring drum lanes without introducing new project icon IDs.
@@ -50,15 +26,18 @@ function drumOutline(name: string) {
   if (/\b(kicks?|stopa)\b/i.test(name)) return 'M21 11a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z M6 18l-2 4 M18 18l2 4 M12 20v-6 M10 13h4';
   if (/\b(snares?|werbel)\b/i.test(name)) return 'M3 9h18v9H3z M3 12h18 M7 12v6 M17 12v6 M5 3l8 4 M19 3l-5 3';
   if (/\b((hi[- ]?)?hats?|cymbals?|talerz)\b/i.test(name)) return 'M12 2v3 M3 10Q12 4 21 10Z M3 14h18 M12 14v7 M8 22l4-3 4 3';
-  return outlines.drums;
+  return INST_ICONS.drums.d;
 }
+
+/** What an icon draws: a drum lane named after a kick, snare or hat gets that drum. */
+const instOutline = (id: string, name?: string) => (id === 'drums' && name ? drumOutline(name) : INST_ICONS[id].d);
 
 export function InstIcon(props: { id?: string | null; size?: number; name?: string }) {
   const g = () => props.id ? INST_ICONS[props.id] : undefined;
   return <>{g() && (
     <svg class="insticon" width={props.size ?? 14} height={props.size ?? 14} viewBox="0 0 24 24"
       fill="none" stroke="currentColor" stroke-width={2.2} stroke-linejoin="round" stroke-linecap="round" aria-label={g()!.label}>
-      <path d={props.id === 'drums' && props.name ? drumOutline(props.name) : outlines[props.id!]} />
+      <path d={instOutline(props.id!, props.name)} />
     </svg>
   )}</>;
 }
@@ -193,12 +172,16 @@ export function laneAutoIcons(p: {
   return counts.map((n, i) => (need[i] ? mostUsed(n) : null));
 }
 
-const paths = new Map<string, { p: Path2D; s: number; w: number; h: number; eo: boolean }>();
-/** Draw a glyph filled with the current fillStyle into a size×size box at (x, y). */
-export function drawGlyph(g: CanvasRenderingContext2D, id: string, x: number, y: number, size: number) {
-  const gl = INST_ICONS[id]; if (!gl) return;
-  let c = paths.get(id);
-  if (!c) { const [, , w, h] = gl.vb.split(' ').map(Number); c = { p: new Path2D(gl.d), s: 1 / Math.max(w, h), w, h, eo: !!gl.eo }; paths.set(id, c); }
-  const k = size * c.s;
-  g.save(); g.translate(x + (size - c.w * k) / 2, y + (size - c.h * k) / 2); g.scale(k, k); g.fill(c.p, c.eo ? 'evenodd' : 'nonzero'); g.restore();
+const paths = new Map<string, Path2D>();
+/** Draw an instrument icon with the current fillStyle into a size×size box at (x, y): [`InstIcon`] on a canvas. */
+export function drawGlyph(g: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, name?: string) {
+  if (!INST_ICONS[id]) return;
+  const d = instOutline(id, name); // one of a dozen drawings: the cache stays small
+  let p = paths.get(d);
+  if (!p) paths.set(d, p = new Path2D(d));
+  g.save();
+  g.translate(x, y); g.scale(size / 24, size / 24);
+  g.strokeStyle = g.fillStyle; g.lineWidth = INST_ICONS[id].strokeWidth; g.lineCap = g.lineJoin = 'round';
+  g.stroke(p);
+  g.restore();
 }
