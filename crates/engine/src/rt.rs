@@ -9,7 +9,7 @@ use std::sync::atomic::{
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::model::{CcCurve, FxKind, Id, MidiMap, SamplerState};
+use crate::model::{ButtonMode, CcControl, CcCurve, FxKind, Id, SamplerState};
 use crate::plug::{PlugBank, PlugInst};
 use crate::poly::{Patch, SynthBank, SynthInst};
 use crate::processor::{ParamBlock, ProcessCtx, Processor, METERS};
@@ -100,7 +100,7 @@ pub struct Shared {
     /// after the Master insert. Not part of the project and not applied to offline renders.
     program_gain: AtomicU32,
     metronome_sound: AtomicU8,
-    /// Per CC number, the value a learned binding last LANDED on its parameter (written by
+    /// Per binding slot (see [`CcMapRt::slot`]), the value a learned binding last LANDED on its parameter (written by
     /// the audio thread when its glide moves, packed by [`pack_cc`]; `u64::MAX` = nothing):
     /// the engine commits it to the project, so the knob on screen, the saved file and an
     /// export follow the controller (FL Studio moves the real parameter).
@@ -172,17 +172,17 @@ impl Shared {
             rec_start: AtomicU64::new(f64::NAN.to_bits()),
             program_gain: AtomicU32::new(1f32.to_bits()),
             metronome_sound: AtomicU8::new(MetronomeSound::default() as u8),
-            cc_landed: (0..128).map(|_| AtomicU64::new(u64::MAX)).collect(),
+            cc_landed: (0..crate::model::MAX_CC_SLOTS).map(|_| AtomicU64::new(u64::MAX)).collect(),
             cc_epoch: AtomicU32::new(0),
         }
     }
-    /// The packed value a learned binding on `cc` last landed (see [`pack_cc`]); `u64::MAX`
+    /// The packed value the learned binding in `slot` last landed (see [`pack_cc`]); `u64::MAX`
     /// while none has.
-    pub fn cc_landed(&self, cc: u8) -> u64 {
-        self.cc_landed.get(cc as usize).map_or(u64::MAX, |a| a.load(Acquire))
+    pub fn cc_landed(&self, slot: usize) -> u64 {
+        self.cc_landed.get(slot).map_or(u64::MAX, |a| a.load(Acquire))
     }
-    fn publish_cc(&self, cc: u8, id: Id, value: f32) {
-        if let Some(a) = self.cc_landed.get(cc as usize) {
+    fn publish_cc(&self, slot: usize, id: Id, value: f32) {
+        if let Some(a) = self.cc_landed.get(slot) {
             a.store(pack_cc(value, self.cc_epoch.load(Relaxed), id), Release);
         }
     }
@@ -968,6 +968,12 @@ pub struct CcMapRt {
     /// the word may sit in the slot across a selection swap, and the commit must tell a
     /// word produced for the old channel from one produced for the new one.
     pub tag: Id,
+    /// The binding's runtime slot (`0..MAX_CC_SLOTS`): its pickup/glide state, pending anchor
+    /// and landed value live there. The engine keeps a binding's slot while it lives, so a
+    /// rebuilt timeline needs no state shuffling on the audio thread.
+    pub slot: usize,
+    /// The slot changed hands (a new or edited binding): the swap resets its state first.
+    pub fresh: bool,
 }
 
 /// Every automation clip that drives one target (indices into `Timeline::clips`, by start).
@@ -1842,16 +1848,17 @@ pub enum Cmd {
     MidiOff,
     /// Live MIDI mod wheel (CC 1), 0..1.
     MidiMod(f32),
-    /// Live MIDI controller change on a learned CC number, raw 7-bit value.
+    /// Live MIDI controller change (channel 0..15, controller number, raw 7-bit value).
     MidiCc {
+        ch: u8,
         cc: u8,
         val: u8,
     },
     /// The learn flow arms a binding's pickup anchor: the parameter's normalized value
     /// when it was learned (the UI reads the project; the audio thread never inverts a
-    /// parameter law). Kept per CC number and consumed by the binding's first CC event.
+    /// parameter law). Kept per binding slot and consumed by the binding's first CC event.
     CcArm {
-        cc: u8,
+        slot: usize,
         anchor: f32,
     },
     /// Another project replaced this one: every binding's pickup starts over (no glide or
@@ -1860,7 +1867,7 @@ pub enum Cmd {
     CcReset,
     /// A manual edit superseded the controller. Pick up again at the edited value.
     CcManual {
-        cc: u8,
+        slot: usize,
         value: f32,
     },
     /// A synth channel's instance, made off the audio thread (replaces one of the same channel).
@@ -2008,12 +2015,12 @@ pub struct Rt {
     /// Mix assistant: per insert index, its post-fader mono output while playing
     /// (`crate::masking`); empty = not listening.
     mask_taps: Vec<rtrb::Producer<f32>>,
-    /// Pickup/glide state of every CC number (see [`CcState`]); re-armed when the
-    /// timeline swaps so a fresh binding anchors at the parameter's true position.
+    /// Pickup/glide state of every binding slot (see [`CcState`]); reset when a timeline
+    /// hands the slot to a new binding, so it anchors at the parameter's true position.
     cc_state: Vec<CcState>,
-    /// The learn flow's pending anchor per CC number (the parameter's normalized value
-    /// when that binding was learned): consumed by the binding's first CC event. One slot
-    /// per CC, so learning a second parameter never drops the first anchor.
+    /// The learn flow's pending anchor per binding slot (the parameter's normalized value
+    /// when that binding was learned): consumed by the binding's first CC event, so
+    /// learning a second parameter never drops the first anchor.
     cc_arms: Vec<Option<f32>>,
     /// Live notes through the channel functions (arpeggiator, echo, mono: see
     /// [`crate::chanfunc::Live`]), and the beat clock their arpeggios follow while stopped.
@@ -2030,7 +2037,7 @@ pub struct Rt {
     pat_count_len: f64,
 }
 
-/// Pickup/glide state of one CC number. `glide` is the normalized value this map last
+/// Pickup/glide state of one binding slot. `glide` is the normalized value this map last
 /// drove (the anchor FL-style pickup compares against), `target` where the glide heads.
 #[derive(Clone)]
 struct CcState {
@@ -2130,8 +2137,8 @@ impl Rt {
             swap_l: vec![0.0; max_block],
             swap_r: vec![0.0; max_block],
             comp_r: vec![0.0; max_block],
-            cc_state: vec![CcState::default(); 128],
-            cc_arms: vec![None; 128],
+            cc_state: vec![CcState::default(); crate::model::MAX_CC_SLOTS],
+            cc_arms: vec![None; crate::model::MAX_CC_SLOTS],
             playing: false,
             beat: 0.0,
             rec: false,
@@ -2242,24 +2249,26 @@ impl Rt {
         }
     }
 
-    /// One controller change on a (hopefully learned) CC number: FL-style pickup — the
-    /// controller only takes the parameter over once its own position crosses the value the
-    /// parameter sits at, so linking never jumps the mix. Allocation-free.
-    fn cc_event(&mut self, cc: u8, val: u8) {
-        let Some(m) = self.timeline.ccs.iter().find(|m| m.binding.cc == cc && m.target.is_some()).map(|m| &m.binding) else {
-            return;
-        };
-        // the binding's mapping formula (FL's presets) bends the travel before the range:
-        // both this position and the last one go through the same curve, so the pickup's
-        // crossing test compares like with like
-        let pos = m.min + (m.max - m.min) * m.curve.apply(val as f32 / 127.0);
-        let st = &mut self.cc_state[cc as usize];
+    /// One controller change: the binding that hears it (a channel's own map first, then an
+    /// any-channel map on the same CC) moves its parameter. A knob picks up FL-style — it only
+    /// takes the parameter over once its own position crosses the value the parameter sits
+    /// at, so linking never jumps the mix; an encoder steps from where the parameter is and
+    /// a button switches between the range's ends. Allocation-free.
+    fn cc_event(&mut self, ch: u8, cc: u8, val: u8) {
+        let ccs = &self.timeline.ccs;
+        let hit = ccs
+            .iter()
+            .find(|m| m.target.is_some() && m.binding.cc == cc && m.binding.channel == Some(ch))
+            .or_else(|| ccs.iter().find(|m| m.target.is_some() && m.binding.cc == cc && m.binding.channel.is_none()));
+        let Some(rt) = hit else { return };
+        let (m, slot) = (&rt.binding, rt.slot);
+        let (Some(st), Some(arm)) = (self.cc_state.get_mut(slot), self.cc_arms.get_mut(slot)) else { return };
         // the UI's anchor: the binding starts from the parameter's real position (read at
         // learn or load time), and this first event wakes it up. An anchor that arrives
         // LATE (a hosted plugin's value was still being fetched) re-arms an unpicked
         // binding — the next step re-records the direction against the true position
         if !st.picked {
-            if let Some(anchor) = self.cc_arms[cc as usize].take() {
+            if let Some(anchor) = arm.take() {
                 st.inert = false;
                 if st.glide != anchor {
                     st.glide = anchor;
@@ -2276,13 +2285,63 @@ impl Rt {
         if st.inert {
             return;
         }
+        // the range's two ends as the curve maps them (a button's off and on positions)
+        let at = |t: f32| m.min + (m.max - m.min) * m.curve.apply(t);
+        match m.control {
+            CcControl::Knob => {}
+            CcControl::Encoder { mode } => {
+                // relative: from wherever the parameter is, one tick a 127th of the range;
+                // never a jump, so there is nothing to pick up
+                let steps = mode.steps(val);
+                if steps == 0 {
+                    return;
+                }
+                let (lo, hi) = (m.min.min(m.max), m.min.max(m.max));
+                st.target = (st.target + steps as f32 * (m.max - m.min) / 127.0).clamp(lo, hi);
+                st.picked = true;
+                st.active = true;
+                return;
+            }
+            CcControl::Button { mode } => {
+                let down = val >= 64;
+                let was = st.seen && st.last_raw >= 64;
+                st.seen = true;
+                st.last_raw = val;
+                let (off, on) = (at(0.0), at(1.0));
+                st.target = match mode {
+                    ButtonMode::Follow => {
+                        if down {
+                            on
+                        } else {
+                            off
+                        }
+                    }
+                    ButtonMode::Toggle if down && !was => {
+                        // to whichever end the parameter is farther from
+                        if (st.target - off).abs() > (st.target - on).abs() {
+                            off
+                        } else {
+                            on
+                        }
+                    }
+                    ButtonMode::Toggle => return,
+                };
+                st.picked = true;
+                st.active = true;
+                return;
+            }
+        }
+        // the binding's mapping formula (FL's presets) bends the travel before the range:
+        // both this position and the last one go through the same curve, so the pickup's
+        // crossing test compares like with like
+        let pos = at(val as f32 / 127.0);
         if !st.seen {
             st.seen = true;
             st.last_raw = val;
             return;
         }
         let d = val as i16 - st.last_raw as i16;
-        let old = m.min + (m.max - m.min) * m.curve.apply(st.last_raw as f32 / 127.0);
+        let old = at(st.last_raw as f32 / 127.0);
         st.last_raw = val;
         if !st.picked {
             // the controller takes over when this step swept across the parameter's value —
@@ -2296,7 +2355,7 @@ impl Rt {
             // nearest reachable endpoint, so a deliberate sweep to the edge still hands
             // over — the glide itself keeps the true value as its starting point, so the
             // parameter travels from where it was, never jumps
-            let (a, b) = (m.min + (m.max - m.min) * m.curve.apply(0.0), m.min + (m.max - m.min) * m.curve.apply(1.0));
+            let (a, b) = (at(0.0), at(1.0));
             let (lo, hi) = (a.min(b), a.max(b));
             // only a curve whose span stops short of the range (First / Last half) reads
             // against its reachable edge; a linear partial range keeps refusing a parameter
@@ -2320,20 +2379,13 @@ impl Rt {
         st.active = true;
     }
 
-    /// Keep pickup and glide for the same project binding even when its graph index moves.
+    /// A slot the new timeline hands to another binding (new, or edited: see
+    /// [`CcMapRt::fresh`]) starts over — no pickup, glide or anchor of what held it before.
     fn retain_cc_state(&mut self, next: &Timeline) {
-        for old in &self.timeline.ccs {
-            // the link's identity, not its formula or smoothing: those are read live on every
-            // event and block, and comparing them would reset (and leave inert) a binding whose
-            // curve an undo or a CLI edit changed, with nobody re-arming it
-            if !next.ccs.iter().any(|new| {
-                same_link(&new.binding, &old.binding)
-                    && (!matches!(old.binding.target, crate::model::AutoTarget::SelChanVol | crate::model::AutoTarget::SelChanPan)
-                        || new.target == old.target)
-            }) {
-                let cc = old.binding.cc as usize;
-                self.cc_state[cc] = CcState::default();
-                self.cc_arms[cc] = None;
+        for m in next.ccs.iter().filter(|m| m.fresh) {
+            if let (Some(st), Some(arm)) = (self.cc_state.get_mut(m.slot), self.cc_arms.get_mut(m.slot)) {
+                *st = CcState::default();
+                *arm = None;
             }
         }
     }
@@ -2880,19 +2932,24 @@ impl Rt {
                     self.synths.set_wheel(v);
                     self.plugs.set_wheel(v);
                 }
-                Cmd::MidiCc { cc, val } => self.cc_event(cc, val),
-                Cmd::CcArm { cc, anchor } => self.cc_arms[cc as usize] = Some(anchor),
-                Cmd::CcManual { cc, value } => {
-                    let st = &mut self.cc_state[cc as usize];
-                    st.glide = value;
-                    // Keep the controller's last physical position so its next movement
-                    // can pick up immediately if it actually crosses the manual value.
-                    st.target = value;
-                    st.picked = false;
-                    st.active = false;
-                    st.inert = false;
-                    st.written = f32::NAN;
-                    self.cc_arms[cc as usize] = None;
+                Cmd::MidiCc { ch, cc, val } => self.cc_event(ch, cc, val),
+                Cmd::CcArm { slot, anchor } => {
+                    if let Some(a) = self.cc_arms.get_mut(slot) {
+                        *a = Some(anchor);
+                    }
+                }
+                Cmd::CcManual { slot, value } => {
+                    if let (Some(st), Some(arm)) = (self.cc_state.get_mut(slot), self.cc_arms.get_mut(slot)) {
+                        st.glide = value;
+                        // Keep the controller's last physical position so its next movement
+                        // can pick up immediately if it actually crosses the manual value.
+                        st.target = value;
+                        st.picked = false;
+                        st.active = false;
+                        st.inert = false;
+                        st.written = f32::NAN;
+                        *arm = None;
+                    }
                 }
                 Cmd::CcReset => {
                     // nothing of the replaced project's pickups survives it — not a glide
@@ -5306,12 +5363,12 @@ fn apply_cc(
     for i in 0..tl.ccs.len() {
         let m = &tl.ccs[i];
         let Some(target) = m.target else { continue };
-        let (cc, id) = (m.binding.cc, m.tag);
+        let (slot, id) = (m.slot, m.tag);
         // the tag: a selected-channel binding publishes under the selection its timeline was
         // built with (the word may sit in the slot across a selection swap, and the commit
         // must tell a word produced for the old channel from one for the new one); every
         // other binding publishes its own id
-        let st = &mut state[cc as usize];
+        let Some(st) = state.get_mut(slot) else { continue };
         if !st.active {
             continue;
         }
@@ -5342,7 +5399,7 @@ fn apply_cc(
         st.overridden = false;
         if moved {
             st.written = st.glide;
-            shared.publish_cc(cc, id, st.glide);
+            shared.publish_cc(slot, id, st.glide);
         }
     }
 }
@@ -5379,12 +5436,6 @@ pub(crate) fn loop_span(range: Option<(f64, f64)>, len: f64) -> (f64, f64) {
         }
         _ => (0.0, len),
     }
-}
-
-/// The same CC link for pickup and glide: identity, range and on/off. The formula and the
-/// smoothing are read live, so changing them keeps the controller engaged.
-fn same_link(a: &MidiMap, b: &MidiMap) -> bool {
-    a.id == b.id && a.cc == b.cc && a.target == b.target && a.min == b.min && a.max == b.max && a.enabled == b.enabled
 }
 
 #[cfg(test)]

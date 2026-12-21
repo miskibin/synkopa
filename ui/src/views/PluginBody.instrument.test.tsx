@@ -84,21 +84,24 @@ describe('plugin instrument parameters', () => {
   });
 
   it('learn MIDI CC binds the parameter with the plugin value as the pickup anchor', async () => {
-    const learn = await import('../state/ccLearn');
-    await learn.startCcLearn();
+    const learn = await import('../state/midiLearn');
+    await mock.midiSelectDevice('mock-keys'); // the keyboard the knob move arrives on
+    await learn.startMidiLearn();
     const params = await mock.pluginParams(CH);
     const arm = vi.spyOn(mock, 'armMidiCc');
     const { item } = menuOfFirst();
     const l = item(t('a.au.learnCc'));
     expect(l, 'offered').toBeTruthy();
     l!.act!();
-    expect(learn.ccLearning()?.target).toEqual({ kind: 'pluginInst', chanId: CH, paramId: params[0].id });
+    expect(learn.paramLearning()?.target).toEqual({ kind: 'pluginInst', chanId: CH, paramId: params[0].id });
+    await new Promise(r => setTimeout(r, 0)); // the arm reaches the backend first
     mock.sendMidiCc(21, 90);
+    mock.finishMidiLearn(); // the gesture's quiet gap, without waiting it out
     await vi.waitFor(async () => { await flush(); expect(arm).toHaveBeenCalled(); }, { timeout: 5000 });
     expect((await mock.getState()).project.ccMaps).toEqual([
-      { id: expect.any(Number), cc: 21, target: { kind: 'pluginInst', chanId: CH, paramId: params[0].id }, min: 0, max: 1, enabled: true, curve: 'linear', timeMs: 0 },
+      { id: expect.any(Number), cc: 21, channel: 0, target: { kind: 'pluginInst', chanId: CH, paramId: params[0].id }, min: 0, max: 1, enabled: true, curve: 'linear', timeMs: 0 },
     ]);
-    expect(arm.mock.calls[0][1]).toBeCloseTo(params[0].value, 6);
+    expect(arm.mock.calls[0][2]).toBeCloseTo(params[0].value, 6);
   });
 
   it('replacing the plugin drops what drove the old plugin\'s parameters', async () => {

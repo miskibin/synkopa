@@ -27,10 +27,12 @@ export function ScaleModeChip(props: {
   let root!: HTMLDivElement, chip!: HTMLButtonElement;
   effect(() => {
     if (!open()) return;
+    // the roll may sit in a detached window: listen where it lives
+    const doc = root.ownerDocument;
     const away = (e: PointerEvent) => { if (!root.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', away, true);
+    doc.addEventListener('pointerdown', away, true);
     queueMicrotask(() => root.querySelector<HTMLElement>('.scalepop [aria-checked="true"]')?.focus({ preventScroll: true }));
-    onCleanup(() => document.removeEventListener('pointerdown', away, true));
+    onCleanup(() => doc.removeEventListener('pointerdown', away, true));
   });
   const off = () => props.keyName == null;
   const pick = (m: ScaleMode) => { setOpen(false); chip.focus({ preventScroll: true }); if (m !== props.mode) props.onChange(m, chip); };
@@ -40,7 +42,7 @@ export function ScaleModeChip(props: {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault(); e.stopPropagation();
     const btns = Array.from(root.querySelectorAll<HTMLButtonElement>('.scalepop button'));
-    const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+    const i = btns.indexOf(root.ownerDocument.activeElement as HTMLButtonElement);
     btns[(i + (e.key === 'ArrowDown' ? 1 : btns.length - 1)) % btns.length]?.focus();
   };
   const tip = () => off() ? t('b.pr.scale.noKey') : t('b.pr.scale.tip', { mode: t(NAME[props.mode]), key: props.keyName ?? '' });

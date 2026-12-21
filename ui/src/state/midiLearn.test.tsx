@@ -1,19 +1,23 @@
 // @vitest-environment jsdom
 // MIDI learn (FL Studio's "Link to controller"): the parameter menu arms a target, the next
-// controller move binds with the pickup anchor behind it, a reserved CC keeps the arm and
-// explains itself, Esc cancels, re-learning a CC moves the binding, and the menu can find
-// and remove the map.
+// control binds with the pickup anchor behind it, what it is (knob, encoder, button) and its
+// channel ride along, a control that cannot drive a parameter (Program Change, notes, pitch
+// bend) keeps the arm and explains itself, Esc cancels, re-learning a control moves the
+// binding, the menu can find and remove the map, and an action learn binds a button.
 import { cleanup } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTask, settle } from '../test/settle';
 import { t } from '../lib/i18n';
 import type { MockBackend } from '../api/mock';
 import type { MidiMap } from '../api/types';
+import { learnedLabel, mapSourceLabel, msgLabel, sourceLabel } from '../lib/midiSource';
 
 let mock: MockBackend;
 let store: typeof import('./store');
 let ui: typeof import('./ui');
-let learn: typeof import('./ccLearn');
+let learn: typeof import('./midiLearn');
+let mm: typeof import('./midiMaps');
+let actions: typeof import('./midiActions');
 let armSpy: ReturnType<typeof vi.spyOn>;
 
 /** The mock's events ride setTimeout(0) and its replies take a few more timers: a fixed wait
@@ -29,6 +33,10 @@ const fixedTick = async () => { await new Promise(r => setTimeout(r, 10)); settl
 /** A global learn or remove runs on ccLearn's own queue, not the edit queue `tick` waits for:
  *  wait for its outcome instead (bounded like `tick`). */
 const until = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 10 });
+/** One knob move from the keyboard on `ch`, its gesture ended at once (the app waits 250 ms of quiet).
+ *  It waits a macrotask first: the arm reaches the backend asynchronously, as a hand would. */
+const cc = async (n: number, v: number, ch = 0) => { await nextTask(); mock.sendMidiCc(n, v, ch); mock.finishMidiLearn(); };
+const knob = () => learnedLabel({ kind: 'knob' });
 
 beforeEach(async () => {
   localStorage.clear();
@@ -36,7 +44,9 @@ beforeEach(async () => {
   mock = (await backend.getBackend()) as MockBackend;
   store = await import('./store');
   ui = await import('./ui');
-  learn = await import('./ccLearn');
+  learn = await import('./midiLearn');
+  mm = await import('./midiMaps');
+  actions = await import('./midiActions');
   // each case starts from the sketch on both sides: an earlier case's binding lives on in the
   // mock's project and in the store, and would leak into the next case's maps. The switch
   // goes through the mock's real open path, which also drops the anchors the earlier case
@@ -49,7 +59,8 @@ beforeEach(async () => {
   await settle();
   // the spy exists before the subscription: armMidiCc is the contract to observe
   armSpy = vi.spyOn(mock, 'armMidiCc');
-  await learn.startCcLearn();
+  await mock.midiSelectDevice('mock-keys'); // the keyboard the hardware messages arrive on
+  await learn.startMidiLearn();
   await settle();
 });
 
@@ -62,61 +73,62 @@ describe('MIDI learn', () => {
   it('binds the next controller move, arms the pickup anchor, and says so', async () => {
     const rev = store.S.revision;
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    expect(learn.ccLearning()).toEqual({ target: { kind: 'insertVol', id: 1 }, label: 'Drums volume' });
-    mock.sendMidiCc(7, 100);
+    expect(learn.paramLearning()).toMatchObject({ kind: 'param', target: { kind: 'insertVol', id: 1 }, label: 'Drums volume', scope: 'project' });
+    await cc(7, 100);
     await tick();
     // the binding lands in the project (id is whatever the allocator gave)
     expect(store.S.project.ccMaps).toEqual([
       // defaults ride along: a fresh learn maps 1:1 with no smoothing (the engine fills
       // them for maps that predate the fields)
-      { id: expect.any(Number), cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true, curve: 'linear', timeMs: 0 },
+      { id: expect.any(Number), cc: 7, channel: 0, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true, curve: 'linear', timeMs: 0 },
     ]);
     // the pickup anchor went to the backend after the commit: the Drums insert's fader
     // position is the envelope domain's normalized value (unity sits at 0.7937, the 0.5
     // fallback would be a jump)
     expect(armSpy).toHaveBeenCalledTimes(1);
-    const [cc, anchor, since] = armSpy.mock.calls[0] as [number, number, number];
-    expect(cc).toBe(7);
+    const [num, ch, anchor, since] = armSpy.mock.calls[0] as [number, number | null, number, number];
+    expect(num).toBe(7);
+    expect(ch).toBe(0);
     expect(anchor).toBe(0.7937);
     // it names the revision the fader was read at — BEFORE the learn's own edit, which moved
     // the project's revision on — and the backend still holds it: a successful learn keeps
     // its anchor (the mock applies the engine's rule: only a project replacement drops it)
     expect(since).toBe(rev);
     expect((await mock.getState()).revision).toBeGreaterThan(rev);
-    expect(mock.midiCcAnchors()[7]).toBe(0.7937);
-    expect(learn.ccLearning()).toBeNull();
+    expect(mock.midiCcAnchors()['0:7']).toBe(0.7937);
+    expect(learn.paramLearning()).toBeNull();
     // the toast lands after the commit's backend round trip (finish awaits the settled queue):
     // one more macrotask than the binding itself needed
     await tick();
-    expect(ui.U.readout).toBe(t('a.au.ccLearned', { label: 'Drums volume', cc: 7 }));
+    expect(ui.U.readout).toBe(t('a.au.ccLearned', { label: 'Drums volume', src: sourceLabel({ kind: 'cc', channel: 0, number: 7 }), kind: knob() }));
   });
 
   it('a reserved CC keeps the arm and explains itself', async () => {
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(64, 100); // the sustain pedal keeps its fixed meaning
+    await cc(64, 100); // the sustain pedal keeps its fixed meaning
     await tick();
     expect(store.S.project.ccMaps ?? []).toEqual([]);
-    expect(learn.ccLearning()).not.toBeNull();
+    expect(learn.paramLearning()).not.toBeNull();
     expect(armSpy).not.toHaveBeenCalled();
     expect(ui.U.readout).toBe(t('a.au.ccReserved', { cc: 64 }));
     // the arm survives the refusal: the next free controller still binds
-    mock.sendMidiCc(11, 90);
+    await cc(11, 90);
     await tick();
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([11]);
-    expect(learn.ccLearning()).toBeNull();
+    expect(learn.paramLearning()).toBeNull();
   });
 
   it('cancel (the Esc key chain) disarms, and re-learning the same CC moves the binding', async () => {
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    learn.cancelCcLearn();
+    learn.cancelLearn();
     await settle();
-    expect(learn.ccLearning()).toBeNull();
-    mock.sendMidiCc(7, 100);
+    expect(learn.paramLearning()).toBeNull();
+    await cc(7, 100);
     await tick();
     expect(store.S.project.ccMaps ?? []).toEqual([]);
     // re-learning the same CC moves the binding to the new target (one map per CC)
     learn.armCcLearn({ kind: 'insertPan', id: 1 }, 'Drums pan');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
     const maps = store.S.project.ccMaps ?? [];
     expect(maps.map(m => m.cc)).toEqual([7]);
@@ -125,19 +137,19 @@ describe('MIDI learn', () => {
 
   it('a second binding lands while one exists (store proxies must not reach the op)', async () => {
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
     expect(store.S.project.ccMaps).toHaveLength(1);
     // the second learn reads the first binding out of the store: its maps must arrive as
     // plain objects (a store proxy cannot be cloned into the op or across the backend)
     learn.armCcLearn({ kind: 'insertPan', id: 1 }, 'Drums pan');
-    mock.sendMidiCc(11, 90);
+    await cc(11, 90);
     await tick();
     const maps = store.S.project.ccMaps ?? [];
     expect(maps.map(m => m.cc)).toEqual([7, 11]);
     expect(maps[1]?.target).toEqual({ kind: 'insertPan', id: 1 });
     // and removing one link while the other remains works the same way
-    learn.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mm.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
     await settle();
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([11]);
   });
@@ -145,11 +157,11 @@ describe('MIDI learn', () => {
   it('a project that lands disarms the learn and arms the bindings it brings', async () => {
     const A = await import('./edit');
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
-    expect(learn.ccLearning()).toBeNull();
+    expect(learn.paramLearning()).toBeNull();
     learn.armCcLearn({ kind: 'insertPan', id: 1 }, 'Drums pan');
-    expect(learn.ccLearning()).not.toBeNull();
+    expect(learn.paramLearning()).not.toBeNull();
     armSpy.mockClear();
     // another project lands through the door every whole state takes (a load, undo, a CLI
     // edit, the one the app boots with): on the audio thread its bindings are inert until
@@ -159,12 +171,12 @@ describe('MIDI learn', () => {
     const landed: Parameters<typeof A.acceptReply>[0] = { ...s, replacedAt: (s.replacedAt ?? 0) + 1, project: { ...s.project, ccMaps: [{ id: 77, cc: 7, target: { kind: 'insertVol', id: 1 }, min: 0, max: 1, enabled: true }] } };
     A.acceptReply(landed);
     await settle();
-    expect(learn.ccLearning()).toBeNull();
+    expect(learn.paramLearning()).toBeNull();
     // the binding the state brought was armed at the parameter's true position (the Drums
     // fader's 0.7937, not a guessed mid-travel), naming the revision the state landed at
     expect(armSpy).toHaveBeenCalledTimes(1);
-    expect(armSpy.mock.calls[0]?.slice(0, 2)).toEqual([7, 0.7937]);
-    expect(armSpy.mock.calls[0]?.[2]).toBe(store.S.revision);
+    expect(armSpy.mock.calls[0]?.slice(0, 3)).toEqual([7, null, 0.7937]);
+    expect(armSpy.mock.calls[0]?.[3]).toBe(store.S.revision);
   });
 
 
@@ -177,7 +189,7 @@ describe('MIDI learn', () => {
     applySpy.mockImplementationOnce(() => new Promise(r => { release = r; }));
     void A.commit([{ op: 'setBpm', bpm: 150 }], 'held');
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await fixedTick(); // the queue is held on purpose: wait for the emit only
     expect(store.S.project.ccMaps).toHaveLength(1); // applied optimistically
     // the load's state event lands while the learn sits queued behind it: the project it
@@ -191,14 +203,14 @@ describe('MIDI learn', () => {
     await tick();
     await settle();
     expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
-    expect(learn.ccLearning()).toBeNull();
+    expect(learn.paramLearning()).toBeNull();
     expect(ui.U.readout).not.toContain('←');
   });
 
   it('a refused edit never says it learned', async () => {
     vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(11, 90);
+    await cc(11, 90);
     await tick();
     await settle();
     expect(store.S.project.ccMaps ?? []).toEqual([]);
@@ -209,14 +221,14 @@ describe('MIDI learn', () => {
     // link cc7 → Drums volume for real, then refuse a re-learn of the same parameter:
     // the recovery restores the OLD binding, which must not read as success
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([7]);
     const originalId = store.S.project.ccMaps?.[0]?.id;
     ui.setU('readout', '');
     vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
     await settle();
     // the recovery restored the old binding, but the new edit was refused: no toast.
@@ -231,7 +243,7 @@ describe('MIDI learn', () => {
     const applySpy = vi.spyOn(mock, 'applyOps').mockRejectedValueOnce(new Error('backend refused'));
     const stateSpy = vi.spyOn(mock, 'getState').mockRejectedValueOnce(new Error('recovery read failed'));
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(12, 90);
+    await cc(12, 90);
     await tick();
     await settle();
     // the test only means something if both rejection paths were really reached
@@ -266,7 +278,7 @@ describe('MIDI learn', () => {
     expect(armSpy).not.toHaveBeenCalled();
     pending[0]?.([{ id: 7, value: 0.8 }]);
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.8);
   });
 
 
@@ -279,7 +291,7 @@ describe('MIDI learn', () => {
     expect(armSpy).not.toHaveBeenCalled();
     pending[0]?.([{ id: 7, value: 0.35 }]);
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.35);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.35);
   });
 
   it('a project switch while a plugin anchor is being fetched drops the stale anchor', async () => {
@@ -297,10 +309,10 @@ describe('MIDI learn', () => {
     expect(pending).toHaveLength(2);
     pending[1]?.([{ id: 7, value: 0.8 }]); // the new project's value lands first
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.8);
     pending[0]?.([{ id: 7, value: 0.3 }]); // the old project's read resolves behind the switch
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.8);
   });
 
 
@@ -312,14 +324,14 @@ describe('MIDI learn', () => {
     await landBindings(A, [pluginBinding]);
     pending[0]?.([{ id: 7, value: 0.8 }]);
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.8);
     // the next project binds the same parameter on the same CC: nothing in between says the
     // binding is new, yet the switch made it inert — its anchor must be armed again
     await landBindings(A, [pluginBinding]);
     expect(pending).toHaveLength(2);
     pending[1]?.([{ id: 7, value: 0.3 }]);
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.3);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.3);
   });
 
   it('an unrelated edit from outside the UI leaves an unchanged plugin binding alone', async () => {
@@ -349,7 +361,7 @@ describe('MIDI learn', () => {
     await landBindings(A, [pluginBinding]);
     pending[0]?.([{ id: 7, value: 0.8 }]);
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.8);
     // opened through the bridge or the CLI: the state just arrives, with the engine's
     // replacedAt moved — the switch made the identical binding inert, so it is armed again
     const s = await mock.getState();
@@ -358,7 +370,7 @@ describe('MIDI learn', () => {
     expect(pending).toHaveLength(2);
     pending[1]?.([{ id: 7, value: 0.3 }]);
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.3);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.3);
   });
 
   it('a binding re-learned while its plugin anchor is being fetched keeps the newer anchor', async () => {
@@ -366,19 +378,19 @@ describe('MIDI learn', () => {
     const A = await import('./edit');
     const pending: Held[] = [];
     holdParams(mock, pending);
-    await landBindings(A, [pluginBinding]);
+    await landBindings(A, [{ ...pluginBinding, channel: 0 }]);
     // meanwhile CC 9 is linked to a project parameter: that learn arms its own anchor
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(9, 100);
+    await cc(9, 100);
     await tick();
     await tick();
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([9]);
     // the landed project's fader position (not quite the sketch's 0.7937)
-    const learned = mock.midiCcAnchors()[9];
+    const learned = mock.midiCcAnchors()['0:9'];
     expect(learned).toBeCloseTo(0.7937, 4);
     pending[0]?.([{ id: 7, value: 0.3 }]); // the plugin's value arrives late
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(learned);
+    expect(mock.midiCcAnchors()['0:9']).toBe(learned);
   });
 
   it('a plugin lookup still out when its binding is removed and restored by undo arms nothing', async () => {
@@ -390,7 +402,7 @@ describe('MIDI learn', () => {
     expect(pending).toHaveLength(1);
     // the binding is removed and brought back by undo while that read is still out: what
     // sits on the CC afterwards looks the same, but it is another incarnation with its own read
-    learn.removeCcMap(pluginBinding.target, 'Reverb mix');
+    mm.removeCcMap(pluginBinding.target, 'Reverb mix');
     await tick(); // the removal reached the backend: undo takes it back
     expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
     A.acceptReply(await mock.undo());
@@ -399,19 +411,19 @@ describe('MIDI learn', () => {
     expect(pending).toHaveLength(2);
     pending[1]?.([{ id: 7, value: 0.8 }]); // the restored binding's read lands first
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.8);
     pending[0]?.([{ id: 7, value: 0.3 }]); // the read from before the removal resolves last
     await tick();
-    expect(mock.midiCcAnchors()[9]).toBe(0.8);
+    expect(mock.midiCcAnchors()['*:9']).toBe(0.8);
   });
 
   it('a binding restored by undo is armed again', async () => {
     const A = await import('./edit');
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
     await tick();
-    learn.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    mm.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
     await tick(); // the removal reached the backend: undo takes it back
     expect(store.S.project.ccMaps ?? []).toEqual([]);
     armSpy.mockClear();
@@ -421,7 +433,7 @@ describe('MIDI learn', () => {
     await settle();
     expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([7]);
     expect(armSpy.mock.calls.map((c: unknown[]) => c[0])).toEqual([7]);
-    expect(armSpy.mock.calls[0]?.[1]).toBe(0.7937);
+    expect(armSpy.mock.calls[0]?.[2]).toBe(0.7937);
   });
 
   it('a state from outside the UI that brings a binding arms it (a CLI edit, the state the app boots with)', async () => {
@@ -432,7 +444,7 @@ describe('MIDI learn', () => {
     A.onStateEvent(dto);
     await settle();
     expect(armSpy.mock.calls.map((c: unknown[]) => c[0])).toEqual([11]);
-    expect(armSpy.mock.calls[0]?.[1]).toBe(0.7937);
+    expect(armSpy.mock.calls[0]?.[2]).toBe(0.7937);
   });
 
 
@@ -449,17 +461,17 @@ describe('MIDI learn', () => {
     });
     const realArm = mock.armMidiCc.bind(mock);
     vi.spyOn(mock, 'armMidiCc').mockImplementation(
-      (cc, anchor, since) => new Promise<void>(resolve => { setTimeout(() => resolve(realArm(cc, anchor, since)), 0); }),
+      (n, ch, anchor, since) => new Promise<void>(resolve => { setTimeout(() => resolve(realArm(n, ch, anchor, since)), 0); }),
     );
     openOther = () => { void mock.projectNew().then(s => store.replaceState(s)); };
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
     await tick();
     // the op landed in the project it was built for; the project on screen is another one
     expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
     expect(store.S.project.ccMaps ?? []).toEqual([]);
-    expect(mock.midiCcAnchors()[7]).toBeUndefined();
+    expect(mock.midiCcAnchors()['0:7']).toBeUndefined();
   });
 
   it('cancels the armed learn when a CLI open arrives as a state event', async () => {
@@ -469,9 +481,9 @@ describe('MIDI learn', () => {
     const opened = await mock.projectOpen();
     if (opened.cancelled) throw new Error("project open cancelled");
     A.onStateEvent(opened.state);
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
-    expect(learn.ccLearning()).toBeNull();
+    expect(learn.paramLearning()).toBeNull();
     expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
   });
 
@@ -480,7 +492,7 @@ describe('MIDI learn', () => {
     A.install(await mock.getState());
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
     await mock.projectOpen();
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
     expect((await mock.getState()).project.ccMaps ?? []).toEqual([]);
     expect(store.S.project.ccMaps ?? []).toEqual([]);
@@ -489,43 +501,47 @@ describe('MIDI learn', () => {
 
   it('the menu finds the map, and its remove item clears it', async () => {
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    mock.sendMidiCc(7, 100);
+    await cc(7, 100);
     await tick();
-    expect(learn.ccMapOf({ kind: 'insertVol', id: 1 })?.cc).toBe(7);
-    learn.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    expect(mm.ccMapOf({ kind: 'insertVol', id: 1 })?.cc).toBe(7);
+    mm.removeCcMap({ kind: 'insertVol', id: 1 }, 'Drums volume');
     await settle();
     expect(store.S.project.ccMaps ?? []).toEqual([]);
-    expect(learn.ccMapOf({ kind: 'insertVol', id: 1 })).toBeUndefined();
+    expect(mm.ccMapOf({ kind: 'insertVol', id: 1 })).toBeUndefined();
     // the backend forgets the removed binding's anchor (as the engine does), and undo
     // restoring the binding does not bring it back: the UI arms it afresh
     await tick();
     expect(armSpy).toHaveBeenCalledTimes(1);
-    expect(mock.midiCcAnchors()[7]).toBeUndefined();
+    expect(mock.midiCcAnchors()['0:7']).toBeUndefined();
     await mock.undo();
-    expect(mock.midiCcAnchors()[7]).toBeUndefined();
+    expect(mock.midiCcAnchors()['0:7']).toBeUndefined();
   });
 
-  it('controller moves reach the UI only while a learn is armed', async () => {
+  it('a learn result arrives only while a learn is armed, and its gesture is one control', async () => {
     const { be } = await import('../api/backend');
-    const heard: number[] = [];
-    await be().on('midi-cc', (ev: { cc: number }) => { heard.push(ev.cc); });
-    mock.sendMidiCc(21, 10);
+    const heard: string[] = [];
+    await be().on('midi-learn', r => { heard.push(`${r.source.kind}:${r.source.number}`); });
+    await cc(21, 10);
     await tick();
     expect(heard).toEqual([]);
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    await nextTask();
+    // another control moving during the gesture does not split it
     mock.sendMidiCc(22, 10);
+    mock.sendMidiCc(23, 50);
+    mock.sendMidiCc(22, 11);
+    mock.finishMidiLearn();
     await tick();
-    expect(heard).toEqual([22]);
-    // the learn landed (the arm is gone): the app stops forwarding again
-    expect(learn.ccLearning()).toBeNull();
-    mock.sendMidiCc(23, 10);
+    expect(heard).toEqual(['cc:22']);
+    expect(learn.paramLearning()).toBeNull();
+    await cc(24, 10);
     await tick();
-    expect(heard).toEqual([22]);
+    expect(heard).toEqual(['cc:22']);
     learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
-    learn.cancelCcLearn();
-    mock.sendMidiCc(24, 10);
+    learn.cancelLearn();
+    await cc(25, 10);
     await tick();
-    expect(heard).toEqual([22]);
+    expect(heard).toEqual(['cc:22']);
   });
 
   it('an audio clip\'s gain and pan offer no Learn MIDI CC (the knob edits every clip of the sample)', async () => {
@@ -543,7 +559,7 @@ describe('MIDI learn', () => {
   it('a global learn lands on the app-level list, not the project', async () => {
     const setSpy = vi.spyOn(mock, 'setGlobalMidiMaps');
     learn.armCcLearn({ kind: 'insertVol', id: 0 }, 'Master volume', undefined, 'global');
-    mock.sendMidiCc(20, 100);
+    await cc(20, 100);
     await tick();
     await until(() => expect(store.S.globalMaps.some(m => m.cc === 20)).toBe(true));
     expect(setSpy).toHaveBeenCalledTimes(1);
@@ -551,31 +567,31 @@ describe('MIDI learn', () => {
     expect(sent.some(m => m.cc === 20 && m.target.kind === 'insertVol')).toBe(true);
     expect(store.S.globalMaps.some(m => m.cc === 20)).toBe(true);
     expect(store.S.project.ccMaps ?? []).toEqual([]);
-    expect(armSpy).toHaveBeenCalledWith(20, expect.any(Number), expect.any(Number));
+    expect(armSpy).toHaveBeenCalledWith(20, 0, expect.any(Number), expect.any(Number));
   });
 
   it('a global learn of a channel knob follows the selection and reads its anchor there', async () => {
     // the arm anchor comes from the selected channel's own position; with none, no anchor is
     // sent and the binding waits for the crossing instead
     learn.armCcLearn({ kind: 'selChanVol' }, 'Selected volume', undefined, 'global');
-    mock.sendMidiCc(21, 90);
+    await cc(21, 90);
     await tick();
     await until(() => expect(store.S.globalMaps.some(m => m.cc === 21 && m.target.kind === 'selChanVol')).toBe(true));
     const setSpy = vi.spyOn(mock, 'setGlobalMidiMaps');
-    learn.removeCcMapGlobal({ kind: 'selChanVol' }, 'Selected volume');
+    mm.removeCcMapGlobal({ kind: 'selChanVol' }, 'Selected volume');
     await tick();
     await until(() => expect(store.S.globalMaps.some(m => m.cc === 21)).toBe(false));
     expect(setSpy).toHaveBeenCalled();
   });
 
   it('globalLearnTarget converts what can be global and refuses the rest', () => {
-    expect(learn.globalLearnTarget({ kind: 'insertVol', id: 0 })).toEqual({ kind: 'insertVol', id: 0 });
-    expect(learn.globalLearnTarget({ kind: 'insertEq', id: 0, param: 'lo' })).toEqual({ kind: 'insertEq', id: 0, param: 'lo' });
-    expect(learn.globalLearnTarget({ kind: 'chanVol', id: 1021 })).toEqual({ kind: 'selChanVol' });
-    expect(learn.globalLearnTarget({ kind: 'chanPan', id: 1021 })).toEqual({ kind: 'selChanPan' });
-    expect(learn.globalLearnTarget({ kind: 'insertVol', id: 5 })).toBeNull();
-    expect(learn.globalLearnTarget({ kind: 'fx', fxId: 9, param: 'x' })).toBeNull();
-    expect(learn.globalLearnTarget({ kind: 'trackVol', id: 2 })).toBeNull();
+    expect(mm.globalLearnTarget({ kind: 'insertVol', id: 0 })).toEqual({ kind: 'insertVol', id: 0 });
+    expect(mm.globalLearnTarget({ kind: 'insertEq', id: 0, param: 'lo' })).toEqual({ kind: 'insertEq', id: 0, param: 'lo' });
+    expect(mm.globalLearnTarget({ kind: 'chanVol', id: 1021 })).toEqual({ kind: 'selChanVol' });
+    expect(mm.globalLearnTarget({ kind: 'chanPan', id: 1021 })).toEqual({ kind: 'selChanPan' });
+    expect(mm.globalLearnTarget({ kind: 'insertVol', id: 5 })).toBeNull();
+    expect(mm.globalLearnTarget({ kind: 'fx', fxId: 9, param: 'x' })).toBeNull();
+    expect(mm.globalLearnTarget({ kind: 'trackVol', id: 2 })).toBeNull();
   });
 
   it('the parameter menu offers the global link only where it is legal, and the global remove rides the list', async () => {
@@ -592,11 +608,11 @@ describe('MIDI learn', () => {
     ui.setU('menu', null);
     // a global link already on the master volume: the menu tags it app-wide and removes it
     learn.armCcLearn({ kind: 'insertVol', id: 0 }, 'Master volume', undefined, 'global');
-    mock.sendMidiCc(22, 100);
+    await cc(22, 100);
     await tick();
     await until(() => expect(store.S.globalMaps.some(m => m.cc === 22)).toBe(true));
     paramMenu(10, 10, { kind: 'insertVol', id: 0 }, null);
-    expect((ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.ccTagGlobal', { cc: 22 }))).toBe(true);
+    expect((ui.U.menu?.items ?? []).some(i => 'label' in i && i.label === t('a.au.ccTagGlobal', { src: mapSourceLabel({ cc: 22, channel: 0 }) }))).toBe(true);
     ui.setU('menu', null);
   });
 
@@ -604,4 +620,118 @@ describe('MIDI learn', () => {
     await expect(mock.setGlobalMidiMaps([{ id: 1, cc: 30, target: { kind: 'chanVol', id: 1 }, min: 0, max: 1, enabled: true }])).rejects.toThrow(/cannot be a global link/);
     expect(store.S.globalMaps).toEqual([]);
   });
+
+  it('what the control is rides into the link: a momentary button toggles, an encoder keeps its encoding, the channel is the one it sent on', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    await nextTask();
+    mock.sendMidiCc(80, 127, 2);
+    mock.sendMidiCc(80, 0, 2); // a press and its release end the gesture by themselves
+    await tick();
+    await until(() => expect((store.S.project.ccMaps ?? []).length).toBe(1));
+    expect(store.S.project.ccMaps?.[0]).toMatchObject({ cc: 80, channel: 2, control: { kind: 'button', mode: 'toggle' } });
+    learn.armCcLearn({ kind: 'insertPan', id: 1 }, 'Drums pan');
+    await nextTask();
+    for (const v of [1, 1, 1, 127]) mock.sendMidiCc(16, v);
+    mock.finishMidiLearn();
+    await tick();
+    await until(() => expect((store.S.project.ccMaps ?? []).length).toBe(2));
+    expect(store.S.project.ccMaps?.find(m => m.cc === 16)).toMatchObject({ channel: 0, control: { kind: 'encoder', mode: 'twosComplement' } });
+    expect(armSpy.mock.calls.map((c: unknown[]) => c.slice(0, 2))).toEqual([[80, 2], [16, 0]]);
+  });
+
+  it('a knob crossing 64 binds as a knob (no control field: the knob is the default)', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    await nextTask();
+    for (const v of [61, 62, 63, 64, 65, 66]) mock.sendMidiCc(74, v);
+    mock.finishMidiLearn();
+    await tick();
+    expect(store.S.project.ccMaps?.[0]).toMatchObject({ cc: 74, channel: 0 });
+    expect(store.S.project.ccMaps?.[0]?.control).toBeUndefined();
+  });
+
+  it('a button sending Program Change (the A-49\'s S1/S2) does not bind a parameter: it says why and keeps listening', async () => {
+    learn.armCcLearn({ kind: 'insertVol', id: 1 }, 'Drums volume');
+    await nextTask();
+    mock.injectMidi([0xc0, 4]);
+    await tick();
+    const why = t('d.mm.learn.needsCc', { what: msgLabel({ kind: 'program', channel: 0, number: 4 }) });
+    expect(learn.learnHint()).toBe(why);
+    expect(ui.U.readout).toBe(why);
+    expect(store.S.project.ccMaps ?? []).toEqual([]);
+    expect(learn.paramLearning()).not.toBeNull();
+    // a pad sending notes gets the same answer; pitch bend cannot link at all
+    mock.injectMidi([0x99, 36, 100]);
+    await tick();
+    expect(learn.learnHint()).toBe(t('d.mm.learn.needsCc', { what: msgLabel({ kind: 'note', channel: 9, number: 36 }) }));
+    mock.injectMidi([0xe0, 0, 80]);
+    await tick();
+    expect(learn.learnHint()).toBe(t('d.mm.learn.cantLink', { what: msgLabel({ kind: 'pitchBend', channel: 0, number: 0 }) }));
+    // the arm survived every refusal: a real knob still binds, and the hint clears
+    await cc(74, 40);
+    await tick();
+    expect((store.S.project.ccMaps ?? []).map(m => m.cc)).toEqual([74]);
+    expect(learn.learnHint()).toBe('');
+  });
+
+  describe('action buttons', () => {
+    let stop: () => void;
+    beforeEach(async () => {
+      await mock.midiSetActions({ input: null, bindings: [] });
+      stop = actions.startMidiActions();
+      await until(() => expect(actions.actionConfig()).not.toBeNull());
+    });
+    afterEach(() => { learn.cancelLearn(); stop(); });
+
+    it('a Program Change button (the A-49\'s S1) binds to an action and then runs it', async () => {
+      learn.armActionLearn('playPause');
+      expect(learn.learning()).toMatchObject({ kind: 'action', action: 'playPause' });
+      await nextTask();
+      mock.injectMidi([0xc0, 4]);
+      await until(() => expect(actions.bindingOf('playPause')).toBeTruthy());
+      expect(actions.bindingOf('playPause')).toMatchObject({
+        device: { id: 'mock-keys' }, source: { kind: 'program', channel: 0, number: 4 }, press: 'latched',
+      });
+      expect(learn.learning()).toBeNull();
+      // the next press runs the action: the bound message is consumed, never a note
+      const { be } = await import('../api/backend');
+      const fired: string[] = [];
+      await be().on('midi-action', ev => { fired.push(ev.action); });
+      mock.injectMidi([0xc0, 4]);
+      await until(() => expect(fired).toEqual(['playPause']));
+    });
+
+    it('a knob turned for an action is refused with a reason; a momentary CC button binds', async () => {
+      learn.armActionLearn('record');
+      await nextTask();
+      for (const v of [60, 62, 64, 66]) mock.sendMidiCc(74, v);
+      mock.finishMidiLearn();
+      await until(() => expect(learn.learnHint()).toBe(t('d.mm.learn.needsButton', { kind: knob() })));
+      expect(actions.bindingOf('record')).toBeUndefined();
+      mock.sendMidiCc(81, 127);
+      mock.sendMidiCc(81, 0);
+      await until(() => expect(actions.bindingOf('record')).toMatchObject({ source: { kind: 'cc', number: 81 }, press: 'momentary' }));
+    });
+
+    it('a button already running another action moves to the new one and says so', async () => {
+      learn.armActionLearn('undo');
+      await nextTask();
+      mock.injectMidi([0x90, 48, 100]);
+      await until(() => expect(actions.bindingOf('undo')).toBeTruthy());
+      learn.armActionLearn('redo');
+      await nextTask();
+      mock.injectMidi([0x90, 48, 100]);
+      await until(() => expect(actions.bindingOf('redo')).toBeTruthy());
+      expect(actions.bindingOf('undo')).toBeUndefined();
+      expect(ui.U.readout).toBe(t('d.mm.act.moved', { from: t('d.mm.act.undo'), to: t('d.mm.act.redo') }));
+    });
+
+    it('pitch bend cannot run an action', async () => {
+      learn.armActionLearn('stop');
+      await nextTask();
+      mock.injectMidi([0xe0, 0, 80]);
+      await until(() => expect(learn.learnHint()).toBe(t('d.mm.learn.cantRun', { what: msgLabel({ kind: 'pitchBend', channel: 0, number: 0 }) })));
+      expect(learn.learning()).toMatchObject({ kind: 'action', action: 'stop' });
+    });
+  });
 });
+

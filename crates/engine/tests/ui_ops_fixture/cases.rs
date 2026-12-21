@@ -1230,6 +1230,8 @@ pub fn cases() -> Vec<Case> {
         vec![Op::SetCcMaps {
             maps: vec![
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 70,
                     cc: 7,
                     target: AutoTarget::InsertVol { id: 1 },
@@ -1240,6 +1242,8 @@ pub fn cases() -> Vec<Case> {
                     time_ms: 0,
                 },
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 71,
                     cc: 10,
                     target: AutoTarget::InsertPan { id: 1 },
@@ -1250,6 +1254,8 @@ pub fn cases() -> Vec<Case> {
                     time_ms: 0,
                 },
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 72,
                     cc: 7,
                     target: AutoTarget::ChanVol { id: 31 },
@@ -1268,6 +1274,8 @@ pub fn cases() -> Vec<Case> {
         "setCcMaps refuses a reserved cc",
         vec![Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 73,
                 cc: 64,
                 target: AutoTarget::InsertVol { id: 1 },
@@ -1287,6 +1295,8 @@ pub fn cases() -> Vec<Case> {
         vec![Op::SetCcMaps {
             maps: vec![
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 74,
                     cc: 11,
                     target: AutoTarget::InsertVol { id: 1 },
@@ -1297,6 +1307,8 @@ pub fn cases() -> Vec<Case> {
                     time_ms: 0,
                 },
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 75,
                     cc: 64,
                     target: AutoTarget::InsertPan { id: 1 },
@@ -1315,6 +1327,8 @@ pub fn cases() -> Vec<Case> {
         "setCcMaps bumps nextId past the maps' ids",
         vec![Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 500,
                 cc: 12,
                 target: AutoTarget::InsertVol { id: 1 },
@@ -1334,6 +1348,8 @@ pub fn cases() -> Vec<Case> {
         vec![Op::SetCcMaps {
             maps: vec![
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 76,
                     cc: 13,
                     target: AutoTarget::InsertVol { id: 1 },
@@ -1344,6 +1360,8 @@ pub fn cases() -> Vec<Case> {
                     time_ms: 5000,
                 },
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 77,
                     cc: 14,
                     target: AutoTarget::InsertPan { id: 1 },

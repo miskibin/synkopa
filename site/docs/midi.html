@@ -79,7 +79,7 @@
         <a href="#keyboard">Connect a controller</a>
         <a href="#midi-learn">Link a hardware knob</a>
         <a href="#midi-maps">Manage every link</a>
-        <a href="#midi-transport">Play and record from hardware</a>
+        <a href="#midi-actions">Hardware buttons</a>
         <a href="#midi-global">Links that survive projects</a>
         <a href="#midi-out">Hardware out and clock</a>
         <a href="#record-notes">Record notes</a>
@@ -157,25 +157,57 @@
 
         <section>
           <h2 id="midi-learn">Link a hardware knob to any parameter</h2>
-          <p>MIDI learn (FL Studio's <em>Link to controller</em>) binds a knob or slider on your
-          controller to a mixer fader, pan or stereo width knob, a Channel Rack volume or pan knob,
-          an effect knob or a plugin parameter, so you can ride it
-          while the song plays. The binding is saved with the project.</p>
+          <p>MIDI learn (FL Studio's <em>Link to controller</em>) binds a knob, fader, endless
+          encoder or button on your controller to a mixer fader, pan or stereo width knob, a Channel
+          Rack volume or pan knob, an effect knob or a plugin parameter, so you can ride it while the
+          song plays. The binding is saved with the project.</p>
           <ol>
             <li>Right-click the parameter — a mixer fader or knob, a knob in a Channel Rack row or an
             effect window, a row in a plugin's parameter list. A plugin instrument in the Channel Rack
             (Serum, Vital…) works the same: open it, click the gear in its window's header and
             right-click a row of the list.</li>
-            <li>Pick <strong>Learn MIDI CC…</strong>.</li>
-            <li>Move the knob or slider on your controller. A banner names the parameter while
-            Synkopa waits; <kbd>Esc</kbd> or <strong>Cancel</strong> backs out.</li>
+            <li>Pick <strong>Link to controller…</strong>.</li>
+            <li>Turn the knob, move the fader or press the button on your controller. A banner names
+            the parameter while Synkopa waits and shows the last message that arrived, so you can see
+            what the control sends; <kbd>Esc</kbd> or <strong>Cancel</strong> backs out.</li>
           </ol>
-          <p><span class="result">A toast confirms the link ("Drums volume ← CC 7"), and the parameter's
-          menu now shows <strong>MIDI: CC 7</strong> with <strong>Remove MIDI link</strong>.</span></p>
+          <figure>
+            <a class="shot" href="images/midi-learn-banner.webp"><img src="images/midi-learn-banner.webp" width="760" height="92" alt="The learn banner explaining that the pressed button sends Program Change, with the last message shown on the right." loading="lazy"></a>
+          </figure>
+          <p><span class="result">A toast confirms the link and what Synkopa recognized ("Drums volume
+          ← Ch 1 · CC 74 (Knob)"), and the parameter's menu now shows <strong>MIDI: Ch 1 · CC 74</strong>
+          with <strong>Remove MIDI link</strong>.</span></p>
+          <h3 id="midi-control-kinds">Knobs, encoders and buttons</h3>
+          <p>Synkopa watches the whole move, not just the first message, and recognizes what the control is:</p>
+          <ul>
+            <li><strong>Knob</strong> (or fader) — a control with two ends. It takes over the parameter
+            only after its own position crosses the parameter's value (FL's pickup), so linking never
+            snaps the mix.</li>
+            <li><strong>Encoder</strong> — an endless knob that sends steps up and down instead of a
+            position. Each step nudges the parameter, so there is nothing to pick up. Controllers encode
+            the steps in one of three ways (<em>Two's complement</em>, <em>Binary offset</em>,
+            <em>Signed bit</em>); Synkopa guesses it from the move.</li>
+            <li><strong>Button</strong> — a button sending CC 127 and 0. A button that sends 127 when
+            pressed and 0 when released <em>toggles</em> the parameter between the two ends of its
+            range on every press; a latching button that sends one value per press makes the parameter
+            <em>follow</em> it (Max while on, Min while off).</li>
+          </ul>
+          <p>If the guess is wrong, fix it in the mappings dialog (below).</p>
+          <h3 id="midi-learn-refused">When a control cannot be linked</h3>
+          <ul>
+            <li><strong>Buttons that send Program Change or notes</strong> cannot drive a parameter: a
+            parameter link needs a control that sends CC. The banner says so and keeps waiting. Use such
+            a button for an action under <a href="#midi-actions">Buttons</a>, or set it to send CC in
+            the controller's own setup. The <strong>Roland A-49</strong>'s <strong>S1</strong> and
+            <strong>S2</strong> buttons send Program Change until you reassign them; its
+            <strong>C1</strong> and <strong>C2</strong> knobs send CC and link as knobs.</li>
+            <li><strong>Pitch bend and aftertouch</strong> (the A-49's lever and D-BEAM in aftertouch
+            mode) cannot be linked.</li>
+            <li>The mod wheel, the damper pedal and the all-notes and all-sound-off messages keep their
+            fixed keyboard meanings and cannot be learned.</li>
+          </ul>
           <h3>How it behaves</h3>
           <ul>
-            <li><strong>No jumps.</strong> The knob takes over only after its own position crosses
-            the parameter's value (FL's pickup), then glides smoothly. Linking never snaps the mix.</li>
             <li><strong>The real parameter moves.</strong> The fader or knob on screen follows your
             controller, and the value you leave it at is what Save writes and Export renders. Each
             twist of the controller is one step in <strong>Edit → Undo</strong> ("MIDI controller"),
@@ -184,11 +216,11 @@
             <li><strong>Manual edits take priority.</strong> When you change a linked fader, knob or
             plugin parameter by hand (including a hosted plugin's slider in its parameter list), the
             controller lets go and picks up again once it crosses the edited value.</li>
-            <li><strong>One knob, one parameter.</strong> Learning onto a bound knob moves the
-            binding; removing is in the same menu. The mod wheel, the damper pedal and the
-            all-notes and all-sound-off messages keep their fixed keyboard meanings and cannot be learned.</li>
+            <li><strong>One control, one parameter.</strong> A link listens to the MIDI channel the
+            control sent on and its controller number. Learning a control that is already linked moves
+            the link; learning a parameter that is already linked replaces its control.</li>
             <li><strong>Not on an audio clip's volume or pan.</strong> Those knobs in the sample editor
-            change every clip of the sample, so their menu offers no <strong>Learn MIDI CC…</strong>;
+            change every clip of the sample, so their menu offers no <strong>Link to controller…</strong>;
             link the track's mixer fader instead.</li>
             <li><strong>Saved with the project.</strong> Reopen the song and the links are back. A
             link to a plugin instrument's parameter is removed when you replace that channel's plugin
@@ -199,73 +231,90 @@
         </section>
 
         <section>
-          <h2 id="midi-maps">Manage every link in one list</h2>
+          <h2 id="midi-maps">Manage every link in one place</h2>
           <p>Open <strong>File → MIDI mappings…</strong> (or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>)
-          to see every hardware link of the project in one dialog — Live's Mapping Browser, without
-          leaving the arrangement.</p>
+          to see every hardware link in one dialog — Live's Mapping Browser, without leaving the
+          arrangement.</p>
+          <figure>
+            <a class="shot" href="images/midi-mappings.webp"><img src="images/midi-mappings.webp" width="780" height="636" alt="The MIDI mappings dialog: the keyboard and button port, the MIDI in strip, a knob linked to a channel's pan, and the action buttons with Play / Stop learned on a Program Change button." loading="lazy"></a>
+          </figure>
+          <h3 id="midi-monitor">See what your controller sends</h3>
+          <p>The <strong>MIDI in</strong> strip at the top lists the last messages from your keyboard
+          and control port while the dialog is open — "Ch 1 · CC 74 · 63", "Ch 1 · Program 2",
+          "Ch 1 · Note C3 · 100". When a button does not do what you expect, press it and read the
+          strip: it tells you whether the button sends CC, notes or Program Change, and on which channel.</p>
+          <h3>Parameters</h3>
+          <p>Each link is one row that reads left to right:</p>
           <ul>
-            <li><strong>The range.</strong> A link maps the controller's full travel onto a slice of
-            the parameter's range: <em>Min</em> and <em>Max</em> are the parameter values (shown in the
-            same 0–127 steps the controller sends) that the two ends of the travel produce.
-            Controller 0 sets the parameter to Min, and controller 127 sets it to Max; values
-            between scale linearly. Type a number, or drag the handles of the little slider for a
-            picture of the travel. Bringing Min and Max closer together tames a control without
-            touching the controller — with Min 32 and Max 96 the parameter starts a quarter of the
-            way up and never passes three quarters, however far you turn the knob.</li>
-            <li><strong>Invert (⇄).</strong> Swapping Min and Max makes the knob work backwards: a
-            rising controller sweeps the parameter down — closing a filter as you push the fader up,
-            FL's reversed formula without typing a formula.</li>
-            <li><strong>The mapping formula.</strong> The curve button next to the travel opens
-            FL's formula presets: <em>Default</em> maps one-to-one, <em>Inverted</em> reverses the
-            travel, <em>Log scale</em> is sensitive in the low range — big jumps per
-            knob step at the bottom, fine steps toward the top — and <em>Inverted log
-            scale</em> the mirror (fine at the bottom, big jumps at the top), <em>Switch</em> jumps from off to full past the halfway point
-            (a mute or a sync toggle under one button), <em>Steppy</em> quantizes to ten even
-            steps, and <em>First half</em>/<em>Last half</em> drive only the lower or upper half of
-            the parameter's range. The button shows the shape of the chosen curve, so a row tells
-            you at a glance that this knob is logarithmic and that one is a switch.</li>
-            <li><strong>Smoothing.</strong> At the bottom of the same menu, a time in milliseconds
-            slows the landing: the value glides to the controller's position in about that long, which
-            tames steppy encoders and quantized jumps. 0 keeps the built-in declick glide (~30 ms);
-            the field takes up to 2000 ms.</li>
             <li><strong>On / Off.</strong> Off parks a link without deleting it: the controller stops
             driving the parameter until you switch it on again, which picks up from the control's
             current position (no jump).</li>
-            <li><strong>Locate (◎).</strong> Shows you where a link's control lives: its window
-            opens if it was closed (a clip's gain or pan opens its sample window), and the control
-            itself pulses for a moment. A control that only lives on a row of a panel (a channel's
-            or a track's volume) is brought into view, and the row's <em>Controls</em> label tells
-            you what it is.</li>
-            <li><strong>×</strong> removes the link; the parameter keeps the value the controller left
-            it at, like <strong>Remove MIDI link</strong> in its own menu.</li>
+            <li><strong>The source</strong> ("Ch 1 · CC 74"). Click it to listen on another MIDI channel
+            or on <strong>Any channel</strong> — useful when your controller's scenes send the same
+            knobs on other channels. A link on one channel wins over an any-channel link on the same
+            CC. Two links cannot listen to the same channel and CC.</li>
+            <li><strong>The control kind</strong> (Knob, Encoder, Button). Click it to correct what
+            the learn recognized: pick the encoder's encoding or how a button acts (<em>Toggle</em> or
+            <em>Follow</em>).</li>
+            <li><strong>The target</strong>, with its icon.</li>
+            <li><strong>The range.</strong> <em>Min</em> and <em>Max</em> are the parameter values
+            (shown in the same 0–127 steps the controller sends) that the two ends of the knob's travel
+            produce, or the two values a button switches between. Type a number, or drag the handles
+            of the little slider. With Min 32 and Max 96 a knob starts the parameter a quarter of the
+            way up and never passes three quarters. An encoder stays inside the range.</li>
+            <li><strong>The mapping formula</strong> (knobs only). The curve button opens FL's
+            formula presets: <em>Default</em> maps one-to-one, <em>Inverted</em> reverses the travel,
+            <em>Log scale</em> is sensitive in the low range and <em>Inverted log scale</em> the
+            mirror, <em>Switch</em> jumps from off to full past the halfway point, <em>Steppy</em>
+            quantizes to ten even steps, and <em>First half</em>/<em>Last half</em> drive only the
+            lower or upper half of the range. At the bottom of the same menu, a <strong>smoothing</strong>
+            time in milliseconds slows the landing (0 keeps the built-in ~30 ms declick glide; up to 2000 ms).</li>
+            <li><strong>Locate (◎).</strong> Opens the control's window if it was closed and makes the
+            control pulse for a moment.</li>
+            <li><strong>Invert (⇄)</strong> swaps Min and Max: a rising controller sweeps the parameter down.</li>
+            <li><strong>×</strong> removes the link; the parameter keeps the value the controller left it at.</li>
           </ul>
-          <p><span class="result">Every edit here is one step in <strong>Edit → Undo</strong>, and the
-          list follows the project: learn, re-learn or remove a link anywhere in the app and the row is
-          already here.</span></p>
+          <p><span class="result">Every edit to a project link is one step in <strong>Edit → Undo</strong>,
+          and the list follows the project: learn, re-learn or remove a link anywhere in the app and the
+          row is already here.</span></p>
         </section>
 
         <section>
-          <h2 id="midi-transport">Play and record from hardware</h2>
+          <h2 id="midi-actions">Hardware buttons for Play, Record, Undo…</h2>
+          <p>The <strong>Buttons</strong> part of the same dialog turns hardware buttons into app
+          actions: <strong>Play / Stop</strong> (like Space), <strong>Stop</strong>,
+          <strong>Record</strong>, <strong>Playlist loop</strong>, <strong>Undo</strong>,
+          <strong>Redo</strong>, <strong>Pattern / Song</strong>, <strong>Metronome</strong>,
+          <strong>Previous / Next channel</strong> (the Channel Rack selection) and
+          <strong>Previous / Next pattern</strong>.</p>
           <ol>
-            <li>Open <strong>File → MIDI mappings… → Transport</strong>.</li>
-            <li>Use the keyboard input or pick a separate <strong>Control input</strong>. For the
-              <strong>Akai MPK Mini IV</strong>, use its <strong>Software Control</strong> port here
-              and its MIDI port in <strong>File → Settings… → MIDI</strong> for keys and pads.</li>
-            <li>Click <strong>Learn</strong> next to an action and press a hardware button. Close
-              the dialog to try it. You can relearn or remove an assignment here.</li>
+            <li>Open <strong>File → MIDI mappings…</strong>.</li>
+            <li>If your controller sends its buttons on a port of its own, choose it under
+              <strong>Buttons on</strong>. For the <strong>Akai MPK Mini IV</strong>, use its
+              <strong>Software Control</strong> port here and its MIDI port in
+              <strong>File → Settings… → MIDI</strong> for keys and pads. Most keyboards, the
+              Roland A-49 included, need nothing here.</li>
+            <li>Click <strong>Learn</strong> next to an action and press a hardware button. Close the
+              dialog to try it. You can relearn or remove an assignment on the same row.</li>
           </ol>
-          <figure>
-            <a class="shot" href="images/midi-transport.webp"><img src="images/midi-transport.webp" width="680" height="616" alt="The MIDI mappings dialog with a separate control input and three learned transport buttons." loading="lazy"></a>
-          </figure>
-          <p>Assignments are saved for all projects. The recognized <strong>Nektar Impact LX+</strong>
-            (USB Port Setup 000 / MIDI 1) and <strong>Korg nanoKONTROL2</strong> (CC mode, momentary
-            buttons) offer profiles for Play, Stop, Record and Loop. <strong>Apply profile</strong>
-            fills unassigned actions; it never replaces your mappings.</p>
-          <p>Use a different Note or CC for each action. On a shared port, a mapped note is used as
-            a button instead of being played, and existing parameter links take priority over a
-            transport binding on the same CC. <strong>Play / Stop</strong> acts like Space.
-            <strong>Playlist loop</strong> toggles the last marked time selection; mark a range
-            on the Playlist ruler first. It does not stop a pattern from looping.</p>
+          <p>Any button works: one that sends a note (a pad), Program Change (the A-49's
+            <strong>S1</strong>/<strong>S2</strong> out of the box) or CC. A knob turned while an
+            action is learning is refused — it would fire on every movement. Pitch bend and aftertouch
+            cannot run actions.</p>
+          <ul>
+            <li><strong>One button per action, one action per button.</strong> Learning a button that
+              already runs another action moves it, and a message says which action lost it.</li>
+            <li><strong>A button used for an action stops playing notes</strong> and no longer reaches
+              a parameter link on the same CC; the row warns about such a link.</li>
+            <li><strong>Saved for all projects.</strong> A row whose controller is not connected says
+              so and waits for it.</li>
+            <li><strong>Playlist loop</strong> toggles the last marked time selection; mark a range on
+              the Playlist ruler first. It does not stop a pattern from looping.</li>
+            <li>The recognized <strong>Nektar Impact LX+</strong> (USB Port Setup 000 / MIDI 1) and
+              <strong>Korg nanoKONTROL2</strong> (CC mode, momentary buttons) offer a profile for Play,
+              Stop, Record and Loop. <strong>Apply profile</strong> fills unassigned actions; it never
+              replaces your mappings.</li>
+          </ul>
         </section>
 
         <section>
@@ -287,15 +336,15 @@
           (<code>global-midi-maps.json</code>), not in the song, and edits to them have no undo
           step.</p>
           <h3>Project links win</h3>
-          <p>While the open project holds its own link on the same controller number, that link
+          <p>While the open project holds its own link on the same channel and controller number, that link
           drives and the global one waits — removing the project link hands the controller back
           to the global one. The mappings dialog marks such a waiting row
           <strong>shadowed</strong>, and the <strong>All projects</strong> group lists every
           global link under the project's own. The pickup rule is the same as everywhere: a
           global link takes a parameter over only after the controller's position crosses the
           value the parameter sits at, so opening a project never snaps the mix.</p>
-          <p><span class="result">A global learn confirms like any other ("Master · Volume ← CC 7"),
-          and the parameter's menu shows <strong>CC 7 · all projects</strong> with
+          <p><span class="result">A global learn confirms like any other ("Master · Volume ← Ch 1 · CC 7 (Knob)"),
+          and the parameter's menu shows <strong>Ch 1 · CC 7 · all projects</strong> with
           <strong>Remove global link</strong>.</span></p>
         </section>
 

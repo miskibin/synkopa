@@ -69,15 +69,19 @@ describe('Tauri supplies the native side of the shared backend', () => {
     expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'project_export_zip', { ifRevision: 7 });
   });
 
-  it('keeps the existing native Score view and transport mapping commands', async () => {
+  it('keeps the native Score view and sends the MIDI mapping commands', async () => {
     const backend = tauriBackend();
     const args = { pattern: 1, ch: 2 };
     await backend.staffView(args);
-    await backend.midiGetTransport();
-    await backend.midiTransportLearn(23);
+    await backend.midiGetActions();
+    await backend.midiLearn(23);
+    await backend.midiMonitor(5);
+    await backend.armMidiCc(74, 0, 0.5, 3);
     expect(bridge.invoke).toHaveBeenNthCalledWith(1, 'musicxml', { cmd: 'staff_view', args });
-    expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'midi_get_transport');
-    expect(bridge.invoke).toHaveBeenNthCalledWith(3, 'midi_transport_learn', { token: 23 });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'midi_get_actions');
+    expect(bridge.invoke).toHaveBeenNthCalledWith(3, 'midi_learn', { token: 23 });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(4, 'midi_monitor', { since: 5 });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(5, 'midi_arm_cc', { cc: 74, channel: 0, anchor: 0.5, sinceRevision: 3 });
   });
 
   it('uses the native Channel and retains binary/JSON telemetry decoding', async () => {

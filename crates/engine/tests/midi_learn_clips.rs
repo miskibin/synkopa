@@ -78,6 +78,8 @@ fn clip_rig(sr: f32, block: usize) -> (Arc<Engine>, Rt, f32) {
                 Op::SetCcMaps {
                     maps: vec![
                         MidiMap {
+                            channel: None,
+                            control: Default::default(),
                             id: 1,
                             cc: 7,
                             target: AutoTarget::ClipGain { id: 60 },
@@ -88,6 +90,8 @@ fn clip_rig(sr: f32, block: usize) -> (Arc<Engine>, Rt, f32) {
                             time_ms: 0,
                         },
                         MidiMap {
+                            channel: None,
+                            control: Default::default(),
                             id: 2,
                             cc: 8,
                             target: AutoTarget::ClipPan { id: 60 },
@@ -108,8 +112,8 @@ fn clip_rig(sr: f32, block: usize) -> (Arc<Engine>, Rt, f32) {
     .unwrap();
     let rt = e.create_rt(sr, block);
     e.midi_configure(None, true);
-    e.cc_learn_arm(7, 0.5, None);
-    e.cc_learn_arm(8, 0.5, None);
+    e.cc_learn_arm(7, None, 0.5, None);
+    e.cc_learn_arm(8, None, 0.5, None);
     e.play(0.0);
     // the envelope only: v = 0.5 over −24..+12 dB is −6 dB, 10^(−6/20) ≈ 0.501 of the sine
     (e, rt, 0.25)

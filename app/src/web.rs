@@ -439,7 +439,7 @@ fn empty_answer(cmd: &str) -> Option<Value> {
         | "update_mark_seen"
         | "recent_forget"
         | "recovery_write"
-        | "midi_learn_listen"
+        | "midi_learn"
         | "plugin_typing_keys"
         | "plugin_host_keys"
         | "draft_keep" => Value::Null,
@@ -628,7 +628,8 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             }
             return to_json(&*st);
         }
-        "midi_get_transport" => return to_json(wave_midi_in::transport::Config::default()),
+        "midi_get_actions" => return to_json(wave_midi_in::controls::Config::default()),
+        "midi_monitor" => return to_json(wave_midi_in::controls::Monitor::default()),
         // the "device" is the browser: what it plays is streamed from here
         "audio_get_config" => json!({
             "host": "browser", "output": "This browser", "input": null, "sampleRate": SR, "bufferSize": BLOCK,

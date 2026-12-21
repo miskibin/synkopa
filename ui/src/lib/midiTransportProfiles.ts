@@ -1,6 +1,6 @@
-import type { MidiDevice, MidiTransportAction, MidiTransportConfig } from '../api/types';
+import type { MidiAction, MidiActionConfig, MidiDevice } from '../api/types';
 
-type Mapping = readonly [MidiTransportAction, number];
+type Mapping = readonly [MidiAction, number];
 export interface TransportProfile {
   id: 'nektar' | 'korg';
   name: string;
@@ -40,14 +40,14 @@ export const detectAkaiControlPort = (devices: MidiDevice[]) =>
 
 /** User mappings win, both by action and by physical button. A profile only fills empty rows. */
 export function applyTransportProfile(
-  cfg: MidiTransportConfig, profile: TransportProfile, device: MidiDevice, keyboard: MidiDevice | null,
-): MidiTransportConfig {
+  cfg: MidiActionConfig, profile: TransportProfile, device: MidiDevice, keyboard: MidiDevice | null,
+): MidiActionConfig {
   const input = device.id === keyboard?.id ? null : device;
   const bindings = [...cfg.bindings];
   for (const [action, number] of profile.controls) {
     if (bindings.some(b => b.action === action || ((b.device.id === device.id || b.device.name === device.name)
-      && b.button.kind === 'cc' && b.button.channel === profile.channel && b.button.number === number))) continue;
-    bindings.push({ action, device, button: { kind: 'cc', channel: profile.channel, number } });
+      && b.source.kind === 'cc' && b.source.channel === profile.channel && b.source.number === number))) continue;
+    bindings.push({ action, device, source: { kind: 'cc', channel: profile.channel, number }, press: 'momentary' });
   }
   return { input, bindings };
 }

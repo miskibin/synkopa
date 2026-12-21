@@ -75,9 +75,8 @@ use tauri::ipc::{Channel, InvokeResponseBody, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use wave_audio_io::{AudioConfig, AudioIo, AudioStatus, LatencyReport};
-use wave_engine::midi::MidiMsg;
 use wave_engine::{Engine, Op, Project, StateDto, UndoHistoryDto};
-use wave_midi_in::{transport as midi_transport, MidiDevice, MidiInput, MidiStatus, VelocityCurve};
+use wave_midi_in::{controls as midi_controls, MidiDevice, MidiInput, MidiStatus, VelocityCurve};
 use wave_midi_out::{MidiOutManager, MidirOutBackend, OutMsg};
 
 pub use cli_shim::CliStatus;
@@ -1367,13 +1366,13 @@ async fn midi_status(app: St<'_>) -> R<MidiStatus> {
 }
 
 #[tauri::command]
-async fn midi_get_transport(app: St<'_>) -> R<midi_transport::Config> {
+async fn midi_get_actions(app: St<'_>) -> R<midi_controls::Config> {
     let config = app.settings.lock().midi_transport.clone();
     Ok(if config.validate().is_ok() { config } else { Default::default() })
 }
 
 #[tauri::command]
-async fn midi_set_transport(app: St<'_>, config: midi_transport::Config) -> R<midi_transport::Config> {
+async fn midi_set_actions(app: St<'_>, config: midi_controls::Config) -> R<midi_controls::Config> {
     config.validate().map_err(es)?;
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1382,20 +1381,25 @@ async fn midi_set_transport(app: St<'_>, config: midi_transport::Config) -> R<mi
         next.midi_transport = config.clone();
         next.try_save().map_err(es)?;
         *settings = next;
-        a.midi.set_transport_config(config.clone());
+        a.midi.set_actions(config.clone());
         Ok(config)
     })
     .await
     .map_err(es)?
 }
 
+/// Arms a learn (`Some(token)`) or cancels it: the next control moved on the keyboard or
+/// the control port is reported as a `midi-learn` event, with what kind of control it is.
 #[tauri::command]
-async fn midi_transport_learn(app: St<'_>, token: Option<u32>) -> R<()> {
-    if token.is_some() {
-        CC_LEARN_ARMED.store(false, std::sync::atomic::Ordering::Relaxed);
-    }
-    app.midi.transport_learn(token);
+async fn midi_learn(app: St<'_>, token: Option<u32>) -> R<()> {
+    app.midi.learn(token);
     Ok(())
+}
+
+/// The MIDI messages received after `since` (the mappings window's MIDI-in monitor).
+#[tauri::command]
+async fn midi_monitor(app: St<'_>, since: u64) -> R<midi_controls::Monitor> {
+    Ok(app.midi.monitor(since))
 }
 
 /// Plays every key at one velocity (`None` = the keyboard's own); saved and restored at startup.
@@ -1466,23 +1470,9 @@ async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
 /// takeover then starts exactly where the parameter sits (FL's pickup, without jumping
 /// the value). `since_revision` is the revision that value was read at: the anchor is
 /// dropped once a project was opened or created after it.
-/// The MIDI learn banner is up: controller moves are sent to the webview (`midi-cc`) only
-/// while it is, so an unarmed app does no per-message UI work.
-static CC_LEARN_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Arms or cancels the MIDI learn's controller listening (the UI's learn banner).
 #[tauri::command]
-async fn midi_learn_listen(app: St<'_>, on: bool) -> R<()> {
-    if on {
-        app.midi.transport_learn(None);
-    }
-    CC_LEARN_ARMED.store(on, std::sync::atomic::Ordering::Relaxed);
-    Ok(())
-}
-
-#[tauri::command]
-async fn midi_arm_cc(app: St<'_>, cc: u8, anchor: f32, since_revision: Option<u64>) -> R<()> {
-    app.engine.cc_learn_arm(cc, anchor, since_revision);
+async fn midi_arm_cc(app: St<'_>, cc: u8, channel: Option<u8>, anchor: f32, since_revision: Option<u64>) -> R<()> {
+    app.engine.cc_learn_arm(cc, channel, anchor, since_revision);
     Ok(())
 }
 
@@ -3007,14 +2997,14 @@ pub fn run(project_arg: Option<&str>) {
             midi_set_clock_ports,
             midi_select_device,
             midi_status,
-            midi_get_transport,
-            midi_set_transport,
-            midi_transport_learn,
+            midi_get_actions,
+            midi_set_actions,
+            midi_learn,
+            midi_monitor,
             midi_set_target,
             midi_set_velocity,
             midi_set_velocity_curve,
             midi_arm_cc,
-            midi_learn_listen,
             program_volume,
             set_program_volume,
             metronome_sound,
@@ -3165,34 +3155,14 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         })
     };
     let midi = {
-        let (e1, e2, ev1, ev2, ev3) = (engine.clone(), engine.clone(), events.clone(), events.clone(), events.clone());
-        let transport_events = events.clone();
+        let (e1, e2, ev1, ev2) = (engine.clone(), engine.clone(), events.clone(), events.clone());
+        let (action_events, learn_events) = (events.clone(), events.clone());
         let keyboard_id = Mutex::new(None::<String>);
         MidiInput::start(
             Arc::new(wave_midi_in::MidirBackend),
             wave_midi_in::Hooks {
-                // the engine plays the note; the UI hears controllers for MIDI learn: the
-                // reserved ones arrive as their fixed meanings, and while the learn is
-                // armed the toast explains they stay what they are (nothing binds)
-                message: Arc::new(move |m| {
-                    e1.midi_event(m);
-                    // nothing listens unless a learn is armed: no webview event per controller move
-                    if !CC_LEARN_ARMED.load(std::sync::atomic::Ordering::Relaxed) {
-                        return;
-                    }
-                    let learnable = match m {
-                        MidiMsg::Controller { cc, value, .. } => Some((cc, value)),
-                        MidiMsg::ModWheel { value, .. } => Some((1, value)),
-                        MidiMsg::Sustain { down, .. } => Some((64, if down { 127 } else { 0 })),
-                        // all-notes/sound-off: no value to speak of, but the armed learn
-                        // must explain that this reserved CC stays what it is
-                        MidiMsg::AllNotesOff { cc, .. } => Some((cc, 0)),
-                        _ => None,
-                    };
-                    if let (Some((cc, value)), Some(h)) = (learnable, ev3.get()) {
-                        let _ = h.emit("midi-cc", json!({ "cc": cc, "value": value }));
-                    }
-                }),
+                // the engine plays the note and drives the parameters bound to controllers
+                message: Arc::new(move |m| e1.midi_event(m)),
                 status: Arc::new(move |st: &MidiStatus| {
                     // Moving a port between roles must not leave the old keyboard's
                     // held notes sounding. A control-only change leaves performance alone.
@@ -3209,11 +3179,16 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
                         let _ = h.emit("midi-status", st);
                     }
                 }),
-                transport: Arc::new(move |event| {
-                    if let Some(handle) = transport_events.get() {
+                action: Arc::new(move |event| {
+                    if let Some(handle) = action_events.get() {
                         if let Some(main) = handle.get_webview_window("main") {
-                            let _ = main.emit("midi-transport", event);
+                            let _ = main.emit("midi-action", event);
                         }
+                    }
+                }),
+                learned: Arc::new(move |l| {
+                    if let Some(h) = learn_events.get() {
+                        let _ = h.emit("midi-learn", l);
                     }
                 }),
                 note: Arc::new(move |n| {
@@ -3367,7 +3342,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
             a.midi.select(Some(&d.id), Some(&d.name));
         }
         if settings.midi_transport.validate().is_ok() {
-            a.midi.set_transport_config(settings.midi_transport.clone());
+            a.midi.set_actions(settings.midi_transport.clone());
         }
     });
     let h = tapp.handle().clone();

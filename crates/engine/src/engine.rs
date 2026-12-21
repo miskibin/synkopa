@@ -476,9 +476,10 @@ enum Travel {
 }
 
 /// A remembered pickup anchor: the normalized value the UI armed, and the binding (target
-/// and range on its CC) whose parameter position it is.
+/// and range in its slot) whose parameter position it is.
 #[derive(Clone)]
 pub(crate) struct CcAnchor {
+    global: bool,
     id: Id,
     target: AutoTarget,
     min: f32,
@@ -487,18 +488,13 @@ pub(crate) struct CcAnchor {
 }
 
 impl CcAnchor {
-    /// True while `cc` still carries the enabled binding this anchor was armed for — the
-    /// binding that drives now: a project's map shadows the app-level global one on the
-    /// same CC, so only the winner counts (an anchor whose binding is shadowed must not
-    /// arm the binding that replaced it).
-    fn still_bound(&self, c: &Core, cc: u8) -> bool {
-        let active = c
-            .project
-            .cc_maps
-            .iter()
-            .find(|m| m.enabled && m.cc == cc)
-            .or_else(|| c.global_cc_maps.iter().find(|m| m.enabled && m.cc == cc));
-        active.is_some_and(|m| m.id == self.id && m.target == self.target && m.min == self.min && m.max == self.max)
+    /// True while `slot` still carries the active binding this anchor was armed for (a
+    /// binding that went, was shadowed or was re-learned gave its slot up or changed).
+    fn still_bound(&self, c: &Core, slot: usize) -> bool {
+        c.cc_slots.get(slot).and_then(|s| s.as_ref()).is_some_and(|s| {
+            let m = &s.link;
+            s.global == self.global && m.id == self.id && m.target == self.target && m.min == self.min && m.max == self.max
+        })
     }
 }
 
@@ -528,16 +524,22 @@ pub(crate) struct Core {
     /// project a caller read: a learned binding's anchor, computed at revision `r`, is stale
     /// once `r < replaced_at`.
     replaced_at: u64,
-    /// The pickup anchor the UI last armed per CC number (0..127), with the binding it is
+    /// The active bindings' runtime slots (see `rt::CcMapRt::slot`): which binding owns each
+    /// (`midi_cc::assign_slots`). A binding keeps its slot while it lives.
+    cc_slots: Vec<Option<midi_cc::CcSlot>>,
+    /// Slots handed to a new or edited binding since the last timeline reached the audio
+    /// thread: that timeline resets their state.
+    cc_fresh: Vec<bool>,
+    /// The pickup anchor the UI last armed per binding slot, with the binding it is
     /// the position of: what a learned binding picks up against. Cleared when another
     /// project replaces this one, and handed to every new audio stream — a fresh `Rt` starts
     /// with no anchors of its own, and a binding without one is inert. An anchor whose
     /// binding has since changed (the CC re-learned, the binding undone away) is dropped at
     /// that hand-over, never given to what rides the CC now.
     cc_anchors: Vec<Option<CcAnchor>>,
-    /// Last static value of each enabled CC target, before any realtime MIDI or automation.
+    /// Last static value of each slot's target, before any realtime MIDI or automation.
     cc_manual_values: Vec<Option<(MidiMap, f32)>>,
-    /// The packed landed value (`rt::pack_cc`) last read per CC number from the stream's
+    /// The packed landed value (`rt::pack_cc`) last read per slot from the stream's
     /// [`Shared`]: only a new one is committed to the project.
     cc_seen: Vec<u64>,
     /// `Cmd::CcReset`s sent to the current stream: a landed value written before the
@@ -825,9 +827,11 @@ impl Engine {
                 path: None,
                 saved_revision: 1,
                 replaced_at: 1,
-                cc_anchors: vec![None; 128],
-                cc_manual_values: vec![None; 128],
-                cc_seen: vec![u64::MAX; 128],
+                cc_slots: vec![None; crate::model::MAX_CC_SLOTS],
+                cc_fresh: vec![false; crate::model::MAX_CC_SLOTS],
+                cc_anchors: vec![None; crate::model::MAX_CC_SLOTS],
+                cc_manual_values: vec![None; crate::model::MAX_CC_SLOTS],
+                cc_seen: vec![u64::MAX; crate::model::MAX_CC_SLOTS],
                 cc_resets: 0,
                 cc_burst: None,
                 cc_bound: vec![],
@@ -1136,12 +1140,12 @@ impl Engine {
         // the new stream's bindings start inert (above): the anchors the UI armed are handed
         // over here, so a rebuilt stream picks up where the old one did — each only to the
         // binding it was armed for; one whose CC was re-learned meanwhile is dropped
-        for cc in 0..c.cc_anchors.len() {
-            if let Some(a) = c.cc_anchors[cc].clone() {
-                if a.still_bound(&c, cc as u8) {
-                    send(&mut c, Cmd::CcArm { cc: cc as u8, anchor: a.value });
+        for slot in 0..c.cc_anchors.len() {
+            if let Some(a) = c.cc_anchors[slot].clone() {
+                if a.still_bound(&c, slot) {
+                    send(&mut c, Cmd::CcArm { slot, anchor: a.value });
                 } else {
-                    c.cc_anchors[cc] = None;
+                    c.cc_anchors[slot] = None;
                 }
             }
         }
