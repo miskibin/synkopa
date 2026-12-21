@@ -1110,7 +1110,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 }
                 crate::transform::TransformVerb::Chop { len } => {
                     if !(len.is_finite() && *len >= crate::transform::MIN_PIECE) {
-                        return Err(OpError::Invalid("chop len must be at least 0.25 steps (a 64th)".into()));
+                        return Err(OpError::Invalid("chop len must be at least 0.125 steps (a 128th)".into()));
                     }
                 }
                 crate::transform::TransformVerb::Arpeggiate { mode, rate, gate, octaves } => {
@@ -1118,7 +1118,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         return Err(OpError::Invalid(format!("arpeggiate mode must be one of {}", crate::transform::ARP_MODES.join(", "))));
                     }
                     if !(rate.is_finite() && *rate >= crate::transform::MIN_PIECE) {
-                        return Err(OpError::Invalid("arpeggiate rate must be at least 0.25 steps (a 64th)".into()));
+                        return Err(OpError::Invalid("arpeggiate rate must be at least 0.125 steps (a 128th)".into()));
                     }
                     if !(gate.is_finite() && (0.05..=1.0).contains(gate)) {
                         return Err(OpError::Invalid("arpeggiate gate must be 0.05..1".into()));

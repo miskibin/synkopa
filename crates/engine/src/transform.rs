@@ -216,8 +216,10 @@ pub enum TransformVerb {
 
 /// The arpeggiator's directions.
 pub const ARP_MODES: [&str; 4] = ["up", "down", "upDown", "random"];
-/// The shortest chop piece / arpeggio step (a 64th).
-pub const MIN_PIECE: f32 = 0.25;
+/// The shortest chop piece / arpeggio step (a 128th).
+pub const MIN_PIECE: f32 = 0.125;
+/// The shortest a strummed note gets when its end stays put (a 64th).
+const STRUM_MIN_LEN: f32 = 0.25;
 
 fn arp_up() -> String {
     "up".into()
@@ -336,7 +338,7 @@ pub fn lfo(notes: &mut [Note], shape: LfoShape, rate: f64, depth: f32, center: f
 /// With a key set (`Some((key, scale_id))`), pitches are snapped into the scale —
 /// `Note::p` becomes explicit so the result no longer depends on the channel's root.
 pub fn quantize(notes: &mut [Note], grid: f32, amount: f32, key_scale: Option<(u8, u32)>, roots: &[(Id, u8)]) {
-    let grid = if grid < 0.25 { 0.25 } else { grid };
+    let grid = if grid < MIN_PIECE { MIN_PIECE } else { grid };
     let amount = amount.clamp(0.0, 1.0);
     let ks = key_scale.map(|(k, s)| (k as u32, pitch::scale_mask(s)));
     for n in notes {
@@ -594,7 +596,7 @@ pub fn euclidean_fill(notes: &mut Vec<Note>, ch: Id, k: u32, n: u32, rotate: i32
 /// Spread simultaneous notes (same channel, same start — wherever they sit in the
 /// array) by pitch, offsetting the i-th by `width` steps and nudging velocity by `ramp`
 /// per note: chords become strums. `keep_ends`: a held note that starts later ends where it
-/// ended (it gets shorter, never below [`MIN_PIECE`]), so the chord is released together and
+/// ended (it gets shorter, never below [`STRUM_MIN_LEN`]), so the chord is released together and
 /// does not run into the next one; a step trigger has no end to keep. Without it the notes
 /// keep their lengths and their ends move with their starts.
 pub fn strum(notes: &mut [Note], width: f32, ramp: f32, keep_ends: bool) {
@@ -610,7 +612,7 @@ pub fn strum(notes: &mut [Note], width: f32, ramp: f32, keep_ends: bool) {
             let end = n.step + n.len;
             n.step += k as f32 * width;
             if keep_ends && n.trig != Some(true) {
-                n.len = (end - n.step).max(MIN_PIECE.min(n.len));
+                n.len = (end - n.step).max(STRUM_MIN_LEN.min(n.len));
             }
             n.v = (n.v + k as f32 * ramp).clamp(0.0, 1.0);
         }
@@ -1282,7 +1284,7 @@ mod tests {
         assert_eq!(held[0].len, 4.0);
         assert_eq!(held[1].len, 3.5);
         // a note shorter than its delay keeps a minimal length instead of vanishing
-        assert_eq!(held[2].len, MIN_PIECE);
+        assert_eq!(held[2].len, STRUM_MIN_LEN);
         // without it the lengths stay and the ends move
         strum(&mut moved, 0.5, 0.0, false);
         assert_eq!(moved.iter().map(|n| n.len).collect::<Vec<_>>(), [4.0, 4.0, 0.5]);
@@ -1790,10 +1792,10 @@ mod chop_glue_arp {
             ]
         );
         assert_eq!(chop_count(&[held(1, 0.0, 4.0, 60), held(1, 8.0, 2.5, 62), Note::trigger(1, 12.0, None)], 1.0), 8);
-        // a piece is never shorter than a 64th
+        // a piece is never shorter than a 128th
         let mut n = vec![held(1, 0.0, 1.0, 60)];
         chop(&mut n, 0.01);
-        assert_eq!(n.len(), 4);
+        assert_eq!(n.len(), 8);
     }
 
     #[test]

@@ -34095,8 +34095,8 @@
     },
     {
       "base": "main",
-      "error": "chop len must be at least 0.25 steps (a 64th)",
-      "name": "chop refuses a piece shorter than a 64th",
+      "error": "chop len must be at least 0.125 steps (a 128th)",
+      "name": "chop refuses a piece shorter than a 128th",
       "ops": [
         {
           "op": "transformNotes",
