@@ -66,7 +66,18 @@ mod tests {
     use wave_engine::{AutoTarget, CcCurve};
 
     fn map(cc: u8, target: AutoTarget) -> MidiMap {
-        MidiMap { id: cc as u64 + 1, cc, target, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }
+        MidiMap {
+            channel: None,
+            control: Default::default(),
+            id: cc as u64 + 1,
+            cc,
+            target,
+            min: 0.0,
+            max: 1.0,
+            enabled: true,
+            curve: CcCurve::Linear,
+            time_ms: 0,
+        }
     }
 
     #[test]

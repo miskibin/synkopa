@@ -51,10 +51,11 @@ impl Engine {
             // whose binding is gone or changed (removed, re-learned, undone away) is forgotten
             // here, at every project change, so neither a rebuilt stream nor a later undo can
             // hand it to whatever rides the CC then
-            for cc in 0..c.cc_anchors.len() {
-                if let Some(a) = c.cc_anchors[cc].clone() {
-                    if !a.still_bound(c, cc as u8) {
-                        c.cc_anchors[cc] = None;
+            super::midi_cc::assign_slots(c);
+            for slot in 0..c.cc_anchors.len() {
+                if let Some(a) = c.cc_anchors[slot].clone() {
+                    if !a.still_bound(c, slot) {
+                        c.cc_anchors[slot] = None;
                     }
                 }
             }
@@ -166,7 +167,7 @@ impl Engine {
             takes.extend(sample_audio(sources, &project.channels));
             let bpm = project.bpm;
             let stretched = sampler_stretches(sources, &project.channels, bpm, stale);
-            let active_maps = super::midi_cc::active_cc_maps(project, &c.global_cc_maps);
+            let active_maps = super::midi_cc::slot_maps(&c.cc_slots, &c.cc_fresh);
             let mut tl = build_timeline(
                 project,
                 &active_maps,
@@ -185,6 +186,10 @@ impl Engine {
             // else sent with it) never run against an older song for longer than that
             // held back with the Resonator routes its notes need: the two go out together
             let sent = !routes_held && c.wires.as_mut().is_some_and(|w| w.cmds.push(Cmd::Timeline(Box::new(tl))).is_ok());
+            if sent {
+                // the audio thread resets the handed-over slots with this timeline
+                c.cc_fresh.fill(false);
+            }
             if !sent {
                 log::warn!("audio command queue full; the timeline will be sent again on the next sync");
                 c.timeline_retry = true;
@@ -1367,7 +1372,7 @@ pub(crate) type SentClipAudio = (Arc<Audio>, f64, Id, bool, bool);
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_timeline(
     p: &Project,
-    cc_maps: &[MidiMap],
+    cc_maps: &[super::midi_cc::SlotMap],
     selected: Option<Id>,
     audio: &mut ClipAudioFn<'_>,
     takes: &HashMap<Id, Arc<Audio>>,
@@ -1469,8 +1474,9 @@ pub(crate) fn build_timeline(
     // disappearing temporarily (e.g. deleting a clip and undoing the deletion).
     let ccs = cc_maps
         .iter()
-        .filter(|m| m.enabled && m.cc < 128)
-        .map(|m| {
+        .filter(|s| s.map.enabled && s.map.cc < 128)
+        .map(|s| {
+            let m = &s.map;
             let clip_index = |id| clips.iter().position(|c| c.id == id && matches!(c.src, ClipSrc::Audio(_)));
             // a global map's selected-channel target resolves against the selection of the
             // moment; the caller decided which maps are active (project over global)
@@ -1480,8 +1486,8 @@ pub(crate) fn build_timeline(
                 t => super::midi_cc::resolve_scope_target(p, t, selected).and_then(|t| resolve_target_with(p, &t, factory)),
             };
             let drive = target.and_then(|t| drives.iter().position(|d| d.target == t));
-            let tag = if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) { selected.unwrap_or(u64::MAX) } else { m.id };
-            CcMapRt { binding: m.clone(), target, drive, tag }
+            let tag = super::midi_cc::tag_of(m, selected, s.global);
+            CcMapRt { binding: m.clone(), target, drive, tag, slot: s.slot, fresh: s.fresh }
         })
         .collect();
     Timeline {
@@ -1762,7 +1768,7 @@ mod override_timeline_tests {
         let none: HashSet<Id> = Default::default();
         let tl = build_timeline(
             &p,
-            &p.cc_maps,
+            &super::midi_cc::plain_slots(&p.cc_maps),
             None,
             &mut |_| None,
             &HashMap::new(),
@@ -1777,7 +1783,7 @@ mod override_timeline_tests {
         let one: HashSet<Id> = [aid].into();
         let tl = build_timeline(
             &p,
-            &p.cc_maps,
+            &super::midi_cc::plain_slots(&p.cc_maps),
             None,
             &mut |_| None,
             &HashMap::new(),
@@ -1807,7 +1813,7 @@ mod swap_tests {
         let none: HashSet<Id> = Default::default();
         build_timeline(
             p,
-            &p.cc_maps,
+            &super::midi_cc::plain_slots(&p.cc_maps),
             None,
             &mut |_| Some((audio.clone(), 1.0)),
             &HashMap::new(),

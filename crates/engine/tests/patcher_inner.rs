@@ -150,6 +150,8 @@ fn controlled(fx: Fx, tag: &str) -> (f32, f32) {
     let (e, mut rt) = playing(fx, Arc::new(NoPlugins), tag);
     let before = peak(&run(&mut rt, SR as usize / 4));
     let map = MidiMap {
+        channel: None,
+        control: Default::default(),
         id: PATCHER + 60,
         cc: 20,
         target: AutoTarget::Fx { fx_id: PATCHER + 1, param: "gain".into() },
@@ -162,7 +164,7 @@ fn controlled(fx: Fx, tag: &str) -> (f32, f32) {
     e.apply(&[Op::SetCcMaps { maps: vec![map] }], false, None).unwrap();
     e.midi_configure(None, true);
     // as the UI does on learning: the parameter's value now (0 dB of -60..24) is the anchor
-    e.cc_learn_arm(20, 60.0 / 84.0, None);
+    e.cc_learn_arm(20, None, 60.0 / 84.0, None);
     // the gain sits at 0 dB (0.71 of -60..24): the controller arms, then takes over past it
     for v in [40u8, 45, 127] {
         e.midi_event(midi::MidiMsg::Controller { ch: 0, cc: 20, value: v });

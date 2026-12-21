@@ -19,7 +19,8 @@ pub struct Settings {
     pub midi_velocity_curve: VelocityCurve,
     /// The MIDI output ports transport sync goes out on (by exact name; issue #477).
     pub midi_clock_ports: Vec<String>,
-    pub midi_transport: wave_midi_in::transport::Config,
+    /// The MIDI action buttons (saved under this name before actions grew past transport).
+    pub midi_transport: wave_midi_in::controls::Config,
     pub folders: Vec<String>,
     pub last_project: Option<String>,
     /// Projects opened or saved lately, newest first, at most [`RECENT_MAX`] (File → Open recent).
@@ -126,13 +127,18 @@ mod tests {
 
     #[test]
     fn transport_settings_round_trip_without_changing_legacy_defaults() {
-        use wave_midi_in::transport::{Action, Binding, Button, Config, Kind};
+        use wave_midi_in::controls::{Action, ActionBinding, Config, Press, Source, SrcKind};
         let old: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(old.midi_transport, Config::default());
         let device = MidiDevice { id: "software".into(), name: "Software Control".into() };
         let midi_transport = Config {
             input: Some(device.clone()),
-            bindings: vec![Binding { action: Action::PlayPause, device, button: Button { kind: Kind::Note, channel: 0, number: 44 } }],
+            bindings: vec![ActionBinding {
+                action: Action::PlayPause,
+                device,
+                source: Source { kind: SrcKind::Program, channel: 0, number: 44 },
+                press: Press::Latched,
+            }],
         };
         let settings = Settings { midi_transport: midi_transport.clone(), ..Default::default() };
         let content = serde_json::to_string(&settings).unwrap();

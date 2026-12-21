@@ -64,7 +64,8 @@ struct Rig {
     msgs: Arc<Mutex<Vec<MidiMsg>>>,
     statuses: Arc<AtomicUsize>,
     live: Arc<AtomicBool>,
-    events: Arc<Mutex<Vec<transport::Event>>>,
+    events: Arc<Mutex<Vec<controls::ActionEvent>>>,
+    learned: Arc<Mutex<Vec<controls::LearnResult>>>,
 }
 
 fn rig() -> Rig {
@@ -74,9 +75,11 @@ fn rig() -> Rig {
     let live = Arc::new(AtomicBool::new(false));
     let (m, s, l) = (msgs.clone(), statuses.clone(), live.clone());
     let events = Arc::new(Mutex::new(vec![]));
-    let captured = events.clone();
+    let learned = Arc::new(Mutex::new(vec![]));
+    let (captured, heard) = (events.clone(), learned.clone());
     let hooks = Hooks {
-        transport: Arc::new(move |event| captured.lock().push(event)),
+        action: Arc::new(move |event| captured.lock().push(event)),
+        learned: Arc::new(move |l| heard.lock().push(l)),
         message: Arc::new(move |x| m.lock().push(x)),
         status: Arc::new(move |st| {
             s.fetch_add(1, SeqCst);
@@ -86,7 +89,7 @@ fn rig() -> Rig {
     };
     // the watcher is exercised by calling `reconcile` directly: no timing in tests
     let input = MidiInput::start_with(fake.clone(), hooks, Duration::from_secs(3600));
-    Rig { fake, input, msgs, statuses, live, events }
+    Rig { fake, input, msgs, statuses, live, events, learned }
 }
 
 #[test]
@@ -370,13 +373,16 @@ fn the_velocity_curve_shapes_live_note_ons_and_a_fixed_velocity_wins() {
     assert_eq!(st.velocity_curve, VelocityCurve { curve: 100, min: 40, max: 110 });
 }
 
-fn note_transport(input: Option<MidiDevice>, device: MidiDevice) -> transport::Config {
-    transport::Config {
+use controls::{Action, ActionBinding, Config, Control, Press, Source, SrcKind};
+
+fn note_actions(input: Option<MidiDevice>, device: MidiDevice) -> Config {
+    Config {
         input,
-        bindings: vec![transport::Binding {
-            action: transport::Action::PlayPause,
+        bindings: vec![ActionBinding {
+            action: Action::PlayPause,
             device,
-            button: transport::Button { kind: transport::Kind::Note, channel: 0, number: 60 },
+            source: Source { kind: SrcKind::Note, channel: 0, number: 60 },
+            press: Press::Momentary,
         }],
     }
 }
@@ -388,36 +394,34 @@ fn separate_port_keeps_performance_and_controls_independent_and_reuses_same_port
     let c = dev("b", "MPK Software Control");
     *r.fake.ports.lock() = vec![k.clone(), c.clone()];
     r.input.select(Some(&k.id), None);
-    r.input.set_transport_config(note_transport(Some(c.clone()), c.clone()));
-    assert_eq!(r.input.status().transport.connected, Some(c.clone()));
+    r.input.set_actions(note_actions(Some(c.clone()), c.clone()));
+    assert_eq!(r.input.status().control.connected, Some(c.clone()));
     assert_eq!(r.fake.opens.load(SeqCst), 2);
     r.fake.send_on(&k.id, &[0x90, 60, 100]);
-    // Synthetic pitches, documented button behaviours: press-only, Note Off,
-    // and the standard velocity-zero Note On form of Note Off.
+    // press-only, Note Off, and the velocity-zero Note On form of Note Off
     for raw in [[0x90, 60, 127], [0x90, 60, 127], [0x80, 60, 0], [0x90, 60, 0], [0x91, 60, 127], [0x90, 60, 127]] {
         r.fake.send_on(&c.id, &raw);
     }
-    assert_eq!(r.events.lock().iter().filter(|e| e.action == Some(transport::Action::PlayPause)).count(), 3);
+    assert_eq!(r.events.lock().iter().filter(|e| e.action == Action::PlayPause).count(), 3);
     assert_eq!(r.msgs.lock().len(), 1, "control-port notes never reach the performance path");
 
-    // Change the keyboard to the port already being used for controls, then back.
     r.input.select(Some(&c.id), None);
-    assert!(r.input.status().transport.shared);
+    assert!(r.input.status().control.shared);
     assert_eq!(r.input.status().connected, Some(c.clone()));
     r.input.select(Some(&k.id), None);
-    assert!(!r.input.status().transport.shared);
-    assert_eq!(r.input.status().transport.connected, Some(c.clone()));
+    assert!(!r.input.status().control.shared);
+    assert_eq!(r.input.status().control.connected, Some(c.clone()));
 
     *r.fake.ports.lock() = vec![k.clone()];
-    assert_eq!(r.input.reconcile().transport.connected, None);
+    assert_eq!(r.input.reconcile().control.connected, None);
     assert_eq!(r.input.status().connected, Some(k.clone()));
     let moved = dev("c", &c.name);
     *r.fake.ports.lock() = vec![k, moved.clone()];
-    assert_eq!(r.input.reconcile().transport.connected, Some(moved.clone()));
+    assert_eq!(r.input.reconcile().control.connected, Some(moved.clone()));
     r.fake.send_on(&moved.id, &[0x90, 60, 127]);
     assert_eq!(r.events.lock().len(), 4, "unambiguous name fallback also reconnects the binding");
     *r.fake.ports.lock() = vec![dev("c", &c.name), dev("d", &c.name)];
-    assert!(r.input.reconcile().transport.connected.is_none(), "never guess between two same-name ports");
+    assert!(r.input.reconcile().control.connected.is_none(), "never guess between two same-name ports");
 }
 
 #[test]
@@ -427,33 +431,62 @@ fn shared_note_releases_follow_the_press_even_after_rebinding() {
     *r.fake.ports.lock() = vec![k.clone()];
     r.input.select(Some(&k.id), None);
     r.fake.send(&[0x90, 60, 100]); // musical press
-    r.input.set_transport_config(note_transport(None, k));
+    r.input.set_actions(note_actions(None, k));
     r.fake.send(&[0x80, 60, 0]); // must end the musical note even though it is mapped now
     r.fake.send(&[0x90, 60, 100]); // mapped press
-    r.input.set_transport_config(Default::default());
+    r.input.set_actions(Default::default());
     r.fake.send(&[0x90, 60, 0]); // must not leak the mapped release
     assert_eq!(r.events.lock().len(), 1);
     assert_eq!(*r.msgs.lock(), vec![MidiMsg::NoteOn { ch: 0, key: 60, vel: 100 }, MidiMsg::NoteOff { ch: 0, key: 60 }]);
 }
 
 #[test]
-fn learn_does_not_dispatch_and_cc_learns_only_on_a_rising_edge() {
-    use transport::{Action, Binding, Button, Config, Kind};
+fn a_roland_a49_learns_its_s_buttons_and_knobs_on_the_keyboard_port() {
+    let r = rig();
+    let k = dev("a", "A-Series Keyboard");
+    *r.fake.ports.lock() = vec![k.clone()];
+    r.input.select(Some(&k.id), None);
+    // S2 in its factory setting: a program change. Learned at once, and it plays nothing.
+    r.input.learn(Some(3));
+    r.fake.send(&[0xC0, 4]);
+    let l = r.learned.lock().pop().expect("learned");
+    assert_eq!((l.token, l.source.kind, l.control), (3, SrcKind::Program, Control::Button { press: Press::Latched }));
+    // bound to an action it runs it, every press
+    let source = l.source;
+    r.input.set_actions(Config {
+        input: None,
+        bindings: vec![ActionBinding { action: Action::Record, device: k.clone(), source, press: Press::Latched }],
+    });
+    r.fake.send(&[0xC0, 4]);
+    r.fake.send(&[0xC0, 4]);
+    assert_eq!(r.events.lock().len(), 2);
+    // C1 (CC74) turned up through the middle: a knob, not a button press
+    r.input.learn(Some(4));
+    for v in [58u8, 61, 64, 67, 70] {
+        r.fake.send(&[0xB0, 74, v]);
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while r.learned.lock().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let l = r.learned.lock().pop().expect("the quiet ends the gesture");
+    assert_eq!((l.token, l.source.number, l.control), (4, 74, Control::Knob));
+    assert_eq!(r.events.lock().len(), 2, "turning a knob during a learn runs nothing");
+    assert!(r.msgs.lock().iter().any(|m| matches!(m, MidiMsg::Controller { cc: 74, .. })), "the knob still reaches parameters");
+    // the monitor saw everything
+    let m = r.input.monitor(0);
+    assert!(m.entries.iter().any(|e| e.source.kind == SrcKind::Program));
+}
+
+#[test]
+fn a_cancelled_learn_reports_nothing_and_keys_play_again() {
     let r = rig();
     let k = dev("a", "Keyboard");
     *r.fake.ports.lock() = vec![k.clone()];
     r.input.select(Some(&k.id), None);
-    let button = Button { kind: Kind::Cc, channel: 2, number: 40 };
-    r.input.set_transport_config(Config { input: None, bindings: vec![Binding { action: Action::Undo, device: k, button }] });
-    r.input.transport_learn(Some(29));
-    for raw in [[0xB2, 64, 127], [0xB2, 40, 63], [0xB2, 40, 64], [0xB2, 40, 127], [0xB2, 40, 0], [0xB2, 40, 127]] {
-        r.fake.send(&raw);
-    }
-    let events = r.events.lock();
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[0].token, Some(29));
-    assert_eq!(events[0].action, None);
-    assert_eq!(events[0].button, button);
-    assert_eq!(events[1].action, Some(Action::Undo));
-    assert_eq!(r.msgs.lock().len(), 6, "shared CC remains available to the parameter path");
+    r.input.learn(Some(9));
+    r.input.learn(None);
+    r.fake.send(&[0x90, 62, 90]);
+    assert!(r.learned.lock().is_empty());
+    assert_eq!(r.msgs.lock().len(), 1);
 }

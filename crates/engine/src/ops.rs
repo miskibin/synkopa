@@ -1497,6 +1497,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if m.cc > 127 {
                     return Err(OpError::Invalid(format!("cc {} is out of range 0..127", m.cc)));
                 }
+                if m.channel.is_some_and(|c| c > 15) {
+                    return Err(OpError::Invalid(format!("cc {}: channel {} is out of range 0..15", m.cc, m.channel.unwrap_or(0))));
+                }
                 // the selected channel is a global-links target (the app-level maps): it
                 // names no project-scoped thing, so a project's binding cannot use it
                 if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) {
@@ -1508,8 +1511,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if crate::model::RESERVED_CCS.contains(&m.cc) {
                     return Err(OpError::Invalid(format!("cc {} is reserved (mod wheel, pedal, all notes off)", m.cc)));
                 }
-                // one map per CC number: a repeat replaces (the learn flow moves a binding)
-                match out.iter_mut().find(|x| x.cc == m.cc) {
+                // one map per key (channel and CC): a repeat replaces (the learn flow moves a binding)
+                match out.iter_mut().find(|x| x.key() == m.key()) {
                     Some(x) => *x = m,
                     None => out.push(m),
                 }

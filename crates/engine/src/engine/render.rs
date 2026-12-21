@@ -499,7 +499,7 @@ impl Engine {
         // and neither do the app-level global bindings (a render has no controller, no selection)
         let mut tl = build_timeline(
             &project,
-            &project.cc_maps,
+            &super::midi_cc::plain_slots(&project.cc_maps),
             None,
             &mut |clip| store_snapshot.get(&clip.id).cloned(),
             &takes,
