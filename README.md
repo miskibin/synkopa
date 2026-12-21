@@ -104,9 +104,6 @@ In the box: a wavetable synth, 17 sampled instruments from open recordings, a sl
 ![From the first FL Studio in 2010 to Synkopa in 2026](site/img/journey.svg)
 
 I have made music in FL Studio since 2010, went through music school (cello, guitar, piano), and sold beats to rappers in Poland for six years. Since 2022 I work at Nokia on noise cancellation for telecom radios, which is DSP math all day. I wanted a DAW where every instrument and effect feels like part of the same application, and I ended up using Synkopa more than FL Studio itself. That is why it keeps getting releases: it is the tool I make my own music in.
-
-**Most of the code is written with AI coding agents, and I say so up front.** What I do not delegate is deciding what gets built, how it should sound, and whether it is good enough to ship. The written quality bar is in [AGENTS.md](AGENTS.md) and applies to people and agents alike. Every change runs engine tests for clicks, aliasing and loudness and a benchmark that fails if the audio thread allocates. Other contributors review the architecture and add their own work; see [Credits](#credits).
-
 **You do not need AI to use Synkopa.** It is a normal DAW driven by mouse, keyboard and MIDI, with no chat sidebar and no song generator. The design rules and non-goals are in [docs/philosophy.md](docs/philosophy.md).
 
 ## Performance
