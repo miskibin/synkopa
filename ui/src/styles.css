@@ -4389,8 +4389,18 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .mobempty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--fg4); }
 .mobempty p { margin: 0; }
 .mobempty .smallbtn { height: 36px; padding: 0 16px; font-size: 14px; }
-.mobturn { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; padding: 24px; text-align: center; background: var(--bg1); color: var(--fg-hi); font: 600 17px var(--sans); }
-@media (orientation: portrait) { .mobturn { display: flex; } }
+/* upright: the PAT / SONG / MIX switch gets a row of its own, transport and tempo the next */
+@media (orientation: portrait) {
+  .mobbar { height: auto; flex-wrap: wrap; row-gap: 6px; padding: 6px 8px; }
+  .mobmode { flex: 1 0 100%; }
+  .mobmode button { flex: 1; padding: 0 8px; }
+  /* the Mixer: the strips across the top, the selected strip's effects under them */
+  .mobshell .mixer.docked { flex-direction: column; }
+  .mobshell .mixer.docked > .strips { flex: 1 1 60%; min-height: 0; }
+  .mobshell .mixer.docked > .fxchain { flex: 0 1 40%; width: auto !important; min-height: 0; overflow: auto; border-top: 1px solid var(--sep); }
+}
+/* a scrollbar thumb is dragged, never panned by the browser (a pan cancelled the drag) */
+.hbar > div { touch-action: none; }
 /* no window to close or dock, no mouse to right-click with, no keyboard to list shortcuts of */
 .mobshell .dockbtn, .mobshell .closebtn, .mobshell .pstatus .hintshort, .mobshell .pstatus .hintlink { display: none; }
 .mobshell .winhd { cursor: default; }

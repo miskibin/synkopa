@@ -13,7 +13,6 @@ export const es: Record<keyof typeof en, string> = {
   "d.web.small.site": "Verlo en el sitio web",
   "d.web.small.anyway": "Abrir de todos modos",
   "d.web.mobile.show": "Mostrar versión móvil",
-  "d.web.mobile.rotate": "Gira tu teléfono en horizontal",
   "d.web.mobile.slower": "Tempo −1 BPM",
   "d.web.mobile.faster": "Tempo +1 BPM",
   "d.web.mobile.noRoll": "Las notas melódicas se editan en el Piano roll: abre la demo en una computadora.",

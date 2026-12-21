@@ -13,7 +13,6 @@ export const ru: Record<keyof typeof en, string> = {
   "d.web.small.site": "Посмотреть на сайте",
   "d.web.small.anyway": "Всё равно открыть",
   "d.web.mobile.show": "Показать мобильную версию",
-  "d.web.mobile.rotate": "Поверните телефон горизонтально",
   "d.web.mobile.slower": "Темп −1 BPM",
   "d.web.mobile.faster": "Темп +1 BPM",
   "d.web.mobile.noRoll": "Мелодические ноты правятся в Piano roll: откройте демо на компьютере.",

@@ -332,6 +332,33 @@ describe('scale lock (#736)', () => {
     expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 65, 69]);
     c.drag()?.up(mv(c, at(1, 70)));
   });
+  it('a note off the key dragged one row reaches that row (C# down to C, then B)', () => {
+    const c = makeCtx([note(0, 61)]);
+    c.setLock(CMAJ);
+    down(c, 0, at(1, 61));
+    c.drag()?.move(mv(c, at(1, 60)));
+    expect(notesOf(c.rec.gestures.at(-1)!)[0].p).toBe(60);
+    c.drag()?.move(mv(c, at(1, 59)));
+    expect(notesOf(c.rec.gestures.at(-1)!)[0].p).toBe(59);
+  });
+  it('a locked chord at the top of the range stops as a whole', () => {
+    const c = makeCtx([note(0, 60), note(0, 127)]);
+    c.setLock(CMAJ);
+    c.ctx.setSel(new Set([0, 1]));
+    down(c, 0, at(1, 60));
+    c.drag()?.move(mv(c, at(1, 62)));
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([60, 127]); // the chord keeps its shape
+  });
+  it('Alt pressed mid-drag frees the pitches at once, within the same cell', () => {
+    const c = makeCtx([note(0, 60), note(0, 64), note(0, 67)]);
+    c.setLock(CMAJ);
+    c.ctx.setSel(new Set([0, 1, 2]));
+    down(c, 0, at(1, 67));
+    c.drag()?.move(mv(c, at(1, 69)));
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 65, 69]);
+    c.fireMods({ alt: true, shift: false, ctrl: false });
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 66, 69]);
+  });
   it('unlocked, the same drag moves by semitones', () => {
     const c = makeCtx([note(0, 60), note(0, 64), note(0, 67)]);
     c.ctx.setSel(new Set([0, 1, 2]));
