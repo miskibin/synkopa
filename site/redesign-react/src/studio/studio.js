@@ -1,6 +1,7 @@
 import './studio.css'
 import './explore.css'
 import { initExplore } from './explore'
+import { listenTo, preview } from './motion'
 import { installer } from '../installer'
 installer().then((url) => {
   if (url)
@@ -165,6 +166,8 @@ function showImage(i) {
   if (i < 0) delete scene.dataset.focus
   else scene.dataset.focus = focusAreas[i] || 'display'
   items.forEach((v, j) => v.pin.classList.toggle('lit', j === i))
+  // Hovering shows what the speakers do. An open feature moves them only with real sound.
+  preview(i >= 0 && current < 0 && !focusAreas[i])
   if (i !== shown) {
     shown = i
     movie.pause()
@@ -248,6 +251,7 @@ function playSample(name, offset = 0) {
   }
   for (const button of parts.children)
     button.setAttribute('aria-pressed', button.value === source)
+  listenTo(audio)
   audio.play().catch((e) => {
     if (e.name !== 'AbortError') listen.textContent = 'Audio unavailable'
   })
@@ -259,6 +263,7 @@ listen.onclick = () => {
     if (!movie.muted) return silence()
     movie.currentTime = 0
     movie.muted = false
+    listenTo(movie)
     movie.play().catch(silence)
     soundLabel()
   } else if (!audio.paused) audio.pause()
