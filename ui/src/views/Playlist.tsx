@@ -2246,7 +2246,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         say(p.ramp ? tl('a.tp.glideOff') : tl('a.tp.glideOn'));
       } },
       { t: 'sep' },
-      { t: 'item', label: tl('a.tp.deletePoint'), kbd: 'Del', danger: true, act: () => {
+      { t: 'item', label: tl('a.tp.deletePoint'), danger: true, act: () => {
         commit([putTempo(deleteTempoPoint(tpList(), hit))], tl('a.tp.deletePoint'));
         say(tl('a.tp.pointDeleted'));
       } },

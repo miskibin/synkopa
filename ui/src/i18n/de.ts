@@ -3354,7 +3354,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.set.sec.perf": "Samplerate und Latenz",
   "d.set.sec.cli": "Befehlszeile",
   "d.set.cli": "synkopa CLI",
-  "d.set.reset.note": "Setzt die Einstellungen dieser Seite und das Farbschema zurück. Projekte sowie Audio- und MIDI-Geräte bleiben erhalten.",
+  "d.set.reset.note": "Setzt die Einstellungen dieser Seite und das Farbschema zurück. Sprache, Tastenkürzel, Projekte sowie Audio- und MIDI-Geräte bleiben erhalten.",
   "d.set.theme.darkgrp": "Dunkel",
   "d.set.theme.lightgrp": "Hell",
   "d.set.title": "Einstellungen",

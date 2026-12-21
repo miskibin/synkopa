@@ -573,3 +573,39 @@ test('Score: a blur mid-erase finishes the drag — the forced cursor clears, th
   await expect.poll(async () => (await notesOf(app, pat, ch)).every(n => before.some(same(n)))).toBe(true);
   expect(await notesOf(app, pat, ch)).toHaveLength(before.length);
 });
+
+test('Piano roll: an undo that brings a note back leaves no other notes selected', async ({ app }) => {
+  await app.keyboard.press('F7');
+  await expect(app.locator('.rollwin .parea canvas').first()).toBeVisible();
+  const picked = await app.evaluate(async () => {
+    const url = '/src/state/pattern.ts';
+    const { curPat, selChan } = await import(url);
+    return { pattern: curPat().id as number, ch: selChan().id as number };
+  });
+  const before = await notesOf(app, picked.pattern, picked.ch);
+  expect(before.length).toBeGreaterThan(1);
+  // the first note of the pattern goes, so every index after it moves by one
+  await app.evaluate(async id => {
+    type P = { id: number; notes: { ch: number }[] };
+    const mock = (window as unknown as { __waveMock: { getState(): Promise<{ project: { patterns: P[] } }>; applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock;
+    const pt = (await mock.getState()).project.patterns.find(p => p.id === id.pattern)!;
+    const first = pt.notes.findIndex(n => n.ch === id.ch);
+    await mock.applyOps([{ op: 'putPattern', pattern: { ...pt, notes: pt.notes.filter((_, i) => i !== first) } }]);
+  }, picked);
+  await app.locator('.rollwin .parea canvas').first().hover();
+  await app.keyboard.press(`${MOD}+a`);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await notesOf(app, picked.pattern, picked.ch)).length).toBe(before.length);
+  await app.keyboard.press('Delete');
+  await app.waitForTimeout(300); // nothing is expected to happen: there is no condition to wait for
+  expect(await notesOf(app, picked.pattern, picked.ch)).toEqual(before);
+});
+
+test('a held window key acts once', async ({ app }) => {
+  const roll = app.locator('.rollwin');
+  const was = await roll.count();
+  await app.keyboard.down('F7');
+  for (let i = 0; i < 3; i++) await app.keyboard.down('F7'); // auto-repeat
+  await app.keyboard.up('F7');
+  await expect(roll).toHaveCount(was ? 0 : 1);
+});

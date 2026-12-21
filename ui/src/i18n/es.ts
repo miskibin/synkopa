@@ -3353,7 +3353,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.set.sec.perf": "Frecuencia de muestreo y latencia",
   "d.set.sec.cli": "Línea de comandos",
   "d.set.cli": "CLI de synkopa",
-  "d.set.reset.note": "Restablece las preferencias de esta página y el tema. Se conservan los proyectos y los dispositivos de audio y MIDI.",
+  "d.set.reset.note": "Restablece las preferencias de esta página y el tema. Se conservan el idioma, tus atajos, los proyectos y los dispositivos de audio y MIDI.",
   "d.set.theme.darkgrp": "Oscuro",
   "d.set.theme.lightgrp": "Claro",
   "d.set.title": "Ajustes",

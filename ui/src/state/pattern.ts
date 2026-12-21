@@ -22,7 +22,7 @@ import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, 
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
-import { commit, enqueue, resync } from './edit';
+import { commit, enqueue, onProjectLanded, resync } from './edit';
 import { planMoveNotes } from '../lib/moveNotes';
 import { allocId, anyTrackSolo, plain, plainNotes, rawOf, S } from './store';
 import { curBeat, tele } from './telemetry';
@@ -1032,6 +1032,8 @@ export async function togglePreview(id: Id) {
 // position and time selection): per pattern, for this session — not saved, not an edit.
 const [patLoops, setPatLoops] = createSignal<ReadonlyMap<Id, BeatRange>>(new Map());
 const [patStarts, setPatStarts] = createSignal<ReadonlyMap<Id, number>>(new Map());
+// ids start over in every project: another one's pattern 5 must not take over this one's loop
+onProjectLanded(() => { setPatLoops(new Map()); setPatStarts(new Map()); });
 /** The part of pattern `id` its loop plays (null = all of it). */
 export const patLoopOf = (id: Id): BeatRange | null => patLoops().get(id) ?? null;
 /** Where pattern `id`'s loop starts playing (beats), as last clicked on its ruler. */

@@ -27,7 +27,7 @@ import { keyError } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
-import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
+import { acceptReply, commit, endWheelGestures, enqueue, inGesture, onProjectLanded, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
@@ -256,11 +256,19 @@ export function toggleMonitor() {
 }
 
 // ---------- history / project ----------
-export async function undo() { if (!S.canUndo) return say(t('d.act.noUndo')); flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().undo())); say(t('d.act.undone')); }
-export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().redo())); say(t('d.act.redone')); }
+let travelling = false;
+/** True while the state an undo, redo or history jump brought is being installed (effects run
+ *  inside it): an editor that selects by index drops what the jump made stale. */
+export const historyMoving = () => travelling;
+const travelled = (dto: Parameters<typeof acceptReply>[0]) => {
+  travelling = true;
+  try { acceptReply(dto); } finally { travelling = false; }
+};
+export async function undo() { if (!S.canUndo) return say(t('d.act.noUndo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().undo())); say(t('d.act.undone')); }
+export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().redo())); say(t('d.act.redone')); }
 /** Jump to any state in the undo history (the browser's row click): one command ending in one
  *  state event — the skipped steps become redo entries (or replay), like repeated undo/redo. */
-export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().timeTravelTo(index, expect))); }
+export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().timeTravelTo(index, expect))); }
 /** A take lives in memory until Stop: land it before asking about unsaved changes, so the question
  *  covers it and Save keeps it. False = it could not be written. */
 async function landTake(): Promise<boolean> {
@@ -584,6 +592,8 @@ function selClips(ids: readonly Id[] = U.sel): Clip[] {
 let clipboard: Clip[] = [];
 /** Where Ctrl+V puts the next copy: right after the copied block, then after each paste (chains like the piano roll). */
 let pasteAt: number | null = null;
+// the copies name patterns, sources and tracks of the project they came from
+onProjectLanded(() => { clipboard = []; pasteAt = null; });
 export const hasClipboard = () => clipboard.length > 0;
 
 /** Delete / Backspace with envelope points selected: they go (one undo step; one point always stays). */

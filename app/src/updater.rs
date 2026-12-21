@@ -304,8 +304,8 @@ fn fetch_once(
         .get(url)
         .header("Accept", "application/octet-stream")
         .config()
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .timeout_connect(Some(crate::net::CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(crate::net::RESPONSE_TIMEOUT))
         .build();
     if !have.is_empty() {
         req = req.header("Range", format!("bytes={}-", have.len()));
