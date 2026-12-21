@@ -113,7 +113,7 @@ I have made music in FL Studio since 2010, went through music school (cello, gui
 
 The audio callback never allocates, locks or touches a file, and moving a knob never rebuilds the audio graph. Sixteen synth voices with seven-voice unison on both oscillators and every effect on take about 17% of one core at 48 kHz with 64-sample blocks. The oscillators stay more than 60 dB above their aliasing up to C7. Measurements: [synth](docs/synth.md), [architecture](docs/architecture.md).
 
-On a matched 89-channel project, Synkopa 0.9.64 opens it in 0.36 s and shows a 62-note piano roll in 110 ms. FL Studio 20.7.2 on the same PC takes 11.13 s and 449 ms. Clip dragging is a tie at a 10 ms median, with FL Studio ahead at the p95 (18 ms vs 24 ms). That FL Studio version is from 2020, so read it as a reference point rather than a verdict on the current release. The full table, the method and the scripts to rerun it are in [`perf/realworld/README.md`](perf/realworld/README.md).
+On a matched 89-channel project, Synkopa 0.9.64 opens it in 0.36 s and shows a 62-note piano roll in 110 ms. FL Studio 20.7.2 on the same PC takes 11.13 s and 449 ms. Opening the Channel rack, Mixer or Piano roll takes 64–119 ms in Synkopa and 317–560 ms in FL Studio, and saving takes 22 ms vs 73 ms. Clip dragging is a tie at a 10–11 ms median. FL Studio answers step clicks, fader drags and undo faster (17 vs 38 ms, 16 vs 36 ms, 25 vs 50 ms). That FL Studio version is from 2020, so read it as a reference point rather than a verdict on the current release. The full table, the method and the scripts to rerun it are in [`perf/realworld/README.md`](perf/realworld/README.md).
 
 ## Scripting and AI agents (optional)
 

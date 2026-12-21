@@ -36,19 +36,34 @@ USER_SETTINGS = Path(os.environ["LOCALAPPDATA"]) / "WAVE/settings.json"
 
 # toasts (bottom right) and the taskbar never count as the app's own changes
 SCREEN = (0, 0, 1920, 1030)
+BELOW_BAR = (0, 120, 1920, 1030)  # without either app's top bars (meters, the hint line)
 
 
 def region_without_toasts(r):
     return r
 
 
+REF = Path(__file__).parent / "ref"
+
+
 class App:
     image: str
     exe: Path
     song: Path
+    tag: str
 
     def __init__(self, scr: rw.Screen):
         self.scr = scr
+        self._refs: dict[str, np.ndarray] = {}
+
+    def has(self, what: str) -> bool:
+        """Whether a window or panel shows: its header, cut from an earlier screenshot, in
+        ref/<app>-<what>.png."""
+        import cv2
+
+        if what not in self._refs:
+            self._refs[what] = cv2.imread(str(REF / f"{self.tag}-{what}.png"), cv2.IMREAD_GRAYSCALE)
+        return self.scr.seen(self._refs[what], SCREEN)
 
     def win(self) -> rw.Win:
         w = rw.main_window(self.image)
@@ -72,9 +87,12 @@ class App:
 
 class Wave(App):
     image = "wave-app.exe"
+    tag = "wave"
     exe = WAVE_EXE
     song = SONG
     env = {**os.environ, "LOCALAPPDATA": str(WAVE_PROFILE)}
+    if os.environ.get("WAVE_CDP"):  # DevTools protocol on this port, to profile the UI (not for timing runs)
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={os.environ['WAVE_CDP']}"
 
     def prepare_cold(self):
         # the song exactly as generated (an earlier run may have saved edits into it)
@@ -89,41 +107,89 @@ class Wave(App):
         s.update(lastProject=None, recent=[], seenVersion=conf["version"], noAutoUpdate=True)
         WAVE_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
         WAVE_SETTINGS.write_text(json.dumps(s, indent=2), encoding="utf-8")
-        # the copies left by the sessions this script killed (they would offer a recovery)
+        # the copies left by the sessions this script killed (they would offer a recovery), and
+        # the mark of a project being opened when one was killed (it would offer to reopen it
+        # without plugins: Synkopa clears it 20 s after an open)
         shutil.rmtree(WAVE_PROFILE / "WAVE/Recovery", ignore_errors=True)
+        (WAVE_PROFILE / "WAVE/opening.json").unlink(missing_ok=True)
 
     def after_open(self):
-        # the Channel rack window, open on top of the Playlist after a load: F6 closes it
-        rw.key("f6")
-        time.sleep(0.5)
+        # the Channel rack window opens on top of the Playlist after a load: F6 closes it
+        for _ in range(20):
+            if self.has("rack"):
+                break
+            time.sleep(0.25)
+        self.close("rack")
+        assert self.has("playlist"), "the Playlist is not in front after the load"
+
+    def close(self, what: str):
+        """Closes the rack / roll if it is open (F6 / F7 toggle them)."""
+        for _ in range(3):
+            if not self.has(what):
+                return
+            rw.key({"rack": "f6", "roll": "f7"}[what])
+            time.sleep(0.6)
+        assert not self.has(what), f"the {what} would not close"
 
     def setup_roll(self):
-        # Pattern 52, the song's first synth part (8 bars, ~95 notes of channel 1): Pattern 0,
-        # current after a load, is a drum pattern, so the roll would open empty
+        # Pattern 52, the song's first synth part (8 bars, 62 notes of channel 1): Pattern 0,
+        # current after a load, is a drum pattern, so the roll would open empty. Numpad + steps
+        # to the next pattern (as in FL Studio) and shows it in the Channel rack.
+        self.close("roll")
         for _ in range(52):
-            rw.key("add")  # numpad +: next pattern, as in FL Studio
+            rw.key("add")
             time.sleep(0.03)
-        time.sleep(0.5)
-        # select its synth channel in the Channel rack: click its name (opens the synth), close
-        # the synth, hide the rack
-        rw.key("f6")
-        time.sleep(0.8)
+        time.sleep(0.6)
+        assert self.has("rack"), "the Channel rack did not open on the pattern"
+        # select its synth channel: click its name (opens the synth), close the synth, hide
+        # the rack
         rw.click(300, 179)  # channel 1
         time.sleep(0.8)
         rw.key("esc")
         time.sleep(0.4)
-        rw.key("f6")
-        time.sleep(0.6)
+        self.close("rack")
 
     def roll_key(self):
         return "f7"
 
+    def undo_key(self):
+        return "ctrl+z"
+
+    def redo_key(self):
+        return "ctrl+shift+z"
+
+    def open_rack(self):
+        self.close("roll")
+        if not self.has("rack"):
+            rw.key("f6")
+            time.sleep(0.8)
+        assert self.has("rack")
+
+    def open_mixer(self):
+        self.close("roll")
+        self.close("rack")
+        if not self.has("mixer"):
+            rw.key("f9")
+            time.sleep(0.8)
+        assert self.has("mixer"), "the Mixer is not docked under the Playlist"
+
+    def saved_path(self) -> Path:
+        return SONG
+
+    mixer_docked = True  # under the Playlist, shown after a load
+
     def play(self):
-        rw.click(497, 27)  # the Play button (Space would press the focused SONG button again)
+        return rw.key("space")  # (the toolbar shifts right once the project has unsaved changes)
+
+    def stop(self):
+        return rw.key("space")
 
     def song_mode(self):
-        rw.click(747, 33)  # SONG (the mode is a saved preference, PAT by default like FL's)
-        time.sleep(0.4)
+        # SONG lit (the mode is a saved preference, PAT by default like FL's); L switches, as in FL
+        if not self.has("song"):
+            rw.key("l")
+            time.sleep(0.5)
+        assert self.has("song"), "could not switch to SONG mode"
 
     def fx_prepare(self, k: int):
         rw.key("shift+f9")
@@ -139,10 +205,18 @@ class Wave(App):
         time.sleep(0.5)
 
 
+FL_COPY = ROOT / "perf/.cache/fl/Nahash.flp"
+
+
 class Fl(App):
     image = "FL64.exe"
+    tag = "fl"
     exe = FL_EXE
-    song = FL_SONG
+    song = FL_COPY  # a copy of the demo: Ctrl+S saves it (the bundled one is under Program Files)
+
+    def prepare_cold(self):
+        FL_COPY.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FL_SONG, FL_COPY)
 
     def after_open(self):
         rw.click(960, 520)  # the demo project's info card
@@ -162,8 +236,30 @@ class Fl(App):
     def roll_key(self):
         return "f7"
 
+    def undo_key(self):
+        return "ctrl+z"
+
+    def redo_key(self):
+        return "ctrl+z"  # FL Studio: Ctrl+Z toggles the last undo
+
+    def open_rack(self):
+        rw.key("f6")
+        time.sleep(0.8)
+
+    def open_mixer(self):
+        rw.key("f9")  # closed after a load
+        time.sleep(1.0)
+
+    def saved_path(self) -> Path:
+        return self.song
+
+    mixer_docked = False
+
     def play(self):
-        rw.key("space")
+        return rw.key("space")
+
+    def stop(self):
+        return rw.key("space")
 
     def song_mode(self):
         pass  # a demo project opens in SONG mode
@@ -192,6 +288,10 @@ def proof(app: App, name: str):
     d = ROOT / "perf/results/realworld-proof"
     d.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(d / f"{app.image.split(chr(46))[0]}-{name}.png"), app.scr.snapshot())
+
+
+def fmt(sec: float | None) -> str:
+    return "–" if sec is None else f"{sec * 1000:.0f} ms"
 
 
 def park():
@@ -329,27 +429,32 @@ def task_fx(app: App, runs: int) -> dict:
     return {"first_ms": rw.stats([r["first_ms"] for r in res]), "ready_ms": rw.stats([r["ready_ms"] for r in res])}
 
 
-def drag_latency(app: App, x: int, y: int, steps: int = 30, dx: int = 48) -> list[float]:
-    """Holds the mouse on (x, y) and moves it `dx` px at a time; for each move the time until
-    the screen around it changes."""
-    reg = (x - 400, y - 120, x + 400, y + 120)
+def drag_latency(app: App, x: int, y: int, steps: int = 30, dx: int = 48, dy: int = 0, undo: bool = True, rel: bool = False) -> list[float]:
+    """Holds the mouse on (x, y) and moves it (`dx`, `dy`) px at a time, back and forth; for
+    each move the time until the screen around it changes."""
+    reg = (x - 400, y - 200, x + 400, y + 200)
     rw.move(x, y)
     time.sleep(0.3)
     rw.down()
     time.sleep(0.3)
+    if rel:  # a pointer-locked drag ignores the move that enters the lock
+        rw.move_rel(0, 1)
+        time.sleep(0.2)
     lat = []
-    pos = x
+    px, py = x, y
     for k in range(steps):
-        d = dx if (k // 5) % 2 == 0 else -dx  # every move crosses a snap line
-        pos += d
+        s = 1 if (k // 5) % 2 == 0 else -1  # every move crosses a snap line
+        px, py = px + s * dx, py + s * dy
         base = app.scr.snapshot()
-        t = rw.move(pos, y)
+        t = rw.move_rel(s * dx, s * dy) if rel else rw.move(px, py)
         v = app.scr.wait_change(reg, base, t, timeout=0.5, min_px=40)
         lat.append(v * 1000 if v is not None else None)
         time.sleep(0.12)
     rw.up()
     time.sleep(0.3)
-    rw.key("ctrl+z")
+    if undo:
+        rw.key("ctrl+z")
+        time.sleep(0.3)
     return lat
 
 
@@ -412,10 +517,246 @@ def task_dropouts(app: App, minutes: float, clip: tuple[int, int]) -> dict:
     return {"dropouts": len(gaps), "gaps": gaps[:50], "seconds": round(len(audio) / rec.sr, 1), "non_silent": round(loud, 3), "edit_rounds": actions}
 
 
+def toggle_times(app: App, keyname: str, runs: int, region=SCREEN) -> tuple[list, list]:
+    """A window's toggle key, pressed `runs` times each way: time until each state has
+    finished drawing."""
+    opens, closes = [], []
+    for i in range(runs):
+        for out in (opens, closes):
+            park()
+            time.sleep(0.8)
+            base = app.scr.snapshot()
+            t0 = rw.key(keyname)
+            v = settle_window(app, t0, quiet=0.8, timeout=10, min_px=2000, first=base)
+            out.append(v and v * 1000)
+    return opens, closes
+
+
+def task_windows(app: App, runs: int) -> dict:
+    """Channel rack (F6), Mixer (F9), Piano roll (F7): the windows a producer flips between."""
+    ensure_song_open(app)
+    app.setup_roll()
+    out = {}
+    for name, k in (("rack", "f6"), ("mixer", "f9"), ("roll", "f7")):
+        o, c = toggle_times(app, k, runs)
+        if name == "mixer" and app.mixer_docked:
+            o, c = c, o  # it starts shown: the first press hides it
+        out[name] = {"open_ms": rw.stats(o), "close_ms": rw.stats(c)}
+        print(f"  {name}: open {out[name]['open_ms']}, close {out[name]['close_ms']}", flush=True)
+    return out
+
+
+def task_pattern(app: App, runs: int) -> dict:
+    """Numpad + with the Piano roll open: the next pattern's notes drawn (synth patterns)."""
+    ensure_song_open(app)
+    app.setup_roll()
+    rw.key(app.roll_key())
+    time.sleep(1.5)
+    res = []
+    for i in range(runs * 2):
+        park()
+        time.sleep(0.8)
+        base = app.scr.snapshot()
+        t0 = rw.key("add" if i % 2 == 0 else "subtract")
+        v = settle_window(app, t0, quiet=0.8, timeout=10, min_px=500, first=base)
+        res.append(v and v * 1000)
+    proof(app, "pattern")
+    print(f"  pattern switch: {rw.stats(res)}", flush=True)
+    return {"switch_ms": rw.stats(res)}
+
+
+def task_play(app: App, runs: int) -> dict:
+    """Play: the first sound after the key (WASAPI loopback of the default output) and the
+    first screen change."""
+    ensure_song_open(app)
+    app.song_mode()
+    rec = rw.Loopback()
+    rec.start()
+    time.sleep(1.0)
+    starts, screen = [], []
+    for i in range(runs):
+        park()
+        time.sleep(1.0)
+        if app.image == "wave-app.exe":
+            rw.key("home")  # back to the start of the song (FL's Stop goes back there itself)
+        time.sleep(0.6)
+        # a song's reverb and delay tails ring on after Stop (FL Studio's demo for over 2.5 s):
+        # the next start is timed from silence, else its first sound is already there
+        rec.edges(rw.now(), timeout=15, sound=False)
+        base = app.scr.snapshot()
+        t0 = app.play()
+        sc = app.scr.wait_change(SCREEN, base, t0, timeout=3, min_px=10)
+        a = rec.edges(t0, timeout=3)
+        time.sleep(2.5)
+        app.stop()
+        time.sleep(2.5)  # (how long the sound rings on after Stop depends on the song's instruments and effects)
+        starts.append(a and a * 1000)
+        screen.append(sc and sc * 1000)
+        print(f"  play {i + 1}: sound after {fmt(a)} (screen {fmt(sc)})", flush=True)
+    rec.stop()
+    return {"sound_ms": rw.stats(starts), "screen_ms": rw.stats(screen)}
+
+
+def task_undo(app: App, runs: int, clip: tuple[int, int]) -> dict:
+    """A clip moved, then Undo and Redo: time until each has finished drawing."""
+    ensure_song_open(app)
+    x, y = clip
+    undo, redo = [], []
+    for i in range(runs):
+        rw.move(x, y); time.sleep(0.2); rw.down(); time.sleep(0.15)
+        for k in range(1, 7):
+            rw.move(x + k * 32, y); time.sleep(0.04)
+        rw.up()
+        for k, out in ((app.undo_key(), undo), (app.redo_key(), redo)):
+            park()
+            time.sleep(0.8)
+            base = app.scr.snapshot()
+            t0 = rw.key(k)
+            # below the toolbar: FL Studio's CPU and memory meters in it change on every frame
+            v = app.scr.wait_settle(BELOW_BAR, t0, quiet=0.6, timeout=5, min_px=100, first=base)
+            out.append(v and v * 1000)
+        rw.key(app.undo_key())
+        time.sleep(0.5)
+    print(f"  undo {rw.stats(undo)}, redo {rw.stats(redo)}", flush=True)
+    return {"undo_ms": rw.stats(undo), "redo_ms": rw.stats(redo)}
+
+
+def wheel_latency(app: App, x: int, y: int, ticks: int, mod: str | None = None) -> list[float]:
+    lat = []
+    for k in range(ticks):
+        d = -1 if (k // 5) % 2 == 0 else 1
+        base = app.scr.snapshot()
+        if mod:
+            with rw.hold(mod):
+                base = app.scr.snapshot()
+                t = rw.wheel(x, y, d)
+                v = app.scr.wait_change(SCREEN, base, t, timeout=0.5, min_px=200)
+        else:
+            t = rw.wheel(x, y, d)
+            v = app.scr.wait_change(SCREEN, base, t, timeout=0.5, min_px=200)
+        lat.append(v * 1000 if v is not None else None)
+        time.sleep(0.25)
+    return lat
+
+
+def task_scroll(app: App, runs: int, at: tuple[int, int]) -> dict:
+    """Mouse wheel over the Playlist: scroll (wheel) and zoom (Ctrl+wheel), each notch until
+    the view has moved on screen."""
+    ensure_song_open(app)
+    rw.move(*at)
+    time.sleep(0.5)
+    sc = wheel_latency(app, *at, ticks=runs * 6)
+    zm = wheel_latency(app, *at, ticks=runs * 6, mod="ctrl")
+    proof(app, "scroll")
+    out = {"scroll_ms": rw.stats(sc), "scroll_missed": sum(v is None for v in sc),
+           "zoom_ms": rw.stats(zm), "zoom_missed": sum(v is None for v in zm)}
+    print(f"  scroll {out['scroll_ms']}, zoom {out['zoom_ms']}", flush=True)
+    return out
+
+
+def task_notes(app: App, runs: int, note: tuple[int, int]) -> dict:
+    """Notes dragged in the Piano roll (Pattern 52's), like clips in the Playlist."""
+    ensure_song_open(app)
+    app.setup_roll()
+    rw.key(app.roll_key())
+    time.sleep(1.5)
+    lat = []
+    for _ in range(max(1, runs // 2)):
+        lat += drag_latency(app, *note)
+    proof(app, "notes")
+    out = {"note_ms": rw.stats(lat), "note_missed": sum(v is None for v in lat)}
+    print(f"  note drag: {out['note_ms']}", flush=True)
+    return out
+
+
+def task_steps(app: App, runs: int, steps: tuple[int, int, int]) -> dict:
+    """Steps clicked on (left button) and off (right button) in the Channel rack: time until
+    each lights or clears."""
+    ensure_song_open(app)
+    app.open_rack()
+    x0, y, dx = steps
+    lat = []
+    for k in range(runs * 4):
+        x = int(x0 + (k // 2) * dx)  # each step on, then off again
+        rw.move(x, y)
+        time.sleep(0.25)
+        base = app.scr.snapshot()
+        right = k % 2 == 1
+        t = rw.down(right)
+        # watched while the button is held (a hand's click holds it ~80 ms), then after
+        v = app.scr.wait_change((x - 30, y - 30, x + 30, y + 30), base, t, timeout=0.08, min_px=20)
+        while rw.now() - t < 0.08:
+            time.sleep(0.001)
+        rw.up(right)
+        if v is None:
+            v = app.scr.wait_change((x - 30, y - 30, x + 30, y + 30), base, t, timeout=0.5, min_px=20)
+        lat.append(v * 1000 if v is not None else None)
+        time.sleep(0.25)
+    proof(app, "steps")
+    out = {"step_ms": rw.stats(lat), "step_missed": sum(v is None for v in lat)}
+    print(f"  steps: {out['step_ms']}", flush=True)
+    return out
+
+
+def task_fader(app: App, runs: int, fader: tuple[int, int]) -> dict:
+    """A mixer insert's volume fader dragged up and down: each move until it shows."""
+    ensure_song_open(app)
+    app.open_mixer()
+    lat = []
+    for _ in range(max(1, runs // 2)):
+        lat += drag_latency(app, *fader, dx=0, dy=8, undo=False, rel=True)  # down first: it starts at 0 dB
+    proof(app, "fader")
+    rw.key(app.undo_key())
+    out = {"fader_ms": rw.stats(lat), "fader_missed": sum(v is None for v in lat)}
+    print(f"  fader: {out['fader_ms']}", flush=True)
+    return out
+
+
+def task_save(app: App, runs: int, clip: tuple[int, int]) -> dict:
+    """Ctrl+S after an edit: until the project file on disk has changed."""
+    ensure_song_open(app)
+    path = app.saved_path()
+    x, y = clip
+    res = []
+    for i in range(runs):
+        rw.move(x, y); time.sleep(0.2); rw.down(); time.sleep(0.15)
+        rw.move(x + 64 * (1 if i % 2 == 0 else -1), y); time.sleep(0.1)
+        rw.up(); time.sleep(1.0)
+        m0 = path.stat().st_mtime_ns
+        t0 = rw.key("ctrl+s")
+        done = None
+        while rw.now() - t0 < 30:
+            try:
+                st = path.stat()
+            except OSError:  # a save that replaces the file
+                time.sleep(0.001)
+                continue
+            if st.st_mtime_ns != m0:
+                done = rw.now() - t0
+                break
+            time.sleep(0.001)
+        res.append(done and done * 1000)
+        print(f"  save {i + 1}: {fmt(done)}", flush=True)
+        time.sleep(1.5)
+    return {"save_ms": rw.stats(res), "bytes": path.stat().st_size}
+
+
 COORDS = {
-    # (clip in the Playlist, note in the Piano roll), screen pixels at 1920x1080, maximized
-    "wave": {"clip": (900, 192), "note": None},  # the title bar of the first track's clip
-    "fl": {"clip": (1300, 376), "note": None}  # the clip's title bar (its body edits the curve),
+    # screen pixels at 1920x1080, maximized
+    "wave": {
+        "clip": (900, 192),  # the title bar of the first track's clip
+        "note": (284, 500),  # Pattern 52's first E3 in the Piano roll
+        "wheel": (1100, 420),  # over the Playlist's clips
+        "steps": (428, 179, 30),  # channel 1's first step in the Channel rack, step pitch
+        "fader": (364, 886),  # Bus 1's fader cap in the docked Mixer (Bus 0's volume is automated)
+    },
+    "fl": {
+        "clip": (1300, 376),  # the clip's title bar (its body edits the curve)
+        "note": None,  # the demo's Piano roll shows no notes in view for the Harmor channel
+        "wheel": (1100, 600),
+        "steps": (680, 432, 20.3),  # kik1's first step in the Channel rack (groups of 4 add a gap)
+        "fader": (580, 645),  # insert 3's fader cap in the Mixer
+    },
 }
 
 
@@ -448,6 +789,30 @@ def main():
             res[t] = task_drag(app, a.runs, c["clip"], c["note"])
         elif t == "dropouts":
             res[t] = task_dropouts(app, a.minutes, c["clip"])
+        elif t == "windows":
+            res[t] = task_windows(app, a.runs)
+        elif t == "pattern":
+            if c["note"] is None:
+                print("  (its Piano roll shows no notes to switch between)")
+                continue
+            res[t] = task_pattern(app, a.runs)
+        elif t == "play":
+            res[t] = task_play(app, a.runs)
+        elif t == "undo":
+            res[t] = task_undo(app, a.runs, c["clip"])
+        elif t == "scroll":
+            res[t] = task_scroll(app, a.runs, c["wheel"])
+        elif t == "notes":
+            if c["note"] is None:
+                print("  (no notes to drag in this app's project)")
+                continue
+            res[t] = task_notes(app, a.runs, c["note"])
+        elif t == "steps":
+            res[t] = task_steps(app, a.runs, c["steps"])
+        elif t == "fader":
+            res[t] = task_fader(app, a.runs, c["fader"])
+        elif t == "save":
+            res[t] = task_save(app, a.runs, c["clip"])
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(res, indent=2))
     print(f"wrote {out_path}")

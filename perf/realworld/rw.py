@@ -202,6 +202,11 @@ def move(x: int, y: int) -> float:
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(ax, ay, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, 0, 0))))
 
 
+def move_rel(dx: int, dy: int) -> float:
+    """A relative move, as a mouse sends it: what a pointer-locked drag (knobs, faders) reads."""
+    return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(dx, dy, 0, MOUSEEVENTF_MOVE, 0, 0))))
+
+
 def down(right: bool = False) -> float:
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(0, 0, 0, MOUSEEVENTF_RIGHTDOWN if right else MOUSEEVENTF_LEFTDOWN, 0, 0))))
 
@@ -210,11 +215,11 @@ def up(right: bool = False) -> float:
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(0, 0, 0, MOUSEEVENTF_RIGHTUP if right else MOUSEEVENTF_LEFTUP, 0, 0))))
 
 
-def click(x: int, y: int, right: bool = False, double: bool = False) -> float:
+def click(x: int, y: int, right: bool = False, double: bool = False, hold: float = 0.02) -> float:
     move(x, y)
     time.sleep(0.03)
     t = down(right)
-    time.sleep(0.02)
+    time.sleep(hold)
     up(right)
     if double:
         time.sleep(0.05)
@@ -227,6 +232,22 @@ def click(x: int, y: int, right: bool = False, double: bool = False) -> float:
 def wheel(x: int, y: int, clicks: int) -> float:
     move(x, y)
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(0, 0, ctypes.c_ulong(120 * clicks).value, MOUSEEVENTF_WHEEL, 0, 0))))
+
+
+class hold:
+    """`with hold("ctrl"):` keeps a modifier down around mouse input."""
+
+    def __init__(self, k: str) -> None:
+        self.k = _vk(k)
+        self.sc = user32.MapVirtualKeyW(self.k, 0)
+
+    def __enter__(self):
+        _send(INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(self.k, self.sc, 0, 0, 0))))
+        time.sleep(0.05)
+
+    def __exit__(self, *a):
+        time.sleep(0.05)
+        _send(INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(self.k, self.sc, KEYEVENTF_KEYUP, 0, 0))))
 
 
 # ------------------------------------------------------------------ screen
@@ -315,6 +336,15 @@ class Screen:
         self._frame()
         return self.last.copy()
 
+    def seen(self, template: np.ndarray, region=None, thr: float = 0.9) -> bool:
+        """Whether `template` (a grey crop of an earlier frame) shows inside `region` now."""
+        import cv2
+
+        a = self.snapshot() if region is None else self._crop(self.snapshot(), region)
+        if a.shape[0] < template.shape[0] or a.shape[1] < template.shape[1]:
+            return False
+        return float(cv2.matchTemplate(a, template, cv2.TM_CCOEFF_NORMED).max()) >= thr
+
     @staticmethod
     def _crop(f: np.ndarray, r: tuple[int, int, int, int]) -> np.ndarray:
         l, t, rr, b = r
@@ -381,6 +411,8 @@ class Loopback:
         self.sr = int(self.dev["defaultSampleRate"])
         self.ch = int(self.dev["maxInputChannels"])
         self.chunks: list[np.ndarray] = []
+        self.arrived: list[tuple[float, int]] = []  # (when a chunk arrived, frames recorded by then)
+        self.frames = 0
         self.stream = None
 
     def start(self) -> None:
@@ -388,6 +420,8 @@ class Loopback:
 
         def cb(data, n, ti, st):
             self.chunks.append(np.frombuffer(data, np.float32).copy())
+            self.frames += n
+            self.arrived.append((now(), self.frames))
             return (None, pa.paContinue)
 
         self.stream = self.pa.open(format=pa.paFloat32, channels=self.ch, rate=self.sr, input=True,
@@ -400,6 +434,42 @@ class Loopback:
         self.pa.terminate()
         a = np.concatenate(self.chunks) if self.chunks else np.zeros(0, np.float32)
         return a.reshape(-1, self.ch)
+
+    def edges(self, since: float, timeout: float = 3.0, level: float = 1e-4, sound: bool = True) -> float | None:
+        """Seconds from `since` to the first output frame that is audible (`sound`) or, with
+        `sound=False`, to the start of 50 ms of silence. A frame's time is its chunk's arrival
+        minus the frames after it in that chunk; loopback adds its own buffering (the same for
+        any app). Polls the chunks still arriving."""
+        t_end = since + timeout
+        i = 0
+        quiet_from = None
+        last_loud = since
+        while now() < t_end + 0.1:
+            while i < len(self.arrived):
+                t, end = self.arrived[i]
+                c = self.chunks[i].reshape(-1, self.ch)
+                loud = np.abs(c).max(axis=1) > level
+                start = end - len(c)
+                for k in range(len(c)):
+                    tk = t - (end - (start + k)) / self.sr
+                    if tk < since:
+                        continue
+                    if sound:
+                        if loud[k]:
+                            return tk - since
+                    elif loud[k]:
+                        quiet_from = None
+                        last_loud = tk
+                    elif quiet_from is None:
+                        quiet_from = tk
+                    elif tk - quiet_from >= 0.05:
+                        return quiet_from - since
+                i += 1
+            # an output that stops playing stops delivering loopback chunks altogether
+            if not sound and self.arrived and now() - self.arrived[-1][0] > 0.25 and now() - since > 0.25:
+                return (quiet_from if quiet_from is not None else max(last_loud, min(self.arrived[-1][0], now()))) - since
+            time.sleep(0.002)
+        return None
 
 def find_dropouts(x: np.ndarray, sr: int = 48000, min_gap_ms: float = 1.5, loud_db: float = -35.0) -> list[dict]:
     """Gaps of exact digital silence inside otherwise loud audio: what a missed audio
