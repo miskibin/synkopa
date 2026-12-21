@@ -6,6 +6,10 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Added
+
+- **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**. With **Tempo** on (the default for a new cello) the vibrato runs in time with the song: the speed snaps to the nearest note division and follows tempo changes. Older projects keep the free vibrato until you turn it on.
+
 ### Changed
 
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.

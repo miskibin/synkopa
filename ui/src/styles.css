@@ -1702,6 +1702,10 @@ select option { background: var(--bg4); color: var(--fg); }
   --knob-track: #44413f; --knob-cap: linear-gradient(150deg,#625e56,#262528); --knob-ptr: var(--paper); }
 .chanwin .ksec { --dial-color: var(--brass); min-width: 0; }
 .chanwin .ksec:last-child { grid-row: 2; grid-column: 1; --dial-color: #82cebf; }
+.chanwin .kvib { grid-row: 3; grid-column: 1; }
+.chanwin .ktempo { order: 1; padding: 1px 8px; border: 1px solid var(--line2); border-radius: 3px; background: none; color: var(--fg3); font: 500 11px var(--sans); }
+.chanwin .ktempo:hover { color: var(--paper); }
+.chanwin .ktempo.on { border-color: var(--dial-color); color: var(--dial-color); }
 .chanwin .ksec-lab { display: flex; align-items: center; gap: 9px; font: 600 10px var(--sans); letter-spacing: .13em; text-transform: uppercase; color: var(--dial-color); }
 .chanwin .ksec-lab::after { content: ''; height: 1px; flex: 1; background: var(--rule); }
 .chanwin .ksec-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 6px; }
@@ -1721,6 +1725,7 @@ select option { background: var(--bg4); color: var(--fg); }
 }
 @container (max-width: 410px) {
   .chanwin .keysknobs { grid-template-columns: 1fr; }
+  .chanwin .kvib { grid-row: auto; }
   .chanwin .ksec:last-child { grid-row: 2; }
 }
 /* the library: category filters over a grid of instrument cards */

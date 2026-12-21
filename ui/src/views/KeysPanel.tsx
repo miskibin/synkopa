@@ -16,12 +16,13 @@ import { KEYS_DEFAULT_INSTRUMENT, type Channel, type KeysCategory, type KeysInst
 import { fmtBytes } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { keysInstrument } from '../lib/keysCatalog';
-import { keysDefault, keysDenorm, keysNorm, keysText, keysValue } from '../lib/keysKnobs';
+import { keysDefault, keysDenorm, keysNorm, keysRound, keysText, keysValue, vibratoDivision } from '../lib/keysKnobs';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
 import { chanById, chanOp, setKeysArticulation, setKeysInstrument } from '../state/pattern';
+import { S } from '../state/store';
 import { say } from '../state/ui';
 import { InstrumentArt } from './InstrumentArt';
 import { Knob } from '../ui/Knob';
@@ -122,7 +123,7 @@ export function KeysPanel(props: { c: KeysChannel }) {
   const knob = (param: KeysParam, opts: { zero?: number; text?: () => string; reset?: () => KeysChannel['keys']; color?: string } = {}) => {
     const lab = ('b.kp.' + param) as TranslationKey;
     let g: Tweak | null = null;
-    const op = (v: number) => [chanOp(live(), { keys: { ...keys(), [param]: Math.round(keysDenorm(param, v)) } } as Partial<Channel>)];
+    const op = (v: number) => [chanOp(live(), { keys: { ...keys(), [param]: keysRound(param, keysDenorm(param, v)) } } as Partial<Channel>)];
     const reset = () => opts.reset?.() ?? { ...keys(), [param]: keysDefault(param) };
     const doReset = () => commit([chanOp(live(), { keys: reset() } as Partial<Channel>)], t('b.kp.gest', { name: t(lab) }));
     const text = opts.text ?? (() => keysText(param, shown(param)));
@@ -143,6 +144,17 @@ export function KeysPanel(props: { c: KeysChannel }) {
   const effect = (param: 'space' | 'body' | 'ensemble') => knob(param, {
     reset: () => ({ ...keys(), [param]: keysInstrument(instId())?.effects[param] ?? 0 }),
   });
+  // the vibrato's speed, free or on the note division nearest to it at the song's tempo
+  const synced = () => !!keys().vibratoSync;
+  const vibRate = () => {
+    if (!synced()) return keysText('vibratoRate', shown('vibratoRate'));
+    return vibratoDivision(shown('vibratoRate'), S.project.bpm).name;
+  };
+  const toggleSync = () => {
+    const on = !synced();
+    commit([chanOp(live(), { keys: { ...keys(), vibratoSync: on } } as Partial<Channel>)], t('b.kp.gest', { name: t('b.kp.vibratoSync') }));
+    say(live().name + ' · ' + t('b.kp.vibratoRate').toLowerCase() + ' ' + vibRate());
+  };
   /** A knob the instrument has nothing for: dimmed, and its tooltip says why. */
   const unavailable = (why: () => string, k: JSX.Element) => <div class="kna" title={why()} aria-disabled="true">{k}</div>;
 
@@ -306,6 +318,18 @@ export function KeysPanel(props: { c: KeysChannel }) {
                   </Show>
                 </div>
               </div>
+              <Show when={cur()?.vibrato}>
+                <div class="ksec kvib">
+                  <span class="ksec-lab">{t('b.kp.secVibrato')}
+                    <button class={['ktempo', { on: synced() }]} aria-pressed={synced() ? 'true' : 'false'} title={t('b.kp.vibratoSyncTip')} onClick={toggleSync}>{t('b.kp.vibratoSync')}</button>
+                  </span>
+                  <div class="ksec-row">
+                    {knob('vibrato')}
+                    {knob('vibratoRate', { text: vibRate })}
+                    {knob('vibratoDelay')}
+                  </div>
+                </div>
+              </Show>
               <div class="ksec">
                 <span class="ksec-lab">{t('b.kp.secEffects')}</span>
                 <div class="ksec-row">

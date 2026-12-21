@@ -822,7 +822,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if !(keys.dynamics.is_finite() && (y.0..=y.1).contains(&keys.dynamics)) {
                     return Err(OpError::Invalid("keys dynamics must be 0..100 %".into()));
                 }
-                use crate::keys::{ATTACK_MS, NOISE, TONE, TUNE, WIDTH};
+                use crate::keys::{ATTACK_MS, NOISE, TONE, TUNE, VIBRATO, VIBRATO_DELAY, VIBRATO_RATE, WIDTH};
                 for (name, v, (lo, hi, _), unit) in [
                     ("attack", keys.attack, ATTACK_MS, "ms"),
                     ("tone", keys.tone, TONE, ""),
@@ -832,6 +832,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     ("space", keys.space, (0.0, 100.0, 0.0), "%"),
                     ("body", keys.body, (0.0, 100.0, 0.0), "%"),
                     ("ensemble", keys.ensemble, (0.0, 100.0, 0.0), "%"),
+                    ("vibrato", keys.vibrato, VIBRATO, "cents"),
+                    ("vibratoRate", keys.vibrato_rate, VIBRATO_RATE, "Hz"),
+                    ("vibratoDelay", keys.vibrato_delay, VIBRATO_DELAY, "ms"),
                 ] {
                     if !(v.is_finite() && (lo..=hi).contains(&v)) {
                         return Err(OpError::Invalid(format!("keys {name} must be {lo}..{hi} {unit}").trim_end().to_string()));

@@ -191,3 +191,29 @@ describe('KeysPanel failure paths', () => {
     expect(document.querySelector('.keysmsg.bad')).toBeNull();
   });
 });
+
+describe('the cello’s vibrato', () => {
+  it('shows for an instrument that has one, follows the tempo when new, and Tempo turns that off', async () => {
+    await open();
+    expect(document.querySelector('.kvib')).toBeNull();
+    P.setKeysInstrument(keysChan().id, 'cello');
+    for (let i = 0; i < 4; i++) { await nextTask(); settle(); }
+    const btn = document.querySelector<HTMLButtonElement>('.kvib .ktempo')!;
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('.kvib')!.textContent).toMatch(/1\/\d+T?/);
+    fireEvent.click(btn);
+    settle(); await nextTask(); settle();
+    expect(keysChan().keys.vibratoSync).toBe(false);
+    expect(document.querySelector('.kvib')!.textContent).toContain('5.6 Hz');
+    // the edit reaches the engine too
+    await expect.poll(async () => ((await mock.getState()).project.channels!.find(c => c.kind === 'keys') as KeysChannel).keys.vibratoSync).toBe(false);
+  });
+  it('names the division the engine plays (keys.rs tempo_rate)', async () => {
+    const { vibratoDivision } = await import('../lib/keysKnobs');
+    for (const [bpm, name, hz] of [[120, '1/8T', 6], [90, '1/16', 6], [100, '1/8T', 5], [140, '1/8', 14 / 3], [60, '1/16T', 6], [174, '1/8', 5.8]] as const) {
+      const d = vibratoDivision(5.6, bpm);
+      expect([bpm, d.name]).toEqual([bpm, name]);
+      expect(d.hz).toBeCloseTo(hz, 6);
+    }
+  });
+});

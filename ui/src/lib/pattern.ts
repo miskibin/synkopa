@@ -494,7 +494,8 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
         const r = c.keys?.release;
         if (r != null && !(r >= KEYS_RELEASE.min && r <= KEYS_RELEASE.max)) fail(`keys release must be ${KEYS_RELEASE.min}..${KEYS_RELEASE.max} ms`);
         if (!(c.keys.dynamics >= 0 && c.keys.dynamics <= 100)) fail('keys dynamics must be 0..100 %');
-        for (const [name, k, unit] of [['attack', 'attack', 'ms'], ['tone', 'tone', ''], ['width', 'width', '%'], ['tune', 'tune', 'cents'], ['noise', 'noise', '%'], ['space', 'space', '%'], ['body', 'body', '%'], ['ensemble', 'ensemble', '%']] as const) {
+        for (const [name, k, unit] of [['attack', 'attack', 'ms'], ['tone', 'tone', ''], ['width', 'width', '%'], ['tune', 'tune', 'cents'], ['noise', 'noise', '%'], ['space', 'space', '%'], ['body', 'body', '%'], ['ensemble', 'ensemble', '%'],
+          ['vibrato', 'vibrato', 'cents'], ['vibratoRate', 'vibratoRate', 'Hz'], ['vibratoDelay', 'vibratoDelay', 'ms']] as const) {
           const v = c.keys[k], r = keysRange(k);
           if (v != null && !(v >= r.min && v <= r.max)) fail(`keys ${name} must be ${r.min}..${r.max} ${unit}`.trimEnd());
         }

@@ -47,6 +47,8 @@ pub struct InstrumentStatus {
     pub stereo: bool,
     /// It plays key-release noises (the Noise knob has something to change).
     pub release_noise: bool,
+    /// It plays a vibrato the Vibrato knobs shape.
+    pub vibrato: bool,
     /// Download size of the kit, bytes.
     pub bytes: u64,
     /// The recordings are on disk (bundled or downloaded).
@@ -152,6 +154,7 @@ pub fn status(app: &App) -> KeysStatus {
                     auto: i.auto,
                     stereo: i.stereo,
                     release_noise: wave_engine::keys::release_noise(i.id),
+                    vibrato: wave_engine::keys::vibrato(i.id),
                     bytes: sizes.get(i.kit).copied().unwrap_or(0),
                     installed: s.phase == Phase::Ready || dir(app, i).is_some(),
                     state: s.phase,

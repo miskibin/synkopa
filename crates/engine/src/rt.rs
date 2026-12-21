@@ -1400,6 +1400,9 @@ pub enum KeysKnob {
     Space,
     Body,
     Ensemble,
+    Vibrato,
+    VibratoRate,
+    VibratoDelay,
 }
 
 /// A Resonator channel control an automation or MIDI CC drives.
@@ -1481,6 +1484,12 @@ pub struct KeysKnobs {
     pub space: f32,
     pub body: f32,
     pub ensemble: f32,
+    /// Vibrato: depth, speed and delay as factors of what the instrument's mapping says, and
+    /// whether the speed snaps to the tempo.
+    pub vib_depth: f32,
+    pub vib_rate: f32,
+    pub vib_delay: f32,
+    pub vib_sync: bool,
     pub hall: bool,
 }
 
@@ -1501,6 +1510,10 @@ impl KeysKnobs {
             space: k.space / 100.0,
             body: k.body / 100.0,
             ensemble: k.ensemble / 100.0,
+            vib_depth: k.vibrato / crate::keys::VIBRATO.2,
+            vib_rate: k.vibrato_rate / crate::keys::VIBRATO_RATE.2,
+            vib_delay: k.vibrato_delay / crate::keys::VIBRATO_DELAY.2,
+            vib_sync: k.vibrato_sync,
             hall: crate::keys::instrument(&k.instrument)
                 .is_some_and(|i| matches!(i.category, crate::keys::Category::Strings | crate::keys::Category::Winds)),
         }
@@ -1508,7 +1521,7 @@ impl KeysKnobs {
 
     /// Sets `k` from an automation's normalized 0..1 value.
     pub fn set(&mut self, k: KeysKnob, v: f32) {
-        use crate::keys::{NOISE, TONE, TUNE, WIDTH};
+        use crate::keys::{NOISE, TONE, TUNE, VIBRATO, VIBRATO_DELAY, VIBRATO_RATE, WIDTH};
         let lin = |(lo, hi, _): (f32, f32, f32)| lo + (hi - lo) * v.clamp(0.0, 1.0);
         match k {
             // logarithmic over 1 ms .. max, the bottom of the travel is none
@@ -1520,6 +1533,9 @@ impl KeysKnobs {
             KeysKnob::Space => self.space = v.clamp(0.0, 1.0),
             KeysKnob::Body => self.body = v.clamp(0.0, 1.0),
             KeysKnob::Ensemble => self.ensemble = v.clamp(0.0, 1.0),
+            KeysKnob::Vibrato => self.vib_depth = lin(VIBRATO) / VIBRATO.2,
+            KeysKnob::VibratoRate => self.vib_rate = lin(VIBRATO_RATE) / VIBRATO_RATE.2,
+            KeysKnob::VibratoDelay => self.vib_delay = lin(VIBRATO_DELAY) / VIBRATO_DELAY.2,
         }
     }
 
@@ -1533,6 +1549,9 @@ impl KeysKnobs {
             KeysKnob::Space => self.space = o.space,
             KeysKnob::Body => self.body = o.body,
             KeysKnob::Ensemble => self.ensemble = o.ensemble,
+            KeysKnob::Vibrato => self.vib_depth = o.vib_depth,
+            KeysKnob::VibratoRate => self.vib_rate = o.vib_rate,
+            KeysKnob::VibratoDelay => self.vib_delay = o.vib_delay,
         }
     }
 }
