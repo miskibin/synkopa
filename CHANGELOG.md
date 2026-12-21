@@ -10,6 +10,10 @@ shown in the app after an update and is published as the release notes (see
 
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
 
+### Fixed
+
+- **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
+
 ## 0.9.65 — 2026-12-20
 
 ### Added

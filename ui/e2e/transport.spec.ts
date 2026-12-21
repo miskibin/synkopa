@@ -27,6 +27,34 @@ test.describe('Transport', () => {
     await expect.poll(current).toBe(VOL_UNITY);
   });
 
+  test('Play stays put while the unsaved mark comes and goes (save, edit, save)', async ({ app }) => {
+    await app.setViewportSize({ width: 1920, height: 900 });
+    await app.evaluate(() => document.fonts.ready.then(() => undefined));
+    const play = app.locator('.tbtransport');
+    const mark = app.locator('.toolbar .projName');
+    await app.keyboard.press(`${MOD}+s`);
+    await pollEngine(app, s => s.dirty).toBe(false);
+    await expect(mark).toBeHidden(); // hidden, yet keeping its room in the menus' column
+    await toolbarSettled(app);
+    const box = await play.boundingBox();
+
+    const bpm = app.locator('.clockbox .bpm[role="button"]');
+    const input = app.getByRole('textbox', { name: 'BPM' });
+    await bpm.dblclick();
+    await input.fill('97');
+    await input.press('Enter');
+    await pollEngine(app, s => s.dirty).toBe(true);
+    await expect(app.locator('.toolbar .dirty')).toBeVisible();
+    await toolbarSettled(app);
+    await boxStays(play, box!);
+
+    await app.keyboard.press(`${MOD}+s`);
+    await pollEngine(app, s => s.dirty).toBe(false);
+    await expect(mark).toBeHidden();
+    await toolbarSettled(app);
+    await boxStays(play, box!);
+  });
+
   test('manual BPM accepts decimals and TAP stays under the cursor across digit counts', async ({ app }) => {
     // Keep the toolbar at its full layout. Responsive breakpoints have their own tests.
     await app.setViewportSize({ width: 1920, height: 900 });
