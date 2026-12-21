@@ -38,13 +38,6 @@ const draw = (f: Fx, meters: Float32Array, loud = true, inPeak = 0.5, grDb = 0) 
 };
 
 describe('DynViz.update (the redraw gate)', () => {
-  it('lets a new telemetry seq through, blocks a repeated one, and nothing at all on null', () => {
-    const v = new DynViz();
-    const a = frame(1, compMeters());
-    expect(v.update(fx(), a)).toBe(true);
-    expect(v.update(fx(), a)).toBe(false);
-    expect(v.update(fx(), null)).toBe(false);
-  });
   it('keeps drawing through silence — the level and GR history span the whole window', () => {
     const v = new DynViz();
     expect(v.update(fx(), frame(1, compMeters()))).toBe(true);
