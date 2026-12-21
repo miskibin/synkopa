@@ -30,7 +30,7 @@ import { SynthPanel } from './SynthPanel';
 import { HybridPanel } from './HybridPanel';
 import { S } from '../state/store';
 import { closeEditor, openSampleEditor } from '../state/actions';
-import { togglePlugin } from '../state/pluginWindows';
+import { showPlugin, togglePlugin } from '../state/pluginWindows';
 import { canShowPlugin, flipToPlugin } from '../state/pluginHeader';
 import { WindowBoundary } from '../ui/PanelBoundary';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
@@ -80,6 +80,38 @@ export function chanWin() {
   return ed?.kind === 'channel' ? { id: ed.id, x: ed.x, y: ed.y, w: ed.w } : win();
 }
 
+/** The channel window's width for an instrument kind. */
+function windowWidth(kind: Channel['kind']): number {
+  const W = window.innerWidth - 20;
+  return kind === 'hybrid' ? Math.min(1180, W) : kind === 'synth' ? Math.min(1060, W) : kind === 'keys' ? Math.min(850, W) : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? Math.min(640, W) : Math.min(620, W);
+}
+
+/**
+ * Show the channel's instrument and never close it (FL's Replace opens the new instrument at once): a plugin its own
+ * window (else Synkopa's), a sampler its editor, any other instrument the channel window, in front and on its
+ * instrument page. `was`: the channel window before the edit (replacing a sampler closes its editor); one that showed
+ * this channel keeps its place and takes the new instrument's width.
+ */
+export function showChannelWindow(id: Id, was = chanWin()) {
+  const c = chanById(id); if (!c) return;
+  showInstrumentPage();
+  if (c.kind === 'plugin') {
+    if (chanWin()?.id === id) closeChannelWindow(); // the old instrument's page: the plugin's own window replaces it
+    void showPlugin(id, () => toggleChannelWindow(id, true));
+    return;
+  }
+  if (was?.id !== id) { toggleChannelWindow(id, true); return; }
+  if (c.kind === 'sample') {
+    setWin(null);
+    openSampleEditor({ kind: 'channel', id }, was);
+    return;
+  }
+  if (U.editor?.kind === 'channel') closeEditor();
+  const z = U.zTop + 1;
+  setU({ zTop: z });
+  setWin({ id, x: was.x, y: was.y, w: windowWidth(c.kind), z });
+}
+
 /**
  * Open the channel's window, or close it when it is already showing that channel. A plugin instrument shows its
  * own window instead (FL), and a second click closes that; Synkopa's window comes from its header's gear
@@ -92,7 +124,7 @@ export function toggleChannelWindow(id: Id, settings = false) {
   if (kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
   if (settings && chanWin()?.id === id) return;
   if (chanWin()?.id === id) { closeChannelWindow(); return; }
-  const width = kind === 'hybrid' ? Math.min(1180, window.innerWidth - 20) : kind === 'synth' ? Math.min(1060, window.innerWidth - 20) : kind === 'keys' ? Math.min(850, window.innerWidth - 20) : kind === 'resonator' ? 960 : kind === 'musicbox' ? 760 : kind === 'plugin' ? Math.min(640, window.innerWidth - 20) : Math.min(620, window.innerWidth - 20);
+  const width = windowWidth(kind);
   // beside the Channel Rack: the floating window, or the docked panel's place on screen
   const dk = docked('rack') ? document.querySelector('.rackwin')?.getBoundingClientRect() : undefined;
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;
