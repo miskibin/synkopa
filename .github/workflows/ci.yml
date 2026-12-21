@@ -11,15 +11,81 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  # the `changes` job lists a pull request's files
+  pull-requests: read
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A pull request runs only the jobs its files can affect: a UI change skips the Rust builds,
+  # a Rust change skips the UI tests. Pushes to main and manual runs still run everything, so a
+  # file missing from these lists is caught on main. Keep them in step with the cross-language
+  # parity tests (Rust tests that read ui/ files, UI tests that import files outside ui/).
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      # empty outside pull requests, which the jobs below read as "run"
+      rust: ${{ steps.filter.outputs.rust }}
+      ui: ${{ steps.filter.outputs.ui }}
+      site: ${{ steps.filter.outputs.site }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            rust:
+              - .github/workflows/ci.yml
+              - .github/actions/**
+              - .github/scripts/**
+              - Cargo.toml
+              - Cargo.lock
+              - rustfmt.toml
+              - app/**
+              - crates/**
+              - assets/**
+              - assets-manifest.json
+              - THIRD_PARTY_NOTICES.md
+              - site/community/**
+              - scripts/*.ps1
+              - scripts/build-demo-synth.mjs
+              - scripts/fetch-onnxruntime.mjs
+              - scripts/install-loop-sketchpad.py
+              # UI files the Rust tests compare against
+              - ui/src/**/__fixtures__/**
+              - ui/src/api/*.json
+              - ui/src/api/hybridCatalog.ts
+              - ui/src/api/synthCatalog.ts
+              - ui/src/data/**
+            ui:
+              - .github/workflows/ci.yml
+              - ui/**
+              # files outside ui/ that the UI and its tests import
+              - CHANGELOG.md
+              - app/tauri.conf.json
+              - scripts/changelog-section.*
+              - scripts/release-tools.*
+              - crates/engine/src/*.json
+              - crates/engine/src/musicbox.rs
+              - crates/engine/src/resonator.rs
+              - crates/engine/tests/fixtures/**
+            site:
+              - .github/workflows/ci.yml
+              - site/**
+              - scripts/generate_sitemaps.py
+              - scripts/test_generate_sitemaps.py
+
   # the release builds Linux on the oldest supported Ubuntu LTS, so the packages start on
   # Ubuntu 22.04 / Debian 12 (glibc 2.35): a new dependency that needs a newer glibc fails here,
   # not at release time
   linux-old-glibc:
     name: Linux — builds on Ubuntu 22.04 and needs at most glibc 2.35
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -43,8 +109,34 @@ jobs:
           echo "WebKitGTK the AppImage bundles: $SYNKOPA_BUNDLED_WEBKIT"
           cargo test --release -p wave-app --lib plugin_loop::tests::the_bundled_webkit_gets_shared_memory -- --exact
 
+  site:
+    name: Site — sitemap metadata tests
+    needs: changes
+    if: needs.changes.outputs.site != 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s scripts -p 'test_generate_sitemaps.py'
+
+  ui-unit:
+    name: Linux — UI unit tests and build
+    needs: changes
+    if: needs.changes.outputs.ui != 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui test
+      - run: pnpm --dir ui build
+
   linux:
-    name: Linux — format, lints, engine tests, UI unit tests
+    name: Linux — format, lints, engine tests
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -52,8 +144,6 @@ jobs:
         with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      - name: Production sitemap metadata tests
-        run: python3 -m unittest discover -s scripts -p 'test_generate_sitemaps.py'
       - name: System libraries (ALSA, WebKitGTK)
         run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       # LV2 hosting: liblilv (opened at run time) and real plugins for crates/lv2-host/tests and
@@ -86,13 +176,7 @@ jobs:
       # a comma-decimal locale for app's locale_tests (it fails on Linux CI without one)
       - name: Comma-decimal locale (de_DE.UTF-8)
         run: bash .github/scripts/apt-install.sh locales && sudo locale-gen de_DE.UTF-8
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
-      - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui test
-      - run: pnpm --dir ui build
+      # app/build.rs writes a placeholder ui/dist: the engine tests do not need the built UI
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # a real VST3 instrument for crates/vst3-host/tests/instrument.rs
       - name: Synkopa Demo Synth
@@ -113,6 +197,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
+    needs: changes
+    if: needs.changes.outputs.ui != 'false'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -169,17 +255,21 @@ jobs:
     # Keep the existing check name and require both jobs to pass.
     name: Linux — format, lints, engine tests, UI tests
     if: ${{ always() }}
-    needs: [linux, playwright]
+    needs: [changes, site, ui-unit, linux, playwright]
     runs-on: ubuntu-24.04
     steps:
-      - name: Check Linux and Playwright results
+      # a job the pull request's files cannot affect is skipped; anything else must pass
+      - name: Check Linux, UI and site results
         env:
-          LINUX_RESULT: ${{ needs.linux.result }}
-          PLAYWRIGHT_RESULT: ${{ needs.playwright.result }}
-        run: test "$LINUX_RESULT" = success && test "$PLAYWRIGHT_RESULT" = success
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")'
 
   windows:
     name: Windows — workspace tests
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
     runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -199,6 +289,8 @@ jobs:
 
   windows-installer:
     name: Windows — ASIO recovery and installer smoke test
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
     runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -246,11 +338,12 @@ jobs:
   windows-checks:
     name: Windows — ASIO build + installer
     if: ${{ always() }}
-    needs: [windows, windows-installer]
+    needs: [changes, windows, windows-installer]
     runs-on: ubuntu-24.04
     steps:
       - name: Check Windows test and installer results
         env:
-          TEST_RESULT: ${{ needs.windows.result }}
-          INSTALLER_RESULT: ${{ needs.windows-installer.result }}
-        run: test "$TEST_RESULT" = success && test "$INSTALLER_RESULT" = success
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")'
