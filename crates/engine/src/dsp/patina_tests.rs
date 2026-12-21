@@ -316,11 +316,13 @@ fn no_parameter_is_left_unread() {
         (idx::CRACKLE, "crackle"),
         (idx::RADIO, "radio"),
         (idx::GLUE, "glue"),
+        (idx::SLIP, "slip"),
+        (idx::JITTER, "jitter"),
     ];
     for (i, id) in ids {
         assert_eq!(defs[i].id, id);
     }
-    assert_eq!(defs.len(), idx::GLUE + 1);
+    assert_eq!(defs.len(), idx::JITTER + 1);
 }
 
 #[test]
@@ -386,4 +388,39 @@ fn glue_responds_to_level_and_brightness_only_with_wear() {
             assert_eq!(run(&settings, &x, sr), run(&[], &x, sr));
         }
     }
+}
+
+#[test]
+fn slip_recovers_to_pitch_and_does_not_detune_the_other_side() {
+    for sr in [44100.0, 96000.0] {
+        let mut slip = Slip::new(sr);
+        let mut peak = 0.0f32;
+        let mut prev = 0.0;
+        for _ in 0..(sr * 1.5) as usize {
+            let d = slip.tick(sr);
+            assert!((d - prev).abs() < 0.06);
+            peak = peak.max(d);
+            prev = d;
+        }
+        assert!((0.002..=0.0041).contains(&(peak / sr)));
+        assert_eq!(prev, 0.0);
+        let x = sine(440.0, 0.3, sr, (sr * 2.0) as usize);
+        let (l, r) = run_lr(&[("slip", 100.0), ("wobble", 65.0)], &x, None, sr, 128);
+        assert_eq!(l, r);
+        let plain = run(&[("wobble", 65.0)], &x, sr);
+        assert_ne!(l, plain);
+        assert_eq!(run(&[("slip", 100.0)], &x, sr), run(&[], &x, sr));
+    }
+}
+
+#[test]
+fn jitter_is_stereo_linked_repeatable_and_neutral_at_native_rate() {
+    let sr = 48000.0;
+    let x = sine(6300.0, 0.2, sr, 48000);
+    let params = |jitter, rate| [("digital", 100.0), ("srate", rate), ("bits", 10.0), ("wander", 0.0), ("jitter", jitter)];
+    let (a, b) = run_lr(&params(100.0, 8400.0), &x, None, sr, 17);
+    assert_eq!(a, b);
+    assert_eq!(a, run(&params(100.0, 8400.0), &x, sr));
+    assert_ne!(a, run(&params(0.0, 8400.0), &x, sr));
+    assert_eq!(run(&params(100.0, sr), &x, sr), run(&params(0.0, sr), &x, sr));
 }

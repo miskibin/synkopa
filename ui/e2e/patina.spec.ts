@@ -44,11 +44,14 @@ test('add Patina from the picker, turn a module and change preset', async ({ app
 
   await expect(win.getByText('Crackle', { exact: true })).toBeVisible();
   await expect(win.getByText('Radio', { exact: true })).toBeVisible();
-  // Cycle back to the new Dusty Vinyl preset, checking recall in the mock.
-  for (let i = 0; i < 4; i++) await win.locator('.presetbar .arrow').first().click();
-  await pollEngine(app, s => ins(1)(s).fx[n0].params.crackle).toBe(95);
-  await pollEngine(app, s => ins(1)(s).fx[n0].params.radio).toBe(32);
-  await pollEngine(app, s => ins(1)(s).fx[n0].params.glue).toBe(83);
+  // Wrap to the last preset, then check the new tape and clock controls.
+  for (let i = 0; i < 2; i++) await win.locator('.presetbar .arrow').first().click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.crackle).toBe(92);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.radio).toBe(16);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.glue).toBe(89);
   await expect(win.getByText('Glue', { exact: true })).toBeVisible();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.slip).toBe(55);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.jitter).toBe(47);
+  for (const label of ['Slip', 'Jitter']) await expect(win.getByText(label, { exact: true })).toBeVisible();
   if (process.env.PATINA_SHOT) await win.screenshot({ path: process.env.PATINA_SHOT });
 });

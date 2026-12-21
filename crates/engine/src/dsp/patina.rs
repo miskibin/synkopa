@@ -77,6 +77,8 @@ pub mod idx {
     pub const CRACKLE: usize = 28;
     pub const RADIO: usize = 29;
     pub const GLUE: usize = 30;
+    pub const SLIP: usize = 31;
+    pub const JITTER: usize = 32;
 }
 
 /// Noise types, in parameter order.
@@ -153,6 +155,43 @@ impl Rng {
     #[inline]
     fn bip(&mut self) -> f32 {
         self.uni() * 2.0 - 1.0
+    }
+}
+
+/// A shared tape snag. Delay builds quickly, then unwinds more slowly.
+/// Each event starts and ends at zero delay and zero speed error.
+struct Slip {
+    rng: Rng,
+    wait: usize,
+    pos: usize,
+    attack: usize,
+    release: usize,
+    depth: f32,
+}
+
+impl Slip {
+    fn new(sr: f32) -> Self {
+        Self { rng: Rng(0x1397_513B), wait: (0.72 * sr) as usize, pos: 0, attack: 0, release: 0, depth: 0.0 }
+    }
+
+    fn tick(&mut self, sr: f32) -> f32 {
+        if self.wait != 0 {
+            self.wait -= 1;
+            return 0.0;
+        }
+        if self.pos == 0 {
+            self.attack = ((0.105 + 0.11 * self.rng.uni()) * sr).max(1.0) as usize;
+            self.release = ((0.22 + 0.28 * self.rng.uni()) * sr).max(1.0) as usize;
+            self.depth = (0.002 + 0.002 * self.rng.uni()) * sr;
+        }
+        self.pos += 1;
+        let left = self.attack + self.release - self.pos;
+        let t = if self.pos <= self.attack { self.pos as f32 / self.attack as f32 } else { left as f32 / self.release as f32 };
+        if left == 0 {
+            self.pos = 0;
+            self.wait = ((0.42 + 1.65 * self.rng.uni()) * sr) as usize;
+        }
+        self.depth * t * t * (3.0 - 2.0 * t)
     }
 }
 
@@ -746,6 +785,8 @@ pub struct Settings {
     pub crackle: f32,
     pub radio: f32,
     pub glue: f32,
+    pub slip: f32,
+    pub jitter: f32,
 }
 
 impl Default for Settings {
@@ -790,6 +831,8 @@ impl Settings {
             crackle: bip(idx::CRACKLE),
             radio: pct(idx::RADIO),
             glue: pct(idx::GLUE),
+            slip: pct(idx::SLIP),
+            jitter: pct(idx::JITTER),
             out_db: v[idx::OUT].clamp(-24.0, 12.0),
         }
     }
@@ -854,6 +897,8 @@ pub struct Patina {
     flut_ph: f32,
     wow_rnd: [Drift; 2],
     flut_rnd: [Drift; 2],
+    slip: Slip,
+    s_slip: Smooth,
     s_aw: Smooth,
     s_af: Smooth,
     t_aw: f32,
@@ -877,6 +922,9 @@ pub struct Patina {
     split: f32,
     drive_peak: f32,
     // digital
+    clock_rng: Rng,
+    s_jitter: Smooth,
+    period: f32,
     dph: f32,
     held: [f32; 2],
     prev_x: [f32; 2],
@@ -951,6 +999,8 @@ impl Default for Patina {
             flut_ph: 0.0,
             wow_rnd: [Drift::default(); 2],
             flut_rnd: [Drift::default(); 2],
+            slip: Slip::new(48000.0),
+            s_slip: Smooth::default(),
             s_aw: Smooth::default(),
             s_af: Smooth::default(),
             t_aw: 0.0,
@@ -971,6 +1021,9 @@ impl Default for Patina {
             s_split: Smooth::default(),
             split: 0.0,
             drive_peak: 0.0,
+            clock_rng: Rng(0x39FE_BA24),
+            s_jitter: Smooth::default(),
+            period: 1.0,
             dph: 0.0,
             held: [0.0; 2],
             prev_x: [0.0; 2],
@@ -1185,6 +1238,8 @@ impl Patina {
         let wst = self.wst;
         let mask = self.mask;
         for i in 0..l.len() {
+            let slip = self.s_slip.next(self.want.slip * self.eff[1]);
+            let extra = if slip > 1e-6 { self.slip.tick(sr) * slip } else { 0.0 };
             let aw = self.s_aw.next(self.t_aw);
             let af = self.s_af.next(self.t_af);
             self.w = (self.w + 1) & mask;
@@ -1198,7 +1253,7 @@ impl Patina {
             if self.flut_ph >= 1.0 {
                 self.flut_ph -= 1.0;
             }
-            if aw + af < 1e-4 {
+            if aw + af + extra < 1e-4 {
                 // still: read the line at its fixed minimum, the same latency as when moving
                 self.cents = [0.0; 2];
                 self.prev_d = [WOB_MIN; 2];
@@ -1218,8 +1273,8 @@ impl Patina {
             let mr = (1.0 - share) * sr_ + share * (rw0 + (rw1 - rw0) * wst);
             let fml = 0.5 * fl + 0.5 * rf0;
             let fmr = 0.5 * fr + 0.5 * (rf0 + (rf1 - rf0) * wst);
-            let dl = WOB_MIN + aw * (1.0 + ml) + af * (1.0 + fml);
-            let dr = WOB_MIN + aw * (1.0 + mr) + af * (1.0 + fmr);
+            let dl = WOB_MIN + aw * (1.0 + ml) + af * (1.0 + fml) + extra;
+            let dr = WOB_MIN + aw * (1.0 + mr) + af * (1.0 + fmr) + extra;
             self.cents[0] = (self.prev_d[0] - dl) * 1731.234;
             self.cents[1] = (self.prev_d[1] - dr) * 1731.234;
             self.prev_d = [dl, dr];
@@ -1279,9 +1334,14 @@ impl Patina {
         for i in 0..l.len() {
             let m = self.s_dmix.next(target);
             let x = [l[i], r[i]];
+            let jitter = self.s_jitter.next(self.want.jitter);
+            self.dph = self.dph.min(self.period);
             self.dph += ratio;
-            if self.dph >= 1.0 {
-                self.dph -= 1.0;
+            if self.dph >= self.period {
+                self.dph -= self.period;
+                // Keep intervals centred on one clock cycle. Never schedule
+                // two latches within one host sample, even on a Rate sweep.
+                self.period = if jitter > 1e-6 { 1.0 + self.clock_rng.bip() * jitter * 0.86 * (1.0 - ratio) } else { 1.0 };
                 // the crossing fell `dph / ratio` samples ago: latch the input as it was then
                 let f = (self.dph / ratio).clamp(0.0, 1.0);
                 for c in 0..2 {
@@ -1420,7 +1480,7 @@ impl Patina {
 impl Processor for Patina {
     fn prepare(&mut self, sr: f32, max_block: usize) {
         self.sr = sr;
-        let len = ((2.0 * WOB_MAX_S + 0.004) * sr) as usize + 8;
+        let len = ((2.0 * WOB_MAX_S + 0.008) * sr) as usize + 8;
         let size = len.next_power_of_two();
         self.mask = size - 1;
         self.buf = [vec![0.0; size], vec![0.0; size]];
@@ -1431,6 +1491,9 @@ impl Processor for Patina {
         self.noise.prepare(sr);
         self.s_ngain.setup(sr, 30.0);
         self.s_pre.setup(sr, 20.0);
+        self.slip = Slip::new(sr);
+        self.s_slip.setup(sr, 80.0);
+        self.s_jitter.setup(sr, 20.0);
         self.s_aw.setup(sr, 80.0);
         self.s_af.setup(sr, 80.0);
         self.s_dmix.setup(sr, 20.0);
@@ -1481,6 +1544,8 @@ impl Processor for Patina {
                     self.run = if self.playing { 1.0 } else { 0.0 };
                     self.s_ngain.v = self.eff[0] * self.eff[0].sqrt();
                     self.s_pre.v = if self.want.pre { 1.0 } else { 0.0 };
+                    self.s_slip.v = self.want.slip * self.eff[1];
+                    self.s_jitter.v = self.want.jitter;
                     self.s_aw.v = self.t_aw;
                     self.s_af.v = self.t_af;
                     self.s_dmix.v = self.eff[3];
@@ -1537,6 +1602,10 @@ impl Processor for Patina {
                 f.clear();
             }
         }
+        self.slip = Slip::new(self.sr);
+        self.clock_rng = Rng(0x39FE_BA24);
+        self.period = 1.0;
+        self.dph = 0.0;
         self.held = [0.0; 2];
         self.prev_x = [0.0; 2];
         self.glue_env = 0.0;

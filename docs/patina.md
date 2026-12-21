@@ -15,9 +15,9 @@ all at once. Code: `crates/engine/src/dsp/patina.rs`; window: `ui/src/views/fx/p
 | Module | Big knob | Details |
 |---|---|---|
 | **Noise** | level | Type, Route (Post / Pre), Follow (left: duck under the music, right: ride with it), Noise tone (dark … bright), Crackle (records only) |
-| **Wobble** | pitch swing | Wow rate, Flutter (share of the fast 9 Hz flutter), Wobble stereo (linked … independent sides) |
+| **Wobble** | pitch swing | Wow rate, Slip, Flutter (share of the fast 9 Hz flutter), Wobble stereo (linked … independent sides) |
 | **Drive** | drive | Style (the Saturator's Tape, Console, Transformer, Triode, Pentode), Band low / Band high |
-| **Digital** | mix of the crushed sound | Rate (sample rate), Bits, Smooth (a 4-pole low-pass after the crush) |
+| **Digital** | mix of the crushed sound | Rate (sample rate), Jitter, Bits, Smooth (a 4-pole low-pass after the crush) |
 | **Wear** | head loss + glue | Tape (cassette, 7.5 ips, 15 ips), Glue, Dropouts, Dropouts stereo |
 
 **Magnitude** (0–100 %) scales every module on its own curve: drive and wear come in with the
@@ -43,6 +43,14 @@ A second detector follows the brighter of the two channels above a one-pole spli
 reducing treble on strong attacks. Both detectors use a 2 ms attack and 85 ms release.
 The effect ramps up with Wear and reaches the selected intensity at 40% Wear.
 At zero Drive or Magnitude, the Drive crossovers disengage to avoid cancellation in parallel mixes.
+
+**Slip** adds occasional stereo-linked tape snags to Wobble. Each one builds delay for
+105–215 ms and releases over 220–500 ms, returning to the original pitch and timing.
+At full Wobble and Slip the peak extra delay is 2–4 ms. Try Melted Tape on sustained chords.
+
+**Jitter** varies the time between Digital samples around the nominal Rate. Both channels
+share one clock. Its variation narrows to zero at the host rate. Try Pocket Sampler on drums,
+then Lost Signal for a rougher texture. Slip and Jitter both default to zero.
 
 ## How it works
 
