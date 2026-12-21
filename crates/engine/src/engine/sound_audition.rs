@@ -259,7 +259,7 @@ impl Engine {
         if c.transport.playing || c.pat_loop.is_some() {
             return Err(EngineError::Cancelled);
         }
-        send(&mut c, if mode == SoundMode::Pattern { Cmd::LoopPreview(p, render.beats, None) } else { Cmd::Preview(Some(p)) });
+        send(&mut c, if mode == SoundMode::Pattern { Cmd::LoopPreview(p) } else { Cmd::Preview(Some(p)) });
         Ok(SoundPlayed {
             id: request.generation as u32,
             mode,

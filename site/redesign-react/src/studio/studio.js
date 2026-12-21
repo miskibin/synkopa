@@ -1,6 +1,7 @@
 import './studio.css'
 import './explore.css'
 import { initExplore } from './explore'
+import { listenTo, preview } from './motion'
 import { installer } from '../installer'
 installer().then((url) => {
   if (url)
@@ -12,6 +13,7 @@ const $ = (q) => document.querySelector(q),
   panel = $('aside'),
   screenBox = $('#screen'),
   mobile = matchMedia('(max-width:860px)')
+// annotation: label x and centre y, then the leader from the label to the gear.
 const items = [
   {
     label: 'Find sounds',
@@ -22,7 +24,7 @@ const items = [
     cx: 835,
     cy: 374,
     zoom: 1.13,
-    annotation: [207, 173, '340,188 391,188 513,155'],
+    annotation: [207, 172, '391,188 513,155'],
     clip: 'nebula',
     sample: ['video', 'Hear the presets'],
   },
@@ -35,7 +37,7 @@ const items = [
     cx: 330,
     cy: 383,
     zoom: 2.1,
-    annotation: [150, 256, '256,275 328,315'],
+    annotation: [150, 252, '290,268 328,315'],
     clip: 'takes',
   },
   {
@@ -47,7 +49,7 @@ const items = [
     cx: 786,
     cy: 745,
     zoom: 1.22,
-    annotation: [175, 759, '324,759 617,759 692,687'],
+    annotation: [175, 743, '617,759 692,687'],
     clip: 'midi',
     sample: ['marimba', 'Example beat \u00b7 Marimba'],
   },
@@ -60,7 +62,7 @@ const items = [
     cx: 835,
     cy: 374,
     zoom: 1.13,
-    annotation: [1302, 316, '1293,323 1243,323 1188,245'],
+    annotation: [1302, 307, '1243,323 1188,245'],
     clip: 'timing',
   },
   {
@@ -72,7 +74,7 @@ const items = [
     cx: 835,
     cy: 374,
     zoom: 1.13,
-    annotation: [1302, 191, '1293,201 1244,201 1160,218'],
+    annotation: [1302, 202, '1160,218'],
     clip: 'stems',
     sample: ['original', 'Night Tram'],
   },
@@ -85,7 +87,7 @@ const items = [
     cx: 1370,
     cy: 746,
     zoom: 2,
-    annotation: [1274, 566, '1363,592 1363,646 1251,766'],
+    annotation: [1274, 566, '1251,605 1251,766'],
     clip: 'latency',
   },
   {
@@ -97,7 +99,7 @@ const items = [
     cx: 835,
     cy: 374,
     zoom: 1.13,
-    annotation: [191, 593, '297,573 380,573 437,535'],
+    annotation: [191, 593, '380,609 437,535'],
     clip: 'master',
     sample: ['pazur', 'Example track \u00b7 Pazur'],
   },
@@ -110,7 +112,7 @@ const items = [
     cx: 330,
     cy: 383,
     zoom: 2.1,
-    annotation: [108, 252, '266,270 328,315'],
+    annotation: [108, 252, '270,268 328,315'],
     clip: 'vocals',
   },
   {
@@ -122,7 +124,7 @@ const items = [
     cx: 835,
     cy: 374,
     zoom: 1.13,
-    annotation: [1302, 316, '1293,323 1243,323 1188,245'],
+    annotation: [1302, 307, '1243,323 1188,245'],
     clip: 'drums',
     sample: ['drums', 'Isolated drums \u00b7 Night Tram'],
   },
@@ -164,6 +166,8 @@ function showImage(i) {
   if (i < 0) delete scene.dataset.focus
   else scene.dataset.focus = focusAreas[i] || 'display'
   items.forEach((v, j) => v.pin.classList.toggle('lit', j === i))
+  // Hovering shows what the speakers do. An open feature moves them only with real sound.
+  preview(i >= 0 && current < 0 && !focusAreas[i])
   if (i !== shown) {
     shown = i
     movie.pause()
@@ -185,6 +189,7 @@ movie.onplaying = () => {
 }
 function hover(i) {
   if (current >= 0) return
+  if (i >= 0) pins.classList.add('found')
   clearTimeout(pending)
   items.forEach((v, j) => {
     v.pin.classList.toggle('over', j === i)
@@ -246,6 +251,7 @@ function playSample(name, offset = 0) {
   }
   for (const button of parts.children)
     button.setAttribute('aria-pressed', button.value === source)
+  listenTo(audio)
   audio.play().catch((e) => {
     if (e.name !== 'AbortError') listen.textContent = 'Audio unavailable'
   })
@@ -257,6 +263,7 @@ listen.onclick = () => {
     if (!movie.muted) return silence()
     movie.currentTime = 0
     movie.muted = false
+    listenTo(movie)
     movie.play().catch(silence)
     soundLabel()
   } else if (!audio.paused) audio.pause()
@@ -319,9 +326,7 @@ items.forEach((v, i) => {
 
   const line = document.createElementNS('http://www.w3.org/2000/svg', 'g')
   line.innerHTML =
-    '<polyline points="' +
-    points +
-    '"/><circle cx="' +
+    '<polyline/><polyline class="glint" pathLength="100"/><circle cx="' +
     end[0] +
     '" cy="' +
     end[1] +
@@ -350,6 +355,64 @@ items.forEach((v, i) => {
   b.onclick = () => select(i)
   $('#mobile').append(b)
 })
+// The gear itself is a target too. The monitor shares several features, so it
+// opens the one whose marker is nearest to where the pointer came in.
+const gear = {
+  display: 'M417 143H1255V594H417Z',
+  mic: 'M289 238H364V360H400V510H264V360H289Z',
+  keys: 'M404 780L480 684H1092L1174 780V828H404Z',
+  scarlett: 'M1169 690L1502 676L1583 716V805L1215 818L1169 770Z',
+}
+for (const [area, d] of Object.entries(gear)) {
+  const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  hit.setAttribute('d', d)
+  hit.classList.add('hit')
+  $('#pins svg').prepend(hit)
+  let target = -1
+  const find = (e) => {
+    const box = pins.getBoundingClientRect(),
+      x = ((e.clientX - box.left) / box.width) * 1672,
+      y = ((e.clientY - box.top) / box.height) * 941
+    const distance = (i) => {
+      const [ex, ey] = items[i].annotation[2].split(' ').pop().split(',')
+      return Math.hypot(ex - x, ey - y)
+    }
+    return order
+      .filter((i) => (focusAreas[i] || 'display') === area)
+      .reduce((a, b) => (a < 0 || distance(b) < distance(a) ? b : a), -1)
+  }
+  hit.onmouseenter = (e) => {
+    target = find(e)
+    hit.classList.toggle('idle', target < 0)
+    if (target >= 0) hover(target)
+  }
+  hit.onmouseleave = () => target >= 0 && hover(-1)
+  hit.onclick = (e) => {
+    const i = order.includes(target) ? target : find(e)
+    if (i >= 0) select(i)
+  }
+}
+// Each leader runs under its own label, so the text width sets where it starts.
+function drawLeaders() {
+  const scale = 1672 / pins.clientWidth
+  for (const v of items) {
+    if (!v.pin.offsetWidth) continue
+    const [x, y, points] = v.annotation,
+      style = getComputedStyle(v.pin),
+      width =
+        v.pin.offsetWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight),
+      right = x + width * scale,
+      under = y + 16
+    const ends = x > 1000 ? [right, x] : [x, right]
+    for (const line of v.line.querySelectorAll('polyline'))
+      line.setAttribute(
+        'points',
+        ends.map((end) => end + ',' + under).join(' ') + ' ' + points,
+      )
+  }
+}
 const modes = document.querySelectorAll('#mode button')
 function switchMode(n) {
   reset(false)
@@ -359,10 +422,12 @@ function switchMode(n) {
     v.pin.hidden = v.mobile.hidden = !order.includes(i)
     v.line.style.display = v.pin.hidden ? 'none' : ''
   })
-  order.forEach((i) => {
+  order.forEach((i, n) => {
+    items[i].line.style.setProperty('--turn', n)
     pins.append(items[i].pin)
     $('#mobile').append(items[i].mobile)
   })
+  drawLeaders()
 }
 modes.forEach((b, n) => (b.onclick = () => switchMode(n)))
 switchMode(0)
@@ -392,7 +457,10 @@ document.addEventListener('keydown', (e) => {
   if (['ArrowLeft', 'ArrowRight'].includes(e.key))
     select(adjacent(e.key === 'ArrowRight' ? 1 : -1))
 })
-window.addEventListener('resize', position)
+window.addEventListener('resize', () => {
+  position()
+  drawLeaders()
+})
 window.addEventListener('blur', () => {
   silence()
   if (current < 0) {

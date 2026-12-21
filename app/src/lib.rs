@@ -50,7 +50,6 @@ mod recovery;
 mod sample_index;
 mod score_actions;
 mod settings;
-mod sketchpad;
 mod state_pipe;
 mod stems_actions;
 #[cfg(test)]
@@ -134,9 +133,6 @@ impl App {
 }
 
 impl actions::Host for App {
-    fn variation_gpu(&self) -> Option<std::path::PathBuf> {
-        sketchpad::packaged_gpu(self)
-    }
     fn engine(&self) -> &Arc<Engine> {
         &self.engine
     }
@@ -996,92 +992,6 @@ async fn harmonize_song(app: St<'_>, args: Value) -> R<Value> {
 async fn harmonize_song_preview(app: St<'_>, args: Value) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_song_preview", &args, None, None)).await.map_err(es)?
-}
-
-#[tauri::command]
-fn sketch_open(app: St<'_>, id: String) -> R<Value> {
-    sketchpad::open(&**app, id, sketchpad::bundled(&app))
-}
-#[tauri::command]
-fn sketch_close(app: St<'_>, id: String) {
-    sketchpad::close(&**app, &id);
-}
-#[tauri::command]
-fn sketch_cancel(id: String) {
-    sketchpad::cancel(&id);
-}
-#[tauri::command]
-async fn variation_choices(app: St<'_>) -> R<Value> {
-    let gpu = sketchpad::packaged_gpu(&app);
-    tauri::async_runtime::spawn_blocking(move || sketchpad::variation_choices(gpu.as_deref())).await.map_err(es)
-}
-#[tauri::command]
-async fn download_variation_model(handle: AppHandle, id: String) -> R<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        sketchpad::download_variation_model(&id, |done, total| {
-            let _ = handle.emit("variation-download-progress", serde_json::json!({"id":id,"done":done,"total":total}));
-        })
-    })
-    .await
-    .map_err(es)?
-}
-#[tauri::command]
-fn cancel_variation_download() {
-    sketchpad::cancel_variation_download();
-}
-#[tauri::command]
-async fn sketch_vary_source(app: St<'_>, id: String, clip_id: u64, from: f64, to: f64) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_source(&*a, &id, clip_id, from, to)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_vary(app: St<'_>, id: String, direction: String, options: Option<wave_loop_sketchpad::RepaintOptions>) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        use actions::Host;
-        sketchpad::vary(&id, &direction, &options.unwrap_or_default(), a.variation_gpu().as_deref())
-    })
-    .await
-    .map_err(es)?
-}
-#[tauri::command]
-async fn sketch_vary_audition(app: St<'_>, id: String, index: Option<usize>) -> R<()> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_audition(&*a, &id, index)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_vary_replace(app: St<'_>, id: String, index: usize) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_replace(&*a, &id, index)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_generate(id: String, request: wave_loop_sketchpad::Request) -> R<Value> {
-    tauri::async_runtime::spawn_blocking(move || sketchpad::generate(&id, request)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_install(app: St<'_>, handle: AppHandle, id: String) -> R<()> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        sketchpad::install(sketchpad::bundled(&a), &id, |done, total| {
-            let _ = handle.emit("sketch-install-progress", serde_json::json!({"id":id,"done":done,"total":total}));
-        })
-    })
-    .await
-    .map_err(es)?
-}
-#[tauri::command]
-async fn sketch_slip(id: String, index: usize, start: usize) -> R<Value> {
-    tauri::async_runtime::spawn_blocking(move || sketchpad::slip(&id, index, start)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_audition(app: St<'_>, id: String, index: Option<usize>, anchor: Option<f64>) -> R<()> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::audition(&*a, &id, index, anchor)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_place(app: St<'_>, id: String, index: usize, track: u32, beat: f64) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::place(&*a, &id, index, track, beat)).await.map_err(es)?
 }
 
 /// Convert to MIDI (preview or convert): see `audio_midi_actions::audio_to_midi`.
@@ -2599,7 +2509,6 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
     match res {
         Ok(()) => handle.restart(),
         Err(e) => {
-            sketchpad::resume_after_failed_update();
             // the old version keeps running: audio comes back
             let a = app.inner().clone();
             let st = tauri::async_runtime::spawn_blocking(move || {
@@ -2654,7 +2563,6 @@ async fn cli_status(app: St<'_>) -> R<CliStatus> {
 
 /// Plugin editors detach first, then audio stops, then instances go.
 fn shutdown(h: &AppHandle, app: &App) {
-    sketchpad::shutdown();
     if let Some(w) = h.try_state::<wave_plugin_windows::Service>() {
         w.close_all();
     }
@@ -2957,21 +2865,6 @@ pub fn run(project_arg: Option<&str>) {
             harmonize_preview,
             harmonize_song,
             harmonize_song_preview,
-            sketch_open,
-            sketch_close,
-            sketch_cancel,
-            sketch_generate,
-            sketch_vary_source,
-            sketch_vary,
-            sketch_vary_audition,
-            sketch_vary_replace,
-            variation_choices,
-            download_variation_model,
-            cancel_variation_download,
-            sketch_audition,
-            sketch_install,
-            sketch_slip,
-            sketch_place,
             audio_to_midi,
             stems_model_status,
             stems_model_install,

@@ -30,7 +30,6 @@ import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say
 import { plBarGrab, PlGap, PlWinControls, PlWinGrip } from './PlaylistWindow';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
-import { openVariation } from '../state/variation';
 import { openStems } from '../state/stems';
 import { openCleanup } from '../state/cleanup';
 import { openAudioMidi } from '../state/audioMidi';
@@ -1845,7 +1844,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
             { t: 'item', label: tl('b.pm.split'), disabled: !multi, title: multi ? tl('b.pm.splitTitle') : tl('b.st.splitOne'), act: () => pt && splitByChannel(pt) } as MenuItem,
           ];
         })()),
-        { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
         autoChords,
         // the voice bake: the pattern's lyrics become a sung audio clip; the pattern stays
         ...((() => {
@@ -1866,7 +1864,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
           { t: 'sub', label: tl('a.pl.audioTools'), items: [
             { t: 'item', label: tl('a.pl.extractStems'), title: tl('a.pl.extractStemsTip'), act: () => openStems(c.id) },
             { t: 'item', label: tl('a.pl.cleanup'), title: tl('a.pl.cleanupTip'), disabled: c.ref in S.missing, act: () => openCleanup(c.id) },
-            { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
             { t: 'sep' },
             { t: 'item', label: tl('a.pl.autoVocalSing'), act: () => void A.autoVocal(c.id, 'natural'), title: tl('a.pl.autoVocalSingTip') },
             { t: 'item', label: tl('a.pl.autoVocalRap'), act: () => void A.autoVocal(c.id, 'hard'), title: tl('a.pl.autoVocalRapTip') },
@@ -1925,7 +1922,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       { t: 'title', label: comp.name + ' · ' + CA.takesLabel(comp.takes.length) },
       { t: 'item', label: tl('a.pl.compEditor'), kbd: tl('a.pl.dblClickName'), title: tl('a.pl.compEditorTip'), act: () => A.openEditor(c.id, takeAt(c, comp, toComp(c, p.beat))) },
       { t: 'item', label: open ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: tl('a.pl.dblClick'), act: () => CA.toggleTakes(c.track) },
-      { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
       ...(aud != null ? [{ t: 'item', label: tl('a.pl.endSoloPrev'), act: () => CA.audition(comp.id, null) } as MenuItem] : []),
       { t: 'item', label: tl('a.pl.rename'), act: () => openRename(x, y, comp.name, v => CA.renameComp(comp, v)) },
       { t: 'chips', label: 'Crossfade', options: XF.map(v => v * 1000 + ' ms'), active: XF.findIndex(v => Math.abs(v - comp.xfade) < 1e-6), pick: k => CA.setXfade(comp, XF[k]) },

@@ -4,6 +4,5 @@
   "noEditor": "NO_EDITOR:",
   "noStemModel": "STEM_MODEL_MISSING:",
   "noStructureModel": "STRUCTURE_MODEL_MISSING:",
-  "revisionConflict": "REVISION_CONFLICT:",
-  "varyClipChanged": "The clip changed since the variation was made. Generate again."
+  "revisionConflict": "REVISION_CONFLICT:"
 }
