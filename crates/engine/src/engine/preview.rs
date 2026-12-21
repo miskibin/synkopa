@@ -315,6 +315,7 @@ impl Engine {
     pub fn silence(&self) {
         let mut c = self.core.lock();
         send(&mut c, Cmd::Silence);
+        self.midi_take.lock().held.clear();
     }
 
     /// Plays one note of a channel right away (step clicks, the piano-roll keyboard, Ctrl+click
@@ -356,6 +357,11 @@ impl Engine {
         let jump = pattern.is_some() && c.pat_loop.map(|p| p.0) == pattern;
         // notes recorded over the loop so far join their pattern before it stops or restarts
         let recorded = self.finish_pat_take(&mut c);
+        // stopping the loop, or jumping in it, cuts what the keys sound: a later take must not
+        // begin with a note nobody hears
+        if jump || (pattern.is_none() && c.pat_loop.is_some()) {
+            self.midi_take.lock().held.clear();
+        }
         c.pat_gen += 1; // the recorder armed below accepts notes only once this loop is live
         let gen = c.pat_gen;
         c.pat_loop = pattern.map(|id| (id, range));

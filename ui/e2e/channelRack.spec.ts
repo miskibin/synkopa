@@ -401,6 +401,12 @@ test('Channel rack shows a pattern recording as it is played, past the end of th
     await app.waitForTimeout(500);
     await mock('typingNote', { ch: ch.id, key, on: false });
   }
+  // the row shows notes, not steps: a click opens the Piano roll and lights no step underneath
+  const row = await centre(app.locator('.rackwin').getByRole('button', { name: ch.name }).first());
+  const gridBox = (await grid.boundingBox())!;
+  await app.mouse.click(gridBox.x + 6, row.y);
+  await expect.poll(() => app.locator('.rollwin').count()).toBeGreaterThan(0);
+  expect((await engine(app)).project.patterns[0].notes.filter(n => n.ch === ch.id && n.trig !== false)).toEqual([]);
   if (process.env.RACK_REC_SCREENSHOT) await app.screenshot({ path: process.env.RACK_REC_SCREENSHOT });
   await mock('patternPlay', null);
   await expect(grid).toHaveAttribute('data-rec-notes', '0');

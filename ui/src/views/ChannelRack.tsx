@@ -161,6 +161,8 @@ function Rack(props: { z: number; docked?: boolean }) {
   const shownRows = () => recHere() ? withRecording(rows(), [...patRecState.notes.filter(n => n != null), ...patRecState.held]) : rows();
   const unitOf = (id: number) => rows().get(id)?.unit ?? 1;
   const isRoll = (id: number) => rows().get(id)?.roll ?? false;
+  /** The row shows a note preview now (a step row being recorded does too): clicks open the notes, never edit steps under it. */
+  const showsRoll = (id: number) => shownRows().get(id)?.roll ?? false;
   const laneRows = createMemo(() => {
     const lanes: LaneRow[] = [], byId = rows();
     chans().forEach((c, row) => {
@@ -274,7 +276,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   /** The lane-length handle the pointer is on (within a few px of a row's end), or null. */
   const handleHit = (e: PointerEvent | MouseEvent): LaneHandle | null => {
     const { row } = cellAt(e), c = chans()[row];
-    if (!c || isRoll(c.id)) return null;
+    if (!c || showsRoll(c.id)) return null;
     const at = handleAt(c.id);
     // a row end scrolled past the right edge has no handle: grabbing a pinned one would jump the loop to the view
     if (!handleShown(at * unitOf(c.id), geo(), size().w)) return null;
@@ -335,7 +337,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     if (!c || step < 0 || step >= G.steps) return;
     selectChannel(c.id);
     if (e.button === 0 && !tap) { const h = handleHit(e); if (h) { dragHandle(e, h); return; } }
-    if (isRoll(c.id) && step < G.end) {
+    if (showsRoll(c.id) && step < G.end) {
       // a melodic line (lengths / chords): the steps cannot show it — the piano roll does (FL: click the mini roll)
       // stop here: the rack's own pointerdown would bring the rack back over the roll. Either
       // button opens it: a right press has nothing to clear on a row the steps cannot show
@@ -391,7 +393,7 @@ function Rack(props: { z: number; docked?: boolean }) {
         const cc = chans()[rr]; if (!cc) continue;
         const q = laneCell(rr, xx);
         if (q.s >= G.steps - 1e-4 || !grow(cc.id, q.k)) continue;
-        if (!isRoll(cc.id) || q.s >= G.end) notes = setStep(notes, cc.id, q.s, on, q.u);
+        if (!showsRoll(cc.id) || q.s >= G.end) notes = setStep(notes, cc.id, q.s, on, q.u);
       }
       last = { row: r, x };
       put();

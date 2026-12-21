@@ -867,6 +867,34 @@ fn a_key_let_go_before_record_leaves_nothing_behind() {
 }
 
 #[test]
+fn notes_that_stop_silenced_do_not_enter_the_next_take() {
+    let (p, pid) = with_pattern();
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.midi_configure(None, true);
+    let ways: [&dyn Fn(); 3] = [&|| e.pattern_play(None, 0.0, None).unwrap(), &|| drop(e.stop()), &|| e.silence()];
+    for stop in ways {
+        e.set_transport(None, Some(false), Some(false), None);
+        e.pattern_play(Some(pid), 0.0, None).unwrap();
+        run(&mut rt, SR as usize / 10);
+        // one key rings on the pedal, one is still down
+        e.midi_event(MidiMsg::Sustain { ch: 0, down: true });
+        e.midi_event(on(48));
+        e.midi_event(off(48));
+        e.midi_event(on(50));
+        run(&mut rt, SR as usize / 10);
+        stop();
+        run(&mut rt, SR as usize / 10);
+        e.pattern_play(None, 0.0, None).unwrap();
+        e.set_transport(None, None, Some(true), None);
+        e.pattern_play(Some(pid), 0.0, None).unwrap();
+        run(&mut rt, SR as usize / 2);
+        e.pattern_play(None, 0.0, None).unwrap();
+        assert_eq!(e.project().patterns[0].notes.len(), 1);
+    }
+}
+
+#[test]
 fn a_note_struck_in_the_songs_count_in_and_held_starts_the_midi_take() {
     let mut p = Project::routed();
     p.tracks[2].arm = true;

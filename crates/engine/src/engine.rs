@@ -1865,6 +1865,8 @@ impl Engine {
         // caller came here to hear about (the UI shows it where it shows every action error)
         let written = self.finish_take();
         self.finish_midi_take();
+        // Stop let every key go: the next take must not begin with one of them
+        self.midi_take.lock().held.clear();
         let mut c = self.core.lock();
         self.settle_rec_track(&mut c);
         if !c.auto_overrides.is_empty() {

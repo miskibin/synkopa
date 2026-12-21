@@ -713,12 +713,13 @@ export class MockBackend implements Backend {
   async transportStop() {
     this.interruptChordAudition();
     this.finishRec();
+    this.keysDown = []; // Stop lets every key go
     this.tr = { ...this.tr, playing: false };
     this.overriddenAutos.clear(); // like the engine: a stopped transport re-arms every automation
     this.changedTransport();
   }
   /** Like the engine's Silence: the preview stops (the mock renders no tails to cut). */
-  async transportSilence() { this.replacePreview(null); }
+  async transportSilence() { this.replacePreview(null); this.keysDown = []; }
   async transportSet(patch: Partial<TransportDto>) {
     const wasRec = this.tr.rec;
     // like the engine: one capturer stays on (audio, notes or automation)
@@ -3566,6 +3567,7 @@ export class MockBackend implements Backend {
     // like the engine: a jump inside the loop that plays does not count in again
     const jump = id != null && this.patPlay?.id === id;
     this.finishPatRec();
+    if (jump || (id == null && this.patPlay)) this.keysDown = []; // both cut what the keys sound
     this.patPlay = id == null ? null : { id, t0: performance.now(), from: Math.max(0, from), range: r ? { a: r.a, b: r.b } : null, count: 0, grow: false };
     if (this.patPlay && this.beginPatRec(jump ? 'jump' : 'start')) {
       const pt = this.p.patterns.find(x => x.id === id)!;
