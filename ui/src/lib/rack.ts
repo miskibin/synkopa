@@ -124,4 +124,20 @@ export function rackRows(p: Pattern, channels: readonly Channel[]) {
   }));
 }
 
-export type RackRows = ReturnType<typeof rackRows>;
+type RackLane = ReturnType<typeof rackRows> extends Map<Id, infer L> ? L : never;
+/** The rack's rows; `rec`: the notes a running recording has put on the channel so far. */
+export type RackRows = Map<Id, RackLane & { rec?: Note[] }>;
+
+/** The rows with a running recording's notes (`live`) on them: such a row is a mini piano roll,
+ *  as it will be once the take lands. The other rows are the same objects. */
+export function withRecording(rows: RackRows, live: readonly { ch: Id; key: number; vel: number; step: number; len: number }[]): RackRows {
+  if (!live.length) return rows;
+  const out: RackRows = new Map(rows);
+  for (const n of live) {
+    const lane = rows.get(n.ch); if (!lane) continue;
+    let now = out.get(n.ch)!;
+    if (now === lane) { now = { ...lane, roll: true, rec: [] }; out.set(n.ch, now); }
+    now.rec!.push({ ch: n.ch, step: n.step, len: n.len, p: n.key, v: n.vel, trig: false });
+  }
+  return out;
+}

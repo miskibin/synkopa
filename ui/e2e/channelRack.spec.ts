@@ -382,3 +382,27 @@ test('Channel rack divider previews without resizing the grid, remembers the wid
   await divider.dblclick();
   await expect.poll(width).toBe(start);
 });
+
+test('Channel rack shows a pattern recording as it is played, past the end of the pattern', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const grid = app.locator('.rackwin canvas[data-rec-notes]');
+  await expect(grid).toHaveAttribute('data-rec-notes', '0');
+  const s = await engine(app);
+  const pat = s.project.patterns[0], ch = s.project.channels!.find(c => !pat.notes.some(n => n.ch === c.id)) ?? s.project.channels![0];
+  const mock = (f: string, a: unknown) => app.evaluate(([f, a]) => {
+    const m = (window as unknown as { __waveMock: Record<string, (x: unknown) => Promise<unknown>> }).__waveMock;
+    return m[f as string](a).then(() => {});
+  }, [f, a] as const);
+  await mock('transportSet', { recAudio: false, recNotes: true, rec: true, countIn: false });
+  await mock('patternPlay', pat.id);
+  for (const [i, key] of [60, 64, 67, 72].entries()) {
+    await mock('typingNote', { ch: ch.id, key, vel: 0.8, on: true });
+    await expect(grid).toHaveAttribute('data-rec-notes', String(i + 1)); // held, before it is let go
+    await app.waitForTimeout(500);
+    await mock('typingNote', { ch: ch.id, key, on: false });
+  }
+  if (process.env.RACK_REC_SCREENSHOT) await app.screenshot({ path: process.env.RACK_REC_SCREENSHOT });
+  await mock('patternPlay', null);
+  await expect(grid).toHaveAttribute('data-rec-notes', '0');
+  await pollEngine(app, st => st.project.patterns[0].notes.filter(n => n.ch === ch.id && n.trig === false).length).toBe(4);
+});

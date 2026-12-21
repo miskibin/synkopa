@@ -389,11 +389,11 @@
             <li>Select the instrument channel and the pattern you want to record into. Press <kbd>F7</kbd> to open the Piano roll so you can watch the notes arrive.</li>
             <li>Switch the toolbar to <strong>PAT</strong>. Turn on the metronome if you want a click, and <strong>1 BAR</strong> for a one-bar count-in.</li>
             <li>Click <strong>Record</strong> (or press <kbd>R</kbd>), then press <kbd>Space</kbd>.<span class="result">With <strong>1 BAR</strong> on, you hear one bar of clicks first (the position shows <strong>COUNT 4 … 1</strong>), then the pattern starts from its beginning.</span></li>
-            <li>Play. Each note appears in the Piano roll as you play it, outlined in red; a key you are still holding grows with the playhead.</li>
+            <li>Play. Each note appears as you play it, in red, in the Piano roll and on its channel in the Channel Rack; a key you are still holding grows with the playhead.</li>
             <li>Keep playing for as long as you need: the pattern does not jump back to its first bar while you record, it keeps going past its end.</li>
             <li>Press <kbd>Space</kbd> to stop.<span class="result">The notes join the current pattern, on the channel you played, and the pattern becomes as many whole bars as your notes need (silence you recorded after the last note is not kept).</span></li>
           </ol>
-          <p>The whole take is one undo step: <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes every note of it and gives the pattern back its old length. Stopping during the count-in records nothing. Clicking the Piano roll ruler while recording jumps there without counting in again; the notes so far are kept and become their own undo step, so after a jump <kbd>Ctrl</kbd> + <kbd>Z</kbd> first removes only the notes played since the jump.</p>
+          <p>The whole take is one undo step: <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes every note of it and gives the pattern back its old length. Stopping during the count-in records nothing. A first note played a moment early is kept: if it still sounds when the recording starts, or was let go less than a 1/16 before, it starts with the recording. Keys you hold down before you turn on <strong>Record</strong> are kept the same way. Clicking the Piano roll ruler while recording jumps there without counting in again; the notes so far are kept and become their own undo step, so after a jump <kbd>Ctrl</kbd> + <kbd>Z</kbd> first removes only the notes played since the jump.</p>
           <h3>Layer over a loop (PAT with a loop range)</h3>
           <p>To build up a short pattern layer by layer, drag across the Piano roll's ruler first to set a loop range. While you record, that range repeats: notes you play on the second and later passes land inside it, on top of what is there, and you hear them on the next pass after you stop. Double-click the ruler to clear the range and record by extending again.</p>
           <p>Turning <strong>Record</strong> on while a pattern is already playing starts recording at once, without a count-in. Turning it off lands the notes and the pattern loops again at its new length.</p>
@@ -408,7 +408,7 @@
           <h3>If nothing was recorded</h3>
           <ul>
             <li>Check that <strong>Record</strong> was lit and <strong>Notes</strong> was ticked.</li>
-            <li>With a count-in, play only after the count bar.</li>
+            <li>With a count-in, start playing after the count bar. A first note struck a moment early still counts.</li>
             <li>In PAT, look in the current pattern on the channel you played, not on the Playlist. Notes you played past the pattern's old end are there too: scroll the Piano roll right.</li>
           </ul>
           <p>Unwanted take? <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes it. To tighten timing afterwards, select just the late notes and press <kbd>Ctrl</kbd> + <kbd>Q</kbd> in the <a href="patterns.html#piano-roll">Piano roll</a>. Recording a microphone or guitar instead? See <a href="record.html">Record &amp; comp</a>. Turning a sung or played audio melody into notes is <a href="audio-analysis.html#midi">Convert to MIDI</a>.</p>
