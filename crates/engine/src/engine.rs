@@ -1500,10 +1500,12 @@ impl Engine {
         let inserts_order_changed =
             before.inserts.len() != after.inserts.len() || before.inserts.iter().zip(&after.inserts).any(|(a, b)| a.id != b.id);
         let unfed_changed = inserts_changed && graph::unfed_inserts(before) != graph::unfed_inserts(after);
+        let key_changed = before.key != after.key || before.scale != after.scale;
         let mixer = inserts_changed || tracks_routing_changed;
-        let params = mixer || before.tracks != after.tracks || before.channels != after.channels || before.bpm != after.bpm;
+        let params = mixer || key_changed || before.tracks != after.tracks || before.channels != after.channels || before.bpm != after.bpm;
         let timeline = inserts_order_changed
             || unfed_changed
+            || key_changed
             || before.bpm != after.bpm
             || before.tempo_points != after.tempo_points
             || before.sig_points != after.sig_points
@@ -3104,5 +3106,15 @@ mod full_queue_tests {
         keyed.inserts.last_mut().unwrap().fx.push(comp);
         let d = Engine::dirty_between(&frozen, &keyed);
         assert!(d.mixer && d.params && d.timeline);
+
+        // Changing project key or scale must dirty params and timeline (for Song-mode FX) without rebuilding mixer.
+        let mut keyed_song = base.clone();
+        keyed_song.key = Some(9);
+        let d = Engine::dirty_between(&base, &keyed_song);
+        assert!(!d.mixer && d.params && d.timeline);
+        let mut scaled_song = keyed_song.clone();
+        scaled_song.scale = 2;
+        let d = Engine::dirty_between(&keyed_song, &scaled_song);
+        assert!(!d.mixer && d.params && d.timeline);
     }
 }
