@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The pointer-drag helpers every control and canvas view uses, on a real (jsdom) window and root.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addSurface, removeSurface } from './surfaces';
 import { dblCheck, dragCursor, fineMul, flushDragCursor, knobDblPress, lockDrag, panDrag, resetDblCheck, resetKnobClick, setPointerLock, setPointerWarp, track, trackFrame } from './drag';
 
 const root = document.documentElement;
@@ -44,6 +45,24 @@ describe('drag cursor', () => {
       expect(cls).not.toHaveBeenCalled();
       expect(root.classList.contains('dragcur')).toBe(false);
       cls.mockRestore();
+    });
+    it("takes a detached window's frames while the main window is minimized (its frames stop)", () => {
+      const queued: FrameRequestCallback[] = [];
+      const pane = { closed: false, document: { hidden: false }, addEventListener() {}, removeEventListener() {},
+        requestAnimationFrame: (f: FrameRequestCallback) => queued.push(f), cancelAnimationFrame: (id: number) => { queued[id - 1] = () => {}; } } as unknown as Window;
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      addSurface(pane);
+      try {
+        dragCursor('grabbing');
+        expect(queued).toHaveLength(1); // asked from the pane, not the stopped main window
+        queued[0](0); queued[1](0);
+        expect(root.classList.contains('dragcur')).toBe(true);
+        // a release before the next change lands cancels on the window that scheduled it
+        dragCursor(null); dragCursor('grabbing');
+        expect(queued).toHaveLength(3);
+        queued[2](0); // cancelled: the cursor stays
+        expect(root.classList.contains('dragcur')).toBe(true);
+      } finally { removeSurface(pane); hidden.mockRestore(); }
     });
     it('the latest cursor asked for wins', () => {
       dragCursor('grabbing'); dragCursor('copy');

@@ -35,6 +35,31 @@ describe('Tauri supplies the native side of the shared backend', () => {
     expect(bridge.invoke).toHaveBeenCalledExactlyOnceWith('apply_ops', { ops, label: null, transient: false, ifRevision: 7 });
   });
 
+  it('parses the state event the app sends as a JSON string, and still takes it as an object (the browser demo)', async () => {
+    const backend = tauriBackend();
+    const name = 'Mix "final" \\ v2\n— ünïcode';
+    const state = { revision: 3, dirty: true, path: 'C:\\Beats\\a "b".synkopa', project: { name, bpm: 128.5, tracks: [] } };
+    const receive = vi.fn();
+    bridge.listen.mockImplementationOnce(async (_ev, cb) => {
+      cb({ event: 'state', id: 1, payload: JSON.stringify(state) });
+      cb({ event: 'state', id: 2, payload: state });
+      return vi.fn();
+    });
+    await backend.on('state', receive);
+    expect(receive).toHaveBeenCalledTimes(2);
+    expect(receive.mock.calls[0][0]).toEqual(state);
+    expect(receive.mock.calls[0][0].project.name).toBe(name);
+    expect(receive.mock.calls[1][0]).toBe(state);
+  });
+
+  it('leaves a string payload of any other event as the string it is', async () => {
+    const backend = tauriBackend();
+    const receive = vi.fn();
+    bridge.listen.mockImplementationOnce(async (_ev, cb) => { cb({ event: 'say', id: 1, payload: '{"not":"parsed"}' }); return vi.fn(); });
+    await backend.on('say' as 'state', receive);
+    expect(receive).toHaveBeenCalledExactlyOnceWith('{"not":"parsed"}');
+  });
+
   it('keeps archive export and native pickers on the Tauri side', async () => {
     const backend = tauriBackend();
     bridge.invoke.mockResolvedValueOnce('kick.wav').mockResolvedValueOnce({ path: 'Beat.zip' });
