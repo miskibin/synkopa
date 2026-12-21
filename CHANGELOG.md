@@ -10,6 +10,7 @@ shown in the app after an update and is published as the release notes (see
 
 - **Nektar Impact LX+ keyboards work out of the box.** Choose the LX25+ (or LX49+, LX61+, LX88+) as your MIDI keyboard and its Play, Stop, Record, Loop, rewind, forward and track buttons run Synkopa at once; the fader and the last knob move the selected channel's volume and pan.
 - **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
+- **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
 
 ### Changed
 

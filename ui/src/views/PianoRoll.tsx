@@ -74,6 +74,7 @@ import { pointerAudition } from './roll/pointerAudition';
 import { muteNotes } from './roll/mute';
 import { buildTransformOp, TOOL_META, type ToolId } from './roll/noteTools';
 import type { NotationScore, TransformVerb } from '../api/types';
+import { MIN_PIECE } from '../lib/transforms';
 import { STAMP_INVS, STAMP_TYPES } from './roll/stamp';
 
 /** The lane's height (px): the one it opens with (right-click its top edge to get back to it) and the smallest it gets. */
@@ -1168,7 +1169,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       stop();
       if (!chanNotes().length) return;
       const grid = rollSnapName(snapNow()) ?? '1/16';
-      const verb: TransformVerb = k === 'u' ? { kind: 'chop', len: Math.max(0.25, snapNow() || 1) } : { kind: 'glue' };
+      const verb: TransformVerb = k === 'u' ? { kind: 'chop', len: Math.max(MIN_PIECE, snapNow() || 1) } : { kind: 'glue' };
       const before = chanNotes().length;
       commit([{ op: 'transformNotes', pattern: pt().id, verb, select: s.length ? { kind: 'indices', indices: [...s].sort((a, b) => a - b) } : { kind: 'range', from: 0, to: 1e9, ch: ch().id } }],
         t(k === 'u' ? 'b.pr.tool.chop' : 'b.pr.tool.glue'));
@@ -1182,7 +1183,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (e.altKey && !m && !e.shiftKey && (k === 'u' || k === 'a' || k === 'o')) {
       stop();
       const id: ToolId = k === 'u' ? 'chop' : k === 'o' ? 'lfo' : 'arp';
-      setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(0.25, snapNow() || 1) : f.def)));
+      setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(MIN_PIECE, snapNow() || 1) : f.def)));
       setToolsOpen(true);
       return;
     }
