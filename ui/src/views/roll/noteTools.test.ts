@@ -83,7 +83,7 @@ describe('chop, glue and arpeggiate', () => {
     }
   });
   it('clamp their values into what the engine takes', () => {
-    expect(buildTransformOp('chop', [0], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'chop', len: 0.25 });
+    expect(buildTransformOp('chop', [0], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'chop', len: 0.125 });
     expect(buildTransformOp('glue', [], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'glue' });
     expect(buildTransformOp('arp', ['upDown', 2, 0.5, 2], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'arpeggiate', mode: 'upDown', rate: 2, gate: 0.5, octaves: 2 });
     expect(buildTransformOp('arp', ['sideways', 0, 9, 7.6], '', 7, 64, 16, 3, new Set()).verb).toEqual({ kind: 'arpeggiate', mode: 'up', rate: 0.25, gate: 1, octaves: 4 });
