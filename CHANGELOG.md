@@ -6,6 +6,10 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Added
+
+- **Control surfaces: drive the mixer from a Mackie Control device.** Put a controller in its Mackie/DAW mode (X-Touch, iCon, Akai, Korg, a FaderPort in MCU mode), open **Ctrl+Alt+M** ▸ **Mackie Control (MCU)**, tick **Enable** and pick its two ports. Eight faders run the mixer's visible inserts (the master rides the ninth), mute/solo/record-arm/select buttons light up with the song, the transport works from the desk, and bank pages step through however many inserts the song has. Sweeping a hardware fader is one undo step, grabbing it never jumps the volume (it picks up relative to where you grabbed, like FL Studio), and everything you do on screen — automation, drags, undo — moves the hardware faders and LEDs back. The surface's ports stay out of MIDI learn and the transport profiles while it is enabled. V-Pots and the LCD text are still to come.
+
 ### Changed
 
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
