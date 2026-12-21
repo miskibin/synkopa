@@ -822,7 +822,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if !(keys.dynamics.is_finite() && (y.0..=y.1).contains(&keys.dynamics)) {
                     return Err(OpError::Invalid("keys dynamics must be 0..100 %".into()));
                 }
-                use crate::keys::{ATTACK_MS, NOISE, TONE, TUNE, WIDTH};
+                use crate::keys::{ATTACK_MS, NOISE, TONE, TUNE, VIBRATO, VIBRATO_DELAY, VIBRATO_RATE, WIDTH};
                 for (name, v, (lo, hi, _), unit) in [
                     ("attack", keys.attack, ATTACK_MS, "ms"),
                     ("tone", keys.tone, TONE, ""),
@@ -832,6 +832,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     ("space", keys.space, (0.0, 100.0, 0.0), "%"),
                     ("body", keys.body, (0.0, 100.0, 0.0), "%"),
                     ("ensemble", keys.ensemble, (0.0, 100.0, 0.0), "%"),
+                    ("vibrato", keys.vibrato, VIBRATO, "cents"),
+                    ("vibratoRate", keys.vibrato_rate, VIBRATO_RATE, "Hz"),
+                    ("vibratoDelay", keys.vibrato_delay, VIBRATO_DELAY, "ms"),
                 ] {
                     if !(v.is_finite() && (lo..=hi).contains(&v)) {
                         return Err(OpError::Invalid(format!("keys {name} must be {lo}..{hi} {unit}").trim_end().to_string()));
@@ -939,6 +942,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 pt.channel_rates.remove(id);
                 pt.channel_loop_modes.remove(id);
             }
+            refit_patterns(p);
             drop_plugin_inst_targets(p, *id);
             d.timeline = true;
         }
@@ -966,6 +970,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 pt.channel_loops.retain(|ch, _| !gone.contains(ch));
                 pt.channel_rates.retain(|ch, _| !gone.contains(ch));
                 pt.channel_loop_modes.retain(|ch, _| !gone.contains(ch));
+            }
+            if !gone.is_empty() {
+                refit_patterns(p);
             }
             p.clips.retain(|c| !(c.kind == ClipKind::Audio && c.source == *id));
             // takes recorded into this source go too; a comp left without takes goes with its clips
@@ -1554,6 +1561,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         }
     }
     Ok(d)
+}
+
+/// After a channel left with its notes: every pattern takes the length its remaining notes and
+/// loops give it, and its clips follow, as when the notes are deleted one by one. Without it the
+/// pattern kept its old length until the project was opened again, which then changed the song.
+fn refit_patterns(p: &mut Project) {
+    for i in 0..p.patterns.len() {
+        let (id, old) = (p.patterns[i].id, p.patterns[i].len);
+        p.patterns[i].fit_len_holding_loops();
+        let new = p.patterns[i].len;
+        if (new - old).abs() > 1e-9 {
+            follow_pattern_length(p, id, old, new);
+        }
+    }
 }
 
 /// A pattern's length went from `old` to `new` beats; its clips follow without ever

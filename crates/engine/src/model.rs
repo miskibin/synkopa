@@ -1319,6 +1319,7 @@ impl Default for SamplerState {
 
 /// A Synkopa Instruments channel's settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KeysState {
     /// Which instrument of `crate::keys::CATALOG` it plays (projects made before there was a
     /// choice play the grand piano).
@@ -1356,8 +1357,37 @@ pub struct KeysState {
     pub body: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ensemble: f32,
+    /// Vibrato of an instrument that has one: depth in cents (`crate::keys::VIBRATO`), speed in
+    /// Hz (`VIBRATO_RATE`) and the wait before it sets in, ms (`VIBRATO_DELAY`).
+    #[serde(default = "keys_vibrato", skip_serializing_if = "is_keys_vibrato")]
+    pub vibrato: f32,
+    #[serde(default = "keys_vibrato_rate", skip_serializing_if = "is_keys_vibrato_rate")]
+    pub vibrato_rate: f32,
+    #[serde(default = "keys_vibrato_delay", skip_serializing_if = "is_keys_vibrato_delay")]
+    pub vibrato_delay: f32,
+    /// The speed snaps to the note division nearest to it at the song's tempo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vibrato_sync: bool,
 }
 
+fn keys_vibrato() -> f32 {
+    crate::keys::VIBRATO.2
+}
+fn is_keys_vibrato(v: &f32) -> bool {
+    *v == keys_vibrato()
+}
+fn keys_vibrato_rate() -> f32 {
+    crate::keys::VIBRATO_RATE.2
+}
+fn is_keys_vibrato_rate(v: &f32) -> bool {
+    *v == keys_vibrato_rate()
+}
+fn keys_vibrato_delay() -> f32 {
+    crate::keys::VIBRATO_DELAY.2
+}
+fn is_keys_vibrato_delay(v: &f32) -> bool {
+    *v == keys_vibrato_delay()
+}
 fn keys_instrument() -> String {
     crate::keys::DEFAULT_INSTRUMENT.into()
 }
@@ -1386,6 +1416,10 @@ impl Default for KeysState {
             space: 0.0,
             body: 0.0,
             ensemble: 0.0,
+            vibrato: keys_vibrato(),
+            vibrato_rate: keys_vibrato_rate(),
+            vibrato_delay: keys_vibrato_delay(),
+            vibrato_sync: false,
         }
     }
 }
@@ -2055,6 +2089,22 @@ impl Pattern {
         self.min_len = min.min(TOTAL_BEATS);
         self.len = Self::content_len_in(&self.notes, bar).max(self.min_len);
         self.fit_auto_loops();
+    }
+
+    /// [`Self::fit_len`] that first keeps enough bars (`min_len`) for every channel loop set by
+    /// hand: when notes go away under a loop (their channel removed), the loop keeps its length
+    /// instead of sticking out of a shorter pattern, which no write or open accepts.
+    pub fn fit_len_holding_loops(&mut self) {
+        let need = self
+            .channel_loops
+            .iter()
+            .filter(|(ch, _)| !self.channel_loop_modes.contains_key(ch))
+            .map(|(ch, &l)| f64::from(l) / f64::from(self.lane_rate(*ch)))
+            .fold(0.0, f64::max);
+        if need > self.min_len && need > Self::content_len_in(&self.notes, self.bar_beats()) {
+            self.min_len = need;
+        }
+        self.fit_len();
     }
 
     /// The loop an automatic channel loop ([`Self::channel_loop_modes`]) has now, in the
