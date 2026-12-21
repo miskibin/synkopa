@@ -9,6 +9,8 @@ shown in the app after an update and is published as the release notes (see
 ### Added
 
 - **See a recording in the Channel Rack.** Notes you record into a pattern appear in red on their channel as you play them, and the rack follows the playhead past the pattern's end.
+- **Nektar Impact LX+ keyboards work out of the box.** Choose the LX25+ (or LX49+, LX61+, LX88+) as your MIDI keyboard and its Play, Stop, Record, Loop, rewind, forward and track buttons run Synkopa at once; the fader and the last knob move the selected channel's volume and pan.
+- **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
 - **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**. With **Tempo** on (the default for a new cello) the vibrato runs in time with the song: the speed snaps to the nearest note division and follows tempo changes. Older projects keep the free vibrato until you turn it on.
 - **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
 
