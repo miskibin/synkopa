@@ -366,7 +366,7 @@ aside {
     fill 150ms;
 }
 #pins circle.ring {
-  pointer-events: all;
+  pointer-events: visible;
   cursor: pointer;
   fill: transparent;
   stroke: #ffe1a9;
@@ -389,6 +389,62 @@ aside {
 }
 #screen {
   overflow: hidden;
+}
+#pins .hit {
+  pointer-events: visible;
+  cursor: pointer;
+  fill: none;
+  stroke: none;
+}
+#pins .hit.idle {
+  cursor: default;
+}
+/* A light runs from each label to its gear until the visitor finds one. */
+#pins .glint {
+  stroke: #ffd498;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 22 200;
+  stroke-dashoffset: 23;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #pins:not(.found) .glint {
+    animation: glint 7s calc(1.2s + var(--turn) * 0.45s) 3 ease-in-out;
+  }
+  #pins:not(.found) .ring {
+    animation: arrive 7s calc(1.2s + var(--turn) * 0.45s) 3 ease-out;
+  }
+}
+@keyframes glint {
+  0% {
+    stroke-dashoffset: 23;
+    opacity: 1;
+  }
+  15% {
+    stroke-dashoffset: -100;
+    opacity: 1;
+  }
+  15.1%,
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  0%,
+  12% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  16% {
+    opacity: 0.9;
+  }
+  28%,
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
 }
 @media (min-width: 861px) {
   main {
