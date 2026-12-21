@@ -379,6 +379,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         p("glue", "Glue", 0.0, 100.0, 0.0, "%", false),
         p("slip", "Slip", 0.0, 100.0, 0.0, "%", false),
         p("jitter", "Jitter", 0.0, 100.0, 0.0, "%", false),
+        choice("sizzle", "Texture", 0.0, &["Media", "Sizzle"]),
     ];
     // order = dsp::bloom::idx. Three stages (each with its mix; 0 = off), routing, four
     // macros (bipolar: 0 = the preset as designed), and the wet path's duck and cuts
@@ -1776,6 +1777,9 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
                     ("out", 1.0),
                 ],
             ),
+            pr("Ember", &[("noise", 78.0), ("sizzle", 1.0), ("crackle", -64.0), ("ntone", -48.0)]),
+            pr("Soft Sizzle", &[("noise", 64.0), ("sizzle", 1.0), ("crackle", 42.0), ("ntone", -25.0)]),
+            pr("Hot Groove", &[("noise", 62.0), ("sizzle", 1.0), ("crackle", 97.0), ("ntone", 8.0)]),
         ],
         // name, then the overrides on top of the defaults (the defaults are "Aksamitna chmura").
         // Every preset sets all three stage mixes it uses, so none inherits a stage it does not use.

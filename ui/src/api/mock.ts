@@ -43,7 +43,7 @@ import { onsetsFromPeaks } from '../lib/slicer';
 import { songEnd } from '../lib/export';
 import { MASTER_TARGETS, THIRDS, toneDb } from '../lib/master';
 import { eqCurve } from '../lib/eq';
-import { CLICK_RATE, patinaScaled, toCents, wearCutoff, wowDepth } from '../lib/patina';
+import { patinaClickRate, patinaScaled, toCents, wearCutoff, wowDepth } from '../lib/patina';
 import { bloomEff, bloomKey, sprayLanes, voicingNotes } from '../lib/bloom';
 import { ATTACK as MB_ATTACK, BAND_IN_DB as MB_BAND_IN_DB, bandGain as mbBandGain, MAKEUP_DB as MB_MAKEUP_DB, RELEASE as MB_RELEASE } from '../lib/multiband';
 import { clamp, dbg } from '../lib/format';
@@ -1210,7 +1210,7 @@ export class MockBackend implements Backend {
     } else if (fx.type === 'patina') {
       // dsp::patina meters: [0] noise peak, [1]/[2] cents, [3] drive in, [4] rate, [5] bits, [6]/[7] dropouts,
       // [8] wear low-pass, [9] wear GR, [10..15] module amounts, [15] magnitude, [16] clicks started
-      const k = patinaScaled(pr), ty = Math.round(pr.ntype ?? 0);
+      const k = patinaScaled(pr), ty = (pr.sizzle ?? 0) >= 0.5 ? 6 : Math.round(pr.ntype ?? 0);
       const follow = (pr.nfollow ?? 0) / 100, e = Math.min(2, level * 10);
       const dyn = follow >= 0 ? 1 - follow + follow * e : 1 / (1 - 6 * follow * e);
       meters[0] = k[0] ** 1.5 * 0.08 * dyn * (0.7 + 0.3 * Math.random());
@@ -1224,7 +1224,7 @@ export class MockBackend implements Backend {
       meters[9] = (level > 0.25 ? -k[4] * 2 : 0) - 4.2 * density * Math.log10(1 + (level / 0.09) ** 2);
       for (let i = 0; i < 5; i++) meters[10 + i] = k[i];
       meters[15] = (pr.amount ?? 100) / 100;
-      sim.m[1] = ((sim.m[1] ?? 0) + CLICK_RATE[ty] * dt * (k[0] > 0 ? 1 : 0)) % 16777216; meters[16] = sim.m[1];
+      sim.m[1] = ((sim.m[1] ?? 0) + patinaClickRate(ty, pr.crackle ?? 0) * dt * (k[0] > 0 ? 1 : 0)) % 16777216; meters[16] = sim.m[1];
       for (let i = 0; i < SPEC_BANDS; i++) specOut[i] = specIn[i] - (BAND_F[i] > meters[8] ? 12 * Math.log2(BAND_F[i] / meters[8]) : 0);
     } else if (fx.type === 'bloom') {
       // dsp::bloom meters: [0..12) grains ±(st + 48 + back/4 s), [12..28) modes round(midi·10) + level,

@@ -79,10 +79,13 @@ pub mod idx {
     pub const GLUE: usize = 30;
     pub const SLIP: usize = 31;
     pub const JITTER: usize = 32;
+    pub const SIZZLE: usize = 33;
 }
 
 /// Noise types, in parameter order.
 pub const NOISE_TYPES: [&str; 6] = ["Winyl", "Winyl — kurz", "Szelak 78", "Kaseta", "Taśma szpulowa", "Brum"];
+// Separate switch so automation of the six legacy sources keeps its original scale.
+const SIZZLE: usize = NOISE_TYPES.len();
 /// Where the noise joins the signal.
 pub const ROUTES: [&str; 2] = ["Po", "Przed"];
 /// Tape speeds of the Wear module.
@@ -376,8 +379,80 @@ struct Mark {
     amp: f32,
 }
 
+// A finite, bipolar pulse with zero slope at both ends. Randomness controls
+// only event timing, size and shape. Between contacts the output is silent.
+#[derive(Clone, Copy, Default)]
+struct Grain {
+    phase: f32,
+    step: f32,
+    gain: [f32; 2],
+}
+
+#[derive(Default)]
+struct Sizzle {
+    grains: [Grain; 12],
+    next: usize,
+    wait: usize,
+    remaining: u32,
+    pan: f32,
+    scale: f32,
+}
+
+impl Sizzle {
+    fn tick(&mut self, sr: f32, density: f32, rng: &mut Rng, started: &mut u32) -> (f32, f32) {
+        if self.wait == 0 {
+            // Neighbouring grains share a position and intensity. A quiet
+            // gap follows each cluster, with an occasional much longer one.
+            if self.remaining == 0 {
+                self.pan = 0.43 * rng.bip();
+                self.scale = 0.60 + 1.05 * rng.uni();
+                self.remaining = 1 + (rng.uni() * (2.0 + 8.0 * density)) as u32;
+            }
+            self.remaining -= 1;
+            let gap = if self.remaining == 0 {
+                let u = rng.uni();
+                (0.002 + 0.049 * u * u) / (0.55 + 1.65 * density)
+            } else {
+                let u = rng.uni();
+                0.00042 + 0.0048 * u * u
+            };
+            self.wait = (gap * sr).round().max(1.0) as usize;
+            let u = rng.uni();
+            let (hz, gain) = if u < 0.035 {
+                (380.0 + 700.0 * rng.uni(), 0.078)
+            } else if u < 0.31 {
+                (1050.0 + 2000.0 * rng.uni(), 0.088)
+            } else {
+                (2400.0 + 4400.0 * rng.uni(), 0.085)
+            };
+            let pan = self.pan + 0.12 * rng.bip();
+            let a = rng.uni();
+            let amp = self.scale * gain * (0.1 + a * a) * if rng.uni() < 0.5 { -1.0 } else { 1.0 };
+            self.grains[self.next] = Grain { phase: 0.0, step: (hz / sr).min(0.2), gain: [amp * (1.0 - pan), amp * (1.0 + pan)] };
+            self.next = (self.next + 1) % self.grains.len();
+            *started = (*started + 1) & 0x00ff_ffff;
+        }
+        self.wait -= 1;
+        let mut l = 0.0;
+        let mut r = 0.0;
+        for g in &mut self.grains {
+            if g.step == 0.0 || g.phase >= 1.0 {
+                continue;
+            }
+            let t = g.phase;
+            let w = t * (1.0 - t);
+            let y = 55.0 * w * w * (1.0 - 2.0 * t);
+            l += y * g.gain[0];
+            r += y * g.gain[1];
+            g.phase += g.step;
+        }
+        (l, r)
+    }
+}
+
 /// The noise of one type, before its level.
 struct NoiseGen {
+    sizzle: Sizzle,
     stylus: [Svf; 2],
     rng: Rng,
     pink: [[f32; 7]; 2],
@@ -406,6 +481,7 @@ struct NoiseGen {
 impl Default for NoiseGen {
     fn default() -> Self {
         Self {
+            sizzle: Sizzle::default(),
             stylus: [Svf::default(); 2],
             rng: Rng(0x9E37_79B9),
             pink: [[0.0; 7]; 2],
@@ -441,6 +517,7 @@ impl NoiseGen {
     }
 
     fn reset(&mut self) {
+        self.sizzle = Sizzle::default();
         self.pink = [[0.0; 7]; 2];
         for f in self.hiss_lp.iter_mut().chain(&mut self.hiss_hp).chain(&mut self.surf).chain(&mut self.band_hp) {
             f.clear();
@@ -463,7 +540,13 @@ impl NoiseGen {
         if ty == self.ty {
             return;
         }
+        if ty == SIZZLE || self.ty == SIZZLE {
+            self.reset();
+        }
         self.ty = ty;
+        if ty == SIZZLE {
+            return;
+        }
         let t = &TYPES[ty];
         let sr = self.sr;
         for c in 0..2 {
@@ -547,6 +630,9 @@ impl NoiseGen {
     /// One stereo sample of the current type at full level; `hiss_mod` scales the hiss.
     #[inline]
     fn tick(&mut self, hiss_mod: f32, crackle: f32) -> (f32, f32) {
+        if self.ty == SIZZLE {
+            return self.sizzle.tick(self.sr, 0.5 * (1.0 + crackle), &mut self.rng, &mut self.started);
+        }
         let t = TYPES[self.ty.min(TYPES.len() - 1)];
         let sr = self.sr;
         let mut out = [0.0f32; 2];
@@ -803,7 +889,7 @@ impl Settings {
         Self {
             magnitude: pct(idx::AMOUNT),
             noise: pct(idx::NOISE),
-            ntype: ch(idx::NTYPE, NOISE_TYPES.len()),
+            ntype: if v[idx::SIZZLE] >= 0.5 { SIZZLE } else { ch(idx::NTYPE, NOISE_TYPES.len()) },
             ntone: bip(idx::NTONE),
             follow: bip(idx::NFOLLOW),
             pre: v[idx::NROUTE] >= 0.5,
@@ -1179,7 +1265,7 @@ impl Patina {
         let g = self.eff[0];
         let target = g * g.sqrt();
         let follow = s.follow;
-        let hiss_mod = 1.0 + TYPES[s.ntype].drift * self.hiss_drift.tick(n as f32 * 0.4 / self.sr, &mut self.rng);
+        let hiss_mod = 1.0 + TYPES.get(s.ntype).map_or(0.0, |t| t.drift) * self.hiss_drift.tick(n as f32 * 0.4 / self.sr, &mut self.rng);
         let mut peak = 0.0f32;
         for i in 0..n {
             let a = l[i].abs().max(r[i].abs());

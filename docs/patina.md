@@ -14,7 +14,7 @@ all at once. Code: `crates/engine/src/dsp/patina.rs`; window: `ui/src/views/fx/p
 
 | Module | Big knob | Details |
 |---|---|---|
-| **Noise** | level | Type, Route (Post / Pre), Follow (left: duck under the music, right: ride with it), Noise tone (dark … bright), Crackle (records only) |
+| **Noise** | level | Type, Route (Post / Pre), Follow (left: duck under the music, right: ride with it), Noise tone (dark … bright), Crackle (records and Sizzle) |
 | **Wobble** | pitch swing | Wow rate, Slip, Flutter (share of the fast 9 Hz flutter), Wobble stereo (linked … independent sides) |
 | **Drive** | drive | Style (the Saturator's Tape, Console, Transformer, Triode, Pentode), Band low / Band high |
 | **Digital** | mix of the crushed sound | Rate (sample rate), Jitter, Bits, Smooth (a 4-pole low-pass after the crush) |
@@ -30,7 +30,13 @@ of the wobble is random rather than a steady sine).
 The window's header **MIX** is a plain dry/wet. With Wobble up, mixing dry and wet makes a
 chorus (two copies a few milliseconds apart); turn Magnitude down instead for less effect.
 
-**Crackle** keeps the surface bed independent of the ticks, grit and pops. At −100% only the bed
+**Sizzle** generates clusters of short bipolar pulses with a smooth attack and return to zero.
+Nearby grains share a stereo position and an intensity range. There is no continuous bed,
+rumble or random audio between clusters. In this mode **Crackle** controls density, **Noise**
+sets the overall level and **Noise tone** sets brightness. The Ember, Soft Sizzle and Hot Groove
+presets isolate this layer so it can be added to a clean track.
+
+For the other record types, **Crackle** keeps the surface bed independent of the ticks, grit and pops. At −100% only the bed
 remains. Zero preserves the original sum. Positive settings blend towards a rounded stylus
 response with soft peak control and contact variation tied to the record revolution.
 

@@ -129,7 +129,7 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
     p('wear', 'Wear', 0, 100, 0, '%'), choice('tape', 'Tape', 0, ['Kaseta', 'Taśma 19 cm/s', 'Taśma 38 cm/s']), p('drops', 'Dropouts', 0, 100, 0, '%'), choice('dstereo', 'Dropouts stereo', 0, ['Mono', 'Stereo']),
     p('wander', 'Wander', 0, 100, 30, '%'), p('lowcut', 'Low cut', 20, 1000, 20, 'Hz', true), p('highcut', 'High cut', 1000, 20000, 20000, 'Hz', true),
     p('tone', 'Tone', -100, 100, 0, '%'), p('width', 'Width', 0, 200, 100, '%'), p('out', 'Output', -24, 12, 0, 'dB'),
-    p('crackle', 'Crackle', -100, 100, 0, '%'), p('radio', 'Radio', 0, 100, 0, '%'), p('glue', 'Glue', 0, 100, 0, '%'), p('slip', 'Slip', 0, 100, 0, '%'), p('jitter', 'Jitter', 0, 100, 0, '%')],
+    p('crackle', 'Crackle', -100, 100, 0, '%'), p('radio', 'Radio', 0, 100, 0, '%'), p('glue', 'Glue', 0, 100, 0, '%'), p('slip', 'Slip', 0, 100, 0, '%'), p('jitter', 'Jitter', 0, 100, 0, '%'), choice('sizzle', 'Texture', 0, ['Media', 'Sizzle'])],
   // catalog.rs BLOOM (dsp::bloom::idx order)
   bloom: [choice('route', 'Routing', 0, ['Serial', 'Modal', 'Parallel']),
     p('gmix', 'Grains', 0, 100, 100, '%'), p('gsize', 'Grain size', 10, 800, 240, 'ms', true), p('gdens', 'Density', 1, 48, 18, '/s', true),
@@ -339,6 +339,9 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
     pr('VHS Dream', { noise: 33, ntype: 3, nfollow: 20, wobble: 58, wrate: 0.61, flutter: 46, wstereo: 95, slip: 44, drive: 29, wear: 45, tape: 1, glue: 59, drops: 30, dstereo: 1, digital: 19, srate: 18000, bits: 10, dsmooth: 90, jitter: 22, lowcut: 60, highcut: 9100, width: 136, wander: 62 }),
     pr('Lost Signal', { noise: 34, ntype: 4, ntone: -30, wobble: 24, wrate: 1.7, slip: 46, drive: 46, dstyle: 4, digital: 93, srate: 6850, bits: 6, dsmooth: 60, jitter: 94, wear: 26, glue: 47, drops: 32, lowcut: 255, highcut: 4300, radio: 48, width: 15, wander: 67, out: 1 }),
     pr('Dust After Dark', { noise: 50, ntype: 1, ntone: -28, crackle: 92, nfollow: 29, wobble: 48, wrate: 0.556, flutter: 11, wstereo: 20, slip: 55, drive: 47, dstyle: 0, digital: 51, srate: 11300, bits: 9, dsmooth: 86, jitter: 47, wear: 47, glue: 89, drops: 9, lowcut: 44, highcut: 6900, radio: 16, tone: -21, width: 84, wander: 45, out: 1 }),
+    pr('Ember', { noise: 78, sizzle: 1, crackle: -64, ntone: -48 }),
+    pr('Soft Sizzle', { noise: 64, sizzle: 1, crackle: 42, ntone: -25 }),
+    pr('Hot Groove', { noise: 62, sizzle: 1, crackle: 97, ntone: 8 }),
   ],
   analyzer: [pr('Streaming (−14 LUFS)', { target: 1 }), pr('Głośno (−9 LUFS)', { target: 2 }), pr('Broadcast (−23 LUFS)', { target: 3 })],
   multiband: [

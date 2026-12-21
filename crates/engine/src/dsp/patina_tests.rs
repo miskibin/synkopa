@@ -318,11 +318,12 @@ fn no_parameter_is_left_unread() {
         (idx::GLUE, "glue"),
         (idx::SLIP, "slip"),
         (idx::JITTER, "jitter"),
+        (idx::SIZZLE, "sizzle"),
     ];
     for (i, id) in ids {
         assert_eq!(defs[i].id, id);
     }
-    assert_eq!(defs.len(), idx::JITTER + 1);
+    assert_eq!(defs.len(), idx::SIZZLE + 1);
 }
 
 #[test]
@@ -423,4 +424,35 @@ fn jitter_is_stereo_linked_repeatable_and_neutral_at_native_rate() {
     assert_eq!(a, run(&params(100.0, 8400.0), &x, sr));
     assert_ne!(a, run(&params(0.0, 8400.0), &x, sr));
     assert_eq!(run(&params(100.0, sr), &x, sr), run(&params(0.0, sr), &x, sr));
+}
+
+#[test]
+fn sizzle_has_silent_gaps_and_variable_density() {
+    assert_eq!(crate::catalog::params(crate::model::FxKind::Patina)[idx::NTYPE].max, 5.0);
+    assert_eq!(Settings::from_values(&values(&[("ntype", 5.0)])).ntype, 5);
+    assert_eq!(Settings::from_values(&values(&[("ntype", 5.0), ("sizzle", 1.0)])).ntype, SIZZLE);
+    for sr in [44100.0, 48000.0, 96000.0] {
+        let count = |crackle| {
+            let mut generator = NoiseGen::default();
+            generator.prepare(sr);
+            generator.set_type(SIZZLE);
+            let mut silent = 0;
+            let mut gap = 0;
+            let mut longest = 0;
+            for _ in 0..(sr * 4.0) as usize {
+                let (l, r) = generator.tick(1.0, crackle);
+                if l == 0.0 && r == 0.0 {
+                    silent += 1;
+                    gap += 1;
+                    longest = longest.max(gap);
+                } else {
+                    gap = 0;
+                }
+            }
+            assert!(silent > (sr * 3.0) as usize && longest > (sr * 0.01) as usize);
+            generator.started
+        };
+        let sparse = count(-1.0);
+        assert!(sparse > 50 && count(1.0) > 4 * sparse);
+    }
 }

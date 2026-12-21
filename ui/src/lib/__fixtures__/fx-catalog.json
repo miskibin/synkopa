@@ -3189,6 +3189,33 @@
           "wrate": 0.556,
           "wstereo": 20.0
         }
+      },
+      {
+        "name": "Ember",
+        "params": {
+          "crackle": -64.0,
+          "noise": 78.0,
+          "ntone": -48.0,
+          "sizzle": 1.0
+        }
+      },
+      {
+        "name": "Soft Sizzle",
+        "params": {
+          "crackle": 42.0,
+          "noise": 64.0,
+          "ntone": -25.0,
+          "sizzle": 1.0
+        }
+      },
+      {
+        "name": "Hot Groove",
+        "params": {
+          "crackle": 97.0,
+          "noise": 62.0,
+          "ntone": 8.0,
+          "sizzle": 1.0
+        }
       }
     ],
     "phaser": [
@@ -6651,6 +6678,19 @@
           "max": 100.0,
           "min": 0.0,
           "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "sizzle",
+          "label": "Texture",
+          "log": false,
+          "max": 1.0,
+          "min": 0.0,
+          "options": [
+            "Media",
+            "Sizzle"
+          ],
+          "unit": ""
         }
       ]
     },
