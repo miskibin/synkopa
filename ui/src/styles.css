@@ -1449,6 +1449,12 @@ select option { background: var(--bg4); color: var(--fg); }
    of the picture above (same 8 px gutters), the global sections in the row below */
 .fxsecs.fxsecs-cols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .fxsecs-cols > .fxsec { min-width: 0; }
+.fxsecs-cols > .fxsec:nth-child(-n+5) {
+  background: linear-gradient(color-mix(in srgb, var(--fxc) 8%, transparent), transparent 55%), var(--bg2);
+  border-top-color: color-mix(in srgb, var(--fxc) 60%, var(--line));
+}
+.fxsecs-cols > .fxsec:nth-child(-n+5) .fxsec-h { color: var(--fxc); }
+.fxsecs-cols > .fxsec:nth-child(-n+5) .fxsec-h::before { display: none; }
 .fxsecs-cols > .fxsec .fxsec-b { flex-wrap: wrap; justify-content: center; align-items: flex-start; row-gap: 8px; }
 .fxsecs-cols > .fxsec:nth-child(6) { grid-column: span 2; }
 .fxsecs-cols > .fxsec:nth-child(7) { grid-column: span 3; }

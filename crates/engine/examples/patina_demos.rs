@@ -92,8 +92,8 @@ fn main() {
         sources::write_mp3(&path, &interleave(&[dry.clone(), wet], sr), sr as u32, 192, None as Option<&sources::Mp3Tags>).unwrap();
         println!("wrote {}", path.display());
     }
-    // CPU: every module on (the last preset, with a band split), and a bus preset, 128-sample blocks
-    for k in [presets(FxKind::Patina).len() - 1, 1] {
+    // CPU: every module on (Total destruction, with a band split), and a bus preset, 128-sample blocks
+    for k in [15, 1] {
         let mut fx = new_fx(1, FxKind::Patina, 90.0);
         load_preset(&mut fx, k, 90.0);
         let mut p = create(FxKind::Patina).unwrap();
