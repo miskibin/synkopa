@@ -1494,6 +1494,33 @@ impl Engine {
     /// What audio-thread structures differ between two project snapshots (used by undo/redo so
     /// undoing a clip move or pattern edit does not rebuild the entire mixer graph).
     fn dirty_between(before: &Project, after: &Project) -> Dirty {
+        // Every field is named here, with no `..`: a field added to `Project` stops this from
+        // compiling until it is sorted below into what the audio side reads or what it ignores.
+        let Project {
+            version: _,
+            bpm: _,
+            tempo_points: _,
+            sig_points: _,
+            tracks: _,
+            inserts: _,
+            patterns: _,
+            sources: _,
+            clips: _,
+            loop_range: _,
+            automations: _,
+            comps: _,
+            channels: _,
+            key: _,
+            scale: _,
+            cc_maps: _,
+            // not read by the audio thread: the file version, the notes, the markers, the
+            // masking analysis' ignore list, the song's metadata and the id counter
+            notebook: _,
+            markers: _,
+            mask_ignore: _,
+            meta: _,
+            next_id: _,
+        } = before;
         let inserts_changed = before.inserts != after.inserts;
         let tracks_routing_changed = before.tracks.len() != after.tracks.len()
             || before.tracks.iter().zip(&after.tracks).any(|(a, b)| a.id != b.id || a.insert != b.insert);

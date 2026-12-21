@@ -30,7 +30,7 @@ import { edgeScroller, track } from '../ui/drag';
 import { isMobile } from '../state/mobile';
 import { WindowBoundary } from '../ui/PanelBoundary';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
-import { dprOf } from '../ui/surfaces';
+import { dprOf, listenGesture } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { cleanGroup, fullIndexFor, rackGroups } from '../lib/rackGroups';
 import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
@@ -119,8 +119,20 @@ function Rack(props: { z: number; docked?: boolean }) {
   const [moveSlot, setMoveSlot] = createSignal<number | null>(null);
   const [draggedCh, setDraggedCh] = createSignal<number | null>(null);
   const ROW_MARGIN = 4;
+  /** The row a press is held in (a knob turned, a name dragged): it stays mounted while the wheel
+   *  scrolls it out of view, or its control would lose the pointer lock mid-drag. Seen in the
+   *  capture phase: a knob stops its press from bubbling. */
+  const [heldCh, setHeldCh] = createSignal<number | null>(null);
+  const holdRow = (e: PointerEvent) => {
+    const id = Number((e.target as HTMLElement).closest<HTMLElement>('[data-ch]')?.dataset.ch);
+    if (!Number.isFinite(id)) return;
+    setHeldCh(id);
+    const offs: (() => void)[] = [];
+    const end = () => { for (const off of offs) off(); setHeldCh(null); };
+    offs.push(listenGesture('pointerup', end, true), listenGesture('pointercancel', end, true));
+  };
   const nearRow = (i: number, id: number) => {
-    if (id === draggedCh() || id === selCh()?.id) return true;
+    if (id === draggedCh() || id === selCh()?.id || id === heldCh()) return true;
     const y = scroll().y, h = size().h || 640;
     const first = Math.floor(y / RACK_ROW) - ROW_MARGIN;
     const end = Math.ceil((y + h) / RACK_ROW) + ROW_MARGIN;
@@ -760,7 +772,7 @@ function Rack(props: { z: number; docked?: boolean }) {
       <div class="rack">
         <div class="rackbody" onWheel={wheel}>
           <div class="rackleft" style={{ width: labelWidth() + 'px' }} onPointerDown={labelsPan}>
-            <div ref={labels} style={{ transform: `translateY(${-scroll().y}px)` }}>
+            <div ref={el => { labels = el; el.addEventListener('pointerdown', holdRow, true); }} style={{ transform: `translateY(${-scroll().y}px)` }}>
               {/* keyed by id: every engine state brings new channel objects, and a row rebuilt under a
                   knob drag drops the knob's pointer lock mid-drag (the knob jumped) */}
               <For each={chans()} keyed={c => c.id}>{(c, i) => (

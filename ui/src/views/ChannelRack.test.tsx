@@ -15,6 +15,7 @@ let store: typeof import('../state/store');
 let edit: typeof import('../state/edit');
 let ui: typeof import('../state/ui');
 let prefsMod: typeof import('../state/prefs');
+let patternState: typeof import('../state/pattern');
 
 beforeEach(async () => {
   const backend = await import('../api/backend');
@@ -23,6 +24,7 @@ beforeEach(async () => {
   edit = await import('../state/edit');
   ui = await import('../state/ui');
   prefsMod = await import('../state/prefs');
+  patternState = await import('../state/pattern');
   await syncEngine(mock, store, edit);
   ui.setU({ menu: null, mixView: false });
   prefsMod.resetPrefs();
@@ -108,5 +110,33 @@ describe('channel rack knobs', () => {
     expect(vol).toBeCloseTo(vol0 - 30 / 150, 3);
     expect(row.isConnected).toBe(true);
     expect(knob.isConnected).toBe(true);
+  });
+
+  it('a knob held while the wheel scrolls its row far out of view keeps the row and the knob (rows out of view are not drawn)', async () => {
+    edit.commit(patternState.addChannelOps(Array.from({ length: 80 }, () => patternState.keysChannel(store.allocId()))), 'test channels');
+    await syncEngine(mock, store, edit);
+    const { ChannelRack } = await import('./ChannelRack');
+    ui.setU('rackWin', { x: 10, y: 60, w: 700, h: 400, z: 3 });
+    render(() => <ChannelRack z={3} />);
+    settle();
+    const rows = () => [...document.querySelectorAll('.crow[data-ch]')];
+    const drawn = (id: number) => !!document.querySelector(`.crow[data-ch="${id}"] .miniknob`);
+    // the selected row always stays: hold the next one
+    const id = Number(rows()[1].getAttribute('data-ch'));
+    const body = document.querySelector('.rackbody')!;
+    const wheel = (dy: number) => { for (let i = 0; i < 30; i++) body.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true })); settle(); };
+    // without a press the row leaves when the view moves far below it (the check is real)
+    wheel(400);
+    expect(drawn(id)).toBe(false);
+    wheel(-400);
+    expect(drawn(id)).toBe(true);
+    const knob = document.querySelector(`.crow[data-ch="${id}"]`)!.querySelectorAll('.miniknob')[1];
+    knob.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1, clientX: 50, clientY: 100 }));
+    wheel(400);
+    expect(knob.isConnected).toBe(true);
+    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 50, clientY: 100 }));
+    settle();
+    // released: it goes like any other row out of view
+    expect(drawn(id)).toBe(false);
   });
 });

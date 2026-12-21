@@ -439,7 +439,11 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         if (!was || was.name !== op.track.name || was.icon !== op.track.icon) markIconsDirty();
         continue;
       }
-      else if (op.op === 'putChannel' && op.index == null && sameDrawnChannel(before.channels?.find(x => x.id === op.channel.id), op.channel)) continue;
+      else if (op.op === 'putChannel' && op.index == null && sameDrawnChannel(before.channels?.find(x => x.id === op.channel.id), op.channel)) {
+        // the grid draws it the same, but a lane's auto icon comes from its patterns' instruments
+        markIconsDirty();
+        continue;
+      }
       else { markIconsDirty(); overlaps.clear(); dirtyGrid = dirtyFade = dirtyOv = true; lookups = undefined; dirtyLookupPats.clear(); }
     }
   }));
