@@ -6,9 +6,15 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+
 ### Added
 
 - **Look-aheads automate.** A limiter's, gate's or de-esser's **Lookahead**, the Rider's **Look-ahead** and **Speed**, the Saturator's **Oversampling** and the Vocoder's **Engine** can now be automated, drawn and MIDI-learned like any other knob. Sweeping one moves the effect's delay in whole-millisecond steps, and the mixer re-plans its delay compensation at each step, so parallel tracks stay in time (the mix briefly re-syncs at the step — while a take records, that waits until the take ends).
+
+### Fixed
+
+- **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
+
 
 ## 0.9.65 — 2026-12-20
 
