@@ -88,3 +88,42 @@ it('keeps both imports and MIDI routing one level below the channel menu', async
     'sec:Output over MIDI', 'item:Play locally', 'item:MIDI channel…',
   ]));
 });
+
+it('Replace opens the new instrument at once, and a second Replace keeps the window open in place', async () => {
+  const { chanMenu } = await import('./patternShared');
+  const { runPluginScan } = await import('../state/pluginScan');
+  const cw = await import('./ChannelWindow');
+  const pw = await import('../state/pluginWindows');
+  await runPluginScan(false);
+  const c = store.S.project.channels!.find(ch => ch.kind !== 'musicbox' && ch.kind !== 'plugin')!;
+  const replaceItems = () => {
+    chanMenu(store.S.project.channels!.find(ch => ch.id === c.id)!, 10, 10, []);
+    return (ui.U.menu!.items.find(i => i.t === 'sub' && i.label === 'Replace') as Extract<MenuItem, { t: 'sub' }>).items;
+  };
+  const leaf = (items: MenuItem[], ok: (i: Extract<MenuItem, { t: 'item' }>) => boolean): Extract<MenuItem, { t: 'item' }> | undefined => {
+    for (const i of items) {
+      if (i.t === 'item' && ok(i)) return i;
+      if (i.t === 'sub') { const f = leaf(i.items, ok); if (f) return f; }
+    }
+  };
+  cw.closeChannelWindow();
+  leaf(replaceItems(), i => i.device?.t === 'inst' && i.device.kind === 'musicbox')!.act();
+  await settle();
+  expect(store.S.project.channels!.find(ch => ch.id === c.id)!.kind).toBe('musicbox');
+  const first = cw.chanWin()!;
+  expect(first.id).toBe(c.id);
+  // moved by the user, then replaced again: the window stays open where it is
+  const { setWin, win } = await import('../state/winOrder');
+  setWin({ ...win()!, x: 123, y: 45 });
+  leaf(replaceItems(), i => i.device?.t === 'inst' && i.device.kind === 'keys')!.act();
+  await settle();
+  expect(store.S.project.channels!.find(ch => ch.id === c.id)!.kind).not.toBe('musicbox');
+  expect(cw.chanWin()).toMatchObject({ id: c.id, x: 123, y: 45 });
+  // a plugin: its own window, else (none of its own) Synkopa's window for it
+  leaf(replaceItems(), i => i.device?.t === 'plugin')!.act();
+  await settle();
+  expect(store.S.project.channels!.find(ch => ch.id === c.id)!.kind).toBe('plugin');
+  const shown = () => pw.editorOpen(c.id) || cw.chanWin()?.id === c.id;
+  for (let k = 0; k < 60 && !shown(); k++) await new Promise(r => setTimeout(r, 50));
+  expect(shown()).toBe(true);
+});

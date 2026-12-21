@@ -668,11 +668,12 @@ export function automationLostOnReplace(c: Channel, made: Channel): number {
  * FL "Replace": the channel plays another instrument. Its notes, level, pan, mute/solo, mixer
  * routing and colour stay; the name and the root key come from the new instrument. One undo step.
  */
-export function replaceChannel(c: Channel, pick: InstrumentPick) {
-  const fresh = makeChannel(c.id, pick); if (!fresh) return;
+export function replaceChannel(c: Channel, pick: InstrumentPick): boolean {
+  const fresh = makeChannel(c.id, pick); if (!fresh) return false;
   const keep = { id: c.id, color: c.color, vol: c.vol, pan: c.pan, mute: c.mute, solo: c.solo, insert: c.insert, ...(c.group ? { group: c.group } : {}) };
   commit([{ op: 'putChannel', channel: { ...fresh, ...keep } }], t('b.st.replaceCh'));
   say(t('b.st.replacedCh', { from: c.name, to: fresh.name }));
+  return true;
 }
 /** An audio file to make a sampler of: a library file (which may know its root key) or a path dropped from disk. */
 export type SampleFile = Pick<LibFile, 'path'> & Partial<LibFile>;
