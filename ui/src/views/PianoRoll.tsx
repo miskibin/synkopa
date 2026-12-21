@@ -454,11 +454,16 @@ function Roll(props: { z: number; docked?: boolean }) {
   });
   const chanNotes = () => roll().own;
   // folded rows: the key's degrees plus every row the channel already has a note on (never hidden)
+  // While a pointer gesture runs the rows only ever grow: a note dragged off a row outside the
+  // key must not take its row (and every row below it) away under the pointer mid-drag.
+  const [gridDrag, setGridDrag] = createSignal(false);
+  let heldKeys: number[] = [];
   const foldedRows = createMemo(() => {
     const s = scaleMode() === 'fold' ? scaleLock() : null;
     if (!s) return undefined;
-    const r = roll();
-    return foldRows(s, r.own.map(o => keyOf(o.n, rawOf(ch()))));
+    const keys = roll().own.map(o => keyOf(o.n, rawOf(ch())));
+    heldKeys = gridDrag() ? [...new Set([...heldKeys, ...keys])] : keys;
+    return foldRows(s, heldKeys);
   }, { equals: (a, b) => a?.sig === b?.sig });
   // ---- the Score view's notation: one read per change of the notes, the channel, the key or
   // the layout — the engine lays the notes out (`staff_view`), the view never re-derives them
@@ -891,7 +896,12 @@ function Roll(props: { z: number; docked?: boolean }) {
     pan: e => (e ? pan(e) : false),
     setDragging: on => { dragging = on; },
     setDragCursor: dragCursor,
-    beginDrag: (o, move, up) => (o.frame ? trackFrame : track)(ev => move({ ...modsOf(ev), p: pos(ev), raw: ev }), ev => up({ ...modsOf(ev), p: pos(ev), raw: ev }), o.cursor, notePointer ?? undefined),
+    beginDrag: (o, move, up) => {
+      setGridDrag(true);
+      const off = (o.frame ? trackFrame : track)(ev => move({ ...modsOf(ev), p: pos(ev), raw: ev }), ev => { try { up({ ...modsOf(ev), p: pos(ev), raw: ev }); } finally { setGridDrag(false); } }, o.cursor, notePointer ?? undefined);
+      // a drag torn down without a pointer-up (the view closing) frees the rows too
+      return () => { off(); setGridDrag(false); };
+    },
     bindMods: cb => {
       const h = (ke: KeyboardEvent) => cb(modsOf(ke));
       window.addEventListener('keydown', h, true); window.addEventListener('keyup', h, true);

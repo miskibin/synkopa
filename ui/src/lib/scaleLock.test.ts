@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, Note } from '../api/types';
 import { scaleMask } from './pattern';
-import { degreesBetween, foldRows, snapToScale, stepDegrees, stepNotes, type ScaleKey } from './scaleLock';
+import { degreesBetween, foldRows, shiftDegrees, snapToScale, stepDegrees, stepNotes, type ScaleKey } from './scaleLock';
 
 // E natural minor: E F# G A B C D. Scale ids follow lib/pattern SCALES (1 = major, 2 = minor).
 const EMIN: ScaleKey = { root: 4, mask: scaleMask(2) };
@@ -49,6 +49,17 @@ describe('stepDegrees / degreesBetween', () => {
     expect(degreesBetween(67, 64, EMIN)).toBe(-2);
     expect(degreesBetween(64, 76, EMIN)).toBe(7);
     expect(degreesBetween(64, 64, EMIN)).toBe(0);
+  });
+  it('counts from a key off the scale the way stepDegrees walks', () => {
+    expect(degreesBetween(61, 60, CMAJ)).toBe(-1);
+    expect(degreesBetween(61, 59, CMAJ)).toBe(-2);
+    expect(degreesBetween(61, 62, CMAJ)).toBe(1);
+    for (const [a, b] of [[61, 55], [61, 69], [66, 64], [64, 71]]) expect(stepDegrees(a, degreesBetween(a, b, CMAJ), CMAJ)).toBe(b);
+  });
+  it('shiftDegrees stops a group as a whole at the range end', () => {
+    expect(shiftDegrees([60, 127], 1, CMAJ)).toEqual([60, 127]);
+    expect(shiftDegrees([60, 124], 2, CMAJ)).toEqual([64, 127]); // E8 → G9 is the last two degrees
+    expect(shiftDegrees([60, 125], 2, CMAJ)).toEqual([62, 127]); // F8 has one degree left: the group moves one
   });
 });
 
