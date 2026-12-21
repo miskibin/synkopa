@@ -6970,6 +6970,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "wave-mcu"
+version = "0.4.0"
+
+[[package]]
 name = "wave-midi-in"
 version = "0.4.0"
 dependencies = [

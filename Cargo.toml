@@ -19,6 +19,7 @@ members = [
     "crates/tune-bench",
     "crates/midi-in",
     "crates/midi-out",
+    "crates/mcu",
     "crates/perf",
     "crates/keys-prep",
     "crates/stretch",
