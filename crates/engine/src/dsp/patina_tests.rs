@@ -353,3 +353,17 @@ fn crackle_keeps_the_bed_and_leaves_tape_alone() {
         assert!(edge(&warm) < edge(&original));
     }
 }
+
+#[test]
+fn inactive_drive_band_is_phase_neutral_in_parallel() {
+    for sr in [44100.0, 48000.0, 96000.0] {
+        for hz in [200.0, 8000.0] {
+            let input = sine(hz, 0.08, sr, 16384);
+            let dry = run(&[], &input, sr);
+            for (drive, magnitude) in [(0.0, 100.0), (50.0, 0.0)] {
+                let parallel = run(&[("drive", drive), ("amount", magnitude), ("dlow", 200.0), ("dhigh", 8000.0)], &input, sr);
+                assert!(dry.iter().zip(parallel).all(|(a, b)| (a - b).abs() < 1e-6));
+            }
+        }
+    }
+}

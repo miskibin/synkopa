@@ -1048,7 +1048,8 @@ impl Patina {
         let lo = s.dlow;
         let hi = s.dhigh.max(lo * 1.25).min(sr * 0.45);
         // a full-range band needs no split, whose all-passes would turn the phase of the bass
-        self.split = if lo > 20.5 || s.dhigh < 19900.0 { 1.0 } else { 0.0 };
+        // A silent Drive must also bypass the crossover phase rotation in parallel mixes.
+        self.split = if drive > 0.0 && (lo > 20.5 || s.dhigh < 19900.0) { 1.0 } else { 0.0 };
         if (lo, hi) != self.xo {
             self.xo = (lo, hi);
             for c in 0..2 {
