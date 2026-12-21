@@ -6,6 +6,7 @@ import type { HostKey } from '../lib/keymap';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createCommandBackend, toF32 } from './commandBackend';
+import { StatePipe } from './statePipe';
 import type { BeatRange } from '../lib/patLoop';
 import type { MidiMap, ProjectMeta, MidiActionConfig, MidiActionEvent, MidiLearnResult, MidiMonitor,
   ClipSample, PreviewWave,
@@ -680,17 +681,41 @@ function tauriWindow(): WindowCtl {
   };
 }
 
+/** Bytes from base64 (a telemetry frame). */
+export function fromBase64(s: string): ArrayBuffer {
+  const bin = atob(s), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
 export function tauriBackend(): Backend {
-  return createCommandBackend({
+  // the `state` event is a patch on the previous one (app/src/state_pipe.rs); one pipe per
+  // window rebuilds whole states for every listener
+  const pipe = new StatePipe(() => invoke<string | null>('state_last'));
+  let piped: Promise<unknown> | null = null;
+  const onState = (receive: (dto: StateDto) => void) => {
+    const off = pipe.subscribe(receive);
+    piped ??= listen<string>('state', e => pipe.receive(e.payload));
+    return piped.then(() => off);
+  };
+  /** The state an undo, redo or history jump left: its `state` event is sent before the command returns. */
+  const stateAfter = async (revision: number): Promise<StateDto> => {
+    if (!piped) return invoke<StateDto>('get_state');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<StateDto>(done => { timer = setTimeout(() => done(invoke<StateDto>('get_state')), 2000); });
+    try { return await Promise.race([pipe.stateAt(revision), late]); } finally { clearTimeout(timer); }
+  };
+  const base = createCommandBackend({
     invoke,
-    // the app sends the `state` event's project as a JSON string (app/src/lib.rs: it parses
-    // faster that way than as the script's own object literal)
-    listen: <T>(event: string, receive: (payload: T) => void) => listen<T>(event, e => receive(typeof e.payload === 'string' && event === 'state' ? JSON.parse(e.payload) as T : e.payload)),
+    listen: <T>(event: string, receive: (payload: T) => void) => event === 'state'
+      ? onState(receive as unknown as (dto: StateDto) => void)
+      : listen<T>(event, e => receive(e.payload)),
   }, {
     win: tauriWindow(),
     async subscribeTelemetry(onFrame) {
-      const ch = new Channel<ArrayBuffer>();
-      ch.onmessage = m => onFrame(m instanceof ArrayBuffer ? m : (toF32(m).buffer as ArrayBuffer));
+      // a usual frame comes as a base64 string (one hop: app/src/lib.rs `telemetry_body`), a big one as bytes
+      const ch = new Channel<ArrayBuffer | string>();
+      ch.onmessage = m => onFrame(typeof m === 'string' ? fromBase64(m) : m instanceof ArrayBuffer ? m : (toF32(m).buffer as ArrayBuffer));
       await invoke('telemetry_subscribe', { channel: ch });
     },
     async pickAudioFiles() {
@@ -762,6 +787,13 @@ export function tauriBackend(): Backend {
       import('@tauri-apps/api/window').then(m => m.getCurrentWindow().setTitle(title)).catch(() => {});
     },
   });
+  return {
+    ...base,
+    // these return the revision they leave; the state itself is the `state` event
+    undo: async () => stateAfter(await invoke<number>('undo')),
+    redo: async () => stateAfter(await invoke<number>('redo')),
+    timeTravelTo: async (index, expect) => stateAfter(await invoke<number>('time_travel_to', { index, expect: expect ?? null })),
+  };
 }
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;

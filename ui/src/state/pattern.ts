@@ -1066,9 +1066,12 @@ export function patPlayhead(pt: Pattern): number {
   if (U.patPlaying && previewId === pt.id && tele.frame.patBeat >= 0) return tele.frame.patBeat;
   if (!U.playing) return -1;
   const b = curBeat();
-  for (const c of S.project.clips) {
+  // the plain project: this runs every frame over every clip, and a store read per field
+  // cost ~4 ms a second of playback on a big song (callers draw; nothing here is tracked)
+  const P = rawOf(S.project);
+  for (const c of P.clips) {
     if (c.kind !== 'pat' || c.ref !== pt.id || c.muted || b < c.start || b >= c.start + c.len) continue;
-    const track = S.project.tracks[c.track];
+    const track = P.tracks[c.track];
     if (!track || track.muted || (anyTrackSolo() && !track.solo)) continue;
     return mod(b - c.start + c.offset, pt.len);
   }
