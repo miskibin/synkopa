@@ -3203,6 +3203,7 @@
         "name": "Soft Sizzle",
         "params": {
           "crackle": 42.0,
+          "hiss": 22.0,
           "noise": 64.0,
           "ntone": -25.0,
           "sizzle": 1.0
@@ -6691,6 +6692,15 @@
             "Sizzle"
           ],
           "unit": ""
+        },
+        {
+          "def": 0.0,
+          "id": "hiss",
+          "label": "Hiss",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
         }
       ]
     },
