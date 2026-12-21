@@ -42,7 +42,19 @@ Rules that keep it fast:
 * **The UI never polls JSON at frame rate.** Meters, playhead, recording peaks
   and the analysis of *open* effect windows arrive as one binary frame on a
   Tauri `Channel` (≤60 Hz). FFTs run on an analysis thread in Rust, only for
-  effects whose window is open (`watch_fx`).
+  effects whose window is open (`watch_fx`). A frame under ~6 KB goes as a base64
+  string, which Tauri runs in the webview in one hop; raw bytes over 1 KB would take two
+  (a notice, then a fetch).
+* **A state event carries what changed, not the song.** The desktop app's `state` event is a
+  patch on the message before it (`app/src/state_pipe.rs`): the project fields that changed,
+  and of a list keyed by `id` (clips, patterns, channels…) only the items that changed plus
+  the new order of ids. `ui/src/api/statePipe.ts` rebuilds the whole `StateDto` for every
+  listener, so the store sees what it always did. Messages are numbered; a window that does
+  not hold the one a patch applies to fetches the last one whole (`state_last`). `undo`,
+  `redo` and `time_travel_to` return only the revision they leave: their state is the event.
+  WebView2 runs an event as a script, and a big song's whole project (~600 KB) took ~17 ms
+  to arrive after every edit; a patch takes a few. The browser demo (`web.rs`) still sends
+  whole states.
 * **The UI draws with canvas** for anything that moves (playlist clips,
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.

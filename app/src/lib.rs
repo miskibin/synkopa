@@ -51,6 +51,7 @@ mod sample_index;
 mod score_actions;
 mod settings;
 mod sketchpad;
+mod state_pipe;
 mod stems_actions;
 #[cfg(test)]
 mod stems_actions_tests;
@@ -112,6 +113,8 @@ pub struct App {
     pub handle: std::sync::OnceLock<AppHandle>,
     /// Crash-recovery copy of a project that was never saved.
     pub recovery: recovery::Recovery,
+    /// The `state` event as a patch on the previous one (see `state_pipe`).
+    pub state_pipe: state_pipe::StatePipe,
     /// The project being opened, kept on disk until Synkopa survives it (a crash loop guard).
     pub open_guard: Arc<open_guard::OpenGuard>,
     drafts: drafts::Drafts,
@@ -220,15 +223,23 @@ async fn end_gesture(app: St<'_>, label: Option<String>) -> R<()> {
 }
 
 #[tauri::command]
-async fn undo(app: St<'_>) -> R<StateDto> {
+async fn undo(app: St<'_>) -> R<u64> {
+    // the state itself reaches the UI as the `state` event (a patch), sent before this returns
     app.engine.undo();
-    Ok(app.engine.state())
+    Ok(app.engine.revision())
 }
 
 #[tauri::command]
-async fn redo(app: St<'_>) -> R<StateDto> {
+async fn redo(app: St<'_>) -> R<u64> {
     app.engine.redo();
-    Ok(app.engine.state())
+    Ok(app.engine.revision())
+}
+
+/// The last `state` message whole, for a webview that does not hold the one a patch applies
+/// to (it opened after the first, or missed one); `None` before the first message.
+#[tauri::command]
+async fn state_last(app: St<'_>) -> R<Option<String>> {
+    Ok(app.state_pipe.last())
 }
 
 #[tauri::command]
@@ -241,9 +252,9 @@ async fn undo_history(app: St<'_>) -> R<UndoHistoryDto> {
 /// like repeating undo/redo, minus the round-trips. `expect` is the row's `id` from the
 /// listing; a stale row is refused, not silently re-pointed at whatever took its index.
 #[tauri::command]
-async fn time_travel_to(app: St<'_>, index: usize, expect: Option<u64>) -> R<StateDto> {
+async fn time_travel_to(app: St<'_>, index: usize, expect: Option<u64>) -> R<u64> {
     app.engine.time_travel_to(index, expect).map_err(es)?;
-    Ok(app.engine.state())
+    Ok(app.engine.revision())
 }
 
 #[tauri::command]
@@ -326,10 +337,27 @@ async fn transport_set(
 #[tauri::command]
 async fn telemetry_subscribe(app: St<'_>, channel: Channel<InvokeResponseBody>) -> R<()> {
     app.engine.set_frame_sink(Some(Box::new(move |bytes| {
-        let _ = channel.send(InvokeResponseBody::Raw(bytes));
+        let _ = channel.send(telemetry_body(bytes));
     })));
     Ok(())
 }
+
+/// A telemetry frame for the UI's channel. Tauri runs a JSON message under 8 KiB straight in
+/// the webview but sends raw bytes over 1 KiB in two hops (a notice, then a fetch for the
+/// bytes): a usual frame (~1.5 KiB, 60 a second) goes as one base64 string instead. Bigger
+/// ones (spectra being watched, a recording's peaks) still go raw.
+fn telemetry_body(bytes: Vec<u8>) -> InvokeResponseBody {
+    use base64::Engine as _;
+    // base64 is 4/3 the size, plus the quotes
+    if bytes.len() * 4 / 3 + 8 < TELEMETRY_JSON_MAX {
+        InvokeResponseBody::Json(format!("\"{}\"", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+    } else {
+        InvokeResponseBody::Raw(bytes)
+    }
+}
+
+/// Tauri's `MAX_JSON_DIRECT_EXECUTE_THRESHOLD` (tauri/src/ipc/channel.rs), with some margin.
+const TELEMETRY_JSON_MAX: usize = 8000;
 
 #[tauri::command]
 async fn watch_fx(app: St<'_>, ids: Vec<u64>) -> R<()> {
@@ -2874,6 +2902,7 @@ pub fn run(project_arg: Option<&str>) {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            state_last,
             detach::close_detached,
             detach::set_detached_zoom,
             apply_ops,
@@ -3222,6 +3251,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         samples: sample_index::Index::new(),
         templates: templates::Templates::new(wave_engine::engine::scratch_dir().parent().unwrap().join("Templates")),
         recovery: recovery::Recovery::start(recovery::default_dir()),
+        state_pipe: Default::default(),
         open_guard,
         boot: boot.clone(),
     });
@@ -3354,7 +3384,9 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         // big song's project (~600 KB) parses about 3x faster with JSON.parse (the UI's
         // listener) than as an object literal: ~12 ms less on the UI thread after every edit
         if let Ok(json) = serde_json::to_string(dto) {
-            let _ = h.emit("state", json);
+            a.state_pipe.send(&json, |msg| {
+                let _ = h.emit("state", msg);
+            });
         }
     });
     if let Some(w) = tapp.get_webview_window("main") {
@@ -3506,4 +3538,19 @@ mod locale_tests {
 /// `_EMBED_INFO_PLIST` symbol, so a second expansion in this crate fails to link.
 fn tauri_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
+}
+
+#[cfg(test)]
+mod telemetry_body_tests {
+    use super::*;
+    use base64::Engine as _;
+
+    #[test]
+    fn a_usual_frame_goes_as_one_base64_string_and_a_big_one_as_bytes() {
+        let frame: Vec<u8> = (0..1500u32).map(|i| (i * 7) as u8).collect();
+        let InvokeResponseBody::Json(s) = telemetry_body(frame.clone()) else { panic!("a 1.5 KiB frame went raw") };
+        let text: String = serde_json::from_str(&s).unwrap();
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(text).unwrap(), frame);
+        assert!(matches!(telemetry_body(vec![1; 7000]), InvokeResponseBody::Raw(_)));
+    }
 }
