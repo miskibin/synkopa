@@ -261,11 +261,16 @@ a { color: var(--blue); }
 .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 /* visibility, not content-visibility: WebKitGTK (Linux) drops the canvases' pixels of skipped content, and the Playlist and Channel Rack came back blank */
 .workcol.away { visibility: hidden; }
-.mixdock { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.mixdock { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: mixdock / size; }
 .mixer.docked { flex: 1; min-height: 0; }
-.mixer.docked.side { flex-direction: column; }
-.mixer.docked.side .strips { min-height: 240px; }
-.mixer.docked.side .fxchain { width: auto; flex: 0 1 36%; min-height: 120px; max-height: 320px; border-left: 0; border-top: 1px solid var(--sep); }
+/* the effect chain is right of the strips; only a Mixer too narrow for both (a side edge, a slim
+   window of its own) and tall enough puts it under them */
+@container mixdock (max-width: 640px) and (min-height: 420px) {
+  .mixer.docked.side { flex-direction: column; }
+  .mixer.docked.side .strips { min-height: 240px; }
+  .mixer.docked.side .fxchain { width: auto; flex: 0 1 36%; min-height: 120px; max-height: 320px; border-left: 0; }
+  .mixer.docked.side .eqpanel .eqbody { padding: 4px 8px 6px; }
+}
 /* the collapsed docked mixer keeps its title bar (a narrow column with the title turned on a side edge `.vert`): click or drag it open */
 .mixview { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--mixer-bg); }
 .mixhd { flex: none; }
@@ -2750,7 +2755,6 @@ button.chip { color: var(--fg); }
 .strip.multi { box-shadow: none; }
 .strip[data-ins="0"] { box-shadow: none; }
 .fxchain { border-left: 0; background: var(--bg5); box-shadow: -6px 0 12px -6px var(--shadow2); }
-.mixer.docked.side .fxchain { border-top: 0; }
 .slot { border-bottom: 0; border-radius: 6px; margin: 1px 4px; }
 .crow { border-bottom: 0; }
 /* floating things: shadow and a lit top edge, no outline */
@@ -3367,7 +3371,6 @@ button.chip { color: var(--fg); }
 .eqh.auto::after { content: ''; position: absolute; right: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
 .eqreadout { position: absolute; left: 6px; top: 4px; padding: 1px 5px; border-radius: 3px; background: color-mix(in srgb, var(--bg1) 80%, transparent); font: 500 10px var(--mono); color: var(--fg2); pointer-events: none; }
 .eqpanel .eqbody.off { opacity: .5; }
-.mixer.docked.side .eqpanel .eqbody { padding: 4px 8px 6px; }
 
 /* ---- a strip's light, pan and width (`stripLayout` in views/Mixer.tsx picks the form by the mixer's height) */
 .strip .sctl { flex: none; display: flex; justify-content: center; align-items: center; gap: 6px; }
