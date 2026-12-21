@@ -588,10 +588,22 @@ export class MockBackend implements Backend {
     }
     // like the engine: no state event per transient batch of a gesture (endGesture reports it)
     if (opts?.transient && this.gesture) { this.revision++; this.gestureUnreported = true; }
-    else { this.pushUndo(prev, opts?.label); this.changed(); }
+    else {
+      // an edit while a gesture is held: the gesture so far is a step of its own below it
+      const held = !!this.gesture;
+      this.bankGesture(prev);
+      this.pushUndo(prev, opts?.label);
+      if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
+      this.changed();
+    }
     return { revision: this.revision };
   }
-  async beginGesture(label?: string) { this.gesture = copyProject(this.p); this.gestureLabel = label; }
+  /** engine.rs `bank_gesture`: closes the open gesture, its edits up to `now` one undo step. */
+  private bankGesture(now: Project) {
+    const g = this.gesture; this.gesture = null;
+    if (g && !projectEq(g, now)) this.pushUndo(g, this.gestureLabel);
+  }
+  async beginGesture(label?: string) { this.bankGesture(this.p); this.gesture = copyProject(this.p); this.gestureLabel = label; }
   async endGesture() {
     const g = this.gesture; this.gesture = null;
     const unreported = this.gestureUnreported; this.gestureUnreported = false;
@@ -609,13 +621,20 @@ export class MockBackend implements Backend {
     }
   }
   async undo() {
+    // a gesture still held is the newest step, and goes on from the restored project
+    const held = !!this.gesture;
+    this.bankGesture(this.p);
     const step = this.undoStack.pop();
     if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
   }
   async redo() {
+    const held = !!this.gesture;
+    if (this.redoStack.length) this.gesture = null; else this.bankGesture(this.p);
     const step = this.redoStack.pop();
     if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
   }
   /** engine.rs `time_travel_locked`: a snapshot comes back with the id high-water mark of now, so an
@@ -635,8 +654,8 @@ export class MockBackend implements Backend {
     // whole jump (each hop still costs its snapshot restore); a new edit after a jump back
     // truncates the redo tail exactly as pushUndo always did. `expect` is the row's `id` from
     // the listing: at the undo limit an edit shifts every index without changing the length,
-    // so a stale row is refused, not re-pointed at whatever took its index. A jump, like a
-    // single undo (engine.rs time_travel), drops any live gesture.
+    // so a stale row is refused, not re-pointed at whatever took its index.
+    // A jump cuts a live gesture, which goes on from where it lands.
     const n = this.undoStack.length, m = this.redoStack.length;
     const hops = index - n;
     if (expect == null && hops === 0) return this.dto(); // the now is not a hop
@@ -647,11 +666,12 @@ export class MockBackend implements Backend {
         : false; // the now is no row: whatever the listing showed at this index is gone
       if (!there) throw new Error('the history moved since it was listed; refresh the undo history');
     }
-    this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false;
+    const held = !!this.gesture;
     for (let k = 0; k < Math.abs(hops); k++) {
       if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
       else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
     }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
     return this.dto();
   }

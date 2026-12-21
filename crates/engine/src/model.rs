@@ -2057,6 +2057,22 @@ impl Pattern {
         self.fit_auto_loops();
     }
 
+    /// [`Self::fit_len`] that first keeps enough bars (`min_len`) for every channel loop set by
+    /// hand: when notes go away under a loop (their channel removed), the loop keeps its length
+    /// instead of sticking out of a shorter pattern, which no write or open accepts.
+    pub fn fit_len_holding_loops(&mut self) {
+        let need = self
+            .channel_loops
+            .iter()
+            .filter(|(ch, _)| !self.channel_loop_modes.contains_key(ch))
+            .map(|(ch, &l)| f64::from(l) / f64::from(self.lane_rate(*ch)))
+            .fold(0.0, f64::max);
+        if need > self.min_len && need > Self::content_len_in(&self.notes, self.bar_beats()) {
+            self.min_len = need;
+        }
+        self.fit_len();
+    }
+
     /// The loop an automatic channel loop ([`Self::channel_loop_modes`]) has now, in the
     /// channel's lane steps: the next step, beat or bar after its last note (one unit when it
     /// has none), never past the pattern.

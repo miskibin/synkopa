@@ -730,7 +730,7 @@ fn monitor_track(p: &Project) -> Option<usize> {
 /// The track the live input is monitored through: the armed one, else the one being recorded
 /// on. `None`: the input is heard dry on the master.
 pub(crate) fn monitor_of(c: &Core) -> Option<usize> {
-    monitor_track(&c.project).or_else(|| c.take.as_ref().map(|t| t.track))
+    monitor_track(&c.project).or_else(|| c.take.as_ref().and_then(|t| c.project.tracks.iter().position(|x| x.id == t.track)))
 }
 
 pub(crate) fn mix_state(p: &Project) -> MixState {
