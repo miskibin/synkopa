@@ -8,7 +8,7 @@ import { DemoMessage } from '../ui/DownloadSynkopa';
 // - the library: every instrument of the catalog as a card with its artwork, category filters,
 //   what is on this computer and what a download costs. A click makes the channel play it (and
 //   the keyboard below keeps playing it), a double click or Enter goes back to its face.
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -18,13 +18,16 @@ import { t, type TranslationKey } from '../lib/i18n';
 import { keysInstrument } from '../lib/keysCatalog';
 import { keysDefault, keysDenorm, keysNorm, keysRound, keysText, keysValue, vibratoDivision } from '../lib/keysKnobs';
 import { noteName } from '../lib/pitch';
+import { bpmAt, compiledTempo } from '../lib/tempoLane';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
-import { chanById, chanOp, setKeysArticulation, setKeysInstrument } from '../state/pattern';
+import { chanById, chanOp, patMode, setKeysArticulation, setKeysInstrument } from '../state/pattern';
 import { S } from '../state/store';
+import { curBeat } from '../state/telemetry';
 import { say } from '../state/ui';
 import { InstrumentArt } from './InstrumentArt';
+import { addFrameTask } from '../ui/frameLoop';
 import { Knob } from '../ui/Knob';
 
 type KeysChannel = Extract<Channel, { kind: 'keys' }>;
@@ -146,9 +149,14 @@ export function KeysPanel(props: { c: KeysChannel }) {
   });
   // the vibrato's speed, free or on the note division nearest to it at the song's tempo
   const synced = () => !!keys().vibratoSync;
+  // the tempo at the playhead, like the toolbar's readout: PAT mode plays the base tempo
+  const tempoMap = createMemo(() => compiledTempo(S.project.tempoPoints));
+  const [bpm, setBpm] = createSignal(S.project.bpm);
+  const bpmHere = () => (!patMode() && S.project.tempoPoints?.length ? bpmAt(tempoMap(), S.project.bpm, curBeat()) : S.project.bpm);
+  onMount(() => onCleanup(addFrameTask(() => { if (synced()) { const b = bpmHere(); if (b !== bpm()) setBpm(b); } })));
   const vibRate = () => {
     if (!synced()) return keysText('vibratoRate', shown('vibratoRate'));
-    return vibratoDivision(shown('vibratoRate'), S.project.bpm).name;
+    return vibratoDivision(shown('vibratoRate'), bpm()).name;
   };
   const toggleSync = () => {
     const on = !synced();

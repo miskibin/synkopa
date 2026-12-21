@@ -208,6 +208,25 @@ describe('the cello’s vibrato', () => {
     // the edit reaches the engine too
     await expect.poll(async () => ((await mock.getState()).project.channels!.find(c => c.kind === 'keys') as KeysChannel).keys.vibratoSync).toBe(false);
   });
+  it('Speed names the division at the playhead’s tempo', async () => {
+    const ui = await import('../state/ui'), wasPat = P.patMode(), bpm = store.S.project.bpm;
+    P.setKeysInstrument(keysChan().id, 'cello');
+    await mock.applyOps([{ op: 'setBpm', bpm: 120 }]);
+    await mock.applyOps([{ op: 'setTempoPoints', points: [{ beat: 0, bpm: 120 }, { beat: 16, bpm: 90 }] }]);
+    await syncEngine(mock, store, await import('../state/edit'));
+    P.setPatMode(false); ui.setU('start', 0);
+    await open();
+    const sync = document.querySelector<HTMLButtonElement>('.kvib .ktempo')!;
+    if (sync.getAttribute('aria-pressed') !== 'true') fireEvent.click(sync);
+    const says = (d: string) => vi.waitFor(() => { settle(); expect(document.querySelector('.kvib')!.textContent).toMatch(new RegExp(d + '(?!\\d)')); }, { timeout: 5000 });
+    await says('1/8T');
+    ui.setU('start', 20);
+    await says('1/16');
+    P.setPatMode(true); // the pattern plays the base tempo
+    await says('1/8T');
+    P.setPatMode(wasPat); ui.setU('start', 0);
+    await mock.applyOps([{ op: 'setTempoPoints', points: [] }, { op: 'setBpm', bpm }]);
+  });
   it('names the division the engine plays (keys.rs tempo_rate)', async () => {
     const { vibratoDivision } = await import('../lib/keysKnobs');
     for (const [bpm, name, hz] of [[120, '1/8T', 6], [90, '1/16', 6], [100, '1/8T', 5], [140, '1/8', 14 / 3], [60, '1/16T', 6], [174, '1/8', 5.8]] as const) {
