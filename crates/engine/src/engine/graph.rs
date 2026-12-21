@@ -84,10 +84,18 @@ impl Engine {
         // an override only lives while something drives the parameter — pruning here, not
         // only at a rebuild, keeps the playback latency (the mixer's PDC readout) honest
         // right after the automation went away (a clip deleted or muted, a lane removed, a
-        // binding unlearned)
+        // binding unlearned). A prune is a latency change, not just bookkeeping: the
+        // running graph must follow (and a running take must hold it back), so it counts
+        // as a mixer change.
         if d.mixer || d.timeline {
-            let driven = latency_driven(&c.project, &c.global_cc_maps);
-            c.builtin_lat.retain(|id, _| driven.contains(id));
+            let driven = latency_driven(&c.project, &c.global_cc_maps, &c.auto_overrides);
+            let mut pruned = false;
+            c.builtin_lat.retain(|id, _| {
+                let keep = driven.contains(id);
+                pruned |= !keep;
+                keep
+            });
+            d.mixer |= pruned;
         }
         // a take's alignment assumes the latency at its start: hold latency changes back
         let defer =
@@ -734,7 +742,7 @@ fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, u
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
         FxKind::Patcher => crate::patch::latency(p, f, sr, |m| fx_latency(m, p, sr, hosted, builtin)).unwrap_or(0),
         _ if f.bypass => 0,
-        _ => builtin.get(&f.id).copied().unwrap_or_else(|| crate::catalog::latency(f, sr))
+        _ => builtin.get(&f.id).copied().unwrap_or_else(|| crate::catalog::latency(f, sr)),
     }
 }
 
@@ -756,8 +764,9 @@ pub(crate) fn drain_lat_reports(c: &mut Core) -> bool {
 /// unmuted automation clip of one, or an enabled MIDI CC binding onto one. Only these may
 /// carry an audio-thread-reported latency class ([`Core::builtin_lat`]); everything else
 /// answers the project's values, and a rebuild re-sends those to the running instances, so
-/// the two sides agree.
-pub(crate) fn latency_driven(p: &Project, global_maps: &[MidiMap]) -> HashSet<Id> {
+/// the two sides agree. An overridden automation drives nothing while it lasts (the
+/// timeline drops it, the manual value stands), so `overridden` names the ids to skip.
+pub(crate) fn latency_driven(p: &Project, global_maps: &[MidiMap], overridden: &HashSet<Id>) -> HashSet<Id> {
     let mut driven = HashSet::new();
     let mut check = |target: &AutoTarget| {
         if let AutoTarget::Fx { fx_id, param } = target {
@@ -775,7 +784,7 @@ pub(crate) fn latency_driven(p: &Project, global_maps: &[MidiMap]) -> HashSet<Id
         }
     }
     for a in &p.automations {
-        if live.contains(&a.id) {
+        if live.contains(&a.id) && !overridden.contains(&a.id) {
             check(&a.target);
         }
     }
@@ -1080,7 +1089,8 @@ pub(crate) fn build_graph(
                         let (params, _) = fx_send(f, p, factory);
                         // a built-in with latency-affecting parameters watches them: an
                         // automated look-ahead reports its class so the compensation follows
-                        let watch = (params.is_some() && !crate::catalog::latency_param_ids(f.kind).is_empty()).then_some(crate::rt::LatWatch(sr));
+                        let watch =
+                            (params.is_some() && !crate::catalog::latency_param_ids(f.kind).is_empty()).then_some(crate::rt::LatWatch(sr));
                         FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted, builtin))
                             .with_lat_watch(watch)
                             .with_key(key_of(k, f))
@@ -1225,7 +1235,10 @@ fn build_patcher(
         let m = &g.modules[i].fx;
         procs.insert(i, make_proc(m, p, live, sr, max_block, factory, live_instances, errs, hosted, side));
     }
-    let plan = crate::patch::plan(g, |m| fx_latency(m, p, sr, hosted));
+    // patcher modules are not project-level effects, so nothing can automate their latency:
+    // no reported class applies to them (their ids share the global id space)
+    let no_builtin = HashMap::new();
+    let plan = crate::patch::plan(g, |m| fx_latency(m, p, sr, hosted, &no_builtin));
     if plan.delay_total() > crate::patch::budget(sr) {
         errs.insert(
             f.id,
@@ -1245,7 +1258,7 @@ fn build_patcher(
         .iter()
         .map(|&i| {
             let m = &g.modules[i].fx;
-            let lat = fx_latency(m, p, sr, hosted);
+            let lat = fx_latency(m, p, sr, hosted, &no_builtin);
             let (params, _) = fx_send(m, p, factory);
             (FxSlot::new(m.id, m.kind, m.bypass, m.mix.clamp(0.0, 1.0), procs.remove(&i).flatten(), params, lat), lat)
         })
@@ -1864,6 +1877,74 @@ mod override_timeline_tests {
             &crate::engine::NoPlugins,
         );
         assert!(tl.autos.is_empty() && tl.drives.is_empty() && tl.clips.is_empty(), "the override drops envelope, clip and drive");
+    }
+
+    /// An overridden automation drives nothing while it lasts (`latency_driven` prunes the
+    /// reported class): the timeline drops the lane and the manual value stands, so the
+    /// compensation must answer the project's values, not the automated class.
+    #[test]
+    fn an_overridden_automation_keeps_no_latency_class() {
+        let mut p = Project::empty();
+        let ins = p.tracks[0].insert;
+        let mut fx = crate::catalog::new_fx(7000, crate::model::FxKind::Limit, p.bpm);
+        fx.params.insert("look".into(), 5.0);
+        p.inserts.iter_mut().find(|m| m.id == ins).unwrap().fx.push(fx);
+        let aid: Id = 501;
+        p.automations.push(crate::model::Automation {
+            id: aid,
+            name: "look".into(),
+            color: "#e0a44a".into(),
+            target: AutoTarget::Fx { fx_id: 7000, param: "look".into() },
+            points: vec![crate::model::AutoPoint::at(0.0, 1.0), crate::model::AutoPoint::at(4.0, 1.0)],
+        });
+        p.clips.push(crate::model::Clip {
+            id: 502,
+            track: 0,
+            start: 0.0,
+            len: 8.0,
+            offset: 0.0,
+            kind: ClipKind::Auto,
+            source: aid,
+            muted: false,
+            gain: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            pan: 0.0,
+            norm: false,
+            rev: false,
+            tune: None,
+            stretch: 1.0,
+            resample: false,
+            follow_tempo: false,
+            pitch: 0.0,
+            insert: None,
+            root: 60,
+            warp: Vec::new(),
+            polarity: false,
+            swap_stereo: false,
+            group: None,
+        });
+        let none: HashSet<Id> = Default::default();
+        let driven = latency_driven(&p, &[], &none);
+        assert!(driven.contains(&7000), "a live automation clip of a latency parameter drives it");
+        let one: HashSet<Id> = [aid].into();
+        let driven = latency_driven(&p, &[], &one);
+        assert!(!driven.contains(&7000), "an overridden automation must not keep the reported class");
+        // a MIDI CC binding onto the same parameter still drives it: the override named one
+        // automation record, and the class answers to the binding until it is disabled
+        p.automations.clear();
+        p.cc_maps.push(crate::model::MidiMap {
+            id: 503,
+            cc: 7,
+            target: AutoTarget::Fx { fx_id: 7000, param: "look".into() },
+            min: 0.0,
+            max: 1.0,
+            enabled: true,
+            curve: Default::default(),
+            time_ms: 0,
+        });
+        let driven = latency_driven(&p, &[], &one);
+        assert!(driven.contains(&7000), "an enabled CC binding keeps the parameter latency-driven");
     }
 }
 

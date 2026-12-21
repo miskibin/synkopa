@@ -350,7 +350,8 @@ fn a_swept_look_ahead_does_not_shift_a_running_take() {
     e.play(2.0);
     // the singer sings when they hear beat 1 of the take — the mix's own compensation (the
     // 1 ms look-ahead) after the engine plays it; the device round trip is zero here
-    let hit = frames(1.0, bpm) + pdc(&e.project());
+    let pdc0 = pdc(&e.project());
+    let hit = frames(1.0, bpm) + pdc0;
     let total = frames(4.0, bpm);
     let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     let mut at = 0usize;
@@ -359,13 +360,16 @@ fn a_swept_look_ahead_does_not_shift_a_running_take() {
         let n = BLOCK.min(total - fed);
         let inp: Vec<f32> = (0..n).map(|i| if at + i == hit { 0.9 } else { 0.0 }).collect();
         rt.process(&mut l[..n], &mut r[..n], Some((&inp[..], &inp[..])));
-        // the engine follows the sweep while the take runs (its rebuild is held back)
+        // the sweep crosses classes while the take records — and stays there: the take's
+        // alignment assumes its start latency, so the DSP value itself holds (no report,
+        // no deferred rebuild waiting to land on the next mixer change)
         let _ = e.refresh_plugin_latency();
         at += n;
         fed += n;
     }
     let _ = e.stop();
     drop(rt);
+    assert_eq!(e.playback_latency(), pdc0, "a take holds its start class: the sweep must not re-plan under it");
     let p = e.project();
     let clip = p.clips.iter().find(|c| c.kind == ClipKind::Audio).expect("a take");
     let s = p.sources.iter().find(|s| s.id == clip.source).expect("take source");
@@ -374,4 +378,134 @@ fn a_swept_look_ahead_does_not_shift_a_running_take() {
     let got = body.iter().position(|x| x.abs() > 0.5).expect("the hit was recorded");
     assert_eq!(got, frames(1.0, bpm), "the take's hit sits {} frames off where the singer sang it", got as i64 - frames(1.0, bpm) as i64);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn removing_the_automation_re_plans_the_mix_before_the_next_take() {
+    // the prune that drops a reported class must count as a mixer change: a take that
+    // starts after the removal aligns to the (now catalog) compensation — a graph left at
+    // the automated class would record every hit late by exactly the difference
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 1.0, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    for t in p.tracks.iter_mut() {
+        t.arm = false;
+    }
+    p.tracks[0].arm = true;
+    let dir = std::env::temp_dir().join(format!("wave-lata-prune-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let e = Arc::new(Engine::new(p.clone(), Arc::new(NoPlugins)));
+    e.save(&dir.join("song.wave")).unwrap();
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    for _ in 0..(5 * SR as usize / BLOCK) {
+        rt.process(&mut l, &mut r, None);
+        let _ = e.refresh_plugin_latency();
+    }
+    let _ = e.stop();
+    let mut p5 = p.clone();
+    *p5.inserts.iter_mut().find(|m| m.id == p5.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 5.0, bpm);
+    assert_eq!(e.playback_latency(), pdc(&p5), "the sweep settled at the 5 ms class");
+    e.apply(&[Op::RemoveAutomation { id: 9300 }, Op::RemoveClips { ids: vec![9301] }], false, None).unwrap();
+    for _ in 0..8 {
+        rt.process(&mut l, &mut r, None); // the rebuild lands with the next blocks
+    }
+    assert_eq!(e.playback_latency(), pdc(&p), "the class outlived its automation");
+    // a take that starts now: the hit lands where the singer sang it
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(2.0);
+    let hit = frames(1.0, bpm) + pdc(&e.project());
+    let total = frames(4.0, bpm);
+    let mut at = 0usize;
+    let mut fed = 0usize;
+    while fed < total {
+        let n = BLOCK.min(total - fed);
+        let inp: Vec<f32> = (0..n).map(|i| if at + i == hit { 0.9 } else { 0.0 }).collect();
+        rt.process(&mut l[..n], &mut r[..n], Some((&inp[..], &inp[..])));
+        at += n;
+        fed += n;
+    }
+    let _ = e.stop();
+    drop(rt);
+    let pr = e.project();
+    let clip = pr.clips.iter().find(|c| c.kind == ClipKind::Audio).expect("a take");
+    let s = pr.sources.iter().find(|s| s.id == clip.source).expect("take source");
+    let audio = Audio::load(Path::new(&s.path)).unwrap();
+    let body: Vec<f32> = audio.content().chunks(2).map(|f| f[0]).collect();
+    let got = body.iter().position(|x| x.abs() > 0.5).expect("the hit was recorded");
+    assert_eq!(got, frames(1.0, bpm), "the take after the prune sits {} frames off", got as i64 - frames(1.0, bpm) as i64);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_render_plans_the_class_the_automation_settles_at() {
+    // the project holds a 5 ms look-ahead, the automation pins it at 1 ms from the start:
+    // the file trims (and lands) exactly like the static 1 ms render — trimming the static
+    // 5 ms compensation off a 1 ms-delayed mix drops song audio and lands the rest early
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 5.0, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 1.0, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+    burst(&e, 0, 1.0, "settle");
+    burst(&e, 1, 1.0, "settle");
+    burst(&e, 0, 4.0, "settle");
+    burst(&e, 1, 4.0, "settle");
+    let out = e.render(0.0, 6.0, 0.0, SR).unwrap();
+    let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+
+    // sanity: the static project really plans another class than the settled one
+    let mut p1 = p.clone();
+    p1.automations.clear();
+    p1.clips.retain(|c| c.kind != ClipKind::Auto);
+    *p1.inserts.iter_mut().find(|m| m.id == p1.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 1.0, bpm);
+    assert_ne!(pdc(&p), pdc(&p1), "the static and settled classes must differ for this test to bite");
+
+    let got = onsets(&left, 0.3);
+    assert_eq!(got.len(), 2, "two bursts expected, got {got:?}");
+    assert!(
+        got[0].abs_diff(frames(1.0, bpm)) <= 1,
+        "early onset at {}, want {} (the front trim planned the static class)",
+        got[0],
+        frames(1.0, bpm)
+    );
+    assert!(
+        got[1].abs_diff(frames(4.0, bpm)) <= 1,
+        "late onset at {}, want {} (a settled re-plan shifted the file)",
+        got[1],
+        frames(4.0, bpm)
+    );
+    // both copies line up at the settled class
+    let at = frames(1.0, bpm);
+    let peak: f32 = left[at..at + 150].iter().fold(0.0, |a, b| a.max(b.abs()));
+    assert!(peak > 1.2, "the two paths do not line up at the settled class (peak {peak})");
+}
+
+#[test]
+fn a_wrapped_bounce_stays_one_period_through_a_class_sweep() {
+    // a wrapped bounce keeps exactly one period: its endpoint must not chase the sweep —
+    // each up-crossing would add more frames than one loop advances, and a repeating
+    // LIVE↔LONG sweep would grow the render past every bound. The period's tail past a
+    // grown delay is cut instead.
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 1.0, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 1.0);
+    // shorten the clip to the one-pass range so the sweep replays every loop
+    let mut c = c;
+    c.len = 4.0;
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+    burst(&e, 0, 1.0, "wrap");
+    burst(&e, 1, 1.0, "wrap");
+    let period = frames(4.0, bpm);
+    let out = e.render_bounce(None, None, 0.0, 4.0, RenderTail::Wrap, SR, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(out.len(), period * 2, "a wrapped bounce keeps exactly one period (stereo), got {} frames", out.len() / 2);
 }

@@ -226,13 +226,15 @@ impl LimiterV2 {
 
     /// Re-bases the moving-average sums on the new look-ahead window after a live look
     /// change: the gains the ring already holds cover the new window too, so the envelope
-    /// continues without a step.
+    /// continues without a step. `n` is the next slot to write, so the window is the `w`
+    /// entries *before* it (1..=w) — the recurrence in `process` then subtracts `hist[n-w]`
+    /// and adds the new sample, exactly as the sum expects.
     fn rewindow(&mut self) {
         let hl = self.paths[0].hist.len();
         let w = self.look.min(hl);
         let slot = (self.n % hl as u64) as usize;
         for p in self.paths.iter_mut() {
-            p.sum = (0..w).map(|k| f64::from(p.hist[(slot + hl - k) % hl])).sum();
+            p.sum = (1..=w).map(|k| f64::from(p.hist[(slot + hl - k) % hl])).sum();
         }
     }
 
@@ -543,6 +545,31 @@ mod tests {
         let ceil = db_to_gain(-1.0 + 0.02);
         assert!(out.iter().chain(&r_out).all(|v| v.is_finite() && v.abs() <= ceil * 1.02), "the limiter overshot after a live look change");
         assert!(p.gain_reduction_db() < -3.0, "the swept limiter stopped limiting: {}", p.gain_reduction_db());
+    }
+
+    #[test]
+    fn a_rewindow_sums_exactly_the_w_entries_before_the_next_write() {
+        // the re-base must take the window the recurrence continues from: the `w` entries
+        // before the next write slot (1..=w). A window that still holds the stale slot
+        // itself (0..w) leaves a permanent offset in the moving average until the next
+        // reset — the envelope sits at the wrong gain for the whole pass.
+        let sr = 48000.0;
+        let x = noise(4000, 7);
+        let mut p = make(6.0, sr);
+        let _ = run(&mut p, &x, &x); // fill the gain history with varying values
+        let hl = p.paths[0].hist.len();
+        for ms in [2.0f32, 5.0, 3.0] {
+            let mut pb = param_block(&new_fx(1, FxKind::Limit, 120.0));
+            pb.values[idx::GAIN] = 6.0;
+            pb.values[idx::LOOK] = ms;
+            p.set_params(&pb); // rewindows at the current write slot
+            let w = p.look.min(hl);
+            let slot = (p.n % hl as u64) as usize;
+            for path in &p.paths {
+                let want: f64 = (1..=w).map(|k| f64::from(path.hist[(slot + hl - k) % hl])).sum();
+                assert!((path.sum - want).abs() < 1e-6 * want.abs().max(1.0), "look {ms} ms: sum {} != window sum {want}", path.sum);
+            }
+        }
     }
 
     #[test]

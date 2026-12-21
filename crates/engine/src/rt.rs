@@ -2223,7 +2223,15 @@ impl Rt {
     /// Moves every automated target to its value at the playhead at once (no glide from the
     /// previous value). Allocation-free.
     fn settle_automation(&mut self) {
-        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, &mut self.lat_reports, self.beat);
+        apply_automation(
+            &mut self.timeline,
+            &mut self.graph,
+            &mut self.synths,
+            &mut self.plugs,
+            &mut self.lat_reports,
+            self.rec,
+            self.beat,
+        );
         for c in self.timeline.chans.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
@@ -2472,11 +2480,6 @@ impl Rt {
                                         slot.idle = old.idle;
                                         slot.fade = old.fade;
                                         slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
-                                        // the carried instance keeps the class it runs at (a bypass
-                                        // flip re-planned through the mixer rebuild instead)
-                                        if old.bypass == slot.bypass {
-                                            slot.lat_class = old.lat_class;
-                                        }
                                         took = true;
                                     }
                                 } else if slot.kind == FxKind::Patcher && old.kind == slot.kind && old.proc.is_some() {
@@ -2501,9 +2504,6 @@ impl Rt {
                                     slot.idle = old.idle;
                                     slot.fade = old.fade;
                                     slot.dly_fade = if slot.bypass { old.dly_fade } else { 1.0 };
-                                    if old.bypass == slot.bypass {
-                                        slot.lat_class = old.lat_class;
-                                    }
                                     took = true;
                                 }
                                 if old.dly_l.len() == slot.dly_l.len() {
@@ -2524,6 +2524,14 @@ impl Rt {
                                     std::mem::swap(&mut slot.dly_r, &mut old.dly_r);
                                     slot.dly_w = old.dly_w;
                                     took = true;
+                                } else if !slot.bypass {
+                                    // a latency class change re-sized the dry line: what it still
+                                    // holds goes over like a PDC line does (growth = a gap of the
+                                    // extra delay, shrink = the removed delay is skipped), so a
+                                    // partial-Mix slot keeps its dry contribution across the swap
+                                    carry_line(&mut slot.dly_l, &mut slot.dly_w, &mut old.dly_l, old.dly_w);
+                                    carry_line(&mut slot.dly_r, &mut slot.dly_w, &mut old.dly_r, old.dly_w);
+                                    took = took || !slot.dly_l.is_empty();
                                 }
                                 if took {
                                     carried = true;
@@ -3694,6 +3702,7 @@ impl Rt {
             &mut self.synths,
             &mut self.plugs,
             &mut self.lat_reports,
+            self.rec,
             &mut self.cc_state,
             &self.shared,
             n,
@@ -3701,7 +3710,15 @@ impl Rt {
             self.playing.then_some(block_beat),
         );
         if self.playing {
-            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, &mut self.lat_reports, block_beat);
+            apply_automation(
+                &mut self.timeline,
+                &mut self.graph,
+                &mut self.synths,
+                &mut self.plugs,
+                &mut self.lat_reports,
+                self.rec,
+                block_beat,
+            );
         }
         let shared_beat = if self.playing { self.beat } else { block_beat };
         self.shared.beat.store(shared_beat.to_bits(), Relaxed);
@@ -5020,7 +5037,7 @@ fn carry_automated(new: &mut Timeline, old: &Timeline) {
 /// the last one before ended; before the first clip, where that clip begins. So the value never
 /// depends on what played before (a jump back to the song start used to keep the last pass's
 /// value or the static one until the first clip was reached).
-fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
+pub(crate) fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
     let env_at = |ci: usize, t: f64| {
         let c = &tl.clips[ci];
         let ClipSrc::Auto(ai) = c.src else { return None };
@@ -5074,23 +5091,26 @@ fn apply_automation(
     synths: &mut crate::poly::SynthBank,
     plugs: &mut PlugBank,
     reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    rec: bool,
     beat: f64,
 ) {
     for di in 0..tl.drives.len() {
         let Some(v) = drive_value(tl, &tl.drives[di], beat) else { continue };
-        write_target(tl, g, synths, plugs, reports, tl.drives[di].target, v);
+        write_target(tl, g, synths, plugs, reports, rec, tl.drives[di].target, v);
     }
 }
 
 /// Writes one target in the normalized envelope domain (0..1 over the parameter's own
 /// range) — the one place a target kind's units live, shared by the automation envelopes
 /// and the learned MIDI CC bindings. Allocation-free.
+#[allow(clippy::too_many_arguments)]
 fn write_target(
     tl: &mut Timeline,
     g: &mut Graph,
     synths: &mut crate::poly::SynthBank,
     plugs: &mut PlugBank,
     reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    rec: bool,
     target: TargetRt,
     v: f32,
 ) {
@@ -5099,25 +5119,41 @@ fn write_target(
             if let Some(s) = slot(g, fx) {
                 let x = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
                 if let Some(pb) = s.params.as_mut() {
-                    if (pb.values[idx] - x).abs() > 1e-6 * x.abs().max(1.0) {
+                    // a running take holds its start alignment: the take subtracts the
+                    // playback latency it started with, so a latency-class crossing
+                    // mid-take would shift what the performer hears against a fixed skip
+                    // — the DSP value itself waits (the engine's sync holds the matching
+                    // graph rebuild the same way). Inside one class the sweep plays on.
+                    let hold = rec
+                        && s.lat_watch.is_some()
+                        && s.lat_watch.is_some_and(|w| {
+                            let mut cand = *pb;
+                            cand.values[idx] = x;
+                            (if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &cand.values, w.0) }) != s.lat_class
+                        });
+                    if !hold && (pb.values[idx] - x).abs() > 1e-6 * x.abs().max(1.0) {
                         pb.values[idx] = x;
                         let pb = *pb;
                         if let Some(p) = s.proc.as_mut() {
                             p.set_params(&pb);
                         }
-                        // an automated look-ahead or quality switch: when the value crossed into
-                        // the next latency class (a whole millisecond of look-ahead, the choice's
-                        // own step), the engine re-plans the compensation — the same path a
-                        // hosted plugin's latency report takes. Values inside one class change
-                        // nothing, and a bypassed effect delays nothing.
-                        if let Some(w) = s.lat_watch {
-                            let class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &pb.values, w.0) };
-                            if class != s.lat_class {
-                                // a full ring keeps the old class: the next write retries (a
-                                // sweep writes every block; the engine drains twice a second)
-                                if reports.as_mut().is_some_and(|r| r.push((s.id, class as u32)).is_ok()) {
-                                    s.lat_class = class;
-                                }
+                    }
+                    // an automated look-ahead or quality switch: when the value crossed into
+                    // the next latency class (a whole millisecond of look-ahead, the choice's
+                    // own step), the engine re-plans the compensation — the same path a
+                    // hosted plugin's latency report takes. Values inside one class change
+                    // nothing, and a bypassed effect delays nothing.
+                    //
+                    // checked outside the value guard above: an identical write still
+                    // retries a report the ring once rejected, or a full ring would strand
+                    // the queued (old) class over the params the graph now runs.
+                    if let Some(w) = s.lat_watch {
+                        let class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &pb.values, w.0) };
+                        if class != s.lat_class {
+                            // a full ring keeps the old class: the next write retries (a
+                            // sweep writes every block; the engine drains twice a second)
+                            if reports.as_mut().is_some_and(|r| r.push((s.id, class as u32)).is_ok()) {
+                                s.lat_class = class;
                             }
                         }
                     }
@@ -5257,6 +5293,7 @@ fn apply_cc(
     synths: &mut crate::poly::SynthBank,
     plugs: &mut PlugBank,
     reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    rec: bool,
     state: &mut [CcState],
     shared: &Shared,
     n: usize,
@@ -5300,7 +5337,7 @@ fn apply_cc(
         // own editor and the generic slider); the rest are cheap and change-checked, and
         // rewritten every block so the held value survives an engine resync
         if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
-            write_target(tl, g, synths, plugs, reports, target, st.glide);
+            write_target(tl, g, synths, plugs, reports, rec, target, st.glide);
         }
         st.overridden = false;
         if moved {

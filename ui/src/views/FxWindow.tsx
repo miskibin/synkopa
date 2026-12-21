@@ -297,10 +297,13 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
   const pick = (i: number) => {
     if (Math.round(val()) === i) return;
     const op = setParam(props.fxId, props.p.id, i); if (!op) return;
-    // last tweaked (issue #360), but a choice that moves the latency cannot be automated — the
-    // same exclusion the knob path applies via `recordable()`
-    if (!fx() || !setsLatency(fx()!.type, props.p.id)) noteManualTweak(target());
-    commit([op], tName(props.p.label));
+    // one click = one undo step, through the same seam a knob drag uses: an armed capture
+    // records the choice as an envelope point, otherwise it is a static change (which also
+    // marks last-tweaked and overrides a running envelope, like every manual tweak)
+    const mkStatic = () => { const o = setParam(props.fxId, props.p.id, i); return o ? [o] : null; };
+    const g = autoTweak(target(), tName(props.p.label), mkStatic, { color: clipColor(props.color, fx()) });
+    g?.move(clamp(pNorm(props.p, i), 0, 1));
+    g?.end();
     say(A.fxName(fx()!) + ' · ' + tName(props.p.label) + ': ' + tName(props.p.options![i]));
   };
   return <Segmented label={props.hideLabel ? undefined : tName(props.p.label)} options={props.labels ?? props.p.options!.map(tName)} value={val} pick={pick} danger={props.danger} color={props.color} small={props.small}
@@ -632,9 +635,13 @@ function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: str
   const pick = (i: number) => {
     if (i === val()) return;
     const op = setParam(props.fx.id, props.id, i); if (!op) return;
-    // last tweaked (issue #360), but a choice that moves the latency cannot be automated
-    if (!setsLatency(props.fx.type, props.id)) noteManualTweak(target());
-    commit([op], label());
+    // one undo step, through the same seam the segment buttons use: an armed capture
+    // records the choice, otherwise it is a static change (which also marks last-tweaked
+    // and overrides a running envelope, like every manual tweak)
+    const mkStatic = () => { const o = setParam(props.fx.id, props.id, i); return o ? [o] : null; };
+    const g = autoTweak(target(), label(), mkStatic, { color: FXMETA[props.fx.type].color });
+    g?.move(clamp(pNorm(p()!, i), 0, 1));
+    g?.end();
     say(A.fxName(props.fx) + ' · ' + label() + ': ' + names()[i]);
   };
   const open = (e: MouseEvent) => {

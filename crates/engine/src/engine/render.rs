@@ -500,10 +500,6 @@ impl Engine {
         // what watched effects report mid-render: an automated look-ahead crossing a class
         // step re-plans the compensation here, so the file aligns like the live mix does
         let mut builtin: HashMap<Id, usize> = HashMap::new();
-        // the ids the running graph holds: a re-plan rebuild keeps their processors
-        let mut live: HashMap<Id, FxKind> = HashMap::new();
-        let graph = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
-        live = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
         // the offline render is the song itself: a live tweak's override does not apply to it,
         // and neither do the app-level global bindings (a render has no controller, no selection)
         let mut tl = build_timeline(
@@ -522,6 +518,18 @@ impl Engine {
         let decay = matches!(tail, RenderTail::Decay { .. });
         tl.loop_range = wrap.then_some((from, to));
         tl.song_end = TOTAL_BEATS;
+        // what the automated latency parameters settle at when Cmd::Play starts: its settle
+        // writes the envelope's value at the start beat into the instances before the first
+        // block, so the compensation AND the front trim must plan that class, not the static
+        // one (a static 5 ms look-ahead automated to hold 1 ms would otherwise be built — and
+        // trimmed — at 5 ms, while the instances run 1 ms)
+        for (id, class) in settle_classes(&project, &tl, from, sr) {
+            builtin.insert(id, class);
+        }
+        // the ids the running graph holds: a re-plan rebuild keeps their processors
+        let mut live: HashMap<Id, FxKind> = HashMap::new();
+        let graph = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
+        live = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
         let _ = cmd_tx.push(Cmd::Graph(Box::new(graph)));
         let routes = super::graph::resonator_routes(&project);
         if !routes.is_empty() {
@@ -600,7 +608,7 @@ impl Engine {
         // `pdc` frames of the song are not cut off
         let mut pdc = playback_latency_with(&project, sr, &hosted, &builtin);
         // what an automated latency parameter currently drives: re-plans prune to these
-        let driven = latency_driven(&project, &[]);
+        let driven = latency_driven(&project, &[], &HashSet::new());
         if let Some(t) = levels.as_deref_mut() {
             let mut lead = super::graph::meter_leads(&project, sr, &hosted, &builtin);
             lead.truncate(crate::rt::MAX_INSERTS);
@@ -688,7 +696,12 @@ impl Engine {
                 live = g.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
                 let _ = cmd_tx.push(Cmd::Graph(Box::new(g)));
                 let now = playback_latency_with(&project, sr, &hosted, &builtin);
-                if now > pdc {
+                // a growth extends the render by the extra frames (the song needs them to
+                // sound past the new delay). A wrapped bounce stays one kept period: its
+                // endpoint must not chase a repeating LIVE↔LONG sweep — each crossing would
+                // add more frames than one loop advances, and the render would never finish.
+                // The period's tail past a grown delay is cut instead.
+                if now > pdc && !wrap {
                     let extra = now - pdc;
                     total += extra;
                     out.try_reserve_exact(extra * 2).map_err(|_| too_long())?;
@@ -743,6 +756,36 @@ impl Engine {
         // a decay that rendered all it may without its closing silence was cut at its limit
         Ok((out, TailReport { play_s: duration, limited: decay && !ended_on_silence }))
     }
+}
+
+/// The latency class each automated latency parameter takes when playback starts at `beat`:
+/// `Cmd::Play`'s settle writes the envelope's value at the start beat into the instances
+/// before the first block (the same [`crate::rt::drive_value`] read), so the render's front
+/// trim plans that class instead of discovering it one report late. Only classes the
+/// automation actually moves are reported (a class the static values already have changes
+/// nothing). Bypassed effects delay nothing.
+fn settle_classes(p: &Project, tl: &crate::rt::Timeline, beat: f64, sr: f32) -> Vec<(Id, usize)> {
+    let mut vals: HashMap<Id, Vec<f32>> = HashMap::new();
+    for d in &tl.drives {
+        let crate::rt::TargetRt::Param { fx, idx, min, max, log } = d.target else { continue };
+        let Some(v) = crate::rt::drive_value(tl, d, beat) else { continue };
+        let Some((_, f)) = p.find_fx(fx) else { continue };
+        let block = crate::catalog::param_block(f);
+        if idx >= block.values.len() {
+            continue;
+        }
+        let values = vals.entry(fx).or_insert(block.values.to_vec());
+        values[idx] = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
+    }
+    let mut out = Vec::new();
+    for (fx, values) in vals {
+        let Some((_, f)) = p.find_fx(fx) else { continue };
+        let class = if f.bypass { 0 } else { crate::catalog::latency_class(f.kind, &values, sr) };
+        if class != crate::catalog::latency(f, sr) {
+            out.push((fx, class));
+        }
+    }
+    out
 }
 
 /// Channels the render's project plays notes on: notes that sound (not muted, channel loops
