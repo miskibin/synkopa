@@ -51,9 +51,6 @@ pub fn prepare_project_file(path: &Path) -> R<Prepared> {
 
 /// What an action needs from the process it runs in.
 pub trait Host {
-    fn variation_gpu(&self) -> Option<PathBuf> {
-        None
-    }
     fn engine(&self) -> &Arc<Engine>;
     fn plugins(&self) -> &Arc<Plugins>;
     /// True in the running app: an audio device, a live undo history and a musician.
@@ -197,7 +194,6 @@ pub const ALL_COMMANDS: &[&str] = &[
     "takes",
     "comp",
     "flatten_comp",
-    "generate_variation",
     "comp_audition",
     "channels",
     "markers",
@@ -1091,24 +1087,6 @@ pub fn sampler_from_clip(app: &dyn Host, clip: u64, index: Option<usize>) -> R<V
 pub fn clip_sample(app: &dyn Host, clip: u64) -> R<Value> {
     let s = app.engine().clip_sample(clip).map_err(|x| x.to_string())?;
     serde_json::to_value(s).map_err(|x| x.to_string())
-}
-
-/// Capture the requested revision before running blocking renderer discovery.
-/// Renders an AI variation of `from..to` of clip `clip` (audio, comp or pattern) and replaces
-/// that range of the clip with it (one undo step). Returns the new audio clip's id.
-pub fn generate_variation(
-    app: &dyn Host,
-    clip: u64,
-    from: f64,
-    to: f64,
-    direction: &str,
-    options: &wave_loop_sketchpad::RepaintOptions,
-    if_revision: Option<u64>,
-) -> R<u64> {
-    let never = std::sync::atomic::AtomicBool::new(false);
-    let input = app.engine().variation_input(clip, from, to, if_revision, &never).map_err(|e| e.to_string())?;
-    let (_dir, file) = crate::sketchpad::render_variation(&input, direction, options, app.variation_gpu().as_deref(), || false)?;
-    app.engine().replace_with_variation(&input, &file).map_err(|e| e.to_string())
 }
 
 pub fn flatten_comp(app: &dyn Host, clip: u64) -> R<Value> {
@@ -3971,19 +3949,6 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         }
         "unfreeze_track" => unfreeze_track(app, need_u64(a, "track")? as u32),
         "flatten_comp" => flatten_comp(app, comp_clip(&e.project(), a)?.id),
-        "generate_variation" => {
-            let options = serde_json::from_value(a.get("options").cloned().unwrap_or_else(|| json!({}))).map_err(|e| e.to_string())?;
-            let clip_id = generate_variation(
-                app,
-                need_u64(a, "clip")?,
-                opt_f64(a, "from").ok_or("missing from beat")?,
-                opt_f64(a, "to").ok_or("missing to beat")?,
-                arg(a, "direction").and_then(Value::as_str).unwrap_or_default(),
-                &options,
-                if_revision,
-            )?;
-            Ok(json!({"clipId": clip_id, "revision": e.revision()}))
-        }
         "comp_audition" => {
             let clip = comp_clip(&e.project(), a)?;
             e.audition(clip.source, arg(a, "take").and_then(as_index)).map_err(|x| x.to_string())?;

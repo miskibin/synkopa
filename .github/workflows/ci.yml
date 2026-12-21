@@ -55,7 +55,6 @@ jobs:
               - scripts/*.ps1
               - scripts/build-demo-synth.mjs
               - scripts/fetch-onnxruntime.mjs
-              - scripts/install-loop-sketchpad.py
               # UI files the Rust tests compare against
               - ui/src/**/__fixtures__/**
               - ui/src/api/*.json
@@ -307,7 +306,6 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/sketchpad-runtime
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # The default-feature tests use the dev protocol. Only the installer embeds ui/dist.
@@ -332,7 +330,6 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/sketchpad-runtime
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # cpal's asio-sys runs bindgen (needs libclang) and downloads the Steinberg ASIO SDK itself.

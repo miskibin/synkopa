@@ -1,6 +1,5 @@
 import { Glyph } from '../ui/Glyph';
 import { DemoMessage } from '../ui/DownloadSynkopa';
-import { openGenerate } from '../state/generate';
 import { recentSamples, rememberSample } from '../state/recentSamples';
 import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
@@ -1256,7 +1255,6 @@ function LibraryTab() {
           <For each={instrumentKits()}>{kitRow}</For>
         </Show>
         </div>
-        <button type="button" class="bhead" style={{ width: '100%', background: 'transparent', border: 0 }} onClick={() => openGenerate('loop')}>{t('gen.menu')}</button>
       </div>
     </>
   );

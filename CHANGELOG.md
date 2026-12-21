@@ -12,6 +12,10 @@ shown in the app after an update and is published as the release notes (see
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
 
+### Removed
+
+- **AI audio generation.** The **Generate audio** window (Loop Sketchpad and AI variations) and the `synkopa variation` command are gone. Synkopa's tools work with your notes, takes and mix instead of rendering finished audio from a prompt. Loops and variations already in your projects are ordinary audio clips and keep playing. If you installed the models, you can delete the `Loop Sketchpad` folder next to your Synkopa library to free the space.
+
 ### Fixed
 
 - **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.

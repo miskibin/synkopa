@@ -30,7 +30,6 @@ export const toF32 = (r: unknown): Float32Array => {
 /** Use the same command map and event handling for every real engine client. */
 export function createCommandBackend({ invoke, listen }: CommandTransport, platform: BackendPlatform): Backend {
   // A cancel covers the most recent download in this client only.
-  let variationDownloadStart = 0, variationDownloadCancelled = 0;
   return {
     ...platform,
     isMock: false,
@@ -127,23 +126,6 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     unfreezeTrack: track => invoke('unfreeze_track', { track }),
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),
-    variationChoices: () => invoke('variation_choices'),
-    downloadVariationModel: async (id, progress) => {
-      // a Cancel that lands while the listener is still being attached must stop the start too
-      const start = ++variationDownloadStart;
-      const off = await listen<{ id:string; done:number; total:number }>('variation-download-progress', p => {
-        if (p.id === id) progress?.(p.done, p.total);
-      });
-      try {
-        if (variationDownloadCancelled === start) throw new Error('download cancelled');
-        await invoke('download_variation_model', { id });
-      } finally { off(); }
-    },
-    cancelVariationDownload: () => { variationDownloadCancelled = variationDownloadStart; return invoke('cancel_variation_download'); },
-    sketchVarySource: (id, clipId, from, to) => invoke('sketch_vary_source', { id, clipId, from, to }),
-    sketchVary: (id, direction, options) => invoke('sketch_vary', { id, direction, options }),
-    sketchVaryAudition: (id, index) => invoke('sketch_vary_audition', { id, index }),
-    sketchVaryReplace: (id, index) => invoke('sketch_vary_replace', { id, index }),
     extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
     stemsCancel: () => invoke('stems_cancel'),
     cleanupModelStatus: () => invoke('cleanup_model_status'),
@@ -173,19 +155,6 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     previewClipKey: a => invoke('preview_clip_key', { clipId: a.clipId, key: a.key, vel: a.vel ?? null }),
     melodyChannels: clipId => invoke('melody_channels', { clipId }),
     melodyReference: (clipId, channel, span) => invoke('melody_reference', { clipId, channel, span: span ?? null }),
-    sketchOpen: id => invoke('sketch_open', { id }),
-    sketchInstall: async (id, progress) => {
-      const off = await listen<{ id:string; done:number; total:number }>('sketch-install-progress', p => {
-        if (p.id === id && p.total > 0) progress(p.done, p.total);
-      });
-      try { await invoke('sketch_install', { id }); } finally { off(); }
-    },
-    sketchSlip: (id,index,start) => invoke('sketch_slip', {id,index,start}),
-    sketchClose: id => invoke('sketch_close', { id }),
-    sketchCancel: id => invoke('sketch_cancel', { id }),
-    sketchGenerate: (id, request) => invoke('sketch_generate', { id, request }),
-    sketchAudition: (id, index, anchor) => invoke('sketch_audition', { id, index, anchor }),
-    sketchPlace: (id, index, track, beat) => invoke('sketch_place', { id, index, track, beat }),
     previewFile: path => invoke('preview_file', { path }),
     previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
     previewStop: token => invoke('preview_stop', { token }),

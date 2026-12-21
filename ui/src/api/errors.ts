@@ -15,4 +15,3 @@ export const ERR_NO_STRUCTURE_MODEL = 'STRUCTURE_MODEL_MISSING:';
 /** Chord detection needs its model (the tempo and key dialog offers the download). */
 export const ERR_NO_CHORD_MODEL = 'CHORD_MODEL_MISSING:';
 /** Replace refused because the clip changed since the variations were rendered: the takes are dropped. */
-export const VARY_CLIP_CHANGED = 'The clip changed since the variation was made. Generate again.';

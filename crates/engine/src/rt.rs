@@ -1775,8 +1775,8 @@ pub enum Cmd {
         n: u8,
     },
     Preview(Option<Box<Preview>>),
-    /// A looping audition. When anchored, its phase follows the song playhead.
-    LoopPreview(Box<Preview>, f64, Option<f64>),
+    /// A looping audition.
+    LoopPreview(Box<Preview>),
     StopChordPreview(u64),
     /// Play one note of a channel now (step clicks, the piano-roll keyboard). `pattern`
     /// decides where a track-routed channel is heard (that pattern's track).
@@ -1935,7 +1935,7 @@ pub struct Rt {
     record: rtrb::Producer<f32>,
     preview: Option<Box<Preview>>,
     preview_tail: Option<Box<Preview>>,
-    loop_preview: Option<(f64, Option<f64>)>,
+    loop_preview: bool,
     /// Pattern loop preview: pattern id, beats into it and the part of it that loops.
     pat_play: Option<Id>,
     pat_beat: f64,
@@ -2130,7 +2130,7 @@ impl Rt {
             record,
             preview: None,
             preview_tail: None,
-            loop_preview: None,
+            loop_preview: false,
             pat_play: None,
             pat_beat: 0.0,
             pat_range: None,
@@ -2707,8 +2707,8 @@ impl Rt {
                         self.replace_preview(None);
                     }
                 }
-                Cmd::LoopPreview(mut p, beats, anchor) => {
-                    if self.loop_preview.is_some() && anchor.is_none() {
+                Cmd::LoopPreview(mut p) => {
+                    if self.loop_preview {
                         if let Some(old) = self.preview.as_mut() {
                             match (&mut old.chord_mix, &mut p.chord_mix) {
                                 (Some(active), Some(next)) if active.parts_id == next.parts_id && active.token == next.token => {
@@ -2732,7 +2732,7 @@ impl Rt {
                         }
                     }
                     self.replace_preview(Some(p));
-                    self.loop_preview = Some((beats, anchor));
+                    self.loop_preview = true;
                 }
                 Cmd::Audition { chan, key, vel, len, pattern } => {
                     let tl = &*self.timeline;
@@ -3251,9 +3251,6 @@ impl Rt {
         if was {
             self.mout_stop_flush();
         }
-        if matches!(self.loop_preview, Some((_, Some(_)))) {
-            self.replace_preview(None);
-        }
         self.playing = false;
         self.rec = false;
         self.rec_loop = false;
@@ -3277,7 +3274,7 @@ impl Rt {
         } else {
             self.shared.set_chord_preview(self.shared.chord_preview().0, -1.0);
         }
-        let was_looping = self.loop_preview.take().is_some();
+        let was_looping = std::mem::take(&mut self.loop_preview);
         let next_is_preset = next.as_ref().is_some_and(|p| p.preset);
         if let Some(mut old) = std::mem::replace(&mut self.preview, next) {
             if (was_looping || old.preset || old.chord_mix.is_some() || next_is_preset) && old.pos > old.start {
@@ -3297,7 +3294,7 @@ impl Rt {
     /// See [`Cmd::Silence`]. Allocation-free: buffers are zeroed in place, the preview goes to
     /// the garbage queue. Hosted plugins get note-offs (their own effect tails are theirs).
     fn silence(&mut self) {
-        self.loop_preview = None;
+        self.loop_preview = false;
         self.live.all_off();
         self.voices.clear();
         self.synths.silence();
@@ -3545,10 +3542,7 @@ impl Rt {
                         _ => (0.0, crate::model::TOTAL_BEATS),
                     }
                 } else {
-                    self.loop_preview
-                        .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
-                        .or(self.timeline.loop_range)
-                        .unwrap_or((0.0, self.timeline.song_end))
+                    self.timeline.loop_range.unwrap_or((0.0, self.timeline.song_end))
                 };
                 // one schedule call sees one tempo: split the block at the next tempo point.
                 // Frames to every boundary are integrated through the map — with a ramp, the
@@ -4018,12 +4012,8 @@ impl Rt {
                 self.trash(Garbage::Preview(done));
             }
         }
-        let phase = self.loop_preview.and_then(|(beats, anchor)| anchor.map(|a| ((self.heard(block_beat) - a) / beats).rem_euclid(1.0)));
         if let Some(pv) = self.preview.as_mut() {
-            if let Some(phase) = phase {
-                pv.pos = phase * pv.end;
-            }
-            if self.loop_preview.is_some() {
+            if self.loop_preview {
                 let step = pv.rate * pv.audio.sr as f64 / f64::from(sr);
                 let mut offset = 0;
                 while offset < n {

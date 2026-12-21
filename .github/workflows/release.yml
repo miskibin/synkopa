@@ -105,8 +105,6 @@ jobs:
         run: node scripts/fetch-keys.mjs
       - name: Synkopa Demo Synth (VST3 instrument bundled into the installer)
         run: node scripts/build-demo-synth.mjs
-      - name: Loop Sketchpad renderers (model weights stay optional)
-        uses: ./.github/actions/sketchpad-runtime
       - name: Bundle optional ONNX CPU runtime
         if: runner.os == 'Linux' || runner.os == 'Windows'
         run: node scripts/fetch-onnxruntime.mjs
