@@ -37,8 +37,6 @@ pub use preview::{PreviewWave, PREVIEW_WAVE_PAIRS};
 mod project_files;
 mod render;
 mod takes;
-mod variation;
-pub use variation::VariationInput;
 
 pub use analysis::{PitchView, VoiceBake};
 

@@ -17,8 +17,13 @@ shown in the app after an update and is published as the release notes (see
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
 
+### Removed
+
+- **AI audio generation.** The **Generate audio** window (Loop Sketchpad and AI variations) and the `synkopa variation` command are gone. Synkopa's tools work with your notes, takes and mix instead of rendering finished audio from a prompt. Loops and variations already in your projects are ordinary audio clips and keep playing. If you installed the models, you can delete the `Loop Sketchpad` folder next to your Synkopa library to free the space.
+
 ### Fixed
 
+- **Playlist clips show the same instrument icons as the track headers.** The bass, drum and other icons on patterns and audio clips were still the old filled ones; menus and the Browser's Library use the new ones too.
 - **The Mixer in its own window lists the effects on the right**, beside the channels and at full height, as in FL Studio. They used to sit in a short strip under the channels, however wide the window was. A Mixer docked at the side does the same once it is wide enough.
 - **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
 - **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.

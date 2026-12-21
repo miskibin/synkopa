@@ -97,11 +97,6 @@ export interface EventMap {
   'midi-learn': MidiLearnResult;
 }
 
-export interface VariationChoices {
-  models: {id: string; name: string; bytes: number; installed: boolean}[];
-  devices: string[];
-  ready: boolean;
-}
 export interface Backend {
   readonly isMock: boolean;
   getState(): Promise<StateDto>;
@@ -335,18 +330,6 @@ export interface Backend {
   /** Native "save" dialog for a .musicxml file, suggesting `name`; null when cancelled. */
   pickMusicXmlSave(name: string): Promise<string | null>;
   /** Renders a comp clip to a new source; the clip becomes an ordinary audio clip (one undo step). */
-  variationChoices(): Promise<VariationChoices>;
-  /** Downloads one variation model; `progress` gets bytes done and total. Rejects with "download cancelled" after `cancelVariationDownload`. */
-  downloadVariationModel(id: string, progress?: (done: number, total: number) => void): Promise<void>;
-  cancelVariationDownload(): Promise<void>;
-  /** Renders `from..to` of an audio, comp or pattern clip once for variations; take 0 is the original. */
-  sketchVarySource(id: string, clipId: Id, from: number, to: number): Promise<{ peaks: number[]; takes: number }>;
-  /** One more AI variation of the session's source range. */
-  sketchVary(id: string, direction: string, options: {model: string; device: string}): Promise<{ index: number; peaks: number[] }>;
-  /** Plays take `index` (0 = the original) alone and looped; null stops. */
-  sketchVaryAudition(id: string, index: number | null): Promise<void>;
-  /** Replaces the source range of the clip with variation `index` (one undo step). */
-  sketchVaryReplace(id: string, index: number): Promise<{ clipId: Id; revision: number }>;
   flattenComp(clipId: Id): Promise<{ sourceId: Id }>;
   /** Plays one whole take instead of the comp (null = back to the comp). Live only, not undone. */
   compAudition(compId: Id, takeId: Id | null): Promise<void>;
@@ -360,16 +343,6 @@ export interface Backend {
   melodyChannels(clipId: Id): Promise<MelodyChannel[]>;
   /** The notes `channel` plays over the clip as a melody reference (a copy; `span`: seconds of the source). */
   melodyReference(clipId: Id, channel: Id, span?: [number, number] | null): Promise<{ melody: Melody; fit: number }>;
-  /** Start a Generate audio session or recheck setup for the same ID. Hiding the dialog leaves it active. */
-  sketchOpen(id: string): Promise<{ ready: boolean; root: string; installable: boolean }>;
-  sketchInstall(id: string, progress: (done: number, total: number) => void): Promise<void>;
-  sketchSlip(id: string, index: number, start: number): Promise<{peaks:number[]; start:number}>;
-  /** Discard unplaced takes and cancel pending work for this session. */
-  sketchClose(id: string): Promise<void>;
-  sketchCancel(id: string): Promise<void>;
-  sketchGenerate(id: string, request: { prompt: string; bpm: number; bars: number; key: string | null; seed: number }): Promise<{ index: number; peaks: number[]; start: number; maxStart: number }>;
-  sketchAudition(id: string, index: number | null, anchor: number | null): Promise<void>;
-  sketchPlace(id: string, index: number, track: number, beat: number): Promise<ImportResult>;
   /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
   previewFile(path: string): Promise<PreviewWave>;
   /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
