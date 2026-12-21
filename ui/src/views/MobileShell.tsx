@@ -1,12 +1,12 @@
 // The browser demo on a phone (state/mobile.ts): one bar (PAT / SONG / MIX, transport, tempo) over
-// one panel, sideways. PAT shows the Channel Rack, SONG the Playlist: the mode that says what Play
+// one panel, upright or sideways. PAT shows the Channel Rack, SONG the Playlist: the mode that says what Play
 // plays is also the view, so there is no separate switch to find (FL ties them the same way when
 // a click in the Playlist turns SONG on). MIX shows the Mixer over either and leaves the mode as
 // it is; PAT or SONG goes back. They are the desktop panels, docked into the whole screen; the
 // Piano roll, Browser and menus stay out. A channel's instrument (tap its name) and an effect (tap
 // it in the Mixer) open as their desktop windows, one at a time, over the whole screen.
 import { For, Show } from 'solid-js';
-import { createSignal, effect, watch } from '../lib/reactive';
+import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import * as A from '../state/actions';
 import { commit } from '../state/edit';
@@ -29,6 +29,11 @@ export function MobileShell() {
   effect(() => { if (!mix() && patMode() && curPat() && !U.rackWin) openRack(); });
   // the docked Mixer is never the collapsed bar
   effect(() => { if (mix() && U.mixMin) setU('mixMin', false); });
+  // the Playlist's track headers show a name and a mute here: a third of the screen at most
+  const fitHeads = () => setU('headW', clamp(Math.round(innerWidth * 0.3), 110, 196));
+  onMount(fitHeads);
+  addEventListener('resize', fitHeads);
+  onCleanup(() => removeEventListener('resize', fitHeads));
   const mode = (pat: boolean) => { setMix(false); A.switchMode(pat); };
   const view = () => (mix() ? 'mix' : patMode() ? 'pat' : 'song');
   const bpm = (d: number) => void commit([{ op: 'setBpm', bpm: clamp(Math.round(S.project.bpm) + d, 20, 999) }], 'Tempo');
@@ -63,7 +68,6 @@ export function MobileShell() {
         </Show>
         </Show>
       </div>
-      <div class="mobturn" role="status">{t('d.web.mobile.rotate')}</div>
     </div>
   );
 }
