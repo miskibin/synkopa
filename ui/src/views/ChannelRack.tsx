@@ -89,7 +89,9 @@ function Rack(props: { z: number; docked?: boolean }) {
   // Preserve a few steps in narrow shared docks without overwriting the preferred width.
   const bodySize = useSize(() => gridWrap.parentElement ?? undefined);
   const labelMax = () => clamp((bodySize().w || RACK_FLOAT_MIN_W) - RACK_FRAME_X - 80, RACK_LABELS.min, RACK_LABELS.max);
-  const labelWidth = () => Math.min(rackLeft(), labelMax());
+  // the phone view shows only the mute light and the name there: a third of the screen at most,
+  // the rest for steps (upright, the desktop column took more than half of it)
+  const labelWidth = () => isMobile() ? clamp(Math.round((bodySize().w || 400) * 0.3), 104, 180) : Math.min(rackLeft(), labelMax());
   const resizeLabels = (e: PointerEvent) => {
     if (e.button !== 0) return;
     const handle = e.currentTarget as HTMLElement;
@@ -295,13 +297,28 @@ function Rack(props: { z: number; docked?: boolean }) {
     cv.style.cursor = h ? 'ew-resize' : 'pointer';
     if (h?.row !== cur?.row || h?.at !== cur?.at) setHandle(h);
   };
-  const gridDown = (e: PointerEvent) => {
+  /** Phone view: a finger on the steps scrolls the grid both ways, like any list on a phone; a
+   *  tap (a touch that did not travel) lights or clears the step under it. Painting runs of
+   *  steps with a finger made the pattern impossible to scroll: every swipe drew a line. */
+  const gridPan = (e: PointerEvent) => {
+    e.preventDefault();
+    const x0 = e.clientX, y0 = e.clientY, s0 = scroll();
+    let moved = false;
+    track(ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+      moved = true;
+      const m = maxScroll();
+      setScroll({ x: clamp(s0.x - (ev.clientX - x0), 0, m.x), y: clamp(s0.y - (ev.clientY - y0), 0, m.y) });
+    }, ev => { if (!moved && ev.type === 'pointerup') gridDown(e, true); }, 'grabbing', e.pointerId);
+  };
+  const gridDown = (e: PointerEvent, tap = false) => {
     if (e.button !== 0 && e.button !== 2) return;
+    if (!tap && e.button === 0 && e.pointerType === 'touch' && isMobile()) { gridPan(e); return; }
     e.preventDefault();
     const G = geo(), { row, step } = cellAt(e), c = chans()[row];
     if (!c || step < 0 || step >= G.steps) return;
     selectChannel(c.id);
-    if (e.button === 0) { const h = handleHit(e); if (h) { dragHandle(e, h); return; } }
+    if (e.button === 0 && !tap) { const h = handleHit(e); if (h) { dragHandle(e, h); return; } }
     if (isRoll(c.id) && step < G.end) {
       // a melodic line (lengths / chords): the steps cannot show it — the piano roll does (FL: click the mini roll)
       // stop here: the rack's own pointerdown would bring the rack back over the roll. Either
@@ -345,6 +362,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     };
     put();
     // FL: lighting a step is silent (Ctrl+click on the channel's name plays it); hearing a pitch is the Piano roll's job
+    if (tap) { g.end(); setHold(null); return; }
     const endX = gridW(G.steps, G.cw) - 1;
     let last = { row, x: gridX(e) };
     track(ev => {
@@ -439,8 +457,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     const sx = e.clientX, x0 = scroll().x, G = geo(), k = gridW(G.steps, G.cw) / size().w;
     track(ev => setScroll(s => ({ ...s, x: clamp(x0 + (ev.clientX - sx) * k, 0, maxScroll().x) })), null, 'grabbing');
   };
-  /** Phone view: a wide bar beside the rows (a finger on the grid paints steps, and the names
-   *  are a small target to swipe). */
+  /** Phone view: a wide bar beside the rows, to travel a long list in one drag. */
   const vbar = () => { const m = maxScroll(), h = size().h; if (!m.y || !h) return null; const total = h + m.y, height = Math.max(40, h / total * h); return { top: scroll().y / m.y * (h - height), height }; };  // the same travel the drag maps back from: the thumb stays in its track
   const vbarDown = (e: PointerEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -750,7 +767,7 @@ function Rack(props: { z: number; docked?: boolean }) {
             onPointerDown={resizeLabels} onKeyDown={labelKey} onDblClick={() => setPref('rackLabelWidth', RACK_LABELS.initial)} />
           <div ref={gridWrap} class="rackgrid">
             <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none', cursor: 'pointer' }}
-              onPointerDown={gridDown} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
+              onPointerDown={e => gridDown(e)} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
             <canvas ref={head} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'pointer-events': 'none' }} />
             <Show when={!chans().length}><div class="pstate">{t('b.pe.noChannels')}</div></Show>
             <Show when={hbar()}>{b => <div class="hbar"><div style={{ left: b().left + 'px', width: b().width + 'px' }} onPointerDown={hbarDown} /></div>}</Show>

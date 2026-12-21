@@ -554,6 +554,11 @@ export interface Backend {
   cliStatus(): Promise<CliStatus>;
   /** The running version, the version whose release notes were last shown, and whether updates are checked automatically. */
   appInfo(): Promise<AppInfo>;
+  /** The browser demo only: keeps a copy of the open project in this browser, for the next visit.
+   *  False when it was not kept (the visitor's own audio is too big for it). */
+  browserKeep?(): Promise<boolean>;
+  /** The browser demo only: opens the copy `browserKeep` kept; null when there is none. */
+  browserRestore?(): Promise<OpenResult | null>;
   /** Asks GitHub Releases for a newer version (null = this is the newest). Rejects when offline or the release is malformed. */
   updateCheck(): Promise<UpdateInfo | null>;
   /** Downloads the update found by `updateCheck` (progress: `update-progress`) and verifies its signature. Nothing restarts. */
