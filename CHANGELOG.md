@@ -9,6 +9,7 @@ shown in the app after an update and is published as the release notes (see
 ### Added
 
 - **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**. With **Tempo** on (the default for a new cello) the vibrato runs in time with the song: the speed snaps to the nearest note division and follows tempo changes. Older projects keep the free vibrato until you turn it on.
+- **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
 
 ### Changed
 

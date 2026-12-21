@@ -33,6 +33,7 @@ jobs:
       ui: ${{ steps.filter.outputs.ui }}
       site: ${{ steps.filter.outputs.site }}
       deps: ${{ steps.filter.outputs.deps }}
+      installer: ${{ steps.filter.outputs.installer }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -81,6 +82,26 @@ jobs:
               - '**/Cargo.toml'
               - '**/build.rs'
               - app/src/plugin_loop.rs
+            # what the Windows installer job checks beyond the workspace tests: the packaged app, the
+            # ASIO backend, the ONNX runtime and the scripts that bundle them
+            installer:
+              - .github/workflows/ci.yml
+              - .github/actions/**
+              - Cargo.lock
+              - '**/Cargo.toml'
+              - '**/build.rs'
+              - app/**
+              - crates/audio-io/**
+              - crates/cli/**
+              - crates/demo-synth/**
+              - crates/rmvpe/**
+              - crates/vendor/**
+              - assets/**
+              - assets-manifest.json
+              - THIRD_PARTY_NOTICES.md
+              - scripts/*.ps1
+              - scripts/build-demo-synth.mjs
+              - scripts/fetch-onnxruntime.mjs
             site:
               - .github/workflows/ci.yml
               - site/**
@@ -99,7 +120,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Only main saves its cache. Each set is about 3 GB of the repository's 10 GB, so caches saved
+      # by pull requests pushed main's out, and the next run rebuilt every dependency.
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - name: System libraries
         run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       - name: Build
@@ -143,7 +167,7 @@ jobs:
       - run: pnpm --dir ui build
 
   linux:
-    name: Linux — format, lints, engine tests
+    name: Linux — format, lints, app and plugin tests
     needs: changes
     if: needs.changes.outputs.rust != 'false'
     runs-on: ubuntu-24.04
@@ -152,6 +176,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: cargo fmt --all --check
       - name: System libraries (ALSA, WebKitGTK)
         run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
@@ -191,7 +216,7 @@ jobs:
       - name: Synkopa Demo Synth
         run: node scripts/build-demo-synth.mjs --debug
       # under a virtual display: the plugin-window tests open real windows and click them
-      - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace
+      - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace --exclude wave-engine
         env:
           # the LV2 tests fail instead of skipping when lilv or the plugins above are missing
           WAVE_REQUIRE_LV2: ${{ env.REQUIRE_LV2 || '1' }}
@@ -199,6 +224,22 @@ jobs:
           WAVE_REQUIRE_X11: "1"
           WAVE_REQUIRE_PLUGIN_GUI: ${{ env.REQUIRE_PLUGIN_GUI || '1' }}
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
+
+  # The engine's ~90 test binaries are the slowest part of the workspace to link and run, and
+  # need no plugins, display or WebKitGTK: they run beside the job above.
+  linux-engine:
+    name: Linux — engine tests
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - name: System libraries (ALSA)
+        run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev
+      - run: cargo test -p wave-engine
 
   playwright:
     name: Linux — UI end-to-end (Playwright ${{ matrix.shard }}/2)
@@ -283,10 +324,10 @@ jobs:
           if-no-files-found: ignore
 
   linux-checks:
-    # Keep the existing check name and require both jobs to pass.
+    # Keep the existing check name and require every job to pass.
     name: Linux — format, lints, engine tests, UI tests
     if: ${{ always() }}
-    needs: [changes, site, ui-unit, linux, playwright]
+    needs: [changes, site, ui-unit, linux, linux-engine, playwright]
     runs-on: ubuntu-24.04
     steps:
       # a job the pull request's files cannot affect is skipped; anything else must pass
@@ -308,23 +349,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       # The default-feature tests use the dev protocol. Only the installer embeds ui/dist.
       # Build the real instrument used by crates/vst3-host/tests/instrument.rs.
       - name: Synkopa Demo Synth
         run: node scripts/build-demo-synth.mjs --debug
       # The engine's integration tests (crates/engine/tests, ~90 binaries) render audio and have
       # no Windows-specific code: Linux runs them. Its unit tests cover its Windows file paths.
+      # One cargo call for all of it, naming every other crate's integration tests: a second call
+      # for the engine alone picks other dependency features and builds the engine again (5 min).
       - name: Tests
+        shell: pwsh
         run: |
-          cargo test --workspace --exclude wave-engine
-          cargo test -p wave-engine --lib
+          $tests = Get-ChildItem app/tests/*.rs, crates/*/tests/*.rs |
+            Where-Object { $_.FullName -notmatch '[\\/]crates[\\/]engine[\\/]' } |
+            ForEach-Object BaseName | Sort-Object -Unique | ForEach-Object { '--test'; $_ }
+          if (-not $tests) { throw 'No integration tests found' }
+          cargo test --workspace --lib --bins @tests
         env:
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
 
   windows-installer:
     name: Windows — ASIO recovery and installer smoke test
     needs: changes
-    if: needs.changes.outputs.rust != 'false'
+    # engine and DSP changes cannot affect it; main runs it for every push
+    if: needs.changes.outputs.installer != 'false'
     runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -332,6 +381,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       # cpal's asio-sys runs bindgen (needs libclang) and downloads the Steinberg ASIO SDK itself.
       - name: LLVM for bindgen
         run: |
