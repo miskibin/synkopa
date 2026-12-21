@@ -3,15 +3,40 @@ import { clamp } from '../lib/format';
 import { edgeSpeed } from '../lib/viewNav';
 import { listenAll, listenGesture } from './surfaces';
 
+/** The forced cursor asked for, the one on the page, and the frames still to wait before showing it. */
+let cursorWant: string | null = null, cursorShown: string | null = null, cursorRaf = 0;
+function showCursor() {
+  cursorRaf = 0;
+  if (cursorWant === cursorShown) return;
+  const el = document.documentElement;
+  if (cursorWant) { el.style.setProperty('--drag-cursor', cursorWant); el.classList.add('dragcur'); }
+  else { el.classList.remove('dragcur'); el.style.removeProperty('--drag-cursor'); }
+  cursorShown = cursorWant;
+}
 /**
  * Force `cursor` on the whole page until `null`: a drag shows its own cursor (a closed hand while
  * something is held) even over elements that set their own, such as a canvas showing `grab` on hover.
  * A body cursor alone loses to those (styles.css `html.dragcur`).
+ *
+ * The change lands a frame later: it restyles every element of the page (~15 ms on a big song's
+ * Channel rack), which done at once held back the frame showing what the press did. A press
+ * released before then (a click) never restyles the page at all.
  */
 export function dragCursor(cursor: string | null) {
-  const el = document.documentElement;
-  if (cursor) { el.style.setProperty('--drag-cursor', cursor); el.classList.add('dragcur'); }
-  else { el.classList.remove('dragcur'); el.style.removeProperty('--drag-cursor'); }
+  cursorWant = cursor;
+  if (cursorWant === cursorShown) {
+    if (cursorRaf) { cancelAnimationFrame(cursorRaf); cursorRaf = 0; }
+    return;
+  }
+  if (cursorRaf) return;
+  if (typeof requestAnimationFrame !== 'function') return showCursor();
+  // the frame after the next: a frame requested now is the one that shows the press
+  cursorRaf = requestAnimationFrame(() => { cursorRaf = requestAnimationFrame(showCursor); });
+}
+/** Puts the asked-for drag cursor on the page now (tests). */
+export function flushDragCursor() {
+  if (cursorRaf) { cancelAnimationFrame(cursorRaf); cursorRaf = 0; }
+  showCursor();
 }
 
 export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number): () => void {

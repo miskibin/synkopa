@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Changed
+
+- **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
+
 ## 0.9.65 — 2026-12-20
 
 ### Added

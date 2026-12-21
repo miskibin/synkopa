@@ -20,7 +20,7 @@ import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
   addBar, RACK_FLOAT_MIN_H, RACK_FLOAT_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
-  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
+  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanHeard,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
 import { patternDataVersion, rawOf, S } from '../state/store';
@@ -821,7 +821,7 @@ function SelLight(props: { c: Channel }) {
 function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => void; onMove: (c: Channel, e: PointerEvent) => void }) {
   const c = () => props.c;
   const sel = () => isChannelSelected(c().id);
-  const audible = () => chanAudible(c(), channels());
+  const audible = () => chanHeard(c());
   let vg: Tweak | null = null, pg: Tweak | null = null;
   const live = () => chanById(c().id) ?? c();
   // one click opens the insert menu; a double-click gives a channel without its own insert a free

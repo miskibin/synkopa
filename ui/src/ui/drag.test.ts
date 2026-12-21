@@ -1,37 +1,69 @@
 // @vitest-environment jsdom
 // The pointer-drag helpers every control and canvas view uses, on a real (jsdom) window and root.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dblCheck, dragCursor, fineMul, knobDblPress, lockDrag, panDrag, resetDblCheck, resetKnobClick, setPointerLock, setPointerWarp, track, trackFrame } from './drag';
+import { dblCheck, dragCursor, fineMul, flushDragCursor, knobDblPress, lockDrag, panDrag, resetDblCheck, resetKnobClick, setPointerLock, setPointerWarp, track, trackFrame } from './drag';
 
 const root = document.documentElement;
 const fire = (type: string, init: PointerEventInit = {}) => window.dispatchEvent(new PointerEvent(type, { bubbles: true, ...init }));
-afterEach(() => { fire('pointerup'); dragCursor(null); });
+afterEach(() => { fire('pointerup'); dragCursor(null); flushDragCursor(); });
 
 describe('drag cursor', () => {
   it('forces the drag cursor on the whole page, and releases it', () => {
-    dragCursor('grabbing');
+    dragCursor('grabbing'); flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(true);
     expect(root.style.getPropertyValue('--drag-cursor')).toBe('grabbing');
-    dragCursor(null);
+    dragCursor(null); flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(false);
     expect(root.style.getPropertyValue('--drag-cursor')).toBe('');
   });
   it('leaves the cursor alone for a drag that names none', () => {
-    track(() => {});
+    track(() => {}); flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(false);
+  });
+  describe('lands a frame after the one that shows the press', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] }));
+    afterEach(() => vi.useRealTimers());
+    it('in the second frame, not the first (that one shows what the press did)', () => {
+      dragCursor('grabbing');
+      vi.advanceTimersToNextFrame();
+      expect(root.classList.contains('dragcur')).toBe(false);
+      vi.advanceTimersToNextFrame();
+      expect(root.classList.contains('dragcur')).toBe(true);
+      expect(root.style.getPropertyValue('--drag-cursor')).toBe('grabbing');
+      dragCursor(null);
+      expect(root.classList.contains('dragcur')).toBe(true);
+      vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame();
+      expect(root.classList.contains('dragcur')).toBe(false);
+    });
+    it('a click released before then never touches the page', () => {
+      const cls = vi.spyOn(root.classList, 'add');
+      track(() => {}, null, 'grabbing');
+      vi.advanceTimersToNextFrame();
+      fire('pointerup');
+      vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame();
+      expect(cls).not.toHaveBeenCalled();
+      expect(root.classList.contains('dragcur')).toBe(false);
+      cls.mockRestore();
+    });
+    it('the latest cursor asked for wins', () => {
+      dragCursor('grabbing'); dragCursor('copy');
+      vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame();
+      expect(root.style.getPropertyValue('--drag-cursor')).toBe('copy');
+    });
   });
 });
 
 describe('track', () => {
   it('follows moves until the release, then stops listening and releases the cursor', () => {
     const move = vi.fn(), up = vi.fn();
-    track(move, up, 'grabbing');
+    track(move, up, 'grabbing'); flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(true);
     fire('pointermove', { clientX: 5 });
     fire('pointerup');
     fire('pointermove', { clientX: 9 });
     expect(move).toHaveBeenCalledOnce();
     expect(up).toHaveBeenCalledOnce();
+    flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(false);
   });
   it('a cancelled pointer ends it too, once', () => {
@@ -40,12 +72,13 @@ describe('track', () => {
     fire('pointercancel');
     fire('pointerup');
     expect(up).toHaveBeenCalledOnce();
+    flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(false);
   });
   it('the teardown without a pointer event clears a forced cursor too (a view closing under a drag)', () => {
-    const cancel = track(() => {}, null, 'not-allowed');
+    const cancel = track(() => {}, null, 'not-allowed'); flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(true);
-    cancel();
+    cancel(); flushDragCursor();
     expect(root.classList.contains('dragcur')).toBe(false);
     expect(root.style.getPropertyValue('--drag-cursor')).toBe('');
   });

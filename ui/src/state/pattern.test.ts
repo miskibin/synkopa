@@ -542,6 +542,19 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     expect(lit()).toEqual(Array.from({ length: n }, (_, i) => i === 1));
   });
 
+  it("the Channel rack's lights (one shared solo check) follow every mute, solo and undo", async () => {
+    const heard = () => store.S.project.channels!.map(c => P.chanHeard(c));
+    expect(heard()).toEqual(lit());
+    P.toggleChanSolo(ch(1)); expect(heard()).toEqual(lit());
+    P.toggleChanMute(ch(2)); expect(heard()).toEqual(lit());
+    P.toggleChanSolo(ch(1)); expect(heard()).toEqual(lit());
+    P.toggleChanMute(ch(0)); expect(heard()).toEqual(lit());
+    await sync();
+    await A.undo(); await sync(); expect(heard()).toEqual(lit());
+    await A.undo(); await sync(); expect(heard()).toEqual(lit());
+    expect(heard().filter(Boolean).length).toBeLessThan(heard().length); // a light is off: the check saw a change
+  });
+
   it('keeps a manually muted hi-hat muted after soloing and unsoloing the kick', async () => {
     P.toggleChanMute(ch(2));
     P.toggleChanSolo(ch(0));

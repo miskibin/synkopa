@@ -675,7 +675,9 @@ function tauriWindow(): WindowCtl {
 export function tauriBackend(): Backend {
   return createCommandBackend({
     invoke,
-    listen: <T>(event: string, receive: (payload: T) => void) => listen<T>(event, e => receive(e.payload)),
+    // the app sends the `state` event's project as a JSON string (app/src/lib.rs: it parses
+    // faster that way than as the script's own object literal)
+    listen: <T>(event: string, receive: (payload: T) => void) => listen<T>(event, e => receive(typeof e.payload === 'string' && event === 'state' ? JSON.parse(e.payload) as T : e.payload)),
   }, {
     win: tauriWindow(),
     async subscribeTelemetry(onFrame) {
