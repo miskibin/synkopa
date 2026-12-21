@@ -326,7 +326,10 @@ fn an_automated_oversampling_flip_moves_the_compensation_too() {
 #[test]
 fn a_swept_look_ahead_does_not_shift_a_running_take() {
     // a take's alignment assumes the latency at its start: the sweep (and its re-plan) is
-    // held back while the take records, and the take lands where the singer sang
+    // held back while the take records, and the take lands where the singer sang. The hit
+    // follows the rendered playback: a backing burst is the singer's cue, the hit fires one
+    // block after the cue is AUDIBLE in the output (a fixed, deterministic reaction), and
+    // the latency is checked while the take runs, not only after it.
     let mut p = Project::routed();
     for m in p.inserts.iter_mut() {
         m.fx.clear();
@@ -344,39 +347,61 @@ fn a_swept_look_ahead_does_not_shift_a_running_take() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let e = Engine::new(p, Arc::new(NoPlugins));
+    // the backing the singer sings to (one beat into the take, through the watched limiter)
+    burst(&e, 1, 3.0, "take");
     e.save(&dir.join("song.wave")).unwrap();
     let mut rt = e.create_rt(SR as f32, BLOCK);
     e.set_transport(None, Some(false), Some(true), None);
     e.play(2.0);
-    // the singer sings when they hear beat 1 of the take — the mix's own compensation (the
-    // 1 ms look-ahead) after the engine plays it; the device round trip is zero here
     let pdc0 = pdc(&e.project());
-    let hit = frames(1.0, bpm) + pdc0;
     let total = frames(4.0, bpm);
     let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     let mut at = 0usize;
     let mut fed = 0usize;
+    let mut hit: Option<usize> = None;
+    let mut cue_seen = false;
     while fed < total {
         let n = BLOCK.min(total - fed);
-        let inp: Vec<f32> = (0..n).map(|i| if at + i == hit { 0.9 } else { 0.0 }).collect();
+        let inp: Vec<f32> = (0..n).map(|i| if hit == Some(at + i) { 0.9 } else { 0.0 }).collect();
         rt.process(&mut l[..n], &mut r[..n], Some((&inp[..], &inp[..])));
-        // the sweep crosses classes while the take records — and stays there: the take's
-        // alignment assumes its start latency, so the DSP value itself holds (no report,
-        // no deferred rebuild waiting to land on the next mixer change)
+        // the singer sings when they hear the backing: find its audible onset in the
+        // rendered output (it carries whatever latency the mix has right then), react one
+        // block later — the sweep crossed at beat 2.5, before this cue at beat 3.0
+        if !cue_seen {
+            for (i, v) in l[..n].iter().enumerate() {
+                if v.abs() > 0.3 {
+                    cue_seen = true;
+                    hit = Some(at + i + BLOCK);
+                    break;
+                }
+            }
+        }
+        // the sweep crossed classes under the take — and stays there: the take's alignment
+        // assumes its start latency, so the DSP value itself holds (no report, no deferred
+        // rebuild waiting to land on the next mixer change). Checked during the take.
         let _ = e.refresh_plugin_latency();
+        assert_eq!(e.playback_latency(), pdc0, "a take holds its start class: the sweep must not re-plan under it");
         at += n;
         fed += n;
     }
+    assert!(cue_seen, "the backing cue never became audible");
     let _ = e.stop();
     drop(rt);
-    assert_eq!(e.playback_latency(), pdc0, "a take holds its start class: the sweep must not re-plan under it");
+    assert_eq!(e.playback_latency(), pdc0, "the class held through the whole take");
     let p = e.project();
-    let clip = p.clips.iter().find(|c| c.kind == ClipKind::Audio).expect("a take");
+    let clip = p.clips.iter().find(|c| c.kind == ClipKind::Audio && c.track == 0).expect("a take");
     let s = p.sources.iter().find(|s| s.id == clip.source).expect("take source");
     let audio = Audio::load(Path::new(&s.path)).unwrap();
     let body: Vec<f32> = audio.content().chunks(2).map(|f| f[0]).collect();
     let got = body.iter().position(|x| x.abs() > 0.5).expect("the hit was recorded");
-    assert_eq!(got, frames(1.0, bpm), "the take's hit sits {} frames off where the singer sang it", got as i64 - frames(1.0, bpm) as i64);
+    // the singer heard the cue one playback latency late and reacted one block later: the
+    // take's skip (the latency at its start) places the hit a block past the sung beat
+    assert_eq!(
+        got,
+        frames(1.0, bpm) + BLOCK,
+        "the take's hit sits {} frames off where the singer sang it",
+        got as i64 - (frames(1.0, bpm) + BLOCK) as i64
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -467,6 +492,17 @@ fn a_render_plans_the_class_the_automation_settles_at() {
     *p1.inserts.iter_mut().find(|m| m.id == p1.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 1.0, bpm);
     assert_ne!(pdc(&p), pdc(&p1), "the static and settled classes must differ for this test to bite");
 
+    // the settled render must equal the static 1 ms render of the same song, sample for
+    // sample: the same DSP value from the first block, the same compensation and trim
+    let e1 = Engine::new(p1, Arc::new(NoPlugins));
+    burst(&e1, 0, 1.0, "settman");
+    burst(&e1, 1, 1.0, "settman");
+    burst(&e1, 0, 4.0, "settman");
+    burst(&e1, 1, 4.0, "settman");
+    let man1 = e1.render(0.0, 6.0, 0.0, SR).unwrap();
+    let man1l: Vec<f32> = man1.chunks(2).map(|f| f[0]).collect();
+    assert_eq!(left, man1l, "the settled render differs from the static 1 ms render ({} vs {} frames)", left.len(), man1l.len());
+
     let got = onsets(&left, 0.3);
     assert_eq!(got.len(), 2, "two bursts expected, got {got:?}");
     assert!(
@@ -508,4 +544,66 @@ fn a_wrapped_bounce_stays_one_period_through_a_class_sweep() {
     let period = frames(4.0, bpm);
     let out = e.render_bounce(None, None, 0.0, 4.0, RenderTail::Wrap, SR, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
     assert_eq!(out.len(), period * 2, "a wrapped bounce keeps exactly one period (stereo), got {} frames", out.len() / 2);
+}
+
+#[test]
+fn a_mix_zero_sweep_keeps_the_dry_path_aligned() {
+    // at Mix 0 the slot's dry line IS the insert's whole content path: a class change
+    // re-sizes it mid-stream and the carry must keep what it still holds (growth pads a
+    // gap of the extra delay, shrink skips the removed delay) — the era positions and the
+    // two-path peaks pin the dry side of both swaps, growth and shrink alike
+    let bpm = 120.0;
+    let mut f = limiter(7000, 1.0, bpm);
+    f.mix = 0.0;
+    let mut p = two_paths(f, 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 2.5);
+    // back down again: 1 → 5 ms at 2.5, 5 → 1 ms at 4.5
+    let mut a = a;
+    a.points = vec![
+        AutoPoint::at(0.0, norm(FxKind::Limit, "look", 1.0)),
+        AutoPoint::at(2.49, norm(FxKind::Limit, "look", 1.0)),
+        AutoPoint::at(2.5, norm(FxKind::Limit, "look", 5.0)),
+        AutoPoint::at(4.49, norm(FxKind::Limit, "look", 5.0)),
+        AutoPoint::at(4.5, norm(FxKind::Limit, "look", 1.0)),
+        AutoPoint::at(16.0, norm(FxKind::Limit, "look", 1.0)),
+    ];
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+    for (t, b) in [(0u32, 1.0), (1, 1.0), (0, 4.0), (1, 4.0), (0, 5.5), (1, 5.5)] {
+        burst(&e, t, b, "mix0");
+    }
+    let out = e.render(0.0, 7.0, 0.0, SR).unwrap();
+    let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+
+    let d = {
+        let mut p5 = p.clone();
+        p5.automations.clear();
+        p5.clips.retain(|c| c.kind != ClipKind::Auto);
+        *p5.inserts.iter_mut().find(|m| m.id == p5.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 5.0, bpm);
+        let d5 = pdc(&p5);
+        *p5.inserts.iter_mut().find(|m| m.id == p5.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 1.0, bpm);
+        d5 - pdc(&p5)
+    };
+    assert!(d > 0, "the classes must differ for this test to bite");
+
+    // era 1 (1 ms): beat-exact; era 2 (5 ms): the growth's gap lands the burst late by the
+    // class delta; era 3 (back to 1 ms): the shrink takes the delay back out going forward,
+    // so the accumulated offset cancels and the burst lands beat-exact again
+    let got = onsets(&left, 0.3);
+    assert_eq!(got.len(), 3, "three bursts expected, got {got:?}");
+    assert!(got[0].abs_diff(frames(1.0, bpm)) <= 1, "first onset at {}, want {}", got[0], frames(1.0, bpm));
+    assert!(got[1].abs_diff(frames(4.0, bpm) + d) <= 1, "growth-era onset at {}, want {}", got[1], frames(4.0, bpm) + d);
+    assert!(
+        got[2].abs_diff(frames(5.5, bpm)) <= 1,
+        "shrink-era onset at {}, want {} (the dry line did not carry)",
+        got[2],
+        frames(5.5, bpm)
+    );
+    // and the dry path still lines up with the plain track at every era (no hole, no loss)
+    for (b, at) in [(1.0, got[0]), (4.0, got[1]), (5.5, got[2])] {
+        let peak: f32 = left[at..at + 150].iter().fold(0.0, |a, b| a.max(b.abs()));
+        assert!(peak > 1.2, "the two paths do not line up at beat {b} (peak {peak})");
+    }
 }
