@@ -65,7 +65,7 @@ fn main() {
                 let mut raw = vec![0u8; N * 8];
                 f.read_exact(&mut raw).unwrap();
                 let (mut e, mut s, mut pk) = (0f64, 0f64, 0f32);
-                for (x, b) in l.iter().chain(&r).zip(raw.chunks_exact(4)) {
+                for (x, b) in l.iter().chain(&r).zip(raw.as_chunks::<4>().0) {
                     let y = f32::from_le_bytes(b.try_into().unwrap());
                     e += ((x - y) as f64).powi(2);
                     s += (y as f64).powi(2);

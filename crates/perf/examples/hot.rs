@@ -9,24 +9,36 @@ use wave_engine::*;
 
 const SR: f32 = 48000.0;
 
+/// Mean and p99 load of the callback, % of the period. Every block's time is the best of
+/// `RUNS` passes over the same music, so other programs on the machine hardly count.
 fn run(p: &Project, workers: Option<usize>, block: usize, from: f64, secs: f64) -> (f64, f64) {
-    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
-    let _ = e.new_project(p.clone());
-    let mut rt = e.create_rt(SR, block);
-    if let Some(w) = workers {
-        rt.set_workers(w);
-    }
-    e.play(from);
-    let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
-    let mut us = vec![];
-    for i in 0..((secs + 0.5) * SR as f64 / block as f64) as usize {
-        let t = Instant::now();
-        rt.process(&mut l, &mut r, None);
-        if i as f64 * block as f64 > 0.5 * SR as f64 {
-            us.push(t.elapsed().as_secs_f64() * 1e6);
+    const RUNS: usize = 5;
+    let mut us: Vec<f64> = vec![];
+    for _ in 0..RUNS {
+        let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+        let _ = e.new_project(p.clone());
+        let mut rt = e.create_rt(SR, block);
+        if let Some(w) = workers {
+            rt.set_workers(w);
+        }
+        e.play(from);
+        let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
+        let skip = (0.5 * SR as f64 / block as f64) as usize;
+        let mut pass = vec![];
+        for i in 0..((secs + 0.5) * SR as f64 / block as f64) as usize {
+            let t = Instant::now();
+            rt.process(&mut l, &mut r, None);
+            if i > skip {
+                pass.push(t.elapsed().as_secs_f64() * 1e6);
+            }
+        }
+        let _ = e.stop();
+        if us.is_empty() {
+            us = pass;
+        } else {
+            us.iter_mut().zip(pass).for_each(|(a, b)| *a = a.min(b));
         }
     }
-    let _ = e.stop();
     let period = block as f64 / SR as f64 * 1e6;
     let mean = us.iter().sum::<f64>() / us.len() as f64;
     us.sort_by(f64::total_cmp);
@@ -46,6 +58,10 @@ fn main() {
         println!("{name:36} 1 thread {a:6.2}% (p99 {a99:6.2})   pool {b:6.2}% (p99 {b99:6.2})");
     };
     show("whole song", &p, 8.0);
+    for block in [64, 128] {
+        let (a, a99) = run(&p, None, block, mid, 8.0);
+        println!("{:36} {:>27}   pool {a:6.2}% (p99 {a99:6.2})", format!("whole song, blocks of {block}"), "");
+    }
     let mut nofx = p.clone();
     nofx.inserts.iter_mut().for_each(|i| i.fx.clear());
     show("no effects", &nofx, 8.0);

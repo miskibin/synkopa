@@ -505,3 +505,50 @@ impl Fx {
         self.air.process(l, r, p[ix::FX_AIR]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f32 = 48_000.0;
+
+    /// A held tone; chorus, delay and reverb come up from 0 after 0.5 s (over 20 ms, as the
+    /// synth smooths a knob) and go back to 0 at 1.5 s, twice.
+    fn ride(automated: bool, top: f32) -> Vec<f32> {
+        let mut fx = Fx::new(SR, 32);
+        let mut p = super::super::presets::all()[0].patch;
+        (p[ix::FX_DRIVE], p[ix::FX_DIM], p[ix::FX_AIR]) = (0.0, 0.0, 0.0);
+        if automated {
+            for i in [ix::FX_CHORUS, ix::FX_DELAY, ix::FX_REVERB] {
+                fx.automated(i);
+            }
+        }
+        let (mut out, mut mix) = (vec![], 0.0f32);
+        for k in 0..(4 * 48_000 / 32) {
+            let t = (k * 32) as f32 / SR;
+            let goal = if t % 2.0 >= 0.5 && t % 2.0 < 1.5 { top } else { 0.0 };
+            mix += (goal - mix).clamp(-top / 30.0, top / 30.0);
+            (p[ix::FX_CHORUS], p[ix::FX_DELAY], p[ix::FX_REVERB]) = (mix, mix, mix);
+            let mut l: [f32; 32] = std::array::from_fn(|i| 0.3 * (TAU * 220.0 * ((k * 32 + i) % 48_000) as f32 / SR).sin());
+            let mut r = l;
+            fx.process(&mut l, &mut r, &p, 120.0);
+            out.extend(l);
+        }
+        out
+    }
+
+    #[test]
+    fn effects_at_mix_zero_sleep_without_a_trace() {
+        let (asleep, awake) = (ride(false, 0.0), ride(true, 0.0));
+        let worst = asleep.iter().zip(&awake).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(worst < 1e-5, "differs by {worst}");
+    }
+
+    #[test]
+    fn effects_wake_under_a_held_note_without_a_click() {
+        // the largest bend of the waveform: a click stands far above a tone's own
+        let bend = |y: &[f32]| y.windows(3).skip(2000).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f32::max);
+        let (asleep, awake) = (bend(&ride(false, 50.0)), bend(&ride(true, 50.0)));
+        assert!(asleep < 1.5 * awake, "{asleep} vs {awake}");
+    }
+}

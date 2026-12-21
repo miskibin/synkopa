@@ -1579,7 +1579,7 @@ impl Voice {
         // pitch: the note, then each oscillator's phase step
         let bend = if self.live { c.bend } else { 0.0 };
         let steady = self.glide_left == 0 && !w.on(dst::PITCH);
-        for i in 0..n {
+        for note in &mut w.note[..n] {
             if self.glide_left > 0 {
                 self.st += self.glide_step;
                 self.glide_left -= 1;
@@ -1587,7 +1587,7 @@ impl Voice {
                     self.st = self.st_target;
                 }
             }
-            w.note[i] = self.st + self.fine + bend;
+            *note = self.st + self.fine + bend;
         }
         w.note[n..].fill(self.st + self.fine + bend);
         if w.on(dst::PITCH) {
@@ -1961,9 +1961,9 @@ impl Voice {
             from_lanes(&a, &mut even);
             from_lanes(&b, &mut odd);
             for (j, (v, _)) in vs.iter_mut().enumerate() {
-                for ch in 0..2 {
-                    st.save(j * 2 + ch, &mut v.an[ch]);
-                    v.an[ch].flush();
+                for (ch, an) in v.an.iter_mut().enumerate() {
+                    st.save(j * 2 + ch, an);
+                    an.flush();
                 }
             }
         }

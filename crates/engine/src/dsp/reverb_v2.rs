@@ -826,6 +826,7 @@ impl Processor for ReverbV2 {
         }
         self.er_lp = [0.0; 2];
         self.duck.reset();
+        self.fade = (1.0, 0.0);
     }
 
     fn tail_samples(&self) -> Option<usize> {

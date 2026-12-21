@@ -112,6 +112,17 @@ factory presets therefore get their grit from the per-voice drive instead. Synko
 recordings 12 dB lower for the same reason (one loud note −11 dBFS, six −5.7, ten −1.8 dBFS on
 the Salamander bank).
 
+Rendering works on chunks of 32 samples, four values at a time (`poly/simd.rs`, on the `wide`
+crate: SSE2, NEON). Two neighbouring voices with the same filter share the lanes of one filter
+bank; every lane computes the same whatever its neighbours hold, so the pairing never changes the
+sound. Pitch is exact while it is steady and uses a fast 2^x (3e-7) while it glides or is
+modulated.
+
+Global effects at mix 0 are skipped (`poly/fx.rs`): chorus, delay and reverb once their mix is at
+0 and faded, the saturator's wet path likewise (its dry path keeps the latency). When a mix comes
+up on a held note the effect starts from silence and its input fades in over 10 ms. An effect
+whose mix is automated never sleeps, so its lines hold what was played before the move.
+
 Wavetables: harmonics capped at 256 per 2048-sample frame, third-octave mip levels crossfaded
 by pitch, so nothing above Nyquist is ever played. Real time: tables are built once off the
 audio thread, instances are made by the engine and sent through the command ring, old
