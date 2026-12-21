@@ -12,7 +12,18 @@ const CC: u8 = 7;
 
 /// One CC 7 binding on the master insert's volume (full range).
 fn master_cc7(id: Id) -> MidiMap {
-    MidiMap { id, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }
+    MidiMap {
+        channel: None,
+        control: Default::default(),
+        id,
+        cc: CC,
+        target: AutoTarget::InsertVol { id: 0 },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    }
 }
 
 /// A 1 s 440 Hz tone (peak 0.5) as `a440.wav` in `dir`.
@@ -117,7 +128,7 @@ fn tone_with_master_cc7(anchor: f32) -> (Arc<Engine>, Rt) {
     e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
     let rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, anchor, None);
+    e.cc_learn_arm(CC, None, anchor, None);
     e.play(0.0);
     (e, rt)
 }
@@ -145,7 +156,7 @@ fn saved_tone() -> (tempfile::TempDir, Arc<Engine>, Rt, std::path::PathBuf) {
 /// and the tone's level at the saved (unity) fader. The transport is stopped.
 fn reopened_tone() -> (Arc<Engine>, Rt, u64, f32) {
     let (_dir, e, mut rt, path) = saved_tone();
-    e.cc_learn_arm(CC, 0.2, None);
+    e.cc_learn_arm(CC, None, 0.2, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
@@ -291,7 +302,7 @@ fn a_cc_glide_to_full_zero_that_sweeps_back_revives_the_voice() {
     e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 0.4, None);
+    e.cc_learn_arm(CC, None, 0.4, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.005, "the tone plays at the armed fader: {base}");
@@ -407,6 +418,8 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 1,
                 cc: CC,
                 target: AutoTarget::InsertVol { id: 0 },
@@ -423,7 +436,7 @@ fn a_late_anchor_arms_a_restored_binding_after_a_reload() {
     .unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 0.9, None);
+    e.cc_learn_arm(CC, None, 0.9, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
@@ -474,6 +487,8 @@ fn removing_and_relearning_the_same_cc_starts_fresh() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 2,
                 cc: CC,
                 target: AutoTarget::InsertVol { id: 0 },
@@ -488,7 +503,7 @@ fn removing_and_relearning_the_same_cc_starts_fresh() {
         None,
     )
     .unwrap();
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     // the fader stays where the removed binding left it — in the PROJECT too, which is what
     // plays (the removal committed what the controller had landed and put the audio there),
     // and nothing GLIDES: two windows read the same level without a new anchor or a knob move
@@ -521,7 +536,7 @@ fn an_anchor_arriving_after_the_first_step_still_governs_pickup() {
     let base = peak_of(&mut rt, 20);
     cc(&e, 40); // lands while the "lookup" is pending: arms the direction at the default
     let _ = peak_of(&mut rt, 6);
-    e.cc_learn_arm(CC, 0.9, None); // the fetched anchor arrives: re-arms the unpicked binding
+    e.cc_learn_arm(CC, None, 0.9, None); // the fetched anchor arrives: re-arms the unpicked binding
     let _ = peak_of(&mut rt, 2);
     cc(&e, 50); // fresh direction recording against 0.9
     let _ = peak_of(&mut rt, 6);
@@ -549,7 +564,7 @@ fn a_binding_engages_nothing_until_its_anchor_arrives() {
     cc(&e, 71);
     assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "no anchor yet: still nothing");
     // the fetched anchor arrives: the binding wakes at the true 0.9 and judges from it
-    e.cc_learn_arm(CC, 0.9, None);
+    e.cc_learn_arm(CC, None, 0.9, None);
     let _ = peak_of(&mut rt, 2);
     cc(&e, 50); // fresh direction recording against 0.9
     let _ = peak_of(&mut rt, 6);
@@ -574,6 +589,8 @@ fn a_fresh_learn_keeps_its_anchor_across_its_own_edit() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 2,
                 cc: CC,
                 target: AutoTarget::InsertPan { id: 0 },
@@ -592,7 +609,7 @@ fn a_fresh_learn_keeps_its_anchor_across_its_own_edit() {
     e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(3)] }], false, None).unwrap();
     assert!(e.revision() > rev, "the learn's own edit moved the revision");
     // the fader's true position (unity), read before the edit and armed after it
-    e.cc_learn_arm(CC, 0.7937, Some(rev));
+    e.cc_learn_arm(CC, None, 0.7937, Some(rev));
     let _ = peak_of(&mut rt, 2);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
@@ -612,9 +629,9 @@ fn a_fresh_learn_keeps_its_anchor_across_its_own_edit() {
 fn a_late_anchor_of_the_replaced_project_is_dropped_behind_a_real_project_switch() {
     let (e, mut rt, old_rev, base) = reopened_tone();
     // the opened project's own load path arms its fader's position (0.9)...
-    e.cc_learn_arm(CC, 0.9, Some(e.revision()));
+    e.cc_learn_arm(CC, None, 0.9, Some(e.revision()));
     // ...then the replaced project's anchor arrives, delayed behind the switch
-    e.cc_learn_arm(CC, 0.2, Some(old_rev));
+    e.cc_learn_arm(CC, None, 0.2, Some(old_rev));
     e.play(0.0);
     let _ = peak_of(&mut rt, 20);
     cc(&e, 40);
@@ -647,7 +664,7 @@ fn a_restored_binding_waits_for_its_anchor_and_takes_over_from_it() {
     cc(&e, 70); // 0.551 crosses the default 0.5 from below
     assert!((level_past_ramp(&mut rt, 8) - base).abs() < base * 0.03, "no anchor yet: the guessed crossing engages nothing");
     // the load path arms the opened project's fader position (unity): pickup judges from there
-    e.cc_learn_arm(CC, 0.7937, Some(e.revision()));
+    e.cc_learn_arm(CC, None, 0.7937, Some(e.revision()));
     cc(&e, 40); // fresh direction recording
     let _ = peak_of(&mut rt, 6);
     cc(&e, 70); // below the anchor: refuses
@@ -669,13 +686,13 @@ fn an_arm_queued_right_before_a_project_switch_is_cleared_with_it() {
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
     let rev = e.revision();
-    e.cc_learn_arm(CC, 0.2, Some(rev));
+    e.cc_learn_arm(CC, None, 0.2, Some(rev));
     e.open(&path).unwrap();
     e.play(0.0);
     let _ = peak_of(&mut rt, 20);
     // the opened project's load path arms its fader (unity): had the stale 0.2 landed, this
     // step would sweep back across it and engage
-    e.cc_learn_arm(CC, 0.7937, Some(e.revision()));
+    e.cc_learn_arm(CC, None, 0.7937, Some(e.revision()));
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 25);
@@ -721,6 +738,8 @@ fn a_rebuilt_stream_is_handed_no_anchor_of_a_relearned_cc() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 2,
                 cc: CC,
                 target: AutoTarget::InsertPan { id: 0 },
@@ -755,7 +774,7 @@ fn a_binding_restored_by_undo_is_not_handed_its_former_anchor() {
     // removed, then restored by undo — and the stream rebuilt before the UI's new anchor
     // arrives: the remembered anchor belonged to a binding that ceased to exist
     let (_dir, e, mut rt, _path) = saved_tone();
-    e.cc_learn_arm(CC, 0.9, None);
+    e.cc_learn_arm(CC, None, 0.9, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
@@ -774,7 +793,7 @@ fn a_binding_restored_by_undo_is_not_handed_its_former_anchor() {
         "the former anchor was forgotten with the removed binding: the restored one is inert until armed"
     );
     // the UI's undo path arms it: now the crossing takes over
-    e.cc_learn_arm(CC, 0.9, Some(e.revision()));
+    e.cc_learn_arm(CC, None, 0.9, Some(e.revision()));
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 120);
@@ -789,7 +808,7 @@ fn a_reloaded_binding_picks_up_again_from_its_new_anchor() {
     // but another project — the old glide must stop writing into it, pickup re-arms, and the
     // opened project's own anchor (its fader's position) governs
     let (_dir, e, mut rt, path) = saved_tone();
-    e.cc_learn_arm(CC, 0.7937, None);
+    e.cc_learn_arm(CC, None, 0.7937, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     cc(&e, 40);
@@ -799,7 +818,7 @@ fn a_reloaded_binding_picks_up_again_from_its_new_anchor() {
     assert!((held - base * 1.30).abs() < base * 0.08, "the knob holds the fader: {held} vs {}", base * 1.30);
     e.open(&path).unwrap();
     // the opened project's load path arms its fader's position (unity)
-    e.cc_learn_arm(CC, 0.7937, Some(e.revision()));
+    e.cc_learn_arm(CC, None, 0.7937, Some(e.revision()));
     e.play(0.0);
     let fresh = level_past_ramp(&mut rt, 20);
     assert!((fresh - base).abs() < base * 0.03, "the old glide stopped: the fader is the opened project's own: {fresh} vs {base}");
@@ -824,6 +843,8 @@ fn a_target_moved_between_ccs_and_back_starts_fresh() {
     cc(&e, 110);
     let _ = peak_of(&mut rt, 3);
     let map_on = |cc: u8, id: Id| MidiMap {
+        channel: None,
+        control: Default::default(),
         id,
         cc,
         target: AutoTarget::InsertVol { id: 0 },
@@ -835,7 +856,7 @@ fn a_target_moved_between_ccs_and_back_starts_fresh() {
     };
     e.apply(&[Op::SetCcMaps { maps: vec![map_on(8, 2)] }], false, None).unwrap();
     e.apply(&[Op::SetCcMaps { maps: vec![map_on(7, 3)] }], false, None).unwrap();
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     let p1 = peak_of(&mut rt, 10);
     let p2 = peak_of(&mut rt, 10);
     assert!((p1 - p2).abs() < p1 * 0.03, "no stale glide resumes: {p1} vs {p2}");
@@ -887,6 +908,8 @@ fn a_landed_value_holds_the_parameter_while_stopped() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 1,
                 cc: CC,
                 target: AutoTarget::InsertVol { id: 0 },
@@ -903,7 +926,7 @@ fn a_landed_value_holds_the_parameter_while_stopped() {
     .unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     // stopped: an audition plays a short note through the unity master
     // (fader_gain(0.7937) = 1.0); its 0.35 s cut means each probe dies by itself
     e.note_audition(id, Some(60), 1.0, None).unwrap();
@@ -933,7 +956,7 @@ fn a_knob_landed_under_an_envelope_holds_the_fader_once_playback_stops() {
     e.apply(&[Op::SetCcMaps { maps: vec![master_cc7(1)] }], false, None).unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 0.7937, None);
+    e.cc_learn_arm(CC, None, 0.7937, None);
     // stopped and never played: the reference audition through the untouched (unity) fader
     e.note_audition(ch, Some(60), 1.0, None).unwrap();
     let key = peak_of(&mut rt, 30);
@@ -1005,6 +1028,8 @@ fn migrate_drops_reserved_maps_and_repairs_the_id_counter() {
         &[Op::SetCcMaps {
             maps: vec![
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 900,
                     cc: 7,
                     target: AutoTarget::InsertVol { id: 0 },
@@ -1015,6 +1040,8 @@ fn migrate_drops_reserved_maps_and_repairs_the_id_counter() {
                     time_ms: 0,
                 },
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 901,
                     cc: 8,
                     target: AutoTarget::InsertPan { id: 0 },
@@ -1040,6 +1067,8 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 1,
                 cc: CC,
                 target: AutoTarget::InsertVol { id: 0 },
@@ -1063,6 +1092,8 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
 
     // op validation: reserved CCs and the map count are refused; ranges clamp; one map per CC
     let mk = |cc: u8, target: AutoTarget| MidiMap {
+        channel: None,
+        control: Default::default(),
         id: cc as Id + 10,
         cc,
         target,
@@ -1094,6 +1125,8 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 120,
                 cc: CC,
                 target: AutoTarget::InsertVol { id: 0 },
@@ -1116,6 +1149,8 @@ fn a_disabled_map_is_inert_and_the_op_validates_the_bindings() {
             maps: vec![
                 mk(CC, AutoTarget::InsertVol { id: 0 }),
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 99,
                     cc: CC,
                     target: AutoTarget::InsertPan { id: 0 },
@@ -1147,6 +1182,8 @@ fn bindings_survive_a_save_and_load_and_migrate_dedupes_a_hand_edited_file() {
         &[Op::SetCcMaps {
             maps: vec![
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 1,
                     cc: 7,
                     target: AutoTarget::InsertVol { id: 0 },
@@ -1157,6 +1194,8 @@ fn bindings_survive_a_save_and_load_and_migrate_dedupes_a_hand_edited_file() {
                     time_ms: 0,
                 },
                 MidiMap {
+                    channel: None,
+                    control: Default::default(),
                     id: 2,
                     cc: 10,
                     target: AutoTarget::Mix { fx_id: 5 },
@@ -1211,6 +1250,8 @@ fn an_inverted_range_drives_the_fader_down_as_the_controller_rises() {
     e.apply(
         &[Op::SetCcMaps {
             maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
                 id: 1,
                 cc: CC,
                 target: AutoTarget::InsertVol { id: 0 },
@@ -1227,7 +1268,7 @@ fn an_inverted_range_drives_the_fader_down_as_the_controller_rises() {
     .unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 0.4, None);
+    e.cc_learn_arm(CC, None, 0.4, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05);
@@ -1292,7 +1333,7 @@ fn clip_midi_pickup_survives_inserting_an_earlier_clip() {
     e.apply(&[Op::PutClips { clips: vec![clip] }, Op::SetCcMaps { maps: vec![map] }], false, None).unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 2.0 / 3.0, None);
+    e.cc_learn_arm(CC, None, 2.0 / 3.0, None);
     e.play(4.1);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05);
@@ -1322,7 +1363,7 @@ fn removing_an_insert_before_the_linked_fader_keeps_midi_on_the_same_insert() {
     e.apply(&[Op::PutChannel { channel: ch, index: None }, Op::SetCcMaps { maps: vec![map] }], false, None).unwrap();
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, p.inserts[2].vol, None);
+    e.cc_learn_arm(CC, None, p.inserts[2].vol, None);
     e.play(0.0);
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05);
@@ -1377,7 +1418,7 @@ fn a_controller_move_lands_in_the_project_as_one_undo_step() {
 #[test]
 fn a_save_writes_the_value_the_controller_left() {
     let (dir, e, mut rt, path) = saved_tone();
-    e.cc_learn_arm(CC, VOL_UNITY, None);
+    e.cc_learn_arm(CC, None, VOL_UNITY, None);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 120);
@@ -1461,14 +1502,25 @@ fn a_plugin_parameter_is_sent_only_on_change_and_a_manual_edit_releases_it() {
     let target = AutoTarget::Plugin { fx_id: 7100, param_id: 3 };
     e.apply(
         &[Op::SetCcMaps {
-            maps: vec![MidiMap { id: 1, cc: CC, target, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }],
+            maps: vec![MidiMap {
+                channel: None,
+                control: Default::default(),
+                id: 1,
+                cc: CC,
+                target,
+                min: 0.0,
+                max: 1.0,
+                enabled: true,
+                curve: CcCurve::Linear,
+                time_ms: 0,
+            }],
         }],
         false,
         None,
     )
     .unwrap();
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, 0.5, None);
+    e.cc_learn_arm(CC, None, 0.5, None);
     cc(&e, 40);
     let _ = peak_of(&mut rt, 4);
     cc(&e, 100); // crosses 0.5: picks up and glides to 0.787
@@ -1500,6 +1552,8 @@ fn a_controller_narrows_an_inserts_stereo_width_to_mono() {
     let mut c = e.project().channels.iter().find(|c| c.id == ch).unwrap().clone();
     c.pan = -1.0;
     let width = MidiMap {
+        channel: None,
+        control: Default::default(),
         id: 1,
         cc: CC,
         target: AutoTarget::InsertWidth { id: 0 },
@@ -1513,7 +1567,7 @@ fn a_controller_narrows_an_inserts_stereo_width_to_mono() {
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
     // the width sits at 100 % (normalized 0.5)
-    e.cc_learn_arm(CC, 0.5, None);
+    e.cc_learn_arm(CC, None, 0.5, None);
     e.play(0.0);
     let (l, r) = stereo_peaks(&mut rt, 20);
     assert!(l > 0.05 && r < l * 0.05, "hard left at 100 %: {l} / {r}");

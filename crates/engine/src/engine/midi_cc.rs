@@ -3,18 +3,130 @@
 
 use super::*;
 
-/// The bindings that drive now: the project's maps win per CC; the app-level global maps
-/// fill the CCs no enabled project map holds (FL: a project link shadows the global one
-/// until it is removed). Global maps keep their raw targets — the selected-channel ones
-/// resolve per use through [`resolve_scope_target`], against the selection of the moment.
-pub(super) fn active_cc_maps(p: &Project, global: &[MidiMap]) -> Vec<MidiMap> {
-    let mut out = p.cc_maps.clone();
+/// The bindings that drive now, each with whether it is a global one: the project's
+/// enabled maps, then the app-level global maps whose key (channel and CC) no enabled
+/// project map holds (FL: a project link shadows the global one until it is removed).
+/// Global maps keep their raw targets — the selected-channel ones resolve per use through
+/// [`resolve_scope_target`], against the selection of the moment.
+pub(super) fn active_cc_maps(p: &Project, global: &[MidiMap]) -> Vec<(bool, MidiMap)> {
+    let mut out: Vec<(bool, MidiMap)> = p.cc_maps.iter().filter(|m| m.enabled).map(|m| (false, m.clone())).collect();
     for m in global {
-        if m.enabled && !out.iter().any(|x| x.enabled && x.cc == m.cc) {
-            out.push(m.clone());
+        if m.enabled && !out.iter().any(|(_, x)| x.key() == m.key()) {
+            out.push((true, m.clone()));
         }
     }
     out
+}
+
+/// Who owns a runtime slot: an active binding (global or the project's), as it was when
+/// the slot was last synced, and the tag its landed values carry (see `rt::CcMapRt::tag`).
+#[derive(Clone)]
+pub(crate) struct CcSlot {
+    pub global: bool,
+    pub link: MidiMap,
+    pub tag: Id,
+}
+
+/// A binding with its slot, as the timeline builder takes it.
+pub(crate) struct SlotMap {
+    pub map: MidiMap,
+    pub slot: usize,
+    pub fresh: bool,
+    pub global: bool,
+}
+
+/// The same link for pickup and glide: identity, key, kind of control, range and on/off.
+/// The formula and the smoothing are read live, so changing them keeps the controller
+/// engaged; anything else hands the slot over as new.
+pub(crate) fn same_link(a: &MidiMap, b: &MidiMap) -> bool {
+    a.id == b.id
+        && a.key() == b.key()
+        && a.control == b.control
+        && a.target == b.target
+        && a.min == b.min
+        && a.max == b.max
+        && a.enabled == b.enabled
+}
+
+/// The owner a landed value names. A global map and a project map may share an id (each list
+/// counts its own), so the global ones carry a bit of their own: a value landed by one cannot
+/// be committed to the other when a slot changes hands between two commits.
+pub(crate) fn tag_of(m: &MidiMap, selected: Option<Id>, global: bool) -> Id {
+    let base = if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) { selected.unwrap_or(u64::MAX) } else { m.id };
+    if global {
+        base ^ GLOBAL_TAG
+    } else {
+        base
+    }
+}
+
+/// Inside the 24 bits a landed value keeps of its owner's tag.
+const GLOBAL_TAG: Id = 0x80_0000;
+
+/// Gives every active binding its slot. A binding that was active before keeps its slot
+/// (and its pickup, unless the link changed: then the slot is marked fresh, and the next
+/// timeline resets it); a binding that went frees its slot; a new one takes a free slot,
+/// fresh. Runs on every timeline sync, with or without an audio stream, so a learn's
+/// anchor always finds its binding's slot.
+pub(super) fn assign_slots(c: &mut Core) {
+    let active = active_cc_maps(&c.project, &c.global_cc_maps);
+    let sel = c.selected_channel;
+    let n = c.cc_slots.len();
+    let mut kept = vec![false; n];
+    let mut placed = vec![false; active.len()];
+    for (i, (global, m)) in active.iter().enumerate() {
+        let Some(slot) = (0..n).find(|&k| !kept[k] && c.cc_slots[k].as_ref().is_some_and(|s| s.global == *global && s.link.id == m.id))
+        else {
+            continue;
+        };
+        kept[slot] = true;
+        placed[i] = true;
+        let tag = tag_of(m, sel, *global);
+        let s = c.cc_slots[slot].as_mut().expect("found above");
+        if !same_link(&s.link, m) || s.tag != tag {
+            c.cc_fresh[slot] = true;
+        }
+        s.link = m.clone();
+        s.tag = tag;
+    }
+    for (slot, k) in kept.iter().enumerate() {
+        if !k {
+            c.cc_slots[slot] = None;
+        }
+    }
+    for (i, (global, m)) in active.iter().enumerate() {
+        if placed[i] {
+            continue;
+        }
+        let Some(slot) = c.cc_slots.iter().position(|s| s.is_none()) else {
+            log::warn!("no free MIDI binding slot for cc {}", m.cc);
+            continue;
+        };
+        c.cc_slots[slot] = Some(CcSlot { global: *global, link: m.clone(), tag: tag_of(m, sel, *global) });
+        c.cc_fresh[slot] = true;
+    }
+}
+
+/// The slotted bindings for the live timeline.
+pub(crate) fn slot_maps(slots: &[Option<CcSlot>], fresh: &[bool]) -> Vec<SlotMap> {
+    slots
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, s)| {
+            s.as_ref().map(|s| SlotMap { map: s.link.clone(), slot, fresh: fresh.get(slot).copied().unwrap_or(false), global: s.global })
+        })
+        .collect()
+}
+
+/// Bindings slotted in list order (a timeline no controller plays: an offline render, a test).
+pub(crate) fn plain_slots(maps: &[MidiMap]) -> Vec<SlotMap> {
+    maps.iter().enumerate().map(|(slot, m)| SlotMap { map: m.clone(), slot, fresh: false, global: false }).collect()
+}
+
+/// The slot of the active binding with this key (the project's first, else the global one).
+pub(crate) fn slot_of_key(c: &Core, key: (Option<u8>, u8)) -> Option<usize> {
+    let want = |global: bool| c.cc_slots.iter().position(|s| s.as_ref().is_some_and(|s| s.global == global && s.link.key() == key));
+    want(false).or_else(|| want(true))
 }
 
 /// Resolves a binding's target for the current moment: a global map's selected-channel
@@ -37,10 +149,12 @@ pub(super) fn resolve_scope_target(p: &Project, t: &AutoTarget, sel: Option<Id>)
 }
 
 pub(super) fn sync_manual_values(c: &mut Core) {
-    let mut present = [false; 128];
-    let mut changes = [None; 128];
-    for map in active_cc_maps(&c.project, &c.global_cc_maps).iter().filter(|m| m.enabled && m.cc < 128) {
-        let cc = map.cc as usize;
+    let n = c.cc_slots.len();
+    let mut present = vec![false; n];
+    let mut changes = vec![None; n];
+    for cc in 0..n {
+        let Some(s) = c.cc_slots[cc].clone() else { continue };
+        let map = &s.link;
         let Some(resolved) = resolve_scope_target(&c.project, &map.target, c.selected_channel) else { continue };
         let Some(value) = project_value(&c.project, &resolved).filter(|v| v.is_finite()) else { continue };
         present[cc] = true;
@@ -51,7 +165,8 @@ pub(super) fn sync_manual_values(c: &mut Core) {
             }
             *before = value;
             changes[cc] = Some(value);
-            c.cc_anchors[cc] = Some(CcAnchor { id: old.id, target: old.target.clone(), min: old.min, max: old.max, value });
+            c.cc_anchors[cc] =
+                Some(CcAnchor { global: s.global, id: old.id, target: old.target.clone(), min: old.min, max: old.max, value });
         } else {
             *previous = Some((map.clone(), value));
             continue;
@@ -71,7 +186,7 @@ pub(super) fn sync_manual_values(c: &mut Core) {
             }
         }
         if let Some(value) = changes[cc] {
-            send(c, Cmd::CcManual { cc: cc as u8, value });
+            send(c, Cmd::CcManual { slot: cc, value });
         }
     }
 }
@@ -215,12 +330,12 @@ impl Engine {
         let epoch = c.cc_resets & 0xff;
         let mut d = Dirty::default();
         let mut any = false;
-        for cc in 0..128u8 {
-            let w = shared.cc_landed(cc);
-            if w == c.cc_seen[cc as usize] {
+        for slot in 0..c.cc_slots.len() {
+            let w = shared.cc_landed(slot);
+            if w == c.cc_seen[slot] {
                 continue;
             }
-            c.cc_seen[cc as usize] = w;
+            c.cc_seen[slot] = w;
             if w == u64::MAX {
                 continue;
             }
@@ -228,25 +343,18 @@ impl Engine {
             if ep != epoch || !value.is_finite() {
                 continue;
             }
-            let active = active_cc_maps(&c.project, &c.global_cc_maps);
-            // a selected-channel binding's word names the selection that PRODUCED it, not a
-            // map id: a value the audio thread published for the old channel while its last
-            // blocks were still in flight must not resolve against the newly selected one
-            let Some(map) = active
-                .iter()
-                .find(|m| {
-                    m.enabled && m.cc == cc && {
-                        if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) {
-                            c.selected_channel.map(|s| s & 0xff_ffff) == Some(id)
-                        } else {
-                            m.id & 0xff_ffff == id
-                        }
-                    }
-                })
-                .cloned()
-            else {
+            // the word names the binding that produced it — a selected-channel binding's names
+            // the selection, not a map id: a value the audio thread published for the old
+            // channel while its last blocks were still in flight must not resolve against the
+            // newly selected one, and a slot handed to another binding since does not take it
+            let Some(owner) = c.cc_slots[slot].as_ref().filter(|s| {
+                let m = &s.link;
+                let sel = matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan);
+                m.enabled && (!sel || c.selected_channel.is_some()) && tag_of(m, c.selected_channel, s.global) & 0xff_ffff == id
+            }) else {
                 continue;
             };
+            let (global, map) = (owner.global, owner.link.clone());
             // a global map's selected-channel target writes through to the channel it names
             // right now; with none the binding is dormant and nothing lands
             let Some(resolved) = resolve_scope_target(&c.project, &map.target, c.selected_channel) else { continue };
@@ -262,8 +370,8 @@ impl Engine {
             // the controller's own edit: what `sync_manual_values` compares against (so the
             // pickup stays engaged), and the anchor a rebuilt stream picks up from
             if let Some(v) = project_value(&c.project, &resolved) {
-                c.cc_manual_values[cc as usize] = Some((map.clone(), v));
-                if let Some(a) = c.cc_anchors[cc as usize].as_mut().filter(|a| a.id == map.id) {
+                c.cc_manual_values[slot] = Some((map.clone(), v));
+                if let Some(a) = c.cc_anchors[slot].as_mut().filter(|a| a.id == map.id && a.global == global) {
                     a.value = v;
                 }
             }
@@ -310,10 +418,15 @@ impl Engine {
             }
             _ => false,
         };
-        let Some(m) = c.project.cc_maps.iter().find(|m| m.enabled && hit(&m.target)).cloned() else { return };
         let value = (value as f32).clamp(0.0, 1.0);
-        c.cc_anchors[m.cc as usize] = Some(CcAnchor { id: m.id, target: m.target, min: m.min, max: m.max, value });
-        send(&mut c, Cmd::CcManual { cc: m.cc, value });
+        // every project binding on that parameter (one per key) starts over from the hand's value
+        let slots: Vec<usize> =
+            (0..c.cc_slots.len()).filter(|&k| c.cc_slots[k].as_ref().is_some_and(|s| !s.global && hit(&s.link.target))).collect();
+        for slot in slots {
+            let Some(m) = c.cc_slots[slot].as_ref().map(|s| s.link.clone()) else { continue };
+            c.cc_anchors[slot] = Some(CcAnchor { global: false, id: m.id, target: m.target, min: m.min, max: m.max, value });
+            send(&mut c, Cmd::CcManual { slot, value });
+        }
     }
 }
 
@@ -335,8 +448,7 @@ pub(super) fn close_cc_burst(c: &mut Core) -> bool {
 pub(super) fn resend_unbound(c: &mut Core) -> bool {
     let now: Vec<AutoTarget> = active_cc_maps(&c.project, &c.global_cc_maps)
         .iter()
-        .filter(|m| m.enabled)
-        .filter_map(|m| resolve_scope_target(&c.project, &m.target, c.selected_channel))
+        .filter_map(|(_, m)| resolve_scope_target(&c.project, &m.target, c.selected_channel))
         .collect();
     let gone: Vec<AutoTarget> = c.cc_bound.iter().filter(|t| !now.contains(t)).cloned().collect();
     c.cc_bound = now;

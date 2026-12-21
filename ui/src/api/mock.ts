@@ -58,7 +58,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiTransportConfig, MidiTransportButton, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiActionConfig, MidiLearnResult, MidiMonitor, MidiMonitorEntry, MidiPress, MidiSource, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
@@ -66,7 +66,7 @@ import type {
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
 import { MOCK_LV2 } from './mockPlugins';
-import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, PLUGIN_STOPPED, UNSAFE_PLUGIN, VOL_UNITY, isGlobalTarget } from './types';
+import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MIDI_ACTIONS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, PLUGIN_STOPPED, UNSAFE_PLUGIN, VOL_UNITY, isGlobalTarget } from './types';
 /** engine `sample_info::FIT_MAX_BEATS`: the longest file a drop stretches to the song. */
 const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
@@ -76,6 +76,7 @@ import { newSynthChannel } from '../lib/synth';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
+import { classify, LEARN_QUIET_MS, mapKey, parseMidi, sameKey, sameSource as sameSrc } from '../lib/midiSource';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
 const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k / (SPEC_BANDS - 1)));
@@ -3826,51 +3827,127 @@ export class MockBackend implements Backend {
     this.emit('midi-status', await this.midiStatus());
     return this.midiStatus();
   }
-  private control: MidiTransportConfig = { input: null, bindings: [] };
+
+  // ---------- MIDI controls (crates/midi-in `controls`): actions, learn, monitor ----------
+  private control: MidiActionConfig = { input: null, bindings: [] };
   private controlGeneration = 0;
-  private controlLearn: number | null = null;
+  /** CC action sources held down (a momentary button fires once per press). */
   private controlDown = new Set<string>();
   private controlStatus() {
     const { input } = this.control;
     const shared = !input || input.id === this.midi.connected?.id;
     const connected = shared ? this.midi.connected : this.midiPorts.find(d => d.id === input.id) ?? null;
-    return { connected, shared, error: !connected && input ? 'Not connected' : null, generation: this.controlGeneration };
+    return { connected, shared, error: !connected && input ? `${input.name} is not connected` : null, generation: this.controlGeneration };
   }
-  async midiGetTransport() { return structuredClone(this.control); }
-  async midiSetTransport(cfg: MidiTransportConfig) {
+  async midiGetActions() { return structuredClone(this.control); }
+  /** Like `Config::validate`: one binding per action, a source runs one action per device. */
+  async midiSetActions(cfg: MidiActionConfig) {
+    for (const [i, b] of cfg.bindings.entries()) {
+      if (!MIDI_ACTIONS.includes(b.action)) throw new Error(`unknown action ${b.action}`);
+      const s = b.source;
+      if (s.channel < 0 || s.channel > 15 || s.number < 0 || s.number > 127 || !['cc', 'note', 'program'].includes(s.kind)
+        || (s.kind === 'cc' && RESERVED_CCS.includes(s.number))) throw new Error('This control cannot run an action');
+      if (cfg.bindings.slice(0, i).some(a => a.action === b.action)) throw new Error('An action can have one button');
+      if (cfg.bindings.slice(0, i).some(a => a.device.id === b.device.id && sameSrc(a.source, b.source))) {
+        throw new Error('This button already runs another action');
+      }
+    }
     const before = this.controlStatus();
     this.control = structuredClone(cfg);
-    this.controlLearn = null;
     this.controlGeneration++;
     if (before.connected?.id !== this.controlStatus().connected?.id) this.controlDown.clear();
     this.emit('midi-status', await this.midiStatus());
-    return this.midiGetTransport();
+    return this.midiGetActions();
   }
-  async midiTransportLearn(token: number | null) {
-    this.controlLearn = token;
-    if (token !== null) this.ccLearnListen = false;
+  /** The armed learn: its token and the CC gesture being collected. */
+  private learn: { token: number; gesture: { device: MidiDevice; source: MidiSource; values: number[]; timer: ReturnType<typeof setTimeout> } | null } | null = null;
+  async midiLearn(token: number | null) {
+    if (this.learn?.gesture) clearTimeout(this.learn.gesture.timer);
+    this.learn = token === null ? null : { token, gesture: null };
   }
-  /** Control-port input fixture. Note On may repeat with no Note Off. */
-  sendMidiTransport(button: MidiTransportButton, value = 127) {
-    const { connected, shared, generation } = this.controlStatus();
-    if (!connected) return;
-    if (button.kind === 'cc') {
-      if (RESERVED_CCS.includes(button.number)) return;
-      const key = JSON.stringify(button);
-      if (value < 64) { this.controlDown.delete(key); return; }
-      if (this.controlDown.has(key)) return;
-      this.controlDown.add(key);
-    } else if (value <= 0) return;
-    const binding = this.control.bindings.find(b => b.device.id === connected.id
-      && b.button.kind === button.kind && b.button.number === button.number && b.button.channel === button.channel);
-    const token = this.controlLearn;
-    this.controlLearn = null;
-    if (binding || token !== null) {
-      this.emit('midi-transport', { action: token === null ? binding?.action ?? null : null, token,
-        device: { ...connected }, button, shared, generation });
+  private monitorRing: MidiMonitorEntry[] = [];
+  private monitorSeq = 0;
+  async midiMonitor(since: number): Promise<MidiMonitor> {
+    return { seq: this.monitorSeq, entries: this.monitorRing.filter(e => e.seq > since).slice(-24).map(e => structuredClone(e)) };
+  }
+  /** Ends the CC gesture now (tests; the app waits for 250 ms of quiet). */
+  finishMidiLearn() {
+    const l = this.learn, g = l?.gesture;
+    if (!l || !g) return;
+    clearTimeout(g.timer);
+    this.learn = null;
+    const result: MidiLearnResult = { token: l.token, device: { ...g.device }, source: { ...g.source }, control: classify(g.source, g.values) };
+    this.emit('midi-learn', result);
+  }
+  /**
+   * A raw message "from the hardware" (dev tools, tests, journeys): `device` is the port it came
+   * from (default the keyboard). Like the app it feeds the monitor, then an armed learn takes it;
+   * otherwise a bound action button fires (and is consumed), else a note plays.
+   */
+  injectMidi(bytes: number[], device?: string) {
+    const st = this.controlStatus();
+    const keyboard = this.midi.connected;
+    const port = device == null ? keyboard : this.midiPorts.find(d => d.id === device) ?? null;
+    if (!port) return;
+    const isKeyboard = port.id === keyboard?.id;
+    const isControl = !st.shared && port.id === st.connected?.id;
+    if (!isKeyboard && !isControl) return; // not an open port
+    const msg = parseMidi(bytes);
+    if (!msg) {
+      if ((bytes[0] & 0xf0) === 0x90 || (bytes[0] & 0xf0) === 0x80) this.releaseActionNote(bytes, port, isKeyboard);
+      return;
     }
+    const { source, value } = msg;
+    this.monitorRing.push({ seq: ++this.monitorSeq, device: port.name, source: { ...source }, value });
+    if (this.monitorRing.length > 64) this.monitorRing.shift();
+    const l = this.learn;
+    if (l) {
+      if (source.kind !== 'cc') {
+        if (l.gesture) return; // a CC gesture is under way: it owns this learn
+        this.learn = null;
+        this.emit('midi-learn', { token: l.token, device: { ...port }, source, control: classify(source, [value]) });
+        return;
+      }
+      if (l.gesture && !sameSrc(l.gesture.source, source)) return;
+      if (l.gesture) clearTimeout(l.gesture.timer);
+      const g = l.gesture ?? { device: { ...port }, source, values: [], timer: setTimeout(() => {}, 0) };
+      g.values.push(value);
+      l.gesture = g;
+      // a press and its release is a whole button gesture: no need to wait for quiet
+      if (value === 0 && g.values.includes(127) && g.values.every(v => v === 0 || v === 127)) return this.finishMidiLearn();
+      g.timer = setTimeout(() => this.finishMidiLearn(), LEARN_QUIET_MS);
+      return;
+    }
+    const b = this.control.bindings.find(x => x.device.id === port.id && sameSrc(x.source, source));
+    if (b && st.connected?.id === port.id && this.fires(b.source, b.press, value)) {
+      this.emit('midi-action', { action: b.action, generation: st.generation });
+    }
+    if (b) return; // a bound control never plays or reaches a parameter
+    if (isKeyboard && source.kind === 'note') this.mockMidiKey(source.number, value);
   }
-  async midiStatus() { return { ...this.midi, transport: this.controlStatus() }; }
+  /** Whether this message is a press of an action button (contract: note on; every program change;
+   *  a momentary CC's rising edge across 64; every change of a latching CC). */
+  private fires(src: MidiSource, press: MidiPress, value: number): boolean {
+    if (src.kind !== 'cc') return true;
+    const key = JSON.stringify(src);
+    if (press === 'latched') {
+      const last = this.ccLast.get(key);
+      this.ccLast.set(key, value);
+      return last !== value;
+    }
+    if (value < 64) { this.controlDown.delete(key); return false; }
+    if (this.controlDown.has(key)) return false;
+    this.controlDown.add(key);
+    return true;
+  }
+  private ccLast = new Map<string, number>();
+  /** A note-off of an unbound key releases it on the keyboard (a bound one was consumed). */
+  private releaseActionNote(bytes: number[], port: MidiDevice, isKeyboard: boolean) {
+    const src: MidiSource = { kind: 'note', channel: bytes[0] & 0x0f, number: bytes[1] & 0x7f };
+    if (this.control.bindings.some(x => x.device.id === port.id && sameSrc(x.source, src))) return;
+    if (isKeyboard) this.mockMidiKey(src.number, 0);
+  }
+  async midiStatus() { return { ...this.midi, control: this.controlStatus() }; }
   async midiSetVelocity(fixed: number | null) {
     this.midi = { ...this.midi, fixedVelocity: fixed == null ? null : Math.min(127, Math.max(1, Math.round(fixed))) };
     return this.midiStatus();
@@ -3893,48 +3970,41 @@ export class MockBackend implements Backend {
     this.emit('midi-status', await this.midiStatus());
     return this.midiStatus();
   }
-  /** Mirrors the engine's `cc_learn_arm`: an anchor is refused for a CC the project holds no
-   * enabled binding on, and dropped when a project replaced the one its value was read in
-   * (`sinceRevision` is older than the replacement — every edit moves the revision, so
-   * equality would drop the anchor of each successful learn). The mock's fake mixer computes
-   * values directly, so an accepted anchor is only recorded: tests read it back through
-   * `midiCcAnchors`. */
+  /** Mirrors the engine's `cc_learn_arm`: an anchor is refused for a (channel, CC) key the project
+   * holds no enabled binding on, and dropped when a project replaced the one its value was read in
+   * (`sinceRevision` is older than the replacement — every edit moves the revision, so equality
+   * would drop the anchor of each successful learn). The mock's fake mixer computes values
+   * directly, so an accepted anchor is only recorded: tests read it back through `midiCcAnchors`. */
   private replacedAt = 1;
-  /** Per CC: the anchor and the binding it is the position of (the engine's `CcAnchor`). */
-  private ccAnchors = new Map<number, { value: number; binding: string }>();
+  /** Per map key: the anchor and the binding it is the position of (the engine's slot anchor). */
+  private ccAnchors = new Map<string, { value: number; binding: string }>();
   private static ccBinding(m: MidiMap) {
-    return JSON.stringify([m.id, m.cc, m.target, m.min, m.max]);
+    return JSON.stringify([m.id, m.cc, m.channel ?? null, m.target, m.min, m.max]);
   }
-  async armMidiCc(cc: number, anchor: number, sinceRevision: number) {
+  async armMidiCc(cc: number, channel: number | null, anchor: number, sinceRevision: number) {
     if (cc > 127 || !Number.isFinite(anchor)) return;
     if (sinceRevision != null && sinceRevision < this.replacedAt) return;
-    const m = (this.p.ccMaps ?? []).find(m => m.enabled && m.cc === cc);
+    const key = mapKey({ cc, channel });
+    const m = (this.p.ccMaps ?? []).find(m => m.enabled && mapKey(m) === key);
     if (!m) return;
-    this.ccAnchors.set(cc, { value: Math.min(1, Math.max(0, anchor)), binding: MockBackend.ccBinding(m) });
+    this.ccAnchors.set(key, { value: Math.min(1, Math.max(0, anchor)), binding: MockBackend.ccBinding(m) });
   }
   /** As the engine's `sync`: an anchor whose binding is gone or changed (removed, re-learned,
    * undone away) is forgotten at the project change — restoring the binding later does not
    * bring it back. */
   private pruneCcAnchors() {
-    for (const [cc, a] of this.ccAnchors) {
-      const live = (this.p.ccMaps ?? []).some(m => m.enabled && m.cc === cc && MockBackend.ccBinding(m) === a.binding);
-      if (!live) this.ccAnchors.delete(cc);
+    for (const [key, a] of this.ccAnchors) {
+      const live = (this.p.ccMaps ?? []).some(m => m.enabled && mapKey(m) === key && MockBackend.ccBinding(m) === a.binding);
+      if (!live) this.ccAnchors.delete(key);
     }
   }
-  /** The anchors the backend currently holds, by CC number (the engine's audio-thread slots). */
-  midiCcAnchors(): Record<number, number> {
+  /** The anchors the backend currently holds, by map key ("0:74", "*:21" for any channel). */
+  midiCcAnchors(): Record<string, number> {
     this.pruneCcAnchors();
-    return Object.fromEntries([...this.ccAnchors].map(([cc, a]) => [cc, a.value]));
+    return Object.fromEntries([...this.ccAnchors].map(([k, a]) => [k, a.value]));
   }
-  /** Whether the learn banner listens (the app forwards controller moves only then). */
-  private ccLearnListen = false;
-  async midiLearnListen(on: boolean) { this.ccLearnListen = on; if (on) this.controlLearn = null; }
-  /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc` — only
-   * while a learn listens, like the app (tests and journeys drive MIDI learn through this). */
-  sendMidiCc(cc: number, value: number) {
-    if (!this.ccLearnListen) return;
-    this.emit('midi-cc', { cc, value });
-  }
+  /** Test/journey shorthand: a controller change on `channel` (default 0) from the keyboard. */
+  sendMidiCc(cc: number, value: number, channel = 0) { this.injectMidi([0xb0 | channel, cc, value]); }
 
   // ---------- library ----------
   async libraryList(): Promise<LibraryList> { await delay(); return { kits: this.kits.map(k => ({ ...k })), folders: [...this.folders] }; }
@@ -4760,10 +4830,10 @@ export class MockBackend implements Backend {
     }
     const out: MidiMap[] = [];
     for (const m of maps) {
-      if (m.cc > 127 || RESERVED_CCS.includes(m.cc)) continue;
+      if (m.cc > 127 || RESERVED_CCS.includes(m.cc) || (m.channel != null && (m.channel < 0 || m.channel > 15))) continue;
       const a = Number.isFinite(m.min) ? m.min : 0;
       const b = Number.isFinite(m.max) ? m.max : 1;
-      const found = out.find(x => x.cc === m.cc);
+      const found = out.find(x => sameKey(x, m));
       const norm: MidiMap = { ...m, min: Math.min(1, Math.max(0, a)), max: Math.min(1, Math.max(0, b)), timeMs: Math.min(MAX_CC_SMOOTH_MS, m.timeMs ?? 0) };
       if (found) Object.assign(found, norm);
       else out.push(norm);

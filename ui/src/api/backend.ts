@@ -7,7 +7,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createCommandBackend, toF32 } from './commandBackend';
 import type { BeatRange } from '../lib/patLoop';
-import type { MidiMap, ProjectMeta, MidiTransportConfig, MidiTransportEvent,
+import type { MidiMap, ProjectMeta, MidiActionConfig, MidiActionEvent, MidiLearnResult, MidiMonitor,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch, StaffViewArgs, StaffViewResult,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, UndoHistoryDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, PluginWho, StoreCatalog, StoreLink,
@@ -92,8 +92,8 @@ export interface EventMap {
   /** A key went down or up on the MIDI keyboard. */
   'midi-note': MidiNoteEvent;
   /** A controller change arrived (MIDI learn binds the next one). */
-  'midi-transport': MidiTransportEvent;
-  'midi-cc': { cc: number; value: number };
+  'midi-action': MidiActionEvent;
+  'midi-learn': MidiLearnResult;
 }
 
 export interface VariationChoices {
@@ -402,9 +402,15 @@ export interface Backend {
   midiSetClockPorts(names: string[]): Promise<void>;
   /** Choose the MIDI keyboard (null = none) and open it. Saved with the audio settings and reopened at startup. */
   midiSelectDevice(id: string | null): Promise<MidiStatus>;
-  midiGetTransport(): Promise<MidiTransportConfig>;
-  midiSetTransport(config: MidiTransportConfig): Promise<MidiTransportConfig>;
-  midiTransportLearn(token: number | null): Promise<void>;
+  /** The app-wide action bindings (buttons that run Play, Record, Undo…) and the control port. */
+  midiGetActions(): Promise<MidiActionConfig>;
+  /** Replaces them; refused when an action is bound twice or a source on one device runs two actions. */
+  midiSetActions(config: MidiActionConfig): Promise<MidiActionConfig>;
+  /** Arms (token) or cancels (null) the one MIDI learn: the next gesture on the keyboard or control port
+   *  is classified and answered as a `midi-learn` event carrying the token. */
+  midiLearn(token: number | null): Promise<void>;
+  /** The incoming-MIDI monitor: messages after `since` (the mappings dialog polls it while open). */
+  midiMonitor(since: number): Promise<MidiMonitor>;
   midiStatus(): Promise<MidiStatus>;
   /** Which channel (instrument) the keyboard plays (null = the first pitched channel). With a track armed and transport recording, played notes land as a pattern clip on that track. */
   midiSetTarget(channel: Id | null): Promise<MidiStatus>;
@@ -416,10 +422,7 @@ export interface Backend {
    * on the audio thread until this arrives. `sinceRevision` is the project revision that value was
    * read at: the engine drops the anchor once a project was opened or created after it (an ordinary
    * edit does not drop it), and refuses it when the project holds no enabled binding on that CC. */
-  armMidiCc(cc: number, anchor: number, sinceRevision: number): Promise<void>;
-  /** The MIDI learn banner is up (`true`) or gone: the app forwards controller moves as
-   * `midi-cc` events only while it is. */
-  midiLearnListen(on: boolean): Promise<void>;
+  armMidiCc(cc: number, channel: number | null, anchor: number, sinceRevision: number): Promise<void>;
   /** The app-level global MIDI links (they survive opening another project; the mappings
    * manager's Global list). The engine normalizes like a project load and refuses targets
    * that cannot be global (only the master insert and the selected channel survive). */

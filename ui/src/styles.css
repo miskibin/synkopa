@@ -3102,7 +3102,7 @@ button.chip { color: var(--fg); }
 /* MIDI mappings manager (views/MidiMapsDialog.tsx): one row per hardware link — switch, CC,
    what it drives, the travel as two quiet numbers over a dual-handle slider, locate, invert,
    remove (miskibin's sketch: a row reads like a sentence). A parked link dims its row. */
-.dialog.mmdlg { width: min(680px, 94vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
+.dialog.mmdlg { width: min(780px, 96vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
 /* a live Locate pulse: the overlay neither dims nor catches clicks, the list fades until hovered */
 .overlay.mm-locating { background: transparent; pointer-events: none; }
 .overlay.mm-locating .dialog.mmdlg { pointer-events: auto; opacity: .3; transition: opacity .15s; }
@@ -3110,27 +3110,47 @@ button.chip { color: var(--fg); }
 .mm-empty { padding: 26px 20px; color: var(--fg3); font: 400 12.5px "Geist Variable", Geist, sans-serif; line-height: 1.5; }
 .mt-scroll { max-height: 58vh; overflow: auto; }
 .mm-list { padding: 4px 10px; }
-.mt-section { margin: 6px 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
-.mt-section summary { cursor: pointer; font-weight: 600; padding: 5px 8px; }
-.mt-section summary span, .mt-binding small, .mt-status, .mt-hint { color: var(--fg3); }
-.mt-controls { padding: 6px 8px; }
-.mt-controls label { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); align-items: center; gap: 8px; }
+.mt-binding small, .mt-status, .mt-hint { color: var(--fg3); }
+.mm-ports { padding: 8px 18px 4px; font-size: 12px; }
+.mm-port { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 26px; }
+.mm-port-l { color: var(--fg3); }
+.mm-port-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-port { min-width: 0; height: 24px; }
+.mm-mon { display: flex; align-items: center; gap: 6px; margin: 6px 18px; padding: 5px 8px; min-height: 28px; border-radius: 6px; background: var(--sep);
+  font: 500 11.5px "Geist Mono Variable", "Geist Mono", monospace; overflow: hidden; }
+.mm-mon-l { flex: none; color: var(--fg3); font: 600 10.5px "Geist Variable", Geist, sans-serif; text-transform: uppercase; letter-spacing: .05em; margin-right: 4px; }
+.mm-mon-empty { color: var(--fg5); font-family: "Geist Variable", Geist, sans-serif; }
+.mm-mon-list { flex: 1; min-width: 0; display: flex; gap: 6px; overflow: hidden; }
+.mm-mon-e { flex: none; color: var(--fg3); white-space: nowrap; }
+.mm-mon-e + .mm-mon-e::before { content: '‹'; margin-right: 6px; color: var(--fg5); }
+.mm-mon-e.last { color: var(--fg); }
+.mm-sec-hd { padding: 12px 18px 2px; font: 600 11px "Geist Variable", Geist, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--fg3); }
+.mm-src, .mm-kind { flex: none; height: 22px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--fg); cursor: pointer; text-align: left; white-space: nowrap; }
+.mm-src { width: 106px; font: 600 11.5px "Geist Mono Variable", "Geist Mono", monospace; }
+.mm-kind { width: 108px; font: 400 11.5px "Geist Variable", Geist, sans-serif; color: var(--fg2, var(--fg)); overflow: hidden; text-overflow: ellipsis; }
+.mm-src:hover, .mm-kind:hover, .mm-src:focus-visible, .mm-kind:focus-visible { border-color: var(--line); background: var(--bg2); outline: none; }
+.mm-row.off .mm-src, .mm-row.off .mm-kind { opacity: .45; }
+.mm-slider-none { cursor: default; }
+.mm-btn-none { visibility: hidden; }
+.mt-name { flex: 0 0 150px; font: 400 12.5px "Geist Variable", Geist, sans-serif; }
+.mt-src { font: 600 11.5px "Geist Mono Variable", "Geist Mono", monospace; }
+.mt-dev, .mt-none { color: var(--fg3); }
+.mt-press { color: var(--blue); }
+.mt-warn { color: #d9822b; }
+.mt-learnhint { margin: 2px 18px 4px; }
 .mt-preset { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .mt-preset button { flex: none; }
 .mt-status, .mt-hint, .mt-error { margin-top: 5px; overflow-wrap: anywhere; }
-.mt-row > :first-child { flex: 0 0 min(26%, 145px); }
+.mt-error { margin: 4px 18px; color: #e5484d; }
 .mt-binding { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mt-binding small { display: block; }
 .mt-row button { flex: none; }
 .mt-row .mt-btn { padding: 4px 9px; min-height: 23px; background: var(--sep); color: var(--fg); border: 1px solid var(--line); }
 .mt-row .mt-btn:not(:disabled):hover { background: var(--line); }
 .mt-row .mt-remove { color: var(--fg3); background: transparent; }
-.mm-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; }
+.mm-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; }
 .mm-row:hover { background: var(--sep); }
-.mm-row.off .mm-cc, .mm-row.off .mm-name, .mm-row.off .mm-ico, .mm-row.off .mm-range { opacity: .45; }
-.mm-headrow { color: var(--fg5); font: 500 10.5px "Geist Variable", Geist, sans-serif; text-transform: uppercase; letter-spacing: .04em; }
-.mm-headrow:hover { background: none; }
+.mm-row.off .mm-name, .mm-row.off .mm-ico, .mm-row.off .mm-range { opacity: .45; }
 .mm-switch { flex: none; width: 30px; height: 17px; border-radius: 9px; border: 0; padding: 0; position: relative;
   background: var(--line); cursor: pointer; transition: background .15s; }
 .mm-switch .mm-knob { position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
@@ -3138,10 +3158,8 @@ button.chip { color: var(--fg); }
 .mm-switch.on { background: var(--blue); }
 .mm-switch.on .mm-knob { left: 15px; }
 .mm-switch:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--sel-ring); }
-.mm-cc { width: 44px; flex: none; font: 600 12px "Geist Mono Variable", "Geist Mono", monospace; color: var(--fg); }
-.mm-headrow .mm-cc { font: inherit; }
 .mm-ico { width: 17px; flex: none; color: var(--fg3); display: inline-flex; justify-content: center; }
-.mm-name { width: 158px; flex: none; min-width: 0; text-align: left; font: 400 12.5px "Geist Variable", Geist, sans-serif; color: var(--fg); }
+.mm-name { flex: 1 1 120px; min-width: 0; text-align: left; font: 400 12.5px "Geist Variable", Geist, sans-serif; color: var(--fg); }
 .mm-glob-hd { padding: 8px 8px 4px; font: 600 11px "Geist Variable", Geist, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--fg2, var(--fg)); opacity: .75; }
 .mm-shad { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 8px; background: var(--sep); font-size: 10.5px; color: var(--fg2, var(--fg)); vertical-align: 1px; }
 .mm-range { display: inline-flex; align-items: center; gap: 3px; flex: none; }
@@ -3149,7 +3167,7 @@ button.chip { color: var(--fg); }
 .mm-range .numf:hover, .mm-range .numf:focus-within { background: var(--sep); }
 .mm-range .numf .lab { display: none; }
 .mm-range .mm-dots { color: var(--fg5); }
-.mm-slider { position: relative; flex: 1 1 130px; height: 22px; min-width: 90px; cursor: pointer; }
+.mm-slider { position: relative; flex: 0 1 120px; height: 22px; min-width: 70px; cursor: pointer; }
 .mm-slider .mm-track, .mm-slider .mm-fill { position: absolute; top: 9px; height: 4px; border-radius: 2px; }
 .mm-slider .mm-track { left: 0; right: 0; background: var(--line); }
 .mm-slider .mm-fill { background: var(--blue); opacity: .8; }
@@ -3164,8 +3182,7 @@ button.chip { color: var(--fg); }
 .mm-curve { display: inline-flex; align-items: center; justify-content: center; }
 .mm-del { color: var(--fg5); }
 .mm-del:hover { color: #e5484d; border-color: #e5484d; }
-.mm-foot { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--sep); }
-.mm-count { color: var(--fg5); font: 500 12px "Geist Mono Variable", "Geist Mono", monospace; }
+.mm-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--sep); }
 .mm-done { margin-left: auto; border: 0; border-radius: 6px; background: var(--blue); color: #fff; cursor: pointer;
   font: 600 12px "Geist Variable", Geist, sans-serif; padding: 6px 16px; }
 .mm-done:hover { background: var(--blue-hi, var(--blue)); }
@@ -3285,6 +3302,9 @@ button.chip { color: var(--fg); }
 .ccharn { position: fixed; left: 50%; bottom: 42px; transform: translateX(-50%); z-index: 48; max-width: calc(100% - 32px); display: flex; gap: 8px; align-items: center; padding: 7px 10px 7px 12px; border-radius: 8px; background: var(--bg2); border: 1px solid var(--line2); box-shadow: 0 6px 16px var(--shadow); font: 500 12px var(--sans); color: var(--fg); }
 .ccharn .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--blue); animation: ccharn-pulse 1.2s ease-in-out infinite; }
 .ccharn .smallbtn { height: 22px; flex: none; }
+.ccharn-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ccharn-hint { color: var(--fg3); font-weight: 400; max-width: 520px; }
+.ccharn-in { flex: none; padding: 2px 6px; border-radius: 4px; background: var(--sep); color: var(--fg2, var(--fg)); font: 500 11px "Geist Mono Variable", "Geist Mono", monospace; }
 @keyframes ccharn-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ccharn .dot { animation: none; } }
 

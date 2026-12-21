@@ -1,4 +1,4 @@
-//! MIDI keyboard and optional transport input, reopened when the port returns.
+//! MIDI keyboard and controller input, reopened when the port returns.
 //!
 //! The device layer is behind [`Backend`] so the manager (selection, hot-plug, status,
 //! activity) is tested without hardware; [`MidirBackend`] is the real one.
@@ -7,13 +7,13 @@ use std::any::Any;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use wave_engine::midi::MidiMsg;
 
-pub mod transport;
+pub mod controls;
 
 /// An input port as the OS lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,8 +112,9 @@ pub struct MidiStatus {
     pub fixed_velocity: Option<u8>,
     /// How the keyboard's own velocity is shaped (ignored while `fixed_velocity` is set).
     pub velocity_curve: VelocityCurve,
+    /// Where the controls (action buttons) are read from.
     #[serde(default)]
-    pub transport: transport::Status,
+    pub control: controls::ControlStatus,
 }
 
 /// What to tell the UI about a key event as it happens.
@@ -144,7 +145,10 @@ pub struct Hooks {
     pub status: Arc<dyn Fn(&MidiStatus) + Send + Sync>,
     /// A key went down or up.
     pub note: Arc<dyn Fn(&MidiNoteEvent) + Send + Sync>,
-    pub transport: Arc<dyn Fn(transport::Event) + Send + Sync>,
+    /// A bound button was pressed.
+    pub action: Arc<dyn Fn(controls::ActionEvent) + Send + Sync>,
+    /// A learn ended: the control the user moved.
+    pub learned: Arc<dyn Fn(controls::LearnResult) + Send + Sync>,
 }
 
 /// What reconciling the wish against the ports requires.
@@ -188,14 +192,14 @@ struct Inner {
     error: Option<String>,
     target: Option<u64>,
     control: Option<(MidiDevice, Connection)>,
-    control_status: transport::Status,
+    control_status: controls::ControlStatus,
 }
 
 pub struct MidiInput {
     backend: Arc<dyn Backend>,
     hooks: Hooks,
     inner: Mutex<Inner>,
-    router: Arc<Mutex<transport::Router>>,
+    router: Arc<Mutex<controls::Router>>,
     /// Packed last key event: count in the top 40 bits, `on << 16 | key << 8 | velocity`.
     last: Arc<AtomicU64>,
     /// The fixed note-on velocity (0 = the keyboard's own); read by the driver callback.
@@ -273,7 +277,7 @@ impl MidiInput {
             target: g.target,
             fixed_velocity: Some(self.fixed.load(Relaxed)).filter(|v| *v > 0),
             velocity_curve: VelocityCurve::unpack(self.curve.load(Relaxed)),
-            transport: g.control_status.clone(),
+            control: g.control_status.clone(),
         }
     }
 
@@ -298,7 +302,8 @@ impl MidiInput {
         self.reconcile()
     }
 
-    pub fn set_transport_config(&self, config: transport::Config) {
+    /// Replaces the action bindings and the control port (validated by the caller).
+    pub fn set_actions(&self, config: controls::Config) {
         {
             let _slot = self.inner.lock();
             let mut r = self.router.lock();
@@ -306,15 +311,42 @@ impl MidiInput {
                 return;
             }
             r.config = config;
-            r.learn = None;
             r.active = None;
             r.generation = r.generation.wrapping_add(1);
         }
         self.reconcile();
     }
 
-    pub fn transport_learn(&self, token: Option<u32>) {
-        self.router.lock().learn = token;
+    /// Arms a learn (`Some(token)`): the next control moved on any open port is reported
+    /// through [`Hooks::learned`] once its gesture ends. `None` cancels. While a learn waits,
+    /// bound buttons run nothing and keys do not play.
+    pub fn learn(self: &Arc<Self>, token: Option<u32>) {
+        self.router.lock().arm_learn(token);
+        if token.is_none() {
+            return;
+        }
+        // a knob's gesture ends when it goes quiet: something has to look at the clock
+        let weak = Arc::downgrade(self);
+        let _ = thread::Builder::new().name("wave-midi-learn".into()).spawn(move || loop {
+            thread::sleep(Duration::from_millis(40));
+            let Some(m) = weak.upgrade() else { break };
+            let done = {
+                let mut r = m.router.lock();
+                if !r.learning() {
+                    break;
+                }
+                r.finish_quiet(Instant::now())
+            };
+            if let Some(l) = done {
+                (m.hooks.learned)(l);
+                break;
+            }
+        });
+    }
+
+    /// The messages received after `since` (the mappings window's MIDI-in monitor).
+    pub fn monitor(&self, since: u64) -> controls::Monitor {
+        self.router.lock().monitor(since)
     }
 
     /// The engine channel the keyboard plays.
@@ -347,7 +379,7 @@ impl MidiInput {
         let ports = self.backend.list();
         let mut g = self.inner.lock();
         let before = (g.open.as_ref().map(|(d, _)| d.id.clone()), g.error.clone(), g.wanted.clone());
-        let before_transport = g.control_status.clone();
+        let before_control = g.control_status.clone();
         let wanted_key = g.wanted.as_ref().and_then(|d| resolve_device(d, &ports));
         let want_control = {
             let r = self.router.lock();
@@ -393,16 +425,23 @@ impl MidiInput {
         if let Some(port) = separate {
             if g.control.is_none() {
                 let router = self.router.clone();
-                let event = self.hooks.transport.clone();
+                let (action, learned) = (self.hooks.action.clone(), self.hooks.learned.clone());
                 let d = port.clone();
-                let mut presses = transport::Presses::default();
+                let mut presses = controls::Presses::default();
                 match self.backend.connect(
                     &port.id,
                     Box::new(move |raw| {
-                        let Some(msg) = MidiMsg::parse(raw) else { return };
-                        let out = presses.route(&mut router.lock(), &d, false, msg).1;
-                        if let Some(e) = out {
-                            event(e);
+                        // a control port never plays: only its controls count
+                        let out = {
+                            let mut r = router.lock();
+                            let eligible = r.active.as_ref().is_some_and(|(id, shared)| id == &d.id && !*shared);
+                            presses.route(&mut r, &d, eligible, raw, Instant::now())
+                        };
+                        if let Some(e) = out.action {
+                            action(e);
+                        }
+                        if let Some(l) = out.learned {
+                            learned(l);
                         }
                     }),
                 ) {
@@ -413,7 +452,7 @@ impl MidiInput {
         } else if let Some(d) = want_control.as_ref().filter(|_| !shared) {
             control_error = Some(format!("{} is not connected", d.name));
         }
-        g.control_status = transport::Status {
+        g.control_status = controls::ControlStatus {
             connected: if shared { g.open.as_ref() } else { g.control.as_ref() }.map(|(d, _)| d.clone()),
             shared,
             error: if shared { g.error.clone() } else { control_error },
@@ -433,7 +472,7 @@ impl MidiInput {
         let after = (g.open.as_ref().map(|(d, _)| d.id.clone()), g.error.clone(), g.wanted.clone());
         let st = self.status_of(&g);
         drop(g);
-        if before != after || before_transport != st.transport {
+        if before != after || before_control != st.control {
             (self.hooks.status)(&st);
         }
         st
@@ -443,8 +482,9 @@ impl MidiInput {
         let mut sink = CallbackState {
             device: dev.clone(),
             router: self.router.clone(),
-            transport: self.hooks.transport.clone(),
-            presses: transport::Presses::default(),
+            action: self.hooks.action.clone(),
+            learned: self.hooks.learned.clone(),
+            presses: controls::Presses::default(),
             message: self.hooks.message.clone(),
             note: self.hooks.note.clone(),
             last: self.last.clone(),
@@ -467,9 +507,10 @@ impl MidiInput {
 /// Everything a driver callback needs.
 struct CallbackState {
     device: MidiDevice,
-    router: Arc<Mutex<transport::Router>>,
-    transport: Arc<dyn Fn(transport::Event) + Send + Sync>,
-    presses: transport::Presses,
+    router: Arc<Mutex<controls::Router>>,
+    action: Arc<dyn Fn(controls::ActionEvent) + Send + Sync>,
+    learned: Arc<dyn Fn(controls::LearnResult) + Send + Sync>,
+    presses: controls::Presses,
     message: Arc<dyn Fn(MidiMsg) + Send + Sync>,
     note: Arc<dyn Fn(&MidiNoteEvent) + Send + Sync>,
     last: Arc<AtomicU64>,
@@ -479,13 +520,24 @@ struct CallbackState {
 
 impl CallbackState {
     fn handle(&mut self, raw: &[u8]) {
-        let Some(mut m) = MidiMsg::parse(raw) else { return };
-        let (consume, event) = self.presses.route(&mut self.router.lock(), &self.device, true, m);
-        if let Some(e) = event {
-            (self.transport)(e);
+        let out = {
+            let mut r = self.router.lock();
+            // the keyboard's port carries the controls unless a separate control port is set
+            let eligible = r.active.as_ref().is_some_and(|(id, shared)| id == &self.device.id && *shared);
+            self.presses.route(&mut r, &self.device, eligible, raw, Instant::now())
+        };
+        if let Some(e) = out.action {
+            (self.action)(e);
         }
-        if consume {
+        if let Some(l) = out.learned {
+            (self.learned)(l);
+        }
+        if out.consume {
             return;
+        }
+        let Some(mut m) = MidiMsg::parse(raw) else { return };
+        if let MidiMsg::AllNotesOff { ch, .. } = m {
+            self.presses.all_off(ch);
         }
         let mut in_vel = 0;
         if let MidiMsg::NoteOn { vel, .. } = &mut m {

@@ -1022,7 +1022,23 @@ export const CC_CURVES: readonly CcCurve[] = ['linear', 'inverted', 'logScale', 
  * editing comes with the mappings manager). `curve` bends the travel before the range,
  * `timeMs` smooths the landing (0 = the built-in declick glide); both default for older
  * projects that lack them. */
-export interface MidiMap { id: Id; cc: number; target: AutoTarget; min: number; max: number; enabled: boolean; curve?: CcCurve; timeMs?: number }
+export interface MidiMap {
+  id: Id; cc: number;
+  /** 0..15; absent or null = any channel (every map saved before channels were learned). */
+  channel?: number | null;
+  /** What the hardware is (absent = a knob: absolute, with pickup). */
+  control?: CcControl;
+  target: AutoTarget; min: number; max: number; enabled: boolean; curve?: CcCurve; timeMs?: number;
+}
+/** How an endless encoder encodes a turn (engine `model::EncoderMode`): two's complement 1 = +1 / 127 = −1,
+ *  binary offset 65 = +1 / 63 = −1, signed bit 1 = +1 / 65 = −1. */
+export type EncoderMode = 'twosComplement' | 'binaryOffset' | 'signedBit';
+export const ENCODER_MODES: readonly EncoderMode[] = ['twosComplement', 'binaryOffset', 'signedBit'];
+/** A button on a parameter (engine `model::ButtonMode`): `toggle` flips between the range's ends on each
+ *  press; `follow` is on while the controller says on (≥ 64) — right for latching buttons. */
+export type ButtonMode = 'toggle' | 'follow';
+/** What a CC map's control is (engine `model::CcControl`). */
+export type CcControl = { kind: 'knob' } | { kind: 'encoder'; mode: EncoderMode } | { kind: 'button'; mode: ButtonMode };
 
 export interface Project {
   version: number; bpm: number;
@@ -1276,15 +1292,31 @@ export interface LatencyReport {
 
 /** A MIDI input port. `id` is stable per port and is what `midiSelectDevice` takes. */
 export interface MidiDevice { id: string; name: string }
-export type MidiTransportAction = 'playPause' | 'stop' | 'record' | 'loop' | 'undo' | 'redo' | 'togglePatternSong';
-export interface MidiTransportButton { kind: 'note' | 'cc'; channel: number; number: number }
-export interface MidiTransportBinding { action: MidiTransportAction; device: MidiDevice; button: MidiTransportButton }
-export interface MidiTransportConfig { input: MidiDevice | null; bindings: MidiTransportBinding[] }
-export interface MidiTransportStatus { connected: MidiDevice | null; shared: boolean; error: string | null; generation: number }
-export interface MidiTransportEvent {
-  action: MidiTransportAction | null; token: number | null; device: MidiDevice; button: MidiTransportButton;
-  shared: boolean; generation: number;
-}
+/** What a MIDI message is (crates/midi-in `controls::SrcKind`). */
+export type MidiSrcKind = 'cc' | 'note' | 'program' | 'pitchBend' | 'pressure';
+/** One hardware control's message: kind, channel 0..15, number (0 for pitch bend and pressure). */
+export interface MidiSource { kind: MidiSrcKind; channel: number; number: number }
+/** How a CC button sends: `momentary` 127 on press and 0 on release; `latched` one value per press, alternating. */
+export type MidiPress = 'momentary' | 'latched';
+/** What the learn found the moved control to be. */
+export type MidiLearnControl = { kind: 'knob' } | { kind: 'encoder'; mode: EncoderMode } | { kind: 'button'; press: MidiPress };
+/** Event `midi-learn`: the armed learn's gesture is over. */
+export interface MidiLearnResult { token: number; device: MidiDevice; source: MidiSource; control: MidiLearnControl }
+/** One message in the incoming-MIDI monitor (`value` 0..127; pitch bend 0..16383). */
+export interface MidiMonitorEntry { seq: number; device: string; source: MidiSource; value: number }
+/** `midiMonitor(since)`: the newest `seq` and the entries after `since`, oldest first (at most 24). */
+export interface MidiMonitor { seq: number; entries: MidiMonitorEntry[] }
+/** What a hardware button can run (crates/midi-in `controls::Action`). */
+export type MidiAction = 'playPause' | 'stop' | 'record' | 'loop' | 'undo' | 'redo' | 'togglePatternSong' | 'metronome'
+  | 'prevChannel' | 'nextChannel' | 'prevPattern' | 'nextPattern';
+export const MIDI_ACTIONS: readonly MidiAction[] = ['playPause', 'stop', 'record', 'loop', 'undo', 'redo', 'togglePatternSong',
+  'metronome', 'prevChannel', 'nextChannel', 'prevPattern', 'nextPattern'];
+export interface MidiActionBinding { action: MidiAction; device: MidiDevice; source: MidiSource; press: MidiPress }
+/** The app-wide action bindings and the optional separate control port (`input` null = the keyboard's port). */
+export interface MidiActionConfig { input: MidiDevice | null; bindings: MidiActionBinding[] }
+export interface MidiControlStatus { connected: MidiDevice | null; shared: boolean; error: string | null; generation: number }
+/** Event `midi-action`: a bound button was pressed. Dropped by the UI unless `generation` is the status's. */
+export interface MidiActionEvent { action: MidiAction; generation: number }
 /** Settings ▸ Outputs: the ports the system offers plus the saved clock set. */
 export interface MidiOutputs { devices: MidiDevice[]; clock: string[] }
 /** The last key event, for an activity light. `velocity` is what the instrument plays, 1..127 after
@@ -1309,7 +1341,8 @@ export interface MidiStatus {
   fixedVelocity: number | null;
   /** How the keyboard's own velocity is shaped (ignored while `fixedVelocity` is set). */
   velocityCurve: VelocityCurve;
-  transport?: MidiTransportStatus;
+  /** The port that drives the action bindings (the keyboard's, or a separate control port). */
+  control?: MidiControlStatus;
 }
 /** Event `midi-note`: one key down/up as it happens. */
 export interface MidiNoteEvent { note: MidiLastNote; count: number }

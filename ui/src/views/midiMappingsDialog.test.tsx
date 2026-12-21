@@ -17,7 +17,7 @@ let mock: MockBackend;
 let store: typeof import('../state/store');
 let ui: typeof import('../state/ui');
 let edit: typeof import('../state/edit');
-let dialog: typeof import('./MidiMapsDialog');
+let dialog: typeof import('./MidiMappingsDialog');
 
 /** Waits until a macrotask passed and the edit queue answered everything (bounded). */
 const tick = async () => {
@@ -32,7 +32,7 @@ beforeEach(async () => {
   store = await import('../state/store');
   ui = await import('../state/ui');
   edit = await import('../state/edit');
-  dialog = await import('./MidiMapsDialog');
+  dialog = await import('./MidiMappingsDialog');
   // each case starts from the sketch on both sides (an earlier case's bindings must not leak)
   await mock.projectOpen();
   await mock.applyOps([{ op: 'setCcMaps', maps: [] }]);
@@ -66,7 +66,7 @@ const map = (id: number, cc: number, min = 0, max = 1, enabled = true): MidiMap 
 
 const open = async () => {
   ui.setU('midiMaps', true);
-  const r = render(() => dialog.MidiMapsDialog());
+  const r = render(() => dialog.MidiMappingsDialog());
   await settle();
   return r;
 };
@@ -257,7 +257,7 @@ describe('MIDI mappings manager', () => {
     dragMin(minFieldOf(7), 10); // +5 CC
     await tick();
     expect(arm).toHaveBeenCalledTimes(1);
-    const [cc, anchorV, since] = arm.mock.calls[0] as [number, number, number];
+    const [cc, , anchorV, since] = arm.mock.calls[0] as [number, number | null, number, number];
     expect(cc).toBe(7);
     expect(anchorV).toBeCloseTo(0.7937, 5); // the Drums insert's fader, envelope domain
     expect(since).toBe(rev);
@@ -492,7 +492,7 @@ describe('MIDI mappings shortcut in the app key chain', () => {
 
   const openDialog = async () => {
     ui.setU('midiMaps', true);
-    render(() => dialog.MidiMapsDialog());
+    render(() => dialog.MidiMappingsDialog());
     await tick();
   };
 
@@ -502,7 +502,6 @@ describe('MIDI mappings shortcut in the app key chain', () => {
     await openDialog();
     expect(screen.getByText(t('d.mm.globalHd'))).toBeTruthy();
     expect(document.querySelectorAll('[data-mm-row][data-mm-scope="global"]').length).toBe(1);
-    expect(document.querySelector('.mm-count')?.textContent).toBe(String(1));
   });
 
   it('a global row whose CC the project binds wears the shadowed mark', async () => {
@@ -537,5 +536,141 @@ describe('MIDI mappings shortcut in the app key chain', () => {
     const gone = setSpy.mock.calls[setSpy.mock.calls.length - 1][0];
     expect(gone.some(m => m.cc === 30)).toBe(false);
     expect(store.S.globalMaps.some(m => m.cc === 30)).toBe(false);
+  });
+});
+
+describe('control kinds, the MIDI-in strip and the action buttons', () => {
+  let stopActions: () => void;
+  beforeEach(async () => {
+    const midi = await import('../state/midi');
+    midi.startMidi();
+    await mock.midiSelectDevice('mock-keys');
+    await vi.waitFor(() => expect(midi.midiStatus()?.connected?.id).toBe('mock-keys'), { timeout: 5000 });
+    await mock.midiSetActions({ input: null, bindings: [] });
+    const learn = await import('../state/midiLearn');
+    await learn.startMidiLearn();
+    const actions = await import('../state/midiActions');
+    stopActions = actions.startMidiActions();
+    await vi.waitFor(() => expect(actions.actionConfig()).not.toBeNull(), { timeout: 5000 });
+  });
+  afterEach(() => stopActions());
+
+  const menuItem = (label: string) => ui.U.menu!.items.find(i => i.t === 'item' && i.label === label) as { act: () => void; checked?: boolean };
+
+  it('a row reads like a sentence: channel and CC, the control kind, the target', async () => {
+    await seed([{ ...map(101, 74), channel: 0 }, { ...map(102, 71), channel: null, control: { kind: 'button', mode: 'toggle' } }]);
+    await open();
+    expect(rowOf(74).querySelector('[data-mm-src]')?.textContent).toBe(`${t('d.mm.ch', { ch: 1 })} · ${t('d.mm.src.cc', { n: 74 })}`);
+    expect(rowOf(74).querySelector('[data-mm-kind]')?.textContent).toBe(t('d.mm.kind.knob'));
+    expect(rowOf(71).querySelector('[data-mm-src]')?.textContent).toBe(`${t('d.mm.anyCh')} · ${t('d.mm.src.cc', { n: 71 })}`);
+    expect(rowOf(71).querySelector('[data-mm-kind]')?.textContent).toBe(`${t('d.mm.kind.button')} · ${t('d.mm.btn.toggle')}`);
+    // a knob has the travel slider and the formula; a button has its two values only
+    expect(rowOf(74).querySelector('[data-mm-slider]')).toBeTruthy();
+    expect(rowOf(74).querySelector('.mm-curve')).toBeTruthy();
+    expect(rowOf(71).querySelector('[data-mm-slider]')).toBeNull();
+    expect(rowOf(71).querySelector('.mm-curve')).toBeNull();
+    expect(rowOf(71).querySelectorAll('.numf').length).toBe(2);
+  });
+
+  it('the kind menu corrects what the learn guessed: an encoder keeps its range, loses the formula', async () => {
+    await seed([{ ...map(101, 16), channel: 0 }]);
+    await open();
+    fireEvent.click(rowOf(16).querySelector('[data-mm-kind]')!);
+    await tick();
+    menuItem(t('d.mm.enc.binaryOffset')).act();
+    await tick();
+    expect((await mock.getState()).project.ccMaps![0].control).toEqual({ kind: 'encoder', mode: 'binaryOffset' });
+    expect(rowOf(16).querySelector('[data-mm-slider]')).toBeTruthy();
+    expect(rowOf(16).querySelector('.mm-curve')).toBeNull();
+    // back to a knob: the field goes away (the knob is the default)
+    fireEvent.click(rowOf(16).querySelector('[data-mm-kind]')!);
+    await tick();
+    menuItem(t('d.mm.kind.knob')).act();
+    await tick();
+    expect((await mock.getState()).project.ccMaps![0].control).toBeUndefined();
+  });
+
+  it('the source menu listens on any channel or another one; a key another link holds is refused', async () => {
+    await seed([{ ...map(101, 20), channel: 0 }, { ...map(102, 20), channel: 1, target: { kind: 'insertPan', id: 1 } }]);
+    await open();
+    const row = () => document.querySelector('[data-mm-id="101"]') as HTMLElement;
+    fireEvent.click(row().querySelector('[data-mm-src]')!);
+    await tick();
+    menuItem(t('d.mm.anyChLong')).act();
+    await tick();
+    expect((await mock.getState()).project.ccMaps!.find(m => m.id === 101)?.channel ?? null).toBeNull();
+    const rev = (await mock.getState()).revision;
+    fireEvent.click(row().querySelector('[data-mm-src]')!);
+    await tick();
+    menuItem(t('d.mm.ch', { ch: 2 })).act(); // channel 2 · CC 20 belongs to the pan link
+    await tick();
+    expect((await mock.getState()).revision).toBe(rev);
+    expect(ui.U.readout).toBe(t('d.mm.keyTaken'));
+  });
+
+  it('the MIDI-in strip shows what arrives while the dialog is open, from that moment on', async () => {
+    mock.sendMidiCc(1, 5); // before the dialog: not news
+    await open();
+    await nextTask();
+    await vi.waitFor(() => expect(document.querySelector('[data-mm-monitor]')?.textContent).toContain(t('d.mm.monitorEmpty')), { timeout: 5000 });
+    mock.injectMidi([0xc0, 4]);
+    mock.sendMidiCc(74, 63);
+    await vi.waitFor(() => {
+      const shown = [...document.querySelectorAll('.mm-mon-e')].map(e => e.textContent);
+      // newest first
+      expect(shown).toEqual([
+        `${t('d.mm.ch', { ch: 1 })} · ${t('d.mm.src.cc', { n: 74 })} · 63`,
+        `${t('d.mm.ch', { ch: 1 })} · ${t('d.mm.src.program', { n: 5 })}`,
+      ]);
+    }, { timeout: 5000 });
+  });
+
+  it('lists all twelve actions; Learn binds the A-49\'s Program Change button, Remove clears it', async () => {
+    await open();
+    const rows = document.querySelectorAll('[data-mm-action]');
+    expect(rows.length).toBe(12);
+    const play = () => document.querySelector('[data-mm-action="playPause"]') as HTMLElement;
+    fireEvent.click(play().querySelector('button.mt-btn')!);
+    await tick();
+    expect(play().textContent).toContain(t('d.mm.act.press'));
+    mock.injectMidi([0xc0, 4]);
+    await vi.waitFor(() => expect(play().querySelector('.mt-src')?.textContent).toBe(`${t('d.mm.ch', { ch: 1 })} · ${t('d.mm.src.program', { n: 5 })}`), { timeout: 5000 });
+    expect(play().textContent).toContain('Mock Keystation 61');
+    expect(play().textContent).not.toContain(t('d.mm.act.inactive'));
+    fireEvent.click(play().querySelector('button.mt-remove')!);
+    await vi.waitFor(() => expect(play().querySelector('.mt-src')).toBeNull(), { timeout: 5000 });
+    expect((await mock.midiGetActions()).bindings).toEqual([]);
+  });
+
+  it('an action on a CC a parameter also hears is flagged; a binding on another device is inactive', async () => {
+    await seed([{ ...map(101, 80), channel: 0 }]);
+    await mock.midiSetActions({ input: null, bindings: [
+      { action: 'record', device: { id: 'mock-keys', name: 'Mock Keystation 61' }, source: { kind: 'cc', channel: 0, number: 80 }, press: 'momentary' },
+      { action: 'stop', device: { id: 'gone', name: 'Old controller' }, source: { kind: 'note', channel: 0, number: 40 }, press: 'momentary' },
+    ] });
+    const actions = await import('../state/midiActions');
+    stopActions();
+    stopActions = actions.startMidiActions();
+    await vi.waitFor(() => expect(actions.bindingOf('stop')).toBeTruthy(), { timeout: 5000 });
+    await open();
+    expect(document.querySelector('[data-mm-action="record"]')?.textContent).toContain(t('d.mm.act.conflict'));
+    expect(document.querySelector('[data-mm-action="stop"]')?.textContent).toContain(t('d.mm.act.inactive'));
+  });
+
+  it('closing the dialog cancels an armed action learn; Esc cancels it first', async () => {
+    const learn = await import('../state/midiLearn');
+    await open();
+    fireEvent.click(document.querySelector('[data-mm-action="undo"] button.mt-btn')!);
+    await tick();
+    expect(learn.learning()?.kind).toBe('action');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await tick();
+    expect(learn.learning()).toBeNull();
+    expect(ui.U.midiMaps).toBe(true);
+    fireEvent.click(document.querySelector('[data-mm-action="undo"] button.mt-btn')!);
+    await tick();
+    ui.setU('midiMaps', false);
+    await tick();
+    expect(learn.learning()).toBeNull();
   });
 });

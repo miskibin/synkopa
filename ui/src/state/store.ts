@@ -13,7 +13,8 @@ import { tempoClipChanges } from '../lib/tempoFollow';
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
 import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Op, Project, ProjectMeta, StateDto, TransportDto } from '../api/types';
 import { projectEq as same } from '../lib/projectEq';
-import { applyOp, cleanMeta, validateFx, writeClips } from '../lib/applyOps';
+import { applyOp, cleanMeta, validControl, validateFx, writeClips } from '../lib/applyOps';
+import { sameKey } from '../lib/midiSource';
 import { editPatch } from '../lib/patch';
 import { CC_CURVES, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, TOTAL_BEATS } from '../api/types';
 import { copyClip } from '../lib/clipOps';
@@ -533,7 +534,7 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
       // rest mirrors the op applier: non-finite endpoints read as the default full range,
       // each end clamped with an inverted pair kept (min > max is the manager's swap — a
       // local copy that un-inverts would flip the row back and poison a queued edit), one
-      // map per CC (last wins), omit when empty
+      // map per (channel, CC) — a repeat refuses the op, as the engine does — omit when empty
       if (op.maps.length > MAX_CC_MAPS) return;
       const out: MidiMap[] = [];
       for (const m of op.maps) {
@@ -543,11 +544,16 @@ function applyInPlace(p: Project, op: OtherOp, raw: Project = p) {
         // what the engine refuses (the whole op), the optimistic copy does not take either
         if (m.timeMs !== undefined && (!Number.isInteger(m.timeMs) || m.timeMs < 0)) return;
         if (m.curve !== undefined && !CC_CURVES.includes(m.curve)) return;
+        if (m.channel != null && (!Number.isInteger(m.channel) || m.channel < 0 || m.channel > 15)) return;
+        if (m.control && !validControl(m.control)) return;
         const timeMs = Math.min(m.timeMs ?? 0, MAX_CC_SMOOTH_MS);
         // the defaults ride along: the optimistic copy matches what the engine replies
         const norm: MidiMap = { ...clone(m), curve: m.curve ?? 'linear', min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1), timeMs };
-        const at = out.findIndex(x => x.cc === m.cc);
-        if (at >= 0) out[at] = norm; else out.push(norm);
+        // the engine's defaults (any channel, a knob) are absent fields, as in its reply
+        if (norm.channel == null) delete norm.channel;
+        if (!norm.control || norm.control.kind === 'knob') delete norm.control;
+        if (out.some(x => sameKey(x, norm))) return;
+        out.push(norm);
       }
       if (out.length) p.ccMaps = out; else delete p.ccMaps;
       return;

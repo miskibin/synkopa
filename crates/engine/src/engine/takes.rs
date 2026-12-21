@@ -319,7 +319,7 @@ impl Engine {
             MidiMsg::PitchBend { value, .. } => mf.send(Cmd::MidiBend(MidiMsg::bend_semitones(value))),
             MidiMsg::ModWheel { value, .. } => mf.send(Cmd::MidiMod(value as f32 / 127.0)),
             MidiMsg::AllNotesOff { .. } => mf.send(Cmd::MidiOff),
-            MidiMsg::Controller { cc, value, .. } => mf.send(Cmd::MidiCc { cc, val: value }),
+            MidiMsg::Controller { ch, cc, value } => mf.send(Cmd::MidiCc { ch, cc, val: value }),
         }
     }
 
@@ -332,7 +332,7 @@ impl Engine {
     /// ordinary edit in between does not drop it, since every edit moves the revision and
     /// only a replacement makes the value foreign. Not for the MIDI input thread: it takes
     /// the core lock.
-    pub fn cc_learn_arm(&self, cc: u8, anchor: f32, since_revision: Option<u64>) {
+    pub fn cc_learn_arm(&self, cc: u8, channel: Option<u8>, anchor: f32, since_revision: Option<u64>) {
         // clamp passes NaN through: a non-finite anchor reads as "no anchor" (the binding
         // stays inert); a CC beyond 127 cannot come from a device, and the op refuses it
         if cc > 127 || !anchor.is_finite() {
@@ -346,24 +346,18 @@ impl Engine {
         if read_before_replacement(&c, since_revision) {
             return;
         }
-        // an anchor is the position of ONE binding: with no enabled binding on this CC there
+        // an anchor is the position of ONE binding: with no active binding on this key there
         // is nothing to arm (a learn whose op was refused, a binding removed meanwhile), and
-        // what is remembered is the binding it answers for — a stream rebuilt after the CC
+        // what is remembered is the binding it answers for — a stream rebuilt after the key
         // was re-learned must not be handed this anchor for the new binding. The active
-        // binding: a project's map shadows the global one on the same CC (the anchor arms
+        // binding: a project's map shadows the global one on the same key (the anchor arms
         // the winner, a shadowed global twin must not steal it back)
-        let Some(m) = c
-            .project
-            .cc_maps
-            .iter()
-            .find(|m| m.enabled && m.cc == cc)
-            .or_else(|| c.global_cc_maps.iter().find(|m| m.enabled && m.cc == cc))
-        else {
-            return;
-        };
+        let Some(slot) = super::midi_cc::slot_of_key(&c, (channel, cc)) else { return };
+        let Some(s) = c.cc_slots[slot].clone() else { return };
+        let m = s.link;
         let value = anchor.clamp(0.0, 1.0);
-        c.cc_anchors[cc as usize] = Some(CcAnchor { id: m.id, target: m.target.clone(), min: m.min, max: m.max, value });
-        send(&mut c, Cmd::CcArm { cc, anchor: value });
+        c.cc_anchors[slot] = Some(CcAnchor { global: s.global, id: m.id, target: m.target, min: m.min, max: m.max, value });
+        send(&mut c, Cmd::CcArm { slot, anchor: value });
     }
 
     /// PAT mode with Record on and Notes ticked: what the keyboard plays over the pattern loop

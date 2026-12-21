@@ -8,7 +8,7 @@ import { createSignal } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { Clip, Op, StateDto } from '../api/types';
 import { setGestureProbe } from './peaks';
-import { armArrivedCcBindings, cancelCcLearn, ccBindings } from './ccArm';
+import { armArrivedCcBindings, ccBindings } from './midiMaps';
 import { clearLocate } from './locate';
 import { applyLocal, replaceMeta, replaceState, S } from './store';
 import { say } from './ui';
@@ -53,7 +53,7 @@ export function onProjectLanded(fn: () => void) { landingListeners.add(fn); }
 
 /** Installs a whole state. Its learned CC bindings get their pickup anchors — on the audio
  * thread a binding is inert until that arrives, so every state the store takes lands here
- * (see `ccArm.ts`). When another project replaced this one (the engine's `replacedAt` moved)
+ * (see `midiMaps.ts`). When another project replaced this one (the engine's `replacedAt` moved)
  * EVERY binding it holds is armed, even one the project before held unchanged — the switch
  * made them all inert; otherwise (undo, a CLI edit, the state the app boots with, a
  * read-back after a refusal) the bindings that are new or changed, an unchanged one keeping
@@ -62,7 +62,6 @@ export function install(dto: StateDto) {
   const cc = ccBindings();
   const landed = dto.replacedAt !== undefined && dto.replacedAt !== replacedAt;
   replacedAt = dto.replacedAt;
-  if (landed) cancelCcLearn();
   if (landed) clearLocate(); // a pulse raised under the replaced project would keep ringing a
   // control the new project may give another meaning — the signal set notifies every surface
   if (landed) for (const fn of landingListeners) fn();

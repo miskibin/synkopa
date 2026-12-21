@@ -3,7 +3,7 @@ import { tempoClipChanges } from './tempoFollow';
 // Parity with the engine is enforced by fixtures, not by discipline: ops.json
 // (`crates/engine/tests/ui_ops_fixture/main.rs`) pins both the resulting projects and the exact
 // error strings, and mockParity.test.ts fails when this port drifts.
-import { CC_CURVES, CLIP_PITCH, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_META_LEN, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project, type ProjectMeta } from '../api/types';
+import { CC_CURVES, CLIP_PITCH, ENCODER_MODES, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_META_LEN, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project, type ProjectMeta } from '../api/types';
 import { copyClip } from './clipOps';
 import { normalizeGroups, promoteAfterRemoval } from './trackGroups';
 import { thawPlayed } from './consolidate';
@@ -12,6 +12,7 @@ import { forgetInsert, keyError, routingError } from './routing';
 import { applyNotebookOp } from './notebook';
 import { putMarker, removeMarker } from './markers';
 import { applyPatternOp, copyPattern, barOf, checkChannelLoops, fitAutoLoops, fitLenIn as fitPatternLenIn, followPatternLength, PatternOpError } from './pattern';
+import { sameKey } from './midiSource';
 import { applyTransform } from './transforms';
 import { applyTuneEdit } from './pitch';
 import { checkModuleFx, createPatcher, dropFxTargets, dropHosted, editPatch, fxSlot, idsOf, idsOutside, locateFx, moduleIds, PatchError } from './patch';
@@ -29,6 +30,8 @@ export function writeClips(current: Clip[], edits: Clip[], write: (clip: Clip, s
   }
 }
 
+export const validControl = (c: NonNullable<MidiMap['control']>) => c.kind === 'knob'
+  || (c.kind === 'encoder' && ENCODER_MODES.includes(c.mode)) || (c.kind === 'button' && (c.mode === 'toggle' || c.mode === 'follow'));
 const bump = (p: Project, id: Id) => { if (id >= p.nextId) p.nextId = id + 1; };
 
 /** Drops the fields the engine's serde omits on write (stretch 1, not resampled, no pitch, no markers). */
@@ -320,7 +323,13 @@ export function applyOp(p: Project, op: Op): void {
         const norm: MidiMap = { ...m, curve: m.curve ?? 'linear', min: Math.min(Math.max(a, 0), 1), max: Math.min(Math.max(b, 0), 1), timeMs };
         if (!Number.isInteger(m.cc) || m.cc < 0 || m.cc > 127) throw new OpError(`cc ${m.cc} is out of range 0..127`);
         if (RESERVED_CCS.includes(m.cc)) throw new OpError(`cc ${m.cc} is reserved (mod wheel, pedal, all notes off)`);
-        const at = out.findIndex(x => x.cc === m.cc);
+        if (m.channel != null && (!Number.isInteger(m.channel) || m.channel < 0 || m.channel > 15)) throw new OpError(`channel ${m.channel} is out of range 0..15`);
+        if (m.control && !validControl(m.control)) throw new OpError('unknown control kind');
+        // the engine's serde drops a null channel and a knob control (its defaults): the mirror does too
+        if (norm.channel == null) delete norm.channel;
+        if (!norm.control || norm.control.kind === 'knob') delete norm.control;
+        // one binding per (channel, CC): a repeat replaces the earlier one in place, as the engine does
+        const at = out.findIndex(x => sameKey(x, m));
         if (at >= 0) out[at] = norm; else out.push(norm);
       }
       // ids are taken only after the whole batch validated (an error changes nothing)
