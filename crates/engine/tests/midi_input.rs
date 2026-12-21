@@ -796,3 +796,103 @@ fn a_midi_take_shrinks_when_its_last_notes_are_deleted() {
     let pat = e.project().patterns.into_iter().find(|x| x.id == pat.id).unwrap();
     assert_eq!(pat.len, 4.0, "the pattern follows its notes again");
 }
+
+#[test]
+fn a_note_struck_in_the_count_in_and_held_into_the_pattern_take_is_its_first_note() {
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(true), Some(true), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(3.8));
+    e.midi_event(on(48)); // a moment early
+    assert!(e.pat_rec_frame().unwrap().held.is_empty(), "nothing to show before the take starts");
+    run(&mut rt, beat(1.2)); // pattern beat 1
+    let f = e.pat_rec_frame().unwrap();
+    assert_eq!(f.held.len(), 1);
+    assert!(f.held[0].step == 0.0 && (f.held[0].len - 4.0).abs() < 0.3, "{:?}", f.held[0]);
+    e.midi_event(off(48));
+    run(&mut rt, beat(0.5));
+    e.pattern_play(None, 0.0, None).unwrap();
+    let pat = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
+    let n = pat.notes.iter().find(|n| n.p == Some(48)).expect("the early note");
+    assert_eq!(n.step, 0.0);
+    assert!((n.len - 4.0).abs() < 0.3, "{} steps", n.len);
+}
+
+#[test]
+fn keys_held_when_the_take_starts_are_recorded_but_a_jump_does_not_repeat_them() {
+    let (p, pid) = with_pattern();
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_transport(None, Some(false), Some(false), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(48));
+    run(&mut rt, beat(1.0));
+    // Record on at pattern beat 2 with the key down: the note starts there
+    e.set_transport(None, None, Some(true), None);
+    run(&mut rt, beat(1.0));
+    e.pattern_play(Some(pid), 0.0, None).unwrap(); // the jump lands it, and starts a new take
+    run(&mut rt, beat(1.0));
+    e.midi_event(off(48));
+    e.pattern_play(None, 0.0, None).unwrap();
+    let pat = e.project().patterns.into_iter().find(|x| x.id == pid).unwrap();
+    let got: Vec<_> = pat.notes.iter().filter(|n| n.p == Some(48)).collect();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!((got[0].step - 8.0).abs() < 0.3 && (got[0].len - 4.0).abs() < 0.3, "{:?}", got[0]);
+}
+
+#[test]
+fn a_key_let_go_before_record_leaves_nothing_behind() {
+    let (p, pid) = with_pattern();
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.midi_configure(None, true);
+    e.midi_event(on(48));
+    e.midi_event(off(48));
+    e.midi_event(on(50));
+    e.midi_panic();
+    e.set_transport(None, Some(false), Some(true), None);
+    e.pattern_play(Some(pid), 0.0, None).unwrap();
+    run(&mut rt, SR as usize / 2);
+    e.pattern_play(None, 0.0, None).unwrap();
+    assert_eq!(e.project().patterns[0].notes.len(), 1);
+}
+
+#[test]
+fn a_note_struck_in_the_songs_count_in_and_held_starts_the_midi_take() {
+    let mut p = Project::routed();
+    p.tracks[2].arm = true;
+    let bpm = p.bpm;
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let beat = |b: f64| (b * 60.0 / bpm * SR as f64) as usize;
+    e.midi_configure(None, true);
+    e.set_rec_filter(Some(false), None, None, None);
+    e.set_transport(None, Some(true), Some(true), None);
+    e.play(4.0);
+    run(&mut rt, beat(1.0));
+    e.midi_event(on(40)); // played along with the count-in: dropped
+    run(&mut rt, beat(0.5));
+    e.midi_event(off(40));
+    run(&mut rt, beat(2.4));
+    e.midi_event(on(48));
+    run(&mut rt, beat(1.1)); // beat 5
+    e.midi_event(off(48));
+    run(&mut rt, beat(0.5));
+    let _ = e.stop();
+    let p = e.project();
+    let clip = p.clips.iter().find(|c| c.kind == ClipKind::Pat).expect("a pattern clip");
+    assert_eq!(clip.start, 4.0);
+    let pat = p.patterns.iter().find(|x| x.id == clip.source).unwrap();
+    assert_eq!(pat.notes.len(), 1);
+    assert_eq!((pat.notes[0].p, pat.notes[0].step), (Some(48), 0.0));
+    assert!((pat.notes[0].len - 4.0).abs() < 0.3, "{} steps", pat.notes[0].len);
+}
