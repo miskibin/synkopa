@@ -313,9 +313,43 @@ fn no_parameter_is_left_unread() {
         (idx::DSTEREO, "dstereo"),
         (idx::WANDER, "wander"),
         (idx::OUT, "out"),
+        (idx::CRACKLE, "crackle"),
+        (idx::RADIO, "radio"),
     ];
     for (i, id) in ids {
         assert_eq!(defs[i].id, id);
     }
-    assert_eq!(defs.len(), idx::OUT + 1);
+    assert_eq!(defs.len(), idx::RADIO + 1);
+}
+
+#[test]
+fn radio_focuses_the_midrange_and_respects_magnitude() {
+    for sr in [44100.0, 96000.0] {
+        let response = |f| {
+            let x = sine(f, 0.06, sr, sr as usize);
+            let y = run(&[("radio", 100.0)], &x, sr);
+            db(rms(&y[1024..]) / rms(&x[1024..]))
+        };
+        let mid = response(1180.0);
+        assert!((3.0..7.0).contains(&mid), "{mid}");
+        assert!(response(70.0) < -15.0 && response(12000.0) < -18.0);
+        let x = sine(70.0, 0.3, sr, 8000);
+        assert_eq!(run(&[("amount", 0.0), ("radio", 100.0)], &x, sr), run(&[], &x, sr));
+    }
+}
+
+#[test]
+fn crackle_keeps_the_bed_and_leaves_tape_alone() {
+    let x = vec![0.0; 96000];
+    let noise = |ty, amt| run(&[("noise", 65.0), ("ntype", ty), ("crackle", amt)], &x, 48000.0);
+    assert_eq!(noise(3.0, 100.0), noise(3.0, 0.0));
+    for ty in [0.0, 1.0] {
+        let bed = noise(ty, -100.0);
+        let original = noise(ty, 0.0);
+        let warm = noise(ty, 100.0);
+        assert!(rms(&bed) > 0.00001 && rms(&bed) < rms(&original));
+        let edge =
+            |v: &[f32]| rms(&v.windows(2).zip(bed.windows(2)).map(|(a, b)| (a[1] - a[0]) - (b[1] - b[0])).collect::<Vec<_>>()) / rms(v);
+        assert!(edge(&warm) < edge(&original));
+    }
 }

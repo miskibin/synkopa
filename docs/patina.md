@@ -7,14 +7,14 @@ all at once. Code: `crates/engine/src/dsp/patina.rs`; window: `ui/src/views/fx/p
 ```text
           ┌─────────── noise (vinyl, shellac, tape, hum) ───────────┐
           │ Pre: through the modules               Post: added clean │
- in ─ + ──┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ─────────────┴─ low/high cut ─ tone ─ width ─ output
+ in ─ + ──┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ─────────────┴─ low/high cut ─ tone ─ Radio ─ width ─ output
 ```
 
 ## Modules
 
 | Module | Big knob | Details |
 |---|---|---|
-| **Noise** | level | Type, Route (Post / Pre), Follow (left: duck under the music, right: ride with it), Noise tone (dark … bright) |
+| **Noise** | level | Type, Route (Post / Pre), Follow (left: duck under the music, right: ride with it), Noise tone (dark … bright), Crackle (records only) |
 | **Wobble** | pitch swing | Wow rate, Flutter (share of the fast 9 Hz flutter), Wobble stereo (linked … independent sides) |
 | **Drive** | drive | Style (the Saturator's Tape, Console, Transformer, Triode, Pentode), Band low / Band high |
 | **Digital** | mix of the crushed sound | Rate (sample rate), Bits, Smooth (a 4-pole low-pass after the crush) |
@@ -29,6 +29,14 @@ of the wobble is random rather than a steady sine).
 
 The window's header **MIX** is a plain dry/wet. With Wobble up, mixing dry and wet makes a
 chorus (two copies a few milliseconds apart); turn Magnitude down instead for less effect.
+
+**Crackle** keeps the surface bed independent of the ticks, grit and pops. At −100% only the bed
+remains. Zero preserves the original sum. Positive settings blend towards a rounded stylus
+response with soft peak control and contact variation tied to the record revolution.
+
+**Radio** in Output blends in a small speaker after the tone shelves and before stereo width.
+A 235 Hz high-pass feeds a broad 1.18 kHz resonance, soft saturation and a 3.45 kHz low-pass.
+Magnitude scales the blend. Both new parameters default to zero in existing projects.
 
 ## How it works
 

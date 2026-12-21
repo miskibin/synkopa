@@ -2927,6 +2927,104 @@
           "wrate": 0.85,
           "wstereo": 90.0
         }
+      },
+      {
+        "name": "Ciepły winyl",
+        "params": {
+          "crackle": 85.0,
+          "drive": 31.0,
+          "flutter": 13.0,
+          "highcut": 12400.0,
+          "lowcut": 32.0,
+          "nfollow": 18.0,
+          "noise": 38.0,
+          "ntone": -18.0,
+          "ntype": 0.0,
+          "radio": 12.0,
+          "tape": 1.0,
+          "tone": -13.0,
+          "wander": 43.0,
+          "wear": 28.0,
+          "width": 104.0,
+          "wobble": 25.0,
+          "wrate": 0.556,
+          "wstereo": 15.0
+        }
+      },
+      {
+        "name": "Zakurzony winyl",
+        "params": {
+          "crackle": 95.0,
+          "drive": 38.0,
+          "drops": 9.0,
+          "dstyle": 3.0,
+          "flutter": 18.0,
+          "highcut": 7900.0,
+          "lowcut": 75.0,
+          "nfollow": 24.0,
+          "noise": 46.0,
+          "ntone": -26.0,
+          "ntype": 1.0,
+          "out": 1.0,
+          "radio": 32.0,
+          "tape": 1.0,
+          "wander": 62.0,
+          "wear": 40.0,
+          "width": 78.0,
+          "wobble": 39.0,
+          "wrate": 0.556,
+          "wstereo": 24.0
+        }
+      },
+      {
+        "name": "Stare radio",
+        "params": {
+          "drive": 35.0,
+          "dstyle": 3.0,
+          "flutter": 18.0,
+          "highcut": 4650.0,
+          "lowcut": 145.0,
+          "nfollow": 16.0,
+          "noise": 27.0,
+          "ntone": -24.0,
+          "ntype": 3.0,
+          "out": 1.0,
+          "radio": 100.0,
+          "tape": 1.0,
+          "tone": -12.0,
+          "wander": 35.0,
+          "wear": 19.0,
+          "width": 9.0,
+          "wobble": 16.0,
+          "wrate": 0.7
+        }
+      },
+      {
+        "name": "Lo-fi po północy",
+        "params": {
+          "bits": 11.0,
+          "crackle": 81.0,
+          "digital": 26.0,
+          "drive": 37.0,
+          "drops": 12.0,
+          "dsmooth": 78.0,
+          "flutter": 12.0,
+          "highcut": 8400.0,
+          "lowcut": 38.0,
+          "nfollow": 35.0,
+          "noise": 36.0,
+          "ntone": -20.0,
+          "ntype": 1.0,
+          "out": 1.0,
+          "radio": 21.0,
+          "srate": 15500.0,
+          "wander": 53.0,
+          "wear": 41.0,
+          "width": 112.0,
+          "wobble": 47.0,
+          "wrate": 0.42,
+          "wstereo": 48.0
+        }
       }
     ],
     "phaser": [
@@ -6344,6 +6442,24 @@
           "max": 12.0,
           "min": -24.0,
           "unit": "dB"
+        },
+        {
+          "def": 0.0,
+          "id": "crackle",
+          "label": "Crackle",
+          "log": false,
+          "max": 100.0,
+          "min": -100.0,
+          "unit": "%"
+        },
+        {
+          "def": 0.0,
+          "id": "radio",
+          "label": "Radio",
+          "log": false,
+          "max": 100.0,
+          "min": 0.0,
+          "unit": "%"
         }
       ]
     },

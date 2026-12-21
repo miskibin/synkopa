@@ -42,5 +42,11 @@ test('add Patina from the picker, turn a module and change preset', async ({ app
   await pollEngine(app, s => ins(1)(s).fx[n0].preset).toBe(1);
   await pollEngine(app, s => ins(1)(s).fx[n0].params.noise).toBe(0);
 
+  await expect(win.getByText('Crackle', { exact: true })).toBeVisible();
+  await expect(win.getByText('Radio', { exact: true })).toBeVisible();
+  // Cycle back to the new Dusty Vinyl preset, checking recall in the mock.
+  for (let i = 0; i < 4; i++) await win.locator('.presetbar .arrow').first().click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.crackle).toBe(95);
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.radio).toBe(32);
   if (process.env.PATINA_SHOT) await win.screenshot({ path: process.env.PATINA_SHOT });
 });

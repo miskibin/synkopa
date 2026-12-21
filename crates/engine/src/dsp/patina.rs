@@ -4,7 +4,7 @@
 //! ```text
 //!            ┌──────────────── noise generator (vinyl, shellac, tape, hum) ─────────────┐
 //!            │ pre (processed by the modules)                       post (added clean) │
-//!  in ─ + ───┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ──────────────────────────────┴─ low/high cut ─ tilt ─ width ─ out
+//!  in ─ + ───┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ──────────────────────────────┴─ low/high cut ─ tilt ─ Radio ─ width ─ out
 //! ```
 //!
 //! - **Noise**: procedural, never a loop. Hiss is pink + white noise shaped per medium (a
@@ -74,6 +74,8 @@ pub mod idx {
     pub const TONE: usize = 25;
     pub const WIDTH: usize = 26;
     pub const OUT: usize = 27;
+    pub const CRACKLE: usize = 28;
+    pub const RADIO: usize = 29;
 }
 
 /// Noise types, in parameter order.
@@ -336,6 +338,7 @@ struct Mark {
 
 /// The noise of one type, before its level.
 struct NoiseGen {
+    stylus: [Svf; 2],
     rng: Rng,
     pink: [[f32; 7]; 2],
     hiss_lp: [Svf; 2],
@@ -363,6 +366,7 @@ struct NoiseGen {
 impl Default for NoiseGen {
     fn default() -> Self {
         Self {
+            stylus: [Svf::default(); 2],
             rng: Rng(0x9E37_79B9),
             pink: [[0.0; 7]; 2],
             hiss_lp: [Svf::default(); 2],
@@ -405,6 +409,9 @@ impl NoiseGen {
             f.clear();
         }
         self.rumble.clear();
+        for f in &mut self.stylus {
+            f.clear();
+        }
         self.buzz_lp = 0.0;
         for c in &mut self.clicks {
             c.on = false;
@@ -420,6 +427,8 @@ impl NoiseGen {
         let t = &TYPES[ty];
         let sr = self.sr;
         for c in 0..2 {
+            self.stylus[c].set(2550.0, 0.62, sr);
+            self.stylus[c].clear();
             self.hiss_lp[c].set(t.hiss_lp, 0.6, sr);
             self.hiss_hp[c].set(t.hiss_hp, 0.7, sr);
             self.surf[c].set(t.surf_f, t.surf_q, sr);
@@ -497,7 +506,7 @@ impl NoiseGen {
 
     /// One stereo sample of the current type at full level; `hiss_mod` scales the hiss.
     #[inline]
-    fn tick(&mut self, hiss_mod: f32) -> (f32, f32) {
+    fn tick(&mut self, hiss_mod: f32, crackle: f32) -> (f32, f32) {
         let t = TYPES[self.ty.min(TYPES.len() - 1)];
         let sr = self.sr;
         let mut out = [0.0f32; 2];
@@ -539,6 +548,7 @@ impl NoiseGen {
                 *o += bp * t.surf * breath;
             }
         }
+        let bed = out;
         if t.grit > 0.0 && self.rng.uni() < t.grit / sr {
             let a = t.grit_amp * self.rng.bip() * breath;
             let pan = 0.5 + (self.rng.uni() - 0.5) * t.width;
@@ -572,6 +582,18 @@ impl NoiseGen {
             out[1] += y * c.gr;
             if c.env < 1e-4 && c.svf.ic1.abs() < 1e-6 && c.svf.ic2.abs() < 1e-6 {
                 c.on = false;
+            }
+        }
+        // Separate the groove from the transients. At centre preserve the exact
+        // original sum. Above centre emphasise the body of the pops, with
+        // softer edges and uneven contact as the record turns.
+        if t.rpm > 0.0 {
+            for c in 0..2 {
+                let click = out[c] - bed[c];
+                let body = self.stylus[c].tick(click).0;
+                let rounded = 2.8 * body * breath / (1.0 + 4.0 * body.abs());
+                let target = if crackle > 0.0 { rounded } else { 0.0 };
+                out[c] += crackle.abs() * (target - click);
             }
         }
         if t.rumble > 0.0 {
@@ -720,6 +742,8 @@ pub struct Settings {
     pub tone: f32,
     pub width: f32,
     pub out_db: f32,
+    pub crackle: f32,
+    pub radio: f32,
 }
 
 impl Default for Settings {
@@ -761,6 +785,8 @@ impl Settings {
             highcut: v[idx::HIGHCUT].clamp(1000.0, 20000.0),
             tone: bip(idx::TONE),
             width: (v[idx::WIDTH] / 100.0).clamp(0.0, 2.0),
+            crackle: bip(idx::CRACKLE),
+            radio: pct(idx::RADIO),
             out_db: v[idx::OUT].clamp(-24.0, 12.0),
         }
     }
@@ -876,6 +902,9 @@ pub struct Patina {
     lo_sh: [Biquad; 2],
     hi_sh: [Biquad; 2],
     m_set: (f32, f32, f32),
+    speaker: [[Svf; 3]; 2],
+    s_radio: Smooth,
+    s_crackle: Smooth,
     s_width: Smooth,
     s_out: Smooth,
     // meters
@@ -961,6 +990,9 @@ impl Default for Patina {
             lo_sh: [Biquad::default(); 2],
             hi_sh: [Biquad::default(); 2],
             m_set: (f32::NAN, f32::NAN, f32::NAN),
+            speaker: [[Svf::default(); 3]; 2],
+            s_radio: Smooth::default(),
+            s_crackle: Smooth::default(),
             s_width: Smooth::default(),
             s_out: Smooth::default(),
             eff: [0.0; 6],
@@ -1095,7 +1127,7 @@ impl Patina {
                 self.nbuf[1][i] = 0.0;
                 continue;
             }
-            let (x0, x1) = self.noise.tick(hiss_mod);
+            let (x0, x1) = self.noise.tick(hiss_mod, self.s_crackle.next(s.crackle));
             let e = (self.n_env * 10.0).min(2.0);
             let dynamic = if follow >= 0.0 { (1.0 - follow) + follow * e } else { 1.0 / (1.0 - 6.0 * follow * e) };
             let gg = gain * dynamic;
@@ -1313,6 +1345,7 @@ impl Patina {
         let use_lp = hc < 19900.0;
         let use_tilt = tl.abs() > 1e-3;
         for i in 0..l.len() {
+            let radio = self.s_radio.next(s.radio * m);
             let mut x = [l[i], r[i]];
             for (c, v) in x.iter_mut().enumerate() {
                 let a = self.hp[c].tick(*v);
@@ -1329,7 +1362,15 @@ impl Patina {
                 if use_tilt {
                     y = s2;
                 }
-                *v = y;
+                // Small speaker: limited excursion, broad cone resonance and
+                // a soft ceiling before the top rolls off. Keep filters warm
+                // for automation even with the blend at zero.
+                let [bass, cone, treble] = &mut self.speaker[c];
+                let band = bass.tick(y).2;
+                let voiced = band + 0.94 * cone.tick(band).1;
+                let compressed = voiced / (1.0 + 3.5 * voiced * voiced).sqrt();
+                let speaker = treble.tick(compressed).0;
+                *v = y + radio * (speaker - y);
             }
             let wd = self.s_width.next(width);
             let o = self.s_out.next(out);
@@ -1365,6 +1406,13 @@ impl Processor for Patina {
         self.s_split.setup(sr, 20.0);
         self.s_wear.setup(sr, 30.0);
         self.s_width.setup(sr, 20.0);
+        self.s_crackle.setup(sr, 20.0);
+        self.s_radio.setup(sr, 20.0);
+        for [bass, cone, treble] in &mut self.speaker {
+            bass.set(235.0, 0.78, sr);
+            cone.set(1180.0, 0.84, sr);
+            treble.set(3450.0, 0.66, sr);
+        }
         self.s_out.setup(sr, 20.0);
         self.n_att = 1.0 - (-1.0 / (0.005 * sr)).exp();
         self.n_rel = 1.0 - (-1.0 / (0.15 * sr)).exp();
@@ -1406,6 +1454,8 @@ impl Processor for Patina {
                     self.s_split.v = self.split;
                     self.s_wear.v = self.eff[4];
                     let m = self.want.magnitude;
+                    self.s_radio.v = self.want.radio * m;
+                    self.s_crackle.v = self.want.crackle;
                     self.s_width.v = 1.0 + (self.want.width - 1.0) * m;
                     self.s_out.v = db_to_gain(self.want.out_db);
                 }
@@ -1443,6 +1493,9 @@ impl Processor for Patina {
             self.loss[c].clear();
             self.bump[c].reset();
             self.hp[c].reset();
+            for f in &mut self.speaker[c] {
+                f.clear();
+            }
             self.lp[c].reset();
             self.lo_sh[c].reset();
             self.hi_sh[c].reset();
