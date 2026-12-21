@@ -28,7 +28,9 @@ use realfft::num_complex::Complex;
 use realfft::RealFftPlanner;
 
 pub const SIZE: usize = 2048;
-const STRIDE: usize = SIZE + 1;
+pub(super) const STRIDE: usize = SIZE + 1;
+/// One cycle, and its first sample again.
+pub type Table = [f32; STRIDE];
 pub const MAX_H: usize = 256;
 /// Mip levels per octave.
 pub const LPO: f32 = 3.0;
@@ -486,34 +488,44 @@ impl Bank {
 
     /// The table of `wave`/`frame` at mip `level` (`SIZE + 1` samples, the last = the first).
     #[inline]
-    pub fn table(&self, wave: u8, frame: usize, level: usize) -> &[f32] {
+    pub fn table(&self, wave: u8, frame: usize, level: usize) -> &Table {
         let w = (wave as usize).min(N_WAVES - 1);
         let o = ((self.first[w] + frame.min(frames(w as u8) - 1)) * self.levels + level) * STRIDE;
-        &self.data[o..o + STRIDE]
+        self.data[o..o + STRIDE].try_into().unwrap()
     }
 
     /// Mip levels for a phase increment `dt` (cycles per sample): (rich level, poor level,
     /// weight of the rich one). Both levels have every harmonic below Nyquist.
     #[inline]
     pub fn select(&self, dt: f32) -> (usize, usize, f32) {
-        let dt = dt.abs().max(1e-9);
-        // level j is safe while harmonics(j)·dt ≤ 0.5
-        let jr = LPO * (2.0 * MAX_H as f32 * dt).log2();
+        self.select_at(Self::mip(dt))
+    }
+
+    /// Where `dt` lies between the mip levels: level j is safe while harmonics(j)·dt ≤ 0.5.
+    #[inline]
+    pub fn mip(dt: f32) -> f32 {
+        LPO * (2.0 * MAX_H as f32 * dt.abs().max(1e-9)).log2()
+    }
+
+    /// [`Self::select`] from [`Self::mip`].
+    #[inline(always)]
+    pub fn select_at(&self, jr: f32) -> (usize, usize, f32) {
         if jr <= 0.0 {
             return (0, 1.min(self.levels - 1), 1.0);
         }
-        let js = jr.ceil();
+        let t = jr as i32 as f32;
+        let js = if t < jr { t + 1.0 } else { t };
         let w = js - jr;
-        let j = (js as usize).min(self.levels - 1);
+        let j = (js as i32 as usize).min(self.levels - 1);
         (j, (j + 1).min(self.levels - 1), if j == self.levels - 1 { 1.0 } else { w })
     }
 }
 
 /// Linear-interpolated read of a table at phase `ph` ∈ [0, 1).
 #[inline(always)]
-pub fn read(t: &[f32], ph: f32) -> f32 {
+pub fn read(t: &Table, ph: f32) -> f32 {
     let x = ph * SIZE as f32;
-    let i = (x as usize).min(SIZE - 1);
+    let i = (x as i32).clamp(0, SIZE as i32 - 1) as usize;
     let fr = x - i as f32;
     let a = t[i];
     a + (t[i + 1] - a) * fr
