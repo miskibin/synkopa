@@ -80,6 +80,7 @@ pub mod idx {
     pub const SLIP: usize = 31;
     pub const JITTER: usize = 32;
     pub const SIZZLE: usize = 33;
+    pub const HISS: usize = 34;
 }
 
 /// Noise types, in parameter order.
@@ -453,6 +454,7 @@ impl Sizzle {
 /// The noise of one type, before its level.
 struct NoiseGen {
     sizzle: Sizzle,
+    floor_rng: Rng,
     stylus: [Svf; 2],
     rng: Rng,
     pink: [[f32; 7]; 2],
@@ -482,6 +484,7 @@ impl Default for NoiseGen {
     fn default() -> Self {
         Self {
             sizzle: Sizzle::default(),
+            floor_rng: Rng(0xF5B7_1D23),
             stylus: [Svf::default(); 2],
             rng: Rng(0x9E37_79B9),
             pink: [[0.0; 7]; 2],
@@ -545,6 +548,10 @@ impl NoiseGen {
         }
         self.ty = ty;
         if ty == SIZZLE {
+            for c in 0..2 {
+                self.hiss_hp[c].set(350.0, 0.707, self.sr);
+                self.hiss_lp[c].set(9500.0, 0.707, self.sr);
+            }
             return;
         }
         let t = &TYPES[ty];
@@ -625,6 +632,14 @@ impl NoiseGen {
         c.gr = pan * 2.0f32.sqrt();
         c.on = true;
         self.started = (self.started + 1) & 0x00FF_FFFF;
+    }
+
+    // A separate RNG keeps grain timing identical as Hiss moves. At 48 kHz,
+    // full scale matches the integrated loudness of Soft Sizzle's grains.
+    fn floor(&mut self, channel: usize) -> f32 {
+        let white = self.floor_rng.bip() * self.norm;
+        let high = self.hiss_hp[channel].tick(white).2;
+        self.hiss_lp[channel].tick(high).0 * 0.025
     }
 
     /// One stereo sample of the current type at full level; `hiss_mod` scales the hiss.
@@ -869,6 +884,7 @@ pub struct Settings {
     pub width: f32,
     pub out_db: f32,
     pub crackle: f32,
+    pub hiss: f32,
     pub radio: f32,
     pub glue: f32,
     pub slip: f32,
@@ -915,6 +931,7 @@ impl Settings {
             tone: bip(idx::TONE),
             width: (v[idx::WIDTH] / 100.0).clamp(0.0, 2.0),
             crackle: bip(idx::CRACKLE),
+            hiss: pct(idx::HISS),
             radio: pct(idx::RADIO),
             glue: pct(idx::GLUE),
             slip: pct(idx::SLIP),
@@ -1046,6 +1063,7 @@ pub struct Patina {
     speaker: [[Svf; 3]; 2],
     s_radio: Smooth,
     s_crackle: Smooth,
+    s_hiss: Smooth,
     s_width: Smooth,
     s_out: Smooth,
     // meters
@@ -1143,6 +1161,7 @@ impl Default for Patina {
             speaker: [[Svf::default(); 3]; 2],
             s_radio: Smooth::default(),
             s_crackle: Smooth::default(),
+            s_hiss: Smooth::default(),
             s_width: Smooth::default(),
             s_out: Smooth::default(),
             eff: [0.0; 6],
@@ -1279,12 +1298,14 @@ impl Patina {
                 continue;
             }
             let (x0, x1) = self.noise.tick(hiss_mod, self.s_crackle.next(s.crackle));
+            let hiss = self.s_hiss.next(s.hiss);
             let e = (self.n_env * 10.0).min(2.0);
             let dynamic = if follow >= 0.0 { (1.0 - follow) + follow * e } else { 1.0 / (1.0 - 6.0 * follow * e) };
             let gg = gain * dynamic;
             for (c, x) in [x0, x1].into_iter().enumerate() {
                 self.tone_lp[c] = flush(self.tone_lp[c] + (x - self.tone_lp[c]) * self.tone_k);
-                let y = (self.tone_lp[c] * self.n_gl + (x - self.tone_lp[c]) * self.n_gh) * gg;
+                let floor = if s.ntype == SIZZLE && hiss > 1e-6 { hiss * self.noise.floor(c) } else { 0.0 };
+                let y = (self.tone_lp[c] * self.n_gl + (x - self.tone_lp[c]) * self.n_gh + floor) * gg;
                 self.nbuf[c][i] = y;
                 peak = peak.max(y.abs());
             }
@@ -1587,6 +1608,7 @@ impl Processor for Patina {
         self.s_wear.setup(sr, 30.0);
         self.s_width.setup(sr, 20.0);
         self.s_crackle.setup(sr, 20.0);
+        self.s_hiss.setup(sr, 20.0);
         self.s_radio.setup(sr, 20.0);
         for [bass, cone, treble] in &mut self.speaker {
             bass.set(235.0, 0.78, sr);
@@ -1641,6 +1663,7 @@ impl Processor for Patina {
                     let m = self.want.magnitude;
                     self.s_radio.v = self.want.radio * m;
                     self.s_crackle.v = self.want.crackle;
+                    self.s_hiss.v = self.want.hiss;
                     self.s_width.v = 1.0 + (self.want.width - 1.0) * m;
                     self.s_out.v = db_to_gain(self.want.out_db);
                 }

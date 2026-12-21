@@ -57,9 +57,13 @@ test('add Patina from the picker, turn a module and change preset', async ({ app
   await pollEngine(app, s => ins(1)(s).fx[n0].params.sizzle).toBe(1);
   await expect(win.getByRole('button', { name: 'Dust', exact: true })).toHaveCount(0);
   await expect(win.getByText('Crackle', { exact: true })).toBeVisible();
-  if (process.env.PATINA_SHOT) await win.screenshot({ path: process.env.PATINA_SHOT });
+  await expect(win.getByText('Hiss', { exact: true })).toBeVisible();
   await win.getByRole('button', { name: 'Media', exact: true }).click();
   await pollEngine(app, s => ins(1)(s).fx[n0].params.sizzle).toBe(0);
   await expect(win.getByRole('button', { name: 'Dust', exact: true })).toBeVisible();
+  await expect(win.getByText('Hiss', { exact: true })).toHaveCount(0);
   await pollEngine(app, s => ins(1)(s).fx[n0].params.ntype).toBe(1);
+  for (let i = 0; i < 2; i++) await win.locator('.presetbar .arrow').last().click();
+  await pollEngine(app, s => ins(1)(s).fx[n0].params.hiss).toBe(22);
+  if (process.env.PATINA_SHOT) await win.screenshot({ path: process.env.PATINA_SHOT });
 });

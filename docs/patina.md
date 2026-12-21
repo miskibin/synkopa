@@ -31,8 +31,9 @@ The window's header **MIX** is a plain dry/wet. With Wobble up, mixing dry and w
 chorus (two copies a few milliseconds apart); turn Magnitude down instead for less effect.
 
 **Sizzle** generates clusters of short bipolar pulses with a smooth attack and return to zero.
-Nearby grains share a stereo position and an intensity range. There is no continuous bed,
-rumble or random audio between clusters. In this mode **Crackle** controls density, **Noise**
+Nearby grains share a stereo position and an intensity range. At zero **Hiss** the gaps are silent.
+Soft Sizzle adds a separate 350 Hz–9.5 kHz noise layer at 22%. It uses an independent
+random stream so changing Hiss leaves the timing and level of the grains intact. In this mode **Crackle** controls density, **Noise**
 sets the overall level and **Noise tone** sets brightness. The Ember, Soft Sizzle and Hot Groove
 presets isolate this layer so it can be added to a clean track.
 

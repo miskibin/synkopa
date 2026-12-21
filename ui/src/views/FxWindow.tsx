@@ -590,7 +590,8 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
   patina: [
     { title: 'c.fx.sec.noise', items: [
       { id: 'noise', size: 'lg' }, { id: 'crackle', size: 'sm', when: fx => (fx.params.sizzle ?? 0) >= 0.5 || Math.round(fx.params.ntype ?? 0) < 3 },
-      { stack: [{ id: 'sizzle', small: true, hideLabel: true }, { id: 'ntype', when: fx => (fx.params.sizzle ?? 0) < 0.5, small: true, hideLabel: true, labels: ['c.fx.pt.nt0', 'c.fx.pt.nt1', 'c.fx.pt.nt2', 'c.fx.pt.nt3', 'c.fx.pt.nt4', 'c.fx.pt.nt5'] }, { id: 'nroute', small: true }] },
+      { stack: [{ id: 'sizzle', small: true, hideLabel: true }, { id: 'ntype', when: fx => (fx.params.sizzle ?? 0) < 0.5, small: true, hideLabel: true, labels: ['c.fx.pt.nt0', 'c.fx.pt.nt1', 'c.fx.pt.nt2', 'c.fx.pt.nt3', 'c.fx.pt.nt4', 'c.fx.pt.nt5'] }] },
+      { id: 'nroute', small: true }, { id: 'hiss', size: 'sm', when: fx => (fx.params.sizzle ?? 0) >= 0.5 },
       { id: 'nfollow', size: 'sm', ends: ['c.fx.end.duck', 'c.fx.end.follow'] }, { id: 'ntone', size: 'sm', ends: ['c.fx.end.dark', 'c.fx.end.bright'] },
     ] },
     { title: 'c.fx.sec.wobble', items: [{ id: 'wobble', size: 'lg' }, { id: 'wrate', size: 'sm' }, { id: 'slip', size: 'sm' }, { id: 'flutter', size: 'sm' }, { id: 'wstereo', size: 'sm', ends: ['c.fx.end.mono', 'c.fx.end.stereo'] }] },

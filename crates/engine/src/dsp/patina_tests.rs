@@ -319,11 +319,12 @@ fn no_parameter_is_left_unread() {
         (idx::SLIP, "slip"),
         (idx::JITTER, "jitter"),
         (idx::SIZZLE, "sizzle"),
+        (idx::HISS, "hiss"),
     ];
     for (i, id) in ids {
         assert_eq!(defs[i].id, id);
     }
-    assert_eq!(defs.len(), idx::SIZZLE + 1);
+    assert_eq!(defs.len(), idx::HISS + 1);
 }
 
 #[test]
@@ -454,5 +455,22 @@ fn sizzle_has_silent_gaps_and_variable_density() {
         };
         let sparse = count(-1.0);
         assert!(sparse > 50 && count(1.0) > 4 * sparse);
+    }
+}
+
+#[test]
+fn sizzle_hiss_is_independent_and_only_active_in_sizzle() {
+    for sr in [44100.0, 48000.0, 96000.0] {
+        let silence = vec![0.0; sr as usize];
+        let render =
+            |sizzle, hiss| run(&[("noise", 64.0), ("sizzle", sizzle), ("crackle", 42.0), ("ntone", -25.0), ("hiss", hiss)], &silence, sr);
+        assert_eq!(render(0.0, 0.0), render(0.0, 100.0));
+        let grains = render(1.0, 0.0);
+        let soft = render(1.0, 22.0);
+        let full = render(1.0, 100.0);
+        let floor: Vec<_> = soft.iter().zip(&grains).map(|(x, g)| x - g).collect();
+        let delta = db(rms(&floor) / rms(&grains));
+        assert!((-20.0..-8.0).contains(&delta), "{delta}");
+        assert!(grains.iter().zip(soft).zip(full).all(|((g, x), y)| (x - g - 0.22 * (y - g)).abs() < 1e-5));
     }
 }
