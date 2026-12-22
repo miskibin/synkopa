@@ -130,6 +130,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   const sheet = createMemo(() => {
     const d = data(), { w, h } = size(), id = tuning(), staff = !id || prefs().tabStaff, chosen = zoom();
     if (!d || w < 60 || !d.parts.length) return null;
+    if (d.full) void fonts.epoch; // the names are measured in it
     const list = d.parts.map(p => ({ score: p.score, layout: p.layout, octaveUp: id ? id !== 'ukulele' : p.layout === 'bass' && deep(p.score) }));
     const at = (gap: number) => {
       const width = (w - 2 * PAD) / gap, fit = names().map(n => fitName(n, Math.min(NAME_MAX, width * 0.16)));
