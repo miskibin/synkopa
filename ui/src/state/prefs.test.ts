@@ -123,6 +123,7 @@ describe('workspace background preferences', () => {
   it('moves the retired Studio wave and Mix terrain styles to Horizon, which replaces both', async () => {
     expect((await boot({ backdrop: 'pulse' })).prefs().backdrop).toBe('horizon');
     expect((await boot({ backdrop: 'spectrum' })).prefs().backdrop).toBe('horizon');
+    expect((await boot({ backdrop: 'train' })).prefs().backdrop).toBe('train');
     expect((await boot({ backdrop: 'schematic' })).prefs().backdrop).toBe('schematic');
     expect((await boot({ backdrop: 'nonsense' })).prefs().backdrop).toBe('dots');
   });

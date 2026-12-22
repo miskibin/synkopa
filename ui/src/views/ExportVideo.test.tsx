@@ -46,8 +46,8 @@ describe('ExportVideo dialog', () => {
     for (const label of ['16:9', '9:16', '1080', '720', '30', '60', 'Project', 'Accent', 'Blue', 'Emerald', 'Amber', 'Mono', 'WebM', 'MP4', 'Cover art…']) {
       expect(button(label), label).toBeTruthy();
     }
-    // the six scenes, named like the workspace backgrounds, Horizon picked
-    expect([...document.querySelectorAll('[data-video-style]')].map(b => b.textContent)).toEqual(['Horizon', 'Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic']);
+    // the scenes, named like the workspace backgrounds, Horizon picked
+    expect([...document.querySelectorAll('[data-video-style]')].map(b => b.textContent)).toEqual(['Horizon', 'Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic', 'Night train']);
     expect(scene('horizon').getAttribute('aria-checked')).toBe('true');
     expect(scene('songmap').querySelector('canvas')).toBeTruthy();
     expect(button('Smaller file')).toBeTruthy();
@@ -116,7 +116,7 @@ describe('ExportVideo dialog', () => {
     fireEvent.keyDown(scene('horizon'), { key: 'ArrowRight' });
     expect(scene('songmap').getAttribute('aria-checked')).toBe('true');
     fireEvent.keyDown(scene('songmap'), { key: 'End' });
-    expect(scene('schematic').getAttribute('aria-checked')).toBe('true');
+    expect(scene('train').getAttribute('aria-checked')).toBe('true');
   });
 
   it('an unreadable cover shows why and is left out of the export', async () => {

@@ -83,7 +83,7 @@ impl FrameRenderer {
         let mut base = Pixmap::new(opts.width, opts.height).expect("canvas size");
         background(&mut base, cover.map(|c| cover_fit(c, opts.width, opts.height)).as_ref());
         let pal = Palette { accent, accent_hi, project: opts.project_colors };
-        let style = if song.is_some() { opts.style } else { Style::Horizon };
+        let style = if song.is_some() || opts.style == Style::Train { opts.style } else { Style::Horizon };
         let scene = Scenes::new(style, song.unwrap_or_default(), &analysis, pal, base);
         Self { w: opts.width, h: opts.height, frames: analysis.frames, fps: analysis.fps, accent_hi, scene }
     }

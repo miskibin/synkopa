@@ -4313,7 +4313,7 @@ export class MockBackend implements Backend {
     const tail = mockTail(opts);
     // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
     const secs = exportSeconds(from, to, this.p.bpm, tail, opts.pattern != null ? undefined : this.p.tempoPoints);
-    if (opts.style != null && !(VIDEO_STYLES as readonly string[]).includes(opts.style)) throw new Error(`\`style\` is "horizon", "songmap", "keys", "stage", "glyphs" or "schematic", not \`${opts.style}\``);
+    if (opts.style != null && !(VIDEO_STYLES as readonly string[]).includes(opts.style)) throw new Error(`\`style\` is "horizon", "songmap", "keys", "stage", "glyphs", "schematic" or "train", not \`${opts.style}\``);
     if (opts.colors != null && opts.colors !== 'project' && opts.colors !== 'accent') throw new Error(`\`colors\` is "project" or "accent", not \`${opts.colors}\``);
     const container = opts.container ?? 'webm';
     const name = (this.path ? this.path.replace(/\.(synkopa|wave)$/i, '') : 'C:\\Users\\michal\\Music\\Song') + '.' + container;

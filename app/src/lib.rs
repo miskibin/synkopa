@@ -1848,7 +1848,7 @@ async fn cover_thumb(path: String) -> R<String> {
 }
 
 /// Render a visualizer video of the song, loop or pattern — Horizon (the mix breathing out from a
-/// line) or a scene drawn from the song (`style`: songmap, keys, stage, glyphs, schematic) over
+/// line) or a scene drawn from the song (`style`: songmap, keys, stage, glyphs, schematic, train) over
 /// optional cover art, with the mix as the soundtrack — as WebM (default) or MP4. Same range and tail options as `export_audio`. The ffmpeg binary comes from the PATH,
 /// or is downloaded once into the app's Tools directory (progress emits the `download` stage).
 /// The render runs off the UI thread; call `export_cancel` to abort before the file is finished.
