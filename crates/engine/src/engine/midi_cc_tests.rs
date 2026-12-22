@@ -392,6 +392,12 @@ fn a_selected_channel_binding_loses_its_anchor_when_dormant() {
     assign_slots(&mut c);
     sync_manual_values(&mut c);
     let slot = c.cc_slots.iter().position(|s| s.is_some()).unwrap();
+    assert!(c.cc_anchors[slot].is_none(), "the first look only records the pickup value");
+    // the channel's volume moves under the binding: an anchor appears
+    c.project.channels.iter_mut().find(|ch| ch.id == 101).unwrap().vol = 0.2;
+    sync_manual_values(&mut c);
+    let a = c.cc_anchors[slot].as_ref().expect("the moved value anchors the binding");
+    assert!((a.value - 0.2).abs() < 1e-6, "the anchor sits at the moved value");
     // the selection goes: the manual value clears and the anchor must not re-engage for a
     // channel the binding never named
     c.selected_channel = None;
