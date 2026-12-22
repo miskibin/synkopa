@@ -183,9 +183,9 @@ describe('presets', () => {
   });
   it('a moved parameter shows the last preset as modified', () => {
     const f = loadPreset(cat, newFx(cat, 10, 'reverb', 128), 4, 128);
-    expect(presetInfo(cat, f, 128).name).toBe('Ballada — długi plate');
+    expect(presetInfo(cat, f, 128).name).toBe('Cathedral');
     const g = { ...f, params: { ...f.params, mix: 40 } };
-    expect(presetInfo(cat, g, 128)).toEqual({ idx: 4, name: 'Ballada — długi plate', mod: true });
+    expect(presetInfo(cat, g, 128)).toEqual({ idx: 4, name: 'Cathedral', mod: true });
   });
   it('tempo-synced delay presets store beats, so a tempo change keeps them matching', () => {
     const i = presetList(cat, 'delay').findIndex(p => p.name === 'Kropkowana 1/8');

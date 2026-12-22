@@ -1011,14 +1011,14 @@ mod tests {
 
     #[test]
     fn reverb_tail_decays_near_rt60() {
-        // impulse, then compare the tail around 0.15 s and 0.65 s (default preset: RT60 1.0 s → −30 dB)
+        // impulse, then compare the tail around 0.15 s and 0.65 s (default preset: RT60 0.7 s → −43 dB, faster in the highs)
         let (out, _) = run(FxKind::Reverb, |i| if i == 0 { 1.0 } else { 0.0 }, 48000 * 2);
         let rms = |a: usize, b: usize| (out[a..b].iter().map(|x| x * x).sum::<f32>() / (b - a) as f32).sqrt();
         let early = rms(4800, 9600);
         let late = rms(28800, 33600);
         assert!(early > 1e-5, "no tail at all");
         let drop = gain_to_db(late / early);
-        assert!(drop < -18.0 && drop > -45.0, "decay {drop} dB");
+        assert!(drop < -30.0 && drop > -60.0, "decay {drop} dB");
     }
 
     #[test]

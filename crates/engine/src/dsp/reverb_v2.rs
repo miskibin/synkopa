@@ -18,6 +18,8 @@
 //!   for that line's own length (Jot's absorption-filter rule `g = 10^(-3·L/T60)`).
 //! * Early field: sparse velvet-noise taps (Järveläinen & Karjalainen 2007; Välimäki et al.
 //!   2017) with different patterns per channel for decorrelation; none for the plate.
+//! * Size scales the whole room (line lengths and the early reflections' span) on top of that,
+//!   without touching the decay. A new reflection pattern fades in over the old one.
 //! * Macro controls stay usable at every position: the decay is capped at 20 s, the
 //!   high-band RT60 is always below the mid one, the network size follows the decay
 //!   (short decays use short lines, long decays longer ones) and the wet level is
@@ -47,6 +49,7 @@ pub mod idx {
     pub const EARLY: usize = 9;
     pub const BASS: usize = 10;
     pub const MOD: usize = 11;
+    pub const ROOM: usize = 12;
 }
 
 const N: usize = 16;
@@ -57,9 +60,16 @@ const CHUNK: usize = 32;
 const ER_TAPS: usize = 24;
 const DIFF: usize = 4;
 const MAX_PRE_MS: f32 = 150.0;
-const MAX_ER_MS: f32 = 120.0;
-const MAX_SCALE: f32 = 1.8;
-const MIN_SCALE: f32 = 0.6;
+/// Longest span the early reflections stretch to in a big room.
+const MAX_ER_MS: f32 = 300.0;
+/// How far the network size follows the decay on its own (Size at 100 %).
+const MAX_AUTO: f32 = 1.8;
+const MIN_AUTO: f32 = 0.6;
+/// Network scale limits with Size: a closet to a cathedral.
+const MAX_SCALE: f32 = 3.0;
+const MIN_SCALE: f32 = 0.25;
+/// Size's range (%): 100 % is the space's own size.
+pub const ROOM_RANGE: (f32, f32) = (25.0, 400.0);
 const MAX_MOD_MS: f32 = 0.6;
 /// Longest decay the reverb accepts (s): room for ambient washes and big halls, the long end
 /// FL's Reeverb 2 and Valhalla's reverbs offer. Every line's gain stays below 1 at any decay
@@ -194,6 +204,16 @@ impl Ring {
     }
 }
 
+/// The early reflections of both channels: delays (whole samples) and gains.
+#[derive(Clone, Copy, PartialEq)]
+struct Taps {
+    pos: [[f32; ER_TAPS]; 2],
+    gain: [[f32; ER_TAPS]; 2],
+}
+impl Taps {
+    const NONE: Taps = Taps { pos: [[2.0; ER_TAPS]; 2], gain: [[0.0; ER_TAPS]; 2] };
+}
+
 /// Schroeder allpass with an integer delay.
 struct Allpass {
     ring: Ring,
@@ -257,6 +277,21 @@ impl Absorb4 {
         self.hb1 = f(|a| a.hb1);
         self.ha1 = f(|a| a.ha1);
     }
+    /// Moves the coefficients the part `k` (0..1) of the way to `to`; the filter state stays.
+    fn towards(&mut self, to: &Self, k: f32) {
+        let k = f32x4::splat(k);
+        for (a, b) in [
+            (&mut self.g, to.g),
+            (&mut self.lb0, to.lb0),
+            (&mut self.lb1, to.lb1),
+            (&mut self.la1, to.la1),
+            (&mut self.hb0, to.hb0),
+            (&mut self.hb1, to.hb1),
+            (&mut self.ha1, to.ha1),
+        ] {
+            *a += (b - *a) * k;
+        }
+    }
     #[inline(always)]
     fn tick(&mut self, x: f32x4) -> f32x4 {
         // transposed direct form I, first order
@@ -287,7 +322,10 @@ pub struct Derived {
     pub x_low: f32,
     pub x_high: f32,
     pub space: usize,
+    /// Size of the network (line lengths) against the space's own.
     pub scale: f32,
+    /// The part of `scale` that comes from Size alone (1 at 100 %).
+    pub room: f32,
 }
 
 /// Maps the user parameters to the decay targets per band (also used by tests and the tail estimate).
@@ -299,6 +337,10 @@ pub fn derive(v: &[f32; crate::processor::MAX_PARAMS]) -> Derived {
     // dark ↔ bright: highs die at 0.25 … 0.5 … 0.85 of the mid decay, crossover 1.5 … 3 … 6 kHz
     let hf_ratio = if tone < 0.0 { 0.5 + 0.25 * tone } else { 0.5 + 0.35 * tone };
     let bass = v[idx::BASS].clamp(0.5, 1.5);
+    let auto = (t_mid / sp.t_ref).powf(0.4).clamp(MIN_AUTO, MAX_AUTO);
+    // 0: a parameter block built without Size (instrument buses): the space's own size
+    let room = if v[idx::ROOM] > 0.0 { v[idx::ROOM].clamp(ROOM_RANGE.0, ROOM_RANGE.1) / 100.0 } else { 1.0 };
+    let scale = (auto * room).clamp(MIN_SCALE, MAX_SCALE);
     Derived {
         t_mid,
         t_low: t_mid * bass,
@@ -306,7 +348,8 @@ pub fn derive(v: &[f32; crate::processor::MAX_PARAMS]) -> Derived {
         x_low: 250.0,
         x_high: 3000.0 * 2f32.powf(tone),
         space,
-        scale: (t_mid / sp.t_ref).powf(0.4).clamp(MIN_SCALE, MAX_SCALE),
+        scale,
+        room: scale / auto,
     }
 }
 
@@ -326,7 +369,9 @@ pub struct SpaceInfo {
 }
 
 pub const SPACE_NAMES: [&str; 4] = ["Plate", "Room", "Hall", "Ambience"];
-/// Network scale limits (the size stops following the decay past them).
+/// Limits of the network scale that follows the decay by itself.
+pub const AUTO_LIMITS: (f32, f32) = (MIN_AUTO, MAX_AUTO);
+/// Network scale limits with Size on top.
 pub const SCALE_LIMITS: (f32, f32) = (MIN_SCALE, MAX_SCALE);
 
 pub fn space_info() -> Vec<SpaceInfo> {
@@ -361,7 +406,7 @@ pub fn equivalent_room_m(v: &[f32; crate::processor::MAX_PARAMS]) -> f32 {
 pub fn tail_seconds(v: &[f32; crate::processor::MAX_PARAMS]) -> f32 {
     let d = derive(v);
     let sp = SPACES[d.space];
-    v[idx::PRE].clamp(0.0, MAX_PRE_MS) / 1000.0 + sp.er_ms / 1000.0 + 2.5 * d.t_mid.max(d.t_low) + 0.3
+    v[idx::PRE].clamp(0.0, MAX_PRE_MS) / 1000.0 + er_span_ms(&sp, &d) / 1000.0 + 2.5 * d.t_mid.max(d.t_low) + 0.3
 }
 
 /// The RT60 the network is designed to have at frequency `f` (s): the mean over lines of
@@ -390,6 +435,11 @@ pub fn design_rt60(v: &[f32; crate::processor::MAX_PARAMS], f: f32, sr: f32) -> 
     acc / N as f32
 }
 
+/// The early reflections' span (ms): a bigger room's walls answer later.
+fn er_span_ms(sp: &Space, d: &Derived) -> f32 {
+    (sp.er_ms * d.room).min(MAX_ER_MS)
+}
+
 /// Wet-level normalisation: long decays get louder, but only gently.
 fn wet_norm(t_mid: f32) -> f32 {
     0.62 * t_mid.max(0.2).powf(-0.3)
@@ -406,8 +456,13 @@ pub struct ReverbV2 {
     pre_target: f32,
     pre_cur: f32,
     // early reflections
-    er_pos: [[f32; ER_TAPS]; 2],
-    er_gain: [[f32; ER_TAPS]; 2],
+    er: Taps,
+    /// The pattern being left while a new one fades in, and how far the fade is (1 = done).
+    er_old: Taps,
+    er_fade: f32,
+    er_fade_step: f32,
+    /// The newest pattern asked for (it waits for a running fade).
+    er_next: Taps,
     er_lvl: f32,
     er_lp: [f32; 2],
     er_lp_k: f32,
@@ -418,12 +473,19 @@ pub struct ReverbV2 {
     len_target: [f32x4; Q],
     len_cur: [f32x4; Q],
     absorb: [Absorb4; Q],
+    /// Where `absorb` is going, and in how many samples: a step in the loop's gain would click.
+    absorb_to: [Absorb4; Q],
+    absorb_left: usize,
     /// Phasors (cos, sin) of the delay modulation, and their rotation per sample.
     lfo: [(f32x4, f32x4); Q],
     lfo_rot: [(f32x4, f32x4); Q],
     in_gain: [f32x4; Q],
     mod_depth: f32,
     late_gain: f32,
+    /// `late_gain` as the last sample had it (it follows as the line lengths do).
+    late_cur: f32,
+    /// `norm` likewise: a new decay must not step the level.
+    norm_cur: f32,
     // output
     width: f32,
     width_cur: f32,
@@ -462,8 +524,11 @@ impl Default for ReverbV2 {
             pre: [Ring::empty(), Ring::empty()],
             pre_target: 0.0,
             pre_cur: 0.0,
-            er_pos: [[2.0; ER_TAPS]; 2],
-            er_gain: [[0.0; ER_TAPS]; 2],
+            er: Taps::NONE,
+            er_old: Taps::NONE,
+            er_fade: 1.0,
+            er_fade_step: 1.0,
+            er_next: Taps::NONE,
             er_lvl: 0.0,
             er_lp: [0.0; 2],
             er_lp_k: 1.0,
@@ -473,11 +538,15 @@ impl Default for ReverbV2 {
             len_target: [f32x4::splat(2.0); Q],
             len_cur: [f32x4::splat(2.0); Q],
             absorb: [Absorb4::default(); Q],
+            absorb_to: [Absorb4::default(); Q],
+            absorb_left: 0,
             lfo: [(f32x4::ONE, f32x4::ZERO); Q],
             lfo_rot: [(f32x4::ONE, f32x4::ZERO); Q],
             in_gain: lanes(|k| sign(IN_SIGN, k)),
             mod_depth: 0.0,
             late_gain: 1.0,
+            late_cur: 1.0,
+            norm_cur: 1.0,
             width: 1.0,
             width_cur: 1.0,
             wet_g: 0.3,
@@ -541,6 +610,14 @@ impl ReverbV2 {
         self.dry_g = (2.0 * (1.0 - m)).min(1.0);
     }
 
+    /// The absorption filters at their new settings; their state stays.
+    fn land_absorb(&mut self) {
+        for (a, to) in self.absorb.iter_mut().zip(&self.absorb_to) {
+            *a = Absorb4 { lz: a.lz, hz: a.hz, ..*to };
+        }
+        self.absorb_left = 0;
+    }
+
     /// The input fades in over the next `secs` (after a `reset` in the middle of a sound).
     pub(crate) fn fade_in(&mut self, secs: f32) {
         self.fade = (0.0, 1.0 / (secs * self.sr));
@@ -568,27 +645,35 @@ impl ReverbV2 {
         }
         self.pre_target = (v[idx::PRE].clamp(0.0, MAX_PRE_MS) / 1000.0 * sr).max(2.0);
         // early reflections: one velvet pulse per segment, sign random, level falls ~20 dB over the span
-        let er_len = sp.er_ms / 1000.0 * sr;
+        let er_len = er_span_ms(&sp, &d) / 1000.0 * sr;
+        let mut taps = Taps::NONE;
         for c in 0..2 {
             let mut s = 0x9E37_79B9u32 ^ (c as u32 + 1).wrapping_mul(0x85EB_CA6B) ^ (d.space as u32) << 7;
             let mut sum = 0f32;
             for t in 0..ER_TAPS {
                 let pos = (t as f32 + rng(&mut s)) / ER_TAPS as f32;
                 let sg = if rng(&mut s) < 0.5 { -1.0 } else { 1.0 };
-                self.er_pos[c][t] = (2.0 + pos * er_len).round();
+                taps.pos[c][t] = (2.0 + pos * er_len).round();
                 let g = (-2.3 * pos).exp();
-                self.er_gain[c][t] = sg * g;
+                taps.gain[c][t] = sg * g;
                 sum += g * g;
             }
             let n = if sum > 0.0 { 1.0 / sum.sqrt() } else { 0.0 };
-            for g in self.er_gain[c].iter_mut() {
+            for g in taps.gain[c].iter_mut() {
                 *g *= n;
             }
+        }
+        self.er_next = taps;
+        if first {
+            self.er = taps;
+            self.er_fade = 1.0;
         }
         self.er_lvl = sp.er_gain * (v[idx::EARLY].clamp(0.0, 100.0) / 50.0);
         self.er_lp_k = 1.0 - (-2.0 * std::f32::consts::PI * (0.6 * hi).min(sr * 0.45) / sr).exp();
         self.diff_g = sp.diff;
-        self.late_gain = sp.late_gain;
+        // a smaller network of the same decay recirculates more often and gets louder: level it, so
+        // Size changes the room and not the Mix
+        self.late_gain = if d.room == 1.0 { sp.late_gain } else { sp.late_gain * d.room.sqrt() };
         // FDN lengths and absorption
         let wl = (std::f32::consts::PI * d.x_low / sr).tan();
         let wh = (std::f32::consts::PI * d.x_high.min(sr * 0.4) / sr).tan();
@@ -599,14 +684,17 @@ impl ReverbV2 {
             let g = |t: f32| 10f32.powf(-3.0 * ls / t);
             absorb[k].design(g(d.t_low), g(d.t_mid), g(d.t_high), wl, wh);
         }
-        self.absorb.iter_mut().zip(absorb.as_chunks::<4>().0).for_each(|(a, b)| a.load(b));
+        self.absorb_to.iter_mut().zip(absorb.as_chunks::<4>().0).for_each(|(a, b)| a.load(b));
+        self.absorb_left = ((0.02 * sr) as usize).max(1);
         self.len_target = lanes(|k| len[k]);
         let w = |k: usize| 2.0 * std::f32::consts::PI * lfo_hz(k) / sr;
         let (c, s) = (lanes(|k| w(k).cos()), lanes(|k| w(k).sin()));
         self.lfo_rot = std::array::from_fn(|q| (c[q], s[q]));
         if first {
             self.len_cur = self.len_target;
+            self.late_cur = self.late_gain;
             self.pre_cur = self.pre_target;
+            self.land_absorb();
         }
         self.mod_depth = v[idx::MOD].clamp(0.0, 100.0) / 100.0 * MAX_MOD_MS / 1000.0 * sr;
         self.width = v[idx::WIDTH].clamp(0.0, 100.0) / 100.0;
@@ -614,6 +702,7 @@ impl ReverbV2 {
         self.norm = wet_norm(d.t_mid);
         self.duck.set_depth_db(v[idx::DUCK]);
         if first {
+            self.norm_cur = self.norm;
             self.wet_cur = self.wet_g;
             self.dry_cur = self.dry_g;
             self.width_cur = self.width;
@@ -642,6 +731,13 @@ impl ReverbV2 {
         let settled = (self.pre_target - pd[0]).abs() < 1e-3;
         let pd_i = self.pre_target.round() as usize;
         let dg = self.diff_g;
+        // a new tap pattern (Size, Space) fades in over the old one: taps never jump
+        if self.er_fade >= 1.0 && self.er_next != self.er {
+            self.er_old = self.er;
+            self.er = self.er_next;
+            self.er_fade = 0.0;
+        }
+        let fade0 = self.er_fade;
         let mut er = [[0f32; CHUNK]; 2];
         let mut dif = [[0f32; CHUNK]; 2];
         for (c, x) in [&*l, &*r].into_iter().enumerate() {
@@ -653,17 +749,15 @@ impl ReverbV2 {
                 ring.push(flush(self.lp[c].tick(self.hp[c].tick(x * gain))));
             }
             if self.er_lvl > 0.0 {
+                let pre = settled.then_some(pd_i);
                 let mut s = [0f32; CHUNK];
-                for t in 0..ER_TAPS {
-                    let (pos, g) = (self.er_pos[c][t], self.er_gain[c][t]);
-                    if settled {
-                        for (s, x) in s[..n].iter_mut().zip(ring.run(pd_i + pos as usize + n - 1, n)) {
-                            *s += x * g;
-                        }
-                    } else {
-                        for i in 0..n {
-                            s[i] += read_lin(ring, pd[i] + pos, n - 1 - i) * g;
-                        }
+                sum_taps(ring, &self.er, c, pre, &pd, &mut s[..n]);
+                if fade0 < 1.0 {
+                    let mut old = [0f32; CHUNK];
+                    sum_taps(ring, &self.er_old, c, pre, &pd, &mut old[..n]);
+                    for i in 0..n {
+                        let k = (fade0 + self.er_fade_step * (i + 1) as f32).min(1.0);
+                        s[i] = old[i] + (s[i] - old[i]) * k;
                     }
                 }
                 for i in 0..n {
@@ -688,6 +782,15 @@ impl ReverbV2 {
         }
 
         self.fade.0 = (self.fade.0 + self.fade.1 * n as f32).min(1.0);
+        self.er_fade = (fade0 + self.er_fade_step * n as f32).min(1.0);
+
+        if self.absorb_left > n {
+            let k = n as f32 / self.absorb_left as f32;
+            self.absorb.iter_mut().zip(&self.absorb_to).for_each(|(a, to)| a.towards(to, k));
+            self.absorb_left -= n;
+        } else if self.absorb_left > 0 {
+            self.land_absorb();
+        }
 
         // late field
         let mut late = [[0f32; CHUNK]; 2];
@@ -727,9 +830,11 @@ impl ReverbV2 {
 
         // output
         for i in 0..n {
-            let g = self.norm * duck[i];
-            let wl = (late[0][i] * self.late_gain + er[0][i]) * g;
-            let wr = (late[1][i] * self.late_gain + er[1][i]) * g;
+            self.norm_cur += (self.norm - self.norm_cur) * kp;
+            let g = self.norm_cur * duck[i];
+            self.late_cur += (self.late_gain - self.late_cur) * kl;
+            let wl = (late[0][i] * self.late_cur + er[0][i]) * g;
+            let wr = (late[1][i] * self.late_cur + er[1][i]) * g;
             self.width_cur += (self.width - self.width_cur) * kp;
             self.wet_cur += (self.wet_g - self.wet_cur) * kp;
             self.dry_cur += (self.dry_g - self.dry_cur) * kp;
@@ -740,6 +845,24 @@ impl ReverbV2 {
             }
             l[i] = l[i] * self.dry_cur + (mid + side) * self.wet_cur;
             r[i] = r[i] * self.dry_cur + (mid - side) * self.wet_cur;
+        }
+    }
+}
+
+/// The early reflections of channel `c` added into `out`. `pre`: the settled pre-delay in whole
+/// samples (no interpolation), otherwise `pd` has it per sample.
+#[inline(always)]
+fn sum_taps(ring: &Ring, taps: &Taps, c: usize, pre: Option<usize>, pd: &[f32; CHUNK], out: &mut [f32]) {
+    let n = out.len();
+    for (&pos, &g) in taps.pos[c].iter().zip(&taps.gain[c]) {
+        if let Some(pre) = pre {
+            for (s, x) in out.iter_mut().zip(ring.run(pre + pos as usize + n - 1, n)) {
+                *s += x * g;
+            }
+        } else {
+            for (i, s) in out.iter_mut().enumerate() {
+                *s += read_lin(ring, pd[i] + pos, n - 1 - i) * g;
+            }
         }
     }
 }
@@ -771,6 +894,7 @@ impl Processor for ReverbV2 {
         self.sync_lfo(0.0);
         self.k_param = coef(sr, 30.0);
         self.k_len = coef(sr, 120.0);
+        self.er_fade_step = 1.0 / (0.03 * sr);
         self.duck.prepare(sr);
         self.wet = vec![0.0; max.max(1)];
         self.reset();
@@ -825,6 +949,8 @@ impl Processor for ReverbV2 {
             a.hz = f32x4::ZERO;
         }
         self.er_lp = [0.0; 2];
+        self.er = self.er_next;
+        self.er_fade = 1.0;
         self.duck.reset();
         self.fade = (1.0, 0.0);
     }
@@ -843,6 +969,9 @@ impl Processor for ReverbV2 {
         self.reset();
         self.pre_cur = self.pre_target;
         self.len_cur = self.len_target;
+        self.norm_cur = self.norm;
+        self.late_cur = self.late_gain;
+        self.land_absorb();
         self.wet_cur = self.wet_g;
         self.dry_cur = self.dry_g;
         self.width_cur = self.width;
@@ -965,7 +1094,12 @@ mod tests {
         // the tail is gone (below −140 dB) by the reported tail length, no denormals left
         for sr in [44100.0, 96000.0] {
             for space in 0..4 {
-                for (size, tone, bass, md) in [(0.2, -100.0, 0.5, 0.0), (6.0, 100.0, 1.5, 100.0), (6.0, -100.0, 1.5, 100.0)] {
+                for (size, tone, bass, md, room) in [
+                    (0.2, -100.0, 0.5, 0.0, 25.0),
+                    (6.0, 100.0, 1.5, 100.0, 100.0),
+                    (6.0, -100.0, 1.5, 100.0, 400.0),
+                    (6.0, 100.0, 1.5, 100.0, 25.0),
+                ] {
                     let mut pb = preset("Vocal Plate");
                     let v = &mut pb.values;
                     v[idx::SPACE] = space as f32;
@@ -973,6 +1107,7 @@ mod tests {
                     v[idx::TONE] = tone;
                     v[idx::BASS] = bass;
                     v[idx::MOD] = md;
+                    v[idx::ROOM] = room;
                     v[idx::MIX] = 100.0;
                     v[idx::DUCK] = 12.0;
                     let mut p = make(&pb, sr);
@@ -1135,5 +1270,100 @@ mod tests {
             frame += BLK;
         }
         assert!(diff < 1e-6, "parked reverb differs by {diff}");
+    }
+
+    fn noise(n: usize) -> Vec<f32> {
+        let mut s = 9u32;
+        (0..n)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                s as f32 / u32::MAX as f32 - 0.5
+            })
+            .collect()
+    }
+
+    #[test]
+    fn size_changes_the_room_and_keeps_the_decay_and_the_level() {
+        let sr = 48000.0;
+        for space in 0..4 {
+            let mut level = vec![];
+            for room in [ROOM_RANGE.0, 50.0, 100.0, 200.0, ROOM_RANGE.1] {
+                let mut pb = preset("Room");
+                pb.values[idx::SPACE] = space as f32;
+                pb.values[idx::SIZE] = 1.5;
+                pb.values[idx::ROOM] = room;
+                pb.values[idx::MIX] = 100.0;
+                let mid = rt60(&bandpass(&ir(&pb, sr, 4.0), 1000.0, sr), sr);
+                assert!((mid - 1.5).abs() / 1.5 < 0.2, "space {space} size {room}: {mid} s");
+                // the wet level on steady noise
+                let mut p = make(&pb, sr);
+                let (mut l, mut r) = (noise(144_000), noise(144_000));
+                for (i, (a, b)) in l.chunks_mut(BLK).zip(r.chunks_mut(BLK)).enumerate() {
+                    p.process(a, b, &ctx(sr, i * BLK));
+                }
+                level.push(10.0 * (l[96_000..].iter().map(|x| x * x).sum::<f32>() / 48_000.0).log10());
+            }
+            let (lo, hi) = level.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+            println!("space {space}: wet level over Size {level:.1?}");
+            assert!(hi - lo < 3.0, "space {space}: Size moves the wet level by {} dB", hi - lo);
+        }
+        // and the room really is another size: 25 % to 400 %, a closet to a cathedral
+        let mut v = preset("Room").values;
+        v[idx::ROOM] = ROOM_RANGE.0;
+        assert!(equivalent_room_m(&v) < 3.0);
+        v[idx::SPACE] = 2.0;
+        v[idx::ROOM] = ROOM_RANGE.1;
+        assert!(equivalent_room_m(&v) > 60.0);
+    }
+
+    #[test]
+    fn a_block_without_size_is_the_space_at_its_own_size() {
+        let mut v = preset("Room").values;
+        v[idx::ROOM] = 100.0;
+        let own = derive(&v);
+        assert_eq!(own.room, 1.0);
+        v[idx::ROOM] = 0.0;
+        assert_eq!(derive(&v), own);
+    }
+
+    #[test]
+    fn dragging_the_size_over_a_tone_does_not_click() {
+        // a 220 Hz tone into the reverb while Size is dragged from end to end: the wet stays free
+        // of steps (a jumping reflection would put one into the first difference)
+        let sr = 48000.0;
+        let mut worst = vec![];
+        for moving in [false, true] {
+            let mut pb = preset("Room");
+            pb.values[idx::MIX] = 100.0;
+            pb.values[idx::EARLY] = 100.0;
+            pb.values[idx::MOD] = 0.0;
+            pb.values[idx::HI] = 16000.0;
+            let mut p = make(&pb, sr);
+            let (mut prev, mut before, mut step) = (0f32, 0f32, 0f32);
+            for b in 0..750 {
+                if moving && b >= 200 && b % 6 == 0 {
+                    pb.values[idx::ROOM] = 25.0 * 16f32.powf((b - 200) as f32 / 550.0);
+                    p.set_params(&pb);
+                }
+                let mut l: [f32; BLK] = std::array::from_fn(|i| ((b * BLK + i) as f32 * 220.0 / sr * std::f32::consts::TAU).sin() * 0.5);
+                let mut r = l;
+                p.process(&mut l, &mut r, &ctx(sr, b * BLK));
+                for x in l {
+                    // second difference: large only where the waveform breaks
+                    if b >= 200 {
+                        step = step.max((x - 2.0 * prev + before).abs());
+                    }
+                    before = prev;
+                    prev = x;
+                }
+            }
+            worst.push(step);
+        }
+        // the tone itself bends while the lines change length, so some growth is right; before the
+        // loop's gains glided this measured 0.03
+        println!("largest second difference: still {:.5}, dragged {:.5}", worst[0], worst[1]);
+        assert!(worst[1] < worst[0] * 6.0, "clicks while dragging: {worst:?}");
     }
 }

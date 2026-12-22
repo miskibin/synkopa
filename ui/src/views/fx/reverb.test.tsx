@@ -6,7 +6,8 @@ import type { FxFrame } from '../../api/telemetry';
 import type { Fx } from '../../api/types';
 import { t } from '../../lib/i18n';
 import { patchCanvasRecording, texts } from '../../test/canvasRecorder';
-import { ReverbViz, rt60At, verbDrag, verbHit, verbLayout } from './reverb';
+import { ReverbViz, rt60At, verbDrag, verbHit, verbLayout, verbView } from './reverb';
+import { dragFactor, roomGeom } from './reverbRoom';
 
 beforeAll(() => {
   patchCanvasRecording();
@@ -28,8 +29,12 @@ const frame = (seq: number, outPeak: number, specFill = -140): FxFrame => {
   };
 };
 
+/** A display on its Tone tab. */
+const TONE = 77;
+const tone = () => { verbView.set(TONE, 'tone'); return new ReverbViz(TONE); };
+
 const draw = (f: Fx, v0?: ReverbViz) => {
-  const v = v0 ?? new ReverbViz();
+  const v = v0 ?? tone();
   const ctx = patchCanvasRecording(); // fresh recording per draw, so texts are this picture only
   const g = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
   v.draw(g, 640, 380, f);
@@ -104,7 +109,7 @@ describe('handle hit boxes and drags', () => {
     expect(verbDrag('pre', L, 5000, 0, {}).value).toBe(150);
     const tall = verbLayout(640, 2000, fx()); // a tall canvas reaches the 20 s top of the drag
     expect(verbDrag('size', tall, 0, -30000, {}).value).toBe(20);
-    expect(verbDrag('size', L, 0, -500, {}).value).toBeCloseTo(5.09, 1); // inside the range: follows the pointer
+    expect(verbDrag('size', L, 0, -500, {}).value).toBeCloseTo(5.22, 1); // inside the range: follows the pointer
     expect(verbDrag('size', L, 0, 5000, {}).value).toBe(0.2);
     expect(verbDrag('bass', L, 0, 5000, {}).value).toBe(0.5);
     expect(verbDrag('bass', L, 0, -500, {}).value).toBe(1.5);
@@ -128,16 +133,16 @@ describe('ReverbViz.draw', () => {
   });
   it('reads the three decay dots: size in seconds, bass and treble as fractions of it', () => {
     const f = fx({ params: { size: 2, bass: 1.5, tone: 0 } });
-    const out = texts(draw(f, new ReverbViz()));
+    const out = texts(draw(f));
     expect(out).toContain('2.00 s');
     expect(out.some(s => /bass 3\.00 s/.test(s))).toBe(true);
   });
   it('shows the pre-delay in milliseconds', () => {
     const out = texts(draw(fx({ params: { pre: 25 } })));
-    expect(out.some(s => /^PRE \d+ ms$/.test(s))).toBe(true);
+    expect(out).toContain(t('c.verb.pre', { ms: 25 }));
   });
   it('labels the measured output only while a trace exists', () => {
-    const v = new ReverbViz();
+    const v = tone();
     const f = fx();
     expect(texts(draw(f, v))).not.toContain(t('c.verb.lastHit'));
     v.update(f, frame(1, 0.5), 1000);
@@ -148,5 +153,47 @@ describe('ReverbViz.draw', () => {
     expect(() => texts(draw(fx()))).not.toThrow();
     expect(() => texts(draw(fx({ params: { size: 20, pre: 150, bass: 1.5, tone: 100, lo: 20, hi: 16000 } })))).not.toThrow();
     expect(() => texts(draw(fx({ bypass: true })))).not.toThrow();
+  });
+});
+
+describe('the Size view (the room itself)', () => {
+  const W = 700, H = 340;
+  const roomFx = (params: Record<string, number>) => fx({ params: { space: 1, size: 0.7, pre: 5, room: 100, ...params } });
+  it('is what a new window shows: the place, its metres and its walls', () => {
+    const out = texts(draw(roomFx({}), new ReverbViz(501)));
+    expect(out).toContain(t('c.verb.place.room'));
+    expect(out.filter(s => /^[\d.]+ m$/.test(s))).toHaveLength(3); // length, width, height at their edges
+    expect(out).toContain(t('c.verb.wallsAre', { walls: t('c.verb.walls.wood') }));
+    expect(out).toContain(t('c.verb.dragHint'));
+  });
+  it('shows the plate as a plate, without metres', () => {
+    const out = texts(draw(roomFx({ space: 0 }), new ReverbViz(501)));
+    expect(out).toContain(t('c.verb.plate'));
+    expect(out.some(s => s.endsWith(' m'))).toBe(false);
+  });
+  it('is grabbed anywhere on the room, and the tail under it by its end', () => {
+    const f = roomFx({}), L = verbLayout(W, H, f, 'room'), G = roomGeom(f.params, W, L.roomH);
+    expect(verbHit(f, G.cx, G.cy, W, H, 'room')).toBe('room');
+    expect(verbHit(f, ...G.handle, W, H, 'room')).toBe('room');
+    expect(verbHit(f, 4, 80, W, H, 'room')).toBeNull();
+    expect(verbHit(f, L.endX, (L.ty0 + L.ty1) / 2, W, H, 'room')).toBe('tail');
+    expect(verbDrag('tail', L, L.endX, 0, f.params)).toEqual({ id: 'size', value: 0.7 });
+  });
+  it('the picture grows with the size and stays inside its area', () => {
+    const area = verbLayout(W, H, roomFx({}), 'room').roomH;
+    let last = 0;
+    for (const room of [25, 50, 100, 200, 400]) {
+      const G = roomGeom({ space: 2, size: 20, room }, W, area);
+      expect(G.box.w).toBeGreaterThanOrEqual(last); last = G.box.w;
+      expect(G.box.x).toBeGreaterThan(0); expect(G.box.x + G.box.w).toBeLessThan(W);
+      expect(G.box.y).toBeGreaterThan(0); expect(G.box.y + G.box.h).toBeLessThan(area);
+    }
+  });
+  it('dragging the corner outwards grows the room so the corner follows the pointer, inwards shrinks it', () => {
+    const G = roomGeom(roomFx({}).params, W, 262), [x, y] = G.handle;
+    expect(dragFactor(G, x, y, x, y)).toBeCloseTo(1, 6);
+    const k = dragFactor(G, x, y, x + 20, y);
+    expect(k).toBeGreaterThan(1);
+    expect(dragFactor(G, x, y, x - 20, y)).toBeLessThan(1);
   });
 });

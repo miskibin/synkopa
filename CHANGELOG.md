@@ -16,6 +16,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Changed
 
+- **Reverb: drag the room.** The Reverb window now opens on a picture of the room your sound is in. Drag it bigger and it rings longer, from a closet to a cathedral, with its size in metres and what the walls are made of. A new **Size** knob does the same without touching the decay. The 17 presets, most of them for vocals, became 9 different places. Reverbs in your projects sound exactly the same.
 - **Nebula: play the sound you picked.** While **Find a sound** is open, the MIDI keyboard plays the sound you selected last, so you can try it by hand before adding it. The window wastes less space: the search sits beside the title, sounds and instruments have icons, and the map is drawn as a soft cloud coloured by role.
 - **Songs with many synths need much less processor.** The built-in synth now needs about a third of the work it did, and Saturator and Reverb are lighter too, with the same sound. Big songs have more headroom at small buffer sizes and export faster.
 - **Songs with many samples need less processor.** A drum hit or loop in the sampler now takes about a third of the work, and samples play on another core while the synths do, so busy drum tracks leave much more headroom. The sound is exactly the same.

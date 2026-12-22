@@ -263,7 +263,9 @@ pub fn sketch_project() -> Project {
     // Vocal chain: EQ (custom) → comp → reverb, drum bus comp.
     let mut eq = new_fx(902, FxKind::Eq, p.bpm);
     load_preset(&mut eq, 1, p.bpm);
-    p.inserts[6].fx = vec![eq, new_fx(903, FxKind::Comp, p.bpm), new_fx(904, FxKind::Reverb, p.bpm)];
+    let mut verb = new_fx(904, FxKind::Reverb, p.bpm);
+    load_preset(&mut verb, 6, p.bpm); // Vocal Plate
+    p.inserts[6].fx = vec![eq, new_fx(903, FxKind::Comp, p.bpm), verb];
     let mut comp = new_fx(905, FxKind::Comp, p.bpm);
     load_preset(&mut comp, 2, p.bpm);
     p.inserts[1].fx = vec![comp];

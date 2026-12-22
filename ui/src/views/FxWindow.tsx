@@ -36,7 +36,9 @@ import { EqViz } from './fx/eq';
 import { EqStrips } from './fx/eqStrips';
 import { EqPanel, eqHover, eqLeave, eqPointerDown, eqWheel } from './fx/eqEdit';
 import { fetModes, FetViz } from './fx/fet';
-import { ReverbViz, verbDrag, verbHit, verbLayout, type VerbHandle } from './fx/reverb';
+import { ReverbViz, verbDrag, verbHit, verbLayout, verbView, type VerbHandle } from './fx/reverb';
+import { dragFactor, roomGeom, roomText } from './fx/reverbRoom';
+import { resizeRoom } from '../lib/reverbSpace';
 import { SatViz } from './fx/satDelay';
 import { DelayViz } from './fx/delay';
 import { TuneViz } from './fx/tune';
@@ -72,7 +74,7 @@ function makeViz(f: Fx): Viz | null {
     case 'comp': case 'limit': return new DynViz();
     case 'sat': return new SatViz();
     case 'delay': return new DelayViz();
-    case 'reverb': return new ReverbViz();
+    case 'reverb': return new ReverbViz(f.id);
     case 'tune': return new TuneViz();
     case 'fet': return new FetViz(f.id);
     case 'deess': return new DeessViz();
@@ -96,7 +98,7 @@ function makeViz(f: Fx): Viz | null {
     default: return null;
   }
 }
-const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
+const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 360, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
 
 const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   eq: 'c.fx.hint.eq',
@@ -188,6 +190,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                     </Show>
                   </>} />
                 }>
+                  <Show when={fx().type === 'reverb'}><ReverbBar fx={fx()} /></Show>
                   <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
                   <Show when={fx().type === 'eq'} fallback={<VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />}>
                     {/* EQ: band bank beside the graph, like FL Parametric EQ 2 */}
@@ -405,11 +408,9 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
     { title: 'c.fx.sec.modulation', adv: true, items: [{ id: 'rate', size: 'sm' }, { id: 'mtime', size: 'sm' }, { id: 'mcut', size: 'sm' }] },
   ],
   reverb: [
-    { title: 'c.fx.sec.space', items: [{ stack: [{ id: 'space', small: true }] }, { id: 'size', size: 'lg' }, { id: 'pre' }] },
-    { title: 'c.fx.sec.tone', items: [{ id: 'tone', ends: ['c.fx.end.dark', 'c.fx.end.bright'] }] },
-    { title: 'c.fx.sec.amount', items: [{ id: 'mix', size: 'lg' }] },
-    { title: 'c.fx.sec.filters', adv: true, items: [{ id: 'lo', size: 'sm' }, { id: 'hi', size: 'sm' }, { id: 'bass', size: 'sm' }] },
-    { title: 'c.fx.sec.character', adv: true, items: [{ id: 'early', size: 'sm' }, { id: 'width', size: 'sm' }, { id: 'mod', size: 'sm' }, { id: 'duck', size: 'sm' }] },
+    // one row across the window, no boxes (FLAT)
+    { title: 'c.fx.sec.space', items: [{ id: 'room', size: 'lg' }, { id: 'size', size: 'lg' }, { id: 'pre', size: 'lg' }, { id: 'tone', size: 'lg' }, { id: 'mix', size: 'lg' }] },
+    { title: 'c.fx.sec.character', adv: true, items: [{ id: 'lo', size: 'sm' }, { id: 'hi', size: 'sm' }, { id: 'bass', size: 'sm' }, { id: 'early', size: 'sm' }, { id: 'width', size: 'sm' }, { id: 'mod', size: 'sm' }, { id: 'duck', size: 'sm' }] },
   ],
   rider: [
     { title: 'c.fx.sec.leveling', items: [{ id: 'amount', size: 'lg' }, { id: 'phrase' }, { stack: [{ id: 'speed', labels: ['c.fx.lab.sung', 'Rap'], small: true }] }] },
@@ -676,6 +677,8 @@ function FxBar(props: { fx: Fx }) {
 
 /** Effects laid out as a strip of module columns (under a picture per module), RC-20 style. */
 const COLUMNS = new Set<string>(['patina']);
+/** Effects whose knobs are one plain row across the window, without boxes. */
+const FLAT = new Set<string>(['reverb']);
 /** The Multiband's thresholds: dragged in its display, not knobs. */
 const MB_THRESHOLDS = ['dl', 'dm', 'dh', 'ul', 'um', 'uh'];
 /** Chorus / Phaser: the LFO follows the tempo. */
@@ -810,8 +813,8 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
     lay.forEach(s => walk(s.items));
     barIds(props.fx.type).forEach(id => placed.add(id));
     const known = new Set(defs.map(p => p.id));
-    // the tuner's key/scale/voice have their own row; Warp's slots are picked on its slot strip
-    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
+    // the tuner's key/scale/voice and the reverb's space have their own row; Warp's slots are picked on its slot strip
+    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'reverb' && p.id === 'space') && !(props.fx.type === 'tune' && ['key', 'scale', 'voice'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
       && !(props.fx.type === 'multiband' && MB_THRESHOLDS.includes(p.id)));
     // drop layout items the engine does not define (older catalog), then sections left empty
     const keep = (xs: Item[]): Item[] => xs.flatMap((x): Item[] => {
@@ -826,7 +829,7 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
   const shown = () => secs().filter(s => (props.advOnly ? !!s.adv && adv() : !s.adv || adv()));
   const isVoc = () => props.fx.type === 'vocoder';
   return (
-    <div class={['fxsecs', { 'fxsecs-cols': COLUMNS.has(props.fx.type), 'fxsecs-voc': isVoc() }]} style={{ '--fxc': FXMETA[props.fx.type].color }}>
+    <div class={['fxsecs', { 'fxsecs-cols': COLUMNS.has(props.fx.type), 'fxsecs-flat': FLAT.has(props.fx.type), 'fxsecs-voc': isVoc() }]} style={{ '--fxc': FXMETA[props.fx.type].color }}>
       <For each={shown()}>
         {(sec, i) => (
           <>
@@ -876,6 +879,19 @@ function Body(props: { fx: Fx }): JSX.Element {
   );
 }
 
+/** Reverb: what kind of space, and which picture of it (the room, or its decay per frequency). */
+function ReverbBar(props: { fx: Fx }) {
+  const color = FXMETA.reverb.color;
+  return (
+    <div class="warptools">
+      <Show when={defOf(props.fx, 'space')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} small hideLabel />}</Show>
+      <div style={{ flex: 1 }} />
+      <Segmented small options={[t('c.verb.viewRoom'), t('c.verb.viewTone')]} value={() => (verbView.get(props.fx.id) === 'tone' ? 1 : 0)} color={color}
+        pick={i => verbView.set(props.fx.id, i ? 'tone' : 'room')} title={t('c.verb.viewTip')} />
+    </div>
+  );
+}
+
 /** Pitch Correct: key / scale / voice / auto-key row above the knobs. */
 function TuneHeader(props: { fx: Fx }) {
   const color = FXMETA.tune.color;
@@ -910,7 +926,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     f.bands?.forEach(b => { b.on; b.type; b.f; b.g; b.q; b.slope; b.place; b.dynamic?.range; b.dynamic?.thr; });
     f.bands?.length;
     for (const b of [f.maps?.time, f.maps?.vol]) b?.forEach(sl => { sl.name; sl.points.forEach(q => { q.t; q.v; q.tension; q.shape; }); sl.points.length; });
-    U.eqSel[props.fxId]; U.fetMode[props.fxId]; S.project.bpm; lang();
+    U.eqSel[props.fxId]; U.fetMode[props.fxId]; verbView.get(props.fxId); S.project.bpm; lang();
     version++;
   });
   onMount(() => {
@@ -965,7 +981,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       if (onThr !== d.hoverThr || onF !== d.hoverFreq) { d.hoverThr = onThr; d.hoverFreq = onF; version++; }
       cv.style.cursor = onThr ? 'ns-resize' : onF ? 'ew-resize' : 'default';
     } else if (got.f.type === 'reverb') {
-      const v = viz as ReverbViz, { x, y, W, H } = rel(e), on = verbHit(got.f, x, y, W, H);
+      const v = viz as ReverbViz, { x, y, W, H } = rel(e), on = verbHit(got.f, x, y, W, H, verbView.get(props.fxId));
       if (on !== v.hover) { v.hover = on; version++; }
       cv.style.cursor = on ? VERB_CURSOR[on] : 'default';
     } else if (got.f.type === 'bloom') {
@@ -1237,12 +1253,25 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     }, () => g.end(), onThr ? 'ns-resize' : 'ew-resize');
     if (onF && !onThr) { const op = setParam(props.fxId, 'freq', Math.round(clamp(deessXf(x, W, H), frP.min, frP.max))); if (op) g.update([op]); }
   };
-  /** Reverb display: drag a decay dot (bass, decay, treble) up and down, a cut line or PRE sideways; one undo step, double-click = default. */
+  /** Reverb display: drag the room (away from its middle = bigger), a decay dot (bass, decay, treble) up and down, a cut line or PRE sideways; one undo step, double-click = default. */
   const verbDown = (e: PointerEvent, f: Fx) => {
     if (e.button !== 0) return;
-    const { x, y, W, H } = rel(e), which = verbHit(f, x, y, W, H); if (!which) return;
+    const { x, y, W, H } = rel(e), view = verbView.get(props.fxId), which = verbHit(f, x, y, W, H, view); if (!which) return;
     e.preventDefault();
-    const L0 = verbLayout(W, H, f);
+    const L0 = verbLayout(W, H, f, view);
+    if (which === 'room') {
+      // the room and its decay together, as one undo step
+      const p0 = { ...plain(f.params) }, G = roomGeom(p0, W, L0.roomH), name = tName('Size');
+      if (e.altKey || dblCheck('verbroom' + props.fxId)) { const op = setParam(props.fxId, 'room', 100); if (op) commit([op], name); return; }
+      const g = new Gesture(name), v = viz as ReverbViz, r = cv.getBoundingClientRect();
+      v.drag = which; version++;
+      track(ev => {
+        const cur = findFx(props.fxId)?.f; if (!cur) return;
+        g.update([A.fxOp({ ...plain(cur), params: { ...plain(cur.params), ...resizeRoom(p0, dragFactor(G, x, y, ev.clientX - r.left, ev.clientY - r.top)) } })]);
+        say(roomText(findFx(props.fxId)?.f.params ?? p0));
+      }, () => { g.end(); v.drag = null; version++; }, VERB_CURSOR.room);
+      return;
+    }
     const id = verbDrag(which, L0, x, y, f.params).id, pd = defOf(f, id); if (!pd) return;
     const name = tName(pd.label);
     if (e.altKey || dblCheck('verb' + which + props.fxId)) { const op = setParam(props.fxId, id, pd.def); if (op) commit([op], name); return; }
@@ -1259,12 +1288,19 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
   const wheel = (e: WheelEvent) => {
     const got = ff(); if (!got || !viz) return;
     if (got.f.type === 'eq') eqWheel(e, props.fxId, viz as EqViz);
+    if (got.f.type === 'reverb') {
+      const { x, y, W, H } = rel(e); if (verbHit(got.f, x, y, W, H, verbView.get(props.fxId)) !== 'room') return;
+      e.preventDefault();
+      const params = { ...plain(got.f.params), ...resizeRoom(got.f.params, e.deltaY < 0 ? 1.08 : 1 / 1.08) };
+      wheelEdit('verbroom' + props.fxId, tName('Size'), [A.fxOp({ ...plain(got.f), params })]);
+      say(roomText(params));
+    }
   };
   return <canvas ref={cv} class="vizcv" data-viz={props.fxId} style={{ height: props.height + 'px', cursor: viz?.cursor ?? 'default' }}
     onPointerDown={down} onPointerMove={move} onPointerLeave={leave} onWheel={wheel} onContextMenu={e => e.preventDefault()} />;
 }
 
-const VERB_CURSOR: Record<VerbHandle, string> = { pre: 'ew-resize', lo: 'ew-resize', hi: 'ew-resize', size: 'ns-resize', bass: 'ns-resize', tone: 'ns-resize' };
+const VERB_CURSOR: Record<VerbHandle, string> = { room: 'move', tail: 'ew-resize', pre: 'ew-resize', lo: 'ew-resize', hi: 'ew-resize', size: 'ns-resize', bass: 'ns-resize', tone: 'ns-resize' };
 
 
 export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean }) {

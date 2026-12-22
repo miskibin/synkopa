@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use wave_engine::catalog::new_fx;
+use wave_engine::catalog::{load_preset, new_fx};
 use wave_engine::*;
 
 const SR: u32 = 48000;
@@ -118,7 +118,9 @@ fn bypass_ramps_to_dry_and_back_without_steps() {
     // bypass mid-ring: smooth across the flip, and afterwards the output must be exactly the
     // dry passthrough (not stuck at the wet one — the failure a smoothness-only check cannot
     // see). Comparing to the dry reference is exact: a bypassed slot writes nothing.
-    put(&e, 1, Fx { bypass: true, ..new_fx(7000, FxKind::Reverb, e.project().bpm) });
+    let mut bypassed = Fx { bypass: true, ..new_fx(7000, FxKind::Reverb, e.project().bpm) };
+    load_preset(&mut bypassed, 6, 120.0);
+    put(&e, 1, bypassed);
     let mut around = vec![*pre.last().unwrap()];
     around.extend(run(&mut rt, BLOCK * 2));
     let down = max_step(&around);
@@ -263,11 +265,11 @@ fn bypass_in_a_dry_gap_fades_before_the_chain_parks() {
     // Flipping bypass while the input is already silent: the reverb tail still rings and
     // the ~5 ms ramp-out must play out before silence skipping parks the chain — parking
     // at the flip would cut the ringing tail in one sample at a block boundary.
-    let (e, mut rt, _dir) = setup_with("gap-reverb", true, 40000, 60000, |_| {});
-    // run past a ~420 ms burst and stop at the first block whose input is exact silence
-    // (the burst ended inside the previous one): the reverb is still ringing the burst
-    // there, while the quiet is far below the ~3 s tail — so the chain is running and not
-    // parked (a parked one would pass for the wrong reason)
+    let (e, mut rt, _dir) = setup_with("gap-reverb", true, 40000, 60000, |f| _ = load_preset(f, 6, 120.0)); // Vocal Plate
+                                                                                                            // run past a ~420 ms burst and stop at the first block whose input is exact silence
+                                                                                                            // (the burst ended inside the previous one): the reverb is still ringing the burst
+                                                                                                            // there, while the quiet is far below the ~3 s tail — so the chain is running and not
+                                                                                                            // parked (a parked one would pass for the wrong reason)
     let mut pre: Vec<f32> = Vec::new();
     let (mut loud, mut quiet_blocks) = (false, 0);
     for _ in 0..300 {
@@ -289,7 +291,9 @@ fn bypass_in_a_dry_gap_fades_before_the_chain_parks() {
     assert!(level > 0.3, "no burst played for the test to flip in (peak {level})");
     assert!(seam > 0.04, "the reverb must still ring in the first silent-input block (seam {seam})");
 
-    put(&e, 1, Fx { bypass: true, ..new_fx(7000, FxKind::Reverb, e.project().bpm) });
+    let mut bypassed = Fx { bypass: true, ..new_fx(7000, FxKind::Reverb, e.project().bpm) };
+    load_preset(&mut bypassed, 6, 120.0);
+    put(&e, 1, bypassed);
     let mut around = vec![*pre.last().unwrap()];
     around.extend(run(&mut rt, BLOCK * 3));
     let down = max_step(&around);

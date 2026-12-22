@@ -10,6 +10,14 @@ export const names: Record<string, string> = {
 
 // Factory preset names are English in the engine (renamed from Polish in 0.9.30): English -> Polish.
 export const plNames: Record<string, string> = {
+  // reverb presets
+  'Studio Ambience': 'Studio (ambience)',
+  'Tiled Bathroom': 'Łazienka w kafelkach',
+  'Concert Hall': 'Sala koncertowa',
+  'Cathedral': 'Katedra',
+  'Endless Space': 'Bez końca',
+  'Hall Send (100 % wet)': 'Hala na wysyłkę (100 % wet)',
+  'Room': 'Pokój',
   '808 Deep': '808 Głęboki',
   '808 Distorted': '808 Przester',
   '808 Glide': '808 Ślizg',
