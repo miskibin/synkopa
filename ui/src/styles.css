@@ -2224,7 +2224,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .misscands .misspath { flex: 1; color: var(--fg2); }
 .misschip { background: var(--amber); }
 /* Import MIDI (views/MidiImport.tsx) */
-.dialog.impdlg { width: min(680px, 94vw); padding: 18px 20px 20px; display: flex; flex-direction: column; overflow: hidden; }
+.dialog.impdlg { width: min(680px, 94vw); padding: 18px 20px 20px; display: flex; flex-direction: column; }
 .impdlg .hd { align-items: flex-start; gap: 16px; margin-bottom: 14px; }
 .imptitle { display: flex; flex-direction: column; gap: 4px; min-width: 0; font: 600 15px var(--sans); }
 .imptitle small { font: 400 12px var(--sans); color: var(--fg4); }
