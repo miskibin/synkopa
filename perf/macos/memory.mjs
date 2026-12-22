@@ -33,6 +33,15 @@ function measure(step, main, extra = {}) {
   rows.push(row);
   console.log(`\n## ${step}: ${row.total.toFixed(0)} MB`, JSON.stringify(extra));
   for (const p of row.processes) console.log(`  ${p.name} ${p.mb?.toFixed(0)} MB  ` + p.kinds.slice(0, 9).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(', '));
+  // the drawing buffers one by one: a size names the element that has it (width × height × 4)
+  const pg = row.processes.filter(p => p.name === 'WebKit WebContent').sort((a, b) => b.mb - a.mb)[0];
+  if (pg) {
+    const vm = sh('sudo', ['vmmap', String(pg.pid)]);
+    writeFileSync(join(out, `${rows.length - 1}-vmmap.txt`), vm);
+    const sizes = [...vm.matchAll(/^IOSurface.*?\[\s*([\d.]+)([KMG])/gm)].map(m => +m[1] * { K: 1 / 1024, M: 1, G: 1024 }[m[2]]).filter(v => v >= 1).sort((a, b) => b - a), by = new Map();
+    for (const v of sizes) by.set(v, (by.get(v) ?? 0) + 1);
+    console.log('  buffers (MB × count):', [...by].slice(0, 24).map(([v, k]) => v + (k > 1 ? '×' + k : '')).join(', '));
+  }
   sh('screencapture', ['-x', join(out, `${rows.length - 1}-${step.replace(/\W+/g, '-')}.png`)]);
 }
 
@@ -80,6 +89,33 @@ function midi() {
   return Buffer.from([...chunk('MThd', [0, 1, 0, tracks.length + 1, 1, 224]), ...chunk('MTrk', [0, 255, 81, 3, 7, 161, 32, 0, 255, 47, 0]), ...tracks.flat()]);
 }
 
+/** Drawing buffers of the page (MB). */
+const buffers = pid => {
+  const text = sh('sudo', ['footprint', String(pid)]);
+  let sum = 0;
+  for (const m of text.matchAll(/^\s*([\d.]+)\s(KB|MB|GB|B)\s+.*\sIOSurface(?: \(graphics\))?$/gm)) sum += +m[1] * MB[m[2]];
+  return sum;
+};
+/** Hides the large elements one after another: what the page gives back is what each costs. */
+async function costs(name) {
+  const pid = helpers().filter(h => !before.has(h.pid) && h.name === 'WebKit WebContent').map(h => ({ ...h, b: buffers(h.pid) })).sort((a, b) => b.b - a.b)[0].pid;
+  const list = await js(`const all = innerWidth * innerHeight, out = []; let i = 0;
+    for (const e of document.body.querySelectorAll('*')) {
+      const r = e.getBoundingClientRect(), w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+      if (w <= 0 || h <= 0 || w * h < all * 0.09 || getComputedStyle(e).visibility === 'hidden') continue;
+      e.dataset.mm = i; out.push({ i: i++, e: e.nodeName.toLowerCase() + '.' + String(e.className?.baseVal ?? e.className).trim().replace(/\\s+/g, '.').slice(0, 60), s: Math.round(r.width) + 'x' + Math.round(r.height) });
+    } return out;`);
+  console.log(`\n### what costs drawing buffers: ${name}, ${buffers(pid).toFixed(0)} MB`);
+  const css = async text => js(`let s = document.getElementById('mm-css'); if (!s) { s = document.createElement('style'); s.id = 'mm-css'; document.head.append(s); } s.textContent = ${JSON.stringify(text)}; return 1;`);
+  const test = async (label, text) => { await css(''); await sleep(2500); const a = buffers(pid); await css(text); await sleep(3500); const b = buffers(pid); console.log(`  ${(a - b).toFixed(0).padStart(5)} MB  ${label}`); };
+  await test('no will-change anywhere', '* { will-change: auto !important; }');
+  await test('nothing scrolls', '* { overflow: hidden !important; }');
+  await test('no animations', '* { animation: none !important; transition: none !important; }');
+  await test('no canvases', 'canvas { display: none !important; }');
+  for (const x of list.slice(0, 40)) await test(`${x.e} ${x.s}`, `[data-mm="${x.i}"], [data-mm="${x.i}"] * { visibility: hidden !important; }`);
+  await css('');
+}
+
 let failed = null;
 try {
   await call('resize_window', { windowId: 'main', width: W, height: H, logical: true }).catch(e => console.log('resize:', e.message));
@@ -87,10 +123,14 @@ try {
   const file = join(out, 'nine.mid'); writeFileSync(file, midi());
   console.log('import', JSON.stringify(await js(`return window.__TAURI__.core.invoke('midi', { cmd: 'midi_import', args: { path: ${JSON.stringify(file)}, setTempo: true, replaceStarter: true, routeFree: true } }).then(r => JSON.stringify(r).slice(0, 300));`)));
   await step('nine channels imported');
-  await key('F7'); await step('Piano roll');
+  await js(`[...document.querySelectorAll('.guide button')].find(b => b.textContent.trim().startsWith('Full studio'))?.click(); return 1;`);
+  // the imported pattern, as after an import in the app
+  await js(`const e = [...document.querySelectorAll('.browser *')].find(x => !x.children.length && x.textContent.trim() === 'nine'); if (!e) return 'not in the Browser'; for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) e.dispatchEvent(new (t.startsWith('p') ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, button: 0, isPrimary: true })); return 1;`).then(r => console.log('pattern:', r));
+  await step('the studio with nine channels'); await costs('the studio');
+  await key('F7'); await step('Piano roll'); await costs('Piano roll');
   await js(`document.querySelector('[data-testid="roll-view"]').click(); return 1;`); await sleep(500);
   await js(`document.querySelector('.viewchip [data-view="score"]').click(); return 1;`); await step('Score');
-  await key('F7'); await key('F9'); await step('Mixer');
+  await key('F7'); await key('F9'); await step('Mixer'); await costs('Mixer');
   await key(' '); await step('playing for 40 s', 40000);
   await key(' '); await key('F9'); await step('stopped', 20000);
 } catch (e) { failed = e; console.error(e); measure('at the failure', main.pid); }
