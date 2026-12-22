@@ -17,6 +17,14 @@ LGPL relinking: Synkopa is open source and ships its full source, so you may reb
 against a modified LAME (`cargo build` with a patched `mp3lame-sys`). Patents on MP3 have expired.
 This notice is not legal advice; check the licence terms before redistributing a binary.
 
+## Music notation glyphs
+
+The clefs, noteheads, rests, flags and accidentals of the Score view (`ui/src/views/score/glyphs.ts`) are
+outlines taken from the Bravura music font by `scripts/score_glyphs.py`, scaled and stored as SVG paths.
+Copyright © 2019, Steinberg Media Technologies GmbH (<http://www.steinberg.net/>), with Reserved Font Name
+"Bravura". Licensed under the [SIL Open Font License, Version 1.1](https://openfontlicense.org); the derived
+outlines stay under that licence (full text: `ui/src/views/score/OFL.txt`) and do not carry the reserved name.
+
 ## Standard library samples
 
 The standard library that ships inside Synkopa (`crates/engine/library`) is made from

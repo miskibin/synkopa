@@ -137,7 +137,7 @@ describe('MusicXML scores', () => {
   it('export reports what it wrote and refuses an empty pattern', async () => {
     const r = await mock.musicxmlExport({ out: 'C:\\x.musicxml', pattern: store.S.project.patterns[0].id });
     expect(r.notes).toBeGreaterThan(0);
-    expect(r.dropped).toBe(0);
+    expect(r.shortened).toBe(0);
     expect(r.quantized).toBe(0);
     await A.musicxmlExport(store.S.project.patterns[0].id);
     expect(ui.U.readout).toMatch(/Exported|Wyeksportowano/);

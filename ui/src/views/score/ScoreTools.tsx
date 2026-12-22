@@ -1,0 +1,77 @@
+// The toolbar of the Score and Tab views: note values, and how the part is written out.
+import { For, Show } from 'solid-js';
+import type { StaffLayout } from '../../api/types';
+import { t, type TranslationKey } from '../../lib/i18n';
+import { prefs, setPref } from '../../state/prefs';
+import type { RollCtx } from '../roll/types';
+import { dotted, isDotted, setValue, VALUES } from './edit';
+import { GLYPHS, type GlyphName } from './glyphs';
+import { scoreZoom, setScoreZoom, tuningOf } from './ScoreView';
+import { TUNINGS, type TuningId } from './tab';
+
+const NAMES: TranslationKey[] = ['b.pr.val.64', 'b.pr.val.32', 'b.pr.val.16', 'b.pr.val.8', 'b.pr.val.4', 'b.pr.val.2', 'b.pr.val.1'];
+const FLAG: (GlyphName | undefined)[] = ['flagUp64', 'flagUp32', 'flagUp16', 'flagUp8'];
+/** A note value, from the page's own glyphs. */
+function ValueIcon(props: { i: number }) {
+  const head = (): GlyphName => (props.i === 6 ? 'headWhole' : props.i === 5 ? 'headHalf' : 'headBlack'), flag = () => FLAG[props.i];
+  return (
+    <svg width="14" height="19" viewBox="-0.5 -4 3.4 4.7" fill="currentColor" aria-hidden="true">
+      <path d={GLYPHS[head()].d} />
+      <Show when={props.i < 6}><path d="M1.06 -0.17h0.12v-3.4h-0.12z" stroke="currentColor" stroke-width="0.08" /></Show>
+      <Show when={flag()}>{f => <path transform="translate(1.08 -3.5)" d={GLYPHS[f()].d} />}</Show>
+    </svg>
+  );
+}
+
+const STRINGS: { id: TuningId; label: TranslationKey }[] = [
+  { id: 'guitar', label: 'b.pr.tun.guitar' }, { id: 'dropD', label: 'b.pr.tun.dropD' }, { id: 'halfDown', label: 'b.pr.tun.halfDown' }, { id: 'wholeDown', label: 'b.pr.tun.wholeDown' },
+  { id: 'dadgad', label: 'b.pr.tun.dadgad' }, { id: 'openG', label: 'b.pr.tun.openG' }, { id: 'guitar7', label: 'b.pr.tun.guitar7' },
+  { id: 'bass', label: 'b.pr.tun.bass' }, { id: 'bass5', label: 'b.pr.tun.bass5' }, { id: 'ukulele', label: 'b.pr.tun.ukulele' },
+];
+const NOTE = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+/** A tuning's open strings, lowest first, as players write them. */
+const opened = (id: TuningId) => [...TUNINGS[id]].reverse().map(m => NOTE[m % 12]).join(' ');
+
+export function ScoreTools(props: { ctx: RollCtx; tab: boolean; back: (el: HTMLElement) => void }) {
+  const ctx = props.ctx;
+  /** The value shown: what the selected notes share, else what the next note gets. */
+  const len = () => {
+    const ls = [...ctx.sel()].map(i => ctx.notes()[i]).filter(n => n?.ch === ctx.ch().id).map(n => n.len);
+    return !ls.length ? ctx.lastLen() : ls.every(l => Math.abs(l - ls[0]) < 1e-6) ? ls[0] : -1;
+  };
+  const base = () => (isDotted(len()) ? len() / 1.5 : len());
+  return (
+    <>
+      <div class="seg tools values" role="group" aria-label={t('b.pr.valLabel')}>
+        <For each={VALUES.map((v, i) => ({ ...v, i })).slice(1)}>{v => (
+          <button type="button" class={['chip', { on: Math.abs(base() - v.len) < 1e-6 }]} aria-pressed={Math.abs(base() - v.len) < 1e-6 ? 'true' : 'false'}
+            title={t(NAMES[v.i]) + (props.tab ? '' : ' (' + v.key + ')')} aria-label={t(NAMES[v.i])}
+            onClick={e => { const dot = isDotted(len()); setValue(ctx, () => (dot ? v.len * 1.5 : v.len)); props.back(e.currentTarget); }}><ValueIcon i={v.i} /></button>
+        )}</For>
+        <button type="button" class={['chip', { on: isDotted(len()) }]} aria-pressed={isDotted(len()) ? 'true' : 'false'} title={t('b.pr.valDot') + ' (.)'} aria-label={t('b.pr.valDot')}
+          onClick={e => { const on = isDotted(len()); setValue(ctx, l => (isDotted(l) === on ? dotted(l) : l)); props.back(e.currentTarget); }}>
+          <svg width="10" height="19" viewBox="0 0 10 19" fill="currentColor" aria-hidden="true"><circle cx="5" cy="14" r="2" /></svg>
+        </button>
+      </div>
+      <Show when={props.tab} fallback={
+        <select class="sel" title={t('b.pr.staffLayoutTip')} value={prefs().scoreLayout}
+          onChange={e => { setPref('scoreLayout', e.currentTarget.value as StaffLayout | 'auto'); props.back(e.currentTarget); }}>
+          <option value="auto">{t('b.pr.staffAuto')}</option>
+          <option value="grand">{t('b.pr.staffGrand')}</option>
+          <option value="treble">{t('b.pr.staffTreble')}</option>
+          <option value="bass">{t('b.pr.staffBass')}</option>
+        </select>}>
+        <select class="sel tuning" title={t('b.pr.tunTip') + ' · ' + opened(tuningOf(ctx))} value={prefs().tabTuning}
+          onChange={e => { setPref('tabTuning', e.currentTarget.value as TuningId | 'auto'); props.back(e.currentTarget); }}>
+          <option value="auto">{t('b.pr.tunAuto', { name: t(tuningOf(ctx) === 'bass' ? 'b.pr.tun.bass' : 'b.pr.tun.guitar') })}</option>
+          <For each={STRINGS}>{s => <option value={s.id}>{t(s.label)} — {opened(s.id)}</option>}</For>
+        </select>
+        <button type="button" class={['chip', { on: prefs().tabStaff }]} aria-pressed={prefs().tabStaff ? 'true' : 'false'} title={t('b.pr.tabStaffTip')}
+          onClick={e => { setPref('tabStaff', !prefs().tabStaff); props.back(e.currentTarget); }}>{t('b.pr.tabStaff')}</button>
+      </Show>
+      <Show when={scoreZoom() != null}>
+        <button type="button" class="chip" title={t('b.pr.scoreFitTip')} onClick={e => { setScoreZoom(null); props.back(e.currentTarget); }}>{t('b.pr.scoreFit')}</button>
+      </Show>
+    </>
+  );
+}

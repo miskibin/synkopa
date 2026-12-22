@@ -101,7 +101,7 @@ fn the_pattern_takes_the_scores_meter_without_the_tempo_opt_in() {
     // meter must follow the score even with the tempo opt-in left off — the default —
     // or every barline draws a beat short.
     let d = tmp("meter");
-    let notes: Vec<InNote> = [n(72, 0.0, 3.0), n(71, 3.0, 3.0), n(69, 6.0, 3.0), n(67, 9.0, 3.0)].to_vec();
+    let notes: Vec<InNote> = [n(72, 0.0, 4.0), n(71, 4.0, 4.0), n(69, 8.0, 4.0)].to_vec();
     let score = notation::notate(&notes, 3.0, 12.0, Some(0), 1);
     let path = d.join("waltz.musicxml");
     std::fs::write(&path, musicxml::write(&score, Some("Waltz"), "Piano", None)).unwrap();
@@ -194,12 +194,12 @@ fn staff_view_lays_out_one_channel_and_is_a_read() {
     let mut staves: Vec<u8> = sounding(&grand).iter().map(|e| e["staff"].as_u64().unwrap() as u8).collect();
     staves.sort();
     assert_eq!(staves, [1, 1, 1, 1, 1, 1, 1, 2, 2]);
-    // the single-staff layouts move every notated event onto the one staff; the held chord
-    // under the melody then overflows the two-voice limit, so one merge is reported honestly
+    // the single-staff layouts move every notated event onto the one staff, all of them
     let treble = view("treble");
     assert!(treble["score"]["events"].as_array().unwrap().iter().all(|e| e["staff"] == 1), "no bass staff exists");
-    assert_eq!(sounding(&treble).len() + treble["dropped"].as_u64().unwrap() as usize, notes.len());
-    assert_eq!(treble["dropped"], 1);
+    let written: std::collections::BTreeSet<u64> = sounding(&treble).iter().map(|e| e["noteIx"].as_u64().unwrap()).collect();
+    assert_eq!(written.len(), notes.len(), "no note is lost");
+    assert_eq!(treble["notes"].as_array().unwrap().len(), notes.len(), "each traces back to a stored note");
     let bass = view("bass");
     assert!(bass["score"]["events"].as_array().unwrap().iter().all(|e| e["staff"] == 2), "no treble staff exists");
     let rev_before = doc.revision();
@@ -361,4 +361,26 @@ fn score_edits_re_notate_the_right_bars_notes_and_rests() {
     assert_eq!(notated(&v).len(), 4, "the tie is one note read twice, the others untouched");
 
     std::fs::remove_dir_all(tmp("scoreedits")).ok();
+}
+
+#[test]
+fn a_written_note_traces_back_past_muted_notes_and_loops() {
+    let doc = Files.create("empty").unwrap();
+    let note =
+        |step: u32, p: u8, muted: bool| json!({ "ch": 8800, "step": step, "len": 4, "p": p, "v": 0.9, "trig": false, "muted": muted });
+    call(
+        &*doc,
+        "apply",
+        json!({ "ops": [
+        { "op": "putChannel", "channel": { "id": 8800, "name": "Keys", "kind": "keys", "color": "#e0a44a", "vol": 0.8, "pan": 0, "mute": false, "solo": false, "insert": null, "keys": { "instrument": "grand-piano", "dynamics": 100 }, "root": 60 } },
+        { "op": "putPattern", "pattern": { "id": 8801, "name": "Loop", "color": "#7c8cf8", "bar": 4.0, "len": 4.0, "minLen": 4.0,
+          "channelLoops": { "8800": 8 }, "notes": [note(0, 72, true), note(4, 64, false), note(0, 60, false)] } }
+    ] }),
+    );
+    let v = call(&*doc, "staff_view", json!({ "pattern": 8801, "ch": 8800 }));
+    let stored: Vec<(u64, u64)> = sounding(&v)
+        .iter()
+        .map(|e| (e["midi"].as_u64().unwrap(), v["notes"][e["noteIx"].as_u64().unwrap() as usize].as_u64().unwrap()))
+        .collect();
+    assert_eq!(stored, [(60, 2), (64, 1), (60, 2), (64, 1)], "each repeat leads back to its cell's note");
 }

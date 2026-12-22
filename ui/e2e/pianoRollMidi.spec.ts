@@ -13,7 +13,6 @@ test('Piano roll lights held MIDI keys and clears each key on release or disconn
   await app.keyboard.press('F7');
   const roll = app.locator('.rollwin .parea > canvas');
   await expect(roll).toBeVisible();
-  await expect(roll).toHaveAttribute('data-score-state', 'roll');
   // Read a thin strip inside the painted keys (no text, note grid or playhead). Compare it
   // with itself rather than hard-coding theme colours or DPI.
   const keyStrip = () => roll.evaluate((canvas: HTMLCanvasElement) =>

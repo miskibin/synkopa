@@ -133,6 +133,7 @@ fn phrase(project: &Project, a: &SoundAudition, cand: Id) -> (SoundMode, Option<
                 slide: false,
                 muted: false,
                 lyric: None,
+                string: None,
             }],
             swing: 0.0,
             channel_loops: Default::default(),
@@ -476,7 +477,20 @@ mod tests {
     use super::*;
 
     fn note(ch: Id, step: f32, p: u8) -> Note {
-        Note { ch, step, len: 2.0, p: Some(p), v: 0.8, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None }
+        Note {
+            ch,
+            step,
+            len: 2.0,
+            p: Some(p),
+            v: 0.8,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+            lyric: None,
+            string: None,
+        }
     }
 
     /// A project with a Music Box channel playing four notes in a one-bar pattern.

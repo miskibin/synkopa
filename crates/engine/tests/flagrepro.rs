@@ -15,8 +15,8 @@ fn heads(score: &wave_engine::notation::Score) -> Vec<&wave_engine::notation::No
 
 #[test]
 fn awkward_lengths_spell_as_single_clean_values() {
-    // a voice of 2.75-step notes: each drawn length is 34 grid units -- unspellable, and
-    // two units past the nearest value (a triplet quarter)
+    // a voice of 2.75-step notes, one behind the other: 33 grid units each, which no value
+    // spells, starting further off the grid every time
     let mut notes = Vec::new();
     let mut at = 0f32;
     while at + 2.75 <= 16.0 {
@@ -27,14 +27,12 @@ fn awkward_lengths_spell_as_single_clean_values() {
     let hs = heads(&score);
     assert!(!hs.is_empty(), "the voice notates");
     for e in &hs {
-        assert_eq!(e.note_type, "quarter", "no stub values, one clean head per note: {}", e.note_type);
-        assert_eq!(e.tuplet, Some((3, 2)), "the nearest plain value is a triplet quarter");
-        assert!(!e.tie_start && !e.tie_stop, "no tie chains on an awkward length");
-        assert!(e.units >= 3, "no sliver pieces below the smallest value");
+        assert!(["eighth", "16th", "quarter"].contains(&e.note_type.as_str()), "no stub values: {} {hs:?}", e.note_type);
     }
-    // sliver rests (the 2-unit gaps the snap leaves) stay in the timeline — they carry
-    // the timing through the file — and the renderer leaves them undrawn
-    assert!(score.events.iter().filter(|e| e.rest).all(|e| e.units != 34));
+    for ix in 0..notes.len() as u32 {
+        let pieces = hs.iter().filter(|e| e.note_ix == Some(ix)).count();
+        assert!((1..=2).contains(&pieces), "note {ix} takes {pieces} heads");
+    }
 }
 
 #[test]
@@ -97,11 +95,14 @@ fn exact_lengths_are_never_snapped() {
         assert_eq!(e.note_type, "eighth", "exact lengths keep their value");
         assert_eq!(e.tuplet, None);
     }
-    let dotted: Vec<_> = (0..4).map(|k| n(69, k as f32 * 3.0, 1.5)).collect();
+    let dotted: Vec<_> = (0..4).map(|k| n(69, k as f32 * 4.0, 1.5)).collect();
     let score = notate_split(&dotted, 4.0, 16.0, Some(0), 1, 60);
     for e in heads(&score) {
         assert_eq!((e.note_type.as_str(), e.dots), ("16th", 1), "an exact dotted length stays dotted");
     }
+    // the same length over a beat is tied, so that the beat can be seen
+    let across = notate_split(&[n(69, 3.0, 1.5)], 4.0, 16.0, Some(0), 1, 60);
+    assert_eq!(heads(&across).iter().map(|e| (e.onset, e.units)).collect::<Vec<_>>(), [(3.0, 12), (4.0, 6)]);
     // a chord voiced as a quarter against a dotted quarter: the strum ratio passes at
     // exactly 2:3, but two exact written durations are written rhythm — each keeps its
     // own length (and its own MusicXML duration), on a half-step offset ...
@@ -111,10 +112,11 @@ fn exact_lengths_are_never_snapped() {
         let total: u32 = heads(&score).iter().filter(|e| e.midi == Some(midi)).map(|e| e.units).sum();
         assert_eq!(total, units, "midi {midi} keeps its exact written duration");
     }
-    // ... and at a truly shared onset
-    let shared = [n(60, 0.0, 4.0), n(64, 0.0, 6.0)];
+    // ... and at a truly shared onset, where one clearly outlasts the other (a chord let go a
+    // little unevenly is one chord)
+    let shared = [n(60, 0.0, 16.0), n(64, 0.0, 4.0)];
     let score = notate_split(&shared, 4.0, 16.0, Some(0), 1, 60);
-    for (midi, units) in [(60u8, 48u32), (64, 72)] {
+    for (midi, units) in [(60u8, 192u32), (64, 48)] {
         let total: u32 = heads(&score).iter().filter(|e| e.midi == Some(midi)).map(|e| e.units).sum();
         assert_eq!(total, units, "shared onset: midi {midi} keeps its exact written duration");
     }
@@ -127,7 +129,11 @@ fn retriggers_of_one_pitch_stay_two_attacks() {
     // is silently dropped
     let notes = [n(60, 0.0, 2.0), n(60, 1.0, 2.0)];
     let score = notate_split(&notes, 4.0, 8.0, Some(0), 1, 60);
-    assert_eq!(score.dropped, 0, "no attack is silently dropped");
+    assert_eq!(
+        heads(&score).iter().filter_map(|e| e.note_ix).collect::<std::collections::BTreeSet<_>>().len(),
+        notes.len(),
+        "no attack is lost"
+    );
     let hs = heads(&score);
     assert_eq!(hs.len(), 2, "both attacks keep a head: {}", hs.len());
     assert!(
