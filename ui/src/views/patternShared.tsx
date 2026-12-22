@@ -4,19 +4,22 @@ import { sounds, makePatch, openLayers } from '../state/instrumentPatch';
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { isWebDemo } from '../api/backend';
+import { rememberInstrument } from '../state/instrumentUse';
 import { openPluginStore } from '../state/pluginStore';
 import { openNebula } from '../state/nebula';
 import { t, tName } from '../lib/i18n';
 import type { Channel, LoopMode, Note, Pattern } from '../api/types';
 import { barOf, barsText, burnChannelLoop, channelStepsOf, clearChannel, fillEvery, LANE_RATES, laneRateName, laneRateOf, laneStepsOf, laneUnitOf, loopModeOf, loopStepsOf, notesText, rotate, setChannelLoop } from '../lib/pattern';
+import { pluginVariants } from '../lib/pluginVariants';
 import { cleanGroup, rackGroups } from '../lib/rackGroups';
 import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan';
 import { isTypingKey } from '../state/typingKeys';
 import { commit } from '../state/edit';
 import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
+import { openInstrumentPicker } from './InstrumentPicker';
 import { chanWin, showChannelWindow, toggleChannelWindow } from './ChannelWindow';
 import {
-  addBar, addHybrid, addKeys, addMusicBox, addPlugin, addResonator, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
+  addBar, addHybrid, addKeys, addPicked, addMusicBox, addPlugin, addResonator, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
   deletePattern, gradientChannels, gradientPatterns, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, selectedChannels, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
@@ -296,39 +299,21 @@ function presetItems(kind: 'synth' | 'hybrid', pick: (p: InstrumentPick) => void
   return items;
 }
 
-/** Leave room for stock instruments and scan actions on laptop screens. */
-const MAX_GROUPS = 12;
+/** Up to this many plugins are listed in the menu itself; more are only in the picker. */
 const PAGE_SIZE = 18;
 
-function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
+function pluginItems(pick: (p: InstrumentPick) => void, picker: () => void): MenuItem[] {
   const r = pluginScan();
-  if (!r) return [{ t: 'item', label: t('b.pe.menuPluginsScanning'), disabled: true, act: () => {} }];
-  const list = r.instruments ?? [];
+  const open: MenuItem = { t: 'item', label: t('c.ipick.menu'), title: t('c.ipick.menuTip'), glyph: APP_GLYPH.findSound, act: picker };
+  if (!r) return [open, { t: 'item', label: t('b.pe.menuPluginsScanning'), disabled: true, act: () => {} }];
+  const list = pluginVariants(r.instruments ?? []).map(builds => builds[0]);
   const item = (p: (typeof list)[number]): MenuItem => ({
     t: 'item', label: p.name, device: pluginDevice(p, true), title: [p.vendor, p.category, p.path].filter(Boolean).join(' · '),
     act: () => pick({ kind: 'plugin', plugin: p }),
   });
-  const items: MenuItem[] = [];
+  const items: MenuItem[] = [open];
   if (!list.length) items.push({ t: 'item', label: t('b.pe.menuPluginsNone'), title: t('b.pe.menuPluginsNoneTip'), disabled: true, act: () => {} });
   else if (list.length <= PAGE_SIZE) items.push(...list.map(item));
-  else {
-    // Name ranges also work for one huge vendor or hundreds of different vendors.
-    const order = new Intl.Collator(undefined, { numeric: true });
-    const sorted = [...list].sort((a, b) => order.compare(a.name, b.name));
-    function ranges(plugins: typeof sorted): MenuItem[] {
-      const size = Math.max(PAGE_SIZE, Math.ceil(plugins.length / MAX_GROUPS));
-      const groups: MenuItem[] = [];
-      for (let i = 0; i < plugins.length; i += size) {
-        const group = plugins.slice(i, i + size);
-        const first = group[0].name;
-        const last = group[group.length - 1].name;
-        groups.push({ t: 'sub', label: first === last ? first : `${first} – ${last}`,
-          items: group.length <= PAGE_SIZE ? group.map(item) : ranges(group) });
-      }
-      return groups;
-    }
-    items.push(...ranges(sorted));
-  }
   if (isWebDemo()) return items;
   items.push({ t: 'item', label: t('d.store.menu'), title: t('d.store.menuTip'), act: () => openPluginStore('instrument') });
   items.push({ t: 'item', label: t('b.pe.menuRescan'), title: t('b.pe.menuRescanTip'), act: () => {
@@ -343,15 +328,20 @@ function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
 /** Nebula opened from a menu: the control that had the focus when the menu opened gets it back when
  *  Nebula closes (the menu item that opened it is gone by then). Call it while building the menu. */
 function findFrom(open: (opener: HTMLElement | null) => void): () => void {
-  const a = document.activeElement as HTMLElement | null;
-  const opener = a && a !== document.body ? a : null;
+  const opener = menuOpener();
   return () => open(opener?.isConnected ? opener : null);
 }
+const menuOpener = () => {
+  const a = document.activeElement as HTMLElement | null;
+  return a && a !== document.body ? a : null;
+};
+/** Whether an Instrument Patcher can be built here: a channel routed elsewhere cannot be wrapped. */
+const canPatch = (replace?: Channel) => !replace?.func?.layer && !replace?.midiOut && !replace?.frozen;
 /** `find`: opens Nebula for this menu (to add a channel, or to replace one). */
 function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => void, replace?: Channel): MenuItem[] {
   const stock: MenuItem[] = [];
   if (find) stock.push({ t: 'item', label: t('d.neb.menu'), glyph: APP_GLYPH.findSound, title: t('d.neb.menuTip'), act: find }, { t: 'sep' });
-  if (find && !replace?.func?.layer && !replace?.midiOut && !replace?.frozen) {
+  if (find && canPatch(replace)) {
     stock.push({ t: 'sub', label: 'Instrument Patcher', items: [
       { t: 'item', label: replace ? 'Wrap in Patcher' : 'New patch', act: () => void makePatch(undefined, replace) },
       { t: 'sep' },
@@ -373,30 +363,44 @@ function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => vo
   );
   return stock;
 }
-export function instrumentItems(pick: (p: InstrumentPick) => void, find?: () => void, replace?: Channel): MenuItem[] {
+/** Without `find` the choice becomes a layer of the Patcher the menu was opened in. */
+export function instrumentItems(choose: (p: InstrumentPick) => void, find?: () => void, replace?: Channel): MenuItem[] {
   ensurePluginScan();
-  return [...stockInstrumentItems(pick, find, replace), ...pluginItems(pick)];
+  const opener = menuOpener(), pick = (p: InstrumentPick) => { rememberInstrument(p); choose(p); };
+  const picker = () => openInstrumentPicker({
+    to: replace ? { replace: replace.name } : find ? 'channel' : 'patcher', pick, opener,
+    ...(find && canPatch(replace) ? { patch: s => void makePatch(s, replace) } : {}),
+  });
+  return [...stockInstrumentItems(pick, find, replace), ...pluginItems(pick, picker)];
 }
 
+/** Adds a channel playing `p` and opens the instrument, so it can be played and edited at once. */
+function addInstrument(p: InstrumentPick) {
+  rememberInstrument(p);
+  const before = U.selCh;
+  if (p.kind === 'synth') addSynth(p.preset);
+  else if (p.kind === 'hybrid') addHybrid(p.preset);
+  else if (p.kind === 'keys' && !p.instrument) addKeys();
+  else if (p.kind === 'musicbox') addMusicBox();
+  else if (p.kind === 'resonator' && !p.preset) addResonator();
+  else if (p.kind === 'plugin') addPlugin(p.plugin);
+  else addPicked(p);
+  if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
+}
+
+/** The Plugin picker for a new channel (+ Channel, View → Plugin picker…, Shift+F6). */
+export const pickNewChannel = (opener?: HTMLElement | null) =>
+  openInstrumentPicker({ to: 'channel', pick: addInstrument, patch: s => void makePatch(s), opener });
+
 export function addChannelMenu(x: number, y: number) {
-  const add = (p: InstrumentPick) => {
-    const before = U.selCh;
-    if (p.kind === 'synth') addSynth(p.preset);
-    else if (p.kind === 'hybrid') addHybrid(p.preset);
-    else if (p.kind === 'keys') addKeys();
-    else if (p.kind === 'musicbox') addMusicBox();
-    else if (p.kind === 'resonator') addResonator();
-    else if (p.kind === 'plugin') addPlugin(p.plugin);
-    // Open the instrument immediately so it can be played and edited.
-    if (U.selCh != null && U.selCh !== before) toggleChannelWindow(U.selCh);
-  };
+  const add = addInstrument, picker = findFrom(pickNewChannel);
   const stock = stockInstrumentItems(add, findFrom(opener => void openNebula(undefined, opener)));
-  openMenu(x, y, [...stock, ...pluginItems(add)], 0);
+  openMenu(x, y, [...stock, ...pluginItems(add, picker)], 0);
   const menu = U.menu;
   if (!pluginScan()) {
     // The rack starts scanning on mount. Keep this menu open and update it when that scan arrives.
     void runPluginScan(false).then(() => {
-      if (menu && U.menu === menu) setU('menu', 'items', [...stock, ...pluginItems(add)]);
+      if (menu && U.menu === menu) setU('menu', 'items', [...stock, ...pluginItems(add, picker)]);
     });
   }
 }

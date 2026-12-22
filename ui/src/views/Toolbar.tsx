@@ -4,6 +4,7 @@ import { listenAll } from '../ui/surfaces';
 import { isFullscreen, setFullscreen, toggleFullscreen } from '../state/fullscreen';
 import { openPluginStore } from '../state/pluginStore';
 import { openNebula } from '../state/nebula';
+import { pickNewChannel } from './patternShared';
 import { curPat, newPattern, openRack, patMode, rackFloating, rollFloating, scrollPattern, toggleRackShown, toggleRollShown } from '../state/pattern';
 import { patternMenu } from './patternShared';
 import { openNewProject } from './NewProjectDialog';
@@ -735,6 +736,7 @@ function MenuBar() {
       ] },
       { t: 'item', label: t(anyTucked() ? 'a.mn.winsShow' : 'a.mn.winsHide'), glyph: panels.windows, kbd: kb('playlist'), disabled: !wins(), act: () => (anyTucked() ? A.showPlugs() : A.playlistFront()) },
       { t: 'item', label: t('d.neb.menu'), glyph: G.findSound, title: t('d.neb.menuTip'), act: () => void openNebula() },
+      { t: 'item', label: t('c.ipick.menu'), kbd: kb('instPicker'), title: t('c.ipick.menuTip'), act: () => pickNewChannel() },
       { t: 'sep' },
       // the transport toggles the toolbar hides first on a narrow window
       { t: 'item', label: t('a.mn.metro'), kbd: kb('metronome'), checked: S.transport.metro, act: () => void A.setTransportFlag('metro', !S.transport.metro) },
@@ -852,6 +854,7 @@ const shortcuts = (): [string, string][] => [
   [t('a.sc.110'), 'Shift+Ctrl+C'],
   [t('a.sc.111'), 'G'],
   [t('a.sc.6'), kbOr('Shift+F9', 'fxPicker')],
+  [t('c.ipick.shortcut'), kbOr('Shift+F6', 'instPicker')],
   [t('a.sc.7'), t('a.sc.8')],
   [t('a.sc.9'), kbOr('R', 'record')],
   [t('a.sc.164'), kbOr('Ctrl+T', 'typing')],

@@ -9,6 +9,7 @@ shown in the app after an update and is published as the release notes (see
 ### Added
 
 - **Lighthouse.** A new workspace background and video scene (**File → Export → Video**): the lamp flashes on every downbeat, the bass raises the waves, the highs light the stars, and a ship sails to the harbour as the song plays.
+- **Plugin picker for instruments.** **+ Channel → Plugin picker…** (**Shift+F6**) opens one searchable list of Synkopa's instruments, their presets and your plugins, instead of menus like “Abacus – Facet”. A plugin installed as both VST3 and CLAP is listed once. The instruments you add most are suggested first, and **Replace** has the picker too.
 
 ### Fixed
 

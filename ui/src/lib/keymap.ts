@@ -48,6 +48,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: 'notebook', group: 'view', label: 'a.keys.notebook', def: 'F8' },
   { id: 'mixer', group: 'view', label: 'a.mn.mixer', def: 'F9' },
   { id: 'fxPicker', group: 'view', label: 'a.keys.fxPicker', def: 'Shift+F9' },
+  { id: 'instPicker', group: 'view', label: 'c.ipick.title', def: 'Shift+F6' },
   { id: 'palette', group: 'view', label: 'a.cmd.title', def: 'Ctrl+KeyK' },
   { id: 'zoomIn', group: 'view', label: 'a.mn.zoomIn', def: 'Ctrl+Equal' },
   { id: 'zoomOut', group: 'view', label: 'a.mn.zoomOut', def: 'Ctrl+Minus' },

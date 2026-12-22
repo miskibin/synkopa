@@ -101,6 +101,7 @@ afterEach(async () => {
   // close what a test opened (module state outlives the render)
   ui.setU({ settings: false, exportOpen: false, help: false, fxPicker: null, fxChainWin: null, vstPicker: null, missingOpen: false, musicWin: null, midiWin: null, menu: null, openingProject: false });
   (await import('./Palette')).setPaletteOpen(false);
+  (await import('./InstrumentPicker')).closeInstrumentPicker();
   (await import('../state/stems')).closeStems();
   settle();
   vi.restoreAllMocks();
@@ -387,6 +388,7 @@ describe('dialogs: a failed dialog says so, closes with Esc, and opens again wor
     ['Keyboard shortcuts', 'a.sc.1', () => ui.setU('help', true), () => !!document.querySelector('.helpdlg')],
     ['Find a command', 'a.cmd.placeholder', async () => (await import('./Palette')).setPaletteOpen(true), () => !!document.querySelector('.cmddlg')],
     ['Effect picker', 'c.picker.compressor', () => ui.setU('fxPicker', { insId: 1, x: 100, y: 100 }), () => !!document.querySelector('.fxpick, [data-fxpicker], .dialog:not(.faildlg)')],
+    ['Plugin picker', 'c.ipick.search', async () => (await import('./patternShared')).pickNewChannel(), () => !!document.querySelector('.fxpick')],
     ['Effect chains', 'e.fxc.search', () => ui.setU('fxChainWin', { insId: 1, x: 100, y: 100 }), () => !document.querySelector('.faildlg')],
     ['Add plugin', 'd.set.search', () => ui.setU('vstPicker', { insId: 1 }), () => !document.querySelector('.faildlg')],
     ['Missing audio', 'd.miss.allFound', () => ui.setU('missingOpen', true), () => !!document.querySelector('.missdlg')],

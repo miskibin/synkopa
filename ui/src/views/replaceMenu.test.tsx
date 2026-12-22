@@ -50,28 +50,21 @@ it('Replace offers the "+ Channel" list, and a plugin picked there keeps the not
   expect(curPat()!.notes.filter(n => n.ch === c.id).length).toBe(notes);
 });
 
-it.each([18, 19, 64, 500])('keeps %i scanned instruments reachable without long menus', async count => {
+it.each([18, 19, 500])('keeps the menu short with %i instruments: more than it can list are in the Plugin picker', async count => {
   const { addChannelMenu, chanMenu } = await import('./patternShared');
   const { runPluginScan } = await import('../state/pluginScan');
   const scan = await mock.pluginScan(false);
-  const instruments = Array.from({ length: count }, (_, i) => ({
-    ...scan.instruments![0], name: 'Synth ' + (count - i), cid: String(i),
-  }));
+  // each installed as VST3 and as CLAP: listed once
+  const instruments = Array.from({ length: count }, (_, i) => (['vst3', 'clap'] as const).map(format => ({
+    ...scan.instruments![0], name: 'Synth ' + (count - i), cid: format + i, format,
+  }))).flat();
   vi.spyOn(mock, 'pluginScan').mockResolvedValue({ ...scan, instruments });
   await runPluginScan(true);
   addChannelMenu(10, 10);
   const add = ui.U.menu!.items;
-  const section = add.slice(add.findIndex(i => i.t === 'sec' && i.label === 'Plugin instruments') + 1);
-  const plugins = section.slice(0, -2);
-  expect(plugins.length).toBeLessThanOrEqual(count <= 18 ? 18 : 12);
-  expect(plugins.every(i => i.t === (count <= 18 ? 'item' : 'sub'))).toBe(true);
-  const names = (items: MenuItem[]): string[] => {
-    expect(items.length).toBeLessThanOrEqual(18);
-    return items.flatMap(i => i.t === 'sub' ? names(i.items) : i.t === 'item' ? [i.label] : []);
-  };
-  const expected = instruments.map(p => p.name);
-  expect(names(plugins)).toEqual(count <= 18 ? expected : expected.reverse());
-  expect(labels(section)).toContain('item:Rescan plugins');
+  const section = labels(add.slice(add.findIndex(i => i.t === 'sec' && i.label === 'Plugin instruments') + 1));
+  const listed = Array.from({ length: count }, (_, i) => 'item:Synth ' + (i + 1));
+  expect(section).toEqual(['item:Plugin picker…', ...(count <= 18 ? listed : []), 'item:Get free plugins…', 'item:Rescan plugins']);
   chanMenu(store.S.project.channels![0], 10, 10, []);
   const replace = ui.U.menu!.items.find(i => i.t === 'sub' && i.label === 'Replace');
   expect(replace?.t === 'sub' && labels(replace.items)).toEqual(labels(add));
