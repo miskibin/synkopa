@@ -61,7 +61,7 @@ import { bpmAt, compiledTempo } from '../lib/tempoLane';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
 import { cpuBand, cpuText, resetUnderruns, underrunFlash, underruns } from '../state/underruns';
 import { audioStatus, openAudioSettings } from '../state/audioWatch';
-import { fitLevel, FIT_MAX, gridFits } from '../lib/toolbarFit';
+import { applyFit, fitLevel, gridFits } from '../lib/toolbarFit';
 import { KeyBadge } from './KeyBadge';
 import { PosReadout, PreviewLine, SongPos } from './ToolbarParts';
 import { shownPreview } from '../state/previewWave';
@@ -129,7 +129,7 @@ export function Toolbar() {
   let inEl!: HTMLDivElement, barEl!: HTMLDivElement, gridEl!: HTMLDivElement;
   // the fit (lib/toolbarFit.ts): measured again when the bar's width or what it shows changes
   onMount(() => {
-    const apply = (n: number) => { for (let i = 1; i <= FIT_MAX; i++) barEl.classList.toggle('f' + i, i <= n); };
+    const apply = (n: number) => applyFit(barEl, n);
     const fits = () => gridFits(gridEl);
     let raf = 0;
     const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitLevel(apply, fits); };
@@ -524,6 +524,12 @@ export function Toolbar() {
                 <span class="lbl">{t('a.mn.mixer')}</span>
               </button>
             </div>
+          </ChipBoundary>
+        </div>
+        {/* under the output and the panels: the MIDI input, the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
+        <div class="tbc tbview" data-drag>
+          <ChipBoundary name={t('d.ui.pn.panels')}>
+            {/* the MIDI input: a status, so down here, and the panel buttons above keep the room for their names */}
             <Show when={midiStatus()?.selected}>
               <button class="ibtn midibtn" onClick={() => setU('settings', true)}
                 title={midiStatus()?.connected ? t('a.tb.midiOn', { name: midiStatus()!.connected!.name }) : t('a.tb.midiOff')}>
@@ -537,11 +543,6 @@ export function Toolbar() {
                 </span>
               </button>
             </Show>
-          </ChipBoundary>
-        </div>
-        {/* under the output and the panels: the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
-        <div class="tbc tbview" data-drag>
-          <ChipBoundary name={t('d.ui.pn.panels')}>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
             <Show when={S.project.loop}>{l => (

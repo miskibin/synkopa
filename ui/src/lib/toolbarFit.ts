@@ -23,11 +23,33 @@ export const FIT_LEVELS = [
 export const FIT_MAX = FIT_LEVELS.length;
 
 /**
- * The lowest level at which the bar fits: `apply(n)` lays the bar out at level `n`, `fits()` says
- * whether it now fits. Starts from nothing hidden every time, so the result depends only on the
- * room there is (no flicker between two levels); ends at the last level when nothing fits.
+ * Tried before level 1: the panel buttons are what a musician reaches for, so quieter names lend
+ * them room first. If the panel names still do not fit, they go and these come back.
  */
-export function fitLevel(apply: (n: number) => void, fits: () => boolean, max = FIT_MAX): number {
+export const FIT_LOANS = [
+  'quiet',       // r1: Ctrl K's key cap, the typing keyboard's and Follow's names, looser button padding
+  'ask',         // r2: Ask to icon-only
+] as const;
+
+/** Every class list the bar tries, roomiest first: nothing, r1…, then f1… (without the loans). */
+export const FIT_STEPS: readonly (readonly string[])[] = [
+  [],
+  ...FIT_LOANS.map((_, i) => FIT_LOANS.slice(0, i + 1).map((_, j) => 'r' + (j + 1))),
+  ...FIT_LEVELS.map((_, i) => FIT_LEVELS.slice(0, i + 1).map((_, j) => 'f' + (j + 1))),
+];
+const FIT_CLASSES = [...new Set(FIT_STEPS.flat())];
+
+/** Lay the bar out at step `n` of FIT_STEPS. */
+export function applyFit(el: { classList: Pick<DOMTokenList, 'toggle'> }, n: number) {
+  for (const c of FIT_CLASSES) el.classList.toggle(c, FIT_STEPS[n].includes(c));
+}
+
+/**
+ * The first step at which the bar fits: `apply(n)` lays the bar out at step `n`, `fits()` says
+ * whether it now fits. Starts from nothing hidden every time, so the result depends only on the
+ * room there is (no flicker between two steps); ends at the last step when nothing fits.
+ */
+export function fitLevel(apply: (n: number) => void, fits: () => boolean, max = FIT_STEPS.length - 1): number {
   let n = 0;
   apply(0);
   while (n < max && !fits()) apply(++n);
