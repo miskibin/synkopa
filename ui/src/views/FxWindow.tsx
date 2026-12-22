@@ -39,7 +39,7 @@ import { fetModes, FetViz } from './fx/fet';
 import { ReverbViz, verbDrag, verbHit, verbLayout, type VerbHandle } from './fx/reverb';
 import { SatViz } from './fx/satDelay';
 import { DelayViz } from './fx/delay';
-import { TuneViz, tuneMask, tuneNextMask, tuneNoteAt, TUNE_SCALE_CUSTOM } from './fx/tune';
+import { TuneViz, tuneMask, tuneNextMask, TUNE_SCALE_CUSTOM } from './fx/tune';
 import { RiderViz } from './fx/rider';
 import { halfHit, HalfViz, halfXf } from './fx/half';
 import { ChorusViz, PhaserViz } from './fx/modulation';
@@ -917,7 +917,7 @@ function toggleTuneNote(fxId: Id, k: number) {
 /** Keyboard-operable native buttons overlaid on Pitch Correct's 12-note canvas ribbon. */
 function TuneRibbonButtons(props: { fx: Fx }) {
   const key = () => ((Math.round(props.fx.params.key ?? 0) % 12) + 12) % 12;
-  const mask = () => tuneMask(props.fx);
+  const mask = createMemo(() => tuneMask(props.fx));
   return (
     <div class="tuneribbon" role="group" aria-label={t('c.viz.scale.ribbonLabel')}>
       <For each={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}>{k => {
@@ -1005,7 +1005,6 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     else if (got.f.type === 'multiband') mbDown(e, got.f);
     else if (got.f.type === 'master') msDown(e, got.f);
     else if (got.f.type === 'warp') warpDown(e, cv, props.fxId, viz as WarpViz, () => version++);
-    else if (got.f.type === 'tune') tuneDown(e, got.f);
     else if (got.f.type === 'bloom') bloomDown(e, got.f);
     else if (got.f.type === 'pump') pumpDown(e, got.f);
     else if (got.f.type === 'fet' && e.button === 0) {
@@ -1036,9 +1035,6 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       cv.style.cursor = on ? 'ew-resize' : 'default';
     } else if (got.f.type === 'warp') {
       if (warpHover(e, cv, props.fxId, viz as WarpViz)) version++;
-    } else if (got.f.type === 'tune') {
-      const { x, y, W, H } = rel(e);
-      cv.style.cursor = tuneNoteAt(x, y, W, H) !== null ? 'pointer' : 'default';
     } else if (got.f.type === 'half') {
       const v = viz as HalfViz, { x, y, W, H } = rel(e), on = halfHit(got.f, x, y, W, H);
       if (on !== v.hover) { v.hover = on; version++; }
@@ -1151,15 +1147,6 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     };
     at(e.clientX, e.clientY);
     track(ev => at(ev.clientX, ev.clientY), () => g.end(), 'grabbing');
-  };
-  /** The tuner's note ribbon: clicking a note toggles it in/out of the scale (one undo step). */
-  const tuneDown = (e: PointerEvent, _f: Fx) => {
-    if (e.button !== 0) return;
-    const { x, y, W, H } = rel(e);
-    const k = tuneNoteAt(x, y, W, H);
-    if (k === null) return;
-    e.preventDefault();
-    toggleTuneNote(props.fxId, k);
   };
   /** Pump: drag the display left/right = move the curve's slope so the duck fits the kick (the knee
    *  follows the pointer); double-click / Alt+click = back to the curve as drawn; right-click = automate. */

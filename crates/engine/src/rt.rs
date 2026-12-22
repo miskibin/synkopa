@@ -395,6 +395,11 @@ pub struct FxSlot {
 pub struct LatWatch(pub f32);
 
 impl FxSlot {
+    /// Dry path delay allocated by the graph builder, before any live state is carried over.
+    pub(crate) fn latency_frames(&self) -> usize {
+        self.dly_l.len()
+    }
+
     /// `latency` in samples (allocates; call off the audio thread).
     pub fn new(
         id: Id,
@@ -780,6 +785,11 @@ impl Graph {
         self.mon = (Ring::new(pdc), Ring::new(pdc));
         self.click = Ring::new(pdc + master);
         self
+    }
+
+    /// Same compensated path as the click and playback pre-roll.
+    pub(crate) fn latency_frames(&self) -> usize {
+        self.click.buf.len()
     }
 
     /// See [`Graph::realtime`]: the longest path's sum of real-time latencies, in frames.
