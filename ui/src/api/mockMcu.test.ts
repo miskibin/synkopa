@@ -155,4 +155,28 @@ describe('mock MCU surface', () => {
     await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
     expect((await mock.midiStatus()).connected?.id).toBe('keys');
   });
+
+  it('undo mid-sweep drops the surface sweep cleanly without leaking an open gesture', async () => {
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
+    mock.mockMidiInputPorts([{ id: 'x', name: 'X' }]);
+    const before = (await mock.getState()).project.inserts[1];
+    // start a hardware fader sweep (grab + travel so the volume actually moves)
+    mock.mockMcuFader(0, 14_000);
+    mock.mockMcuFader(0, 15_500);
+    await flush();
+    expect(Math.abs((await mock.getState()).project.inserts[1].vol - before.vol)).toBeGreaterThan(0.01);
+    // undo mid-sweep takes back the sweep and drops the surface's gesture cleanly
+    await mock.undo();
+    await flush();
+    expect((await mock.getState()).project.inserts[1].vol).toBeCloseTo(before.vol, 4);
+    // a subsequent sweep opens a fresh gesture (relative grab + move) and commits as one undo step after idle
+    mock.mockMcuFader(0, 14_000);
+    mock.mockMcuFader(0, 16_000);
+    await flush();
+    const moved = (await mock.getState()).project.inserts[1].vol;
+    expect(Math.abs(moved - before.vol)).toBeGreaterThan(0.02);
+    await new Promise(r => setTimeout(r, 450));
+    await mock.undo();
+    expect((await mock.getState()).project.inserts[1].vol).toBeCloseTo(before.vol, 4);
+  });
 });

@@ -191,12 +191,16 @@ struct StripGesture {
     /// False when the grab point matched the UI within [`PICKUP`]: the fader speaks for
     /// itself. True when the gesture picks up relative to the grab point instead.
     relative: bool,
-    /// The engine gesture this sweep opened or joined (`Engine::gesture_token`): undo, a
-    /// project load or another gesture having taken the slot ends the sweep — writing
-    /// through a dead token would leak ordinary undo steps per move, or resurrect an
-    /// insert of a replaced project.
+    /// The engine gesture this sweep opened or joined (`Engine::gesture_token`): a project
+    /// load or another gesture having taken the slot ends the sweep — writing through a dead
+    /// token would leak ordinary undo steps per move, or resurrect an insert of a replaced
+    /// project.
     token: u64,
     last_move: Instant,
+    /// The volume this sweep last applied: if an external edit or undo/redo (which keeps a
+    /// held gesture open) moves the insert's volume under the hand, the pickup anchor rebases
+    /// onto the new volume instead of jumping back to the old one.
+    last_vol: Option<f32>,
 }
 
 struct St {
@@ -528,19 +532,42 @@ impl SurfaceEngine {
                 st.gesture_token = self.engine.gesture_token();
             }
             let Some(token) = self.engine.gesture_token() else { return };
-            st.gestures[slot] =
-                Some(StripGesture { id: insert_id, base_vol: ui_pos, base_raw: raw, relative, token, last_move: Instant::now() });
+            st.gestures[slot] = Some(StripGesture {
+                id: insert_id,
+                base_vol: ui_pos,
+                base_raw: raw,
+                relative,
+                token,
+                last_move: Instant::now(),
+                last_vol: None,
+            });
             return self.apply_fader(st, slot, raw);
         };
-        let g = StripGesture { last_move: Instant::now(), ..g };
+        let mut g = StripGesture { last_move: Instant::now(), ..g };
         // the strip keeps driving what it grabbed — and only while the gesture it opened
-        // (or joined) is still the engine's live one: an undo, a removal, a project load
-        // or a re-page mid gesture (the bank moved under it) makes it let go. Applying
-        // anyway would resurrect the gone insert (`putInsert` upserts) or leak an
-        // ordinary undo step per move through the dead gesture.
+        // (or joined) is still the engine's live one: a removal, a project load, another
+        // gesture taking the slot, or a re-page mid gesture (the bank moved under it) makes
+        // it let go. Applying anyway would resurrect the gone insert (`putInsert` upserts)
+        // or leak an ordinary undo step per move through the dead gesture.
         if insert_id != g.id || self.engine.gesture_token() != Some(g.token) {
             self.release_gesture(st, slot);
             return;
+        }
+        // undo/redo keeps a held gesture open from the restored project: if the insert's
+        // volume moved externally under the hand, rebase the pickup anchor so a relative
+        // sweep never jumps back to the pre-undo value.
+        if let Some(prev) = g.last_vol {
+            let Some(cur) = self.engine.insert(g.id) else {
+                self.release_gesture(st, slot);
+                return;
+            };
+            if (cur.vol - prev).abs() > 1e-5 {
+                let hw_pos = raw_to_position(raw, VOL_UNITY);
+                g.base_vol = cur.vol;
+                g.base_raw = raw;
+                g.relative = (hw_pos - cur.vol).abs() > PICKUP;
+                g.last_vol = None;
+            }
         }
         st.gestures[slot] = Some(g);
         self.apply_fader(st, slot, raw);
@@ -570,7 +597,11 @@ impl SurfaceEngine {
             }
         };
         insert.vol = value;
-        if self.engine.apply_labeled(&[Op::PutInsert { insert }], true, Some(rev), None).is_err() {
+        if self.engine.apply_labeled(&[Op::PutInsert { insert }], true, Some(rev), None).is_ok() {
+            if let Some(g) = st.gestures[slot].as_mut() {
+                g.last_vol = Some(value);
+            }
+        } else {
             // a UI edit raced the read: this frame loses (the edit stands — the guard did
             // its job), the next move re-reads and re-applies
         }
@@ -1440,21 +1471,44 @@ mod tests {
         activate(&r);
         r.input.device_send(&fader_position(0, 14383));
         pass(&r);
-        // the user undoes while the hardware holds: the engine gesture is gone under the
-        // surface's sweep
+        // the user undoes while the hardware holds: undo takes back the in-progress sweep
+        // (leaving the seed edit below intact) and continues the gesture from there
         r.engine.undo();
+        assert!((insert_vol(&r, 1) - 0.999).abs() < 1e-4, "undo mid-sweep takes back the sweep, not the seed edit");
         r.surface.on_state(&r.engine.state());
-        // the stale sweep lets go; the next move opens a FRESH gesture (and is itself
-        // consumed by the release)
         r.input.device_send(&fader_position(0, 15000));
         pass(&r);
         r.input.device_send(&fader_position(0, 15600));
         pass(&r);
         r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
         // the post-undo moves are ONE undo step back to the undone value — not one step
-        // per move leaking through the dead gesture token
+        // per move — and the seed edit below survives until its own undo
         r.engine.undo();
-        assert!((insert_vol(&r, 1) - VOL_UNITY).abs() < 1e-4, "the fresh sweep undid as one step");
+        assert!((insert_vol(&r, 1) - 0.999).abs() < 1e-4, "the fresh sweep undid as one step");
+        r.engine.undo();
+        assert!((insert_vol(&r, 1) - VOL_UNITY).abs() < 1e-4, "the seed edit below undid on the next step");
+    }
+
+    #[test]
+    fn a_relative_sweep_rebases_its_pickup_anchor_after_undo_moves_the_volume() {
+        let r = rig(1);
+        r.engine.apply_labeled(&[Op::PutInsert { insert: plain_insert(1, 0.95) }], false, None, Some("high")).unwrap();
+        activate(&r);
+        // grab far from 0.95 (relative pickup) and move slightly
+        r.input.device_send(&fader_position(0, 2000));
+        pass(&r);
+        r.input.device_send(&fader_position(0, 2200));
+        pass(&r);
+        // undo twice: once takes back the sweep (back to 0.95), once takes back "high" (back to VOL_UNITY)
+        r.engine.undo();
+        r.engine.undo();
+        assert!((insert_vol(&r, 1) - VOL_UNITY).abs() < 1e-4);
+        r.surface.on_state(&r.engine.state());
+        // nudging the fader must rebase onto VOL_UNITY instead of jumping back to 0.95
+        r.input.device_send(&fader_position(0, 2300));
+        pass(&r);
+        assert!((insert_vol(&r, 1) - VOL_UNITY).abs() < 0.05, "rebased pickup stayed near VOL_UNITY, got {}", insert_vol(&r, 1));
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
     }
 
     #[test]
