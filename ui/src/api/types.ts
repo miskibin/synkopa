@@ -1543,6 +1543,8 @@ export type MidiBecomes =
 export interface MidiPart {
   index: number; track: number; channel: number; name: string; program: number | null; gmName: string;
   drums: boolean; notes: number; lowest: number; highest: number; end: number; becomes: MidiBecomes;
+  /** The part's notes at a glance: runs `[from, to, key]` in 200ths of the file's length. */
+  preview?: number[][];
 }
 /** One tempo change a MIDI file sets after tick 0, for the project's tempo map. */
 export interface MidiTempoPoint { beat: number; bpm: number }
@@ -1570,7 +1572,11 @@ export interface MidiImportResult {
 }
 export interface MidiExportResult { out: string; what: string; tracks: number; notes: number; bpm: number }
 /** One part of a MusicXML file: how full it is, for the import picker. */
-export interface MusicXmlPart { index: number; name: string; measures: number; notes: number; staves: number }
+export interface MusicXmlPart {
+  index: number; name: string; measures: number; notes: number; staves: number;
+  /** As `MidiPart.preview`. */
+  preview?: number[][];
+}
 /** One tempo mark of a MusicXML file, for the project's tempo map. */
 export interface MusicXmlTempoPoint { beat: number; bpm: number }
 /** `musicxml_inspect`: a score's parts, its first signature and its tempo marks. */

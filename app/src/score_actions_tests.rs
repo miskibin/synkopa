@@ -384,3 +384,33 @@ fn a_written_note_traces_back_past_muted_notes_and_loops() {
         .collect();
     assert_eq!(stored, [(60, 2), (64, 1), (60, 2), (64, 1)], "each repeat leads back to its cell's note");
 }
+
+#[test]
+fn parts_without_a_name_are_called_part() {
+    let part = |id: &str| {
+        format!(
+            r#"<part id="{id}"><measure number="1"><attributes><divisions>1</divisions></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part>"#
+        )
+    };
+    let doc = format!(
+        r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name></part-name></score-part><score-part id="P2"><part-name/></score-part></part-list>{}{}</score-partwise>"#,
+        part("P1"),
+        part("P2")
+    );
+    let d = std::env::temp_dir().join(format!("wave-xml-unnamed-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let path = d.join("unnamed.musicxml");
+    std::fs::write(&path, doc).unwrap();
+    let files = crate::headless::Files;
+    let doc = wave_cli::Files::create(&files, "empty").unwrap();
+    let info = doc.call("musicxml_inspect", &json!({ "path": path }), None).unwrap();
+    assert_eq!(info["parts"][0]["name"], "Part");
+    assert!(info["parts"][0].get("preview").is_none(), "only the import window asks for it");
+    let drawn = doc.call("musicxml_inspect", &json!({ "path": path, "preview": true }), None).unwrap();
+    assert_eq!(drawn["parts"][0]["preview"], json!([[0, 199, 60]]));
+    doc.call("musicxml_import", &json!({ "path": path, "routeFree": true }), None).unwrap();
+    let ctx = doc.call("context", &json!({ "full": true }), None).unwrap();
+    let names: Vec<&str> = ctx["project"]["channels"].as_array().unwrap().iter().skip(4).map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Part", "Part 2"]);
+    std::fs::remove_dir_all(&d).ok();
+}

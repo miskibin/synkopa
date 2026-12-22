@@ -7,6 +7,7 @@
 //! writes the song (pattern clips as the Playlist plays them) or one pattern as a format 1
 //! file with the tempo, one track per channel.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -15,7 +16,7 @@ use wave_engine::midi_file::{self, Instrument, MidiFile, OutTrack, SmfNote, DRUM
 use wave_engine::{factory, Channel, ChannelSrc, Clip, ClipKind, Id, Insert, Note, Op, Pattern, Project, VOL_UNITY};
 
 use crate::actions::{arg, as_index, need_str, opt_f64, Host, R};
-use crate::import_tidy::{drop_starter, unused_starter_names, Names};
+use crate::import_tidy::{drop_starter, note_preview, unused_starter_names, Names};
 
 /// The verbs this module answers (`crate::midi`'s whitelist walks it, like `fx_chains::COMMANDS`).
 pub const COMMANDS: &[&str] = &["midi_inspect", "midi_import", "midi_export"];
@@ -52,23 +53,28 @@ fn plan_json(part: &midi_file::Part, keys: bool) -> Value {
     json!(midi_file::instrument_for(part.program, keys))
 }
 
-/// `midi_inspect {path}` → the file's parts and what each would become.
+/// `midi_inspect {path, preview?}` → the file's parts and what each would become.
 pub fn inspect(app: &dyn Host, a: &Value) -> R<Value> {
     let f = read(need_str(a, "path")?)?;
     let keys = app.keys_installed();
+    let preview = arg(a, "preview").and_then(Value::as_bool).unwrap_or(false);
     let parts: Vec<Value> = f
         .parts
         .iter()
         .enumerate()
         .map(|(i, p)| {
             let (lo, hi) = p.notes.iter().fold((127u8, 0u8), |(l, h), n| (l.min(n.key), h.max(n.key)));
-            json!({
+            let mut part = json!({
                 "index": i, "track": p.track, "channel": p.channel + 1, "name": p.name,
                 "program": p.program, "gmName": if p.channel == DRUM_CHANNEL { "Drums".to_string() } else { p.program.map(midi_file::gm_name).unwrap_or("Piano").to_string() },
                 "drums": p.channel == DRUM_CHANNEL, "notes": p.notes.len(), "lowest": lo, "highest": hi,
                 "end": r4(p.notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max)),
                 "becomes": plan_json(p, keys),
-            })
+            });
+            if preview {
+                part["preview"] = json!(note_preview(p.notes.iter().map(|n| (n.key, n.start, n.len)), f.end));
+            }
+            part
         })
         .collect();
     Ok(json!({
@@ -114,8 +120,14 @@ fn chosen<'a>(f: &'a MidiFile, a: &Value) -> R<Vec<&'a midi_file::Part>> {
 /// narrowed, into the Master. A muted, renamed or prepared insert is the user's, not free.
 /// `ui/src/lib/mixer.ts` `freeInserts` is the UI's twin; keep the two in step.
 pub(crate) fn free_inserts(p: &Project) -> Vec<Id> {
+    free_inserts_without(p, None)
+}
+
+/// [`free_inserts`] as they would be once the channel `gone` is removed: its insert may still
+/// carry the channel's name.
+pub(crate) fn free_inserts_without(p: &Project, gone: Option<&Channel>) -> Vec<Id> {
     let mut used = HashSet::new();
-    for c in &p.channels {
+    for c in p.channels.iter().filter(|c| gone.is_none_or(|g| g.id != c.id)) {
         if let Some(i) = c.insert {
             used.insert(i);
         }
@@ -158,7 +170,9 @@ pub(crate) fn free_inserts(p: &Project) -> Vec<Id> {
                 && !used.contains(&m.id)
                 && m.fx.is_empty()
                 && m.sends.is_empty()
-                && (m.name.trim().is_empty() || is_default_insert_name(&m.name))
+                && (m.name.trim().is_empty()
+                    || is_default_insert_name(&m.name)
+                    || gone.is_some_and(|g| g.insert == Some(m.id) && g.name == m.name))
                 && (m.vol - VOL_UNITY).abs() < 1e-4
                 && m.pan == 0.0
                 && !m.muted
@@ -260,8 +274,8 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                 next - 1
             };
             // the starter channels go first, so their inserts are free for the file's channels
-            let (mut ops, tidy) = if replace_starter { drop_starter(p) } else { (vec![], p.clone()) };
-            let p = &tidy;
+            let (mut ops, tidy) = if replace_starter { drop_starter(p) } else { (vec![], Cow::Borrowed(p)) };
+            let p: &Project = &tidy;
             let wanted: Vec<&str> =
                 drum_keys.iter().map(|k| midi_file::drum_for(*k).1).chain(parts.iter().filter(|p| p.channel != DRUM_CHANNEL).map(|p| p.name.as_str())).collect();
             let mut names = Names::new(p, &wanted);

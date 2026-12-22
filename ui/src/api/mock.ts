@@ -73,7 +73,7 @@ import { fromNormalized, lv2Param } from '../lib/pluginParam';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault, tuneActive, VIDEO_STYLES } from './types';
 import { KEYS_CATALOG, keysInstrument } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
-import { dropStarter, numbered, unusedStarter } from '../lib/importTidy';
+import { dropStarter, notePreview, numbered, unusedStarter } from '../lib/importTidy';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
@@ -2853,7 +2853,7 @@ export class MockBackend implements Backend {
     await delay(20);
     if (!/\.midi?$/i.test(path)) throw new Error(`${path}: not a MIDI file`);
     const f = this.midiFile(path);
-    return { ...f, parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }), starter: unusedStarter(this.p).map(c => c.name) };
+    return { ...f, parts: f.parts.map(({ raw, ...rest }) => ({ ...rest, preview: notePreview(raw, f.end) })), starter: unusedStarter(this.p).map(c => c.name) };
   }
   async midiImport(a: MidiImportArgs): Promise<MidiImportResult> {
     await delay(30);
@@ -2991,7 +2991,7 @@ export class MockBackend implements Backend {
     return {
       path, title: f.title, num: f.num, den: f.den, fifths: f.fifths, mode: f.mode,
       tempoPoints: f.tempo.map(t => ({ beat: t.beat, bpm: t.bpm })), projectBpm: f.projectBpm,
-      parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }), starter: unusedStarter(this.p).map(c => c.name),
+      parts: f.parts.map(({ raw, ...rest }) => ({ ...rest, preview: notePreview(raw, Math.max(...f.parts.flatMap(p => p.raw.map(n => n[1] + n[2])))) })), starter: unusedStarter(this.p).map(c => c.name),
     };
   }
   async musicxmlImport(a: MusicXmlImportArgs): Promise<MusicXmlImportResult> {

@@ -707,6 +707,7 @@ fn a_starter_channel_somebody_used_or_prepared_stays() {
     // its insert renamed, turned down, with an effect, or fed by something else
     assert_eq!(left(&|p| vec![json!({ "op": "putInsert", "insert": with(&p["inserts"][1], "name", json!("Drum bus")) })]), ["Kick"]);
     assert_eq!(left(&|p| vec![json!({ "op": "putInsert", "insert": with(&p["inserts"][1], "vol", json!(0.5)) })]), ["Kick"]);
+    assert_eq!(left(&|p| vec![json!({ "op": "putInsert", "insert": with(&p["inserts"][1], "color", json!("#ffffff")) })]), ["Kick"]);
     let fx = json!({ "op": "putFx", "insertId": 1, "fx": { "id": 600, "type": "comp", "bypass": false, "params": {} } });
     assert_eq!(left(&|_| vec![fx.clone()]), ["Kick"]);
     assert_eq!(left(&|p| vec![json!({ "op": "putTrack", "track": with(&p["tracks"][0], "insert", json!(1)) })]), ["Kick"]);
