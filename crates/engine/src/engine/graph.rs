@@ -184,6 +184,9 @@ impl Engine {
             let bpm = project.bpm;
             let stretched = sampler_stretches(sources, &project.channels, bpm, stale);
             let active_maps = super::midi_cc::slot_maps(&c.cc_slots, &c.cc_fresh);
+            if !stale {
+                sources.prepare_tuned(project.clips.iter().filter(|c| !c.muted && (c.track as usize) < project.tracks.len()), bpm);
+            }
             let mut tl = build_timeline(
                 project,
                 &active_maps,

@@ -3,6 +3,7 @@
 use std::f32::consts::PI;
 
 pub mod bloom;
+mod curve2;
 pub mod delay;
 pub mod ducker;
 pub mod filter;

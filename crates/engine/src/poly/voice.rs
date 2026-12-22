@@ -2,10 +2,15 @@
 //! waveshaper. Everything here runs on the audio thread: no allocation, no locks.
 
 use std::f32::consts::{FRAC_PI_4, PI, SQRT_2};
+use std::ops::Range;
+
+use wide::f32x4;
 
 use super::analog::{self, Analog};
 use super::params::{ix, Patch, DEST_SCALE, SLOTS};
-use super::tables::{self, Bank, HB_TAPS, SAW, SINE, SQUARE, WIN};
+use super::simd::{self, from_lanes, load, store, to_lanes, Analog4, Coef4, Col, Spot, VECS};
+use super::tables::{self, Bank, Table, HB_TAPS, SAW, SINE, SQUARE, WIN};
+use super::CHUNK;
 use crate::dsp::saturate_tanh;
 use crate::keys::{KeysBank, Pcm, Zone};
 use crate::sfz::LoopMode;
@@ -201,64 +206,55 @@ impl Svf {
 
 // ---------------------------------------------------------------- 2× oversampled shaper
 
-/// A waveshaper run at twice the sample rate through a halfband FIR (31 taps) up and down.
-/// Latency: 15 samples. One channel.
-#[derive(Clone, Copy)]
+/// Up to twice the sample rate and back through a halfband FIR (31 taps), a chunk at a time,
+/// for a waveshaper or filter in between. Latency: 15 samples. One channel.
+#[derive(Clone, Copy, Default)]
 pub struct Os2 {
-    /// input history, newest last (doubled ring: `x[p..p+16]` is contiguous)
-    x: [f32; 32],
-    xp: usize,
-    /// upsampled history: even-phase samples (8) and odd-phase samples (16)
-    e: [f32; 16],
-    ep: usize,
-    o: [f32; 32],
-    op: usize,
+    /// The last inputs, oldest first.
+    x: [f32; 2 * HB_TAPS - 1],
+    /// The last even and odd sub-samples handed back.
+    e: [f32; HB_TAPS - 1],
+    o: [f32; 2 * HB_TAPS - 1],
 }
 
-impl Default for Os2 {
-    fn default() -> Self {
-        Self { x: [0.0; 32], xp: 0, e: [0.0; 16], ep: 0, o: [0.0; 32], op: 0 }
+/// Adds Σ hb[j] · (h[7 − j] + h[8 + j]) for the window `h` ending at each sample of the chunk.
+#[inline(always)]
+fn halfband(h: &[f32; CHUNK + 2 * HB_TAPS - 1], hb: &[f32; HB_TAPS], y: &mut Col) {
+    for j in 0..HB_TAPS {
+        let (a, b) = (&h[HB_TAPS - 1 - j..][..CHUNK], &h[HB_TAPS + j..][..CHUNK]);
+        for ((y, a), b) in y.iter_mut().zip(a).zip(b) {
+            *y += hb[j] * (a + b);
+        }
     }
+}
+
+/// `past` and then `new`; `past` moves on by `n` samples.
+#[inline(always)]
+fn window<const P: usize, const W: usize>(past: &mut [f32; P], new: &Col, n: usize) -> [f32; W] {
+    let mut h = [0f32; W];
+    h[..P].copy_from_slice(past);
+    h[P..].copy_from_slice(new);
+    past.copy_from_slice(&h[n..n + P]);
+    h
 }
 
 impl Os2 {
-    #[inline(always)]
-    fn push(buf: &mut [f32], p: &mut usize, half: usize, v: f32) {
-        buf[*p] = v;
-        buf[*p + half] = v;
-        *p += 1;
-        if *p == half {
-            *p = 0;
-        }
+    /// `n` input samples (the rest of `x` is ignored) → the two sub-samples of each, in time
+    /// order: the even one, x[n−8], and the odd one half a sample later.
+    pub fn up(&mut self, x: &Col, n: usize, hb: &[f32; HB_TAPS], even: &mut Col, odd: &mut Col) {
+        let h: [f32; CHUNK + 2 * HB_TAPS - 1] = window(&mut self.x, x, n);
+        even.copy_from_slice(&h[HB_TAPS - 1..][..CHUNK]);
+        odd.fill(0.0);
+        halfband(&h, hb, odd);
+        odd.iter_mut().for_each(|x| *x *= 2.0);
     }
 
-    /// One input sample through `f` at 2× rate; returns one output sample. `f` sees the two
-    /// sub-samples in time order (the even one, x[n−8], then the odd one half a sample later),
-    /// so it may hold state (a filter).
-    #[inline(always)]
-    pub fn process(&mut self, x: f32, hb: &[f32; HB_TAPS], mut f: impl FnMut(f32) -> f32) -> f32 {
-        Self::push(&mut self.x, &mut self.xp, 16, x);
-        let h = &self.x[self.xp..self.xp + 16]; // h[15] = x[n], h[0] = x[n-15]
-        let even = h[7];
-        let mut odd = 0.0;
-        for j in 0..HB_TAPS {
-            odd += hb[j] * (h[7 - j] + h[8 + j]);
-        }
-        let a = f(even);
-        let b = f(2.0 * odd);
-        Self::push(&mut self.e, &mut self.ep, 8, a);
-        Self::push(&mut self.o, &mut self.op, 16, b);
-        let e = &self.e[self.ep..self.ep + 8]; // e[7] = newest
-        let o = &self.o[self.op..self.op + 16]; // o[15] = newest
-        let mut y = 0.5 * e[0];
-        for j in 0..HB_TAPS {
-            y += hb[j] * (o[7 - j] + o[8 + j]);
-        }
-        y
-    }
-
-    pub fn reset(&mut self) {
-        *self = Self::default();
+    /// The sub-samples back to one output sample each.
+    pub fn down(&mut self, even: &Col, odd: &Col, n: usize, hb: &[f32; HB_TAPS], y: &mut Col) {
+        let e: [f32; CHUNK + HB_TAPS - 1] = window(&mut self.e, even, n);
+        let o: [f32; CHUNK + 2 * HB_TAPS - 1] = window(&mut self.o, odd, n);
+        y.iter_mut().zip(&e).for_each(|(y, e)| *y = 0.5 * e);
+        halfband(&o, hb, y);
     }
 }
 
@@ -297,11 +293,22 @@ fn warp_speed(mode: u8, a: f32, fm_ratio: f32) -> f32 {
     }
 }
 
+/// `x.floor()` for |x| < 2³¹ (without a function call on x86-64's baseline).
+#[inline(always)]
+fn floor(x: f32) -> f32 {
+    let t = x as i32 as f32;
+    if t > x {
+        t - 1.0
+    } else {
+        t
+    }
+}
+
 /// The table phase a warp reads at oscillator phase `ph` ∈ [0, 1), and the gain of that sample
 /// (the sync window). `m`: the FM modulator's value (−1..1); `dt`: the oscillator's phase step;
 /// `sine`: the sine table.
 #[inline(always)]
-fn warp_phase(mode: u8, a: f32, ph: f32, m: f32, dt: f32, sine: &[f32]) -> (f32, f32) {
+fn warp_phase(mode: u8, a: f32, ph: f32, m: f32, dt: f32, sine: &Table) -> (f32, f32) {
     match mode {
         warp::SYNC => {
             // hard sync to the oscillator's own cycle (slave ratio 1..8); the reset is softened
@@ -317,7 +324,7 @@ fn warp_phase(mode: u8, a: f32, ph: f32, m: f32, dt: f32, sine: &[f32]) -> (f32,
             } else {
                 1.0
             };
-            (q - q.floor(), g)
+            (q - floor(q), g)
         }
         warp::BEND => {
             // cubic bend around the cycle's centre: content moves out to the cycle's ends
@@ -330,13 +337,13 @@ fn warp_phase(mode: u8, a: f32, ph: f32, m: f32, dt: f32, sine: &[f32]) -> (f32,
             // the classic two-segment PD, aliases)
             let b = ASYM_MAX * a * (1.0 / std::f32::consts::TAU);
             let q1 = ph + b * tables::read(sine, ph);
-            let q1 = q1 - q1.floor();
+            let q1 = q1 - floor(q1);
             let q = q1 + b * tables::read(sine, q1);
-            (q - q.floor(), 1.0)
+            (q - floor(q), 1.0)
         }
         warp::FM => {
             let q = ph + a * FM_DEPTH * m;
-            (q - q.floor(), 1.0)
+            (q - floor(q), 1.0)
         }
         _ => (ph, 1.0),
     }
@@ -417,7 +424,7 @@ pub const LAYERS: usize = 2;
 
 /// One recording of the sample layer sounding in a voice: a zone of the channel's
 /// [`KeysBank`] and where it is in it. Plain data: a voice is cloned when it is stolen. The
-/// samples are read in [`Voice::render`] and summed with the oscillators before the drive and
+/// samples are read in [`Voice::render_all`] and summed with the oscillators before the drive and
 /// the filter, so the layer shares the voice's filter, envelopes, matrix and effects.
 #[derive(Clone, Copy, Default)]
 pub struct Layer {
@@ -516,7 +523,7 @@ impl GrainCtl {
 /// a Hann; above, the Hann opens into a flat top (a Tukey window: punchy, the source's attack
 /// survives).
 #[inline(always)]
-fn window(b: &Bank, ph: f32, shape: f32) -> f32 {
+fn grain_window(b: &Bank, ph: f32, shape: f32) -> f32 {
     let look = |t: &[f32; WIN + 1], u: f32| {
         let x = u.clamp(0.0, 1.0) * WIN as f32;
         let i = (x as usize).min(WIN - 1);
@@ -621,7 +628,7 @@ impl Grains {
         }
         let (mut al, mut ar, mut energy) = (0.0f32, 0.0f32, 0.0f32);
         for g in self.grains.iter_mut().filter(|g| g.on) {
-            let w = window(b, g.ph, k.shape);
+            let w = grain_window(b, g.ph, k.shape);
             let (a, c) = pcm.sample(g.pos);
             al += a * w * g.gl;
             ar += c * w * g.gr;
@@ -684,6 +691,8 @@ pub struct Voice {
     /// Last output of each unison copy of each oscillator (the FM modulator).
     last1: [f32; MAX_UNI],
     last2: [f32; MAX_UNI],
+    /// The unison spread of each oscillator, kept while its settings hold still.
+    uni: [Uni; 2],
     ph_sub: f32,
     rng: u32,
     rnd: f32,
@@ -758,6 +767,7 @@ impl Default for Voice {
             ph2: [0.0; MAX_UNI],
             last1: [0.0; MAX_UNI],
             last2: [0.0; MAX_UNI],
+            uni: [Uni::default(); 2],
             ph_sub: 0.0,
             rng: 1,
             rnd: 0.0,
@@ -810,10 +820,10 @@ fn xorshift(s: &mut u32) -> f32 {
 /// One oscillator's tables for one sample: two mip levels × up to two frames, or a pulse
 /// made of two saws.
 struct Osc<'a> {
-    t00: &'a [f32],
-    t01: &'a [f32],
-    t10: &'a [f32],
-    t11: &'a [f32],
+    t00: &'a Table,
+    t01: &'a Table,
+    t10: &'a Table,
+    t11: &'a Table,
     w: f32,
     fm: f32,
     morph: bool,
@@ -823,8 +833,8 @@ struct Osc<'a> {
 
 impl<'a> Osc<'a> {
     #[inline(always)]
-    fn new(b: &'a Bank, wave: u8, shape: f32, dt: f32) -> Self {
-        let (j0, j1, w) = b.select(dt);
+    fn new(b: &'a Bank, wave: u8, shape: f32, mip: f32) -> Self {
+        let (j0, j1, w) = b.select_at(mip);
         if wave == SQUARE {
             let t0 = b.table(SAW, 0, j0);
             let t1 = b.table(SAW, 0, j1);
@@ -848,7 +858,7 @@ impl<'a> Osc<'a> {
         }
     }
     #[inline(always)]
-    fn lv(&self, a: &[f32], b: &[f32], ph: f32) -> f32 {
+    fn lv(&self, a: &Table, b: &Table, ph: f32) -> f32 {
         let x = tables::read(a, ph);
         if self.w >= 1.0 {
             x
@@ -872,6 +882,385 @@ impl<'a> Osc<'a> {
         } else {
             a
         }
+    }
+    #[inline(always)]
+    fn lv4(&self, a: &Table, b: &Table, at: &Spot) -> f32x4 {
+        let x = at.read(a);
+        if self.w >= 1.0 {
+            x
+        } else {
+            let y = at.read(b);
+            y + (x - y) * self.w
+        }
+    }
+    /// [`Self::sample`] at four phases.
+    #[inline(always)]
+    fn sample4(&self, ph: f32x4) -> f32x4 {
+        let at = Spot::new(ph);
+        let a = self.lv4(self.t00, self.t01, &at);
+        if self.pulse {
+            let q = ph + self.pw;
+            let q = q - (q.simd_ge(f32x4::ONE) & f32x4::ONE);
+            return a - self.lv4(self.t00, self.t01, &Spot::new(q));
+        }
+        if self.morph {
+            a + (self.lv4(self.t10, self.t11, &at) - a) * self.fm
+        } else {
+            a
+        }
+    }
+}
+
+/// What the unison copies of an oscillator played over a chunk; row 0 is the sample before it.
+type Copies = [[f32; 8]; CHUNK + 1];
+
+/// A voice's signals over one chunk, on their way from stage to stage. Scratch: nothing in it
+/// outlives [`Voice::render_all`].
+pub struct Work {
+    /// The voice's sound, left and right.
+    x: [Col; 2],
+    /// The sample layer on its own path, and its envelope.
+    y: [Col; 2],
+    le: Col,
+    own: bool,
+    /// Mod and amp envelopes.
+    me: Col,
+    ae: Col,
+    /// The amp envelope is not in its release (the recordings' loops follow it).
+    held: [bool; CHUNK],
+    /// Pitch in semitones, and as a phase step (cycles per sample).
+    note: Col,
+    dt: Col,
+    /// Matrix destinations; only those in the bit set `has` hold anything.
+    d: [Col; dst::N],
+    has: u32,
+    /// Filter: tan of the cutoff, damping or loop gain, input gain.
+    g: Col,
+    k: Col,
+    comp: Col,
+    /// Drive: gain, make-up, mix.
+    shape: [Col; 3],
+}
+
+impl Default for Work {
+    fn default() -> Self {
+        let z = [0.0; CHUNK];
+        Self {
+            x: [z; 2],
+            y: [z; 2],
+            le: z,
+            own: false,
+            me: z,
+            ae: z,
+            held: [false; CHUNK],
+            note: z,
+            dt: z,
+            d: [z; dst::N],
+            has: 0,
+            g: z,
+            k: z,
+            comp: z,
+            shape: [z; 3],
+        }
+    }
+}
+
+impl Work {
+    /// Whether the matrix reaches destination `ds`.
+    #[inline(always)]
+    fn on(&self, ds: usize) -> bool {
+        self.has >> ds & 1 == 1
+    }
+    /// A 0..1 setting moved by destination `ds`.
+    #[inline(always)]
+    fn moved(&self, ds: usize, x: f32) -> Col {
+        if self.on(ds) {
+            self.d[ds].map(|d| (x + d).clamp(0.0, 1.0))
+        } else {
+            [x.clamp(0.0, 1.0); CHUNK]
+        }
+    }
+}
+
+/// Left and right gain of a balance control −1..1.
+#[inline(always)]
+fn balance(p: f32) -> (f32, f32) {
+    let p = p.clamp(-1.0, 1.0);
+    (1.0 - p.max(0.0), 1.0 + p.min(0.0))
+}
+
+/// Damping of the Clean filter at resonance `res` 0..1.
+#[inline(always)]
+fn damp(res: f32, lp24: bool) -> f32 {
+    if lp24 {
+        1.0 / (1.3066 * 15.3f32.powf(res))
+    } else {
+        2.0 * 40f32.powf(-res)
+    }
+}
+
+/// Cutoffs in octaves (log2 Hz) → tan(`w`·Hz), Hz limited to 16..`max`.
+#[inline(always)]
+fn cutoff(c: &mut Col, n: usize, max: f32, w: f32) {
+    if simd::flat(c, n) {
+        *c = [(c[0].exp2().clamp(16.0, max) * w).tan(); CHUNK];
+    } else {
+        let (lo, hi) = (f32x4::splat(16.0), f32x4::splat(max));
+        simd::map(c, |x| simd::tan(simd::exp2(x).fast_max(lo).fast_min(hi) * w));
+    }
+}
+
+/// `$run::<…, MODE>` for a filter type known at run time.
+macro_rules! by_mode {
+    ($run:ident [$($m:expr)?], $mode:expr) => {
+        match $mode {
+            LP24 => $run::<$({ $m },)? LP24>,
+            BP => $run::<$({ $m },)? BP>,
+            HP => $run::<$({ $m },)? HP>,
+            NOTCH => $run::<$({ $m },)? NOTCH>,
+            _ => $run::<$({ $m },)? LP12>,
+        }
+    };
+}
+
+type Lanes = [f32x4; CHUNK];
+
+/// An analog model over a chunk of even (`a`) and odd (`b`) sub-samples.
+fn analog_run<const MODEL: u8, const MODE: u8>(st: &mut Analog4, a: &mut [f32x4], b: &mut [f32x4], g: &Lanes, k: &Lanes, comp: &Lanes) {
+    for (i, (a, b)) in a.iter_mut().zip(b).enumerate() {
+        let c = Coef4::new(g[i], k[i], comp[i]);
+        *a = st.tick::<MODEL, MODE>(*a, &c);
+        *b = st.tick::<MODEL, MODE>(*b, &c);
+    }
+}
+
+/// The Clean filter over a chunk (see [`Svf`]); LP24 is two of them, `st[0]` first.
+fn svf_run<const MODE: u8>(st: &mut [[f32x4; 2]; 2], x: &mut [f32x4], g: &Lanes, k: &Lanes) {
+    #[inline(always)]
+    fn tick<const MODE: u8>(s: &mut [f32x4; 2], v0: f32x4, g: f32x4, k: f32x4) -> f32x4 {
+        let a1 = 1.0 / (g * (g + k) + 1.0);
+        let a2 = g * a1;
+        let a3 = g * a2;
+        let [ic1, ic2] = *s;
+        let v3 = v0 - ic2;
+        let v1 = a1 * ic1 + a2 * v3;
+        let v2 = ic2 + a2 * ic1 + a3 * v3;
+        *s = [2.0 * v1 - ic1, 2.0 * v2 - ic2];
+        match MODE {
+            BP => v1,
+            HP => v0 - k * v1 - v2,
+            NOTCH => v0 - k * v1,
+            _ => v2,
+        }
+    }
+    let [s0, s1] = st;
+    for (i, x) in x.iter_mut().enumerate() {
+        *x = if MODE == LP24 {
+            tick::<LP12>(s1, tick::<LP12>(s0, *x, g[i], f32x4::splat(1.0 / 0.5412)), g[i], k[i])
+        } else {
+            tick::<MODE>(s0, *x, g[i], k[i])
+        };
+    }
+}
+
+/// The unison copies of one oscillator for a chunk: detune ratios and stereo gains.
+#[derive(Clone, Copy)]
+struct Uni {
+    n: usize,
+    ratio: [f32x4; 2],
+    gl: [f32x4; 2],
+    gr: [f32x4; 2],
+    /// The sharpest copy's ratio (it picks the mip level).
+    rmax: f32,
+    /// What it was computed from: row, spread, width, blend.
+    key: (usize, f32, f32, f32),
+}
+
+impl Default for Uni {
+    fn default() -> Self {
+        let z = [f32x4::ZERO; 2];
+        Self { n: 0, ratio: z, gl: z, gr: z, rmax: 1.0, key: (0, 0.0, 0.0, 0.0) }
+    }
+}
+
+impl Uni {
+    fn set(&mut self, n: usize, row: usize, spread: f32, width: f32, blend: f32) {
+        let key = (row, spread, width, blend);
+        if self.n == n && self.key == key {
+            return;
+        }
+        let off = &UNI_OFF[row];
+        let weight = |k: usize| if n == 1 || off[k] == 0.0 { 1.0 } else { blend };
+        let energy = (0..n).fold(0f32, |a, k| a + weight(k) * weight(k));
+        let norm = 1.0 / energy.max(1e-6).sqrt();
+        let (mut ratio, mut gl, mut gr) = ([1f32; 8], [0f32; 8], [0f32; 8]);
+        self.rmax = 1.0;
+        for k in 0..n {
+            ratio[k] = (off[k] * spread / 12.0).exp2();
+            self.rmax = self.rmax.max(ratio[k]);
+            let th = (UNI_PAN[row][k] * width + 1.0) * FRAC_PI_4;
+            gl[k] = th.cos() * SQRT_2 * norm * weight(k);
+            gr[k] = th.sin() * SQRT_2 * norm * weight(k);
+        }
+        (self.n, self.key) = (n, key);
+        (self.ratio, self.gl, self.gr) = (pairs(&ratio), pairs(&gl), pairs(&gr));
+    }
+}
+
+#[inline(always)]
+fn pairs(x: &[f32; 8]) -> [f32x4; 2] {
+    std::array::from_fn(|g| f32x4::from_array(x[g * 4..g * 4 + 4].try_into().unwrap()))
+}
+
+/// What one oscillator plays over a chunk.
+struct OscIn {
+    wave: u8,
+    warp: u8,
+    shape: Col,
+    amt: Col,
+    dt: Col,
+    /// Mip position ([`Bank::mip`]).
+    mip: Col,
+    /// Shape and mip position hold still: one set of tables for the chunk.
+    still: bool,
+}
+
+impl OscIn {
+    /// `dt`: the oscillator's phase steps; `other`: the FM modulator's.
+    #[allow(clippy::too_many_arguments)]
+    fn new(wave: u8, warp: u8, shape: Col, amt: Col, dt: Col, other: &Col, rmax: f32, n: usize) -> Self {
+        // the fastest the table is read
+        let mut mip = dt;
+        for i in 0..CHUNK {
+            mip[i] *= rmax * warp_speed(warp, amt[i], other[i] / dt[i]);
+        }
+        let steady = simd::flat(&mip, n);
+        if steady {
+            mip = [Bank::mip(mip[0]); CHUNK];
+        } else {
+            let lo = f32x4::splat(1e-9);
+            simd::map(&mut mip, |x| simd::log2(x.fast_max(lo) * (2.0 * tables::MAX_H as f32)) * tables::LPO);
+        }
+        let still = steady && simd::flat(&shape, n);
+        Self { wave, warp, shape, amt, dt, mip, still }
+    }
+
+    /// Plays samples `at` of the chunk: the sum of the copies into `out`, and each one's output
+    /// in `y[1 + sample]`. `fm[sample]`: the modulator's `nfm` copies.
+    #[allow(clippy::too_many_arguments)]
+    fn run(
+        &self,
+        b: &Bank,
+        u: &Uni,
+        ph: &mut [f32; MAX_UNI],
+        at: Range<usize>,
+        fm: &[[f32; 8]],
+        nfm: usize,
+        y: &mut Copies,
+        out: &mut [Col; 2],
+    ) {
+        macro_rules! go {
+            ($g:expr) => {
+                match self.warp {
+                    warp::SYNC => self.play::<$g, { warp::SYNC }>(b, u, ph, at, fm, nfm, y, out),
+                    warp::BEND => self.play::<$g, { warp::BEND }>(b, u, ph, at, fm, nfm, y, out),
+                    warp::ASYM => self.play::<$g, { warp::ASYM }>(b, u, ph, at, fm, nfm, y, out),
+                    warp::FM => self.play::<$g, { warp::FM }>(b, u, ph, at, fm, nfm, y, out),
+                    _ => self.play::<$g, { warp::OFF }>(b, u, ph, at, fm, nfm, y, out),
+                }
+            };
+        }
+        match u.n {
+            0 | 1 => go!(0),
+            2..=4 => go!(1),
+            _ => go!(2),
+        }
+    }
+
+    /// [`Self::run`] with `G` vectors of copies (0: a single copy, without vectors).
+    #[allow(clippy::too_many_arguments)]
+    fn play<const G: usize, const WARP: u8>(
+        &self,
+        b: &Bank,
+        u: &Uni,
+        ph: &mut [f32; MAX_UNI],
+        at: Range<usize>,
+        fm: &[[f32; 8]],
+        nfm: usize,
+        y: &mut Copies,
+        out: &mut [Col; 2],
+    ) {
+        let sine = b.table(SINE, 0, 0);
+        let mut osc = Osc::new(b, self.wave, self.shape[at.start], self.mip[at.start]);
+        let [ol, or] = out;
+        if G == 0 {
+            let (gl, gr) = (u.gl[0].to_array()[0], u.gr[0].to_array()[0]);
+            for i in at {
+                if !self.still {
+                    osc = Osc::new(b, self.wave, self.shape[i], self.mip[i]);
+                }
+                let (q, wg) = warp_phase(WARP, self.amt[i], ph[0], fm[i][0], self.dt[i], sine);
+                let s = osc.sample(q) * wg;
+                y[i + 1][0] = s;
+                ol[i] = s * gl;
+                or[i] = s * gr;
+                ph[0] += self.dt[i];
+                if ph[0] >= 1.0 {
+                    ph[0] -= 1.0;
+                }
+            }
+            return;
+        }
+        let mut lanes = [0f32; 8];
+        lanes[..MAX_UNI].copy_from_slice(ph);
+        let mut p = pairs(&lanes);
+        for i in at {
+            if !self.still {
+                osc = Osc::new(b, self.wave, self.shape[i], self.mip[i]);
+            }
+            let m = if WARP == warp::FM { pairs(&std::array::from_fn(|k| fm[i][k % nfm])) } else { [f32x4::ZERO; 2] };
+            let (mut al, mut ar) = (f32x4::ZERO, f32x4::ZERO);
+            for g in 0..G {
+                let (q, wg) = warp_phase4::<WARP>(self.amt[i], p[g], m[g], self.dt[i], sine);
+                let s = osc.sample4(q) * wg;
+                y[i + 1][g * 4..g * 4 + 4].copy_from_slice(&s.to_array());
+                al += s * u.gl[g];
+                ar += s * u.gr[g];
+                let next = p[g] + u.ratio[g] * self.dt[i];
+                p[g] = next - (next.simd_ge(f32x4::ONE) & f32x4::ONE);
+            }
+            ol[i] = al.reduce_add();
+            or[i] = ar.reduce_add();
+        }
+        for (g, p) in p.iter().enumerate() {
+            lanes[g * 4..g * 4 + 4].copy_from_slice(&p.to_array());
+        }
+        ph.copy_from_slice(&lanes[..MAX_UNI]);
+    }
+}
+
+/// [`warp_phase`] of four unison copies.
+#[inline(always)]
+fn warp_phase4<const WARP: u8>(a: f32, ph: f32x4, m: f32x4, dt: f32, sine: &Table) -> (f32x4, f32x4) {
+    match WARP {
+        warp::SYNC => {
+            let e = ph.fast_min(1.0 - ph);
+            let win = SYNC_WIN.max(8.0 * dt);
+            let w = Spot::new((e * (0.25 / win)).fast_min(f32x4::splat(0.25))).read(sine);
+            let dip = 1.0 - (a * 6.0).min(1.0) * (1.0 - w * w);
+            (simd::fract(ph * (1.0 + 7.0 * a)), simd::pick(e.simd_lt(f32x4::splat(win)), dip, f32x4::ONE))
+        }
+        warp::BEND => {
+            let x = 2.0 * ph - 1.0;
+            (0.5 + 0.5 * ((1.0 - a) * x + a * x * x * x), f32x4::ONE)
+        }
+        warp::ASYM => {
+            let b = ASYM_MAX * a * (1.0 / std::f32::consts::TAU);
+            let q1 = simd::fract(ph + b * Spot::new(ph).read(sine));
+            (simd::fract(q1 + b * Spot::new(q1).read(sine)), f32x4::ONE)
+        }
+        warp::FM => (simd::fract(ph + a * FM_DEPTH * m), f32x4::ONE),
+        _ => (ph, f32x4::ONE),
     }
 }
 
@@ -1056,8 +1445,37 @@ impl Voice {
         self.amp.st == RELEASE || self.amp.st == IDLE
     }
 
-    /// Renders and adds this voice into `l`/`r`. Clears `on` when the voice has finished.
-    pub fn render(&mut self, c: &Ctx, l: &mut [f32], r: &mut [f32]) {
+    /// Renders and adds these voices into `l`/`r` (at most [`CHUNK`] samples), in order. Clears
+    /// `on` of the ones that have finished.
+    ///
+    /// Each voice goes through stages that work on the whole chunk: control signals, oscillators,
+    /// drive and filter, amp. Two neighbours with the same filter share its four lanes; what a
+    /// voice sounds like does not depend on having one.
+    pub fn render_all(voices: &mut [Voice], c: &Ctx, w: &mut [Work; 2], l: &mut [f32], r: &mut [f32]) {
+        let n = l.len();
+        let [w0, w1] = w;
+        let mut on = voices.iter_mut().filter(|v| v.on);
+        let mut next = on.next();
+        while let Some(a) = next {
+            next = on.next();
+            a.sound(c, n, w0);
+            let mate = next.take_if(|b| b.model == a.model && b.ftype == a.ftype && b.drive_on == a.drive_on);
+            if let Some(b) = mate {
+                b.sound(c, n, w1);
+                Self::filter(c, n, &mut [(&mut *a, &mut *w0), (&mut *b, &mut *w1)]);
+                a.finish(c, w0, l, r);
+                b.finish(c, w1, l, r);
+                next = on.next();
+            } else {
+                Self::filter(c, n, &mut [(&mut *a, &mut *w0)]);
+                a.finish(c, w0, l, r);
+            }
+        }
+    }
+
+    /// The voice up to its filter: envelopes, modulation, oscillators, noise and sample layer into
+    /// `w.x`, and what the later stages need.
+    fn sound(&mut self, c: &Ctx, n: usize, w: &mut Work) {
         let p = c.p;
         let b = c.bank;
         let inv_sr = 1.0 / c.sr;
@@ -1069,9 +1487,9 @@ impl Voice {
         let var = p[ix::AN_VAR] * 0.01;
         let drift = p[ix::AN_DRIFT] * 0.01;
         if drift > 0.0 {
-            self.wander(l.len(), c.sr);
+            self.wander(n, c.sr);
         }
-        let cd = &self.card;
+        let cd = self.card;
         let sh_var = var * VAR_SHAPE * cd[4];
         let sh1 = p[ix::O1_SHAPE] * 0.01 + sh_var;
         let sh2 = p[ix::O2_SHAPE] * 0.01 + sh_var;
@@ -1087,118 +1505,223 @@ impl Voice {
         } else {
             (c.amp, c.menv)
         };
-        let sub = p[ix::SUB_LEVEL] * 0.01;
-        let noise = p[ix::NOISE_LEVEL] * 0.01;
-        let ncol = p[ix::NOISE_COLOR] * 0.01;
-        let cut_oct = p[ix::FLT_CUTOFF].log2() + var * VAR_OCT * cd[2] + drift * DRIFT_OCT * self.drift[2];
-        let res0 = p[ix::FLT_RES] * 0.01;
-        let fdrive0 = p[ix::FLT_DRIVE] * 0.01;
-        let ktrack = p[ix::FLT_KEY] * 0.01;
-        let envamt = p[ix::FLT_ENV];
-        let max_fc = 0.45 * c.sr;
-        // the analog models run at 2× and may open to 0.9·fs (a four-pole needs room above
-        // 20 kHz to sound open)
-        let model = self.model;
-        let analog = model != analog::model::CLEAN;
-        let max_fc_an = 0.9 * c.sr;
-        let velg = (0.2 + 0.8 * self.vel).powi(2);
-        let n = self.n_uni;
-        let n2 = self.n_uni2;
-        let bend = if self.live { c.bend } else { 0.0 };
-        let nlp_a = 1.0 - (-2.0 * PI * 1200.0 * inv_sr).exp();
-        let nhp_a = 1.0 - (-2.0 * PI * 3400.0 * inv_sr).exp();
-        // Tape hiss cutoff tracks noise Colour (-1 = warm dark cassette ~1.6 kHz, +1 = open reel ~11 kHz)
-        let tape_fc = (4200.0 * 2f32.powf(ncol * 1.4)).min(0.45 * c.sr);
-        let ntape_a = 1.0 - (-2.0 * PI * tape_fc * inv_sr).exp();
-        let ntape_hp = 1.0 - (-2.0 * PI * 320.0 * inv_sr).exp();
-        let p1 = (p[ix::O1_PAN] * 0.01).clamp(-1.0, 1.0);
-        let (p1l, p1r) = (if p1 > 0.0 { 1.0 - p1 } else { 1.0 }, if p1 < 0.0 { 1.0 + p1 } else { 1.0 });
-        let p2 = (p[ix::O2_PAN] * 0.01).clamp(-1.0, 1.0);
-        let (p2l, p2r) = (if p2 > 0.0 { 1.0 - p2 } else { 1.0 }, if p2 < 0.0 { 1.0 + p2 } else { 1.0 });
-        let wamt1 = p[ix::O1_WAMT] * 0.01;
-        let wamt2 = p[ix::O2_WAMT] * 0.01;
-        let wmod1 = c.slots[..c.nslots].iter().any(|s| s.1 == dst::WARP1);
-        let wmod2 = c.slots[..c.nslots].iter().any(|s| s.1 == dst::WARP2);
-        let warp1 = if wamt1 > 0.0 || wmod1 { self.warp1 } else { warp::OFF };
-        let warp2 = if wamt2 > 0.0 || wmod2 { self.warp2 } else { warp::OFF };
-        // osc 2 runs when it is heard or when it is osc 1's FM modulator
-        let do2 = lvl2 > 0.0 || c.slots[..c.nslots].iter().any(|s| s.1 == dst::LVL2 && s.2 > 0.0) || warp1 == warp::FM;
-        // filter damping and drive curve: per sample only when the matrix moves them
-        let res_mod = c.slots[..c.nslots].iter().any(|s| s.1 == dst::RES);
-        let drive_mod = c.slots[..c.nslots].iter().any(|s| s.1 == dst::DRIVE);
-        let damp = |res: f32, lp24: bool| if lp24 { 1.0 / (1.3066 * 15.3f32.powf(res)) } else { 2.0 * 40f32.powf(-res) };
-        let lp24 = self.ftype == LP24;
-        let k_chunk = damp(res0, lp24);
-        let shaper = |fd: f32| {
-            let g = 1.0 + 24.0 * fd * fd;
-            (g, g.powf(-0.25), (fd * 20.0).min(1.0))
-        };
-        let drive_chunk = shaper(fdrive0);
 
+        // control signals of every sample: envelopes, LFOs, the matrix
+        let slots = &c.slots[..c.nslots];
+        let mut held = [0f32; src::N];
+        self.sources(c, &mut held);
+        let start = self.t;
+        let age = |i: usize| start.saturating_add(i as u32 + 1);
         let lfo_wave = [p[ix::L1_WAVE] as u8, p[ix::L2_WAVE] as u8];
-        let lfo_dt = [c.lfo_hz[0] * inv_sr, c.lfo_hz[1] * inv_sr];
-        let lfo_slew = 1.0 - (-1.0 / (0.002 * c.sr)).exp();
         // LFO rise: each LFO's depth fades in over its rise time from the note's start
         let rise = [p[ix::L1_RISE] * 0.001 * c.sr, p[ix::L2_RISE] * 0.001 * c.sr];
-
-        // unison: detune ratios and stereo gains for this chunk (detune modulation sampled once)
-        let mut srcv = [0f32; src::N];
-        let mut dmod = [0f32; dst::N];
-        self.sources(c, 0, &mut srcv);
-        for j in 0..2 {
-            if self.vlfo_mode[j] != 0 {
-                let v = self.peek_vlfo(j, lfo_wave[j]);
-                srcv[src::LFO1 as usize + j] = v;
+        // detune modulation is sampled once per chunk, before the envelopes and LFOs move
+        let det_mod = if slots.iter().any(|s| s.1 == dst::DETUNE) {
+            let mut s = held;
+            s[src::MOD_ENV as usize] = self.menv.v;
+            for j in 0..2 {
+                let mut v = if self.vlfo_mode[j] != 0 { self.peek_vlfo(j, lfo_wave[j]) } else { [c.lfo1, c.lfo2][j][0] };
+                if rise[j] > 1.0 && (start as f32) < rise[j] {
+                    v *= start as f32 / rise[j];
+                }
+                s[src::LFO1 as usize + j] = v;
                 if j == 0 {
-                    srcv[src::LFO1_WHEEL as usize] = v * c.wheel;
+                    s[src::LFO1_WHEEL as usize] = v * c.wheel;
                 }
             }
-            if rise[j] > 1.0 && (self.t as f32) < rise[j] {
-                let g = self.t as f32 / rise[j];
-                srcv[src::LFO1 as usize + j] *= g;
-                if j == 0 {
-                    srcv[src::LFO1_WHEEL as usize] *= g;
+            slots.iter().filter(|x| x.1 == dst::DETUNE).fold(0.0, |a, x| a + s[x.0 as usize] * x.2)
+        } else {
+            0.0
+        };
+        for i in 0..n {
+            w.me[i] = self.menv.tick(&menv_c);
+            w.ae[i] = self.amp.tick(&amp_c);
+            w.held[i] = self.amp.st != RELEASE;
+        }
+        w.me[n..].fill(0.0);
+        let mut lfo = [[0f32; CHUNK]; 2];
+        let lfo_slew = 1.0 - (-1.0 / (0.002 * c.sr)).exp();
+        for (j, col) in lfo.iter_mut().enumerate() {
+            if self.vlfo_mode[j] != 0 {
+                for v in &mut col[..n] {
+                    *v = self.tick_vlfo(j, lfo_wave[j], c.lfo_hz[j] * inv_sr, lfo_slew);
+                }
+            } else {
+                col[..n].copy_from_slice(&[c.lfo1, c.lfo2][j][..n]);
+            }
+            if rise[j] > 1.0 {
+                for i in (0..n).take_while(|i| (age(*i) as f32) < rise[j]) {
+                    col[i] *= age(i) as f32 / rise[j];
                 }
             }
         }
-        Self::matrix(c, &srcv, &mut dmod);
-        let det = (p[ix::UNI_DETUNE] * 0.01 + dmod[dst::DETUNE]).clamp(0.0, 1.0);
-        let spread = MAX_SPREAD_ST * det * det;
+        w.has = 0;
+        for &(sr, ds, amt) in slots {
+            let d = &mut w.d[ds];
+            if w.has >> ds & 1 == 0 {
+                w.has |= 1 << ds;
+                d.fill(0.0);
+            }
+            let (col, amt) = match sr {
+                src::MOD_ENV => (&w.me, amt),
+                src::LFO1 => (&lfo[0], amt),
+                src::LFO2 => (&lfo[1], amt),
+                src::LFO1_WHEEL => (&lfo[0], c.wheel * amt),
+                _ => {
+                    let x = held[sr as usize] * amt;
+                    d.iter_mut().for_each(|d| *d += x);
+                    continue;
+                }
+            };
+            d.iter_mut().zip(col).for_each(|(d, s)| *d += s * amt);
+        }
+
+        // pitch: the note, then each oscillator's phase step
+        let bend = if self.live { c.bend } else { 0.0 };
+        let steady = self.glide_left == 0 && !w.on(dst::PITCH);
+        for note in &mut w.note[..n] {
+            if self.glide_left > 0 {
+                self.st += self.glide_step;
+                self.glide_left -= 1;
+                if self.glide_left == 0 {
+                    self.st = self.st_target;
+                }
+            }
+            *note = self.st + self.fine + bend;
+        }
+        w.note[n..].fill(self.st + self.fine + bend);
+        if w.on(dst::PITCH) {
+            w.note.iter_mut().zip(&w.d[dst::PITCH]).for_each(|(x, d)| *x += d);
+        }
+        if steady {
+            w.dt.fill(dt_a4 * ((w.note[0] - 69.0) / 12.0).exp2());
+        } else {
+            for v in 0..VECS {
+                store(&mut w.dt, v, simd::exp2((load(&w.note, v) - 69.0) * (1.0 / 12.0)) * dt_a4);
+            }
+        }
+        let (mut dt1, mut dt2) = (w.dt, w.dt);
+        for (dt, tune, ds) in [(&mut dt1, c1, dst::P1), (&mut dt2, c2, dst::P2)] {
+            if w.on(ds) {
+                for v in 0..VECS {
+                    let f = simd::exp2((load(&w.d[ds], v) + tune) * (1.0 / 12.0));
+                    store(dt, v, load(dt, v) * f);
+                }
+            } else {
+                let f = (tune / 12.0).exp2();
+                dt.iter_mut().for_each(|x| *x *= f);
+            }
+        }
+
+        // unison: detune ratios and stereo gains for this chunk
         let width = p[ix::UNI_WIDTH] * 0.01;
         let blend = (p[ix::UNI_BLEND] * 0.01).clamp(0.0, 1.0);
-        let build_uni = |count: usize, row: usize, sp: f32| {
-            let mut rat = [1f32; MAX_UNI];
-            let mut l = [0f32; MAX_UNI];
-            let mut r = [0f32; MAX_UNI];
-            let mut rm = 1f32;
-            let mut energy = 0f32;
-            for &off in UNI_OFF[row].iter().take(count) {
-                let w = if count == 1 || off == 0.0 { 1.0 } else { blend };
-                energy += w * w;
-            }
-            let norm = 1.0 / energy.max(1e-6).sqrt();
-            for k in 0..count {
-                rat[k] = (UNI_OFF[row][k] * sp / 12.0).exp2();
-                rm = rm.max(rat[k]);
-                let w = if count == 1 || UNI_OFF[row][k] == 0.0 { 1.0 } else { blend };
-                let th = (UNI_PAN[row][k] * width + 1.0) * FRAC_PI_4;
-                l[k] = th.cos() * SQRT_2 * norm * w;
-                r[k] = th.sin() * SQRT_2 * norm * w;
-            }
-            (rat, l, r, rm)
+        let spread = |det: f32| {
+            let det = (det * 0.01 + det_mod).clamp(0.0, 1.0);
+            MAX_SPREAD_ST * det * det
         };
-        let (ratio, gl, gr, rmax) = build_uni(n, self.uni_row, spread);
-        let (ratio2, gl2, gr2, rmax2) = if self.o2_uni_indep {
-            let det2 = (p[ix::O2_DETUNE] * 0.01 + dmod[dst::DETUNE]).clamp(0.0, 1.0);
-            build_uni(n2, self.uni_row2, MAX_SPREAD_ST * det2 * det2)
-        } else {
-            (ratio, gl, gr, rmax)
-        };
-        let sine = b.table(SINE, 0, 0);
+        let sp1 = spread(p[ix::UNI_DETUNE]);
+        self.uni[0].set(self.n_uni, self.uni_row, sp1, width, blend);
+        let sp2 = if self.o2_uni_indep { spread(p[ix::O2_DETUNE]) } else { sp1 };
+        self.uni[1].set(self.n_uni2, self.uni_row2, sp2, width, blend);
 
+        // oscillators
+        let wamt1 = p[ix::O1_WAMT] * 0.01;
+        let wamt2 = p[ix::O2_WAMT] * 0.01;
+        let warp1 = if wamt1 > 0.0 || w.on(dst::WARP1) { self.warp1 } else { warp::OFF };
+        let warp2 = if wamt2 > 0.0 || w.on(dst::WARP2) { self.warp2 } else { warp::OFF };
+        // osc 2 runs when it is heard or when it is osc 1's FM modulator
+        let do2 = lvl2 > 0.0 || slots.iter().any(|s| s.1 == dst::LVL2 && s.2 > 0.0) || warp1 == warp::FM;
+        let o1 = OscIn::new(self.wave1, warp1, w.moved(dst::SHAPE1, sh1), w.moved(dst::WARP1, wamt1), dt1, &dt2, self.uni[0].rmax, n);
+        // what each unison copy played, row 0 the sample before the chunk: osc 2 is osc 1's FM
+        // modulator in the same sample, osc 1 is osc 2's one sample later
+        let mut y1: Copies = [[0f32; 8]; CHUNK + 1];
+        let mut y2: Copies = [[0f32; 8]; CHUNK + 1];
+        y1[0][..MAX_UNI].copy_from_slice(&self.last1);
+        let mut a1 = [[0f32; CHUNK]; 2];
+        if do2 {
+            let o2 = OscIn::new(self.wave2, warp2, w.moved(dst::SHAPE2, sh2), w.moved(dst::WARP2, wamt2), dt2, &dt1, self.uni[1].rmax, n);
+            let mut a2 = [[0f32; CHUNK]; 2];
+            let (n1, n2) = (self.n_uni, self.n_uni2);
+            let [u1, u2] = &self.uni;
+            let (ph1, ph2) = (&mut self.ph1, &mut self.ph2);
+            let mut run1 = |at: Range<usize>, y1: &mut Copies, y2: &Copies| o1.run(b, u1, ph1, at, &y2[1..], n2, y1, &mut a1);
+            let mut run2 = |at: Range<usize>, y1: &Copies, y2: &mut Copies| o2.run(b, u2, ph2, at, y1, n1, y2, &mut a2);
+            match (warp1 == warp::FM, warp2 == warp::FM) {
+                // each modulates the other: sample by sample
+                (true, true) => {
+                    for i in 0..n {
+                        run2(i..i + 1, &y1, &mut y2);
+                        run1(i..i + 1, &mut y1, &y2);
+                    }
+                }
+                (false, true) => {
+                    run1(0..n, &mut y1, &y2);
+                    run2(0..n, &y1, &mut y2);
+                }
+                _ => {
+                    run2(0..n, &y1, &mut y2);
+                    run1(0..n, &mut y1, &y2);
+                }
+            }
+            self.last2.copy_from_slice(&y2[n][..MAX_UNI]);
+            let g = w.moved(dst::LVL2, lvl2);
+            let (gl, gr) = balance(p[ix::O2_PAN] * 0.01);
+            for i in 0..CHUNK {
+                w.x[0][i] = a2[0][i] * g[i] * gl;
+                w.x[1][i] = a2[1][i] * g[i] * gr;
+            }
+        } else {
+            o1.run(b, &self.uni[0], &mut self.ph1, 0..n, &y2[1..], 1, &mut y1, &mut a1);
+            w.x = [[0.0; CHUNK]; 2];
+        }
+        self.last1.copy_from_slice(&y1[n][..MAX_UNI]);
+        let g = w.moved(dst::LVL1, lvl1);
+        let (gl, gr) = balance(p[ix::O1_PAN] * 0.01);
+        for i in 0..CHUNK {
+            w.x[0][i] += a1[0][i] * g[i] * gl;
+            w.x[1][i] += a1[1][i] * g[i] * gr;
+        }
+        let sub = p[ix::SUB_LEVEL] * 0.01;
+        if sub > 0.0 {
+            let sine = b.table(SINE, 0, 0);
+            for i in 0..n {
+                let s = tables::read(sine, self.ph_sub) * sub;
+                self.ph_sub += w.dt[i] * self.sub_div;
+                if self.ph_sub >= 1.0 {
+                    self.ph_sub -= 1.0;
+                }
+                w.x[0][i] += s;
+                w.x[1][i] += s;
+            }
+        }
+        if p[ix::NOISE_LEVEL] > 0.0 || w.on(dst::NOISE) {
+            let nl = w.moved(dst::NOISE, p[ix::NOISE_LEVEL] * 0.01);
+            self.hiss(p[ix::NOISE_COLOR] * 0.01, c.sr, &nl[..n], &mut w.x);
+        }
+        // a Hybrid's oscillators can come in under the recording's attack: a struck string or bar
+        // takes 10-20 ms to speak, an oscillator none, and the ear hears the two as a flam
+        let osc_fade = p[ix::SMP_OSCFADE] * 0.001 * c.sr;
+        if osc_fade > 1.0 {
+            for i in (0..n).take_while(|i| (age(*i) as f32) < osc_fade) {
+                let g = smooth(age(i) as f32 / osc_fade);
+                w.x[0][i] *= g;
+                w.x[1][i] *= g;
+            }
+        }
+        self.t = start.saturating_add(n as u32);
+
+        // balance: -1 = the oscillators alone, +1 = the sample layer alone, 0 = both in full
+        let bal0 = p[ix::HY_BALANCE] * 0.01;
+        let bal = |w: &Work, i: usize| if w.on(dst::BALANCE) { (bal0 + w.d[dst::BALANCE][i]).clamp(-1.0, 1.0) } else { bal0 };
+        if bal0 > 0.0 || w.on(dst::BALANCE) {
+            for i in 0..n {
+                let g = 1.0 - bal(w, i).max(0.0);
+                w.x[0][i] *= g;
+                w.x[1][i] *= g;
+            }
+        }
         // sample layer: the zones this voice reads (a recording that is gone stops its layer)
-        let smp = p[ix::SMP_LEVEL] * 0.01;
-        let smp_tune = (((p[ix::SMP_COARSE] + p[ix::SMP_FINE] * 0.01) / 12.0).exp2() / dt_a4) as f64;
         let mut zones = [None; LAYERS];
         for (ly, z) in self.layers.iter_mut().zip(zones.iter_mut()) {
             if ly.on {
@@ -1207,325 +1730,358 @@ impl Voice {
             }
         }
         let layered = zones.iter().any(|z| z.is_some());
-        // a Hybrid's oscillators can come in under the recording's attack: a struck string or bar
-        // takes 10-20 ms to speak, an oscillator none, and the ear hears the two as a flam
-        let osc_fade = p[ix::SMP_OSCFADE] * 0.001 * c.sr;
-        // the layer's own path: its filter, pan and envelope, after the synth's filter
-        let own = self.own && layered;
-        let gran = self.granular && layered && self.layers[0].on;
-        let gk = if gran { Some(GrainCtl::new(p, c.sr)) } else { None };
-        let lvl_mod = c.slots[..c.nslots].iter().any(|s| s.1 == dst::LAYER_LEVEL);
-        let bal0 = p[ix::HY_BALANCE] * 0.01;
-        let bal_mod = c.slots[..c.nslots].iter().any(|s| s.1 == dst::BALANCE);
-        let lcut_oct = p[ix::LF_CUTOFF].log2();
-        let lres = p[ix::LF_RES] * 0.01;
-        let lenv_amt = p[ix::LF_ENV];
-        let lkey = p[ix::LF_KEY] * 0.01;
-        let ltype = self.ltype;
-        let lk = damp(lres, ltype == 2);
-        let lp = (p[ix::SMP_PAN] * 0.01).clamp(-1.0, 1.0);
-        let (lpl, lpr) = (if lp > 0.0 { 1.0 - lp } else { 1.0 }, if lp < 0.0 { 1.0 + lp } else { 1.0 });
+        w.own = self.own && layered;
+        if layered {
+            self.recordings(c, n, zones, dt_a4, w);
+            let smp = p[ix::SMP_LEVEL] * 0.01;
+            for i in 0..n {
+                let g = if w.on(dst::LAYER_LEVEL) { (smp + w.d[dst::LAYER_LEVEL][i]).clamp(0.0, 2.0) } else { smp };
+                let g = g * (1.0 + bal(w, i).min(0.0));
+                w.y[0][i] *= g;
+                w.y[1][i] *= g;
+            }
+            if !w.own {
+                // Hybrid 1's routing: the recording goes into the synth's filter and envelope
+                for i in 0..n {
+                    w.x[0][i] += w.y[0][i];
+                    w.x[1][i] += w.y[1][i];
+                }
+            }
+        }
 
-        for i in 0..l.len() {
-            self.t = self.t.saturating_add(1);
-            let me = self.menv.tick(&menv_c);
-            let ae = self.amp.tick(&amp_c);
-            self.sources(c, i, &mut srcv);
-            srcv[src::MOD_ENV as usize] = me;
-            for j in 0..2 {
-                if self.vlfo_mode[j] != 0 {
-                    let v = self.tick_vlfo(j, lfo_wave[j], lfo_dt[j], lfo_slew);
-                    srcv[src::LFO1 as usize + j] = v;
-                    if j == 0 {
-                        srcv[src::LFO1_WHEEL as usize] = v * c.wheel;
-                    }
-                }
-            }
-            for (j, r) in rise.iter().enumerate() {
-                if *r > 1.0 && (self.t as f32) < *r {
-                    let g = self.t as f32 / r;
-                    srcv[src::LFO1 as usize + j] *= g;
-                    if j == 0 {
-                        srcv[src::LFO1_WHEEL as usize] *= g;
-                    }
-                }
-            }
-            let mut d = [0f32; dst::N];
-            Self::matrix(c, &srcv, &mut d);
-            if self.glide_left > 0 {
-                self.st += self.glide_step;
-                self.glide_left -= 1;
-                if self.glide_left == 0 {
-                    self.st = self.st_target;
-                }
-            }
-            let note = self.st + self.fine + bend + d[dst::PITCH];
-            let dt_note = dt_a4 * ((note - 69.0) / 12.0).exp2();
-
-            // oscillators: osc 2 first (it is osc 1's FM modulator, same sample); osc 2's own FM
-            // reads osc 1 one sample late
-            let dt1 = dt_note * ((c1 + d[dst::P1]) / 12.0).exp2();
-            let dt2 = dt_note * ((c2 + d[dst::P2]) / 12.0).exp2();
-            let (mut xl, mut xr) = (0.0, 0.0);
-            if do2 {
-                let wa = if wmod2 { (wamt2 + d[dst::WARP2]).clamp(0.0, 1.0) } else { wamt2 };
-                let o2 = Osc::new(b, self.wave2, (sh2 + d[dst::SHAPE2]).clamp(0.0, 1.0), dt2 * rmax2 * warp_speed(warp2, wa, dt1 / dt2));
-                let (mut a2l, mut a2r) = (0.0, 0.0);
-                for k in 0..n2 {
-                    let ph = self.ph2[k];
-                    let (q, wg) = warp_phase(warp2, wa, ph, self.last1[k % n], dt2, sine);
-                    let s = o2.sample(q) * wg;
-                    self.last2[k] = s;
-                    a2l += s * gl2[k];
-                    a2r += s * gr2[k];
-                    let mut ph = ph + dt2 * ratio2[k];
-                    if ph >= 1.0 {
-                        ph -= 1.0;
-                    }
-                    self.ph2[k] = ph;
-                }
-                let g2 = (lvl2 + d[dst::LVL2]).clamp(0.0, 1.0);
-                xl += a2l * g2 * p2l;
-                xr += a2r * g2 * p2r;
-            }
-            let wa = if wmod1 { (wamt1 + d[dst::WARP1]).clamp(0.0, 1.0) } else { wamt1 };
-            let o1 = Osc::new(b, self.wave1, (sh1 + d[dst::SHAPE1]).clamp(0.0, 1.0), dt1 * rmax * warp_speed(warp1, wa, dt2 / dt1));
-            let (mut a1l, mut a1r) = (0.0, 0.0);
-            for k in 0..n {
-                let ph = self.ph1[k];
-                let (q, wg) = warp_phase(warp1, wa, ph, self.last2[k % n2], dt1, sine);
-                let s = o1.sample(q) * wg;
-                self.last1[k] = s;
-                a1l += s * gl[k];
-                a1r += s * gr[k];
-                let mut ph = ph + dt1 * ratio[k];
-                if ph >= 1.0 {
-                    ph -= 1.0;
-                }
-                self.ph1[k] = ph;
-            }
-            let g1 = (lvl1 + d[dst::LVL1]).clamp(0.0, 1.0);
-            xl += a1l * g1 * p1l;
-            xr += a1r * g1 * p1r;
-            if sub > 0.0 {
-                let s = tables::read(sine, self.ph_sub) * sub;
-                self.ph_sub += dt_note * self.sub_div;
-                if self.ph_sub >= 1.0 {
-                    self.ph_sub -= 1.0;
-                }
-                xl += s;
-                xr += s;
-            }
-            let nl = (noise + d[dst::NOISE]).clamp(0.0, 1.0);
-            if nl > 0.0 {
-                match self.noise_mode {
-                    1 => {
-                        // Stereo tilt noise
-                        let wl = xorshift(&mut self.rng);
-                        let wr = xorshift(&mut self.rng);
-                        self.noise_lp += (wl - self.noise_lp) * nlp_a;
-                        self.noise_lp_r += (wr - self.noise_lp_r) * nlp_a;
-                        let sl = if ncol < 0.0 { wl + (self.noise_lp - wl) * -ncol } else { wl - self.noise_lp * ncol };
-                        let sr_ = if ncol < 0.0 { wr + (self.noise_lp_r - wr) * -ncol } else { wr - self.noise_lp_r * ncol };
-                        xl += sl * 0.5 * nl;
-                        xr += sr_ * 0.5 * nl;
-                    }
-                    2 => {
-                        // Air: silky high-passed stereo breath
-                        let wl = xorshift(&mut self.rng);
-                        let wr = xorshift(&mut self.rng);
-                        self.noise_hp_l += (wl - self.noise_hp_l) * nhp_a;
-                        self.noise_hp_r += (wr - self.noise_hp_r) * nhp_a;
-                        let al = wl - self.noise_hp_l;
-                        let ar = wr - self.noise_hp_r;
-                        self.noise_lp += (al - self.noise_lp) * nlp_a;
-                        self.noise_lp_r += (ar - self.noise_lp_r) * nlp_a;
-                        let sl = if ncol < 0.0 { al + (self.noise_lp - al) * -ncol } else { al };
-                        let sr_ = if ncol < 0.0 { ar + (self.noise_lp_r - ar) * -ncol } else { ar };
-                        xl += sl * 0.45 * nl;
-                        xr += sr_ * 0.45 * nl;
-                    }
-                    3 => {
-                        // Tape: warm band-limited stereo hiss with subtle micro-dust
-                        let wl = xorshift(&mut self.rng);
-                        let wr = xorshift(&mut self.rng);
-                        let dust = if wl.abs() > 0.996 { wl * 1.4 } else { 0.0 };
-                        self.noise_lp += (wl + dust - self.noise_lp) * ntape_a;
-                        self.noise_lp_r += (wr - self.noise_lp_r) * ntape_a;
-                        self.noise_hp_l += (self.noise_lp - self.noise_hp_l) * ntape_hp;
-                        self.noise_hp_r += (self.noise_lp_r - self.noise_hp_r) * ntape_hp;
-                        xl += (self.noise_lp - self.noise_hp_l) * 0.45 * nl;
-                        xr += (self.noise_lp_r - self.noise_hp_r) * 0.45 * nl;
-                    }
-                    _ => {
-                        let w = xorshift(&mut self.rng);
-                        self.noise_lp += (w - self.noise_lp) * nlp_a;
-                        let s = if ncol < 0.0 { w + (self.noise_lp - w) * -ncol } else { w - self.noise_lp * ncol } * 0.5 * nl;
-                        xl += s;
-                        xr += s;
-                    }
-                }
-            }
-            if osc_fade > 1.0 && (self.t as f32) < osc_fade {
-                let g = smooth(self.t as f32 / osc_fade);
-                xl *= g;
-                xr *= g;
-            }
-            // balance: -1 = the oscillators alone, +1 = the sample layer alone, 0 = both in full
-            let bal = if bal_mod { (bal0 + d[dst::BALANCE]).clamp(-1.0, 1.0) } else { bal0 };
-            let (syn_g, lay_g) = (1.0 - bal.max(0.0), 1.0 + bal.min(0.0));
-            xl *= syn_g;
-            xr *= syn_g;
-            let (mut yl, mut yr) = (0.0f32, 0.0f32);
-            if layered {
-                // the recording follows the note's pitch: glide, bend and pitch modulation
-                let step = dt_note as f64 * smp_tune;
-                if let (Some(k), Some((z, pcm))) = (&gk, zones[0]) {
-                    let (a, b) =
-                        self.grains.tick(k, b, z, pcm, &self.layers[0], step, d[dst::GRAIN_POS], d[dst::GRAIN_SIZE], d[dst::GRAIN_DENSITY]);
-                    yl += a;
-                    yr += b;
-                } else {
-                    let held = if own { self.lenv.st != RELEASE } else { self.amp.st != RELEASE };
-                    for (ly, z) in self.layers.iter_mut().zip(zones.iter()) {
-                        let Some((z, pcm)) = z else { continue };
-                        if !ly.on {
-                            continue;
-                        }
-                        let looping = z.loop_len > 0.0 && (held || z.loop_mode == LoopMode::Continuous);
-                        if looping && ly.pos >= z.loop_start + z.loop_len {
-                            ly.pos -= z.loop_len * ((ly.pos - z.loop_start) / z.loop_len).floor();
-                        }
-                        if ly.pos >= z.end {
-                            ly.on = false;
-                            continue;
-                        }
-                        let (a, b) = z.read(pcm, ly.pos, looping);
-                        yl += a * ly.gl;
-                        yr += b * ly.gr;
-                        ly.pos += ly.rate * step;
-                    }
-                }
-                let g = if lvl_mod { (smp + d[dst::LAYER_LEVEL]).clamp(0.0, 2.0) } else { smp } * lay_g;
-                yl *= g;
-                yr *= g;
-                if !own {
-                    // Hybrid 1's routing: the recording goes into the synth's filter and envelope
-                    xl += yl;
-                    xr += yr;
-                }
-            }
-
-            // filter: cutoff in octaves, coefficients every sample
-            let oct = cut_oct + ktrack * (note - 60.0) / 12.0 + envamt * me + d[dst::CUTOFF];
-            let res = if res_mod { (res0 + d[dst::RES]).clamp(0.0, 1.0) } else { res0 };
-            let shape = if !self.drive_on {
-                None
-            } else if drive_mod {
-                Some(shaper((fdrive0 + d[dst::DRIVE]).clamp(0.0, 1.0)))
-            } else {
-                Some(drive_chunk)
-            };
+        // filter: the cutoff in octaves, then coefficients for every sample
+        let cut_oct = p[ix::FLT_CUTOFF].log2() + var * VAR_OCT * cd[2] + drift * DRIFT_OCT * self.drift[2];
+        let analog = self.model != analog::model::CLEAN;
+        // the analog models run at 2× and may open to 0.9·fs (a four-pole needs room above
+        // 20 kHz to sound open)
+        let (max_fc, half) = if analog { (0.9 * c.sr, 0.5) } else { (0.45 * c.sr, 1.0) };
+        let (ktrack, envamt) = (p[ix::FLT_KEY] * 0.01, p[ix::FLT_ENV]);
+        for i in 0..CHUNK {
+            w.g[i] = cut_oct + ktrack * (w.note[i] - 60.0) / 12.0 + envamt * w.me[i];
+        }
+        if w.on(dst::CUTOFF) {
+            w.g.iter_mut().zip(&w.d[dst::CUTOFF]).for_each(|(x, d)| *x += d);
+        }
+        cutoff(&mut w.g, n, max_fc, PI * inv_sr * half);
+        let res0 = p[ix::FLT_RES] * 0.01;
+        if w.on(dst::RES) {
+            let res = w.moved(dst::RES, res0);
             if analog {
-                // drive and the analog model together at 2× (one up/down conversion)
-                let fc = oct.exp2().clamp(16.0, max_fc_an);
-                let mode = self.ftype;
-                let cf = analog::Coef::new(model, mode, (PI * fc * inv_sr * 0.5).tan(), res);
-                let (os, an) = (&mut self.os, &mut self.an);
-                let [an0, an1] = an;
-                let [os0, os1] = os;
-                if let Some((g, comp, w)) = shape {
-                    xl = os0.process(xl, &b.hb, |x| an0.tick(x + (saturate_tanh(g * x) * comp - x) * w, &cf, model, mode));
-                    xr = os1.process(xr, &b.hb, |x| an1.tick(x + (saturate_tanh(g * x) * comp - x) * w, &cf, model, mode));
-                } else {
-                    xl = os0.process(xl, &b.hb, |x| an0.tick(x, &cf, model, mode));
-                    xr = os1.process(xr, &b.hb, |x| an1.tick(x, &cf, model, mode));
+                for i in 0..CHUNK {
+                    let (f, k, comp) = simd::coef_parts(self.model, self.ftype, res[i]);
+                    w.g[i] *= f;
+                    w.k[i] = k;
+                    w.comp[i] = comp;
                 }
             } else {
-                // drive into the filter
-                if let Some((g, comp, w)) = shape {
-                    let f = |x: f32| x + (saturate_tanh(g * x) * comp - x) * w;
-                    xl = self.os[0].process(xl, &b.hb, f);
-                    xr = self.os[1].process(xr, &b.hb, f);
-                }
-                let fc = oct.exp2().clamp(16.0, max_fc);
-                let g = (PI * fc * inv_sr).tan();
-                let k = if res_mod { damp(res, lp24) } else { k_chunk };
-                if self.ftype == LP24 {
-                    let ca = SvfCoef::new(g, 1.0 / 0.5412);
-                    let cb = SvfCoef::new(g, k);
-                    let [s0, s1] = &mut self.svf;
-                    xl = s1[0].tick(s0[0].tick(xl, &ca, LP12), &cb, LP12);
-                    xr = s1[1].tick(s0[1].tick(xr, &ca, LP12), &cb, LP12);
-                } else {
-                    let cf = SvfCoef::new(g, k);
-                    xl = self.svf[0][0].tick(xl, &cf, self.ftype);
-                    xr = self.svf[0][1].tick(xr, &cf, self.ftype);
-                }
+                w.k = res.map(|r| damp(r, self.ftype == LP24));
             }
+        } else if analog {
+            let (f, k, comp) = simd::coef_parts(self.model, self.ftype, res0);
+            w.g.iter_mut().for_each(|g| *g *= f);
+            w.k.fill(k);
+            w.comp.fill(comp);
+        } else {
+            w.k.fill(damp(res0, self.ftype == LP24));
+        }
+        if self.drive_on {
+            let shaper = |fd: f32| {
+                let g = 1.0 + 24.0 * fd * fd;
+                (g, 1.0 / g.sqrt().sqrt(), (fd * 20.0).min(1.0))
+            };
+            let fd = p[ix::FLT_DRIVE] * 0.01;
+            if w.on(dst::DRIVE) {
+                let fd = w.moved(dst::DRIVE, fd);
+                for i in 0..CHUNK {
+                    (w.shape[0][i], w.shape[1][i], w.shape[2][i]) = shaper(fd[i]);
+                }
+            } else {
+                let (g, comp, mix) = shaper(fd);
+                w.shape = [[g; CHUNK], [comp; CHUNK], [mix; CHUNK]];
+            }
+        }
+    }
 
-            // amp, pan
-            let amt = (1.0 + d[dst::AMP]).max(0.0);
-            let mut vg = 1.0;
-            if self.fin_step > 0.0 {
-                self.fin += self.fin_step;
-                if self.fin >= 1.0 {
-                    self.fin = 1.0;
-                    self.fin_step = 0.0;
-                }
-                vg *= smooth(self.fin);
+    /// The recordings of the sample layer into `w.y`.
+    fn recordings(&mut self, c: &Ctx, n: usize, zones: [Option<(&Zone, &Pcm)>; LAYERS], dt_a4: f32, w: &mut Work) {
+        let p = c.p;
+        w.y = [[0.0; CHUNK]; 2];
+        let tune = (((p[ix::SMP_COARSE] + p[ix::SMP_FINE] * 0.01) / 12.0).exp2() / dt_a4) as f64;
+        let cloud = if self.granular && self.layers[0].on { zones[0].map(|z| (GrainCtl::new(p, c.sr), z)) } else { None };
+        let moved = |w: &Work, ds: usize, i: usize| if w.on(ds) { w.d[ds][i] } else { 0.0 };
+        for i in 0..n {
+            // the recording follows the note's pitch: glide, bend and pitch modulation
+            let step = w.dt[i] as f64 * tune;
+            let held = if w.own { self.lenv.st != RELEASE } else { w.held[i] };
+            if w.own {
+                w.le[i] = self.lenv.tick(&c.lenv);
             }
-            if self.fade_step > 0.0 {
+            if let Some((k, (z, pcm))) = &cloud {
+                let (pos, size) = (moved(w, dst::GRAIN_POS, i), moved(w, dst::GRAIN_SIZE, i));
+                let (a, b) = self.grains.tick(k, c.bank, z, pcm, &self.layers[0], step, pos, size, moved(w, dst::GRAIN_DENSITY, i));
+                w.y[0][i] = a;
+                w.y[1][i] = b;
+                continue;
+            }
+            for (ly, z) in self.layers.iter_mut().zip(zones.iter()) {
+                let Some((z, pcm)) = z else { continue };
+                if !ly.on {
+                    continue;
+                }
+                let looping = z.loop_len > 0.0 && (held || z.loop_mode == LoopMode::Continuous);
+                if looping && ly.pos >= z.loop_start + z.loop_len {
+                    ly.pos -= z.loop_len * ((ly.pos - z.loop_start) / z.loop_len).floor();
+                }
+                if ly.pos >= z.end {
+                    ly.on = false;
+                    continue;
+                }
+                let (a, b) = z.read(pcm, ly.pos, looping);
+                w.y[0][i] += a * ly.gl;
+                w.y[1][i] += b * ly.gr;
+                ly.pos += ly.rate * step;
+            }
+        }
+    }
+
+    /// The noise source at colour `ncol` (−1..1), added to `x` at level `nl` per sample.
+    fn hiss(&mut self, ncol: f32, sr: f32, nl: &[f32], x: &mut [Col; 2]) {
+        let inv_sr = 1.0 / sr;
+        let nlp_a = 1.0 - (-2.0 * PI * 1200.0 * inv_sr).exp();
+        let [xl, xr] = x;
+        let out = nl.iter().zip(xl.iter_mut().zip(xr)).filter(|(nl, _)| **nl > 0.0);
+        match self.noise_mode {
+            1 => {
+                // Stereo tilt noise
+                for (nl, (xl, xr)) in out {
+                    let wl = xorshift(&mut self.rng);
+                    let wr = xorshift(&mut self.rng);
+                    self.noise_lp += (wl - self.noise_lp) * nlp_a;
+                    self.noise_lp_r += (wr - self.noise_lp_r) * nlp_a;
+                    let sl = if ncol < 0.0 { wl + (self.noise_lp - wl) * -ncol } else { wl - self.noise_lp * ncol };
+                    let sr_ = if ncol < 0.0 { wr + (self.noise_lp_r - wr) * -ncol } else { wr - self.noise_lp_r * ncol };
+                    *xl += sl * 0.5 * nl;
+                    *xr += sr_ * 0.5 * nl;
+                }
+            }
+            2 => {
+                // Air: silky high-passed stereo breath
+                let nhp_a = 1.0 - (-2.0 * PI * 3400.0 * inv_sr).exp();
+                for (nl, (xl, xr)) in out {
+                    let wl = xorshift(&mut self.rng);
+                    let wr = xorshift(&mut self.rng);
+                    self.noise_hp_l += (wl - self.noise_hp_l) * nhp_a;
+                    self.noise_hp_r += (wr - self.noise_hp_r) * nhp_a;
+                    let al = wl - self.noise_hp_l;
+                    let ar = wr - self.noise_hp_r;
+                    self.noise_lp += (al - self.noise_lp) * nlp_a;
+                    self.noise_lp_r += (ar - self.noise_lp_r) * nlp_a;
+                    let sl = if ncol < 0.0 { al + (self.noise_lp - al) * -ncol } else { al };
+                    let sr_ = if ncol < 0.0 { ar + (self.noise_lp_r - ar) * -ncol } else { ar };
+                    *xl += sl * 0.45 * nl;
+                    *xr += sr_ * 0.45 * nl;
+                }
+            }
+            3 => {
+                // Tape: warm band-limited stereo hiss with subtle micro-dust; its cutoff tracks
+                // Colour (-1 = warm dark cassette ~1.6 kHz, +1 = open reel ~11 kHz)
+                let tape_fc = (4200.0 * 2f32.powf(ncol * 1.4)).min(0.45 * sr);
+                let ntape_a = 1.0 - (-2.0 * PI * tape_fc * inv_sr).exp();
+                let ntape_hp = 1.0 - (-2.0 * PI * 320.0 * inv_sr).exp();
+                for (nl, (xl, xr)) in out {
+                    let wl = xorshift(&mut self.rng);
+                    let wr = xorshift(&mut self.rng);
+                    let dust = if wl.abs() > 0.996 { wl * 1.4 } else { 0.0 };
+                    self.noise_lp += (wl + dust - self.noise_lp) * ntape_a;
+                    self.noise_lp_r += (wr - self.noise_lp_r) * ntape_a;
+                    self.noise_hp_l += (self.noise_lp - self.noise_hp_l) * ntape_hp;
+                    self.noise_hp_r += (self.noise_lp_r - self.noise_hp_r) * ntape_hp;
+                    *xl += (self.noise_lp - self.noise_hp_l) * 0.45 * nl;
+                    *xr += (self.noise_lp_r - self.noise_hp_r) * 0.45 * nl;
+                }
+            }
+            _ => {
+                for (nl, (xl, xr)) in out {
+                    let w = xorshift(&mut self.rng);
+                    self.noise_lp += (w - self.noise_lp) * nlp_a;
+                    let s = if ncol < 0.0 { w + (self.noise_lp - w) * -ncol } else { w - self.noise_lp * ncol } * 0.5 * nl;
+                    *xl += s;
+                    *xr += s;
+                }
+            }
+        }
+    }
+
+    /// Drive and filter of one voice, or of two whose filter settings match.
+    fn filter(c: &Ctx, n: usize, vs: &mut [(&mut Voice, &mut Work)]) {
+        let hb = &c.bank.hb;
+        let (model, ftype, drive) = (vs[0].0.model, vs[0].0.ftype, vs[0].0.drive_on);
+        let analog = model != analog::model::CLEAN;
+        // channels: left and right of the first voice, then of the second; a voice alone leaves
+        // two lanes idle
+        let mut even = [[0f32; CHUNK]; 4];
+        let mut odd = [[0f32; CHUNK]; 4];
+        let at2x = analog || drive;
+        if at2x {
+            for (j, (v, w)) in vs.iter_mut().enumerate() {
+                for ch in 0..2 {
+                    let (e, o) = (&mut even[j * 2 + ch], &mut odd[j * 2 + ch]);
+                    v.os[ch].up(&w.x[ch], n, hb, e, o);
+                    if drive {
+                        let [g, comp, mix] = &w.shape;
+                        for x in [e, o] {
+                            for i in 0..CHUNK {
+                                x[i] += (saturate_tanh(g[i] * x[i]) * comp[i] - x[i]) * mix[i];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let zero = [f32x4::ZERO; CHUNK];
+        let (mut g, mut k, mut a) = (zero, zero, zero);
+        let last = vs.len() - 1;
+        to_lanes([&vs[0].1.g, &vs[0].1.g, &vs[last].1.g, &vs[last].1.g], &mut g);
+        to_lanes([&vs[0].1.k, &vs[0].1.k, &vs[last].1.k, &vs[last].1.k], &mut k);
+        if analog {
+            let (mut comp, mut b) = (zero, zero);
+            to_lanes([&vs[0].1.comp, &vs[0].1.comp, &vs[last].1.comp, &vs[last].1.comp], &mut comp);
+            to_lanes([&even[0], &even[1], &even[2], &even[3]], &mut a);
+            to_lanes([&odd[0], &odd[1], &odd[2], &odd[3]], &mut b);
+            let idle = [Analog::default(); 2];
+            let mate = if last > 0 { vs[1].0.an } else { idle };
+            let [a0, a1] = &vs[0].0.an;
+            let mut st = Analog4::load([a0, a1, &mate[0], &mate[1]]);
+            let run = match model {
+                analog::model::CASCADE => by_mode!(analog_run[analog::model::CASCADE], ftype),
+                analog::model::BITE => by_mode!(analog_run[analog::model::BITE], ftype),
+                _ => by_mode!(analog_run[analog::model::LADDER], ftype),
+            };
+            run(&mut st, &mut a[..n], &mut b[..n], &g, &k, &comp);
+            from_lanes(&a, &mut even);
+            from_lanes(&b, &mut odd);
+            for (j, (v, _)) in vs.iter_mut().enumerate() {
+                for (ch, an) in v.an.iter_mut().enumerate() {
+                    st.save(j * 2 + ch, an);
+                    an.flush();
+                }
+            }
+        }
+        if at2x {
+            for (j, (v, w)) in vs.iter_mut().enumerate() {
+                for ch in 0..2 {
+                    v.os[ch].down(&even[j * 2 + ch], &odd[j * 2 + ch], n, hb, &mut w.x[ch]);
+                }
+            }
+        }
+        if analog {
+            return;
+        }
+        let idle = [[0f32; CHUNK]; 2];
+        let mate = if last > 0 { &vs[1].1.x } else { &idle };
+        to_lanes([&vs[0].1.x[0], &vs[0].1.x[1], &mate[0], &mate[1]], &mut a);
+        let mut st = [[[0f32; 4]; 2]; 2];
+        for (j, (v, _)) in vs.iter().enumerate() {
+            for (st, svf) in st.iter_mut().zip(&v.svf) {
+                for ch in 0..2 {
+                    st[0][j * 2 + ch] = svf[ch].ic1;
+                    st[1][j * 2 + ch] = svf[ch].ic2;
+                }
+            }
+        }
+        let mut lanes = st.map(|s| s.map(f32x4::from_array));
+        by_mode!(svf_run[], ftype)(&mut lanes, &mut a[..n], &g, &k);
+        let st = lanes.map(|s| s.map(f32x4::to_array));
+        from_lanes(&a, &mut even);
+        for (j, (v, w)) in vs.iter_mut().enumerate() {
+            for ch in 0..2 {
+                w.x[ch] = even[j * 2 + ch];
+            }
+            for (st, svf) in st.iter().zip(&mut v.svf) {
+                for ch in 0..2 {
+                    svf[ch] = Svf { ic1: st[0][j * 2 + ch], ic2: st[1][j * 2 + ch] };
+                    svf[ch].flush();
+                }
+            }
+        }
+    }
+
+    /// Amp, pan and the sample layer's own path: adds the voice to the output.
+    fn finish(&mut self, c: &Ctx, w: &mut Work, l: &mut [f32], r: &mut [f32]) {
+        let p = c.p;
+        let mut n = l.len();
+        let velg = (0.2 + 0.8 * self.vel).powi(2);
+        // everything but the envelope: amp modulation, fade-in and steal fade
+        let mut a = [velg; CHUNK];
+        if w.on(dst::AMP) {
+            a.iter_mut().zip(&w.d[dst::AMP]).for_each(|(a, d)| *a *= (1.0 + d).max(0.0));
+        }
+        if self.fin_step > 0.0 {
+            for a in &mut a[..n] {
+                self.fin = (self.fin + self.fin_step).min(1.0);
+                *a *= smooth(self.fin);
+            }
+            if self.fin >= 1.0 {
+                self.fin_step = 0.0;
+            }
+        }
+        if self.fade_step > 0.0 {
+            for (i, a) in a[..n].iter_mut().enumerate() {
                 self.fade -= self.fade_step;
                 if self.fade <= 0.0 {
                     self.on = false;
+                    n = i;
                     break;
                 }
-                vg *= smooth(self.fade);
+                *a *= smooth(self.fade);
             }
-            let a = ae * velg * amt * vg;
-            let pan = (d[dst::PAN] + self.npan).clamp(-1.0, 1.0);
-            let (pl, pr) = (if pan > 0.0 { 1.0 - pan } else { 1.0 }, if pan < 0.0 { 1.0 + pan } else { 1.0 });
-            l[i] += xl * a * pl;
-            r[i] += xr * a * pr;
-            if own {
-                // the layer's own path: filter (cutoff from its knob, the mod env, the key and the
-                // matrix), its envelope, its pan
-                let le = self.lenv.tick(&c.lenv);
-                if ltype != 0 {
-                    let oct = lcut_oct + lenv_amt * me + lkey * (note - 60.0) / 12.0 + d[dst::LAYER_CUTOFF];
-                    let g = (PI * oct.exp2().clamp(16.0, max_fc) * inv_sr).tan();
-                    let [s0, s1] = &mut self.lsvf;
-                    match ltype {
-                        2 => {
-                            let ca = SvfCoef::new(g, 1.0 / 0.5412);
-                            let cb = SvfCoef::new(g, lk);
-                            yl = s1[0].tick(s0[0].tick(yl, &ca, LP12), &cb, LP12);
-                            yr = s1[1].tick(s0[1].tick(yr, &ca, LP12), &cb, LP12);
-                        }
-                        t => {
-                            let mode = match t {
-                                3 => BP,
-                                4 => HP,
-                                _ => LP12,
-                            };
-                            let cf = SvfCoef::new(g, lk);
-                            yl = s0[0].tick(yl, &cf, mode);
-                            yr = s0[1].tick(yr, &cf, mode);
-                        }
+        }
+        let (gl, gr) = balance(self.npan);
+        let (mut pl, mut pr) = ([gl; CHUNK], [gr; CHUNK]);
+        if w.on(dst::PAN) {
+            for i in 0..CHUNK {
+                (pl[i], pr[i]) = balance(w.d[dst::PAN][i] + self.npan);
+            }
+        }
+        for i in 0..n {
+            let g = w.ae[i] * a[i];
+            l[i] += w.x[0][i] * g * pl[i];
+            r[i] += w.x[1][i] * g * pr[i];
+        }
+        if w.own {
+            // the layer's own path: filter (cutoff from its knob, the mod env, the key and the
+            // matrix), its envelope, its pan
+            if self.ltype != 0 {
+                let lp24 = self.ltype == 2;
+                let (oct, env, key) = (p[ix::LF_CUTOFF].log2(), p[ix::LF_ENV], p[ix::LF_KEY] * 0.01);
+                for i in 0..CHUNK {
+                    w.g[i] = oct + env * w.me[i] + key * (w.note[i] - 60.0) / 12.0;
+                }
+                if w.on(dst::LAYER_CUTOFF) {
+                    w.g.iter_mut().zip(&w.d[dst::LAYER_CUTOFF]).for_each(|(x, d)| *x += d);
+                }
+                cutoff(&mut w.g, l.len(), 0.45 * c.sr, PI / c.sr);
+                let lk = damp(p[ix::LF_RES] * 0.01, lp24);
+                let mode = match self.ltype {
+                    3 => BP,
+                    4 => HP,
+                    _ => LP12,
+                };
+                let [s0, s1] = &mut self.lsvf;
+                for i in 0..n {
+                    let cf = SvfCoef::new(w.g[i], lk);
+                    let ca = SvfCoef::new(w.g[i], 1.0 / 0.5412);
+                    for ch in 0..2 {
+                        let y = &mut w.y[ch][i];
+                        *y = if lp24 { s1[ch].tick(s0[ch].tick(*y, &ca, LP12), &cf, LP12) } else { s0[ch].tick(*y, &cf, mode) };
                     }
                 }
-                let la = le * velg * amt * vg;
-                l[i] += yl * la * pl * lpl;
-                r[i] += yr * la * pr * lpr;
             }
-        }
-        for s in self.svf.iter_mut().flatten() {
-            s.flush();
-        }
-        if analog {
-            for a in self.an.iter_mut() {
-                a.flush();
+            let (gl, gr) = balance(p[ix::SMP_PAN] * 0.01);
+            for i in 0..n {
+                let g = w.le[i] * a[i];
+                l[i] += w.y[0][i] * g * pl[i] * gl;
+                r[i] += w.y[1][i] * g * pr[i] * gr;
             }
         }
         for s in [&mut self.noise_lp, &mut self.noise_lp_r, &mut self.noise_hp_l, &mut self.noise_hp_r] {
@@ -1552,7 +2108,7 @@ impl Voice {
     fn peek_vlfo(&self, j: usize, wave: u8) -> f32 {
         let ph = self.vlfo_ph[j];
         match wave {
-            0 => (std::f32::consts::TAU * ph).sin(),
+            0 => tables::read(tables::bank().table(SINE, 0, 0), ph),
             1 => {
                 if ph < 0.25 {
                     4.0 * ph
@@ -1575,7 +2131,7 @@ impl Voice {
     fn tick_vlfo(&mut self, j: usize, wave: u8, dt: f32, slew: f32) -> f32 {
         let ph = self.vlfo_ph[j];
         let v = match wave {
-            0 => (std::f32::consts::TAU * ph).sin(),
+            0 => tables::read(tables::bank().table(SINE, 0, 0), ph),
             1 => {
                 if ph < 0.25 {
                     4.0 * ph
@@ -1630,24 +2186,13 @@ impl Voice {
         }
     }
 
-    #[inline(always)]
-    fn sources(&self, c: &Ctx, i: usize, s: &mut [f32; src::N]) {
-        s[src::MOD_ENV as usize] = self.menv.v;
-        s[src::LFO1 as usize] = c.lfo1[i];
-        s[src::LFO2 as usize] = c.lfo2[i];
+    /// The matrix sources that hold still over a chunk.
+    fn sources(&self, c: &Ctx, s: &mut [f32; src::N]) {
         s[src::VEL as usize] = self.vel;
         s[src::WHEEL as usize] = c.wheel;
         s[src::RANDOM as usize] = self.rnd;
         s[src::KEY as usize] = (self.key as f32 - 60.0) / 60.0;
-        s[src::LFO1_WHEEL as usize] = c.lfo1[i] * c.wheel;
         s[src::MACRO1 as usize..src::MACRO1 as usize + 4].copy_from_slice(&c.macros);
-    }
-
-    #[inline(always)]
-    fn matrix(c: &Ctx, s: &[f32; src::N], d: &mut [f32; dst::N]) {
-        for &(sr, ds, amt) in &c.slots[..c.nslots] {
-            d[ds] += s[sr as usize] * amt;
-        }
     }
 }
 
@@ -1676,7 +2221,7 @@ pub fn render_osc(wave: u8, shape: f32, freq: f32, sr: f32, n: usize) -> Vec<f32
 pub fn render_warped(wave: u8, shape: f32, mode: u8, amt: f32, freq: f32, sr: f32, n: usize) -> Vec<f32> {
     let b = tables::bank();
     let dt = freq / sr;
-    let o = Osc::new(b, wave, shape, dt * warp_speed(mode, amt, 1.0));
+    let o = Osc::new(b, wave, shape, Bank::mip(dt * warp_speed(mode, amt, 1.0)));
     let mut ph = 0f32;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {

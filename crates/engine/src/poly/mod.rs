@@ -27,6 +27,7 @@ pub mod hybrid;
 pub mod lab;
 pub mod params;
 pub mod presets;
+mod simd;
 pub mod tables;
 pub mod textures;
 pub mod voice;
@@ -191,6 +192,7 @@ pub struct SynthInst {
     cur: Patch,
     fresh: bool,
     voices: Vec<Voice>,
+    work: Box<[voice::Work; 2]>,
     events: Vec<Event>,
     now: u64,
     next_id: u32,
@@ -326,6 +328,7 @@ impl SynthInst {
             cur: patch,
             fresh: false,
             voices: vec![Voice::default(); POLY + FADES],
+            work: Default::default(),
             events: Vec::with_capacity(MAX_EVENTS),
             now: 0,
             next_id: 1,
@@ -384,6 +387,7 @@ impl SynthInst {
 
     /// One parameter (automation): glides like an edit when it is a continuous one.
     pub fn set_param(&mut self, idx: usize, v: f32) {
+        self.fx.automated(idx);
         if let Some(t) = self.target.get_mut(idx) {
             *t = v;
         }
@@ -970,11 +974,8 @@ impl SynthInst {
                 nslots,
                 keys,
             };
-            let mut any = false;
-            for v in self.voices.iter_mut().filter(|v| v.on) {
-                v.render(&ctx, &mut self.bl[..m], &mut self.br[..m]);
-                any |= v.on;
-            }
+            Voice::render_all(&mut self.voices, &ctx, &mut self.work, &mut self.bl[..m], &mut self.br[..m]);
+            let any = self.voices.iter().any(|v| v.on);
             let hpf = self.cur[ix::FLT_HPF];
             if hpf > params::HPF_OFF {
                 let hc = SvfCoef::new((std::f32::consts::PI * hpf / self.sr).tan(), std::f32::consts::SQRT_2);

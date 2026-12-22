@@ -2,14 +2,64 @@
 //! Buffers are allocated in [`Fx::new`] (off the audio thread); processing never allocates.
 //! The drive is the engine's character saturator (`dsp::saturator`, triode voicing, auto
 //! gain) and the reverb is the engine's own `reverb_v2`.
+//!
+//! An effect whose mix is at 0 is skipped until its mix first comes up (a dry bass should not pay
+//! for a hall). On a held note it then starts from silence and its input fades in, so nothing
+//! jumps. One whose mix is automated never sleeps: its lines then already hold what was played.
 
 use std::f32::consts::TAU;
 
 use super::params::{ix, Patch, DELAY_BEATS};
+use super::tables::{self, SINE};
 use crate::dsp::flush;
 use crate::dsp::reverb_v2::{idx, ReverbV2};
 use crate::dsp::saturator::{self, Settings as SatSettings};
 use crate::processor::{ParamBlock, ProcessCtx, Processor};
+
+/// How long the input of an effect that wakes up takes to fade in (s).
+const WAKE_S: f32 = 0.01;
+
+/// Whether an effect may be skipped (see the module's notes).
+struct Rest {
+    /// Its mix is automated: never.
+    automated: bool,
+    asleep: bool,
+    /// It has not run since it was last cleared. One that has keeps running: clearing its long
+    /// lines on waking would be too much work for one callback.
+    clean: bool,
+    /// Input gain while it fades in, 0..1.
+    fade: f32,
+}
+
+impl Rest {
+    fn new() -> Self {
+        Self { automated: false, asleep: false, clean: true, fade: 1.0 }
+    }
+    /// Whether the effect runs for the next stretch. `silent`: nothing of it can be heard at
+    /// its mix.
+    fn runs(&mut self, silent: bool) -> bool {
+        if silent && self.clean && !self.automated {
+            self.asleep = true;
+            return false;
+        }
+        if std::mem::take(&mut self.asleep) {
+            self.fade = 0.0;
+        }
+        self.clean = false;
+        true
+    }
+    /// The effect was cleared; it plays from its first sample (a new note).
+    fn reset(&mut self) {
+        *self = Self { automated: self.automated, ..Self::new() };
+    }
+}
+
+/// The next input gain of a fade-in.
+#[inline(always)]
+fn fade_in(g: &mut f32, step: f32) -> f32 {
+    *g = (*g + step).min(1.0);
+    *g
+}
 
 /// A delay line with linear-interpolated reads (power-of-two ring).
 struct Line {
@@ -64,13 +114,31 @@ struct Chorus {
     from: u8,
     /// Crossfade from `from` to `mode`, 0 → 1.
     xf: f32,
+    sine: &'static tables::Table,
 }
 
 const ENS_PH: [f32; 3] = [0.0, 1.0 / 3.0, 2.0 / 3.0];
 
 impl Chorus {
     fn new(len: usize) -> Self {
-        Self { l: Line::new(len), r: Line::new(len), ph1: 0.0, ph2: 0.25, ph_s: 0.0, ph_f: 0.0, mode: 0, from: 0, xf: 1.0 }
+        Self {
+            l: Line::new(len),
+            r: Line::new(len),
+            ph1: 0.0,
+            ph2: 0.25,
+            ph_s: 0.0,
+            ph_f: 0.0,
+            mode: 0,
+            from: 0,
+            xf: 1.0,
+            sine: tables::bank().table(SINE, 0, 0),
+        }
+    }
+
+    /// sin 2π`ph`, 0 ≤ `ph` < 2.
+    #[inline(always)]
+    fn sin(&self, ph: f32) -> f32 {
+        tables::read(self.sine, if ph >= 1.0 { ph - 1.0 } else { ph })
     }
 
     /// The wet left/right of chorus type `mode` at the current phases.
@@ -87,10 +155,10 @@ impl Chorus {
                 let (d, ms_, mf) = (6.0 * ms, 1.3 * ms, 0.14 * ms);
                 let (mut wl, mut wr) = (0.0, 0.0);
                 for k in ENS_PH {
-                    let sl = (TAU * (self.ph_s + k)).sin();
-                    let fl = (TAU * (self.ph_f + k)).sin();
-                    let sr_ = (TAU * (self.ph_s + k + 1.0 / 6.0)).sin();
-                    let fr = (TAU * (self.ph_f + k + 1.0 / 6.0)).sin();
+                    let sl = self.sin(self.ph_s + k);
+                    let fl = self.sin(self.ph_f + k);
+                    let sr_ = self.sin(self.ph_s + k + 1.0 / 6.0);
+                    let fr = self.sin(self.ph_f + k + 1.0 / 6.0);
                     wl += self.l.read(d + ms_ * sl + mf * fl);
                     wr += self.r.read(d + ms_ * sr_ + mf * fr);
                 }
@@ -98,14 +166,14 @@ impl Chorus {
             }
             _ => {
                 let (d1, m1, d2, m2) = (11.0 * ms, 2.2 * ms, 17.0 * ms, 3.1 * ms);
-                let (a, b) = ((TAU * self.ph1).sin(), (TAU * self.ph2).sin());
-                let (ac, bc) = ((TAU * self.ph1).cos(), (TAU * self.ph2).cos());
+                let (a, b) = (self.sin(self.ph1), self.sin(self.ph2));
+                let (ac, bc) = (self.sin(self.ph1 + 0.25), self.sin(self.ph2 + 0.25));
                 (0.5 * (self.l.read(d1 + m1 * a) + self.l.read(d2 + m2 * b)), 0.5 * (self.r.read(d1 + m1 * ac) + self.r.read(d2 - m2 * bc)))
             }
         }
     }
 
-    fn process(&mut self, l: &mut [f32], r: &mut [f32], mix: f32, mode: u8, sr: f32) {
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], mix: f32, mode: u8, sr: f32, fade: &mut f32) {
         let ms = sr / 1000.0;
         if mode != self.mode {
             // a change during a crossfade restarts it from the type that sounds most
@@ -116,8 +184,9 @@ impl Chorus {
         let xf_step = 1.0 / (0.03 * sr);
         let (s1, s2, ss, sf) = (0.43 / sr, 0.27 / sr, 0.6 / sr, 6.1 / sr);
         for i in 0..l.len() {
-            self.l.push(l[i]);
-            self.r.push(r[i]);
+            let g = fade_in(fade, 1.0 / (WAKE_S * sr));
+            self.l.push(l[i] * g);
+            self.r.push(r[i] * g);
             let (mut wl, mut wr) = self.wet(self.mode, ms);
             if self.xf < 1.0 {
                 let (ol, or) = self.wet(self.from, ms);
@@ -127,10 +196,12 @@ impl Chorus {
             }
             l[i] = l[i] * (1.0 - 0.35 * mix) + wl * mix;
             r[i] = r[i] * (1.0 - 0.35 * mix) + wr * mix;
-            self.ph1 = (self.ph1 + s1).fract();
-            self.ph2 = (self.ph2 + s2).fract();
-            self.ph_s = (self.ph_s + ss).fract();
-            self.ph_f = (self.ph_f + sf).fract();
+            for (ph, step) in [(&mut self.ph1, s1), (&mut self.ph2, s2), (&mut self.ph_s, ss), (&mut self.ph_f, sf)] {
+                *ph += step;
+                if *ph >= 1.0 {
+                    *ph -= 1.0;
+                }
+            }
         }
     }
 }
@@ -143,20 +214,44 @@ struct PingPong {
     d: f32,
     lp: f32,
     hp: f32,
+    /// Coefficients: the time's glide, the feedback's low-pass and high-pass.
+    kd: f32,
+    alp: f32,
+    ahp: f32,
 }
 
 impl PingPong {
-    fn process(&mut self, l: &mut [f32], r: &mut [f32], mix: f32, fb: f32, target: f32, sr: f32) {
+    fn new(sr: f32) -> Self {
+        let len = (sr * 2.6) as usize + 8;
+        Self {
+            l: Line::new(len),
+            r: Line::new(len),
+            d: 0.0,
+            lp: 0.0,
+            hp: 0.0,
+            kd: 1.0 - (-1.0 / (0.06 * sr)).exp(),
+            alp: 1.0 - (-TAU * 5500.0 / sr).exp(),
+            ahp: 1.0 - (-TAU * 140.0 / sr).exp(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.l.clear();
+        self.r.clear();
+        self.lp = 0.0;
+        self.hp = 0.0;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], mix: f32, fb: f32, target: f32, sr: f32, fade: &mut f32) {
         let max = (self.l.buf.len() - 4) as f32;
         let target = target.clamp(1.0, max);
-        let kd = 1.0 - (-1.0 / (0.06 * sr)).exp();
-        let alp = 1.0 - (-TAU * 5500.0 / sr).exp();
-        let ahp = 1.0 - (-TAU * 140.0 / sr).exp();
+        let (kd, alp, ahp) = (self.kd, self.alp, self.ahp);
         for i in 0..l.len() {
             self.d += (target - self.d) * kd;
             let yl = self.l.read(self.d);
             let yr = self.r.read(self.d);
-            let x = 0.5 * (l[i] + r[i]) + yr * fb;
+            let x = 0.5 * (l[i] + r[i]) * fade_in(fade, 1.0 / (WAKE_S * sr)) + yr * fb;
             self.lp = flush(self.lp + (x - self.lp) * alp);
             self.hp = flush(self.hp + (self.lp - self.hp) * ahp);
             self.l.push(self.lp - self.hp);
@@ -174,12 +269,13 @@ struct Dimension {
     r: Line,
     lp_l: f32,
     lp_r: f32,
+    alp: f32,
 }
 
 impl Dimension {
     fn new(sr: f32) -> Self {
         let len = (sr * 0.03) as usize + 8;
-        Self { l: Line::new(len), r: Line::new(len), lp_l: 0.0, lp_r: 0.0 }
+        Self { l: Line::new(len), r: Line::new(len), lp_l: 0.0, lp_r: 0.0, alp: 1.0 - (-TAU * 6500.0 / sr).exp() }
     }
 
     fn clear(&mut self) {
@@ -192,7 +288,7 @@ impl Dimension {
     fn process(&mut self, l: &mut [f32], r: &mut [f32], mix: f32, sr: f32) {
         let ms = sr / 1000.0;
         let (d1, d2, d3, d4) = (4.1 * ms, 7.3 * ms, 10.7 * ms, 14.9 * ms);
-        let alp = 1.0 - (-TAU * 6500.0 / sr).exp();
+        let alp = self.alp;
         let g = mix * 0.28;
         for i in 0..l.len() {
             let m = 0.5 * (l[i] + r[i]);
@@ -253,6 +349,9 @@ pub struct Fx {
     reverb: ReverbV2,
     air: AirShelf,
     rv_vals: [f32; crate::processor::MAX_PARAMS],
+    rest_chorus: Rest,
+    rest_delay: Rest,
+    rest_reverb: Rest,
 }
 
 impl Fx {
@@ -260,7 +359,6 @@ impl Fx {
     pub fn new(sr: f32, max_chunk: usize) -> Self {
         let mut reverb = ReverbV2::default();
         reverb.prepare(sr, max_chunk);
-        let delay_len = (sr * 2.6) as usize + 8;
         let sat_set = SatSettings { style: saturator::TRIODE, drive: 0.0, auto: true, mix: 0.0, ..Default::default() };
         let mut sat = saturator::Core::default();
         sat.set(&sat_set);
@@ -271,10 +369,24 @@ impl Fx {
             sat_set,
             dim: Dimension::new(sr),
             chorus: Chorus::new((sr * 0.03) as usize + 8),
-            delay: PingPong { l: Line::new(delay_len), r: Line::new(delay_len), d: 0.0, lp: 0.0, hp: 0.0 },
+            delay: PingPong::new(sr),
             reverb,
             air: AirShelf::new(sr),
             rv_vals: [f32::NAN; crate::processor::MAX_PARAMS],
+            rest_chorus: Rest::new(),
+            rest_delay: Rest::new(),
+            rest_reverb: Rest::new(),
+        }
+    }
+
+    /// Parameter `idx` is automated.
+    pub fn automated(&mut self, idx: usize) {
+        match idx {
+            ix::FX_CHORUS => self.rest_chorus.automated = true,
+            ix::FX_DELAY => self.rest_delay.automated = true,
+            ix::FX_REVERB => self.rest_reverb.automated = true,
+            ix::HY_SPACE => (self.rest_delay.automated, self.rest_reverb.automated) = (true, true),
+            _ => {}
         }
     }
 
@@ -302,12 +414,12 @@ impl Fx {
         self.dim.clear();
         self.chorus.l.clear();
         self.chorus.r.clear();
-        self.delay.l.clear();
-        self.delay.r.clear();
-        self.delay.lp = 0.0;
-        self.delay.hp = 0.0;
+        self.delay.clear();
         self.reverb.reset();
         self.air.reset();
+        self.rest_chorus.reset();
+        self.rest_delay.reset();
+        self.rest_reverb.reset();
     }
 
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32], p: &Patch, bpm: f64) {
@@ -322,18 +434,20 @@ impl Fx {
         }
         self.sat.process(l, Some(r));
         self.dim.process(l, r, (p[ix::FX_DIM] * 0.01).clamp(0.0, 1.0), sr);
-        // Chorus, delay and reverb always run (while the instance is not idle) even at zero
-        // mix: their lines then hold the recent signal, so turning a mix up (a preset change
-        // on a held note) fades in a continuous wet signal instead of a wet signal that
-        // starts with a jump.
         let ch = p[ix::FX_CHORUS] * 0.01;
-        self.chorus.process(l, r, ch, p[ix::FX_CMODE] as u8, sr);
-        let dm = p[ix::FX_DELAY] * 0.01;
-        let dsec = Self::delay_secs(p, bpm);
-        if self.delay.d == 0.0 {
-            self.delay.d = dsec * sr;
+        if self.rest_chorus.runs(ch < 1e-5) {
+            self.chorus.process(l, r, ch, p[ix::FX_CMODE] as u8, sr, &mut self.rest_chorus.fade);
         }
-        self.delay.process(l, r, dm, (p[ix::FX_DFB] * 0.01).min(0.9), dsec * sr, sr);
+        let dm = p[ix::FX_DELAY] * 0.01;
+        if !self.rest_delay.runs(dm < 1e-5) {
+            self.delay.d = 0.0;
+        } else {
+            let dsec = Self::delay_secs(p, bpm);
+            if self.delay.d == 0.0 {
+                self.delay.d = dsec * sr;
+            }
+            self.delay.process(l, r, dm, (p[ix::FX_DFB] * 0.01).min(0.9), dsec * sr, sr, &mut self.rest_delay.fade);
+        }
         let rm = p[ix::FX_REVERB];
         let rt = (p[ix::FX_RTONE] * 0.01).clamp(-1.0, 1.0);
         let hi = (7500.0 * 2f32.powf(rt * 1.1)).clamp(2000.0, 16000.0);
@@ -356,8 +470,61 @@ impl Fx {
                 self.rv_vals = v;
                 self.reverb.set_params(&ParamBlock { values: v, ..Default::default() });
             }
-            self.reverb.process(l, r, &ProcessCtx { sample_rate: sr, bpm, beat: 0.0, playing: false });
+            if self.rest_reverb.runs(rm < 1e-3 && self.reverb.wet_faded()) {
+                if self.rest_reverb.fade < 1.0 {
+                    self.reverb.fade_in(WAKE_S);
+                    self.rest_reverb.fade = 1.0;
+                }
+                self.reverb.process(l, r, &ProcessCtx { sample_rate: sr, bpm, beat: 0.0, playing: false });
+            }
         }
         self.air.process(l, r, p[ix::FX_AIR]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f32 = 48_000.0;
+
+    /// A held tone; chorus, delay and reverb come up from 0 after 0.5 s (over 20 ms, as the
+    /// synth smooths a knob) and go back to 0 at 1.5 s, twice.
+    fn ride(automated: bool, top: f32) -> Vec<f32> {
+        let mut fx = Fx::new(SR, 32);
+        let mut p = super::super::presets::all()[0].patch;
+        (p[ix::FX_DRIVE], p[ix::FX_DIM], p[ix::FX_AIR]) = (0.0, 0.0, 0.0);
+        if automated {
+            for i in [ix::FX_CHORUS, ix::FX_DELAY, ix::FX_REVERB] {
+                fx.automated(i);
+            }
+        }
+        let (mut out, mut mix) = (vec![], 0.0f32);
+        for k in 0..(4 * 48_000 / 32) {
+            let t = (k * 32) as f32 / SR;
+            let goal = if t % 2.0 >= 0.5 && t % 2.0 < 1.5 { top } else { 0.0 };
+            mix += (goal - mix).clamp(-top / 30.0, top / 30.0);
+            (p[ix::FX_CHORUS], p[ix::FX_DELAY], p[ix::FX_REVERB]) = (mix, mix, mix);
+            let mut l: [f32; 32] = std::array::from_fn(|i| 0.3 * (TAU * 220.0 * ((k * 32 + i) % 48_000) as f32 / SR).sin());
+            let mut r = l;
+            fx.process(&mut l, &mut r, &p, 120.0);
+            out.extend(l);
+        }
+        out
+    }
+
+    #[test]
+    fn effects_at_mix_zero_sleep_without_a_trace() {
+        let (asleep, awake) = (ride(false, 0.0), ride(true, 0.0));
+        let worst = asleep.iter().zip(&awake).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(worst < 1e-5, "differs by {worst}");
+    }
+
+    #[test]
+    fn effects_wake_under_a_held_note_without_a_click() {
+        // the largest bend of the waveform: a click stands far above a tone's own
+        let bend = |y: &[f32]| y.windows(3).skip(2000).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f32::max);
+        let (asleep, awake) = (bend(&ride(false, 50.0)), bend(&ride(true, 50.0)));
+        assert!(asleep < 1.5 * awake, "{asleep} vs {awake}");
     }
 }
