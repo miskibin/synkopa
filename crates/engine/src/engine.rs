@@ -3059,18 +3059,21 @@ mod full_queue_tests {
     fn latency_follows_the_accepted_graph_across_queue_retry() {
         let (e, mut rt) = engine();
         drain(&mut rt);
+        // The default master already has a limiter. The new effect adds its own delay.
+        let before = e.state();
         fill_queue(&e);
         let fx = crate::catalog::new_fx(9201, FxKind::Deess, 120.0);
         let frames = crate::catalog::latency(&fx, 48_000.0);
         assert!(frames > 0);
         e.apply(&[Op::PutFx { insert_id: 0, fx, index: None }], false, None).unwrap();
-        assert_eq!(e.playback_latency(), 0);
-        assert!(e.state().fx_latency_ms.is_empty());
+        assert!(e.core.lock().graph_retry);
+        assert_eq!(e.playback_latency() as u64, before.playback_latency);
+        assert_eq!(e.state().fx_latency_ms, before.fx_latency_ms);
         drain(&mut rt);
         e.housekeeping(1);
         let state = e.state();
-        assert_eq!(state.playback_latency, frames as u64);
-        assert_eq!(state.fx_latency_ms[&9201], state.playback_latency_ms);
+        assert_eq!(state.playback_latency, before.playback_latency + frames as u64);
+        assert_eq!(state.fx_latency_ms[&9201], frames as f32 * 1000.0 / 48_000.0);
     }
 
     /// A mixer graph or an effect parameter the full queue turned away is not recorded as sent:
