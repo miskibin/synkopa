@@ -20,7 +20,7 @@ import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { S } from '../state/store';
 import { say } from '../state/ui';
 import { track } from '../ui/drag';
-import { addFrameTask, fitCanvas } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, releaseCanvases } from '../ui/frameLoop';
 import { Segmented } from '../ui/Knob';
 import { rgba, T, theme } from '../ui/theme';
 
@@ -193,7 +193,7 @@ function SliceWave(props: { channel: () => SampleChannel; source: () => Source |
       if (epoch !== theme.epoch) { epoch = theme.epoch; dirty = true; }
       if (dirty) { dirty = false; draw(); }
     });
-    onCleanup(() => { ro.disconnect(); stop(); });
+    onCleanup(() => { ro.disconnect(); stop(); releaseCanvases(canvas); });
   });
   const W = () => box.clientWidth;
   /** Marker under x (within 5 px), never the first (it is fixed at the start). */

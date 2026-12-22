@@ -11,8 +11,9 @@ test('a sparse engine clip move paints the same grid and overlap markers as a fu
     const url = '/src/state/store.ts';
     const { replaceState } = await import(/* @vite-ignore */ url);
     const frame = () => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    // an overlay with nothing on it has no pixels: it counts as a blank one of the grid's size
     const pixels = () => Array.from(document.querySelectorAll<HTMLCanvasElement>('.gridArea canvas.gridCanvas'),
-      c => c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data);
+      (c, _i, grid = document.querySelector<HTMLCanvasElement>('.gridArea canvas.gridCanvas')!) => (c.width ? c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data : new Uint8ClampedArray(grid.width * grid.height * 4)));
     const apply = async () => { replaceState(structuredClone(state)); await frame(); };
     await document.fonts.ready;
     await apply();
@@ -130,6 +131,7 @@ test('fade grips show on the clip under the pointer only', async ({ app }) => {
     const ui = '/src/state/ui.ts', { U } = await import(/* @vite-ignore */ ui);
     await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     const cv = document.querySelector<HTMLCanvasElement>('.gridArea .gridOverlay')!, box = cv.getBoundingClientRect();
+    if (!cv.width) return [false, false]; // nothing on it: no pixels
     const area = document.querySelector('.gridArea')!.getBoundingClientRect(), k = cv.width / box.width;
     return [0, 2].map(i => {
       const lane = document.querySelectorAll('.lane')[i].getBoundingClientRect();

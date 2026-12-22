@@ -467,6 +467,27 @@ export function drawFades(g: CanvasRenderingContext2D, v: View, p: Project) {
   g.restore();
 }
 
+/** Whether `drawFades` has anything to draw in the view. */
+export function hasFades(v: View, p: Project): boolean {
+  for (const c of p.clips) {
+    if (c.kind !== 'audio' && c.kind !== 'comp') continue;
+    const tr = p.tracks[c.track]; if (!tr) continue;
+    const x = c.start * v.bw, y = v.tops[c.track];
+    if (x > v.offX + v.W || x + Math.max(3, c.len * v.bw) < v.offX || y > v.offY + v.H || y + tr.h < v.offY) continue;
+    if (c.fadeIn || c.fadeOut || (v.editable && (v.sel.has(c.id) || v.gripClip === 'all' || v.gripClip === c.id))) return true;
+  }
+  return false;
+}
+
+/** Whether `drawOverlaps` has anything to draw in the view. */
+export function hasOverlaps(v: View, p: Project, o: LaneOverlaps): boolean {
+  const seen = (track: number, start: number, len: number) => {
+    const y = v.tops[track], x = start * v.bw;
+    return y != null && x <= v.offX + v.W && x + Math.max(3, len * v.bw) >= v.offX && y <= v.offY + v.H && y + 16 >= v.offY;
+  };
+  return o.spans.some(s => seen(s.track, s.a, s.b - s.a)) || (o.covers.size > 0 && p.clips.some(c => o.covers.has(c.id) && seen(c.track, c.start, c.len)));
+}
+
 /**
  * Overlapping clips, on the overlay: an amber hatch along the header where clips of a track
  * play at once, and "×N" on a clip that hides N − 1 clips entirely (a stacked duplicate).

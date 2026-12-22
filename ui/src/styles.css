@@ -195,11 +195,14 @@ a { color: var(--blue); }
 
 /* ---------- playlist ---------- */
 .plwrap { --editor-vbar: 24px; flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
-.plscroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; background: var(--bg2); }
+/* no background of its own: WebKit keeps the colour as tiles of the whole scrolled content, 65–120 MB on a Retina screen (see .plbody::before) */
+.plscroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; }
 /* the overview bar on top replaces the native horizontal scrollbar (vertical one stays) */
 .plscroll::-webkit-scrollbar:horizontal { height: 0; }
 /* … and the vertical one is the lane-zoom scrollbar beside it (FL): drag an end = every lane's height */
-.plbody { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.plbody { flex: 1; min-height: 0; min-width: 0; display: flex; position: relative; }
+/* the scrolled area's colour, left of the vertical bar (its width and margins) */
+.plbody::before { content: ''; position: absolute; inset: 0 calc(var(--editor-vbar) + 3px) 0 0; background: var(--bg2); pointer-events: none; }
 .plbody > .plscroll { scrollbar-width: none; }
 .plbody > .plscroll::-webkit-scrollbar:vertical { width: 0; }
 .plbody > .zbar.plv { flex: none; width: var(--editor-vbar); margin: 27px 1px 1px 2px; }
@@ -708,6 +711,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .winlayer > .tuck > .win { pointer-events: auto; }
 .tuck { display: contents; }
 .tuck.hidden { display: none; }
+/* under a full-screen Piano roll: not painted, but measured as ever (the Channel Rack fits its height to its rows) */
+.tuck.covered > .patwin { visibility: hidden; }
 /* no box of its own: the editors keep their own z-index against the window layer */
 .outerwins { display: contents; }
 .fxwin .winhd .pwr { width: 12px; height: 12px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--green); cursor: pointer; box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent); }

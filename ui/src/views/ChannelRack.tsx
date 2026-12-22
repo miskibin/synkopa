@@ -31,7 +31,7 @@ import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { edgeScroller, track } from '../ui/drag';
 import { isMobile } from '../state/mobile';
 import { WindowBoundary } from '../ui/PanelBoundary';
-import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, fonts, Layer, releaseCanvases } from '../ui/frameLoop';
 import { dprOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { cleanGroup, fullIndexFor, rackGroups } from '../lib/rackGroups';
@@ -121,6 +121,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   const [scroll, setScroll] = createSignal({ x: 0, y: 0 });
   const [moveSlot, setMoveSlot] = createSignal<number | null>(null);
   const layer = new Layer();
+  onCleanup(() => releaseCanvases(cv, head, graphCv, layer));
   // the pattern, and greyed steps past its end only where the window is wider than the pattern
   // (FL): a step clicked there makes the pattern longer. The greyed steps never widen the grid
   // beyond the window, so a window that fits the pattern has nothing to scroll.

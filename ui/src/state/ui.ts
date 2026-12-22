@@ -1,6 +1,6 @@
 // UI-only state (not saved, not undone).
 import { createRoot } from 'solid-js';
-import { createSignal, createStore, effect } from '../lib/reactive';
+import { createSignal, createStore, effect, onCleanup } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import type { AutoTarget, ClipKind, Id } from '../api/types';
 import type { MenuGlyph } from '../ui/menuIcons';
@@ -226,6 +226,21 @@ createRoot(() => effect(() => {
 }));
 /** A floating window at stack place `z` is tucked behind the workspace (see `plugsHidden`). */
 export const tucked = (z: number | undefined) => U.plugsHidden && (z ?? 0) <= U.tuckZ;
+/** The floating Piano roll fills everything under the toolbar and has been there for a moment (its
+ *  opening animation is over). What it hides needs no pixels meanwhile. */
+const [rollOver, setRollOver] = createSignal(false);
+/** A window at stack place `z` (none: the workspace) lies unseen under a full-screen Piano roll. */
+export const underRoll = (z?: number) => rollOver() && (z ?? 0) < (U.rollWin?.z ?? 0);
+/** `drawn`: an open floating Piano roll is on screen (not in the phone view or the guided start, whatever `rollWin` says). */
+export function watchRollCover(drawn: () => boolean) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const over = drawn() && !!U.rollWin && U.rollMax && !docked('roll') && !detached('roll') && !tucked(U.rollWin.z) && !U.mixView;
+    clearTimeout(timer);
+    if (over) timer = setTimeout(() => setRollOver(true), 400); else setRollOver(false);
+  });
+  onCleanup(() => { clearTimeout(timer); setRollOver(false); });
+}
 /** The panel is docked (anywhere); otherwise it floats as a window when open. */
 export const docked = (id: PaneId) => isDocked(U.dock, id);
 /** The panel lives in a window of its own (when open). */

@@ -23,7 +23,7 @@ import { tele } from '../state/telemetry';
 import { openMenu, say, setU, U, type SampleTarget } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { track } from '../ui/drag';
-import { addFrameTask, fitCanvas, Layer } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, Layer, releaseCanvases } from '../ui/frameLoop';
 import { GLIDE_PX, glider } from '../ui/glide';
 import { channelIcon, InstIcon, sampleIcon } from '../ui/instIcons';
 import { InsertPicker } from '../ui/InsertPicker';
@@ -313,7 +313,7 @@ function SampleWave(props: WaveProps) {
       line.style.opacity = pos == null ? '0' : '1';
       if (pos != null) (moveLine ??= glider(line, v => `translateX(${v}px)`, GLIDE_PX))(pos * box.clientWidth);
     });
-    onCleanup(() => { observer.disconnect(); stop(); });
+    onCleanup(() => { observer.disconnect(); stop(); releaseCanvases(canvas, layer); });
   });
 
   const draw = () => {

@@ -32,7 +32,7 @@ import { tele } from '../state/telemetry';
 import { outerZ } from '../state/winOrder';
 import { say, setU, U } from '../state/ui';
 import { dblCheck, track } from '../ui/drag';
-import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, fonts, Layer, releaseCanvases } from '../ui/frameLoop';
 import { GLIDE_PX, glider } from '../ui/glide';
 import { FXMETA, Icon } from '../ui/icons';
 import { NumField, parseNum, Segmented } from '../ui/Knob';
@@ -302,7 +302,7 @@ function PitchBody(props: { clipId: number }) {
       const txt = !an() ? '' : busy ? t('d.pitch.rendering') : '';
       if (status.textContent !== txt) status.textContent = txt;
     });
-    onCleanup(stop);
+    onCleanup(() => { stop(); releaseCanvases(cv, layer); });
   });
 
   const draw = (W: number, H: number) => {

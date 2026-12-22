@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Channel, Clip, Pattern, Project } from '../api/types';
 import { compiledSig } from '../lib/signatures';
 import { rulerBarStep } from '../ui/timeRuler';
-import { barLinesDrawn, barLineStep, gridLookups, patternPreview, refreshLookupPattern, trackClipsOf } from './playlistDraw';
+import { barLinesDrawn, barLineStep, gridLookups, hasFades, hasOverlaps, patternPreview, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 
 function makeProject(clips: Clip[], patterns: Pattern[], trackCount = 3): Project {
   const tracks = Array.from({ length: trackCount }, (_, i) => ({
@@ -139,5 +139,39 @@ describe('bar lines and ruler numbers zoomed far out: review fixes (#696)', () =
     expect(rulerBarStep(1, 4)).toBe(32); // a 1/16 bar at 4 px a beat: unchanged
     for (const bw of [3, 1, 0.3, 0.06]) expect(rulerBarStep(4 * bw, bw) * 4 * bw).toBeGreaterThanOrEqual(40);
     expect(rulerBarStep(0.24, 0.06)).toBe(256);
+  });
+});
+
+describe('whether the overlay has fades to show', () => {
+  const clip = (o: Partial<Clip> = {}) => ({ id: 1, track: 1, start: 8, len: 4, kind: 'audio', fadeIn: 0, fadeOut: 0, ...o }) as unknown as Clip;
+  const view = (o: Partial<View> = {}) => ({ offX: 0, offY: 0, W: 800, H: 144, bw: 20, spb: 0.5, tops: [0, 48, 96], sel: new Set(), editable: true, gripClip: null, ...o }) as unknown as View;
+  const has = (c: Clip, v = view()) => hasFades(v, makeProject([c], []));
+
+  it('a fade, or the grips of the clip being worked on', () => {
+    expect(has(clip())).toBe(false);
+    expect(has(clip({ fadeIn: 0.2 }))).toBe(true);
+    expect(has(clip({ fadeOut: 0.2 }))).toBe(true);
+    expect(has(clip(), view({ sel: new Set([1]) }))).toBe(true);
+    expect(has(clip(), view({ gripClip: 1 }))).toBe(true);
+    expect(has(clip(), view({ gripClip: 'all' }))).toBe(true);
+    expect(has(clip(), view({ sel: new Set([1]), editable: false }))).toBe(false);
+  });
+
+  it('overlaps only where they are in view', () => {
+    const c = clip(), p = makeProject([c], []), span = { covers: new Map(), spans: [{ track: 1, a: 8, b: 10 }] }, cover = { covers: new Map([[1, 1]]), spans: [] };
+    expect(hasOverlaps(view(), p, { covers: new Map(), spans: [] })).toBe(false);
+    for (const o of [span, cover]) {
+      expect(hasOverlaps(view(), p, o)).toBe(true);
+      expect(hasOverlaps(view({ offX: 400 }), p, o)).toBe(false);
+      expect(hasOverlaps(view({ W: 100 }), p, o)).toBe(false);
+      expect(hasOverlaps(view({ offY: 100 }), p, o)).toBe(false);
+    }
+  });
+
+  it('not for a pattern, or a clip out of view', () => {
+    expect(has(clip({ kind: 'pat', fadeIn: 0.2 } as Partial<Clip>))).toBe(false);
+    expect(has(clip({ fadeIn: 0.2 }), view({ offX: 400 }))).toBe(false);
+    expect(has(clip({ fadeIn: 0.2 }), view({ offY: 100 }))).toBe(false);
+    expect(has(clip({ fadeIn: 0.2 }), view({ W: 100 }))).toBe(false);
   });
 });

@@ -17,7 +17,7 @@ import { arrVersion, projVersion, rawOf, S } from '../state/store';
 import { curBeat, tele } from '../state/telemetry';
 import { typingHeld } from '../state/typingKeys';
 import { openMenu, say, U, type MenuItem } from '../state/ui';
-import { addFrameTask, Layer } from '../ui/frameLoop';
+import { addFrameTask, Layer, releaseCanvases } from '../ui/frameLoop';
 import { wakeFrames } from '../lib/wake';
 import { motionOK } from '../ui/editMotion';
 import { theme } from '../ui/theme';
@@ -43,6 +43,7 @@ export function PlaylistBackdrop() {
     const L = Sc.newLive();
     const st = new Sc.SceneState();
     const layer = new Layer();
+    onCleanup(() => releaseCanvases(cv, layer));
     const ctx = {} as Sc.SceneCtx;
     let drawing: Sc.SceneId = 'songmap';
     const drawStaticFn = (lg: CanvasRenderingContext2D, W: number, H: number) => Sc.drawStatic(drawing, lg, W, H, ctx);

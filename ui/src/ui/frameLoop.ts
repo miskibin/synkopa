@@ -116,6 +116,19 @@ export function fitCanvas(cv: HTMLCanvasElement, W: number, H: number): boolean 
   return true;
 }
 
+/**
+ * Gives the pixels of canvases back at once. A canvas taken off the page keeps them until the
+ * garbage collector runs, and WebKit does not count them as a reason to: a closed Piano roll held
+ * 40–80 MB for minutes. The next `fitCanvas` or `Layer.get` makes them again.
+ */
+export function releaseCanvases(...cvs: (HTMLCanvasElement | Layer | null | undefined)[]) {
+  for (const c of cvs) {
+    if (!c) continue;
+    if (c instanceof Layer) c.release();
+    else if (c.width || c.height) c.width = c.height = 0;
+  }
+}
+
 /** Bumped when web fonts finish loading, so canvases drawn with fallback glyphs redraw. */
 export const fonts = { epoch: 0 };
 if (typeof document !== 'undefined' && document.fonts) {
@@ -142,4 +155,5 @@ export class Layer {
     this.key = fullKey;
     return cv;
   }
+  release() { if (this.cv) this.cv.width = this.cv.height = 0; this.key = ''; }
 }
