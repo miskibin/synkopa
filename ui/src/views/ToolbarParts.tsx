@@ -14,6 +14,7 @@ import { curPat, patMode, patStartOf, previewPattern, setPatStart } from '../sta
 import * as A from '../state/actions';
 import * as MK from '../state/markers';
 import { addFrameTask, fitCanvas } from '../ui/frameLoop';
+import { glider } from '../ui/glide';
 import { track } from '../ui/drag';
 import { shownPreview } from '../state/previewWave';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, isBarStart } from '../lib/signatures';
@@ -62,16 +63,18 @@ export function SongPos() {
     ? Math.max(curPat()?.len ?? BEATS_PER_BAR, 1)
     : Math.max(songLen(), S.project.loop?.b ?? 0, BEATS_PER_BAR));
   let shown = -1;
-  onMount(() => onCleanup(addFrameTask(() => {
-    const s = position(), d = drag();
-    const f = Math.round(clamp((d ?? s.at) / len(), 0, 1) * 2000) / 2000;
-    if (f === shown) return;
-    shown = f;
-    // the handle rides the track, which is inset by INSET on both sides
-    head.style.left = `calc(${INSET}px + (100% - ${2 * INSET}px) * ${f})`;
-    fill.style.width = f * 100 + '%';
-    el.setAttribute('aria-valuenow', String(Math.round((d ?? s.at) * 100) / 100));
-  })));
+  onMount(() => {
+    // `head` is as wide as the track, with the handle at its left end: moved by a share of its own width
+    const moveHead = glider(head, f => `translateX(${f * 100}%)`), moveFill = glider(fill, f => `scaleX(${f})`);
+    onCleanup(addFrameTask(() => {
+      const s = position(), d = drag();
+      const f = Math.round(clamp((d ?? s.at) / len(), 0, 1) * 2000) / 2000;
+      if (f === shown) return;
+      shown = f;
+      moveHead(f); moveFill(f);
+      el.setAttribute('aria-valuenow', String(Math.round((d ?? s.at) * 100) / 100));
+    }));
+  });
   const beatAt = (clientX: number, fine: boolean) => {
     const r = el.getBoundingClientRect(), length = len(), q = fine ? 0.25 : 1;
     const f = clamp((clientX - r.left - INSET) / Math.max(1, r.width - 2 * INSET), 0, 1);
@@ -120,7 +123,7 @@ export function SongPos() {
           <For each={MK.markers()}>{m => <div class="spmark" style={{ left: clamp(m.at / len(), 0, 1) * 100 + '%' }} title={m.name} />}</For>
         </Show>
       </div>
-      <div ref={head} class="sphead" />
+      <div ref={head} class="spride"><div class="sphead" /></div>
     </div>
   );
 }
