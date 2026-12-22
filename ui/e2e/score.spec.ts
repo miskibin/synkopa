@@ -297,8 +297,8 @@ test('Full score: every instrument on one page; a click selects the one it is on
   await settled(page, before);
 });
 
-test('Full score taller than the window: it opens at the selected instrument, and playback keeps it in view', async ({ app }) => {
-  await app.setViewportSize({ width: 1200, height: 760 });
+/** Ten instruments, the ninth selected. */
+async function openTall(app: Page) {
   await app.evaluate(async () => {
     type Mock = { applyOps(ops: unknown[]): Promise<unknown> };
     const mock = (window as unknown as { __waveMock: Mock }).__waveMock, notes: unknown[] = [];
@@ -321,8 +321,47 @@ test('Full score taller than the window: it opens at the selected instrument, an
     const b = el.getBoundingClientRect();
     return (el as HTMLElement & { staves(): { ch: number; y: number }[] }).staves().filter(s => s.ch === 7308).flatMap((s, i) => (s.y > b.top && s.y < b.bottom ? [i] : []));
   });
+  const staves = () => page.evaluate(el => (el as HTMLElement & { staves(): { ch: number; x: number; y: number }[] }).staves());
+  return { roll, page, seen, staves };
+}
+
+test('Full score taller than the window: it opens at the selected instrument, and playback keeps it in view', async ({ app }) => {
+  await app.setViewportSize({ width: 1200, height: 760 });
+  const { seen } = await openTall(app);
   await expect.poll(seen).toEqual([0]);
   await app.keyboard.press('Space');
   await expect.poll(seen, { timeout: 12000 }).toEqual([1]);
   await app.keyboard.press('Space');
+});
+
+test('Full score: a press on a note at the edge of the window takes hold of it, and a name never writes', async ({ app }) => {
+  await app.setViewportSize({ width: 1200, height: 760 });
+  const { page, seen, staves, roll } = await openTall(app);
+  await expect.poll(seen).toEqual([0]);
+  const bar = roll.locator('.scoreview [role="scrollbar"]'), at = async () => Number(await bar.getAttribute('aria-valuenow'));
+  const box = (await page.boundingBox())!, was = await at();
+  // the last instrument's staff just comes into the window, clear of the edge where a drag scrolls
+  await app.mouse.move(box.x + 5, box.y + box.height / 2);
+  await app.mouse.wheel(0, 78);
+  await expect.poll(at).toBeGreaterThan(was);
+  const now = await at(), nine = (await staves()).find(s => s.ch === 7308)!, ten = (await staves()).find(s => s.ch === 7309)!, [head] = await heads(page);
+  const space = head.y - nine.y, y = ten.y + space / 2;
+  expect(y).toBeLessThan(box.y + box.height);
+  const pitch = (ch: number) => app.evaluate(async c => {
+    const mock = (window as unknown as { __waveMock: { getState(): Promise<{ project: { patterns: { id: number; notes: { ch: number; step: number; p: number }[] }[] } }> } }).__waveMock;
+    return (await mock.getState()).project.patterns.find(p => p.id === 7299)!.notes.filter(n => n.ch === c).map(n => n.p);
+  }, ch);
+  const notes = await pitch(7309);
+  await app.mouse.move(head.x, y);
+  await app.mouse.down();
+  expect(await at()).toBe(now);
+  await app.mouse.move(head.x, y - space * 1.5, { steps: 4 });
+  await app.mouse.up();
+  await expect.poll(async () => (await pitch(7309))[0]).toBeGreaterThan(notes[0]);
+  expect((await pitch(7309)).length).toBe(notes.length);
+  // right by the staff, where its name ends
+  const own = (await staves()).find(s => s.ch === 7309)!, count = notes.length;
+  await app.mouse.dblclick(own.x - space, own.y);
+  await expect(roll.getByTestId('roll-view')).toHaveText(/^Score/);
+  expect((await pitch(7309)).length).toBe(count);
 });

@@ -172,6 +172,8 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
 
   // follow the playhead down the page, until the user scrolls away
   let held = false;
+  // a press is being worked out: what is under the pointer stays there
+  let still = false;
   watch([() => U.playing, () => U.patPlaying, () => U.follow], () => { held = false; }, { defer: true });
   const byHand = () => { if (U.playing || U.patPlaying) held = true; setWrite(null); };
   const zoomBy = (by: number, y: number) => {
@@ -191,7 +193,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   watch([caret, reading], () => {
     untrack(() => {
       const c = caret(), r = reading(), s = c && r && systemOfStep(r.page, c.step);
-      if (!s) return;
+      if (!s || still) return;
       if (s.h * gap() > size().h) return showStaff(s);
       if (s.y * gap() + PAD < top() || (s.y + s.h) * gap() + PAD > top() + size().h) scroll(s.y * gap() + PAD - 6);
     });
@@ -205,8 +207,10 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   };
   /** The line in the middle of the window. */
   const middle = () => { const r = reading(); return r && systemAt(r.page, (top() + size().h / 2 - PAD) / gap()); };
-  // when another one is selected, and when the page is there at all (it was read, the window has a size)
-  watch([active, () => !!sheet()], () => untrack(() => { const s = props.full ? middle() : null; if (s && s.h * gap() > size().h) showStaff(s); }));
+  // when another one is selected, and when the page is there at all (it was read, the window has a
+  // size); not when it is read again after an edit
+  const onStaff = createMemo(() => (sheet() ? data()?.parts[active()]?.ch ?? -1 : -2));
+  watch(onStaff, () => untrack(() => { const s = props.full && !still ? middle() : null; if (s && s.h * gap() > size().h) showStaff(s); }));
 
   // ---- drawing
   let raf = 0;
@@ -307,7 +311,8 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
       if (z - a > 1e-6) tr.setLoop(made = { a, b: z });
     }, () => { dragging = false; if (made) tr.looped(made); else tr.seek(beatAt(e, s)); }, 'ew-resize');
   };
-  const down = (e: PointerEvent) => {
+  const down = (e: PointerEvent) => { still = true; try { pressed(e); } finally { still = false; } };
+  const pressed = (e: PointerEvent) => {
     if (panDrag(e, () => ({ x: 0, y: top() }), (_, y) => { byHand(); scroll(y); })) return;
     const s = strip(e);
     if (s) return stripDown(e, s);
@@ -318,10 +323,10 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     clicked = staff == null ? null : () => { const r = reading(); if (r) entryClicked(ctx, r, staff); };
     press(surface, e);
   };
-  /** The instrument under the pointer of a full score, and whether it is on the name. */
+  /** The instrument under the pointer of a full score, and whether it is before the staves, where the name is. */
   const under = (e: { clientX: number; clientY: number }): { part: number; name: boolean } | null => {
     const page = sheet()?.page, p = point(e), s = page && systemAt(page, p.y);
-    return s ? { part: partAt(s, p.y - s.y), name: p.x < s.left - 1.4 } : null;
+    return s ? { part: partAt(s, p.y - s.y), name: p.x < s.left } : null;
   };
   /** A press on another instrument selects its channel first, as a click on its button in the
    *  rack does. True = the press goes on: it is on this instrument, or on a note. On an empty
