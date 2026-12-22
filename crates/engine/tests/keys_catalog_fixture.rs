@@ -5,7 +5,7 @@
 //! --test keys_catalog_fixture` rewrites it.
 
 use serde_json::{json, Value};
-use wave_engine::keys::{articulations, release_noise, CATALOG, RELEASE_MS};
+use wave_engine::keys::{articulations, release_noise, vibrato, CATALOG, RELEASE_MS};
 
 /// Download size of each library kit (`assets-manifest.json`), for the mock's download button.
 fn kit_bytes(kit: &str) -> u64 {
@@ -28,6 +28,7 @@ fn fixture() -> Value {
                 v["articulations"] = json!(articulations(i.id));
                 v["bytes"] = json!(kit_bytes(i.kit));
                 v["releaseNoise"] = json!(release_noise(i.id));
+                v["vibrato"] = json!(vibrato(i.id));
                 v
             })
             .collect::<Vec<_>>(),

@@ -374,6 +374,21 @@ describe('triplet snap grids', () => {
   });
 });
 
+describe('the 1/128 grid', () => {
+  it('snaps and resizes notes to half of a 1/64', async () => {
+    const { snapStep, rollSnapName, resizeNotes, ROLL_SNAPS } = await import('./pattern');
+    const { snapName, snapRound, autoSnap } = await import('./snap');
+    const u = ROLL_SNAPS.find(x => x[0] === '1/128')![1];
+    expect(u).toBe(0.125);
+    expect(rollSnapName(u)).toBe('1/128');
+    expect(snapName(1 / 32)).toBe('1/128');
+    expect(snapStep(1.14, u)).toBe(1.125);
+    expect(snapRound(1.04, 1 / 32)).toBe(1.03125);
+    expect(resizeNotes([{ ch: 1, step: 0, len: 1 }], [0], -5, u)[0].len).toBe(0.125);
+    expect(autoSnap(4096)).toBe(1 / 16); // auto stays at 1/64: the finer grid is a choice
+  });
+});
+
 describe('autoRollSnap', () => {
   it('picks the finest grid whose cell is at least 24 px wide', async () => {
     const { autoRollSnap } = await import('./pattern');

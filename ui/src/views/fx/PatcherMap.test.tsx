@@ -86,6 +86,30 @@ describe('placing a new box', () => {
   });
 });
 
+describe('where a cable’s controls go', () => {
+  const W = 800, mid = 170; // half the map's height
+  const covers = (p: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.abs(p.x - (b.x + Map_.BOX_W / 2)) < (Map_.CTL_W + Map_.BOX_W) / 2 && Math.abs(p.y - (b.y + Map_.BOX_H / 2)) < (Map_.CTL_H + Map_.BOX_H) / 2;
+  it('the middle of a free cable', () => {
+    expect(Map_.controlSpot({ x: 92, y: mid }, { x: 708, y: mid }, [], W)).toEqual({ x: 400, y: mid });
+  });
+  it('along the cable, off a box that sits on its middle', () => {
+    const b = { x: 334, y: mid - 23 }, p = Map_.controlSpot({ x: 92, y: mid }, { x: 708, y: mid }, [b], W);
+    expect(covers(p, b)).toBe(false);
+    expect(p.y).toBeCloseTo(mid, 6);
+  });
+  it('beside a cable too short to hold them', () => {
+    const l = { x: 200, y: 147 }, r = { x: 372, y: 147 };
+    const p = Map_.controlSpot({ x: 332, y: mid }, { x: 372, y: mid }, [l, r], W);
+    expect(covers(p, l) || covers(p, r)).toBe(false);
+  });
+  it('the nearest free spot when boxes crowd the whole cable', () => {
+    const boxes = [160, 334, 506].flatMap(x => [83, 147, 211].map(y => ({ x, y })));
+    const p = Map_.controlSpot({ x: 92, y: mid }, { x: 708, y: mid }, boxes, W);
+    expect(boxes.some(b => covers(p, b))).toBe(false);
+  });
+});
+
 describe('the map', () => {
   it('draws the two ends, a box per effect and a line per cable', async () => {
     await open();
@@ -139,6 +163,59 @@ describe('the map', () => {
     store.replaceState(await mock.getState());
     expect(cableBetween(PID + 1, 'output')?.mute ?? false).toBe(false);
     expect(cableBetween(PID + 1, 'output')?.gain).toBeCloseTo(0.9, 5);
+  });
+
+  it('hands the keyboard to the cable whose Mute was clicked', async () => {
+    const el = await open();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.pointerEnter(document.querySelector(`[data-cable="${PID + 3}"]`)!);
+    settle();
+    const btn = document.querySelector('[data-patch-mute]')!;
+    const cable = () => g().cables.find(k => k.id === PID + 3)!;
+    const was = !!cable().mute;
+    fireEvent.mouseDown(btn); fireEvent.click(btn);
+    await vi.waitFor(() => { settle(); expect(!!cable().mute).toBe(!was); });
+    expect(document.activeElement).toBe(el);
+    press(el, 'm');
+    await vi.waitFor(() => { settle(); expect(!!cable().mute).toBe(was); });
+  });
+
+  it('shows a cable’s controls on the cable while it is pointed at, and none above the map', async () => {
+    await open();
+    const ctl = () => document.querySelector('[data-patch-controls]');
+    expect(ctl()).toBeNull();
+    const cable = document.querySelector(`[data-cable="${PID + 3}"]`)!;
+    fireEvent.pointerEnter(cable);
+    settle();
+    expect(ctl()?.getAttribute('data-patch-controls')).toBe(String(PID + 3));
+    expect(document.querySelector('.patchbar [data-patch-level], .patchbar [data-patch-mute]')).toBeNull();
+    // the pointer crosses from the cable to its controls without losing them, then leaves
+    fireEvent.pointerLeave(cable);
+    fireEvent.pointerEnter(ctl()!);
+    await new Promise(r => setTimeout(r, 450));
+    settle();
+    expect(ctl()).toBeTruthy();
+    fireEvent.pointerLeave(ctl()!);
+    await vi.waitFor(() => { settle(); expect(ctl()).toBeNull(); });
+  });
+
+  it('turns the level with the wheel as one undo step, and unplugs from the cable', async () => {
+    await open();
+    fireEvent.pointerDown(document.querySelector(`[data-cable="${PID + 3}"]`)!);
+    settle();
+    const knob = document.querySelector('[data-patch-level] .miniknob')!;
+    for (let i = 0; i < 3; i++) { fireEvent.wheel(knob, { deltaY: 100 }); settle(); }
+    edit.endWheelGestures();
+    await tick();
+    expect((await engineG()).cables.find(c => c.id === PID + 3)?.gain).toBeCloseTo(0.82, 5);
+    await mock.undo();
+    expect((await engineG()).cables.find(c => c.id === PID + 3)?.gain ?? 1).toBe(1);
+    store.replaceState(await mock.getState());
+    settle();
+    fireEvent.click(document.querySelector('[data-patch-unplug]')!);
+    await tick();
+    expect((await engineG()).cables.some(c => c.id === PID + 3)).toBe(false);
+    expect(document.querySelector('[data-patch-controls]')).toBeNull();
   });
 
   it('moves a box with the arrows and deletes it with its cables', async () => {

@@ -51,9 +51,6 @@ pub fn prepare_project_file(path: &Path) -> R<Prepared> {
 
 /// What an action needs from the process it runs in.
 pub trait Host {
-    fn variation_gpu(&self) -> Option<PathBuf> {
-        None
-    }
     fn engine(&self) -> &Arc<Engine>;
     fn plugins(&self) -> &Arc<Plugins>;
     /// True in the running app: an audio device, a live undo history and a musician.
@@ -197,7 +194,6 @@ pub const ALL_COMMANDS: &[&str] = &[
     "takes",
     "comp",
     "flatten_comp",
-    "generate_variation",
     "comp_audition",
     "channels",
     "markers",
@@ -1093,24 +1089,6 @@ pub fn clip_sample(app: &dyn Host, clip: u64) -> R<Value> {
     serde_json::to_value(s).map_err(|x| x.to_string())
 }
 
-/// Capture the requested revision before running blocking renderer discovery.
-/// Renders an AI variation of `from..to` of clip `clip` (audio, comp or pattern) and replaces
-/// that range of the clip with it (one undo step). Returns the new audio clip's id.
-pub fn generate_variation(
-    app: &dyn Host,
-    clip: u64,
-    from: f64,
-    to: f64,
-    direction: &str,
-    options: &wave_loop_sketchpad::RepaintOptions,
-    if_revision: Option<u64>,
-) -> R<u64> {
-    let never = std::sync::atomic::AtomicBool::new(false);
-    let input = app.engine().variation_input(clip, from, to, if_revision, &never).map_err(|e| e.to_string())?;
-    let (_dir, file) = crate::sketchpad::render_variation(&input, direction, options, app.variation_gpu().as_deref(), || false)?;
-    app.engine().replace_with_variation(&input, &file).map_err(|e| e.to_string())
-}
-
 pub fn flatten_comp(app: &dyn Host, clip: u64) -> R<Value> {
     let id = app.engine().flatten_comp(clip).map_err(|x| x.to_string())?;
     Ok(json!({ "clipId": clip, "sourceId": id, "revision": app.engine().revision() }))
@@ -1727,7 +1705,7 @@ pub fn render_to_file(
         MixTags { cover, ..MixTags::from_project(&st.project.meta, st.path.as_deref()) }
     };
     tracker.stage("write");
-    fmt.write(out, &audio, bounce.rate, &tags)?;
+    write_beside(out, |part| fmt.write(part, &audio, bounce.rate, &tags))?;
     tracker.finish();
     let kept = bounce.kept_tail(audio.len() / 2, report);
     Ok(json!({
@@ -1742,6 +1720,18 @@ pub fn render_to_file(
         "format": fmt.extension(),
         "stats": stats(&audio, bounce.rate),
     }))
+}
+
+/// Writes `out` through a file beside it that takes its place when it is complete: a full disk or
+/// a crash half way never costs the user the export that was there before.
+fn write_beside(out: &Path, write: impl FnOnce(&Path) -> R<()>) -> R<()> {
+    let name = out.file_name().ok_or("the export needs a file name")?.to_string_lossy();
+    let part = out.with_file_name(format!(".{name}.{}.part", std::process::id()));
+    let done = write(&part).and_then(|()| std::fs::rename(&part, out).map_err(|e| format!("cannot write {}: {e}", out.display())));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
 }
 
 // ---- the visualizer video export ----
@@ -2522,7 +2512,7 @@ pub fn schema() -> Value {
             ]},
             "moveFx": {"fxId": 0, "to": 0},
             "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelLoopModes": "optional: {channel id: step | beat | bar} — the loop follows the channel's notes, ending at the next step, beat or bar after the last one (FL's loop points)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
-            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8: a note of this channel stops the channels whose cutBy is this group), cutBy (0..8, absent = the same as cut: the group whose notes stop this channel)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise, space, body, ensemble (0..100 %)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
+            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8: a note of this channel stops the channels whose cutBy is this group), cutBy (0..8, absent = the same as cut: the group whose notes stop this channel)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise, space, body, ensemble (0..100 %), and for the cello vibrato (depth, 0..50 cents), vibratoRate (3..8 Hz), vibratoDelay (0..1500 ms), vibratoSync (true = the rate snaps to the tempo)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
             "removeChannel": {"id": 0},
             "removePattern": {"id": 0},
             "putSource": {"source": "rename/recolour an existing source"},
@@ -2530,7 +2520,7 @@ pub fn schema() -> Value {
             "setBpm": {"bpm": 128},
             "setLoop": {"loop": {"a": 0, "b": 16}},
             "setMaskIgnore": {"pairs": [[6, 7]]},
-            "putAutomation": {"automation": {"id": 0, "name": "Reverb mix", "color": "#e0a44a", "target": {"kind": "fx|mix|insertVol|insertPan|insertWidth|insertEq|trackVol|chanVol|chanPan|synth|keys|musicBox|resonator|plugin|pluginInst|clipGain|clipPan", "fxId": 0, "chanId": 0, "param": "fx: mix or band:<i>:f|g|q; insertEq: lo|loF|mid|midF|hi|hiF|hp|lp; synth: catalog id; keys: release|dynamics|attack|tone|width|tune|noise|space|body|ensemble; musicBox: ring|brightness|body|mechanical|spread|release; resonator: exciter|hardness|grit|sustain|material|structure|position|brightness|decay|dynamics|motion|motionTarget|life|ensemble|space", "paramId": "plugin (effect fxId) / pluginInst (plugin instrument chanId): the id plugin_params lists; values 0..1", "id": "insert/track/channel/clip id for vol/pan/gain"}, "points": [{"t": 0, "v": 0.2}, {"t": 8, "v": 0.8, "tension": -0.4}, {"t": 12, "v": 0.5, "shape": "hold"}]}},
+            "putAutomation": {"automation": {"id": 0, "name": "Reverb mix", "color": "#e0a44a", "target": {"kind": "fx|mix|insertVol|insertPan|insertWidth|insertEq|trackVol|chanVol|chanPan|synth|keys|musicBox|resonator|plugin|pluginInst|clipGain|clipPan", "fxId": 0, "chanId": 0, "param": "fx: mix or band:<i>:f|g|q; insertEq: lo|loF|mid|midF|hi|hiF|hp|lp; synth: catalog id; keys: release|dynamics|attack|tone|width|tune|noise|space|body|ensemble|vibrato|vibratoRate|vibratoDelay; musicBox: ring|brightness|body|mechanical|spread|release; resonator: exciter|hardness|grit|sustain|material|structure|position|brightness|decay|dynamics|motion|motionTarget|life|ensemble|space", "paramId": "plugin (effect fxId) / pluginInst (plugin instrument chanId): the id plugin_params lists; values 0..1", "id": "insert/track/channel/clip id for vol/pan/gain"}, "points": [{"t": 0, "v": 0.2}, {"t": 8, "v": 0.8, "tension": -0.4}, {"t": 12, "v": 0.5, "shape": "hold"}]}},
             "removeAutomation": {"id": 0},
             "transformNotes": {"pattern": 1, "verb": {"kind": "humanize|quantize|euclidFill|strum|chop|glue|arpeggiate|euclidDrums|melody|chord|progression", "len": 1, "mode": "up|down|upDown|random", "rate": 1, "gate": 0.9, "octaves": 1, "timing": 0.3, "velocity": 0.2, "grid": 1, "amount": 1, "scaleAware": false, "ch": 0, "k": 4, "n": 16, "rotate": 0, "vel": 0.7, "width": 0.5, "ramp": 0.05, "voices": [{"ch": 0, "k": 4, "n": 16, "rotate": 0, "vel": 0.7}], "bars": 2, "density": 0.5, "repeat": 1, "harmony": "diatonic|maj|min|7|maj7|min7", "template": "pop|pop2|minloop|trap|iivI|doowop|andalusian|blues|canon|chance", "voiceLead": true, "degrees": [0, 5, 2, 6]}, "seed": 7, "select": {"kind": "indices|range", "indices": [1, 2], "from": 0, "to": 16, "ch": 0}},
             "setKey": {"key": 2, "scale": 1},
@@ -2703,6 +2693,10 @@ fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
                 "space": keys.space,
                 "body": keys.body,
                 "ensemble": keys.ensemble,
+                "vibrato": keys.vibrato,
+                "vibratoRate": keys.vibrato_rate,
+                "vibratoDelay": keys.vibrato_delay,
+                "vibratoSync": keys.vibrato_sync,
             }),
         ),
         ChannelSrc::MusicBox { music_box } => (
@@ -3113,10 +3107,16 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                 "space" => keys.space = (value as f32).clamp(0.0, 100.0),
                 "body" => keys.body = (value as f32).clamp(0.0, 100.0),
                 "ensemble" => keys.ensemble = (value as f32).clamp(0.0, 100.0),
+                "vibrato" => keys.vibrato = (value as f32).clamp(wave_engine::keys::VIBRATO.0, wave_engine::keys::VIBRATO.1),
+                "vibratoRate" => keys.vibrato_rate = (value as f32).clamp(wave_engine::keys::VIBRATO_RATE.0, wave_engine::keys::VIBRATO_RATE.1),
+                "vibratoDelay" => {
+                    keys.vibrato_delay = (value as f32).clamp(wave_engine::keys::VIBRATO_DELAY.0, wave_engine::keys::VIBRATO_DELAY.1)
+                }
+                "vibratoSync" => keys.vibrato_sync = value >= 0.5,
                 "noise" => keys.noise = (value as f32).clamp(wave_engine::keys::NOISE.0, wave_engine::keys::NOISE.1),
                 _ => {
                     return Err(format!(
-                        "Synkopa Instruments has no parameter `{param}` (release and attack in ms, 0 = the instrument's; dynamics, width, noise, space, body and ensemble in %; tone −100..100; tune in cents)"
+                        "Synkopa Instruments has no parameter `{param}` (release and attack in ms, 0 = the instrument's; dynamics, width, noise, space, body and ensemble in %; tone −100..100; tune in cents; on the cello vibrato in cents, vibratoRate in Hz, vibratoDelay in ms, vibratoSync 0/1)"
                     ))
                 }
             },
@@ -3971,19 +3971,6 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         }
         "unfreeze_track" => unfreeze_track(app, need_u64(a, "track")? as u32),
         "flatten_comp" => flatten_comp(app, comp_clip(&e.project(), a)?.id),
-        "generate_variation" => {
-            let options = serde_json::from_value(a.get("options").cloned().unwrap_or_else(|| json!({}))).map_err(|e| e.to_string())?;
-            let clip_id = generate_variation(
-                app,
-                need_u64(a, "clip")?,
-                opt_f64(a, "from").ok_or("missing from beat")?,
-                opt_f64(a, "to").ok_or("missing to beat")?,
-                arg(a, "direction").and_then(Value::as_str).unwrap_or_default(),
-                &options,
-                if_revision,
-            )?;
-            Ok(json!({"clipId": clip_id, "revision": e.revision()}))
-        }
         "comp_audition" => {
             let clip = comp_clip(&e.project(), a)?;
             e.audition(clip.source, arg(a, "take").and_then(as_index)).map_err(|x| x.to_string())?;
@@ -4168,6 +4155,22 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
     use wave_engine::{Engine, NoPlugins, Project};
+
+    #[test]
+    fn a_failed_export_keeps_the_file_that_was_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("song.wav");
+        std::fs::write(&out, b"last week's mix").unwrap();
+        let err = super::write_beside(&out, |part| {
+            std::fs::write(part, b"half").unwrap();
+            Err("disk full".into())
+        });
+        assert_eq!(err.unwrap_err(), "disk full");
+        assert_eq!(std::fs::read(&out).unwrap(), b"last week's mix");
+        super::write_beside(&out, |part| std::fs::write(part, b"new mix").map_err(|e| e.to_string())).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"new mix");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no partial file stays behind");
+    }
 
     #[test]
     fn save_new_version_counts_up_and_never_lands_on_an_existing_file() {

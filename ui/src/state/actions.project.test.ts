@@ -65,6 +65,87 @@ describe('guardUnsaved', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it('lands a running take before asking, so the question covers it', async () => {
+    await mock.subscribeTelemetry(noop); // the mock records on its telemetry tick
+    await mock.transportSet({ rec: true, countIn: false });
+    await sync();
+    await A.play(0);
+    await new Promise(r => setTimeout(r, 500)); // a take needs a tenth of a second to land
+    const m = await confirmMock();
+    let playing = true, dirty = false;
+    m.mockImplementationOnce(async () => { playing = (await mock.getState()).transport.playing; dirty = store.S.dirty; return 'cancel'; });
+    expect(await A.closeWindowGuarded()).toBe(false);
+    expect([playing, dirty]).toEqual([false, true]);
+  });
+
+  it('a take that cannot be written keeps the window open', async () => {
+    await mock.transportSet({ rec: true });
+    await sync();
+    await A.play(0);
+    vi.spyOn(mock, 'transportStop').mockRejectedValueOnce(new Error('disk full'));
+    expect(await A.closeWindowGuarded()).toBe(false);
+    expect(await confirmMock()).not.toHaveBeenCalled();
+  });
+
+  it.each(['open', 'template'])('%s lands a running take before asking too', async how => {
+    await mock.subscribeTelemetry(noop);
+    await mock.transportSet({ rec: true, countIn: false });
+    await sync();
+    await A.play(0);
+    await new Promise(r => setTimeout(r, 500));
+    const m = await confirmMock();
+    let playing = true, dirty = false;
+    m.mockImplementationOnce(async () => { playing = (await mock.getState()).transport.playing; dirty = store.S.dirty; return 'cancel'; });
+    await (how === 'open' ? A.projectOpen('other.synkopa') : A.templateNew('Empty'));
+    expect(m).toHaveBeenCalledTimes(1);
+    expect([playing, dirty]).toEqual([false, true]);
+  });
+
+  it('a latched control that is still writing does not make New or Open busy', async () => {
+    await mock.transportSet({ rec: true });
+    await sync();
+    await A.play(0);
+    // the latch tail: its gesture ends a frame after the transport stops
+    const latch = new edit.Gesture('latch');
+    const tail = setInterval(() => { if (!ui.U.playing) { clearInterval(tail); latch.end(); } }, 5);
+    const m = await confirmMock();
+    m.mockImplementation(async () => 'cancel');
+    await A.projectOpen('other.synkopa');
+    expect(m).toHaveBeenCalledTimes(1);
+    m.mockImplementation(async () => 'discard');
+  });
+
+  it('Ctrl+Z during the very first drag takes it back', async () => {
+    edit.acceptReply(await mock.projectNew());
+    expect(store.S.canUndo).toBe(false);
+    const vol = store.S.project.tracks[0].vol, track = store.plain(store.S.project.tracks[0]);
+    const g = new edit.Gesture('drag');
+    g.update([{ op: 'putTrack', track: { ...track, vol: 0.2 } }]);
+    await new Promise(r => setTimeout(r, 30));
+    await A.undo();
+    expect(store.S.project.tracks[0].vol).toBe(vol);
+    g.end();
+    await sync();
+    expect((await mock.getState()).project.tracks[0].vol).toBe(vol);
+  });
+
+  it('lanes wait for Stop while a take runs, so it lands on the lane it was recorded on', async () => {
+    const names = () => store.S.project.tracks.map(tr => tr.name);
+    const before = names();
+    await mock.transportSet({ rec: true });
+    await sync();
+    await A.play(0);
+    A.insertTrack(0);
+    A.moveTrackTo(0, 2);
+    expect(names()).toEqual(before);
+    A.addTrack(); // below the last one nothing moves
+    expect(names().length).toBe(before.length + 1);
+    await A.stop();
+    await sync();
+    A.insertTrack(0);
+    expect(names().length).toBe(before.length + 2);
+  });
+
   it('discard on a clean project goes ahead', async () => {
     expect(store.S.dirty).toBe(false);
     expect(await A.guardUnsaved('closing the app')).toBe(true);

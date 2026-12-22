@@ -992,17 +992,62 @@ impl SourceStore {
         (busy, failed)
     }
 
+    /// Identity of a clip's render with the pitch edits `tune`.
+    fn tune_hash(&mut self, c: &crate::model::Clip, tune: &crate::model::ClipTune, bpm: f64) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let region = tune.reference.as_ref().and_then(|r| self.align_key(c, bpm, r.source)).map(|k| (k.2, k.3));
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (c.source, c.norm, c.rev, region).hash(&mut h);
+        serde_json::to_string(tune).unwrap_or_default().hash(&mut h);
+        h.finish()
+    }
+
+    /// Renders the missing pitch edits of `clips` side by side, so that a song full of tuned
+    /// vocals does not open one clip at a time. [`Self::clip_play`] then finds them cached.
+    pub fn prepare_tuned<'a>(&mut self, clips: impl Iterator<Item = &'a crate::model::Clip>, bpm: f64) {
+        let mut wanted = vec![];
+        for c in clips.filter(|c| c.kind == crate::model::ClipKind::Audio) {
+            let Some(tune) = c.tune.as_ref().filter(|t| t.is_active()) else { continue };
+            let Some(base) = self.variant(c.source, c.norm, c.rev) else { continue };
+            let hash = self.tune_hash(c, tune, bpm);
+            if self.tuned.get(&c.id).is_none_or(|t| t.0 != hash) {
+                wanted.push((c, tune, base, hash));
+            }
+        }
+        // a single edit is rendered where it is asked for
+        if wanted.len() < 2 {
+            return;
+        }
+        let mut raw: Vec<((u64, bool, bool), Arc<Audio>)> = vec![];
+        for (c, _, base, _) in &wanted {
+            let key = (c.source, c.norm, c.rev);
+            if !self.analysis.contains_key(&key) && raw.iter().all(|r| r.0 != key) {
+                raw.push((key, base.clone()));
+            }
+        }
+        let (est, notes) = (self.estimator.clone(), self.note_model.clone());
+        let done =
+            side_by_side(&raw, |(_, a)| Arc::new(crate::pitch::analyze_full(&mono_of(a), a.sr as f32, est.as_deref(), notes.as_deref())));
+        for ((key, _), a) in raw.into_iter().zip(done) {
+            self.analysis.insert(key, a);
+        }
+        let mut jobs = vec![];
+        for (c, tune, base, hash) in wanted {
+            let Some(an) = self.analysis(c.source, c.norm, c.rev) else { continue };
+            let target = tune.reference.as_ref().and_then(|r| self.pitch_target(c, bpm, r));
+            jobs.push((c.id, hash, base, an, tune, target));
+        }
+        let done =
+            side_by_side(&jobs, |(_, _, base, an, tune, target)| Arc::new(crate::tune_render::render(base, an, tune, target.as_deref())));
+        for (job, a) in jobs.iter().zip(done) {
+            self.tuned.insert(job.0, (job.1, a));
+        }
+    }
+
     /// Source variant plus pitch edits (cached per clip).
     fn tuned_audio(&mut self, c: &crate::model::Clip, base: Arc<Audio>, allow_stale: bool, bpm: f64) -> Option<Arc<Audio>> {
         let tune = c.tune.as_ref()?;
-        let region = tune.reference.as_ref().and_then(|r| self.align_key(c, bpm, r.source)).map(|k| (k.2, k.3));
-        let hash = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            (c.source, c.norm, c.rev, region).hash(&mut h);
-            serde_json::to_string(tune).unwrap_or_default().hash(&mut h);
-            h.finish()
-        };
+        let hash = self.tune_hash(c, tune, bpm);
         if let Some((hh, a)) = self.tuned.get(&c.id) {
             if *hh == hash || allow_stale {
                 return Some(a.clone());
@@ -1014,6 +1059,26 @@ impl SourceStore {
         self.tuned.insert(c.id, (hash, out.clone()));
         Some(out)
     }
+}
+
+/// `f` of every item, in order, computed on several threads.
+fn side_by_side<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8).min(items.len());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut out = vec![];
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(x) = items.get(i) else { break out };
+            out.push((i, f(x)));
+        }
+    };
+    let mut out: Vec<(usize, R)> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    });
+    out.sort_by_key(|x| x.0);
+    out.into_iter().map(|x| x.1).collect()
 }
 
 /// The target for clip `c` from a ready alignment. The note spans are the editor's
@@ -1347,6 +1412,52 @@ mod tests {
     }
 
     use super::*;
+
+    /// Opening a song renders its tuned clips side by side: each must come out as if rendered
+    /// alone, and be the one the timeline then plays.
+    #[test]
+    fn tuned_clips_rendered_together_match_one_at_a_time() {
+        use crate::model::{Clip, ClipTune, NoteEdit};
+        let sung = |hz: f32| {
+            let d: Vec<f32> = (0..48_000)
+                .flat_map(|i| {
+                    let v =
+                        (1..8).map(|k| (std::f32::consts::TAU * hz * k as f32 * i as f32 / 48_000.0).sin() / k as f32).sum::<f32>() * 0.2;
+                    [v, v]
+                })
+                .collect();
+            Arc::new(Audio::from_stereo(d, 48_000, 1))
+        };
+        let clip = |id: u64, source: u64, shift: f32| -> Clip {
+            let mut c: Clip = serde_json::from_value(serde_json::json!({
+                "id": id, "kind": "audio", "ref": source, "track": 0, "start": 0.0, "len": 2.0, "offset": 0.0,
+                "muted": false, "gain": 0.0
+            }))
+            .unwrap();
+            let note = NoteEdit { start: 0.1, end: 0.8, shift, drift: 0.0, formant: 0.0, gain: 0.0, speed: None };
+            c.tune = Some(ClipTune { notes: vec![note], pencil: vec![], reference: None });
+            c
+        };
+        // two clips share a source, and one is not tuned
+        let mut clips = vec![clip(10, 1, 200.0), clip(11, 1, -300.0), clip(12, 2, 100.0), clip(13, 2, 50.0)];
+        clips[3].tune = None;
+        let store = || {
+            let mut s = SourceStore::default();
+            s.insert(1, sung(220.0));
+            s.insert(2, sung(330.0));
+            s
+        };
+        let (mut one, mut all) = (store(), store());
+        all.prepare_tuned(clips.iter(), 120.0);
+        assert_eq!(all.tuned.len(), 3);
+        for c in &clips {
+            let ready = all.tuned.get(&c.id).map(|t| t.1.clone());
+            let (a, _) = one.clip_play(c, false, 120.0).unwrap();
+            let (b, _) = all.clip_play(c, false, 120.0).unwrap();
+            assert_eq!(a.content(), b.content(), "clip {}", c.id);
+            assert!(ready.is_none_or(|r| Arc::ptr_eq(&r, &b)), "clip {} was rendered again", c.id);
+        }
+    }
 
     fn audio(frames: usize) -> Arc<Audio> {
         Arc::new(Audio::from_stereo(vec![0.0; frames * 2], 48000, 2))

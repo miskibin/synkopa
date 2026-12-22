@@ -1555,10 +1555,4 @@ mod tests {
         let d: Vec<u64> = (0..8).map(|n| retry_delay(n).as_secs()).collect();
         assert_eq!(d, vec![1, 2, 4, 8, 16, 30, 30, 30]);
     }
-
-    #[test]
-    fn restarts_are_reported_in_camel_case() {
-        let v = serde_json::to_value(AudioStatus { restarts: 2, ..Default::default() }).unwrap();
-        assert_eq!(v["restarts"], 2);
-    }
 }

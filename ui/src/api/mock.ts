@@ -1,4 +1,4 @@
-import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, CommunityReleaseView, CommunityStoreCatalogView, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, CommunityReleaseView, CommunityStoreCatalogView, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -17,7 +17,7 @@ import { audibleInserts } from '../lib/routing';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
-import { patTakeNotes, type PlayedNote } from '../lib/patTake';
+import { endNote, heldNotes, patTakeNotes, type PlayedNote } from '../lib/patTake';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -25,7 +25,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 
 /** Reverb mix (%) the engine computes for the research plate at a -18 dB send (autovocal::reverb_mix_for_send). */
 const MOCK_REVERB_MIX = 37.2;
-import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
+import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
@@ -378,8 +378,10 @@ export class MockBackend implements Backend {
   private patPlay: null | { id: Id; t0: number; from: number; range: BeatRange | null; count: number; grow: boolean } = null;
   /** A pattern recording (engine takes.rs `begin_pat_take`): keys typed while the loop plays
    *  land in the pattern when it ends. Beats counted on from the loop's first pass. */
-  private patRec: null | { id: Id; grow: boolean; la: number; span: number; serial: number; done: PlayedNote[]; open: PlayedNote[]; sent: number } = null;
+  private patRec: null | { id: Id; grow: boolean; la: number; span: number; from: number; lands: number; serial: number; done: PlayedNote[]; open: PlayedNote[]; sent: number } = null;
   private patRecSerial = 0;
+  /** The computer keyboard's keys down now: a take that starts records the ones still held. */
+  private keysDown: PlayedNote[] = [];
   private flash = new Map<Id, number>();
   private srcMeta = new Map<Id, MockSource>();
   private takeN = 0;
@@ -609,10 +611,22 @@ export class MockBackend implements Backend {
     }
     // like the engine: no state event per transient batch of a gesture (endGesture reports it)
     if (opts?.transient && this.gesture) { this.revision++; this.gestureUnreported = true; }
-    else { this.pushUndo(prev, opts?.label); this.changed(); }
+    else {
+      // an edit while a gesture is held: the gesture so far is a step of its own below it
+      const held = !!this.gesture;
+      this.bankGesture(prev);
+      this.pushUndo(prev, opts?.label);
+      if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
+      this.changed();
+    }
     return { revision: this.revision };
   }
-  async beginGesture(label?: string) { this.gesture = copyProject(this.p); this.gestureLabel = label; }
+  /** engine.rs `bank_gesture`: closes the open gesture, its edits up to `now` one undo step. */
+  private bankGesture(now: Project) {
+    const g = this.gesture; this.gesture = null;
+    if (g && !projectEq(g, now)) this.pushUndo(g, this.gestureLabel);
+  }
+  async beginGesture(label?: string) { this.bankGesture(this.p); this.gesture = copyProject(this.p); this.gestureLabel = label; this.mcuOwnsGesture = false; }
   async endGesture() {
     const g = this.gesture; this.gesture = null;
     const unreported = this.gestureUnreported; this.gestureUnreported = false;
@@ -630,13 +644,23 @@ export class MockBackend implements Backend {
     }
   }
   async undo() {
+    // a gesture still held is the newest step, and goes on from the restored project
+    // (a surface sweep drops here instead of staying open without an idle timer)
+    const held = !!this.gesture && !this.mcuOwnsGesture;
+    this.bankGesture(this.p);
     const step = this.undoStack.pop();
     if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.mcuSweepDropped(); this.changed(); }
+    else if (this.mcuOwnsGesture) { this.mcuSweepDropped(); }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
   }
   async redo() {
+    const held = !!this.gesture && !this.mcuOwnsGesture;
+    if (this.redoStack.length) this.gesture = null; else this.bankGesture(this.p);
     const step = this.redoStack.pop();
     if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.mcuSweepDropped(); this.changed(); }
+    else if (this.mcuOwnsGesture) { this.mcuSweepDropped(); }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
   }
   /** The project moved under the surface's sweep (undo, redo, a history jump — the engine
@@ -645,6 +669,7 @@ export class MockBackend implements Backend {
   private mcuSweepDropped() {
     this.mcuEndIdle();
     this.mcuGesture = null;
+    this.mcuOwnsGesture = false;
   }
   /** engine.rs `time_travel_locked`: a snapshot comes back with the id high-water mark of now, so an
    *  id handed out before the undo (a Patcher's cables and modules included) is never handed out again. */
@@ -663,8 +688,8 @@ export class MockBackend implements Backend {
     // whole jump (each hop still costs its snapshot restore); a new edit after a jump back
     // truncates the redo tail exactly as pushUndo always did. `expect` is the row's `id` from
     // the listing: at the undo limit an edit shifts every index without changing the length,
-    // so a stale row is refused, not re-pointed at whatever took its index. A jump, like a
-    // single undo (engine.rs time_travel), drops any live gesture.
+    // so a stale row is refused, not re-pointed at whatever took its index.
+    // A jump cuts a live gesture, which goes on from where it lands.
     const n = this.undoStack.length, m = this.redoStack.length;
     const hops = index - n;
     if (expect == null && hops === 0) return this.dto(); // the now is not a hop
@@ -675,12 +700,14 @@ export class MockBackend implements Backend {
         : false; // the now is no row: whatever the listing showed at this index is gone
       if (!there) throw new Error('the history moved since it was listed; refresh the undo history');
     }
-    this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false;
+    const held = !!this.gesture && !this.mcuOwnsGesture;
+    if (this.mcuOwnsGesture) { this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false; }
     this.mcuSweepDropped();
     for (let k = 0; k < Math.abs(hops); k++) {
       if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
       else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
     }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     if (hops !== 0) { this.revision += Math.abs(hops); this.mcuFeedback(); this.emit('state', this.dto()); }
     return this.dto();
   }
@@ -704,6 +731,7 @@ export class MockBackend implements Backend {
     return b;
   }
   async transportPlay(fromBeat: number) {
+    this.soundKeys = null;
     this.interruptChordAudition();
     if (this.tr.playing) this.finishRec();
     this.finishPatRec(); // notes recorded over the pattern loop join it before the song starts
@@ -720,12 +748,13 @@ export class MockBackend implements Backend {
   async transportStop() {
     this.interruptChordAudition();
     this.finishRec();
+    this.keysDown = []; // Stop lets every key go
     this.tr = { ...this.tr, playing: false };
     this.overriddenAutos.clear(); // like the engine: a stopped transport re-arms every automation
     this.changedTransport();
   }
   /** Like the engine's Silence: the preview stops (the mock renders no tails to cut). */
-  async transportSilence() { this.replacePreview(null); }
+  async transportSilence() { this.replacePreview(null); this.keysDown = []; }
   async transportSet(patch: Partial<TransportDto>) {
     const wasRec = this.tr.rec;
     // like the engine: one capturer stays on (audio, notes or automation)
@@ -909,7 +938,7 @@ export class MockBackend implements Backend {
     const now = this.patRecBeat(), loops = loops16Of(pt), offset = r.sent;
     const f = (ns: Note[]) => ns.map(n => ({ ch: n.ch, key: n.p ?? 60, vel: n.v ?? 1, step: n.step, len: n.len }));
     const done = f(patTakeNotes(r.done.slice(offset), r, this.tr.recQuantize, loops));
-    const held = f(patTakeNotes(r.open.map(n => ({ ...n, end: Math.max(n.start, now) })), r, this.tr.recQuantize, loops));
+    const held = f(patTakeNotes(heldNotes(r.open, now, r), r, this.tr.recQuantize, loops));
     r.sent = r.done.length;
     return { pattern: r.id, serial: r.serial, offset, done, held };
   }
@@ -1909,6 +1938,9 @@ export class MockBackend implements Backend {
   }
   /** The last Nebula audition: what the engine would render (tests read it). */
   soundAuditionPlaying: null | { args: SoundAuditionArgs; result: SoundAuditionResult } = null;
+  /** The sound the MIDI keyboard tries: the last one auditioned, until Nebula closes or playback starts. */
+  soundKeys: Channel | null = null;
+  async soundKeysOff() { this.previewGeneration++; this.soundKeys = null; }
   private soundCache: string[] = [];
   async soundAudition(a: SoundAuditionArgs): Promise<SoundAuditionResult> {
     // the engine's rules: never while the song plays, a newer request wins, the project is untouched
@@ -1921,6 +1953,7 @@ export class MockBackend implements Backend {
     const generation = this.previewGeneration;
     await Promise.resolve();
     if (generation !== this.previewGeneration) throw new Error('cancelled');
+    this.soundKeys = a.candidate;
     const ch = a.channel == null ? null : (this.p.channels ?? []).find(c => c.id === a.channel) ?? null;
     const pat = a.pattern == null ? null : this.p.patterns.find(p => p.id === a.pattern) ?? null;
     const notes = ch && pat ? pat.notes.filter(n => n.ch === ch.id && !n.muted) : [];
@@ -2279,130 +2312,6 @@ export class MockBackend implements Backend {
     if (takeId != null && !cp.takes.some(t => t.id === takeId)) throw new Error(`comp ${compId} has no take ${takeId}`);
     if (takeId == null) delete this.audition[compId]; else this.audition[compId] = takeId;
     this.emit('state', this.dto());
-  }
-  private variationModels = new Set(['Turbo']);
-  async variationChoices() {
-    return {ready: true, devices: ['CPU'], models: ['Turbo','Base','XL Turbo','XL Base'].map(name => ({
-      name, id: 'acestep-v15-' + name.toLowerCase().replace(' ','-') + '-Q4_K_M.gguf',
-      bytes: name.startsWith('XL') ? 2989922688 : 1445710272, installed: this.variationModels.has(name),
-    }))};
-  }
-  private variationDownload: { stop: boolean } | null = null;
-  /** Streams in ten steps like the engine's chunked fetch, so the progress bar and Cancel are exercised. */
-  async downloadVariationModel(id: string, progress?: (done: number, total: number) => void) {
-    const model = (await this.variationChoices()).models.find(m => m.id === id);
-    if (!model) throw new Error('Unknown variation model.');
-    if (this.variationDownload) throw new Error('A model download is already running.');
-    const job = this.variationDownload = { stop: false };
-    try {
-      for (let i = 0; i <= 10; i++) {
-        if (job.stop) throw new Error('download cancelled');
-        progress?.(Math.round(model.bytes * i / 10), model.bytes);
-        if (i < 10) await delay(60);
-      }
-      this.variationModels.add(model.name);
-    } finally { this.variationDownload = null; }
-  }
-  async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
-  // ---------- AI variations (app/src/sketchpad.rs `vary_*`, engine/variation.rs) ----------
-  private vary: { session: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
-  /** engine/variation.rs `Content` and the tempo map: what the clip plays, as it was rendered. */
-  private varyContent(c: Clip) {
-    const pat = c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref) : undefined;
-    const channels = pat ? (this.p.channels ?? []).filter(ch => pat.notes.some(n => n.ch === ch.id)) : [];
-    const comp = c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref) : undefined;
-    const files = (comp ? comp.takes.map(t => t.ref) : c.kind === 'audio' ? [c.ref] : []).map(id => this.p.sources.find(x => x.id === id)?.path);
-    return JSON.stringify([this.p.bpm, this.p.tempoPoints ?? [], pat, channels, comp, files]);
-  }
-  private varyPeaks(seed: number) { return Array.from({ length: 240 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.21 + seed))); }
-  private varyCurrent(id: string) {
-    const v = this.vary;
-    if (!v || v.session !== id) throw new Error('Choose a clip range first.');
-    return v;
-  }
-  async sketchVarySource(id: string, clipId: Id, from: number, to: number) {
-    if (this.vary?.session === id && this.vary.busy) throw new Error('A render is already running.');
-    const c = this.p.clips.find(x => x.id === clipId);
-    if (!c) throw new Error('Clip no longer exists.');
-    if (c.kind === 'auto') throw new Error('Select an audio, comp or pattern clip.');
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from < c.start - 1e-8 || to > c.start + c.len + 1e-8 || from >= to) throw new Error('Select a range inside the clip.');
-    from = Math.max(from, c.start); to = Math.min(to, c.start + c.len);
-    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), duration = clock.secondsAt(to) - clock.secondsAt(from);
-    if (duration < 0.1 || duration > 60) throw new Error('Select between 0.1 and 60 seconds inside the clip.');
-    // engine: one destination insert renders before it; a pattern spread over several goes to the master
-    let insert = c.kind === 'pat' ? undefined : c.insert;
-    if (c.kind === 'pat') {
-      const pat = this.p.patterns.find(x => x.id === c.ref);
-      const own = c.insert ?? this.p.tracks[c.track]?.insert ?? 0;
-      const dests = [...new Set((this.p.channels ?? []).filter(ch => pat?.notes.some(n => n.ch === ch.id)).map(ch => (ch.insert != null && this.p.inserts.some(m => m.id === ch.insert) ? ch.insert : own)))]; // a deleted insert falls back, like clip_sources
-      insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
-    }
-    const busy = { stop: false };
-    const v = this.vary = { session: id, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
-    await delay(120);
-    v.busy = null;
-    if (busy.stop) { if (this.vary === v) this.vary = null; throw new Error('Cancelled.'); }
-    return { peaks: this.varyPeaks(0), takes: 0 };
-  }
-  async sketchVary(id: string, _direction: string, options = { model: '', device: '' }) {
-    const v = this.varyCurrent(id);
-    if (v.busy) throw new Error('A render is already running.');
-    if (v.takes >= 16) throw new Error('All 16 take slots are used.');
-    if (options.device && options.device !== 'CPU') throw new Error(`Device ${options.device} is unavailable. Select Auto or another device.`);
-    const busy = v.busy = { stop: false };
-    await delay(350);
-    v.busy = null;
-    if (busy.stop) throw new Error('Cancelled.');
-    if (this.vary !== v) throw new Error('The range changed during generation.');
-    const index = ++v.takes;
-    return { index, peaks: this.varyPeaks(index) };
-  }
-  async sketchVaryAudition(id: string, index: number | null) {
-    if (index == null) return;
-    const v = this.varyCurrent(id);
-    if (index > v.takes) throw new Error('Unknown take');
-  }
-  async sketchVaryReplace(id: string, index: number) {
-    const v = this.varyCurrent(id);
-    if (index === 0) throw new Error('Choose a variation.');
-    if (index > v.takes) throw new Error('Unknown take');
-    const cur = this.p.clips.find(x => x.id === v.clip.id);
-    // like the engine: takes of a changed clip are dropped; any other failure keeps them
-    this.vary = null;
-    if (this.replacedAt !== v.epoch || !cur || JSON.stringify(cur) !== JSON.stringify(v.clip) || this.varyContent(cur) !== v.content) throw new Error(VARY_CLIP_CHANGED);
-    const prev = structuredClone(this.p), c = v.clip, { from, to } = v;
-    const baseName = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref)?.name : this.srcMeta.get(c.ref)?.name) ?? 'Render';
-    const color = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.color : this.srcMeta.get(c.ref)?.color) ?? '#47b8a8';
-    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), name = baseName + ' variation';
-    const source = this.p.nextId++;
-    const meta: MockSource = { id: source, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: clock.secondsAt(to) - clock.secondsAt(from), sr: 48000, ch: 2, peakDb: -3, seed: source };
-    this.srcMeta.set(source, meta); this.p.sources.push(strip(meta));
-    const crop = (x: Clip, a: number, b: number): Clip => {
-      const s0 = Math.max(a, x.start), e0 = Math.min(b, x.start + x.len), r = { ...x, start: s0, len: e0 - s0 };
-      if (s0 > x.start) { r.offset = x.offset + (s0 - x.start); r.fadeIn = 0; }
-      if (e0 < x.start + x.len) r.fadeOut = 0;
-      return r;
-    };
-    const SEAM = 0.003, end = c.start + c.len, parts: Clip[] = [];
-    if (c.start < from - 1e-6) parts.push({ ...crop(c, c.start, from), fadeOut: SEAM });
-    if (end > to + 1e-6) parts.push({ ...crop(c, to, end), fadeIn: SEAM });
-    this.p.clips = this.p.clips.filter(x => x.id !== c.id);
-    parts.forEach((x, i) => {
-      if (!i) { this.p.clips.push(x); return; }
-      // the part after the range gets a copy of the clip's gain/pan automation and its clips
-      const id = this.p.nextId++;
-      this.p.clips.push({ ...x, id });
-      for (const a of (this.p.automations ?? []).filter(a => (a.target.kind === 'clipGain' || a.target.kind === 'clipPan') && a.target.id === c.id)) {
-        const copy: Automation = { ...structuredClone(a), id: this.p.nextId++, target: { kind: a.target.kind as 'clipGain' | 'clipPan', id } };
-        for (const ac of this.p.clips.filter(y => y.kind === 'auto' && y.ref === a.id)) this.p.clips.push({ ...ac, id: this.p.nextId++, ref: copy.id });
-        this.p.automations!.push(copy);
-      }
-    });
-    const clipId = this.p.nextId++;
-    this.p.clips.push({ ...newClip(clipId, c.track, from, to - from, 'audio', source), muted: c.muted,
-      fadeIn: from > c.start + 1e-6 ? SEAM : 0, fadeOut: to < end - 1e-6 ? SEAM : 0, ...(v.insert !== undefined ? { insert: v.insert } : {}) });
-    this.pushUndo(prev); this.changed();
-    return { clipId, revision: this.revision };
   }
   async flattenComp(clipId: Id) {
     const c = this.p.clips.find(x => x.id === clipId);
@@ -3631,14 +3540,6 @@ export class MockBackend implements Backend {
     const rate = 2 ** ((Math.min(127, a.key) - (c.root ?? SAMPLE_ROOT) + (c.pitch ?? 0)) / 12);
     this.replacePreview({ t0: performance.now(), dur: (b0 - a0) / rate, off: a0, rate });
   }
-  async sketchOpen() { return { ready: false, root: '', installable: false }; }
-  async sketchInstall() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchSlip(): Promise<{peaks:number[]; start:number}> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchClose(id: string) { const v = this.vary; if (v && v.session === id) { if (v.busy) v.busy.stop = true; this.vary = null; } }
-  async sketchCancel(id: string) { const v = this.vary; if (v && v.session === id && v.busy) v.busy.stop = true; }
-  async sketchGenerate(): Promise<{ index:number; peaks:number[]; start:number; maxStart:number }> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchAudition() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchPlace(): Promise<ImportResult> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async previewFile(path: string): Promise<PreviewWave> {
     const dur = 0.6 + (hash(path) % 400) / 100;
     this.replacePreview({ t0: performance.now(), dur, off: 0 });
@@ -3685,11 +3586,14 @@ export class MockBackend implements Backend {
   }
   async typingNote(a: { ch: Id; key: number; vel?: number; on: boolean }) {
     // like the engine: while a pattern recording runs, the computer keyboard plays into it
-    const r = this.patRec;
+    const r = this.patRec, same = (n: PlayedNote) => n.key === a.key && n.ch === a.ch;
+    const key = { ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127) };
+    this.keysDown = this.keysDown.filter(n => !same(n));
+    if (a.on) this.keysDown.push({ ...key, start: -Infinity, end: -Infinity });
     if (r && this.patPlay?.id === r.id) {
-      const at = this.patRecBeat(), i = r.open.findIndex(n => n.key === a.key && n.ch === a.ch);
-      if (i >= 0) { const [n] = r.open.splice(i, 1); r.done.push({ ...n, end: Math.max(n.start, at) }); }
-      if (a.on && at >= r.la) r.open.push({ ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127), start: at, end: at });
+      const at = this.patRecBeat(), i = r.open.findIndex(same);
+      if (i >= 0) { const n = endNote(r.open.splice(i, 1)[0], at, r); if (n) r.done.push(n); }
+      if (a.on) r.open.push({ ...key, start: at, end: at });
     }
     if (a.on) await this.noteAudition({ ch: a.ch, key: a.key, vel: a.vel });
   }
@@ -3698,12 +3602,14 @@ export class MockBackend implements Backend {
     if (!Number.isFinite(from) || (r && (!Number.isFinite(r.a) || !Number.isFinite(r.b)))) throw new Error('pattern position: not a number');
     if (id != null && !this.p.patterns.some(x => x.id === id)) throw new Error('no pattern ' + id);
     this.interruptChordAudition();
+    if (id != null) this.soundKeys = null;
     if (id != null && this.tr.playing) { this.finishRec(); this.tr = { ...this.tr, playing: false }; this.changedTransport(); }
     // like the engine: a jump inside the loop that plays does not count in again
     const jump = id != null && this.patPlay?.id === id;
     this.finishPatRec();
+    if (jump || (id == null && this.patPlay)) this.keysDown = []; // both cut what the keys sound
     this.patPlay = id == null ? null : { id, t0: performance.now(), from: Math.max(0, from), range: r ? { a: r.a, b: r.b } : null, count: 0, grow: false };
-    if (this.patPlay && this.beginPatRec()) {
+    if (this.patPlay && this.beginPatRec(jump ? 'jump' : 'start')) {
       const pt = this.p.patterns.find(x => x.id === id)!;
       this.patPlay.grow = this.patRec!.grow;
       if (this.tr.countIn && !jump) this.patPlay.count = barOf(pt);
@@ -3739,21 +3645,24 @@ export class MockBackend implements Backend {
     return Math.max(0, pp.count - (performance.now() - pp.t0) / 1000 / this.spb());
   }
   /** Where a key lands in the pattern recording: beats counted on from the loop's first pass
-   *  (the engine's `PatLoopRec::unwrap`); during the count-in, before the take (dropped). */
+   *  (the engine's `PatLoopRec::unwrap`); during the count-in, that long before the take. */
   private patRecBeat(): number {
     const pp = this.patPlay!, pt = this.p.patterns.find(x => x.id === pp.id);
     const el = (performance.now() - pp.t0) / 1000 / this.spb() - pp.count;
-    if (el < 0 || !pt) return -Infinity;
+    if (!pt) return -Infinity;
     if (pp.grow) return Math.max(0, pp.from) + el;
     const { a, b } = loopSpan(pp.range, pt.len), p0 = pp.from >= a && pp.from < b ? pp.from : a;
     return p0 + el;
   }
   /** Begins a pattern recording over the loop that plays, when Record captures notes (engine `begin_pat_take`). */
-  private beginPatRec(): boolean {
+  private beginPatRec(how: 'start' | 'jump' | 'playing' = 'playing'): boolean {
     const pp = this.patPlay; if (!pp || this.patRec || !this.tr.rec || !this.tr.recNotes) return false;
     const pt = this.p.patterns.find(x => x.id === pp.id); if (!pt) return false;
     const grow = pp.range == null, { a, b } = loopSpan(pp.range, pt.len);
-    this.patRec = { id: pp.id, grow, la: grow ? 0 : a, span: b - a, serial: ++this.patRecSerial, done: [], open: [], sent: 0 };
+    const la = grow ? 0 : a, at = this.patCount() > 0 || how !== 'playing' ? pp.from : this.patPos(pt.len, this.spb());
+    const lands = at >= la && at < (grow ? TOTAL_BEATS : b) ? at : la;
+    this.patRec = { id: pp.id, grow, la, span: b - a, from: how === 'playing' ? la : lands, lands, serial: ++this.patRecSerial,
+      done: [], open: how === 'jump' ? [] : this.keysDown.map(n => ({ ...n })), sent: 0 };
     return true;
   }
   /** Ends the pattern recording: its notes join the pattern as one undo step, the pattern fitted
@@ -3763,7 +3672,8 @@ export class MockBackend implements Backend {
     const pp = this.patPlay;
     const end = pp && pp.id === r.id ? this.patRecBeat() : -Infinity;
     this.patRec = null;
-    const played = [...r.done, ...r.open.map(n => ({ ...n, end: Math.max(n.start, end) }))];
+    // ended in the count-in: nothing was recorded
+    const played = end <= r.lands && end !== -Infinity ? [] : [...r.done, ...r.open.map(n => endNote(n, end, r)).filter(n => n != null)];
     const pt = this.p.patterns.find(x => x.id === r.id);
     if (pp && r.grow && pt) this.patPlay = { ...pp, ...this.patNow(pt.len), grow: false };
     if (!pt || !played.length) return;
@@ -4358,7 +4268,6 @@ export class MockBackend implements Backend {
   // ---------- project files ----------
   private resetTo(p: Project, path: string | null) {
     this.patPlay = null; this.patRec = null; // a pattern take never reaches another project
-    if (this.vary) void this.sketchClose(this.vary.session);
     // ids start over in a new project: the audio of the previous one must not answer to them
     this.srcMeta.clear(); this.recPeaks.clear();
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it

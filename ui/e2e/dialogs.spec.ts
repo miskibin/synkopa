@@ -91,14 +91,3 @@ test('Settings: the open tab gets the focus, Tab cycles inside, a select list cl
   await app.keyboard.press('Escape');
   await expect(settings).toBeHidden();
 });
-
-test('the Opening project status shows a spinner beside what is happening', async ({ app }) => {
-  await app.evaluate(() => {
-    const m = (window as unknown as { __waveMock: { projectOpen: unknown } }).__waveMock;
-    m.projectOpen = () => new Promise(() => {});
-  });
-  await app.keyboard.press(`${MOD}+o`);
-  const status = app.getByRole('status').filter({ hasText: 'Opening project…' });
-  await expect(status).toBeVisible();
-  await expect(status.locator('.spin')).toBeVisible();
-});

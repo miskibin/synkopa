@@ -11,20 +11,119 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  # the `changes` job lists a pull request's files
+  pull-requests: read
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A pull request runs only the jobs its files can affect: a UI change skips the Rust builds,
+  # a Rust change skips the UI tests. Pushes to main and manual runs still run everything, so a
+  # file missing from these lists is caught on main. Keep them in step with the cross-language
+  # parity tests (Rust tests that read ui/ files, UI tests that import files outside ui/).
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      # empty outside pull requests, which the jobs below read as "run"
+      rust: ${{ steps.filter.outputs.rust }}
+      ui: ${{ steps.filter.outputs.ui }}
+      site: ${{ steps.filter.outputs.site }}
+      deps: ${{ steps.filter.outputs.deps }}
+      installer: ${{ steps.filter.outputs.installer }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            rust:
+              - .github/workflows/ci.yml
+              - .github/actions/**
+              - .github/scripts/**
+              - Cargo.toml
+              - Cargo.lock
+              - rustfmt.toml
+              - app/**
+              - crates/**
+              - assets/**
+              - assets-manifest.json
+              - THIRD_PARTY_NOTICES.md
+              - site/community/**
+              - scripts/*.ps1
+              - scripts/build-demo-synth.mjs
+              - scripts/fetch-onnxruntime.mjs
+              # UI files the Rust tests compare against
+              - ui/src/**/__fixtures__/**
+              - ui/src/api/*.json
+              - ui/src/api/hybridCatalog.ts
+              - ui/src/api/synthCatalog.ts
+              - ui/src/data/**
+            ui:
+              - .github/workflows/ci.yml
+              - ui/**
+              # files outside ui/ that the UI and its tests import
+              - CHANGELOG.md
+              - app/tauri.conf.json
+              - scripts/changelog-section.*
+              - scripts/release-tools.*
+              - crates/engine/src/*.json
+              - crates/engine/src/musicbox.rs
+              - crates/engine/src/resonator.rs
+              - crates/engine/tests/fixtures/**
+            # what can raise the glibc the Linux packages need, or change the WebKitGTK renderer test
+            deps:
+              - .github/workflows/ci.yml
+              - .github/scripts/**
+              - Cargo.lock
+              - '**/Cargo.toml'
+              - '**/build.rs'
+              - app/src/plugin_loop.rs
+            # what the Windows installer job checks beyond the workspace tests: the packaged app, the
+            # ASIO backend, the ONNX runtime and the scripts that bundle them
+            installer:
+              - .github/workflows/ci.yml
+              - .github/actions/**
+              - Cargo.lock
+              - '**/Cargo.toml'
+              - '**/build.rs'
+              - app/**
+              - crates/audio-io/**
+              - crates/cli/**
+              - crates/demo-synth/**
+              - crates/rmvpe/**
+              - crates/vendor/**
+              - assets/**
+              - assets-manifest.json
+              - THIRD_PARTY_NOTICES.md
+              - scripts/*.ps1
+              - scripts/build-demo-synth.mjs
+              - scripts/fetch-onnxruntime.mjs
+            site:
+              - .github/workflows/ci.yml
+              - site/**
+              - scripts/generate_sitemaps.py
+              - scripts/test_generate_sitemaps.py
+
   # the release builds Linux on the oldest supported Ubuntu LTS, so the packages start on
   # Ubuntu 22.04 / Debian 12 (glibc 2.35): a new dependency that needs a newer glibc fails here,
   # not at release time
   linux-old-glibc:
     name: Linux — builds on Ubuntu 22.04 and needs at most glibc 2.35
+    needs: changes
+    # a release build of its own: only dependency and build-script changes can raise the glibc
+    if: needs.changes.outputs.deps != 'false'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Only main saves its cache. Each set is about 3 GB of the repository's 10 GB, so caches saved
+      # by pull requests pushed main's out, and the next run rebuilt every dependency.
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - name: System libraries
         run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       - name: Build
@@ -43,17 +142,42 @@ jobs:
           echo "WebKitGTK the AppImage bundles: $SYNKOPA_BUNDLED_WEBKIT"
           cargo test --release -p wave-app --lib plugin_loop::tests::the_bundled_webkit_gets_shared_memory -- --exact
 
+  site:
+    name: Site — sitemap metadata tests
+    needs: changes
+    if: needs.changes.outputs.site != 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s scripts -p 'test_generate_sitemaps.py'
+
+  ui-unit:
+    name: Linux — UI unit tests and build
+    needs: changes
+    if: needs.changes.outputs.ui != 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui test
+      - run: pnpm --dir ui build
+
   linux:
-    name: Linux — format, lints, engine tests, UI unit tests
+    name: Linux — format, lints, app and plugin tests
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: cargo fmt --all --check
-      - name: Production sitemap metadata tests
-        run: python3 -m unittest discover -s scripts -p 'test_generate_sitemaps.py'
       - name: System libraries (ALSA, WebKitGTK)
         run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       # LV2 hosting: liblilv (opened at run time) and real plugins for crates/lv2-host/tests and
@@ -86,19 +210,13 @@ jobs:
       # a comma-decimal locale for app's locale_tests (it fails on Linux CI without one)
       - name: Comma-decimal locale (de_DE.UTF-8)
         run: bash .github/scripts/apt-install.sh locales && sudo locale-gen de_DE.UTF-8
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
-      - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui test
-      - run: pnpm --dir ui build
+      # app/build.rs writes a placeholder ui/dist: the engine tests do not need the built UI
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # a real VST3 instrument for crates/vst3-host/tests/instrument.rs
       - name: Synkopa Demo Synth
         run: node scripts/build-demo-synth.mjs --debug
       # under a virtual display: the plugin-window tests open real windows and click them
-      - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace
+      - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace --exclude wave-engine
         env:
           # the LV2 tests fail instead of skipping when lilv or the plugins above are missing
           WAVE_REQUIRE_LV2: ${{ env.REQUIRE_LV2 || '1' }}
@@ -107,12 +225,30 @@ jobs:
           WAVE_REQUIRE_PLUGIN_GUI: ${{ env.REQUIRE_PLUGIN_GUI || '1' }}
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
 
+  # The engine's ~90 test binaries are the slowest part of the workspace to link and run, and
+  # need no plugins, display or WebKitGTK: they run beside the job above.
+  linux-engine:
+    name: Linux — engine tests
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - name: System libraries (ALSA)
+        run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev
+      - run: cargo test -p wave-engine
+
   playwright:
     name: Linux — UI end-to-end (Playwright ${{ matrix.shard }}/2)
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
+    needs: changes
+    if: needs.changes.outputs.ui != 'false'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -121,9 +257,21 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
       - run: pnpm --dir ui install --frozen-lockfile
+      # The runner image already carries most of Chromium's system libraries: fetch only those it
+      # lacks. `--with-deps` refreshed every package list first, which took 8 min on a slow Ubuntu
+      # mirror (66 kB/s) while the journeys themselves took 3.
+      - name: Chromium and the system libraries it lacks
+        run: |
+          pnpm --dir ui exec playwright install chromium
+          missing=$(pnpm --dir ui exec playwright install-deps --dry-run chromium | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' || true)
+          if [ -n "$missing" ]; then
+            echo "Missing: $missing"
+            # shellcheck disable=SC2086 # one argument per package
+            bash .github/scripts/apt-install.sh $missing
+          fi
       # the UI's user journeys in Chromium, against the dev server and the in-browser mock engine
       - name: UI end-to-end (Playwright)
-        run: pnpm --dir ui exec playwright install --with-deps chromium && pnpm --dir ui test:e2e --shard=${{ matrix.shard }}/2
+        run: pnpm --dir ui test:e2e --shard=${{ matrix.shard }}/2
       - name: Upload Library screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -156,6 +304,16 @@ jobs:
           include-hidden-files: true
           path: ui/e2e/.results/**/channel-header-*.png
           if-no-files-found: ignore
+      # a journey that failed and passed on its retry leaves a trace of that retry: keep it, so
+      # the flake it reports can be fixed
+      - name: Upload the traces of flaky journeys
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-e2e-flaky-traces-${{ matrix.shard }}
+          path: ui/e2e/.results/**/trace.zip
+          include-hidden-files: true
+          if-no-files-found: ignore
       - name: Upload the traces of failed journeys
         if: failure()
         uses: actions/upload-artifact@v4
@@ -166,47 +324,64 @@ jobs:
           if-no-files-found: ignore
 
   linux-checks:
-    # Keep the existing check name and require both jobs to pass.
+    # Keep the existing check name and require every job to pass.
     name: Linux — format, lints, engine tests, UI tests
     if: ${{ always() }}
-    needs: [linux, playwright]
+    needs: [changes, site, ui-unit, linux, linux-engine, playwright]
     runs-on: ubuntu-24.04
     steps:
-      - name: Check Linux and Playwright results
+      # a job the pull request's files cannot affect is skipped; anything else must pass
+      - name: Check Linux, UI and site results
         env:
-          LINUX_RESULT: ${{ needs.linux.result }}
-          PLAYWRIGHT_RESULT: ${{ needs.playwright.result }}
-        run: test "$LINUX_RESULT" = success && test "$PLAYWRIGHT_RESULT" = success
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")'
 
   windows:
     name: Windows — workspace tests
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
     runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/sketchpad-runtime
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       # The default-feature tests use the dev protocol. Only the installer embeds ui/dist.
       # Build the real instrument used by crates/vst3-host/tests/instrument.rs.
       - name: Synkopa Demo Synth
         run: node scripts/build-demo-synth.mjs --debug
+      # The engine's integration tests (crates/engine/tests, ~90 binaries) render audio and have
+      # no Windows-specific code: Linux runs them. Its unit tests cover its Windows file paths.
+      # One cargo call for all of it, naming every other crate's integration tests: a second call
+      # for the engine alone picks other dependency features and builds the engine again (5 min).
       - name: Tests
-        run: cargo test --workspace
+        shell: pwsh
+        run: |
+          $tests = Get-ChildItem app/tests/*.rs, crates/*/tests/*.rs |
+            Where-Object { $_.FullName -notmatch '[\\/]crates[\\/]engine[\\/]' } |
+            ForEach-Object BaseName | Sort-Object -Unique | ForEach-Object { '--test'; $_ }
+          if (-not $tests) { throw 'No integration tests found' }
+          cargo test --workspace --lib --bins @tests
         env:
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
 
   windows-installer:
     name: Windows — ASIO recovery and installer smoke test
+    needs: changes
+    # engine and DSP changes cannot affect it; main runs it for every push
+    if: needs.changes.outputs.installer != 'false'
     runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/sketchpad-runtime
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       # cpal's asio-sys runs bindgen (needs libclang) and downloads the Steinberg ASIO SDK itself.
       - name: LLVM for bindgen
         run: |
@@ -246,11 +421,12 @@ jobs:
   windows-checks:
     name: Windows — ASIO build + installer
     if: ${{ always() }}
-    needs: [windows, windows-installer]
+    needs: [changes, windows, windows-installer]
     runs-on: ubuntu-24.04
     steps:
       - name: Check Windows test and installer results
         env:
-          TEST_RESULT: ${{ needs.windows.result }}
-          INSTALLER_RESULT: ${{ needs.windows-installer.result }}
-        run: test "$TEST_RESULT" = success && test "$INSTALLER_RESULT" = success
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")'

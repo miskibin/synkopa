@@ -37,8 +37,6 @@ pub use preview::{PreviewWave, PREVIEW_WAVE_PAIRS};
 mod project_files;
 mod render;
 mod takes;
-mod variation;
-pub use variation::VariationInput;
 
 pub use analysis::{PitchView, VoiceBake};
 
@@ -344,7 +342,8 @@ type FrameSink = Box<dyn Fn(Vec<u8>) + Send + Sync>;
 /// Input being recorded. With loop recording it holds several passes; `marks` are the
 /// frames where each later pass begins (the audio thread sends a NaN frame at the wrap).
 struct RecBuf {
-    track: usize,
+    /// The track the take lands on, by id: tracks can be added, removed and undone meanwhile.
+    track: Id,
     /// Beat where the first pass starts (NaN until the audio thread has punched in).
     start: f64,
     /// Frames of input to drop from the front so the take lines up with what the
@@ -594,6 +593,8 @@ pub(crate) struct Core {
     pending_chord_token: Option<u64>,
     chord_preview_token: Option<u64>,
     stopped_chord_tokens: std::collections::VecDeque<u64>,
+    /// The sound picked in Nebula, played by the MIDI keyboard until Nebula closes.
+    sound_keys: Option<sound_audition::SoundKeys>,
     take: Option<RecBuf>,
     /// The pattern the loop preview plays and the part of it that loops (PAT mode).
     pat_loop: Option<(Id, Option<(f64, f64)>)>,
@@ -654,10 +655,11 @@ struct MidiState {
 /// The MIDI take being recorded; its own lock, so keyboard events never wait for the core.
 #[derive(Default)]
 struct MidiTake {
-    /// The take being played in: recorder, armed track index, target channel.
-    rec: Option<(MidiRecorder, usize, Id)>,
-    /// The running take received notes (then its audio take is dropped).
-    played: bool,
+    /// The take being played in: recorder, the track it lands on (`None`: into the looping
+    /// pattern), target channel.
+    rec: Option<(MidiRecorder, Option<Id>, Id)>,
+    /// The keys sounding now: a take that starts records the ones still held.
+    held: midi::HeldKeys,
     /// Set when the take records into the looping pattern (PAT mode) instead of the song.
     pat: Option<PatLoopRec>,
     /// Counts the pattern takes begun: the live notes the telemetry shows name their take.
@@ -673,6 +675,8 @@ struct PatLoopRec {
     /// The loop: from beat `la` of the pattern, `span` beats long.
     la: f64,
     span: f64,
+    /// Where the playhead was when the take began.
+    at: f64,
     /// No loop range: the pattern plays on past its end and the take extends it (beats are
     /// pattern beats as they are, nothing folds).
     grow: bool,
@@ -720,14 +724,23 @@ impl PatLoopRec {
 
 impl MidiTake {
     /// The beat a keyboard event lands on: the song's, or the pattern loop's while recording
-    /// into it. During the pattern's count-in (`count` beats left) it is before the take's
-    /// start, so the recorder drops it, as the song's count-in does.
+    /// into it. During the pattern's count-in (`count` beats left) it is that long before the
+    /// take's start, as in the song's count-in.
     fn beat(&mut self, song: f64, pat: f64, count: f64) -> f64 {
         match self.pat.as_mut() {
-            Some(p) if count > 0.0 => p.la - count,
+            Some(p) if count > 0.0 => p.at - count,
             Some(p) => p.unwrap(pat),
             None => song,
         }
+    }
+
+    /// [`Self::beat`], with the audio thread on pattern loop `gen`. Until it plays the loop this
+    /// take is for, everything is before the take: a key counts only if it is still held then.
+    fn beat_in(&mut self, gen: u64, song: f64, pat: f64, count: f64) -> f64 {
+        if self.pat.as_ref().is_some_and(|p| p.gen != gen) {
+            return f64::NEG_INFINITY;
+        }
+        self.beat(song, pat, count)
     }
 }
 
@@ -860,6 +873,7 @@ impl Engine {
                 preview_generation: 0,
                 pending_chord_token: None,
                 chord_preview_token: None,
+                sound_keys: None,
                 stopped_chord_tokens: Default::default(),
                 take: None,
                 pat_loop: None,
@@ -1367,6 +1381,9 @@ impl Engine {
         // binding this batch removes leaves its target at the value it last wrote
         let flushed = self.commit_cc(&mut c) | midi_cc::close_cc_burst(&mut c);
         let in_gesture = transient && c.gesture.is_some();
+        // a discrete edit while a drag is held (a latched automation, a script): what the drag did
+        // so far is its own step below this one, and the drag goes on from here
+        let held = !in_gesture && c.gesture.is_some();
         // Inside a gesture the undo base is the snapshot begin_gesture took, so a frame does
         // not push undo and skips the whole-project copy: a no-op frame is detected against
         // that snapshot (an equality walk, no copy) and a batch of lane-height edits
@@ -1463,7 +1480,15 @@ impl Engine {
                 carry_height(now, core.gesture.iter_mut());
             }
         } else if let Some(before) = before {
-            push_undo(&mut c, before, label);
+            if held {
+                bank_gesture(&mut c, &before);
+                push_undo(&mut c, before, label);
+                c.gesture = Some(c.project.clone());
+                // its end renders what this sync leaves for later (a held gesture defers renders)
+                c.gesture_unreported = true;
+            } else {
+                push_undo(&mut c, before, label);
+            }
         }
         c.revision += 1;
         self.sync(&mut c, d);
@@ -1479,13 +1504,20 @@ impl Engine {
         Ok(rev)
     }
 
+    /// Opens a gesture: its transient batches become one undo step at [`Self::end_gesture`].
+    /// Gestures do not nest: one still open (a latched automation) becomes a step here, and the
+    /// caller that wants it to go on opens it again after this one ends.
     pub fn begin_gesture(&self, label: Option<String>) {
         let mut c = self.core.lock();
-        if c.gesture.is_none() {
-            c.gesture = Some(c.project.clone());
-            c.gesture_label = label;
-            c.gesture_seq += 1;
+        if c.gesture.is_some() {
+            let now = c.project.clone();
+            bank_gesture(&mut c, &now);
         }
+        c.gesture = Some(c.project.clone());
+        c.gesture_label = label;
+        // every begin opens a new gesture (a still-open one was banked above): the seq
+        // moves so tokens captured for the previous gesture can never end this one
+        c.gesture_seq += 1;
     }
 
     /// Whether a gesture is open right now (a UI drag, or the control surface's fader): a
@@ -1495,10 +1527,11 @@ impl Engine {
         self.core.lock().gesture.is_some()
     }
 
-    /// The identity of the gesture open right now (`None` = none): the revision it was
-    /// begun at. A writer that captured this token releases its sweep and skips its
-    /// cleanup when the token changed — undo, a project load or another gesture having
-    /// taken the slot means what it opened (or joined) is gone.
+    /// The identity of the gesture open right now (`None` = none): the monotonic id the
+    /// gesture was begun with. A writer that captured this token releases its sweep and
+    /// skips its cleanup when the token changed — undo, a project load or another gesture
+    /// having taken the slot means what it opened (or joined) is gone. Not the revision:
+    /// an undo on an empty stack clears the gesture without moving the revision.
     pub fn gesture_token(&self) -> Option<u64> {
         let c = self.core.lock();
         c.gesture.as_ref().map(|_| c.gesture_seq)
@@ -1518,24 +1551,38 @@ impl Engine {
                 self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
                 self.changed(c);
             } else if unreported {
-                // dragged and back: nothing to undo, but listeners have not seen the revisions
+                // dragged and back, or its edits already are steps: nothing to undo, but
+                // listeners have not seen the revisions, and renders it deferred happen now
+                self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
                 self.changed(c);
             }
         }
     }
 
-    /// The shared body of [`Self::undo`] and [`Self::redo`]: drop any live gesture, pop one
-    /// step off `dir`'s stack, push the displaced project onto the other, and reconcile the
-    /// sources. `None` when the stack was empty (no revision bump, no state event).
+    /// The shared body of [`Self::undo`] and [`Self::redo`]: pop one step off `dir`'s stack,
+    /// push the displaced project onto the other, and reconcile the sources. `None` when the
+    /// stack was empty (no revision bump, no state event). A gesture still held becomes a step
+    /// first, so Ctrl+Z takes back the drag and not the edit before it, and it goes on from the
+    /// restored project: its later frames stay one step.
     fn time_travel(&self, dir: Travel) -> Option<Vec<(Id, String)>> {
         let mut c = self.core.lock();
         // a controller burst still settling is the newest step: Ctrl+Z takes it back
         self.commit_cc(&mut c);
         midi_cc::close_cc_burst(&mut c);
-        c.gesture = None;
-        c.gesture_label = None;
-        c.gesture_unreported = false;
-        let need = self.time_travel_locked(&mut c, dir)?;
+        let held = c.gesture.is_some();
+        if held {
+            let now = c.project.clone();
+            // the drag is a new edit: with redo steps left, Redo keeps them and drops nothing
+            if matches!(dir, Travel::Back) || c.redo.is_empty() {
+                bank_gesture(&mut c, &now);
+            }
+        }
+        let need = self.time_travel_locked(&mut c, dir);
+        if held {
+            c.gesture = Some(c.project.clone());
+            c.gesture_unreported = true;
+        }
+        let need = need?;
         gc_sources(&mut c);
         Some(need)
     }
@@ -1719,11 +1766,9 @@ impl Engine {
                 return Err(e);
             }
         }
-        // only a jump that goes ahead drops a live gesture (as one undo would); a refused one
-        // leaves it open, so the drag still commits as its own undo step
-        c.gesture = None;
-        c.gesture_label = None;
-        c.gesture_unreported = false;
+        // only a jump that goes ahead cuts a live gesture (it goes on from where the jump lands,
+        // see below); a refused one leaves it open, so the drag still commits as its own undo step
+        let held = c.gesture.take().is_some();
         let (hops, dir) = if index < n { (n - index, Travel::Back) } else { (index - n, Travel::Forward) };
         let mut need: Vec<(Id, String)> = Vec::new();
         let mut moved = 0usize;
@@ -1735,6 +1780,10 @@ impl Engine {
                 }
                 None => break, // unreachable under the hold (the bounds above hold); kept honest
             }
+        }
+        if held {
+            c.gesture = Some(c.project.clone());
+            c.gesture_unreported = true;
         }
         let landed = c.undo.len();
         if moved > 0 {
@@ -1826,6 +1875,7 @@ impl Engine {
             None => from,
         };
         c.pat_loop = None; // the song and the pattern loop are exclusive
+        self.drop_sound_keys(&mut c);
         let rec_track = rec.then(|| self.rec_target(&mut c, from, lap.map_or(f64::INFINITY, |l| l.1)));
         // one bar of count-in — the signature at the record start (3/4 counts three, 7/8 counts its 3.5)
         let count_in = if rec_track.is_some() && c.transport.count_in { c.project.sig_map().bar_beats_at(from) } else { 0.0 };
@@ -1859,6 +1909,8 @@ impl Engine {
         // caller came here to hear about (the UI shows it where it shows every action error)
         let written = self.finish_take();
         self.finish_midi_take();
+        // Stop let every key go: the next take must not begin with one of them
+        self.midi_take.lock().held.clear();
         let mut c = self.core.lock();
         self.settle_rec_track(&mut c);
         if !c.auto_overrides.is_empty() {
@@ -1976,7 +2028,7 @@ impl Engine {
         // never counts a wrap, so one the audio thread makes before it grows lands where heard.
         if c.transport.rec && !c.transport.playing && c.pat_loop.is_some() && self.midi_take.lock().rec.is_none() {
             let gen = c.pat_gen;
-            let grow = self.begin_pat_take(&mut c).unwrap_or(false);
+            let grow = self.begin_pat_take(&mut c, takes::PatStart::Playing).unwrap_or(false);
             send(&mut c, Cmd::PatGrow(grow, gen));
         }
         let f = Cmd::Flags { metro: c.transport.metro, monitor: c.transport.monitor };
@@ -2005,10 +2057,10 @@ impl Engine {
     /// The track a recording starting at `from` goes to: the armed one ("Record into this
     /// track"), else, as in FL, the first track with nothing on it from `from` to `until`
     /// (the loop end, or for good), else a new track added below the others.
-    fn rec_target(&self, c: &mut Core, from: f64, until: f64) -> usize {
+    fn rec_target(&self, c: &mut Core, from: f64, until: f64) -> Id {
         let p = &c.project;
         if let Some(i) = p.tracks.iter().position(|t| t.arm).or_else(|| free_track(p, from, until)) {
-            return i;
+            return p.tracks[i].id;
         }
         let n = c.project.tracks.len();
         let id = c.project.alloc_id();
@@ -2016,7 +2068,7 @@ impl Engine {
         c.rec_added = Some(id);
         c.revision += 1;
         self.sync(c, Dirty { timeline: true, mixer: true, params: true });
-        n
+        id
     }
 
     /// Tells the audio thread which track the live input is monitored through (see [`monitor_of`]).
@@ -2053,7 +2105,7 @@ impl Engine {
 
     /// An empty take buffer for the live device (`None` without one). Its start is `start`
     /// (NaN = learned from the audio thread at punch-in).
-    fn new_take(&self, c: &Core, track: usize, start: f64, lap: Option<(f64, f64)>) -> Option<RecBuf> {
+    fn new_take(&self, c: &Core, track: Id, start: f64, lap: Option<(f64, f64)>) -> Option<RecBuf> {
         let w = c.wires.as_ref()?;
         let sr = w.sr as u32;
         let pdc = playback_latency_with(&c.project, w.sr, &c.plugin_lat);
@@ -2484,11 +2536,14 @@ impl Engine {
             if let Some(t) = c.take.as_mut() {
                 t.resolve(&shared);
             }
-            let rec = c.take.as_mut().filter(|t| !t.start.is_nan()).map(|t| {
+            let tracks = &c.project.tracks;
+            let rec = c.take.as_mut().filter(|t| !t.start.is_nan()).and_then(|t| {
+                // the track was removed under the take: it comes back when the take lands
+                let track = tracks.iter().position(|x| x.id == t.track)?;
                 let new = t.peaks[t.peaks_sent..].to_vec();
                 let off = t.peaks_sent / 2;
                 t.peaks_sent = t.peaks.len();
-                (t.track as u32, t.pass_start_beat(), (t.frames() - t.pass_start_frame()) as f32 / t.sr as f32, off as u32, new)
+                Some((track as u32, t.pass_start_beat(), (t.frames() - t.pass_start_frame()) as f32 / t.sr as f32, off as u32, new))
             });
             // a pattern recording's notes, only for a frame that goes out: each is sent once
             let pat_rec = if self.sink.lock().is_some() { self.pat_rec_frame_in(c) } else { None };
@@ -2758,6 +2813,19 @@ fn carry_height<'a>(now: &Track, states: impl Iterator<Item = &'a mut Project>) 
         let t = &mut p.tracks[i];
         t.h = now.h;
         t.collapsed = now.collapsed && leads;
+    }
+}
+
+/// Closes the open gesture, making its edits up to `now` an undo step unless there are none.
+/// The caller opens it again from the project it goes on with.
+fn bank_gesture(c: &mut Core, now: &Project) {
+    let Some(start) = c.gesture.take() else { return };
+    if start != *now {
+        // the step starts where the gesture did; an import's base is for the edit made after it
+        let import = c.import_base.take();
+        let label = c.gesture_label.clone();
+        push_undo(c, start, label);
+        c.import_base = import;
     }
 }
 

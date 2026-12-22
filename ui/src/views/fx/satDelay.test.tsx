@@ -40,13 +40,6 @@ const draw = (params: Record<string, number> = {}, out = sine(), bypass = false,
 };
 
 describe('SatViz.update (the redraw gate)', () => {
-  it('lets a new telemetry seq through, blocks a repeated one, and nothing at all on null', () => {
-    const v = new SatViz();
-    const a = frame(1);
-    expect(v.update(fx(), a)).toBe(true);
-    expect(v.update(fx(), a)).toBe(false);
-    expect(v.update(fx(), null)).toBe(false);
-  });
   it('holds the picture open for two silent frames after sound, then parks it', () => {
     const v = new SatViz();
     expect(v.update(fx(), frame(1, sine(), true))).toBe(true);

@@ -45,6 +45,33 @@ pub const WIDTH: (f32, f32, f32) = (0.0, 150.0, 100.0);
 pub const TUNE: (f32, f32, f32) = (-100.0, 100.0, 0.0);
 /// Level of the key-release noises (dampers, string squeaks), %.
 pub const NOISE: (f32, f32, f32) = (0.0, 100.0, 100.0);
+/// Vibrato of an instrument whose mapping plays one (the cello): depth in cents, speed in Hz and
+/// the wait before it sets in, ms (min, max, default). The defaults are the cello's own
+/// `pitchlfo_*`; a knob scales whatever the mapping says by its distance from the default.
+pub const VIBRATO: (f32, f32, f32) = (0.0, 50.0, 12.0);
+pub const VIBRATO_RATE: (f32, f32, f32) = (3.0, 8.0, 5.6);
+pub const VIBRATO_DELAY: (f32, f32, f32) = (0.0, 1500.0, 300.0);
+
+/// The note division (1/8, 1/8 triplet, 1/16 …) whose rate at `bpm` is nearest to `hz`, in Hz.
+/// Straight and triplet divisions alternate a factor of 1.33 or 1.5 apart, so the result is
+/// never more than 23 % from `hz`: a natural vibrato stays one at every tempo.
+/// The UI names the division with the same rule (`vibratoDivision`, ui/src/lib/keysKnobs.ts).
+pub fn tempo_rate(hz: f32, bpm: f64) -> f32 {
+    let beat = (bpm / 60.0) as f32;
+    let cycles = hz / beat;
+    if !(cycles.is_finite() && cycles > 0.0) {
+        return hz;
+    }
+    let lo = cycles.log2().floor().exp2();
+    let dist = |c: f32| (cycles / c).ln().abs();
+    let mut best = lo;
+    for c in [lo * 1.5, lo * 2.0] {
+        if dist(c) < dist(best) {
+            best = c;
+        }
+    }
+    best * beat
+}
 
 /// What kind of instrument it is (the browser groups by it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -60,10 +87,13 @@ pub enum Category {
 
 /// Factory settings in percent. Missing fields in saved projects always mean bypass.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Effects {
     pub space: u8,
     pub body: u8,
     pub ensemble: u8,
+    /// The vibrato's speed snaps to the tempo (projects made before the switch play it free).
+    pub vibrato_sync: bool,
 }
 
 impl InstrumentInfo {
@@ -71,6 +101,7 @@ impl InstrumentInfo {
         k.space = self.effects.space.into();
         k.body = self.effects.body.into();
         k.ensemble = self.effects.ensemble.into();
+        k.vibrato_sync = self.effects.vibrato_sync;
     }
 }
 
@@ -175,7 +206,7 @@ pub const FRETS: u8 = 22;
 pub const CATALOG: &[InstrumentInfo] = &[
     InstrumentInfo {
         id: "grand-piano",
-        effects: Effects { space: 13, body: 10, ensemble: 0 },
+        effects: Effects { space: 13, body: 10, ensemble: 0, vibrato_sync: false },
         name: "Grand Piano",
         category: Category::Piano,
         description: "Yamaha C5 concert grand: four dynamic layers, key-release noises",
@@ -192,7 +223,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "upright-piano",
-        effects: Effects { space: 17, body: 26, ensemble: 0 },
+        effects: Effects { space: 17, body: 26, ensemble: 0, vibrato_sync: false },
         name: "Upright Piano",
         category: Category::Piano,
         description: "Intimate upright with felt and wood: three dynamics, two round robins",
@@ -209,7 +240,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "wurlitzer",
-        effects: Effects { space: 15, body: 22, ensemble: 22 },
+        effects: Effects { space: 15, body: 22, ensemble: 22, vibrato_sync: false },
         name: "Wurlitzer EP200",
         category: Category::Electric,
         description: "Reedy, barking electric piano of soul and pop records",
@@ -226,7 +257,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "cp80",
-        effects: Effects { space: 17, body: 24, ensemble: 24 },
+        effects: Effects { space: 17, body: 24, ensemble: 24, vibrato_sync: false },
         name: "Electric Grand CP80",
         category: Category::Electric,
         description: "Yamaha's stringed electric grand: bright, glassy 80s ballads",
@@ -243,7 +274,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "pianet",
-        effects: Effects { space: 12, body: 22, ensemble: 18 },
+        effects: Effects { space: 12, body: 22, ensemble: 18, vibrato_sync: false },
         name: "Pianet T",
         category: Category::Electric,
         description: "Hohner's plucked-reed piano: soft, woody, short",
@@ -260,7 +291,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "fm-piano",
-        effects: Effects { space: 20, body: 30, ensemble: 30 },
+        effects: Effects { space: 20, body: 30, ensemble: 30, vibrato_sync: false },
         name: "FM Electric Piano",
         category: Category::Electric,
         description: "Glassy digital electric piano of 80s ballads and R&B: three dynamics",
@@ -277,7 +308,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "strings",
-        effects: Effects { space: 19, body: 14, ensemble: 0 },
+        effects: Effects { space: 19, body: 14, ensemble: 0, vibrato_sync: false },
         name: "String Section",
         category: Category::Strings,
         description: "Violins, violas and cellos sustaining with vibrato, blended across the keyboard",
@@ -294,7 +325,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "solo-violin",
-        effects: Effects { space: 24, body: 24, ensemble: 0 },
+        effects: Effects { space: 24, body: 24, ensemble: 0, vibrato_sync: false },
         name: "Solo Violin",
         category: Category::Strings,
         description: "One violin for melodies and runs: arco with vibrato, tremolo, pizzicato, spiccato",
@@ -311,7 +342,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "cello",
-        effects: Effects { space: 25, body: 28, ensemble: 18 },
+        effects: Effects { space: 25, body: 28, ensemble: 18, vibrato_sync: true },
         name: "Solo Cello",
         category: Category::Strings,
         description: "One cello for singing melodies and bass lines: legato sustain, staccato, pizzicato",
@@ -328,7 +359,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "harp",
-        effects: Effects { space: 21, body: 14, ensemble: 0 },
+        effects: Effects { space: 21, body: 14, ensemble: 0, vibrato_sync: false },
         name: "Concert Harp",
         category: Category::Strings,
         description: "Plucked concert harp for arpeggios and glissandi",
@@ -345,7 +376,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "flute",
-        effects: Effects { space: 23, body: 19, ensemble: 0 },
+        effects: Effects { space: 23, body: 19, ensemble: 0, vibrato_sync: false },
         name: "Flute",
         category: Category::Winds,
         description: "Concert flute for melodies and counter-lines: sustain, vibrato, staccato",
@@ -362,7 +393,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "clarinet",
-        effects: Effects { space: 21, body: 16, ensemble: 0 },
+        effects: Effects { space: 21, body: 16, ensemble: 0, vibrato_sync: false },
         name: "Clarinet",
         category: Category::Winds,
         description: "Warm B-flat clarinet for melodies and inner lines: legato sustain, staccato",
@@ -379,7 +410,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "hollow-body-guitar",
-        effects: Effects { space: 15, body: 22, ensemble: 24 },
+        effects: Effects { space: 15, body: 22, ensemble: 24, vibrato_sync: false },
         name: "Hollow Body Guitar",
         category: Category::Guitar,
         description: "Gretsch Anniversary hollow body, clean: chords, rhythm and lines; staccato for short notes",
@@ -396,7 +427,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "jazz-guitar",
-        effects: Effects { space: 13, body: 15, ensemble: 20 },
+        effects: Effects { space: 13, body: 15, ensemble: 20, vibrato_sync: false },
         name: "Jazz Club Guitar",
         category: Category::Guitar,
         description: "Höfner Club archtop, warm and round: jazz comping and mellow melodies",
@@ -413,7 +444,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "vibraphone",
-        effects: Effects { space: 18, body: 14, ensemble: 0 },
+        effects: Effects { space: 18, body: 14, ensemble: 0, vibrato_sync: false },
         name: "Vibraphone",
         category: Category::Mallets,
         description: "Soft-mallet vibraphone with the motor off: two dynamics",
@@ -430,7 +461,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "celesta",
-        effects: Effects { space: 22, body: 18, ensemble: 0 },
+        effects: Effects { space: 22, body: 18, ensemble: 0, vibrato_sync: false },
         name: "Celesta",
         category: Category::Mallets,
         description: "Sparkling keyboard bells of music boxes and winter scores: two dynamics",
@@ -447,7 +478,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "marimba",
-        effects: Effects { space: 13, body: 20, ensemble: 0 },
+        effects: Effects { space: 13, body: 20, ensemble: 0, vibrato_sync: false },
         name: "Marimba",
         category: Category::Mallets,
         description: "Warm wooden bars with a round, short tone: three dynamics",
@@ -464,7 +495,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "glockenspiel",
-        effects: Effects { space: 19, body: 15, ensemble: 0 },
+        effects: Effects { space: 19, body: 15, ensemble: 0, vibrato_sync: false },
         name: "Glockenspiel",
         category: Category::Mallets,
         description: "Bright steel bars for high, sparkling melodies: three dynamics",
@@ -481,7 +512,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "tubular-bells",
-        effects: Effects { space: 16, body: 10, ensemble: 0 },
+        effects: Effects { space: 16, body: 10, ensemble: 0, vibrato_sync: false },
         name: "Tubular Bells",
         category: Category::Mallets,
         description: "Orchestral chimes with a long, dark ring, best one note at a time: two dynamics",
@@ -498,7 +529,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
     },
     InstrumentInfo {
         id: "kalimba",
-        effects: Effects { space: 17, body: 24, ensemble: 0 },
+        effects: Effects { space: 17, body: 24, ensemble: 0, vibrato_sync: false },
         name: "Kalimba",
         category: Category::Mallets,
         description: "Thumb piano from Tanzania: plucked metal tines, soft and woody",
@@ -541,6 +572,7 @@ pub struct Articulation {
 struct Mapped {
     articulations: Vec<Articulation>,
     release_noise: bool,
+    vibrato: bool,
 }
 
 fn mapped(id: &str) -> Option<&'static Mapped> {
@@ -551,9 +583,10 @@ fn mapped(id: &str) -> Option<&'static Mapped> {
             .map(|i| match sfz::parse(i.sfz, Path::new(".")) {
                 Ok(inst) => Mapped {
                     release_noise: inst.regions.iter().any(|r| r.trigger == Trigger::Release),
+                    vibrato: inst.regions.iter().any(|r| r.pitch_lfo.depth != 0.0 && r.pitch_lfo.freq > 0.0),
                     articulations: inst.articulations().into_iter().map(|(key, name)| Articulation { key, name }).collect(),
                 },
-                Err(_) => Mapped { articulations: vec![], release_noise: false },
+                Err(_) => Mapped { articulations: vec![], release_noise: false, vibrato: false },
             })
             .collect()
     });
@@ -563,6 +596,12 @@ fn mapped(id: &str) -> Option<&'static Mapped> {
 /// The articulations of a catalog instrument (empty for most), parsed once from its mapping.
 pub fn articulations(id: &str) -> &'static [Articulation] {
     mapped(id).map_or(&[], |m| &m.articulations)
+}
+
+/// True when the instrument's mapping plays a vibrato of its own (the Vibrato knobs shape it;
+/// a vibrato that is part of the recordings cannot be changed).
+pub fn vibrato(id: &str) -> bool {
+    mapped(id).is_some_and(|m| m.vibrato)
 }
 
 /// True when the instrument plays key-release noises (the Noise knob has something to do).

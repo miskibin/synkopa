@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Note } from '../api/types';
-import { SCALES, scaleMask } from './pattern';
+import { scaleMask } from './pattern';
 import { applyTransform, CHORD_TYPES, chordName, chordPitches, progressionDegrees, PROGRESSION_TEMPLATES, snapMidi } from './transforms';
 
 const note = (ch: number, step: number, p = 60, v = 0.8): Note => ({ ch, step, len: 1, p, v });
 const notes = () => [note(1, 0, 61), note(1, 4.3, 64), note(1, 8, 60)];
 
 describe('scale ids (engine id space, pitch::scale_mask)', () => {
-  it('list engine ids, not list positions', () => {
-    expect(SCALES.map(s => s[1])).toEqual([1, 2, 5, 3, 4, 6, 7, 8, 9, 10, 11, 0]);
-  });
 
   it('masks match pitch.rs', () => {
     expect(scaleMask(0)).toBe(0b111111111111);

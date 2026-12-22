@@ -1400,6 +1400,9 @@ pub enum KeysKnob {
     Space,
     Body,
     Ensemble,
+    Vibrato,
+    VibratoRate,
+    VibratoDelay,
 }
 
 /// A Resonator channel control an automation or MIDI CC drives.
@@ -1481,6 +1484,12 @@ pub struct KeysKnobs {
     pub space: f32,
     pub body: f32,
     pub ensemble: f32,
+    /// Vibrato: depth, speed and delay as factors of what the instrument's mapping says, and
+    /// whether the speed snaps to the tempo.
+    pub vib_depth: f32,
+    pub vib_rate: f32,
+    pub vib_delay: f32,
+    pub vib_sync: bool,
     pub hall: bool,
 }
 
@@ -1501,6 +1510,10 @@ impl KeysKnobs {
             space: k.space / 100.0,
             body: k.body / 100.0,
             ensemble: k.ensemble / 100.0,
+            vib_depth: k.vibrato / crate::keys::VIBRATO.2,
+            vib_rate: k.vibrato_rate / crate::keys::VIBRATO_RATE.2,
+            vib_delay: k.vibrato_delay / crate::keys::VIBRATO_DELAY.2,
+            vib_sync: k.vibrato_sync,
             hall: crate::keys::instrument(&k.instrument)
                 .is_some_and(|i| matches!(i.category, crate::keys::Category::Strings | crate::keys::Category::Winds)),
         }
@@ -1508,7 +1521,7 @@ impl KeysKnobs {
 
     /// Sets `k` from an automation's normalized 0..1 value.
     pub fn set(&mut self, k: KeysKnob, v: f32) {
-        use crate::keys::{NOISE, TONE, TUNE, WIDTH};
+        use crate::keys::{NOISE, TONE, TUNE, VIBRATO, VIBRATO_DELAY, VIBRATO_RATE, WIDTH};
         let lin = |(lo, hi, _): (f32, f32, f32)| lo + (hi - lo) * v.clamp(0.0, 1.0);
         match k {
             // logarithmic over 1 ms .. max, the bottom of the travel is none
@@ -1520,6 +1533,9 @@ impl KeysKnobs {
             KeysKnob::Space => self.space = v.clamp(0.0, 1.0),
             KeysKnob::Body => self.body = v.clamp(0.0, 1.0),
             KeysKnob::Ensemble => self.ensemble = v.clamp(0.0, 1.0),
+            KeysKnob::Vibrato => self.vib_depth = lin(VIBRATO) / VIBRATO.2,
+            KeysKnob::VibratoRate => self.vib_rate = lin(VIBRATO_RATE) / VIBRATO_RATE.2,
+            KeysKnob::VibratoDelay => self.vib_delay = lin(VIBRATO_DELAY) / VIBRATO_DELAY.2,
         }
     }
 
@@ -1533,6 +1549,9 @@ impl KeysKnobs {
             KeysKnob::Space => self.space = o.space,
             KeysKnob::Body => self.body = o.body,
             KeysKnob::Ensemble => self.ensemble = o.ensemble,
+            KeysKnob::Vibrato => self.vib_depth = o.vib_depth,
+            KeysKnob::VibratoRate => self.vib_rate = o.vib_rate,
+            KeysKnob::VibratoDelay => self.vib_delay = o.vib_delay,
         }
     }
 }
@@ -1775,8 +1794,8 @@ pub enum Cmd {
         n: u8,
     },
     Preview(Option<Box<Preview>>),
-    /// A looping audition. When anchored, its phase follows the song playhead.
-    LoopPreview(Box<Preview>, f64, Option<f64>),
+    /// A looping audition.
+    LoopPreview(Box<Preview>),
     StopChordPreview(u64),
     /// Play one note of a channel now (step clicks, the piano-roll keyboard). `pattern`
     /// decides where a track-routed channel is heard (that pattern's track).
@@ -1935,7 +1954,7 @@ pub struct Rt {
     record: rtrb::Producer<f32>,
     preview: Option<Box<Preview>>,
     preview_tail: Option<Box<Preview>>,
-    loop_preview: Option<(f64, Option<f64>)>,
+    loop_preview: bool,
     /// Pattern loop preview: pattern id, beats into it and the part of it that loops.
     pat_play: Option<Id>,
     pat_beat: f64,
@@ -2130,7 +2149,7 @@ impl Rt {
             record,
             preview: None,
             preview_tail: None,
-            loop_preview: None,
+            loop_preview: false,
             pat_play: None,
             pat_beat: 0.0,
             pat_range: None,
@@ -2707,8 +2726,8 @@ impl Rt {
                         self.replace_preview(None);
                     }
                 }
-                Cmd::LoopPreview(mut p, beats, anchor) => {
-                    if self.loop_preview.is_some() && anchor.is_none() {
+                Cmd::LoopPreview(mut p) => {
+                    if self.loop_preview {
                         if let Some(old) = self.preview.as_mut() {
                             match (&mut old.chord_mix, &mut p.chord_mix) {
                                 (Some(active), Some(next)) if active.parts_id == next.parts_id && active.token == next.token => {
@@ -2732,7 +2751,7 @@ impl Rt {
                         }
                     }
                     self.replace_preview(Some(p));
-                    self.loop_preview = Some((beats, anchor));
+                    self.loop_preview = true;
                 }
                 Cmd::Audition { chan, key, vel, len, pattern } => {
                     let tl = &*self.timeline;
@@ -3251,9 +3270,6 @@ impl Rt {
         if was {
             self.mout_stop_flush();
         }
-        if matches!(self.loop_preview, Some((_, Some(_)))) {
-            self.replace_preview(None);
-        }
         self.playing = false;
         self.rec = false;
         self.rec_loop = false;
@@ -3277,7 +3293,7 @@ impl Rt {
         } else {
             self.shared.set_chord_preview(self.shared.chord_preview().0, -1.0);
         }
-        let was_looping = self.loop_preview.take().is_some();
+        let was_looping = std::mem::take(&mut self.loop_preview);
         let next_is_preset = next.as_ref().is_some_and(|p| p.preset);
         if let Some(mut old) = std::mem::replace(&mut self.preview, next) {
             if (was_looping || old.preset || old.chord_mix.is_some() || next_is_preset) && old.pos > old.start {
@@ -3297,7 +3313,7 @@ impl Rt {
     /// See [`Cmd::Silence`]. Allocation-free: buffers are zeroed in place, the preview goes to
     /// the garbage queue. Hosted plugins get note-offs (their own effect tails are theirs).
     fn silence(&mut self) {
-        self.loop_preview = None;
+        self.loop_preview = false;
         self.live.all_off();
         self.voices.clear();
         self.synths.silence();
@@ -3545,10 +3561,7 @@ impl Rt {
                         _ => (0.0, crate::model::TOTAL_BEATS),
                     }
                 } else {
-                    self.loop_preview
-                        .and_then(|(beats, anchor)| anchor.map(|a| (a, a + beats)))
-                        .or(self.timeline.loop_range)
-                        .unwrap_or((0.0, self.timeline.song_end))
+                    self.timeline.loop_range.unwrap_or((0.0, self.timeline.song_end))
                 };
                 // one schedule call sees one tempo: split the block at the next tempo point.
                 // Frames to every boundary are integrated through the map — with a ramp, the
@@ -3732,15 +3745,9 @@ impl Rt {
             self.live.run(&mut o, &self.timeline.chans, n, live_beat, live_bps, live_grid);
         }
         self.free_beat += n as f64 * live_bps;
-        self.voices.render(
-            n,
-            &mut self.graph.track_bufs,
-            &mut self.graph.inserts,
-            &mut self.click[..n],
-            &self.timeline.chans,
-            &mut self.graph.track_dirty,
-            ctx_bpm,
-        );
+        // the sampler's voices and the synths: side by side when there is a pool
+        let sounding = self.voices.voices.iter().filter(|v| v.alive).count();
+        let (voices, click, chans) = (&mut self.voices, &mut self.click[..n], &self.timeline.chans);
         self.synths.render(
             n,
             &mut self.graph.track_bufs,
@@ -3749,6 +3756,8 @@ impl Rt {
             ctx_bpm,
             self.pool.as_ref(),
             &mut self.graph.track_dirty,
+            sounding,
+            |tracks, inserts, dirty| voices.render(n, tracks, inserts, click, chans, dirty, ctx_bpm),
         );
         if !self.plugs.is_empty() {
             let ctx = match pat_ctx {
@@ -4018,12 +4027,8 @@ impl Rt {
                 self.trash(Garbage::Preview(done));
             }
         }
-        let phase = self.loop_preview.and_then(|(beats, anchor)| anchor.map(|a| ((self.heard(block_beat) - a) / beats).rem_euclid(1.0)));
         if let Some(pv) = self.preview.as_mut() {
-            if let Some(phase) = phase {
-                pv.pos = phase * pv.end;
-            }
-            if self.loop_preview.is_some() {
+            if self.loop_preview {
                 let step = pv.rate * pv.audio.sr as f64 / f64::from(sr);
                 let mut offset = 0;
                 while offset < n {

@@ -30,7 +30,6 @@ members = [
     "crates/chords",
     "crates/structure",
     "crates/game",
-    "crates/loop-sketchpad",
     "crates/video",
     "crates/voice",
     "crates/community-dsp",

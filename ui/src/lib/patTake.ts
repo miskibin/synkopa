@@ -15,6 +15,25 @@ export interface PlayedNote { ch: Id; key: number; vel: number; start: number; e
  *  played), else folded into the loop `[la, la + span)` it cycled over. */
 export interface TakeShape { grow: boolean; la: number; span: number }
 
+/** How early (beats) a short note may be struck and still count as the take's first (midi.rs `EARLY_BEATS`). */
+export const EARLY_BEATS = 0.25;
+
+/** Where a take starts: notes count from beat `from`; earlier ones land at `lands` (the playhead then). */
+export interface TakeStart { from: number; lands: number }
+
+/** A played note that stops at beat `at`, as the take keeps it (midi.rs `MidiRecorder::end`): one still
+ *  sounding when the take started begins with it, a short one struck just before too; null = over before it. */
+export function endNote(n: PlayedNote, at: number, t: TakeStart): PlayedNote | null {
+  if (n.start >= t.from) return { ...n, end: Math.max(n.start, at) };
+  if (at > t.lands) return { ...n, start: t.lands, end: at };
+  if (t.from - n.start <= EARLY_BEATS) return { ...n, start: t.lands, end: t.lands + Math.max(0, at - n.start) };
+  return null;
+}
+
+/** The notes still held at `now`, as long as they have been held; early ones only once the take started. */
+export const heldNotes = (open: readonly PlayedNote[], now: number, t: TakeStart): PlayedNote[] =>
+  open.filter(n => n.start >= t.from || now > t.lands).map(n => { const start = n.start >= t.from ? n.start : t.lands; return { ...n, start, end: Math.max(start, now) }; });
+
 const note = (n: PlayedNote, at: number, len: number): Note => ({
   ch: n.ch, step: at * SPB, len: Math.max(MIN_NOTE_STEPS, len * SPB), p: n.key, v: Math.min(1, Math.max(0, n.vel / 127)), trig: false,
 });

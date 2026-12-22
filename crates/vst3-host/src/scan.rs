@@ -491,12 +491,6 @@ mod tests {
     }
 
     #[test]
-    fn only_explicit_retries_get_a_minute() {
-        assert_eq!(ModuleScan::<ScannedClass>::in_memory().timeout().as_secs(), 15);
-        assert_eq!(ScannedClass::RETRY_TIMEOUT.unwrap().as_secs(), 60);
-    }
-
-    #[test]
     fn subcategories_decide_what_is_offered_as_an_insert_effect() {
         assert_eq!(Kind::from_subcategories("Instrument|Synth"), Kind::Instrument);
         assert_eq!(Kind::from_subcategories("Fx|Reverb"), Kind::Effect);

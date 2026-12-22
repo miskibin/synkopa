@@ -140,10 +140,12 @@ pub enum Action {
     NextChannel,
     PrevPattern,
     NextPattern,
+    Rewind,
+    Forward,
 }
 
 impl Action {
-    pub const ALL: [Action; 12] = [
+    pub const ALL: [Action; 14] = [
         Self::PlayPause,
         Self::Stop,
         Self::Record,
@@ -156,6 +158,8 @@ impl Action {
         Self::NextChannel,
         Self::PrevPattern,
         Self::NextPattern,
+        Self::Rewind,
+        Self::Forward,
     ];
 }
 

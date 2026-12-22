@@ -132,6 +132,45 @@ describe('Nebula', () => {
     expect(neb.NEB.open).toBe(false);
   });
 
+  it('the MIDI keyboard plays the sound just picked, until Nebula closes', async () => {
+    await open();
+    expect(mock.soundKeys).toBeNull();
+    fireEvent.click(q('[data-neb-row="keys/marimba"]')!);
+    await until(() => neb.NEB.status.kind === 'playing');
+    expect(mock.soundKeys).toMatchObject({ kind: 'keys', keys: { instrument: 'marimba' } });
+    const midi = await import('../state/midi');
+    midi.startMidi(); await breathe();
+    await midi.selectMidiDevice('mock-keys'); await breathe();
+    expect(q('[data-neb-midi]')!.textContent).toContain('plays this sound');
+    // a sound that does not load leaves the keys with the one before: its details do not claim them
+    const real = mock.soundAudition.bind(mock);
+    mock.soundAudition = async () => { throw new Error('recordings are unavailable'); };
+    neb.selectSound('keys/cello'); await until(() => neb.NEB.status.kind === 'error');
+    expect(q('[data-neb-midi]')).toBeNull();
+    mock.soundAudition = real;
+    neb.selectSound('keys/marimba'); await until(() => neb.NEB.status.kind === 'playing');
+    expect(q('[data-neb-midi]')).not.toBeNull();
+    // stopping the loop leaves the sound under the keys: that is when it is played by hand
+    neb.stopAudition(); await breathe();
+    expect(mock.soundKeys).not.toBeNull();
+    neb.selectSound(null); await breathe();
+    expect(mock.soundKeys).toBeNull();
+    neb.selectSound('keys/marimba'); await until(() => !!mock.soundKeys);
+    neb.closeNebula(); await breathe();
+    expect(mock.soundKeys).toBeNull();
+  });
+
+  it('the instrument icons narrow the list and a second click shows all again', async () => {
+    await open();
+    const all = rows().length, btn = q('[data-neb-src="resonator"]')!;
+    fireEvent.click(btn); await breathe();
+    expect(rows().length).toBeGreaterThan(0);
+    expect(rows().every(r => r.startsWith('resonator/'))).toBe(true);
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(btn); await breathe();
+    expect(rows().length).toBe(all);
+  });
+
   it('gives the focus back to the control the menu was opened from', async () => {
     const plus = document.createElement('button');
     document.body.append(plus);

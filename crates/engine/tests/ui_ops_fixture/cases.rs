@@ -747,6 +747,25 @@ pub fn cases() -> Vec<Case> {
         }],
     ));
     c.push(("main", "removeChannel drops the channel and its notes", vec![Op::RemoveChannel { id: 30 }]));
+    // the pattern takes the length of what is left, and a loop set by hand keeps its bars
+    for (name, loops) in [
+        ("removeChannel shortens the patterns it kept long, and their clips", vec![]),
+        ("removeChannel keeps the bars another channel's loop needs", vec![(31, 24)]),
+    ] {
+        c.push((
+            "main",
+            name,
+            vec![
+                Op::PutPattern {
+                    pattern: Pattern {
+                        channel_loops: loops.into_iter().collect(),
+                        ..pat(20, "Verse", 8.0, 4.0, vec![Note::new(30, 20.0, 1.0, None), Note::new(31, 0.0, 1.0, Some(64))])
+                    },
+                },
+                Op::RemoveChannel { id: 30 },
+            ],
+        ));
+    }
     c.push(("main", "removeChannel refuses an unknown channel", vec![Op::RemoveChannel { id: 99 }]));
     // base "serum": a plugin instrument with an automated parameter, a clip playing it and a
     // MIDI binding on another (the class ids are the mock's installed Serum and Vital)
@@ -877,7 +896,7 @@ pub fn cases() -> Vec<Case> {
     ));
     c.push((
         "main",
-        "chop refuses a piece shorter than a 64th",
+        "chop refuses a piece shorter than a 128th",
         vec![Op::TransformNotes {
             pattern: 20,
             verb: TransformVerb::Chop { len: 0.1 },

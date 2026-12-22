@@ -6763,7 +6763,6 @@ dependencies = [
  "wave-crash-record",
  "wave-engine",
  "wave-game",
- "wave-loop-sketchpad",
  "wave-lv2",
  "wave-mcu",
  "wave-midi-in",
@@ -6920,6 +6919,7 @@ dependencies = [
  "wave-audio-file",
  "wave-community-dsp",
  "wave-stretch",
+ "wide",
  "zip",
 ]
 
@@ -6942,16 +6942,6 @@ dependencies = [
  "flacenc",
  "wave-audio-file",
  "wave-engine",
-]
-
-[[package]]
-name = "wave-loop-sketchpad"
-version = "0.4.0"
-dependencies = [
- "hound",
- "serde",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -7309,6 +7299,15 @@ dependencies = [
  "thiserror 2.0.21",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]
