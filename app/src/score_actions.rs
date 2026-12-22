@@ -341,13 +341,16 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     let out = PathBuf::from(need_str(a, "out")?);
     let pid = arg(a, "pattern").and_then(as_index).ok_or("`pattern` is required: MusicXML exports one pattern")?;
     let pat = p.patterns.iter().find(|x| x.id == pid).ok_or(format!("no pattern {pid}"))?;
+    // the pattern is unrolled once, whatever the number of channels
+    let mut by_channel: std::collections::HashMap<Id, Vec<InNote>> = Default::default();
+    for (ch, note, _) in written(&p, pat) {
+        by_channel.entry(ch).or_default().push(note);
+    }
     let (mut drums, mut played) = (vec![], vec![]);
     for c in &p.channels {
-        let (notes, _) = written_notes(&p, pat, Some(c.id));
+        let Some(notes) = by_channel.remove(&c.id) else { continue };
         let voice = voice(&p, c);
-        if notes.is_empty() {
-            continue;
-        } else if voice.drum_key.is_some() {
+        if voice.drum_key.is_some() {
             drums.push(c.name.as_str());
         } else {
             played.push((c, voice.program, notes));
@@ -414,14 +417,13 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
 
 /// The notes a score writes: the pattern's played ones (loops expanded, mutes left out), as a
 /// MIDI export has them — a slide note has no sound of its own, a step note sounds at the
-/// channel's root — with the index of the stored note each comes from.
-fn written_notes(p: &Project, pat: &Pattern, ch: Option<Id>) -> (Vec<InNote>, Vec<usize>) {
+/// channel's root — each with its channel and the index of the stored note it comes from.
+fn written(p: &Project, pat: &Pattern) -> impl Iterator<Item = (Id, InNote, usize)> {
     let roots: std::collections::HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
     wave_engine::model::played_notes_ix(pat)
         .into_iter()
-        .filter(|(_, n)| !n.slide && ch.is_none_or(|c| c == n.ch))
-        .map(|(i, n)| (InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len }, i))
-        .unzip()
+        .filter(|(_, n)| !n.slide)
+        .map(move |(i, n)| (n.ch, InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len }, i))
 }
 
 /// The sheet a pattern is written on: the project's meter for its bar length and its key; a
@@ -460,7 +462,7 @@ pub fn staff_view(app: &dyn Host, a: &Value) -> R<Value> {
     if p.channel(ch).is_none() {
         return Err(format!("no channel {ch}"));
     }
-    let (notes, from) = written_notes(&p, pat, Some(ch));
+    let (notes, from): (Vec<InNote>, Vec<usize>) = written(&p, pat).filter(|(c, ..)| *c == ch).map(|(_, note, i)| (note, i)).unzip();
     let layout = if layout == "auto" { notation::fitting_layout(&notes) } else { layout };
     let split: u8 = match layout {
         "treble" => 0,
