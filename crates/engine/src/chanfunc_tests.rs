@@ -1,5 +1,9 @@
-//! Tests for the channel functions: the note transforms of [`apply`] and the live side
-//! ([`Live`]). Assertions follow the module docs' semantics, in the order they apply.
+//! Unit tests for the channel functions' pieces the integration suite cannot reach: the
+//! walk-index math of [`pick`], the [`splitmix`] mix, the echo's audibility cutoff, the
+//! same-beat mono rule, and the live side ([`Live`]) one block at a time. The note
+//! transforms of [`apply`] are covered end to end by `crates/engine/tests/chan_functions.rs`
+//! (easy to miss with `--lib`); only their unique corner — a slide passing the key range —
+//! lives here.
 
 use super::*;
 use crate::model::{Arp, Echo};
@@ -89,80 +93,19 @@ const SR: f32 = 48_000.0;
 // ---------------------------------------------------------------- apply: key range
 
 #[test]
-fn apply_stamps_origins_and_passes_default_functions_through() {
-    let notes = vec![n(0, 0.0, 60, 1.0), n(0, 2.0, 64, 0.5), n(1, 1.0, 67, 2.0)];
-    let out = apply(notes, &[ChanFunc::default(); 2], &[false, false], &[11, 12], 4.0);
-    assert_eq!(out.len(), 3, "default functions change nothing");
-    for x in &out {
-        assert_eq!(x.origin, x.beat, "every note's origin is its own beat");
-    }
-    assert!(out.iter().any(|x| x.key == 67 && x.chan == 1), "the other channel's note is there");
-}
-
-#[test]
-fn notes_outside_the_key_range_stay_silent_while_slides_pass() {
-    let f = ranged(48, 72);
-    let notes = vec![
-        n(0, 0.0, 47, 1.0),     // below: silent
-        n(0, 1.0, 48, 1.0),     // at the low key: plays
-        n(0, 2.0, 72, 1.0),     // at the high key: plays
-        n(0, 3.0, 73, 1.0),     // above: silent
-        slide(0, 1.5, 91, 0.5), // a slide bends what plays: it passes regardless
-        n(1, 0.0, 90, 1.0),     // a channel with no functions entry: plays
-    ];
-    let out = apply(notes, &[f], &[false], &[5], 4.0);
-    let keys: Vec<u8> = out.iter().map(|x| x.key).collect();
-    assert!(keys.contains(&48) && keys.contains(&72), "boundary keys play: {keys:?}");
-    assert!(keys.contains(&90), "the slide and the unlisted channel pass: {keys:?}");
-    assert_eq!(keys.iter().filter(|k| **k == 47 || **k == 73).count(), 0, "outside keys dropped");
-    assert_eq!(out.iter().filter(|x| x.slide).count(), 1, "exactly the one slide note");
+fn a_slide_passes_the_key_range_unlike_a_plain_note() {
+    // a slide never sounds: it keeps bending what plays, whatever the range says
+    let out = apply(vec![slide(0, 0.0, 90, 0.5), n(0, 0.0, 47, 1.0)], &[ranged(48, 72)], &[false], &[5], 4.0);
+    assert_eq!(out.iter().filter(|x| !x.slide).count(), 0, "the plain note below the range is silent");
+    assert!(out.iter().any(|x| x.slide && x.key == 90), "the slide passes");
+    // and a channel without a functions entry plays as it is
+    let out = apply(vec![n(1, 0.0, 90, 1.0)], &[ranged(48, 72)], &[false], &[5], 4.0);
+    assert_eq!(out.len(), 1);
 }
 
 // ---------------------------------------------------------------- apply: arpeggiator
 
-#[test]
-fn the_arpeggio_plays_one_step_per_grid_point_lowest_first() {
-    // two held keys over the whole pattern, one beat per step (rate index 4), full gate
-    let f = arp(1, 4, 1, 1.0);
-    let notes = vec![n(0, 0.0, 64, 4.0), n(0, 0.0, 60, 4.0)];
-    let out = apply(notes, &[f], &[false], &[7], 4.0);
-    let mut by_beat: Vec<(f64, u8, f64)> = out.iter().map(|x| (x.beat, x.key, x.len)).collect();
-    by_beat.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(
-        by_beat,
-        vec![(0.0, 60, 1.0), (1.0, 64, 1.0), (2.0, 60, 1.0), (3.0, 64, 1.0)],
-        "up walk: lowest first, one note per grid step, gate of a step each"
-    );
-    assert!(out.iter().all(|x| x.vel == 1.0 && x.origin == x.beat), "steps take the played key's velocity and their own beat as origin");
-}
-
-#[test]
-fn a_chord_joins_on_the_next_grid_step_and_silence_restarts_the_walk() {
-    let f = arp(1, 4, 1, 1.0);
-    // one key at 0 (ends at 1), silence, then a chord from 2
-    let notes = vec![n(0, 0.0, 60, 1.0), n(0, 2.0, 64, 2.0), n(0, 2.0, 67, 2.0)];
-    let out = apply(notes, &[f], &[false], &[7], 4.0);
-    let mut by_beat: Vec<(f64, u8)> = out.iter().map(|x| (x.beat, x.key)).collect();
-    by_beat.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(
-        by_beat,
-        vec![(0.0, 60), (2.0, 64), (3.0, 67)],
-        "no step in the silence; the chord starts over at its lowest key; the added key joins the next grid step"
-    );
-}
-
-#[test]
-fn arpeggio_octaves_respect_the_key_range() {
-    let notes = vec![n(0, 0.0, 60, 4.0)];
-    // two octaves: the walk is 60, 72, 60, 72 …
-    let wide = apply(notes.clone(), &[arp(1, 4, 2, 1.0)], &[false], &[7], 4.0);
-    assert_eq!(wide.iter().filter(|x| x.key == 72).count(), 2, "the octave plays without a range");
-    // key_hi 70 cuts the octave: the walk keeps stepping (i advances) but only 60s sound
-    let narrow = apply(notes, &[ChanFunc { key_hi: 70, ..arp(1, 4, 2, 1.0) }], &[false], &[7], 4.0);
-    assert_eq!(narrow.len(), 2, "two steps survive");
-    assert!(narrow.iter().all(|x| x.key == 60), "only in-range keys sound");
-    assert_eq!(narrow.iter().map(|x| x.beat as u64).collect::<Vec<_>>(), vec![0, 2], "steps 1 and 3 were octave keys");
-}
+// ---------------------------------------------------------------- apply: arpeggiator
 
 // ---------------------------------------------------------------- pick / splitmix
 
@@ -195,19 +138,6 @@ fn splitmix_pins_deterministic_values() {
 // ---------------------------------------------------------------- apply: echo
 
 #[test]
-fn echo_repeats_one_rate_apart_each_fade_times_as_loud() {
-    let f = echof(3, 5, 0.5); // rate index 5 = half a beat
-    let out = apply(vec![n(0, 1.0, 60, 0.5)], &[f], &[false], &[7], 8.0);
-    let mut by_beat: Vec<(f64, f32, f64, f64)> = out.iter().map(|x| (x.beat, x.vel, x.len, x.origin)).collect();
-    by_beat.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(
-        by_beat,
-        vec![(1.0, 1.0, 0.5, 1.0), (1.5, 0.5, 0.5, 1.0), (2.0, 0.25, 0.5, 1.0), (2.5, 0.125, 0.5, 1.0)],
-        "source + 3 repeats, half a beat apart, each half as loud, same length, the source's origin"
-    );
-}
-
-#[test]
 fn echo_drops_the_tail_below_minus_60_db() {
     let out = apply(vec![n(0, 0.0, 60, 0.5)], &[echof(8, 5, 0.01)], &[false], &[7], 8.0);
     let echoes = out.iter().filter(|x| x.beat > 0.0).count();
@@ -220,52 +150,10 @@ fn echo_drops_the_tail_below_minus_60_db() {
 // ---------------------------------------------------------------- apply: mono
 
 #[test]
-fn mono_cuts_the_sounding_note_and_keeps_the_highest_of_a_beat() {
-    let f = mono(0.0);
-    let out = apply(vec![n(0, 0.0, 60, 2.0), n(0, 1.0, 64, 1.0)], &[f], &[false], &[7], 8.0);
-    let at = |k: u8| out.iter().find(|x| x.key == k).unwrap();
-    assert!((at(60).len - 1.0).abs() < 1e-9, "60 is cut where 64 starts");
-    assert!((at(64).len - 1.0).abs() < 1e-9, "64 keeps its length");
-    // two notes on the same beat: the highest plays
-    let out = apply(vec![n(0, 0.0, 60, 1.0), n(0, 0.0, 64, 1.0)], &[f], &[false], &[7], 8.0);
+fn two_notes_on_one_beat_keep_the_highest() {
+    let out = apply(vec![n(0, 0.0, 60, 1.0), n(0, 0.0, 64, 1.0)], &[mono(0.0)], &[false], &[7], 8.0);
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].key, 64);
-}
-
-#[test]
-fn mono_glide_slides_a_legato_note_while_a_plugin_note_gets_cut() {
-    let f = mono(500.0); // 500 ms
-    let notes = vec![n(0, 0.0, 60, 2.0), n(0, 1.0, 64, 1.0)];
-    // a built-in instrument glides: the legato note slides, the held one lasts to its end
-    let out = apply(notes.clone(), &[f], &[true], &[7], 8.0);
-    let at = |k: u8| out.iter().find(|x| x.key == k).unwrap();
-    assert!((at(60).len - 2.0).abs() < 1e-9, "60 lasts to 64's end");
-    assert!(at(64).slide, "64 is a slide note");
-    assert!((at(64).glide - 0.5).abs() < 1e-6, "glide = 500 ms");
-    // the same notes on a channel that cannot glide: the held note is cut instead
-    let out = apply(notes, &[f], &[false], &[7], 8.0);
-    let at = |k: u8| out.iter().find(|x| x.key == k).unwrap();
-    assert!((at(60).len - 1.0).abs() < 1e-9, "60 is cut where 64 starts");
-    assert!(!at(64).slide, "no slide without glide");
-}
-
-#[test]
-fn mono_ends_the_pass_at_the_next_pass_first_note() {
-    // the last note rings past the pattern end: cut at the next pass's first note
-    let out = apply(vec![n(0, 0.0, 60, 4.0)], &[mono(0.0)], &[false], &[7], 2.0);
-    assert_eq!(out.len(), 1);
-    assert!((out[0].len - 2.0).abs() < 1e-9, "rings to the pattern end, not into the next pass");
-}
-
-#[test]
-fn cut_marks_a_sampler_trigger_timed() {
-    let mut x = n(0, 1.0, 60, 4.0);
-    x.sampler_trigger = Some(true);
-    cut(&mut x, 2.0);
-    assert!((x.len - 1.0).abs() < 1e-9);
-    assert_eq!(x.sampler_trigger, Some(false), "a stopped trigger rings as a timed note");
-    cut(&mut x, 0.5); // before its beat: the shortest possible note
-    assert!(x.len > 0.0 && x.len <= EPS);
 }
 
 // ---------------------------------------------------------------- Live
