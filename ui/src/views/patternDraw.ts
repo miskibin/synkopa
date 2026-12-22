@@ -111,11 +111,13 @@ function laneCells(g: CanvasRenderingContext2D, W: number, G: RackGeo, y: number
  * roll shows each of its hits, and a late one never covers the next step or the bar's end.
  */
 export function stepBox(step: number, span: number, u: number, G: Pick<RackGeo, 'cw' | 'pad'>): { x: number; w: number } {
-  const MIN = 2, GAP = 1.5, cell = Math.floor(step / u + 1e-3) * u;
+  const MIN = 1, cell = Math.floor(step / u + 1e-3) * u;
   const left = stepX(cell, G.cw) + G.pad, inner = Math.max(3, u * G.cw - 2 * G.pad), right = left + inner;
   const x = Math.min(left + Math.max(0, step - cell) / u * inner, right - MIN);
   // the gap parts it from the next hit in the same cell; the last hit runs to the button's edge
-  const end = step + span < cell + u - 1e-3 ? x + span / u * inner - GAP : right;
+  // (a narrow cell's gap shrinks with its hits: four hits in a 1/32 cell have 1.25 px each)
+  const slot = span / u * inner;
+  const end = step + span < cell + u - 1e-3 ? x + slot - Math.min(1.5, slot * 0.35) : right;
   return { x, w: Math.max(MIN, end - x) };
 }
 
@@ -241,7 +243,8 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       // a step with its own key (graph editor): its note name, or a tick when the cell is narrow
       if (n.p != null && n.p !== c.root) {
         g.fillStyle = T.onFill;
-        if (w + 2 * G.pad >= 18) { g.font = MONO8; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(noteName(n.p), x + w / 2, y + G.rh / 2 + 1); }
+        g.font = MONO8;
+        if (w >= 12 && g.measureText(noteName(n.p)).width <= w) { g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(noteName(n.p), x + w / 2, y + G.rh / 2 + 1); }
         else g.fillRect(x + w / 2 - 1, y + G.rh - vpad - 4, 2, 2);
       }
       g.globalAlpha = 1;
