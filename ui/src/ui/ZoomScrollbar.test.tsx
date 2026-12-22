@@ -29,7 +29,7 @@ describe('ZoomScrollbar', () => {
   it('sizes and places the thumb for the visible part, and reports it to assistive tech', () => {
     const { el, thumb } = bar();
     expect(thumb.style.width).toBe('100px'); // 25 of 100 on 400 px
-    expect(thumb.style.left).toBe('0px');
+    expect(thumb.style.transform).toBe('translateX(0px)');
     expect(el.getAttribute('aria-orientation')).toBe('horizontal');
     expect(el.getAttribute('aria-valuenow')).toBe('0');
   });
@@ -42,7 +42,7 @@ describe('ZoomScrollbar', () => {
     settle();
     expect(b.r().pos).toBeCloseTo(15, 6);
     expect(b.r().len).toBe(25);
-    expect(b.thumb.style.left).toBe('60px');
+    expect(b.thumb.style.transform).toBe('translateX(60px)');
     expect(b.el.getAttribute('aria-valuenow')).toBe('20');
   });
 

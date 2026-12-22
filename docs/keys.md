@@ -63,10 +63,9 @@ instrument and are dropped. Effects take the new instrument’s preset. The rema
 | Effects | Space (`space`) | 0–100% | room for pianos, guitars and mallets, hall for strings and winds |
 | | Body (`body`) | 0–100% | low-mid shelf blended with soft saturation |
 | | Ensemble (`ensemble`) | 0–100% | two fixed taps in the side signal widen even a mono recording without pitch modulation |
-| Vibrato | Depth (`vibrato`) | 0 – 50 cents, default 12 | how far the pitch swings. The section shows for instruments whose mapping plays a vibrato (`pitchlfo_*`): the cello |
-| | Speed (`vibratoRate`) | 3 – 8 Hz, default 5.6 | how fast it swings |
+| Vibrato | Depth (`vibrato`) | 0 – 20 cents, default 12 | how far the pitch swings. The section shows for instruments whose mapping plays a vibrato (`pitchlfo_*`): the cello |
+| | Speed (`vibratoRate`) | 4.5 – 7 Hz, default 5.6 | how fast it swings; every note takes its own phase and a speed within ±8 % |
 | | Onset (`vibratoDelay`) | 0 – 1.5 s, default 0.3 s | how long a note sounds straight first (a slurred note carries on the vibrato) |
-| | Tempo (`vibratoSync`) | on for a new cello, off in older projects | the speed snaps to the straight or triplet division nearest to Speed at the current tempo, never more than 23 % away, and each note's cycle starts with the note. Off: every note takes its own phase and a speed within ±8 % |
 | Channel | Volume, Pan | | the channel's own |
 
 The three effects run on each channel’s summed voices before the mixer, separately for each
@@ -194,7 +193,7 @@ size into `assets-manifest.json`, and writes the instrument's SFZ mapping. Recor
 host needs a login (Freesound) are mirrored as assets of a `samples-<kit>-v1` pre-release of
 this repository, with their licence file, and a kit's `source.release` names it instead of a commit. Add the instrument to
 `CATALOG` in `keys.rs`, level it with `keys_demo`, and run
-`WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test keys_catalog_fixture` so the browser mock
+`WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test all keys_catalog_fixture::` so the browser mock
 lists it. A kit mapped from one folder of recordings is a `vcslKit({...})` entry: `even: { level, tune }`
 has the script measure every recording and write its own `volume` (a note that stands out is
 brought to its neighbours) and `tune` (a note more than `tune` cents off its key is brought onto

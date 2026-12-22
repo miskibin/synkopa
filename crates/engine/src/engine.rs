@@ -55,7 +55,7 @@ use graph::{
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
 pub(crate) use project_files::project_document;
-use project_files::{audio_dir, fresh_path, load_library_sources, sanitize};
+use project_files::{audio_dir, load_library_sources, sanitize, SideFile};
 pub use project_files::{backup_path, scratch_dir};
 pub use render::{
     consolidate_clips, consolidated_track, decay_hold_s, pattern_project, unfreeze_ops, AppliedCleanup, CleanupTarget, InPlace, LevelTap,
@@ -514,6 +514,9 @@ impl CcAnchor {
 
 pub(crate) struct Core {
     project: Project,
+    /// Takes cut from the stream whose files are being written, without this lock: they are not
+    /// in the project yet (`Engine::lock_landed` waits for them).
+    landing: usize,
     undo: Vec<UndoStep>,
     redo: Vec<UndoStep>,
     revision: u64,
@@ -792,6 +795,10 @@ pub type MidiOutSink = Mutex<Option<Box<dyn FnMut(&crate::midi::MidiOutEv) + Sen
 
 pub struct Engine {
     core: Mutex<Core>,
+    /// Signalled when `Core::landing` goes down.
+    landed: parking_lot::Condvar,
+    /// One save at a time: the file is written without the core lock. Taken before it.
+    saving: Mutex<()>,
     shared: Mutex<Arc<Shared>>,
     factory: Arc<dyn PluginFactory>,
     listeners: Mutex<Vec<Listener>>,
@@ -825,14 +832,11 @@ pub struct Engine {
 }
 
 const UNDO_LIMIT: usize = 200;
-/// Counter for half-written trim/flatten side files (`.tmp-<pid>-<n>.wav`): the final name is
-/// only chosen under the commit lock, so two runs of the same operation cannot share a file.
-static SIDE_FILE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Longest take kept in RAM (decoding an import stops at the same 30 minutes): recording
 /// buffers in memory, so an hour would hold ~1.4 GB. When a take reaches it, the take ends
 /// (as when the song reaches its end) and what was captured lands as the clip.
 const TAKE_MAX_SECONDS: usize = 30 * 60;
-/// Audio a loop pass keeps on each side of its loop range (see `finalize_take`).
+/// Audio a loop pass keeps on each side of its loop range (see `land_take`).
 const TAKE_HANDLE_SECONDS: f64 = 1.0;
 
 impl Engine {
@@ -841,8 +845,11 @@ impl Engine {
         let mut sources = SourceStore::default();
         load_library_sources(&project, &mut sources);
         let e = Arc::new(Self {
+            landed: parking_lot::Condvar::new(),
+            saving: Mutex::new(()),
             core: Mutex::new(Core {
                 project,
+                landing: 0,
                 undo: vec![],
                 gesture_label: None,
                 redo: vec![],
@@ -1124,6 +1131,7 @@ impl Engine {
         }
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
         self.collisions.lock().clear();
+        let cut; // outlives the lock: its file is written once the new stream runs
         let mut c = self.core.lock();
         // everything is rebuilt for the new rate: hosted plugins keep their state through the project
         self.snapshot_plugin_states(&mut c.project);
@@ -1142,9 +1150,7 @@ impl Engine {
         c.resonator_routes.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take
-        if let Err(e) = self.finalize_take(&mut c) {
-            log::error!("{e}");
-        }
+        cut = self.cut_take(&mut c);
         // a new stream: nothing has landed on its `Shared`, and it has seen no reset
         c.cc_seen.fill(u64::MAX);
         c.cc_resets = 0;
@@ -1186,6 +1192,11 @@ impl Engine {
         send(&mut c, watch);
         c.transport.playing = false;
         c.pat_loop = None; // the new stream plays nothing
+        drop(c);
+        if let Err(e) = self.land_take(cut) {
+            log::error!("{e}");
+        }
+        let mut c = self.core.lock();
         self.settle_rec_track(&mut c);
         self.changed(c);
         rt
@@ -1690,7 +1701,7 @@ impl Engine {
         };
         let loaded: Vec<(Id, String, Result<Audio, String>)> =
             todo.into_iter().map(|(id, path)| (id, path.clone(), Audio::load_path(&path, Path::new(".")))).collect();
-        let mut c = self.core.lock();
+        let mut c = self.lock_landed();
         if let Some(r) = if_revision {
             if r != c.revision {
                 return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
@@ -2252,7 +2263,7 @@ impl Engine {
     /// taken then, from the project as it stands then, so an undo that rewinds ids while
     /// the write is running cannot make a second trim collide with this one.
     pub fn trim_clip(&self, clip_id: Id) -> Result<Id, EngineError> {
-        let (clip, old, audio, bpm, a, b, tmp) = {
+        let (clip, old, audio, bpm, a, b, dir) = {
             let mut c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
             if clip.kind != ClipKind::Audio {
@@ -2275,18 +2286,16 @@ impl Engine {
                 return Err(EngineError::Msg("the region is empty".into()));
             }
             let old = c.project.sources.iter().find(|s| s.id == clip.source).cloned().unwrap();
-            let tmp = audio_dir(&c).join(format!(".tmp-{}-{}.wav", std::process::id(), SIDE_FILE.fetch_add(1, Relaxed)));
-            (clip, old, audio, c.project.bpm, a, b, tmp)
+            let dir = audio_dir(&c);
+            (clip, old, audio, c.project.bpm, a, b, dir)
         };
         let data = audio.content()[a * 2..b * 2].to_vec();
-        write_wav(&tmp, &data, audio.sr)?;
+        let file = SideFile::write(&dir, &data, audio.sr)?;
         let new = Audio::from_stereo(data, audio.sr, audio.channels);
         let mut c = self.core.lock();
         let now = c.project.clips.iter().find(|x| x.id == clip_id).cloned();
         let same_audio = c.sources.variant(clip.source, clip.norm, clip.rev).is_some_and(|a| Arc::ptr_eq(&a, &audio));
         if now.as_ref() != Some(&clip) || c.project.bpm != bpm || !same_audio {
-            // the half-written file is ours alone: no trim, no file
-            let _ = std::fs::remove_file(&tmp);
             return Err(EngineError::Msg(if same_audio {
                 "the clip changed while it was trimmed; try again".into()
             } else {
@@ -2294,11 +2303,7 @@ impl Engine {
             }));
         }
         let id = c.project.alloc_id();
-        let path = fresh_path(&audio_dir(&c), &format!("{} trim {}", sanitize(&old.name), id));
-        if let Err(e) = std::fs::rename(&tmp, &path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(EngineError::Msg(format!("could not write the trimmed audio: {e}")));
-        }
+        let path = file.land(&format!("{} trim {}", sanitize(&old.name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,
@@ -2611,7 +2616,11 @@ impl Engine {
                 }
             }
         }
-        if shared.stopped_at_end.swap(false, Relaxed) {
+        if shared.stopped_at_end.load(Relaxed) {
+            // as Stop: Play and Record wait until the take is in, or the end of this one would
+            // finish theirs
+            let control = self.transport_control.lock();
+            shared.stopped_at_end.store(false, Relaxed);
             {
                 let mut c = self.core.lock();
                 c.transport.playing = false;
@@ -2625,6 +2634,7 @@ impl Engine {
             }
             self.finish_midi_take();
             let c = self.core.lock();
+            drop(control);
             self.changed(c);
         }
         if take_capped {
@@ -2638,9 +2648,12 @@ impl Engine {
                 if let Some(t) = c.take.as_mut() {
                     t.resolve(&shared);
                 }
-                if let Err(e) = self.finalize_take(&mut c) {
+                let cut = self.cut_take(&mut c);
+                drop(c);
+                if let Err(e) = self.land_take(cut) {
                     log::warn!("could not finish the capped take: {e}");
                 }
+                let mut c = self.core.lock();
                 if c.graph_deferred {
                     self.sync(&mut c, Dirty { timeline: false, mixer: true, params: true });
                 }
@@ -2690,7 +2703,7 @@ impl Engine {
     /// back and the flatten refuses ("try again") if any of them changed in the meantime.
     /// The id and the final name are only taken then, from the project as it stands then.
     pub fn flatten_comp(&self, clip_id: Id) -> Result<Id, EngineError> {
-        let (clip, comp, map, tempo, sr, ch, frames, name, tmp) = {
+        let (clip, comp, map, tempo, sr, ch, frames, name, dir) = {
             let c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
             if clip.kind != ClipKind::Comp {
@@ -2709,22 +2722,20 @@ impl Engine {
             // Guard frames cover rounding at the clip boundary during playback.
             let frames = frames + 2;
             let name = format!("{} (flat)", comp.name);
-            let tmp = audio_dir(&c).join(format!(".tmp-{}-{}.wav", std::process::id(), SIDE_FILE.fetch_add(1, Relaxed)));
-            (clip, comp, map, tempo, sr, ch, frames, name, tmp)
+            let dir = audio_dir(&c);
+            (clip, comp, map, tempo, sr, ch, frames, name, dir)
         };
         let rt = crate::comp::build(&comp, &tempo, None, &map);
         let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);
         rt.render_add(tempo.seconds_at(clip.start), clip.start - clip.offset, f64::from(sr), &mut l, &mut r, &tempo);
         let data: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
-        write_wav(&tmp, &data, sr)?;
+        let file = SideFile::write(&dir, &data, sr)?;
         let audio = Audio::from_stereo(data, sr, ch);
         let mut c = self.core.lock();
         let now = c.project.clips.iter().find(|x| x.id == clip_id).cloned();
         let now_map = comp_audio(&c.sources, std::slice::from_ref(&comp));
         let takes_same = now_map.len() == map.len() && map.iter().all(|(k, a)| now_map.get(k).is_some_and(|b| Arc::ptr_eq(a, b)));
         if now.as_ref() != Some(&clip) || c.project.comp(clip.source) != Some(&comp) || c.project.tempo_map() != tempo || !takes_same {
-            // the half-written file is ours alone: no flatten, no file
-            let _ = std::fs::remove_file(&tmp);
             return Err(EngineError::Msg(if takes_same {
                 "the comp changed while it was flattened; try again".into()
             } else {
@@ -2732,11 +2743,7 @@ impl Engine {
             }));
         }
         let id = c.project.alloc_id();
-        let path = fresh_path(&audio_dir(&c), &format!("{} flat {}", sanitize(&comp.name), id));
-        if let Err(e) = std::fs::rename(&tmp, &path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(EngineError::Msg(format!("could not write the flattened audio: {e}")));
-        }
+        let path = file.land(&format!("{} flat {}", sanitize(&comp.name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,
@@ -2881,6 +2888,7 @@ fn push_undo(c: &mut Core, before: Project, label: Option<String>) {
     // limit, redo goes): its decoded audio is collected now, not at some later undo
     let evicted = c.undo.len() >= UNDO_LIMIT;
     let redo_dropped = !c.redo.is_empty();
+    share_plugin_states(&before, &mut c.project);
     let id = c.step_gen;
     c.step_gen += 1;
     c.undo.push(UndoStep { id, project: before, label });
@@ -2907,6 +2915,43 @@ fn invalidate_builtin_lat(builtin: &mut HashMap<Id, usize>, old: &Project, new: 
         }
         crate::catalog::latency_param_ids(b.kind).iter().all(|&p| a.params.get(p) == b.params.get(p))
     });
+}
+
+/// An edit from outside (a knob on a plugin's slot, a channel fader) carries the plugin's state
+/// along as a copy of its own. An unchanged one goes back to the copy the step before it holds, so
+/// the history keeps one per state, not one per step.
+fn share_plugin_states(before: &Project, now: &mut Project) {
+    fn plugin(ch: &Channel) -> Option<&PluginRef> {
+        match &ch.src {
+            ChannelSrc::Plugin { plugin } => Some(plugin),
+            _ => None,
+        }
+    }
+    let known: HashMap<Id, Arc<str>> = before
+        .addressable_fx()
+        .filter_map(|at| Some((at.fx.id, at.fx.plugin.as_ref()?.state.clone()?)))
+        .chain(before.channels.iter().filter_map(|ch| Some((ch.id, plugin(ch)?.state.clone()?))))
+        .collect();
+    if known.is_empty() {
+        return;
+    }
+    let share = |id: Id, state: &mut Option<Arc<str>>| {
+        if let (Some(st), Some(old)) = (state.as_mut(), known.get(&id)) {
+            if !Arc::ptr_eq(st, old) && st == old {
+                *st = old.clone();
+            }
+        }
+    };
+    now.for_each_addressable_mut(|at| {
+        if let Some(pl) = at.fx.plugin.as_mut() {
+            share(at.fx.id, &mut pl.state);
+        }
+    });
+    for ch in now.channels.iter_mut() {
+        if let ChannelSrc::Plugin { plugin } = &mut ch.src {
+            share(ch.id, &mut plugin.state);
+        }
+    }
 }
 
 /// Asks the source store to drop what no part of the history can reach: the project, its
@@ -3061,6 +3106,9 @@ mod sent_clip_audio_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod slow_files_tests;
 
 #[cfg(test)]
 mod full_queue_tests {

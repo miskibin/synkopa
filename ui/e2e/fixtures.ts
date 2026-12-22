@@ -53,12 +53,13 @@ export async function toolbarSettled(page: Page) {
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 }
 
-export const test = base.extend<{ app: Page }>({
-  page: async ({ page }, use) => {
+export const test = base.extend<{ app: Page; stillWindows: boolean }>({
+  stillWindows: [true, { option: true }],
+  page: async ({ page, stillWindows }, use) => {
     // Windows, the Mixer and dialogs open with a 130 ms motion that scales or shifts them: a box measured
-    // meanwhile is not where they end up. The journeys see them in place at once (editMotion.spec.ts
-    // checks that the motion is there).
-    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    // meanwhile is not where they end up. The journeys see them in place at once; editMotion.spec.ts,
+    // which checks the motion itself, turns `stillWindows` off.
+    if (stillWindows) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
       style.textContent = '.win, .mixdock > *, .overlay, .overlay > .dialog { animation-duration: 0s !important; }';
       document.head.append(style);

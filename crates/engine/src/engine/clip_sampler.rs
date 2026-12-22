@@ -19,10 +19,10 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use super::project_files::{audio_dir, fresh_path, sanitize};
+use super::project_files::sanitize;
 use super::{Dirty, Engine, EngineError};
 use crate::model::*;
-use crate::sources::{render_stretch, write_wav, Audio};
+use crate::sources::{render_stretch, Audio};
 
 /// What a sampler channel made from a clip plays (see [`Engine::clip_sample`]).
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -118,6 +118,7 @@ impl Engine {
         if rclip != clip {
             return Err(err("the clip changed while it was rendered; try again"));
         }
+        drop(c);
         let sr = f64::from(audio.sr);
         let mut data: Vec<f32> = if (rate - 1.0).abs() < 1e-9 {
             let f0 = ((t0 * sr).round().max(0.0) as usize).min(audio.frames);
@@ -152,8 +153,13 @@ impl Engine {
             data[2 * k + 1] *= g;
         }
         let part = Audio::from_stereo(data, audio.sr, 2);
-        let path = fresh_path(&audio_dir(&c), &sanitize(&name));
-        write_wav(&path, part.content(), part.sr).map_err(EngineError::Msg)?;
+        let file = self.write_side_file(part.content(), part.sr)?;
+        let mut c = self.core.lock();
+        let same_source = c.project.sources.contains(&src);
+        if !same_source || c.project.tempo_map() != tempo || !c.project.clips.contains(&clip) {
+            return Err(err("the clip changed while it was rendered; try again"));
+        }
+        let path = file.land(&sanitize(&name)).map_err(EngineError::Msg)?;
         let before = c.project.clone();
         let id = c.project.alloc_id();
         c.project.sources.push(Source {

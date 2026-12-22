@@ -867,7 +867,7 @@ fn check_demo(p: Project, sections: &[(&str, f64, f64)]) {
 /// The in-browser mock (`ui/src/api/mock.ts`) must start new and demo projects like the engine
 /// and list the same standard library, so it reads them from a file generated here. After a
 /// change to the demo, the starter kit or the library, regenerate it:
-/// `WAVE_UPDATE_FIXTURES=1 cargo test -p wave-engine --test sampler mock_fixture`.
+/// `WAVE_UPDATE_FIXTURES=1 cargo test -p wave-engine --test all the_mock_fixture`.
 #[test]
 fn the_mock_fixture_matches_the_engine() {
     let files: Vec<serde_json::Value> = factory::files()

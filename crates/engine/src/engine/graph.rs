@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// Puts the state a plugin reports into the project; an unchanged one stays the copy the undo
+/// history already shares.
+fn keep_state(slot: &mut Option<Arc<str>>, now: String) {
+    if slot.as_deref() != Some(now.as_str()) {
+        *slot = Some(now.into());
+    }
+}
+
 impl Engine {
     /// Drops every plugin-instrument instance (the next sync makes new ones from the saved
     /// states). The audio thread's are removed by command (a rebuilt stream has none).
@@ -21,14 +29,14 @@ impl Engine {
         project.for_each_addressable_mut(|at| {
             if let Some(pl) = at.fx.plugin.as_mut() {
                 if let Some(st) = factory.state(at.fx.id) {
-                    pl.state = Some(st);
+                    keep_state(&mut pl.state, st);
                 }
             }
         });
         for ch in project.channels.iter_mut() {
             if let ChannelSrc::Plugin { plugin } = &mut ch.src {
                 if let Some(st) = factory.state(ch.id) {
-                    plugin.state = Some(st);
+                    keep_state(&mut plugin.state, st);
                 }
             }
         }
@@ -381,7 +389,7 @@ impl Engine {
                 return Err(format!("{id} is not a hosted plugin or Community effect"));
             };
             if let Some(st) = last {
-                plugin.state = Some(st);
+                keep_state(&mut plugin.state, st);
             }
         }
         *c.reloads.entry(id).or_default() += 1;

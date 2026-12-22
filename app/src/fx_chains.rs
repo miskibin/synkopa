@@ -86,7 +86,7 @@ fn read(path: &Path) -> R<Vec<Fx>> {
     if head.get("version").and_then(Value::as_u64).is_none_or(|v| v > u64::from(VERSION)) {
         return Err("this preset was saved by a newer Synkopa".into());
     }
-    let file: ChainFile = serde_json::from_value(head).map_err(|e| {
+    let mut file: ChainFile = serde_json::from_value(head).map_err(|e| {
         if e.to_string().contains("unknown variant") {
             "this preset uses an effect this version of Synkopa does not have".to_string()
         } else {
@@ -98,6 +98,7 @@ fn read(path: &Path) -> R<Vec<Fx>> {
     if file.fx.iter().any(|f| f.kind == FxKind::Patcher || f.patch.is_some()) {
         return Err(ERR_PATCHER.into());
     }
+    file.fx.iter_mut().for_each(Fx::migrate_reverb_size);
     Ok(file.fx)
 }
 

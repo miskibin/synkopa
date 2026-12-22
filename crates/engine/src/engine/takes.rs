@@ -2,6 +2,53 @@
 
 use super::*;
 
+use super::project_files::SideFile;
+
+/// A take cut from the stream, on its way into the project.
+pub(crate) struct CutTake<'a> {
+    take: RecBuf,
+    /// Latency-compensated: the frames of `take.data` before it are dropped.
+    skip: usize,
+    /// One per loop cycle.
+    passes: Vec<CutPass>,
+    tempo: super::tempo::TempoMap,
+    /// The track has no name of its own: the recorded audio gives it one.
+    classify: bool,
+    dir: PathBuf,
+    _landing: Landing<'a>,
+}
+
+/// One loop cycle of a take, in frames after `CutTake::skip`.
+struct CutPass {
+    start: f64,
+    /// Its exact length (beats, frames), when it is a whole cycle.
+    exact: Option<(f64, usize)>,
+    from: usize,
+    to: usize,
+}
+
+/// Counts a take in `Core::landing` until it is dropped, whatever ends it. Never drop it with the
+/// core lock held.
+struct Landing<'a>(&'a Engine);
+
+impl Drop for Landing<'_> {
+    fn drop(&mut self) {
+        self.0.core.lock().landing -= 1;
+        self.0.landed.notify_all();
+    }
+}
+
+/// One pass whose file is written.
+struct WrittenPass {
+    start: f64,
+    exact: Option<(f64, usize)>,
+    /// Seconds of the pass, and of the lead-in its file has before it.
+    secs: f64,
+    lead: f64,
+    file: SideFile,
+    audio: Audio,
+}
+
 impl Engine {
     /// Finishes the running take. `Err`: at least one recorded pass could not be written to
     /// disk and is not in the project (passes that did write still landed, as one undo step).
@@ -11,15 +58,31 @@ impl Engine {
         if let Some(t) = c.take.as_mut() {
             t.resolve(&shared);
         }
-        let written = self.finalize_take(&mut c);
+        let cut = self.cut_take(&mut c);
+        drop(c);
+        let written = self.land_take(cut);
+        // a take another thread cut (the song's end, the length limit) is in the project too
+        let mut c = self.lock_landed();
         if c.graph_deferred {
             self.sync(&mut c, Dirty { timeline: false, mixer: true, params: true });
         }
         written
     }
 
-    pub(crate) fn finalize_take(&self, c: &mut Core) -> Result<(), EngineError> {
-        let Some(mut take) = c.take.take() else { return Ok(()) };
+    /// The core lock, once no take is on its way into the project: what saves, exports or replaces
+    /// the project must not miss it.
+    pub(crate) fn lock_landed(&self) -> parking_lot::MutexGuard<'_, Core> {
+        let mut c = self.core.lock();
+        while c.landing > 0 {
+            self.landed.wait(&mut c);
+        }
+        c
+    }
+
+    /// Takes the running take off the stream. The slow part, writing its files, is
+    /// [`Self::land_take`]'s, to be called without the lock.
+    pub(crate) fn cut_take(&self, c: &mut Core) -> Option<CutTake<'_>> {
+        let mut take = c.take.take()?;
         // whatever is still in the ring belongs to this recording
         if let Some(w) = c.wires.as_mut() {
             while let Ok(x) = w.record.pop() {
@@ -27,13 +90,13 @@ impl Engine {
             }
         }
         if take.start.is_nan() {
-            return Ok(()); // punched in, but the audio thread never started capturing
+            return None; // punched in, but the audio thread never started capturing
         }
         {
             let end = self.shared().beat();
             let mut t = self.midi_take.lock();
             if t.rec.as_ref().is_some_and(|(r, ..)| r.played(end)) {
-                return Ok(()); // the armed track was played on a MIDI keyboard: this is a MIDI take
+                return None; // the armed track was played on a MIDI keyboard: this is a MIDI take
             }
             // an audio take: keys only held since before it are not a second, MIDI take
             if t.pat.is_none() {
@@ -50,8 +113,7 @@ impl Engine {
         // earlier; pass marks (written when the audio thread wrapped) then land exactly
         // on the loop start of what was heard, so they stay where they are.
         let skip = take.skip.min(take.frames());
-        let data = &take.data[skip * 2..];
-        let total = data.len() / 2;
+        let total = take.data.len() / 2 - skip;
         // one pass per loop cycle; a last pass cut off within a beat of the wrap is not a take
         let mut bounds = vec![0];
         bounds.extend(take.marks.iter().copied().take_while(|&m| m <= total));
@@ -77,17 +139,26 @@ impl Engine {
                     (beats, (tempo.seconds_between(from.max(0.0), from.max(0.0) + beats) * sr).round() as usize)
                 })
                 .filter(|(_, frames)| *frames > 0 && frames.abs_diff(f1 - f0) <= 1);
-            passes.push((start, exact, f0, f1));
+            passes.push(CutPass { start, exact, from: f0, to: f1 });
         }
         if passes.is_empty() {
-            return Ok(());
+            return None;
         }
-        let before = c.project.clone();
-        let track = rec_track_index(&mut c.project, take.track);
+        let classify =
+            c.project.tracks.iter().find(|t| t.id == take.track).is_none_or(|t| crate::take_kind::is_default_track_name(&t.name));
         let dir = audio_dir(c);
-        let mut landed = vec![];
-        let mut failed = 0usize;
-        let mut failures = vec![];
+        c.landing += 1;
+        Some(CutTake { take, skip, passes, tempo, classify, dir, _landing: Landing(self) })
+    }
+
+    /// Writes a cut take's files, then puts it into the project as one undo step. Only that last
+    /// part holds the engine lock.
+    pub(crate) fn land_take(&self, cut: Option<CutTake<'_>>) -> Result<(), EngineError> {
+        let Some(cut) = cut else { return Ok(()) };
+        let take = &cut.take;
+        let sr = f64::from(take.sr);
+        let data = &take.data[cut.skip * 2..];
+        let total = data.len() / 2;
         // A loop recording is one continuous performance cut at the wraps. Each pass's file
         // keeps up to a handle of it on both sides (the end of the pass before, the start
         // of the next, what came in after the last wrap until Stop); the take plays only its
@@ -95,22 +166,10 @@ impl Engine {
         // comp boundary and a take slipped to fix its timing then read what was really
         // recorded there instead of silence.
         let handle = if take.lap.is_some() { (TAKE_HANDLE_SECONDS * sr).round() as usize } else { 0 };
-        // Resolve the take's naming & colour once from the track context (if manually named) or
-        // from the recorded audio itself (Vocal vs Instrument) when recording onto a default track.
-        let mut resolved_track_color: Option<String> = None;
-        let mut take_name_prefix = String::from("Take");
-        let mut track_was_default = false;
-        if let Some(tr) = c.project.tracks.get(track) {
-            if !crate::take_kind::is_default_track_name(&tr.name) {
-                take_name_prefix = format!("{} – Take", tr.name.trim());
-                resolved_track_color = Some(tr.color.clone());
-            } else {
-                track_was_default = true;
-            }
-        }
-        let mut classified_role: Option<crate::take_kind::TakeRole> = None;
-        let mut pending_track_update: Option<(String, String, &'static str)> = None;
-        for (start, exact, f0, f1) in passes {
+        let mut role: Option<crate::take_kind::TakeRole> = None;
+        let mut written = vec![];
+        let mut failures = vec![];
+        for &CutPass { start, exact, from: f0, to: f1 } in &cut.passes {
             let (a, b) = (f0.saturating_sub(handle), (f1 + handle).min(total));
             let mut data = data[a * 2..b * 2].to_vec();
             if let Some((_, frames)) = exact {
@@ -119,91 +178,117 @@ impl Engine {
                     data.resize(want, 0.0);
                 }
             }
-            if track_was_default && classified_role.is_none() {
-                let role = crate::take_kind::classify_take(&data, take.sr);
-                classified_role = Some(role);
-                take_name_prefix = role.take_prefix().into();
-                let used: Vec<&str> = c.project.tracks.iter().map(|t| t.color.as_str()).collect();
-                let col = crate::take_kind::next_palette_color(role.palette(), &used).to_string();
-                resolved_track_color = Some(col.clone());
-                let base = role.track_base_name();
-                let existing: Vec<String> = c.project.tracks.iter().map(|t| t.name.to_ascii_lowercase()).collect();
-                let new_name = if !existing.iter().any(|n| n == &base.to_ascii_lowercase()) {
-                    base.to_string()
-                } else {
-                    (2..)
-                        .map(|k| format!("{base} {k}"))
-                        .find(|cand| !existing.iter().any(|n| n == &cand.to_ascii_lowercase()))
-                        .unwrap_or_else(|| base.to_string())
-                };
-                pending_track_update = Some((new_name, col, role.icon()));
+            if cut.classify && role.is_none() {
+                role = Some(crate::take_kind::classify_take(&data, take.sr));
             }
-            let pass_secs = (f1 - f0) as f64 / sr;
-            let offset = (f0 - a) as f64 / sr * tempo.bpm_at(start.max(0.0)) / 60.0;
-            let secs = data.len() as f64 / 2.0 / sr;
-            let id = c.project.alloc_id();
-            let n = c.project.sources.iter().filter(|s| s.name.starts_with(&take_name_prefix)).count() + 1;
-            let name = format!("{take_name_prefix} {n}");
-            let stem = sanitize(&format!("{name} {id}"));
-            let path = fresh_path(&dir, &stem);
-            if let Err(e) = write_wav(&path, &data, take.sr) {
+            match SideFile::write(&cut.dir, &data, take.sr) {
+                Ok(file) => written.push(WrittenPass {
+                    start,
+                    exact,
+                    secs: (f1 - f0) as f64 / sr,
+                    lead: (f0 - a) as f64 / sr,
+                    file,
+                    audio: Audio::from_stereo(data, take.sr, 1),
+                }),
                 // a pass whose file did not land is not published either: a source that
                 // points at a missing file would only be discovered at the next save or
                 // reopen, while it plays from memory until then. Passes that did land stay.
-                log::error!("could not write recording {}: {e}", path.display());
-                failures.push(format!("{} ({e})", path.display()));
-                failed += 1;
-                continue;
+                Err(e) => failures.push(format!("{} ({e})", cut.dir.display())),
             }
-            let audio = Audio::from_stereo(data, take.sr, 1);
+        }
+
+        let mut c = self.core.lock();
+        // the song may have been edited while the files were written: everything below is
+        // worked out on the project as it is now
+        let tempo = c.project.tempo_map();
+        let same_tempo = tempo == cut.tempo;
+        let before = c.project.clone();
+        let track = rec_track_index(&mut c.project, take.track);
+        // the take's name and colour: the track's own, or what was recorded (Vocal vs Instrument)
+        // on a track that has none
+        let mut take_name_prefix = String::from("Take");
+        let mut color = String::from("#e05a8a");
+        let mut track_look: Option<(String, &'static str)> = None;
+        let tr = &c.project.tracks[track];
+        if !crate::take_kind::is_default_track_name(&tr.name) {
+            take_name_prefix = format!("{} – Take", tr.name.trim());
+            color = tr.color.clone();
+        } else if let Some(role) = role {
+            take_name_prefix = role.take_prefix().into();
+            let used: Vec<&str> = c.project.tracks.iter().map(|t| t.color.as_str()).collect();
+            color = crate::take_kind::next_palette_color(role.palette(), &used).to_string();
+            let base = role.track_base_name();
+            let taken = |name: &str| c.project.tracks.iter().any(|t| t.name.eq_ignore_ascii_case(name));
+            let name = if taken(base) {
+                (2..).map(|k| format!("{base} {k}")).find(|n| !taken(n)).unwrap_or_else(|| base.to_string())
+            } else {
+                base.to_string()
+            };
+            track_look = Some((name, role.icon()));
+        }
+        let mut landed = vec![];
+        for p in written {
+            let id = c.project.alloc_id();
+            let n = c.project.sources.iter().filter(|s| s.name.starts_with(&take_name_prefix)).count() + 1;
+            let name = format!("{take_name_prefix} {n}");
+            let path = match p.file.land(&sanitize(&format!("{name} {id}"))) {
+                Ok(path) => path,
+                Err(e) => {
+                    failures.push(e);
+                    continue;
+                }
+            };
             c.project.sources.push(Source {
                 id,
                 name,
-                color: resolved_track_color.clone().unwrap_or_else(|| "#e05a8a".into()),
+                color: color.clone(),
                 path: path.display().to_string(),
-                dur: secs,
+                dur: p.audio.seconds(),
                 sr: take.sr,
                 ch: 1,
-                peak_db: crate::dsp::gain_to_db(audio.peak()),
+                peak_db: crate::dsp::gain_to_db(p.audio.peak()),
             });
-            c.sources.insert(id, Arc::new(audio));
+            c.sources.insert(id, Arc::new(p.audio));
             // the take's length in beats: its seconds laid on the map from where it plays
-            let beats = exact
-                .map_or(tempo.beat_at(tempo.seconds_at(start.max(0.0)) + pass_secs) - start.max(0.0), |(beats, _)| beats)
-                .min(TOTAL_BEATS - start);
-            landed.push((id, start, beats, offset));
+            let from = p.start.max(0.0);
+            let beats = p
+                .exact
+                .filter(|_| same_tempo)
+                .map_or(tempo.beat_at(tempo.seconds_at(from) + p.secs) - from, |(beats, _)| beats)
+                .min(TOTAL_BEATS - p.start);
+            landed.push((id, p.start, beats, p.lead * tempo.bpm_at(from) / 60.0));
+        }
+        for f in &failures {
+            log::error!("could not write a recording: {f}");
         }
         if landed.is_empty() {
-            // the track brought back for the take goes again
+            // the track brought back for the take goes again; nothing landed, so there is no
+            // undo step for a recording that never made it to disk
             c.project.tracks = before.tracks;
-            // nothing landed: no undo step for a recording that never made it to disk
             return Err(EngineError::Msg(format!("could not write the recording: {}", failures.join("; "))));
         }
-        if let Some((new_name, col, icon)) = pending_track_update {
-            if let Some(tr) = c.project.tracks.get_mut(track) {
-                tr.name = new_name;
-                tr.color = col;
-                if tr.icon.is_none() {
-                    tr.icon = Some(icon.into());
-                }
+        if let Some((name, icon)) = track_look {
+            let tr = &mut c.project.tracks[track];
+            tr.name = name;
+            tr.color = color;
+            if tr.icon.is_none() {
+                tr.icon = Some(icon.into());
             }
         }
         crate::comp::land_takes(&mut c.project, track as u32, &landed);
-        let written = if failed > 0 {
-            Err(EngineError::Msg(format!(
-                "could not write {} of {} recording pass(es): {}; the rest is in the project",
-                failed,
-                failed + landed.len(),
-                failures.join("; ")
-            )))
-        } else {
-            Ok(())
-        };
         let brought_back = c.project.tracks.len() != before.tracks.len();
-        push_undo(c, before, Some("Record take".into()));
+        push_undo(&mut c, before, Some("Record take".into()));
         c.revision += 1;
-        self.sync(c, Dirty { timeline: true, mixer: brought_back, params: brought_back });
-        written
+        self.sync(&mut c, Dirty { timeline: true, mixer: brought_back, params: brought_back });
+        if failures.is_empty() {
+            return Ok(());
+        }
+        Err(EngineError::Msg(format!(
+            "could not write {} of {} recording pass(es): {}; the rest is in the project",
+            failures.len(),
+            failures.len() + landed.len(),
+            failures.join("; ")
+        )))
     }
 
     // ------------------------------------------------------------ live MIDI

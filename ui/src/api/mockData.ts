@@ -48,7 +48,7 @@ const PARAMS: Record<AnyBuiltinKind, ParamDef[]> = {
   reverb: [p('size', 'Decay', 0.2, 20, 1, 's', true), p('pre', 'Pre-delay', 0, 150, 25, 'ms'), p('lo', 'Low cut', 20, 1000, 300, 'Hz', true),
     p('hi', 'High cut', 2000, 16000, 7000, 'Hz', true), p('width', 'Width', 0, 100, 100, '%'), p('mix', 'Mix', 0, 100, 15, '%'),
     p('tone', 'Tone', -100, 100, 0, '%'), choice('space', 'Space', 0, ['Plate', 'Room', 'Hall', 'Ambience']), p('duck', 'Ducking', 0, 12, 0, 'dB'),
-    p('early', 'Early', 0, 100, 50, '%'), p('bass', 'Bass decay', 0.5, 1.5, 1, '×'), p('mod', 'Modulation', 0, 100, 50, '%')],
+    p('early', 'Early', 0, 100, 50, '%'), p('bass', 'Bass decay', 0.5, 1.5, 1, '×'), p('mod', 'Modulation', 0, 100, 50, '%'), p('room', 'Size', 25, 400, 100, '%', true)],
   limit: [p('gain', 'Gain', 0, 24, 0, 'dB'), p('ceil', 'Ceiling', -12, 0, -1, 'dBTP'), p('rel', 'Release', 10, 1000, 80, 'ms', true),
     choice('auto', 'Auto release', 1, ['Off', 'On']), p('look', 'Lookahead', 1, 5, 3, 'ms'), p('link', 'Stereo link', 0, 100, 100, '%'), p('out', 'Output', -12, 0, 0, 'dB')],
   fet: [p('input', 'Input', 0, 36, 8, 'dB'), p('output', 'Output', -24, 12, 0, 'dB'), choice('ratio', 'Ratio', 0, ['4', '8', '12', '20', 'All']),
@@ -425,17 +425,14 @@ const PRESETS: Record<AnyBuiltinKind, Preset[]> = {
     dlyMs('Multi-FX: filtr + drive (bez echa)', 100, 0, 100, { model: 3, dry: 0, cutoff: 1800, res: 55, level: -14, mcut: 45, rate: 0.25 }),
   ],
   reverb: ([
-    ['Vocal Plate', 1.0, 25, 300, 7000, 100, 15, 0, 0, 3, 0.8], ['Vocal Room', 0.6, 10, 250, 8000, 90, 12, -10, 1, 0, 0.9],
-    ['Vocal Hall', 2.0, 35, 250, 6500, 100, 14, -20, 2, 4, 0.8], ['Ambience', 0.4, 0, 200, 9000, 100, 12, 10, 3, 0, 1.0],
-    ['Ballada — długi plate', 2.4, 40, 350, 6000, 100, 18, -30, 0, 6, 0.8], ['Bębny — pokój', 0.7, 0, 150, 9000, 80, 12, 0, 1, 0, 1.0],
-    ['Wysyłka — hala 100 %', 2.2, 20, 200, 7000, 100, 100, -10, 2, 0, 0.9],
-    ['Wokal — rap, krótko', 0.5, 10, 400, 7500, 80, 10, 0, 1, 5, 0.7], ['Wokal — R&B, hala', 2.6, 45, 250, 6500, 100, 16, -20, 2, 5, 0.8],
-    ['Wokal — pop, jasny plate', 1.8, 60, 350, 9000, 100, 18, 25, 0, 6, 0.7], ['Werbel — plate', 1.1, 0, 250, 9000, 100, 20, 10, 0, 0, 0.9],
-    ['Klawisze — ciepła hala', 2.2, 20, 200, 5500, 100, 22, -30, 2, 0, 1.1], ['Lead — EDM, hala', 3.5, 30, 300, 9000, 100, 25, 10, 2, 6, 0.9],
-    ['Pad — ambientowa mgła', 8.0, 60, 200, 7000, 100, 35, -10, 2, 0, 1.0, 80, 20], ['Lo-fi — ciemny pokój', 1.0, 15, 300, 3500, 100, 25, -60, 1, 0, 1.0],
-    ['Kosmos — 18 s', 18, 80, 250, 6000, 100, 40, -20, 2, 0, 0.9, 100, 10], ['Wysyłka — plate 100 %', 1.5, 20, 300, 8000, 100, 100, 0, 0, 0, 0.8],
-  ] as [string, ...number[]][]).map(([name, size, pre, lo, hi, width, mix, tone, space, duck, bass, mod, early]) =>
-    pr(name, { size, pre, lo, hi, width, mix, tone, space, duck, early: early ?? 50, bass, mod: mod ?? 50 })),
+    ['Room', 1, 100, 0.7, 5, 0, 20, {}], ['Studio Ambience', 3, 100, 0.35, 0, 10, 18, { early: 70 }],
+    ['Tiled Bathroom', 1, 40, 1.3, 0, 70, 22, { hi: 13000, bass: 0.7, mod: 20 }], ['Concert Hall', 2, 100, 2.2, 20, -10, 22, { hi: 8000 }],
+    ['Cathedral', 2, 110, 7, 40, -30, 28, { hi: 6500, bass: 1.1 }], ['Plate', 0, 100, 1.6, 0, 20, 20, { lo: 200, hi: 12000 }],
+    ['Vocal Plate', 0, 100, 1, 25, 0, 15, { lo: 300, hi: 7000, duck: 3, bass: 0.8 }],
+    ['Endless Space', 2, 140, 18, 80, -20, 35, { lo: 250, hi: 6000, mod: 100, early: 10 }],
+    ['Hall Send (100 % wet)', 2, 100, 2.2, 20, -10, 100, { lo: 200, hi: 7000 }],
+  ] as [string, number, number, number, number, number, number, Record<string, number>][]).map(([name, space, room, size, pre, tone, mix, more]) =>
+    pr(name, { space, room, size, pre, tone, mix, lo: 150, hi: 9000, duck: 0, early: 50, bass: 1, mod: 50, width: 100, ...more })),
   limit: [
     pr('Bezpieczny', { gain: 0, ceil: -1 }), pr('Streaming −1 dBTP', { gain: 4, ceil: -1, rel: 80 }),
     pr('Głośny master', { gain: 7, ceil: -1, rel: 120 }), pr('Bardzo głośny', { gain: 10, ceil: -0.5, rel: 150, look: 5 }),
@@ -564,7 +561,7 @@ export function sketchProject(cat: Catalog): Project {
   const clip = (id: number, track: number, start: number, len: number, ref: number): Clip => newClip(id, track, start, len, 'pat', ref);
   p.clips = [clip(1, 0, 0, 16, 1), clip(2, 0, 16, 16, 1), clip(3, 1, 8, 24, 2), clip(4, 2, 0, 32, 3)];
   const eq = loadPreset(cat, newFx(cat, 902, 'eq', p.bpm), 1, p.bpm);
-  p.inserts[6].fx = [eq, newFx(cat, 903, 'comp', p.bpm), newFx(cat, 904, 'reverb', p.bpm)];
+  p.inserts[6].fx = [eq, newFx(cat, 903, 'comp', p.bpm), loadPreset(cat, newFx(cat, 904, 'reverb', p.bpm), 6, p.bpm)];
   p.inserts[1].fx = [loadPreset(cat, newFx(cat, 905, 'comp', p.bpm), 2, p.bpm)];
   return p;
 }

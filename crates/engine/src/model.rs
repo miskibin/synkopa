@@ -610,6 +610,15 @@ impl Fx {
         self.kind.takes_key()
             || (self.kind == FxKind::Plugin && self.plugin.as_ref().is_some_and(|p| SIDECHAIN_FORMATS.contains(&p.format.as_str())))
     }
+
+    /// A Reverb saved before it had Size (and while its preset list was longer): 100 % is the size
+    /// it always had, and its preset number names another preset today.
+    pub fn migrate_reverb_size(&mut self) {
+        if self.kind == FxKind::Reverb && !self.params.contains_key("room") {
+            self.params.insert("room".into(), 100.0);
+            self.preset = None;
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -820,9 +829,10 @@ pub struct PluginRef {
     pub name: String,
     #[serde(default)]
     pub vendor: String,
-    /// Opaque plugin state (base64), refreshed on save.
+    /// Opaque plugin state (base64), refreshed on save. Shared, not copied: it can be megabytes,
+    /// and every undo step holds the whole project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<std::sync::Arc<str>>,
 }
 
 impl PluginRef {
@@ -1365,9 +1375,6 @@ pub struct KeysState {
     pub vibrato_rate: f32,
     #[serde(default = "keys_vibrato_delay", skip_serializing_if = "is_keys_vibrato_delay")]
     pub vibrato_delay: f32,
-    /// The speed snaps to the note division nearest to it at the song's tempo.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub vibrato_sync: bool,
 }
 
 fn keys_vibrato() -> f32 {
@@ -1419,7 +1426,6 @@ impl Default for KeysState {
             vibrato: keys_vibrato(),
             vibrato_rate: keys_vibrato_rate(),
             vibrato_delay: keys_vibrato_delay(),
-            vibrato_sync: false,
         }
     }
 }
@@ -3417,10 +3423,15 @@ impl Project {
         if self.channels.is_empty() {
             self.add_starter_kit();
         }
-        // a stored Resonator out of range would play (playback clamps) but refuse every edit
+        // a stored Resonator or vibrato out of range would play but refuse every edit
         for ch in &mut self.channels {
             if let ChannelSrc::Resonator { resonator } = &mut ch.src {
                 resonator.normalize();
+            }
+            if let ChannelSrc::Keys { keys } = &mut ch.src {
+                use crate::keys::{VIBRATO, VIBRATO_RATE};
+                keys.vibrato = keys.vibrato.clamp(VIBRATO.0, VIBRATO.1);
+                keys.vibrato_rate = keys.vibrato_rate.clamp(VIBRATO_RATE.0, VIBRATO_RATE.1);
             }
         }
         // a hand-edited or scripted file may carry an unclamped song info: store it as the op would
@@ -3477,6 +3488,13 @@ impl Project {
                         pt.v = crate::dsp::delay::migrate_auto_value(param, pt.v);
                     }
                 }
+            }
+        }
+        // a reverb from before Size, in a rack or inside a Patcher
+        for fx in self.inserts.iter_mut().flat_map(|i| &mut i.fx) {
+            fx.migrate_reverb_size();
+            for m in fx.patch.iter_mut().flat_map(|p| &mut p.modules) {
+                m.fx.migrate_reverb_size();
             }
         }
         // projects from before the 20 s reverb decay: its automation lands on the same seconds

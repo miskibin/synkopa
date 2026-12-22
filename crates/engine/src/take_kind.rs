@@ -1,6 +1,6 @@
 //! Fast offline vocal-vs-instrument classification for freshly recorded takes.
 //!
-//! Runs in `finalize_take` (off the audio thread) on at most the first ~8 seconds of active
+//! Runs in `land_take` (off the audio thread) on at most the first ~8 seconds of active
 //! audio so long recordings stay instant. Distinguishes:
 //! - speech / rap (gliding pitch, short voiced runs) → [`TakeRole::Vocal`],
 //! - singing (voiced pitch in human vocal range with natural vibrato/micro-glide and energy

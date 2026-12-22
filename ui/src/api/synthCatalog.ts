@@ -1,4 +1,4 @@
-// Generated from crates/engine/src/poly by `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test synth`. Do not edit.
+// Generated from crates/engine/src/poly by `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test all synth::`. Do not edit.
 import type { SynthCatalog } from './types';
 
 export const SYNTH_CATALOG: SynthCatalog = {

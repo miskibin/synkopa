@@ -142,8 +142,8 @@ impl Engine {
             .then(|| self.project_key().key.map(|k| (k.root, k.minor)))
             .flatten();
         let (key, offsets, inferred) = super::analysis::harmony_key(&p, key_choice, &melody, heard)?;
-        let mut plan = crate::harmonize::plan(&melody, key, &offsets, style, density, bar)
-            .ok_or_else(|| EngineError::Msg("auto chords: the melody is too short to chord".into()))?;
+        let mut plan = crate::harmonize::plan(&melody, key, &offsets, style, density, bar, &[])
+            .map_err(|_| EngineError::Msg("auto chords: the melody is too short to chord".into()))?;
         plan.inferred = inferred;
         Ok(plan)
     }

@@ -294,8 +294,6 @@ export interface KeysState {
   vibrato?: number;
   vibratoRate?: number;
   vibratoDelay?: number;
-  /** The speed snaps to the nearest note division at the song's tempo (`vibratoDivision`). Absent = free. */
-  vibratoSync?: boolean;
 }
 /** `def`: where the knob sits when the instrument's own release applies (and automation's neutral value). */
 export const KEYS_RELEASE = { min: 40, max: 3000, def: 350 } as const;
@@ -305,8 +303,8 @@ export const KEYS_TONE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_WIDTH = { min: 0, max: 150, def: 100 } as const;
 export const KEYS_TUNE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_NOISE = { min: 0, max: 100, def: 100 } as const;
-export const KEYS_VIBRATO = { min: 0, max: 50, def: 12 } as const;
-export const KEYS_VIBRATO_RATE = { min: 3, max: 8, def: 5.6 } as const;
+export const KEYS_VIBRATO = { min: 0, max: 20, def: 12 } as const;
+export const KEYS_VIBRATO_RATE = { min: 4.5, max: 7, def: 5.6 } as const;
 export const KEYS_VIBRATO_DELAY = { min: 0, max: 1500, def: 300 } as const;
 /** A Keys channel's automatable knobs. */
 export type KeysParam = 'release' | 'dynamics' | 'attack' | 'tone' | 'width' | 'tune' | 'noise' | 'space' | 'body' | 'ensemble'
@@ -797,11 +795,26 @@ export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; l
 export type HarmonyStyle = 'basic' | 'emotional' | 'jazz';
 export type HarmonyKeyChoice = { kind: 'project' } | { kind: 'infer' } | { kind: 'pick'; root: number; minor: boolean };
 export interface HarmonyPlanNote { key: number; step: number; len: number; v: number }
-export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string }
+export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string; root: number; suffix: string }
 export interface HarmonyAlternative { roman: string; chords: HarmonyPlanChord[]; notes: HarmonyPlanNote[] }
 export interface HarmonyPlan { root: number; minor: boolean; inferred: boolean; alternatives: HarmonyAlternative[] }
+/** A chord pinned to its slot (FL's padlock): a re-plan keeps it. The chord is named like the
+ *  plan names its chords — root pitch class + symbol suffix, which the vocabulary looks up. */
+export interface HarmonyLock { slot: number; root: number; suffix: string }
+/** One replacement for a single slot: the chord and the voiced notes the apply writes for it. */
+export interface HarmonySlotAlternative { name: string; roman: string; chord: HarmonyPlanChord; notes: HarmonyPlanNote[] }
+export interface HarmonizeSlotArgs {
+  pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
+  /** The slot (0-based from the plan's start) asking for options. */
+  slot: number;
+  /** The displayed progression, each chord named like the plan names its candidates (the
+   *  dialog's working copy — locks and per-slot swaps included). */
+  progression: { root: number; suffix: string }[];
+}
 export interface HarmonizePlanArgs {
   pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
+  /** Chords pinned to their slots: a re-plan keeps them. */
+  locked?: HarmonyLock[];
 }
 /** `harmonize_preview`: loops the pattern with an alternative's chords on a temporary piano. Not an edit.
  *  `exclude` names the channel Apply will replace, so the audition hears the replacement alone; `token`

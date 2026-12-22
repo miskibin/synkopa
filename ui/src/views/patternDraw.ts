@@ -34,11 +34,14 @@ function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: num
  */
 export interface RackGeo { cw: number; sx: number; sy: number; rh: number; steps: number; end: number; rows: number; /** a step button's inset in its cell (half the gap between buttons) */ pad: number }
 
-const STEP_VPAD = 7, STEP_R = 2;
+/** A step button is a tall pad (18 × 28 px in a 36 px row): it fills its row, so the grid reads as buttons, not dots. */
+const STEP_VPAD = 4, STEP_R = 3;
+/** The selected row's band over the steps; styles.css carries it on over the names and select lights (--rack-band). */
+const SEL_BAND = 0.12;
 /** Unlit step colours: alternating groups of four (beats), like FL's. */
 function stepOff(s: number) {
   // the two beat groups stay visibly apart, but not as stripes: the old gap read as even and odd bars
-  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 15 : 9) : (theme.light ? 22 : 17), T.bg2);
+  return mix(T.fg5, Math.floor(s / 4) % 2 ? (theme.light ? 15 : 14) : (theme.light ? 26 : 32), T.bg2);
 }
 /** How much of the channel's colour washes over the notes of a Channel Rack mini roll: just enough to tell
  *  the channels apart at a glance, while the notes stay the neutral step colour (velocity = brightness). */
@@ -117,7 +120,7 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     const { notes, unit: u, loop } = lane;
     const vpad = lane.roll ? 5 : STEP_VPAD; // Retain the full height of melodic previews.
     if (Math.abs(u - 1) > 1e-6) laneCells(g, W, G, y, u);
-    if (c.id === selCh) { g.fillStyle = rgba(T.blue, theme.light ? 0.07 : 0.06); g.fillRect(0, y, W, G.rh); }
+    if (c.id === selCh) { g.fillStyle = rgba(T.blue, SEL_BAND); g.fillRect(0, y, W, G.rh); }
     // a muted or solo-excluded row fades back as a whole: its beat groups flatten toward the
     // background (lit steps are drawn over this, so they keep their own dim)
     if (dim) { g.fillStyle = rgba(T.bg2, 0.4); g.fillRect(0, y, W, G.rh); }

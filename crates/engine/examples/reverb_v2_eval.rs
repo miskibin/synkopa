@@ -331,7 +331,7 @@ fn reverb_report(sr: f32) {
     old.prepare(sr, BLOCK);
     old.set_params(&block(&[1.0, 25.0, 300.0, 7000.0, 100.0, 22.0]));
     measure("old (1.0 s, 300 Hz–7 kHz)", l, r, cpu_us(&mut old, sr));
-    for name in ["Vocal Plate", "Vocal Room", "Vocal Hall", "Ambience"] {
+    for name in ["Vocal Plate", "Room", "Concert Hall", "Studio Ambience"] {
         let pb = preset_block(FxKind::Reverb, name);
         let (l, r) = ir_new(&pb, sr, 2.5);
         let mut p = ReverbV2::default();
@@ -470,7 +470,7 @@ fn render(dir: &std::path::Path) -> Vec<Vec<f32>> {
     write_wav(&dir.join("02_vocal_old_reverb.wav"), &mixl(&ol, wet_g * k), &mixl(&or, wet_g * k), sr);
     write_wav(&dir.join("03_vocal_new_vocal_plate.wav"), &mixl(&nl, wet_g), &mixl(&nr, wet_g), sr);
     println!("\nrender: old wet scaled by {:.2} dB to match the new wet level", 20.0 * k.log10());
-    for (i, name) in ["Vocal Room", "Vocal Hall", "Ambience", "Ballada — długi plate"].iter().enumerate() {
+    for (i, name) in ["Room", "Concert Hall", "Studio Ambience", "Cathedral"].iter().enumerate() {
         let mut p = ReverbV2::default();
         p.prepare(sr, BLOCK);
         p.set_params(&preset_block(FxKind::Reverb, name));

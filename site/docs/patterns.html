@@ -87,14 +87,14 @@
       <article class="prose">
         <section>
           <h2 id="patterns">Program a beat in the Channel Rack</h2>
-          <p>The <strong>Channel Rack</strong> is the fastest way to write drums. Each row is one sound (a <dfn>channel</dfn>), and each of its 16 buttons (<dfn>steps</dfn>) is one sixteenth note of a bar. A lit step plays the sound at that moment. Each row also shows the channel's <strong>icon</strong> before its name. If long names are tight — a hosted plugin such as <em>Kontakt 7</em> — right-click the Rack's title bar and turn off <strong>Icons</strong>: the name takes the icon's room and is centred, and the choice is remembered for the next time you start Synkopa.</p>
+          <p>The <strong>Channel Rack</strong> is the fastest way to write drums. Each row is one sound (a <dfn>channel</dfn>), and each of its 16 buttons (<dfn>steps</dfn>) is one sixteenth note of a bar. A lit step plays the sound at that moment. The name button has the channel's color, with its <strong>icon</strong> at the right. The selected channel, the one your keyboard plays, has a blue row; click the narrow light between a name and its steps to select a channel without opening it. If long names are tight — a hosted plugin such as <em>Kontakt 7</em> — right-click the Rack's title bar and turn off <strong>Icons</strong>: the name takes the icon's room and is centred, and the choice is remembered for the next time you start Synkopa.</p>
           <p>During playback, channel names light up as notes play in the current pattern. Click a bordered note preview to open that channel in the Piano roll.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/compose-rack-before.webp"><img src="images/compose-rack-before.webp" width="909" height="239" alt="Empty one-bar Channel Rack with Kick, Clap, Hat and Snare channels." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 25.5%; --y: 23.8%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 34.5%; --y: 37.6%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 29.9%; --y: 51.5%" aria-hidden="true">3</span>
+              <a class="shot" href="images/compose-rack-before.webp"><img src="images/compose-rack-before.webp" width="709" height="249" alt="Empty one-bar Channel Rack with Kick, Clap, Hat and Snare channels." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 39.6%; --y: 22.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 55%; --y: 36.9%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 47%; --y: 51.4%" aria-hidden="true">3</span>
             </div>
             <figcaption>
               <ol>
@@ -113,10 +113,10 @@
           </ol>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/compose-rack-after.webp"><img src="images/compose-rack-after.webp" width="909" height="239" alt="The same Channel Rack with four kicks, two claps and eight hi-hat hits." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 25.5%; --y: 23.8%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 34.5%; --y: 37.6%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 29.9%; --y: 51.5%" aria-hidden="true">3</span>
+              <a class="shot" href="images/compose-rack-after.webp"><img src="images/compose-rack-after.webp" width="709" height="249" alt="The same Channel Rack with four kicks, two claps and eight hi-hat hits." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 39.6%; --y: 22.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 55%; --y: 36.9%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 47%; --y: 51.4%" aria-hidden="true">3</span>
             </div>
             <figcaption>
               <ol>
@@ -337,7 +337,7 @@
             <li><strong>Style</strong> — <em>Basic</em> (diatonic triads), <em>Emotional</em> (borrowed chords like bVII and iv, add9 and sus colours) or <em>Jazz &amp; R&amp;B</em> (sevenths, secondary dominants, the backdoor bVII7 and a tritone sub).</li>
             <li><strong>Chords</strong> — one chord per bar, or two per bar for a busier harmonic rhythm.</li>
           </ul>
-          <p>Each progression shows as roman numerals and chord names; the ▶ button loops the pattern with those chords played on a piano, so you hear them against your melody before anything is written. <strong>Write chords</strong> lands the chosen progression as editable MIDI on a new <em>Harmony</em> piano channel in the same pattern — the melody stays as it is, the chords sit below it, and the whole thing is one undo step. Running Harmonize again replaces that channel's chords instead of stacking another channel; delete the channel to start over. For chords under a whole loop or song section, audio loops included, use <a href="arrangement.html#auto-chords">Auto chords</a> in the Playlist.</p>
+          <p>Each progression shows as roman numerals and chord names; the ▶ button loops the pattern with those chords played on a piano, so you hear them against your melody before anything is written. Below the list the chosen progression appears as <strong>chord cards</strong>, one per slot: the padlock marks a chord so the next plan keeps it (FL's chord tool does the same) — the melody fit of a locked chord still counts, but nothing displaces it. The ▾ button on a card lists alternatives for that one slot, scored with the rest of the progression pinned; picking one swaps just that chord and its voicing, and what you hear on the next preview is what <strong>Write chords</strong> lands. Write chords puts the progression as editable MIDI on a new <em>Harmony</em> piano channel in the same pattern — the melody stays as it is, the chords sit below it, and the whole thing is one undo step. Running Harmonize again replaces that channel's chords instead of stacking another channel; delete the channel to start over. Locks belong to the dialog session: changing <strong>Chords</strong> re-numbers the slots and clears them, and Auto chords plans (whole progressions for a Playlist range) have no per-chord locks. For chords under a whole loop or song section, audio loops included, use <a href="arrangement.html#auto-chords">Auto chords</a> in the Playlist.</p>
           <div class="note"><p>Rules, not a model: the harmonizer is deterministic, needs no download and works offline. It hears major or minor (a modal song key keeps its own chords); a melody that barely outlines a key may guess differently than you would — pick the key in the dialog and the alternatives follow.</p></div>
           <h3 id="start-for-me">Start for me (suggested notes and chords)</h3>
           <p>When you open the Piano roll on an empty bass or chord channel and your project already has usable musical context (a kick pattern, chords, a melody, or a tonal audio clip on the Playlist), a <strong>Start for me</strong> button appears in the roll toolbar:</p>

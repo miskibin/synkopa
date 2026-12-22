@@ -1,4 +1,4 @@
-// Builds Synkopa Demo Synth (crates/demo-synth) and lays it out as a VST3 bundle, by default in
+// Builds Synkopa Amber (crates/demo-synth) and lays it out as a VST3 bundle, by default in
 // app/resources/plugins, which the installer ships and Synkopa scans (see docs/architecture.md,
 // "Plugin instruments"). The release and CI workflows run it before building the app; the
 // host's end-to-end instrument test points WAVE_VST3_TEST_INSTRUMENT at the result.
@@ -14,7 +14,7 @@ const debug = args.includes('--debug');
 const at = args.indexOf('--out');
 const out = at >= 0 && args[at + 1] ? resolve(args[at + 1]) : join(root, 'app', 'resources', 'plugins');
 
-// The bundle keeps its file name from before the rename: projects store the module's path.
+// The bundle keeps its file name from before the renames: projects store the module's path.
 const name = 'WAVE Demo Synth';
 const layout = {
   win32: { arch: 'x86_64-win', built: 'wave_demo_synth.dll', ext: '.vst3' },

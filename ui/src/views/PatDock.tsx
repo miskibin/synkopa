@@ -10,7 +10,7 @@ import { captureOn } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { clamp } from '../lib/format';
 import { PLAYLIST_MIN_H, PLAYLIST_MIN_W, SPLIT } from '../lib/layout';
-import { dim, fitStrips, PANE_MIN, PANE_MIN_LEN, side, splitShares, type DockPane, type Edge, type PaneId } from '../lib/dock';
+import { dim, fitStrips, GUIDE, PANE_MIN, PANE_MIN_LEN, side, splitShares, type DockPane, type Edge, type PaneId } from '../lib/dock';
 import { channels, closeRack, closeRoll, curPat, newPattern, openRack, rackLeft, RACK_MIN_W, RACK_FRAME_X, selChan, stepW } from '../state/pattern';
 import { rackDockFitWidth } from '../lib/rack';
 import { stepsOf } from '../lib/pattern';
@@ -215,7 +215,7 @@ const ARROW: Record<string, string> = { left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6
 /**
  * While a panel's title bar is dragged, every dock slot shows as a small, faint arrow, so you can
  * see where the panel could dock without the edges being covered (issue #136); the one under the
- * pointer lights up with the area the panel would take there.
+ * pointer, or whose edge the pointer is at, lights up with the area the panel would take there.
  */
 export function DockGuides() {
   return (
@@ -225,8 +225,8 @@ export function DockGuides() {
         {/* the pointer at the top edge: the area the window fills when let go (snap to maximize) */}
         <Show when={gs().max}>{r => <div class="dockpreview maxpreview" style={{ left: r().x + 'px', top: r().y + 'px', width: r().w + 'px', height: r().h + 'px' }} />}</Show>
         <For each={gs().list}>{g => (
-          <div class={['dockguide', { hot: gs().hot === g, faint: gs().hot !== g }]} style={{ left: g.x - 16 + 'px', top: g.y - 16 + 'px' }}>
-            <svg viewBox="0 0 24 24" width="18" height="18"><path d={ARROW[g.dir]} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <div class={['dockguide', { hot: gs().hot === g, faint: gs().hot !== g }]} style={{ left: g.x - GUIDE / 2 + 'px', top: g.y - GUIDE / 2 + 'px', width: GUIDE + 'px', height: GUIDE + 'px' }}>
+            <svg viewBox="0 0 24 24" width="26" height="26"><path d={ARROW[g.dir]} fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </div>
         )}</For>
       </div>

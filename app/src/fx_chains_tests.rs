@@ -258,3 +258,21 @@ fn a_chain_with_a_patcher_is_neither_saved_nor_loaded() {
     load(&e, &dir, src, "Plain", Some(Mode::Replace), None).unwrap();
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_reverb_saved_before_size_loads_at_its_own_size_and_names_no_preset() {
+    let dir = tmp("reverb");
+    let (e, src) = with_chain();
+    let mut verb = serde_json::to_value(new_fx(0, FxKind::Reverb, 120.0)).unwrap();
+    verb["params"].as_object_mut().unwrap().remove("room").expect("a new Reverb has Size");
+    verb["params"]["size"] = json!(2.5);
+    verb["preset"] = json!(11);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = json!({ "format": "wave-fx-chain", "version": 1, "fx": [verb] });
+    std::fs::write(dir.join("Old hall.wavechain"), file.to_string()).unwrap();
+    let r = load(&e, &dir, src, "Old hall", Some(Mode::Replace), None).unwrap();
+    let p = e.project();
+    let (_, f) = p.find_fx(r["fxIds"][0].as_u64().unwrap()).unwrap();
+    assert_eq!((f.params["room"], f.params["size"], f.preset), (100.0, 2.5, None));
+    std::fs::remove_dir_all(&dir).ok();
+}

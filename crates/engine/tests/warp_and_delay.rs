@@ -133,6 +133,31 @@ fn a_project_with_the_first_delay_loads_as_the_same_echo() {
 }
 
 #[test]
+fn a_reverb_from_before_size_keeps_its_sound_and_drops_its_old_preset_number() {
+    let mut p = Project::routed();
+    let ins = p.tracks[2].insert;
+    let old = |id| {
+        let mut f = new_fx(id, FxKind::Reverb, 120.0);
+        f.params.remove("room");
+        f.preset = Some(11);
+        f
+    };
+    // one in the rack, one inside a Patcher, and one from today
+    let mut patcher = new_fx(9411, FxKind::Patcher, 120.0);
+    patcher.patch = Some(Patch { modules: vec![PatchModule { fx: old(9412), label: String::new(), x: 0.0, y: 0.0 }], cables: vec![] });
+    let mut new = new_fx(9413, FxKind::Reverb, 120.0);
+    new.params.insert("room".into(), 250.0);
+    new.preset = Some(3);
+    p.inserts.iter_mut().find(|m| m.id == ins).unwrap().fx = vec![old(9410), patcher, new];
+    p.migrate();
+    let fx = &p.inserts.iter().find(|m| m.id == ins).unwrap().fx;
+    for f in [&fx[0], &fx[1].patch.as_ref().unwrap().modules[0].fx] {
+        assert_eq!((f.params["room"], f.preset), (100.0, None), "{}", f.id);
+    }
+    assert_eq!((fx[2].params["room"], fx[2].preset), (250.0, Some(3)));
+}
+
+#[test]
 fn reverb_decay_automation_from_before_the_20_s_range_keeps_its_seconds() {
     // format 2 stored Decay automation normalised over 0.2–6 s (log); it must still mean 3 s
     let mut p = Project::routed();

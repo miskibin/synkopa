@@ -21,6 +21,18 @@ export const TUNE_SCALE_CUSTOM = 12;
 /** A full 12-bit mask, the `customScale` default: every pitch class allowed. */
 const ALL_NOTES = 0xfff;
 
+/** Project automation onto the read-only view. Keep the saved effect intact for edits. */
+export function displayedTune(fx: Fx, read: (param: 'key' | 'scale' | 'customScale') => number | null): Fx {
+  const key = read('key'), scale = read('scale');
+  const custom = Math.round(scale ?? fx.params.scale ?? 0) === TUNE_SCALE_CUSTOM ? read('customScale') : null;
+  if (key == null && scale == null && custom == null) return fx;
+  const params = { ...fx.params };
+  if (key != null) params.key = key;
+  if (scale != null) params.scale = scale;
+  if (custom != null) params.customScale = custom;
+  return { ...fx, params };
+}
+
 /** The mask the display lights up: the notes clicked on the ribbon under "Custom", the named scale otherwise. */
 export function tuneMask(fx: Fx): number {
   const scale = Math.round(fx.params.scale ?? 0);

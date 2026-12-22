@@ -82,6 +82,8 @@ export interface Prefs {
   mixDbFoot: boolean;
   /** the routing cables, send dots and "M" buttons of the maximized Mixer */
   mixRouting: boolean;
+  /** Display only. The audio graph always compensates for plugin latency. */
+  showPdc: boolean;
   /** the Playlist's tempo lane above the ruler (Settings → Look, View → Tempo lane); off by
    *  default. A song with a tempo map shows the lane either way (lib/tempoLane tempoLaneShown) */
   tempoLane: boolean;
@@ -134,7 +136,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
 
 function load(): Prefs {
   try {
@@ -155,7 +157,9 @@ function load(): Prefs {
     const defaultTemplate = typeof v.defaultTemplate === 'string' && /^(|genre:.+|user:.+)$/.test(v.defaultTemplate) ? v.defaultTemplate : '';
     const rollScaleMode: ScaleMode = (SCALE_MODES as readonly string[]).includes(v.rollScaleMode) ? v.rollScaleMode : 'highlight';
     const mixSlots = (MIX_SLOT_CHOICES as readonly number[]).includes(v.mixSlots) ? v.mixSlots : 0;
-    return { ...DEFAULTS, ...v, rollScaleMode, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+    // Older profiles saved the entire preferences object. Keep their visible readouts.
+    const showPdc = typeof v.showPdc === 'boolean' ? v.showPdc : v.showPdc === undefined && typeof v.mixRouting === 'boolean';
+    return { ...DEFAULTS, ...v, showPdc, rollScaleMode, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);
@@ -173,7 +177,7 @@ export function resetPrefs() { resetKeys(Object.keys(DEFAULTS) as (keyof Prefs)[
 
 /** Settings → General → Restore defaults: what that page sets, except the language. Moved shortcuts,
  *  the interface scale and the rest of the other pages are not what the button says it resets. */
-const GENERAL_KEYS: (keyof Prefs)[] = ['autosaveMin', 'startup', 'defaultTemplate', 'mixSlots', 'clockTime', 'noteAudition', 'dblPatternRoll', 'routeFreeInsert', 'mixRouting', 'hints', 'askButton', 'rollSuggestions', 'mixAssistant'];
+const GENERAL_KEYS: (keyof Prefs)[] = ['autosaveMin', 'startup', 'defaultTemplate', 'mixSlots', 'clockTime', 'noteAudition', 'dblPatternRoll', 'routeFreeInsert', 'mixRouting', 'showPdc', 'hints', 'askButton', 'rollSuggestions', 'mixAssistant'];
 export function resetGeneralPrefs() { resetKeys(GENERAL_KEYS); }
 
 function resetKeys(keys: (keyof Prefs)[]) {

@@ -16,19 +16,25 @@ shown in the app after an update and is published as the release notes (see
 - **See a recording in the Channel Rack.** Notes you record into a pattern appear in red on their channel as you play them, and the rack follows the playhead past the pattern's end.
 - **Nektar Impact LX+ keyboards work out of the box.** Choose the LX25+ (or LX49+, LX61+, LX88+) as your MIDI keyboard and its Play, Stop, Record, Loop, rewind, forward and track buttons run Synkopa at once; the fader and the last knob move the selected channel's volume and pan.
 - **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
-- **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**. With **Tempo** on (the default for a new cello) the vibrato runs in time with the song: the speed snaps to the nearest note division and follows tempo changes. Older projects keep the free vibrato until you turn it on.
+- **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**, within the range a cellist plays.
 - **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
+- **Synkopa Amber, a synth with its own window.** The bare Demo Synth that came with Synkopa grew into an instrument you would use: two oscillators with sub and noise, a filter and envelope you shape by dragging their curves, drive, chorus, mono with glide, and 13 sounds from Honey Keys to Acid Line. The sound lies in a piece of amber that turns from cognac to honey as the filter opens and lights up as you play. Find it under **Plugin instruments**. Projects with the Demo Synth open with it and sound the same.
 
 ### Changed
 
+- **Reverb: drag the room.** The Reverb window now opens on a picture of the room your sound is in. Drag it bigger and it rings longer, from a closet to a cathedral, with its size in metres and what the walls are made of. A new **Size** knob does the same without touching the decay. The 17 presets, most of them for vocals, became 9 different places. Reverbs in your projects sound exactly the same.
 - **Nebula: play the sound you picked.** While **Find a sound** is open, the MIDI keyboard plays the sound you selected last, so you can try it by hand before adding it. The window wastes less space: the search sits beside the title, sounds and instruments have icons, and the map is drawn as a soft cloud coloured by role.
 - **Songs with many synths need much less processor.** The built-in synth now needs about a third of the work it did, and Saturator and Reverb are lighter too, with the same sound. Big songs have more headroom at small buffer sizes and export faster.
 - **Songs with many samples need less processor.** A drum hit or loop in the sampler now takes about a third of the work, and samples play on another core while the synths do, so busy drum tracks leave much more headroom. The sound is exactly the same.
 - **The Limiter is lighter.** It needs about a third of the processor while the signal stays well below the ceiling, with exactly the same sound.
 - **A lighter window while the song plays.** On Windows the moving meters, playheads and position slider need about half the processor and less than half the graphics card they did, which counts most on fast (120 Hz and up) screens and laptops. They look the same.
+- **Lighter scrolling.** Scrolling the Playlist and the Piano roll makes the window do much less work per frame. The scrollbars look and work the same.
 - **Songs with tuned vocals open faster.** Pitch edits on several clips are prepared side by side instead of one after another.
+- **Saving and recording keep out of your way.** Synkopa stays responsive while it writes a long recording after Stop, copies your recordings on the first save, or renders a selection in place. A change you make while a save is running is kept and still counts as unsaved.
+- **Less memory with big plugins.** Undo no longer keeps a separate copy of a plugin's settings for every step, so long sessions with large plugins (samplers, big synths) take less memory.
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
+- **A clearer Channel Rack.** Steps are taller, with more room between them. Each name button has its channel's color, the light that selects a channel stands between its name and its steps, the whole selected row is lit in blue, and **+ Channel** lines up under the names. Point at a row to see the strip that moves the channel. **File → Settings… → Look → Channel Rack step spacing** still offers two wider settings.
 - **Quieter clips and Piano roll.** The fade handles of an audio clip show only while you point at it or have it selected, so waveforms are no longer covered by white squares. In dark themes the Piano roll's rows and grid lines are softer and the notes stand out.
 - **Windows and switches move into place.** Windows, the Mixer and dialogs open with a quick motion (about a tenth of a second) and close at once; the light of **PAT / SONG** and the line under the Browser's tabs slide to your choice. With *reduce motion* on in your system, nothing moves.
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
@@ -39,6 +45,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Docking the Channel Rack at the bottom** lands where the preview shows it. With many channels the rack ended up taller than its preview.
 - **Ctrl+Z right after an edit.** Undo pressed a moment after the first change in a project is no longer ignored.
 - **MIDI recording keeps the first note.** A note struck a moment before the recording starts, in the count-in or just before you turn on Record, was lost. It now starts with the recording.
 - **Playlist clips show the same instrument icons as the track headers.** The bass, drum and other icons on patterns and audio clips were still the old filled ones; menus and the Browser's Library use the new ones too.

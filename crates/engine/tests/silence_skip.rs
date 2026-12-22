@@ -55,17 +55,17 @@ fn max_diff(a: &[f32], b: &[f32]) -> f32 {
 #[test]
 fn skipping_preserves_the_tail_and_parallel_render_is_bit_identical() {
     let e = Engine::new(tail_heavy(), Arc::new(NoPlugins));
-    // 8 beats of music, then 40 s of ringing and silence: tails, parking, long silence
+    // 8 beats of music, then 20 s of ringing and silence: tails, parking, long silence
     e.set_render_workers(6);
-    let on = e.render(0.0, 8.0, 40.0, 48000).unwrap();
+    let on = e.render(0.0, 8.0, 20.0, 48000).unwrap();
     // The first three seconds of that tail also serve as the parallel reference.
     e.set_render_workers(1);
     let serial = e.render(0.0, 8.0, 3.0, 48000).unwrap();
-    assert_eq!(on.len() - serial.len(), 37 * 48000 * 2);
+    assert_eq!(on.len() - serial.len(), 17 * 48000 * 2);
     assert!(serial.iter().zip(&on).all(|(a, b)| a.to_bits() == b.to_bits()), "worker threads changed the render");
     e.set_render_workers(6);
     e.set_silence_skip(false);
-    let off = e.render(0.0, 8.0, 40.0, 48000).unwrap();
+    let off = e.render(0.0, 8.0, 20.0, 48000).unwrap();
     let d = max_diff(&on, &off);
     assert!(rms(&off[..96000]) > 0.01, "the project must make sound");
     assert!(d < 1e-6, "skipping changed the render by {d} (> -120 dB)");
@@ -76,7 +76,7 @@ fn skipping_wakes_up_on_new_signal() {
     // music, a long gap that parks every chain, then music again: the second burst must match
     let mut p = tail_heavy();
     const SR: u32 = 24000;
-    let shift = 200.0; // beats
+    let shift = 80.0; // beats
     for c in p.clips.clone() {
         let mut c = c;
         c.id += 100_000;

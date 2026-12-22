@@ -158,7 +158,7 @@ pub struct ScanRetry {
 }
 
 /// Tells the VST3 scan where the plugins that ship with Synkopa are (`plugins/` among the app's
-/// resources: Synkopa Demo Synth). `resource_dir`: the app's, when a Tauri app runs; otherwise
+/// resources: Synkopa Amber). `resource_dir`: the app's, when a Tauri app runs; otherwise
 /// (the CLI on a file) next to the executable, or the Linux packages' `/usr/lib/Synkopa`.
 pub fn register_bundled(resource_dir: Option<std::path::PathBuf>) {
     let dirs: Vec<std::path::PathBuf> = match resource_dir {
@@ -174,7 +174,7 @@ pub fn register_bundled(resource_dir: Option<std::path::PathBuf>) {
     }
 }
 
-/// The error of a plugin that has no window of its own (Synkopa Demo Synth): the UI matches its
+/// The error of a plugin that has no window of its own: the UI matches its
 /// prefix (`wave_engine::errors::ERR_NO_EDITOR`, pinned by `src/ui_prefixes_tests.rs`).
 pub const NO_EDITOR: &str = "NO_EDITOR: this plugin has no window of its own; its parameters are listed below";
 
@@ -654,7 +654,7 @@ impl Plugins {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.instances.lock().insert(id, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         match &p.state {
-            Some(st) => self.states.lock().insert(id, st.clone()),
+            Some(st) => self.states.lock().insert(id, st.to_string()),
             None => self.states.lock().remove(&id),
         };
         self.reported.lock().remove(&id);
@@ -690,7 +690,7 @@ impl Plugins {
             name: p.name.clone(),
             instrument,
             offline: !live,
-            state: p.state.clone(),
+            state: p.state.as_deref().map(str::to_owned),
             sample_rate: sr,
             max_block: max_block as u32,
         };
