@@ -28,7 +28,7 @@ const cancelBtn = () => [...document.querySelectorAll('button')].find(b => b.tex
 /** Drives the dialog to an in-flight import that resolves with `r` (or hangs when left out). */
 const imported = async (r?: Record<string, unknown>) => {
   open();
-  await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+  await vi.waitFor(() => expect(importBtn().disabled).toBe(false));
   fake.musicxmlImport.mockImplementation(async () => r as never);
   fireEvent.click(importBtn());
   await vi.waitFor(() => expect(fake.musicxmlImport).toHaveBeenCalled());
@@ -47,7 +47,7 @@ beforeEach(async () => {
 describe('MusicXmlImport', () => {
   it('closes while idle, and refuses to dismiss while the import is in flight', async () => {
     open();
-    await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+    await vi.waitFor(() => expect(importBtn().disabled).toBe(false));
     // idle: Cancel dismisses as always
     fireEvent.click(cancelBtn());
     expect(ui.U.musicxmlWin).toBeNull();
@@ -57,7 +57,7 @@ describe('MusicXmlImport', () => {
     // so, and the gate behind them holds: the overlay's pointerdown goes through `close`, which
     // no-ops while busy
     open();
-    await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+    await vi.waitFor(() => expect(importBtn().disabled).toBe(false));
     fireEvent.click(importBtn());
     await vi.waitFor(() => expect(fake.musicxmlImport).toHaveBeenCalled());
     expect(importBtn().disabled).toBe(true);

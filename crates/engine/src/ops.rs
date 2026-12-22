@@ -1032,6 +1032,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if a.points.iter().any(|q| !q.t.is_finite() || !q.v.is_finite() || !q.tension.is_finite()) {
                 return Err(OpError::Invalid("automation points must be numbers".into()));
             }
+            // a latency parameter whose class steps are too large stays manual: automating it
+            // would refill seconds of delay line mid-play (silence across the mix)
+            if let AutoTarget::Fx { fx_id, param } = &a.target {
+                if let Some((_, f)) = p.find_fx(*fx_id) {
+                    if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                        return Err(OpError::Invalid(format!(
+                            "{:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
+                            f.kind,
+                            param,
+                            crate::catalog::latency_max_step_ms(f.kind, param) as i64
+                        )));
+                    }
+                }
+            }
             a.points.sort_by(|x, y| x.t.total_cmp(&y.t));
             for q in a.points.iter_mut() {
                 q.v = q.v.clamp(0.0, 1.0);
@@ -1573,6 +1587,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         "cc {}: the selected channel is a global-link target — a project's maps cannot use it",
                         m.cc
                     )));
+                }
+                // a latency parameter with too-large class steps stays manual (see PutAutomation)
+                if let AutoTarget::Fx { fx_id, param } = &m.target {
+                    if let Some((_, f)) = p.find_fx(*fx_id) {
+                        if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                            return Err(OpError::Invalid(format!(
+                                "cc {}: {:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
+                                m.cc,
+                                f.kind,
+                                param,
+                                crate::catalog::latency_max_step_ms(f.kind, param) as i64
+                            )));
+                        }
+                    }
                 }
                 if crate::model::RESERVED_CCS.contains(&m.cc) {
                     return Err(OpError::Invalid(format!("cc {} is reserved (mod wheel, pedal, all notes off)", m.cc)));

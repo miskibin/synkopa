@@ -45,6 +45,8 @@ export type MenuItem =
   | { t: 'sep' }
   /** Small section heading inside a menu. */
   | { t: 'sec'; label: string }
+  /** Non-interactive wrapping note inside a menu (e.g. latency re-plan notice). */
+  | { t: 'note'; label: string }
   /** Opens a nested menu on hover. `glyph` overrides the icon guessed from the label. */
   | { t: 'sub'; label: string; items: MenuItem[]; glyph?: MenuGlyph; device?: DeviceRef }
   /** `icon` (24×24 stroke path in a coloured tile) wins over `glyph`, which wins over the label guess. */
