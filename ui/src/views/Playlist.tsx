@@ -545,7 +545,9 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   let flashOn = false;
   const draw = (now: number) => {
     applyView();
-    if (covered()) return; // under the Mix view or a full-screen Piano roll: nothing to paint (following catches up on the way back)
+    // under the Mix view or a full-screen Piano roll: nothing to paint (following catches up on the way back,
+    // which paints everything: the edits made meanwhile need no list of places)
+    if (covered()) { if (damage.length) damage = []; return; }
     const recActive = recState.active && tele.frame.playing;
     if (recActive && recState.version !== lastRecV) { dirtyGrid = true; lastRecV = recState.version; }
     else if (!recActive && lastRecV !== -1) { dirtyGrid = true; lastRecV = -1; }

@@ -30,7 +30,7 @@ import { MixerWindow, MixView, moveInsertBy } from './views/Mixer';
 import { hideMixer, leaveMixView, mixFront, toggleMixer } from './state/mixView';
 import { detachedWindows } from './state/detach';
 import { WindowBoundary } from './ui/PanelBoundary';
-import { chanById, routeSelectedChannels } from './state/pattern';
+import { chanById, curPat, routeSelectedChannels, selChan } from './state/pattern';
 import { reportKeys, reportPin } from './state/pluginWindows';
 import { flipToSettings, onPluginChan, startHeaderSync } from './state/pluginHeader';
 import { playlistZoom } from './views/Playlist';
@@ -439,7 +439,8 @@ export function App() {
   watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
   // a moved Play / stop, Save or window key works from a focused plugin window too (#723)
   watch(() => prefs().keys, keys => { void be().pluginHostKeys(pluginWindowKeys(keys)).catch(() => {}); });
-  watchRollCover(() => !guiding() && !isMobile());
+  // open, but without a pattern or a channel to show, the Piano roll draws nothing
+  watchRollCover(() => !guiding() && !isMobile() && !!curPat() && !!selChan());
   onMount(() => {
     startMidi();
     onCleanup(startMidiActions());
@@ -588,7 +589,7 @@ export function App() {
             </WindowBoundary>
           </div>
         )}</For>
-        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) || underRoll(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z), covered: underRoll(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
         <Show when={!guiding() && !docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
         <Show when={!guiding() && plFloating()}>
           <div class={['tuck', { hidden: tucked(U.plWin.z) }]}><PlaylistFrame z={plugRank(U.plWin.z)} /></div>

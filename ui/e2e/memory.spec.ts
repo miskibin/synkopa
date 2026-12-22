@@ -42,6 +42,43 @@ test('a Channel Rack brought in front of the full-screen Piano roll is shown', a
   await expect(rack).toBeVisible();
 });
 
+type Mock = { applyOps(ops: unknown[]): Promise<unknown>; getState(): Promise<{ project: { channels: { id: number }[]; patterns: { id: number }[] } }> };
+
+test('a covered Channel Rack keeps fitting its height to its channels', async ({ app }) => {
+  const rack = app.locator('.rackwin');
+  if (!await rack.count()) await app.keyboard.press('F6');
+  await expect(rack).toBeVisible();
+  const height = async () => (await rack.boundingBox())!.height, h0 = await height();
+  /** Adds a channel and takes it away again, or only one of the two. */
+  const add = () => app.evaluate(async () => {
+    const mock = (window as unknown as { __waveMock: Mock }).__waveMock, ch = (await mock.getState()).project.channels[0];
+    await mock.applyOps([{ op: 'putChannel', channel: { ...ch, id: 9001, name: 'Extra' } }]);
+  });
+  await add();
+  await expect.poll(height).toBeGreaterThan(h0 + 5);
+  const h1 = await height();
+  await app.evaluate(() => (window as unknown as { __waveMock: Mock }).__waveMock.applyOps([{ op: 'removeChannel', id: 9001 }]));
+  await expect.poll(height).toBeLessThan(h1 - 5);
+  await app.keyboard.press('F7');
+  await expect(rack).toBeHidden();
+  await add();
+  await app.waitForTimeout(300);
+  await app.keyboard.press('F6');
+  await expect(rack).toBeVisible();
+  await expect.poll(async () => Math.abs(await height() - h1)).toBeLessThan(2);
+});
+
+test('a Piano roll left with nothing to show covers nothing', async ({ app }) => {
+  await app.keyboard.press('F7');
+  await expect.poll(async () => (await playlist(app))[0]).toBe(0);
+  await app.evaluate(async () => {
+    const mock = (window as unknown as { __waveMock: Mock }).__waveMock;
+    await mock.applyOps((await mock.getState()).project.channels.map(c => ({ op: 'removeChannel', id: c.id })));
+  });
+  await expect(app.locator('.rollwin')).toHaveCount(0);
+  await expect.poll(() => painted(app)).toBe(true);
+});
+
 test('the overlay of the Playlist has pixels only with something on it', async ({ app }) => {
   const overlay = async () => (await playlist(app))[1];
   const loop = (on: boolean) => app.evaluate(async on => {

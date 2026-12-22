@@ -711,6 +711,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .winlayer > .tuck > .win { pointer-events: auto; }
 .tuck { display: contents; }
 .tuck.hidden { display: none; }
+/* under a full-screen Piano roll: not painted, but measured as ever (the Channel Rack fits its height to its rows) */
+.tuck.covered > .patwin { visibility: hidden; }
 /* no box of its own: the editors keep their own z-index against the window layer */
 .outerwins { display: contents; }
 .fxwin .winhd .pwr { width: 12px; height: 12px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--green); cursor: pointer; box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent); }
