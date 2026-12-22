@@ -875,12 +875,9 @@ fn save(ss: &Session, name: &str) -> R<Reply> {
     std::fs::create_dir(&folder).map_err(es)?;
     let project = folder.join(format!("{}.synkopa", sanitize(name)));
     let dir = tempfile::tempdir_in(ss.dir.path()).map_err(es)?;
-    // the ZIP first: when it fails the visitor gets no file, so the song must not count as saved
     let zip = dir.path().join("Song.zip");
-    if own_audio {
-        e.export_project_zip(&zip, None).map_err(es)?;
-    }
-    e.save(&project).map_err(es)?;
+    // one step: the song counts as saved only when the visitor's file was written, at that revision
+    e.save_with_zip(&project, own_audio.then_some(zip.as_path())).map_err(es)?;
     let (kind, path) = if own_audio { (1u8, zip) } else { (0u8, project) };
     Ok(Reply::File { head: vec![kind], file: std::fs::File::open(path).map_err(es)?, dir })
 }
