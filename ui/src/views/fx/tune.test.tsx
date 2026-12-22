@@ -32,12 +32,13 @@ const sung = (seq: number, hz: number, inC = 20, corr = -15, conf = 1) => {
   return frame(seq, m);
 };
 
-const draw = (steps: Array<[FxFrame, number]>, params: Record<string, number> = {}, bypass = false) => {
+const draw = (steps: Array<[FxFrame, number]>, params: Record<string, number> = {}, bypass = false, width = 600) => {
   const v = new TuneViz();
   steps.forEach(([a, now]) => v.update(fx(bypass, params), a, now));
   const ctx = patchCanvasRecording(); // fresh recording per draw, so texts are this picture only
   const g = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
-  v.draw(g, 600, 240, fx(bypass, params), null, { selBand: null, fxId: 1, now: 1000 });
+  g.measureText = text => ({ width: text.length * 6 } as TextMetrics);
+  v.draw(g, width, 240, fx(bypass, params), null, { selBand: null, fxId: 1, now: 1000 });
   return ctx;
 };
 
@@ -137,6 +138,16 @@ describe('custom scale (the ribbon clicks, #232)', () => {
 
   it('the last enabled note cannot go off', () => {
     expect(tuneNextMask(fx({ key: 0, scale: 12, customScale: 1 << 4 }), 4)).toBeNull();
+  });
+
+  it('keeps only the key when the translated scale would overlap the legend', () => {
+    const params = { key: 2, scale: 9 };
+    const label = 'D ' + tr('b.sc.phrygianDom');
+    expect(texts(draw([], params))).toContain(label);
+    const narrow = draw([], params, false, 420);
+    expect(texts(narrow)).not.toContain(label);
+    // Inspect the legend position, since D also appears on the note ribbon.
+    expect(narrow.calls).toContainEqual(['fillText', ['D', 410, 19]]);
   });
 
   it('names the other seven scales and the custom mask', () => {
