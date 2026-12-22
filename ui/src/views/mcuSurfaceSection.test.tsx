@@ -107,4 +107,28 @@ describe('McuSurfaceSection errors and staging', () => {
     expect(bothEdits.input?.id).toBe('mcu-in');
     expect(bothEdits.output).toBe('Mock Out A');
   });
+
+  it('shows plain Not connected when enabled with neither port connected, and tags offline fallback options', async () => {
+    h.be.midiListDevices.mockResolvedValueOnce([{ id: 'keys', name: 'Keystation' }]);
+    h.be.mcuGetConfig.mockResolvedValueOnce(
+      state({ enabled: true, input: { id: 'mcu-in', name: 'X-Touch' }, inputConnected: false, outputConnected: false }),
+    );
+    render(() => <McuSurfaceSection />);
+    open();
+    await waitFor(() => expect(statusLine()).toBe('Not connected'));
+    expect(statusLine()).not.toContain('Connected:');
+    const inputSel = document.querySelectorAll('select')[0] as HTMLSelectElement;
+    await waitFor(() => expect([...inputSel.options].some(o => o.textContent === 'X-Touch (Not connected)')).toBe(true));
+
+    cleanup();
+    h.be.midiListDevices.mockResolvedValueOnce([{ id: 'keys', name: 'Keystation' }]);
+    h.be.mcuGetConfig.mockResolvedValueOnce(
+      state({ enabled: true, input: { id: 'mcu-in', name: 'X-Touch' }, inputConnected: true, outputConnected: false }),
+    );
+    render(() => <McuSurfaceSection />);
+    open();
+    await waitFor(() => expect(statusLine()).toBe('Connected: Surface input'));
+    const inputSel2 = document.querySelectorAll('select')[0] as HTMLSelectElement;
+    await waitFor(() => expect([...inputSel2.options].some(o => o.textContent === 'X-Touch')).toBe(true));
+  });
 });

@@ -62,21 +62,34 @@ pub fn device_query() -> Vec<u8> {
 }
 
 /// Host connection reply: answer the device's challenge with the serial it
-/// reported and the computed response (see [`crate::connection_response`]).
+/// reported and the computed response (see [`crate::connection_response`]),
+/// addressed to [`DEVICE_MCU`].
 pub fn host_connection_reply(serial: &[u8; 7], response: &[u8; 4]) -> Vec<u8> {
+    host_connection_reply_for(DEVICE_MCU, serial, response)
+}
+
+/// Host connection reply addressed to a specific Mackie/Logic device id
+/// (echoing the `device` byte from [`crate::Event::HostConnectionQuery`], so
+/// Logic Control `0x10` and XT extenders `0x11`/`0x15` accept the answer).
+pub fn host_connection_reply_for(device: u8, serial: &[u8; 7], response: &[u8; 4]) -> Vec<u8> {
     let mut params = Vec::with_capacity(12);
     params.push(0x02);
     params.extend_from_slice(serial);
     params.extend_from_slice(response);
-    sysex(&params)
+    sysex_for(device & 0x7F, &params)
 }
 
 /// A SysEx frame on the MCU device id with `params` as the payload.
 fn sysex(params: &[u8]) -> Vec<u8> {
+    sysex_for(DEVICE_MCU, params)
+}
+
+/// A SysEx frame on `device` with `params` as the payload.
+fn sysex_for(device: u8, params: &[u8]) -> Vec<u8> {
     let mut msg = Vec::with_capacity(params.len() + 8);
     msg.extend_from_slice(&[0xF0]);
     msg.extend_from_slice(&SYSEX_MFR);
-    msg.push(DEVICE_MCU);
+    msg.push(device);
     msg.extend_from_slice(params);
     msg.push(0xF7);
     msg
@@ -133,6 +146,10 @@ mod tests {
         assert_eq!(
             host_connection_reply(b"0000abc", &[1, 2, 3, 4]),
             [0xF0, 0x00, 0x00, 0x66, 0x14, 0x02, b'0', b'0', b'0', b'0', b'a', b'b', b'c', 1, 2, 3, 4, 0xF7]
+        );
+        assert_eq!(
+            host_connection_reply_for(crate::DEVICE_LOGIC_CONTROL, b"0000abc", &[1, 2, 3, 4]),
+            [0xF0, 0x00, 0x00, 0x66, 0x10, 0x02, b'0', b'0', b'0', b'0', b'a', b'b', b'c', 1, 2, 3, 4, 0xF7]
         );
     }
 }

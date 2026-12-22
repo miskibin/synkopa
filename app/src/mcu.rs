@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use wave_engine::{Engine, Id, Insert, Op, StateDto, Track, VOL_UNITY};
 use wave_mcu::{
-    connection_response, fader_position, host_connection_reply, led, position_to_raw, raw_to_position, Button, Decoder, Event, Led,
+    connection_response, fader_position, host_connection_reply_for, led, position_to_raw, raw_to_position, Button, Decoder, Event, Led,
     MASTER_STRIP, RAW_UNITY, STRIPS,
 };
 use wave_midi_in::{Backend, Connection, MidiDevice, RawSink};
@@ -94,6 +94,41 @@ const PICKUP: f32 = 0.06;
 /// The surface port is claimed for these roles at once: faders (all nine strips), bank
 /// paging, mute/solo/rec-arm/select, transport.
 const FEEDBACK_HZ_MS: u64 = 33;
+/// Bounds on bytes queued by the MIDI driver callback between ~30 Hz driver ticks.
+const INBOX_MAX_MSGS: usize = 256;
+const INBOX_MAX_BYTES: usize = 8192;
+
+/// Bounded queue of epoch-stamped driver chunks.
+#[derive(Default)]
+struct Inbox {
+    queue: VecDeque<(u64, Vec<u8>)>,
+    bytes: usize,
+}
+
+impl Inbox {
+    fn push(&mut self, stamp: u64, data: &[u8]) {
+        if self.queue.len() >= INBOX_MAX_MSGS || self.bytes.saturating_add(data.len()) > INBOX_MAX_BYTES {
+            return;
+        }
+        self.bytes += data.len();
+        self.queue.push_back((stamp, data.to_vec()));
+    }
+
+    fn drain(&mut self) -> Vec<(u64, Vec<u8>)> {
+        self.bytes = 0;
+        self.queue.drain(..).collect()
+    }
+
+    fn clear(&mut self) {
+        self.queue.clear();
+        self.bytes = 0;
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+}
 
 /// The user's surface setup: one MCU device, one input port and one output port, persisted
 /// in `settings.json` like the clock ports.
@@ -224,6 +259,11 @@ struct St {
     /// Faders with a hand on them right now (the devices' touch events): no motor echo
     /// while a strip is touched, idle timeout or not.
     touched: [bool; 9],
+    /// Strips whose touch just released: resend their fader on the next pass even when the
+    /// target value matches `sent.faders[s]` (e.g. moved while held or paged to an equal value).
+    fader_dirty: [bool; 9],
+    /// A handshake query that arrived before the output port was open: replied once output connects.
+    pending_handshake: Option<(u8, [u8; 7], [u8; 4])>,
     snap: Option<Snap>,
     full_resend: bool,
     /// The [`MidiOutManager::surface_generation`] last spoken to: a change forces the
@@ -245,12 +285,14 @@ pub struct SurfaceEngine {
     /// [`SurfaceTransport`]).
     #[allow(clippy::type_complexity)] // the hook slot reads fine as written
     transport: Mutex<Option<TransportHook>>,
-    #[allow(clippy::type_complexity)] // the stamped frame queue reads fine as written
-    inbox: Arc<Mutex<VecDeque<(u64, Vec<u8>)>>>,
+    inbox: Arc<Mutex<Inbox>>,
     /// The connection generation the driver stamps queued bytes with (read at push time;
     /// retired generations are dropped at drain).
     conn_epoch: Arc<AtomicU64>,
     st: Mutex<St>,
+    /// Set by [`Self::apply_config`] so the driver thread reconciles the input port on the
+    /// next ~33 ms tick instead of waiting up to a second.
+    reconcile_now: AtomicBool,
     /// True while this engine's own thread is inside an engine call (its ops fire
     /// `on_change`, whose listener calls [`Self::on_state`] on the same thread — without
     /// the flag that listener would block on the state lock this thread already holds).
@@ -269,8 +311,9 @@ impl SurfaceEngine {
             midi_in,
             emit,
             transport: Mutex::new(None),
-            inbox: Arc::new(Mutex::new(VecDeque::new())),
+            inbox: Arc::new(Mutex::new(Inbox::default())),
             conn_epoch: Arc::new(AtomicU64::new(0)),
+            reconcile_now: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             needs_snap: AtomicBool::new(false),
             st: Mutex::new(St {
@@ -284,6 +327,8 @@ impl SurfaceEngine {
                 holds_gesture: false,
                 gesture_token: None,
                 touched: [false; 9],
+                fader_dirty: [false; 9],
+                pending_handshake: None,
                 snap: None,
                 full_resend: false,
                 out_gen: 0,
@@ -308,7 +353,7 @@ impl SurfaceEngine {
             .spawn(move || {
                 let mut tick = 0u32;
                 loop {
-                    if tick.is_multiple_of(30) {
+                    if tick.is_multiple_of(30) || me.reconcile_now.swap(false, Ordering::Relaxed) {
                         me.reconcile_input();
                     }
                     me.drain_and_speak();
@@ -337,8 +382,11 @@ impl SurfaceEngine {
         }
         st.gestures = Default::default();
         st.touched = [false; 9];
+        st.fader_dirty = [false; 9];
+        st.pending_handshake = None;
         st.full_resend = true;
         self.midi_out.set_surface_port(cfg.enabled.then_some(cfg.output).flatten());
+        self.reconcile_now.store(true, Ordering::Relaxed);
     }
 
     /// Retires the current connection's queued work: the generation moves on, and anything
@@ -349,13 +397,23 @@ impl SurfaceEngine {
         self.inbox.lock().clear();
     }
 
-    pub fn config(&self) -> McuSurfaceConfig {
-        self.st.lock().cfg.clone()
+    /// Config and live status read under one lock so `config.enabled` and `status.enabled`
+    /// never disagree across a concurrent `apply_config`.
+    pub fn state(&self) -> McuSurfaceState {
+        let st = self.st.lock();
+        McuSurfaceState {
+            config: st.cfg.clone(),
+            status: SurfaceStatus {
+                enabled: st.cfg.enabled,
+                input_connected: st.conn.is_some(),
+                output_connected: self.midi_out.surface_connected(),
+            },
+        }
     }
 
-    pub fn status(&self) -> SurfaceStatus {
-        let st = self.st.lock();
-        SurfaceStatus { enabled: st.cfg.enabled, input_connected: st.conn.is_some(), output_connected: self.midi_out.surface_connected() }
+    #[cfg(test)]
+    pub fn config(&self) -> McuSurfaceConfig {
+        self.st.lock().cfg.clone()
     }
 
     /// Whether this engine claims `name` as its input port: the exclusion MIDI learn, the
@@ -363,6 +421,13 @@ impl SurfaceEngine {
     pub fn claims(&self, name: &str) -> bool {
         let st = self.st.lock();
         st.cfg.enabled && st.cfg.input.as_ref().map(|d| d.name == name).unwrap_or(false)
+    }
+
+    /// Whether this engine claims the port with exact `id` (catches an absent claimed id
+    /// that is not in `midi_in.list()` right now).
+    pub fn claims_id(&self, id: &str) -> bool {
+        let st = self.st.lock();
+        st.cfg.enabled && st.cfg.input.as_ref().map(|d| d.id == id).unwrap_or(false)
     }
 
     /// The UI selected a mixer insert (or cleared it): the Select LEDs follow.
@@ -398,10 +463,7 @@ impl SurfaceEngine {
         let epoch = Arc::clone(&self.conn_epoch);
         let sink: RawSink = Box::new(move |bytes| {
             let stamp = epoch.load(Ordering::Relaxed);
-            let mut q = inbox.lock();
-            if q.len() < 256 {
-                q.push_back((stamp, bytes.to_vec()));
-            }
+            inbox.lock().push(stamp, bytes);
         });
         let mut st = self.st.lock();
         let Some(wanted) = (st.cfg.enabled).then(|| st.cfg.input.clone()).flatten() else {
@@ -453,9 +515,7 @@ impl SurfaceEngine {
         }
         let events = {
             let epoch = st.epoch;
-            let mut q = self.inbox.lock();
-            let drained: Vec<(u64, Vec<u8>)> = q.drain(..).collect();
-            drop(q);
+            let drained = self.inbox.lock().drain();
             let mut events = Vec::new();
             for (stamp, bytes) in drained {
                 if stamp != epoch {
@@ -490,9 +550,15 @@ impl SurfaceEngine {
                             self.on_button(&mut st, button);
                         }
                     }
-                    Event::HostConnectionQuery { serial, challenge } => {
-                        // genuine Mackie units wait for this before they trust the host
-                        self.midi_out.surface_sink(&host_connection_reply(&serial, &connection_response(&challenge)));
+                    Event::HostConnectionQuery { device, serial, challenge } => {
+                        // genuine Mackie/Logic units wait for this before trusting the host:
+                        // echo the unit's own device id, and if the output port is not open
+                        // yet, hold the query and answer as soon as it connects
+                        if self.midi_out.surface_connected() {
+                            self.midi_out.surface_sink(&host_connection_reply_for(device, &serial, &connection_response(&challenge)));
+                        } else {
+                            st.pending_handshake = Some((device, serial, challenge));
+                        }
                     }
                     _ => {}
                 }
@@ -526,12 +592,27 @@ impl SurfaceEngine {
             if self.engine.insert(insert_id).is_none() {
                 return;
             }
-            if !st.holds_gesture && !self.engine.in_gesture() {
-                self.engine.begin_gesture(Some("Control surface fader".into()));
-                st.holds_gesture = true;
-                st.gesture_token = self.engine.gesture_token();
-            }
-            let Some(token) = self.engine.gesture_token() else { return };
+            // Atomically join a live gesture (e.g. a UI drag) or open our own under the
+            // engine's core lock — no TOCTOU window where a racing UI drag gets banked or
+            // mistakenly marked as owned by the surface.
+            let token = if st.holds_gesture {
+                match self.engine.gesture_token() {
+                    Some(t) => t,
+                    None => {
+                        let (t, opened) = self.engine.begin_or_join_gesture(Some("Control surface fader".into()));
+                        st.holds_gesture = opened;
+                        st.gesture_token = opened.then_some(t);
+                        t
+                    }
+                }
+            } else {
+                let (t, opened) = self.engine.begin_or_join_gesture(Some("Control surface fader".into()));
+                if opened {
+                    st.holds_gesture = true;
+                    st.gesture_token = Some(t);
+                }
+                t
+            };
             st.gestures[slot] = Some(StripGesture {
                 id: insert_id,
                 base_vol: ui_pos,
@@ -637,11 +718,16 @@ impl SurfaceEngine {
 
     /// A fader touch (a hand on a motor fader): while it is held the strip does not echo
     /// — the idle timeout has already let go of the gesture, and the motor must not fight
-    /// the hand. The timeout stays as the fallback for devices that send no touch events.
+    /// the hand. Releasing touch always schedules a catch-up send for that strip, even if
+    /// the project value happens to match what we last sent.
     fn on_touch(&self, st: &mut St, button: Button, pressed: bool) {
         let Button::FaderTouch(strip) = button else { return };
         let slot = strip.min(MASTER_STRIP) as usize;
+        let was = st.touched[slot];
         st.touched[slot] = pressed;
+        if was && !pressed {
+            st.fader_dirty[slot] = true;
+        }
     }
 
     /// Ends the fader gestures idle for longer than [`GESTURE_IDLE`] — one undo step for
@@ -743,62 +829,81 @@ impl SurfaceEngine {
         snap.inserts.len().saturating_sub(1).div_ceil(STRIPS)
     }
 
+    /// Applies a button op batch guarded by `if_revision` so a concurrent UI edit between
+    /// read and apply is never clobbered; retries briefly on revision conflict.
+    fn apply_checked(&self, label: &str, mut build: impl FnMut(&wave_engine::Project) -> Vec<Op>) {
+        for _ in 0..3 {
+            let rev = self.engine.revision();
+            let p = self.engine.project();
+            let ops = build(&p);
+            if ops.is_empty() {
+                return;
+            }
+            match self.engine.apply_labeled(&ops, false, Some(rev), Some(label)) {
+                Ok(_) => return,
+                Err(e) if e.to_string().contains("revision") => continue,
+                Err(e) => {
+                    log::debug!("MCU surface {label}: {e}");
+                    return;
+                }
+            }
+        }
+    }
+
     /// One insert field edit as its own undo step (a button press is a click, not a drag).
-    fn patch_insert(&self, id: Id, label: &str, f: impl FnOnce(&mut Insert)) {
-        let mut p = self.engine.project();
-        let Some(m) = p.inserts.iter_mut().find(|m| m.id == id) else { return };
-        f(m);
-        let insert = m.clone();
-        let _ = self.engine.apply_labeled(&[Op::PutInsert { insert }], false, None, Some(label));
+    fn patch_insert(&self, id: Id, label: &str, mut f: impl FnMut(&mut Insert)) {
+        self.apply_checked(label, |p| {
+            let Some(m) = p.inserts.iter().find(|m| m.id == id) else { return Vec::new() };
+            let mut next = m.clone();
+            f(&mut next);
+            vec![Op::PutInsert { insert: next }]
+        });
     }
 
     /// FL's solo from a strip: this insert alone; while it is the only soloed one, the same
     /// press releases every solo.
     fn exclusive_solo(&self, id: Id) {
-        let p = self.engine.project();
-        let Some(m) = p.inserts.iter().find(|m| m.id == id) else { return };
-        let soloed = p.inserts.iter().filter(|x| x.solo).count();
-        let release = m.solo && soloed == 1;
-        let mut ops: Vec<Op> = Vec::new();
-        for x in &p.inserts {
-            let solo = if release { false } else { x.id == id };
-            if x.solo == solo {
-                continue;
+        self.apply_checked("Solo", |p| {
+            let Some(m) = p.inserts.iter().find(|m| m.id == id) else { return Vec::new() };
+            let soloed = p.inserts.iter().filter(|x| x.solo).count();
+            let release = m.solo && soloed == 1;
+            let mut ops: Vec<Op> = Vec::new();
+            for x in &p.inserts {
+                let solo = if release { false } else { x.id == id };
+                if x.solo == solo {
+                    continue;
+                }
+                let mut next = x.clone();
+                next.solo = solo;
+                if solo {
+                    next.muted = false;
+                }
+                ops.push(Op::PutInsert { insert: next });
             }
-            let mut next = x.clone();
-            next.solo = solo;
-            if solo {
-                next.muted = false;
-            }
-            ops.push(Op::PutInsert { insert: next });
-        }
-        if !ops.is_empty() {
-            let _ = self.engine.apply_labeled(&ops, false, None, Some("Solo"));
-        }
+            ops
+        });
     }
 
     /// The Rec button arms (or disarms) every playlist track that plays into the insert:
     /// `arm` is a track property, the insert only carries the routing. LED = any of them
     /// armed.
     fn toggle_arm(&self, id: Id) {
-        let p = self.engine.project();
-        let routed: Vec<&Track> = p.tracks.iter().filter(|t| t.insert == id).collect();
-        if routed.is_empty() {
-            return; // no track there to arm: the button is inert, like a disabled control
-        }
-        let arm = !routed.iter().any(|t| t.arm);
-        let ops: Vec<Op> = routed
-            .iter()
-            .filter(|t| t.arm != arm)
-            .map(|t| {
-                let mut next: Track = (**t).clone();
-                next.arm = arm;
-                Op::PutTrack { track: next }
-            })
-            .collect();
-        if !ops.is_empty() {
-            let _ = self.engine.apply_labeled(&ops, false, None, Some("Record arm"));
-        }
+        self.apply_checked("Record arm", |p| {
+            let routed: Vec<&Track> = p.tracks.iter().filter(|t| t.insert == id).collect();
+            if routed.is_empty() {
+                return Vec::new(); // no track there to arm: the button is inert, like a disabled control
+            }
+            let arm = !routed.iter().any(|t| t.arm);
+            routed
+                .iter()
+                .filter(|t| t.arm != arm)
+                .map(|t| {
+                    let mut next: Track = (**t).clone();
+                    next.arm = arm;
+                    Op::PutTrack { track: next }
+                })
+                .collect()
+        });
     }
 
     // --------------------------------------------------------- project → device
@@ -817,6 +922,9 @@ impl SurfaceEngine {
         }
         if !connected {
             return;
+        }
+        if let Some((device, serial, challenge)) = st.pending_handshake.take() {
+            self.midi_out.surface_sink(&host_connection_reply_for(device, &serial, &connection_response(&challenge)));
         }
         let Some(snap) = st.snap.clone() else { return };
         let target = target_mirror(&snap, st.page, st.selected);
@@ -847,14 +955,16 @@ impl SurfaceEngine {
             if held(st, s) {
                 continue;
             }
-            if send_all || st.sent.faders[s] != target.faders[s] {
+            if send_all || st.fader_dirty[s] || st.sent.faders[s] != target.faders[s] {
                 self.midi_out.surface_sink(&fader_position(s as u8, target.faders[s]));
+                st.fader_dirty[s] = false;
                 dirty = true;
             }
         }
         // the master strip sits under the same no-echo rule as the bank strips
-        if !held(st, MASTER_STRIP as usize) && (send_all || st.sent.faders[8] != target.faders[8]) {
+        if !held(st, MASTER_STRIP as usize) && (send_all || st.fader_dirty[8] || st.sent.faders[8] != target.faders[8]) {
             self.midi_out.surface_sink(&fader_position(MASTER_STRIP, target.faders[8]));
+            st.fader_dirty[8] = false;
             dirty = true;
         }
         let says = |on: bool| if on { Led::On } else { Led::Off };
@@ -1355,7 +1465,7 @@ mod tests {
         frame.push(0xF7);
         r.input.device_send(&frame);
         pass(&r);
-        let expect = host_connection_reply(&serial, &connection_response(&challenge));
+        let expect = wave_mcu::host_connection_reply(&serial, &connection_response(&challenge));
         assert!(r.log.lock().iter().any(|(p, b)| p == OUT_NAME && b == &expect));
     }
 
@@ -1653,5 +1763,61 @@ mod tests {
         *r.input.devices.lock() = vec![MidiDevice { id: "in2".into(), name: "Test MCU In".into() }];
         r.surface.reconcile_input();
         assert_eq!(r.surface.st.lock().conn.as_ref().map(|(d, _)| d.id.clone()), Some("in2".into()), "the replacement was opened");
+    }
+
+    #[test]
+    fn touch_release_resends_fader_even_when_target_matches_last_sent() {
+        let r = rig(1);
+        activate(&r);
+        pass(&r);
+        let before = fader_sends(&r, 0).len();
+        // hand grabs fader, UI moves away and back to unity while held: sent.faders[0] still
+        // matches target, yet releasing touch must still push the position back to the motor
+        r.input.device_send(&[0x90, 0x68, 0x7F]);
+        pass(&r);
+        r.engine.apply_labeled(&[Op::PutInsert { insert: plain_insert(1, 0.4) }], false, None, Some("ui")).unwrap();
+        r.surface.on_state(&r.engine.state());
+        pass(&r);
+        r.engine.apply_labeled(&[Op::PutInsert { insert: plain_insert(1, VOL_UNITY) }], false, None, Some("ui")).unwrap();
+        r.surface.on_state(&r.engine.state());
+        pass(&r);
+        assert_eq!(fader_sends(&r, 0).len(), before, "no echo while touched");
+        r.input.device_send(&[0x80, 0x68, 0x00]);
+        pass(&r);
+        assert!(fader_sends(&r, 0).len() > before, "touch release catches the motor up");
+    }
+
+    #[test]
+    fn handshake_echoes_device_id_and_flushes_when_output_connects() {
+        let r = rig(1);
+        r.surface.apply_config(McuSurfaceConfig { enabled: true, input: Some(in_device()), output: Some(OUT_NAME.to_owned()) });
+        r.surface.reconcile_input(); // input open, output NOT reconciled yet
+        r.surface.on_state(&r.engine.state());
+        let serial = *b"lc00001";
+        let challenge = [0x11u8, 0x22, 0x33, 0x44];
+        let mut frame = vec![0xF0, 0x00, 0x00, 0x66, wave_mcu::DEVICE_LOGIC_CONTROL, 0x01];
+        frame.extend_from_slice(&serial);
+        frame.extend_from_slice(&challenge);
+        frame.push(0xF7);
+        r.input.device_send(&frame);
+        pass(&r);
+        assert!(r.log.lock().is_empty(), "output not connected yet");
+        r.out.reconcile();
+        pass(&r);
+        let expect = host_connection_reply_for(wave_mcu::DEVICE_LOGIC_CONTROL, &serial, &connection_response(&challenge));
+        assert!(r.log.lock().iter().any(|(p, b)| p == OUT_NAME && b == &expect), "pending handshake flushed with Logic Control id");
+    }
+
+    #[test]
+    fn fader_move_joins_live_ui_gesture_without_claiming_ownership() {
+        let r = rig(1);
+        activate(&r);
+        r.engine.begin_gesture(Some("UI drag".into()));
+        r.input.device_send(&fader_position(0, 12000));
+        pass(&r);
+        assert!(!r.surface.st.lock().holds_gesture, "surface joined the UI gesture instead of claiming ownership");
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        assert!(r.engine.in_gesture(), "idle timeout left the UI drag open");
+        r.engine.end_gesture();
     }
 }

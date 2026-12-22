@@ -90,10 +90,11 @@ export async function stop(rewind = false): Promise<boolean> {
   return true;
 }
 /** The control surface's transport button hit a problem the hardware cannot show (a take
- *  that could not be written, a mic that would not open): the same report the toolbar's
- *  Stop gives. */
-export function surfaceTransportError(err: string) {
-  notify(t('d.act.stoperr', { err }));
+ *  that could not be written, a preview handover that failed, a mic that would not open). */
+export function surfaceTransportError(err: string, kind?: 'play' | 'stop' | 'record') {
+  if (kind === 'play') notify(t('d.act.playerr', { err }));
+  else if (!kind || kind === 'stop') notify(t('d.act.stoperr', { err }));
+  else notify(err);
 }
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {

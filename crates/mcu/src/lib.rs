@@ -15,8 +15,8 @@
 //! * Buttons talk to MIDI channel 0. A press is a Note On with a non-zero
 //!   velocity immediately followed by a Note Off ("note bang"); the release
 //!   may also arrive as a Note On with velocity 0. LEDs are lit by a plain
-//!   Note On whose velocity selects the state: `0x00` off, `0x01` on,
-//!   `0x02` blink.
+//!   Note On whose velocity selects the state: `0x00` off, `0x7F` on,
+//!   `0x01` blink.
 //! * Fader N (N = 0..8, 8 = master) is the 14-bit pitch bend on MIDI channel
 //!   N: 0 = bottom, [`RAW_UNITY`] (8192) = the 0 dB detent, 16383 = top.
 //! * V-Pots and the jog wheel report relative ticks as a CC value with bit 6
@@ -37,7 +37,9 @@ mod handshake;
 
 pub use curve::{position_to_raw, raw_to_position};
 pub use decode::{decode, DecodeError, Decoder, Event};
-pub use encode::{device_query, fader_position, host_connection_reply, lcd_write, led, vpot_ring_dot, EncodeError};
+pub use encode::{
+    device_query, fader_position, host_connection_reply, host_connection_reply_for, lcd_write, led, vpot_ring_dot, EncodeError,
+};
 pub use handshake::connection_response;
 
 /// Channel strips on the surface (the master fader is not one of them).
@@ -159,11 +161,11 @@ impl Button {
     /// The note number this button lives on (MIDI channel 0).
     pub fn note(self) -> u8 {
         match self {
-            Button::Rec(s) => s,
-            Button::Solo(s) => 0x08 + s,
-            Button::Mute(s) => 0x10 + s,
-            Button::Select(s) => 0x18 + s,
-            Button::VPush(s) => 0x20 + s,
+            Button::Rec(s) => s.min(7),
+            Button::Solo(s) => 0x08 + s.min(7),
+            Button::Mute(s) => 0x10 + s.min(7),
+            Button::Select(s) => 0x18 + s.min(7),
+            Button::VPush(s) => 0x20 + s.min(7),
             Button::AssignTrack => 0x28,
             Button::AssignSend => 0x29,
             Button::AssignPan => 0x2A,
@@ -178,7 +180,7 @@ impl Button {
             Button::GlobalView => 0x33,
             Button::NameValue => 0x34,
             Button::SmpteBeats => 0x35,
-            Button::F(n) => 0x35 + n,
+            Button::F(n) => 0x35 + n.clamp(1, 8),
             Button::MidiTracks => 0x3E,
             Button::Inputs => 0x3F,
             Button::AudioTracks => 0x40,
@@ -219,8 +221,8 @@ impl Button {
             Button::CursorRight => 0x63,
             Button::Zoom => 0x64,
             Button::Scrub => 0x65,
-            Button::UserSwitch(n) => 0x65 + n,
-            Button::FaderTouch(s) => 0x68 + s,
+            Button::UserSwitch(n) => 0x65 + n.clamp(1, 2),
+            Button::FaderTouch(s) => 0x68 + s.min(MASTER_STRIP),
             Button::SmpteLed => 0x71,
             Button::BeatsLed => 0x72,
             Button::RudeSoloLed => 0x73,
@@ -340,5 +342,21 @@ mod tests {
         }
         assert_eq!(Button::FaderTouch(MASTER_STRIP).strip(), Some(MASTER_STRIP));
         assert_eq!(Button::BankLeft.strip(), None);
+    }
+
+    /// Out-of-range payloads clamp into their own note block instead of
+    /// overflowing `u8` or aliasing onto another button's note.
+    #[test]
+    fn out_of_range_button_payloads_clamp_safely() {
+        assert_eq!(Button::Rec(255).note(), 0x07);
+        assert_eq!(Button::Solo(255).note(), 0x0F);
+        assert_eq!(Button::Mute(255).note(), 0x17);
+        assert_eq!(Button::Select(255).note(), 0x1F);
+        assert_eq!(Button::VPush(255).note(), 0x27);
+        assert_eq!(Button::F(0).note(), 0x36);
+        assert_eq!(Button::F(255).note(), 0x3D);
+        assert_eq!(Button::UserSwitch(0).note(), 0x66);
+        assert_eq!(Button::UserSwitch(255).note(), 0x67);
+        assert_eq!(Button::FaderTouch(255).note(), 0x70);
     }
 }

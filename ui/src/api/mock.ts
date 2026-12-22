@@ -3748,16 +3748,24 @@ export class MockBackend implements Backend {
   }
 
   // ---------- MIDI keyboard ----------
+  private mcuClaimsInput(d: MidiDevice | null | undefined): boolean {
+    if (!d || !this.mcuConfig.enabled || !this.mcuConfig.input) return false;
+    return d.name === this.mcuConfig.input.name || d.id === this.mcuConfig.input.id;
+  }
   async midiListDevices() {
     // the Mackie surface's claimed port never reaches the pickers or MIDI learn
-    const claimed = this.mcuStatus().enabled ? this.mcuConfig.input?.id : undefined;
-    return this.midiPorts.filter(d => d.id !== claimed).map(d => ({ ...d }));
+    return this.midiPorts.filter(d => !this.mcuClaimsInput(d)).map(d => ({ ...d }));
   }
   mockMidiInputPorts(ports: MidiDevice[]) { this.midiPorts = structuredClone(ports); }
 
   async midiListOutputs() { return { devices: this.midiOutPorts.map(d => ({ ...d })), clock: [...this.midiOutClock], surface: this.mcuStatus().enabled ? this.mcuConfig.output : null }; }
 
-  async midiSetClockPorts(names: string[]) { this.midiOutClock = [...names]; }
+  async midiSetClockPorts(names: string[]) {
+    if (this.mcuConfig.enabled && this.mcuConfig.output && names.includes(this.mcuConfig.output)) {
+      throw new Error('the port is claimed by the Mackie control surface');
+    }
+    this.midiOutClock = [...names];
+  }
 
   // ---------- Mackie Control surface ----------
   private mcuStatus(): SurfaceStatus {
@@ -3796,25 +3804,22 @@ export class MockBackend implements Backend {
    *  direct switch (claim `keys`, then claim `x`: `keys` restores even though `x` is
    *  claimed now). */
   private mcuReconcileClaims() {
-    const claimed = this.mcuStatus().enabled ? this.mcuConfig.input : null;
-    if (claimed) {
-      if ((this.midi.selected?.id ?? this.midi.connected?.id) === claimed.id) {
-        if (!this.mcuSuspendedKeys && this.midi.selected) this.mcuSuspendedKeys = { ...this.midi.selected };
-        void this.midiSelectDevice(null);
-      }
-      if (this.control.input?.id === claimed.id) {
-        if (!this.mcuSuspendedControl) this.mcuSuspendedControl = structuredClone(this.control);
-        void this.midiSetActions({ input: null, bindings: [...this.control.bindings] });
-      }
+    if (this.mcuClaimsInput(this.midi.selected ?? this.midi.connected)) {
+      if (!this.mcuSuspendedKeys && this.midi.selected) this.mcuSuspendedKeys = { ...this.midi.selected };
+      void this.midiSelectDevice(null);
+    }
+    if (this.mcuClaimsInput(this.control.input)) {
+      if (!this.mcuSuspendedControl) this.mcuSuspendedControl = structuredClone(this.control);
+      void this.midiSetActions({ input: null, bindings: [...this.control.bindings] });
     }
     // anything suspended whose port is no longer claimed goes back to work (a released
     // claim, or the claim moved to another port)
-    if (this.mcuSuspendedKeys && this.mcuSuspendedKeys.id !== claimed?.id) {
+    if (this.mcuSuspendedKeys && !this.mcuClaimsInput(this.mcuSuspendedKeys)) {
       const keys = this.mcuSuspendedKeys;
       this.mcuSuspendedKeys = null;
       void this.midiSelectDevice(keys.id);
     }
-    if (this.mcuSuspendedControl && this.mcuSuspendedControl.input?.id !== claimed?.id) {
+    if (this.mcuSuspendedControl && !this.mcuClaimsInput(this.mcuSuspendedControl.input)) {
       const control = this.mcuSuspendedControl;
       this.mcuSuspendedControl = null;
       void this.midiSetActions(control);
@@ -3898,8 +3903,13 @@ export class MockBackend implements Backend {
     let g = this.mcuGesture;
     if (g && g.strip === strip && g.insertId !== m.id) {
       // the bank paged (or the insert was removed) under the hand: the pickup anchor
-      // belongs to the insert that was grabbed — it must not write its start value onto
-      // another insert, so the sweep lets go and the next move rebases
+      // belongs to the insert that was grabbed — end any owned gesture cleanly before
+      // rebasing onto the new insert
+      this.mcuEndIdle();
+      if (this.mcuOwnsGesture) {
+        this.mcuOwnsGesture = false;
+        void this.endGesture();
+      }
       g = null;
     }
     if (!g || g.strip !== strip) {
@@ -3969,10 +3979,22 @@ export class MockBackend implements Backend {
       this.emit('mcu-select', { insertId: m.id });
       this.mcuFeedback();
     } else if (note === MCU_NOTES.bankLeft || note === MCU_NOTES.channelLeft) {
+      this.mcuEndIdle();
+      this.mcuGesture = null;
+      if (this.mcuOwnsGesture) {
+        this.mcuOwnsGesture = false;
+        void this.endGesture();
+      }
       this.mcuPage = Math.max(0, this.mcuPage - 1);
       this.mcuSent = {};
       this.mcuFeedback();
     } else if (note === MCU_NOTES.bankRight || note === MCU_NOTES.channelRight) {
+      this.mcuEndIdle();
+      this.mcuGesture = null;
+      if (this.mcuOwnsGesture) {
+        this.mcuOwnsGesture = false;
+        void this.endGesture();
+      }
       const pages = Math.max(1, Math.ceil(this.p.inserts.slice(1).length / MCU_STRIPS));
       if (this.mcuPage + 1 < pages) this.mcuPage += 1;
       this.mcuSent = {};
@@ -3991,6 +4013,12 @@ export class MockBackend implements Backend {
   mockMcuOut(): number[][] { return this.mcuOutLog.map(b => [...b]); }
   mockMcuOutClear() { this.mcuOutLog = []; this.mcuSent = {}; }
   async midiSelectDevice(id: string | null) {
+    if (id != null) {
+      const target = this.midiPorts.find(x => x.id === id) ?? { id, name: id };
+      if (this.mcuClaimsInput(target)) {
+        throw new Error('the port is claimed by the Mackie control surface');
+      }
+    }
     const before = this.controlStatus();
     const d = id == null ? null : this.midiPorts.find(x => x.id === id) ?? null;
     if (id != null && !d) this.midi = { ...this.midi, connected: null, selected: { id, name: id }, error: `${id} is not connected` };
@@ -4018,6 +4046,9 @@ export class MockBackend implements Backend {
   async midiGetActions() { return structuredClone(this.control); }
   /** Like `Config::validate`: one binding per action, a source runs one action per device. */
   async midiSetActions(cfg: MidiActionConfig) {
+    if (this.mcuClaimsInput(cfg.input)) {
+      throw new Error('the port is claimed by the Mackie control surface');
+    }
     for (const [i, b] of cfg.bindings.entries()) {
       if (!MIDI_ACTIONS.includes(b.action)) throw new Error(`unknown action ${b.action}`);
       const s = b.source;

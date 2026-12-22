@@ -97,10 +97,28 @@ export function McuSurfaceSection() {
     }
   };
   onCleanup(() => poll && clearInterval(poll));
-  // a chosen-but-absent port stays in its select (it reopens when the device returns)
+  // The claimed input is filtered out of `midiListDevices`, so keep an option for the
+  // configured port in the select; append "(Not connected)" only when it is actually offline.
   const inputFor = (id: string | null) => ports().find(d => d.id === id) ?? null;
   const displayedInput = () => config().input?.id ?? '';
-  const inputAbsent = () => !!config().input && !inputFor(displayedInput());
+  const inputNeedsOption = () => !!config().input && !inputFor(displayedInput());
+  const inputOptionLabel = () => {
+    const name = config().input?.name ?? '';
+    return status()?.enabled && !status()?.inputConnected ? `${name} (${t('d.mcu.disconnected')})` : name;
+  };
+  const outputOptionLabel = () => {
+    const name = config().output ?? '';
+    return status()?.enabled && !status()?.outputConnected ? `${name} (${t('d.mcu.disconnected')})` : name;
+  };
+  const statusText = () => {
+    const st = status();
+    if (!st?.enabled) return t('d.mcu.disconnected');
+    const parts = [
+      st.inputConnected ? t('d.mcu.input') : null,
+      st.outputConnected ? t('d.mcu.output') : null,
+    ].filter(Boolean);
+    return parts.length ? `${t('d.mcu.connected')}: ${parts.join(', ')}` : t('d.mcu.disconnected');
+  };
   const disabled = () => unsupported() || !config().enabled;
 
   return <details class="mt-section" onToggle={e => setOpen(e.currentTarget.open)}>
@@ -128,7 +146,7 @@ export function McuSurfaceSection() {
             }}
           >
             <option value="">{t('d.mcu.pick')}</option>
-            <Show when={inputAbsent()}><option value={displayedInput()}>{config().input?.name}</option></Show>
+            <Show when={inputNeedsOption()}><option value={displayedInput()}>{inputOptionLabel()}</option></Show>
             <For each={ports()}>{d => <option value={d.id}>{d.name}</option>}</For>
           </select>
         </label>
@@ -142,7 +160,7 @@ export function McuSurfaceSection() {
           >
             <option value="">{t('d.mcu.pick')}</option>
             <Show when={config().output && !outs()?.devices.some(d => d.name === config().output)}>
-              <option value={config().output!}>{config().output}</option>
+              <option value={config().output!}>{outputOptionLabel()}</option>
             </Show>
             <For each={outs()?.devices ?? []}>{d => <option value={d.name}>{d.name}</option>}</For>
           </select>
@@ -154,14 +172,7 @@ export function McuSurfaceSection() {
       <Show when={error()}>
         <div class="mt-error" role="alert">{error()}</div>
       </Show>
-      <div class="mt-status" role="status">
-        {status()?.enabled
-          ? `${t('d.mcu.connected')}: ${[
-              status()?.inputConnected ? t('d.mcu.input') : null,
-              status()?.outputConnected ? t('d.mcu.output') : null,
-            ].filter(Boolean).join(', ') || t('d.mcu.disconnected')}`
-          : t('d.mcu.disconnected')}
-      </div>
+      <div class="mt-status" role="status">{statusText()}</div>
       <div class="mt-hint">{t('d.mcu.hint')}</div>
     </div>
   </details>;

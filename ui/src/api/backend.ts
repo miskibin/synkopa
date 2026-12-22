@@ -99,7 +99,7 @@ export interface EventMap {
   'mcu-select': { insertId: number };
   /** A hardware transport action failed where the hardware cannot show it (a take that
    *  could not be written, a mic that would not open). */
-  'mcu-transport-error': { error: string };
+  'mcu-transport-error': { error: string; kind?: 'play' | 'stop' | 'record' };
 }
 
 export interface Backend {

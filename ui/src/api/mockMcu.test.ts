@@ -179,4 +179,15 @@ describe('mock MCU surface', () => {
     await mock.undo();
     expect((await mock.getState()).project.inserts[1].vol).toBeCloseTo(before.vol, 4);
   });
+
+  it('refuses keyboard, transport and clock claims on ports owned by the surface', async () => {
+    mock.mockMidiInputPorts([{ id: 'x', name: 'X-Touch' }, { id: 'keys', name: 'Keystation' }]);
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X-Touch' }, output: 'Mock Out A' });
+    await expect(mock.midiSelectDevice('x')).rejects.toThrow(/claimed/);
+    await expect(mock.midiSetActions({ input: { id: 'other-id', name: 'X-Touch' }, bindings: [] })).rejects.toThrow(/claimed/);
+    await expect(mock.midiSetClockPorts(['Mock Out A'])).rejects.toThrow(/claimed/);
+    // unclaimed ports still work
+    await expect(mock.midiSelectDevice('keys')).resolves.toBeDefined();
+    await expect(mock.midiSetClockPorts(['Mock Out B'])).resolves.toBeUndefined();
+  });
 });

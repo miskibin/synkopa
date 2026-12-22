@@ -1329,7 +1329,7 @@ async fn midi_select_device(app: St<'_>, id: Option<String>) -> R<MidiStatus> {
         // claim pass: a selection must never slip past an admission check a claim flips
         let _gate = a.claim_gate.lock();
         if let Some(id) = &id {
-            let claimed = a.midi.list().iter().find(|d| &d.id == id).map(|d| a.mcu.claims(&d.name)).unwrap_or(false);
+            let claimed = a.mcu.claims_id(id) || a.midi.list().iter().find(|d| &d.id == id).map(|d| a.mcu.claims(&d.name)).unwrap_or(false);
             if claimed {
                 return Err("the port is claimed by the Mackie control surface".into());
             }
@@ -1447,13 +1447,21 @@ async fn midi_list_outputs(app: St<'_>) -> R<MidiOutputs> {
 /// Which output ports transport sync goes out on (by exact name); saved and applied at once.
 #[tauri::command]
 async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
-    app.midi_out.set_clock_ports(names.clone());
-    app.midi_out.reconcile();
+    let _gate = app.claim_gate.lock();
+    if let Some(surface) = app.midi_out.surface_port() {
+        if names.iter().any(|n| n == &surface) {
+            return Err("the port is claimed by the Mackie control surface".into());
+        }
+    }
     {
         let mut s = app.settings.lock();
-        s.midi_clock_ports = names;
-        s.save();
+        let mut next = s.clone();
+        next.midi_clock_ports = names.clone();
+        next.try_save().map_err(es)?;
+        *s = next;
     }
+    app.midi_out.set_clock_ports(names);
+    app.midi_out.reconcile();
     Ok(())
 }
 
@@ -1462,7 +1470,7 @@ async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
 /// The surface's saved setup and live status in one read (Settings ▸ MIDI mappings ▸ Mackie Control).
 #[tauri::command]
 async fn mcu_get_config(app: St<'_>) -> R<mcu::McuSurfaceState> {
-    Ok(mcu::McuSurfaceState { config: app.mcu.config(), status: app.mcu.status() })
+    Ok(app.mcu.state())
 }
 
 /// Whether the Mackie surface claims the port `d` names.
@@ -1507,18 +1515,22 @@ fn mcu_sync_claims(a: &App) {
 /// port back.
 #[tauri::command]
 async fn mcu_set_config(app: St<'_>, config: mcu::McuSurfaceConfig) -> R<mcu::McuSurfaceState> {
-    // the claim change and the keyboard/transport commands' commits are one step
+    // the claim change and the keyboard/transport commands' commits are one step. Persist
+    // BEFORE mutating live state (as `midi_set_actions` does): a save failure must not
+    // leave ports claimed or released while returning an error to the UI.
     let _gate = app.claim_gate.lock();
-    app.mcu.apply_config(config.clone());
+    {
+        let mut s = app.settings.lock();
+        let mut next = s.clone();
+        next.midi_surface = config.clone();
+        next.try_save().map_err(es)?;
+        *s = next;
+    }
+    app.mcu.apply_config(config);
     app.midi_out.reconcile();
     // the claim just appeared or vanished: the keyboard and transport keep their hands off it
     mcu_sync_claims(app.inner());
-    {
-        let mut s = app.settings.lock();
-        s.midi_surface = config;
-        s.try_save().map_err(es)?; // live application and a durable handoff are different answers
-    }
-    Ok(mcu::McuSurfaceState { config: app.mcu.config(), status: app.mcu.status() })
+    Ok(app.mcu.state())
 }
 
 /// The UI selected a mixer insert: the surface's Select LEDs follow it.
@@ -3324,15 +3336,15 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
             .name("wave-mcu-transport".into())
             .spawn(move || {
                 while let Ok(act) = rx.recv() {
-                    let r = match act.resolve(&h_engine) {
-                        mcu::ResolvedTransport::Play(from) => shared_play(&h_engine, from),
-                        mcu::ResolvedTransport::Stop => shared_stop(&h_engine, &h_audio, &h_status),
-                        mcu::ResolvedTransport::Record(on) => shared_rec(&h_engine, on, &h_audio, &h_status),
+                    let (kind, r) = match act.resolve(&h_engine) {
+                        mcu::ResolvedTransport::Play(from) => ("play", shared_play(&h_engine, from)),
+                        mcu::ResolvedTransport::Stop => ("stop", shared_stop(&h_engine, &h_audio, &h_status)),
+                        mcu::ResolvedTransport::Record(on) => ("record", shared_rec(&h_engine, on, &h_audio, &h_status)),
                     };
                     if let Err(e) = r {
                         log::warn!("control surface transport: {e}");
                         if let Some(h) = h_events.get() {
-                            let _ = h.emit("mcu-transport-error", json!({ "error": e }));
+                            let _ = h.emit("mcu-transport-error", json!({ "error": e, "kind": kind }));
                         }
                     }
                 }

@@ -62,9 +62,9 @@ export function startMidi() {
     void import('../state/actions').then(A => A.selectInsert(ev.insertId));
   });
   // a hardware transport action failed where the hardware cannot show it (a take that
-  // could not be written, a mic that would not open): the toolbar's Stop report
+  // could not be written, a mic that would not open)
   void be().on('mcu-transport-error', ev => {
-    void import('../state/actions').then(A => A.surfaceTransportError(String(ev.error)));
+    void import('../state/actions').then(A => A.surfaceTransportError(String(ev.error), ev.kind));
   });
   // called from App's onMount: a root of its own (Solid 2 creates no primitive in a callback)
   createDetachedRoot(() => effect(() => {

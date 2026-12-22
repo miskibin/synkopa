@@ -14,9 +14,11 @@ pub enum Event {
     VPot { strip: u8, tick: i8 },
     /// The jog wheel moved `tick` steps.
     Jog { tick: i8 },
-    /// The device announced itself (SysEx `0x01`): its serial and a
-    /// challenge to answer with [`crate::connection_response`].
-    HostConnectionQuery { serial: [u8; 7], challenge: [u8; 4] },
+    /// The device announced itself (SysEx `0x01`): its device id (e.g.
+    /// [`crate::DEVICE_MCU`] `0x14` or [`crate::DEVICE_LOGIC_CONTROL`] `0x10`),
+    /// serial, and four-byte challenge to answer with
+    /// [`crate::connection_response`] + [`crate::host_connection_reply_for`].
+    HostConnectionQuery { device: u8, serial: [u8; 7], challenge: [u8; 4] },
     /// The device accepted the host connection reply (SysEx `0x03`).
     ConnectionConfirmed,
     /// The device's firmware version string (SysEx `0x14`).
@@ -63,6 +65,11 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Event>, DecodeError> {
     Ok(events)
 }
 
+/// Maximum incomplete tail retained by [`Decoder`] (a runaway unterminated
+/// SysEx frame errors instead of growing memory without bound; every MCU SysEx
+/// frame is well under this cap).
+pub const MAX_PENDING: usize = 512;
+
 /// A streaming decoder: feed it the chunks as the driver delivers them and
 /// collect the complete messages. SysEx frames may span any number of feeds.
 /// Running status is accepted: the last channel-voice status carries over
@@ -91,23 +98,58 @@ impl Decoder {
     }
 
     /// Decode everything complete in `chunk`; keep an incomplete tail for
-    /// the next call.
-    pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<Event>, DecodeError> {
-        self.buf.extend_from_slice(chunk);
+    /// the next call. Incomplete tails past [`MAX_PENDING`] bytes fail with
+    /// [`DecodeError::BadSysEx`] rather than growing unboundedly.
+    pub fn feed(&mut self, mut chunk: &[u8]) -> Result<Vec<Event>, DecodeError> {
         let mut events = Vec::new();
-        let mut at = 0;
-        while at < self.buf.len() {
-            match parse(&self.buf[at..], &mut self.run)? {
-                None => break, // incomplete tail, wait for more
-                Some((len, event)) => {
-                    if let Some(event) = event {
-                        events.push(event);
+        // Fast path: nothing pending — parse directly out of `chunk` so a large
+        // burst of complete messages never allocates a huge staging buffer.
+        if self.buf.is_empty() {
+            let mut at = 0;
+            while at < chunk.len() {
+                match parse(&chunk[at..], &mut self.run)? {
+                    None => break,
+                    Some((len, event)) => {
+                        if let Some(event) = event {
+                            events.push(event);
+                        }
+                        at += len;
                     }
-                    at += len;
                 }
             }
+            let tail = &chunk[at..];
+            if tail.len() > MAX_PENDING {
+                self.clear();
+                return Err(DecodeError::BadSysEx("incomplete frame exceeds pending limit"));
+            }
+            self.buf.extend_from_slice(tail);
+            return Ok(events);
         }
-        self.buf.drain(..at);
+        // Bounded streaming path: feed in slices so an oversized chunk cannot
+        // allocate unboundedly into `self.buf` before hitting `MAX_PENDING`.
+        while !chunk.is_empty() {
+            let room = (MAX_PENDING + 1).saturating_sub(self.buf.len()).max(1);
+            let take = chunk.len().min(room);
+            self.buf.extend_from_slice(&chunk[..take]);
+            chunk = &chunk[take..];
+            let mut at = 0;
+            while at < self.buf.len() {
+                match parse(&self.buf[at..], &mut self.run)? {
+                    None => break, // incomplete tail, wait for more
+                    Some((len, event)) => {
+                        if let Some(event) = event {
+                            events.push(event);
+                        }
+                        at += len;
+                    }
+                }
+            }
+            self.buf.drain(..at);
+            if self.buf.len() > MAX_PENDING {
+                self.clear();
+                return Err(DecodeError::BadSysEx("incomplete frame exceeds pending limit"));
+            }
+        }
         Ok(events)
     }
 }
@@ -209,19 +251,37 @@ fn cc_event(number: u8, value: u8) -> Event {
 }
 
 /// Parse a whole SysEx frame starting at `bytes[0] == 0xF0`.
+///
+/// Per MIDI 1.0:
+/// * Real-time bytes (`>= 0xF8`) may appear inside a SysEx frame and are ignored
+///   without disturbing the payload.
+/// * Any non-realtime status byte (`0x80..=0xF6`) terminates an unterminated
+///   SysEx frame so the following message is parsed instead of swallowed.
 fn parse_sysex(bytes: &[u8]) -> Result<Option<(usize, Option<Event>)>, DecodeError> {
-    let end = match bytes.iter().position(|b| *b == 0xF7) {
-        Some(end) => end,
-        None => return Ok(None),
+    let mut len = None;
+    for (i, &b) in bytes.iter().enumerate().skip(1) {
+        if b == 0xF7 {
+            len = Some((i, i + 1));
+            break;
+        }
+        if (0x80..0xF8).contains(&b) {
+            // Non-realtime status byte aborts the unterminated SysEx; leave
+            // that status byte unconsumed for the next `parse` iteration.
+            len = Some((i, i));
+            break;
+        }
+    }
+    let Some((end, consumed)) = len else {
+        return Ok(None);
     };
-    let body = &bytes[1..end];
-    let len = end + 1;
+    let body: Vec<u8> = bytes[1..end].iter().copied().filter(|&b| b < 0x80).collect();
     // Frames we cannot even shape are consumed and unhandled, so one alien
     // frame never desynchronises the stream. `body[4]` is the command byte:
     // fewer than five body bytes cannot carry one.
     if body.len() < 5 || body[0..3] != crate::SYSEX_MFR {
-        return Ok(Some((len, Some(Event::Unhandled))));
+        return Ok(Some((consumed, Some(Event::Unhandled))));
     }
+    let device = body[3];
     let cmd = body[4];
     let params = &body[5..];
     let event = match cmd {
@@ -230,7 +290,7 @@ fn parse_sysex(bytes: &[u8]) -> Result<Option<(usize, Option<Event>)>, DecodeErr
             serial.copy_from_slice(&params[..7]);
             let mut challenge = [0u8; 4];
             challenge.copy_from_slice(&params[7..]);
-            Event::HostConnectionQuery { serial, challenge }
+            Event::HostConnectionQuery { device, serial, challenge }
         }
         0x03 if params.len() == 7 => Event::ConnectionConfirmed,
         0x14 if params.len() == 5 => {
@@ -240,7 +300,7 @@ fn parse_sysex(bytes: &[u8]) -> Result<Option<(usize, Option<Event>)>, DecodeErr
         }
         _ => Event::Unhandled,
     };
-    Ok(Some((len, Some(event))))
+    Ok(Some((consumed, Some(event))))
 }
 
 #[cfg(test)]
@@ -305,7 +365,38 @@ mod tests {
         let mut frame = vec![0xF0, 0x00, 0x00, 0x66, 0x14, 0x01];
         frame.extend_from_slice(b"0000abc");
         frame.extend_from_slice(&[0x11, 0x22, 0x33, 0x44, 0xF7]);
-        assert_eq!(decode(&frame).unwrap(), vec![Event::HostConnectionQuery { serial: *b"0000abc", challenge: [0x11, 0x22, 0x33, 0x44] }]);
+        assert_eq!(
+            decode(&frame).unwrap(),
+            vec![Event::HostConnectionQuery { device: crate::DEVICE_MCU, serial: *b"0000abc", challenge: [0x11, 0x22, 0x33, 0x44] }]
+        );
+        // Logic Control device id (0x10) is preserved so the host reply addresses it back.
+        let mut lc_frame = vec![0xF0, 0x00, 0x00, 0x66, crate::DEVICE_LOGIC_CONTROL, 0x01];
+        lc_frame.extend_from_slice(b"lc00001");
+        lc_frame.extend_from_slice(&[0x01, 0x02, 0x03, 0x04, 0xF7]);
+        assert_eq!(
+            decode(&lc_frame).unwrap(),
+            vec![Event::HostConnectionQuery {
+                device: crate::DEVICE_LOGIC_CONTROL,
+                serial: *b"lc00001",
+                challenge: [0x01, 0x02, 0x03, 0x04],
+            }]
+        );
+        // Real-time bytes (clock/active-sensing) embedded inside a SysEx frame are skipped.
+        let mut rt_frame = vec![0xF0, 0x00, 0xF8, 0x00, 0x66, 0x14, 0x01];
+        rt_frame.extend_from_slice(b"000");
+        rt_frame.push(0xFE);
+        rt_frame.extend_from_slice(b"0abc");
+        rt_frame.extend_from_slice(&[0x11, 0x22, 0x33, 0x44, 0xF7]);
+        assert_eq!(
+            decode(&rt_frame).unwrap(),
+            vec![Event::HostConnectionQuery { device: crate::DEVICE_MCU, serial: *b"0000abc", challenge: [0x11, 0x22, 0x33, 0x44] }]
+        );
+        // An unterminated SysEx interrupted by a non-realtime status byte ends cleanly and
+        // yields the following message instead of swallowing it.
+        assert_eq!(
+            decode(&[0xF0, 0x00, 0x00, 0x66, 0x90, 0x5E, 0x7F]).unwrap(),
+            vec![Event::Unhandled, Event::Button { button: Button::Play, pressed: true }]
+        );
         assert_eq!(decode(&[0xF0, 0x00, 0x00, 0x66, 0x14, 0x03, 0, 0, 0, 0, 0, 0, 0, 0xF7]).unwrap(), vec![Event::ConnectionConfirmed]);
         assert_eq!(
             decode(&[0xF0, 0x00, 0x00, 0x66, 0x14, 0x14, b'V', b'1', b'.', b'0', b'0', 0xF7]).unwrap(),
@@ -404,6 +495,22 @@ mod tests {
         d.feed(&[0xE0, 0x00, 0x40]).unwrap();
         d.clear();
         assert_eq!(d.feed(&[0x01, 0x40]).unwrap_err(), DecodeError::BadStatus(0x01));
+    }
+
+    #[test]
+    fn runaway_unterminated_sysex_errors_without_unbounded_buffering() {
+        let mut d = Decoder::new();
+        let mut junk = vec![0xF0];
+        junk.extend(std::iter::repeat_n(0x00u8, MAX_PENDING + 16));
+        assert!(matches!(d.feed(&junk), Err(DecodeError::BadSysEx(_))));
+        assert!(d.pending().is_empty());
+        // A large valid burst (much bigger than MAX_PENDING) still decodes fine.
+        let mut burst = Vec::new();
+        for _ in 0..300 {
+            burst.extend_from_slice(&fader_position(0, 8192));
+        }
+        assert_eq!(d.feed(&burst).unwrap().len(), 300);
+        assert!(d.pending().is_empty());
     }
 
     /// A fuzz of deterministic pseudo-random buffers must error or decode,

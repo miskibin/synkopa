@@ -1520,6 +1520,19 @@ impl Engine {
         c.gesture_seq += 1;
     }
 
+    /// Joins the gesture open right now (`(token, false)`), or opens a new one
+    /// (`(token, true)`) atomically under the core lock.
+    pub fn begin_or_join_gesture(&self, label: Option<String>) -> (u64, bool) {
+        let mut c = self.core.lock();
+        if c.gesture.is_some() {
+            return (c.gesture_seq, false);
+        }
+        c.gesture = Some(c.project.clone());
+        c.gesture_label = label;
+        c.gesture_seq += 1;
+        (c.gesture_seq, true)
+    }
+
     /// Whether a gesture is open right now (a UI drag, or the control surface's fader): a
     /// second starter joins the live one instead of opening its own, and only the starter
     /// ends it.
