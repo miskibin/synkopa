@@ -479,6 +479,15 @@ export function hasFades(v: View, p: Project): boolean {
   return false;
 }
 
+/** Whether `drawOverlaps` has anything to draw in the view. */
+export function hasOverlaps(v: View, p: Project, o: LaneOverlaps): boolean {
+  const seen = (track: number, start: number, len: number) => {
+    const y = v.tops[track], x = start * v.bw;
+    return y != null && x <= v.offX + v.W && x + Math.max(3, len * v.bw) >= v.offX && y <= v.offY + v.H && y + 16 >= v.offY;
+  };
+  return o.spans.some(s => seen(s.track, s.a, s.b - s.a)) || (o.covers.size > 0 && p.clips.some(c => o.covers.has(c.id) && seen(c.track, c.start, c.len)));
+}
+
 /**
  * Overlapping clips, on the overlay: an amber hatch along the header where clips of a track
  * play at once, and "×N" on a clip that hides N − 1 clips entirely (a stacked duplicate).

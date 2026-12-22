@@ -17,7 +17,7 @@ const helpers = () => sh('ps', ['-axo', 'pid=,comm=']).split('\n').map(l => l.tr
 const MB = { KB: 1 / 1024, MB: 1, GB: 1024, B: 1 / 1048576, bytes: 1 / 1048576 };
 const before = new Set(helpers().map(h => h.pid));
 
-const rows = [];
+const rows = [], mb = v => (v == null ? '?' : v.toFixed(0));
 /** One line per process, and its largest kinds of memory. */
 function measure(step, main, extra = {}) {
   const row = { step, processes: [], ...extra };
@@ -29,10 +29,11 @@ function measure(step, main, extra = {}) {
     for (const m of text.matchAll(/^\s*([\d.]+)\s(KB|MB|GB|B)\s+([\d.]+)\s(KB|MB|GB|B)\s+([\d.]+)\s(KB|MB|GB|B)\s+(\d+)\s+(.+)$/gm)) kinds.push([m[8].trim(), +m[1] * MB[m[2]]]);
     row.processes.push({ ...p, mb: total ? +total[1] * MB[total[2]] : null, kinds: kinds.filter(k => k[0] !== 'TOTAL' && k[1] >= 2).sort((a, b) => b[1] - a[1]) });
   }
-  row.total = row.processes.reduce((n, p) => n + (p.mb ?? 0), 0);
+  // a process that could not be read leaves the total unknown, never smaller
+  row.total = row.processes.some(p => p.mb == null) ? null : row.processes.reduce((n, p) => n + p.mb, 0);
   rows.push(row);
-  console.log(`\n## ${step}: ${row.total.toFixed(0)} MB`, JSON.stringify(extra));
-  for (const p of row.processes) console.log(`  ${p.name} ${p.mb?.toFixed(0)} MB  ` + p.kinds.slice(0, 9).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(', '));
+  console.log(`\n## ${step}: ${mb(row.total)} MB`, JSON.stringify(extra));
+  for (const p of row.processes) console.log(`  ${p.name} ${mb(p.mb)} MB  ` + p.kinds.slice(0, 9).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(', '));
   // the drawing buffers one by one: a size names the element that has it (width × height × 4)
   const pg = row.processes.filter(p => p.name === 'WebKit WebContent').sort((a, b) => b.mb - a.mb)[0];
   if (pg) {
@@ -135,7 +136,8 @@ try {
   await key(' '); await key('F9'); await step('stopped', 20000);
 } catch (e) { failed = e; console.error(e); measure('at the failure', main.pid); }
 writeFileSync(join(out, 'memory.json'), JSON.stringify(rows, null, 1));
-const names = ['app', 'WebKit WebContent', 'WebKit GPU', 'WebKit Networking'], of = (r, k) => r.processes.filter(p => p.name === k).reduce((s, p) => s + (p.mb ?? 0), 0).toFixed(0);
-writeFileSync(join(out, 'memory.md'), ['| Step | Total MB | App | Page | GPU process | Network |', '|---|---|---|---|---|---|', ...rows.map(r => `| ${r.step} | ${r.total.toFixed(0)} | ${names.map(k => of(r, k)).join(' | ')} |`)].join('\n') + '\n');
+const names = ['app', 'WebKit WebContent', 'WebKit GPU', 'WebKit Networking'], of = (r, k) => mb(r.processes.filter(p => p.name === k).reduce((s, p) => (s == null || p.mb == null ? null : s + p.mb), 0));
+writeFileSync(join(out, 'memory.md'), ['| Step | Total MB | App | Page | GPU process | Network |', '|---|---|---|---|---|---|', ...rows.map(r => `| ${r.step} | ${mb(r.total)} | ${names.map(k => of(r, k)).join(' | ')} |`)].join('\n') + '\n');
 main.kill();
+if (rows.some(r => r.total == null)) { console.error('some processes could not be measured (?)'); failed ??= true; }
 process.exit(failed ? 1 : 0);

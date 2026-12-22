@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Channel, Clip, Pattern, Project } from '../api/types';
 import { compiledSig } from '../lib/signatures';
 import { rulerBarStep } from '../ui/timeRuler';
-import { barLinesDrawn, barLineStep, gridLookups, hasFades, patternPreview, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
+import { barLinesDrawn, barLineStep, gridLookups, hasFades, hasOverlaps, patternPreview, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 
 function makeProject(clips: Clip[], patterns: Pattern[], trackCount = 3): Project {
   const tracks = Array.from({ length: trackCount }, (_, i) => ({
@@ -155,6 +155,17 @@ describe('whether the overlay has fades to show', () => {
     expect(has(clip(), view({ gripClip: 1 }))).toBe(true);
     expect(has(clip(), view({ gripClip: 'all' }))).toBe(true);
     expect(has(clip(), view({ sel: new Set([1]), editable: false }))).toBe(false);
+  });
+
+  it('overlaps only where they are in view', () => {
+    const c = clip(), p = makeProject([c], []), span = { covers: new Map(), spans: [{ track: 1, a: 8, b: 10 }] }, cover = { covers: new Map([[1, 1]]), spans: [] };
+    expect(hasOverlaps(view(), p, { covers: new Map(), spans: [] })).toBe(false);
+    for (const o of [span, cover]) {
+      expect(hasOverlaps(view(), p, o)).toBe(true);
+      expect(hasOverlaps(view({ offX: 400 }), p, o)).toBe(false);
+      expect(hasOverlaps(view({ W: 100 }), p, o)).toBe(false);
+      expect(hasOverlaps(view({ offY: 100 }), p, o)).toBe(false);
+    }
   });
 
   it('not for a pattern, or a clip out of view', () => {

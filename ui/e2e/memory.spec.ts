@@ -95,6 +95,9 @@ test('the overlay of the Playlist has pixels only with something on it', async (
   await expect.poll(overlay, { timeout: 8000 }).toBe(0);
   await loop(true);
   await expect.poll(overlay).toBeGreaterThan(0);
+  // a loop far off the screen is nothing to show either
+  await app.evaluate(() => (window as unknown as { __waveMock: Mock }).__waveMock.applyOps([{ op: 'setLoop', loop: { a: 4000, b: 4004 } }]));
+  await expect.poll(overlay, { timeout: 8000 }).toBe(0);
 });
 
 test('the phone view, which has no floating windows, draws its Playlist with a Piano roll left open', async ({ app }) => {

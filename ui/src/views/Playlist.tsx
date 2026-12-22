@@ -41,7 +41,7 @@ import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts, releaseCanvases } from '../ui/frameLoop';
 import { wakeFrames } from '../lib/wake';
 import { GLIDE_PX, glider } from '../ui/glide';
-import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, hasFades, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
+import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, hasFades, hasOverlaps, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
@@ -645,7 +645,8 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       dirtyFade = false;
       fadeTracks.clear();
       const laps = overlaps.read(P.clips), whole = at(v, t, { x: 0, y: 0, w: t.w, h: t.h });
-      if (P.loop || flashK > 0 || laps.spans.length || laps.covers.size || hasFades(whole, P)) overlayAt = now;
+      const loopSeen = P.loop && P.loop.a * U.bw < t.x + t.w && P.loop.b * U.bw > t.x;
+      if (loopSeen || flashK > 0 || hasOverlaps(whole, P, laps) || hasFades(whole, P)) overlayAt = now;
       // nothing on it for a while: no pixels for it either (it is as large as the grid)
       else if (now - overlayAt > OVERLAY_IDLE_MS) { releaseCanvases(fadeCv); end = y; }
       else overlayTimer ??= setTimeout(() => { overlayTimer = undefined; dirtyFade = true; wakeFrames(); }, OVERLAY_IDLE_MS + 100);
