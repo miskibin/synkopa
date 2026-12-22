@@ -101,32 +101,30 @@ fn a_delay_that_never_dies_out_stops_at_the_limit() {
 /// (reverb, delay, Bloom's feedback network) — and even those stop at the limit.
 #[test]
 fn no_built_in_effect_keeps_the_export_running() {
-    let mut report = vec![];
-    for kind in builtin_kinds() {
-        let n = presets(kind).len().max(1);
-        for i in 0..n {
-            let (e, ins) = tone(&format!("{kind:?}-{i}"));
-            let id = e.project().next_id;
-            let mut f = new_fx(id, kind, 120.0);
-            let name = if presets(kind).is_empty() {
-                "default".to_string()
-            } else {
-                assert!(load_preset(&mut f, i, 120.0));
-                presets(kind)[i].name.to_string()
-            };
-            e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
-            let t = auto_tail_s(&e);
-            assert!(t <= AUTO_TAIL_MAX_S + 0.01, "{kind:?} '{name}': tail {t} past the limit");
-            let tail_fx = matches!(kind, FxKind::Reverb | FxKind::Delay | FxKind::Bloom);
-            if !tail_fx {
-                // a few seconds at most: Patina's 'Rozmarzony pad' (noise into Wobble and Drive)
-                // rings at about -89.5 dBFS for 4.4 s on Linux (0.2 s on Windows, float rounding),
-                // just above the -90 dB floor; it dies away, it never keeps an export running
-                assert!(t < 6.0, "{kind:?} '{name}': {t:.2} s of tail after a dry tone");
-            }
-            report.push(format!("{kind:?} '{name}': {t:.2} s"));
+    let cases: Vec<(FxKind, usize)> =
+        builtin_kinds().into_iter().flat_map(|kind| (0..presets(kind).len().max(1)).map(move |i| (kind, i))).collect();
+    let report = crate::par::map(&cases, |&(kind, i)| {
+        let (e, ins) = tone(&format!("{kind:?}-{i}"));
+        let id = e.project().next_id;
+        let mut f = new_fx(id, kind, 120.0);
+        let name = if presets(kind).is_empty() {
+            "default".to_string()
+        } else {
+            assert!(load_preset(&mut f, i, 120.0));
+            presets(kind)[i].name.to_string()
+        };
+        e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
+        let t = auto_tail_s(&e);
+        assert!(t <= AUTO_TAIL_MAX_S + 0.01, "{kind:?} '{name}': tail {t} past the limit");
+        let tail_fx = matches!(kind, FxKind::Reverb | FxKind::Delay | FxKind::Bloom);
+        if !tail_fx {
+            // a few seconds at most: Patina's 'Rozmarzony pad' (noise into Wobble and Drive)
+            // rings at about -89.5 dBFS for 4.4 s on Linux (0.2 s on Windows, float rounding),
+            // just above the -90 dB floor; it dies away, it never keeps an export running
+            assert!(t < 6.0, "{kind:?} '{name}': {t:.2} s of tail after a dry tone");
         }
-    }
+        format!("{kind:?} '{name}': {t:.2} s")
+    });
     println!("{}", report.join("\n"));
 }
 

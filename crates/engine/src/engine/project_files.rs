@@ -367,14 +367,19 @@ pub(crate) fn audio_dir(c: &Core) -> PathBuf {
 
 /// `dir/stem.wav`, or `dir/stem (2).wav` … when that file exists: ids restart in every new
 /// project and unsaved projects share the scratch folder, so a new take must never
-/// overwrite audio another project (or an older save of this one) still points at.
+/// overwrite audio another project (or an older save of this one) still points at. A name is
+/// given out once: the caller writes the file later, and another engine in this process asking
+/// in between would get the same one.
 pub(crate) fn fresh_path(dir: &Path, stem: &str) -> PathBuf {
+    static GIVEN: parking_lot::Mutex<std::collections::BTreeSet<PathBuf>> = parking_lot::Mutex::new(std::collections::BTreeSet::new());
+    let mut given = GIVEN.lock();
     let mut p = dir.join(format!("{stem}.wav"));
     let mut k = 2;
-    while p.exists() {
+    while p.exists() || given.contains(&p) {
         p = dir.join(format!("{stem} ({k}).wav"));
         k += 1;
     }
+    given.insert(p.clone());
     p
 }
 

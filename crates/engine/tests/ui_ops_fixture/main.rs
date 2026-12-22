@@ -5,7 +5,7 @@
 //! (`mockParity.test.ts`). Every run regenerates the expected text and compares, so an
 //! engine change the port has not caught up with fails CI — the same ritual as
 //! `tune_edit.rs`'s fixture. `WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine
-//! --test ui_ops_fixture` rewrites the file.
+//! --test all ui_ops_fixture::` rewrites the file.
 
 mod cases;
 mod common;
@@ -41,6 +41,6 @@ fn the_ui_ops_fixture_matches() {
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     assert_eq!(
         on_disk, text,
-        "ui/src/lib/__fixtures__/ops.json is stale: run with WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test ui_ops_fixture"
+        "ui/src/lib/__fixtures__/ops.json is stale: run with WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test all ui_ops_fixture::"
     );
 }

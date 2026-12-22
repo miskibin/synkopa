@@ -1,4 +1,4 @@
-// Generated from crates/engine/src/poly/hybrid.rs by `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test hybrid`. Do not edit.
+// Generated from crates/engine/src/poly/hybrid.rs by `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test all hybrid::`. Do not edit.
 import type { HybridCatalog } from './types';
 
 export const HYBRID_CATALOG: HybridCatalog = {

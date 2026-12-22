@@ -149,7 +149,7 @@ fn both_survive_a_save_and_load_and_bounce_the_same_twice() {
 }
 
 /// Listening renders for review (not run by default): `cargo test -p wave-engine --test
-/// gate_filter_fx -- --ignored renders` writes WAVs to `demo-out/gate-filter/`.
+/// all gate_filter_fx::renders -- --ignored` writes WAVs to `demo-out/gate-filter/`.
 #[test]
 #[ignore]
 fn renders() {

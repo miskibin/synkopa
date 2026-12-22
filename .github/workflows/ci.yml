@@ -18,6 +18,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Nobody debugs these builds, and panics name their line without it: writing and linking debug
+  # information was a good part of every Rust job.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   # A pull request runs only the jobs its files can affect: a UI change skips the Rust builds,
@@ -117,6 +120,12 @@ jobs:
     # a release build of its own: only dependency and build-script changes can raise the glibc
     if: needs.changes.outputs.deps != 'false'
     runs-on: ubuntu-22.04
+    env:
+      # This binary is only read for its symbols: the release's whole-program optimization changes
+      # nothing the checks look at.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -225,8 +234,8 @@ jobs:
           WAVE_REQUIRE_PLUGIN_GUI: ${{ env.REQUIRE_PLUGIN_GUI || '1' }}
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
 
-  # The engine's ~90 test binaries are the slowest part of the workspace to link and run, and
-  # need no plugins, display or WebKitGTK: they run beside the job above.
+  # The engine's tests are the slowest part of the workspace to build and run, and need no
+  # plugins, display or WebKitGTK: they run beside the job above.
   linux-engine:
     name: Linux — engine tests
     needs: changes
@@ -343,8 +352,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust != 'false'
     runs-on: windows-latest
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -354,20 +361,29 @@ jobs:
       # Build the real instrument used by crates/vst3-host/tests/instrument.rs.
       - name: Synkopa Amber
         run: node scripts/build-demo-synth.mjs --debug
-      # The engine's integration tests (crates/engine/tests, ~90 binaries) render audio and have
-      # no Windows-specific code: Linux runs them. Its unit tests cover its Windows file paths.
-      # One cargo call for all of it, naming every other crate's integration tests: a second call
-      # for the engine alone picks other dependency features and builds the engine again (5 min).
+      # The engine's tests are the job below. Linux covers keys-prep and tune-bench, the
+      # maintainers' tools with no Windows code. The app's own code compiles faster unoptimized;
+      # the crates that do its audio work keep their optimization.
       - name: Tests
-        shell: pwsh
-        run: |
-          $tests = Get-ChildItem app/tests/*.rs, crates/*/tests/*.rs |
-            Where-Object { $_.FullName -notmatch '[\\/]crates[\\/]engine[\\/]' } |
-            ForEach-Object BaseName | Sort-Object -Unique | ForEach-Object { '--test'; $_ }
-          if (-not $tests) { throw 'No integration tests found' }
-          cargo test --workspace --lib --bins @tests
+        run: >-
+          cargo test --workspace --exclude wave-engine --exclude wave-keys-prep --exclude wave-tune-bench
+          --lib --bins --tests --config profile.dev.package.wave-app.opt-level=0
         env:
           WAVE_VST3_TEST_INSTRUMENT: ${{ github.workspace }}/app/resources/plugins/WAVE Demo Synth.vst3
+
+  # The engine's unit tests cover its Windows file paths. Its integration tests
+  # (crates/engine/tests) render audio and have no Windows-specific code: Linux runs them.
+  windows-engine:
+    name: Windows — engine unit tests
+    needs: changes
+    if: needs.changes.outputs.rust != 'false'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - run: cargo test -p wave-engine --lib
 
   windows-installer:
     name: Windows — ASIO recovery and installer smoke test
@@ -375,8 +391,6 @@ jobs:
     # engine and DSP changes cannot affect it; main runs it for every push
     if: needs.changes.outputs.installer != 'false'
     runs-on: windows-latest
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -410,7 +424,8 @@ jobs:
       - name: Check startup imports
         run: ./scripts/check-windows-startup-imports.ps1 target/debug/wave-app.exe
       - name: Initialize the optional ONNX CPU runtime
-        run: cargo test --locked -p wave-rmvpe --test windows_runtime -- --ignored
+        # the app's packages and features again, or cargo picks other ones and builds the engine anew
+        run: cargo test --locked -p wave-app -p wave-cli -p wave-rmvpe --features asio,custom-protocol --test windows_runtime -- --ignored
       - name: Bundle NSIS installer
         working-directory: app
         run: pnpm dlx @tauri-apps/cli@2.12.4 bundle --debug --features asio --bundles nsis --ci
@@ -421,7 +436,7 @@ jobs:
   windows-checks:
     name: Windows — ASIO build + installer
     if: ${{ always() }}
-    needs: [changes, windows, windows-installer]
+    needs: [changes, windows, windows-engine, windows-installer]
     runs-on: ubuntu-24.04
     steps:
       - name: Check Windows test and installer results
