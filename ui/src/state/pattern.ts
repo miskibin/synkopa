@@ -38,23 +38,24 @@ import { planRoute, rangeSelect, routeNewChannels, toggleSelect } from '../lib/m
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
 export const rackLeft = () => prefs().rackLabelWidth;
-export const RACK_HEAD = 34, RACK_ROW = 32;
+export const RACK_HEAD = 34, RACK_ROW = 36;
 /** Frame around the step grid (px): left of the first step and right of the last; above and below the rows. */
 export const RACK_PAD_X = 10, RACK_PAD_Y = 8;
-/** The column of select lights right of the step grid (FL), px. */
-export const RACK_SEL_W = 18;
-/** Horizontal room around the step grid in the rack: its left margin, the select lights, the border. */
-export const RACK_FRAME_X = RACK_PAD_X + RACK_SEL_W + 2;
+/** The column of select lights between the names and the step grid (FL), px. */
+export const RACK_SEL_W = 20;
+/** Horizontal room around the step grid in the rack: the select lights, its margins. */
+export const RACK_FRAME_X = RACK_PAD_X + RACK_SEL_W;
 /**
  * Channel Rack step cell width and the inset of its button (px), per the "Step spacing" setting.
- * Every spacing keeps a 16 px button; only the gap between neighbours grows (4 / 8 / 12 px).
+ * Every spacing keeps an 18 px button; only the gap between neighbours grows (8 / 12 / 16 px).
  * Fixed per setting: resizing the window shows more or fewer steps (the grid scrolls) instead of
  * stretching or squeezing them.
  */
-export const RACK_SPACINGS = { normal: { cw: 20, pad: 2 }, roomy: { cw: 24, pad: 4 }, wide: { cw: 28, pad: 6 } } as const;
+export const RACK_SPACINGS = { normal: { cw: 26, pad: 4 }, roomy: { cw: 30, pad: 6 }, wide: { cw: 34, pad: 8 } } as const;
 export type RackSpacing = keyof typeof RACK_SPACINGS;
-// the phone view takes the widest cells: a fingertip, not a pointer (state/mobile.ts)
-const spacing = () => (isMobile() ? RACK_SPACINGS.wide : RACK_SPACINGS[prefs().rackSpacing] ?? RACK_SPACINGS.normal);
+/** The phone view's cells: room for a fingertip, and still a beat or two across an upright screen (state/mobile.ts). */
+const PHONE_SPACING = { cw: 28, pad: 5 };
+const spacing = () => (isMobile() ? PHONE_SPACING : RACK_SPACINGS[prefs().rackSpacing] ?? RACK_SPACINGS.normal);
 /** Step cell width in the Channel Rack (px). */
 export const stepW = () => spacing().cw;
 /** Inset of a step button inside its cell (px): half the gap between two buttons. */

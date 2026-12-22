@@ -371,7 +371,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     setHold({ cw: G.cw, pad: G.pad, steps: G.steps });
     const before = rawOf(pt()).notes;
     let notes = setStep(before, c.id, cell.s, on, cell.u);
-    if (notes !== before) editMark(gridWrap, stepX(cell.s, G.cw) - G.sx + 2, row * RACK_ROW - G.sy + RACK_ROW - 5, Math.max(2, cell.u * G.cw - 4), 2);
+    if (notes !== before) editMark(gridWrap, stepX(cell.s, G.cw) - G.sx + 2, row * RACK_ROW - G.sy + RACK_ROW - 3, Math.max(2, cell.u * G.cw - 4), 2);
     // the notes and the loops (a step past a loop stretched it) in one op, one undo step
     const put = () => {
       const op = putNotes(pt(), notes) as Extract<Op, { op: 'putPattern' }>;
@@ -783,19 +783,19 @@ function Rack(props: { z: number; docked?: boolean }) {
             aria-label={t('b.rk.resizeLabels')} title={t('b.rk.resizeLabels')} style={{ left: labelWidth() + 'px' }}
             aria-valuemin={RACK_LABELS.min} aria-valuemax={labelMax()} aria-valuenow={labelWidth()}
             onPointerDown={resizeLabels} onKeyDown={labelKey} onDblClick={() => setPref('rackLabelWidth', RACK_LABELS.initial)} />
+          {/* FL's select lights: one per channel, between its name and its steps: a wide target that selects it for playing
+              (typing keyboard, MIDI, the piano roll) without opening its window */}
+          <div class="racksel" style={{ width: RACK_SEL_W + 'px' }}>
+            <div style={{ transform: `translateY(${-scroll().y}px)` }}>
+              <For each={chans()} keyed={c => c.id}>{c => <SelLight c={c()} />}</For>
+            </div>
+          </div>
           <div ref={gridWrap} class="rackgrid">
             <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none', cursor: 'pointer' }}
               onPointerDown={e => gridDown(e)} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
             <canvas ref={head} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'pointer-events': 'none' }} />
             <Show when={!chans().length}><div class="pstate">{t('b.pe.noChannels')}</div></Show>
             <Show when={hbar()}>{b => <div class="hbar"><div style={{ left: b().left + 'px', width: b().width + 'px' }} onPointerDown={hbarDown} /></div>}</Show>
-          </div>
-          {/* FL's select lights: one per channel, a wide target that selects it for playing
-              (typing keyboard, MIDI, the piano roll) without opening its window */}
-          <div class="racksel" style={{ width: RACK_SEL_W + 'px' }}>
-            <div style={{ transform: `translateY(${-scroll().y}px)` }}>
-              <For each={chans()} keyed={c => c.id}>{c => <SelLight c={c()} />}</For>
-            </div>
           </div>
           <Show when={isMobile() && vbar()}>{b => (
             <div class="rackvbar" role="scrollbar" aria-orientation="vertical" aria-label={t('b.rk.scrollRows')} onPointerDown={vbarDown}>
@@ -879,7 +879,7 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
     toggleChannelWindow(c().id);
   };
   return (
-    <div class={['crow', { sel: sel(), muted: !audible(), frozen: !!c().frozen }]} data-ch={c().id} style={{ height: RACK_ROW + 'px' }}
+    <div class={['crow', { sel: sel(), muted: !audible(), frozen: !!c().frozen }]} data-ch={c().id} style={{ height: RACK_ROW + 'px', '--cc': c().color }}
       onPointerDown={e => { if (e.button === 0 && !e.shiftKey) selectChannel(c().id); }}
       onContextMenu={e => props.onMenu(c(), e)}>
       <span class="cstrip" style={{ color: c().color }} title={t('b.rk.dragChannel')} onPointerDown={e => props.onMove(c(), e)} />
@@ -901,7 +901,8 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
         title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: loadErrorClause(S.fxErrors[c().id]) }) : '')
           + (c().frozen ? '\n' + t('b.pe.frozenTip') : '')}
         onPointerDown={nameDown} onClick={nameTap}>
-        <Show when={prefs().rackIcons}><span class="cicon" style={{ color: c().color }}><ChannelIcon c={c()} size={11} deviceSize={15} /></span></Show>
+        {/* the button itself wears the channel's colour, so the icon stays neutral; CSS puts it at the right */}
+        <Show when={prefs().rackIcons}><span class="cicon"><ChannelIcon c={c()} size={11} deviceSize={15} /></span></Show>
         <span class="ell">{c().name}</span>
         {/* the icon and the tooltip already say what kind of channel this is: the name gets the room,
             and only a plugin that failed to load is flagged */}
