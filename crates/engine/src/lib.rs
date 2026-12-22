@@ -33,6 +33,7 @@ pub mod pool;
 pub mod processor;
 pub mod project_key;
 pub mod reference;
+mod resample;
 pub mod resonator;
 pub mod rider;
 pub mod routing;

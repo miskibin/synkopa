@@ -620,7 +620,8 @@ impl Pcm {
         self.data.len() * 2
     }
 
-    /// Frame `pos` (fractional), cubic-interpolated, as (left, right). RT-safe.
+    /// Frame `pos` (fractional), cubic-interpolated, as (left, right). The cheap read,
+    /// for a cloud's many short grains; a voice reads through [`Zone::read`]. RT-safe.
     #[inline]
     pub fn sample(&self, pos: f64) -> (f32, f32) {
         if pos < 0.0 || pos >= self.frames as f64 {
@@ -638,6 +639,31 @@ impl Pcm {
         };
         let l = tap(0);
         (l, if ch == 2 { tap(1) } else { l })
+    }
+}
+
+impl crate::resample::Frames for Pcm {
+    #[inline]
+    fn frames(&self) -> usize {
+        self.frames
+    }
+    #[inline]
+    fn one(&self, i: usize) -> (f32, f32) {
+        let ch = self.channels as usize;
+        let at = (i + PAD_LEAD) * ch;
+        (self.data[at] as f32 / 32768.0, self.data[at + ch - 1] as f32 / 32768.0)
+    }
+    #[inline]
+    fn four(&self, i: usize) -> (wide::f32x4, wide::f32x4) {
+        let to = |s: i16| s as f32 / 32768.0;
+        if self.channels == 2 {
+            let at = (i + PAD_LEAD) * 2;
+            crate::resample::sides(&self.data[at..at + 8].as_chunks::<8>().0[0].map(to))
+        } else {
+            let at = i + PAD_LEAD;
+            let x = wide::f32x4::from(self.data[at..at + 4].as_chunks::<4>().0[0].map(to));
+            (x, x)
+        }
     }
 }
 
@@ -690,16 +716,25 @@ impl Zone {
     /// Frame `pos` of the zone's recording `pcm`. While the zone `looping`, the last
     /// [`Zone::loop_xf`] frames of the loop fade (equal power) into the frames as far before
     /// its start, so at the loop's end the sound is already what follows its start: no seam,
-    /// whatever the recording does. RT-safe.
+    /// whatever the recording does. `speed`: frames the voice moves a sample; `lapped`: it has
+    /// been round the loop. RT-safe.
     #[inline]
-    pub fn read(&self, pcm: &Pcm, pos: f64, looping: bool) -> (f32, f32) {
-        let (l, r) = pcm.sample(pos);
+    pub fn read(&self, pcm: &Pcm, pos: f64, speed: f64, looping: bool, lapped: bool) -> (f32, f32) {
+        // (a loop's crossfade already makes its two ends meet in the recording itself)
+        let seam = (looping && self.loop_xf <= 0.0).then_some(crate::resample::Seam {
+            start: self.loop_start as i64,
+            end: (self.loop_start + self.loop_len) as i64,
+            pingpong: false,
+            after: true,
+            before: lapped,
+        });
+        let (l, r) = crate::resample::read(pcm, pos, speed, seam);
         let into = pos - (self.loop_start + self.loop_len - self.loop_xf);
         if !looping || self.loop_xf <= 0.0 || into <= 0.0 || into >= self.loop_xf {
             return (l, r);
         }
         let t = (into / self.loop_xf) as f32 * std::f32::consts::FRAC_PI_2;
-        let (a, b) = pcm.sample(pos - self.loop_len);
+        let (a, b) = crate::resample::read(pcm, pos - self.loop_len, speed, None);
         let (out, inn) = (t.cos(), t.sin());
         (l * out + a * inn, r * out + b * inn)
     }
@@ -1249,11 +1284,11 @@ mod tests {
         .unwrap();
         let z = b.zone(0).unwrap();
         let p = b.pcm(z);
-        let (end, start) = (z.read(p, 1999.0, true).0, z.read(p, 1000.0, true).0);
+        let (end, start) = (z.read(p, 1999.0, 1.0, true, false).0, z.read(p, 1000.0, 1.0, true, false).0);
         assert!((end - start).abs() < 0.01, "{end} at the end, {start} at the start");
         // before the fade, and once the loop is let go, the recording plays as it is
-        assert!((z.read(p, 1500.0, true).0 - 1500.0 / 2400.0).abs() < 0.001);
-        assert!((z.read(p, 1999.0, false).0 - 1999.0 / 2400.0).abs() < 0.001);
+        assert!((z.read(p, 1500.0, 1.0, true, false).0 - 1500.0 / 2400.0).abs() < 0.001);
+        assert!((z.read(p, 1999.0, 1.0, false, false).0 - 1999.0 / 2400.0).abs() < 0.001);
     }
 
     #[test]

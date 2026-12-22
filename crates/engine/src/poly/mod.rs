@@ -321,6 +321,7 @@ impl SynthInst {
     /// A new instance for channel `chan` (allocates: call off the audio thread).
     pub fn new(chan: Id, patch: Patch, sr: f32) -> Self {
         tables::bank();
+        crate::resample::prepare();
         Self {
             chan,
             sr,

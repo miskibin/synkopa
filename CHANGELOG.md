@@ -56,6 +56,7 @@ shown in the app after an update and is published as the release notes (see
 
 - **Browser demo: instruments you download play.** An instrument that was still loading, or one that failed once, stayed silent for the whole visit and could keep others silent too. Saving an FX chain also did nothing there, and saving a song could rename it.
 - **Recorded MIDI notes land where you played them.** They came out late, by the audio buffer, the device's delay and any delay your effects add, and unevenly so. Each note now goes to the beat you heard when you pressed the key, in the song and in a pattern, from a MIDI or the computer keyboard.
+- **Clean slides and pitched samples.** A slide note no longer brings a whistle or a metallic edge that moves against the note. Samples, Synkopa Instruments and the synth's sample layer stay clean when they are played, bent or slid far from the key they were recorded on.
 - **Docking the Channel Rack at the bottom** lands where the preview shows it. With many channels the rack ended up taller than its preview.
 - **Ctrl+Z right after an edit.** Undo pressed a moment after the first change in a project is no longer ignored.
 - **MIDI recording keeps the first note.** A note struck a moment before the recording starts, in the count-in or just before you turn on Record, was lost. It now starts with the recording.

@@ -12,13 +12,17 @@ const SR: u32 = 48000;
 
 /// One second of a 440 Hz sine at 0.5: a sampler channel's sample (root C4 = 60 plays 440 Hz).
 fn sine_wav(name: &str) -> PathBuf {
+    tone_wav(name, 440.0)
+}
+
+fn tone_wav(name: &str, hz: f64) -> PathBuf {
     let d = std::env::temp_dir().join(format!("wave-slide-{}-{}", std::process::id(), name));
     std::fs::create_dir_all(&d).unwrap();
     let path = d.join("sine.wav");
     let spec = hound::WavSpec { channels: 1, sample_rate: SR, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     let mut w = hound::WavWriter::create(&path, spec).unwrap();
     for i in 0..SR {
-        w.write_sample((0.5 * (std::f64::consts::TAU * 440.0 * i as f64 / SR as f64).sin()) as f32).unwrap();
+        w.write_sample((0.5 * (std::f64::consts::TAU * hz * i as f64 / SR as f64).sin()) as f32).unwrap();
     }
     w.finalize().unwrap();
     path
@@ -30,11 +34,15 @@ type N = (f32, f32, u8, bool);
 /// An engine at 120 BPM (a step is 1/8 s) with a sampler channel playing `notes` from a
 /// two-bar pattern clip, and a second sampler channel playing `other` alongside.
 fn engine(name: &str, notes: &[N], other: &[N]) -> Arc<Engine> {
+    engine_of(sine_wav(name), notes, other)
+}
+
+fn engine_of(wav: PathBuf, notes: &[N], other: &[N]) -> Arc<Engine> {
     let mut p = Project::empty();
     p.bpm = 120.0;
     p.inserts[0].fx.clear();
     let e = Engine::new(p, Arc::new(NoPlugins));
-    let (srcs, ..) = e.import_audio(&[sine_wav(name)], None).unwrap();
+    let (srcs, ..) = e.import_audio(&[wav], None).unwrap();
     let mut q = e.project();
     let (a, b) = (q.alloc_id(), q.alloc_id());
     let chan = |id, name: &str| {
@@ -201,4 +209,36 @@ fn two_slides_in_one_block_end_on_the_later_ones_key_whatever_their_order_in_the
     // stored later-first: the later slide must win
     let out = render(&engine("pair", &[(0.0, 16.0, 60, false), (2.02, 0.5, 60, true), (2.0, 0.02, 72, true)], &[]), 2.0);
     assert!(near(hz(&out, 0.45, 0.6), 440.0), "{}", hz(&out, 0.45, 0.6));
+}
+
+/// Level of `x` between two times (seconds) at `hz`, in dB re a sine at 1 (Hann window).
+fn tone_db(x: &[f32], a: f64, b: f64, hz: f64) -> f64 {
+    let x = &x[(a * SR as f64) as usize..(b * SR as f64) as usize];
+    let (mut re, mut im, n) = (0.0, 0.0, x.len() as f64);
+    for (i, v) in x.iter().enumerate() {
+        let w = 1.0 - (std::f64::consts::TAU * i as f64 / n).cos();
+        let p = std::f64::consts::TAU * hz * i as f64 / SR as f64;
+        re += *v as f64 * w * p.cos();
+        im += *v as f64 * w * p.sin();
+    }
+    20.0 * (2.0 / n * re.hypot(im) + 1e-12).log10()
+}
+
+#[test]
+fn a_slide_up_does_not_fold_the_highs_back_down() {
+    // 15 kHz slid up an octave is 30 kHz, which 48 kHz cannot hold: it must fade out on the way,
+    // not come back down as an 18 kHz whistle
+    let out = render(&engine_of(tone_wav("fold", 15000.0), &[(0.0, 16.0, 60, false), (1.0, 1.0, 72, true)], &[]), 2.0);
+    let (before, after) = (tone_db(&out, 0.03, 0.12, 15000.0), tone_db(&out, 0.27, 0.4, 18000.0));
+    eprintln!("fold: {before:.1} dB before, {after:.1} dB of alias");
+    assert!(after < before - 55.0, "{before:.1} dB before the slide, {after:.1} dB of alias after it");
+}
+
+#[test]
+fn a_slide_down_leaves_no_ghost_above_the_note() {
+    // 12 kHz slid down an octave is 6 kHz; the interpolation's image of it sits at 18 kHz
+    let out = render(&engine_of(tone_wav("image", 12000.0), &[(0.0, 16.0, 60, false), (1.0, 1.0, 48, true)], &[]), 2.0);
+    let (tone, ghost) = (tone_db(&out, 0.27, 0.5, 6000.0), tone_db(&out, 0.27, 0.5, 18000.0));
+    eprintln!("image: {tone:.1} dB tone, {ghost:.1} dB ghost");
+    assert!(ghost < tone - 55.0, "{tone:.1} dB tone, {ghost:.1} dB of image");
 }
