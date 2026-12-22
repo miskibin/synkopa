@@ -3088,8 +3088,12 @@ export class MockBackend implements Backend {
     // notation::notate and reports what it shortened): the mock counts the same notes a MIDI
     // export writes and never shortens or quantizes any
     const sounding = pat.notes.filter(n => !n.slide && !n.muted);
-    if (!sounding.length) throw new Error(`the pattern ${pat.name} has no notes to export`);
-    return { out: a.out, what: pat.name, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes: sounding.length, shortened: 0, quantized: 0, bpm: this.p.bpm };
+    // midi_actions.rs `voice`: an unpitched library sample is a drum, and drums are left out
+    const drum = (c: Channel) => c.kind === 'sample' && factoryFile(this.p.sources.find(s => s.id === c.source)?.path ?? '')?.pitched === false;
+    const used = (this.p.channels ?? []).filter(c => sounding.some(n => n.ch === c.id)), drums = used.filter(drum).map(c => c.name);
+    const notes = sounding.filter(n => used.some(c => c.id === n.ch && !drum(c))).length;
+    if (!notes) throw new Error(drums.length ? `the pattern ${pat.name} has only drums (${drums.join(', ')}), which MusicXML export leaves out` : `the pattern ${pat.name} has no notes to export`);
+    return { out: a.out, what: pat.name, parts: used.length - drums.length, drums, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes, shortened: 0, quantized: 0, bpm: this.p.bpm };
   }
   async staffView(a: StaffViewArgs): Promise<StaffViewResult> {
     await delay(20);
