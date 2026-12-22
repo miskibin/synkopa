@@ -5,26 +5,25 @@
 // also finds our effects by the names of the plugins they stand in for ("grossbeat" → Warp) and
 // forgives typos. A preset column follows the focused effect; anything can be dragged onto a
 // mixer strip. Right-click pins an effect to Suggested.
-import { createMemo, For, Show } from 'solid-js';
-import { openPluginStore } from '../state/pluginStore';
-import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { be, isWebDemo } from '../api/backend';
+import { createMemo, Show } from 'solid-js';
+import { createSignal, onMount } from '../lib/reactive';
+import { be } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type CommunityDescriptor, type Fx, type Id, type PluginInfo } from '../api/types';
 import { t as tr, tName, type TranslationKey } from '../lib/i18n';
 import { presetList } from '../lib/presets';
 import { FX_ALIASES, matchScore, prepare, type Prepared } from '../lib/fxSearch';
-import { decayed, insertSound, parseUsage, recordUse, suggest, type Sound, type Usage, type Why } from '../lib/fxSuggest';
+import { decayed, insertSound, suggest, type Sound, type Why } from '../lib/fxSuggest';
 import * as A from '../state/actions';
 import { findFx, S } from '../state/store';
-import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan';
-import { say, setU, U, type PickInto } from '../state/ui';
+import { pluginScan } from '../state/pluginScan';
+import { setU, U, type PickInto } from '../state/ui';
 import { openNotebook } from '../state/notebook';
 import { NOTEBOOK_ICON } from './Notebook';
 import { FX_ORDER, FXMETA, FxTile, Icon } from '../ui/icons';
 import { DeviceIcon, pluginDevice } from '../ui/deviceIcons';
-import { pluginThumb } from '../state/pluginThumbs';
+import { pickMemory } from '../lib/pickMemory';
 import { DialogBoundary } from '../ui/PanelBoundary';
-import { modal } from '../ui/modal';
+import { PickerDialog } from './PickerDialog';
 import { putIntoPatcher } from './fx/PatcherMap';
 
 /** What each built-in effect is for, in one line (the tooltip of its row). */
@@ -74,28 +73,7 @@ const effectKey = (e: Entry) => e.base ?? e.key;
 /** What a list position holds: the entry, and under a suggestion, why it is there. */
 type Item = { e: Entry; why?: Why };
 
-// ---- per-user conveniences (best effort, never required)
-const LS_USAGE = 'wave.fxpicker.usage', LS_PINS = 'wave.fxpicker.pins', LS_FAV = 'wave.fxpicker.fav', LS_RECENT = 'wave.fxpicker.recent';
-const loadJson = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
-const loadKeys = (k: string): string[] | null => { const v = loadJson(k); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : null; };
-const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
-/** Usage starts from the old "Recent" list, so suggestions are not blank after the update. */
-const firstUsage = (): Usage => {
-  const stored = loadJson(LS_USAGE);
-  if (stored) return parseUsage(stored);
-  const now = Date.now();
-  return (loadKeys(LS_RECENT) ?? []).reduceRight<Usage>((u, key) => recordUse(u, 'other', key, now), {});
-};
-const [usage, setUsage] = createSignal<Usage>(firstUsage());
-/** Pins start from the old Favourites. */
-const [pins, setPins] = createSignal<string[]>(loadKeys(LS_PINS) ?? loadKeys(LS_FAV) ?? []);
-const remember = (sound: Sound, key: string) => { const u = recordUse(usage(), sound, key, Date.now()); setUsage(u); save(LS_USAGE, u); };
-const togglePin = (key: string, name: string) => {
-  const on = pins().includes(key);
-  const p = on ? pins().filter(k => k !== key) : [...pins(), key];
-  setPins(p); save(LS_PINS, p);
-  say(tr(on ? 'c.picker.unpinned' : 'c.picker.pinned', { name }));
-};
+const memory = pickMemory('wave.fxpicker');
 
 /** Project tools that open their own window instead of adding an effect. */
 const tools = (): Entry[] => [{ key: 'tool:notebook', tool: 'notebook', name: tr('c.picker.notebook'), desc: tr('c.picker.notebookDesc') }];
@@ -122,23 +100,16 @@ export function FxPickerHost() {
   return <Show when={U.fxPicker}>{p => <DialogBoundary name={tr('d.ui.pn.fxPicker')} close={() => setU('fxPicker', null)}><FxPicker insId={p().insId} into={p().into} /></DialogBoundary>}</Show>;
 }
 
-const W = 880, H = 560;
 /** Presets shown in search results at most (the effect's full list is in the preset column). */
 const MAX_PRESET_HITS = 8;
 
 /** With `into`, the picker puts the chosen effect inside a Patcher (beside a box, on a cable or
  *  in a module's place); a Patcher, the notebook and the Chords tool are not offered there. */
 function FxPicker(props: { insId: Id; into?: PickInto }) {
-  const [q, setQ] = createSignal('');
-  const [focus, setFocus] = createSignal(0);
-  const [presetFocus, setPresetFocus] = createSignal(-1); // -1: the list has the keyboard
   const [commDescs, setCommDescs] = createSignal<CommunityDescriptor[]>([]);
-  let input!: HTMLInputElement, list!: HTMLDivElement;
   const close = () => setU('fxPicker', null);
   onMount(() => {
-    ensurePluginScan();
     void be().communityList().then(setCommDescs).catch(() => {});
-    setTimeout(() => input?.focus(), 0);
   });
 
   const ins = () => S.project.inserts.find(i => i.id === props.insId);
@@ -170,13 +141,11 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
   const routes = () => props.into ? [] : routing(), tooling = () => props.into ? [] : tools();
   const all = createMemo(() => [...builtins(), ...routes(), ...community(), ...plugins(), ...tooling()]);
   const byKey = createMemo(() => new Map(all().map(e => [e.key, e] as const)));
-  /** Why a plugin format is missing on this machine (LV2 without liblilv), shown above the plugin list. */
-  const unavailable = () => Object.values(pluginScan()?.unavailable ?? {}).filter((s): s is string => !!s);
 
   // ---- empty search: Suggested, All effects, Community, Plugins
   const suggested = createMemo<Item[]>(() => {
     const avail = [...builtins().map(e => e.key), ...plugins().filter(e => !e.plugin!.unsupported).map(e => e.key)];
-    return suggest({ sound: sound(), chain: (ins()?.fx ?? []).map(fxKey), available: avail, usage: usage(), pins: pins(), now: Date.now() })
+    return suggest({ sound: sound(), chain: (ins()?.fx ?? []).map(fxKey), available: avail, usage: memory.usage(), pins: memory.pins(), now: Date.now() })
       .map(s => ({ e: byKey().get(s.key)!, why: s.why })).filter(i => i.e);
   });
   const groups = createMemo(() => [
@@ -196,10 +165,8 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
   /** Each built-in's presets, built once per catalog and language (stable rows for the preset column). */
   const presetCache = createMemo(() => new Map(builtins().map(e => [e.builtin!, presetsOf(e.builtin!)] as const)));
   const presetDocs = createMemo(() => builtins().flatMap(e => presetCache().get(e.builtin!)!.map((p, i) => ({ e: { ...e, key: e.key + '#' + i, base: e.key, preset: i, presetName: p.name } as Entry, doc: prepare({ name: p.name }) }))));
-  const useOf = (e: Entry) => decayed(usage()['*']?.[effectKey(e)], Date.now());
-  const results = createMemo<Entry[]>(() => {
-    const s = q().trim();
-    if (!s) return [];
+  const useOf = (e: Entry) => decayed(memory.usage()['*']?.[effectKey(e)], Date.now());
+  const results = (s: string): Entry[] => {
     const hits: [Entry, number][] = [];
     for (const e of all()) { const sc = matchScore(s, docs().get(e.key)!); if (sc >= 0) hits.push([e, sc]); }
     // presets by their own name only, never by a typo (there are hundreds); after an effect that matches as well
@@ -209,139 +176,26 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
     hits.push(...ph.slice(0, MAX_PRESET_HITS));
     return hits.sort((a, b) => a[1] - b[1] || useOf(b[0]) - useOf(a[0]) || Number(!!a[0].plugin) - Number(!!b[0].plugin) || a[0].name.localeCompare(b[0].name))
       .map(([e]) => e);
-  });
-
-  /** Every focusable position, in reading order. */
-  const items = createMemo<Item[]>(() => q().trim() ? results().map(e => ({ e })) : [
-    ...suggested(),
-    ...groups().flatMap(g => g.items.map(e => ({ e }))),
-    ...community().map(e => ({ e })),
-    ...plugins().map(e => ({ e })),
-  ]);
-  const base = {
-    groups: () => suggested().length,
-    community: () => suggested().length + groups().reduce((n, g) => n + g.items.length, 0),
-    plugins: () => suggested().length + groups().reduce((n, g) => n + g.items.length, 0) + community().length,
   };
-  effect(() => { q(); setFocus(0); setPresetFocus(-1); });
-  const cur = () => items()[Math.min(focus(), items().length - 1)]?.e;
-  const curPresets = () => { const e = cur(); return e?.builtin ? presetCache().get(e.builtin) ?? [] : []; };
 
-  const add = (e: Entry | undefined, preset?: number, to = props.insId) => {
-    if (!e) return;
+  const add = (e: Entry, preset?: number, target?: Id) => {
+    if (target != null && (e.tool || props.into)) return;
+    const to = target ?? props.insId;
     if (e.tool === 'notebook') { openNotebook(); close(); return; }
     if (props.into) {
       const p = e.builtin && preset != null ? presetCache().get(e.builtin)?.[preset] : undefined;
       const fx = e.builtin ? A.builtinFx(p?.type ?? e.builtin, p?.idx) : e.community ? A.communityFx(e.community) : e.plugin ? A.pluginFx(e.plugin) : null;
       if (!fx || !putIntoPatcher(props.into, fx)) return;
-      remember(insertSound(S.project, to), e.builtin ?? e.key);
+      memory.remember(insertSound(S.project, to), e.builtin ?? e.key);
       close(); return;
     }
     if (e.builtin) { const p = preset != null ? presetCache().get(e.builtin)?.[preset] : undefined; A.addFx(to, p?.type ?? e.builtin, p?.idx); }
     else if (e.patcher) { A.addPatcher(to); }
     else if (e.community) { A.addCommunityFx(to, e.community); }
     else if (e.plugin) { if (!A.addPlugin(to, e.plugin)) return; }
-    remember(insertSound(S.project, to), e.builtin ?? e.key);
+    memory.remember(insertSound(S.project, to), e.builtin ?? e.key);
     close();
   };
-  const addItem = (i: number) => { const e = items()[i]?.e; add(e, e?.preset); };
-
-  // ---- keyboard: arrows move by what is on screen (tiles, columns, rows)
-  const rect = (i: number) => list?.querySelector(`[data-i="${i}"]`)?.getBoundingClientRect();
-  const step = (dx: number, dy: number) => {
-    const r = rect(focus()); if (!r) return focus();
-    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    let best = focus(), bestD = Infinity;
-    for (let i = 0; i < items().length; i++) {
-      if (i === focus()) continue;
-      const t = rect(i); if (!t) continue;
-      const tx = t.left + t.width / 2, ty = t.top + t.height / 2;
-      const along = dx ? (tx - cx) * dx : (ty - cy) * dy;
-      if (along < 4) continue;
-      const d = along + 3 * (dx ? Math.abs(ty - cy) : Math.abs(tx - cx));
-      if (d < bestD) { bestD = d; best = i; }
-    }
-    return best;
-  };
-  const keep = (i: number) => { setFocus(i); queueMicrotask(() => list?.querySelector(`[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest' })); };
-  const onKey = (e: KeyboardEvent) => {
-    e.stopPropagation();
-    const n = items().length;
-    if (e.key === 'Escape') { e.preventDefault(); if (presetFocus() >= 0) return setPresetFocus(-1); if (q()) return setQ(''); return close(); }
-    // Alt+1…6: add a suggestion without moving to it
-    if (e.altKey && /^Digit[1-9]$/.test(e.code) && !q().trim()) {
-      const i = Number(e.code.slice(5)) - 1;
-      if (i < suggested().length) { e.preventDefault(); addItem(i); }
-      return;
-    }
-    // Alt+P: pin or unpin the focused effect (right-click does the same)
-    if (e.altKey && e.code === 'KeyP') { e.preventDefault(); return pin(cur()); }
-    if (presetFocus() >= 0) {
-      const np = curPresets().length;
-      if (e.key === 'ArrowDown') { e.preventDefault(); setPresetFocus(Math.min(np - 1, presetFocus() + 1)); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); setPresetFocus(Math.max(0, presetFocus() - 1)); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); setPresetFocus(-1); }
-      else if (e.key === 'Enter') { e.preventDefault(); add(cur(), presetFocus()); }
-      return;
-    }
-    if (!n) return;
-    if (e.key === 'ArrowRight') {
-      if (q() && input.selectionStart !== input.value.length) return; // moving the caret in the search text
-      e.preventDefault();
-      const next = step(1, 0);
-      // nothing further right: step into the preset column
-      if (next === focus() && curPresets().length) return setPresetFocus(Math.max(0, cur()?.preset ?? 0));
-      keep(next);
-    } else if (e.key === 'ArrowLeft') {
-      if (q() && input.selectionStart !== 0) return;
-      e.preventDefault(); keep(step(-1, 0));
-    } else if (e.key === 'ArrowDown') { e.preventDefault(); keep(step(0, 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); keep(step(0, -1)); }
-    else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (e.shiftKey && curPresets().length) setPresetFocus(Math.max(0, cur()?.preset ?? 0)); else addItem(focus());
-    } else if (e.key === 'Tab') e.preventDefault(); // focus stays in the search field
-  };
-
-  // ---- drag a row onto a mixer strip / the effect rack
-  const [drag, setDrag] = createSignal<{ e: Entry; x: number; y: number; over: Id | null } | null>(null);
-  const insAt = (x: number, y: number): Id | null => {
-    const el = document.elementFromPoint(x, y)?.closest('[data-ins]') as HTMLElement | null;
-    return el ? Number(el.dataset.ins) : null;
-  };
-  const down = (ev: PointerEvent, i: number) => {
-    if (ev.button !== 0) return;
-    const e = items()[i].e;
-    setFocus(i); setPresetFocus(-1);
-    const x0 = ev.clientX, y0 = ev.clientY;
-    let dragging = false;
-    const mv = (m: PointerEvent) => {
-      if (!dragging && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
-      dragging = true;
-      setDrag({ e, x: m.clientX, y: m.clientY, over: insAt(m.clientX, m.clientY) });
-    };
-    const up = (u: PointerEvent) => {
-      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
-      // find the drop target while the picker is still click-through, then end the drag
-      const target = dragging ? insAt(u.clientX, u.clientY) : null;
-      setDrag(null);
-      if (!dragging) return add(e, e.preset);
-      if (e.tool || target == null || props.into) return;
-      add(e, e.preset, target);
-    };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
-  };
-  onCleanup(() => setDrag(null));
-  const pin = (e: Entry | undefined) => { if (e && !e.tool) togglePin(effectKey(e), e.name); };
-
-  // centred over the app, like the command palette: wherever it was opened from it is in the same
-  // place and never cut by a window edge
-  const pos = () => {
-    const vw = window.innerWidth, vh = window.innerHeight, m = 12;
-    const w = Math.min(W, vw - 2 * m), h = Math.min(H, vh - 2 * m);
-    return { left: (vw - w) / 2, top: Math.max(m, (vh - h) / 2.4), w, h };
-  };
-
   const whyText = (w: Why | undefined) => {
     if (!w) return '';
     const s = soundLabel(sound());
@@ -355,176 +209,30 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
   };
   const tip = (e: Entry) => e.plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported })
     : (e.desc ? e.desc + '\n' : '') + (e.tool ? tr('c.picker.tipOpen') : tr('c.picker.tipAdd'));
-  /** The props every focusable row and tile shares. */
-  const row = (i: number, e: Entry) => ({
-    'data-i': i,
-    title: tip(e),
-    onPointerDown: (ev: PointerEvent) => down(ev, i),
-    onPointerEnter: () => presetFocus() < 0 && setFocus(i),
-    onContextMenu: (ev: MouseEvent) => { ev.preventDefault(); pin(e); },
-  });
-  const isPinned = (e: Entry) => pins().includes(e.key);
 
+  const insAt = (x: number, y: number): Id | null => {
+    const el = document.elementFromPoint(x, y)?.closest('[data-ins]') as HTMLElement | null;
+    return el ? Number(el.dataset.ins) : null;
+  };
   return (
-    <div class="fxpick-veil" style={{ 'pointer-events': drag() ? 'none' : 'auto' }} onPointerDown={close}>
-      <div class="fxpick" aria-label={tr('d.ui.pn.fxPicker')} ref={el => modal(el, { close })} style={{ left: pos().left + 'px', top: pos().top + 'px', width: pos().w + 'px', height: pos().h + 'px', 'pointer-events': drag() ? 'none' : 'auto', opacity: drag() ? 0.35 : 1 }}
-        onPointerDown={e => e.stopPropagation()}>
-        <div class="fxp-hd">
-          <span class="fxp-search">
-            <Icon d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z M21 21l-5.2-5.2" size={14} />
-            <input ref={input} data-autofocus placeholder={tr('c.picker.search')} value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={onKey} spellcheck="false" aria-label={tr('c.picker.search')} />
-            <Show when={q()}><button class="fxp-clear" title={tr('c.picker.clear')} onClick={() => { setQ(''); input.focus(); }}>×</button></Show>
-          </span>
-          <span class="fxp-dest">{props.into?.replace != null ? <>{tr('c.picker.replace')} <b>{replaced()}</b></> : props.into ? <>{tr('c.picker.to')} <b>{tr('c.picker.patcher')}</b> · {insName()}</> : <>{tr('c.picker.to')} <b>{insName()}</b></>}</span>
-          <button class="fxp-x" onClick={close} title={tr('c.fx.close')}>×</button>
-        </div>
-        <div class="fxp-body">
-          <div class="fxp-main" ref={list}>
-            <Show when={q().trim()} fallback={
-              <>
-                <Show when={suggested().length}>
-                  <div class="fxp-h">{tr('c.picker.suggested')}<Show when={soundLabel(sound())}><span> · {soundLabel(sound())}</span></Show></div>
-                  <div class="fxp-sug">
-                    <For each={suggested()}>
-                      {(it, i) => (
-                        <div class={['fxp-s', { focus: focus() === i() && presetFocus() < 0 }]} {...row(i(), it.e)}>
-                          <Show when={i() < 9}><span class="fxp-k">{i() + 1}</span></Show>
-                          <EntryIcon e={it.e} size={34} />
-                          <span class="fxp-sn ell">{it.e.name}</span>
-                          <span class={['fxp-why ell', { pin: it.why?.kind === 'pinned' }]}>{whyText(it.why)}</span>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-                <div class="fxp-h">{tr('c.picker.allFx')}</div>
-                <div class="fxp-cols">
-                  <For each={groups()}>
-                    {(g, gi) => (
-                      <div class="fxp-grp">
-                        <div class="fxp-gn">{g.label}</div>
-                        <For each={g.items}>
-                          {(e, j) => {
-                            const i = () => base.groups() + groups().slice(0, gi()).reduce((n, x) => n + x.items.length, 0) + j();
-                            return (
-                              <div class={['fxp-li', { focus: focus() === i() && presetFocus() < 0 }]} {...row(i(), e)}>
-                                <EntryIcon e={e} size={18} /><span class="ell">{e.name}</span>
-                                <Show when={isPinned(e)}><PinMark /></Show>
-                              </div>
-                            );
-                          }}
-                        </For>
-                      </div>
-                    )}
-                  </For>
-                </div>
-                <Show when={community().length > 0}>
-                  <div class="fxp-h">
-                    {tr('d.store.community.heading')}<span> · {community().length}</span>
-                  </div>
-                  <div class="fxp-plugs">
-                    <For each={community()}>
-                      {(e, j) => (
-                        <div class={['fxp-li', { focus: focus() === base.community() + j() && presetFocus() < 0 }]} {...row(base.community() + j(), e)} data-fxp-community={e.community!.manifest.id}>
-                          <EntryIcon e={e} size={18} /><span class="ell">{e.name}</span>
-                          <span class="fxp-ctx ell">{e.community!.manifest.author} · v{e.community!.manifest.version}</span>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-                <div class="fxp-h">
-                  {tr('c.picker.cat.vst')}<Show when={pluginScan()}><span> · {plugins().length}</span></Show>
-                  <span class="grow" />
-                  <Show when={!isWebDemo()}>
-                    <button class="fxp-link" title={tr('d.store.menuTip')} onClick={() => openPluginStore('effect')} data-fxp-store>{tr('d.store.getFree')}</button>
-                    <button class="fxp-link" disabled={!pluginScan()} title={tr('d.set.rescan.tip')} onClick={() => void runPluginScan(true)}>{tr('d.set.rescan')}</button>
-                  </Show>
-                </div>
-                <For each={unavailable()}>{s => <div class="fxp-note" title={s}>{s}</div>}</For>
-                <Show when={pluginScan()} fallback={<div class="fxp-note">{tr('c.picker.scanning')}</div>}>
-                  <Show when={plugins().length} fallback={<div class="fxp-note">{tr('c.picker.noPlugins')}</div>}>
-                    <div class="fxp-plugs">
-                      <For each={plugins()}>
-                        {(e, j) => (
-                          <div class={['fxp-li', { focus: focus() === base.plugins() + j() && presetFocus() < 0, off: !!e.plugin?.unsupported }]} {...row(base.plugins() + j(), e)}>
-                            <EntryIcon e={e} size={18} /><span class="ell">{e.name}</span>
-                            <Show when={isPinned(e)}><PinMark /></Show>
-                            <span class="fxp-ctx ell">{e.plugin!.vendor}</span>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </Show>
-              </>
-            }>
-              <For each={results()} fallback={<div class="fxp-empty">{tr('c.picker.noMatch')}</div>}>
-                {(e, i) => (
-                  <div class={['fxp-row', { focus: focus() === i() && presetFocus() < 0, off: !!e.plugin?.unsupported }]} {...row(i(), e)}>
-                    <EntryIcon e={e} size={22} />
-                    <Show when={e.presetName != null} fallback={<span class="fxp-rn ell">{e.name}</span>}>
-                      <span class="fxp-rn ell"><span class="fxp-of">{e.name} ›</span> {e.presetName}</span>
-                    </Show>
-                    <span class="fxp-ctx ell">{e.presetName != null ? tr('c.picker.preset')
-                      : e.plugin ? [e.plugin.vendor, PLUGIN_FORMAT_LABEL[e.plugin.format]].filter(Boolean).join(' · ')
-                        : e.builtin ? tr(FXMETA[e.builtin].tag) : ''}</span>
-                    <Show when={isPinned(e)}><PinMark /></Show>
-                    <span class="grow" />
-                    <Show when={e.presetName == null && (usage()['*']?.[e.builtin ?? e.key]?.n ?? 0) >= 2}>
-                      <span class="fxp-ctx">{tr('c.picker.why.often', { n: usage()['*']![e.builtin ?? e.key].n })}</span>
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </Show>
-          </div>
-          <aside class="fxp-presets">
-            <Show when={cur()} fallback={<div class="fxp-empty">—</div>}>
-              {e => (
-                <>
-                  <div class="fxp-ph">
-                    <EntryIcon e={e()} size={22} />
-                    <span class="ell">{e().name}</span>
-                  </div>
-                  <Show when={e().plugin}>{pl => <PluginThumb plugin={pl()} />}</Show>
-                  <Show when={curPresets().length} fallback={<div class="fxp-note">{e().plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e().plugin!.unsupported! }) : e().plugin ? tr('c.picker.pluginPresets') : e().tool ? e().desc : tr('c.picker.noPresets')}</div>}>
-                    <div class="fxp-plabel">{tr('c.picker.addWithPreset')}</div>
-                    <For each={curPresets()}>
-                      {(p, pi) => (
-                        <button class={['fxp-pi', { focus: presetFocus() === pi(), hit: presetFocus() < 0 && e().preset === pi() }]} onClick={() => add(e(), pi())} onPointerEnter={() => setPresetFocus(pi())} onPointerLeave={() => setPresetFocus(-1)}>
-                          <span class="ell">{p.name}</span>{pi() === 0 && <span class="fxp-def">{tr('c.picker.default')}</span>}
-                        </button>
-                      )}
-                    </For>
-                  </Show>
-                </>
-              )}
-            </Show>
-          </aside>
-        </div>
-        <div class="fxp-ft">
-          <Show when={!q().trim() && suggested().length}><span><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>{Math.min(9, suggested().length)}</kbd> {tr('c.picker.kSuggest')}</span></Show>
-          <span><kbd>↑↓←→</kbd> {tr('c.picker.kSelect')}</span><span><kbd>Enter</kbd> {tr('c.picker.kAdd')}</span><span><kbd>⇧ Enter</kbd> {tr('c.picker.kPresets')}</span>
-          <span class="grow" /><span><kbd>Alt</kbd>+<kbd>P</kbd> / {tr('c.picker.kPin')}</span>
-        </div>
-      </div>
-      <Show when={drag()}>
-        {d => (
-          <div class="fxp-ghost" style={{ left: d().x + 12 + 'px', top: d().y + 8 + 'px' }}>
-            <EntryIcon e={d().e} size={20} />
-            <span>{d().e.presetName != null ? d().e.name + ' › ' + d().e.presetName : d().e.name}</span>
-            <span class="to">{d().over != null ? '→ ' + (d().over === 0 ? 'Master' : S.project.inserts.find(i => i.id === d().over)?.name ?? '') : tr('c.picker.dropHere')}</span>
-          </div>
-        )}
-      </Show>
-    </div>
+    <PickerDialog<Entry> label={tr('d.ui.pn.fxPicker')} search={tr('c.picker.search')} all={tr('c.picker.allFx')} noPlugins={tr('c.picker.noPlugins')}
+      dest={props.into?.replace != null ? <>{tr('c.picker.replace')} <b>{replaced()}</b></> : props.into ? <>{tr('c.picker.to')} <b>{tr('c.picker.patcher')}</b> · {insName()}</> : <>{tr('c.picker.to')} <b>{insName()}</b></>}
+      context={() => soundLabel(sound())}
+      suggested={() => suggested().map(i => ({ e: i.e, why: whyText(i.why), pinned: i.why?.kind === 'pinned' }))}
+      groups={groups} community={community} plugins={plugins} results={results}
+      presets={e => (e.builtin ? presetCache().get(e.builtin) ?? [] : [])}
+      icon={(e, size) => <EntryIcon e={e} size={size} />}
+      tag={e => e.plugin ? [e.plugin.vendor, PLUGIN_FORMAT_LABEL[e.plugin.format]].filter(Boolean).join(' · ') : e.builtin ? tr(FXMETA[e.builtin].tag) : ''}
+      pluginTag={e => e.plugin!.vendor}
+      tip={tip}
+      note={e => e.plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported }) : e.plugin ? tr('c.picker.pluginPresets') : e.tool ? e.desc : tr('c.picker.noPresets')}
+      uses={e => memory.uses(e.builtin ?? e.key)}
+      pinned={e => memory.pins().includes(e.key)}
+      pin={e => { if (!e.tool) memory.togglePin(effectKey(e), e.name); }}
+      add={add} store="effect"
+      drop={{ at: insAt, name: id => (id === 0 ? 'Master' : S.project.inserts.find(i => i.id === id)?.name ?? ''), can: () => true }}
+      close={close} />
   );
-}
-
-/** Marks an effect pinned to Suggested. */
-function PinMark() {
-  return <span class="fxp-pin" title={tr('c.picker.why.pinned')}><Icon d="M9 4h6l-1 5 3 3v2H7v-2l3-3z M12 14v6" size={11} /></span>;
 }
 
 /** A picker entry's icon: a built-in effect's artwork (the Patcher's too), a plugin's outline, the Notebook's tile. */
@@ -536,17 +244,4 @@ function EntryIcon(p: { e: Entry; size: number }) {
       }>{pl => <DeviceIcon d={pluginDevice(pl(), false)} size={p.size} />}</Show>
     }>{b => <FxTile type={b()} size={p.size} />}</Show>
   );
-}
-
-/** The plugin's own picture (VST3 only), big enough to recognize; nothing when it has none. */
-function PluginThumb(p: { plugin: PluginInfo }) {
-  const [src, setSrc] = createSignal<string | null>(null);
-  effect(() => {
-    const pl = p.plugin;
-    setSrc(null);
-    let live = true;
-    void pluginThumb(pl).then(v => { if (live) setSrc(v); });
-    onCleanup(() => { live = false; });
-  });
-  return <Show when={src()}>{u => <img class="fxp-thumb" src={u()} alt="" onError={() => setSrc(null)} />}</Show>;
 }

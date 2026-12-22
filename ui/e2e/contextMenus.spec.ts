@@ -156,10 +156,10 @@ test('Channel Rack fits a large plugin collection on a laptop and adds the last 
   await app.locator('.addch').click();
   const menu = app.locator(contextMenu);
   await expect(menu.getByText('Rescan plugins')).toBeInViewport({ ratio: 1 });
-  await menu.getByRole('menuitem', { name: /Synth 54 – Synth 63/ }).hover();
-  const last = app.locator('.ctxmenu.submenu').getByRole('menuitem', { name: 'Synth 63', exact: true });
-  await expect(last).toBeInViewport({ ratio: 1 });
-  await last.click();
+  await menu.getByRole('menuitem', { name: 'Plugin picker…' }).click();
+  await app.getByPlaceholder('Search instruments, presets and plugins').fill('synth 63');
+  await expect(app.locator('.fxp-row').first()).toContainText('Synth 63');
+  await app.keyboard.press('Enter');
   await pollEngine(app, s => s.project.channels?.some(c => c.kind === 'plugin' && c.name === 'Synth 63')).toBe(true);
 });
 

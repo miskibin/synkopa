@@ -994,7 +994,14 @@
           <p>Search by name, vendor, format or category. Instruments and effects are listed separately.</p>
           <p>Each plugin has the same icon in Settings, <strong>+ Channel</strong>, the Channel Rack, the effect picker and the mixer. The shape says what it is: a <strong>circle</strong> is an instrument and a <strong>square</strong> is an effect. Synkopa's own instruments and effects use colour artwork. Other makers' plugins use a thin grey outline with a symbol for their kind (synth, sampler, EQ, delay, reverb…), taken from the category the plugin reports. To show plugin initials instead (EB for EchoBoy), open <strong>File → Settings… → Look → Plugin icons</strong> and choose <strong>Initials</strong>. Samples have no outline, so a sample never looks like a plugin. A Channel Rack row shows what it plays when its name says so (Kick, Lead), and its instrument's icon otherwise. If a VST3 plugin includes a picture of its interface, the effect picker shows it in the side panel when you select that plugin.</p>
           <figure><a class="shot" href="images/settings-plugins.webp"><img src="images/settings-plugins.webp" width="1360" height="947" alt="Plugins settings with searchable instruments and effects." loading="lazy"></a></figure>
-          <p>Synkopa lists each VST3 and CLAP instrument it finds directly under <strong>Plugin instruments</strong> in <strong>+ Channel</strong>. Scroll the menu if the list extends below the window.</p>
+          <p>To add an instrument, choose <strong>+ Channel → Plugin picker…</strong>, <strong>View → Plugin picker…</strong> or press <kbd>Shift</kbd> + <kbd>F6</kbd>. The picker lists Synkopa's own instruments and your VST3 and CLAP instruments together, by name. Up to 18 plugin instruments are also listed directly in <strong>+ Channel</strong>.</p>
+          <ul>
+            <li><strong>Search:</strong> type part of an instrument, maker or preset name, then press <kbd>Enter</kbd>.</li>
+            <li><strong>Presets:</strong> point at a Synkopa instrument and click a preset on the right, or press <kbd>Shift</kbd> + <kbd>Enter</kbd> and use the arrow keys.</li>
+            <li><strong>VST3 or CLAP:</strong> a plugin installed in both formats is listed once. A click adds the VST3; to use the CLAP, click it under <strong>Format</strong> on the right.</li>
+            <li><strong>Suggested</strong> holds the instruments you add most. Right-click any instrument to pin it there.</li>
+            <li><strong>Replace an instrument:</strong> right-click a channel and choose <strong>Replace → Plugin picker…</strong>. The channel keeps its notes.</li>
+          </ul>
           <ul>
             <li><strong>Just installed one?</strong> Click <strong>Rescan plugins</strong> at the end of that list.</li>
             <li><strong>No plugin instruments found:</strong> install a VST3 or CLAP instrument in a standard folder or add its folder in Plugins settings, then rescan.</li>
