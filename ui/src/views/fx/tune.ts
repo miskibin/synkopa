@@ -94,7 +94,7 @@ export class TuneViz implements Viz {
       g.textAlign = 'center';
     }
     g.font = MONO10; g.fillStyle = T.fg4;
-    const inTxt = conf > 0.05 && this.inHz > 0 ? `${this.inHz.toFixed(1)} Hz   ${fmtC(this.inN.v)}` : 'cisza';
+    const inTxt = conf > 0.05 && this.inHz > 0 ? `${this.inHz.toFixed(1)} Hz   ${fmtC(this.inN.v)}` : tr('a.ex.silence');
     g.fillText(inTxt, leftW / 2, ny + 26);
     // tracking lamp
     g.beginPath(); g.arc(leftW / 2 - 34, mainH - 4, 3.5, 0, Math.PI * 2);
@@ -107,7 +107,7 @@ export class TuneViz implements Viz {
     const mx0 = leftW + 1, mw = W - mx0;
     const cx = mx0 + mw / 2;
     const cy = mainH - 4;                       // needle hub sits just above the ribbon
-    const R = Math.max(40, Math.min(mw * 0.4, cy - 40)); // leave room for the labels above the arc
+    const R = Math.max(40, Math.min(mw * 0.4, mw / 2 - 40, cy - 56)); // leave room for the labels above the arc
     const a0 = Math.PI * 1.12, a1 = Math.PI * 1.88; // arc span (left → right)
     const ang = (c: number) => a0 + (clamp(c, -RANGE, RANGE) + RANGE) / (2 * RANGE) * (a1 - a0);
     // track
@@ -130,7 +130,7 @@ export class TuneViz implements Viz {
     for (let c = -RANGE; c <= RANGE; c += 10) {
       const major = c % 50 === 0, a = ang(c);
       const r0 = R + 10, r1 = R + (major ? 18 : 14);
-      g.strokeStyle = major ? T.fg3 : T.fg3; g.lineWidth = major ? 1.4 : 1;
+      g.strokeStyle = T.fg3; g.lineWidth = major ? 1.4 : 1;
       g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
       if (major) { g.fillStyle = T.vizLabel; g.fillText(c === 0 ? '0' : (c > 0 ? '+' : '−') + Math.abs(c), cx + Math.cos(a) * (R + 30), cy + Math.sin(a) * (R + 30) + 3); }
     }

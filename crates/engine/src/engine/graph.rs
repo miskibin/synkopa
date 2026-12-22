@@ -112,6 +112,7 @@ impl Engine {
             let mut side = std::mem::take(&mut c.plugin_side);
             let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted, &mut side);
             graph.monitor_track = monitor_of(c);
+            for_each_slot(&mut graph, |s| s.fresh = c.replace_fx.contains(&s.id));
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.plugin_side = side;
@@ -119,7 +120,6 @@ impl Engine {
             let mut fx_latency_ms = HashMap::new();
             let (mut live, mut fresh) = (HashMap::new(), HashSet::new());
             visit_slots(&mut graph, |s, active| {
-                s.fresh = c.replace_fx.contains(&s.id);
                 live.insert(s.id, s.kind);
                 let frames = s.latency_frames();
                 if active && frames > 0 {
