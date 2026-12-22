@@ -58,13 +58,14 @@ impl Engine {
     /// Saves the project as it is now. The recordings are copied and the document is written
     /// without the engine lock, so playing and editing go on; an edit made meanwhile stays unsaved.
     pub fn save(&self, path: &Path) -> Result<(), EngineError> {
+        // the project the caller sees now is the one to write, however long the wait below is
+        let epoch = self.core.lock().replaced_at;
         let _one = self.saving.lock();
         // the file holds what plays: a controller value still on its way is committed first
         self.flush_midi_cc();
-        let (mut p, revision, epoch) = {
-            let mut c = self.lock_landed();
-            self.snapshot_plugin_states(&mut c.project);
-            (c.project.clone(), c.revision, c.replaced_at)
+        let (mut p, revision) = {
+            let c = self.lock_with_plugin_states(epoch)?;
+            (c.project.clone(), c.revision)
         };
         let dir = path.parent().unwrap_or(Path::new("."));
         // move recordings that live in the scratch folder next to the project. The copy
@@ -109,12 +110,10 @@ impl Engine {
     /// scratch folder, paths are absolute). Crash recovery uses it: the autosave never
     /// writes over the project's own file.
     pub fn save_copy(&self, path: &Path) -> Result<(), EngineError> {
+        let epoch = self.core.lock().replaced_at;
         // the file holds what plays: a controller value still on its way is committed first
         self.flush_midi_cc();
-        let mut c = self.lock_landed();
-        self.snapshot_plugin_states(&mut c.project);
-        let p = c.project.clone();
-        drop(c);
+        let p = self.lock_with_plugin_states(epoch)?.project.clone();
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
@@ -129,7 +128,10 @@ impl Engine {
 
     /// Exports the current project and its audio sources without changing the open document.
     pub fn export_project_zip(&self, path: &Path, if_revision: Option<u64>) -> Result<(), EngineError> {
+        let epoch = self.core.lock().replaced_at;
+        let states = self.read_plugin_states();
         let c = self.lock_landed();
+        graph::same_project(&c, epoch)?;
         if c.take.is_some() || self.midi_take.lock().rec.is_some() {
             return Err(EngineError::Msg("recording: stop it first".into()));
         }
@@ -140,7 +142,7 @@ impl Engine {
         }
         let origin = c.path.clone();
         let mut project = c.project.clone();
-        self.snapshot_plugin_states(&mut project);
+        self.keep_plugin_states(&mut project, states);
         drop(c);
         crate::project_zip::write(project, path, origin.as_deref()).map_err(EngineError::Msg)
     }

@@ -1,5 +1,5 @@
-//! Files are written without the engine lock: the engine answers meanwhile, and nothing that
-//! happens in between is lost.
+//! Files are written, and plugins asked for their state, without the engine lock: the engine
+//! answers meanwhile, and nothing that happens in between is lost.
 
 use std::time::{Duration, Instant};
 
@@ -243,4 +243,109 @@ fn undo_steps_share_one_copy_of_a_plugin_state() {
     }
     // the slot and the channel start from one state, and nothing ever changed it
     assert_eq!(copies.len(), 1, "one copy over 20 undo steps");
+}
+
+/// A plugin that takes its time to say what state it is in.
+#[derive(Default)]
+struct SlowPlugin {
+    instance: std::sync::atomic::AtomicU64,
+    /// The slot gets a new instance while the state is read.
+    replaced: AtomicBool,
+}
+
+const READ: Duration = Duration::from_millis(400);
+
+impl PluginFactory for SlowPlugin {
+    fn create(&self, _: Id, p: &PluginRef, _: f32, _: usize, _: bool) -> Result<Box<dyn Processor>, String> {
+        Err(p.name.clone())
+    }
+    fn state(&self, _: Id) -> Option<String> {
+        std::thread::sleep(READ);
+        if self.replaced.load(Relaxed) {
+            self.instance.fetch_add(1, Relaxed);
+        }
+        Some("live".into())
+    }
+    fn instance(&self, _: Id) -> Option<u64> {
+        Some(self.instance.load(Relaxed))
+    }
+}
+
+fn slow_plugin_song() -> (Arc<Engine>, Arc<SlowPlugin>) {
+    let plugin = PluginRef {
+        format: "vst3".into(),
+        path: "x".into(),
+        cid: "y".into(),
+        name: "Z".into(),
+        vendor: String::new(),
+        state: Some("saved".into()),
+    };
+    let mut p = Project::routed();
+    p.channels.push(Channel::new(7001, "Z", "#4ea8c9", ChannelSrc::Plugin { plugin }));
+    let host = Arc::new(SlowPlugin::default());
+    (Engine::new(p, host.clone()), host)
+}
+
+fn plugin_state(p: &Project) -> String {
+    p.channel(7001).unwrap().plugin().unwrap().state.as_deref().unwrap().to_owned()
+}
+
+#[test]
+fn a_slow_plugin_does_not_block_the_engine() {
+    let d = dir("plugin");
+    let file = d.join("song.synkopa");
+    type Work = Box<dyn FnOnce(Arc<Engine>) + Send>;
+    let (save, copy, zip) = (file.clone(), d.join("copy.synkopa"), d.join("song.zip"));
+    let works: [(&str, Work); 4] = [
+        ("save", Box::new(move |e| e.save(&save).unwrap())),
+        ("recovery copy", Box::new(move |e| e.save_copy(&copy).unwrap())),
+        ("zip", Box::new(move |e| e.export_project_zip(&zip, None).unwrap())),
+        ("audio device", Box::new(|e| drop(e.create_rt(SR as f32, 256)))),
+    ];
+    for (what, work) in works {
+        let (e, _) = slow_plugin_song();
+        let ((), worst, all) = longest_wait(&e, work);
+        eprintln!("{what}: longest state() {worst:.1?} of {all:.1?}");
+        assert!(all >= READ, "{what} reads the plugin");
+        assert!(worst < READ / 2, "{what} held the engine for {worst:.1?}");
+        if what != "zip" {
+            assert_eq!(plugin_state(&e.project()), "live", "{what}");
+        }
+    }
+    let saved = Engine::new(Project::empty(), Arc::new(NoPlugins));
+    saved.open(&file).unwrap();
+    assert_eq!(plugin_state(&saved.project()), "live", "the file has what the plugin held");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_state_read_from_a_replaced_plugin_is_not_kept() {
+    let d = dir("replaced");
+    let (e, host) = slow_plugin_song();
+    host.replaced.store(true, Relaxed);
+    e.save(&d.join("song.synkopa")).unwrap();
+    assert_eq!(plugin_state(&e.project()), "saved", "the new instance started from this one");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_project_opened_while_a_plugin_answers_is_not_written_over_the_one_being_saved() {
+    let d = dir("other");
+    let other = d.join("other.synkopa");
+    Engine::new(Project::empty(), Arc::new(NoPlugins)).save(&other).unwrap();
+    type Work = fn(&Engine, &Path) -> Result<(), EngineError>;
+    let works: [(&str, Work); 3] =
+        [("save", |e, p| e.save(p)), ("copy", |e, p| e.save_copy(p)), ("zip", |e, p| e.export_project_zip(p, None))];
+    for (what, work) in works {
+        let (e, _) = slow_plugin_song();
+        let to = d.join(what);
+        let (e2, to2) = (e.clone(), to.clone());
+        let h = std::thread::spawn(move || work(&e2, &to2));
+        std::thread::sleep(READ / 4);
+        e.open(&other).unwrap();
+        assert!(h.join().unwrap().is_err(), "{what} says it did not happen");
+        assert!(!to.exists(), "{what} wrote nothing");
+        assert_eq!(e.state().path.as_deref(), Some(other.display().to_string().as_str()), "{what}");
+    }
+    let _ = std::fs::remove_dir_all(d);
 }
