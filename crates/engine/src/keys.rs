@@ -125,6 +125,9 @@ pub struct InstrumentInfo {
     /// FL Studio's mono legato does: no new attack, a short glide from the old pitch.
     #[serde(skip)]
     pub legato: Option<Legato>,
+    /// A finger stops the string (see [`Damping`]); `None`: a note fades by its mapping's release.
+    #[serde(skip)]
+    pub damping: Option<Damping>,
     #[serde(skip)]
     pub sfz: &'static str,
 }
@@ -146,6 +149,20 @@ pub struct Legato {
     /// following.
     pub swell: f32,
 }
+
+/// How a finger stops a bass string: it is still on the string for a moment after the note's end,
+/// then the highs die at once and the fundamental a little later. The Release knob replaces it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Damping {
+    /// Seconds the note rings on past its end, unless the next note takes the string.
+    pub lift: f32,
+    /// Seconds for the highs and for the lows (under `split` Hz) to fall 60 dB.
+    pub highs: f32,
+    pub lows: f32,
+    pub split: f32,
+}
+
+const BASS_DAMPING: Option<Damping> = Some(Damping { lift: 0.045, highs: 0.125, lows: 0.38, split: 260.0 });
 
 /// Auto articulation, as in modern string libraries: a note shorter than `seconds` plays the
 /// `short` keyswitch's articulation (spiccato), a longer one the `long` one (arco). A live note,
@@ -199,6 +216,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/grand-piano.sfz"),
     },
     InstrumentInfo {
@@ -216,6 +234,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/upright-piano.sfz"),
     },
     InstrumentInfo {
@@ -233,6 +252,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: false,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/wurlitzer.sfz"),
     },
     InstrumentInfo {
@@ -250,6 +270,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: false,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/cp80.sfz"),
     },
     InstrumentInfo {
@@ -267,6 +288,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: false,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/pianet.sfz"),
     },
     InstrumentInfo {
@@ -284,6 +306,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: false,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/fm-piano.sfz"),
     },
     InstrumentInfo {
@@ -301,6 +324,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/strings.sfz"),
     },
     InstrumentInfo {
@@ -318,6 +342,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/solo-violin.sfz"),
     },
     InstrumentInfo {
@@ -335,6 +360,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: false,
         strings: &[],
         legato: CELLO_LEGATO,
+        damping: None,
         sfz: include_str!("../instruments/cello.sfz"),
     },
     InstrumentInfo {
@@ -352,6 +378,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/harp.sfz"),
     },
     InstrumentInfo {
@@ -369,6 +396,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/flute.sfz"),
     },
     InstrumentInfo {
@@ -386,6 +414,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: CLARINET_LEGATO,
+        damping: None,
         sfz: include_str!("../instruments/clarinet.sfz"),
     },
     InstrumentInfo {
@@ -403,6 +432,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: false,
         strings: GUITAR_STRINGS,
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/hollow-body-guitar.sfz"),
     },
     InstrumentInfo {
@@ -420,11 +450,12 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: false,
         strings: GUITAR_STRINGS,
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/jazz-guitar.sfz"),
     },
     InstrumentInfo {
         id: "electric-bass",
-        effects: Effects { space: 0, body: 15, ensemble: 0 },
+        effects: Effects { space: 4, body: 15, ensemble: 0 },
         name: "Electric Bass",
         category: Category::Guitar,
         description: "Jazz Bass recorded direct: round when soft, growling against the frets when hit hard",
@@ -433,11 +464,11 @@ pub const CATALOG: &[InstrumentInfo] = &[
         credit: "Growlybass by Karoryfer Lecolds",
         license: "CC0-1.0",
         range: (25, 67),
-        // (its staccato has one dynamic: picked for short notes, it would lose the growl)
         auto: None,
         stereo: false,
         strings: BASS_STRINGS,
         legato: None,
+        damping: BASS_DAMPING,
         sfz: include_str!("../instruments/electric-bass.sfz"),
     },
     InstrumentInfo {
@@ -455,6 +486,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/vibraphone.sfz"),
     },
     InstrumentInfo {
@@ -472,6 +504,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/celesta.sfz"),
     },
     InstrumentInfo {
@@ -489,6 +522,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/marimba.sfz"),
     },
     InstrumentInfo {
@@ -506,6 +540,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/glockenspiel.sfz"),
     },
     InstrumentInfo {
@@ -523,6 +558,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/tubular-bells.sfz"),
     },
     InstrumentInfo {
@@ -540,6 +576,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         stereo: true,
         strings: &[],
         legato: None,
+        damping: None,
         sfz: include_str!("../instruments/kalimba.sfz"),
     },
 ];
@@ -714,6 +751,10 @@ pub struct Zone {
     pub hirand: f32,
     pub eg: Eg,
     pub rt_decay: f32,
+    /// The low-pass (see [`sfz::Region::cutoff`]).
+    pub cutoff: Option<f32>,
+    pub fil_veltrack: f32,
+    pub fil_random: f32,
     pub offset: f64,
     /// One past the last frame played.
     pub end: f64,
@@ -894,6 +935,9 @@ impl KeysBank {
                 hirand: r.hirand,
                 eg: r.eg,
                 rt_decay: r.rt_decay,
+                cutoff: r.cutoff,
+                fil_veltrack: r.fil_veltrack,
+                fil_random: r.fil_random,
                 offset,
                 end,
                 loop_mode: r.loop_mode,

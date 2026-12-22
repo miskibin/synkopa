@@ -927,3 +927,48 @@ fn the_cello_has_the_vibrato_the_knobs_start_from() {
     let keys = p.channels.iter().find_map(|c| if let ChannelSrc::Keys { keys } = &c.src { Some(keys) } else { None }).unwrap();
     assert_eq!((keys.vibrato, keys.vibrato_rate), (VIBRATO.1, VIBRATO_RATE.0));
 }
+
+#[test]
+fn a_regions_low_pass_opens_with_the_velocity() {
+    let level = |hz: f64, vel: f32, dynamics: f32| {
+        let map = "<region> sample=s lokey=0 hikey=127 pitch_keycenter=60 amp_veltrack=0 cutoff=500 fil_veltrack=4200";
+        let keys = KeysState { dynamics, ..Default::default() };
+        let x =
+            render_with(project(vec![note(0.0, 4.0, 60, vel)], keys), Some(Arc::new(bank_from(map, vec![("s", tone(hz, 0.5))]).unwrap())));
+        rms(&x[2000..3 * STEP])
+    };
+    let (soft, hard) = (level(3000.0, 0.2, 100.0), level(3000.0, 1.0, 100.0));
+    assert!(hard > 6.0 * soft, "the highs open: {soft} soft, {hard} hard");
+    let (soft, hard) = (level(80.0, 0.2, 100.0), level(80.0, 1.0, 100.0));
+    assert!((soft / hard - 1.0).abs() < 0.03, "the lows stay: {soft} soft, {hard} hard");
+    let (soft, hard) = (level(3000.0, 0.2, 0.0), level(3000.0, 1.0, 0.0));
+    assert!(hard > 6.0 * soft, "Dynamics is the level's: the tone still follows the velocity: {soft}, {hard}");
+}
+
+#[test]
+fn a_finger_stops_a_bass_string_highs_first() {
+    let part = |hz: f64, release: Option<f32>, notes: Vec<Note>| {
+        let map = "<region> sample=s lokey=0 hikey=127 pitch_keycenter=40 pitch_keytrack=0 amp_veltrack=0 ampeg_release=0.12";
+        let keys = KeysState { instrument: "electric-bass".into(), release, ..Default::default() };
+        let e = Engine::new(project(notes, keys), Arc::new(NoPlugins));
+        e.set_keys_bank("electric-bass", Some(Arc::new(bank_from(map, vec![("s", tone_for(hz, 0.5, 4.0))]).unwrap())));
+        e.render(0.0, 4.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect::<Vec<f32>>()
+    };
+    let auto = None;
+    let one = || vec![note(0.0, 4.0, 40, 0.9)];
+    let at = |x: &[f32], ms: usize| rms(&x[4 * STEP + ms * 48..4 * STEP + (ms + 25) * 48]);
+    let (low, high) = (part(80.0, auto, one()), part(3000.0, auto, one()));
+    let (l0, h0) = (at(&low, 0), at(&high, 0));
+    assert!((at(&low, 15) / l0 - 1.0).abs() < 0.1 && (at(&high, 15) / h0 - 1.0).abs() < 0.1, "both ring until the finger is down");
+    let (l, h) = (at(&low, 100) / l0, at(&high, 100) / h0);
+    assert!(h < 0.12 && l > 0.25, "the highs go first: {h} high, {l} low");
+    assert!(at(&low, 600) < 1e-4 * l0.max(1.0), "then silence");
+    // no step where the damping starts, or where the next note takes the string
+    let x = part(80.0, auto, vec![note(0.0, 4.0, 40, 0.9), note(4.0, 4.0, 41, 0.9)]);
+    let step = |x: &[f32]| x.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max);
+    let peak = x[STEP..3 * STEP].iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!(step(&x[STEP..7 * STEP]) < 0.03 * peak, "{} at peak {peak}", step(&x[STEP..7 * STEP]));
+    // the Release knob replaces the finger
+    let long = part(3000.0, Some(2000.0), one());
+    assert!(at(&long, 100) > 0.5 * at(&long, 0), "a 2 s release rings on");
+}

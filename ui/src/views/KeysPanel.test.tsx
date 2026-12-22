@@ -72,7 +72,7 @@ describe('Synkopa Instruments window', () => {
     settle();
     fireEvent.click(screen.getByRole('radio', { name: /Guitars/ }));
     settle();
-    expect(cards().map(c => c.querySelector('.nm')!.textContent)).toEqual(['Hollow Body Guitar', 'Jazz Club Guitar']);
+    expect(cards().map(c => c.querySelector('.nm')!.textContent)).toEqual(['Hollow Body Guitar', 'Jazz Club Guitar', 'Electric Bass']);
     fireEvent.click(screen.getByRole('radio', { name: /All/ }));
     settle();
   });

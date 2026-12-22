@@ -494,26 +494,17 @@
       "vibrato": false
     },
     {
-      "articulations": [
-        {
-          "key": 16,
-          "name": "Sustain"
-        },
-        {
-          "key": 17,
-          "name": "Staccato"
-        }
-      ],
+      "articulations": [],
       "auto": null,
       "bundled": false,
-      "bytes": 185388410,
+      "bytes": 91809294,
       "category": "guitar",
       "credit": "Growlybass by Karoryfer Lecolds",
       "description": "Jazz Bass recorded direct: round when soft, growling against the frets when hit hard",
       "effects": {
         "body": 15,
         "ensemble": 0,
-        "space": 0
+        "space": 4
       },
       "id": "electric-bass",
       "kit": "electric-bass",

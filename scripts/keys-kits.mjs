@@ -122,7 +122,7 @@ const BANDS = { 1: [[1, 127]], 2: [[1, 80], [81, 127]], 3: [[1, 50], [51, 95], [
  *  number, soft to loud) and round robin, or null to leave the file out. Each recorded note
  *  covers the keys halfway to its neighbours inside `lo..hi`; a dynamic missing at a note
  *  borrows the nearest recorded one. Returns the kit's files and the `<group>`s. */
-function folderRegions({ tree, dir, parse, lo, hi, prefix = '' }) {
+function folderRegions({ tree, dir, parse, lo, hi, prefix = '', bands = null }) {
   const parsed = tree
     .filter(p => p.startsWith(dir + '/') && !p.slice(dir.length + 1).includes('/') && p.endsWith('.wav'))
     .map(p => { const n = p.slice(dir.length + 1, -4); const r = parse(n); return r && { n, path: p, rr: 1, v: 0, ...r }; })
@@ -135,7 +135,7 @@ function folderRegions({ tree, dir, parse, lo, hi, prefix = '' }) {
   const text = (fix = new Map()) => {
     let o = '';
     dyns.forEach((d, i) => {
-      const [lv, hv] = BANDS[dyns.length][i];
+      const [lv, hv] = (bands ?? BANDS[dyns.length])[i];
       o += `<group>${dyns.length > 1 ? ` lovel=${lv} hivel=${hv}` : ''}\n`;
       for (const r of sp) {
         const at = parsed.filter(p => p.k === r.root);
@@ -370,20 +370,21 @@ function bgGuitar({ id, name, folder, description, attribution, gain }) {
 
 /** Karoryfer's Growlybass: a Jazz Bass recorded direct, both pickups full up, at every minor
  *  third from C#1 (the E string tuned down) to D#4. Sustained in four dynamics (the string growls
- *  against the frets when hit hard) x 4 round robins, staccato and release noises x 5. */
+ *  against the frets when hit hard) x 4 round robins, release noises x 5. Four layers
+ *  step audibly from one to the next, so the mapping plays two and lets a filter follow the
+ *  velocity in between. */
 const electricBass = {
   id: 'electric-bass',
   name: 'Electric Bass',
-  description: 'Karoryfer Growlybass for Synkopa Instruments: 14 notes x 4 dynamics x 4 round robins, staccato, release noises',
+  description: 'Karoryfer Growlybass for Synkopa Instruments: 14 notes x 2 dynamics x 4 round robins, release noises',
   attribution: 'Growlybass by Karoryfer Lecolds, released to the public domain under CC0-1.0. Source: https://github.com/sfzinstruments/karoryfer.growlybass',
   source: GROWLY,
   files: async () => {
     const tree = await repoTree(GROWLY, 'growlybass');
     // they name their notes an octave up: e2 is E1, key 28
     const at = n => key(n, 48);
-    const take = (dir, parse) => folderRegions({ tree, dir, parse, lo: 23, hi: 69 });
-    const sus = take('sustain', n => { const m = /^([a-g]b?\d)_(pp|p|f|ff)_rr(\d)$/.exec(n); return m && { k: at(m[1]), v: ['pp', 'p', 'f', 'ff'].indexOf(m[2]), rr: Number(m[3]) }; });
-    const stac = take('staccato', n => { const m = /^([a-g]b?\d)_staccato_rr(\d)$/.exec(n); return m && { k: at(m[1]), rr: Number(m[2]) }; });
+    const take = (dir, parse, bands) => folderRegions({ tree, dir, parse, lo: 23, hi: 69, bands });
+    const sus = take('sustain', n => { const m = /^([a-g]b?\d)_(p|f)_rr(\d)$/.exec(n); return m && { k: at(m[1]), v: ['p', 'f'].indexOf(m[2]), rr: Number(m[3]) }; }, [[1, 53], [54, 127]]);
     const rel = take('release', n => { const m = /^([a-g]b?\d)_rel_rr(\d)$/.exec(n); return m && { k: at(m[1]), rr: Number(m[2]) }; });
     const after = async cache => {
       let o = header('Electric Bass', 'Growlybass by Karoryfer Lecolds', GROWLY, [
@@ -404,14 +405,12 @@ const electricBass = {
         for (const f of r.files) if (Math.abs(tune.get(f.k)) > 3) fix.get(f.file).tune = tune.get(f.k);
         return r.text(fix);
       };
-      // the fretting hand stops a bass string at once: a short release keeps lines tight
-      o += '\n<global> sw_lokey=16 sw_hikey=17 sw_default=16 ampeg_release=0.12 amp_veltrack=70\n';
-      o += '\n<master> sw_last=16 sw_label=Sustain global_volume=4\n' + await even(sus, 0.5);
-      o += '\n<master> sw_last=17 sw_label=Staccato global_volume=4\n' + await even(stac, 0.2);
-      o += '\n<master> trigger=release rt_decay=5 amp_veltrack=40 global_volume=-5\n' + rel.text();
+      o += '\n<global> ampeg_release=0.12 amp_veltrack=55 cutoff=500 fil_veltrack=4200 fil_random=250\n';
+      o += '\n<master> global_volume=7\n' + await even(sus, 0.5);
+      o += '\n<master> trigger=release rt_decay=5 amp_veltrack=80 global_volume=-5 cutoff=2500 fil_veltrack=0\n' + rel.text();
       return { 'electric-bass': o };
     };
-    return { files: [...sus.files, ...stac.files, ...rel.files], after };
+    return { files: [...sus.files, ...rel.files], after };
   },
 };
 
