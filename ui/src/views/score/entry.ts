@@ -37,6 +37,8 @@ const round = (x: number) => Math.round(x * 1e6) / 1e6;
 /** Turns the caret on: at the selected note, else after the last one. */
 export function startEntry(ctx: RollCtx, r: Reading | null): void {
   if (!r) return;
+  // a channel the page leaves out has no staff to write on
+  if (!r.page.systems[0]?.staves.some(b => b.staff)) return ctx.say(t('b.pr.fullNoPart', { name: ctx.ch().name }));
   const heard = r.score.events.map((e, k) => ({ e, i: e.rest ? -1 : storedOf(r, ctx, k) })).filter(x => !x.e.rest);
   const picked = heard.find(x => ctx.sel().has(x.i))?.e;
   // the end of the channel's own notes, not of the last repeat of its loop
@@ -47,6 +49,12 @@ export function startEntry(ctx: RollCtx, r: Reading | null): void {
   ctx.setSel(new Set());
   setCaret({ step: !last ? 0 : picked ? last.onset : round(last.onset + last.lenSteps), staff, near: last ? diaOf(last) : middle(r, staff), made: null });
   ctx.say(t('b.pr.entryOn'));
+}
+/** Puts the caret at a place on a staff. */
+export function enterAt(ctx: RollCtx, r: Reading, step: number, staff: number): void {
+  stopEntry();
+  setCaret({ step, staff: staff === 2 ? 2 : 1, near: middle(r, staff), made: null });
+  where(ctx, r, step);
 }
 export function toggleEntry(ctx: RollCtx, r: Reading | null): void {
   if (!caret()) return startEntry(ctx, r);

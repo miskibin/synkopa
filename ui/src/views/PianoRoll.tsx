@@ -388,7 +388,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** The Score and Tab views' page, while one is shown. */
   let score: ScoreApi | undefined;
   /** What the pointer and the keys do on a page, for the footer. */
-  const scoreKeys = () => t(rollView() === 'tab' ? 'b.pr.tabEdit' : caret() ? 'b.pr.entryKeys' : 'b.pr.scoreEdit');
+  const scoreKeys = () => t(rollView() === 'tab' ? 'b.pr.tabEdit' : caret() ? 'b.pr.entryKeys' : rollView() === 'full' ? 'b.pr.fullEdit' : 'b.pr.scoreEdit');
   /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   const backToRoll = (el: HTMLElement) => el.closest<HTMLElement>('.win')?.focus({ preventScroll: true });
   /** Width of the note grid (px): the keyboard column excluded. */
@@ -1351,7 +1351,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         <SnapChip value={rollSnap()} auto={rollSnap() < 0 ? snapNow() : autoRollSnap(geo().pps)} unitName={rollSnapName}
           options={ROLL_SNAPS} triplets={ROLL_SNAPS_TRIPLET}
           onChange={(v, el) => { setRollSnap(v); backToRoll(el); }} />
-        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} entry={() => score?.entry()} back={backToRoll} /></Show>
+        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} entry={() => score?.entry()} back={backToRoll} /></Show>
         {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <Show when={!scoreMode()}>
@@ -1461,7 +1461,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         }}
       </Show>
       <Show when={scoreMode()}>
-        <ScoreView ctx={ctx} tab={rollView() === 'tab'} transport={transport} onRead={setScoreNote} onPress={e => { notePointer = e.pointerId; }} ref={api => { score = api; }} />
+        <ScoreView ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} onAlone={() => setRollView('score')} transport={transport} onRead={setScoreNote} onPress={e => { notePointer = e.pointerId; }} ref={api => { score = api; }} />
       </Show>
       <div class="rollgrid" style={{ display: scoreMode() ? 'none' : undefined }}>
         <div class="ovrow" style={{ 'padding-left': KW + 'px' }}>

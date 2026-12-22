@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, Note, NotationScore, Pattern } from '../../api/types';
 import { mockNotation } from '../../api/mockNotation';
-import { engrave, overflow, type EngraveOpts } from './engrave';
-import { diaAt, diaToMidi, midiToDia, stepOfX, systemOfStep, xOfStep, yOfDia, type Page } from './model';
+import { engrave, engraveParts, overflow, type EngraveOpts } from './engrave';
+import { diaAt, diaToMidi, midiToDia, partAt, partOf, stepOfX, systemOfStep, xOfStep, yOfDia, type Page } from './model';
 import { finger, fingerScore, TUNINGS, type Attack } from './tab';
 
 const chan = { id: 1, root: 60 } as Channel;
@@ -156,5 +156,47 @@ describe('the mock engine’s notation', () => {
     // a second staff would not help a line that is too low or too high for the one
     expect(written([note(28, 0, 4)]).layout).toBe('bass');
     expect(written([note(100, 0, 4)]).layout).toBe('treble');
+  });
+});
+
+describe('the full score', () => {
+  const read = (notes: Note[], bars = 4) => { const m = mockNotation(pat(notes, bars), chan, 'auto', 0); return { score: m.score, layout: m.layout }; };
+  const violin = read(Array.from({ length: 32 }, (_, i) => note(72 + (i * 5) % 9, i * 2, 2))), cello = read([note(45, 0, 6), note(43, 6, 26), note(40, 33, 3)]);
+  const piano = read([note(72, 0, 16), note(48, 0, 8), note(52, 8, 8)]), none = read([]);
+  const parts = [{ ...violin, name: 'Violin' }, { ...cello, name: 'Cello' }, { ...piano, name: 'Piano' }, { ...none, name: 'Flute' }];
+  const page = engraveParts(parts, { width: 90, staves: true, nameW: 5 });
+
+  it('puts what sounds together under each other', () => {
+    expect(page.systems.length).toBeGreaterThan(1);
+    const at = new Map<number, number>();
+    for (const h of heads(page)) {
+      const key = h.e.onset, x = h.x - h.w / 2;
+      if (at.has(key)) expect(Math.abs(at.get(key)! - x), `step ${key}`).toBeLessThan(0.01); else at.set(key, x);
+    }
+    expect(at.size).toBeGreaterThan(32);
+  });
+  it('gives every instrument its staves and its name on every line, none over another', () => {
+    for (const s of page.systems) {
+      expect(s.staves.map(b => [b.part, b.staff])).toEqual([[0, 1], [1, 2], [2, 1], [2, 2], [3, 1]]);
+      expect(s.marks.flatMap(m => (m.t === 'text' && m.name != null ? [m.s] : []))).toEqual(['Violin', 'Cello', 'Piano', 'Flute']);
+      for (let i = 1; i < s.staves.length; i++) expect(s.staves[i].y - s.staves[i - 1].y).toBeGreaterThanOrEqual(9);
+      expect(s.x1).toBeLessThanOrEqual(90.01);
+      expect(s.left).toBeGreaterThan(5);
+    }
+  });
+  it('one instrument of it is a page of its own, on the same places', () => {
+    const base = violin.score.events.length, own = partOf(page, 1, base), hs = heads(own);
+    expect(hs.map(h => h.e.midi)).toEqual(cello.score.events.filter(e => !e.rest).map(e => e.midi));
+    for (const h of hs) expect(cello.score.events[h.ev]).toBe(h.e);
+    expect(own.systems.every((s, i) => s.y === page.systems[i].y && s.staves.length === 1)).toBe(true);
+    expect(partOf(page, -1, 0).systems.every(s => !s.staves.length && !s.heads.length)).toBe(true);
+  });
+  it('finds the instrument at a height', () => {
+    const s = page.systems[0];
+    for (const b of s.staves) expect(partAt(s, b.y + 2)).toBe(b.part);
+    expect([partAt(s, -5), partAt(s, 999)]).toEqual([0, 3]);
+  });
+  it('one part alone is set as before', () => {
+    expect(engraveParts([violin], { width: 90, staves: true })).toEqual(engrave(violin.score, { width: 90, layout: violin.layout, staves: true }));
   });
 });

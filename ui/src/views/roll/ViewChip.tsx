@@ -5,10 +5,11 @@ import { createSignal, effect, onCleanup } from '../../lib/reactive';
 import { DropdownArrow, Icon } from '../../ui/icons';
 import { PanelIcon } from '../../ui/PanelIcon';
 
-export type RollView = 'roll' | 'score' | 'tab';
+export type RollView = 'roll' | 'score' | 'full' | 'tab';
 const VIEWS: readonly { id: RollView; name: TranslationKey; tip: TranslationKey; icon?: string }[] = [
   { id: 'roll', name: 'b.pr.toRoll', tip: 'b.pr.toRollTip' },
   { id: 'score', name: 'b.pr.toScore', tip: 'b.pr.toScoreTip', icon: 'M5.5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0z M15.5 14a2 2 0 1 0 4 0 2 2 0 0 0-4 0z M9.5 17V6.5L19.5 4v10' },
+  { id: 'full', name: 'b.pr.toFull', tip: 'b.pr.toFullTip', icon: 'M4 5v14 M4 5h17 M4 9h17 M4 15h17 M4 19h17' },
   { id: 'tab', name: 'b.pr.toTab', tip: 'b.pr.toTabTip', icon: 'M3 5h18 M3 12h5 M16 12h5 M3 19h18 M10 9.5l2.5-1.5v8' },
 ];
 const Pic = (props: { icon?: string }) => <Show when={props.icon} fallback={<PanelIcon name="roll" size={15} />}>{d => <Icon d={d()} size={14} />}</Show>;

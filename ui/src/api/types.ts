@@ -1642,6 +1642,10 @@ export type StaffLayout = 'grand' | 'treble' | 'bass';
 export interface StaffViewArgs { pattern: Id; ch: Id; layout?: StaffLayout | 'auto' }
 /** `notes[noteIx]`: the index in the pattern's stored notes that a written note comes from. */
 export interface StaffViewResult { pattern: Id; ch: Id; layout: StaffLayout; score: NotationScore; notes: number[] }
+/** `full_score`: every instrument of a pattern; `ch` is a part even without notes. */
+export interface FullScoreArgs { pattern: Id; ch?: Id }
+/** The parts in Channel Rack order, with one key, meter and the same measures; `drums`: channels left out (hits, not pitches). */
+export interface FullScoreResult { pattern: Id; parts: Omit<StaffViewResult, 'pattern'>[]; drums: string[] }
 
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }
