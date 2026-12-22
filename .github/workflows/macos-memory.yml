@@ -1,0 +1,53 @@
+name: macOS memory
+
+# Memory of the app and WebKit's helper processes on Apple Silicon, step by step through a session
+# (perf/macos/memory.mjs). Run by hand: Actions → macOS memory.
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/macos-memory]
+
+concurrency:
+  group: macos-memory-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.4"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui build
+      # a debug build has the automation bridge; the feature puts the built UI in it, as in a release
+      - run: cargo build --locked -p wave-app --features custom-protocol
+      - name: Measure
+        run: |
+          system_profiler SPDisplaysDataType SPHardwareDataType | grep -E "Resolution|Chip|Memory|Metal|UI Looks" || true
+          sw_vers
+          clang -fobjc-arc -framework AppKit -framework WebKit perf/macos/blank.m -o blank
+          clang -fobjc-arc -dynamiclib -framework AppKit perf/macos/retina.m -o retina.dylib
+          node perf/macos/memory.mjs --app target/debug/wave-app --blank blank --retina retina.dylib --out memory
+      - if: always()
+        run: cat memory/memory.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-memory
+          path: memory
+          retention-days: 14
