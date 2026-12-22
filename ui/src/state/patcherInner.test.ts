@@ -202,7 +202,8 @@ it('replacing a muted channel keeps the mix and group across all layers', async 
   const p = store.S.project;
   const voices = p.channels!.filter(c => c.func?.layer?.input === original.id);
   expect(voices).toHaveLength(3);
-  for (const c of voices) expect(c).toMatchObject({ mute: true, solo: true, group: 'Band', color: original.color });
+  expect(voices[0]).toMatchObject({ mute: true, solo: true });
+  for (const c of voices.slice(1)) expect(c).toMatchObject({ mute: false, solo: false, group: 'Band', color: original.color });
   expect(p.inserts.find(m => m.id === voices[0].func!.layer!.bus)).toMatchObject({ vol: .42, pan: -.3 });
 });
 
@@ -247,4 +248,65 @@ it('separates a legacy bus without losing its cables, then detaches a voice in o
   await sync();
   expect(routes()).toHaveLength(4);
   expect(members()).toHaveLength(2);
+});
+
+it('moves and copies an instrument slot with its private sources and leaves the audio input alone', async () => {
+  const { startInstrument, addLayer } = await import('./instrumentPatch');
+  const { owner } = await patched();
+  const strips = store.mixerInserts().length, rows = store.publicChannels().length;
+  await startInstrument(owner, { kind: 'musicbox' });
+  await sync();
+  const root = store.publicChannels().find(c => c.func?.patchOwner === owner)!;
+  addLayer(root, { kind: 'resonator' });
+  await sync();
+  expect(store.publicChannels()).toHaveLength(rows + 1);
+  expect(store.mixerInserts()).toHaveLength(strips);
+  const target = store.mixerInserts()[2].id;
+  await A.moveFxTo([owner], target, false);
+  await sync();
+  const check = (id: Id, bus: Id) => {
+    const voices = store.S.project.channels!.filter(c => c.func?.patchOwner === id);
+    expect(voices).toHaveLength(2);
+    expect(voices.every(c => c.func?.layer?.bus === bus)).toBe(true);
+    const cables = store.findFx(id)!.f.patch!.cables;
+    expect(cables.filter(c => c.from.kind === 'input')).toHaveLength(2);
+    for (const c of voices) expect(cables.some(k => k.from.kind === 'instrument' && k.from.id === c.insert)).toBe(true);
+  };
+  check(owner, target);
+  await A.moveFxTo([owner], 0, true);
+  await sync();
+  const copy = store.S.project.inserts[0].fx.find(f => f.type === 'patcher')!;
+  check(copy.id, 0);
+  expect(store.publicChannels()).toHaveLength(rows + 2);
+  expect(store.mixerInserts()).toHaveLength(strips);
+  await mock.undo();
+  await sync();
+  expect(store.publicChannels()).toHaveLength(rows + 1);
+  check(owner, target);
+});
+
+it('clones a shared legacy strip once and separates both voices without duplicate routes', async () => {
+  const { splitInputs, strip } = await import('./instrumentPatch');
+  const { cloneChannel } = await import('./pattern');
+  const { chanFuncDefault } = await import('../api/types');
+  const { ins, owner } = await patched();
+  const channels = store.S.project.channels!.slice(0, 2);
+  const input = channels[0].id, shared = store.allocId();
+  const layer = { input, bus: ins, keyLo: 0, keyHi: 127, velLo: 1, velHi: 127, transpose: 0 };
+  await edit.commit([
+    { op: 'putInsert', insert: { ...strip(shared, 'Shared', '#468'), master: false, sends: [{ to: ins, gain: 1 }] } },
+    ...channels.map(c => ({ op: 'putChannel' as const, channel: { ...store.plain(c), insert: shared, func: { ...chanFuncDefault(), layer } } })),
+  ], 'Shared voices');
+  await sync();
+  const members = () => store.S.project.channels!.filter(c => c.func?.layer?.input === input);
+  await cloneChannel(members()[0]);
+  await sync();
+  const copies = store.S.project.channels!.filter(c => c.func?.layer && c.func.layer.input !== input);
+  expect(copies).toHaveLength(2);
+  expect(copies[0].insert).toBe(copies[1].insert);
+  expect(copies[0].insert).not.toBe(shared);
+  expect(await splitInputs(store.findFx(owner)!.f, members())).toBe(true);
+  await sync();
+  expect(members()[0].insert).not.toBe(members()[1].insert);
+  expect(store.findFx(owner)!.f.patch!.cables.filter(c => c.from.kind === 'instrument')).toHaveLength(4);
 });

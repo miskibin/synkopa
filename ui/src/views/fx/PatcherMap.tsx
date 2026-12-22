@@ -6,10 +6,10 @@
 // cable itself, a double-click opens an effect's own window. The keyboard does all of it too: Tab walks boxes and cables, arrows move a
 // box, L lays a cable from the selected box (Tab picks the end, Enter lays it), Enter opens,
 // M mutes, Delete removes.
-import { splitInputs } from '../../state/instrumentPatch';
+import { firstVoiceStrip, splitInputs } from '../../state/instrumentPatch';
 import { noteName } from '../../lib/pitch';
 import { showChannelWindow } from '../ChannelWindow';
-import { InstrumentLayers, LayerInspector } from './InstrumentLayers';
+import { addDevice, InstrumentLayers, LayerInspector } from './InstrumentLayers';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { watch } from '../../lib/reactive';
 import type { Cable, Fx, Id, Op, Patch, PatchChange, PatchEnd, PatchModule, Project } from '../../api/types';
@@ -155,21 +155,23 @@ export function putIntoPatcher(into: PickInto, fx: Fx): boolean {
 export function PatcherMap(props: { fx: Fx; width: number }) {
   const root = createMemo(() => {
     const insert = findFx(props.fx.id)?.m;
-    if (!insert || insert.fx.find(f => f.type === 'patcher')?.id !== props.fx.id) return;
-    const bus = insert.id;
-    return S.project.channels?.find(c => c.func?.layer?.bus === bus && c.func?.layer?.input === c.id);
+    if (!insert) return;
+    const first = insert.fx.find(f => f.type === 'patcher')?.id;
+    return S.project.channels?.find(c => c.func?.layer?.bus === insert.id && c.func.layer.input === c.id
+      && (c.func.patchOwner ?? first) === props.fx.id);
   });
   const members = createMemo(() => {
     const first = root();
     return first ? [first, ...(S.project.channels ?? []).filter(c => c.id !== first.id && c.func?.layer?.input === first.id)] : [];
   });
   const g = () => props.fx.patch ?? { modules: [], cables: [] };
-  const legacy = () => !!root() && (g().cables.some(c => c.from.kind === 'input') || members().some(c => c.insert === c.func?.layer?.bus));
+  const legacy = () => !!root() && root()?.func?.patchOwner == null && (g().cables.some(c => c.from.kind === 'input') || members().some(c => c.insert === c.func?.layer?.bus));
   const sources = createMemo(() => legacy() ? [] : members());
   const width = () => Math.max(root() ? 800 : 420, props.width);
   const sourceX = END_W + GAP;
-  const sourceY = (i: number) => sourceCenter(i, sources().length);
-  const sourceHeight = () => sources().length > 6 ? 36 : BOX_H;
+  const sourceY = (i: number) => sources().length > 5 ? 63 + i * (254 / (sources().length - 1)) : sourceCenter(i, sources().length) + 18;
+  const audioY = () => sources().length ? 20 : MAP_H / 2;
+  const sourceHeight = () => sources().length > 6 ? 34 : BOX_H;
   const [sel, setSel] = createSignal<Sel>(null);
   /** A box being dragged (not committed yet): its id and where it is now. */
   const [moving, setMoving] = createSignal<{ id: Id; x: number; y: number } | null>(null);
@@ -198,7 +200,9 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
     const m = byId().get(e.id); if (!m) return null;
     const p = posOf(m); return { end: e, x: p.x, y: p.y + BOX_H / 2 };
   };
+  const [legacyId, setLegacyId] = createSignal<Id>();
   const selectedSource = () => {
+    if (legacy()) return members().find(c => c.id === legacyId()) ?? members()[0];
     const s = sel();
     return s?.kind === 'instrument' ? sources().find(c => c.insert === s.id) : undefined;
   };
@@ -207,7 +211,7 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
       const i = sources().findIndex(c => c.insert === e.id);
       return i < 0 ? null : { end: e, x: sourceX + BOX_W, y: sourceY(i) };
     }
-    if (e.kind === 'input') return { end: e, x: END_W, y: MAP_H / 2 };
+    if (e.kind === 'input') return { end: e, x: END_W, y: audioY() };
     if (e.kind !== 'module') return null;
     const m = byId().get(e.id); if (!m) return null;
     const p = posOf(m); return { end: e, x: p.x + BOX_W, y: p.y + BOX_H / 2 };
@@ -332,7 +336,7 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
   };
 
   // ---- keyboard
-  const walk = createMemo<Sel[]>(() => [...(sources().length ? sources().map(c => ({ kind: 'instrument', id: c.insert! } as const)) : [{ kind: 'input' } as const]), ...g().modules.map(m => ({ kind: 'module', id: m.fx.id }) as Sel), ...g().cables.map(c => ({ kind: 'cable', id: c.id }) as Sel)]);
+  const walk = createMemo<Sel[]>(() => [{ kind: 'input' }, ...sources().map(c => ({ kind: 'instrument', id: c.insert! } as const)), ...g().modules.map(m => ({ kind: 'module', id: m.fx.id }) as Sel), ...g().cables.map(c => ({ kind: 'cable', id: c.id }) as Sel)]);
   const selIndex = () => { const s = sel(); return s ? walk().findIndex(w => w!.kind === s.kind && (w!.kind === 'input' || (w as { id: Id }).id === (s as { id: Id }).id)) : -1; };
   const announce = (s: Sel) => {
     if (!s) return;
@@ -395,8 +399,14 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
     <div class="patchmap" tabindex="0" role="application" aria-label={t('c.patch.aria')} onKeyDown={key} data-patchmap={props.fx.id}>
       <div class="patchbar">
         <Show when={root()}>{c => <InstrumentLayers root={c()} />}</Show>
-        <Show when={legacy()}><button class="smallbtn" onClick={() => splitInputs(props.fx, members())}>Separate instrument outputs</button></Show>
-        <button class="smallbtn" data-patch-add onClick={add} title={t('c.patch.addTip')}>+ {t('c.patch.add')}</button>
+        <Show when={legacy()}>
+          <select aria-label="Edit instrument" value={selectedSource()?.id} onChange={e => setLegacyId(Number(e.currentTarget.value))} onKeyDown={e => e.stopPropagation()}>
+            <For each={members()}>{c => <option value={c.id}>{c.name}</option>}</For>
+          </select>
+          <button class="smallbtn" onClick={() => splitInputs(props.fx, members())}>Separate instrument outputs</button></Show>
+        <button class="smallbtn" data-patch-add onClick={e => sel()?.kind === 'cable' ? add() : addDevice(e, props.fx.id, root(), members().length >= 8, add)}>
+          + {sel()?.kind === 'cable' ? t('c.patch.add') : 'Add device'}
+        </button>
         <Show when={selModule()}>{m => <>
           <button class="smallbtn" onClick={() => A.openPlug(m().fx.id)}>{t('c.patch.open')}</button>
           <button class={['smallbtn', { on: m().fx.bypass }]} onClick={() => bypass(m().fx.id)}>{t('c.patch.bypass')}</button>
@@ -435,18 +445,19 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
         </For>
         <For each={sources()}>{(c,i) => {
           const y = () => sourceY(i()), h = sourceHeight;
+          const muted = () => c.mute || firstVoiceStrip(c)?.muted;
           const name = () => c.kind === 'synth' ? c.synth.preset || c.name : c.name;
           const select = (e: PointerEvent) => { e.stopPropagation(); setSel({ kind: 'instrument', id: c.insert! }); };
           const range = () => c.func?.layer;
           return <>
             <path class="midiwire" d={path({ x: END_W, y: MAP_H/2 }, { x: sourceX, y: y() })} onPointerDown={select} />
-            <g class={['pbox instrument', { sel: selectedSource()?.id === c.id, off: c.mute, err: !!errOf(c.id) }]}
+            <g class={['pbox instrument', { sel: selectedSource()?.id === c.id, off: muted(), err: !!errOf(c.id) }]}
               data-layer={c.id} style={{ '--pc': c.color }} onPointerDown={select} onDblClick={() => showChannelWindow(c.id)}>
               <title>{name()} · Click to edit MIDI zones · Double-click to open</title>
               <rect x={sourceX} y={y()-h()/2} width={BOX_W} height={h()} rx="7" />
               <rect class="stripe" x={sourceX} y={y()-h()/2} width="5" height={h()} rx="2" />
               <text x={sourceX+14} y={y()-3} class="name">{clip(name(), 16)}</text>
-              <text x={sourceX+14} y={y()+12} class="sub">{c.mute ? 'Muted' : range() ? noteName(range()!.keyLo)+'–'+noteName(range()!.keyHi)+' · Vel '+range()!.velLo+'–'+range()!.velHi : ''}</text>
+              <text x={sourceX+14} y={y()+12} class="sub">{muted() ? 'Muted' : range() ? noteName(range()!.keyLo)+'–'+noteName(range()!.keyHi)+' · Vel '+range()!.velLo+'–'+range()!.velHi : ''}</text>
               <circle class="port midi" cx={sourceX} cy={y()} r="5" />
               <circle class="port out" cx={sourceX+BOX_W} cy={y()} r="6" data-port-out={c.insert}
                 onPointerDown={e => startLay(e, { kind: 'instrument', id: c.insert! })} />
@@ -454,7 +465,14 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
           </>;
         }}</For>
         {/* the fixed ends, over the cables: a cable never hides their ports */}
-        <g class={['pend', { sel: sel()?.kind === 'input' }]} onPointerDown={e => { e.stopPropagation(); if (!sources().length) setSel({ kind: 'input' }); }}>
+        <Show when={sources().length}>
+          <g class={['pend', { sel: sel()?.kind === 'input' }]} onPointerDown={e => { e.stopPropagation(); setSel({ kind: 'input' }); }}>
+            <rect x="6" y="5" width={END_W-6} height="30" rx="7" />
+            <text x="49" y="24" text-anchor="middle">Audio in</text>
+            <circle class="port out" cx={END_W} cy={audioY()} r="7" data-port-out="input" onPointerDown={e => startLay(e, { kind: 'input' })} />
+          </g>
+        </Show>
+        <g class={['pend', { sel: !sources().length && sel()?.kind === 'input' }]} onPointerDown={e => { e.stopPropagation(); if (!sources().length) setSel({ kind: 'input' }); }}>
           <rect x="6" y={MAP_H / 2 - 34} width={END_W - 6} height="68" rx="8" />
           <text x={6 + (END_W - 6) / 2} y={MAP_H / 2 - 4} text-anchor="middle">{t('c.patch.fromA')}</text>
           <text x={6 + (END_W - 6) / 2} y={MAP_H / 2 + 12} text-anchor="middle" class="sub">{sources().length ? 'Synkopa · MIDI' : t('c.patch.fromB')}</text>

@@ -966,3 +966,42 @@ fn patcher_instrument_outlets_isolate_and_recombine_aligned_sends() {
         assert!(both[i].iter().zip(&wet[i]).zip(&dry[i]).all(|((&x, &y), &z)| (x - y - z).abs() < 1e-5));
     }
 }
+
+#[test]
+fn patcher_mixer_instrument_never_leaks_into_audio_input() {
+    for dest in [0, 1] {
+        let (mut p, id) = song(Some("level=0.25"), &[(0., 4., 64)], 4.);
+        let bus = p.inserts[dest].id;
+        let source = p.inserts[2].id;
+        let mut fx = catalog::new_fx(p.alloc_id(), FxKind::Patcher, p.bpm);
+        let mut ch = p.channel(id).unwrap().clone();
+        ch.insert = Some(source);
+        ch.func.layer = Some(NoteCable { input: id, bus, key_lo: 0, key_hi: 127, vel_lo: 1, vel_hi: 127, transpose: 0 });
+        ch.func.patch_owner = Some(fx.id);
+        if dest != 0 {
+            p.inserts[2].master = false;
+            p.inserts[2].sends.push(InsertSend { to: bus, gain: 1. });
+        }
+        let mut patch = Patch::passthrough(p.alloc_id());
+        patch.cables.push(Cable {
+            id: p.alloc_id(),
+            from: PatchEnd::Instrument { id: source },
+            to: PatchEnd::Output,
+            gain: 1.,
+            mute: false,
+        });
+        fx.patch = Some(patch);
+        p.inserts[dest].fx.push(fx);
+        ops::apply(&mut p, &Op::PutChannel { channel: ch, index: None }).unwrap();
+        for mute in [false, true] {
+            p.inserts[dest].fx[0].patch.as_mut().unwrap().cables[1].mute = mute;
+            let e = Engine::new(p.clone(), Arc::new(Factory::default()));
+            let mut rt = e.create_rt(SR as f32, BLOCK);
+            e.play(0.);
+            for out in [run(&mut rt, 8192), e.render(0., 2., 0., SR).unwrap()] {
+                let peak = out.iter().copied().fold(0.0f32, f32::max);
+                assert!(if mute { peak == 0. } else { peak > 0.1 && peak < 0.3 }, "dest={dest} mute={mute} peak={peak}");
+            }
+        }
+    }
+}

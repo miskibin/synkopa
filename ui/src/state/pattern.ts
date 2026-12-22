@@ -1,3 +1,4 @@
+import { publicChannels, patchBus, mixerInserts } from './store';
 import { copyLiveFx } from './actions';
 import { layerOps } from './instrumentPatch';
 import { rememberSample } from './recentSamples';
@@ -323,7 +324,7 @@ export function selectChannel(id: Id) {
   // the global MIDI links' selected-channel targets follow the selection: the boot-time
   // watcher on U.selCh (App onMount) tells the engine — other writers of selCh (project
   // restore, channel removal, multi-select bookkeeping) reach it the same way
-  const ins = chanById(id)?.insert, m = ins ? S.project.inserts.find(x => x.id === ins) : undefined;
+  const c = chanById(id), ins = c && (patchBus(c) ?? c.insert), m = ins != null ? S.project.inserts.find(x => x.id === ins) : undefined;
   if (m && U.mixSel !== m.id) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
 }
 
@@ -331,7 +332,7 @@ export function selectChannel(id: Id) {
 export function selectChannelRange(id: Id) {
   const anchor = selChan()?.id ?? null;
   if (anchor == null) return selectChannel(id);
-  setU('chSel', rangeSelect(channels().map(c => c.id), anchor, id));
+  setU('chSel', rangeSelect(publicChannels().map(c => c.id), anchor, id));
 }
 /** Shift+Ctrl+click: add the channel to the selection or take it out. */
 export function toggleChannelSelected(id: Id) {
@@ -356,10 +357,11 @@ export const isChannelSelected = (id: Id) => (U.chSel.length ? U.chSel.includes(
  */
 export function routeSelectedChannels(insId: Id, spread: boolean) {
   const cs = selectedChannels();
+  if (cs.some(c => patchBus(c) != null)) { say('Drag the Patcher slot to move its instruments together'); return; }
   if (!cs.length) { say(t('c.mv.noSel')); return; }
   const at = S.project.inserts.findIndex(m => m.id === insId);
   if (spread && at === 0) { say(t('c.mv.spreadMaster')); return; }
-  const plan = planRoute(cs, S.project.inserts, insId, spread, allocId);
+  const plan = planRoute(cs, mixerInserts(), insId, spread, allocId);
   if (!plan) return;
   const ops: Op[] = plan.create.map(n => ({ op: 'putInsert' as const, insert: { id: n.id, name: n.name, color: '#8b93a1', vol: VOL_UNITY, pan: 0, muted: false, solo: false, fx: [] } }));
   for (const [ch, ins] of plan.assign) { const c = chanById(ch); if (c && c.insert !== ins) ops.push(chanOp(c, { insert: ins })); }
@@ -516,7 +518,7 @@ const [rackFilterRaw, setRackFilter] = createSignal<RackFilter>(null);
 export const rackFilter = () => liveFilter(channels(), rackFilterRaw());
 export { setRackFilter };
 /** The channels the rack shows. */
-export const rackChannels = () => { const f = rackFilter(); return f == null ? channels() : channels().filter(c => inFilter(c, f)); };
+export const rackChannels = () => { const f = rackFilter(); return f == null ? publicChannels() : publicChannels().filter(c => inFilter(c, f)); };
 
 export function chanOp(c: Channel, patch: Partial<Channel> = {}, index?: number): Op {
   const ch = { ...plain(c), ...patch } as Channel;
@@ -963,12 +965,19 @@ export async function cloneChannel(c: Channel) {
   if (c.func?.layer?.input === c.id) {
     const oldBus = c.func.layer.bus, bus = allocId();
     const sources = new Map<Id, Id>();
+    const owners = new Map<Id, Id>();
     async function duplicateStrip(from: Id, to: Id) {
       const strip = S.project.inserts.find(m => m.id === from);
       if (!strip) return;
-      const sends = strip.sends?.map(s => ({ ...s, to: s.to === oldBus ? bus : s.to }));
-      ops.push({ op: 'putInsert', insert: { ...plain(strip), id: to, name: strip.name + ' 2', sends, fx: [] } });
-      for (const f of strip.fx) ops.push({ op: 'putFx', insertId: to, fx: await copyLiveFx(f) });
+      const fromMaster = oldBus === 0 && from !== oldBus;
+      const sends = fromMaster ? [{ to: bus, gain: 1 }] : strip.sends?.map(s => ({ ...s, to: s.to === oldBus ? bus : s.to }));
+      ops.push({ op: 'putInsert', insert: { ...plain(strip), id: to, name: strip.name + ' 2', master: fromMaster ? false : strip.master, sends, fx: [] } });
+      for (const f of strip.fx) {
+        if (from === oldBus && c.func?.patchOwner != null && f.id !== c.func.patchOwner) continue;
+        const fx = await copyLiveFx(f);
+        owners.set(f.id, fx.id);
+        ops.push({ op: 'putFx', insertId: to, fx });
+      }
     }
     await duplicateStrip(oldBus, bus);
     const children = channels().filter(x => x.id !== c.id && x.func?.layer?.input === c.id);
@@ -980,13 +989,17 @@ export async function cloneChannel(c: Channel) {
         }
         x.id = allocId();
       }
-      if (x.insert && x.insert !== oldBus && S.project.inserts.some(m => m.id === x.insert && m.sends?.some(s => s.to === oldBus))) {
-        const to = allocId();
-        sources.set(x.insert, to);
-        await duplicateStrip(x.insert, to);
+      if (x.insert && x.insert !== oldBus && S.project.inserts.some(m => m.id === x.insert && (oldBus === 0 || m.sends?.some(s => s.to === oldBus)))) {
+        let to = sources.get(x.insert);
+        if (to == null) {
+          to = allocId();
+          sources.set(x.insert, to);
+          await duplicateStrip(x.insert, to);
+        }
         x.insert = to;
       } else x.insert = bus;
       x.func!.layer = { ...x.func!.layer!, input: id, bus };
+      if (x.func!.patchOwner != null) x.func!.patchOwner = owners.get(x.func!.patchOwner);
       ops.push(chanOp(x));
     }
     for (const op of ops) if (op.op === 'putFx' && op.insertId === bus) {
@@ -995,7 +1008,7 @@ export async function cloneChannel(c: Channel) {
       }
     }
   } else {
-    if (copy.func?.layer) copy.func = { ...plain(copy.func), layer: undefined };
+    if (copy.func?.layer) copy.func = { ...plain(copy.func), layer: undefined, patchOwner: undefined };
     ops.push(chanOp(copy, {}, idx));
   }
   // FL clones the channel's steps too: in every pattern — and the clone keeps the loop, so

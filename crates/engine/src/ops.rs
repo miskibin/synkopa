@@ -589,6 +589,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             for c in p.channels.iter_mut() {
                 if c.func.layer.is_some_and(|z| z.bus == *id) {
                     c.func.layer = None;
+                    c.func.patch_owner = None;
                 }
                 if c.insert == Some(*id) {
                     c.insert = None;
@@ -759,7 +760,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             c.func.check().map_err(OpError::Invalid)?;
             let previous = p.channel(c.id).and_then(|x| x.func.layer);
             if let Some(l) = c.func.layer {
-                if c.midi_out.is_some() || !p.inserts.iter().any(|m| m.id == l.bus && m.id != 0) {
+                if c.midi_out.is_some() || !p.inserts.iter().any(|m| m.id == l.bus && (m.id != 0 || c.func.patch_owner.is_some())) {
                     return Err(OpError::Invalid("Patcher needs a mixer bus and a local instrument".into()));
                 }
                 if l.input != c.id && !p.channel(l.input).and_then(|x| x.func.layer).is_some_and(|x| x.input == l.input && x.bus == l.bus) {
@@ -776,7 +777,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             {
                 return Err(OpError::Invalid("Disconnect the Patcher layers first".into()));
             }
-            if previous != c.func.layer
+            if p.channel(c.id).and_then(|x| x.func.patch_owner) != c.func.patch_owner
+                || previous != c.func.layer
                 || c.func.layer.is_some() && p.channel(c.id).is_none_or(|x| x.insert != c.insert || x.plugin() != c.plugin())
             {
                 d.mixer = true;
@@ -1660,6 +1662,7 @@ fn remove_channels(p: &mut Project, gone: &[Id], dirty: &mut Dirty) {
             if remove || gone.contains(&layer.input) {
                 dirty.mixer = true;
                 ch.func.layer = None;
+                ch.func.patch_owner = None;
             }
         }
         !remove

@@ -442,6 +442,7 @@ export const RATES: readonly { beats: number; label: string }[] = [
 export interface NoteCable { input: Id; bus: Id; keyLo: number; keyHi: number; velLo: number; velHi: number; transpose: number }
 export interface ChanFunc {
   layer?: NoteCable;
+  patchOwner?: Id;
   keyLo: number; keyHi: number;
   /** One note at a time; `glide` ms of portamento (built-in instruments). */
   mono: boolean; glide: number;

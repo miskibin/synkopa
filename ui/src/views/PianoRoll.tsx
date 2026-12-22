@@ -1,3 +1,4 @@
+import { publicChannels } from '../state/store';
 import { PanelIcon } from '../ui/PanelIcon';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { editMark } from '../ui/editMotion';
@@ -1312,7 +1313,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         <span class="tile" style={{ width: '20px', height: '20px', background: ch().color + '2e', color: ch().color }}><PanelIcon name="roll" size={16} /></span>
         <span class="wintitle">Piano roll</span>
         <select class="sel chsel" title={t('b.pr.chTitle')} value={String(ch().id)} style={{ color: ch().color }} onChange={e => { selectChannel(+e.currentTarget.value); backToRoll(e.currentTarget); }}>
-          <For each={channels()}>{c => <option value={String(c.id)}>{c.name}</option>}</For>
+          <For each={publicChannels()}>{c => <option value={String(c.id)}>{c.name}</option>}</For>
         </select>
         <PatternChip pat={pt()} />
         <button class="patname" title={t('b.pr.midiTip')} aria-haspopup="menu" onClick={e => {

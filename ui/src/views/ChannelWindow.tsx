@@ -49,6 +49,7 @@ export function showInstrumentPage(): void {
 /** The insert a channel is heard on: its own, else the track of the first playlist clip of a pattern with its
  *  notes (rt.rs `ChanRt::heard`); null when it plays nowhere yet. */
 export function chanHeardInsert(c: Channel): Id | null {
+  if (c.func?.patchOwner != null && c.func.layer) return c.func.layer.bus;
   if (c.insert != null) return c.insert;
   const pats = new Set(S.project.patterns.filter(p => p.notes.some(n => n.ch === c.id)).map(p => p.id));
   const first = S.project.clips.filter(x => x.kind === 'pat' && pats.has(x.ref)).sort((a, b) => a.start - b.start)[0];
@@ -197,8 +198,9 @@ function Body(props: { w: Win; c: Channel }) {
       // a plugin's and a Music Box's root (the pitch of their steps) has no other home while the
       // keyboard is hidden: a Root knob beside the levels, as the Synth's beside its panel
       strip={<ChannelHeadStrip channel={c} pitch={<Show when={c().kind === 'plugin' || c().kind === 'musicbox' || c().kind === 'resonator'}><ChannelRootKnob channel={c()} head /></Show>} insert={
+        <Show when={c().func?.patchOwner == null} fallback={<button class="smallbtn" onClick={() => showInsert(chanHeardInsert(c()) ?? 0)}>Patcher</button>}>
         <InsertPicker value={c().insert} nullLabel={t('b.cw.likeClipTrack')} ops={id => [chanOp(live(), { insert: id })]} label={t('b.pe.mixCh')} free={{ name: c().name, color: c().color }}
-          wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} />} />}
+          wheelKey={'cwroute' + props.c.id} title={t('b.cw.mixerTip')} /></Show>} />}
       // the keyboard under the instrument, off until asked for, for every instrument window (a tall synth wants the room)
       actions={<button class={['iconbtn cwkeys', { on: prefs().chanKeys }]} data-chan-keys aria-pressed={prefs().chanKeys ? 'true' : 'false'} aria-label={t('b.cw.keys')} title={t('b.cw.keysTip')}
         onClick={() => { const on = !prefs().chanKeys; setPref('chanKeys', on); say(t(on ? 'b.cw.keysOn' : 'b.cw.keysOff')); }}>

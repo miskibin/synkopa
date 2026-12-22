@@ -958,7 +958,22 @@ pub(crate) fn mix_state(p: &Project) -> MixState {
 fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
     let any_solo = p.channels.iter().any(|c| c.solo);
     let on = |c: &Channel| !c.mute && (!any_solo || c.solo || c.id == super::sound_audition::KEYS_CHAN);
-    p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), on(c))).collect()
+    p.channels
+        .iter()
+        .map(|c| {
+            let root = patch_parent(p, c).map(|i| &p.channels[i]).unwrap_or(c);
+            (c.gain(), c.pan.clamp(-1.0, 1.0), !c.mute && on(root))
+        })
+        .collect()
+}
+
+fn patch_parent(p: &Project, c: &Channel) -> Option<usize> {
+    let owner = c.func.patch_owner?;
+    let input = c.func.layer?.input;
+    if input == c.id {
+        return None;
+    }
+    p.channels.iter().position(|x| x.id == input && x.func.patch_owner == Some(owner) && x.func.layer.is_some_and(|z| z.input == input))
 }
 
 /// Hosted layers have a dedicated source strip sending to the common patch bus.
@@ -969,7 +984,9 @@ fn strip_latencies(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &
     for c in p.channels.iter().filter(|c| !c.frozen && c.plugin().is_some()) {
         let (Some(z), Some(id), Some(&delay)) = (c.func.layer, c.insert, hosted.get(&c.id)) else { continue };
         if id != 0 && id != z.bus {
-            if let Some(i) = p.inserts.iter().position(|m| m.id == id && m.sends.iter().any(|s| s.to == z.bus)) {
+            if let Some(i) =
+                p.inserts.iter().position(|m| m.id == id && ((z.bus == 0 && m.master) || m.sends.iter().any(|s| s.to == z.bus)))
+            {
                 lat[i] += delay.min((sr * 10.0) as usize);
             }
         }
@@ -1065,6 +1082,7 @@ fn build_patterns(
                 _ => (SmpRt::default(), None),
             };
             ChanRt {
+                patch_parent: patch_parent(p, c).map(|i| (i, gain, pan)),
                 id: c.id,
                 kind,
                 sample,
@@ -1265,38 +1283,42 @@ pub(crate) fn build_graph(
         let k = f.key.and_then(|id| p.inserts.iter().position(|x| x.id == id))?;
         order.keys.contains(&(k, t)).then_some(k)
     };
-    let inserts = p
-        .inserts
-        .iter()
-        .zip(ins_state)
-        .zip(procs)
-        .map(|((m, (id, gain, pan, width, on, eq)), procs)| {
-            let k = p.inserts.iter().position(|x| x.id == id).unwrap_or(0);
-            let fx =
-                m.fx.iter()
-                    .zip(procs)
-                    .map(|(f, proc)| {
-                        let (params, _) = fx_send(f, p, factory);
-                        // a built-in with latency-affecting parameters watches them: an
-                        // automated look-ahead reports its class so the compensation follows
-                        let watch =
-                            (params.is_some() && !crate::catalog::latency_param_ids(f.kind).is_empty()).then_some(crate::rt::LatWatch(sr));
-                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted, builtin))
-                            .with_lat_watch(watch)
-                            .with_key(key_of(k, f))
-                    })
-                    .collect();
-            let sends = order.sends[k].iter().zip(&routes.sends[k]).map(|(&(t, g), &d)| SendRt::new(t, p.inserts[t].id, g, d)).collect();
-            InsertRt::new(id, gain, pan, width, on, fx, max_block).with_eq(eq).with_delay(routes.master[k]).with_routing(
-                order.level[k],
-                k == 0 || m.master,
-                sends,
-                fed[k],
-                routes.input[k],
-                max_block,
-            )
-        })
-        .collect();
+    let inserts =
+        p.inserts
+            .iter()
+            .zip(ins_state)
+            .zip(procs)
+            .map(|((m, (id, gain, pan, width, on, eq)), procs)| {
+                let k = p.inserts.iter().position(|x| x.id == id).unwrap_or(0);
+                let fx =
+                    m.fx.iter()
+                        .zip(procs)
+                        .map(|(f, proc)| {
+                            let (params, _) = fx_send(f, p, factory);
+                            // a built-in with latency-affecting parameters watches them: an
+                            // automated look-ahead reports its class so the compensation follows
+                            let watch = (params.is_some() && !crate::catalog::latency_param_ids(f.kind).is_empty())
+                                .then_some(crate::rt::LatWatch(sr));
+                            FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted, builtin))
+                                .with_lat_watch(watch)
+                                .with_key(key_of(k, f))
+                        })
+                        .collect();
+                let sends =
+                    order.sends[k].iter().zip(&routes.sends[k]).map(|(&(t, g), &d)| SendRt::new(t, p.inserts[t].id, g, d)).collect();
+                let mut strip = InsertRt::new(id, gain, pan, width, on, fx, max_block)
+                    .with_eq(eq)
+                    .with_delay(routes.master[k])
+                    .with_routing(order.level[k], k == 0 || m.master, sends, fed[k], routes.input[k], max_block);
+                strip.patch_target = p.channels.iter().find_map(|ch| {
+                    let owner = ch.func.patch_owner?;
+                    let bus = ch.func.layer?.bus;
+                    (ch.insert == Some(id) && id != bus && p.insert(bus)?.fx.iter().any(|f| f.id == owner && f.kind == FxKind::Patcher))
+                        .then_some((bus, owner))
+                });
+                strip
+            })
+            .collect();
     let track_state = audible_tracks(p);
     let tracks = p
         .tracks

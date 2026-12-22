@@ -2010,6 +2010,7 @@ mod resonator_pool_tests {
 
     fn resonator_chan() -> ChanRt {
         ChanRt {
+            patch_parent: None,
             id: 7,
             kind: VoiceKind::Resonator,
             sample: None,

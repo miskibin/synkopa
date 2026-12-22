@@ -1,3 +1,4 @@
+import { mixerInserts } from './store';
 // Commands shared by the toolbar, keyboard, menus and views.
 import { coverSavedTo } from '../lib/exportCover';
 import { copyWithNewIds } from '../lib/patch';
@@ -32,7 +33,7 @@ import { acceptReply, commit, editsPending, endWheelGestures, enqueue, enqueueFi
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
-import { forgetAuditioned, modePattern, openRack, patFrom, patLoopOf, patMode, patPlayhead, setPatMode, setPatStart, stopPreview, togglePreview } from './pattern';
+import { chanOp, forgetAuditioned, modePattern, openRack, patFrom, patLoopOf, patMode, patPlayhead, setPatMode, setPatStart, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { dismissNotice, notify } from './notice';
@@ -1166,7 +1167,7 @@ export function addInsert() {
  * changes. The master stays first. False when it cannot move (said why).
  */
 export function moveInsert(id: Id, d: number): boolean {
-  const list = S.project.inserts, from = list.findIndex(m => m.id === id);
+  const list = mixerInserts(), from = list.findIndex(m => m.id === id);
   if (from < 0) return false;
   // the key was taken from the time markers: say why nothing moved
   if (from === 0) { say(t('c.mix.moveFirst', { name: 'Master' })); return false; }
@@ -1176,7 +1177,7 @@ export function moveInsert(id: Id, d: number): boolean {
 }
 /** An insert as the status bar names it: its own name, or "Insert 3" for a default one. */
 function insertWord(i: number) {
-  const m = S.project.inserts[i];
+  const m = mixerInserts()[i];
   return isDefaultInsertName(m.name) || !m.name.trim() ? t('b.pe.insWord', { n: i }) : tName(m.name);
 }
 /**
@@ -1184,10 +1185,10 @@ function insertWord(i: number) {
  * stays first), as one undo step. Everything that refers to it by id goes with it.
  */
 export function moveInsertTo(id: Id, to: number): boolean {
-  const list = S.project.inserts, from = list.findIndex(m => m.id === id);
+  const list = mixerInserts(), from = list.findIndex(m => m.id === id);
   if (from < 1 || to < 1 || to >= list.length || to === from) return false;
   const name = insertWord(from);
-  commit([{ op: 'moveInsert', id, to }], t('c.mix.undoMove'));
+  commit([{ op: 'moveInsert', id, to: S.project.inserts.findIndex(m => m.id === list[to].id) }], t('c.mix.undoMove'));
   say(t('c.mix.moved', { name, n: to, of: list.length - 1 }));
   return true;
 }
@@ -1291,8 +1292,39 @@ export async function moveFxTo(fxIds: Id[], toIns: Id, copy: boolean) {
   // a sidechain goes along while the target can listen to it (not to itself, no loop)
   const keyed = (fx: Fx): Fx => { if (fx.key != null && keyError(S.project, toIns, fx)) delete fx.key; return fx; };
   for (const { f } of list) {
-    if (!copy) { ops.push({ op: 'removeFx', fxId: f.id }, { op: 'putFx', insertId: toIns, fx: keyed(plain(f)) }); continue; }
-    const fx = keyed(await copyLiveFx(f));
+    const fx = keyed(copy ? await copyLiveFx(f) : plain(f));
+    if (f.patch) {
+      const voices = (S.project.channels ?? []).filter(c => c.func?.patchOwner === f.id && c.func.layer);
+      const root = voices.find(c => c.func!.layer!.input === c.id);
+      if (root) {
+        const input = copy ? allocId() : root.id;
+        const sources = new Map<Id, Id>();
+        // Detach children first, then rebuild the group root first, in one undo step.
+        const group = [root, ...voices.filter(c => c.id !== root.id)];
+        if (!copy) for (const c of [...group].reverse()) ops.push(chanOp(c, { func: { ...plain(c.func!), patchOwner: undefined, layer: undefined } }));
+        for (const c of group) {
+          const m = S.project.inserts.find(s => s.id === c.insert);
+          if (!m) return;
+          const insert = sources.get(m.id) ?? (copy ? allocId() : m.id);
+          if (!sources.has(m.id)) {
+            sources.set(m.id, insert);
+            ops.push({ op: 'putInsert', insert: { ...plain(m), id: insert, master: toIns === 0,
+              sends: toIns === 0 ? [] : [{ to: toIns, gain: 1 }], fx: [] } });
+            if (copy) for (const effect of m.fx) ops.push({ op: 'putFx', insertId: insert, fx: await copyLiveFx(effect) });
+          }
+          const voice = plain(c);
+          if (copy && voice.kind === 'plugin' && !S.fxErrors[c.id]) {
+            try { voice.plugin.state = await be().pluginState(c.id); } catch (e) { console.warn(e); }
+          }
+          voice.id = c.id === root.id ? input : copy ? allocId() : c.id;
+          voice.func!.patchOwner = fx.id;
+          voice.func!.layer = { ...voice.func!.layer!, input, bus: toIns };
+          ops.push(chanOp(voice, { insert }));
+        }
+        for (const { from } of fx.patch!.cables) if (from.kind === 'instrument') from.id = sources.get(from.id) ?? from.id;
+      }
+    }
+    if (!copy) ops.push({ op: 'removeFx', fxId: f.id });
     ops.push({ op: 'putFx', insertId: toIns, fx });
   }
   const one = list.length === 1 ? fxName(list[0].f) : t('d.act.fxN', { n: list.length });

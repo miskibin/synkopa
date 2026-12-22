@@ -910,10 +910,13 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
 **Instrument Patcher.** Each member is a normal channel. Set `func.layer` with `putChannel` (input first).
 For example, `{"input":55,"bus":9,"keyLo":60,"keyHi":127,"velLo":80,"velHi":127,"transpose":12}`
 plays the upper keyboard one octave higher on hard strikes. Channel 55 carries its own cable with
-`input: 55`. The bus is a non-master insert with the instrument Patcher first. Give each instrument
-its own insert with master off and a unity send to the bus. A cable from
-`{"kind":"instrument","id":12}` reads insert 12's compensated stereo send before summing.
-The summed input is still available for bypass, dry mix and older patches. Splitting a legacy
+`input: 55`. Set `func.patchOwner` to the Patcher slot ID on each member. The rack shows the input channel
+and the mixer shows the bus. Each voice uses a private insert with a unity send to that bus
+(or the master flag for bus 0). A cable from `{"kind":"instrument","id":12}` reads insert
+12's compensated stereo signal at its owning slot. Owned signals stay out of the bus sum,
+so the ordinary input, dry mix and bypass carry only incoming audio. The input channel's
+fader, pan and mute/solo control the group. Its own voice level lives on its private strip.
+Older patches without an owner still receive their summed audio. Splitting a legacy
 patch duplicates each input route for each source and keeps the downstream modules shared.
 Pattern loops expand before routing and each layer applies its own channel functions afterwards.
 Live keys and auditions use the same range and transposition rules. No nested inputs.

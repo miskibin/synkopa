@@ -1119,6 +1119,9 @@ impl NoteCable {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChanFunc {
+    /// An internal voice goes exclusively to this Patcher, never into its audio input.
+    #[serde(rename = "patchOwner", skip_serializing_if = "Option::is_none")]
+    pub patch_owner: Option<Id>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layer: Option<NoteCable>,
     /// The keys it plays (inclusive): notes outside are silent.
@@ -1138,7 +1141,17 @@ pub struct ChanFunc {
 
 impl Default for ChanFunc {
     fn default() -> Self {
-        Self { layer: None, key_lo: 0, key_hi: 127, mono: false, glide: 0.0, arp: Arp::default(), echo: Echo::default(), swing: 0.0 }
+        Self {
+            patch_owner: None,
+            layer: None,
+            key_lo: 0,
+            key_hi: 127,
+            mono: false,
+            glide: 0.0,
+            arp: Arp::default(),
+            echo: Echo::default(),
+            swing: 0.0,
+        }
     }
 }
 
