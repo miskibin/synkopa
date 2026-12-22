@@ -3,10 +3,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FxFrame } from '../../api/telemetry';
 import type { Fx } from '../../api/types';
-import { hzToMidi } from '../../lib/pitch';
+import { hzToMidi, scaleMask } from '../../lib/pitch';
 import { t as tr } from '../../lib/i18n';
 import { patchCanvasRecording, texts } from '../../test/canvasRecorder';
-import { TuneViz } from './tune';
+import { TuneViz, tuneMask, tuneNextMask } from './tune';
 
 beforeAll(() => {
   patchCanvasRecording();
@@ -32,12 +32,13 @@ const sung = (seq: number, hz: number, inC = 20, corr = -15, conf = 1) => {
   return frame(seq, m);
 };
 
-const draw = (steps: Array<[FxFrame, number]>, params: Record<string, number> = {}, bypass = false) => {
+const draw = (steps: Array<[FxFrame, number]>, params: Record<string, number> = {}, bypass = false, width = 600) => {
   const v = new TuneViz();
   steps.forEach(([a, now]) => v.update(fx(bypass, params), a, now));
   const ctx = patchCanvasRecording(); // fresh recording per draw, so texts are this picture only
   const g = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
-  v.draw(g, 600, 240, fx(bypass, params), null, { selBand: null, fxId: 1, now: 1000 });
+  g.measureText = text => ({ width: text.length * 6 } as TextMetrics);
+  v.draw(g, width, 240, fx(bypass, params), null, { selBand: null, fxId: 1, now: 1000 });
   return ctx;
 };
 
@@ -95,7 +96,7 @@ describe('TuneViz.draw', () => {
   it('shows an empty dial before anything is sung, in any language’s quiet word', () => {
     const t = texts(draw([]));
     expect(t).toContain('—');
-    expect(t).toContain('cisza');
+    expect(t).toContain(tr('a.ex.silence'));
     expect(t).toContain('TRACKING');
   });
   it('writes BYPASS instead of the correction when the effect is off', () => {
@@ -113,5 +114,44 @@ describe('TuneViz.draw', () => {
   it('survives extreme parameters and an unvoiced draw', () => {
     expect(() => texts(draw([], { key: 11, scale: 4 }))).not.toThrow();
     expect(() => texts(draw([[sung(1, 440), 1000], [sung(2, 440), 1100]], { key: 7, scale: 3 }))).not.toThrow();
+  });
+});
+
+describe('custom scale (the ribbon clicks, #232)', () => {
+  const fx = (params: Partial<Fx['params']>): Fx => ({ id: 1, type: 'tune', bypass: false, params }) as Fx;
+
+  it('named scales light their notes, Custom lights the clicked bits', () => {
+    expect(tuneMask(fx({ key: 0, scale: 1 }))).toBe(scaleMask(1)); // major
+    const m = tuneMask(fx({ key: 0, scale: 12, customScale: 0b1010_1011_0101 & ~(1 << 4) }));
+    expect(m).toBe(scaleMask(1) & ~(1 << 4)); // major minus E
+    expect(tuneMask(fx({ key: 0, scale: 12 }))).toBe(0xfff); // the default: all notes
+    expect(tuneMask(fx({ key: 0, scale: 12, customScale: 0 }))).toBe(0xfff); // empty reads chromatic, like the engine
+  });
+
+  it('a ribbon click flips the bit; starting from a named scale keeps its other notes', () => {
+    // turning Major's E off: the other white keys stay, scale switches to Custom
+    expect(tuneNextMask(fx({ key: 0, scale: 1 }), 4)).toBe(scaleMask(1) & ~(1 << 4));
+    // toggling back on from the custom state restores Major's mask exactly
+    expect(tuneNextMask(fx({ key: 0, scale: 12, customScale: scaleMask(1) & ~(1 << 4) }), 4)).toBe(scaleMask(1));
+    expect(tuneNextMask(fx({ key: 0, scale: 0 }), 3)).toBe(0xfff & ~(1 << 3)); // chromatic minus D#
+  });
+
+  it('the last enabled note cannot go off', () => {
+    expect(tuneNextMask(fx({ key: 0, scale: 12, customScale: 1 << 4 }), 4)).toBeNull();
+  });
+
+  it('keeps only the key when the translated scale would overlap the legend', () => {
+    const params = { key: 2, scale: 9 };
+    const label = 'D ' + tr('b.sc.phrygianDom');
+    expect(texts(draw([], params))).toContain(label);
+    const narrow = draw([], params, false, 420);
+    expect(texts(narrow)).not.toContain(label);
+    // Inspect the legend position, since D also appears on the note ribbon.
+    expect(narrow.calls).toContainEqual(['fillText', ['D', 410, 19]]);
+  });
+
+  it('names the other seven scales and the custom mask', () => {
+    const names = ['Harmonic minor', 'Blues', 'Dorian', 'Phrygian', 'Phrygian dominant', 'Lydian', 'Mixolydian', 'custom'];
+    names.forEach((name, i) => expect(texts(draw([], { key: 2, scale: i + 5 }))).toContain('D ' + name));
   });
 });

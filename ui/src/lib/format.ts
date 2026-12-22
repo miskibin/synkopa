@@ -96,3 +96,6 @@ export class TapTracker {
 
   reset() { this.taps = []; }
 }
+
+/** Formats a positive plugin-delay-compensation readout in ms without showing misleading `0.0`. */
+export const fmtPdcMs = (ms: number): string => (ms > 0 && ms < 0.05 ? '<0.1' : ms.toFixed(1));

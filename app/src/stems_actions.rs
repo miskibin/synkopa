@@ -41,39 +41,71 @@ pub struct StemModelStatus {
     pub stems: Vec<&'static str>,
 }
 
-pub fn status() -> StemModelStatus {
-    let path = wave_stems::model_path();
+fn status_of(m: &'static wave_stems::ModelInfo) -> StemModelStatus {
+    let path = wave_stems::model_path_for(m.id);
     StemModelStatus {
-        id: wave_stems::MODEL_ID,
-        name: wave_stems::MODEL_NAME,
-        bytes: wave_stems::MODEL_BYTES,
+        id: m.id,
+        name: m.name,
+        bytes: m.bytes,
         installed: path.is_file(),
         license_note: wave_stems::LICENSE_NOTE,
         license_url: wave_stems::LICENSE_URL,
         path: path.display().to_string(),
-        stems: STEMS.iter().map(|s| s.0).collect(),
+        stems: m.stems.to_vec(),
     }
 }
 
-pub fn download() -> models::Download {
-    models::Download {
-        url: wave_stems::MODEL_URL,
-        sha256: wave_stems::MODEL_SHA256,
-        bytes: wave_stems::MODEL_BYTES,
-        dst: wave_stems::model_path(),
+pub fn status() -> StemModelStatus {
+    status_of(&wave_stems::STANDARD)
+}
+
+/// Every model the build lists ([`wave_stems::MODELS`]), each with its own install state —
+/// the model picker's data (the 6-source export joins the table when its file is published).
+pub fn statuses() -> Vec<StemModelStatus> {
+    wave_stems::MODELS.iter().map(status_of).collect()
+}
+
+/// The model an install (or the `stems`/`extract_stems` verb) is for: the `model` argument's
+/// id, the standard one when absent.
+pub fn model_of(a: &Value) -> R<&'static wave_stems::ModelInfo> {
+    match arg(a, "model") {
+        None | Some(Value::Null) => Ok(&wave_stems::STANDARD),
+        Some(v) => {
+            let id = v.as_str().ok_or("`model`: a model id (see `stems_models`)")?;
+            wave_stems::model_info(id).ok_or_else(|| {
+                format!("no stem model `{id}` (has: {})", wave_stems::MODELS.iter().map(|m| m.id).collect::<Vec<_>>().join(", "))
+            })
+        }
     }
+}
+
+pub fn download_for(m: &wave_stems::ModelInfo) -> models::Download {
+    models::Download { url: m.url, sha256: m.sha256, bytes: m.bytes, dst: wave_stems::model_path_for(m.id) }
+}
+
+pub fn download() -> models::Download {
+    download_for(&wave_stems::STANDARD)
 }
 
 pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) -> Option<R<Value>> {
     Some(match cmd {
         "stems_model" => Ok(json!(status())),
-        // the download (~90 MB) is checked inside `fetch`; session requests run on their own thread
-        "stems_model_install" => models::fetch(&download(), None, |_, _| {}).map(|_| json!(status())),
+        "stems_models" => Ok(json!(statuses())),
+        // the install answers with the installed model's own status, as it always has —
+        // the whole table is the `stems_models` listing, not an install response
+        "stems_model_install" => {
+            let m = match model_of(a) {
+                Ok(m) => m,
+                Err(e) => return Some(Err(e)),
+            };
+            models::fetch(&download_for(m), None, |_, _| {}).map(|_| json!(status_of(m)))
+        }
         "extract_stems" => (|| {
             let clip = need_u64(a, "clipId")?;
+            let m = model_of(a)?;
             let which = stems_arg(a)?;
             let e = app.engine();
-            match extract(e, clip, &which, &AtomicBool::new(false), &|_, _| {})? {
+            match extract_for(e, clip, &which, m, &AtomicBool::new(false), &|_, _| {})? {
                 Some(p) => Ok(placed_json(&p, e.revision())),
                 None => Ok(json!({ "cancelled": true })),
             }
@@ -98,7 +130,7 @@ pub fn placed_json(p: &PlacedStems, revision: u64) -> Value {
     json!({ "sourceIds": p.source_ids, "clipIds": p.clip_ids, "track": p.track, "mutedClip": p.muted_clip, "revision": revision })
 }
 
-/// Separates clip `clip_id` into the stems `which` and places them (see the module docs).
+/// Separates clip `clip_id` into the stems `which` using the standard model and places them.
 /// `progress(stage, frac)` reports `"prepare"`, `"load"` (the model), `"separate"` (0..1) and
 /// `"place"`. `Ok(None)` when `cancel` was raised: nothing is left behind.
 pub fn extract(
@@ -108,18 +140,32 @@ pub fn extract(
     cancel: &AtomicBool,
     progress: &dyn Fn(&'static str, f64),
 ) -> R<Option<PlacedStems>> {
-    let picked: Vec<usize> = (0..STEMS.len()).filter(|&i| which.iter().any(|w| w.eq_ignore_ascii_case(STEMS[i].0))).collect();
-    if let Some(bad) = which.iter().find(|w| !STEMS.iter().any(|s| s.0.eq_ignore_ascii_case(w))) {
-        return Err(format!("no stem called `{bad}` (drums, bass, other, vocals)"));
+    extract_for(engine, clip_id, which, &wave_stems::STANDARD, cancel, progress)
+}
+
+/// Like [`extract`], using an explicit [`wave_stems::ModelInfo`] from [`wave_stems::MODELS`].
+pub fn extract_for(
+    engine: &Engine,
+    clip_id: u64,
+    which: &[String],
+    info: &'static wave_stems::ModelInfo,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(&'static str, f64),
+) -> R<Option<PlacedStems>> {
+    let picked: Vec<usize> = (0..STEMS.len())
+        .filter(|&i| info.stems.contains(&STEMS[i].0) && which.iter().any(|w| w.eq_ignore_ascii_case(STEMS[i].0)))
+        .collect();
+    if let Some(bad) = which.iter().find(|w| !info.stems.iter().any(|s| s.eq_ignore_ascii_case(w))) {
+        return Err(format!("no stem called `{bad}` ({})", info.stems.join(", ")));
     }
     if picked.is_empty() {
         return Err("pick at least one stem".into());
     }
-    let model = wave_stems::model_path();
+    let model = wave_stems::model_path_for(info.id);
     if !model.is_file() {
         return Err(format!(
             "{ERR_NO_STEM_MODEL} the stem separation model is not installed ({} MB download; `synkopa stems --install` or the Extract stems dialog)",
-            (wave_stems::MODEL_BYTES as f64 / 1e6).round()
+            (info.bytes as f64 / 1e6).round()
         ));
     }
     let _one = wave_stems::separation_slot()?;
