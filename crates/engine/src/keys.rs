@@ -463,7 +463,7 @@ pub const CATALOG: &[InstrumentInfo] = &[
         bundled: false,
         credit: "Growlybass by Karoryfer Lecolds",
         license: "CC0-1.0",
-        range: (25, 67),
+        range: (25, 65),
         auto: None,
         stereo: false,
         strings: BASS_STRINGS,
@@ -1197,6 +1197,15 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), CATALOG.len());
         assert!(instrument(DEFAULT_INSTRUMENT).is_some_and(|i| i.bundled));
+    }
+
+    #[test]
+    fn every_note_of_a_fretted_instrument_has_a_string() {
+        for i in CATALOG.iter().filter(|i| !i.strings.is_empty()) {
+            for k in i.range.0..=i.range.1 {
+                assert!(pick_string(i.strings, k, |_| false).is_some(), "{}: key {k} has no string", i.id);
+            }
+        }
     }
 
     #[test]

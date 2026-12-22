@@ -512,7 +512,7 @@
       "name": "Electric Bass",
       "range": [
         25,
-        67
+        65
       ],
       "releaseNoise": true,
       "stereo": false,

@@ -236,8 +236,8 @@ pub struct Voice {
     /// whether a new note on that string stops it (it then fades over [`CHOKE_SECONDS`]).
     string: u8,
     choked: bool,
-    /// Keys: the region's low-pass, and how a finger stops the string (the split's filter, the
-    /// highs' envelope; `env` is then the lows').
+    /// Keys: the region's low-pass, and how a finger stops the string (the split's filter, and
+    /// how much further than `env` the highs have fallen).
     lpf: Option<Lp2>,
     damping: Option<crate::keys::Damping>,
     split: Lp2,
@@ -1450,7 +1450,8 @@ impl VoicePool {
                 let (mut coef_hi, mut lift) = (1.0, 0);
                 if let Some(d) = damping {
                     coef = 10f32.powf(-3.0 / (d.lows * sr));
-                    coef_hi = 10f32.powf(-3.0 / (d.highs * sr));
+                    // on top of `coef`, so every other fade of the voice takes the highs with it
+                    coef_hi = 10f32.powf(-3.0 / sr * (1.0 / d.highs - 1.0 / d.lows));
                     lift = (d.lift * sr) as u32;
                 }
                 let eg = v.eg;
@@ -1547,9 +1548,9 @@ impl VoicePool {
                         x = f.tick(0, x);
                         y = if p.channels == 2 { f.tick(1, y) } else { x };
                     }
-                    if damping.is_some() {
-                        // `env` scales the whole below: the highs fall by `env_hi` in all
-                        let hi = v.env_hi / v.env;
+                    if v.damping.is_some() {
+                        // (also under a set Release: highs already stopped stay stopped)
+                        let hi = v.env_hi;
                         let l = v.split.tick(0, x);
                         let r = if p.channels == 2 { v.split.tick(1, y) } else { l };
                         // (nothing is split while the string rings: the sum is the recording)

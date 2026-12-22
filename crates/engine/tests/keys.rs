@@ -972,3 +972,20 @@ fn a_finger_stops_a_bass_string_highs_first() {
     let long = part(3000.0, Some(2000.0), one());
     assert!(at(&long, 100) > 0.5 * at(&long, 0), "a 2 s release rings on");
 }
+
+#[test]
+fn a_mono_channel_cuts_the_highs_of_a_damped_note_too() {
+    let map = "<global> amp_veltrack=0 pitch_keytrack=0 <region> sample=hi key=40 <region> sample=lo key=45";
+    let keys = KeysState { instrument: "electric-bass".into(), ..Default::default() };
+    // on two strings, so only Mono stops the first
+    let mut p = project(vec![note(0.0, 8.0, 40, 0.9), note(4.0, 4.0, 45, 0.9)], keys);
+    p.channels.iter_mut().find(|c| c.id == CH).unwrap().func.mono = true;
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    e.set_keys_bank("electric-bass", Some(Arc::new(bank_from(map, vec![("hi", tone(3000.0, 0.5)), ("lo", tone(80.0, 0.5))]).unwrap())));
+    let x: Vec<f32> = e.render(0.0, 4.0, 0.0, SR).unwrap().as_chunks::<2>().0.iter().map(|f| f[0]).collect();
+    let highs: Vec<f32> = x.windows(3).map(|w| w[2] - 2.0 * w[1] + w[0]).collect();
+    let (before, after) = (rms(&highs[3 * STEP..4 * STEP - 500]), rms(&highs[4 * STEP + 480..4 * STEP + 1200]));
+    assert!(after < 0.02 * before, "{before} before the cut, {after} 10 ms after it");
+    let click = |a: usize, b: usize| highs[a..b].iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!(click(4 * STEP - 100, 4 * STEP + 1200) < 1.2 * click(3 * STEP, 4 * STEP - 500), "no click at the cut");
+}
