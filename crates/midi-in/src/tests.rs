@@ -490,3 +490,49 @@ fn a_cancelled_learn_reports_nothing_and_keys_play_again() {
     assert!(r.learned.lock().is_empty());
     assert_eq!(r.msgs.lock().len(), 1);
 }
+
+/// A driver that never comes back from opening a port, until `free` is dropped.
+struct Stuck {
+    entered: std::sync::mpsc::Sender<()>,
+    free: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Backend for Stuck {
+    fn list(&self) -> Vec<MidiDevice> {
+        vec![dev("a", "Keys")]
+    }
+    fn connect(&self, _: &str, _: RawSink) -> Result<Connection, String> {
+        let _ = self.entered.send(());
+        let _ = self.free.lock().recv();
+        Err("the driver gave up".into())
+    }
+}
+
+#[test]
+fn a_driver_that_hangs_does_not_hold_up_the_status_or_the_target() {
+    let (entered, opening) = std::sync::mpsc::channel();
+    let (hold, free) = std::sync::mpsc::channel::<()>();
+    let hooks = Hooks {
+        message: Arc::new(|_| {}),
+        status: Arc::new(|_| {}),
+        note: Arc::new(|_| {}),
+        action: Arc::new(|_| {}),
+        learned: Arc::new(|_| {}),
+    };
+    let m = MidiInput::start_with(Arc::new(Stuck { entered, free: Mutex::new(free) }), hooks, Duration::from_secs(3600));
+    let opener = m.clone();
+    let select = std::thread::spawn(move || opener.select(Some("a"), None));
+    opening.recv_timeout(Duration::from_secs(5)).expect("the port is being opened");
+    // selecting a channel and reading the status answer while the driver is stuck
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asker = m.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send((asker.set_target(Some(7)).target, asker.status().selected));
+    });
+    let got = rx.recv_timeout(Duration::from_secs(2));
+    drop(hold);
+    assert_eq!(got.expect("answers while the driver hangs"), (Some(7), Some(dev("a", "Keys"))));
+    let st = select.join().unwrap();
+    assert_eq!(st.target, Some(7), "the target set meanwhile stays");
+    assert!(st.connected.is_none() && st.error.is_some());
+}

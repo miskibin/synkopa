@@ -62,7 +62,11 @@ struct Live {
 /// reconciles open ports with what the routes and the clock switches want.
 pub struct MidiOutManager {
     backend: Arc<dyn OutBackend>,
+    /// Never locked across opening or closing a port: every project edit (`set_routes`) and
+    /// every due message (`sink`) needs it, and a driver can take as long as it likes.
     inner: Mutex<Inner>,
+    /// One reconcile pass at a time. Lock order: `pass` before `inner`.
+    pass: Mutex<()>,
     routes: Mutex<Vec<(u64, String)>>,
     clock: Mutex<Vec<String>>,
 }
@@ -73,7 +77,13 @@ struct Inner {
 
 impl MidiOutManager {
     pub fn new(backend: Arc<dyn OutBackend>) -> Arc<Self> {
-        Arc::new(Self { backend, inner: Mutex::new(Inner { ports: vec![] }), routes: Mutex::new(vec![]), clock: Mutex::new(vec![]) })
+        Arc::new(Self {
+            backend,
+            inner: Mutex::new(Inner { ports: vec![] }),
+            pass: Mutex::new(()),
+            routes: Mutex::new(vec![]),
+            clock: Mutex::new(vec![]),
+        })
     }
 
     /// The output ports the system offers right now.
@@ -177,6 +187,7 @@ impl MidiOutManager {
     /// ports, by exact name. A name the system offers twice is ambiguous: nothing opens for
     /// it, and an open port under that name closes (which endpoint would it even be?).
     pub fn reconcile(&self) {
+        let _pass = self.pass.lock();
         let want_clock = self.clock.lock().clone();
         let routes = self.routes.lock().clone();
         let mut want: Vec<(String, bool)> = want_clock.iter().map(|n| (n.clone(), true)).collect();
@@ -186,59 +197,61 @@ impl MidiOutManager {
             }
         }
         let listed = self.backend.list();
-        let mut inner = self.inner.lock();
         want.retain(|(name, _)| listed.iter().filter(|d| &d.name == name).count() == 1);
-        // a port nothing wants anymore closes — after its held notes leave through it
-        let mut i = 0;
-        while i < inner.ports.len() {
-            let wanted = want.iter().any(|(n, _)| n == &inner.ports[i].name);
-            if wanted {
-                i += 1;
-                continue;
+        let mut closing = Vec::new();
+        let mut opening = Vec::new();
+        {
+            let mut inner = self.inner.lock();
+            // a port nothing wants anymore closes — after its held notes leave through it
+            let mut i = 0;
+            while i < inner.ports.len() {
+                if want.iter().any(|(n, _)| n == &inner.ports[i].name) {
+                    i += 1;
+                    continue;
+                }
+                let mut live = inner.ports.remove(i);
+                for (_, mch, key) in &live.owned {
+                    let _ = live.port.send(&[0x80 | mch, *key, 0]);
+                }
+                closing.push(live);
             }
-            let live = &mut inner.ports[i];
-            for (_, mch, key) in &live.owned {
-                let _ = live.port.send(&[0x80 | mch, *key, 0]);
+            for (name, clock) in want {
+                match inner.ports.iter_mut().find(|l| l.name == name) {
+                    Some(live) => {
+                        live.clock = clock;
+                        if live.dead {
+                            opening.push((name, clock));
+                        }
+                    }
+                    None => opening.push((name, clock)),
+                }
             }
-            inner.ports.remove(i);
         }
-        // a dead port reconnects only under its own exact name; before anything new leaves,
-        // the gear is flushed (CC 123 + sustain off on all 16 channels — Nota's hygiene)
-        for (name, clock) in want.iter_mut() {
-            let live = inner.ports.iter_mut().find(|l| &l.name == name);
-            match live {
-                Some(live) => {
-                    live.clock = *clock;
-                    if live.dead {
-                        if let Some(dev) = listed.iter().find(|d| &d.name == name) {
-                            if let Ok(mut port) = self.backend.connect(&dev.id) {
-                                for n in 0u8..16 {
-                                    let _ = port.send(&[0xB0 | n, 123, 0]);
-                                    let _ = port.send(&[0xB0 | n, 64, 0]);
-                                }
-                                *live = Live { name: name.clone(), port, clock: *clock, owned: Vec::new(), dead: false };
-                            }
-                        }
-                    }
-                }
-                None => {
-                    if let Some(dev) = listed.iter().find(|d| &d.name == name) {
-                        if let Ok(mut port) = self.backend.connect(&dev.id) {
-                            // a device seen for the first time (or back after vanishing) is in
-                            // an unknown state: the same reset as a reconnect, and one whose
-                            // reset fails stays out — the next pass retries it
-                            let mut ok = true;
-                            for n in 0u8..16 {
-                                ok &= port.send(&[0xB0 | n, 123, 0]).is_ok();
-                                ok &= port.send(&[0xB0 | n, 64, 0]).is_ok();
-                            }
-                            if ok {
-                                inner.ports.push(Live { name: name.clone(), port, clock: *clock, owned: Vec::new(), dead: false });
-                            }
-                        }
-                    }
-                }
+        drop(closing); // the driver closes them
+                       // a dead port reconnects only under its own exact name; before anything new leaves,
+                       // the gear is flushed (CC 123 + sustain off on all 16 channels — Nota's hygiene)
+        for (name, clock) in opening {
+            let Some(dev) = listed.iter().find(|d| d.name == name) else { continue };
+            let Ok(mut port) = self.backend.connect(&dev.id) else { continue };
+            let mut ok = true;
+            for n in 0u8..16 {
+                ok &= port.send(&[0xB0 | n, 123, 0]).is_ok();
+                ok &= port.send(&[0xB0 | n, 64, 0]).is_ok();
             }
+            let live = Live { name, port, clock, owned: Vec::new(), dead: false };
+            let mut inner = self.inner.lock();
+            let old = match inner.ports.iter_mut().find(|l| l.name == live.name) {
+                Some(slot) => Some(std::mem::replace(slot, live)),
+                // a device seen for the first time (or back after vanishing) is in an unknown
+                // state: one whose reset fails stays out — the next pass retries it
+                None if ok => {
+                    inner.ports.push(live);
+                    None
+                }
+                None => Some(live),
+            };
+            drop(inner);
+            drop(old);
         }
     }
 

@@ -52,9 +52,14 @@ export function startMidi() {
     if (ev.note.on) { setFlash(true); clearTimeout(flashTimer); flashTimer = setTimeout(() => setFlash(false), 120); }
   });
   // called from App's onMount: a root of its own (Solid 2 creates no primitive in a callback)
+  // a request already on its way is not repeated: every key played is a new status, and an engine
+  // slow to answer would collect one more request per key
+  let asked: Id | null = null;
   createDetachedRoot(() => effect(() => {
     const ch = U.selCh ?? null;
-    if (follow() && ch != null && status()?.target !== ch) void setMidiTarget(ch);
+    if (!follow() || ch == null || status()?.target === ch || asked === ch) return;
+    asked = ch;
+    void setMidiTarget(ch).catch(() => {}).then(() => { if (asked === ch) asked = null; });
   }));
 }
 

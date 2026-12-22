@@ -224,3 +224,44 @@ fn system_realtime_messages_leave_as_one_byte() {
     assert_eq!(live_len(&[0xF2, 16, 0]), 3, "song position is a real three-byte message");
     assert_eq!(live_len(&[0x92, 60, 100]), 3);
 }
+
+/// A driver that does not come back from opening a port until `free` is dropped.
+struct Stuck {
+    entered: std::sync::mpsc::Sender<()>,
+    free: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+impl OutBackend for Stuck {
+    fn list(&self) -> Vec<MidiDevice> {
+        vec![MidiDevice { id: "id-Synth".into(), name: "Synth".into() }]
+    }
+    fn connect(&self, _: &str) -> Result<Box<dyn OutPort>, String> {
+        let _ = self.entered.send(());
+        let _ = self.free.lock().recv();
+        Err("the driver gave up".into())
+    }
+}
+
+#[test]
+fn a_driver_that_hangs_does_not_hold_up_edits_or_messages() {
+    use std::{sync::mpsc, thread, time::Duration};
+    let (entered, opening) = mpsc::channel();
+    let (hold, free) = mpsc::channel::<()>();
+    let m = MidiOutManager::new(Arc::new(Stuck { entered, free: Mutex::new(free) }));
+    m.set_routes(vec![(7, "Synth".into())]);
+    let watcher = m.clone();
+    let pass = thread::spawn(move || watcher.reconcile());
+    opening.recv_timeout(Duration::from_secs(5)).expect("the port is being opened");
+    // every project edit sets the routes; the engine's drain thread sends what is due
+    let (tx, rx) = mpsc::channel();
+    let editor = m.clone();
+    thread::spawn(move || {
+        editor.set_routes(vec![(7, "Synth".into()), (8, "Synth".into())]);
+        editor.sink(OutMsg { chan: 7, bytes: [0x90, 60, 100] });
+        let _ = tx.send(());
+    });
+    let answered = rx.recv_timeout(Duration::from_secs(2));
+    drop(hold);
+    answered.expect("an edit goes through while the driver hangs");
+    pass.join().unwrap();
+    assert!(m.open_ports().is_empty());
+}

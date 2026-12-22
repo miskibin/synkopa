@@ -93,6 +93,8 @@ pub struct App {
     pub status: Mutex<AudioStatus>,
     /// Serializes Settings → Audio changes (opening a device can take seconds).
     pub audio_apply: Mutex<()>,
+    /// Serializes the MIDI input's device and bindings, likewise. Lock before `settings`.
+    pub midi_apply: Mutex<()>,
     pub cli: Mutex<CliStatus>,
     /// Set while an offline bounce is running; flipped by `export_cancel`.
     pub export_cancel: AtomicBool,
@@ -1272,6 +1274,7 @@ async fn midi_list_devices(app: St<'_>) -> R<Vec<MidiDevice>> {
 async fn midi_select_device(app: St<'_>, id: Option<String>) -> R<MidiStatus> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _one = a.midi_apply.lock();
         let st = a.midi.select(id.as_deref(), None);
         let mut s = a.settings.lock();
         s.midi_device = st.selected.clone();
@@ -1298,11 +1301,14 @@ async fn midi_set_actions(app: St<'_>, config: midi_controls::Config) -> R<midi_
     config.validate().map_err(es)?;
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut settings = a.settings.lock();
-        let mut next = settings.clone();
-        next.midi_transport = config.clone();
-        next.try_save().map_err(es)?;
-        *settings = next;
+        let _one = a.midi_apply.lock();
+        {
+            let mut settings = a.settings.lock();
+            let mut next = settings.clone();
+            next.midi_transport = config.clone();
+            next.try_save().map_err(es)?;
+            *settings = next;
+        }
         a.midi.set_actions(config.clone());
         Ok(config)
     })
@@ -1377,14 +1383,14 @@ async fn midi_list_outputs(app: St<'_>) -> R<MidiOutputs> {
 /// Which output ports transport sync goes out on (by exact name); saved and applied at once.
 #[tauri::command]
 async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
-    app.midi_out.set_clock_ports(names.clone());
-    app.midi_out.reconcile();
     {
         let mut s = app.settings.lock();
+        app.midi_out.set_clock_ports(names.clone());
         s.midi_clock_ports = names;
         s.save();
     }
-    Ok(())
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || a.midi_out.reconcile()).await.map_err(es)
 }
 
 /// Arms a learned CC binding's pickup anchor: the parameter's normalized value read by
@@ -3122,6 +3128,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         plugins,
         status: Mutex::new(AudioStatus::default()),
         audio_apply: Mutex::new(()),
+        midi_apply: Mutex::new(()),
         settings: Mutex::new(settings),
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
@@ -3248,10 +3255,13 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         }
     }
     // MIDI out: reopen the clock switches' ports (routes re-resolve on the first state)
+    // (the port watcher opens them within a second: a driver never holds up the start)
     a.midi_out.set_clock_ports(a.settings.lock().midi_clock_ports.clone());
-    a.midi_out.reconcile();
     std::thread::spawn(move || {
-        let settings = a.settings.lock();
+        // in order with Settings' changes, and with the settings unlocked while the driver
+        // opens the ports: one that hangs must not take the settings with it
+        let _one = a.midi_apply.lock();
+        let settings = a.settings.lock().clone();
         // Open the keyboard before a separately configured control port, so an explicit
         // choice of that same port never creates a second connection.
         if let Some(d) = &settings.midi_device {

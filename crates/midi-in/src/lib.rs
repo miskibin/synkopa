@@ -186,19 +186,34 @@ fn plan(wanted: Option<&MidiDevice>, open: Option<&MidiDevice>, ports: &[MidiDev
     }
 }
 
+/// What the status reports. Locked only to read or publish it, never across a driver call:
+/// opening or closing a port can take as long as the driver likes, and the UI asks for the
+/// status and sets the target on every channel it selects.
+#[derive(Default)]
 struct Inner {
     wanted: Option<MidiDevice>,
-    open: Option<(MidiDevice, Connection)>,
+    /// Counts the choices of a device: a pass that began before the latest one must not
+    /// write its own (older) device back.
+    choice: u64,
+    open: Option<MidiDevice>,
     error: Option<String>,
     target: Option<u64>,
-    control: Option<(MidiDevice, Connection)>,
     control_status: controls::ControlStatus,
+}
+
+/// The open connections, owned by the one [`MidiInput::reconcile`] running at a time. Held
+/// across driver calls. Lock order: `ports` before `inner` before `router`.
+#[derive(Default)]
+struct Ports {
+    open: Option<(MidiDevice, Connection)>,
+    control: Option<(MidiDevice, Connection)>,
 }
 
 pub struct MidiInput {
     backend: Arc<dyn Backend>,
     hooks: Hooks,
     inner: Mutex<Inner>,
+    ports: Mutex<Ports>,
     router: Arc<Mutex<controls::Router>>,
     /// Packed last key event: count in the top 40 bits, `on << 16 | key << 8 | velocity`.
     last: Arc<AtomicU64>,
@@ -232,14 +247,8 @@ impl MidiInput {
         let m = Arc::new(Self {
             backend,
             hooks,
-            inner: Mutex::new(Inner {
-                wanted: None,
-                open: None,
-                error: None,
-                target: None,
-                control: None,
-                control_status: Default::default(),
-            }),
+            inner: Default::default(),
+            ports: Default::default(),
             router: Default::default(),
             last: Arc::new(AtomicU64::new(0)),
             fixed: Arc::new(AtomicU8::new(0)),
@@ -269,7 +278,7 @@ impl MidiInput {
     fn status_of(&self, g: &Inner) -> MidiStatus {
         let (note_count, last_note) = unpack(self.last.load(Relaxed));
         MidiStatus {
-            connected: g.open.as_ref().map(|(d, _)| d.clone()),
+            connected: g.open.clone(),
             selected: g.wanted.clone(),
             error: g.error.clone(),
             last_note,
@@ -297,15 +306,18 @@ impl MidiInput {
         {
             let mut g = self.inner.lock();
             g.wanted = wanted;
+            g.choice = g.choice.wrapping_add(1);
             g.error = None;
         }
         self.reconcile()
     }
 
-    /// Replaces the action bindings and the control port (validated by the caller).
+    /// Replaces the action bindings and the control port (validated by the caller). Blocking
+    /// (driver calls): not for the UI thread.
     pub fn set_actions(&self, config: controls::Config) {
         {
-            let _slot = self.inner.lock();
+            // not in the middle of a pass, which would publish the old bindings' port
+            let _pass = self.ports.lock();
             let mut r = self.router.lock();
             if r.config == config {
                 return;
@@ -374,13 +386,17 @@ impl MidiInput {
         self.inner.lock().target
     }
 
-    /// Opens, closes or reports the chosen device according to what is plugged in.
+    /// Opens, closes or reports the chosen device according to what is plugged in. Blocking
+    /// (driver calls): never on the UI thread or an async worker.
     pub fn reconcile(&self) -> MidiStatus {
+        let mut p = self.ports.lock();
         let ports = self.backend.list();
-        let mut g = self.inner.lock();
-        let before = (g.open.as_ref().map(|(d, _)| d.id.clone()), g.error.clone(), g.wanted.clone());
-        let before_control = g.control_status.clone();
-        let wanted_key = g.wanted.as_ref().and_then(|d| resolve_device(d, &ports));
+        let (mut wanted, choice, mut error, before, before_control) = {
+            let g = self.inner.lock();
+            let before = (g.open.as_ref().map(|d| d.id.clone()), g.error.clone(), g.wanted.clone());
+            (g.wanted.clone(), g.choice, g.error.clone(), before, g.control_status.clone())
+        };
+        let wanted_key = wanted.as_ref().and_then(|d| resolve_device(d, &ports));
         let want_control = {
             let r = self.router.lock();
             r.config.input.clone()
@@ -389,41 +405,39 @@ impl MidiInput {
         let shared = want_control.is_none() || control_port.zip(wanted_key).is_some_and(|(c, k)| c.id == k.id);
         let separate = if shared { None } else { control_port };
         // Close before opening either role: WinMM cannot open the same port twice.
-        if g.control.as_ref().is_some_and(|(old, _)| separate.is_none_or(|d| d.id != old.id)) {
-            g.control = None;
+        if p.control.as_ref().is_some_and(|(old, _)| separate.is_none_or(|d| d.id != old.id)) {
+            p.control = None;
         }
-        let open_dev = g.open.as_ref().map(|(d, _)| d.clone());
-        let (action, found) = plan(g.wanted.as_ref(), open_dev.as_ref(), &ports);
-        if let (Some(f), Some(w)) = (&found, g.wanted.as_mut()) {
+        let open_dev = p.open.as_ref().map(|(d, _)| d.clone());
+        let (action, found) = plan(wanted.as_ref(), open_dev.as_ref(), &ports);
+        if let (Some(f), Some(w)) = (&found, wanted.as_mut()) {
             *w = f.clone(); // keep the freshest id/name of the chosen device
         }
         match action {
             Plan::Nothing => {
-                if g.open.is_some() {
-                    g.error = None;
+                if p.open.is_some() {
+                    error = None;
                 }
             }
             Plan::Absent => {
-                let n = g.wanted.as_ref().map(|d| d.name.clone()).unwrap_or_default();
-                g.error.get_or_insert(format!("{n} is not connected"));
+                let n = wanted.as_ref().map(|d| d.name.clone()).unwrap_or_default();
+                error.get_or_insert(format!("{n} is not connected"));
             }
             Plan::Close(why) => {
-                g.open = None; // drops the connection
-                g.error = if g.wanted.is_none() { None } else { Some(why) };
-                if let (Some(f), true) = (found.as_ref(), g.wanted.is_some()) {
+                p.open = None; // drops the connection
+                error = if wanted.is_none() { None } else { Some(why) };
+                if let (Some(f), true) = (found.as_ref(), wanted.is_some()) {
                     // replaced by another port of the same device: reopen below
-                    let id = f.id.clone();
-                    self.open_port(&mut g, &id, f.clone());
+                    error = self.open_port(&mut p, f.clone());
                 }
             }
-            Plan::Open(id) => {
-                let dev = found.clone().expect("open implies a port");
-                self.open_port(&mut g, &id, dev);
+            Plan::Open(_) => {
+                error = self.open_port(&mut p, found.clone().expect("open implies a port"));
             }
         }
         let mut control_error = None;
         if let Some(port) = separate {
-            if g.control.is_none() {
+            if p.control.is_none() {
                 let router = self.router.clone();
                 let (action, learned) = (self.hooks.action.clone(), self.hooks.learned.clone());
                 let d = port.clone();
@@ -445,15 +459,22 @@ impl MidiInput {
                         }
                     }),
                 ) {
-                    Ok(conn) => g.control = Some((port.clone(), conn)),
+                    Ok(conn) => p.control = Some((port.clone(), conn)),
                     Err(e) => control_error = Some(format!("could not open {}: {e}", port.name)),
                 }
             }
         } else if let Some(d) = want_control.as_ref().filter(|_| !shared) {
             control_error = Some(format!("{} is not connected", d.name));
         }
+        let mut g = self.inner.lock();
+        g.open = p.open.as_ref().map(|(d, _)| d.clone());
+        // a device chosen while the driver was busy stays chosen: its own pass comes next
+        if g.choice == choice {
+            g.wanted = wanted;
+            g.error = error;
+        }
         g.control_status = controls::ControlStatus {
-            connected: if shared { g.open.as_ref() } else { g.control.as_ref() }.map(|(d, _)| d.clone()),
+            connected: if shared { p.open.as_ref() } else { p.control.as_ref() }.map(|(d, _)| d.clone()),
             shared,
             error: if shared { g.error.clone() } else { control_error },
             generation: 0,
@@ -469,16 +490,18 @@ impl MidiInput {
             r.known = ports;
             g.control_status.generation = r.generation;
         }
-        let after = (g.open.as_ref().map(|(d, _)| d.id.clone()), g.error.clone(), g.wanted.clone());
+        let after = (g.open.as_ref().map(|d| d.id.clone()), g.error.clone(), g.wanted.clone());
         let st = self.status_of(&g);
         drop(g);
+        // `ports` is still held: the owner hears the changes in the order they happened
         if before != after || before_control != st.control {
             (self.hooks.status)(&st);
         }
         st
     }
 
-    fn open_port(&self, g: &mut Inner, id: &str, dev: MidiDevice) {
+    /// Opens `dev` as the keyboard; the error if it did not open.
+    fn open_port(&self, p: &mut Ports, dev: MidiDevice) -> Option<String> {
         let mut sink = CallbackState {
             device: dev.clone(),
             router: self.router.clone(),
@@ -491,14 +514,14 @@ impl MidiInput {
             fixed: self.fixed.clone(),
             curve: self.curve.clone(),
         };
-        match self.backend.connect(id, Box::new(move |raw: &[u8]| sink.handle(raw))) {
+        match self.backend.connect(&dev.id, Box::new(move |raw: &[u8]| sink.handle(raw))) {
             Ok(conn) => {
-                g.open = Some((dev, conn));
-                g.error = None;
+                p.open = Some((dev, conn));
+                None
             }
             Err(e) => {
-                g.open = None;
-                g.error = Some(format!("could not open {}: {e}", dev.name));
+                p.open = None;
+                Some(format!("could not open {}: {e}", dev.name))
             }
         }
     }
