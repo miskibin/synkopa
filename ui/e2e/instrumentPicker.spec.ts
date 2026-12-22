@@ -39,12 +39,35 @@ test('a click adds the VST3 build, the format column the CLAP one, and it is sug
   await app.locator('.fxp-li', { hasText: 'Vital' }).click();
   await added('vst3').toBe(true);
   await open(app);
-  await expect(app.locator('.fxp-s')).toContainText(['Vital']);
+  await expect(app.locator('.fxp-s').first()).toContainText('Vital');
+  await expect(app.locator('.fxp-s').first()).toContainText('used 1×');
   await field(app).fill('vital');
   await field(app).press('Shift+Enter');
   await app.keyboard.press('ArrowDown');
   await app.keyboard.press('Enter');
   await added('clap').toBe(true);
+});
+
+test('Suggested counts what is added from the menu, most used first, both formats together', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
+  const fromMenu = async (name: string) => {
+    await app.locator('.addch').click();
+    await app.locator('.ctxmenu').getByRole('menuitem', { name, exact: true }).click();
+    await app.keyboard.press('Escape');
+  };
+  await fromMenu('Music Box');
+  await fromMenu('Vital');
+  await open(app);
+  await field(app).fill('vital');
+  await field(app).press('Shift+Enter');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await open(app);
+  const tiles = app.locator('.fxp-s');
+  await expect(tiles.nth(0)).toContainText('Vital');
+  await expect(tiles.nth(0)).toContainText('used 2×');
+  await expect(tiles.nth(1)).toContainText('Music Box');
+  await expect(tiles.nth(1)).toContainText('used 1×');
 });
 
 test('the mouse reaches the formats of a plugin in the first column, across the others', async ({ app }) => {

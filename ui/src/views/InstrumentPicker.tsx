@@ -8,10 +8,10 @@ import { matchScore, prepare, type Prepared } from '../lib/fxSearch';
 import { decayed } from '../lib/fxSuggest';
 import { t as tr, tName, type TranslationKey } from '../lib/i18n';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
-import { pickMemory } from '../lib/pickMemory';
 import { pluginVariants, variantName } from '../lib/pluginVariants';
 import { createSignal } from '../lib/reactive';
 import { RES_PRESETS } from '../lib/resonator';
+import { instrumentMemory, instrumentPluginKey, projectInstruments } from '../state/instrumentUse';
 import { sounds } from '../state/instrumentPatch';
 import type { InstrumentPick } from '../state/pattern';
 import { pluginScan } from '../state/pluginScan';
@@ -47,9 +47,9 @@ type Entry = PickEntry & { base?: string; kind?: BuiltinInstrument; patcher?: tr
 /** A preset (or a plugin's build) with what choosing it does. */
 type Preset = PickPreset & { pick?: InstrumentPick; patch?: { sound?: Sound }; plugin?: PluginInfo };
 
-const memory = pickMemory('wave.instpicker');
+const memory = instrumentMemory;
 const baseKey = (e: Entry) => e.base ?? e.key;
-const pluginKey = (p: PluginInfo) => p.format + ':' + p.cid;
+const pluginKey = instrumentPluginKey;
 
 const STOCK: { kind: BuiltinInstrument; name: () => string; desc: TranslationKey }[] = [
   { kind: 'synth', name: () => tr('b.pe.menuSynth'), desc: 'c.ipick.synth' },
@@ -71,7 +71,7 @@ function presetsOf(kind: BuiltinInstrument): Preset[] {
   return [];
 }
 
-/** Suggested holds pins, then what is added most (recent counts more); until there is any, it is not shown. */
+/** Suggested: pins, then what is added most (recent counts more), then what this project plays, then Synkopa's own as a start. */
 const SUGGESTED = 6;
 /** Preset rows in the search results at most (the full list is in the preset column). */
 const MAX_PRESET_HITS = 12;
@@ -90,14 +90,21 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
   /** Synkopa's own and the plugins, in one list by name. */
   const all = createMemo(() => [...builtins(), ...patcher(), ...plugins()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
 
-  const score = (key: string) => decayed(memory.usage()['*']?.[key], Date.now());
+  /** A plugin's builds count together. */
+  const keysOf = (e: Entry) => (e.builds ? e.builds.map(pluginKey) : [baseKey(e)]);
+  const uses = (e: Entry) => keysOf(e).reduce((n, k) => n + memory.uses(k), 0);
+  const score = (e: Entry) => { const now = Date.now(); return keysOf(e).reduce((n, k) => n + decayed(memory.usage()['*']?.[k], now), 0); };
   /** The entry a remembered key names: a plugin's by any of its builds. */
   const named = (key: string) => all().find(e => e.key === key || e.builds?.some(b => pluginKey(b) === key));
   const suggested = createMemo(() => {
     const pinned = memory.pins().map(named).filter((e): e is Entry => !!e);
-    const used = Object.keys(memory.usage()['*'] ?? {}).sort((a, b) => score(b) - score(a)).map(named).filter((e): e is Entry => !!e && !e.plugin?.unsupported);
-    return [...new Set([...pinned, ...used])].slice(0, Math.max(SUGGESTED, pinned.length)).map(e => (
-      pinned.includes(e) ? { e, pinned: true, why: tr('c.picker.why.pinned') } : { e, pinned: false, why: tr('c.picker.why.often', { n: memory.uses(e.key) }) }));
+    const can = all().filter(e => !e.plugin?.unsupported);
+    const used = can.filter(e => uses(e) > 0).sort((a, b) => score(b) - score(a));
+    const here = projectInstruments(S.project.channels ?? []).map(named).filter((e): e is Entry => !!e && can.includes(e));
+    return [...new Set([...pinned, ...used, ...here, ...builtins()])].slice(0, Math.max(SUGGESTED, pinned.length)).map(e => {
+      const pin = pinned.includes(e), n = uses(e);
+      return { e, pinned: pin, why: pin ? tr('c.picker.why.pinned') : n ? tr('c.picker.why.often', { n }) : here.includes(e) ? tr('c.ipick.inProject') : tr('c.picker.why.start') };
+    });
   });
 
   const presetCache = createMemo(() => new Map(builtins().map(e => [e.kind!, presetsOf(e.kind!)] as const)));
@@ -121,14 +128,13 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
     // never by a typo: there are hundreds
     for (const p of presetDocs()) { const s = matchScore(q, p.doc); if (s >= 0 && s < 3000) found.push([p.e, s + 0.5]); }
     hits.push(...found.sort((a, b) => a[1] - b[1]).slice(0, MAX_PRESET_HITS));
-    return hits.sort((a, b) => a[1] - b[1] || score(baseKey(b[0])) - score(baseKey(a[0])) || a[0].name.localeCompare(b[0].name)).map(([e]) => e);
+    return hits.sort((a, b) => a[1] - b[1] || score(b[0]) - score(a[0]) || a[0].name.localeCompare(b[0].name)).map(([e]) => e);
   };
 
   const add = (e: Entry, preset?: number) => {
     const choice = preset != null ? presets(e)[preset] : undefined;
     const p = choice?.plugin ?? e.plugin, to = props.to;
     if (p?.unsupported) { say(tr('d.act.pluginUnsupported', { name: p.name, why: p.unsupported })); return; }
-    memory.remember('other', baseKey(e));
     // the picker goes first: the instrument's window opens on top, with the keyboard
     closeInstrumentPicker();
     if (p) to.pick({ kind: 'plugin', plugin: p });
@@ -148,7 +154,7 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
       pluginTag={e => e.plugin?.vendor ?? 'Synkopa'}
       tip={e => (e.plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported }) : (e.desc ? e.desc + '\n' : '') + tr('c.ipick.tip'))}
       note={e => (e.plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported }) : e.plugin ? tr('c.picker.pluginPresets') : e.desc)}
-      uses={e => memory.uses(baseKey(e))}
+      uses={uses}
       pinned={e => memory.pins().includes(e.key)}
       pin={e => memory.togglePin(baseKey(e), e.name)}
       add={add} store="instrument"

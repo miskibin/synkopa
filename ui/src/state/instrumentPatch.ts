@@ -4,6 +4,7 @@ import { commit } from './edit';
 import { builtinFx, openPlug } from './actions';
 import { chanOp, pickedChannel, selectChannel, type InstrumentPick } from './pattern';
 import { say, setU } from './ui';
+import { rememberInstrument } from './instrumentUse';
 
 type Voice = [preset: string, volume: number, transpose?: number, pan?: number, zone?: Partial<Zone>];
 type Zone = Omit<NoteCable, 'input' | 'bus'>;
@@ -141,6 +142,7 @@ export async function makePatch(sound?: Sound, existing?: Channel) {
   const strips = ops.flatMap(o => o.op === 'putInsert' && o.insert.id !== bus ? [o.insert.id] : []);
   fx.patch!.cables = expand(fx.patch!.cables, strips);
   if (await commit(ops, 'Instrument Patcher')) {
+    rememberInstrument('patcher');
     selectChannel(input);
     setU({ mixSel: bus, fxSel: fx.id });
     openPlug(fx.id);

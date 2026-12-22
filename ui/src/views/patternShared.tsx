@@ -4,6 +4,7 @@ import { sounds, makePatch, openLayers } from '../state/instrumentPatch';
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
 import { isWebDemo } from '../api/backend';
+import { rememberInstrument } from '../state/instrumentUse';
 import { openPluginStore } from '../state/pluginStore';
 import { openNebula } from '../state/nebula';
 import { t, tName } from '../lib/i18n';
@@ -363,9 +364,9 @@ function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => vo
   return stock;
 }
 /** Without `find` the choice becomes a layer of the Patcher the menu was opened in. */
-export function instrumentItems(pick: (p: InstrumentPick) => void, find?: () => void, replace?: Channel): MenuItem[] {
+export function instrumentItems(choose: (p: InstrumentPick) => void, find?: () => void, replace?: Channel): MenuItem[] {
   ensurePluginScan();
-  const opener = menuOpener();
+  const opener = menuOpener(), pick = (p: InstrumentPick) => { rememberInstrument(p); choose(p); };
   const picker = () => openInstrumentPicker({
     to: replace ? { replace: replace.name } : find ? 'channel' : 'patcher', pick, opener,
     ...(find && canPatch(replace) ? { patch: s => void makePatch(s, replace) } : {}),
@@ -375,6 +376,7 @@ export function instrumentItems(pick: (p: InstrumentPick) => void, find?: () => 
 
 /** Adds a channel playing `p` and opens the instrument, so it can be played and edited at once. */
 function addInstrument(p: InstrumentPick) {
+  rememberInstrument(p);
   const before = U.selCh;
   if (p.kind === 'synth') addSynth(p.preset);
   else if (p.kind === 'hybrid') addHybrid(p.preset);

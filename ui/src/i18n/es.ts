@@ -3031,6 +3031,7 @@ export const es: Record<keyof typeof en, string> = {
   "c.ipick.menu": "Selector de plugins…",
   "c.ipick.menuTip": "Todos los instrumentos, presets y plugins en una sola ventana con búsqueda",
   "c.ipick.shortcut": "Añadir un canal de instrumento",
+  "c.ipick.inProject": "en este proyecto",
   "c.ipick.format": "Formato",
   "c.ipick.search": "Buscar instrumentos, presets y plugins",
   "c.ipick.all": "Todos los instrumentos",

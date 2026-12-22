@@ -3036,6 +3036,7 @@ export const ru: Record<keyof typeof en, string> = {
   "c.ipick.menu": "Выбор плагина…",
   "c.ipick.menuTip": "Все инструменты, пресеты и плагины в одном окне с поиском",
   "c.ipick.shortcut": "Добавить канал инструмента",
+  "c.ipick.inProject": "в этом проекте",
   "c.ipick.format": "Формат",
   "c.ipick.search": "Поиск инструментов, пресетов и плагинов",
   "c.ipick.all": "Все инструменты",
