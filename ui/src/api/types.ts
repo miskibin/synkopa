@@ -1493,8 +1493,8 @@ export interface ExportVideoOptions extends ExportRangeOptions {
   wrapTail?: boolean;
 }
 /** The video's looks: the workspace background scenes the renderer draws at video size. */
-export type VideoStyle = 'horizon' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic';
-export const VIDEO_STYLES: readonly VideoStyle[] = ['horizon', 'songmap', 'keys', 'stage', 'glyphs', 'schematic'];
+export type VideoStyle = 'horizon' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'train';
+export const VIDEO_STYLES: readonly VideoStyle[] = ['horizon', 'songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train'];
 /** Result of `exportVideo`; `{ cancelled: true }` when the save dialog or the render was aborted. */
 export type ExportVideoResult =
   | { cancelled: true }

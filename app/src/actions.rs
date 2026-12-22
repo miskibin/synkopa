@@ -1761,7 +1761,7 @@ impl VideoLook {
     /// absent; `portrait` for 1080×1920; `resolution`: 1080 (default) or 720; `fps`: 30 (default)
     /// or 60; `accent`: "blue" (default) | "emerald" | "amber" | "mono"; `quality`:
     /// "balanced" (default) | "small" | "high"; `style`: "horizon" (default) | "songmap" |
-    /// "keys" | "stage" | "glyphs" | "schematic"; `colors`: "project" (default) | "accent".
+    /// "keys" | "stage" | "glyphs" | "schematic" | "train"; `colors`: "project" (default) | "accent".
     pub fn parse(a: &Value, out: &Path) -> R<Self> {
         let by_ext =
             out.extension().and_then(|e| e.to_str()).and_then(|ext| ["webm", "mp4"].into_iter().find(|f| ext.eq_ignore_ascii_case(f)));
@@ -1793,7 +1793,7 @@ impl VideoLook {
         let style = match arg(a, "style").and_then(Value::as_str) {
             None => wave_video::scenes::Style::Horizon,
             Some(name) => wave_video::scenes::Style::from_name(name).ok_or_else(|| {
-                format!("`style` is \"horizon\", \"songmap\", \"keys\", \"stage\", \"glyphs\" or \"schematic\", not `{name}`")
+                format!("`style` is \"horizon\", \"songmap\", \"keys\", \"stage\", \"glyphs\", \"schematic\" or \"train\", not `{name}`")
             })?,
         };
         let project_colors = match arg(a, "colors").and_then(Value::as_str) {

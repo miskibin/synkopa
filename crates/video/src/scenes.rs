@@ -9,6 +9,8 @@
 // Drawing helpers take a shape's geometry, colour and alpha as plain arguments.
 #![allow(clippy::too_many_arguments)]
 
+mod train;
+
 use crate::analysis::Analysis;
 use crate::song::{chord_name, events, first_at, note_name, Event, Song};
 use crate::text::{Align, Text};
@@ -29,12 +31,13 @@ pub enum Style {
     Stage,
     Glyphs,
     Schematic,
+    Train,
 }
 
 impl Style {
-    pub const ALL: [Style; 6] = [Style::Horizon, Style::SongMap, Style::Keys, Style::Stage, Style::Glyphs, Style::Schematic];
+    pub const ALL: [Style; 7] = [Style::Horizon, Style::SongMap, Style::Keys, Style::Stage, Style::Glyphs, Style::Schematic, Style::Train];
 
-    /// `"horizon" | "songmap" | "keys" | "stage" | "glyphs" | "schematic"` (the app's names);
+    /// `"horizon" | "songmap" | "keys" | "stage" | "glyphs" | "schematic" | "train"` (the app's names);
     /// `"spectrum"`, the look Horizon replaced, still reads as Horizon.
     pub fn from_name(name: &str) -> Option<Self> {
         if name == "spectrum" {
@@ -51,6 +54,7 @@ impl Style {
             Style::Stage => "stage",
             Style::Glyphs => "glyphs",
             Style::Schematic => "schematic",
+            Style::Train => "train",
         }
     }
 }
@@ -236,6 +240,7 @@ impl Scenes {
             Style::Stage => s.stage_static(&mut base),
             Style::Glyphs => s.glyphs_static(&mut base),
             Style::Schematic => s.schematic_static(&mut base),
+            Style::Train => s.train_static(&mut base),
             Style::Horizon => s.horizon_static(&mut base),
         }
         s.base = base;
@@ -252,6 +257,7 @@ impl Scenes {
             Style::Stage => self.stage_overlay(f, pix),
             Style::Glyphs => self.glyphs_overlay(f, pix),
             Style::Schematic => self.schematic_overlay(f, pix),
+            Style::Train => self.train_overlay(f, pix),
             Style::Horizon => self.horizon_overlay(f, pix),
         }
     }

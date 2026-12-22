@@ -189,7 +189,7 @@
 
         <section>
           <h2 id="video">Export a video for YouTube and Shorts</h2>
-          <p>Export the song as a video that moves with the music: one of six scenes drawn from the song itself — its arrangement, notes and mixer levels — with the mix as the soundtrack. The scenes are the same ones the workspace can show behind your editors (see <a href="setup.html#workspace-background">Workspace background</a>), and the levels come from the export's own render, so the video shows exactly what the export sounds like — no screen recording needed. Plugin delay compensation is taken into account: a hit moves the scene on the frame where it is heard. The audio export stays as it is; the video has its own dialog.</p>
+          <p>Export the song as a video that moves with the music: one of seven scenes drawn from the song itself — its arrangement, notes and mixer levels — with the mix as the soundtrack. The scenes are the same ones the workspace can show behind your editors (see <a href="setup.html#workspace-background">Workspace background</a>), and the levels come from the export's own render, so the video shows exactly what the export sounds like — no screen recording needed. Plugin delay compensation is taken into account: a hit moves the scene on the frame where it is heard. The audio export stays as it is; the video has its own dialog.</p>
           <ol>
             <li>Choose <strong>File → Export → Video…</strong>.<span class="result">Its own dialog opens, with the range and the tail you know from the audio export.</span></li>
             <li>Pick a <strong>scene</strong>. Each preview is drawn from your project the way the video draws it.
@@ -199,6 +199,7 @@
                 <li><strong>Key &amp; notes</strong>: the song's notes fall onto a keyboard at their real length, its drum hits into a named pad per drum channel, and the chord that sounds is named.</li>
                 <li><strong>Mix stage</strong>: every Mixer insert as a light on a stage, nearer the front the louder it plays.</li>
                 <li><strong>Signal grid</strong>: a field of glyphs lit by the notes and drum hits as they play.</li>
+                <li><strong>Night train</strong>. Choose MP4 or WebM and select Night train to render a passing train with bass-reactive lights.</li>
                 <li><strong>Schematic</strong>: a technical drawing of the transport, the master level and the loudest inserts.</li>
               </ul>
             </li>
@@ -209,7 +210,7 @@
             <li>Click <strong>Export…</strong> and save the <code>.webm</code> or <code>.mp4</code> file.<span class="result">The dialog shows the progress and the peak level while it works.</span></li>
           </ol>
           <figure class="shot-figure">
-            <a class="shot" href="images/export-video-dialog.webp"><img src="images/export-video-dialog.webp" width="600" height="660" alt="The Export video dialog: the Song range, six scene previews with Horizon picked, Project colours with the blue accent, Cover art, then 16:9, 1080, 30 fps, WebM, Balanced quality and the Cut tail." loading="lazy"></a>
+            <a class="shot" href="images/export-video-dialog.webp"><img src="images/export-video-dialog.webp" width="600" height="606" alt="The Export video dialog: the Song range, seven scene previews with Night train picked, Project colours with the blue accent, Cover art, then 16:9, 1080, 30 fps, MP4, Balanced quality and the Cut tail." loading="lazy"></a>
           </figure>
           <div class="note"><p>Encoding a video needs <strong>ffmpeg</strong>. Synkopa uses the one already installed on your computer; when there is none, the first video export downloads a copy once into Synkopa's application-data folder (under <code>Tools/ffmpeg</code>) and reuses it from then on. On an offline machine, install ffmpeg with your system's package manager and the download is skipped. The download stage is shown in the dialog, and a failed download is reported with how to install ffmpeg yourself.</p></div>
           <video controls preload="none" playsinline width="1920" height="1080" poster="images/export-video-demo-poster.webp" aria-label="A visualizer video of the demo song, exported from Synkopa" style="display: block; max-width: 100%; height: auto">
@@ -217,7 +218,7 @@
           </video>
           <p>The demo song's middle section, exported as MP4 exactly as the dialog writes it with the Horizon scene — the line breathes with the mix, and the line at the bottom is the progress.</p>
           <p>The finished file carries the song's <strong>title, creator and license</strong> as its tags — YouTube and media players read them, so the upload shows the song's name. Set them under <strong>File → Project info…</strong>; the same tags ride on an MP3 mix (see <a href="projects.html#info">Projects</a>).</p>
-          <p>The same render works from the terminal: <code>synkopa --cli -p Song.synkopa render --video --out Song.webm</code>. Write an <code>.mp4</code> name (or pass <code>--container mp4</code>) for MP4, add <code>--portrait</code> for 9:16, <code>--style songmap</code> (or <code>keys</code>, <code>stage</code>, <code>glyphs</code>, <code>schematic</code>; <code>horizon</code> is the default) for the scene, <code>--colors accent</code> with <code>--accent amber</code> for one colour, and <code>--cover art.jpg</code> for the background image.</p>
+          <p>The same render works from the terminal: <code>synkopa --cli -p Song.synkopa render --video --out Song.webm</code>. Write an <code>.mp4</code> name (or pass <code>--container mp4</code>) for MP4, add <code>--portrait</code> for 9:16, <code>--style songmap</code> (or <code>keys</code>, <code>stage</code>, <code>glyphs</code>, <code>schematic</code>, <code>train</code>; <code>horizon</code> is the default) for the scene, <code>--colors accent</code> with <code>--accent amber</code> for one colour, and <code>--cover art.jpg</code> for the background image.</p>
           <div class="note"><p>A <strong>Pattern</strong> export draws the pattern as the whole song: one section, its notes and its channels. Muted tracks, clips, channels and inserts, and tracks silenced by another track's Solo, are left out of the scenes just as they are out of the sound. There is no title text on the video yet. The dialog remembers its settings, including the cover art, for the next export.</p></div>
         </section>
 

@@ -17,7 +17,7 @@ test('customize the workspace background from the backdrop itself', async ({ app
 
   // every scene drawn from the project, then the presets
   const tiles = panel.getByRole('radio');
-  for (const name of ['Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic', 'Harmonic mesh', 'Note halo', 'Soft glow', 'Studio grid', 'Minimal'])
+  for (const name of ['Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic', 'Night train', 'Harmonic mesh', 'Note halo', 'Soft glow', 'Studio grid', 'Minimal'])
     await expect(panel.getByRole('radio', { name, exact: true })).toBeVisible();
   expect(await tiles.count()).toBeGreaterThanOrEqual(11);
 
@@ -25,6 +25,8 @@ test('customize the workspace background from the backdrop itself', async ({ app
   await expect(panel.getByRole('radio', { name: 'Studio grid' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel.getByRole('switch', { name: 'Song info' })).toBeDisabled();
 
+  await panel.getByRole('radio', { name: 'Night train' }).click();
+  await expect(bd).toHaveAttribute('data-backdrop-style', 'train');
   await panel.getByRole('radio', { name: 'Song map' }).click();
   await expect(bd).toHaveAttribute('data-backdrop-style', 'songmap');
   await expect(bd.locator('canvas.pl-backdrop-cv')).toBeVisible();
@@ -75,6 +77,8 @@ test('calm motion is remembered per background', async ({ app }) => {
   await expect(calm).toHaveAttribute('aria-checked', 'true');
   await expect(bd).toHaveClass(/bd-calm/);
 
+  await panel.getByRole('radio', { name: 'Night train' }).click();
+  await expect(bd).toHaveAttribute('data-backdrop-style', 'train');
   await panel.getByRole('radio', { name: 'Song map' }).click();
   await expect(calm).toHaveAttribute('aria-checked', 'false');
   await expect(bd).not.toHaveClass(/bd-calm/);

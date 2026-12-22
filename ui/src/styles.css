@@ -2311,7 +2311,7 @@ select option { background: var(--bg4); color: var(--fg); }
    the way the video draws them), the look row, then the file's settings */
 .dialog.evdlg { width: min(600px, 94vw); }
 .evdlg .exbody { gap: 16px; }
-.evscenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
+.evscenes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
 .evlook { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .evlook > .exseg:first-child { flex: 0 0 auto; }
 .evlook > .exseg:first-child > button { padding: 0 10px; }
