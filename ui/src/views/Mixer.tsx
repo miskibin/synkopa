@@ -28,6 +28,7 @@ import { detached, openGradient, openMenu, openRename, say, setU, U, type MenuIt
 import { elementAt, query } from '../ui/surfaces';
 import { dragCursor, edgeScroller, escCancels, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
+import { wakeFrames } from '../lib/wake';
 import { glider } from '../ui/glide';
 import { FXMETA, Icon, ICONS } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
@@ -72,6 +73,7 @@ function meterTask() {
     const rl = e?.rl ?? 0, rr = e?.rr ?? 0;
     if (!fresh && l === h[0] && r === h[1] && rl === h[2] && rr === h[3]) continue;
     h[0] = l; h[1] = r; h[2] = rl; h[3] = rr;
+    if (l || r) wakeFrames(); // still falling
     // 0..1000 quantized tenths of a percent of the strip's height (0 at −60 dB)
     const pl = Math.round(meterFrac(l) * 1000), pr = Math.round(meterFrac(r) * 1000);
     const prl = Math.round(meterFrac(rl) * 1000), prr = Math.round(meterFrac(rr) * 1000);

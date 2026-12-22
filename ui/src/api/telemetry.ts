@@ -82,6 +82,7 @@ export class TelemetryDecoder {
   };
   /** Latest analysis per fx id (persists across frames that carry no fx). */
   fx = new Map<number, FxFrame>();
+  private seen = new Set<number>();
   private recBuf = new Float32Array(1024);
   private recObj: RecFrame = { track: 0, clipStart: 0, seconds: 0, peakOffset: 0, nPeaks: 0, peaks: new Float32Array(0) };
 
@@ -111,8 +112,12 @@ export class TelemetryDecoder {
         e.r = v.getFloat32(o + 8, true);
         e.rl = v.getFloat32(o + 12, true);
         e.rr = v.getFloat32(o + 16, true);
+        this.seen.add(id);
         o += 20;
       }
+      // an insert that is gone (deleted, another project) leaves no level behind
+      if (f.ins.size > nIns) for (const id of [...f.ins.keys()]) if (!this.seen.has(id)) f.ins.delete(id);
+      this.seen.clear();
       const nFx = v.getUint32(o, true); o += 4;
       f.fxIds.length = 0;
       for (let i = 0; i < nFx; i++) {

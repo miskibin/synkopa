@@ -15,6 +15,7 @@
 // - An effect that throws halts Solid 2's whole reactive system for good (Solid 1 recovered and the
 //   app kept working). The effect helpers catch the error and rethrow it on a microtask: it still
 //   reaches the console, the window error handler and a test run as an uncaught error.
+import { wakeFrames } from './wake';
 import {
   createEffect as solidEffect,
   createRoot as solidRoot,
@@ -248,6 +249,7 @@ export function createStore<T extends object>(init: T, options?: StoreOptions): 
   const setPath = ((...args: unknown[]) => {
     set(d => { updatePath(d as unknown as Node, args); });
     sync();
+    wakeFrames(); // what a frame task draws may have changed
   }) as SetStoreFunction<T>;
   return [state as T, setPath];
 }

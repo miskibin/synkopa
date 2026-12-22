@@ -97,7 +97,7 @@ class Wave(App):
     song = SONG
     env = {**os.environ, "LOCALAPPDATA": str(WAVE_PROFILE)}
     if os.environ.get("WAVE_CDP"):  # DevTools protocol on this port, to profile the UI (not for timing runs)
-        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={os.environ['WAVE_CDP']}"
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"{os.environ.get('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', '')} --remote-debugging-port={os.environ['WAVE_CDP']}".strip()
 
     def prepare_cold(self):
         # the song exactly as generated (an earlier run may have saved edits into it)
