@@ -1785,6 +1785,8 @@ pub struct ChanRt {
     pub keys_strings: &'static [u8],
     /// A bowed or blown instrument's mono legato (`crate::keys::InstrumentInfo::legato`).
     pub keys_legato: Option<crate::keys::Legato>,
+    /// How a finger stops its strings (`crate::keys::InstrumentInfo::damping`).
+    pub keys_damping: Option<crate::keys::Damping>,
     /// Music Box channels: the knobs (see `crate::musicbox`; the release in seconds, the
     /// rest normalized 0..1).
     pub mb_ring: f32,

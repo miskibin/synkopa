@@ -8,6 +8,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Electric Bass in Synkopa Instruments.** A Jazz Bass recorded direct: round when you play softly, brighter and growling the harder you hit it, with notes that end like a finger stopping the string. It glides with slide notes. Download it from the instrument library (92 MB).
 - **Look-aheads automate.** A limiter's, gate's or de-esser's **Lookahead**, the Saturator's **Oversampling** and the Vocoder's **Engine** can now be automated, drawn and MIDI-learned like any other knob. Continuous look-aheads step in whole milliseconds and mode switches step at their options, and the mixer re-plans its delay compensation at each step so parallel tracks stay in time: an export keeps every hit on the grid, and the mix briefly re-syncs at the step (while a take records, that waits until the take ends). The Rider's **Look-ahead** and **Speed** stay manual — their steps move the whole mix's delay by seconds, which would silence it refilling its delay lines.
 - **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
 - **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.

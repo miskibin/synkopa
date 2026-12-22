@@ -1550,6 +1550,7 @@ export const de: Record<keyof typeof en, string> = {
   "b.kp.d.kalimba": "Daumenklavier aus Tansania: Zupfzinken aus Metall, weich und holzig",
   "b.kp.d.hollow-body-guitar": "Gretsch Anniversary Hollow-Body, clean: Akkorde, Rhythmus und Linien; kurze Noten spielen Staccato",
   "b.kp.d.jazz-guitar": "Höfner Club Archtop, warm und rund: Jazz-Comping und sanfte Melodien",
+  "b.kp.d.electric-bass": "Jazz Bass, direkt aufgenommen: weich gespielt rund, hart angeschlagen knurrend",
   "b.kp.all": "Alle",
   "b.kp.libEmpty": "Keine Instrumente im Katalog",
   "b.kp.browse": "Instrumente",

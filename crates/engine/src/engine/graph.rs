@@ -1102,6 +1102,7 @@ fn build_patterns(
                 keys_knobs,
                 keys_strings: ks.and_then(|k| crate::keys::instrument(&k.instrument)).map_or(&[], |i| i.strings),
                 keys_legato: ks.and_then(|k| crate::keys::instrument(&k.instrument)).and_then(|i| i.legato),
+                keys_damping: ks.and_then(|k| crate::keys::instrument(&k.instrument)).and_then(|i| i.damping),
                 mb_ring: mb.ring,
                 mb_brightness: mb.brightness,
                 mb_body: mb.body,

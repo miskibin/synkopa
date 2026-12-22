@@ -236,6 +236,12 @@ pub struct Voice {
     /// whether a new note on that string stops it (it then fades over [`CHOKE_SECONDS`]).
     string: u8,
     choked: bool,
+    /// Keys: the region's low-pass, and how a finger stops the string (the split's filter, and
+    /// how much further than `env` the highs have fallen).
+    lpf: Option<Lp2>,
+    damping: Option<crate::keys::Damping>,
+    split: Lp2,
+    env_hi: f32,
     /// Keys, mono legato: the next note slurred from this one; it fades over [`SLUR_SECONDS`].
     slurred: bool,
     k_tone: f32,
@@ -438,6 +444,10 @@ impl Voice {
             tlp: (0.0, 0.0),
             string: NO_STRING,
             choked: false,
+            lpf: None,
+            damping: None,
+            split: Lp2::default(),
+            env_hi: 1.0,
             slurred: false,
             k_tone: 1.0,
             k_width: 1.0,
@@ -511,6 +521,31 @@ const NO_STRING: u8 = u8::MAX;
 
 /// True when `v` (a voice already started) still holds its note at `delay` samples into this
 /// block, when a new note starts: its key is down and it was not stopped.
+/// A two-pole Butterworth low-pass (state variable, so it is stable at any corner), stereo.
+#[derive(Clone, Copy, Debug, Default)]
+struct Lp2 {
+    a: [f32; 3],
+    s: [[f32; 2]; 2],
+}
+
+impl Lp2 {
+    fn new(hz: f32, sr: f32) -> Self {
+        let g = (std::f32::consts::PI * (hz / sr).clamp(0.0001, 0.45)).tan();
+        let a = 1.0 / (1.0 + g * (g + std::f32::consts::SQRT_2));
+        Self { a: [a, g * a, g * g * a], s: [[0.0; 2]; 2] }
+    }
+
+    #[inline]
+    fn tick(&mut self, c: usize, x: f32) -> f32 {
+        let ([a1, a2, a3], [s1, s2]) = (self.a, self.s[c]);
+        let v3 = x - s2;
+        let v1 = a1 * s1 + a2 * v3;
+        let v2 = s2 + a2 * s1 + a3 * v3;
+        self.s[c] = [2.0 * v1 - s1, 2.0 * v2 - s2];
+        v2
+    }
+}
+
 fn held_at(v: &Voice, delay: u32) -> bool {
     if v.delay >= delay {
         return true;
@@ -779,6 +814,7 @@ impl VoicePool {
         // a one-shot region plays to its end whatever the note's length
         let end = if z.loop_mode == crate::sfz::LoopMode::OneShot { NoteEnd::Natural } else { end };
         let i = self.trigger(VoiceKind::Keys, dest, idx, ch.id, delay, end, h.gain * gain * KEYS_HEADROOM, rate);
+        let vary = if z.cutoff.is_some() && z.fil_random > 0.0 { self.rand() * 2.0 - 1.0 } else { 0.0 };
         let v = &mut self.voices[i];
         v.zone = h.zone;
         v.key = key;
@@ -792,6 +828,10 @@ impl VoicePool {
         v.rel = rel;
         v.note_vel = vel;
         v.tlp = (0.0, 0.0);
+        v.env_hi = 1.0;
+        v.damping = ch.keys_damping.filter(|_| !rel);
+        v.split = v.damping.map_or(Lp2::default(), |d| Lp2::new(d.split, self.sr));
+        v.lpf = z.cutoff.map(|hz| Lp2::new(hz * 2f32.powf((z.fil_veltrack * vel.clamp(0.0, 1.0) + z.fil_random * vary) / 1200.0), self.sr));
         v.k_tone = ch.keys_knobs.tone;
         v.k_width = ch.keys_knobs.width;
         v.k_noise = ch.keys_knobs.noise;
@@ -1405,7 +1445,15 @@ impl VoicePool {
                 // a key-release noise plays out; otherwise the channel's release (if set) or the region's
                 let release = if release_override >= 0.0 { release_override } else { v.eg.release };
                 // -60 dB after `release` seconds
-                let coef = 10f32.powf(-3.0 / (release.max(0.005) * sr));
+                let mut coef = 10f32.powf(-3.0 / (release.max(0.005) * sr));
+                let damping = v.damping.filter(|_| release_override < 0.0);
+                let (mut coef_hi, mut lift) = (1.0, 0);
+                if let Some(d) = damping {
+                    coef = 10f32.powf(-3.0 / (d.lows * sr));
+                    // on top of `coef`, so every other fade of the voice takes the highs with it
+                    coef_hi = 10f32.powf(-3.0 / sr * (1.0 / d.highs - 1.0 / d.lows));
+                    lift = (d.lift * sr) as u32;
+                }
                 let eg = v.eg;
                 let (delay_n, attack_n, hold_n) = ((eg.delay * sr) as u32, (eg.attack * sr).max(0.001 * sr), (eg.hold * sr) as u32);
                 // the decay falls 60 dB of the way to the sustain level in `decay` seconds
@@ -1436,6 +1484,9 @@ impl VoicePool {
                     if v.cut_at != u32::MAX && v.t >= v.cut_at {
                         v.env *= if v.slurred {
                             slur
+                        } else if v.choked && damping.is_some() {
+                            v.env_hi *= coef_hi;
+                            coef
                         } else if v.choked {
                             choke
                         } else {
@@ -1445,8 +1496,9 @@ impl VoicePool {
                             v.alive = false;
                             break;
                         }
-                    } else if v.t >= v.len {
+                    } else if v.t >= v.len.saturating_add(lift) {
                         v.env *= coef;
+                        v.env_hi *= coef_hi;
                         if v.env < 1e-4 {
                             v.alive = false;
                             break;
@@ -1492,6 +1544,18 @@ impl VoicePool {
                         }
                     }
                     let (mut x, mut y) = z.read(p, v.pos, rate * bend as f64 * v.glide(), looping_now, v.looped);
+                    if let Some(f) = v.lpf.as_mut() {
+                        x = f.tick(0, x);
+                        y = if p.channels == 2 { f.tick(1, y) } else { x };
+                    }
+                    if v.damping.is_some() {
+                        // (also under a set Release: highs already stopped stay stopped)
+                        let hi = v.env_hi;
+                        let l = v.split.tick(0, x);
+                        let r = if p.channels == 2 { v.split.tick(1, y) } else { l };
+                        // (nothing is split while the string rings: the sum is the recording)
+                        (x, y) = (l + (x - l) * hi, r + (y - r) * hi);
+                    }
                     v.k_width += (knobs.width - v.k_width) * glide;
                     v.k_noise += (noise_goal - v.k_noise) * glide;
                     if p.channels == 2 {
@@ -2045,6 +2109,7 @@ mod resonator_pool_tests {
             keys_knobs: crate::rt::KeysKnobs::from_state(&crate::model::KeysState::default()),
             keys_strings: &[],
             keys_legato: None,
+            keys_damping: None,
             mb_ring: 0.0,
             mb_brightness: 0.0,
             mb_body: 0.0,

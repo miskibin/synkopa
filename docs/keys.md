@@ -22,6 +22,7 @@ slide notes glide it.
 | Concert Harp | `harp` | rings out on its own | VSCO 2 CE | CC0 | 35 MB |
 | Hollow Body Guitar | `hollow-body-guitar` | Gretsch Anniversary, clean: every semitone E2–D6, 3 dynamics × up to 4 round robins, staccato, hand-damping noises | [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), Karoryfer Samples (Brian Wood) | CC0 | 306 MB |
 | Jazz Club Guitar | `jazz-guitar` | Höfner Club archtop: the same | same | CC0 | 211 MB |
+| Electric Bass | `electric-bass` | Jazz Bass recorded direct, C♯1–F4: 2 dynamics × 4 round robins with a velocity-tracked low-pass between them, release noises, mono | [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass), Karoryfer Lecolds | CC0 | 92 MB |
 | Vibraphone | `vibraphone` | soft mallets, motor off, 2 dynamics | [VCSL](https://github.com/sgossner/VCSL), Versilian Studios | CC0 | 42 MB |
 | Celesta | `celesta` | C4–G#7, 2 dynamics, key-release noise | [Celeste Samples](https://freesound.org/people/stamperadam/packs/6166/), stamperadam (mirrored as the `samples-celesta-v1` pre-release) | CC0 | 46 MB |
 | FM Electric Piano | `fm-piano` | Yamaha TX81Z FM piano, 3 dynamics, mono | VCSL, Versilian Studios | CC0 | 53 MB |
@@ -93,6 +94,11 @@ staccato against the sustain; `scripts/keys-kits.mjs` measures the files when it
 For a natural strum, spread a chord's notes by a few milliseconds per string (the piano roll's
 strum tool), lighter on the upstrokes.
 
+The electric bass uses the same rule with four strings (E1 A1 D2 G2, the lowest reaching down to
+C♯1). It has one articulation. A note ends like a finger stopping the string (`Damping`): it rings
+on for 45 ms, then the highs fall 60 dB in 0.125 s and the lows (under 260 Hz) in 0.38 s; a set
+**Release** replaces that with a plain fade. Each note is tuned from where its string settles, so a hard hit still starts a little sharp.
+
 The solo cello plays one line like a cellist: on **Sustain** (C1) a note that starts while the
 previous one is still held is slurred into, FL Studio's mono legato. The held note fades out over
 0.35 s, the new one starts past its bow attack and glides from the old pitch (a full step glide
@@ -140,7 +146,7 @@ ranges, `pitch_keycenter`/`pitch_keytrack`, `tune`/`transpose`, `volume`/`amplit
 (and `global_/master_/group_volume`), `amp_veltrack` and `amp_velcurve_N`, velocity and key
 crossfades, `trigger=release` with `rt_decay`, round robins (`seq_length`/`seq_position`,
 `lorand`/`hirand`), the amplitude envelope (`ampeg_*`), `offset`/`end`, loops with
-`loop_crossfade` (an equal-power fade into the frames before the loop start), the SFZ 1 pitch and
+`cutoff` with `fil_veltrack` and `fil_random` (a two-pole low-pass), `loop_crossfade` (an equal-power fade into the frames before the loop start), the SFZ 1 pitch and
 amplitude LFOs (`pitchlfo_`/`amplfo_` `depth`, `freq`, `delay`, `fade`; each note varies the rate by
 ±8 % and the depth by ±15 % from a random phase, so a line does not waver in lockstep), `group`/`off_by`,
 keyswitches with `sw_label`, and `*_onccN` modulation of those. CCs are not routed into a playing

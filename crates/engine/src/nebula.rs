@@ -483,6 +483,7 @@ fn keys_role(info: &crate::keys::InstrumentInfo) -> &'static str {
         Piano | Electric => "keys",
         Strings if info.id == "harp" => "pluck",
         Strings | Winds => "orchestral",
+        Guitar if info.id == "electric-bass" => "bass",
         Guitar => "pluck",
         Mallets => "bell",
     }
@@ -542,7 +543,7 @@ pub fn factory_sounds() -> Vec<Sound> {
             def: fnv(&definition(&src)),
             src,
             range: info.range,
-            bass: false,
+            bass: keys_role(info) == "bass",
             instrument: Some(info.id),
         });
     }

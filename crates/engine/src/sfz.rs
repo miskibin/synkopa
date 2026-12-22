@@ -11,7 +11,7 @@
 //! key crossfades (`xfin_*`/`xfout_*`), `trigger` (attack, release, first, legato),
 //! round robins (`seq_length`/`seq_position`, `lorand`/`hirand`), the amplitude envelope
 //! (`ampeg_*`), `rt_decay`, `offset`, `end`, loops (`loop_mode`, `loop_start`, `loop_end`,
-//! `loop_crossfade`),
+//! `loop_crossfade`), a low-pass (`cutoff`, `fil_veltrack`, `fil_random`: two poles, no resonance),
 //! the pitch and amplitude LFOs (`pitchlfo_*`, `amplfo_*`: depth, freq, delay, fade),
 //! `group`/`off_by`, keyswitches (`sw_lokey`/`sw_hikey`/`sw_last`/`sw_default`), and
 //! `*_onccN` modulation of those opcodes.
@@ -142,6 +142,11 @@ pub struct Region {
     pub eg: Eg,
     /// Release regions: dB lost per second the note was held.
     pub rt_decay: f32,
+    /// Low-pass corner in Hz (`None` = no filter), the cents a full velocity opens it by and the
+    /// cents it varies by from note to note.
+    pub cutoff: Option<f32>,
+    pub fil_veltrack: f32,
+    pub fil_random: f32,
     /// First frame played, and the last (`None` = the sample's end).
     pub offset: u64,
     pub end: Option<u64>,
@@ -190,6 +195,9 @@ impl Default for Region {
             hirand: 1.0,
             eg: Eg::default(),
             rt_decay: 0.0,
+            cutoff: None,
+            fil_veltrack: 0.0,
+            fil_random: 0.0,
             offset: 0,
             end: None,
             loop_mode: LoopMode::NoLoop,
@@ -791,6 +799,9 @@ fn resolve<'a>(ops: impl Iterator<Item = &'a (String, String)>, ctx: &mut Ctx, s
             "ampeg_sustain" => r.eg.sustain = (f().unwrap_or(100.0) / 100.0).clamp(0.0, 1.0),
             "ampeg_release" => r.eg.release = f().unwrap_or(0.0).max(0.0),
             "rt_decay" => r.rt_decay = f().unwrap_or(0.0).max(0.0),
+            "cutoff" => r.cutoff = f().filter(|c| *c > 0.0),
+            "fil_veltrack" => r.fil_veltrack = f().unwrap_or(0.0).clamp(-9600.0, 9600.0),
+            "fil_random" => r.fil_random = f().unwrap_or(0.0).clamp(0.0, 9600.0),
             "offset" => r.offset = v.parse().unwrap_or(0),
             "end" => r.end = v.parse().ok(),
             "loop_mode" | "loopmode" => {
@@ -1041,10 +1052,23 @@ mod tests {
 
     #[test]
     fn unknown_opcodes_are_counted_not_fatal() {
-        let i = p("<region> sample=a.wav fil_type=lpf_2p cutoff=500 <effect> type=reverb");
+        let i = p("<region> sample=a.wav fil_type=lpf_2p resonance=500 <effect> type=reverb");
         assert_eq!(i.regions.len(), 1);
         let names: Vec<&str> = i.ignored.iter().map(|(n, _)| n.as_str()).collect();
-        assert!(names.contains(&"cutoff") && names.contains(&"fil_type") && names.contains(&"<effect>"), "{names:?}");
+        assert!(names.contains(&"resonance") && names.contains(&"fil_type") && names.contains(&"<effect>"), "{names:?}");
+    }
+
+    #[test]
+    fn a_low_pass_is_read_and_absent_by_default() {
+        let i = parse(
+            "<global> cutoff=500 fil_veltrack=4200 fil_random=250 <region> sample=a.wav <region> sample=b.wav cutoff=0",
+            Path::new("."),
+        )
+        .unwrap();
+        let (a, b) = (&i.regions[0], &i.regions[1]);
+        assert_eq!((a.cutoff, a.fil_veltrack, a.fil_random), (Some(500.0), 4200.0, 250.0));
+        assert_eq!((b.cutoff, Region::default().cutoff), (None, None));
+        assert!(i.ignored.is_empty());
     }
 
     #[test]

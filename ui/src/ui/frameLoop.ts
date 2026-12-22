@@ -34,7 +34,11 @@ onWake(() => {
 /** After a run of the tasks: the next frame, or a rest. A hidden window waits for its frame. */
 function next() {
   if (performance.now() < awakeUntil || (document.hidden && !frameHost())) schedule();
-  else restTimer = setTimeout(() => { restTimer = null; lastStart = 0; runTasks(); next(); }, IDLE_MS);
+  else restTimer = setTimeout(() => {
+    restTimer = null;
+    if (typeof document === 'undefined') return; // the page is gone (a test's window closed under the timer)
+    lastStart = 0; runTasks(); next();
+  }, IDLE_MS);
 }
 
 // Work time per frame, for the performance check (window.__wavePerf).
