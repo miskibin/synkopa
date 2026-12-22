@@ -49,7 +49,8 @@ impl Engine {
 }
 pub use clip_sampler::ClipSample;
 use graph::{
-    build_graph, build_timeline, c_watch, comp_audio, fx_latency, live_audition, mix_state, monitor_of, playback_latency_with, sample_audio,
+    build_graph, build_timeline, c_watch, comp_audio, fx_latency_ms_map, live_audition, mix_state, monitor_of, playback_latency_with,
+    sample_audio,
 };
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
@@ -366,6 +367,8 @@ struct RecBuf {
     skip: usize,
     /// The mixer's playback latency `skip` was taken with: the graph keeps it until the take ends.
     pdc: usize,
+    /// Per-effect latency map of the running graph while the take holds latency changes back.
+    fx_latency_ms: HashMap<Id, f32>,
     /// Loop range when recording in passes.
     lap: Option<(f64, f64)>,
     sr: u32,
@@ -1250,10 +1253,11 @@ impl Engine {
         let (stretching, stretch_errors) = c.sources.stretch_status(&c.project.clips);
         let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
         // while a take holds a latency change back (`graph_deferred`), the live graph still
-        // runs at the latency the take started with — report that, not the pending one
-        let pdc = match c.take.as_ref().filter(|_| c.graph_deferred) {
-            Some(t) => t.pdc,
-            None => playback_latency_with(&c.project, sr, &c.plugin_lat),
+        // runs at the latency the take started with — report both the total and per-effect
+        // shares from that live graph, not the pending edits
+        let (pdc, fx_latency_ms) = match c.take.as_ref().filter(|_| c.graph_deferred) {
+            Some(t) => (t.pdc, t.fx_latency_ms.clone()),
+            None => (playback_latency_with(&c.project, sr, &c.plugin_lat), fx_latency_ms_map(&c.project, sr, &c.plugin_lat)),
         };
         StateDto {
             project: c.project.clone(),
@@ -1283,18 +1287,7 @@ impl Engine {
             },
             playback_latency: pdc as u64,
             playback_latency_ms: pdc as f32 * 1000.0 / sr,
-            fx_latency_ms: {
-                let mut m: HashMap<Id, f32> = HashMap::new();
-                for ins in &c.project.inserts {
-                    for f in &ins.fx {
-                        let lat = fx_latency(f, &c.project, sr, &c.plugin_lat);
-                        if lat > 0 {
-                            m.insert(f.id, lat as f32 * 1000.0 / sr);
-                        }
-                    }
-                }
-                m
-            },
+            fx_latency_ms,
         }
     }
 
@@ -2103,6 +2096,7 @@ impl Engine {
         let w = c.wires.as_ref()?;
         let sr = w.sr as u32;
         let pdc = playback_latency_with(&c.project, w.sr, &c.plugin_lat);
+        let fx_latency_ms = fx_latency_ms_map(&c.project, w.sr, &c.plugin_lat);
         let shared = self.shared();
         let skip = shared.io_latency() as usize + pdc;
         shared.reset_take_latency();
@@ -2111,6 +2105,7 @@ impl Engine {
             start,
             skip,
             pdc,
+            fx_latency_ms,
             lap,
             sr,
             data: Vec::with_capacity(sr as usize * 2 * 60),
@@ -2947,6 +2942,7 @@ mod rec_cap_tests {
             start: 0.0,
             skip: 0,
             pdc: 0,
+            fx_latency_ms: HashMap::new(),
             lap: None,
             sr: 48000,
             data: vec![],

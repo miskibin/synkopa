@@ -397,8 +397,16 @@ describe('flam (engine mirror)', () => {
     run({ kind: 'flam', times: 1, spread: 0.5, falloff: 0.7 });
     run({ kind: 'flam', times: 7, spread: 0.5, falloff: 0.7 });
     run({ kind: 'flam', times: 3, spread: 0.1, falloff: 0.7 });
+    run({ kind: 'flam', times: 3, spread: 0.2, falloff: 0.7 }); // below a 64th (0.25)
     run({ kind: 'flam', times: 3, spread: 0.5, falloff: 0.01 });
     run({ kind: 'flam', times: 3, spread: 0.5, falloff: 1.2 });
+  });
+
+  it('rounds spread in f32 like Rust and clears lyrics on echoes', () => {
+    const a: Note[] = [{ ...note(1, 2, 60, 0.8), lyric: 'sun' }];
+    applyTransform(a, { kind: 'flam', times: 3, spread: 0.3, falloff: 0.7 }, 0, null, [{ id: 1, root: 60 }], null, 1, 16);
+    expect(a.map(x => x.lyric ?? null)).toEqual(['sun', null, null]);
+    expect(a[1].len).toBe(Math.fround(0.3));
   });
 
   it('bounds the allocation like the engine (20 000 notes at most)', () => {

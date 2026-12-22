@@ -102,9 +102,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, _if_revision: Option<u64>) 
         }
         "extract_stems" => (|| {
             let clip = need_u64(a, "clipId")?;
+            let m = model_of(a)?;
             let which = stems_arg(a)?;
             let e = app.engine();
-            match extract(e, clip, &which, &AtomicBool::new(false), &|_, _| {})? {
+            match extract_for(e, clip, &which, m, &AtomicBool::new(false), &|_, _| {})? {
                 Some(p) => Ok(placed_json(&p, e.revision())),
                 None => Ok(json!({ "cancelled": true })),
             }
@@ -129,7 +130,7 @@ pub fn placed_json(p: &PlacedStems, revision: u64) -> Value {
     json!({ "sourceIds": p.source_ids, "clipIds": p.clip_ids, "track": p.track, "mutedClip": p.muted_clip, "revision": revision })
 }
 
-/// Separates clip `clip_id` into the stems `which` and places them (see the module docs).
+/// Separates clip `clip_id` into the stems `which` using the standard model and places them.
 /// `progress(stage, frac)` reports `"prepare"`, `"load"` (the model), `"separate"` (0..1) and
 /// `"place"`. `Ok(None)` when `cancel` was raised: nothing is left behind.
 pub fn extract(
@@ -139,18 +140,32 @@ pub fn extract(
     cancel: &AtomicBool,
     progress: &dyn Fn(&'static str, f64),
 ) -> R<Option<PlacedStems>> {
-    let picked: Vec<usize> = (0..STEMS.len()).filter(|&i| which.iter().any(|w| w.eq_ignore_ascii_case(STEMS[i].0))).collect();
-    if let Some(bad) = which.iter().find(|w| !STEMS.iter().any(|s| s.0.eq_ignore_ascii_case(w))) {
-        return Err(format!("no stem called `{bad}` (drums, bass, other, vocals)"));
+    extract_for(engine, clip_id, which, &wave_stems::STANDARD, cancel, progress)
+}
+
+/// Like [`extract`], using an explicit [`wave_stems::ModelInfo`] from [`wave_stems::MODELS`].
+pub fn extract_for(
+    engine: &Engine,
+    clip_id: u64,
+    which: &[String],
+    info: &'static wave_stems::ModelInfo,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(&'static str, f64),
+) -> R<Option<PlacedStems>> {
+    let picked: Vec<usize> = (0..STEMS.len())
+        .filter(|&i| info.stems.contains(&STEMS[i].0) && which.iter().any(|w| w.eq_ignore_ascii_case(STEMS[i].0)))
+        .collect();
+    if let Some(bad) = which.iter().find(|w| !info.stems.iter().any(|s| s.eq_ignore_ascii_case(w))) {
+        return Err(format!("no stem called `{bad}` ({})", info.stems.join(", ")));
     }
     if picked.is_empty() {
         return Err("pick at least one stem".into());
     }
-    let model = wave_stems::model_path();
+    let model = wave_stems::model_path_for(info.id);
     if !model.is_file() {
         return Err(format!(
             "{ERR_NO_STEM_MODEL} the stem separation model is not installed ({} MB download; `synkopa stems --install` or the Extract stems dialog)",
-            (wave_stems::MODEL_BYTES as f64 / 1e6).round()
+            (info.bytes as f64 / 1e6).round()
         ));
     }
     let _one = wave_stems::separation_slot()?;

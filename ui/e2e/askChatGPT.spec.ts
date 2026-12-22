@@ -8,23 +8,15 @@ test.beforeEach(async ({ context }) => {
 });
 
 async function destination(app: Page, act: () => Promise<void>): Promise<URL> {
-  // a loaded runner can drop a single click (the same miss the transport journeys retry):
-  // re-arm the popup wait and act again until the tab actually opens
-  for (let attempt = 0; ; attempt++) {
-    const opened = app.context().waitForEvent('page', { timeout: 20_000 }).catch(() => null);
-    await act();
-    const tab = await opened;
-    if (!tab) {
-      expect(attempt, 'no ChatGPT tab opened after three tries').toBeLessThan(3);
-      continue;
-    }
-    try {
-      await tab.waitForURL('https://chatgpt.com/**');
-      await expect(app.getByRole('dialog')).toHaveCount(0);
-      return new URL(tab.url());
-    } finally {
-      await tab.close();
-    }
+  const tabOpened = app.context().waitForEvent('page');
+  await act();
+  const tab = await tabOpened;
+  try {
+    await tab.waitForURL('https://chatgpt.com/**');
+    await expect(app.getByRole('dialog')).toHaveCount(0);
+    return new URL(tab.url());
+  } finally {
+    await tab.close();
   }
 }
 
@@ -32,14 +24,7 @@ test('the toolbar, Help menu and F1 each open ChatGPT with a Synkopa starter pro
   // a laptop size where the toolbar's Ask button still shows: with the undo/redo/history
   // buttons the 1366×768 fit reaches f6, which hides it (lib/toolbarFit.ts)
   await app.setViewportSize({ width: 1440, height: 900 });
-  const ask = app.getByRole('button', { name: 'Ask ChatGPT', exact: true });
-  // a loaded runner can half-boot (the empty start project, no ask button at all — seen once
-  // on CI while main's own run failed the same journey): one reload re-inits the app
-  await expect(ask).toBeVisible({ timeout: 30_000 }).catch(async () => {
-    await app.reload();
-    await expect(ask).toBeVisible({ timeout: 30_000 });
-  });
-  const fromToolbar = await destination(app, () => ask.click());
+  const fromToolbar = await destination(app, () => app.getByRole('button', { name: 'Ask ChatGPT', exact: true }).click());
   // On the narrowest toolbar, the same action stays reachable by menu and keyboard.
   await app.setViewportSize({ width: 760, height: 600 });
   await expect(app.getByRole('button', { name: 'Ask ChatGPT', exact: true })).toBeHidden();

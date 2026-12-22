@@ -4,7 +4,7 @@ import { createMemo, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { type Fx, type FxKind, type Id, type Op, type ParamDef, type PluginRef } from '../api/types';
-import { clamp } from '../lib/format';
+import { clamp, fmtPdcMs } from '../lib/format';
 import { lang, t, tName, type TranslationKey } from '../lib/i18n';
 import { NOTE_NAMES } from '../lib/pitch';
 import { knobVal, paramDefs, pFmt, pNorm, presetInfo, presetList } from '../lib/presets';
@@ -39,7 +39,7 @@ import { fetModes, FetViz } from './fx/fet';
 import { ReverbViz, verbDrag, verbHit, verbLayout, type VerbHandle } from './fx/reverb';
 import { SatViz } from './fx/satDelay';
 import { DelayViz } from './fx/delay';
-import { TuneViz, tuneNextMask, tuneNoteAt, TUNE_SCALE_CUSTOM } from './fx/tune';
+import { TuneViz, tuneMask, tuneNextMask, tuneNoteAt, TUNE_SCALE_CUSTOM } from './fx/tune';
 import { RiderViz } from './fx/rider';
 import { halfHit, HalfViz, halfXf } from './fx/half';
 import { ChorusViz, PhaserViz } from './fx/modulation';
@@ -149,8 +149,8 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
               <span class="title">{A.fxName(fx())}</span>
               {/* the delay this effect adds (a plugin's report, a built-in's look-ahead), which the
                   mixer's delay compensation lines the whole path up with: hidden while it is zero */}
-              <Show when={(S.fxLatencyMs[fx().id] ?? 0) > 0.05}>
-                <span class="pdc" title={t('c.fx.pdcTip')}>{t('c.fx.pdc', { ms: (S.fxLatencyMs[fx().id] as number).toFixed(1) })}</span>
+              <Show when={(S.fxLatencyMs[fx().id] ?? 0) > 0}>
+                <span class="pdc" title={t('c.fx.pdcTip')}>{t('c.fx.pdc', { ms: fmtPdcMs(S.fxLatencyMs[fx().id] as number) })}</span>
               </Show>
               <Show when={fx().type === 'comp' || fx().type === 'fet'}>
                 <Segmented options={[t('c.fx.compClean'), 'FET']} small value={() => (fx().type === 'fet' ? 1 : 0)} color={FXMETA[fx().type].color}
@@ -194,7 +194,16 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                   </>} />
                 }>
                   <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
-                  <Show when={fx().type === 'eq'} fallback={<VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />}>
+                  <Show when={fx().type === 'eq'} fallback={
+                    fx().type === 'tune' ? (
+                      <div class="vizwrap">
+                        <VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />
+                        <TuneRibbonButtons fx={fx()} />
+                      </div>
+                    ) : (
+                      <VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />
+                    )
+                  }>
                     {/* EQ: band bank beside the graph, like FL Parametric EQ 2 */}
                     <div class="eqmain">
                       <div class="eqgraph"><VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H.eq!} /></div>
@@ -881,6 +890,43 @@ function Body(props: { fx: Fx }): JSX.Element {
   );
 }
 
+/** Toggles pitch-class slot `k` (0..11 above `key`) in Pitch Correct's custom scale (one undo step).
+ *  ONE op carries both params: two putFx ops would each take the full params map, and the second
+ *  would overwrite the first's scale (both are built from the same snapshot). */
+function toggleTuneNote(fxId: Id, k: number) {
+  const cur = findFx(fxId)?.f;
+  if (!cur) return;
+  const next = tuneNextMask(cur, k);
+  if (next === null) { say(t('c.viz.scale.lastNote')); return; }
+  const op = A.fxOp({ ...plain(cur), params: { ...plain(cur.params), scale: TUNE_SCALE_CUSTOM, customScale: next } });
+  if (!op) return;
+  // a scale envelope would otherwise win the next block: mark both params' automations
+  // overridden, like a knob tweak does (no automation, no-op)
+  const target = (param: 'scale' | 'customScale') => ({ kind: 'fx' as const, fxId, param });
+  noteManualTweak(target('scale'));
+  noteManualTweak(target('customScale'));
+  commit([op], t('c.viz.scale.customUndo'));
+}
+
+/** Keyboard-operable native buttons overlaid on Pitch Correct's 12-note canvas ribbon. */
+function TuneRibbonButtons(props: { fx: Fx }) {
+  const key = () => ((Math.round(props.fx.params.key ?? 0) % 12) + 12) % 12;
+  const mask = () => tuneMask(props.fx);
+  return (
+    <div class="tuneribbon" role="group" aria-label={t('c.viz.scale.ribbonLabel')}>
+      <For each={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}>{k => {
+        const note = () => NOTE_NAMES[(key() + k) % 12];
+        const on = () => (mask() & (1 << k)) !== 0;
+        const tip = () => t('c.viz.scale.noteTip', { note: note() });
+        return (
+          <button type="button" class="tunebtn" aria-pressed={on() ? 'true' : 'false'} aria-label={tip()} title={tip()}
+            onClick={() => toggleTuneNote(props.fx.id, k)} />
+        );
+      }}</For>
+    </div>
+  );
+}
+
 /** Pitch Correct: key / scale / voice / auto-key row above the knobs. */
 function TuneHeader(props: { fx: Fx }) {
   const color = FXMETA.tune.color;
@@ -1100,27 +1146,14 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     at(e.clientX, e.clientY);
     track(ev => at(ev.clientX, ev.clientY), () => g.end(), 'grabbing');
   };
-  /** The tuner's note ribbon: clicking a note toggles it in/out of the scale (one undo step); while a
-   *  named scale is active the click starts from its notes, and the last enabled note cannot go off.
-   *  ONE op carries both params: two putFx ops would each take the full params map, and the second
-   *  would overwrite the first's scale (both are built from the same snapshot). */
-  const tuneDown = (e: PointerEvent, f: Fx) => {
+  /** The tuner's note ribbon: clicking a note toggles it in/out of the scale (one undo step). */
+  const tuneDown = (e: PointerEvent, _f: Fx) => {
     if (e.button !== 0) return;
     const { x, y, W, H } = rel(e);
     const k = tuneNoteAt(x, y, W, H);
     if (k === null) return;
     e.preventDefault();
-    const next = tuneNextMask(f, k);
-    if (next === null) { say(t('c.viz.scale.lastNote')); return; }
-    const cur = findFx(props.fxId)?.f;
-    if (!cur) return;
-    // a scale envelope would otherwise win the next block: mark both params' automations
-    // overridden, like a knob tweak does (no automation, no-op)
-    const target = (param: 'scale' | 'customScale') => ({ kind: 'fx' as const, fxId: props.fxId, param });
-    noteManualTweak(target('scale'));
-    noteManualTweak(target('customScale'));
-    const op = A.fxOp({ ...plain(cur), params: { ...plain(cur.params), scale: TUNE_SCALE_CUSTOM, customScale: next } });
-    if (op) commit([op], t('c.viz.scale.customUndo'));
+    toggleTuneNote(props.fxId, k);
   };
   /** Pump: drag the display left/right = move the curve's slope so the duck fits the kick (the knee
    *  follows the pointer); double-click / Alt+click = back to the curve as drawn; right-click = automate. */

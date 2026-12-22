@@ -229,6 +229,8 @@ pub enum TransformVerb {
 pub const ARP_MODES: [&str; 4] = ["up", "down", "upDown", "random"];
 /// The shortest chop piece / arpeggio step (a 128th).
 pub const MIN_PIECE: f32 = 0.125;
+/// The shortest flam spread (a 64th).
+pub const FLAM_MIN_SPREAD: f32 = 0.25;
 /// The shortest a strummed note gets when its end stays put (a 64th).
 const STRUM_MIN_LEN: f32 = 0.25;
 
@@ -684,7 +686,7 @@ pub fn flam(notes: &mut Vec<Note>, times: u32, spread: f32, falloff: f32, len_st
             if step >= end {
                 break;
             }
-            out.push(Note { step, len: n.len.min(spread).min(end - step), v: v * quiet, ..n.clone() });
+            out.push(Note { step, len: n.len.min(spread).min(end - step), v: v * quiet, lyric: None, ..n.clone() });
         }
     }
     *notes = out;
@@ -2029,6 +2031,13 @@ mod flam {
         assert_eq!(n.iter().filter(|x| x.trig == Some(true)).count(), 2); // the roll
         assert_eq!(n.iter().filter(|x| x.slide).count(), 1);
         assert!(n.iter().any(|x| x.step == 2.25 && x.trig == Some(true)));
+    }
+
+    #[test]
+    fn flam_echoes_do_not_repeat_lyrics() {
+        let mut n = vec![Note { lyric: Some("sun".into()), ..hit(1, 2.0, 0.8) }];
+        flam(&mut n, 3, 0.5, 0.7, 16);
+        assert_eq!(n.iter().map(|x| x.lyric.as_deref()).collect::<Vec<_>>(), [Some("sun"), None, None]);
     }
 
     #[test]

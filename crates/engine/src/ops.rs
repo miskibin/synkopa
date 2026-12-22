@@ -1138,7 +1138,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                     if !(2..=6).contains(times) {
                         return Err(OpError::Invalid("flam times must be 2..6".into()));
                     }
-                    if !(spread.is_finite() && *spread >= crate::transform::MIN_PIECE) {
+                    if !(spread.is_finite() && *spread >= crate::transform::FLAM_MIN_SPREAD) {
                         return Err(OpError::Invalid("flam spread must be at least 0.25 steps (a 64th)".into()));
                     }
                     if !(falloff.is_finite() && (0.05..=1.0).contains(falloff)) {

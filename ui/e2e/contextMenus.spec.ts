@@ -67,14 +67,7 @@ test('Channel Rack menu: fill steps directly, then burn an active loop', async (
       channelLoops: { ...pattern.channelLoops, [channelId]: 4 },
     } }]);
   }, { patternId, channelId: hat.id });
-  await pollEngine(app, ({ project }) => project.patterns.find(p => p.id === patternId)?.channelLoops?.[hat.id]).toBe(4);
-  // the fill menu from before the seed may still be open: a right-click then toggles or rebuilds
-  // it from state that raced the seed, and the menu comes back without the burn item (seen once
-  // on a loaded CI runner). Re-open until the item is there, then click it.
-  await expect(async () => {
-    await open();
-    await expect(burn).toBeVisible();
-  }).toPass({ timeout: 15_000 });
+  await open();
   await burn.click();
   await steps().toEqual([0, 4, 8, 12]);
   await pollEngine(app, s => s.project.patterns.find(p => p.id === patternId)?.channelLoops?.[hat.id]).toBeFalsy();

@@ -60,7 +60,6 @@ shown in the app after an update and is published as the release notes (see
 - **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.
 - **The browser demo on a phone works upright.** The phone view no longer asks you to turn the phone: the top bar wraps and the Mixer stacks its effects under the channels. Swiping the Channel rack's steps now scrolls the pattern instead of lighting a line of steps (a tap still lights one), swiping empty Playlist lanes scrolls the song, and the horizontal scrollbar follows your finger.
 
-
 ## 0.9.65 — 2026-12-20
 
 ### Added
@@ -92,6 +91,10 @@ shown in the app after an update and is published as the release notes (see
 ### Fixed
 
 - **The window moves from the toolbar again:** grabbing an empty spot of the top bar — beside the song key, the tempo or the transport switches — sometimes did nothing. Every empty spot of the bar now drags the window, and a double-click there maximizes it.
+
+### Changed
+
+- **Songs can be eight times longer:** 4096 bars instead of 512 — over two hours at 120 BPM — for DJ sets, live sets, podcasts and long scores. Nothing changes for existing projects: the Playlist still ends where your last clip ends, and exports never run into silence.
 
 ## 0.9.62 — 2026-12-18
 

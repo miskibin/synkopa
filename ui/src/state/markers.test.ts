@@ -134,6 +134,16 @@ describe('setMarkerColor', () => {
     await sync();
     expect(store.plain(markers().find(m => m.id === id)!)).toEqual(before);
   });
+
+  it('clears the colour back to default amber', async () => {
+    const id = await marker();
+    M.setMarkerColor(id, '#e05a8a');
+    await sync();
+    expect(markers().find(m => m.id === id)!.color).toBe('#e05a8a');
+    M.setMarkerColor(id);
+    await sync();
+    expect(markers().find(m => m.id === id)!.color).toBeUndefined();
+  });
 });
 
 describe('deleteMarker and the jumps', () => {

@@ -79,8 +79,10 @@ fn the_model_table_lists_every_model_with_its_own_state() {
     assert_eq!(standard["stems"], json!(["drums", "bass", "other", "vocals"]));
     assert_eq!(standard["bytes"].as_u64().unwrap(), wave_stems::STANDARD.bytes);
     assert_eq!(standard["installed"].as_bool().unwrap(), wave_stems::model_path_for("htdemucs").is_file());
-    // an unknown model id refuses by name, naming what there is
+    // an unknown model id refuses by name, naming what there is — on install and extract alike
     let e = doc.call("stems_model_install", &json!({ "model": "htdemucs_6s" }), None).unwrap_err();
+    assert!(e.contains("no stem model `htdemucs_6s` (has: htdemucs)"), "{e}");
+    let e = doc.call("extract_stems", &json!({ "clipId": 1, "model": "htdemucs_6s" }), None).unwrap_err();
     assert!(e.contains("no stem model `htdemucs_6s` (has: htdemucs)"), "{e}");
 }
 

@@ -203,6 +203,8 @@ export function euclideanOnsets(k: number, n: number, rotate: number): boolean[]
 /** The arpeggiator's directions and the shortest chop piece / arpeggio step (a 128th), as the engine's. */
 export const ARP_MODES = ['up', 'down', 'upDown', 'random'] as const;
 export const MIN_PIECE = 0.125;
+/** Shortest flam spread: a 64th (engine `transform::FLAM_MIN_SPREAD`). */
+export const FLAM_MIN_SPREAD = 0.25;
 /** At most this many notes from one chop or arpeggio (the engine's bound). */
 const MAX_MADE = 20000;
 
@@ -222,10 +224,11 @@ function chopCount(notes: readonly Note[], len: number): number {
  * pattern count, with the same end check as `flamNotes` — a valid edit near the end must not
  * be refused because the count imagined echoes past the end. */
 function flamCount(notes: readonly Note[], times: number, spread: number, lenSteps: number): number {
+  const sp = f(spread);
   const hits = (n: Note) => {
     if (n.slide === true) return 1;
     let c = 1;
-    for (let k = 1; k < Math.max(1, times); k++) if (f(n.step + f(k * spread)) < lenSteps) c++;
+    for (let k = 1; k < Math.max(1, times); k++) if (f(n.step + f(k * sp)) < lenSteps) c++;
     return c;
   };
   return notes.reduce((s, n) => s + hits(n), 0);
@@ -235,7 +238,8 @@ function flamCount(notes: readonly Note[], times: number, spread: number, lenSte
  * echoes `spread` steps later, each `falloff`× quieter than the hit before it. An echo
  * is at most `spread` long and never runs past the pattern's end; slide notes stay. */
 function flamNotes(notes: Note[], times: number, spread: number, falloff: number, lenSteps: number): Note[] {
-  const fall = Math.min(1, Math.max(0.05, falloff));
+  const sp = f(spread);
+  const fall = f(Math.min(1, Math.max(0.05, falloff)));
   const out: Note[] = [];
   for (const n of notes) {
     out.push(n);
@@ -243,14 +247,15 @@ function flamNotes(notes: Note[], times: number, spread: number, falloff: number
     let quiet = 1;
     for (let k = 1; k < Math.max(1, times); k++) {
       quiet = f(quiet * fall);
-      const step = f(n.step + f(k * spread));
+      const step = f(n.step + f(k * sp));
       if (step >= lenSteps) break;
-      const len = Math.min(Math.min(n.len, spread), f(lenSteps - step));
+      const len = Math.min(Math.min(f(n.len), sp), f(lenSteps - step));
       const v = f(f(n.v ?? 1) * quiet);
       // the engine omits a note's v == 1 when serializing — the mock must too
-      // (the spread of the original note may carry its own v)
+      // (the spread of the original note may carry its own v), and echoes drop lyrics
       const echo = { ...n, step, len };
       if (v !== 1) echo.v = v; else delete echo.v;
+      delete echo.lyric;
       out.push(echo);
     }
   }
@@ -371,7 +376,7 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
   if (verb.kind === 'flam') {
     const times = verb.times ?? 3;
     if (!Number.isInteger(times) || times < 2 || times > 6) throw new Error('flam times must be 2..6');
-    if (!(Number.isFinite(verb.spread ?? 0.5) && (verb.spread ?? 0.5) >= MIN_PIECE)) throw new Error('flam spread must be at least 0.25 steps (a 64th)');
+    if (!(Number.isFinite(verb.spread ?? 0.5) && (verb.spread ?? 0.5) >= FLAM_MIN_SPREAD)) throw new Error('flam spread must be at least 0.25 steps (a 64th)');
     const fall = verb.falloff ?? 0.7;
     if (!(Number.isFinite(fall) && fall >= 0.05 && fall <= 1)) throw new Error('flam falloff must be 0.05..1');
   }

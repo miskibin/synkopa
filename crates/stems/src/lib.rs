@@ -70,7 +70,9 @@ pub fn model_info(id: &str) -> Option<&'static ModelInfo> {
 
 /// Where the model `id`'s download lives (`WAVE_STEMS_MODEL` overrides it — the test rig's
 /// stand-in file stands in for whatever model is asked): `<data>/Models/<id>.onnx`.
+/// `id` must be a single path component (no separators or `..`).
 pub fn model_path_for(id: &str) -> std::path::PathBuf {
+    assert!(!id.is_empty() && !id.contains(['/', '\\']) && id != "." && id != "..", "stem model id `{id}` must be a plain file stem");
     if let Some(p) = std::env::var_os("WAVE_STEMS_MODEL") {
         return p.into();
     }

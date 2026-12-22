@@ -187,6 +187,12 @@ fn a_hosted_plugins_reported_latency_is_compensated_like_a_built_in_one() {
     let _rt = e.create_rt(SR as f32, BLOCK);
     assert_eq!(e.playback_latency(), LAT);
     assert!(!e.refresh_plugin_latency(), "nothing changed");
+    type LatEvent = (u64, f32, HashMap<Id, f32>);
+    let seen: Arc<Mutex<Vec<LatEvent>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_cb = seen.clone();
+    e.on_change(move |dto| {
+        seen_cb.lock().unwrap().push((dto.playback_latency, dto.playback_latency_ms, dto.fx_latency_ms.clone()));
+    });
     factory.latency.store(LAT * 2, Relaxed);
     assert!(e.refresh_plugin_latency());
     assert_eq!(e.playback_latency(), LAT * 2);
@@ -199,6 +205,13 @@ fn a_hosted_plugins_reported_latency_is_compensated_like_a_built_in_one() {
     assert!((st.playback_latency_ms - want_ms).abs() < 0.01, "{} vs {want_ms}", st.playback_latency_ms);
     let fx_ms = st.fx_latency_ms.get(&7000).copied().unwrap_or(0.0);
     assert!((fx_ms - want_ms).abs() < 0.01, "fx ms {fx_ms} vs {want_ms} ({:?})", st.fx_latency_ms);
+    // listeners must receive the refreshed latency without waiting for an unrelated edit
+    let events = seen.lock().unwrap();
+    let last = events.last().expect("refresh_plugin_latency must notify state listeners");
+    assert_eq!(last.0, LAT as u64 * 2);
+    assert!((last.1 - want_ms).abs() < 0.01);
+    assert!((last.2.get(&7000).copied().unwrap_or(0.0) - want_ms).abs() < 0.01);
+    drop(events);
 
     // a bypassed plugin delays nothing
     let mut f = e.project().find_fx(7000).unwrap().1.clone();
@@ -206,6 +219,71 @@ fn a_hosted_plugins_reported_latency_is_compensated_like_a_built_in_one() {
     e.apply(&[Op::PutFx { insert_id: ins0, fx: f, index: None }], false, None).unwrap();
     assert_eq!(e.playback_latency(), 0);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn deferred_take_keeps_pdc_and_fx_latency_consistent_until_recording_ends() {
+    const LAT: usize = 1200;
+    let factory = Arc::new(Delays { latency: Arc::new(AtomicUsize::new(LAT)), created: Mutex::new(HashMap::new()) });
+    let e = Engine::new(routed_without_fx(), factory.clone());
+    let ins0 = e.project().tracks[0].insert;
+    e.apply(&[Op::PutFx { insert_id: ins0, fx: plugin_fx(7100, "lv2", "urn:test:delay", None), index: None }], false, None).unwrap();
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.set_rec_filter(Some(true), Some(false), Some(false), None);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(0.0);
+    let input = [0.0f32; BLOCK];
+    let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+    rt.process(&mut l, &mut r, Some((&input, &input)));
+
+    // changing a loaded plugin's latency mid-take defers the mixer graph rebuild: both total PDC
+    // and per-effect readouts must stay at the running take's LAT until recording ends
+    let initial_ms = LAT as f32 * 1000.0 / SR as f32;
+    factory.latency.store(LAT * 2, Relaxed);
+    assert!(e.refresh_plugin_latency());
+    let during = e.state();
+    assert_eq!(during.playback_latency, LAT as u64);
+    assert!(
+        (during.fx_latency_ms.get(&7100).copied().unwrap_or(0.0) - initial_ms).abs() < 0.01,
+        "deferred take must report the running take's fx latency, not pending: {:?}",
+        during.fx_latency_ms
+    );
+
+    e.stop().unwrap();
+    let after = e.state();
+    assert_eq!(after.playback_latency, (LAT * 2) as u64);
+    let want_ms = (LAT * 2) as f32 * 1000.0 / SR as f32;
+    assert!((after.fx_latency_ms.get(&7100).copied().unwrap_or(0.0) - want_ms).abs() < 0.01, "{:?}", after.fx_latency_ms);
+}
+
+#[test]
+fn patcher_inner_module_reports_its_own_latency_when_wired_and_active() {
+    const LAT: usize = 960;
+    let factory = Arc::new(Delays { latency: Arc::new(AtomicUsize::new(LAT)), created: Mutex::new(HashMap::new()) });
+    let e = Engine::new(routed_without_fx(), factory);
+    let ins0 = e.project().tracks[0].insert;
+    let mut owner = catalog::new_fx(7200, FxKind::Patcher, 120.0);
+    owner.patch = Some(Patch {
+        modules: vec![PatchModule { fx: plugin_fx(7201, "lv2", "urn:test:delay", None), label: String::new(), x: 0.0, y: 0.0 }],
+        cables: vec![
+            Cable { id: 7202, from: PatchEnd::Input, to: PatchEnd::Module { id: 7201 }, gain: 1.0, mute: false },
+            Cable { id: 7203, from: PatchEnd::Module { id: 7201 }, to: PatchEnd::Output, gain: 1.0, mute: false },
+        ],
+    });
+    e.apply(&[Op::PutFx { insert_id: ins0, fx: owner.clone(), index: None }], false, None).unwrap();
+    let _rt = e.create_rt(SR as f32, BLOCK);
+    let st = e.state();
+    let want_ms = LAT as f32 * 1000.0 / SR as f32;
+    assert_eq!(st.playback_latency, LAT as u64);
+    assert!((st.fx_latency_ms.get(&7200).copied().unwrap_or(0.0) - want_ms).abs() < 0.01, "{:?}", st.fx_latency_ms);
+    assert!((st.fx_latency_ms.get(&7201).copied().unwrap_or(0.0) - want_ms).abs() < 0.01, "{:?}", st.fx_latency_ms);
+
+    // bypassing the Patcher stops its inner modules from delaying the mix
+    owner.bypass = true;
+    e.apply(&[Op::PutFx { insert_id: ins0, fx: owner, index: None }], false, None).unwrap();
+    let bypassed = e.state();
+    assert_eq!(bypassed.playback_latency, 0);
+    assert!(bypassed.fx_latency_ms.is_empty(), "{:?}", bypassed.fx_latency_ms);
 }
 
 /// Refuses plugins until `allow` is set (Synkopa's safety check refusing one, then "Load anyway").

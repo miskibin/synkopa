@@ -76,3 +76,34 @@ fn an_out_of_range_index_still_refuses_after_deduplicating() {
     let err = e.apply(&[flam(Some(vec![5, 0, 5]))], false, None).unwrap_err();
     assert!(err.to_string().contains("out of range"), "{err}");
 }
+
+#[test]
+fn flam_spread_floor_is_a_64th_not_a_128th() {
+    let e = rig();
+    let err = e
+        .apply(
+            &[Op::TransformNotes {
+                pattern: 45,
+                verb: wave_engine::transform::TransformVerb::Flam { times: 3, spread: 0.2, falloff: 0.7 },
+                seed: None,
+                select: None,
+            }],
+            false,
+            None,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("at least 0.25 steps"), "{err}");
+    // 0.25 (a 64th) succeeds
+    e.apply(
+        &[Op::TransformNotes {
+            pattern: 45,
+            verb: wave_engine::transform::TransformVerb::Flam { times: 3, spread: 0.25, falloff: 0.7 },
+            seed: None,
+            select: None,
+        }],
+        false,
+        None,
+    )
+    .unwrap();
+    assert_eq!(steps_of(&e), [4.0, 4.25, 4.5]);
+}

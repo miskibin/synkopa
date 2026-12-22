@@ -2837,9 +2837,12 @@ pub fn markers(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
         if let Some(c) = color {
             m.color = c;
         }
+        let edits = usize::from(at.is_some()) + usize::from(recolored) + usize::from(name.is_some());
         (
             Op::PutMarker { marker: m },
-            if at.is_some() {
+            if edits > 1 {
+                "Edit marker"
+            } else if at.is_some() {
                 "Move marker"
             } else if recolored {
                 "Recolour marker"
