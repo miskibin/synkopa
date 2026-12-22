@@ -327,3 +327,25 @@ fn a_state_read_from_a_replaced_plugin_is_not_kept() {
     assert_eq!(plugin_state(&e.project()), "saved", "the new instance started from this one");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_project_opened_while_a_plugin_answers_is_not_written_over_the_one_being_saved() {
+    let d = dir("other");
+    let other = d.join("other.synkopa");
+    Engine::new(Project::empty(), Arc::new(NoPlugins)).save(&other).unwrap();
+    type Work = fn(&Engine, &Path) -> Result<(), EngineError>;
+    let works: [(&str, Work); 3] =
+        [("save", |e, p| e.save(p)), ("copy", |e, p| e.save_copy(p)), ("zip", |e, p| e.export_project_zip(p, None))];
+    for (what, work) in works {
+        let (e, _) = slow_plugin_song();
+        let to = d.join(what);
+        let (e2, to2) = (e.clone(), to.clone());
+        let h = std::thread::spawn(move || work(&e2, &to2));
+        std::thread::sleep(READ / 4);
+        e.open(&other).unwrap();
+        assert!(h.join().unwrap().is_err(), "{what} says it did not happen");
+        assert!(!to.exists(), "{what} wrote nothing");
+        assert_eq!(e.state().path.as_deref(), Some(other.display().to_string().as_str()), "{what}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}

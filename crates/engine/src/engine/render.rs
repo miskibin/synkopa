@@ -311,9 +311,11 @@ impl Engine {
         mask: Option<&mut crate::masking::Detector>,
         levels: Option<&mut LevelTap>,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        let epoch = self.core.lock().replaced_at;
         let states = self.read_plugin_states();
         self.render_projection(
             |c| {
+                graph::same_project(c, epoch)?;
                 self.keep_plugin_states(&mut c.project, states);
                 Ok((scope(c.project.clone()), None))
             },

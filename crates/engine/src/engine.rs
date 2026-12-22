@@ -108,7 +108,7 @@ pub trait PluginFactory: Send + Sync {
         None
     }
     /// Current opaque state of a live instance (base64), for saving. It may take long, so the
-    /// engine calls it without its lock, one read at a time.
+    /// engine calls it without its lock.
     fn state(&self, _fx_id: Id) -> Option<String> {
         None
     }
@@ -796,8 +796,6 @@ pub struct Engine {
     landed: parking_lot::Condvar,
     /// One save at a time: the file is written without the core lock. Taken before it.
     saving: Mutex<()>,
-    /// Held while one plugin's state is read. Never taken with the core lock held.
-    state_reads: Mutex<()>,
     shared: Mutex<Arc<Shared>>,
     factory: Arc<dyn PluginFactory>,
     listeners: Mutex<Vec<Listener>>,
@@ -846,7 +844,6 @@ impl Engine {
         let e = Arc::new(Self {
             landed: parking_lot::Condvar::new(),
             saving: Mutex::new(()),
-            state_reads: Mutex::new(()),
             core: Mutex::new(Core {
                 project,
                 landing: 0,

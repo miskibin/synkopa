@@ -198,13 +198,33 @@ describe('cancelExportOrClose (Escape on the export dialog)', () => {
 });
 
 describe('recoveryTick', () => {
+  it('an edit made while a new project waits for a copy keeps the project', async () => {
+    await A.projectNew();
+    await sync();
+    const write = mock.recoveryWrite.bind(mock);
+    let finish = () => {};
+    const slow = new Promise<void>(r => { finish = r; });
+    vi.spyOn(mock, 'recoveryWrite').mockImplementationOnce(async () => { await slow; return write(); });
+    const tick = A.recoveryTick();
+    const open = vi.spyOn(mock, 'projectNew');
+    open.mockClear();
+    const next = A.projectNew();
+    await new Promise(r => setTimeout(r, 60));
+    expect(await edit.commit([{ op: 'setBpm', bpm: 97 }], 'Tempo')).toBe(true);
+    finish();
+    await tick;
+    expect(await next).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+    expect((await mock.getState()).project.bpm).toBe(97);
+  });
+
   it('a slow recovery copy holds up no edit, and a new project waits for it', async () => {
     const write = mock.recoveryWrite.bind(mock);
     let finish = () => {};
     const slow = new Promise<void>(r => { finish = r; });
     vi.spyOn(mock, 'recoveryWrite').mockImplementationOnce(async () => { await slow; return write(); });
     const tick = A.recoveryTick();
-    await edit.enqueue(() => mock.applyOps([{ op: 'setBpm', bpm: 93 }])); // would wait for the copy in the old queue
+    await edit.commit([{ op: 'setBpm', bpm: 93 }], 'Tempo'); // would wait for the copy in the old queue
     expect((await mock.getState()).project.bpm).toBe(93);
 
     const open = vi.spyOn(mock, 'projectNew');

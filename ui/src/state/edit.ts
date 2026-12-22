@@ -50,8 +50,18 @@ const afterFiles = <T,>(fn: () => Promise<T>): Promise<T> => {
 /** Run `fn`, which writes the project to a file: after every edit made so far, but without holding
  *  up the next ones (a plugin may take seconds to hand over its settings). One at a time. */
 export const enqueueFile = <T,>(fn: () => Promise<T>): Promise<T> => afterFiles(() => enqueue(() => Promise.resolve()).then(fn));
-/** Run `fn`, which puts another project in place of this one: not while this one is being written. */
-export const enqueueProject = <T,>(fn: () => Promise<T>): Promise<T> => afterFiles(() => enqueue(fn));
+/** Run `fn`, which puts another project in place of this one: not while this one is being written.
+ *  An edit made during that wait refuses it: the user let go of the project as it was when asked. */
+export function enqueueProject<T>(fn: () => Promise<T>): Promise<T> {
+  const asked = enqueue(() => Promise.resolve(projectRevision()));
+  return afterFiles(async () => {
+    const rev = await asked;
+    return enqueue(async () => {
+      if (projectRevision() !== rev || inGesture()) throw new Error(tl('d.act.guard.busy'));
+      return fn();
+    });
+  });
+}
 
 /** The revision at which the project on screen replaced another one (see `StateDto`).
  *  Absent from an older backend's states: then nothing is ever taken for a landing. */

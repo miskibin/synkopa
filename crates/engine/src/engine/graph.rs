@@ -17,6 +17,13 @@ fn plugin_slots(p: &Project) -> Vec<Id> {
     fx.chain(p.channels.iter().filter(|ch| ch.plugin().is_some()).map(|ch| ch.id)).collect()
 }
 
+pub(crate) fn same_project(c: &Core, epoch: u64) -> Result<(), EngineError> {
+    if c.replaced_at == epoch {
+        return Ok(());
+    }
+    Err(EngineError::Msg("another project was opened meanwhile".into()))
+}
+
 /// Plugin states read without the engine lock, each with the instance it came from.
 #[derive(Default)]
 pub(crate) struct PluginStates(HashMap<Id, (Option<u64>, String)>);
@@ -41,18 +48,23 @@ impl Engine {
         self.read_states_of(slots)
     }
 
+    /// The core lock with the states of `epoch`'s project ([`Core::replaced_at`]) in it. An error
+    /// when another project was opened while the plugins answered: what the caller was asked to
+    /// write or render is gone.
+    pub(crate) fn lock_with_plugin_states(&self, epoch: u64) -> Result<parking_lot::MutexGuard<'_, Core>, EngineError> {
+        let states = self.read_plugin_states();
+        let mut c = self.lock_landed();
+        same_project(&c, epoch)?;
+        self.keep_plugin_states(&mut c.project, states);
+        Ok(c)
+    }
+
     pub(crate) fn read_states_of(&self, slots: Vec<Id>) -> PluginStates {
         let read = |id| {
             let instance = self.factory.instance(id);
-            Some((id, (instance, self.read_state(id)?)))
+            Some((id, (instance, self.factory.state(id)?)))
         };
         PluginStates(slots.into_iter().filter_map(read).collect())
-    }
-
-    /// One plugin's state. One read at a time: plugins need not expect two threads asking at once.
-    fn read_state(&self, id: Id) -> Option<String> {
-        let _one = self.state_reads.lock();
-        self.factory.state(id)
     }
 
     /// Puts states read earlier into `project`. A slot whose plugin was replaced or loaded again
@@ -382,7 +394,7 @@ impl Engine {
             let c = self.core.lock();
             (c.replaced_at, c.reloads.get(&id).copied())
         };
-        let last = self.read_state(id).or_else(|| self.factory.last_state(id));
+        let last = self.factory.state(id).or_else(|| self.factory.last_state(id));
         let mut c = self.core.lock();
         if c.replaced_at != epoch {
             return Err("another project was opened while the plugin was being reloaded".into());
