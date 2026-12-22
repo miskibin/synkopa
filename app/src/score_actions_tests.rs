@@ -511,3 +511,45 @@ fn drums_are_left_out_and_named() {
     assert!(!out.exists());
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn the_full_score_reads_every_instrument_on_the_same_measures() {
+    let d = tmp("full");
+    let (path, parts) = trio(&d);
+    let doc = Files.create("empty").unwrap();
+    let made = call(&*doc, "musicxml_import", json!({ "path": path }));
+    let pid = &made["patternId"];
+    let chans: Vec<Value> = call(&*doc, "context", json!({ "full": true }))["project"]["channels"].as_array().unwrap().clone();
+    let kick = chans.iter().find(|c| c["name"] == "Kick").unwrap()["id"].clone();
+    let v = call(&*doc, "full_score", json!({ "pattern": pid }));
+    let got = v["parts"].as_array().unwrap();
+    assert_eq!(got.iter().map(|p| &p["ch"]).collect::<Vec<_>>(), made["channelIds"].as_array().unwrap().iter().collect::<Vec<_>>());
+    for (p, (name, notes)) in got.iter().zip(&parts) {
+        assert_eq!(p["notes"].as_array().unwrap().len(), notes.len(), "{name}");
+        let s = &p["score"];
+        assert_eq!((&s["timeNum"], &s["timeDen"], &s["fifths"]), (&json!(3), &json!(4), &got[0]["score"]["fifths"]), "{name}");
+        assert_eq!(s["measures"].as_array().unwrap().len(), 2, "{name}");
+    }
+    // an empty channel gets a staff when it is the one to write on; a drum never does
+    let ops = json!({ "ops": [{ "op": "putChannel", "channel": { "id": 9901, "name": "Flute", "kind": "keys", "color": "#fff", "vol": 0.8, "pan": 0.0, "mute": false, "solo": false, "insert": null, "keys": { "instrument": "grand-piano", "dynamics": 100 }, "root": 60 } }] });
+    call(&*doc, "apply", ops);
+    let count = |ch: &Value| call(&*doc, "full_score", json!({ "pattern": pid, "ch": ch }))["parts"].as_array().unwrap().len();
+    assert_eq!((count(&json!(9901)), count(&got[0]["ch"]), count(&kick)), (4, 3, 3));
+    assert_eq!(v["drums"], json!([]));
+    // a note that rings past the last bar line: every part gets the measure it ends in
+    let mut pat = call(&*doc, "context", json!({ "full": true }))["project"]["patterns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| &p["id"] == pid)
+        .unwrap()
+        .clone();
+    let last = got[2]["ch"].clone();
+    pat["notes"].as_array_mut().unwrap().push(json!({ "ch": last, "step": 20, "len": 16, "p": 50, "trig": false }));
+    call(&*doc, "apply", json!({ "ops": [{ "op": "putPattern", "pattern": pat }] }));
+    let long = call(&*doc, "full_score", json!({ "pattern": pid }));
+    let counts: Vec<usize> = long["parts"].as_array().unwrap().iter().map(|p| p["score"]["measures"].as_array().unwrap().len()).collect();
+    assert!(counts.iter().all(|&c| c == counts[0] && c > 2), "{counts:?}");
+    assert!(doc.call("full_score", &json!({ "pattern": 999_999 }), None).is_err());
+    std::fs::remove_dir_all(&d).ok();
+}

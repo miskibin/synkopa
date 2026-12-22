@@ -393,6 +393,20 @@
           </ul>
           <p>What you type replaces the notes that start in its place on that staff; a second voice under them stays. Past the last bar the pattern grows. While the caret is on, these letters write notes even with <strong>Keyboard as piano</strong> on. Turn the caret on with the button then: until it is on, <kbd>N</kbd> plays its note on the piano.</p>
           <p>The score never changes your notes. When it has to write something differently from how it sounds, the status line says so: a staff holds two voices, so a third line of notes is written shorter, and a length that no note value spells is written as the nearest one. Slides and muted notes are left out; edit those in the roll, where the velocity lane and the tools (chords, arpeggios, strum, humanize) are too.</p>
+          <h3 id="full-score">See all instruments as a full score</h3>
+          <p>Choose <strong>Full score</strong> in the same menu to see every instrument of the pattern at once, one under the other in the order of the Channel Rack. What sounds together stands under each other, and all of them share the key, the time signature and the bars.</p>
+          <figure>
+            <a class="shot" href="images/full-score.webp"><img src="images/full-score.webp" width="1600" height="1000" alt="Two violins, a viola, a cello and a piano on six staves under each other, with their names on the left and the viola's name lit." loading="lazy"></a>
+            <figcaption>A quintet. The viola's name is lit: it is the instrument you edit.</figcaption>
+          </figure>
+          <ul>
+            <li>The instrument with the lit name is the selected channel. Click another staff, or its name, to select that one. A first click on an empty place only selects, so changing instruments never writes a note; a click on a note takes hold of it at once.</li>
+            <li>On the selected instrument everything works as in the Score view, the <a href="#score-keyboard">keyboard caret</a> too: write, move, change lengths, delete.</li>
+            <li>Click a name twice to see that instrument alone in the Score view.</li>
+            <li>A channel without notes in this pattern is shown only while it is selected, so you can write its first note.</li>
+            <li>When a line of staves is taller than the window, scroll down to the lower ones. While the pattern plays, the page then goes from line to line and keeps the same instruments in view.</li>
+          </ul>
+          <p>Drum channels are left out, because their hits have no pitch; the status line names them. To print the score or finish it in a notation program, <a href="export.html">export it as MusicXML</a>: you get the same parts.</p>
           <h3 id="tab-view">Guitar and bass tab</h3>
           <p>Choose <strong>Tab</strong> in the same menu. Synkopa finds a playable fingering for the whole part: chords in shapes a hand can hold, runs in one position, open strings where they fit. The tuning menu has standard guitar, drop D, half and whole step down, DADGAD, open G, 7-string, 4- and 5-string bass and ukulele; <strong>Auto</strong> chooses between guitar and bass by the range of the notes. <strong>Staff</strong> shows or hides the notation above the tab.</p>
           <figure>

@@ -8,12 +8,17 @@ import { HEAD_W } from './bar';
 import { HANDLE, type Moving, type Reading, type Span } from './edit';
 import type { GlyphName } from './glyphs';
 import { BAND, TAB_GAP } from './engrave';
-import { diaToMidi, keyAlter, midiToDia, systemOfStep, xOfStep, yOfDia, type Mark, type StaffBox, type System } from './model';
+import { diaToMidi, keyAlter, midiToDia, systemOfStep, xOfStep, yOfDia, type Mark, type Page, type StaffBox, type System } from './model';
 import { drawGlyph, drawMark, onSystem, type Ink } from './paint';
 
-export interface Look extends Ink { accent: string; loop: string; lit: string; head: string }
+export interface Look extends Ink { accent: string; loop: string; head: string }
 export interface Over {
-  r: Reading; notes: readonly Note[]; ch: Channel; tuning: readonly number[] | null;
+  /** The whole page, and what is edited on it: the same, or one instrument of a full score. */
+  page: Page; r: Reading;
+  /** The colour an instrument's sounding notes light up in. */
+  lit: (part: number) => string;
+  /** The page's number of the edited instrument's first event. */
+  base: number; notes: readonly Note[]; ch: Channel; tuning: readonly number[] | null;
   bars: readonly Span[]; moving: Moving | null; box: Box | null;
   write: { sys: System; x: number; y: number; staff: StaffBox | null; label: string } | null;
   /** Steps: where playback starts, its loop, and where it is (−1 = stopped). */
@@ -76,15 +81,16 @@ function drawNote(g: CanvasRenderingContext2D, o: Over, sys: System, n: Note, st
 /** Draws everything over the systems in view. */
 export function drawOverlay(g: CanvasRenderingContext2D, gap: number, top: number, h: number, o: Over, look: Look): void {
   const { page, score, places, notes: ix } = o.r, px = 1 / gap;
-  const now = o.at >= 0 ? systemOfStep(page, o.at) : undefined, writing = o.caret && systemOfStep(page, o.caret.step);
+  const now = o.at >= 0 ? systemOfStep(o.page, o.at) : undefined, writing = o.caret && systemOfStep(page, o.caret.step);
   // where the notes being dragged were written
   const from = new Map<number, { staff: number; string?: number }>();
   if (o.moving) score.events.forEach((e, k) => { if (e.noteIx != null && !from.has(ix[e.noteIx]) && o.moving!.idx.includes(ix[e.noteIx])) from.set(ix[e.noteIx], { staff: e.staff, string: places.get(k)?.string }); });
-  for (const sys of page.systems) {
+  for (const [k, sys] of page.systems.entries()) {
+    const all = o.page.systems[k];
     if ((sys.y + sys.h + 1) * gap < top || (sys.y - 1) * gap > top + h) continue;
     const first = sys.time[0].step, stop = sys.time[sys.time.length - 1].step;
     onSystem(g, sys, gap, top, () => {
-      const foot = sys.staves[sys.staves.length - 1], head0 = sys.staves[0].y, low = foot.y + (foot.lines - 1) * foot.gap;
+      const foot = all.staves[all.staves.length - 1], head0 = all.staves[0].y, low = foot.y + (foot.lines - 1) * foot.gap;
       const { loop, start } = o;
       if (loop && loop.b > first && loop.a < stop) {
         const a = xOfStep(sys, Math.max(loop.a, first)) - (loop.a <= first ? HEAD_W / 2 : 0), b = xOfStep(sys, Math.min(loop.b, stop));
@@ -102,10 +108,12 @@ export function drawOverlay(g: CanvasRenderingContext2D, gap: number, top: numbe
         g.globalAlpha = 1;
         if (b.end) g.fillRect(b.x1 - px, b.y - 0.5, 2 * px, 1);
       }
-      if (sys === now) {
-        g.fillStyle = g.strokeStyle = look.lit;
-        const by = marksOf(sys);
-        for (const e of sys.heads) if (soundsAt(e.e, o.at) && !o.moving?.gone.has(e.ev)) for (const m of by.get(e.ev) ?? []) drawMark(g, m, look);
+      if (all === now) {
+        const by = marksOf(all), base = o.base;
+        for (const e of all.heads) if (soundsAt(e.e, o.at) && !o.moving?.gone.has(e.ev - base)) {
+          g.fillStyle = g.strokeStyle = o.lit(e.on.part);
+          for (const m of by.get(e.ev) ?? []) drawMark(g, m, look);
+        }
         g.fillStyle = look.head; g.globalAlpha = 0.85;
         g.fillRect(xOfStep(sys, o.at) - 0.75 * px, head0 - 1, 1.5 * px, low - head0 + 2);
         g.globalAlpha = 1;

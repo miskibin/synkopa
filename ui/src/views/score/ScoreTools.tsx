@@ -33,7 +33,7 @@ const NOTE = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B�
 /** A tuning's open strings, lowest first, as players write them. */
 const opened = (id: TuningId) => [...TUNINGS[id]].reverse().map(m => NOTE[m % 12]).join(' ');
 
-export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** Turns writing with the keyboard on and off. */ entry: () => void; back: (el: HTMLElement) => void }) {
+export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instruments: each on the staves its notes fit. */ full: boolean; /** Turns writing with the keyboard on and off. */ entry: () => void; back: (el: HTMLElement) => void }) {
   const ctx = props.ctx;
   /** The value shown: what the selected notes share, else what the next note gets. */
   const len = () => {
@@ -62,14 +62,14 @@ export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** Turns writin
           <svg width="10" height="19" viewBox="0 0 10 19" fill="currentColor" aria-hidden="true"><circle cx="5" cy="14" r="2" /></svg>
         </button>
       </div>
-      <Show when={props.tab} fallback={
+      <Show when={props.tab} fallback={<Show when={!props.full}>
         <select class="sel" title={t('b.pr.staffLayoutTip')} value={prefs().scoreLayout}
           onChange={e => { setPref('scoreLayout', e.currentTarget.value as StaffLayout | 'auto'); props.back(e.currentTarget); }}>
           <option value="auto">{t('b.pr.staffAuto')}</option>
           <option value="grand">{t('b.pr.staffGrand')}</option>
           <option value="treble">{t('b.pr.staffTreble')}</option>
           <option value="bass">{t('b.pr.staffBass')}</option>
-        </select>}>
+        </select></Show>}>
         <select class="sel tuning" title={t('b.pr.tunTip') + ' · ' + opened(tuningOf(ctx))} value={prefs().tabTuning}
           onChange={e => { setPref('tabTuning', e.currentTarget.value as TuningId | 'auto'); props.back(e.currentTarget); }}>
           <option value="auto">{t('b.pr.tunAuto', { name: t(tuningOf(ctx) === 'bass' ? 'b.pr.tun.bass' : 'b.pr.tun.guitar') })}</option>

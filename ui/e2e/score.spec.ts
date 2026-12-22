@@ -11,7 +11,7 @@ const n = (p: number, step: number, len: number): Note => ({ ch: CH, step, len, 
 const TUNE = [n(64, 0, 4), n(67, 4, 4), n(72, 8, 8), n(71, 16, 2), n(69, 18, 2), n(67, 20, 4), n(64, 24, 8)];
 
 /** Opens the roll on a piano part of its own and shows it as `view`. */
-async function open(app: Page, view: 'score' | 'tab', notes: Note[] = TUNE, len = 8): Promise<{ roll: Locator; page: Locator }> {
+async function open(app: Page, view: 'score' | 'full' | 'tab', notes: Note[] = TUNE, len = 8): Promise<{ roll: Locator; page: Locator }> {
   await app.evaluate(async ([notes, pid, ch, len]) => {
     const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock;
     await mock.applyOps([
@@ -27,7 +27,7 @@ async function open(app: Page, view: 'score' | 'tab', notes: Note[] = TUNE, len 
   await expect(page).toHaveAttribute('data-score-state', 'ready');
   return { roll, page };
 }
-async function pick(roll: Locator, view: 'roll' | 'score' | 'tab') {
+async function pick(roll: Locator, view: 'roll' | 'score' | 'full' | 'tab') {
   await roll.getByTestId('roll-view').click();
   await roll.locator(`.viewchip [data-view="${view}"]`).click();
 }
@@ -254,4 +254,45 @@ test('Score: N writes notes from the keyboard, the typing keyboard on too; the r
   const before = (await notesOf(app)).length;
   for (const k of ['n', 'a', 'g']) await app.keyboard.press(k);
   expect(await notesOf(app)).toHaveLength(before);
+});
+
+test('Full score: every instrument on one page; a click selects the one it is on, the next one writes', async ({ app }) => {
+  const CELLO = 7003, { roll, page } = await open(app, 'full');
+  await app.evaluate(async ([pid, ch]) => {
+    const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown>; getState(): Promise<{ project: { patterns: { id: number; notes: unknown[] }[] } }> } }).__waveMock;
+    const pat = (await mock.getState()).project.patterns.find(p => p.id === pid)!;
+    await mock.applyOps([
+      { op: 'putChannel', channel: { id: ch, name: 'Cello', kind: 'keys', color: '#5ac78a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
+      { op: 'putPattern', pattern: { ...pat, notes: [...pat.notes, { ch, step: 0, len: 16, p: 45, v: 0.8, trig: false }, { ch, step: 16, len: 16, p: 43, v: 0.8, trig: false }] } },
+    ]);
+  }, [PAT, CELLO] as const);
+  type Staff = { ch: number; staff: number; x: number; y: number };
+  const staves = () => page.evaluate(el => (el as HTMLElement & { staves(): Staff[] }).staves());
+  await expect.poll(async () => (await staves()).map(s => s.ch)).toEqual([CH, CELLO]);
+  await expect(page).toHaveAttribute('aria-label', /Piano, Cello/);
+  const of = async (ch: number) => (await notesOf(app)).filter(x => x.ch === ch).map(x => [x.p, x.step, x.len]);
+  // an empty place of the other staff only selects its instrument
+  const low = (await staves())[1];
+  await app.mouse.click(low.x + 330, low.y);
+  await settled(page, 2);
+  expect(await of(CELLO)).toEqual([[45, 0, 16], [43, 16, 16]]);
+  // now it is the one edited: a note is dragged a degree up, the other staff keeps its notes
+  const [first] = await heads(page);
+  await drag(app, first, { x: first.x, y: first.y - 6 });
+  await expect.poll(async () => (await of(CELLO))[0][0]).toBeGreaterThan(45);
+  expect(await of(CH)).toEqual(short(TUNE));
+  // the keyboard writes on the staff that was clicked, and follows a click to another one
+  await app.keyboard.press('n');
+  await expect(roll.locator('.chip.entry')).toHaveAttribute('aria-pressed', 'true');
+  const top = (await staves())[0];
+  await app.mouse.click(top.x + 200, top.y + 40);
+  await expect(roll.locator('.chip.entry')).toHaveAttribute('aria-pressed', 'true');
+  const before = (await of(CELLO)).length;
+  await app.keyboard.press('f');
+  await expect.poll(async () => (await of(CH)).filter(x => x[0]! % 12 === 5).length).toBe(1);
+  expect(await of(CELLO)).toHaveLength(before);
+  // its name twice shows the instrument alone
+  await app.mouse.dblclick(low.x - 25, low.y);
+  await expect(roll.getByTestId('roll-view')).toHaveText(/^Score/);
+  await settled(page, before);
 });
