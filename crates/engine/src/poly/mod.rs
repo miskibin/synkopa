@@ -1138,6 +1138,9 @@ impl SynthBank {
     /// insert input), scaled by its channel's gain and pan. With a `pool`, the instances
     /// render in parallel into their own buffers and are summed here in order: the same
     /// result as rendering them one after another.
+    ///
+    /// `play_voices` adds the sampler's `voices` sounding voices to the same buffers, before
+    /// any instance: with a `pool` it runs beside the instances instead of ahead of them.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -1148,11 +1151,16 @@ impl SynthBank {
         bpm: f64,
         pool: Option<&crate::pool::RtPool>,
         track_dirty: &mut [bool],
+        voices: usize,
+        play_voices: impl FnOnce(&mut [(Vec<f32>, Vec<f32>)], &mut [InsertRt], &mut [bool]) + Send,
     ) {
-        // an idle instance with nothing to play only advances its clock: not worth a dispatch
-        let busy = || self.insts.iter().filter(|s| !s.idle || !s.events.is_empty()).nth(1).is_some();
-        if let Some(pool) = pool.filter(|_| self.insts.len() > 1 && n <= OUT_CAP && busy()) {
-            pool.for_each_mut(&mut self.insts, &|_, s| {
+        // an idle instance with nothing to play only advances its clock: not worth a dispatch,
+        // unless a second one or enough sampler voices to fill another core go with it
+        let busy = self.insts.iter().filter(|s| !s.idle || !s.events.is_empty()).take(2).count();
+        if let Some(pool) = pool.filter(|_| n <= OUT_CAP && (busy == 2 || (busy == 1 && voices >= 8))) {
+            // the instances write into their own buffers, so the voices have the mix to themselves
+            let mix = (&mut *tracks, &mut *inserts, &mut *track_dirty);
+            pool.beside(move || play_voices(mix.0, mix.1, mix.2), &mut self.insts, &|_, s| {
                 let (g, pan) =
                     chans.iter().find(|c| c.id == s.chan).map(|c| (if c.on { c.gain } else { 0.0 }, c.pan)).unwrap_or((0.0, 0.0));
                 let (pl, pr) = pan_gains(pan);
@@ -1193,6 +1201,7 @@ impl SynthBank {
             }
             return;
         }
+        play_voices(tracks, inserts, track_dirty);
         for s in self.insts.iter_mut() {
             let (g, pan) = chans.iter().find(|c| c.id == s.chan).map(|c| (if c.on { c.gain } else { 0.0 }, c.pan)).unwrap_or((0.0, 0.0));
             let (pl, pr) = pan_gains(pan);

@@ -3745,15 +3745,9 @@ impl Rt {
             self.live.run(&mut o, &self.timeline.chans, n, live_beat, live_bps, live_grid);
         }
         self.free_beat += n as f64 * live_bps;
-        self.voices.render(
-            n,
-            &mut self.graph.track_bufs,
-            &mut self.graph.inserts,
-            &mut self.click[..n],
-            &self.timeline.chans,
-            &mut self.graph.track_dirty,
-            ctx_bpm,
-        );
+        // the sampler's voices and the synths: side by side when there is a pool
+        let sounding = self.voices.voices.iter().filter(|v| v.alive).count();
+        let (voices, click, chans) = (&mut self.voices, &mut self.click[..n], &self.timeline.chans);
         self.synths.render(
             n,
             &mut self.graph.track_bufs,
@@ -3762,6 +3756,8 @@ impl Rt {
             ctx_bpm,
             self.pool.as_ref(),
             &mut self.graph.track_dirty,
+            sounding,
+            |tracks, inserts, dirty| voices.render(n, tracks, inserts, click, chans, dirty, ctx_bpm),
         );
         if !self.plugs.is_empty() {
             let ctx = match pat_ctx {
