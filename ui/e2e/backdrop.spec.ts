@@ -27,6 +27,7 @@ test('customize the workspace background from the backdrop itself', async ({ app
 
   await panel.getByRole('radio', { name: 'Night train' }).click();
   await expect(bd).toHaveAttribute('data-backdrop-style', 'train');
+  await expect(panel.getByRole('switch', { name: 'Song info' })).toBeDisabled();
   await panel.getByRole('radio', { name: 'Song map' }).click();
   await expect(bd).toHaveAttribute('data-backdrop-style', 'songmap');
   await expect(bd.locator('canvas.pl-backdrop-cv')).toBeVisible();
@@ -77,8 +78,6 @@ test('calm motion is remembered per background', async ({ app }) => {
   await expect(calm).toHaveAttribute('aria-checked', 'true');
   await expect(bd).toHaveClass(/bd-calm/);
 
-  await panel.getByRole('radio', { name: 'Night train' }).click();
-  await expect(bd).toHaveAttribute('data-backdrop-style', 'train');
   await panel.getByRole('radio', { name: 'Song map' }).click();
   await expect(calm).toHaveAttribute('aria-checked', 'false');
   await expect(bd).not.toHaveClass(/bd-calm/);
