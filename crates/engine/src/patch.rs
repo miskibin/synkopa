@@ -108,6 +108,7 @@ pub fn ids_outside(p: &Project, skip: Option<Id>) -> HashSet<Id> {
 
 fn end_name(e: PatchEnd) -> String {
     match e {
+        PatchEnd::Instrument { id } => format!("instrument strip {id}"),
         PatchEnd::Input => "From Synkopa".into(),
         PatchEnd::Output => "To Synkopa".into(),
         PatchEnd::Module { id } => format!("module {id}"),
@@ -167,6 +168,9 @@ pub fn validate(owner: Id, g: &Patch, outside: &HashSet<Id>) -> Result<(), OpErr
     for c in &g.cables {
         if c.from == PatchEnd::Output {
             return Err(invalid(format!("cable {} starts at To Synkopa: a cable leaves From Synkopa or a module", c.id)));
+        }
+        if matches!(c.to, PatchEnd::Instrument { .. }) {
+            return Err(invalid("an instrument is an output only"));
         }
         if c.to == PatchEnd::Input {
             return Err(invalid(format!("cable {} ends at From Synkopa: a cable reaches To Synkopa or a module", c.id)));
@@ -447,7 +451,7 @@ pub fn plan(g: &Patch, latency: impl Fn(&Fx) -> usize) -> Plan {
         changed = false;
         for c in &g.cables {
             let src_fed = match c.from {
-                PatchEnd::Input => true,
+                PatchEnd::Input | PatchEnd::Instrument { .. } => true,
                 e => at(e).is_some_and(|i| fed[i]),
             };
             if let (true, Some(j)) = (src_fed, at(c.to)) {
@@ -470,7 +474,7 @@ pub fn plan(g: &Patch, latency: impl Fn(&Fx) -> usize) -> Plan {
     }
     let live_mod = |i: usize| fed[i] && feeds_out[i];
     let live_end = |e: PatchEnd| match e {
-        PatchEnd::Input | PatchEnd::Output => true,
+        PatchEnd::Input | PatchEnd::Instrument { .. } | PatchEnd::Output => true,
         e => at(e).is_some_and(live_mod),
     };
     let live_cable: Vec<bool> = g.cables.iter().map(|c| live_end(c.from) && live_end(c.to)).collect();
@@ -567,7 +571,7 @@ pub fn heard_by(g: &Patch, module: Id) -> Patch {
         }
     }
     let keeps = |e: PatchEnd| match e {
-        PatchEnd::Input => true,
+        PatchEnd::Input | PatchEnd::Instrument { .. } => true,
         PatchEnd::Module { id } => up.contains(&id),
         PatchEnd::Output => false,
     };

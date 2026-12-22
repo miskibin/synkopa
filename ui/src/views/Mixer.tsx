@@ -1,3 +1,4 @@
+import { mixerInserts } from '../state/store';
 import { channelIcon, guessIcon, InstIcon, trackIcon } from '../ui/instIcons';
 import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
@@ -166,10 +167,10 @@ export function moveInsertBy(d: number, id: Id = U.mixSel) {
 const [draggedIns, setDraggedIns] = createSignal<Id | null>(null);
 function startInsertDrag(e: PointerEvent, id: Id) {
   const row = (e.currentTarget as HTMLElement).closest<HTMLElement>('.striprow'), scroller = row?.parentElement;
-  const from = S.project.inserts.findIndex(m => m.id === id);
+  const from = mixerInserts().findIndex(m => m.id === id);
   if (!row || !scroller || from < 1) return;
-  const n = S.project.inserts.length, x0 = e.clientX, scroll0 = scroller.scrollLeft;
-  const name = insName(S.project.inserts[from]);
+  const n = mixerInserts().length, x0 = e.clientX, scroll0 = scroller.scrollLeft;
+  const name = insName(mixerInserts()[from]);
   // the strips in mixer order (a placeholder stands in for one scrolled far out of view)
   const strips = () => [...row.querySelectorAll<HTMLElement>(':scope > .strip')];
   // one strip's step along the row, measured (the Master's gap is not part of it)
@@ -225,14 +226,14 @@ function startInsertDrag(e: PointerEvent, id: Id) {
 }
 
 function openStripMenu(x: number, y: number, id: Id) {
-  const m = S.project.inserts.find(v => v.id === id); if (!m) return;
+  const m = mixerInserts().find(v => v.id === id); if (!m) return;
   openMenu(x, y, [
     { t: 'title', label: insName(m) },
     { t: 'item', label: tr('c.mix.rename'), act: () => openRename(x, y, m.name, v => A.setInsert(id, { name: v }, tr('c.mix.undoName'))) },
     { t: 'swatches', current: m.color, pick: col => A.setInsert(id, { color: col }, tr('c.mix.undoColor')) },
     ...((() => {
       const selIds = A.selectedInserts();
-      const sel = S.project.inserts.filter(v => selIds.includes(v.id));
+      const sel = mixerInserts().filter(v => selIds.includes(v.id));
       if (sel.length < 2 || !selIds.includes(id)) return [];
       return [{ t: 'item', label: tr('a.ui.gradient'), act: () => openGradient(x, y, sel[0].color || '#4f8ef7', sel[sel.length - 1].color || '#e05a8a', sel.length, cols => A.gradientInserts(sel.map(v => v.id), cols)) } as MenuItem];
     })()),
@@ -247,11 +248,11 @@ function openStripMenu(x: number, y: number, id: Id) {
     { t: 'sep' },
     { t: 'sub', label: tr('c.mix.layout'), items: stripSizeItems() },
     ...(id === 0 ? [] : (() => {
-      const at = S.project.inserts.findIndex(v => v.id === id);
+      const at = mixerInserts().findIndex(v => v.id === id);
       return [
         { t: 'sep' },
         { t: 'item', label: tr('c.mix.moveLeft'), kbd: 'Alt+←', disabled: at <= 1, act: () => { A.selectInsert(id); moveInsertBy(-1, id); } },
-        { t: 'item', label: tr('c.mix.moveRight'), kbd: 'Alt+→', disabled: at >= S.project.inserts.length - 1, act: () => { A.selectInsert(id); moveInsertBy(1, id); } },
+        { t: 'item', label: tr('c.mix.moveRight'), kbd: 'Alt+→', disabled: at >= mixerInserts().length - 1, act: () => { A.selectInsert(id); moveInsertBy(1, id); } },
         { t: 'sep' },
         { t: 'item', label: tr('c.mix.removeInsert'), danger: true, act: () => A.removeInsert(id) },
       ] as MenuItem[];
@@ -263,9 +264,9 @@ function openStripMenu(x: number, y: number, id: Id) {
 function openMaskMenu(x: number, y: number, id: Id) {
   const items: MenuItem[] = [{ t: 'title', label: tr('c.mask.title') }];
   for (const c of maskedBy(id)) {
-    const other = S.project.inserts.find(m => m.id === c.protect);
+    const other = mixerInserts().find(m => m.id === c.protect);
     const name = other ? other.name || insName(other) : '';
-    const masker = S.project.inserts.find(m => m.id === c.masker);
+    const masker = mixerInserts().find(m => m.id === c.masker);
     const existing = [
       ...(masker ? keyedEffects(masker, c.protect).map(f => ({ f, insert: masker.id })) : []),
       ...(other ? keyedEffects(other, c.masker).map(f => ({ f, insert: other.id })) : []),
@@ -288,7 +289,7 @@ function openMaskMenu(x: number, y: number, id: Id) {
  *  greyed when it would loop, with why) and "Sidechain to ▸". */
 function sendItems(m: Insert): MenuItem[] {
   const sends = sendsOf(m);
-  const targets = S.project.inserts.filter(x => x.id !== 0 && x.id !== m.id);
+  const targets = mixerInserts().filter(x => x.id !== 0 && x.id !== m.id);
   // the master is the first target: unticking it is FL's "route to this track only"
   const master: MenuItem = { t: 'item', label: 'Master', checked: toMaster(m), title: tr('c.rt.toMasterTip'), act: () => setToMaster(m.id, !toMaster(m)) };
   return [
@@ -412,7 +413,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
     const el = e.currentTarget as HTMLElement, h = Math.max(40, el.getBoundingClientRect().height - 14);
     // the other selected strips move by the same fader travel, each from where it was (only
     // while writing static values: a capture records the grabbed fader's envelope)
-    const v0 = shownVol(), group = A.selectedInserts().includes(m().id) ? A.selectedInserts().filter(id => id !== m().id).map(id => ({ id, vol: S.project.inserts.find(x => x.id === id)?.vol ?? VOL_UNITY })) : [];
+    const v0 = shownVol(), group = A.selectedInserts().includes(m().id) ? A.selectedInserts().filter(id => id !== m().id).map(id => ({ id, vol: mixerInserts().find(x => x.id === id)?.vol ?? VOL_UNITY })) : [];
     const g = autoTweak(volT(), tr('c.mix.volume'), n => {
       // the linked strips are manual writes too: their envelopes must yield like the grabbed one's
       for (const o of group) noteManualTweak({ kind: 'insertVol', id: o.id });
@@ -449,7 +450,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
     const at = (ev: PointerEvent) => {
       const r = laneEl?.getBoundingClientRect(); if (!r) return null;
       const x = ev.clientX - r.left, y = clamp(ev.clientY - r.top, -24, LANE_H - 4);
-      const over = S.project.inserts[Math.floor(x / stripW())]?.id ?? null;
+      const over = mixerInserts()[Math.floor(x / stripW())]?.id ?? null;
       return { from, x, y, over: over === from ? null : over };
     };
     setRouteDrag(at(e)); say(tr('c.rt.dragHint'));
@@ -457,7 +458,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
       const d = at(ev); setRouteDrag(null);
       if (d?.over == null || ev.type !== 'pointerup') return;
       // onto the Master: the output into the master (a send cannot go there; FL's master route)
-      if (d.over === 0) { const src = S.project.inserts.find(x => x.id === from); if (src && !toMaster(src)) setToMaster(from, true); else say(tr('c.rt.alreadyMaster', { a: tName(src?.name ?? '') || 'Insert ' + from })); }
+      if (d.over === 0) { const src = mixerInserts().find(x => x.id === from); if (src && !toMaster(src)) setToMaster(from, true); else say(tr('c.rt.alreadyMaster', { a: tName(src?.name ?? '') || 'Insert ' + from })); }
       else sendTo(from, d.over);
     }, 'copy');
   };
@@ -593,7 +594,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
 let fxTarget: HTMLElement | null = null;
 function fxDropAt(x: number, y: number, from: Id): Insert | null {
   const el = (elementAt(x, y) as HTMLElement | null)?.closest<HTMLElement>('.strip[data-ins]') ?? null;
-  const m = el ? S.project.inserts.find(i => i.id === Number(el.dataset.ins)) : undefined;
+  const m = el ? mixerInserts().find(i => i.id === Number(el.dataset.ins)) : undefined;
   const hit = m && m.id !== from ? el : null;
   if (fxTarget !== hit) { if (fxTarget) delete fxTarget.dataset.fxDrop; fxTarget = hit; if (hit) hit.dataset.fxDrop = '1'; }
   return hit ? m! : null;
@@ -624,7 +625,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
     const rowH = next ? next.offsetTop - slot.offsetTop || 34 : 34;
     const animate = motionOK();
     const heldRow = () => list.querySelector<HTMLElement>(`[data-motion-fx="${fxId}"]`);
-    const sy = e.clientY, ins0 = S.project.inserts.find(m => m.id === props.insId)!;
+    const sy = e.clientY, ins0 = mixerInserts().find(m => m.id === props.insId)!;
     const i0 = ins0.fx.findIndex(x => x.id === f().id), fxId = f().id;
     let g: Gesture | null = null;
     setU('fxSel', fxId);
@@ -639,7 +640,7 @@ function FxSlot(props: { f: Fx; n: number; insId: Id }) {
       fxGhost(ev.clientX, ev.clientY, onto, copy, color);
       const held = animate ? heldRow() : null;
       if (onto) { held?.style.removeProperty('translate'); return; }
-      const ins = S.project.inserts.find(m => m.id === props.insId); if (!ins) return;
+      const ins = mixerInserts().find(m => m.id === props.insId); if (!ins) return;
       const cur = ins.fx.findIndex(x => x.id === fxId), to = clamp(i0 + Math.round(dy / rowH), 0, ins.fx.length - 1);
       if (cur >= 0 && to !== cur) {
         const offsets = new Map<string, number>();
@@ -829,7 +830,7 @@ function Strips(props: { full: boolean }) {
     onCleanup(() => { el.removeEventListener('scroll', onScroll); el.removeEventListener('wheel', wheel); ro.disconnect(); stop(); });
   });
   // docked, every strip's effect area is as tall as the longest chain needs (and "+ effect"), up to ten rows
-  const fxRows = createMemo(() => Math.min(10, Math.max(3, ...S.project.inserts.map(m => m.fx.length + 1))));
+  const fxRows = createMemo(() => Math.min(10, Math.max(3, ...mixerInserts().map(m => m.fx.length + 1))));
   // what plays into each insert: built in one plain pass instead of scanning every clip per strip
   const sourcesByInsert = createMemo((): Map<Id, string> => {
     arrVersion();
@@ -882,7 +883,7 @@ function Strips(props: { full: boolean }) {
   const selSendTargets = createMemo((): Set<Id> => {
     const out = new Set<Id>();
     if (!props.full) return out;
-    const sel = S.project.inserts.find(x => x.id === U.mixSel);
+    const sel = mixerInserts().find(x => x.id === U.mixSel);
     if (sel?.sends) for (const s of sel.sends) out.add(s.to);
     return out;
   });
@@ -892,18 +893,18 @@ function Strips(props: { full: boolean }) {
   effect(() => {
     const r = revealed(); if (!r || r.n === seen) return;
     seen = r.n;
-    const i = S.project.inserts.findIndex(m => m.id === r.id); if (i < 0) return;
+    const i = mixerInserts().findIndex(m => m.id === r.id); if (i < 0) return;
     // docked, the pinned Master covers the row's first strip width: an insert under it is hidden
     const sw = stripPx(), pin = !props.full && i > 0 ? sw : 0;
     const left = i * sw, w = el.clientWidth;
     if (left < el.scrollLeft + pin || left + sw > el.scrollLeft + w) el.scrollTo({ left: Math.max(0, left - pin - (w - pin - sw) / 2), behavior: 'smooth' });
   });
   // the Master (first) strip is always built: the docked row keeps it pinned at the left while the rest scrolls
-  const near = (i: number) => { if (i === 0 || S.project.inserts[i]?.id === draggedIns()) return true; const v = view(), sw = stripPx(), m = STRIP_MARGIN * sw; return (i + 1) * sw > v.x - m && i * sw < v.x + v.w + m; };
+  const near = (i: number) => { if (i === 0 || mixerInserts()[i]?.id === draggedIns()) return true; const v = view(), sw = stripPx(), m = STRIP_MARGIN * sw; return (i + 1) * sw > v.x - m && i * sw < v.x + v.w + m; };
   return (
     <div ref={el} class={['strips', 'sw-' + prefs().mixStrip, { routed: props.full || routed(), noscale: !lay().scale, bare: lay().knobs === 'none', novals: !prefs().mixKnobVals }]} style={{ '--strip-w': stripPx() + 'px' }}>
       <div class="striprow">
-        <For each={S.project.inserts}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} routed={routed()} lay={lay()} fxRows={fxRows()} sources={sourcesByInsert().get(m.id) ?? ''} icon={iconsByInsert().get(m.id)} sendsHere={selSendTargets().has(m.id)} /></Show>}</For>
+        <For each={mixerInserts()}>{(m, i) => <Show when={near(i())} fallback={<div class="strip" />}><Strip m={m} idx={i()} full={props.full} routed={routed()} lay={lay()} fxRows={fxRows()} sources={sourcesByInsert().get(m.id) ?? ''} icon={iconsByInsert().get(m.id)} sendsHere={selSendTargets().has(m.id)} /></Show>}</For>
         <button class="addIns" onClick={A.addInsert} title={tr('c.mix.addInsert')}>+</button>
       </div>
       <Show when={routed()}><RouteLane compact={!props.full} scrollX={view().x} /></Show>
@@ -939,26 +940,26 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
     const ro = new ResizeObserver(measure); ro.observe(el.parentElement!);
     onCleanup(() => { ro.disconnect(); if (laneEl === el) laneEl = undefined; });
   });
-  const index = createMemo(() => new Map(S.project.inserts.map((m, i) => [m.id, i])));
+  const index = createMemo(() => new Map(mixerInserts().map((m, i) => [m.id, i])));
   // keyed "from:to:k" strings: a level change keeps the cable's elements (a drag on its label goes on)
-  const cables = createMemo(() => S.project.inserts.flatMap(m => sendsOf(m).filter(s => index().has(s.to)).map((s, k) => `${m.id}:${s.to}:${k}`)));
+  const cables = createMemo(() => mixerInserts().flatMap(m => sendsOf(m).filter(s => index().has(s.to)).map((s, k) => `${m.id}:${s.to}:${k}`)));
   // sidechains (a Compressor on "to" listening to "from"): dashed, they carry no sound into the mix
-  const scCables = createMemo(() => S.project.inserts.flatMap(t => sidechainSources(t).filter(k => index().has(k.id)).map(k => `${k.id}:${t.id}`)));
+  const scCables = createMemo(() => mixerInserts().flatMap(t => sidechainSources(t).filter(k => index().has(k.id)).map(k => `${k.id}:${t.id}`)));
   const cx = (i: number) => i * stripW() + stripW() / 2;
   // the selected insert's output into the master (FL shows only the selected one's, so a big
   // project's lane stays readable): docked, the Master is pinned at the left of the scrolled row
   const masterCable = createMemo(() => {
-    const m = S.project.inserts.find(x => x.id === U.mixSel);
+    const m = mixerInserts().find(x => x.id === U.mixSel);
     const mi = index().get(0);
     if (!m || m.id === 0 || !toMaster(m) || mi == null) return null;
     const x2 = props.compact && mi === 0 ? Math.max(cx(0), (props.scrollX ?? 0) + stripW() / 2) : cx(mi);
     // drawn as a send is, one depth step below the strip's sends and sidechain (no shared curve)
-    const sc = S.project.inserts.some(t => t.id !== m.id && sidechainSources(t).some(k => k.id === m.id)) ? 1 : 0;
+    const sc = mixerInserts().some(t => t.id !== m.id && sidechainSources(t).some(k => k.id === m.id)) ? 1 : 0;
     return { id: m.id, color: m.color, ...geo(index().get(m.id) ?? 0, mi, sendsOf(m).length + sc, x2) };
   });
   const masterMenu = (e: MouseEvent, id: Id) => {
     e.preventDefault(); e.stopPropagation();
-    const m = S.project.inserts.find(x => x.id === id); if (!m) return;
+    const m = mixerInserts().find(x => x.id === id); if (!m) return;
     const sends = sendsOf(m).length > 0;
     openMenu(e.clientX, e.clientY, [
       { t: 'title', label: nameOf(id) + ' → Master' },
@@ -984,7 +985,7 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
     e.preventDefault();
     if (e.altKey || knobDblPress('rt' + from + ':' + to)) { const op = sendGainOp(from, to, 1); if (op) commit([op], tr('c.rt.undoLevel')); return say(levelText(from, to, 1)); }
     const g = new Gesture(tr('c.rt.undoLevel'));
-    let v = sendsOf(S.project.inserts.find(m => m.id === from)!).find(s => s.to === to)?.gain ?? 1, raw = v;
+    let v = sendsOf(mixerInserts().find(m => m.id === from)!).find(s => s.to === to)?.gain ?? 1, raw = v;
     // 100 % holds for a few px, so the drag can stop on it
     knobDrag(e, e.currentTarget as Element, dy => {
       raw = clamp(raw + dy / 100, 0, 2); v = Math.abs(raw - 1) < 0.03 ? 1 : raw;
@@ -1001,10 +1002,10 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
   };
   const lit = (from: Id, to: Id) => U.mixSel === from || U.mixSel === to;
   return (
-    <div ref={el} class={['routelane', { compact: props.compact }]} style={{ height: laneH() + 'px', width: (S.project.inserts.length * stripW()) + 'px' }}>
-      <svg width={S.project.inserts.length * stripW()} height={laneH()}>
+    <div ref={el} class={['routelane', { compact: props.compact }]} style={{ height: laneH() + 'px', width: (mixerInserts().length * stripW()) + 'px' }}>
+      <svg width={mixerInserts().length * stripW()} height={laneH()}>
         {/* a faint trace per strip, under its centre (the lane as the strips' circuit board) */}
-        <For each={S.project.inserts}>{(_, i) => (
+        <For each={mixerInserts()}>{(_, i) => (
           <g class="trace">
             <line x1={cx(i()) + 0.5} y1={0} x2={cx(i()) + 0.5} y2={laneH() - 3} />
             <circle cx={cx(i()) + 0.5} cy={laneH() - 3} r="1.6" />
@@ -1026,7 +1027,7 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
         )}</Show>
         <For each={cables()}>{key => {
           const [fromId, to, k] = key.split(':').map(Number);
-          const src = () => S.project.inserts[index().get(fromId) ?? 0];
+          const src = () => mixerInserts()[index().get(fromId) ?? 0];
           const c = {
             get from() { return src(); }, to, k,
             get gain() { return sendsOf(src()).find(x => x.to === to)?.gain ?? 1; },
@@ -1051,7 +1052,7 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
         }}</For>
         <For each={scCables()}>{key => {
           const [fromId, to] = key.split(':').map(Number);
-          const src = () => S.project.inserts[index().get(fromId) ?? 0];
+          const src = () => mixerInserts()[index().get(fromId) ?? 0];
           // below the source's sends, so the two never share a curve
           const g = () => geo(index().get(fromId) ?? 0, index().get(to) ?? 0, sendsOf(src()).length);
           // compact, sharing the pair with a send: the tag drops under that send's level chip
@@ -1079,15 +1080,15 @@ function RouteLane(props: { compact?: boolean; scrollX?: number }) {
   );
 }
 
-const nameOf = (id: Id) => { const m = S.project.inserts.find(x => x.id === id); return m ? tName(m.name) || 'Insert ' + id : String(id); };
+const nameOf = (id: Id) => { const m = mixerInserts().find(x => x.id === id); return m ? tName(m.name) || 'Insert ' + id : String(id); };
 /** The effects on `to` that listen to `from` (the sidechain cable's hover names them: they are what to open). */
-const scFx = (from: Id, to: Id) => { const dst = S.project.inserts.find(m => m.id === to); return dst ? listening(dst, from).map(f => A.fxName(f)).join(', ') : ''; };
+const scFx = (from: Id, to: Id) => { const dst = mixerInserts().find(m => m.id === to); return dst ? listening(dst, from).map(f => A.fxName(f)).join(', ') : ''; };
 const levelText = (from: Id, to: Id, v: number) => tr('c.rt.level', { a: nameOf(from), b: nameOf(to), v: pct(v) });
 
 /** A sidechain cable's tag: click opens the effect that listens; right-click offers removing it. */
 function scLabelDown(e: PointerEvent, from: Id, to: Id) {
   e.stopPropagation(); e.preventDefault();
-  const dst = S.project.inserts.find(m => m.id === to); if (!dst) return;
+  const dst = mixerInserts().find(m => m.id === to); if (!dst) return;
   const comps = listening(dst, from);
   A.selectInsert(to);
   if (e.button === 0 && comps.length) { setU({ fxSel: comps[0].id }); A.openPlug(comps[0].id); return; }
@@ -1102,7 +1103,7 @@ function scLabelDown(e: PointerEvent, from: Id, to: Id) {
 
 /** Right-click on a cable's level: 100 %, only here (not to the master), remove. */
 function cableMenu(x: number, y: number, from: Id, to: Id) {
-  const m = S.project.inserts.find(v => v.id === from); if (!m) return;
+  const m = mixerInserts().find(v => v.id === from); if (!m) return;
   openMenu(x, y, [
     { t: 'title', label: nameOf(from) + ' → ' + nameOf(to) },
     { t: 'item', label: tr('c.rt.reset100'), act: () => { const op = sendGainOp(from, to, 1); if (op) commit([op], tr('c.rt.undoLevel')); } },
@@ -1136,7 +1137,7 @@ const emptySlots = (ins: Insert) => Array.from({ length: Math.max(1, prefs().mix
 
 /** The selected insert's effects; its small header names the insert the slots belong to. */
 function FxChain() {
-  const selIns = () => S.project.inserts.find(m => m.id === U.mixSel) ?? S.project.inserts[0];
+  const selIns = () => mixerInserts().find(m => m.id === U.mixSel) ?? mixerInserts()[0];
   return (
     <Show when={selIns()}>
       {ins => (

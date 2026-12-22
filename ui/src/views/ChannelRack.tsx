@@ -1,3 +1,4 @@
+import { patchBus } from '../state/store';
 import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 import { motionOK, rowPreview } from '../ui/reorderMotion';
@@ -896,8 +897,9 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
         onEnd={() => { vg?.end(); vg = null; }} onReset={() => commit([volOp(VOL_UNITY)], t('b.cw.volCh'))}
         onWheel={v => autoWheel(volT(), 'cv' + c().id, t('b.cw.volCh'), v, vv => [volOp(vv)])} />
       <button class={['cins', { auto: c().insert == null }]} title={insTitle(c())}
-        onPointerDown={insertBoxDown(() => chanInsertChoice(live()))} onClick={insClick}
-        onWheel={e => wheelInsert(chanInsertChoice(c()), e)}>{insLabel(c())}</button>
+        onPointerDown={patchBus(c()) == null ? insertBoxDown(() => chanInsertChoice(live())) : undefined}
+        onClick={e => { const bus = patchBus(c()); if (bus != null) setU('mixSel', bus); else insClick(e); }}
+        onWheel={e => { if (patchBus(c()) == null) wheelInsert(chanInsertChoice(c()), e); }}>{insLabel(c())}</button>
       <button class={['cname', { sel: sel(), noicon: !prefs().rackIcons }]}
         title={t(c().kind === 'plugin' ? 'b.pe.cnameTitlePlugin' : 'b.pe.cnameTitle', { name: c().name, kind: chanKindLabel(c()) }) + (S.fxErrors[c().id] ? '\n' + t('c.fx.instNotLoaded', { e: loadErrorClause(S.fxErrors[c().id]) }) : '')
           + (c().frozen ? '\n' + t('b.pe.frozenTip') : '')}

@@ -654,6 +654,8 @@ pub struct InsertRt {
     /// or a send): they have to be zeroed before the next one. While nothing wrote, they are
     /// known zeros and `gate` can skip its silence scan.
     pub(crate) dirty: bool,
+    /// Independent inputs can be audible even when the summed bus cancels.
+    patch_signal: bool,
     /// Low-latency monitoring: this insert carries the live input of the armed track. Its
     /// effects with latency are skipped, its PDC delay runs *before* the chain (on the
     /// playback only, see `Graph::mon`) and the live input goes through undelayed.
@@ -662,6 +664,8 @@ pub struct InsertRt {
     pub level: usize,
     /// The output goes into the master (else only where it sends).
     pub to_master: bool,
+    /// (bus, slot) for a dedicated instrument strip. Other sends remain conventional.
+    pub(crate) patch_target: Option<(Id, Id)>,
     /// Post-fader sends to other inserts.
     pub sends: Vec<SendRt>,
     /// Something sends into this insert: `sl`/`sr` collect it during the block.
@@ -734,9 +738,11 @@ impl InsertRt {
             idle_at: usize::MAX,
             idle: false,
             dirty: false,
+            patch_signal: false,
             low_lat: false,
             level: 0,
             to_master: true,
+            patch_target: None,
             sends: vec![],
             fed: false,
             sl: vec![],
@@ -1753,6 +1759,8 @@ pub fn tone_gain(tone: f32) -> f32 {
 
 /// A Channel Rack channel, resolved for the audio thread.
 pub struct ChanRt {
+    /// Index of the visible MIDI channel and this child's own gain/pan while rendering.
+    pub patch_parent: Option<(usize, f32, f32)>,
     pub id: Id,
     pub kind: VoiceKind,
     /// Sampler channels: the audio (`None` when the file is missing: the channel is silent)
@@ -4055,6 +4063,17 @@ impl Rt {
             self.live.run(&mut o, &self.timeline.chans, n, live_beat, live_bps, live_grid);
         }
         self.free_beat += n as f64 * live_bps;
+        // Apply the shared rack fader after CC and automation. Keep gain0/pan0
+        // in audible units so both the local and group controls glide.
+        for i in 0..self.timeline.chans.len() {
+            let Some((parent, _, _)) = self.timeline.chans[i].patch_parent else { continue };
+            let Some(root) = self.timeline.chans.get(parent) else { continue };
+            let (gain, pan) = (root.gain, root.pan);
+            let c = &mut self.timeline.chans[i];
+            c.patch_parent = Some((parent, c.gain, c.pan));
+            c.gain *= gain;
+            c.pan = (c.pan + pan).clamp(-1.0, 1.0);
+        }
         // the sampler's voices and the synths: side by side when there is a pool
         let sounding = self.voices.voices.iter().filter(|v| v.alive).count();
         let (voices, click, chans) = (&mut self.voices, &mut self.click[..n], &self.timeline.chans);
@@ -4088,6 +4107,9 @@ impl Rt {
         for c in self.timeline.chans.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
+            if let Some((_, gain, pan)) = c.patch_parent {
+                (c.gain, c.pan) = (gain, pan);
+            }
         }
 
         // ---- input level + monitoring
@@ -4278,7 +4300,20 @@ impl Rt {
             }
             let (head, tail) = g.inserts.split_at_mut(1);
             let master = &mut head[0];
-            for ins in tail.iter().filter(|i| !i.idle && i.to_master) {
+            for ins in tail.iter().filter(|i| i.to_master) {
+                if let Some((0, owner)) = ins.patch_target {
+                    if ins.idle {
+                        self.tmp_l[..n].fill(0.0);
+                        self.tmp_r[..n].fill(0.0);
+                        receive_patch(master, ins.id, Some(owner), &self.tmp_l[..n], &self.tmp_r[..n]);
+                    } else {
+                        receive_patch(master, ins.id, Some(owner), &ins.l[..n], &ins.r[..n]);
+                    }
+                    continue;
+                }
+                if ins.idle {
+                    continue;
+                }
                 master.dirty = true;
                 for i in 0..n {
                     master.l[i] += ins.l[i];
@@ -4785,7 +4820,7 @@ fn send_level(inserts: &mut [InsertRt], lv: usize, n: usize, tl: &mut [f32], tr:
             let Some((src, dst)) = pair_mut(inserts, a, to) else { continue };
             let idle = src.idle;
             let s = &mut src.sends[si];
-            if idle && s.dly.0.is_empty() {
+            if idle && s.dly.0.is_empty() && !dst.fx.iter().any(|f| f.kind == FxKind::Patcher) {
                 s.g_cur = s.gain;
                 continue;
             }
@@ -4798,12 +4833,25 @@ fn send_level(inserts: &mut [InsertRt], lv: usize, n: usize, tl: &mut [f32], tr:
             s.g_cur = g1;
             s.dly.0.run(&mut tl[..n]);
             s.dly.1.run(&mut tr[..n]);
-            if dst.fed {
+            let owner = src.patch_target.filter(|&(bus, _)| bus == dst.id).map(|(_, owner)| owner);
+            receive_patch(dst, src.id, owner, &tl[..n], &tr[..n]);
+            if owner.is_none() && dst.fed {
                 for i in 0..n {
                     dst.sl[i] += tl[i];
                     dst.sr[i] += tr[i];
                 }
             }
+        }
+    }
+}
+
+// Legacy patches also get the summed bus. A slot-owned voice must never leak
+// through the dry cable or appear at the input of an earlier effect.
+fn receive_patch(dst: &mut InsertRt, source: Id, owner: Option<Id>, l: &[f32], r: &[f32]) {
+    for slot in dst.fx.iter_mut().filter(|f| f.kind == FxKind::Patcher && owner.is_none_or(|id| id == f.id)) {
+        let Some(patch) = slot.proc.as_mut().and_then(|p| p.as_patcher()) else { continue };
+        if patch.receive(source, l, r) && !dst.patch_signal {
+            dst.patch_signal = l.iter().chain(r).any(|&v| v != 0.0);
         }
     }
 }
@@ -4842,6 +4890,7 @@ fn process_insert(
     // also set here: offline renders run chains on worker threads, each with its own float mode
     let _no_denormals = crate::processor::NoDenormals::new();
     let gate = gate(ins, n, enabled, watch, (UNFED_HOLD_S * ctx.sample_rate) as usize);
+    ins.patch_signal = false;
     ins.idle = gate == Gate::Idle;
     if ins.idle {
         // no signal in, nothing left in the effects or the delay line: nothing out
@@ -5004,7 +5053,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: u
     // size: while nothing wrote into the buffer it is known zeros, so only a written one (the
     // `dirty` writers, see [`InsertRt`]) has to be scanned at all
     let silent = if ins.dirty { ins.l[..n].iter().all(|&x| x == 0.0) && ins.r[..n].iter().all(|&x| x == 0.0) } else { true };
-    if !silent {
+    if !silent || ins.patch_signal {
         ins.quiet = 0;
         ins.quiet_out = 0;
         ins.parked = false;

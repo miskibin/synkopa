@@ -105,6 +105,22 @@ function laneCells(g: CanvasRenderingContext2D, W: number, G: RackGeo, y: number
   g.globalAlpha = 1;
 }
 
+/**
+ * A lit step's button (x and width in px, before scrolling). A cell (`u` 16ths) is its button's width in
+ * time: a hit starts at its share of the button and lasts `span` 16ths, up to the button's edge — so a
+ * roll shows each of its hits, and a late one never covers the next step or the bar's end.
+ */
+export function stepBox(step: number, span: number, u: number, G: Pick<RackGeo, 'cw' | 'pad'>): { x: number; w: number } {
+  const MIN = 1, cell = Math.floor(step / u + 1e-3) * u;
+  const left = stepX(cell, G.cw) + G.pad, inner = Math.max(3, u * G.cw - 2 * G.pad), right = left + inner;
+  const x = Math.min(left + Math.max(0, step - cell) / u * inner, right - MIN);
+  // the gap parts it from the next hit in the same cell; the last hit runs to the button's edge
+  // (a narrow cell's gap shrinks with its hits: four hits in a 1/32 cell have 1.25 px each)
+  const slot = span / u * inner;
+  const end = step + span < cell + u - 1e-3 ? x + slot - Math.min(1.5, slot * 0.35) : right;
+  return { x, w: Math.max(MIN, end - x) };
+}
+
 export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: RackGeo, layer: Layer, rows: RackRows, chans: Channel[], selCh: Id | null, anySolo: boolean, handle: LaneHandle | null = null, hints: Map<Id, number[]> | null = null) {
   g.clearRect(0, 0, W, H);
   const bg = layer.get(W, H, ['rack', G.cw, G.pad, G.sx, G.sy, G.rh, G.steps, G.end, G.rows].join('|'), (gg, w, h) => rackBg(gg, w, h, G), dprOf(g.canvas));
@@ -172,7 +188,8 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       // the mini roll's background painted over the row's early boundary: redraw the tail
       // dim and the loop line above it
       loopEnd();
-      g.save(); g.beginPath(); g.rect(0, y + vpad, W, ih); g.clip();
+      // (clipped to the frame: a note held to the bar's end, or past it, stops at the pattern's end)
+      g.save(); g.beginPath(); g.rect(0, y + vpad, Math.max(0, Math.min(W, gridW(G.end, G.cw) - 1 - G.sx)), ih); g.clip();
       // the notes keep the neutral step colour, with a faint wash of the channel's own (MINI_TINT)
       const tint = rgba(c.color, dim ? MINI_TINT / 2 : MINI_TINT);
       for (const n of notes) {
@@ -218,16 +235,17 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
     // a trigger off the grid (a triplet) sits at its place inside the cell, as wide as the gap to the next one
     const spans = lane.spans();
     notes.forEach((n, i) => {
-      const x = stepX(n.step, G.cw) - G.sx, cw = G.cw * spans[i];
-      if (x > W || x + cw < 0) return;
+      const box = stepBox(n.step, spans[i], u, G), x = box.x - G.sx, w = box.w;
+      if (x > W || x + w < 0) return;
       g.globalAlpha = n.muted ? MUTED_ALPHA : 1;
       g.fillStyle = stepOn(velOf(n), dim);
-      g.beginPath(); rr(g, x + G.pad, y + vpad, Math.max(3, cw - 2 * G.pad), G.rh - 2 * vpad, Math.min(STEP_R, cw / 4)); g.fill();
+      g.beginPath(); rr(g, x, y + vpad, w, G.rh - 2 * vpad, Math.min(STEP_R, w / 3)); g.fill();
       // a step with its own key (graph editor): its note name, or a tick when the cell is narrow
       if (n.p != null && n.p !== c.root) {
         g.fillStyle = T.onFill;
-        if (cw >= 18) { g.font = MONO8; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(noteName(n.p), x + cw / 2, y + G.rh / 2 + 1); }
-        else g.fillRect(x + cw / 2 - 1, y + G.rh - vpad - 4, 2, 2);
+        g.font = MONO8;
+        if (w >= 12 && g.measureText(noteName(n.p)).width <= w) { g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(noteName(n.p), x + w / 2, y + G.rh / 2 + 1); }
+        else g.fillRect(x + w / 2 - 1, y + G.rh - vpad - 4, 2, 2);
       }
       g.globalAlpha = 1;
     });

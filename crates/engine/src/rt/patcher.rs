@@ -32,6 +32,7 @@ pub const FADE_S: f32 = 0.005;
 pub enum Src {
     /// From Synkopa: the patch's input.
     Input,
+    Instrument(Id),
     /// The module at this index of the processing order.
     Module(usize),
 }
@@ -104,8 +105,16 @@ enum Phase {
     },
 }
 
+/// One preallocated stereo block per distinct instrument send.
+struct Source {
+    strip: Id,
+    l: Vec<f32>,
+    r: Vec<f32>,
+}
+
 /// The processor of a Patcher slot. See the module docs.
 pub struct PatcherRt {
+    sources: Vec<Source>,
     mods: Vec<ModuleRt>,
     cables: Vec<CableRt>,
     /// Per module: the cables into it.
@@ -146,7 +155,13 @@ impl PatcherRt {
         let n = mods.len();
         let mut ins = vec![Vec::new(); n];
         let mut outs = Vec::new();
+        let mut sources: Vec<Source> = Vec::new();
         for (k, c) in cables.iter().enumerate() {
+            if let Src::Instrument(strip) = c.from {
+                if !sources.iter().any(|s| s.strip == strip) {
+                    sources.push(Source { strip, l: vec![0.0; max_block], r: vec![0.0; max_block] });
+                }
+            }
             match c.to {
                 Dst::Module(j) => ins[j].push(k),
                 Dst::Output => outs.push(k),
@@ -171,6 +186,7 @@ impl PatcherRt {
             .collect();
         let buf = || (vec![0.0; max_block], vec![0.0; max_block]);
         Self {
+            sources,
             mods,
             cables,
             ins,
@@ -196,6 +212,22 @@ impl PatcherRt {
             },
             watching: false,
         }
+    }
+
+    /// Capture the compensated send before summing it into the dry/bypass bus.
+    pub(super) fn receive(&mut self, strip: Id, l: &[f32], r: &[f32]) -> bool {
+        let mut received = false;
+        if let Phase::Out { .. } = self.phase {
+            if let Some(old) = self.prev.as_mut().and_then(|p| p.as_patcher()) {
+                received = old.receive(strip, l, r);
+            }
+        }
+        if let Some(s) = self.sources.iter_mut().find(|s| s.strip == strip) {
+            s.l[..l.len()].copy_from_slice(l);
+            s.r[..r.len()].copy_from_slice(r);
+            received = true;
+        }
+        received
     }
 
     /// A Patcher whose graph is not run: unity passthrough, no delay.
@@ -377,7 +409,7 @@ impl PatcherRt {
                 m.l[..n].fill(0.0);
                 m.r[..n].fill(0.0);
                 for &k in feeds {
-                    feed(&mut cables[k], done, inp, tmp, &mut m.l[..n], &mut m.r[..n], step, low);
+                    feed(&mut cables[k], done, &self.sources, inp, tmp, &mut m.l[..n], &mut m.r[..n], step, low);
                 }
                 if let Some(t) = m.tap.and_then(|w| inlets.get_mut(w)) {
                     t.l[..n].copy_from_slice(&m.l[..n]);
@@ -394,7 +426,7 @@ impl PatcherRt {
             l.fill(0.0);
             r.fill(0.0);
             for &k in outs.iter() {
-                feed(&mut cables[k], mods, inp, tmp, l, r, step, low);
+                feed(&mut cables[k], mods, &self.sources, inp, tmp, l, r, step, low);
             }
             finite_or_silent(l);
             finite_or_silent(r);
@@ -443,6 +475,7 @@ fn glide(g: f32, target: f32, step: f32) -> f32 {
 fn feed(
     c: &mut CableRt,
     done: &[ModuleRt],
+    sources: &[Source],
     inp: &(Vec<f32>, Vec<f32>),
     tmp: &mut (Vec<f32>, Vec<f32>),
     l: &mut [f32],
@@ -451,22 +484,16 @@ fn feed(
     low: bool,
 ) {
     let n = l.len();
-    if c.g == 0.0 && c.target == 0.0 && c.wait == 0 {
-        // silent: the line still has to move, or what it holds would play late once unmuted
-        if !low && !c.line.0.is_empty() {
-            let (sl, sr) = match c.from {
-                Src::Input => (&inp.0[..n], &inp.1[..n]),
-                Src::Module(j) => (&done[j].l[..n], &done[j].r[..n]),
-            };
-            tmp.0[..n].copy_from_slice(sl);
-            tmp.1[..n].copy_from_slice(sr);
-            c.line.0.run(&mut tmp.0[..n]);
-            c.line.1.run(&mut tmp.1[..n]);
-        }
+    let silent = c.g == 0.0 && c.target == 0.0 && c.wait == 0;
+    if silent && (low || c.line.0.is_empty()) {
         return;
     }
     let (sl, sr) = match c.from {
         Src::Input => (&inp.0[..n], &inp.1[..n]),
+        Src::Instrument(id) => {
+            let Some(s) = sources.iter().find(|s| s.strip == id) else { return };
+            (&s.l[..n], &s.r[..n])
+        }
         Src::Module(j) => (&done[j].l[..n], &done[j].r[..n]),
     };
     tmp.0[..n].copy_from_slice(sl);
@@ -474,6 +501,9 @@ fn feed(
     if !low {
         c.line.0.run(&mut tmp.0[..n]);
         c.line.1.run(&mut tmp.1[..n]);
+    }
+    if silent {
+        return;
     }
     if c.g == c.target && c.wait == 0 {
         let g = c.g;
@@ -555,7 +585,7 @@ impl Processor for PatcherRt {
             return None;
         }
         let at = |s: Src| match s {
-            Src::Input => 0,
+            Src::Input | Src::Instrument(_) => 0,
             Src::Module(j) => self.settle[j].get(),
         };
         for (i, m) in self.mods.iter().enumerate() {
