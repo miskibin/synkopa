@@ -25,6 +25,8 @@ export const projectRevision = () => Math.max(S.revision, lastReplyRev);
 
 /** True while a drag gesture is open (begin_gesture sent, end_gesture not yet answered). */
 export const inGesture = () => gestures > 0;
+/** An edit is on its way, or answered with its `state` event still to come: `S.canUndo` is older than what is on screen. */
+export const editsPending = () => inflight > 0 || lastReplyRev > S.revision;
 setGestureProbe(inGesture);
 /** The same, reactive: effects that read the project data but must not follow a gesture's
  *  per-frame local applies (the Score's notation read) gate on it and re-read once, on close. */

@@ -46,6 +46,9 @@ def region_without_toasts(r):
 REF = Path(__file__).parent / "ref"
 
 
+STARTED: list[subprocess.Popen] = []  # every app this script launched
+
+
 class App:
     image: str
     exe: Path
@@ -76,7 +79,9 @@ class App:
     env: dict | None = None
 
     def launch(self, *args) -> subprocess.Popen:
-        return subprocess.Popen([str(self.exe), *map(str, args)], env=self.env)
+        p = subprocess.Popen([str(self.exe), *map(str, args)], env=self.env)
+        STARTED.append(p)
+        return p
 
     def prepare_cold(self):
         pass
@@ -86,7 +91,7 @@ class App:
 
 
 class Wave(App):
-    image = "wave-app.exe"
+    image = WAVE_EXE.name
     tag = "wave"
     exe = WAVE_EXE
     song = SONG
@@ -122,6 +127,14 @@ class Wave(App):
             time.sleep(0.25)
         self.close("rack")
         assert self.has("playlist"), "the Playlist is not in front after the load"
+
+    def wait_for(self, what: str, timeout: float = 4) -> bool:
+        t = rw.now()
+        while rw.now() - t < timeout:
+            if self.has(what):
+                return True
+            time.sleep(0.1)
+        return False
 
     def close(self, what: str):
         """Closes the rack / roll if it is open (F6 / F7 toggle them)."""
@@ -163,16 +176,14 @@ class Wave(App):
         self.close("roll")
         if not self.has("rack"):
             rw.key("f6")
-            time.sleep(0.8)
-        assert self.has("rack")
+        assert self.wait_for("rack"), "the Channel rack did not open"
 
     def open_mixer(self):
         self.close("roll")
         self.close("rack")
         if not self.has("mixer"):
             rw.key("f9")
-            time.sleep(0.8)
-        assert self.has("mixer"), "the Mixer is not docked under the Playlist"
+        assert self.wait_for("mixer"), "the Mixer is not docked under the Playlist"
 
     def saved_path(self) -> Path:
         return SONG
@@ -307,7 +318,7 @@ def settle_window(app: App, since: float, quiet: float, timeout: float, min_px: 
 def task_startup(app: App, runs: int) -> dict:
     out = []
     for i in range(runs):
-        kill_both()
+        kill_started()
         app.prepare_cold()
         rw.clear_desktop()
         time.sleep(2)
@@ -327,15 +338,22 @@ def task_startup(app: App, runs: int) -> dict:
     return {"runs": out, "ready_ms": rw.stats([r["ready_s"] * 1000 for r in out])}
 
 
-def kill_both():
-    for im in ("wave-app.exe", "FL64.exe"):
-        rw.kill(im)
+def kill_started():
+    while STARTED:
+        rw.kill(STARTED.pop())
+
+
+def check_alone(app: App):
+    """Another instance would take the song this script opens (Synkopa hands it to the one
+    already running) and its window could be the one measured."""
+    others = rw.process_ids(app.image)
+    assert not others, f"{app.image} is already running (pid {sorted(others)}): close it first, or time a renamed exe built with its own identifier (see README)"
 
 
 def task_open(app: App, runs: int) -> dict:
     out = []
     for i in range(runs):
-        kill_both()
+        kill_started()
         app.prepare_cold()
         rw.clear_desktop()
         app.launch()
@@ -359,7 +377,7 @@ def task_open(app: App, runs: int) -> dict:
 
 def ensure_song_open(app: App):
     """A fresh instance with the song open, maximized, in front: every task starts the same."""
-    kill_both()
+    kill_started()
     app.prepare_cold()
     rw.clear_desktop()
     app.launch(app.song)
@@ -372,7 +390,7 @@ def ensure_song_open(app: App):
         w = app.win()
         if w.w >= 1900:
             break
-        if app.image == "wave-app.exe":
+        if app.tag == "wave":
             # Synkopa draws its own title bar: its maximize button (SW_MAXIMIZE does not stick)
             rw.click(w.rect[2] - 70, w.rect[1] + 27)
         else:
@@ -413,7 +431,7 @@ def task_fx(app: App, runs: int) -> dict:
     res = []
     for i in range(runs):
         app.fx_prepare(i)
-        if app.image == "wave-app.exe":
+        if app.tag == "wave":
             park()  # (FL's pick is a click: the pointer is on the menu)
             time.sleep(0.3)
         base = app.scr.snapshot()
@@ -578,7 +596,7 @@ def task_play(app: App, runs: int) -> dict:
     for i in range(runs):
         park()
         time.sleep(1.0)
-        if app.image == "wave-app.exe":
+        if app.tag == "wave":
             rw.key("home")  # back to the start of the song (FL's Stop goes back there itself)
         time.sleep(0.6)
         # a song's reverb and delay tails ring on after Stop (FL Studio's demo for over 2.5 s):
@@ -772,6 +790,7 @@ def main():
     scr = rw.Screen()
     app = Wave(scr) if a.app == "wave" else Fl(scr)
     out_path = Path(a.out or ROOT / f"perf/results/realworld-{a.app}.json")
+    check_alone(app)
     res = json.loads(out_path.read_text()) if out_path.exists() else {}
     res["meta"] = {"date": time.strftime("%Y-%m-%d %H:%M"), "exe": str(app.exe), "song": str(app.song),
                    "display": f"{'no monitor (fallback output)' if scr.headless else 'monitor'} at {rw.refresh_hz()} Hz"}
@@ -817,7 +836,11 @@ def main():
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(res, indent=2))
     print(f"wrote {out_path}")
+    kill_started()  # before the screen capture closes: its teardown can take the script down
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        kill_started()

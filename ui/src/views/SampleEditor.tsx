@@ -24,6 +24,7 @@ import { openMenu, say, setU, U, type SampleTarget } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { track } from '../ui/drag';
 import { addFrameTask, fitCanvas, Layer } from '../ui/frameLoop';
+import { GLIDE_PX, glider } from '../ui/glide';
 import { channelIcon, InstIcon, sampleIcon } from '../ui/instIcons';
 import { InsertPicker } from '../ui/InsertPicker';
 import { Knob, type KnobSize } from '../ui/Knob';
@@ -303,13 +304,14 @@ function SampleWave(props: WaveProps) {
   onMount(() => {
     const observer = new ResizeObserver(() => { dirty = true; });
     observer.observe(box);
+    let moveLine: ((x: number) => void) | null = null;
     const stop = addFrameTask(() => {
       if (epoch !== theme.epoch) { epoch = theme.epoch; dirty = true; }
       if (dirty) { dirty = false; draw(); }
       if (!props.previewPosition) return;
       const pos = props.previewPosition();
       line.style.opacity = pos == null ? '0' : '1';
-      if (pos != null) line.style.transform = `translateX(${pos * box.clientWidth}px)`;
+      if (pos != null) (moveLine ??= glider(line, v => `translateX(${v}px)`, GLIDE_PX))(pos * box.clientWidth);
     });
     onCleanup(() => { observer.disconnect(); stop(); });
   });
