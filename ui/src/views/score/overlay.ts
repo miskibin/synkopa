@@ -20,6 +20,8 @@ export interface Over {
   start: number | null; loop: { a: number; b: number } | null; at: number;
   /** Length of the next note written, for its head. */
   len: number;
+  /** Where the keyboard writes. */
+  caret: { step: number; staff: number } | null;
 }
 
 const headOf = (len: number): GlyphName => (len >= 16 ? 'headWhole' : len >= 8 ? 'headHalf' : 'headBlack');
@@ -74,7 +76,7 @@ function drawNote(g: CanvasRenderingContext2D, o: Over, sys: System, n: Note, st
 /** Draws everything over the systems in view. */
 export function drawOverlay(g: CanvasRenderingContext2D, gap: number, top: number, h: number, o: Over, look: Look): void {
   const { page, score, places, notes: ix } = o.r, px = 1 / gap;
-  const now = o.at >= 0 ? systemOfStep(page, o.at) : undefined;
+  const now = o.at >= 0 ? systemOfStep(page, o.at) : undefined, writing = o.caret && systemOfStep(page, o.caret.step);
   // where the notes being dragged were written
   const from = new Map<number, { staff: number; string?: number }>();
   if (o.moving) score.events.forEach((e, k) => { if (e.noteIx != null && !from.has(ix[e.noteIx]) && o.moving!.idx.includes(ix[e.noteIx])) from.set(ix[e.noteIx], { staff: e.staff, string: places.get(k)?.string }); });
@@ -107,6 +109,16 @@ export function drawOverlay(g: CanvasRenderingContext2D, gap: number, top: numbe
         g.fillStyle = look.head; g.globalAlpha = 0.85;
         g.fillRect(xOfStep(sys, o.at) - 0.75 * px, head0 - 1, 1.5 * px, low - head0 + 2);
         g.globalAlpha = 1;
+      }
+      if (o.caret && sys === writing) {
+        const five = sys.staves.filter(b => b.staff), b = five.find(x => x.staff === o.caret!.staff) ?? five[0];
+        if (b) {
+          // past the last bar it waits at the closing line: the next note makes the pattern longer
+          const x = xOfStep(sys, o.caret.step) - (o.caret.step < stop - 1e-6 ? HEAD_W / 2 + 0.25 : -0.4);
+          g.fillStyle = look.accent;
+          g.globalAlpha = 0.2; g.fillRect(x, b.y - 1, HEAD_W + 0.5, 6);
+          g.globalAlpha = 1; g.fillRect(x - px, b.y - 1, 2 * px, 6);
+        }
       }
       if (o.write && o.write.sys === sys) {
         const { x, y, staff, label } = o.write;

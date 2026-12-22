@@ -41,8 +41,8 @@ export function useSize(el: () => HTMLElement | undefined) {
  * delete, clipboard, mute (Alt+M) and nudge shortcuts stop here (Space, Ctrl+Z, Ctrl+M = metronome, F-keys and Esc stay global).
  * `own` handles the window's own keys first.
  */
-export function guardKeys(e: KeyboardEvent, own?: (e: KeyboardEvent) => void) {
-  if (isTypingKey(e)) return; // typing keyboard on: these keys play notes (App handles them)
+export function guardKeys(e: KeyboardEvent, own?: (e: KeyboardEvent) => void, first = false) {
+  if (!first && isTypingKey(e)) return; // typing keyboard on: these keys play notes (App handles them)
   own?.(e);
   if (e.cancelBubble) return;
   const m = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();

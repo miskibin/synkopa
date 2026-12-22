@@ -378,6 +378,20 @@
             <li><strong>Select:</strong> click a note, <kbd>Ctrl</kbd>+click to add one, <kbd>Ctrl</kbd>+drag to draw a box.</li>
             <li><strong>Keys:</strong> <kbd>↑</kbd>/<kbd>↓</kbd> move the selection a degree, with <kbd>Shift</kbd> a semitone, with <kbd>Ctrl</kbd> an octave. <kbd>1</kbd>–<kbd>7</kbd> set the value from a 64th to a whole note, <kbd>.</kbd> adds the dot, <kbd>Q</kbd>/<kbd>W</kbd> halve and double it. With nothing selected they set the value of the next note. The wheel over a note moves it a degree.</li>
           </ul>
+          <h4 id="score-keyboard">Write from the keyboard</h4>
+          <p>If you know notation programs such as MuseScore, you can type the notes. Press <kbd>N</kbd> in the Score view, or click the caret button beside <strong>Snap</strong>. A blue caret appears on the staff: at the selected note, or after the last one. <kbd>N</kbd> or <kbd>Esc</kbd> turns it off again; until you turn it on, no key works differently.</p>
+          <figure>
+            <a class="shot" href="images/score-entry.webp"><img src="images/score-entry.webp" width="1600" height="672" alt="The Score view with the caret button lit and a blue caret on the upper staff, after two notes of the second bar." loading="lazy"></a>
+            <figcaption>The next letter writes a quarter note at the caret.</figcaption>
+          </figure>
+          <ul>
+            <li><kbd>A</kbd>–<kbd>G</kbd> write a note in the key of the score, in the octave nearest to the last one, and the caret moves on by the value lit in the toolbar. <kbd>Shift</kbd>+letter adds a note on top of the one just written, for a chord.</li>
+            <li><kbd>1</kbd>–<kbd>7</kbd> and <kbd>.</kbd> set the value of what you write next, and <kbd>0</kbd> writes a rest.</li>
+            <li><kbd>↑</kbd>/<kbd>↓</kbd> move the note just written a degree, with <kbd>Shift</kbd> a semitone (for a sharp or a flat), with <kbd>Ctrl</kbd> an octave.</li>
+            <li><kbd>←</kbd>/<kbd>→</kbd> move the caret from note to note, with <kbd>Ctrl</kbd> from bar to bar. <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> takes it to the other staff of a grand staff. A click on the page moves it too.</li>
+            <li><kbd>Backspace</kbd> takes back what is before the caret.</li>
+          </ul>
+          <p>What you type replaces the notes that start in its place on that staff; a second voice under them stays. Past the last bar the pattern grows. While the caret is on, these letters write notes even with <strong>Keyboard as piano</strong> on. Turn the caret on with the button then: until it is on, <kbd>N</kbd> plays its note on the piano.</p>
           <p>The score never changes your notes. When it has to write something differently from how it sounds, the status line says so: a staff holds two voices, so a third line of notes is written shorter, and a length that no note value spells is written as the nearest one. Slides and muted notes are left out; edit those in the roll, where the velocity lane and the tools (chords, arpeggios, strum, humanize) are too.</p>
           <h3 id="tab-view">Guitar and bass tab</h3>
           <p>Choose <strong>Tab</strong> in the same menu. Synkopa finds a playable fingering for the whole part: chords in shapes a hand can hold, runs in one position, open strings where they fit. The tuning menu has standard guitar, drop D, half and whole step down, DADGAD, open G, 7-string, 4- and 5-string bass and ukulele; <strong>Auto</strong> chooses between guitar and bass by the range of the notes. <strong>Staff</strong> shows or hides the notation above the tab.</p>
