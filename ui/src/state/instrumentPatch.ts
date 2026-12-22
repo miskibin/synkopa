@@ -61,9 +61,12 @@ export function layerOps(c: Channel, input: Id, bus: Id, zone: Partial<Zone> = {
 export async function makePatch(sound?: Sound, existing?: Channel) {
   if (!S.catalog) return;
   const bus = allocId(), input = existing?.id ?? allocId(), fx = processor(sound);
-  const name = sound?.name ?? existing?.name ?? 'Patcher', color = sound?.color ?? existing?.color ?? '#58bba6';
+  const name = sound?.name ?? existing?.name ?? 'Patcher', color = existing?.color ?? sound?.color ?? '#58bba6';
   const dest = existing?.insert;
-  const insert = { ...strip(bus, name, color), vol: sound?.trim ?? VOL_UNITY, ...(dest ? { master: false, sends: [{ to: dest, gain: 1 }] } : {}) };
+  // Replace keeps the old channel mix on the common bus. Wrap keeps it on the original channel.
+  const replace = sound && existing;
+  const insert = { ...strip(bus, name, color), vol: replace?.vol ?? sound?.trim ?? VOL_UNITY, pan: replace?.pan ?? 0,
+    ...(dest ? { master: false, sends: [{ to: dest, gain: 1 }] } : {}) };
   const ops: Op[] = [{ op: 'putInsert', insert }, { op: 'putFx', insertId: bus, fx }];
   if (existing && !sound) ops.push(...layerOps(existing, input, bus));
   else {
@@ -71,7 +74,9 @@ export async function makePatch(sound?: Sound, existing?: Channel) {
     for (const [i, [preset,vol,transpose = 0,pan = 0,zone]] of voices.entries()) {
       const c = pickedChannel({ kind: 'synth', preset }, i ? allocId() : input);
       if (c?.kind !== 'synth' || !c.synth.preset) { say('Missing synth preset: ' + preset); return; }
-      ops.push(...layerOps({ ...c, color, name: i ? c.name : name, vol, pan }, input, bus, { transpose, ...zone }));
+      const keep = replace ? { group: replace.group, mute: replace.mute, solo: replace.solo } : {};
+      const level = replace && sound?.trim ? vol * sound.trim / VOL_UNITY : vol;
+      ops.push(...layerOps({ ...c, ...keep, color, name: i ? c.name : name, vol: level, pan }, input, bus, { transpose, ...zone }));
     }
   }
   if (await commit(ops, 'Instrument Patcher')) {

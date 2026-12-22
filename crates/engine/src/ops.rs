@@ -970,13 +970,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if p.channel(*id).is_none() {
                 return Err(OpError::Missing { what: "channel", id: *id });
             }
-            if p.channel(*id).is_some_and(|c| c.func.layer.is_some()) {
-                d.mixer = true;
-                for c in p.channels.iter_mut().filter(|x| x.func.layer.is_some_and(|z| z.input == *id)) {
-                    c.func.layer = None;
-                }
-            }
-            p.channels.retain(|c| c.id != *id);
+            remove_channels(p, &[*id], &mut d);
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
@@ -1004,7 +998,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             // sampler channels playing it go, with their notes
             let gone: Vec<Id> = p.channels.iter().filter(|c| c.sample_source() == Some(*id)).map(|c| c.id).collect();
-            p.channels.retain(|c| !gone.contains(&c.id));
+            remove_channels(p, &gone, &mut d);
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| !gone.contains(&n.ch));
                 // their loops and lane step sizes too: a later write would name a missing channel
@@ -1626,6 +1620,22 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         }
     }
     Ok(d)
+}
+
+fn remove_channels(p: &mut Project, gone: &[Id], dirty: &mut Dirty) {
+    if gone.is_empty() {
+        return;
+    }
+    p.channels.retain_mut(|ch| {
+        let remove = gone.contains(&ch.id);
+        if let Some(layer) = ch.func.layer {
+            if remove || gone.contains(&layer.input) {
+                dirty.mixer = true;
+                ch.func.layer = None;
+            }
+        }
+        !remove
+    });
 }
 
 /// After a channel left with its notes: every pattern takes the length its remaining notes and

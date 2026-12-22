@@ -188,3 +188,33 @@ describe('Instrument Patcher', () => {
     expect(store.S.project.channels!.filter(c => c.func?.layer?.input === clone.id)).toHaveLength(3);
   });
 });
+
+it('replacing a muted channel keeps the mix and group across all layers', async () => {
+  const { sounds, makePatch } = await import('./instrumentPatch');
+  const original = { ...store.plain(store.S.project.channels![0]), group: 'Band', mute: true, solo: true, vol: .42, pan: -.3 };
+  await edit.commit([{ op: 'putChannel', channel: original }], 'Mix');
+  await sync();
+  await makePatch(sounds.find(x => x.name === 'Left Bank')!, store.S.project.channels![0]);
+  await sync();
+  const p = store.S.project;
+  const voices = p.channels!.filter(c => c.func?.layer?.input === original.id);
+  expect(voices).toHaveLength(3);
+  for (const c of voices) expect(c).toMatchObject({ mute: true, solo: true, group: 'Band', color: original.color });
+  expect(p.inserts.find(m => m.id === voices[0].insert)).toMatchObject({ vol: .42, pan: -.3 });
+});
+
+it('removing a wrapped sample detaches surviving instruments', async () => {
+  const { makePatch, addLayer } = await import('./instrumentPatch');
+  const c = store.S.project.channels!.find(x => x.kind === 'sample')!;
+  const source = c.source;
+  await makePatch(undefined, c);
+  await sync();
+  addLayer(store.S.project.channels!.find(x => x.id === c.id)!, { kind: 'synth', preset: 'Keys Soft' });
+  await sync();
+  const id = store.S.project.channels!.find(x => x.id !== c.id && x.func?.layer?.input === c.id)!.id;
+  await edit.commit([{ op: 'removeSource', id: source }], 'Remove source');
+  await sync();
+  const layer = store.S.project.channels!.find(x => x.id === id)!;
+  expect(layer.func?.layer).toBeUndefined();
+  expect(await edit.commit([{ op: 'putChannel', channel: { ...store.plain(layer), pan: .3 } }], 'Pan')).toBe(true);
+});

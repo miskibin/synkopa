@@ -535,7 +535,7 @@ impl Engine {
         // would leave its part out of the file without a word (the intro melody missing, the
         // rest fine): the render fails and says which one. One retry first: a plugin process
         // that was slow to start loads then.
-        let mut plays = played_channels(&project);
+        let mut plays = played_channels(&project, &tl);
         plays.retain(|id| !live_failed.contains(id));
         let mut loading: Vec<Loading> = vec![];
         for ch in project.channels.iter().filter(|c| !c.frozen) {
@@ -725,20 +725,21 @@ impl Engine {
 /// Channels the render's project plays notes on: notes that sound (not muted, channel loops
 /// expanded) of channels that are heard (mute, Solo), in patterns an unmuted clip on a heard
 /// track plays (a pattern export's project has its pattern as such a clip).
-fn played_channels(p: &Project) -> HashSet<Id> {
+fn played_channels(p: &Project, tl: &crate::rt::Timeline) -> HashSet<Id> {
     let track_solo = p.tracks.iter().any(|t| t.solo);
     let heard_track = |i: u32| p.tracks.get(i as usize).is_some_and(|t| p.track_audible_with(t, track_solo));
     let pats: HashSet<Id> =
         p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted && heard_track(c.track)).map(|c| c.source).collect();
-    let chan_solo = p.channels.iter().any(|c| c.solo);
-    let heard: HashSet<Id> = p.channels.iter().filter(|c| !c.mute && (!chan_solo || c.solo)).map(|c| c.id).collect();
-    let inputs: HashSet<_> =
-        p.patterns.iter().filter(|x| pats.contains(&x.id)).flat_map(|x| crate::model::played_notes(x).into_iter().map(|n| n.ch)).collect();
-    p.channels
+    // Use the sequencer's actual destinations after splits, transposition and channel
+    // functions. A missing plugin outside the played zones must not block export.
+    tl.pats
         .iter()
-        .filter(|c| inputs.contains(&c.id) || c.func.layer.is_some_and(|z| inputs.contains(&z.input)))
-        .map(|c| c.id)
-        .filter(|ch| heard.contains(ch))
+        .filter(|pat| pats.contains(&pat.id))
+        .flat_map(|pat| &pat.notes)
+        .filter(|note| !note.slide)
+        .filter_map(|note| tl.chans.get(note.chan))
+        .filter(|ch| ch.on && !ch.frozen && ch.midi_out.is_none())
+        .map(|ch| ch.id)
         .collect()
 }
 

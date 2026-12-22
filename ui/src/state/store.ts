@@ -419,10 +419,10 @@ type OtherOp = Exclude<Op, NoteOp | { op: 'putClips' }>;
  *  replaces, or a plain field, needs no entry (storeParity.test.ts fails on a missing one). */
 const WRITES: Record<OtherOp['op'], readonly (keyof Project)[]> = {
   removeClips: [], putTrack: ['tracks'], removeTrack: ['tracks', 'clips'],
-  putInsert: ['inserts'], removeInsert: ['inserts', 'tracks', 'clips'], moveInsert: ['inserts'],
+  putInsert: ['inserts'], removeInsert: ['inserts', 'tracks', 'clips', 'channels'], moveInsert: ['inserts'],
   putFx: ['inserts'], removeFx: ['inserts'], moveFx: ['inserts'], editPatch: ['inserts'],
-  putChannel: ['channels'], removeChannel: ['patterns', 'clips'], removePattern: ['channels'],
-  putSource: ['sources'], removeSource: ['patterns', 'clips', 'comps'],
+  putChannel: ['channels'], removeChannel: ['patterns', 'clips', 'channels'], removePattern: ['channels'],
+  putSource: ['sources'], removeSource: ['patterns', 'clips', 'comps', 'channels'],
   putComp: ['comps', 'clips'], removeComp: ['comps', 'clips'],
   putAutomation: ['automations'], removeAutomation: [], editTune: ['clips'],
   putNotebook: ['notebook'], putMarker: ['markers'], removeMarker: ['markers'],

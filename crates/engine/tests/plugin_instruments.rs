@@ -872,3 +872,42 @@ fn patcher_instrument_delay_lines_up_at_the_shared_bus_live_and_in_export() {
     let export = e.render(0., 4., 0., SR).unwrap();
     check(&export.iter().step_by(2).copied().collect::<Vec<_>>());
 }
+
+#[test]
+fn patcher_missing_layer_only_blocks_export_inside_its_zone() {
+    let (mut p, input) = song(None, &[(0., 4., 59)], 4.);
+    let zone = NoteCable { input, bus: p.inserts[1].id, key_lo: 0, key_hi: 59, vel_lo: 1, vel_hi: 127, transpose: 0 };
+    let mut upper = p.channel(input).unwrap().clone();
+    upper.id = p.alloc_id();
+    upper.src = ChannelSrc::Plugin { plugin: plugin("missing", None) };
+    upper.func.layer = Some(NoteCable { key_lo: 60, key_hi: 127, vel_lo: 80, ..zone });
+    p.channels.iter_mut().find(|c| c.id == input).unwrap().func.layer = Some(zone);
+    p.channels.push(upper);
+    for (key, velocity, required) in [(59, 127, false), (60, 79, false), (60, 80, true)] {
+        let n = &mut p.patterns[0].notes[0];
+        n.p = Some(key);
+        n.v = velocity as f32 / 127.;
+        let e = Engine::new(p.clone(), Arc::new(Factory::default()));
+        assert_eq!(e.render(0., 1., 0., SR).is_err(), required);
+    }
+}
+
+#[test]
+fn patcher_removing_sampler_source_detaches_surviving_layers() {
+    let mut p = Project::sketch();
+    let sampler = p.channels.iter().find(|c| c.sample_source().is_some()).unwrap();
+    let input = sampler.id;
+    let id = sampler.sample_source().unwrap();
+    let zone = NoteCable { input, bus: p.inserts[1].id, key_lo: 0, key_hi: 127, vel_lo: 1, vel_hi: 127, transpose: 0 };
+    p.channels.iter_mut().find(|c| c.id == input).unwrap().func.layer = Some(zone);
+    let other = p.alloc_id();
+    let mut layer = Channel::new(other, "Toy", "#000000", ChannelSrc::Plugin { plugin: plugin("0011", None) });
+    layer.func.layer = Some(zone);
+    p.channels.push(layer);
+    let dirty = wave_engine::ops::apply(&mut p, &Op::RemoveSource { id }).unwrap();
+    assert!(dirty.mixer && dirty.timeline);
+    assert!(p.channel(input).is_none());
+    let channel = p.channel(other).unwrap().clone();
+    assert!(channel.func.layer.is_none());
+    wave_engine::ops::apply(&mut p, &Op::PutChannel { channel, index: None }).unwrap();
+}

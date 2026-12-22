@@ -448,6 +448,11 @@ export function copyPattern(pt: Pattern, notes = pt.notes.map(n => ({ ...n }))):
   return copy;
 }
 
+function removeChannels(p: Project, gone: Set<Id>) {
+  p.channels = (p.channels ?? []).filter(c => !gone.has(c.id));
+  for (const c of p.channels) if (c.func?.layer && gone.has(c.func.layer.input)) delete c.func.layer;
+}
+
 /** Apply in place. The optimistic store leaves rejection to the engine. */
 export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
   const fail = (m: string) => { if (strict) throw new PatternOpError(m); };
@@ -555,8 +560,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
     case 'removeChannel': {
       const chans = p.channels ?? [];
       if (!chans.some(c => c.id === op.id)) { fail(`no channel with id ${op.id}`); return true; }
-      p.channels = chans.filter(c => c.id !== op.id);
-      for (const c of p.channels) if (c.func?.layer?.input === op.id) delete c.func.layer;
+      removeChannels(p, new Set([op.id]));
       for (const pt of p.patterns) {
         pt.notes = pt.notes.filter(n => n.ch !== op.id);
         if (pt.channelLoops) { delete pt.channelLoops[op.id]; if (!Object.keys(pt.channelLoops).length) delete pt.channelLoops; }
@@ -578,7 +582,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
       // sampler channels playing it go, with their notes (the caller removes the source)
       const gone = new Set((p.channels ?? []).filter(c => c.kind === 'sample' && c.source === op.id).map(c => c.id));
       if (gone.size) {
-        p.channels = (p.channels ?? []).filter(c => !gone.has(c.id));
+        removeChannels(p, gone);
         for (const pt of p.patterns) {
           pt.notes = pt.notes.filter(n => !gone.has(n.ch));
           // their loops and lane step sizes too: a later write would name a missing channel (ops.rs)
