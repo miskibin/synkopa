@@ -48,12 +48,12 @@ test('Harmonize writes auditionable chords to their own channel, one undo step',
   await app.locator('.toolpop').getByRole('button', { name: harmonizeLabel }).click();
   const dialog = app.locator('.harm-dlg');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.harm-alt')).toHaveCount(3);
+  await expect(dialog.locator('.harm-nav span')).toHaveText('1 / 3');
   // the plan is read-only: no chords exist yet
   await expect.poll(async () => harmonyChans(await engine(app))).toHaveLength(0);
 
   // audition the first alternative: still no edit
-  await dialog.locator('.harm-alt').first().locator('button').first().click();
+  await dialog.locator('.harm-listen').click();
   await expect.poll(async () => harmonyChans(await engine(app))).toHaveLength(0);
 
   // write the chords: a new piano channel in the melody's pattern, melody untouched
@@ -90,7 +90,7 @@ test('keys aimed at the dialog leave the melody alone', async ({ app }) => {
   await app.keyboard.press('Alt+KeyH');
   const dialog = app.locator('.harm-dlg');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.harm-alt').first()).toBeVisible();
+  await expect(dialog.locator('.harm-roll').first()).toBeVisible();
   const before = await engine(app);
   // the shortcuts that would transpose or move the notes behind the dialog
   await app.keyboard.press('ArrowUp');
@@ -116,7 +116,7 @@ test('keys aimed at the dialog leave the melody alone', async ({ app }) => {
   await pollEngine(app, async s => s.project.patterns.find(p => p.id === pattern)!.notes.filter(n => n.ch === channel).length).toBe(8);
   // and the dialog still works afterwards
   await app.keyboard.press('Alt+KeyH');
-  await expect(app.locator('.harm-dlg .harm-alt').first()).toBeVisible();
+  await expect(app.locator('.harm-dlg .harm-roll').first()).toBeVisible();
   await app.keyboard.press('Escape');
   await expect(app.locator('.harm-dlg')).not.toBeVisible();
 });
@@ -135,7 +135,7 @@ test('a locked chord survives a re-plan', async ({ app }) => {
   await app.keyboard.press('Alt+KeyH');
   const dialog = app.locator('.harm-dlg');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.harm-alt')).toHaveCount(3);
+  await expect(dialog.locator('.harm-nav span')).toHaveText('1 / 3');
   // lock the first chord card
   const card = dialog.locator('.harm-card').first();
   const firstName = await card.locator('b').textContent();
@@ -145,7 +145,7 @@ test('a locked chord survives a re-plan', async ({ app }) => {
   // re-plan through a style change: Jazz voices sevenths the basic plan does not, so the
   // replan provably changes the unlocked chords and a kept lock cannot be confused with
   // a dropped one
-  await dialog.locator('.seg').nth(1).getByRole('radio', { name: jazzLabel }).click();
+  await dialog.locator('.seg').first().getByRole('radio', { name: jazzLabel }).click();
   await expect(dialog.locator('.harm-card').first().locator('b')).toHaveText(firstName!);
   await expect(dialog.locator('.harm-card').first()).toHaveClass(/locked/);
   await expect(dialog.locator('.harm-card').nth(1).locator('b')).not.toHaveText(secondBefore!);
@@ -204,4 +204,34 @@ test('per-chord alternatives menu stays inside viewport and swaps a chord', asyn
     const harmCh = (s.project.channels ?? []).find(c => c.harmonyOf === pattern);
     return harmCh ? pat?.notes.filter(n => n.ch === harmCh.id).length ?? 0 : 0;
   }).toBeGreaterThan(0);
+});
+
+test('Harmonize uses the global key picker and keeps optional controls in Advanced', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const ids = await seedMelody(app);
+  await app.setViewportSize({ width: 850, height: 600 });
+  await app.evaluate(async ({ pattern, channel }) => {
+    const uiUrl = '/src/state/ui.ts', pUrl = '/src/state/pattern.ts';
+    (await import(uiUrl)).setU('pat', pattern);
+    (await import(pUrl)).selectChannel(channel);
+  }, ids);
+  await app.keyboard.press('Alt+KeyH');
+  const dialog = app.locator('.harm-dlg');
+  await expect(dialog.locator('.harm-roll')).toBeVisible();
+  await expect(dialog.locator('.harm-settings')).not.toBeVisible();
+  await dialog.locator('.keybadge').click();
+  await dialog.locator('.keypop .wedge.maj').nth(1).click();
+  await app.keyboard.press('Escape');
+  await expect(dialog.locator('.keypop')).not.toBeVisible();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.kname')).toHaveText(/G major/i);
+  await expect(dialog.locator('.harm-card b').last()).toHaveText('G');
+  await expect(app.locator('.rollwin .keybadge .kname').first()).toHaveText(/G major/i);
+  await dialog.locator('.harm-advanced').click();
+  const choices = dialog.locator('.harm-settings [role=radio]');
+  await expect(choices.first()).toHaveAttribute('aria-checked', 'true');
+  await choices.last().click();
+  await expect(dialog.locator('.harm-card')).toHaveCount(4);
+  await dialog.locator('.harm-settings input').check();
+  await expect(dialog.locator('.harm-roman')).toHaveCount(4);
 });

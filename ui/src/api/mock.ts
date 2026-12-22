@@ -362,6 +362,27 @@ function cannedPlan(
   style: HarmonyStyle, density: number, bar: number, inferred = false,
   locked: HarmonyLock[] = [],
 ): HarmonyPlan {
+  // Approximate the native fit comparison with the mock's diatonic triads.
+  if (density === 0) {
+    const { t0, slots } = harmonySpan(melody, bar);
+    const vocab = mockVocab(key, 'basic').map(c => [0, c.suffix ? 3 : 4, c.suffix === 'dim' ? 6 : 7].map(x => (x + c.root) % 12));
+    let gain = 0, total = 0;
+    if (slots <= 256) for (let i = 0; i < slots; i++) {
+      const from = t0 + i * bar;
+      const scores = [from, from + bar / 2].map(a => {
+        const hits = vocab.map(() => 0);
+        for (const n of melody) {
+          const w = Math.min(n.start + n.len, a + bar / 2) - Math.max(a, n.start);
+          if (w <= 0) continue;
+          total += w;
+          vocab.forEach((pcs, j) => { if (pcs.includes(n.key % 12)) hits[j] += w; });
+        }
+        return hits;
+      });
+      gain += Math.max(...scores[0]) + Math.max(...scores[1]) - Math.max(...scores[0].map((x, j) => x + scores[1][j]));
+    }
+    density = gain > total * 0.12 ? 2 : 1;
+  }
   const slotLen = bar / (density === 2 ? 2 : 1);
   const { t0, slots } = harmonySpan(melody, slotLen);
   // the engine refuses a lock past the plan, an out-of-range root, duplicate slots, and a
@@ -432,7 +453,7 @@ function cannedPlan(
     });
     return { roman: chords.map(c => c.roman).join('–'), chords, notes };
   };
-  return { root: key.root, minor: key.minor, inferred, alternatives: [alternative(0), alternative(1), alternative(2)] };
+  return { root: key.root, minor: key.minor, density, inferred, alternatives: [alternative(0), alternative(1), alternative(2)] };
 }
 
 
@@ -2129,7 +2150,7 @@ export class MockBackend implements Backend {
     if (!(a.from >= 0) || !(a.to > a.from)) throw new Error('auto chords: the range must run forward from beat 0');
     const to = a.to;
     // the engine's harmonizer plans at most MAX_SLOTS (512) chords; a longer range is refused
-    const slot = 4 / (a.density ?? 1);
+    const slot = 4 / (a.density || 1);
     if (Math.ceil((to - a.from) / slot) > 512) throw new Error(`auto chords: the range is too long — at most ${Math.floor((512 * slot) / 4)} bars at a time`);
     // a clip on a muted track, or on an unsoloed one while a track is soloed, is not heard
     const trackSolo = this.p.tracks.some(t => t.solo);

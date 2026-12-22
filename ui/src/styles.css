@@ -528,20 +528,6 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .lfo-dlg .lfo-val { color: var(--fg-hi); min-width: 38px; text-align: right; }
 .lfo-dlg input[type="range"] { flex: 1 1 80px; min-width: 0; }
 .lfo-dlg .seg svg { display: block; }
-/* the Harmonize dialog (issue #570): alternatives as pickable rows with a preview button each */
-.harm-dlg { width: min(560px, calc(100vw / var(--ui-zoom, 1) - 48px)); }
-.harm-dlg .form { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin-top: 8px; }
-.harm-dlg .form label { font: 500 11px var(--sans); color: var(--fg3); white-space: nowrap; }
-.harm-dlg .form .row { display: flex; align-items: center; }
-.harm-note { color: var(--fg3); font: 400 11px var(--sans); margin: 8px 2px 0; }
-.harm-alts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.harm-alt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--bg4); }
-.harm-alt.on { border-color: var(--accent, var(--blue)); background: var(--bg3); }
-.harm-alt-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.harm-alt-main b { font: 600 12px var(--sans); color: var(--fg-hi); }
-.harm-alt-main span { font: 400 11px var(--sans); color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.harm-alt .smallbtn { flex: none; min-width: 28px; }
-.harm-dlg .seg > button { width: auto; height: 26px; padding: 0 10px; white-space: nowrap; font: 500 11px var(--sans); }
 /* shortcuts: the search stays put while the list scrolls under it */
 .helpdlg { width: min(760px, 92vw); max-height: 90vh; display: flex; flex-direction: column; }
 .helpnote { margin: 0 16px 6px; font: 12px var(--sans); color: var(--fg3); }
@@ -2446,8 +2432,8 @@ button.chip { color: var(--fg); }
 .rollwin .ptools .seg.tools { margin-right: 4px; }
 
 /* the key badge and its picker */
-:is(.ptools, .ctlrow) .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
-:is(.ptools, .ctlrow) .keybadge:hover, :is(.ptools, .ctlrow) .keybadge.on { border-color: var(--line3); background: var(--bg5); }
+:is(.ptools, .ctlrow, .harm-head) .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
+:is(.ptools, .ctlrow, .harm-head) .keybadge:hover, :is(.ptools, .ctlrow, .harm-head) .keybadge.on { border-color: var(--line3); background: var(--bg5); }
 .keybadge .kname { font: 600 12px var(--sans); color: var(--fg-hi); white-space: nowrap; }
 .keybadge .kauto { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg5); }
 .minikeys rect { fill: var(--bg7); }
@@ -2636,7 +2622,7 @@ button.chip { color: var(--fg); }
 .strip .clipcap { margin: 0; }
 /* anything clickable shows it at rest: a faint fill, stronger under the pointer */
 .patwin .winhd :is(.patname, .chsel, .bars, .numf) { border-radius: var(--control-radius); border-color: var(--control-edge); }
-.chip, :is(.ptools, .ctlrow) .keybadge, .toolbar .patselbox {
+.chip, :is(.ptools, .ctlrow, .harm-head) .keybadge, .toolbar .patselbox {
   border-radius: var(--control-radius);
   box-shadow: var(--control-rim);
 }
@@ -2815,8 +2801,8 @@ button.chip { color: var(--fg); }
 .lane .mini.m:not(.on), .lane .mini.s:not(.on), .strip .mini.m:not(.on), .strip .mini.s:not(.on) { background: var(--tone2); box-shadow: none; }
 .fxchain .hd .chainbtn { border: 0; height: 20px; padding: 0 8px; border-radius: 5px; background: var(--tone1); color: var(--fg2); }
 .fxchain .hd .chainbtn:hover { background: var(--tone2); }
-:is(.ptools, .ctlrow) .keybadge { border: 0; background: var(--control-fill); }
-:is(.ptools, .ctlrow) .keybadge:hover, :is(.ptools, .ctlrow) .keybadge.on { background: var(--control-hover); }
+:is(.ptools, .ctlrow, .harm-head) .keybadge { border: 0; background: var(--control-fill); }
+:is(.ptools, .ctlrow, .harm-head) .keybadge:hover, :is(.ptools, .ctlrow, .harm-head) .keybadge.on { background: var(--control-hover); }
 .chanwin .smptog { border: 0; background: var(--tone1); color: var(--fg2); }
 .chanwin .smptog:hover { background: var(--tone2); }
 .textin { border-color: transparent; }
@@ -4560,21 +4546,3 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .lane.folded .stripe { align-self: stretch; }
 .lane.folded .nm { font: 500 10px/1 var(--sans); color: var(--fg4); }
 .lane.folded:hover .nm { color: var(--fg2); }
-.harm-alt.stale { opacity: 0.55; pointer-events: none; }
-
-/* the chosen progression's chord cards: FL's chord viewer — padlock a card, pick alternatives */
-.harm-cards { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px; margin-top: 8px; }
-.harm-card { position: relative; display: flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid var(--sep); border-radius: 6px; background: var(--bg2); }
-.harm-card.locked { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, var(--bg2)); }
-.harm-card-main { display: flex; flex-direction: column; line-height: 1.15; min-width: 40px; }
-.harm-card-main b { font-size: 13px; }
-.harm-card-main span { font-size: 11px; color: var(--fg3); }
-.harm-card-btns { display: flex; flex-direction: column; gap: 1px; }
-.harm-card-btns .smallbtn { width: 20px; height: 16px; min-height: 0; padding: 0; font-size: 10px; line-height: 1; }
-.harm-err-locks { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.harm-slotmenu { position: fixed; z-index: 80; display: flex; flex-direction: column; min-width: 120px; max-height: calc(100vh / var(--ui-zoom, 1) - 16px); overflow-y: auto; background: var(--bg3); border: 1px solid var(--sep); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 35%); }
-.harm-slotmenu > button { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 5px 9px; border: 0; background: transparent; color: var(--fg); font: 12.5px var(--sans); cursor: pointer; text-align: left; }
-.harm-slotmenu > button:hover, .harm-slotmenu > button:focus-visible { background: var(--sel-bg2); outline: none; }
-.harm-slotmenu > button span { color: var(--fg3); }
-.harm-slotmenu .harm-note { margin: 4px 8px; }
-

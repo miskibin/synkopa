@@ -120,6 +120,10 @@ function ScaleKeys(props: Keyboard) {
  */
 export function KeyBadge(props: {
   class?: string;
+  /** Keep keyboard focus and the popup in the owning modal. */
+  inDialog?: boolean;
+  /** A passage-level estimate, never written to the project until a key is picked. */
+  inferredLabel?: string;
   onPicked?: (el: HTMLElement) => void;
   local?: {
     root: number;
@@ -165,6 +169,7 @@ export function KeyBadge(props: {
   };
   const [open, setOpen] = createSignal<{ x: number; y: number } | null>(null);
   let box!: HTMLDivElement;
+  let popupHost: Element | undefined;
   let popEl: HTMLDivElement | undefined;
   effect(() => {
     if (!open()) return;
@@ -185,10 +190,11 @@ export function KeyBadge(props: {
   });
   const toggle = (el: HTMLElement) => {
     if (open()) return setOpen(null);
+    popupHost = props.inDialog ? el.closest('.dialog') ?? undefined : undefined;
     setMoreOpen(null);
     const r = el.getBoundingClientRect();
     // Float above low controls when there is room for the expanded list.
-    const y = props.local ? Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 400)) : r.bottom + 6;
+    const y = props.local || props.inDialog ? Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 400)) : r.bottom + 6;
     setOpen({ x: Math.max(8, Math.min(r.left, window.innerWidth - POP_W - 8)), y });
   };
   const pick = (root: number, scale: number, el: HTMLElement) => {
@@ -202,7 +208,7 @@ export function KeyBadge(props: {
     // so only the badge still sits inside the window that should get the keyboard back
     props.onPicked?.(box);
   };
-  const tip = () => props.local ? heading() + ' · ' + displayName() : sug() ? t('b.sk.upd.tip', { key: sugName() }) : k().from === 'set' ? t('b.pr.songKeyTip') : k().from === 'tune' ? t('b.pe.keyAuto') : t('b.sk.noneTip');
+  const tip = () => props.inferredLabel ? props.inferredLabel + ' · ' + t('b.pr.harm.inferred') : props.local ? heading() + ' · ' + displayName() : sug() ? t('b.sk.upd.tip', { key: sugName() }) : k().from === 'set' ? t('b.pr.songKeyTip') : k().from === 'tune' ? t('b.pe.keyAuto') : t('b.sk.noneTip');
   const hasAudio = () => S.project.clips.some(c => c.kind === 'audio');
   return (
     <div class={'keybox ' + (props.class ?? '')} ref={box}>
@@ -214,8 +220,8 @@ export function KeyBadge(props: {
         }}
         onClick={e => toggle(e.currentTarget)}>
         <MiniKeys mask={mask()} root={k().root} scale={k().scale} known={k().from !== 'none'} />
-        <span class="kname">{k().from === 'none' ? t('b.sk.none') : displayName()}</span>
-        <Show when={k().from === 'tune'}><span class="kauto">auto</span></Show>
+        <span class="kname">{props.inferredLabel ?? (k().from === 'none' ? t('b.sk.none') : displayName())}</span>
+        <Show when={props.inferredLabel || k().from === 'tune'}><span class="kauto">auto</span></Show>
         {/* the song moved to another key: the update mark takes the chevron's place (the bar's
             columns are shared with the status line, so the badge must not grow) */}
         <Show when={sug()} fallback={<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>}>
@@ -224,7 +230,7 @@ export function KeyBadge(props: {
       </button>
       {/* on the page's top layer: the toolbar is a stacking context of its own, so a picker drawn
           inside it opened behind a floating window (the Piano roll) */}
-      <Show when={open()}>{pos => (<Portal>
+      <Show when={open()}>{pos => (<Portal mount={popupHost}>
         <div class="toolpop keypop" ref={el => { popEl = el; }} role="dialog" aria-label={heading()} style={{ position: 'fixed', left: pos().x + 'px', top: pos().y + 'px', right: 'auto' }}>
           <div class="tphd">{heading()}</div>
           <Show when={sug()}>
