@@ -899,8 +899,16 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
   not supported yet (the parameter menu says so).
 * **Offline render.** An export makes its own instance per plugin channel from the saved state,
   activated in VST3's `kOffline` processing mode and fed the same events; the live instance is
-  not touched. One that does not load renders silent (logged). Plugin latency of an instrument
-  is reported by the plugin but not compensated yet.
+  not touched. One that does not load renders silent (logged). Instrument Patcher routes each hosted layer through a dedicated strip to the common bus.
+  The source strip includes the instrument delay in the mixer compensation plan. Standalone instruments retain their old timing.
+
+**Instrument Patcher.** Each member is a normal channel. Set `func.layer` with `putChannel` (input first).
+For example, `{"input":55,"bus":9,"keyLo":60,"keyHi":127,"velLo":80,"velHi":127,"transpose":12}`
+plays the upper keyboard one octave higher on hard strikes. Channel 55 carries its own cable with
+`input: 55`. The bus is an existing non-master insert holding the effect Patcher. Built-ins play
+directly into it. Give each plugin its own insert with master off and a unity send to the bus.
+Pattern loops expand before routing and each layer applies its own channel functions afterwards.
+Live keys and auditions use the same range and transposition rules. No nested inputs.
 * **CLI.** `synkopa channels --plugin NAME|CID` adds a scanned instrument; `channels` lists a
   plugin channel with kind `plugin` and its plugin.
 

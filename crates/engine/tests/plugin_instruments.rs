@@ -116,6 +116,9 @@ impl PluginFactory for Factory {
             editor_key: Arc::clone(&self.editor_key),
             params: Arc::clone(&self.params),
         };
+        if p.cid == "late" {
+            return Ok(Box::new(LateToy { toy, delay: [0.; 301], pos: 0 }));
+        }
         let load = self.background_load_ms.load(Relaxed);
         if !live && load > 0 {
             let ready = std::time::Instant::now() + std::time::Duration::from_millis(load as u64);
@@ -776,4 +779,96 @@ fn back_to_back_notes_of_one_key_each_sound_on_a_key_addressed_plugin() {
             }
         }
     }
+}
+
+#[test]
+fn patcher_note_cables_split_layer_and_release_live_and_after_reopen() {
+    let (mut p, id) = song(Some("level=0.25"), &[(0., 2., 59), (4., 2., 60)], 4.);
+    let bus = p.inserts[1].id;
+    let zone = NoteCable { input: id, bus, key_lo: 0, key_hi: 59, vel_lo: 1, vel_hi: 127, transpose: 0 };
+    let mut root = p.channel(id).unwrap().clone();
+    root.func.layer = Some(zone);
+    root.insert = Some(bus);
+    let mut upper = root.clone();
+    upper.id = p.alloc_id();
+    upper.func.layer = Some(NoteCable { key_lo: 60, key_hi: 127, vel_lo: 80, transpose: 12, ..zone });
+    assert_eq!(upper.func.layer.unwrap().route(120, Some(1.)), None);
+    let put = |channel| Op::PutChannel { channel, index: None };
+    let e = Engine::new(p, Arc::new(Factory::default()));
+    assert!(e.apply(&[put(upper.clone())], false, None).is_err());
+    e.apply(&[put(root), put(upper.clone())], false, None).unwrap();
+    let p: Project = serde_json::from_slice(&serde_json::to_vec(&e.project()).unwrap()).unwrap();
+    assert_eq!(p.channel(upper.id).unwrap().func.layer, upper.func.layer);
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.midi_configure(Some(id), true);
+    run(&mut rt, BLOCK);
+    for (key, vel, expected) in [(59, 70, Some(59)), (60, 79, None), (60, 80, Some(72))] {
+        f.events.lock().unwrap().clear();
+        e.midi_event(MidiMsg::NoteOn { ch: 0, key, vel });
+        run(&mut rt, BLOCK);
+        e.midi_event(MidiMsg::NoteOff { ch: 0, key });
+        run(&mut rt, BLOCK);
+        let events = f.events.lock().unwrap();
+        let keys: Vec<_> = events.iter().filter_map(|m| if let InstMsg::NoteOn { key, .. } = m { Some(*key) } else { None }).collect();
+        assert_eq!(keys, expected.into_iter().collect::<Vec<_>>());
+        if let Some(k) = expected {
+            assert!(events.iter().any(|m| matches!(m, InstMsg::NoteOff{key,..} if *key==k)));
+        }
+    }
+    let audio = e.render(0., 4., 0., SR).unwrap();
+    let beat = audio.len() / 4;
+    assert!(first_sound(&audio[..beat]).is_some());
+    assert!(first_sound(&audio[beat..beat * 2]).is_some());
+}
+
+/// Delay by more than one live block, including over a block boundary.
+struct LateToy {
+    toy: Toy,
+    delay: [f32; 301],
+    pos: usize,
+}
+
+impl Instrument for LateToy {
+    fn latency_samples(&self) -> usize {
+        self.delay.len()
+    }
+    fn prepare(&mut self, _: f32, _: usize) {}
+    fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], ctx: &ProcessCtx) {
+        self.toy.process(events, l, r, ctx);
+        for (x, y) in l.iter_mut().zip(r) {
+            std::mem::swap(x, &mut self.delay[self.pos]);
+            *y = *x;
+            self.pos = (self.pos + 1) % self.delay.len();
+        }
+    }
+}
+
+#[test]
+fn patcher_instrument_delay_lines_up_at_the_shared_bus_live_and_in_export() {
+    let (mut p, id) = song(Some("level=0.25"), &[(4., 2., 64)], 4.);
+    let bus = p.inserts[1].id;
+    let ch = p.channels.iter_mut().find(|c| c.id == id).unwrap();
+    ch.insert = Some(bus);
+    ch.func.layer = Some(NoteCable { input: id, bus, key_lo: 0, key_hi: 127, vel_lo: 1, vel_hi: 127, transpose: 0 });
+    let mut late = ch.clone();
+    late.id = p.alloc_id();
+    late.src = ChannelSrc::Plugin { plugin: plugin("late", Some("level=0.25")) };
+    late.insert = Some(p.inserts[2].id);
+    p.inserts[2].master = false;
+    p.inserts[2].sends.push(InsertSend { to: bus, gain: 1. });
+    p.channels.push(late);
+    let e = Engine::new(p, Arc::new(Factory::default()));
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    assert_eq!(e.playback_latency(), 301);
+    let check = |x: &[f32]| {
+        let start = first_sound(x).unwrap();
+        assert!((x[start] - x[start + 320]).abs() < 1e-5, "a second attack arrived late: {} vs {}", x[start], x[start + 320]);
+        assert!(x[start] > 0.3);
+    };
+    e.play(0.);
+    check(&run(&mut rt, SR as usize));
+    let export = e.render(0., 4., 0., SR).unwrap();
+    check(&export.iter().step_by(2).copied().collect::<Vec<_>>());
 }

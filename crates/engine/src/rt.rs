@@ -2645,6 +2645,42 @@ impl Rt {
     }
 
     fn apply(&mut self, cmd: Cmd) {
+        let (input, key, velocity) = match &cmd {
+            Cmd::Audition { chan, key, vel, .. } => (*chan, *key, Some(*vel)),
+            Cmd::MidiNote { chan, key, vel, on, .. } => (*chan, *key, on.then_some(*vel)),
+            _ => return self.apply_one(cmd),
+        };
+        let Some(root) = self.timeline.chans.iter().find(|c| c.id == input) else { return };
+        if !root.func.layer.is_some_and(|z| z.input == input) {
+            return self.apply_one(cmd);
+        }
+        if root.frozen && velocity.is_some() {
+            return;
+        }
+        // Copy only the targets. No callback allocation, no recursive dispatch.
+        let mut targets = [(0, 0); crate::model::NoteCable::MAX_LAYERS];
+        let mut count = 0;
+        for c in &self.timeline.chans {
+            if let Some(z) = c.func.layer.filter(|z| z.input == input) {
+                if let Some(k) = z.route(key, velocity) {
+                    targets[count] = (c.id, k);
+                    count += 1;
+                    if count == targets.len() {
+                        break;
+                    }
+                }
+            }
+        }
+        for &(chan, key) in &targets[..count] {
+            match cmd {
+                Cmd::Audition { vel, len, pattern, .. } => self.apply_one(Cmd::Audition { chan, key, vel, len, pattern }),
+                Cmd::MidiNote { vel, on, ins, .. } => self.apply_one(Cmd::MidiNote { chan, key, vel, on, ins }),
+                _ => {}
+            }
+        }
+    }
+
+    fn apply_one(&mut self, cmd: Cmd) {
         {
             match cmd {
                 Cmd::Graph(mut g) => {
@@ -2763,6 +2799,20 @@ impl Rt {
                     self.trash(Garbage::Graph(old));
                 }
                 Cmd::Timeline(mut t) => {
+                    // A held key must not be stranded when its note cable is removed or retuned.
+                    for (i, c) in self.timeline.chans.iter().enumerate().filter(|(_, c)| c.func.layer.is_some()) {
+                        let new = t.chans.get(i).filter(|x| x.id == c.id).or_else(|| t.chans.iter().find(|x| x.id == c.id));
+                        if new.and_then(|x| x.func.layer) != c.func.layer {
+                            self.live.disconnect(c.id);
+                            self.voices.release_channel(c.id);
+                            if let Some(s) = self.synths.get(c.id) {
+                                s.all_notes_off();
+                            }
+                            if let Some(s) = self.plugs.get(c.id) {
+                                s.all_notes_off();
+                            }
+                        }
+                    }
                     self.voices.remap(&t.chans);
                     carry_automated(&mut t, &self.timeline);
                     carry_swaps(&mut t, &mut self.timeline, (SWAP_XFADE_S * f64::from(self.sr)) as u32);
