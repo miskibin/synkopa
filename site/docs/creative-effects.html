@@ -556,7 +556,7 @@
           <h3>Quick start</h3>
           <ol>
             <li>Add <strong>Pitch Correct</strong> to a dry solo vocal.</li>
-            <li>Set <strong>Key</strong> and <strong>Scale</strong> to the song's key, or click <strong>Detect key…</strong> to analyze the backing.</li>
+            <li>Open the keyboard badge under <strong>Scale</strong>. Pick the root on the circle of fifths and choose a scale, or click <strong>Detect key…</strong> to analyze the backing.</li>
             <li>Loop a phrase with its chords and pick the <strong>Natural</strong> preset (Retune 20 ms, Vibrato 60 %).<span class="result">Each note lands on pitch, including a note that sags or drifts while it is held, and the singer's vibrato and slides stay.</span></li>
             <li>For a tight, polished pop sound, pick <strong>Pop — hard</strong> (Retune 10 ms). For the robotic effect, set <strong>Retune</strong> to 0 ms.<span class="result">The voice jumps in clean steps from note to note.</span></li>
           </ol>
@@ -577,7 +577,7 @@
             <dt>Voice</dt>
             <dd>Narrows the pitch range it listens for (male, female, soprano…), which helps with hard-to-track voices.</dd>
           </dl>
-          <p>Custom scales: in the display's note ribbon at the bottom, click a note to drop it out of the scale (click again to bring it back). The readout switches to <em>custom</em>, the tuning snaps only to the lit notes, and the choice is saved with the project and undone in one step. The last enabled note never goes off, and picking one of the named scales returns to it. A custom mask can also be set from the command line — Custom first, then the mask (bit 0 = the key's root, bit 11 = the note a semitone below the octave): <code>synkopa set-param --fx N --param scale --value 12</code> then <code>synkopa set-param --fx N --param customScale --value 2741</code>.</p>
+          <p>Choose <strong>More scales → Custom</strong> to recall this effect’s custom notes. To start from a named scale, pick it and click a note in the display’s bottom ribbon to drop it out of the scale (click again to bring it back). The readout switches to <em>custom</em>, the tuning snaps only to the lit notes, and the choice is saved with the project and undone in one step. The last enabled note never goes off, and picking one of the named scales returns to it. Right-click the badge’s little keyboard for key automation or its name for scale automation. A custom mask can also be set from the command line — Custom first, then the mask (bit 0 = the key's root, bit 11 = the note a semitone below the octave): <code>synkopa set-param --fx N --param scale --value 12</code> then <code>synkopa set-param --fx N --param customScale --value 2741</code>.</p>
           <p>Backing vocals or chords: put each voice on its own track and correct it separately. Pitch Correct follows one voice at a time.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">

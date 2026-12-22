@@ -2380,6 +2380,8 @@ export const es: Record<keyof typeof en, string> = {
   "c.mix.showValsTip": "Los números debajo de las perillas de panorama y estéreo (la barra de sugerencias los muestra al girar)",
   "c.mix.showDb": "Volumen en dB",
   "c.mix.showDbTip": "El nivel del fader debajo de cada pista",
+  "c.mix.showPdc": "Mostrar latencia de plugins (PDC)",
+  "c.mix.showPdcTip": "Muestra la latencia en las barras de título del mezclador y los efectos. La compensación sigue activa al ocultarla.",
   "c.mix.showRouting": "Cables en Mixer acoplado",
   "c.mix.showRoutingTip": "La franja de cables de ruteo debajo de las pistas del Mixer acoplado y flotante, con los puntos de envío. El Mixer maximizado siempre la muestra",
   "c.eq.bandN": "Banda {n}",
