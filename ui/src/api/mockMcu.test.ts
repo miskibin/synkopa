@@ -190,4 +190,24 @@ describe('mock MCU surface', () => {
     await expect(mock.midiSelectDevice('keys')).resolves.toBeDefined();
     await expect(mock.midiSetClockPorts(['Mock Out B'])).resolves.toBeUndefined();
   });
+
+  it('a delayed startup output load in startMidi never overwrites a newer refreshMidiOutputs', async () => {
+    let releaseStartup!: (v: { devices: { id: string; name: string }[]; clock: string[]; surface: string | null }) => void;
+    const orig = mock.midiListOutputs.bind(mock);
+    let calls = 0;
+    vi.spyOn(mock, 'midiListOutputs').mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return new Promise(res => { releaseStartup = res; });
+      return orig();
+    });
+    const midi = await import('../state/midi');
+    midi.startMidi(); // queues startup output load (#1, delayed)
+    // claim Mock Out A and trigger a newer refresh (#2) while startup load is still in flight
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
+    const newer = midi.refreshMidiOutputs();
+    // startup load (#1) finally returns the stale pre-claim list; outsQueue runs #2 after it
+    releaseStartup({ devices: [{ id: 'a', name: 'Mock Out A' }, { id: 'b', name: 'Mock Out B' }], clock: [], surface: null });
+    await newer;
+    expect(midi.midiOutputs().map(d => d.name)).toEqual(['Mock Out B']);
+  });
 });

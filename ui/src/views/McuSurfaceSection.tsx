@@ -70,14 +70,14 @@ export function McuSurfaceSection() {
     saving = saving
       .then(() => be().mcuSetConfig(next))
       .then(st => {
+        // the claim changed the surface port: refresh shared output pickers on EVERY
+        // successful save, even if a newer edit is staged (a later save might fail)
+        void refreshMidiOutputs().catch(() => {});
         // apply only while this save is still the newest: a newer staged edit owns the
         // display until its own response lands (in order, since saves serialize)
         if (staged === next) {
           staged = null;
           setState(st);
-          // the claim changed the surface port: the shared output pickers follow (on the
-          // success path only — a failed save changed nothing)
-          void refreshMidiOutputs().catch(() => {});
         }
       })
       .catch(e => {

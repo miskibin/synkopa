@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   refreshOutputs: vi.fn(async () => {}),
 }));
 vi.mock('../api/backend', () => ({ be: () => h.be }));
-vi.mock('../state/midi', () => ({ refreshMidiOutputs: vi.fn(async () => {}) }));
+vi.mock('../state/midi', () => ({ refreshMidiOutputs: h.refreshOutputs }));
 
 import { McuSurfaceSection } from './McuSurfaceSection';
 
@@ -130,5 +130,45 @@ describe('McuSurfaceSection errors and staging', () => {
     await waitFor(() => expect(statusLine()).toBe('Connected: Surface input'));
     const inputSel2 = document.querySelectorAll('select')[0] as HTMLSelectElement;
     await waitFor(() => expect([...inputSel2.options].some(o => o.textContent === 'X-Touch')).toBe(true));
+  });
+
+  it('refreshes shared outputs after a successful save even when a newer staged save fails', async () => {
+    h.be.mcuGetConfig.mockResolvedValue(state({ enabled: true }));
+    let releaseSave1!: (st: McuSurfaceState) => void;
+    h.be.mcuSetConfig
+      .mockImplementationOnce(() => new Promise<McuSurfaceState>(res => { releaseSave1 = res; }))
+      .mockRejectedValueOnce('save 2 failed');
+    render(() => <McuSurfaceSection />);
+    open();
+    const inputSel = document.querySelectorAll('select')[0] as HTMLSelectElement;
+    const outSel = document.querySelectorAll('select')[1] as HTMLSelectElement;
+    await waitFor(() => expect(inputSel.disabled).toBe(false));
+    await waitFor(() => expect(outSel.options.length).toBeGreaterThan(1));
+    // save 1 claims output, save 2 is staged before save 1 resolves and will reject
+    outSel.value = 'Mock Out A';
+    fireEvent.change(outSel);
+    inputSel.value = 'mcu-in';
+    fireEvent.change(inputSel);
+    await Promise.resolve();
+    releaseSave1(state({ enabled: true, output: 'Mock Out A' }));
+    await waitFor(() => expect(errorLine()).toContain('save 2 failed'));
+    expect(h.refreshOutputs).toHaveBeenCalledTimes(1);
+  });
+
+  it('a delayed configuration load that resolves after a save never overwrites the saved state', async () => {
+    let releaseLoad!: (st: McuSurfaceState) => void;
+    h.be.mcuGetConfig.mockImplementationOnce(() => new Promise<McuSurfaceState>(res => { releaseLoad = res; }));
+    h.be.mcuSetConfig.mockResolvedValueOnce(state({ enabled: true, inputConnected: true }));
+    render(() => <McuSurfaceSection />);
+    open();
+    // save fires while initial mcuGetConfig is still in flight
+    fireEvent.change(document.querySelector('input[type=checkbox]')!, { target: { checked: true } });
+    await waitFor(() => expect(statusLine()).toBe('Connected: Surface input'));
+    // stale load resolves with disabled state — must be ignored
+    releaseLoad(state({ enabled: false }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(statusLine()).toBe('Connected: Surface input');
+    expect((document.querySelector('input[type=checkbox]') as HTMLInputElement).checked).toBe(true);
   });
 });

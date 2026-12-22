@@ -45,7 +45,7 @@ let flashTimer: ReturnType<typeof setTimeout> | undefined;
 export function startMidi() {
   if (started) return; started = true;
   be().midiStatus().then(s => { setStatus(s); if (s.lastNote?.on && s.lastNote.inVelocity) setLastHit(s.lastNote.inVelocity); }).catch(() => {});
-  void be().midiListOutputs().then(claimOuts).catch(() => {});
+  void refreshMidiOutputs().catch(() => {});
   void be().on('midi-status', st => {
     const before = status()?.connected?.id ?? null;
     setStatus(st);

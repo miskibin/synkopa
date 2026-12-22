@@ -1551,7 +1551,23 @@ impl Engine {
     }
 
     pub fn end_gesture(&self) {
-        let mut c = self.core.lock();
+        self.end_gesture_locked(self.core.lock());
+    }
+
+    /// Ends the open gesture ONLY if its monotonic token still matches `token`, checked
+    /// and ended under a single core lock (a racing UI drag that opened after a stale
+    /// gesture closed can never be folded shut). Returns `true` if the gesture matched
+    /// and was ended.
+    pub fn end_gesture_if_token(&self, token: u64) -> bool {
+        let c = self.core.lock();
+        if c.gesture.is_none() || c.gesture_seq != token {
+            return false;
+        }
+        self.end_gesture_locked(c);
+        true
+    }
+
+    fn end_gesture_locked(&self, mut c: parking_lot::MutexGuard<'_, Core>) {
         let unreported = std::mem::take(&mut c.gesture_unreported);
         let label = c.gesture_label.take();
         if let Some(g) = c.gesture.take() {

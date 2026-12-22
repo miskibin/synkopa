@@ -84,7 +84,30 @@ impl SurfaceTransport {
 
 /// The app-side transport handler (installed once at startup; tests install the
 /// engine-level equivalent).
-type TransportHook = Arc<dyn Fn(SurfaceTransport) + Send + Sync>;
+pub type TransportHook = Arc<dyn Fn(SurfaceTransport) + Send + Sync>;
+
+/// Spawns the single FIFO worker thread that resolves each [`SurfaceTransport`] intent
+/// against `engine` in button order and runs `exec` synchronously before moving to the
+/// next button press (so a `Record` press finishes arming/opening input before a queued
+/// `Play` behind it starts).
+pub fn spawn_transport_worker<F>(engine: Arc<Engine>, mut exec: F) -> TransportHook
+where
+    F: FnMut(ResolvedTransport) + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel::<SurfaceTransport>();
+    std::thread::Builder::new()
+        .name("wave-mcu-transport".into())
+        .spawn(move || {
+            while let Ok(act) = rx.recv() {
+                exec(act.resolve(&engine));
+            }
+        })
+        .expect("spawn wave-mcu-transport thread");
+    let tx = Mutex::new(tx); // mpsc Sender is not Sync; the hook is
+    Arc::new(move |act| {
+        let _ = tx.lock().send(act);
+    })
+}
 
 /// A fader gesture ends this long after its last move (the CC burst commit uses 400 ms).
 const GESTURE_IDLE: Duration = Duration::from_millis(350);
@@ -700,19 +723,20 @@ impl SurfaceEngine {
     }
 
     /// Closes the engine-level undo gesture this engine opened — and only if it is still
-    /// the live one: undo ends it under us, and a UI drag opening its own gesture after
-    /// that must not be folded shut by this engine's idle timer. Its ops fire `on_change`
-    /// on this very thread: the listener must see `busy` and not block on the state lock.
-    /// The previous `busy` value is restored, not cleared: called inside the event loop
-    /// (a sweep interrupted mid-batch), the rest of the batch keeps its protection.
+    /// the live one, checked and ended atomically under one engine lock (`end_gesture_if_token`):
+    /// a UI drag opening right before cleanup can never be folded shut. Its ops fire
+    /// `on_change` on this very thread: the listener must see `busy` and not block on the
+    /// state lock. The previous `busy` value is restored, not cleared: called inside the
+    /// event loop (a sweep interrupted mid-batch), the rest of the batch keeps its protection.
     fn end_engine_gesture(&self, st: &mut St) {
         st.holds_gesture = false;
-        let token = st.gesture_token.take();
-        if token.is_some() && token == self.engine.gesture_token() {
+        if let Some(token) = st.gesture_token.take() {
             let prev = self.busy.swap(true, Ordering::Relaxed);
-            self.engine.end_gesture();
+            let ended = self.engine.end_gesture_if_token(token);
             self.busy.store(prev, Ordering::Relaxed);
-            st.snap = Some(Snap::of(&self.engine.state()));
+            if ended {
+                st.snap = Some(Snap::of(&self.engine.state()));
+            }
         }
     }
 
@@ -1028,14 +1052,20 @@ mod tests {
     /// Every byte every fake port sent, with the port's name.
     type Log = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
-    /// A recording `OutBackend`: every byte the manager sends lands in a shared log.
+    /// A recording `OutBackend`: every byte the manager sends lands in a shared log;
+    /// `present` lets tests unplug and replug the output port without changing the claim.
     struct RecOut {
         log: Log,
+        present: Arc<AtomicBool>,
     }
 
     impl OutBackend for RecOut {
         fn list(&self) -> Vec<OutDevice> {
-            vec![OutDevice { id: "out1".into(), name: "Test MCU Out".into() }]
+            if self.present.load(Ordering::Relaxed) {
+                vec![OutDevice { id: "out1".into(), name: "Test MCU Out".into() }]
+            } else {
+                vec![]
+            }
         }
         fn connect(&self, _id: &str) -> Result<Box<dyn OutPort>, String> {
             Ok(Box::new(RecPort { log: Arc::clone(&self.log) }))
@@ -1083,6 +1113,7 @@ mod tests {
     struct Rig {
         engine: Arc<Engine>,
         out: Arc<MidiOutManager>,
+        out_present: Arc<AtomicBool>,
         input: Arc<FakeIn>,
         surface: Arc<SurfaceEngine>,
         log: Log,
@@ -1126,7 +1157,8 @@ mod tests {
     fn rig_project(project: Project) -> Rig {
         let engine = Engine::new(project, Arc::new(NoPlugins));
         let log = Arc::new(Mutex::new(Vec::new()));
-        let out = MidiOutManager::new(Arc::new(RecOut { log: Arc::clone(&log) }));
+        let out_present = Arc::new(AtomicBool::new(true));
+        let out = MidiOutManager::new(Arc::new(RecOut { log: Arc::clone(&log), present: Arc::clone(&out_present) }));
         let input = Arc::new(FakeIn {
             sink: Mutex::new(None),
             devices: Mutex::new(vec![MidiDevice { id: "in1".into(), name: "Test MCU In".into() }]),
@@ -1139,7 +1171,7 @@ mod tests {
             input.clone(),
             Box::new(move |ev, v| emitted_cb.lock().push((ev.to_owned(), v))),
         );
-        Rig { engine, out, input, surface, log, emitted, tq: Arc::new(Mutex::new(Vec::new())) }
+        Rig { engine, out, out_present, input, surface, log, emitted, tq: Arc::new(Mutex::new(Vec::new())) }
     }
 
     fn in_device() -> MidiDevice {
@@ -1670,9 +1702,10 @@ mod tests {
         pass(&r);
         assert!(r.surface.st.lock().holds_gesture);
         let stale = r.surface.st.lock().gesture_token;
-        // undo with an empty stack: the gesture is dropped, the revision stands still
+        let rev_before = r.engine.revision();
+        // undo with an empty stack leaves the revision unchanged
         r.engine.undo();
-        assert_eq!(r.engine.revision(), r.engine.revision(), "sanity");
+        assert_eq!(r.engine.revision(), rev_before, "empty-stack undo leaves revision unchanged");
         // a UI drag opens the next gesture: it must get a DIFFERENT token than the
         // dropped one, or the stale sweep would ride (and later end) the UI drag
         r.engine.begin_gesture(Some("ui drag".into()));
@@ -1819,5 +1852,95 @@ mod tests {
         r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
         assert!(r.engine.in_gesture(), "idle timeout left the UI drag open");
         r.engine.end_gesture();
+    }
+
+    #[test]
+    fn end_gesture_if_token_atomically_leaves_a_newer_ui_gesture_open() {
+        let r = rig(1);
+        activate(&r);
+        r.input.device_send(&fader_position(0, 14383));
+        pass(&r);
+        let stale = r.surface.st.lock().gesture_token.expect("surface opened a gesture");
+        // a UI drag opens a new gesture (banking the surface's one and advancing gesture_seq)
+        r.engine.begin_gesture(Some("UI drag".into()));
+        let ui_token = r.engine.gesture_token().expect("UI drag token");
+        assert_ne!(stale, ui_token);
+        assert!(!r.engine.end_gesture_if_token(stale), "stale token cannot close the UI drag");
+        assert_eq!(r.engine.gesture_token(), Some(ui_token), "UI drag stays live");
+        assert!(r.engine.end_gesture_if_token(ui_token), "matching token closes its own gesture");
+        assert!(!r.engine.in_gesture());
+    }
+
+    #[test]
+    fn record_then_play_waits_for_slow_input_open_in_fifo_worker() {
+        let r = rig(1);
+        activate(&r);
+        let (input_started_tx, input_started_rx) = std::sync::mpsc::channel::<()>();
+        let (release_input_tx, release_input_rx) = std::sync::mpsc::channel::<()>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let ord = Arc::clone(&order);
+        let eng = Arc::clone(&r.engine);
+        r.surface.set_transport_hook(spawn_transport_worker(Arc::clone(&r.engine), move |act| match act {
+            ResolvedTransport::Record(on) => {
+                eng.set_transport(None, None, Some(on), None);
+                ord.lock().push("rec_start");
+                let _ = input_started_tx.send(());
+                // simulate a slow audio.set_input(true) opening the mic
+                let _ = release_input_rx.recv();
+                ord.lock().push("rec_input_ready");
+            }
+            ResolvedTransport::Play(from) => {
+                assert!(eng.transport().rec, "record must already be armed before play starts");
+                eng.play(from);
+                ord.lock().push("play");
+                let _ = done_tx.send(());
+            }
+            ResolvedTransport::Stop => {
+                let _ = eng.stop();
+            }
+        }));
+        // queue Record then Play in one driver pass
+        r.input.device_send(&[0x90, Button::Record.note(), 0x7F]);
+        r.input.device_send(&[0x80, Button::Record.note(), 0x00]);
+        r.input.device_send(&[0x90, Button::Play.note(), 0x7F]);
+        r.input.device_send(&[0x80, Button::Play.note(), 0x00]);
+        pass(&r);
+        input_started_rx.recv_timeout(Duration::from_secs(2)).expect("record started");
+        // while input opening is blocked, Play must NOT have run yet
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(!r.engine.transport().playing, "play waited while record opened input");
+        assert_eq!(*order.lock(), vec!["rec_start"]);
+        // let input open complete: Play runs immediately after
+        release_input_tx.send(()).unwrap();
+        done_rx.recv_timeout(Duration::from_secs(2)).expect("play finished after record");
+        assert!(r.engine.transport().playing);
+        assert_eq!(*order.lock(), vec!["rec_start", "rec_input_ready", "play"]);
+    }
+
+    #[test]
+    fn reopening_same_surface_port_after_disconnect_race_resends_full_state() {
+        let r = rig(2);
+        activate(&r);
+        pass(&r);
+        let initial_sends = fader_sends(&r, 0).len();
+        assert_eq!(initial_sends, 1);
+        // device vanishes WITHOUT changing the claim; watcher drops the handle and bumps gen
+        r.out_present.store(false, Ordering::Relaxed);
+        r.out.reconcile();
+        assert!(!r.out.surface_connected());
+        // simulate the race where a feedback pass saw the post-removal generation and cleared
+        // full_resend while the port was dying
+        {
+            let mut st = r.surface.st.lock();
+            st.out_gen = r.out.surface_generation();
+            st.full_resend = false;
+        }
+        // same device comes back under the unchanged claim: opening from None bumps gen again
+        r.out_present.store(true, Ordering::Relaxed);
+        r.out.reconcile();
+        assert!(r.out.surface_connected());
+        pass(&r);
+        assert_eq!(fader_sends(&r, 0).len(), initial_sends + 1, "reopening from None forced a full resend");
     }
 }
