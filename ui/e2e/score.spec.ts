@@ -217,3 +217,36 @@ test('Score: no note leaves the page however far it is zoomed in', async ({ app 
   const hs = await settled(page, 16);
   for (const h of hs) expect(h.x).toBeLessThan(box.x + box.width);
 });
+
+test('Score: N writes notes from the keyboard, the typing keyboard on too; the roll keeps its keys', async ({ app }) => {
+  const { roll, page } = await open(app, 'score', []);
+  const caret = roll.locator('.chip.entry');
+  await expect(page).toBeVisible();
+  // off: letters are what they were
+  await app.keyboard.press('g');
+  expect(await notesOf(app)).toHaveLength(0);
+  await app.keyboard.press('n');
+  await expect(caret).toHaveAttribute('aria-pressed', 'true');
+  for (const k of ['5', 'c', 'Shift+E', 'd', '0', '6', 'g']) await app.keyboard.press(k);
+  const typed = [n(72, 0, 4), n(76, 0, 4), n(74, 4, 4), n(79, 12, 8)];
+  await pollNotes(app).toEqual(short(typed));
+  // undo takes the note and brings the caret back to its place
+  await app.keyboard.press(`${MOD}+z`);
+  await pollNotes(app).toEqual(short(typed.slice(0, 3)));
+  await app.keyboard.press('a');
+  await pollNotes(app).toEqual(short([...typed.slice(0, 3), n(69, 12, 8)]));
+  // the letters are the caret's while the keyboard plays as a piano
+  await app.keyboard.press(`${MOD}+t`);
+  await app.keyboard.press('b');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.at(-1)!.p).toBe(71);
+  await app.keyboard.press(`${MOD}+t`);
+  await app.keyboard.press('Escape');
+  await expect(caret).toHaveAttribute('aria-pressed', 'false');
+  await expect(roll).toBeVisible();
+  // the roll has neither the button nor the key
+  await pick(roll, 'roll');
+  await expect(caret).toHaveCount(0);
+  const before = (await notesOf(app)).length;
+  for (const k of ['n', 'a', 'g']) await app.keyboard.press(k);
+  expect(await notesOf(app)).toHaveLength(before);
+});

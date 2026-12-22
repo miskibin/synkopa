@@ -22,6 +22,7 @@ import { useSize } from '../patternShared';
 import type { Box, RollCtx } from '../roll/types';
 import { endGesture, eventsOf, hover, key, press, spans, spotOn, storedOf, wheel, type Moving, type Reading, type Surface } from './edit';
 import { BAND, engrave, overflow } from './engrave';
+import { caret, entryClicked, entryKey, stopEntry, toggleEntry } from './entry';
 import { stepOfX, systemAt, systemOfStep, xOfStep, type System } from './model';
 import { drawOverlay, type Over } from './overlay';
 import { paintPage } from './paint';
@@ -41,7 +42,7 @@ export interface Transport {
   start(): number | null; loop(): BeatRange | null; at(): number;
   seek(beat: number): void; setLoop(r: BeatRange | null): void; looped(r: BeatRange): void; clear(): void;
 }
-export interface ScoreApi { key(e: KeyboardEvent): boolean; /** The steps in view. */ range(): { pos: number; len: number }; /** Px a step takes, on average. */ pps(): number }
+export interface ScoreApi { key(e: KeyboardEvent): boolean; /** Turns writing with the keyboard on or off. */ entry(): void; /** The steps in view. */ range(): { pos: number; len: number }; /** Px a step takes, on average. */ pps(): number }
 
 /** The Tab view's strings: the chosen tuning, or what the part's lowest note asks for. */
 export const tuningOf = (ctx: Pick<RollCtx, 'notes' | 'ch'>): keyof typeof TUNINGS => {
@@ -141,6 +142,14 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
     if (to) scroll(to.y * grown - off);
   };
 
+  // the caret belongs to this page, and stays in view as it moves on
+  watch([() => props.tab, patId, chId], stopEntry, { defer: true });
+  onCleanup(stopEntry);
+  watch(caret, c => {
+    const s = c && untrack(reading) && systemOfStep(untrack(reading)!.page, c.step);
+    if (s && (s.y * untrack(gap) + PAD < untrack(top) || (s.y + s.h) * untrack(gap) + PAD > untrack(top) + untrack(size).h)) untrack(() => scroll(s.y * gap() + PAD - 6));
+  }, { defer: true });
+
   // ---- drawing
   let raf = 0;
   const [frame, setFrame] = createSignal(0);
@@ -172,7 +181,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
     const { w, h } = size(), r = reading();
     if (!w || !h) return;
     const loop = props.transport.loop(), start = props.transport.start();
-    const now = [frame(), at, bars(), moving(), box2(), write(), loop?.a, loop?.b, start, ctx.lastLen(), themeVersion(), top(), r, ctx.notes()];
+    const now = [frame(), at, bars(), moving(), box2(), write(), loop?.a, loop?.b, start, ctx.lastLen(), themeVersion(), top(), r, ctx.notes(), caret()];
     if (now.every((v, i) => v === drawn[i]) && drawn.length) return;
     drawn = now;
     fitCanvas(over, w, h);
@@ -184,7 +193,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
     const id = tuning();
     drawOverlay(g, gap(), offTop(), h, {
       r, notes: ctx.notes(), ch: ctx.ch(), tuning: id && TUNINGS[id], bars: bars(), moving: moving(), box: box2(), write: moving() ? null : write(),
-      start: start == null ? null : start * 4, loop: loop && { a: loop.a * 4, b: loop.b * 4 }, at, len: ctx.lastLen(),
+      start: start == null ? null : start * 4, loop: loop && { a: loop.a * 4, b: loop.b * 4 }, at, len: ctx.lastLen(), caret: caret(),
     }, lookNow());
   };
   onMount(() => onCleanup(addFrameTask(() => untrack(() => {
@@ -198,14 +207,14 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
   }))));
 
   // ---- the pointer
-  let dragging = false;
+  let dragging = false, clicked: (() => void) | null = null;
   const point = (e: { clientX: number; clientY: number }) => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left - PAD) / gap(), y: (e.clientY - b.top + offTop()) / gap() }; };
   const surface: Surface = {
     ctx, read: () => reading(),
     spot: e => { const r = reading(), p = point(e); return r && spotOn(r.page, p.x, p.y); },
     tuning: () => { const id = tuning(); return id && TUNINGS[id]; },
     show: setMoving, marquee: setBox,
-    track: (e, move, up) => { dragging = true; const off = trackFrame(move, () => { dragging = false; up(); }, undefined, e.button === 0 ? e.pointerId : undefined); return () => { dragging = false; off(); }; },
+    track: (e, move, up) => { dragging = true; const off = trackFrame(move, () => { dragging = false; up(); clicked?.(); clicked = null; }, undefined, e.button === 0 ? e.pointerId : undefined); return () => { dragging = false; off(); }; },
     autoScroll: replay => edgeScroller(() => box.getBoundingClientRect(), (_, dy) => scroll(top() + dy), replay, { y: true }),
   };
   /** The strip with the bar numbers: where playback starts, and its loop. */
@@ -241,6 +250,8 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
     if (s) return stripDown(e, s);
     setWrite(null);
     if (e.button === 0 && e.isPrimary) { props.onPress(e); cv.setPointerCapture?.(e.pointerId); }
+    const staff = caret() && e.button === 0 && !e.ctrlKey && !e.metaKey ? surface.spot(e)?.staff?.staff : undefined;
+    clicked = staff == null ? null : () => { const r = reading(); if (r) entryClicked(ctx, r, staff); };
     press(surface, e);
   };
   const move = (e: PointerEvent) => {
@@ -264,13 +275,14 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
     onCleanup(() => { w.removeEventListener('blur', endGesture); dragCursor(null); });
   });
   props.ref({
+    entry: () => toggleEntry(ctx, reading()),
     key: e => {
       if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault(); e.stopPropagation(); byHand();
         scroll(top() + (e.key === 'PageUp' ? -0.85 : 0.85) * size().h);
         return true;
       }
-      return key(surface, e);
+      return entryKey(surface, e) || key(surface, e);
     },
     range: () => {
       const r = reading();
