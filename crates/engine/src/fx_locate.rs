@@ -51,6 +51,13 @@ impl<'a> FxAt<'a> {
         FxAt { insert, pos, slot, owner: None, module: None, fx: &insert.fx[slot] }
     }
 
+    /// Whether automation or a controller may drive the latency parameter `param` here: one with
+    /// bounded steps, on an effect in the chain. A Patcher lines its branches up when it is
+    /// built, so a module's delay cannot follow an envelope.
+    pub fn latency_automatable(&self, param: &str) -> bool {
+        self.owner.is_none() && crate::catalog::latency_automatable(self.fx.kind, param)
+    }
+
     /// The slot and the modules it holds, the slot first.
     fn with_modules(self) -> impl Iterator<Item = FxAt<'a>> {
         let inner = self.fx.patch.iter().flat_map(move |p| {

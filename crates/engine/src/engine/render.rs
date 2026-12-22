@@ -837,6 +837,10 @@ fn settle_classes(p: &Project, tl: &crate::rt::Timeline, beat: f64, sr: f32) -> 
         if idx >= block.values.len() {
             continue;
         }
+        // any other parameter leaves the saved look-ahead, planned at its exact value
+        if !crate::catalog::params(f.kind).get(idx).is_some_and(|d| crate::catalog::sets_latency(f.kind, d.id)) {
+            continue;
+        }
         let values = vals.entry(fx).or_insert_with(|| block.values.to_vec());
         values[idx] = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
     }

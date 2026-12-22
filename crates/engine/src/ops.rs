@@ -1037,8 +1037,15 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             // a latency parameter whose class steps are too large stays manual: automating it
             // would refill seconds of delay line mid-play (silence across the mix)
             if let AutoTarget::Fx { fx_id, param } = &a.target {
-                if let Some((_, f)) = p.find_fx(*fx_id) {
-                    if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                if let Some(at) = p.locate_fx(*fx_id) {
+                    let f = at.fx;
+                    if crate::catalog::sets_latency(f.kind, param) && !at.latency_automatable(param) {
+                        if at.owner.is_some() {
+                            return Err(OpError::Invalid(format!(
+                                "{:?}.{} changes the delay of a Patcher branch: inside a Patcher it cannot be automated",
+                                f.kind, param
+                            )));
+                        }
                         return Err(OpError::Invalid(format!(
                             "{:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
                             f.kind,
@@ -1592,8 +1599,15 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 }
                 // a latency parameter with too-large class steps stays manual (see PutAutomation)
                 if let AutoTarget::Fx { fx_id, param } = &m.target {
-                    if let Some((_, f)) = p.find_fx(*fx_id) {
-                        if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                    if let Some(at) = p.locate_fx(*fx_id) {
+                        let f = at.fx;
+                        if crate::catalog::sets_latency(f.kind, param) && !at.latency_automatable(param) {
+                            if at.owner.is_some() {
+                                return Err(OpError::Invalid(format!(
+                                    "cc {}: {:?}.{} changes the delay of a Patcher branch: inside a Patcher it cannot be controlled",
+                                    m.cc, f.kind, param
+                                )));
+                            }
                             return Err(OpError::Invalid(format!(
                                 "cc {}: {:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
                                 m.cc,

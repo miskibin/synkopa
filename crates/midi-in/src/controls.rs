@@ -95,6 +95,10 @@ pub fn classify(values: &[u8]) -> Control {
     let Some(&first) = values.first() else { return Control::Knob };
     // a button sends only the two ends: 127 (or another high value) and 0
     let ends = values.iter().all(|&v| v == 0 || v == 127);
+    // 127 again and again with no 0 between: a two's-complement encoder turned slowly left
+    if values.len() >= 3 && values.iter().all(|&v| v == 127) {
+        return Control::Encoder { mode: EncoderMode::TwosComplement };
+    }
     if ends {
         let pressed = values.iter().position(|&v| v == 127);
         let released = pressed.is_some_and(|i| values[i..].contains(&0));
@@ -284,6 +288,9 @@ pub struct Monitor {
 pub const MONITOR_LEN: usize = 24;
 /// A CC gesture ends after this long without a message from that control.
 pub const LEARN_QUIET: Duration = Duration::from_millis(250);
+/// A gesture of only 127s may be a momentary button still held: its release is worth this wait,
+/// or it would learn as latched and run its action on the press and again on the release.
+pub const LEARN_HELD: Duration = Duration::from_millis(1500);
 const LEARN_MAX_VALUES: usize = 64;
 
 /// A learn in progress: the first control moved, and the values it sent so far.
@@ -316,7 +323,10 @@ impl Router {
 
     /// Ends a CC gesture that has gone quiet (called by the learn timer). Returns the result.
     pub fn finish_quiet(&mut self, now: Instant) -> Option<LearnResult> {
-        let quiet = self.learn.as_ref()?.gesture.as_ref().is_some_and(|(_, _, _, t)| now.duration_since(*t) >= LEARN_QUIET);
+        let quiet = self.learn.as_ref()?.gesture.as_ref().is_some_and(|(_, _, values, t)| {
+            let held = values.len() < 3 && values.iter().all(|&v| v == 127);
+            now.duration_since(*t) >= if held { LEARN_HELD } else { LEARN_QUIET }
+        });
         quiet.then(|| self.finish())?
     }
 
@@ -508,6 +518,7 @@ mod tests {
         assert_eq!(classify(&[0]), Control::Button { press: Press::Latched });
         // encoders: the same small step again and again
         assert_eq!(classify(&[1, 1, 1, 2, 1, 1]), Control::Encoder { mode: EncoderMode::TwosComplement });
+        assert_eq!(classify(&[127, 127, 127]), Control::Encoder { mode: EncoderMode::TwosComplement });
         assert_eq!(classify(&[127, 127, 126, 127]), Control::Encoder { mode: EncoderMode::TwosComplement });
         assert_eq!(classify(&[65, 65, 65, 66, 65]), Control::Encoder { mode: EncoderMode::BinaryOffset });
         assert_eq!(classify(&[63, 63, 63, 62]), Control::Encoder { mode: EncoderMode::BinaryOffset });
@@ -556,6 +567,23 @@ mod tests {
         assert!(p.route(&mut r, &d, true, &[0xB0, 74, 50], t).learned.is_none(), "another control mid-gesture");
         let l = p.route(&mut r, &d, true, &[0xB0, 80, 0], t).learned.expect("released");
         assert_eq!((l.source, l.control), (cc(0, 80), Control::Button { press: Press::Momentary }));
+    }
+
+    #[test]
+    fn a_button_held_through_the_quiet_still_learns_as_momentary() {
+        let (mut r, d) = router();
+        let mut p = Presses::default();
+        r.arm_learn(Some(3));
+        let t = Instant::now();
+        assert!(p.route(&mut r, &d, true, &[0xB0, 80, 127], t).learned.is_none());
+        assert!(r.finish_quiet(t + Duration::from_millis(600)).is_none(), "it may still be down");
+        let l = p.route(&mut r, &d, true, &[0xB0, 80, 0], t + Duration::from_millis(700)).learned.expect("released");
+        assert_eq!(l.control, Control::Button { press: Press::Momentary });
+        // a latching button sends nothing more: it learns once the wait is over
+        r.arm_learn(Some(4));
+        p.route(&mut r, &d, true, &[0xB0, 81, 127], t);
+        let l = r.finish_quiet(t + LEARN_HELD).expect("waited long enough");
+        assert_eq!(l.control, Control::Button { press: Press::Latched });
     }
 
     #[test]

@@ -497,7 +497,9 @@ export async function webBackend(url: string): Promise<Backend> {
       try {
         return await invoke<OpenResult>('web_project_open', { name: k.name, data: bytesToBase64(k.data) });
       } catch (e) {
-        await keptForget(); // a copy that does not open is not offered again
+        // a copy the engine refuses is not offered again; a connection lost on the way says
+        // nothing about the copy, and the next reload tries it once more
+        if (ws.readyState === WebSocket.OPEN) await keptForget();
         throw e;
       }
     },

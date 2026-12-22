@@ -1,6 +1,6 @@
 // Reverb: a new one opens on the picture of its room; dragging the room makes it bigger together
 // with its decay, as one undo step; the Tone tab has the decay per frequency; a preset sets the place.
-import { engine, expect, pollEngine, test } from './fixtures';
+import { engine, expect, playing, pollEngine, test } from './fixtures';
 
 const ins = (id: number) => (s: Awaited<ReturnType<typeof engine>>) => s.project.inserts.find(m => m.id === id)!;
 
@@ -76,7 +76,7 @@ test('the room records automation for its size and decay, and a drag wins over a
   // recording: points for both, the saved values stay, one undo step; the wheel the same
   for (const edit of [drag, async () => { await app.mouse.move(x, y); await app.mouse.wheel(0, -300); await app.mouse.wheel(0, -300); }]) {
     await mock(true);
-    await pollEngine(app, s => s.transport.playing && s.transport.rec).toBe(true);
+    await playing(app, true);
     await edit();
     await pollEngine(app, names).toEqual(['room', 'size']);
     await app.waitForTimeout(500); // the wheel's take closes when it goes quiet
@@ -88,12 +88,12 @@ test('the room records automation for its size and decay, and a drag wins over a
 
   // an envelope on both, played without recording: the drag overrides them
   await mock(true);
-  await pollEngine(app, s => s.transport.playing && s.transport.rec).toBe(true);
+  await playing(app, true);
   await drag();
   await pollEngine(app, names).toEqual(['room', 'size']);
   await stop();
   await mock(false);
-  await pollEngine(app, s => s.transport.playing && !s.transport.rec).toBe(true);
+  await playing(app, false);
   await drag();
   await pollEngine(app, s => lanes(s).every(a => (s.overriddenAutos ?? []).includes(a.id))).toBe(true);
   await pollEngine(app, s => params(s)[0]).toBeGreaterThan(added.params.room);

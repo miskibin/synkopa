@@ -77,7 +77,7 @@ import { dropStarter, notePreview, numbered, unusedStarter } from '../lib/import
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
-import { classify, LEARN_QUIET_MS, mapKey, parseMidi, sameKey, sameSource as sameSrc } from '../lib/midiSource';
+import { classify, learnWait, mapKey, parseMidi, sameKey, sameSource as sameSrc } from '../lib/midiSource';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
 const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k / (SPEC_BANDS - 1)));
@@ -3902,7 +3902,7 @@ export class MockBackend implements Backend {
       l.gesture = g;
       // a press and its release is a whole button gesture: no need to wait for quiet
       if (value === 0 && g.values.includes(127) && g.values.every(v => v === 0 || v === 127)) return this.finishMidiLearn();
-      g.timer = setTimeout(() => this.finishMidiLearn(), LEARN_QUIET_MS);
+      g.timer = setTimeout(() => this.finishMidiLearn(), learnWait(g.values));
       return;
     }
     const b = this.control.bindings.find(x => x.device.id === port.id && sameSrc(x.source, source));

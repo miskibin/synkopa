@@ -346,6 +346,9 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
     else { const c = cableOf(s.id); if (c) say(t('c.patch.cableSay', { a: nameOf(c.from), b: nameOf(c.to), level: db(c.gain ?? 1) }) + (c.mute ? ' · ' + t('c.patch.mutedTag') : '')); }
   };
   const key = (e: KeyboardEvent) => {
+    // the instrument rows have controls of their own: their keys are not the map's, and go on
+    // to the app's shortcuts (Space, Ctrl+Z)
+    if ((e.target as Element | null)?.closest?.('.iplayer, .iplayers')) return;
     const s = sel(), lk = linking();
     if (lk) {
       if (e.key === 'Tab') { e.preventDefault(); const n = inlets().length; const to = (lk.to + (e.shiftKey ? n - 1 : 1)) % n; setLinking({ ...lk, to }); say(t('c.patch.linkTo', { name: nameOf(inlets()[to]) })); }

@@ -1,7 +1,7 @@
 // Vocoder: found in the picker by product aliases ("vocodex"), opens on Classic 24-Band,
 // drags Formant × Tilt directly on the spectrum display, switches presets (including LPC),
 // exposes Sidechain picker when switched to Sidechain mode, and reveals Advanced controls.
-import { engine, expect, MOD, pollEngine, test } from './fixtures';
+import { engine, expect, MOD, playing, pollEngine, test } from './fixtures';
 
 const ins = (id: number) => (s: Awaited<ReturnType<typeof engine>>) => s.project.inserts.find(m => m.id === id)!;
 
@@ -93,7 +93,7 @@ test('spectrum drag records both automation lanes without changing static params
     await m.transportSet({ recAudio: false, recNotes: false, recAutomation: true, rec: true, countIn: false });
     await m.transportPlay(0);
   });
-  await pollEngine(app, s => s.transport.playing && s.transport.rec).toBe(true);
+  await playing(app, true);
   await app.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.60);
   await app.mouse.down();
   await app.mouse.move(box.x + box.width * 0.80, box.y + box.height * 0.25, { steps: 6 });
@@ -123,4 +123,25 @@ test('keeps vocoder controls inside their sections on a narrow window', async ({
     const right = section.getBoundingClientRect().right;
     return Array.from(section.querySelectorAll('.knob, .seg2, .fxdd')).every(el => el.getBoundingClientRect().right <= right + 1);
   }))).toBe(true);
+});
+
+test('a setting the engine keeps manual changes at once while automation records', async ({ app }) => {
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  const n = ins(1)(await engine(app)).fx.length;
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
+  await search.fill('vocal leveler');
+  await search.press('Enter');
+  await pollEngine(app, s => ins(1)(s).fx.length).toBe(n + 1);
+  const added = ins(1)(await engine(app)).fx[n];
+  expect(added.type).toBe('rider');
+  await app.evaluate(async () => {
+    const m = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    await m.transportSet({ recAudio: false, recNotes: false, recAutomation: true, rec: true, countIn: false });
+    await m.transportPlay(0);
+  });
+  await playing(app, true);
+  await app.locator(`[data-fxwin="${added.id}"]`).getByRole('button', { name: 'Rap', exact: true }).click();
+  await pollEngine(app, s => ins(1)(s).fx[n].params.speed).not.toBe(added.params.speed);
+  expect(((await engine(app)).project.automations ?? []).filter(a => a.target.kind === 'fx' && a.target.fxId === added.id)).toHaveLength(0);
 });

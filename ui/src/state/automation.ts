@@ -7,7 +7,7 @@ import { t as tl } from '../lib/i18n';
 import { createMemo, createRoot } from 'solid-js';
 import { createSignal } from '../lib/reactive';
 import type { AutoPoint, AutoTarget, Automation, Id, Op } from '../api/types';
-import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, pluginHostId, readTarget, spansValue, targetAlive, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
+import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, denormalize, latencyLocked, normalize, parseAutoValue, pluginHostId, readTarget, spansValue, targetAlive, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
 import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
 import { addFrameTask } from '../ui/frameLoop';
@@ -17,7 +17,7 @@ import { armCcLearn } from './midiLearn';
 import { ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlobal } from './midiMaps';
 import { mapSourceLabel } from '../lib/midiSource';
 import { be } from '../api/backend';
-import { allocId, rawOf, S } from './store';
+import { allocId, findFx, rawOf, S } from './store';
 import { curBeat } from './telemetry';
 import { clearLastTweaked, lastTweaked, noteLastTweaked, readPluginParams, recordEpoch, type LastTweaked } from './lastTweaked';
 import { openMenu, openRename, revealInPlaylist, say, setU, shiftTakesOpen, U } from './ui';
@@ -41,8 +41,16 @@ addFrameTask(now => {
   lastSet = now; setBeatSig(curBeat());
 });
 
+const hasClips = (t: AutoTarget) => keys().has(targetKey(t));
+
+/** An envelope the engine does not play (an older file's look-ahead inside a Patcher). */
+const unplayed = (t: AutoTarget): boolean => {
+  const at = t.kind === 'fx' ? findFx(t.fxId) : null;
+  return !!at && t.kind === 'fx' && latencyLocked(at.f.type, t.param, !!at.owner);
+};
+
 /** Is this control driven by an automation clip? */
-export const isAutomated = (t: AutoTarget) => keys().has(targetKey(t));
+export const isAutomated = (t: AutoTarget) => hasClips(t) && !unplayed(t);
 
 /**
  * The value (plain units) a control should display: the automated value at the playhead while
@@ -138,7 +146,7 @@ export function controlMenu(x: number, y: number, label: string, reset: () => vo
  * `locked`: a control that drives nothing (a latency parameter with seconds-wide class
  * steps), which gets manual edits only, no Automate / LFO / Link to controller. */
 export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() => void) | null, color?: string, opts?: { current?: number; paramLabel?: string; note?: string; locked?: boolean }) {
-  const auto = isAutomated(target);
+  const auto = hasClips(target);
   const clips = () => S.project.clips.filter(c => c.kind === 'auto' && S.project.automations?.find(a => a.id === c.ref && targetKey(a.target) === targetKey(target)));
   const label = targetLabel(S.project, S.catalog, target, opts?.paramLabel);
   // typing needs the value in the project (a hosted plugin keeps its own) and a control that is not driven by a clip

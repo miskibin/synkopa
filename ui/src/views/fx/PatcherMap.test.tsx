@@ -302,3 +302,21 @@ describe('the map', () => {
     expect(cableBetween(sat.id, 'output')).toBeTruthy();
   });
 });
+
+it('leaves the keys of the instrument row to the app: a shortcut goes on, Delete spares the selected box', async () => {
+  const { startInstrument } = await import('../../state/instrumentPatch');
+  const map = await open();
+  await startInstrument(PID, { kind: 'musicbox' });
+  await tick();
+  fireEvent.keyDown(map, { key: 'Tab' });
+  const boxes = g().modules.length;
+  const button = document.querySelector('.iplayer button') as HTMLElement;
+  const heard = vi.fn();
+  window.addEventListener('keydown', heard);
+  press(button, ' ');
+  for (let i = 0; i < 4; i++) { press(map, 'Tab'); press(button, 'Delete'); }
+  window.removeEventListener('keydown', heard);
+  await tick();
+  expect(heard.mock.calls.some(([e]) => (e as KeyboardEvent).key === ' ')).toBe(true);
+  expect(g().modules).toHaveLength(boxes);
+});

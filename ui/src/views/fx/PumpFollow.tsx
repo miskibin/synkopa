@@ -12,7 +12,7 @@ import { t } from '../../lib/i18n';
 import * as A from '../../state/actions';
 import { commit } from '../../state/edit';
 import { keyBlock } from '../../state/sidechain';
-import { findFx, insName, plain, S } from '../../state/store';
+import { findFx, insName, mixerInserts, plain, S } from '../../state/store';
 import { say, type MenuItem } from '../../state/ui';
 
 
@@ -29,7 +29,7 @@ export function PumpFollow(props: { fx: Fx }) {
   const open = (e: MouseEvent) => {
     const ff = findFx(props.fx.id); if (!ff) return;
     const own = ff.m.id, lab = t('c.fx.pump.follow');
-    const others = S.project.inserts.filter(m => m.id !== 0 && m.id !== own);
+    const others = mixerInserts().filter(m => m.id !== 0 && m.id !== own);
     const items: MenuItem[] = [
       { t: 'item', label: t('c.fx.pump.tempo'), checked: trig() === 0, act: () => { put(props.fx, { key: null, params: { trig: 0 } }, lab); say(A.fxName(props.fx) + ' · ' + lab + ': ' + t('c.fx.pump.tempo')); } },
       { t: 'sec', label: t('c.fx.pump.kickFrom') },

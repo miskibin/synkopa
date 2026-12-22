@@ -310,3 +310,34 @@ it('clones a shared legacy strip once and separates both voices without duplicat
   expect(members()[0].insert).not.toBe(members()[1].insert);
   expect(store.findFx(owner)!.f.patch!.cables.filter(c => c.from.kind === 'instrument')).toHaveLength(4);
 });
+
+it('keeps the private strips of a patch out of the sidechain menus', async () => {
+  const { startInstrument, addLayer } = await import('./instrumentPatch');
+  const { owner } = await patched();
+  await startInstrument(owner, { kind: 'musicbox' });
+  await sync();
+  addLayer(store.publicChannels().find(c => c.func?.patchOwner === owner)!, { kind: 'resonator' });
+  await sync();
+  expect(store.S.project.inserts.length).toBeGreaterThan(store.mixerInserts().length);
+  const menu = sc.sidechainItems(store.mixerInserts()[2]);
+  const rows = menu.t === 'sub' ? menu.items.flatMap(i => (i.t === 'item' ? [i.label] : [])) : [];
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter(l => l.includes('-1'))).toEqual([]);
+});
+
+it('shows a module’s own look-ahead, not an envelope an older file has for it', async () => {
+  const au = await import('./automation');
+  const { flush } = await import('solid-js');
+  const { owner, comp } = await patched();
+  A.swapFxType(comp, 'limit');
+  await sync();
+  const id = store.findFx(owner)!.f.patch!.modules[0].fx.id;
+  const auto = (aid: Id, param: string) => ({ id: aid, name: param, color: '#fff', target: { kind: 'fx' as const, fxId: id, param }, points: [{ t: 0, v: 1 }, { t: 4, v: 1 }] });
+  const clip = (cid: Id, ref: Id) => ({ ...store.rawOf(store.S.project).clips[0], id: cid, kind: 'auto' as const, ref, track: 7, start: 0, len: 4, offset: 0, muted: false });
+  const p = structuredClone(store.rawOf(store.S.project));
+  store.setS('project', { ...p, automations: [auto(9001, 'look'), auto(9002, 'ceil')], clips: [...p.clips, clip(9003, 9001), clip(9004, 9002)] });
+  flush();
+  const target = (param: string) => ({ kind: 'fx' as const, fxId: id, param });
+  expect([au.isAutomated(target('look')), au.isAutomated(target('ceil'))]).toEqual([false, true]);
+  expect(au.autoDisplay(target('look'))).toBeNull();
+});

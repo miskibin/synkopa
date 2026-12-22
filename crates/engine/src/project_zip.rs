@@ -323,6 +323,27 @@ mod tests {
     }
 
     #[test]
+    fn a_save_with_a_zip_counts_only_when_the_zip_was_written() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("own.flac");
+        fs::write(&source, factory::files()[0].bytes).unwrap();
+        let engine = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+        engine.import_audio(std::slice::from_ref(&source), None).unwrap();
+        let (song, zip) = (root.path().join("My song.synkopa"), root.path().join("download.zip"));
+        let kept = root.path().join("kept.flac");
+        fs::rename(&source, &kept).unwrap();
+        assert!(engine.save_with_zip(&song, Some(&zip)).is_err());
+        assert!(engine.state().dirty, "a failed download must leave the song unsaved");
+        assert!(!song.exists());
+
+        fs::rename(&kept, &source).unwrap();
+        engine.save_with_zip(&song, Some(&zip)).unwrap();
+        assert!(!engine.state().dirty);
+        let unpacked = extract(&zip).unwrap();
+        assert_eq!(unpacked.project.file_name().unwrap(), "My song.synkopa");
+    }
+
+    #[test]
     fn a_missing_source_preserves_the_previous_archive_and_leaves_no_partial_file() {
         let root = tempfile::tempdir().unwrap();
         let destination = root.path().join("share.zip");

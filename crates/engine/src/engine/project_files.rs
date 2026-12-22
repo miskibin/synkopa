@@ -58,6 +58,12 @@ impl Engine {
     /// Saves the project as it is now. The recordings are copied and the document is written
     /// without the engine lock, so playing and editing go on; an edit made meanwhile stays unsaved.
     pub fn save(&self, path: &Path) -> Result<(), EngineError> {
+        self.save_with_zip(path, None)
+    }
+
+    /// [`Self::save`] that first writes the same project with its audio as the ZIP `zip`: both
+    /// files hold one revision, and when either fails the project does not count as saved.
+    pub fn save_with_zip(&self, path: &Path, zip: Option<&Path>) -> Result<(), EngineError> {
         // the project the caller sees now is the one to write, however long the wait below is
         let epoch = self.core.lock().replaced_at;
         let _one = self.saving.lock();
@@ -65,8 +71,14 @@ impl Engine {
         self.flush_midi_cc();
         let (mut p, revision) = {
             let c = self.lock_with_plugin_states(epoch)?;
+            if zip.is_some() && (c.take.is_some() || self.midi_take.lock().rec.is_some()) {
+                return Err(EngineError::Msg("recording: stop it first".into()));
+            }
             (c.project.clone(), c.revision)
         };
+        if let Some(zip) = zip {
+            crate::project_zip::write(p.clone(), zip, Some(path)).map_err(EngineError::Msg)?;
+        }
         let dir = path.parent().unwrap_or(Path::new("."));
         // move recordings that live in the scratch folder next to the project. The copy
         // never replaces an existing file (two projects save `Take.wav` next to their own

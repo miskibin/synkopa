@@ -2435,6 +2435,7 @@ impl Rt {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
         }
+        settle_layers(&mut self.timeline.chans);
         for c in self.timeline.clips.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
@@ -2890,6 +2891,7 @@ impl Rt {
                     }
                     self.voices.remap(&t.chans);
                     carry_automated(&mut t, &self.timeline);
+                    settle_layers(&mut t.chans);
                     carry_swaps(&mut t, &mut self.timeline, (SWAP_XFADE_S * f64::from(self.sr)) as u32);
                     self.retain_cc_state(&t);
                     mark_unfed(&mut self.graph.inserts, &t.unfed);
@@ -2940,6 +2942,24 @@ impl Rt {
                             if held {
                                 if let Some(cur) = s.params.as_ref() {
                                     copy_latency_params(s.kind, cur, &mut params);
+                                }
+                            }
+                            // a latency parameter an envelope drives keeps the envelope's value: the
+                            // project's own would switch the DSP there and back within this block
+                            // (the Vocoder clears its LPC engine each time), on every drag step
+                            if self.playing {
+                                if let Some(cur) = s.params.as_ref() {
+                                    for d in &self.timeline.drives {
+                                        let TargetRt::Param { fx: id, idx, .. } = d.target else { continue };
+                                        if id == fx
+                                            && crate::catalog::params(s.kind)
+                                                .get(idx)
+                                                .is_some_and(|p| crate::catalog::sets_latency(s.kind, p.id))
+                                            && drive_value(&self.timeline, d, self.beat).is_some()
+                                        {
+                                            params.values[idx] = cur.values[idx];
+                                        }
+                                    }
                                 }
                             }
                             s.params = Some(params);
@@ -5488,6 +5508,20 @@ fn apply_automation(
     }
 }
 
+/// The level a Patcher layer glides from is what it plays: its own fader under the shared rack
+/// fader of its root (`render` applies that factor block by block). A new channel table and a jump
+/// know only the layer's own level, so its first block would start too loud and slide down.
+/// Between blocks every channel's `gain` and `pan` are its own. Allocation-free.
+pub(crate) fn settle_layers(chans: &mut [ChanRt]) {
+    for i in 0..chans.len() {
+        let Some((parent, _, _)) = chans[i].patch_parent else { continue };
+        let Some((gain, pan)) = chans.get(parent).map(|r| (r.gain, r.pan)) else { continue };
+        let c = &mut chans[i];
+        c.gain0 = c.gain * gain;
+        c.pan0 = (c.pan + pan).clamp(-1.0, 1.0);
+    }
+}
+
 /// Copies the latency-affecting parameter slots of `kind` from `from` into `to`.
 /// Allocation-free (reads `&'static` catalog tables).
 fn copy_latency_params(kind: FxKind, from: &ParamBlock, to: &mut ParamBlock) {
@@ -5525,7 +5559,13 @@ fn write_target(
                 // automation and CC write on the class ladder: a continuous look-ahead lands
                 // on the whole millisecond the delay line and the compensation class share
                 // (a fractional value inside one step would plan a class the DSP never runs)
-                let x = match crate::catalog::params(s.kind).get(idx).and_then(|d| crate::catalog::latency_write_quantum(s.kind, d.id)) {
+                let def = crate::catalog::params(s.kind).get(idx);
+                // only a write to a latency parameter moves the class: a saved look-ahead may be
+                // a fraction of a millisecond (its exact delay is planned, `catalog::latency`),
+                // which never equals a class, so checking on any other parameter's write would
+                // re-plan the mix again and again, or hold that parameter for a whole take
+                let moves_latency = def.is_some_and(|d| crate::catalog::sets_latency(s.kind, d.id));
+                let x = match def.and_then(|d| crate::catalog::latency_write_quantum(s.kind, d.id)) {
                     Some(q) => (x / q).round() * q,
                     None => x,
                 };
@@ -5536,6 +5576,7 @@ fn write_target(
                     // — the DSP value itself waits (the engine's sync holds the matching
                     // graph rebuild the same way). Inside one class the sweep plays on.
                     let hold = rec
+                        && moves_latency
                         && s.lat_watch.is_some_and(|w| {
                             let mut cand = *pb;
                             cand.values[idx] = x;
@@ -5561,7 +5602,7 @@ fn write_target(
                     // retries a report the ring once rejected, or a full ring would strand
                     // the queued (old) class over the params the graph now runs. Guarded
                     // on `!rec` so a previously full ring never flushes mid-take.
-                    if !rec {
+                    if !rec && moves_latency {
                         if let Some(w) = s.lat_watch {
                             let class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &pb.values, w.0) };
                             if class != s.lat_class {
