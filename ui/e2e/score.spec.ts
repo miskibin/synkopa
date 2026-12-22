@@ -235,6 +235,11 @@ test('Score: N writes notes from the keyboard, the typing keyboard on too; the r
   await pollNotes(app).toEqual(short(typed.slice(0, 3)));
   await app.keyboard.press('a');
   await pollNotes(app).toEqual(short([...typed.slice(0, 3), n(69, 12, 8)]));
+  // an arrow is an edit of its own: its undo leaves the caret behind the note
+  await app.keyboard.press('ArrowUp');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.some(x => x.p === 71 && x.step === 12)).toBe(true);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollNotes(app).toEqual(short([...typed.slice(0, 3), n(69, 12, 8)]));
   // the letters are the caret's while the keyboard plays as a piano
   await app.keyboard.press(`${MOD}+t`);
   await app.keyboard.press('b');

@@ -4,7 +4,7 @@ import { mockNotation } from '../../api/mockNotation';
 import type { RollCtx } from '../roll/types';
 import type { Reading, Surface } from './edit';
 import { engrave } from './engrave';
-import { caret, entryClicked, entryKey, startEntry, stopEntry } from './entry';
+import { caret, entryClicked, entryKey, keepOnStaff, startEntry, stopEntry } from './entry';
 
 const chan = { id: 1, root: 60 } as Channel;
 const note = (p: number, step: number, len: number, ch = 1): Note => ({ ch, step, len, p, trig: false });
@@ -96,6 +96,13 @@ describe('writing', () => {
     const a = desk([note(60, 0, 4)], { loop: 16, auto: true });
     a.on(); a.type('c');
     expect(a.s.notes).toHaveLength(2);
+    stopEntry();
+    // from its end, not from the end of its repeats, and never folded back over what is there
+    const full = desk([note(60, 0, 4), note(62, 12, 4)], { loop: 16, auto: true, bars: 4 });
+    full.on();
+    expect(caret()!.step).toBe(16);
+    full.type('c');
+    expect(full.s.notes.map(short)).toEqual([[60, 0, 4], [62, 12, 4], [60, 16, 4]]);
   });
 });
 
@@ -104,7 +111,6 @@ describe('correcting', () => {
     const d = desk([], { stale });
     d.on(); d.type('cEd'); d.key('Backspace');
     expect([d.s.notes.map(n => n.p), caret()!.step]).toEqual([[72, 76], 4]);
-    if (stale) return;
     d.key('Backspace');
     expect([d.s.notes, caret()!.step]).toEqual([[], 0]);
     d.key('Backspace');
@@ -137,6 +143,36 @@ describe('correcting', () => {
     expect(caret()!.staff).toBe(2);
     d.type('c');
     expect(d.s.notes[0].p).toBe(48);
+  });
+  it('undo and redo take the caret along, edit by edit', () => {
+    const d = desk([]), undo = () => { d.key('z', { ctrlKey: true }); d.s.notes = d.s.undo.pop()!; };
+    d.on(); d.type('cE'); d.key('ArrowUp'); d.type('d');
+    undo(); // the d
+    expect([caret()!.step, caret()!.made?.keys]).toEqual([4, [72, 77]]);
+    undo(); // the arrow: the caret stays behind the chord
+    expect([caret()!.step, caret()!.made?.keys]).toEqual([4, [72, 76]]);
+    const chord = d.s.notes;
+    undo(); // the chord's second note
+    expect([caret()!.step, caret()!.made?.keys]).toEqual([4, [72]]);
+    d.key('Z', { ctrlKey: true, shiftKey: true }); d.s.notes = chord;
+    expect(caret()!.made?.keys).toEqual([72, 76]);
+  });
+  it('undo of somebody else\'s edit leaves the caret alone', () => {
+    const d = desk([]);
+    d.on(); d.type('c'); d.s.notes = [...d.s.notes, note(50, 12, 4)];
+    d.key('z', { ctrlKey: true });
+    expect(caret()!.step).toBe(4);
+  });
+  it('two undos before the page answers go back two notes', () => {
+    const d = desk([]);
+    d.on(); d.type('cde'); d.key('z', { ctrlKey: true }); d.key('z', { ctrlKey: true });
+    expect(caret()!.step).toBe(4);
+  });
+  it('the caret goes to a staff that is there when the layout changes', () => {
+    const d = desk([note(48, 0, 4)], { layout: 'grand' });
+    d.on(); expect(caret()!.staff).toBe(2);
+    keepOnStaff(desk([note(48, 0, 4)], { layout: 'treble' }).read());
+    expect(caret()!.staff).toBe(1);
   });
   it('undo puts the caret back before the note', () => {
     const d = desk([]);

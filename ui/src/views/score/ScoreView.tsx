@@ -22,7 +22,7 @@ import { useSize } from '../patternShared';
 import type { Box, RollCtx } from '../roll/types';
 import { endGesture, eventsOf, hover, key, press, spans, spotOn, storedOf, wheel, type Moving, type Reading, type Surface } from './edit';
 import { BAND, engrave, overflow } from './engrave';
-import { caret, entryClicked, entryKey, stopEntry, toggleEntry } from './entry';
+import { caret, entryClicked, entryKey, keepOnStaff, stopEntry, toggleEntry } from './entry';
 import { stepOfX, systemAt, systemOfStep, xOfStep, type System } from './model';
 import { drawOverlay, type Over } from './overlay';
 import { paintPage } from './paint';
@@ -145,8 +145,10 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
   // the caret belongs to this page, and stays in view as it moves on
   watch([() => props.tab, patId, chId], stopEntry, { defer: true });
   onCleanup(stopEntry);
-  watch(caret, c => {
-    const s = c && untrack(reading) && systemOfStep(untrack(reading)!.page, c.step);
+  watch(reading, r => { if (r) keepOnStaff(r); }, { defer: true });
+  // the page too: a line that a note has just begun is there only when it was read again
+  watch([caret, reading], () => {
+    const c = untrack(caret), s = c && untrack(reading) && systemOfStep(untrack(reading)!.page, c.step);
     if (s && (s.y * untrack(gap) + PAD < untrack(top) || (s.y + s.h) * untrack(gap) + PAD > untrack(top) + untrack(size).h)) untrack(() => scroll(s.y * gap() + PAD - 6));
   }, { defer: true });
 
