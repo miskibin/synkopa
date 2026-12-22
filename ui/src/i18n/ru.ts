@@ -3367,7 +3367,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.set.sec.perf": "Частота дискретизации и задержка",
   "d.set.sec.cli": "Командная строка",
   "d.set.cli": "synkopa CLI",
-  "d.set.reset.note": "Сбрасывает настройки этой страницы и тему. Проекты, аудио- и MIDI-устройства сохраняются.",
+  "d.set.reset.note": "Сбрасывает настройки этой страницы и тему. Язык, сочетания клавиш, проекты, аудио- и MIDI-устройства сохраняются.",
   "d.set.theme.darkgrp": "Тёмные",
   "d.set.theme.lightgrp": "Светлые",
   "d.set.title": "Настройки",

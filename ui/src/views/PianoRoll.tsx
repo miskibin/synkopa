@@ -47,7 +47,7 @@ import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
 import { typingIn } from '../lib/keys';
 import { fmtPos } from '../lib/format';
-import { midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
+import { historyMoving, midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
 import { detectSuggestionContext, generateSuggestions, type SuggestHintKind, type SuggestionContext, type SuggestionPlan, type VariationLabelKind } from '../lib/rollSuggest';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
@@ -525,6 +525,15 @@ function Roll(props: { z: number; docked?: boolean }) {
     });
   });
   onCleanup(() => { ++scoreGen; endScoreGesture(); });
+  // An undo or redo that adds or removes notes shifts the indices the selection is made of: they
+  // would name other notes, and Delete would take those. One that only moved notes keeps it.
+  let count = notesRaw().length;
+  effect(() => {
+    patternDataVersion();
+    const n = notesRaw().length;
+    if (historyMoving() && n !== count) { setSel(new Set<number>()); setPropsFor(null); }
+    count = n;
+  });
   // Undo or external edits may remove notes or change their channel.
   effect(() => {
     patternDataVersion();

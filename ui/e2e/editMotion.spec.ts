@@ -55,6 +55,36 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
   });
 }
 
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`windows, the Mixer, dialogs and mode switches move only with motion set to ${reducedMotion}`, async ({ app }) => {
+    await app.emulateMedia({ reducedMotion });
+    const name = (n: string) => (reducedMotion === 'reduce' ? 'none' : n);
+    const songLight = () => app.locator('.toolbar .patsong').evaluate(el => {
+      const s = getComputedStyle(el, '::before'), on = el.querySelector<HTMLElement>('button.on')!;
+      // where the light stands, relative to the half that is on
+      return Math.abs(parseFloat(s.left) + new DOMMatrix(s.transform).m41 - on.offsetLeft) < 1 && Math.abs(parseFloat(s.width) - on.offsetWidth) < 1;
+    });
+    for (const mode of ['PAT', 'SONG']) {
+      await app.locator('.toolbar .patsong').getByRole('button', { name: mode, exact: true }).click();
+      await expect.poll(songLight).toBe(true);
+    }
+    for (const i of [1, 2, 0]) {
+      await app.locator('.btabs > button').nth(i).click();
+      await expect.poll(() => app.locator('.btabs').evaluate(el => {
+        const s = getComputedStyle(el, '::after'), on = el.querySelector<HTMLElement>('button.on')!;
+        return Math.abs(new DOMMatrix(s.transform).m41 - on.offsetLeft) < 1.5 && Math.abs(parseFloat(s.width) - on.offsetWidth) < 1.5;
+      })).toBe(true);
+    }
+    await app.keyboard.press('F7');
+    await expect(app.locator('.rollwin')).toHaveCSS('animation-name', name('win-in'));
+    await app.keyboard.press('F7');
+    await expect(app.locator('.rollwin')).toHaveCount(0);
+    await expect(app.locator('.mixdock > *').first()).toHaveCSS('animation-name', name('mix-in'));
+    await app.keyboard.press('Control+k');
+    await expect(app.locator('.overlay > .dialog')).toHaveCSS('animation-name', name('dialog-in'));
+  });
+}
+
 test('Snap uses vertical choices and keeps triplets in their own keyboard column', async ({ app }) => {
   const chip = app.locator('.pltools .gridchip .chip');
   await chip.click();

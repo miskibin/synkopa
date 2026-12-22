@@ -217,6 +217,12 @@ function onKey(e: KeyboardEvent, remapped = false) {
     if (r === 'swallow') { e.preventDefault(); return; }
     if (r !== 'pass') return onKey(eventAs(e, r.combo), true);
   }
+  // a held key repeats: these act once per press (a held F9 would flash the Mixer, a held Ctrl+N
+  // would save a version per repeat); undo, zoom, nudging and pattern steps go on repeating
+  if (e.repeat && (/^F[5-9]$/.test(e.key) || (m && !e.altKey && ('nosmk'.includes(k) || (e.shiftKey && k === 'r'))) || (!m && !e.altKey && !patWinFocused() && ('rlf?'.includes(k))))) {
+    e.preventDefault();
+    return;
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     // Space must not press the focused button; but a pattern window keeps the keyboard (its

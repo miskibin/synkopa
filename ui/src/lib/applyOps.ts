@@ -30,7 +30,7 @@ export function writeClips(current: Clip[], edits: Clip[], write: (clip: Clip, s
   }
 }
 
-export const validControl = (c: NonNullable<MidiMap['control']>) => c.kind === 'knob'
+const validControl = (c: NonNullable<MidiMap['control']>) => c.kind === 'knob'
   || (c.kind === 'encoder' && ENCODER_MODES.includes(c.mode)) || (c.kind === 'button' && (c.mode === 'toggle' || c.mode === 'follow'));
 const bump = (p: Project, id: Id) => { if (id >= p.nextId) p.nextId = id + 1; };
 
@@ -46,62 +46,72 @@ export function stripClipDefaults(c: Clip): void {
   if (c.group == null) delete c.group;
 }
 
+/** Refuses a `putClips` the engine refuses (nothing is written before every clip passed). */
+export function checkClips(p: Project, clips: readonly Clip[]): void {
+  for (const c of clips) {
+    if (!(c.len > 0) || c.start < 0 || !isFinite(c.start) || !isFinite(c.len)) throw new OpError(`clip ${c.id} has an invalid range`);
+    if (c.track >= p.tracks.length || c.track < 0) throw new OpError(`clip ${c.id} is on track ${c.track} which does not exist`);
+    const s = c.stretch ?? 1;
+    if (!(Number.isFinite(s) && s >= STRETCH_MIN - 1e-9 && s <= STRETCH_MAX + 1e-9)) throw new OpError(`clip ${c.id}: stretch must be ${STRETCH_MIN}..${STRETCH_MAX}`);
+    if (c.kind !== 'audio' && (s !== 1 || c.resample || c.followTempo)) throw new OpError(`clip ${c.id}: only audio clips can be stretched`);
+    const pt = c.pitch ?? 0;
+    if (!(Number.isFinite(pt) && Math.abs(pt) <= CLIP_PITCH + 1e-4)) throw new OpError(`clip ${c.id}: pitch must be within ±${CLIP_PITCH} semitones`);
+    if (c.root != null && !(Number.isInteger(c.root) && c.root >= 0 && c.root <= 127)) throw new OpError(`clip ${c.id}: root key must be 0..127`);
+    if (c.kind !== 'audio' && pt !== 0) throw new OpError(`clip ${c.id}: only audio clips can be transposed`);
+    if (c.insert != null) {
+      if (c.kind !== 'audio' && c.kind !== 'comp') throw new OpError(`clip ${c.id}: only audio and comp clips have their own mixer insert`);
+      if (!p.inserts.some(m => m.id === c.insert)) throw new OpError(`no insert with id ${c.insert}`);
+    }
+    const known = c.kind === 'pat' ? p.patterns.some(x => x.id === c.ref) : c.kind === 'auto' ? (p.automations ?? []).some(x => x.id === c.ref) : c.kind === 'comp' ? (p.comps ?? []).some(x => x.id === c.ref) : p.sources.some(x => x.id === c.ref);
+    if (!known) throw new OpError(`no clip source with id ${c.ref}`);
+    if (c.warp != null && c.warp.length > 0) {
+      if (c.kind !== 'audio') throw new OpError(`clip ${c.id}: only audio clips carry warp markers`);
+      if (c.resample) throw new OpError(`clip ${c.id}: warp markers need the keep-pitch stretch (turn resampling off)`);
+      if (c.warp.length > WARP_MAX) throw new OpError(`clip ${c.id}: too many warp markers (${c.warp.length} > ${WARP_MAX})`);
+      if (c.warp.some(w => !Number.isFinite(w.at) || !Number.isFinite(w.to) || w.at < 0 || w.to < 0)) throw new OpError(`clip ${c.id}: warp markers must be finite and not negative`);
+      const dur = p.sources.find(x => x.id === c.ref)?.dur ?? 0;
+      const past = c.warp.find(w => w.at > dur + 1e-6);
+      if (past) throw new OpError(`clip ${c.id}: a warp marker sits at ${past.at} s, past the source's ${dur} s`);
+      const far = c.warp.find(w => w.to > dur * STRETCH_MAX + 1e-6);
+      if (far) throw new OpError(`clip ${c.id}: a warp marker lands at ${far.to} s, past what the source can stretch to`);
+      // the slope each pair of neighbours implies, from (0, 0) through the markers to
+      // the source's end at the baseline `stretch` (sorted, since the map normalizes)
+      const pts = c.warp.map(w => [w.at, w.to] as [number, number]).sort((a, b) => a[0] - b[0]);
+      let prev: [number, number] = [0, 0];
+      for (const w of [...pts, [dur, dur * s] as [number, number]]) {
+        if (w[0] - prev[0] < WARP_SPACING - 1e-9) throw new OpError(`clip ${c.id}: warp markers ${w[0] - prev[0]} s apart are too close (the minimum is ${WARP_SPACING} s)`);
+        const r = (w[1] - prev[1]) / (w[0] - prev[0]);
+        if (!(r >= STRETCH_MIN - 1e-9 && r <= STRETCH_MAX + 1e-9)) throw new OpError(`clip ${c.id}: a warp segment would stretch by ${r.toFixed(2)}, outside ${STRETCH_MIN}..${STRETCH_MAX}`);
+        prev = w;
+      }
+    }
+    const r = c.tune?.reference;
+    if (r) {
+      if (!r.melody && !p.sources.some(x => x.id === r.source)) throw new OpError(`no reference source with id ${r.source}`);
+      if (r.melody?.notes.some(n => !(n.end > n.start) || n.key < 0 || n.key > 127)) throw new OpError(`clip ${c.id}: melody notes need end > start and a key 0..127`);
+      if (r.speed != null && !(r.speed >= 0 && r.speed <= 1000)) throw new OpError(`clip ${c.id}: reference speed must be 0..1000 ms`);
+      if ([r.correction, r.vibrato, r.influence].some(v => !(v >= 0 && v <= 1))) throw new OpError(`clip ${c.id}: reference correction, vibrato and influence must be 0..1`);
+      if ((r.octave != null && (r.octave % 12 !== 0 || Math.abs(r.octave) > 36)) || (r.key ?? 0) > 11 || (r.scale ?? 0) > 11) throw new OpError(`clip ${c.id}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..11`);
+    }
+  }
+}
+
+/** A clip as the engine stores it: its own copy, defaults left out, the marker map sorted (its meaning is order-independent). */
+export function storedClip(c: Clip): Clip {
+  const nc = copyClip(c);
+  stripClipDefaults(nc);
+  nc.warp?.sort((a, b) => a.at - b.at);
+  return nc;
+}
+
 export function applyOp(p: Project, op: Op): void {
   switch (op.op) {
     case 'putClips': {
-      for (const c of op.clips) {
-        if (!(c.len > 0) || c.start < 0 || !isFinite(c.start) || !isFinite(c.len)) throw new OpError(`clip ${c.id} has an invalid range`);
-        if (c.track >= p.tracks.length || c.track < 0) throw new OpError(`clip ${c.id} is on track ${c.track} which does not exist`);
-        const s = c.stretch ?? 1;
-        if (!(Number.isFinite(s) && s >= STRETCH_MIN - 1e-9 && s <= STRETCH_MAX + 1e-9)) throw new OpError(`clip ${c.id}: stretch must be ${STRETCH_MIN}..${STRETCH_MAX}`);
-        if (c.kind !== 'audio' && (s !== 1 || c.resample || c.followTempo)) throw new OpError(`clip ${c.id}: only audio clips can be stretched`);
-        const pt = c.pitch ?? 0;
-        if (!(Number.isFinite(pt) && Math.abs(pt) <= CLIP_PITCH + 1e-4)) throw new OpError(`clip ${c.id}: pitch must be within ±${CLIP_PITCH} semitones`);
-        if (c.root != null && !(Number.isInteger(c.root) && c.root >= 0 && c.root <= 127)) throw new OpError(`clip ${c.id}: root key must be 0..127`);
-        if (c.kind !== 'audio' && pt !== 0) throw new OpError(`clip ${c.id}: only audio clips can be transposed`);
-        if (c.insert != null) {
-          if (c.kind !== 'audio' && c.kind !== 'comp') throw new OpError(`clip ${c.id}: only audio and comp clips have their own mixer insert`);
-          if (!p.inserts.some(m => m.id === c.insert)) throw new OpError(`no insert with id ${c.insert}`);
-        }
-        const known = c.kind === 'pat' ? p.patterns.some(x => x.id === c.ref) : c.kind === 'auto' ? (p.automations ?? []).some(x => x.id === c.ref) : c.kind === 'comp' ? (p.comps ?? []).some(x => x.id === c.ref) : p.sources.some(x => x.id === c.ref);
-        if (!known) throw new OpError(`no clip source with id ${c.ref}`);
-        if (c.warp != null && c.warp.length > 0) {
-          if (c.kind !== 'audio') throw new OpError(`clip ${c.id}: only audio clips carry warp markers`);
-          if (c.resample) throw new OpError(`clip ${c.id}: warp markers need the keep-pitch stretch (turn resampling off)`);
-          if (c.warp.length > WARP_MAX) throw new OpError(`clip ${c.id}: too many warp markers (${c.warp.length} > ${WARP_MAX})`);
-          if (c.warp.some(w => !Number.isFinite(w.at) || !Number.isFinite(w.to) || w.at < 0 || w.to < 0)) throw new OpError(`clip ${c.id}: warp markers must be finite and not negative`);
-          const dur = p.sources.find(x => x.id === c.ref)?.dur ?? 0;
-          const past = c.warp.find(w => w.at > dur + 1e-6);
-          if (past) throw new OpError(`clip ${c.id}: a warp marker sits at ${past.at} s, past the source's ${dur} s`);
-          const far = c.warp.find(w => w.to > dur * STRETCH_MAX + 1e-6);
-          if (far) throw new OpError(`clip ${c.id}: a warp marker lands at ${far.to} s, past what the source can stretch to`);
-          // the slope each pair of neighbours implies, from (0, 0) through the markers to
-          // the source's end at the baseline `stretch` (sorted, since the map normalizes)
-          const pts = c.warp.map(w => [w.at, w.to] as [number, number]).sort((a, b) => a[0] - b[0]);
-          let prev: [number, number] = [0, 0];
-          for (const w of [...pts, [dur, dur * s] as [number, number]]) {
-            if (w[0] - prev[0] < WARP_SPACING - 1e-9) throw new OpError(`clip ${c.id}: warp markers ${w[0] - prev[0]} s apart are too close (the minimum is ${WARP_SPACING} s)`);
-            const r = (w[1] - prev[1]) / (w[0] - prev[0]);
-            if (!(r >= STRETCH_MIN - 1e-9 && r <= STRETCH_MAX + 1e-9)) throw new OpError(`clip ${c.id}: a warp segment would stretch by ${r.toFixed(2)}, outside ${STRETCH_MIN}..${STRETCH_MAX}`);
-            prev = w;
-          }
-        }
-        const r = c.tune?.reference;
-        if (r) {
-          if (!r.melody && !p.sources.some(x => x.id === r.source)) throw new OpError(`no reference source with id ${r.source}`);
-          if (r.melody?.notes.some(n => !(n.end > n.start) || n.key < 0 || n.key > 127)) throw new OpError(`clip ${c.id}: melody notes need end > start and a key 0..127`);
-          if (r.speed != null && !(r.speed >= 0 && r.speed <= 1000)) throw new OpError(`clip ${c.id}: reference speed must be 0..1000 ms`);
-          if ([r.correction, r.vibrato, r.influence].some(v => !(v >= 0 && v <= 1))) throw new OpError(`clip ${c.id}: reference correction, vibrato and influence must be 0..1`);
-          if ((r.octave != null && (r.octave % 12 !== 0 || Math.abs(r.octave) > 36)) || (r.key ?? 0) > 11 || (r.scale ?? 0) > 11) throw new OpError(`clip ${c.id}: reference octave must be a multiple of 12 within ±36, key 0..11, scale 0..11`);
-        }
-      }
+      checkClips(p, op.clips);
       writeClips(p.clips, op.clips, (c, i) => {
         bump(p, c.id);
         if (c.group != null) bump(p, c.group);
-        const nc = copyClip(c);
-        stripClipDefaults(nc);
-        // the marker map is stored sorted (its meaning is order-independent)
-        nc.warp?.sort((a, b) => a.at - b.at);
+        const nc = storedClip(c);
         if (i >= 0) p.clips[i] = nc; else p.clips.push(nc);
       });
       return;
@@ -497,7 +507,7 @@ function dropPluginInstTargets(p: Project, chan: Id) {
 }
 
 /** One song-info field, the way the engine's `sanitized` stores it: trimmed, empty → absent,
- *  at most MAX_META_LEN characters. The store's optimistic mirror uses the same helper. */
+ *  at most MAX_META_LEN characters. */
 export function cleanMeta(v: string | undefined): string | undefined {
   // by code point, like the engine's `chars().take` — a UTF-16 `slice` would keep only 60 of
   // 120 emoji and the optimistic mirror would drift from the accepted project
@@ -511,17 +521,23 @@ export function copyProject({ clips, patterns, ...rest }: Project): Project {
 }
 
 /** Ids of every effect inside a Patcher, in any insert. */
-const innerIds = (p: Project): Set<Id> => new Set([...chainSlots(p)].flatMap(moduleIds));
+export const innerIds = (p: Project): Set<Id> => new Set([...chainSlots(p)].flatMap(moduleIds));
 
 /** All ops or none. Returns the new project (the input is not modified). */
 export function applyAll(p: Project, ops: Op[]): Project {
   const work = copyProject(p);
   const inner = innerIds(p);
   for (const op of ops) applyOp(work, op);
-  // what addressed an effect inside a Patcher goes with it once the batch is done (as in
-  // ops.rs `apply_all`): moving a Patcher (removeFx, then putFx with the same ids) keeps them
-  if (inner.size) { const now = innerIds(work); dropFxTargets(work, new Set([...inner].filter(id => !now.has(id)))); }
-  normalizeGroups(work);
-  thawPlayed(work);
+  finishBatch(work, inner);
   return work;
+}
+
+/** What the engine does once a whole batch is applied (ops.rs `apply_all`); `inner`: the effects that
+ *  were inside a Patcher before it. Replaces the lists it changes, never mutates one in place. */
+export function finishBatch(p: Project, inner: Set<Id>): void {
+  // what addressed an effect inside a Patcher goes with it only now: moving a Patcher
+  // (removeFx, then putFx with the same ids) keeps it
+  if (inner.size) { const now = innerIds(p); dropFxTargets(p, new Set([...inner].filter(id => !now.has(id)))); }
+  normalizeGroups(p);
+  thawPlayed(p);
 }
