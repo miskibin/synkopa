@@ -26,7 +26,9 @@ pnpm --dir ui build
 pnpm --dir ui test:e2e
 ```
 
-For Playwright, install UI dependencies and Chromium first (`pnpm --dir ui exec playwright install chromium`; add `--with-deps` on Linux if system dependencies are missing).
+For Playwright, install UI dependencies and Chromium first (`pnpm --dir ui exec playwright install chromium`; add `--with-deps` on Linux if system dependencies are missing). Journeys record no trace by default; add `--trace on` to debug one.
+
+On a pull request, CI runs only the jobs your files can affect (a UI-only change skips the Rust and Windows builds; a Rust-only change skips the UI tests), so skipped jobs are expected. Pushes to `main` run everything. A Playwright journey that fails once is retried in CI and marked flaky on the PR: fix it rather than ignore it. The path lists live in the `changes` job of [`.github/workflows/ci.yml`](.github/workflows/ci.yml); if you add a test that reads files across `ui/` and the Rust crates, add those files there.
 
 Tip: for a clean one-off full run, `CARGO_INCREMENTAL=0 cargo test --workspace` can be faster and leaves `target/` tens of GB smaller, since no incremental caches are written. If you have a warm incremental cache from recent workspace edits, the plain command may reuse it and be faster — setting the variable neither reuses nor removes an existing cache.
 

@@ -114,6 +114,46 @@ test('selection refreshes fade grips and a move between lanes leaves no stale ov
   expect(result).toEqual([true, true, true]);
 });
 
+test('fade grips show on the clip under the pointer only', async ({ app }) => {
+  const dto = await engine(app);
+  const a = { ...dto.project.clips[0], kind: 'audio' as const, ref: dto.project.sources[0].id, track: 0, start: 1, len: 8, fadeIn: 0, fadeOut: 0 };
+  dto.project.clips = [a, { ...a, id: dto.project.nextId++, track: 2 }];
+  await app.evaluate(async (state: StateDto) => {
+    const store = '/src/state/store.ts', ui = '/src/state/ui.ts';
+    const { replaceState } = await import(/* @vite-ignore */ store);
+    const { setU } = await import(/* @vite-ignore */ ui);
+    setU('sel', []);
+    replaceState(structuredClone(state));
+  }, dto);
+  /** Painted overlay pixels in the lanes of the two clips. */
+  const inked = () => app.evaluate(async () => {
+    const ui = '/src/state/ui.ts', { U } = await import(/* @vite-ignore */ ui);
+    await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    const cv = document.querySelector<HTMLCanvasElement>('.gridArea .gridOverlay')!, box = cv.getBoundingClientRect();
+    const area = document.querySelector('.gridArea')!.getBoundingClientRect(), k = cv.width / box.width;
+    return [0, 2].map(i => {
+      const lane = document.querySelectorAll('.lane')[i].getBoundingClientRect();
+      const d = cv.getContext('2d')!.getImageData((area.left + U.bw - box.left) * k, (lane.top - box.top) * k, 8 * U.bw * k, lane.height * k).data;
+      let n = 0;
+      for (let j = 3; j < d.length; j += 4) if (d[j]) n++;
+      return n > 0;
+    });
+  });
+  const over = async (i: number) => {
+    const lane = (await app.locator('.lane').nth(i).boundingBox())!, area = (await app.locator('.gridArea').boundingBox())!;
+    const bw = await app.evaluate(async () => { const ui = '/src/state/ui.ts'; return (await import(/* @vite-ignore */ ui)).U.bw as number; });
+    await app.mouse.move(area.x + bw * 4, lane.y + lane.height - 8);
+  };
+  await app.locator('.toolbar').hover();
+  await expect.poll(inked).toEqual([false, false]);
+  await over(0);
+  await expect.poll(inked).toEqual([true, false]);
+  await over(2);
+  await expect.poll(inked).toEqual([false, true]);
+  await app.locator('.toolbar').hover();
+  await expect.poll(inked).toEqual([false, false]);
+});
+
 test('a pattern length round trip before one paint updates the stack badge', async ({ app }) => {
   const dto = await engine(app);
   const clip = dto.project.clips.find(c => c.kind === 'pat')!;

@@ -54,7 +54,13 @@ beforeEach(async () => {
   await mock.projectOpen();
   await mock.applyOps([{ op: 'setCcMaps', maps: [] }]);
   await mock.setGlobalMidiMaps([]); // the app-level list outlives a project: clear it per case
-  store.replaceState(await mock.getState());
+  // the reset's own events (the open, the cleared maps) ride setTimeout(0): let them land now.
+  // Then install the state the way the app takes a reply, so the app knows the project switched:
+  // a bare replaceState left that unknown, and the open's late state event, landing mid-case
+  // on a loaded runner, read as ANOTHER project replacing this one — it cancelled the case's
+  // learn and re-armed every binding
+  await nextTask();
+  (await import('./edit')).acceptReply(await mock.getState());
   store.setS('globalMaps', []); // and the store's copy too (replaceState carries no globals: not in the DTO)
   await settle();
   // the spy exists before the subscription: armMidiCc is the contract to observe

@@ -16,10 +16,17 @@
 //! polyphase IIR half-band oversampling (minimum latency) plus first-order
 //! antiderivative antialiasing applied to the distortion part only, so the linear part
 //! stays flat and undelayed. No allocation after `prepare`.
+//!
+//! Both channels run side by side in the lanes of one vector. At mix 0 only the dry path is
+//! computed (it keeps the latency); the wet one starts from rest, under the mix's glide, when
+//! the mix comes up.
 
 use std::sync::OnceLock;
 
-use super::{db_to_gain, flush, Biquad, FilterType, Smooth};
+use wide::{f32x4, f64x2};
+
+use super::curve2::Curve2;
+use super::{db_to_gain, flush, Biquad, FilterType, Smooth, FLUSH_BELOW};
 use crate::processor::{ParamBlock, ProcessCtx, Processor};
 
 /// Parameter order (= catalog `SAT`).
@@ -234,90 +241,57 @@ pub(crate) fn lncosh(u: f64) -> f64 {
     a + (-2.0 * a).exp().ln_1p() - LN2
 }
 
-/// The blended curve and its antiderivative, at fixed weights.
-#[derive(Clone, Copy, Default)]
-struct Curve {
-    wt: f64,
-    wa: f64,
-    wc: f64,
-    k: f64,
-}
-
 /// Patina's symmetric soft curve, without the oversampling pipeline's latency.
 #[inline]
 pub(crate) fn soft_curve(x: f32) -> f32 {
-    Curve { wt: 1.0, wa: 0.0, wc: 0.0, k: 1.0 }.f(x.into()) as f32
+    f64::from(x).tanh() as f32
 }
 
-impl Curve {
-    #[inline]
-    fn f(&self, u: f64) -> f64 {
-        let mut y = 0.0;
-        if u >= 0.0 {
-            // both tanh curves agree on the positive half
-            if self.wt + self.wa > 1e-4 {
-                y += (self.wt + self.wa) * u.tanh();
-            }
-        } else {
-            if self.wt > 1e-4 {
-                y += self.wt * u.tanh();
-            }
-            if self.wa > 1e-4 {
-                y += self.wa * (self.k * u).tanh() / self.k;
-            }
-        }
-        if self.wc > 1e-4 {
-            // cubic soft clipper, unity slope at 0, flat from |u| = 1.5
-            let x = u / 1.5;
-            y += self.wc * if x.abs() <= 1.0 { 1.5 * (x - x * x * x / 3.0) } else { x.signum() };
-        }
-        y
-    }
-    #[inline]
-    fn big_f(&self, u: f64) -> f64 {
-        let mut y = 0.0;
-        if u >= 0.0 {
-            if self.wt + self.wa > 1e-4 {
-                y += (self.wt + self.wa) * lncosh(u);
-            }
-        } else {
-            if self.wt > 1e-4 {
-                y += self.wt * lncosh(u);
-            }
-            if self.wa > 1e-4 {
-                y += self.wa * lncosh(self.k * u) / (self.k * self.k);
-            }
-        }
-        if self.wc > 1e-4 {
-            let x = u / 1.5;
-            let a = x.abs();
-            y += self.wc * 1.5 * if a <= 1.0 { 1.5 * (x * x / 2.0 - x * x * x * x / 12.0) } else { a - 0.375 };
-        }
-        y
-    }
+/// [`flush`] on four lanes.
+#[inline(always)]
+fn flush4(x: f32x4) -> f32x4 {
+    x.abs().simd_ge(f32x4::splat(FLUSH_BELOW)) & x
 }
 
-/// Shaper state for one channel.
+/// Left and right in the lower two lanes; the upper ones idle.
+#[inline(always)]
+fn pair(l: f32, r: f32) -> f32x4 {
+    f32x4::from_array([l, r, 0.0, 0.0])
+}
+
+#[inline(always)]
+fn widen(x: f32x4) -> f64x2 {
+    let x = x.to_array();
+    f64x2::from_array([x[0] as f64, x[1] as f64])
+}
+
+#[inline(always)]
+fn narrow(x: f64x2) -> f32x4 {
+    let x = x.to_array();
+    pair(x[0] as f32, x[1] as f32)
+}
+
+/// Shaper state, both channels.
 #[derive(Clone, Copy, Default)]
 struct Shaper {
     /// previous curve input (ADAA)
-    x1: f64,
-    env: f32,
+    x1: f64x2,
+    env: f32x4,
     /// memory loop
-    z: f32,
+    z: f32x4,
     primed: bool,
     /// F(x1), valid for curve generation `gen`
-    f1: f64,
+    f1: f64x2,
     gen: u32,
     /// f(bias) at bias `bq`
-    fb: f64,
-    bq: f32,
+    fb: f64x2,
+    bq: f32x4,
 }
 
 /// Per-block shaper constants (rates already at the oversampled rate).
 #[derive(Clone, Copy, Default)]
 struct ShapeK {
-    curve: Curve,
+    curve: Curve2,
     bias: f32,
     benv: f32,
     ka: f32,
@@ -331,27 +305,27 @@ struct ShapeK {
 
 impl Shaper {
     /// `u` is the signal in curve units; returns curve units, linear part exact.
-    #[inline]
-    fn tick(&mut self, u: f32, s: &ShapeK) -> f32 {
+    #[inline(always)]
+    fn tick(&mut self, u: f32x4, s: &ShapeK) -> f32x4 {
         let a = u.abs();
-        let k = if a > self.env { s.ka } else { s.kr };
-        self.env = flush(self.env + (a - self.env) * k);
-        let b = (s.bias + s.benv * self.env).min(1.5);
+        let k = a.simd_gt(self.env).select(f32x4::splat(s.ka), f32x4::splat(s.kr));
+        self.env = flush4(self.env + (a - self.env) * k);
+        let b = (s.bias + s.benv * self.env).fast_min(f32x4::splat(1.5));
         let uu = u + s.mem * self.z;
-        let xin = (uu + b) as f64;
+        let xin = widen(uu + b);
         let c = &s.curve;
         if !self.primed || self.gen != s.gen {
             if !self.primed {
                 // the operating point silence leaves (a parked chain wakes up identically)
-                self.x1 = s.bias as f64;
+                self.x1 = f64x2::splat(s.bias as f64);
                 // Seed the cached offset at rest too. Otherwise the first small
                 // input after parking can bypass the bias deadband below.
-                self.bq = s.bias;
+                self.bq = f32x4::splat(s.bias);
             } else {
                 self.bq = b;
             }
             self.f1 = c.big_f(self.x1);
-            self.fb = c.f(self.bq as f64);
+            self.fb = c.f(widen(self.bq));
             self.gen = s.gen;
             self.primed = true;
         }
@@ -359,22 +333,31 @@ impl Shaper {
         let fy = if s.adaa {
             let dx = xin - self.x1;
             let f = c.big_f(xin);
-            let y = if dx.abs() > 1e-6 { (f - self.f1) / dx } else { c.f(0.5 * (xin + self.x1)) };
+            let step = dx.abs().simd_gt(f64x2::splat(1e-6));
+            let mean = (f - self.f1) / step.select(dx, f64x2::ONE);
             self.f1 = f;
-            y
+            if step.all() {
+                mean
+            } else {
+                step.select(mean, c.f(0.5 * (xin + self.x1)))
+            }
         } else {
             c.f(xin)
         };
         self.x1 = xin;
         // Refresh at rest even within the deadband. A tiny filter residue can
         // keep the envelope nonzero long after the bias has settled exactly.
-        if (b - self.bq).abs() > 2e-5 || (b == s.bias && b != self.bq) {
-            self.fb = c.f(b as f64);
-            self.bq = b;
+        let rest = b.simd_eq(f32x4::splat(s.bias)) & b.simd_ne(self.bq);
+        let stale = ((b - self.bq).abs().simd_gt(f32x4::splat(2e-5)) | rest).to_array().map(|m| m.to_bits() != 0);
+        if stale[0] || stale[1] {
+            let (new, was) = (c.f(widen(b)).to_array(), self.fb.to_array());
+            let (b, bq) = (b.to_array(), self.bq.to_array());
+            self.fb = f64x2::from_array(std::array::from_fn(|i| if stale[i] { new[i] } else { was[i] }));
+            self.bq = f32x4::from_array(std::array::from_fn(|i| if i < 2 && stale[i] { b[i] } else { bq[i] }));
         }
-        let y = (fy - self.fb) as f32;
+        let y = narrow(fy - self.fb);
         // memory: low-passed error of the curve, fed back to its input
-        self.z = flush(self.z + ((y - uu) - self.z) * s.km);
+        self.z = flush4(self.z + ((y - uu) - self.z) * s.km);
         y
     }
 }
@@ -475,6 +458,53 @@ impl Hb {
         let a = Self::chain(c, 0, &mut self.xa, &mut self.ya, e);
         let y = 0.5 * (a + self.prev);
         self.prev = Self::chain(c, 1, &mut self.xb, &mut self.yb, o);
+        y
+    }
+}
+
+/// [`Hb`] on both channels with `S` sections a chain. The two chains of the two channels are the
+/// four lanes: left and right through the even chain, then through the odd one.
+#[derive(Clone, Copy)]
+struct Hb2<const S: usize> {
+    x: [f32x4; S],
+    y: [f32x4; S],
+    prev: f32x4,
+}
+
+impl<const S: usize> Default for Hb2<S> {
+    fn default() -> Self {
+        Self { x: [f32x4::ZERO; S], y: [f32x4::ZERO; S], prev: f32x4::ZERO }
+    }
+}
+
+impl<const S: usize> Hb2<S> {
+    fn coefs(c: &HbCoefs) -> [f32x4; S] {
+        std::array::from_fn(|k| f32x4::from_array([c.c[2 * k], c.c[2 * k], c.c[2 * k + 1], c.c[2 * k + 1]]))
+    }
+    #[inline(always)]
+    fn chains(&mut self, c: &[f32x4; S], mut v: f32x4) -> [f32; 4] {
+        for k in 0..S {
+            let o = c[k] * (v - self.y[k]) + self.x[k];
+            self.x[k] = v;
+            self.y[k] = flush4(o);
+            v = o;
+        }
+        v.to_array()
+    }
+    /// One low-rate sample in, two high-rate samples out.
+    #[inline(always)]
+    fn up(&mut self, c: &[f32x4; S], x: f32x4) -> (f32x4, f32x4) {
+        let x = x.to_array();
+        let v = self.chains(c, f32x4::from_array([x[0], x[1], x[0], x[1]]));
+        (pair(v[0], v[1]), pair(v[2], v[3]))
+    }
+    /// Two high-rate samples in, one low-rate sample out.
+    #[inline(always)]
+    fn down(&mut self, c: &[f32x4; S], e: f32x4, o: f32x4) -> f32x4 {
+        let (e, o) = (e.to_array(), o.to_array());
+        let v = self.chains(c, f32x4::from_array([e[0], e[1], o[0], o[1]]));
+        let y = 0.5 * (pair(v[0], v[1]) + self.prev);
+        self.prev = pair(v[2], v[3]);
         y
     }
 }
@@ -648,44 +678,85 @@ fn auto_gain(style: usize, punish: bool, pos: f32) -> f32 {
 
 // ------------------------------------------------------------------ core
 
+/// [`Biquad`] on both channels.
 #[derive(Clone, Copy, Default)]
-struct OnePole {
-    k: f32,
-    y: f32,
+struct Biquad2 {
+    c: Biquad,
+    z1: f32x4,
+    z2: f32x4,
 }
 
-/// Linear filters + shaper state of one channel at the oversampled rate.
+impl Biquad2 {
+    #[inline(always)]
+    fn tick(&mut self, x: f32x4) -> f32x4 {
+        let c = &self.c;
+        let y = c.b0 * x + self.z1;
+        self.z1 = flush4(c.b1 * x - c.a1 * y + self.z2);
+        self.z2 = flush4(c.b2 * x - c.a2 * y);
+        y
+    }
+    fn reset(&mut self) {
+        self.z1 = f32x4::ZERO;
+        self.z2 = f32x4::ZERO;
+    }
+}
+
+/// The wet path at the oversampled rate: linear filters and shaper.
 #[derive(Clone, Copy, Default)]
-struct Chan {
-    up1: Hb,
-    dn1: Hb,
-    up2: Hb,
-    dn2: Hb,
-    lowcut: Biquad,
-    tilt_lo: Biquad,
-    tilt_hi: Biquad,
-    pre_lo: Biquad,
-    pre_hi: Biquad,
-    de_lo: Biquad,
-    de_hi: Biquad,
-    soft: Biquad,
-    hc_a: Biquad,
-    hc_b: Biquad,
-    hc_1: OnePole,
-    dc_x: f32,
-    dc_y: f32,
+struct Wet {
+    lowcut: Biquad2,
+    tilt_lo: Biquad2,
+    tilt_hi: Biquad2,
+    pre_lo: Biquad2,
+    pre_hi: Biquad2,
+    de_lo: Biquad2,
+    de_hi: Biquad2,
+    soft: Biquad2,
+    hc_a: Biquad2,
+    hc_b: Biquad2,
+    /// The high cut's one-pole: coefficient and state.
+    hc_k: f32,
+    hc_y: f32x4,
+    dc_x: f32x4,
+    dc_y: f32x4,
     sh: Shaper,
-    /// wet correction FIR and the dry path's matching (ADAA + FIR) delay line
-    fir: [f32; 2],
-    dry: [f32; 3],
+    /// correction FIR
+    fir: [f32x4; 2],
 }
 
-fn copy_coefs(dst: &mut Biquad, src: &Biquad) {
-    dst.b0 = src.b0;
-    dst.b1 = src.b1;
-    dst.b2 = src.b2;
-    dst.a1 = src.a1;
-    dst.a2 = src.a2;
+impl Wet {
+    /// Drops the state, keeps the coefficients.
+    fn reset(&mut self) {
+        for f in [
+            &mut self.lowcut,
+            &mut self.tilt_lo,
+            &mut self.tilt_hi,
+            &mut self.pre_lo,
+            &mut self.pre_hi,
+            &mut self.de_lo,
+            &mut self.de_hi,
+            &mut self.soft,
+            &mut self.hc_a,
+            &mut self.hc_b,
+        ] {
+            f.reset();
+        }
+        self.hc_y = f32x4::ZERO;
+        self.dc_x = f32x4::ZERO;
+        self.dc_y = f32x4::ZERO;
+        self.sh = Shaper::default();
+        self.fir = [f32x4::ZERO; 2];
+    }
+}
+
+/// The half-bands, and the dry path's delay line that matches the wet one's ADAA and FIR.
+#[derive(Clone, Copy, Default)]
+struct Bands {
+    up1: Hb2<{ MAXC / 2 }>,
+    dn1: Hb2<{ MAXC / 2 }>,
+    up2: Hb2<2>,
+    dn2: Hb2<2>,
+    dry: [f32x4; 3],
 }
 
 /// Block-rate constants shared by the channels.
@@ -702,10 +773,10 @@ struct Run {
     dc_r: f32,
 }
 
-impl Chan {
-    /// Wet path for one oversampled sample (input already drive-gained).
-    #[inline]
-    fn wet(&mut self, x: f32, r: &Run) -> f32 {
+impl Wet {
+    /// One oversampled sample (input already drive-gained).
+    #[inline(always)]
+    fn tick(&mut self, x: f32x4, r: &Run) -> f32x4 {
         let mut v = x;
         if r.lowcut_on {
             v = self.lowcut.tick(v);
@@ -721,18 +792,14 @@ impl Chan {
         // DC block (the bias moves the operating point)
         let hp = w - self.dc_x + r.dc_r * self.dc_y;
         self.dc_x = w;
-        self.dc_y = flush(hp);
+        self.dc_y = flush4(hp);
         w = hp;
-        match r.hc_mode {
-            1 => {
-                self.hc_1.y = flush(self.hc_1.y + (w - self.hc_1.y) * self.hc_1.k);
-                w = self.hc_1.y;
+        if r.hc_mode > 0 {
+            self.hc_y = flush4(self.hc_y + (w - self.hc_y) * self.hc_k);
+            w = self.hc_y;
+            if r.hc_mode == 2 {
+                w = self.hc_b.tick(self.hc_a.tick(w));
             }
-            2 => {
-                self.hc_1.y = flush(self.hc_1.y + (w - self.hc_1.y) * self.hc_1.k);
-                w = self.hc_b.tick(self.hc_a.tick(self.hc_1.y));
-            }
-            _ => {}
         }
         w
     }
@@ -752,8 +819,13 @@ pub struct Core {
     want: Settings,
     applied_hq: bool,
     applied_steep: bool,
-    ch: [Chan; 2],
+    wet: Wet,
+    bands: Bands,
+    /// The mix is at 0: the wet path stands still and starts from rest.
+    asleep: bool,
     run: Run,
+    /// [`Self::targets`] of the settings they were computed for.
+    goal: Option<(Settings, Goal)>,
     // block-rate smoothed state
     vo: [f32; NV],
     eq: [f32; 4],
@@ -783,8 +855,11 @@ impl Default for Core {
             want: Settings::default(),
             applied_hq: false,
             applied_steep: false,
-            ch: [Chan::default(); 2],
+            wet: Wet::default(),
+            bands: Bands::default(),
+            asleep: false,
             run: Run::default(),
+            goal: None,
             vo: voicing(TAPE),
             eq: [0.0; 4],
             eq_done: [f32::NAN; 4],
@@ -801,6 +876,9 @@ impl Default for Core {
         }
     }
 }
+
+/// Where the smoothed values are headed: voicing, filters, drive gain, mix, make-up, output.
+type Goal = ([f32; NV], [f32; 4], f32, f32, f32, f32);
 
 /// Base-rate samples per parameter block.
 const BLOCK: usize = 16;
@@ -852,37 +930,24 @@ impl Core {
     }
 
     pub fn reset(&mut self) {
-        for c in &mut self.ch {
-            let keep = *c;
-            *c = Chan::default();
-            // keep coefficients, drop state
-            for (d, s) in [
-                (&mut c.lowcut, &keep.lowcut),
-                (&mut c.tilt_lo, &keep.tilt_lo),
-                (&mut c.tilt_hi, &keep.tilt_hi),
-                (&mut c.pre_lo, &keep.pre_lo),
-                (&mut c.pre_hi, &keep.pre_hi),
-                (&mut c.de_lo, &keep.de_lo),
-                (&mut c.de_hi, &keep.de_hi),
-                (&mut c.soft, &keep.soft),
-                (&mut c.hc_a, &keep.hc_a),
-                (&mut c.hc_b, &keep.hc_b),
-            ] {
-                copy_coefs(d, s);
-            }
-            c.hc_1.k = keep.hc_1.k;
-        }
+        self.wet.reset();
+        self.bands = Bands::default();
         self.fresh = true;
     }
 
-    fn targets(&self) -> ([f32; NV], [f32; 4], f32, f32, f32, f32) {
+    fn targets(&mut self) -> Goal {
+        if let Some((_, goal)) = self.goal.filter(|g| g.0 == self.want) {
+            return goal;
+        }
         let s = &self.want;
         let vo = voicing_at(s.style, s.drive);
         let thump_q = 0.707 + 3.3 * s.thump;
         let eq = [s.lowcut, thump_q, s.tone * 5.0, s.highcut];
         let gain = db_to_gain(s.gain_db());
         let comp = if s.auto && !self.calibrating { auto_gain(s.style, s.punish, s.drive) } else { 1.0 };
-        (vo, eq, gain, s.mix, comp, db_to_gain(s.out_db))
+        let goal = (vo, eq, gain, s.mix, comp, db_to_gain(s.out_db));
+        self.goal = Some((*s, goal));
+        goal
     }
 
     /// Advance the block-rate smoothing and refresh coefficients that moved.
@@ -898,7 +963,9 @@ impl Core {
             }
             // frequencies glide in the log domain
             for (i, (e, t)) in self.eq.iter_mut().zip(te).enumerate() {
-                if i == 0 || i == 3 {
+                if (t - *e).abs() <= 1e-6 * t.abs() {
+                    *e = t;
+                } else if i == 0 || i == 3 {
                     let (a, b) = (e.max(1.0).ln(), t.max(1.0).ln());
                     *e = (a + (b - a) * k).exp();
                 } else {
@@ -915,18 +982,12 @@ impl Core {
             let [lc, q, tilt, hc] = self.eq;
             self.run.lowcut_on = lc > LOWCUT_OFF + 0.5 || q > 0.72;
             proto.set(FilterType::Highpass, fs, lc, q, 0.0);
-            for c in &mut self.ch {
-                copy_coefs(&mut c.lowcut, &proto);
-            }
+            self.wet.lowcut.c = proto;
             self.run.tone_on = tilt.abs() > 0.01;
             proto.set(FilterType::LowShelf, fs, 800.0, 0.6, -tilt);
-            for c in &mut self.ch {
-                copy_coefs(&mut c.tilt_lo, &proto);
-            }
+            self.wet.tilt_lo.c = proto;
             proto.set(FilterType::HighShelf, fs, 1200.0, 0.6, tilt);
-            for c in &mut self.ch {
-                copy_coefs(&mut c.tilt_hi, &proto);
-            }
+            self.wet.tilt_hi.c = proto;
             self.run.hc_mode = if hc >= HIGHCUT_OFF - 1.0 {
                 0
             } else if self.applied_steep {
@@ -934,49 +995,32 @@ impl Core {
             } else {
                 1
             };
-            let k1 = 1.0 - (-std::f32::consts::TAU * hc / fs).exp();
             // 5th-order Butterworth when steep (one pole + Q 0.618 + Q 1.618): 30 dB/oct
-            let mut pa = Biquad::default();
-            let mut pb = Biquad::default();
-            pa.set(FilterType::Lowpass, fs, hc, 0.618, 0.0);
-            pb.set(FilterType::Lowpass, fs, hc, 1.618, 0.0);
-            for c in &mut self.ch {
-                c.hc_1.k = k1;
-                copy_coefs(&mut c.hc_a, &pa);
-                copy_coefs(&mut c.hc_b, &pb);
-            }
+            self.wet.hc_k = 1.0 - (-std::f32::consts::TAU * hc / fs).exp();
+            self.wet.hc_a.c.set(FilterType::Lowpass, fs, hc, 0.618, 0.0);
+            self.wet.hc_b.c.set(FilterType::Lowpass, fs, hc, 1.618, 0.0);
             self.eq_done = self.eq;
         }
         if vo_moved {
             let w = &self.vo;
             for (f, t, db, fr, sign) in [
-                (0usize, FilterType::LowShelf, v::PLO_DB, v::PLO_F, 1.0f32),
-                (1, FilterType::HighShelf, v::PHI_DB, v::PHI_F, 1.0),
-                (2, FilterType::LowShelf, v::PLO_DB, v::PLO_F, -1.0),
-                (3, FilterType::HighShelf, v::PHI_DB, v::PHI_F, -1.0),
-                (4, FilterType::HighShelf, v::SOFT_DB, v::SOFT_F, 1.0),
+                (&mut self.wet.pre_lo, FilterType::LowShelf, v::PLO_DB, v::PLO_F, 1.0f32),
+                (&mut self.wet.pre_hi, FilterType::HighShelf, v::PHI_DB, v::PHI_F, 1.0),
+                (&mut self.wet.de_lo, FilterType::LowShelf, v::PLO_DB, v::PLO_F, -1.0),
+                (&mut self.wet.de_hi, FilterType::HighShelf, v::PHI_DB, v::PHI_F, -1.0),
+                (&mut self.wet.soft, FilterType::HighShelf, v::SOFT_DB, v::SOFT_F, 1.0),
             ] {
-                proto.set(t, fs, w[fr], 0.7, sign * w[db]);
-                for c in &mut self.ch {
-                    let dst = match f {
-                        0 => &mut c.pre_lo,
-                        1 => &mut c.pre_hi,
-                        2 => &mut c.de_lo,
-                        3 => &mut c.de_hi,
-                        _ => &mut c.soft,
-                    };
-                    copy_coefs(dst, &proto);
-                }
+                f.c.set(t, fs, w[fr], 0.7, sign * w[db]);
             }
             let tau = |ms: f32| 1.0 - (-1.0 / (fs * ms.max(0.01) / 1000.0)).exp();
             let wsum = (w[v::WT] + w[v::WA] + w[v::WC]).max(1e-6);
             self.run.sk = ShapeK {
-                curve: Curve {
-                    wt: (w[v::WT] / wsum) as f64,
-                    wa: (w[v::WA] / wsum) as f64,
-                    wc: (w[v::WC] / wsum) as f64,
-                    k: w[v::ASYM].max(1.0) as f64,
-                },
+                curve: Curve2::new(
+                    (w[v::WT] / wsum) as f64,
+                    (w[v::WA] / wsum) as f64,
+                    (w[v::WC] / wsum) as f64,
+                    w[v::ASYM].max(1.0) as f64,
+                ),
                 bias: w[v::BIAS],
                 benv: w[v::BENV],
                 ka: tau(w[v::ATT]),
@@ -994,26 +1038,75 @@ impl Core {
         self.run.fir_a = fir_a(self.os);
     }
 
-    #[inline]
-    fn os_sample(c: &mut Chan, run: &Run, x: f32, g: f32, mix: f32, comp: f32) -> f32 {
-        let w = c.wet(x * g, run) * comp;
-        // the dry path gets the same linear filtering as the wet one: (1 + z⁻¹)/2 · FIR
-        let d = if run.sk.adaa {
-            let a = run.fir_a;
-            let (c0, c1) = (-0.5 * a, 0.5 * (1.0 + a));
-            let d = c0 * (x + c.dry[2]) + c1 * (c.dry[0] + c.dry[1]);
-            c.dry = [x, c.dry[0], c.dry[1]];
-            d
-        } else {
-            x
-        };
-        d + (w - d) * mix
+    /// The dry path at the oversampled rate, with the same linear filtering as the wet one:
+    /// (1 + z⁻¹)/2 · FIR.
+    #[inline(always)]
+    fn dry(d: &mut [f32x4; 3], run: &Run, x: f32x4) -> f32x4 {
+        if !run.sk.adaa {
+            return x;
+        }
+        let a = run.fir_a;
+        let (c0, c1) = (-0.5 * a, 0.5 * (1.0 + a));
+        let y = c0 * (x + d[2]) + c1 * (d[0] + d[1]);
+        *d = [x, d[0], d[1]];
+        y
+    }
+
+    /// One parameter block at `OS`× (1, 2 or 4), the wet path only if `WET`.
+    fn run<const OS: usize, const WET: bool>(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>, goal: &Goal) {
+        let (c1, c2) = coefs();
+        let (c1, c2) = (Hb2::coefs(c1), Hb2::coefs(c2));
+        let (_, _, tg, tm, tc, to) = *goal;
+        let duck_t = if self.pending { 0.0 } else { 1.0 };
+        let run = self.run;
+        // on the stack for the loop: nothing else can change them
+        let (mut wet, mut b) = (self.wet, self.bands);
+        for i in 0..l.len() {
+            let g = self.s_gain.next(tg);
+            let m = self.s_mix.next(tm);
+            let cp = self.s_comp.next(tc);
+            let o = self.s_out.next(to);
+            self.duck += (duck_t - self.duck) * self.duck_k;
+            let mut dry = b.dry;
+            let mut stage = |x: f32x4| {
+                let d = Self::dry(&mut dry, &run, x);
+                if WET {
+                    d + (wet.tick(x * g, &run) * cp - d) * m
+                } else {
+                    d
+                }
+            };
+            let x = pair(l[i], r.as_deref().map_or(0.0, |r| r[i]));
+            let y = match OS {
+                1 => stage(x),
+                4 => {
+                    let (h0, h1) = b.up1.up(&c1, x);
+                    let (q0, q1) = b.up2.up(&c2, h0);
+                    let (q2, q3) = b.up2.up(&c2, h1);
+                    let (w0, w1, w2, w3) = (stage(q0), stage(q1), stage(q2), stage(q3));
+                    let e = b.dn2.down(&c2, w0, w1);
+                    let o = b.dn2.down(&c2, w2, w3);
+                    b.dn1.down(&c1, e, o)
+                }
+                _ => {
+                    let (h0, h1) = b.up1.up(&c1, x);
+                    let (w0, w1) = (stage(h0), stage(h1));
+                    b.dn1.down(&c1, w0, w1)
+                }
+            };
+            b.dry = dry;
+            let y = y.to_array().map(|y| if y.is_finite() { y * (o * self.duck) } else { 0.0 });
+            l[i] = y[0];
+            if let Some(r) = r.as_deref_mut() {
+                r[i] = y[1];
+            }
+        }
+        (self.wet, self.bands) = (wet, b);
     }
 
     /// Process up to two channels in place (`r` ignored for a mono core).
     pub fn process(&mut self, l: &mut [f32], mut r: Option<&mut [f32]>) {
         let n = l.len();
-        let (c1, c2) = *coefs();
         let mut i0 = 0;
         while i0 < n {
             let i1 = (i0 + BLOCK).min(n);
@@ -1023,19 +1116,27 @@ impl Core {
                 self.applied_hq = self.want.hq;
                 self.applied_steep = self.want.steep;
                 self.os = self.os_override.unwrap_or(if self.want.hq { 4 } else { 2 });
-                for c in &mut self.ch {
-                    c.up1 = Hb::default();
-                    c.dn1 = Hb::default();
-                    c.up2 = Hb::default();
-                    c.dn2 = Hb::default();
-                    c.hc_a.reset();
-                    c.hc_b.reset();
-                }
+                self.bands = Bands { dry: self.bands.dry, ..Bands::default() };
+                self.wet.hc_a.reset();
+                self.wet.hc_b.reset();
                 self.eq_done = [f32::NAN; 4];
                 self.vo_done = [f32::NAN; NV];
             }
-            self.block_update();
-            let (_, _, tg, tm, tc, to) = self.targets();
+            let goal = self.targets();
+            let (vo, eq, tg, tm, tc, to) = goal;
+            // a mix that glides to 0 is there below −120 dB
+            if self.s_mix.v < 1e-6 && tm == 0.0 {
+                self.s_mix.v = 0.0;
+            }
+            let asleep = tm == 0.0 && (self.fresh || self.s_mix.v == 0.0);
+            if self.asleep && !asleep {
+                self.wet.reset();
+                (self.vo, self.eq) = (vo, eq);
+            }
+            if !asleep || !self.asleep || self.fresh || self.eq_done[0].is_nan() {
+                self.block_update();
+            }
+            self.asleep = asleep;
             if self.fresh {
                 self.s_gain.v = tg;
                 self.s_mix.v = tm;
@@ -1044,50 +1145,14 @@ impl Core {
                 self.duck = 1.0;
                 self.fresh = false;
             }
-            let duck_t = if self.pending { 0.0 } else { 1.0 };
-            let run = self.run;
-            for i in i0..i1 {
-                let g = self.s_gain.next(tg);
-                let m = self.s_mix.next(tm);
-                let cp = self.s_comp.next(tc);
-                let o = self.s_out.next(to);
-                self.duck += (duck_t - self.duck) * self.duck_k;
-                let og = o * self.duck;
-                for chn in 0..self.nch {
-                    let x = if chn == 0 {
-                        l[i]
-                    } else {
-                        match r.as_deref() {
-                            Some(r) => r[i],
-                            None => break,
-                        }
-                    };
-                    let c = &mut self.ch[chn];
-                    let y = match self.os {
-                        1 => Self::os_sample(c, &run, x, g, m, cp),
-                        4 => {
-                            let (h0, h1) = c.up1.up(&c1, x);
-                            let (q0, q1) = c.up2.up(&c2, h0);
-                            let (q2, q3) = c.up2.up(&c2, h1);
-                            let (w0, w1) = (Self::os_sample(c, &run, q0, g, m, cp), Self::os_sample(c, &run, q1, g, m, cp));
-                            let (w2, w3) = (Self::os_sample(c, &run, q2, g, m, cp), Self::os_sample(c, &run, q3, g, m, cp));
-                            let a = c.dn2.down(&c2, w0, w1);
-                            let b = c.dn2.down(&c2, w2, w3);
-                            c.dn1.down(&c1, a, b)
-                        }
-                        _ => {
-                            let (h0, h1) = c.up1.up(&c1, x);
-                            let (w0, w1) = (Self::os_sample(c, &run, h0, g, m, cp), Self::os_sample(c, &run, h1, g, m, cp));
-                            c.dn1.down(&c1, w0, w1)
-                        }
-                    };
-                    let y = if y.is_finite() { y * og } else { 0.0 };
-                    if chn == 0 {
-                        l[i] = y;
-                    } else if let Some(r) = r.as_deref_mut() {
-                        r[i] = y;
-                    }
-                }
+            let (l, r) = (&mut l[i0..i1], r.as_deref_mut().filter(|_| self.nch > 1).map(|r| &mut r[i0..i1]));
+            match (self.os, asleep) {
+                (1, false) => self.run::<1, true>(l, r, &goal),
+                (1, true) => self.run::<1, false>(l, r, &goal),
+                (4, false) => self.run::<4, true>(l, r, &goal),
+                (4, true) => self.run::<4, false>(l, r, &goal),
+                (_, false) => self.run::<2, true>(l, r, &goal),
+                (_, true) => self.run::<2, false>(l, r, &goal),
             }
             i0 = i1;
         }
@@ -1175,7 +1240,7 @@ mod tests {
     #[test]
     fn parking_matches_silence_with_or_without_filter_residue() {
         let sk = ShapeK {
-            curve: Curve { wt: 1.0, k: 1.0, ..Default::default() },
+            curve: Curve2::new(1.0, 0.0, 0.0, 1.0),
             bias: 0.06,
             benv: 0.22,
             ka: 0.004,
@@ -1185,14 +1250,15 @@ mod tests {
         };
         for residue in [0.0, 1e-17] {
             let mut running = Shaper::default();
-            running.tick(0.5, &sk);
+            running.tick(pair(0.5, 0.5), &sk);
             for _ in 0..60_000 {
-                running.tick(residue, &sk);
+                running.tick(pair(residue, residue), &sk);
             }
-            assert_eq!(running.env > 0.0, residue > 0.0);
+            assert_eq!(running.env.to_array()[0] > 0.0, residue > 0.0);
             let mut parked = Shaper::default();
             for x in [0.01, 0.02, -0.02, 0.1] {
-                assert_eq!(parked.tick(x, &sk), running.tick(x, &sk));
+                let x = pair(x, -x);
+                assert_eq!(parked.tick(x, &sk).to_array(), running.tick(x, &sk).to_array());
             }
         }
     }
@@ -1319,6 +1385,33 @@ mod tests {
         assert!(err < 0.02, "mix 0 differs by {err}");
         let z = run(Settings { style: TRIODE, drive: 1.0, punish: true, ..Default::default() }, &vec![0.0; 4800], sr);
         assert!(z.iter().all(|v| v.abs() < 1e-6), "silence in, noise out");
+    }
+
+    /// Mix 0 computes only the dry path: it must be the dry part of the full one, and the wet
+    /// part must come in without a jump.
+    #[test]
+    fn sleeping_wet_path_changes_nothing_and_wakes_smoothly() {
+        let sr = 48000.0;
+        let x = sine(330.0, 0.4, sr, 48000);
+        for hq in [false, true] {
+            let set = Settings { style: TRIODE, drive: 0.7, mix: 0.0, hq, ..Default::default() };
+            let asleep = run(set, &x, sr);
+            let awake = run(Settings { mix: 1e-30, ..set }, &x, sr);
+            assert_eq!(asleep, awake, "hq {hq}");
+            let mut c = Core::default();
+            c.prepare(sr, 1);
+            c.set(&set);
+            let mut y = x.clone();
+            for (k, ch) in y.chunks_mut(100).enumerate() {
+                if k % 100 == 50 {
+                    c.set(&Settings { mix: if k % 200 == 50 { 1.0 } else { 0.0 }, ..set });
+                }
+                c.process_mono(ch);
+            }
+            let curve = |y: &[f32]| y.windows(3).skip(200).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f32::max);
+            let full = curve(&run(Settings { mix: 1.0, ..set }, &x, sr));
+            assert!(curve(&y) < 1.5 * full, "hq {hq}: {} vs {full}", curve(&y));
+        }
     }
 
     #[test]

@@ -141,6 +141,13 @@ pub struct LimiterV2 {
     /// input history, each sample written twice so the last TAPS are always contiguous
     x: [[f32; 2 * TAPS]; 2],
     xw: usize,
+    /// The most the detector's filter can raise a sample peak (with a little room for rounding).
+    fir_max: f32,
+    /// For how many more samples the detector's history holds something that could reach the
+    /// ceiling between samples. At 0 the detector has nothing to find and does not run.
+    hot: usize,
+    /// The sample peak below which that holds, at the current ceiling.
+    quiet: f32,
     gain: f32,
     ceil: f32,
     ceil_det: f32,
@@ -172,9 +179,14 @@ impl Default for LimiterV2 {
         v[idx::LOOK] = 3.0;
         v[idx::LINK] = 100.0;
         let path = || Path { hold: MinHold::new(4), rel: 1.0, hist: vec![1.0; 4], sum: 4.0 };
+        let fir = design_fir();
+        let fir_max = fir.iter().map(|h| h.iter().map(|x| x.abs()).sum::<f32>()).fold(1.0, f32::max) * 1.001;
         Self {
             sr: 0.0,
-            fir: design_fir(),
+            fir,
+            fir_max,
+            hot: 0,
+            quiet: 0.0,
             x: [[0.0; 2 * TAPS]; 2],
             xw: 0,
             gain: 1.0,
@@ -300,6 +312,12 @@ impl Processor for LimiterV2 {
         let sustain = if self.auto { (-self.gr_avg / 6.0).clamp(0.0, 1.0) } else { 0.0 };
         let rel = self.rel_ms * (1.0 + 3.0 * sustain);
         self.k_rel = 1.0 - (-1.0 / (self.sr * rel / 1000.0)).exp();
+        let quiet = self.ceil_det / self.fir_max;
+        if quiet != self.quiet {
+            // another ceiling: what the history holds has to be looked at again
+            self.quiet = quiet;
+            self.hot = TAPS;
+        }
         for i in 0..l.len() {
             let a = [l[i] * self.gain, r[i] * self.gain];
             for (c, &v) in a.iter().enumerate() {
@@ -307,7 +325,14 @@ impl Processor for LimiterV2 {
                 self.x[c][self.xw + TAPS] = v;
             }
             self.xw = (self.xw + 1) % TAPS;
-            let pk = [self.true_peak(0), self.true_peak(1)];
+            if a[0].abs() <= quiet && a[1].abs() <= quiet {
+                self.hot = self.hot.saturating_sub(1);
+            } else {
+                self.hot = TAPS;
+            }
+            // under the ceiling whatever the filter finds: no reduction asked for, as with any
+            // peak below it
+            let pk = if self.hot == 0 { [0.0; 2] } else { [self.true_peak(0), self.true_peak(1)] };
             let mx = pk[0].max(pk[1]);
             let n = self.n;
             self.n += 1;
@@ -357,6 +382,7 @@ impl Processor for LimiterV2 {
     fn reset(&mut self) {
         self.x = [[0.0; 2 * TAPS]; 2];
         self.xw = 0;
+        self.hot = 0;
         for p in self.paths.iter_mut() {
             p.hold.clear();
             p.rel = 1.0;
@@ -424,6 +450,42 @@ mod tests {
             p.process(x, y, &ProcessCtx::default());
         }
         (a, b)
+    }
+
+    /// The detector rests while nothing in its history can reach the ceiling: the output is the
+    /// one of a detector that never rests, bit for bit, over quiet and loud stretches, with the
+    /// channels linked or not and the ceiling and gain moving.
+    #[test]
+    fn a_resting_detector_changes_nothing() {
+        for link in [0.0, 40.0, 100.0] {
+            let n = 48_000 / BLK * BLK;
+            let swell = |x: Vec<f32>, k: f32| -> Vec<f32> {
+                x.iter().enumerate().map(|(i, v)| v * (0.5 + 0.5 * (i as f32 * k).sin()).powi(4)).collect()
+            };
+            let (l, r) = (swell(noise(n, 5), 0.0011), swell(noise(n, 9), 0.0017));
+            let mut rested = 0;
+            let mut go = |never: bool| {
+                let mut p = make(3.0, 48000.0);
+                let mut pb = param_block(&new_fx(1, FxKind::Limit, 120.0));
+                pb.values[idx::LINK] = link;
+                let (mut a, mut b) = (l.clone(), r.clone());
+                for (k, (x, y)) in a.chunks_mut(BLK).zip(b.chunks_mut(BLK)).enumerate() {
+                    if k % 40 == 0 {
+                        pb.values[idx::CEIL] = -((k / 40) as f32 * 5.0 % 12.0);
+                        pb.values[idx::GAIN] = (k / 40) as f32 * 7.0 % 20.0;
+                        p.set_params(&pb);
+                    }
+                    if never {
+                        p.fir_max = f32::INFINITY;
+                    }
+                    p.process(x, y, &ProcessCtx::default());
+                    rested += (!never && p.hot == 0) as usize;
+                }
+                a.iter().chain(&b).map(|x| x.to_bits()).collect::<Vec<_>>()
+            };
+            assert!(go(false) == go(true), "link {link}");
+            assert!(rested > 20, "the detector rested in {rested} blocks");
+        }
     }
 
     /// 16× oversampled peak (Kaiser β 12 sinc, ±32 taps), independent of the detector's 8× filter.

@@ -166,9 +166,34 @@ fn project() -> Project {
     p
 }
 
+/// [`project`] with only `synths` of its synths, and two channels of sampler-pool voices
+/// (ten-note chords) that share inserts with the first two.
+fn with_voices(synths: usize) -> Project {
+    let mut p = project();
+    let mut left = synths;
+    for c in p.channels.iter_mut().filter(|c| matches!(c.src, ChannelSrc::Synth { .. })) {
+        c.mute = left == 0;
+        left = left.saturating_sub(1);
+    }
+    for k in 0..2 {
+        let id = p.alloc_id();
+        let mut ch = Channel::new(id, "Box", "#cf8e52", ChannelSrc::MusicBox { music_box: Default::default() });
+        ch.insert = Some(p.inserts[1 + k].id);
+        p.channels.push(ch);
+        for s in 0..4 {
+            p.patterns[0].notes.extend((0..10).map(|j| Note::new(id, (s * 8) as f32, 6.0, Some(50 + (j * 3 + k * 2) as u8))));
+        }
+    }
+    p
+}
+
 /// Plays the project from the start for `blocks` blocks on a stream with `workers` threads.
 fn play(workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
-    let e = Engine::new(project(), Arc::new(NoPlugins));
+    play_project(project(), workers, blocks, count)
+}
+
+fn play_project(p: Project, workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
+    let e = Engine::new(p, Arc::new(NoPlugins));
     e.set_render_workers(workers);
     let mut rt = e.create_rt(SR, BLOCK);
     let pool_threads = rt.workers();
@@ -217,6 +242,23 @@ fn workers_sound_exactly_like_one_thread() {
     assert!(one.iter().any(|x| x.abs() > 1e-3), "the project is silent");
     let diff = one.iter().zip(&many).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
     assert_eq!(diff, 0, "{diff} samples differ between 1 and 4 threads");
+}
+
+/// The sampler's voices render beside the synths: with many synths or with one, in the same
+/// inserts, the mix is the one a single thread makes, and nothing allocates.
+#[test]
+fn voices_beside_the_synths_sound_exactly_like_one_thread() {
+    let _serial = serial();
+    let blocks = (SR as usize * 4) / BLOCK;
+    let (voices, ..) = play_project(with_voices(0), 1, blocks, false);
+    assert!(voices.iter().any(|x| x.abs() > 1e-3), "the voices are silent");
+    for synths in [8, 1] {
+        let (one, ..) = play_project(with_voices(synths), 1, blocks, false);
+        let (many, allocs, _) = play_project(with_voices(synths), 4, blocks, true);
+        let diff = one.iter().zip(&many).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+        assert_eq!(diff, 0, "{synths} synths: {diff} samples differ between 1 and 4 threads");
+        assert_eq!(allocs, 0, "{synths} synths: the audio thread or a worker allocated");
+    }
 }
 
 #[test]

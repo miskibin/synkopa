@@ -30,7 +30,6 @@ import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say
 import { plBarGrab, PlGap, PlWinControls, PlWinGrip } from './PlaylistWindow';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
-import { openVariation } from '../state/variation';
 import { openStems } from '../state/stems';
 import { openCleanup } from '../state/cleanup';
 import { openAudioMidi } from '../state/audioMidi';
@@ -353,6 +352,15 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // width of affected lanes, even when the moved clip itself is outside the tile.
   const overlaps = new OverlapCache();
   const fadeTracks = new Set<number>();
+  /** The clip under the pointer, whose fade grips show (`drawFades`); only its lane's overlay repaints. */
+  let gripClip: { id: Id; track: number } | null = null;
+  const setGripClip = (c: Clip | null) => {
+    const next = c && (c.kind === 'audio' || c.kind === 'comp') ? c : null;
+    if ((next?.id ?? null) === (gripClip?.id ?? null)) return;
+    if (gripClip) fadeTracks.add(gripClip.track);
+    if (next) fadeTracks.add(next.track);
+    gripClip = next && { id: next.id, track: next.track };
+  };
   const damageMove = (prev: Clip | undefined, next: Clip | undefined, p: Project) => {
     overlaps.change(prev, next);
     if (prev) fadeTracks.add(prev.track);
@@ -453,7 +461,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
 
   /** The grid view of one frame; `at` places it on a region of the tile (tile-local CSS px). */
   const frameView = (): View => ({
-    offX: 0, offY: 0, W: 0, H: 0, bw: U.bw, snap: U.snap, spb: 60 / S.project.bpm, tops: tops(), sel: new Set(U.sel), editable: editable(), recArmedBg: S.transport.rec, env: envHover(), autoSel: U.autoSel ? { clip: U.autoSel.clip, idx: [...U.autoSel.idx] } : null,
+    offX: 0, offY: 0, W: 0, H: 0, bw: U.bw, snap: U.snap, spb: 60 / S.project.bpm, tops: tops(), sel: new Set(U.sel), editable: editable(), recArmedBg: S.transport.rec, gripClip: isMobile() ? 'all' : gripClip?.id ?? null, env: envHover(), autoSel: U.autoSel ? { clip: U.autoSel.clip, idx: [...U.autoSel.idx] } : null,
     rows: rows().map(r => r && { clip: rawOf(r.clip), comp: rawOf(r.comp) }), laneH: LANE_H, audition: { ...S.audition }, stretching: { ...S.stretching }, missing: { ...S.missing }, compSel: U.compSel ? { ...U.compSel } : null, bndHover: bndHover(), compTempo: compTempo(),
   });
   const at = (v: View, t: Tile, r: Rect): View => ({ ...v, offX: t.x + r.x, offY: t.y + r.y, W: r.w, H: r.h });
@@ -955,6 +963,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     if (e.buttons) return;
     const p = pt(e), L = laneHit(p.x, p.y), h0 = L ? null : hit(p.x, p.y);
     const near = L || h0 ? null : nearEdge(p.x, p.y), h: Hit | null = h0 ?? near;
+    setGripClip(h?.c ?? null);
     const deleteHover = h?.edge === 'delete', title = deleteHover ? tl('a.pl.deleteClip') : '';
     if (gridCv.title !== title) gridCv.title = title;
     if (L) { CA.compHover.clipId = L.clip.id; CA.compHover.cb = L.cb; }
@@ -1845,7 +1854,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
             { t: 'item', label: tl('b.pm.split'), disabled: !multi, title: multi ? tl('b.pm.splitTitle') : tl('b.st.splitOne'), act: () => pt && splitByChannel(pt) } as MenuItem,
           ];
         })()),
-        { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
         autoChords,
         // the voice bake: the pattern's lyrics become a sung audio clip; the pattern stays
         ...((() => {
@@ -1866,7 +1874,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
           { t: 'sub', label: tl('a.pl.audioTools'), items: [
             { t: 'item', label: tl('a.pl.extractStems'), title: tl('a.pl.extractStemsTip'), act: () => openStems(c.id) },
             { t: 'item', label: tl('a.pl.cleanup'), title: tl('a.pl.cleanupTip'), disabled: c.ref in S.missing, act: () => openCleanup(c.id) },
-            { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
             { t: 'sep' },
             { t: 'item', label: tl('a.pl.autoVocalSing'), act: () => void A.autoVocal(c.id, 'natural'), title: tl('a.pl.autoVocalSingTip') },
             { t: 'item', label: tl('a.pl.autoVocalRap'), act: () => void A.autoVocal(c.id, 'hard'), title: tl('a.pl.autoVocalRapTip') },
@@ -1925,7 +1932,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       { t: 'title', label: comp.name + ' · ' + CA.takesLabel(comp.takes.length) },
       { t: 'item', label: tl('a.pl.compEditor'), kbd: tl('a.pl.dblClickName'), title: tl('a.pl.compEditorTip'), act: () => A.openEditor(c.id, takeAt(c, comp, toComp(c, p.beat))) },
       { t: 'item', label: open ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: tl('a.pl.dblClick'), act: () => CA.toggleTakes(c.track) },
-      { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
       ...(aud != null ? [{ t: 'item', label: tl('a.pl.endSoloPrev'), act: () => CA.audition(comp.id, null) } as MenuItem] : []),
       { t: 'item', label: tl('a.pl.rename'), act: () => openRename(x, y, comp.name, v => CA.renameComp(comp, v)) },
       { t: 'chips', label: 'Crossfade', options: XF.map(v => v * 1000 + ' ms'), active: XF.findIndex(v => Math.abs(v - comp.xfade) < 1e-6), pick: k => CA.setXfade(comp, XF[k]) },
@@ -2250,7 +2256,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         say(p.ramp ? tl('a.tp.glideOff') : tl('a.tp.glideOn'));
       } },
       { t: 'sep' },
-      { t: 'item', label: tl('a.tp.deletePoint'), kbd: 'Del', danger: true, act: () => {
+      { t: 'item', label: tl('a.tp.deletePoint'), danger: true, act: () => {
         commit([putTempo(deleteTempoPoint(tpList(), hit))], tl('a.tp.deletePoint'));
         say(tl('a.tp.pointDeleted'));
       } },
@@ -2368,7 +2374,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
             <div ref={gridEl} class="gridArea" style={{ width: gridW() + 'px', height: gridH() + 'px' }}>
               <div class="phtile"><div ref={phGrid} class="phead" style={{ height: gridH() + 'px' }} /></div>
               <canvas ref={gridCv} class="gridCanvas" style={{ cursor: toolCursor() }}
-                onPointerDown={gridDown} onPointerMove={hover} onPointerLeave={() => setEnvHover(null)}
+                onPointerDown={gridDown} onPointerMove={hover} onPointerLeave={() => { setEnvHover(null); setGripClip(null); }}
                 onDblClick={gridDbl} onContextMenu={e => e.preventDefault()} />
               <canvas ref={fadeCv} class="gridCanvas gridOverlay" />
               <Show when={mq()}>{m => <div class="marquee" style={{ left: m().x + 'px', top: m().y + 'px', width: m().w + 'px', height: m().h + 'px' }} />}</Show>

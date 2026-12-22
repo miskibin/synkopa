@@ -27,6 +27,7 @@ pub mod hybrid;
 pub mod lab;
 pub mod params;
 pub mod presets;
+mod simd;
 pub mod tables;
 pub mod textures;
 pub mod voice;
@@ -191,6 +192,7 @@ pub struct SynthInst {
     cur: Patch,
     fresh: bool,
     voices: Vec<Voice>,
+    work: Box<[voice::Work; 2]>,
     events: Vec<Event>,
     now: u64,
     next_id: u32,
@@ -326,6 +328,7 @@ impl SynthInst {
             cur: patch,
             fresh: false,
             voices: vec![Voice::default(); POLY + FADES],
+            work: Default::default(),
             events: Vec::with_capacity(MAX_EVENTS),
             now: 0,
             next_id: 1,
@@ -384,6 +387,7 @@ impl SynthInst {
 
     /// One parameter (automation): glides like an edit when it is a continuous one.
     pub fn set_param(&mut self, idx: usize, v: f32) {
+        self.fx.automated(idx);
         if let Some(t) = self.target.get_mut(idx) {
             *t = v;
         }
@@ -970,11 +974,8 @@ impl SynthInst {
                 nslots,
                 keys,
             };
-            let mut any = false;
-            for v in self.voices.iter_mut().filter(|v| v.on) {
-                v.render(&ctx, &mut self.bl[..m], &mut self.br[..m]);
-                any |= v.on;
-            }
+            Voice::render_all(&mut self.voices, &ctx, &mut self.work, &mut self.bl[..m], &mut self.br[..m]);
+            let any = self.voices.iter().any(|v| v.on);
             let hpf = self.cur[ix::FLT_HPF];
             if hpf > params::HPF_OFF {
                 let hc = SvfCoef::new((std::f32::consts::PI * hpf / self.sr).tan(), std::f32::consts::SQRT_2);
@@ -1137,6 +1138,9 @@ impl SynthBank {
     /// insert input), scaled by its channel's gain and pan. With a `pool`, the instances
     /// render in parallel into their own buffers and are summed here in order: the same
     /// result as rendering them one after another.
+    ///
+    /// `play_voices` adds the sampler's `voices` sounding voices to the same buffers, before
+    /// any instance: with a `pool` it runs beside the instances instead of ahead of them.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -1147,11 +1151,16 @@ impl SynthBank {
         bpm: f64,
         pool: Option<&crate::pool::RtPool>,
         track_dirty: &mut [bool],
+        voices: usize,
+        play_voices: impl FnOnce(&mut [(Vec<f32>, Vec<f32>)], &mut [InsertRt], &mut [bool]) + Send,
     ) {
-        // an idle instance with nothing to play only advances its clock: not worth a dispatch
-        let busy = || self.insts.iter().filter(|s| !s.idle || !s.events.is_empty()).nth(1).is_some();
-        if let Some(pool) = pool.filter(|_| self.insts.len() > 1 && n <= OUT_CAP && busy()) {
-            pool.for_each_mut(&mut self.insts, &|_, s| {
+        // an idle instance with nothing to play only advances its clock: not worth a dispatch,
+        // unless a second one or enough sampler voices to fill another core go with it
+        let busy = self.insts.iter().filter(|s| !s.idle || !s.events.is_empty()).take(2).count();
+        if let Some(pool) = pool.filter(|_| n <= OUT_CAP && (busy == 2 || (busy == 1 && voices >= 8))) {
+            // the instances write into their own buffers, so the voices have the mix to themselves
+            let mix = (&mut *tracks, &mut *inserts, &mut *track_dirty);
+            pool.beside(move || play_voices(mix.0, mix.1, mix.2), &mut self.insts, &|_, s| {
                 let (g, pan) =
                     chans.iter().find(|c| c.id == s.chan).map(|c| (if c.on { c.gain } else { 0.0 }, c.pan)).unwrap_or((0.0, 0.0));
                 let (pl, pr) = pan_gains(pan);
@@ -1192,6 +1201,7 @@ impl SynthBank {
             }
             return;
         }
+        play_voices(tracks, inserts, track_dirty);
         for s in self.insts.iter_mut() {
             let (g, pan) = chans.iter().find(|c| c.id == s.chan).map(|c| (if c.on { c.gain } else { 0.0 }, c.pan)).unwrap_or((0.0, 0.0));
             let (pl, pr) = pan_gains(pan);

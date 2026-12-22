@@ -142,3 +142,59 @@ fn a_frame_that_returns_to_the_start_still_syncs_the_graph() {
     assert!(!e.state().can_undo, "a drag back to its start is no undo step");
     assert_eq!(n.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn undo_during_a_drag_takes_back_the_drag_not_the_edit_before_it() {
+    let (e, _, _) = engine();
+    e.apply(&[Op::SetBpm { bpm: 140.0 }], false, None).unwrap();
+    e.begin_gesture(Some("Tempo".into()));
+    for bpm in [150.0, 160.0] {
+        e.apply(&[Op::SetBpm { bpm }], true, None).unwrap();
+    }
+    assert!(e.undo());
+    assert_eq!(e.project().bpm, 140.0, "the edit before the drag stays");
+    // the mouse is still down: later frames are one step together, not one each
+    for bpm in [170.0, 171.0, 172.0] {
+        e.apply(&[Op::SetBpm { bpm }], true, None).unwrap();
+    }
+    e.end_gesture();
+    assert_eq!(e.undo_history().undo.len(), 2);
+    e.undo();
+    assert_eq!(e.project().bpm, 140.0);
+}
+
+#[test]
+fn an_edit_while_a_gesture_is_held_keeps_the_steps_in_order() {
+    let (e, _, _) = engine();
+    let v0 = e.project().tracks[0].vol;
+    e.begin_gesture(Some("Record automation".into()));
+    e.apply(&[vol(&e, 0.2)], true, None).unwrap();
+    e.apply(&[Op::SetBpm { bpm: 140.0 }], false, None).unwrap();
+    e.apply(&[vol(&e, 0.4)], true, None).unwrap();
+    e.end_gesture();
+    let at = |e: &Engine| (e.project().tracks[0].vol, e.project().bpm);
+    assert_eq!(at(&e), (0.4, 140.0));
+    e.undo();
+    assert_eq!(at(&e), (0.2, 140.0));
+    e.undo();
+    assert_eq!(e.project().tracks[0].vol, 0.2);
+    assert_ne!(e.project().bpm, 140.0);
+    e.undo();
+    assert_eq!(e.project().tracks[0].vol, v0);
+}
+
+#[test]
+fn a_gesture_begun_inside_another_makes_two_steps() {
+    // a latched automation is still writing when the user drags another control
+    let (e, _, _) = engine();
+    e.begin_gesture(Some("Record automation".into()));
+    e.apply(&[vol(&e, 0.2)], true, None).unwrap();
+    e.begin_gesture(Some("Tempo".into()));
+    e.apply(&[Op::SetBpm { bpm: 150.0 }], true, None).unwrap();
+    e.end_gesture();
+    let labels: Vec<_> = e.undo_history().undo.iter().map(|s| s.label.clone()).collect();
+    assert_eq!(labels, [Some("Record automation".to_string()), Some("Tempo".into())]);
+    e.undo();
+    assert_eq!(e.project().tracks[0].vol, 0.2);
+    assert_ne!(e.project().bpm, 150.0);
+}

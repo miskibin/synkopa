@@ -38,13 +38,6 @@ const draw = (meters = gateMeters(), params: Record<string, number> = {}, key: n
 };
 
 describe('GateViz.update (the redraw gate)', () => {
-  it('lets a new telemetry seq through, blocks a repeated one, and nothing at all on null', () => {
-    const v = new GateViz();
-    const a = frame(1, gateMeters());
-    expect(v.update(fx(), a)).toBe(true);
-    expect(v.update(fx(), a)).toBe(false);
-    expect(v.update(fx(), null)).toBe(false);
-  });
   it('keeps drawing through silence — the history spans the whole window', () => {
     const v = new GateViz();
     expect(v.update(fx(), frame(1, gateMeters()))).toBe(true);

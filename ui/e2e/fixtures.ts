@@ -54,6 +54,17 @@ export async function toolbarSettled(page: Page) {
 }
 
 export const test = base.extend<{ app: Page }>({
+  page: async ({ page }, use) => {
+    // Windows, the Mixer and dialogs open with a 130 ms motion that scales or shifts them: a box measured
+    // meanwhile is not where they end up. The journeys see them in place at once (editMotion.spec.ts
+    // checks that the motion is there).
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent = '.win, .mixdock > *, .overlay, .overlay > .dialog { animation-duration: 0s !important; }';
+      document.head.append(style);
+    }));
+    await use(page);
+  },
   app: async ({ page }, use) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));

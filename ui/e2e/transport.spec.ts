@@ -1,5 +1,5 @@
 import { VOL_UNITY } from '../src/api/types';
-import { boxStays, centre, drag, engine, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
+import { boxStays, centre, drag, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
 
 test.describe('Transport', () => {
   test('Main volume turns with a vertical drag only (FL); a double click or Alt+click resets it', async ({ app }) => {
@@ -151,30 +151,4 @@ test.describe('Transport', () => {
     await app.keyboard.press('Space');
     await pollEngine(app, s => s.transport.playing).toBe(false);
   });
-});
-
-test('keyboard: tool keys, the command palette and undo from the keyboard', async ({ app }) => {
-  const tools = app.getByRole('radiogroup', { name: 'Playlist tools' });
-  await app.keyboard.press('d');
-  await expect(tools.getByRole('radio', { name: /^Delete \(D\)/ })).toBeChecked();
-  await app.keyboard.press('p');
-  await expect(tools.getByRole('radio', { name: /^Draw \(P\)/ })).toBeChecked();
-
-  // Ctrl+K: find "Add a bar" (current pattern) by typing, run it with Enter
-  const pat = (await engine(app)).project.patterns[0];
-  await app.keyboard.press(`${MOD}+k`);
-  const palette = app.getByRole('dialog', { name: 'Find a command' });
-  await expect(palette).toBeVisible();
-  await expect(palette.getByRole('searchbox')).toBeFocused();
-  await app.keyboard.type('add a bar');
-  const first = palette.getByRole('option').first();
-  await expect(first).toHaveAttribute('aria-selected', 'true');
-  await expect(first).toContainText('Add a bar');
-  await app.keyboard.press('Enter');
-  await expect(palette).toBeHidden();
-  await pollEngine(app, s => s.project.patterns[0].len).toBe(pat.len + 4);
-
-  // the Edit menu's shortcut takes it back
-  await app.keyboard.press(`${MOD}+z`);
-  await pollEngine(app, s => s.project.patterns[0].len).toBe(pat.len);
 });

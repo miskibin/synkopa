@@ -1,15 +1,5 @@
 // Localization part a: keys of the files owned by one translation pass (see ui/README.md).
 export const en = {
-  'a.var.settings': 'Render settings',
-  'a.var.model': 'Model',
-  'a.var.device': 'Device',
-  'a.var.unavailable': 'unavailable',
-  'a.var.setup': 'Install the renderer and shared weights in Library → Loop Sketchpad.',
-  'a.var.download': 'Download',
-  'a.var.downloading': 'Downloading…',
-  'a.var.menu': 'Generate variation…',
-  'a.var.title': 'Generate variation',
-  'a.var.direction': 'Direction (optional)',
   'a.app.followOff': 'Follow playhead: off',
   'a.app.followOn': 'Follow playhead: on',
   'a.app.tool': 'Tool: {name}',
@@ -1002,16 +992,6 @@ export const en = {
 } as const;
 
 export const pl: Record<keyof typeof en, string> = {
-  'a.var.settings': 'Ustawienia renderu',
-  'a.var.model': 'Model',
-  'a.var.device': 'Urządzenie',
-  'a.var.unavailable': 'niedostępne',
-  'a.var.setup': 'Zainstaluj renderer i wspólne wagi w Biblioteka → Loop Sketchpad.',
-  'a.var.download': 'Pobierz',
-  'a.var.downloading': 'Pobieranie…',
-  'a.var.menu': 'Wygeneruj wariant…',
-  'a.var.title': 'Wygeneruj wariant',
-  'a.var.direction': 'Wskazówka (opcjonalna)',
   'a.app.followOff': 'Podążanie za głowicą: wył.',
   'a.app.followOn': 'Podążanie za głowicą: wł.',
   'a.app.tool': 'Narzędzie: {name}',

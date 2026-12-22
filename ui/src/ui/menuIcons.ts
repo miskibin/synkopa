@@ -165,6 +165,12 @@ const SYNTH_CATEGORY: Record<string, MenuGlyph> = {
 /** A synth preset category's glyph (its presets show it too); a category added later gets the synth wave. */
 export const synthCategoryGlyph = (category: string): MenuGlyph => SYNTH_CATEGORY[category] ?? INST_ICONS.synth;
 
+/** What a Nebula sound plays (its role): the same marks as the synth's categories. */
+export const ROLE_GLYPH = {
+  bass: INST_ICONS.bass, keys: INST_ICONS.piano, pad: SYNTH_CATEGORY.Pad, pluck: SYNTH_CATEGORY.Pluck, lead: SYNTH_CATEGORY.Lead,
+  bell: SYNTH_CATEGORY.Dzwonki, orchestral: SYNTH_CATEGORY['Dęte/Smyczki'], texture: INST_ICONS.synth, fx: INST_ICONS.fx,
+} satisfies Record<string, MenuGlyph>;
+
 const BUILTIN: Record<string, MenuGlyph> = {
   kick: INST_ICONS.drums,
   clap: g(faHandsClapping),

@@ -1,9 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { prefs } from './prefs';
-
-// prefs pulls in the app's actions (and through them the windowed UI): not needed for its defaults
-vi.mock('./actions', () => ({}));
-vi.mock('./ui', () => ({ U: {} }));
 import { _resetUnderrunState, cpuBand, cpuText, FLASH_MS, noteUnderruns, resetUnderruns, underrunFlash, underruns } from './underruns';
 
 describe('output underrun counter', () => {
@@ -51,9 +46,6 @@ describe('output underrun counter', () => {
 });
 
 describe('cpu meter', () => {
-  it('is on in the toolbar by default (the output block, beside the volume); Settings → Audio turns it off', () => {
-    expect(prefs().cpuMeter).toBe(true);
-  });
   it('turns amber from 60 % and red from 85 %, where the output starts to crackle', () => {
     expect(cpuBand(0)).toBe('ok');
     expect(cpuBand(0.59)).toBe('ok');

@@ -4,7 +4,7 @@ import { t } from './i18n';
 // Named as note values, like the Piano roll's grid: a beat is a quarter note, so 1/4 beat = 1/16.
 // A single set of note divisions for clips (beats) and notes (sixteenth steps).
 export const SNAP_DIVISIONS: [string, number][] = [
-  ['bar', 4], ['1/2', 2], ['1/4', 1], ['1/8', 1 / 2], ['1/16', 1 / 4], ['1/32', 1 / 8], ['1/64', 1 / 16],
+  ['bar', 4], ['1/2', 2], ['1/4', 1], ['1/8', 1 / 2], ['1/16', 1 / 4], ['1/32', 1 / 8], ['1/64', 1 / 16], ['1/128', 1 / 32],
 ];
 export const SNAP_TRIPLETS: [string, number][] = [
   ['1/6', 2 / 3], ['1/12', 1 / 3], ['1/24', 1 / 6], ['1/48', 1 / 12],

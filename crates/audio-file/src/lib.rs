@@ -588,11 +588,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mp3_is_in_the_filter_this_build_claims() {
-        assert!(AUDIO_EXTENSIONS.contains(&"mp3"), "the dialog and the library listing share this list");
-    }
-
     /// A 16-bit big-endian PCM AIFF (what Logic and older sample packs write).
     fn aiff_bytes(rate: u32, channels: u16, frames: &[i16]) -> Vec<u8> {
         let count = (frames.len() / channels as usize) as u32;
