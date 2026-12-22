@@ -296,3 +296,33 @@ test('Full score: every instrument on one page; a click selects the one it is on
   await expect(roll.getByTestId('roll-view')).toHaveText(/^Score/);
   await settled(page, before);
 });
+
+test('Full score taller than the window: it opens at the selected instrument, and playback keeps it in view', async ({ app }) => {
+  await app.setViewportSize({ width: 1200, height: 760 });
+  await app.evaluate(async () => {
+    type Mock = { applyOps(ops: unknown[]): Promise<unknown> };
+    const mock = (window as unknown as { __waveMock: Mock }).__waveMock, notes: unknown[] = [];
+    for (let c = 0; c < 10; c++) for (let i = 0; i < 48; i++) notes.push({ ch: 7300 + c, step: i * 2, len: 2, p: 60 + (i * 5 + c) % 14, v: 0.8, trig: false });
+    await mock.applyOps([
+      ...Array.from({ length: 10 }, (_, c) => ({ op: 'putChannel', channel: { id: 7300 + c, name: 'Part ' + (c + 1), kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } })),
+      { op: 'putPattern', pattern: { id: 7299, name: 'Tall', color: '#7c8cf8', bar: 4, len: 24, minLen: 24, notes } },
+    ]);
+    const url = '/src/state/pattern.ts', st = await import(/* @vite-ignore */ url) as { patById(id: number): unknown; setCurPattern(id: number): void; openRoll(ch: number): void };
+    while (!st.patById(7299)) await new Promise(r => setTimeout(r, 30));
+    st.setCurPattern(7299); st.openRoll(7308);
+  });
+  const roll = app.locator('.rollwin');
+  await roll.getByTestId('roll-view').click();
+  await roll.locator('.viewchip [data-view="full"]').click();
+  const page = roll.locator('.scorepage');
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+  /** The lines on which the ninth instrument's staff is in the window. */
+  const seen = () => page.evaluate(el => {
+    const b = el.getBoundingClientRect();
+    return (el as HTMLElement & { staves(): { ch: number; y: number }[] }).staves().filter(s => s.ch === 7308).flatMap((s, i) => (s.y > b.top && s.y < b.bottom ? [i] : []));
+  });
+  await expect.poll(seen).toEqual([0]);
+  await app.keyboard.press('Space');
+  await expect.poll(seen, { timeout: 12000 }).toEqual([1]);
+  await app.keyboard.press('Space');
+});

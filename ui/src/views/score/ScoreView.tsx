@@ -205,7 +205,8 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   };
   /** The line in the middle of the window. */
   const middle = () => { const r = reading(); return r && systemAt(r.page, (top() + size().h / 2 - PAD) / gap()); };
-  watch(active, () => untrack(() => { const s = props.full ? middle() : null; if (s) showStaff(s); }), { defer: true });
+  // when another one is selected, and when the page is there at all (it was read, the window has a size)
+  watch([active, () => !!sheet()], () => untrack(() => { const s = props.full ? middle() : null; if (s && s.h * gap() > size().h) showStaff(s); }));
 
   // ---- drawing
   let raf = 0;
