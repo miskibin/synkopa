@@ -59,6 +59,11 @@ Rules that keep it fast:
 * **The UI draws with canvas** for anything that moves (playlist clips,
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.
+  The loop (`ui/src/ui/frameLoop.ts`) rests while nothing moves: a page that asks
+  for every frame answers a click a frame later. Input, a write to the
+  stores and sound wake it; a task that animates on its own calls `wakeFrames()`
+  (`ui/src/lib/wake.ts`) for as long as it does.
+  While it rests, tasks run ten times a second without asking for a frame.
   DOM elements that move with the sound or a scroll (playheads, meter bars, the
   position slider, scrollbar thumbs) go through `ui/src/ui/glide.ts`, never through `style.transform`,
   `top` or `width`: in WebView2 one such write per frame makes the browser work
@@ -899,8 +904,16 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
   not supported yet (the parameter menu says so).
 * **Offline render.** An export makes its own instance per plugin channel from the saved state,
   activated in VST3's `kOffline` processing mode and fed the same events; the live instance is
-  not touched. One that does not load renders silent (logged). Plugin latency of an instrument
-  is reported by the plugin but not compensated yet.
+  not touched. One that does not load renders silent (logged). Instrument Patcher routes each hosted layer through a dedicated strip to the common bus.
+  The source strip includes the instrument delay in the mixer compensation plan. Standalone instruments retain their old timing.
+
+**Instrument Patcher.** Each member is a normal channel. Set `func.layer` with `putChannel` (input first).
+For example, `{"input":55,"bus":9,"keyLo":60,"keyHi":127,"velLo":80,"velHi":127,"transpose":12}`
+plays the upper keyboard one octave higher on hard strikes. Channel 55 carries its own cable with
+`input: 55`. The bus is an existing non-master insert holding the effect Patcher. Built-ins play
+directly into it. Give each plugin its own insert with master off and a unity send to the bus.
+Pattern loops expand before routing and each layer applies its own channel functions afterwards.
+Live keys and auditions use the same range and transposition rules. No nested inputs.
 * **CLI.** `synkopa channels --plugin NAME|CID` adds a scanned instrument; `channels` lists a
   plugin channel with kind `plugin` and its plugin.
 
@@ -1011,8 +1024,8 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `missing_sources` | – | `[{sourceId, name, path, error, library, clips, channels}]` — sources whose audio is not loaded (also `StateDto.missing`: source id → why) |
 | `relink_sources` | `{args: {items: [{sourceId, path}]}}` | `{relinked: [{sourceId, path, error, lengthDiffers}]}` — decodes the files, then points the sources at them as one undo step (undo/redo also swap the decoded audio back; `SourceStore::relink`/`reconcile`). A file that does not decode leaves its source unchanged; none decoding is an error. `lib:` sources are refused |
 | `relink_search` | `{args: {folder}}` | `{search: {relinked, candidates: {[sourceId]: [{path, exactName, sharedFolders}]}, notFound, scanned, truncated}}` — walks the folder (≤ 250 000 entries, depth 24, no hidden or linked folders) for the missing sources' file names (`crates/engine/src/relink.rs`); relinks each one whose only best match has the remembered length, returns the rest ranked |
-| `midi` | `{cmd: "midi_inspect", args: {path}}` | `{bpm, tempoChanges, tempoPoints, warnings, end, parts: [{index, track, channel (1–16), name, program, gmName, drums, notes, becomes}]}` — a standard MIDI file (format 0/1, `crates/engine/src/midi_file.rs`); import turns `FF 51` tempo events after tick 0 into the project's tempo map (with `setTempo`), export writes the map back (holds once, ramps stepped per beat at each interval's effective BPM); `becomes` = `{kind:"drums", drums}` / `{kind:"keys"}` / `{kind:"synth", preset}` |
-| `midi` | `{cmd: "midi_import", args: {path, parts, setTempo?, beat?, track?, into?: {pattern, ch, replace}}}` | `{patternId, channelIds, clipId, len, revision, warnings, tempoSet}` — one new pattern (GM drums: a library sampler per drum key, rooted at the key; other parts the closest synth preset or Synkopa Instruments) and its clip at `beat` on the first free track; or one part's notes into a channel. One undo step (`Engine::apply_with_library`) |
+| `midi` | `{cmd: "midi_inspect", args: {path, preview?}}` | `{bpm, tempoChanges, tempoPoints, warnings, end, parts: [{index, track, channel (1–16), name, program, gmName, drums, notes, becomes, preview?}]}` (`preview: true` adds each part's notes as runs `[from, to, key]` in 200ths of the file's length) — a standard MIDI file (format 0/1, `crates/engine/src/midi_file.rs`); import turns `FF 51` tempo events after tick 0 into the project's tempo map (with `setTempo`), export writes the map back (holds once, ramps stepped per beat at each interval's effective BPM); `becomes` = `{kind:"drums", drums}` / `{kind:"keys"}` / `{kind:"synth", preset}` |
+| `midi` | `{cmd: "midi_import", args: {path, parts, setTempo?, routeFree?, replaceStarter?, beat?, track?, into?: {pattern, ch, replace}}}` | `{patternId, channelIds, clipId, len, revision, warnings, tempoSet}` — one new pattern (GM drums: a library sampler per drum key, rooted at the key; other parts the closest synth preset or Synkopa Instruments) and its clip at `beat` on the first free track; or one part's notes into a channel. `routeFree` gives every channel a mixer insert, `replaceStarter` removes the starter channels nobody used (`import_tidy.rs`; `midi_inspect` lists them as `starter`). One undo step (`Engine::apply_with_library`) |
 | `midi` | `{cmd: "midi_export", args: {out, pattern?}}` | `{out, what, tracks, notes, bpm}` — format 1, 960 PPQ, tempo + one signature meta per map point (4/4 opener first), one track per channel (drum samplers on channel 10 as their key); the song = pattern clips as placed (looped, cut at the clip end, muted clips left out) |
 | `mix_assist` | `{cmd: "mix_assistant", args: {on?}}` | `{on}` — the live detector (Settings ▸ Mix assistant; on by default) |
 | `mix_assist` | `{cmd: "masking", args: {scan?, from?, to?}}` | `{live, collisions: [{masker, maskerName, protect, protectName, lo, hi, center, overlap, keyDb}]}` — live: what the stream heard; `scan` (or no stream): `Engine::masking_scan` over the beats (default the song or loop) |

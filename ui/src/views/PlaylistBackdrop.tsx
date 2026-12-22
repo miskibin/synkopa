@@ -18,6 +18,7 @@ import { curBeat, tele } from '../state/telemetry';
 import { typingHeld } from '../state/typingKeys';
 import { openMenu, say, U, type MenuItem } from '../state/ui';
 import { addFrameTask, Layer } from '../ui/frameLoop';
+import { wakeFrames } from '../lib/wake';
 import { motionOK } from '../ui/editMotion';
 import { theme } from '../ui/theme';
 import { useSize } from './patternShared';
@@ -103,7 +104,7 @@ export function PlaylistBackdrop() {
 
       // the CSS presets (aurora, photo) glow with the master
       const rounded = Math.round(L.master * 1000) / 1000;
-      if (rounded !== lastEnergy) { lastEnergy = rounded; root.style.setProperty('--bd-energy', String(rounded)); }
+      if (rounded !== lastEnergy) { lastEnergy = rounded; wakeFrames(); root.style.setProperty('--bd-energy', String(rounded)); }
       if (!isScene(cur) || !cv) { lastStyle = cur; return; }
 
       // per-insert levels: the scenes that draw the mixer
@@ -190,6 +191,7 @@ export function PlaylistBackdrop() {
       const active = anyLv || anyNote || L.master > 0 || L.low > 0 || L.mid > 0 || L.high > 0 || st.busy() || moving;
       const drift = react && cur === 'constellation';
       if (!resized && !active && !drift && !changed && settled) return;
+      wakeFrames();
       lastPx = px; drawnPv = pv; drawnOpts = opts; drawnTx = tx;
 
       lastW = w; lastH = h; lastStyle = cur; lastStatic = staticKey; lastEpoch = theme.epoch;

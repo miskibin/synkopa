@@ -20,6 +20,7 @@ vi.mock('../api/backend', async orig => ({ ...(await orig<typeof import('../api/
 const { MidiImport } = await import('./MidiImport');
 const ui = await import('../state/ui');
 const store = await import('../state/store');
+const prefs = await import('../state/prefs');
 const { emptyProject } = await import('../lib/factory');
 
 const open = () => ui.setU('midiWin', { path: 'C:\\Music\\Groove.mid', beat: 0 });
@@ -28,7 +29,7 @@ const cancelBtn = () => [...document.querySelectorAll('button')].find(b => b.tex
 /** Drives the dialog to an in-flight import that resolves with `r` (or hangs when left out). */
 const imported = async (r?: Record<string, unknown>) => {
   open();
-  await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+  await vi.waitFor(() => expect(importBtn().disabled).toBe(false));
   fake.midiImport.mockImplementation(async () => r as never);
   fireEvent.click(importBtn());
   await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
@@ -45,9 +46,91 @@ beforeEach(async () => {
 });
 
 describe('MidiImport', () => {
+  const choice = (id: string) => document.querySelector<HTMLElement>(`[data-import-set="${id}"]`);
+  const opt = (id: string, v: 'on' | 'off') => choice(id)!.querySelector<HTMLButtonElement>(`[data-choice="${v}"]`)!;
+  const chosen = (id: string) => choice(id)!.querySelector('[aria-checked="true"]')!.getAttribute('data-choice');
+  const args = () => (fake.midiImport.mock.calls as unknown as [Record<string, unknown>][]).at(-1)![0];
+  const inspect = (more: Record<string, unknown>) => fake.midiInspect.mockImplementationOnce(async () => ({ ...(await fake.midiInspect()), ...more }) as never);
+  const part = (index: number, more: Record<string, unknown> = {}) => ({ index, track: index, channel: index + 1, name: `P${index}`, program: 0, gmName: 'Fingered Bass', drums: false, notes: 4, lowest: 60, highest: 64, end: 8, becomes: { kind: 'synth', preset: 'Warm Bass' }, ...more });
+
+  it('offers a mixer insert per channel and the removal of the unused starter channels', async () => {
+    inspect({ starter: ['Kick', 'Clap'] });
+    open();
+    await vi.waitFor(() => expect(choice('starter')?.textContent).toMatch(/Kick, Clap/));
+    // nothing is in the project yet: both are on
+    expect([chosen('mixer'), chosen('starter')]).toEqual(['on', 'on']);
+    fireEvent.click(opt('mixer', 'off'));
+    fireEvent.click(importBtn());
+    await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+    expect(args()).toMatchObject({ routeFree: false, replaceStarter: true });
+    prefs.setPref('importRoute', true);
+  });
+
+  it('leaves the starter channels alone when none is unused', async () => {
+    open();
+    await vi.waitFor(() => expect(choice('mixer')).toBeTruthy());
+    expect(choice('starter')).toBeNull();
+    fireEvent.click(importBtn());
+    await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+    expect(args()).toMatchObject({ routeFree: true, replaceStarter: false });
+  });
+
+  it('picks parts one by one or all at once, and says how many channels they make', async () => {
+    const drums = { drums: true, channel: 10, becomes: { kind: 'drums', drums: [{ key: 36, name: 'Kick', notes: 2 }, { key: 38, name: 'Snare', notes: 2 }] } };
+    inspect({ parts: [part(0, { preview: [[0, 100, 36], [100, 200, 43]] }), part(1), part(2, drums), part(3, drums), part(4, { notes: 0 })] });
+    open();
+    await vi.waitFor(() => expect(document.querySelectorAll('.imppart')).toHaveLength(5));
+    const all = () => document.querySelector<HTMLInputElement>('.impall input')!, box = (i: number) => document.querySelectorAll<HTMLInputElement>('.imppart input')[i];
+    const makes = () => document.querySelector('.impmakes')?.textContent;
+    expect(document.querySelectorAll('.impnotes')).toHaveLength(1);
+    // the two drum parts share their channels; the empty part cannot be picked
+    expect([all().getAttribute('aria-checked'), makes(), box(4).disabled]).toEqual(['true', 'New channels: 4', true]);
+    fireEvent.click(box(1));
+    expect([all().getAttribute('aria-checked'), makes()]).toEqual(['mixed', 'New channels: 3']);
+    fireEvent.click(all());
+    expect(all().getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(all());
+    expect([importBtn().disabled, makes()]).toEqual([true, undefined]);
+    fireEvent.click(box(2));
+    fireEvent.click(importBtn());
+    await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+    expect(args().parts).toEqual([2]);
+  });
+
+  it('takes the file’s tempo and meters as one choice, offered only when it would change something', async () => {
+    inspect({ bpm: 128 });
+    open();
+    await vi.waitFor(() => expect(choice('mixer')).toBeTruthy());
+    expect(choice('time')).toBeNull();
+    fireEvent.click(cancelBtn());
+    inspect({ bpm: 97.5, sigPoints: [{ beat: 0, num: 7, den: 8 }, { beat: 7, num: 3, den: 4 }, { beat: 10, num: 7, den: 8 }] });
+    open();
+    await vi.waitFor(() => expect(choice('time')?.textContent).toMatch(/7\/8, 3\/4Project: 128 BPMFile: 97.5 BPM/));
+    expect(chosen('time')).toBe('on');
+    fireEvent.click(opt('time', 'off'));
+    fireEvent.click(importBtn());
+    await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+    expect(args().setTempo).toBe(false);
+  });
+
+  it('into a channel: one part, added to its notes or replacing them', async () => {
+    inspect({ parts: [part(0, { drums: true, becomes: { kind: 'drums', drums: [] } }), part(1), part(2)], starter: ['Kick'] });
+    ui.setU('midiWin', { path: 'C:\\Music\\Groove.mid', beat: 0, into: { pattern: 1, ch: 7 } } as never);
+    await vi.waitFor(() => expect(choice('notes')).toBeTruthy());
+    expect([choice('mixer'), choice('starter'), choice('time'), document.querySelector('.impall')]).toEqual([null, null, null, null]);
+    // the first melodic part is picked; picking another moves the choice
+    const radios = () => [...document.querySelectorAll<HTMLInputElement>('.imppart input')].map(r => r.checked);
+    expect(radios()).toEqual([false, true, false]);
+    fireEvent.click(document.querySelectorAll<HTMLInputElement>('.imppart input')[2]);
+    fireEvent.click(opt('notes', 'off'));
+    fireEvent.click(importBtn());
+    await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+    expect(args()).toEqual({ path: 'C:\\Music\\Groove.mid', parts: [2], into: { pattern: 1, ch: 7, replace: false } });
+  });
+
   it('closes while idle, and refuses to dismiss while the import is in flight', async () => {
     open();
-    await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+    await vi.waitFor(() => expect(importBtn().disabled).toBe(false));
     // idle: Cancel dismisses as always
     fireEvent.click(cancelBtn());
     expect(ui.U.midiWin).toBeNull();
@@ -57,7 +140,7 @@ describe('MidiImport', () => {
     // so, and the gate behind them holds: the overlay's pointerdown goes through `close`, which
     // no-ops while busy
     open();
-    await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+    await vi.waitFor(() => expect(importBtn().disabled).toBe(false));
     fireEvent.click(importBtn());
     await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
     expect(importBtn().disabled).toBe(true);

@@ -1078,11 +1078,45 @@ impl Default for Lfo {
 /// 4 bars, 2 bars, 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32.
 pub const RATE_BEATS: [f64; 8] = [16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125];
 
+/// One note cable from the input channel of an Instrument Patcher. Zones are
+/// inclusive, in incoming MIDI units. Transposition never folds notes at the edges.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteCable {
+    pub input: Id,
+    pub bus: Id,
+    pub key_lo: u8,
+    pub key_hi: u8,
+    pub vel_lo: u8,
+    pub vel_hi: u8,
+    pub transpose: i8,
+}
+
+impl NoteCable {
+    pub const MAX_LAYERS: usize = 8;
+
+    pub fn route(self, key: u8, velocity: Option<f32>) -> Option<u8> {
+        if !(self.key_lo..=self.key_hi).contains(&key) {
+            return None;
+        }
+        // MIDI key-up does not carry the attack velocity.
+        if let Some(v) = velocity {
+            let v = (v * 127.0).round().clamp(1.0, 127.0) as u8;
+            if !(self.vel_lo..=self.vel_hi).contains(&v) {
+                return None;
+            }
+        }
+        key.checked_add_signed(self.transpose).filter(|k| *k <= 127)
+    }
+}
+
 /// What a channel does to its notes before they sound (FL's Channel settings > Miscellaneous):
 /// every kind of channel, plugins too.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChanFunc {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<NoteCable>,
     /// The keys it plays (inclusive): notes outside are silent.
     #[serde(rename = "keyLo")]
     pub key_lo: u8,
@@ -1100,7 +1134,7 @@ pub struct ChanFunc {
 
 impl Default for ChanFunc {
     fn default() -> Self {
-        Self { key_lo: 0, key_hi: 127, mono: false, glide: 0.0, arp: Arp::default(), echo: Echo::default(), swing: 0.0 }
+        Self { layer: None, key_lo: 0, key_hi: 127, mono: false, glide: 0.0, arp: Arp::default(), echo: Echo::default(), swing: 0.0 }
     }
 }
 
@@ -1109,6 +1143,17 @@ impl ChanFunc {
     /// Why these settings cannot be used, if they cannot.
     pub fn check(&self) -> Result<(), String> {
         let within = |v: f32, (lo, hi): (f32, f32)| v.is_finite() && (lo..=hi).contains(&v);
+        if let Some(l) = self.layer {
+            if l.key_lo > l.key_hi
+                || l.key_hi > 127
+                || l.vel_lo == 0
+                || l.vel_lo > l.vel_hi
+                || l.vel_hi > 127
+                || !(-48..=48).contains(&l.transpose)
+            {
+                return Err("Patcher: keys 0..127, velocity 1..127, transpose ±48".into());
+            }
+        }
         if self.key_lo > self.key_hi || self.key_hi > 127 {
             return Err("channel key range: low key 0..127, at most the high key".into());
         }

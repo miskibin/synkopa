@@ -837,6 +837,10 @@ impl VoicePool {
         self.release_where(|v| v.held);
     }
 
+    pub(crate) fn release_channel(&mut self, id: crate::model::Id) {
+        self.release_where(|v| v.held && v.chan_id == id);
+    }
+
     fn release_where(&mut self, f: impl Fn(&Voice) -> bool) {
         for v in self.voices.iter_mut().filter(|v| v.alive && f(v)) {
             release(v);

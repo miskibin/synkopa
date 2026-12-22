@@ -24,9 +24,14 @@ const PHASES: [usize; OCTAVES + 1] = [128, 128, 64, 32];
 /// (stop band about −65 dB): flat to about 0.37, stopped from about 0.53.
 const CUTOFF: f64 = 0.45;
 const BETA: f64 = 6.2;
+/// At unity the whole band passes: on a whole frame this kernel is that frame alone, so a note
+/// at its own pitch goes into a slide without its top octave's edge dropping out at once.
+const OPEN: f64 = 0.5;
+/// How far below unity the cutoff reaches [`CUTOFF`] (above, over the first step).
+const EASE: f64 = 1.0 / PER_OCTAVE as f64;
 
-/// The kernels between two neighbouring cutoffs. For each phase: `taps` weights at the slower
-/// speed, then `taps` at the faster one (at unity and below, only the first).
+/// The kernels between two neighbouring cutoffs. For each phase: `taps` weights of the first,
+/// then `taps` of the second (only one when the cutoff no longer moves).
 struct Step {
     taps: usize,
     phases: usize,
@@ -34,8 +39,11 @@ struct Step {
 }
 
 struct Tables {
-    /// `[0]` for unity and below, then [`PER_OCTAVE`] an octave.
-    steps: Vec<Step>,
+    /// Above unity, [`PER_OCTAVE`] an octave. The first starts from the whole band ([`OPEN`]).
+    up: Vec<Step>,
+    /// From unity down to 1 − [`EASE`], and everything slower.
+    ease: Step,
+    slow: Step,
 }
 
 fn bessel_i0(x: f64) -> f64 {
@@ -50,9 +58,9 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
-/// One kernel: `taps` weights for a point `x` (0..1) past frame `taps / 2 - 1`, for `speed` ≥ 1.
-fn kernel(taps: usize, x: f64, speed: f64, out: &mut Vec<f32x4>) {
-    let fc = CUTOFF / speed;
+/// One kernel: `taps` weights for a point `x` (0..1) past frame `taps / 2 - 1`, for `speed` ≥ 1
+/// and the cutoff `fc` (cycles per frame).
+fn kernel(taps: usize, x: f64, speed: f64, fc: f64, out: &mut Vec<f32x4>) {
     let half = BASE as f64 / 2.0 * speed;
     let w: Vec<f64> = (0..taps)
         .map(|k| {
@@ -75,21 +83,23 @@ impl Tables {
     fn new() -> Self {
         // (the cutoffs of an octave are evenly spaced in speed, which makes finding one free)
         let speed = |c: usize| (1 << (c / PER_OCTAVE)) as f64 * (1.0 + (c % PER_OCTAVE) as f64 / PER_OCTAVE as f64);
-        let step = |taps: usize, phases: usize, speeds: &[f64]| {
-            let mut rows = Vec::with_capacity(taps / 4 * (phases + 1) * speeds.len());
+        let step = |taps: usize, phases: usize, kernels: &[(f64, f64)]| {
+            let mut rows = Vec::with_capacity(taps / 4 * (phases + 1) * kernels.len());
             for p in 0..=phases {
-                for s in speeds {
-                    kernel(taps, p as f64 / phases as f64, *s, &mut rows);
+                for (speed, fc) in kernels {
+                    kernel(taps, p as f64 / phases as f64, *speed, *fc, &mut rows);
                 }
             }
             Step { taps, phases, rows }
         };
-        let mut steps = vec![step(BASE, PHASES[0], &[1.0])];
-        for c in 0..OCTAVES * PER_OCTAVE {
-            let taps = ((BASE as f64 * speed(c + 1)).ceil() as usize).next_multiple_of(8);
-            steps.push(step(taps, PHASES[1 + c / PER_OCTAVE], &[speed(c), speed(c + 1)]));
-        }
-        Self { steps }
+        let at = |c: usize| (speed(c), if c == 0 { OPEN } else { CUTOFF / speed(c) });
+        let up = (0..OCTAVES * PER_OCTAVE)
+            .map(|c| {
+                let taps = ((BASE as f64 * speed(c + 1)).ceil() as usize).next_multiple_of(8);
+                step(taps, PHASES[1 + c / PER_OCTAVE], &[at(c), at(c + 1)])
+            })
+            .collect();
+        Self { up, ease: step(BASE, PHASES[0], &[(1.0, OPEN), (1.0, CUTOFF)]), slow: step(BASE, PHASES[0], &[(1.0, CUTOFF)]) }
     }
 }
 
@@ -160,15 +170,17 @@ pub fn read<F: Frames>(src: &F, pos: f64, speed: f64, seam: Option<Seam>) -> (f3
         return src.one(i);
     }
     // which cutoffs the speed lies between, and how far: the float's own exponent and mantissa
-    let (at, g) = if speed > 1.0 {
+    let tables = TABLES.get_or_init(Tables::new);
+    let (step, g) = if speed > 1.0 {
         let s = (speed as f32).clamp(1.0, (1 << OCTAVES) as f32 - 1e-3);
         let octave = (s.to_bits() >> 23) as usize - 127;
         let along = (s / (1 << octave) as f32 - 1.0) * PER_OCTAVE as f32;
-        (1 + octave * PER_OCTAVE + along as usize, along.fract())
+        (&tables.up[octave * PER_OCTAVE + along as usize], along.fract())
+    } else if speed > 1.0 - EASE {
+        (&tables.ease, ((1.0 - speed) / EASE) as f32)
     } else {
-        (0, 0.0)
+        (&tables.slow, 0.0)
     };
-    let step = &TABLES.get_or_init(Tables::new).steps[at];
     let p = x * step.phases as f32;
     // (`x` can round up to 1 just short of a frame: the last row's end)
     let row = (p as usize).min(step.phases - 1);
@@ -270,6 +282,26 @@ mod tests {
         assert_eq!(read(&s, -0.5, 1.3, None), (0.0, 0.0));
         assert_eq!(read(&s, 100.0, 1.3, None), (0.0, 0.0));
         assert_eq!(read(&s, f64::NAN, 1.3, None), (0.0, 0.0));
+    }
+
+    #[test]
+    fn leaving_unity_does_not_switch_the_filter_in_at_once() {
+        // 22.5 kHz at 48 kHz, on a whole frame: the note's own pitch, then a slide's first samples
+        let s = sine(0.47, 2000);
+        for i in 1000..1040 {
+            let at = |speed: f64| read(&s, i as f64, speed, None).0;
+            let exact = at(1.0);
+            assert_eq!(exact, s.0[i]);
+            for near in [1.0 - 1e-4, 1.0 + 1e-4] {
+                assert!((at(near) - exact).abs() < 0.002, "{near}: {} for {exact}", at(near));
+            }
+            let mut last = at(0.8);
+            for k in 1..=500 {
+                let v = at(0.8 + k as f64 * 0.001);
+                assert!((v - last).abs() < 0.02, "{k}: {last} to {v}");
+                last = v;
+            }
+        }
     }
 
     #[test]

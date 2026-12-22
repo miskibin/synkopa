@@ -1,3 +1,5 @@
+import { copyLiveFx } from './actions';
+import { layerOps } from './instrumentPatch';
 import { rememberSample } from './recentSamples';
 // Pattern commands: the current pattern (FL's pattern selector), the Channel Rack and Piano roll
 // windows, pattern and channel edits, auditions and the pattern loop preview.
@@ -672,7 +674,12 @@ export function automationLostOnReplace(c: Channel, made: Channel): number {
 export function replaceChannel(c: Channel, pick: InstrumentPick): boolean {
   const fresh = makeChannel(c.id, pick); if (!fresh) return false;
   const keep = { id: c.id, color: c.color, vol: c.vol, pan: c.pan, mute: c.mute, solo: c.solo, insert: c.insert, ...(c.group ? { group: c.group } : {}) };
-  commit([{ op: 'putChannel', channel: { ...fresh, ...keep } }], t('b.st.replaceCh'));
+  const z = c.func?.layer;
+  const made = { ...fresh, ...keep, ...(z ? { func: plain(c.func) } : {}) };
+  const ops: Op[] = z && fresh.kind === 'plugin' && c.insert === z.bus
+    ? layerOps(made, z.input, z.bus, plain(z))
+    : [{ op: 'putChannel', channel: made }];
+  commit(ops, t('b.st.replaceCh'));
   say(t('b.st.replacedCh', { from: c.name, to: fresh.name }));
   return true;
 }
@@ -951,7 +958,39 @@ export async function cloneChannel(c: Channel) {
   const id = allocId(), idx = channels().findIndex(x => x.id === c.id) + 1;
   // the copy is a channel of its own, not the chords Harmonize replaces on its next run
   const { harmonyOf: _harmonyOf, ...own } = src;
-  const ops: Op[] = [chanOp({ ...own, id, name: c.name + ' 2', mute: false, solo: false }, {}, idx)];
+  const copy = { ...own, id, name: c.name + ' 2', mute: false, solo: false };
+  const ops: Op[] = [];
+  if (c.func?.layer?.input === c.id) {
+    const oldBus = c.func.layer.bus, bus = allocId();
+    async function duplicateStrip(from: Id, to: Id) {
+      const strip = S.project.inserts.find(m => m.id === from);
+      if (!strip) return;
+      const sends = strip.sends?.map(s => ({ ...s, to: s.to === oldBus ? bus : s.to }));
+      ops.push({ op: 'putInsert', insert: { ...plain(strip), id: to, name: strip.name + ' 2', sends, fx: [] } });
+      for (const f of strip.fx) ops.push({ op: 'putFx', insertId: to, fx: await copyLiveFx(f) });
+    }
+    await duplicateStrip(oldBus, bus);
+    const children = channels().filter(x => x.id !== c.id && x.func?.layer?.input === c.id);
+    for (const original of [copy, ...children]) {
+      const x = plain(original);
+      if (x.id !== id) {
+        if (x.kind === 'plugin' && !S.fxErrors[x.id]) {
+          try { x.plugin.state = await be().pluginState(x.id); } catch (e) { console.warn(e); }
+        }
+        x.id = allocId();
+      }
+      if (x.insert && x.insert !== oldBus && S.project.inserts.some(m => m.id === x.insert && m.sends?.some(s => s.to === oldBus))) {
+        const to = allocId();
+        await duplicateStrip(x.insert, to);
+        x.insert = to;
+      } else x.insert = bus;
+      x.func!.layer = { ...x.func!.layer!, input: id, bus };
+      ops.push(chanOp(x));
+    }
+  } else {
+    if (copy.func?.layer) copy.func = { ...plain(copy.func), layer: undefined };
+    ops.push(chanOp(copy, {}, idx));
+  }
   // FL clones the channel's steps too: in every pattern — and the clone keeps the loop, so
   // it plays exactly like the original
   for (const pt of S.project.patterns) {

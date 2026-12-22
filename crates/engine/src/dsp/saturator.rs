@@ -908,8 +908,8 @@ impl Core {
             self.applied_hq = s.hq;
             self.applied_steep = s.steep;
             self.os = self.os_override.unwrap_or(if s.hq { 4 } else { 2 });
-        } else if s.hq != self.applied_hq || s.steep != self.applied_steep {
-            self.pending = true;
+        } else {
+            self.pending = s.hq != self.applied_hq || s.steep != self.applied_steep;
         }
     }
 

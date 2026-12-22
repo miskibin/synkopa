@@ -271,6 +271,11 @@ pub const MAX_INST_EVENTS: usize = 512;
 /// channel. The same real-time contract as [`Processor`]: `process` must not allocate, lock,
 /// block, do I/O or panic; memory is allocated in [`Instrument::prepare`], off the audio thread.
 pub trait Instrument: Send {
+    /// Prepared instrument delay, queried away from the callback for Patcher routing.
+    fn latency_samples(&self) -> usize {
+        0
+    }
+
     /// Allocate for `sample_rate` and blocks of at most `max_block` frames.
     fn prepare(&mut self, sample_rate: f32, max_block: usize);
 
