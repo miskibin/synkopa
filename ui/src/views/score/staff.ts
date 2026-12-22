@@ -87,7 +87,7 @@ function drawHeads(p: Part, c: Chord, glyph: (g: GlyphName, x: number, y: number
   for (const n of c.notes) {
     const x = c.x + n.dx;
     glyph(g, x, n.y, [n.ev]);
-    p.heads.push({ ev: n.ev, e: n.e, x: x + w / 2, y: n.y, w, box: 0.5 });
+    p.heads.push({ ev: n.ev, e: n.e, on: p.box, x: x + w / 2, y: n.y, w, box: 0.5 });
     if (n.e.accidental) glyph(ACC[n.e.accidental], x + n.ax, n.y, [n.ev]);
     if (!c.dots) continue;
     // a dot stands in a space, never on a line, and never on another one
@@ -244,7 +244,7 @@ export function drawTab(p: Part, line: Bar[], colX: ReadonlyMap<Chord, number>, 
         // a held note is not struck again: in brackets where a new bar starts, silent inside one
         const y = at.string * gap, s = String(at.fret);
         if (!held || c.at === 0) marks.push({ t: 'text', s: held ? `(${s})` : s, x: mid(c), y, size: held ? TAB_TEXT * 0.85 : TAB_TEXT, over: true, dim: held, ev: [n.ev] });
-        p.heads.push({ ev: n.ev, e: n.e, x: mid(c), y, w: 0.6 + s.length * 0.8, box: gap / 2, string: at.string });
+        p.heads.push({ ev: n.ev, e: n.e, on: p.box, x: mid(c), y, w: 0.6 + s.length * 0.8, box: gap / 2, string: at.string });
       }
       if (!rhythm || !stemmed(c.type)) continue;
       // the stems carry the rhythm only: under the staff, or over it for the upper of two voices

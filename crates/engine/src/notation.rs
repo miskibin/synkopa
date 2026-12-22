@@ -350,11 +350,13 @@ pub fn notate_split(notes: &[InNote], bar_beats: f64, total_steps: f64, key: Opt
     notate_on(notes, &Sheet { bar_beats, meter: None, total_steps, key, scale, split })
 }
 
-/// The notation of `notes` on `sheet`.
-pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
-    let Sheet { bar_beats, total_steps, key, scale, split, .. } = *sheet;
-    let (mut num, mut den) =
-        sheet.meter.filter(|m| m.1 > 0 && (time_sig_to_bar(m.0, m.1) - bar_beats).abs() < 1e-6).unwrap_or(bar_to_time_sig(bar_beats));
+/// The time signature notes are written in: the sheet's own, else what its bar length and the
+/// music say.
+pub fn written_meter(notes: &[InNote], sheet: &Sheet) -> (u8, u8) {
+    let (mut num, mut den) = sheet
+        .meter
+        .filter(|m| m.1 > 0 && (time_sig_to_bar(m.0, m.1) - sheet.bar_beats).abs() < 1e-6)
+        .unwrap_or(bar_to_time_sig(sheet.bar_beats));
     if sheet.meter.is_none() && den == 4 && num.is_multiple_of(3) {
         // three plain beats or two dotted ones
         let heard = timing::read(notes, 24).notes;
@@ -371,6 +373,13 @@ pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
             (num, den) = (num * 2, 8);
         }
     }
+    (num, den)
+}
+
+/// The notation of `notes` on `sheet`.
+pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
+    let Sheet { total_steps, key, scale, split, .. } = *sheet;
+    let (num, den) = written_meter(notes, sheet);
     let meter = Meter::new(num, den);
     let mu = meter.bar;
     let (fifths, mode) = key_fifths(key, scale);

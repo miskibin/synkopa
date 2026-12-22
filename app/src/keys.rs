@@ -133,13 +133,22 @@ pub fn find_dir(bundled: Option<PathBuf>, info: &InstrumentInfo) -> Option<PathB
 }
 
 pub fn status(app: &App) -> KeysStatus {
-    let sizes = crate::library::kit_sizes();
     let st = app.keys.st.lock().clone();
+    status_of(|i| {
+        let s = st.get(i.id).cloned().unwrap_or_default();
+        (s.phase, s.error, s.phase == Phase::Ready || dir(app, i).is_some())
+    })
+}
+
+/// The catalog with where each instrument stands: `at` says its phase, its error and whether
+/// its recordings are on disk.
+pub(crate) fn status_of(at: impl Fn(&'static InstrumentInfo) -> (Phase, Option<String>, bool)) -> KeysStatus {
+    let sizes = crate::library::kit_sizes();
     KeysStatus {
         instruments: CATALOG
             .iter()
             .map(|i| {
-                let s = st.get(i.id).cloned().unwrap_or_default();
+                let (phase, error, installed) = at(i);
                 InstrumentStatus {
                     id: i.id,
                     name: i.name,
@@ -156,9 +165,9 @@ pub fn status(app: &App) -> KeysStatus {
                     release_noise: wave_engine::keys::release_noise(i.id),
                     vibrato: wave_engine::keys::vibrato(i.id),
                     bytes: sizes.get(i.kit).copied().unwrap_or(0),
-                    installed: s.phase == Phase::Ready || dir(app, i).is_some(),
-                    state: s.phase,
-                    error: s.error,
+                    installed,
+                    state: phase,
+                    error,
                 }
             })
             .collect(),

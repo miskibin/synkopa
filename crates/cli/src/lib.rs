@@ -224,8 +224,8 @@ MUSICXML  (scores in and out: MuseScore, Dorico, Sibelius)
   musicxml import FILE --parts I --pattern P --ch C [--replace]
                                            one part's notes into channel C of pattern P
   musicxml export --out FILE.musicxml --pattern P
-                                           that pattern as a score: grand staff, spelled
-                                           accidentals, ties and triplets
+                                           that pattern as a score, a part per channel: spelled
+                                           accidentals, ties and triplets; drums are left out
 
 MIX ASSISTANT  (inserts that cover each other: loud in the same frequencies at the same time)
   mix [--from B --to B] [--scan]           collisions, worst first: masker, protect, Hz range; in the
@@ -1898,10 +1898,7 @@ fn musicxml(cx: &Cx, a: &Args) -> Result<Value, Fail> {
         Some("export") => {
             let out = a.get("out").ok_or_else(|| u("musicxml export --out FILE.musicxml --pattern P".into()))?;
             let out = std::path::absolute(out).map(|p| p.display().to_string()).unwrap_or_else(|_| out.to_string());
-            let pat = a
-                .num("pattern")
-                .map_err(u)?
-                .ok_or_else(|| u("musicxml export needs --pattern P (the full-score export comes later)".into()))?;
+            let pat = a.num("pattern").map_err(u)?.ok_or_else(|| u("musicxml export needs --pattern P".into()))?;
             send(cx, a, "musicxml_export", json!({ "out": out, "pattern": pat as u64 }))
         }
         _ => Err(u("musicxml inspect|import|export (see `synkopa help`)".into())),

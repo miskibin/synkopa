@@ -70,6 +70,8 @@ export function PanelFrame(props: {
   controls?: JSX.Element;
   /** The keys pressed in it go on to the app's shortcuts untouched (the Playlist: its clip keys and tool letters are the app's). */
   freeKeys?: boolean;
+  /** True while the panel's keys come before the typing keyboard's (letters it writes notes with). */
+  keysFirst?: () => boolean;
   /** Snaps a width dragged with the grip (the Channel Rack: whole beats, FL). */
   snapW?: (w: number) => number;
   /** The height follows the content (the Channel Rack's Auto height): the grip only resizes sideways. */
@@ -105,7 +107,7 @@ export function PanelFrame(props: {
     <div ref={[e => (root = e), captureOn('pointerdown', () => { if (!props.docked) props.front(); })]} tabindex={0} class={['win patwin ' + props.class, { docked: !!props.docked, detached: !!props.dockId && detached(props.dockId), compact: compact() }]}
       style={props.docked ? undefined : { left: props.geom().x + 'px', top: props.geom().y + 'px', width: props.geom().w + 'px', height: props.geom().h + 'px', 'z-index': props.z }}
       onPointerDown={e => { const tg = (e.target as HTMLElement).tagName; if (tg !== 'SELECT' && tg !== 'INPUT') root.focus({ preventScroll: true }); }}
-      onKeyDown={e => { if (!props.freeKeys) guardKeys(e, props.onKey); }}>
+      onKeyDown={e => { if (!props.freeKeys) guardKeys(e, props.onKey, props.keysFirst?.()); }}>
       <Show when={!props.bare}>
       <div class="winhd" onPointerDown={e => { if (props.dockId) paneHeadDown(e, props.dockId); else if (!props.docked) moveWindow(e, () => props.geom(), (x, y) => put({ x, y })); }} onWheel={e => props.onHeadWheel?.(e)}
         onContextMenu={e => { if (props.dockId) openDockMenu(e, props.dockId); }}

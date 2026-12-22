@@ -14,14 +14,17 @@ export type Mark = Of & (
   | { t: 'beam'; x0: number; y0: number; x1: number; y1: number; h: number }
   /** A tie bulging by `h` (negative = upwards). */
   | { t: 'tie'; x0: number; x1: number; y: number; h: number }
-  /** Centred text; `over` clears the lines behind it (tab numbers). */
-  | { t: 'text'; s: string; x: number; y: number; size: number; over?: boolean; dim?: boolean; bad?: boolean; left?: boolean }
+  /** Centred text; `over` clears the lines behind it (tab numbers). `name`: the instrument it
+   *  names, ending at `x`. */
+  | { t: 'text'; s: string; x: number; y: number; size: number; over?: boolean; dim?: boolean; bad?: boolean; left?: boolean; name?: number }
 );
 
 /** A staff of a system: its top line, line count and spacing. */
 export interface StaffBox {
   /** The notation's staff (1 or 2; 0 for the tab, which takes both). */
   staff: number;
+  /** The instrument it belongs to: an index into what was engraved (0 when that is one). */
+  part: number;
   /** The clefs it reads in, each from an x on (none on a tab). */
   clefs: { x: number; clef: NotationClef }[];
   y: number; lines: number; gap: number;
@@ -29,7 +32,7 @@ export interface StaffBox {
   octave: number;
 }
 /** A notehead or a tab number: its centre in the system, and the event it draws. */
-export interface Head { ev: number; e: NotationEvent; x: number; y: number; w: number; box: number; string?: number }
+export interface Head { ev: number; e: NotationEvent; /** Its staff. */ on: StaffBox; x: number; y: number; w: number; box: number; string?: number }
 
 export interface System {
   /** Top edge and height on the page; every other y in the system counts from `y`. */
@@ -45,6 +48,23 @@ export interface System {
   time: { step: number; x: number }[];
 }
 export interface Page { systems: System[]; h: number; width: number; barSteps: number; steps: number }
+/** One instrument of a page as a page of its own, for the gestures: its staves and heads where
+ *  they stand, its events counted from 0. `base`: the page's number of its first event. */
+export function partOf(p: Page, part: number, base: number): Page {
+  return { ...p, systems: p.systems.map(s => {
+    const staves = s.staves.filter(b => b.part === part), mine = new Set(staves);
+    return { ...s, staves, heads: s.heads.filter(h => mine.has(h.on)).map(h => ({ ...h, ev: h.ev - base })) };
+  }) };
+}
+/** The instrument whose staff is nearest a height of the system. */
+export function partAt(s: System, y: number): number {
+  let best = 0, off = Infinity;
+  for (const b of s.staves) {
+    const foot = b.y + (b.lines - 1) * b.gap, d = y < b.y ? b.y - y : Math.max(0, y - foot);
+    if (d < off) { off = d; best = b.part; }
+  }
+  return best;
+}
 
 /** X of a step on the system. */
 export function xOfStep(s: System, step: number): number {

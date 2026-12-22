@@ -134,21 +134,36 @@ describe('MusicXML scores', () => {
     await expect(mock.musicxmlImport({ path: FILE, parts: [] })).rejects.toThrow('no notes');
   });
 
+  // Beat plays drums and Bass a synth: together they are a pattern with both
+  const melodic = () => store.S.project.patterns.find(p => p.name === 'Bass')!;
+  const save = (pattern: number) => mock.musicxmlExport({ out: 'C:\\x.musicxml', pattern });
+
   it('export reports what it wrote and refuses an empty pattern', async () => {
-    const r = await mock.musicxmlExport({ out: 'C:\\x.musicxml', pattern: store.S.project.patterns[0].id });
+    const r = await save(melodic().id);
     expect(r.notes).toBeGreaterThan(0);
-    expect(r.shortened).toBe(0);
-    expect(r.quantized).toBe(0);
-    await A.musicxmlExport(store.S.project.patterns[0].id);
+    expect([r.parts, r.drums, r.shortened, r.quantized]).toEqual([1, [], 0, 0]);
+    await A.musicxmlExport(melodic().id);
     expect(ui.U.readout).toMatch(/Exported|Wyeksportowano/);
-    await expect(mock.musicxmlExport({ out: 'C:\\x.musicxml', pattern: 999_999 })).rejects.toThrow('no pattern 999999');
+    await expect(save(999_999)).rejects.toThrow('no pattern 999999');
   });
 
   it('export leaves muted notes out, as the engine does (they never sound)', async () => {
-    const pat = store.S.project.patterns[0];
-    const all = (await mock.musicxmlExport({ out: 'C:\\x.musicxml', pattern: pat.id })).notes;
+    const pat = melodic(), all = (await save(pat.id)).notes;
     const notes = pat.notes.map((n, i) => (i === 0 ? { ...n, muted: true } : { ...n }));
     await mock.applyOps([{ op: 'putPattern', pattern: { ...store.plain(pat), notes } }]);
-    expect((await mock.musicxmlExport({ out: 'C:\\x.musicxml', pattern: pat.id })).notes).toBe(all - 1);
+    expect((await save(pat.id)).notes).toBe(all - 1);
+  });
+
+  it('export leaves the drums out and says which', async () => {
+    const pat = melodic(), beat = store.S.project.patterns.find(p => p.name === 'Beat')!;
+    const drums = [...new Set(beat.notes.map(n => n.ch))].map(id => store.S.project.channels!.find(c => c.id === id)!.name);
+    await expect(save(beat.id)).rejects.toThrow('only drums');
+    const alone = (await save(pat.id)).notes;
+    await mock.applyOps([{ op: 'putPattern', pattern: { ...store.plain(pat), notes: [...store.plain(pat.notes), ...store.plain(beat.notes)] } }]);
+    await sync();
+    const r = await save(pat.id);
+    expect([r.parts, r.notes, [...r.drums].sort()]).toEqual([1, alone, [...drums].sort()]);
+    await A.musicxmlExport(pat.id);
+    expect(ui.U.readout).toContain('drums left out: ' + r.drums.join(', '));
   });
 });

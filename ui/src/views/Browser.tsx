@@ -4,7 +4,7 @@ import { recentSamples, rememberSample } from '../state/recentSamples';
 import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
 import { batch, createSignal, createStore, effect, onCleanup, onMount } from '../lib/reactive';
-import { be } from '../api/backend';
+import { be, isWebDemo } from '../api/backend';
 import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, VoiceBankDownload, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
 import { clamp, fmtBytes, baseName } from '../lib/format';
 import { t } from '../lib/i18n';
@@ -1171,7 +1171,8 @@ function LibraryTab() {
         </Show>
         {/* installed kits sit in the list like the library's own groups: no section header */}
         <For each={mine()}>{kitRow}</For>
-        <Show when={!narrowed() || folders().length}>
+        {/* the browser demo has no folders of the visitor's computer and no voicebanks */}
+        <Show when={!isWebDemo() && (!narrowed() || folders().length)}>
           <div class="bhead top tog" role="button" aria-expanded={secOpen('folders') ? 'true' : 'false'} title={t('d.br.sec.tip')} onClick={() => toggleSec('folders')}>
             <Chev open={secOpen('folders')} />
             <span class="ell">{t('d.br.folders')}</span>
@@ -1192,7 +1193,7 @@ function LibraryTab() {
           </For>
           </Show>
         </Show>
-        <Show when={!narrowed()}>
+        <Show when={!narrowed() && !isWebDemo()}>
           <div class="bhead" role="presentation">
             <span class="ell" style={{ 'text-transform': 'uppercase' }}>{t('d.br.voicebanks')}</span>
           </div>

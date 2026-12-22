@@ -11,7 +11,7 @@ const n = (p: number, step: number, len: number): Note => ({ ch: CH, step, len, 
 const TUNE = [n(64, 0, 4), n(67, 4, 4), n(72, 8, 8), n(71, 16, 2), n(69, 18, 2), n(67, 20, 4), n(64, 24, 8)];
 
 /** Opens the roll on a piano part of its own and shows it as `view`. */
-async function open(app: Page, view: 'score' | 'tab', notes: Note[] = TUNE, len = 8): Promise<{ roll: Locator; page: Locator }> {
+async function open(app: Page, view: 'score' | 'full' | 'tab', notes: Note[] = TUNE, len = 8): Promise<{ roll: Locator; page: Locator }> {
   await app.evaluate(async ([notes, pid, ch, len]) => {
     const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock;
     await mock.applyOps([
@@ -27,7 +27,7 @@ async function open(app: Page, view: 'score' | 'tab', notes: Note[] = TUNE, len 
   await expect(page).toHaveAttribute('data-score-state', 'ready');
   return { roll, page };
 }
-async function pick(roll: Locator, view: 'roll' | 'score' | 'tab') {
+async function pick(roll: Locator, view: 'roll' | 'score' | 'full' | 'tab') {
   await roll.getByTestId('roll-view').click();
   await roll.locator(`.viewchip [data-view="${view}"]`).click();
 }
@@ -216,4 +216,152 @@ test('Score: no note leaves the page however far it is zoomed in', async ({ app 
   await expect.poll(async () => Math.max(...(await heads(page)).map(h => h.x)) > box.x + box.width * 0.6).toBe(true);
   const hs = await settled(page, 16);
   for (const h of hs) expect(h.x).toBeLessThan(box.x + box.width);
+});
+
+test('Score: N writes notes from the keyboard, the typing keyboard on too; the roll keeps its keys', async ({ app }) => {
+  const { roll, page } = await open(app, 'score', []);
+  const caret = roll.locator('.chip.entry');
+  await expect(page).toBeVisible();
+  // off: letters are what they were
+  await app.keyboard.press('g');
+  expect(await notesOf(app)).toHaveLength(0);
+  await app.keyboard.press('n');
+  await expect(caret).toHaveAttribute('aria-pressed', 'true');
+  for (const k of ['5', 'c', 'Shift+E', 'd', '0', '6', 'g']) await app.keyboard.press(k);
+  const typed = [n(72, 0, 4), n(76, 0, 4), n(74, 4, 4), n(79, 12, 8)];
+  await pollNotes(app).toEqual(short(typed));
+  // undo takes the note and brings the caret back to its place
+  await app.keyboard.press(`${MOD}+z`);
+  await pollNotes(app).toEqual(short(typed.slice(0, 3)));
+  await app.keyboard.press('a');
+  await pollNotes(app).toEqual(short([...typed.slice(0, 3), n(69, 12, 8)]));
+  // an arrow is an edit of its own: its undo leaves the caret behind the note
+  await app.keyboard.press('ArrowUp');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.some(x => x.p === 71 && x.step === 12)).toBe(true);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollNotes(app).toEqual(short([...typed.slice(0, 3), n(69, 12, 8)]));
+  // the letters are the caret's while the keyboard plays as a piano
+  await app.keyboard.press(`${MOD}+t`);
+  await app.keyboard.press('b');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.at(-1)!.p).toBe(71);
+  await app.keyboard.press(`${MOD}+t`);
+  await app.keyboard.press('Escape');
+  await expect(caret).toHaveAttribute('aria-pressed', 'false');
+  await expect(roll).toBeVisible();
+  // the roll has neither the button nor the key
+  await pick(roll, 'roll');
+  await expect(caret).toHaveCount(0);
+  const before = (await notesOf(app)).length;
+  for (const k of ['n', 'a', 'g']) await app.keyboard.press(k);
+  expect(await notesOf(app)).toHaveLength(before);
+});
+
+test('Full score: every instrument on one page; a click selects the one it is on, the next one writes', async ({ app }) => {
+  const CELLO = 7003, { roll, page } = await open(app, 'full');
+  await app.evaluate(async ([pid, ch]) => {
+    const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown>; getState(): Promise<{ project: { patterns: { id: number; notes: unknown[] }[] } }> } }).__waveMock;
+    const pat = (await mock.getState()).project.patterns.find(p => p.id === pid)!;
+    await mock.applyOps([
+      { op: 'putChannel', channel: { id: ch, name: 'Cello', kind: 'keys', color: '#5ac78a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
+      { op: 'putPattern', pattern: { ...pat, notes: [...pat.notes, { ch, step: 0, len: 16, p: 45, v: 0.8, trig: false }, { ch, step: 16, len: 16, p: 43, v: 0.8, trig: false }] } },
+    ]);
+  }, [PAT, CELLO] as const);
+  type Staff = { ch: number; staff: number; x: number; y: number };
+  const staves = () => page.evaluate(el => (el as HTMLElement & { staves(): Staff[] }).staves());
+  await expect.poll(async () => (await staves()).map(s => s.ch)).toEqual([CH, CELLO]);
+  await expect(page).toHaveAttribute('aria-label', /Piano, Cello/);
+  const of = async (ch: number) => (await notesOf(app)).filter(x => x.ch === ch).map(x => [x.p, x.step, x.len]);
+  // an empty place of the other staff only selects its instrument
+  const low = (await staves())[1];
+  await app.mouse.click(low.x + 330, low.y);
+  await settled(page, 2);
+  expect(await of(CELLO)).toEqual([[45, 0, 16], [43, 16, 16]]);
+  // now it is the one edited: a note is dragged a degree up, the other staff keeps its notes
+  const [first] = await heads(page);
+  await drag(app, first, { x: first.x, y: first.y - 6 });
+  await expect.poll(async () => (await of(CELLO))[0][0]).toBeGreaterThan(45);
+  expect(await of(CH)).toEqual(short(TUNE));
+  // the keyboard writes on the staff that was clicked, and follows a click to another one
+  await app.keyboard.press('n');
+  await expect(roll.locator('.chip.entry')).toHaveAttribute('aria-pressed', 'true');
+  const top = (await staves())[0];
+  await app.mouse.click(top.x + 200, top.y + 40);
+  await expect(roll.locator('.chip.entry')).toHaveAttribute('aria-pressed', 'true');
+  const before = (await of(CELLO)).length;
+  await app.keyboard.press('f');
+  await expect.poll(async () => (await of(CH)).filter(x => x[0]! % 12 === 5).length).toBe(1);
+  expect(await of(CELLO)).toHaveLength(before);
+  // its name twice shows the instrument alone
+  await app.mouse.dblclick(low.x - 25, low.y);
+  await expect(roll.getByTestId('roll-view')).toHaveText(/^Score/);
+  await settled(page, before);
+});
+
+/** Ten instruments, the ninth selected. */
+async function openTall(app: Page) {
+  await app.evaluate(async () => {
+    type Mock = { applyOps(ops: unknown[]): Promise<unknown> };
+    const mock = (window as unknown as { __waveMock: Mock }).__waveMock, notes: unknown[] = [];
+    for (let c = 0; c < 10; c++) for (let i = 0; i < 48; i++) notes.push({ ch: 7300 + c, step: i * 2, len: 2, p: 60 + (i * 5 + c) % 14, v: 0.8, trig: false });
+    await mock.applyOps([
+      ...Array.from({ length: 10 }, (_, c) => ({ op: 'putChannel', channel: { id: 7300 + c, name: 'Part ' + (c + 1), kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } })),
+      { op: 'putPattern', pattern: { id: 7299, name: 'Tall', color: '#7c8cf8', bar: 4, len: 24, minLen: 24, notes } },
+    ]);
+    const url = '/src/state/pattern.ts', st = await import(/* @vite-ignore */ url) as { patById(id: number): unknown; setCurPattern(id: number): void; openRoll(ch: number): void };
+    while (!st.patById(7299)) await new Promise(r => setTimeout(r, 30));
+    st.setCurPattern(7299); st.openRoll(7308);
+  });
+  const roll = app.locator('.rollwin');
+  await roll.getByTestId('roll-view').click();
+  await roll.locator('.viewchip [data-view="full"]').click();
+  const page = roll.locator('.scorepage');
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+  /** The lines on which the ninth instrument's staff is in the window. */
+  const seen = () => page.evaluate(el => {
+    const b = el.getBoundingClientRect();
+    return (el as HTMLElement & { staves(): { ch: number; y: number }[] }).staves().filter(s => s.ch === 7308).flatMap((s, i) => (s.y > b.top && s.y < b.bottom ? [i] : []));
+  });
+  const staves = () => page.evaluate(el => (el as HTMLElement & { staves(): { ch: number; x: number; y: number }[] }).staves());
+  return { roll, page, seen, staves };
+}
+
+test('Full score taller than the window: it opens at the selected instrument, and playback keeps it in view', async ({ app }) => {
+  await app.setViewportSize({ width: 1200, height: 760 });
+  const { seen } = await openTall(app);
+  await expect.poll(seen).toEqual([0]);
+  await app.keyboard.press('Space');
+  await expect.poll(seen, { timeout: 12000 }).toEqual([1]);
+  await app.keyboard.press('Space');
+});
+
+test('Full score: a press on a note at the edge of the window takes hold of it, and a name never writes', async ({ app }) => {
+  await app.setViewportSize({ width: 1200, height: 760 });
+  const { page, seen, staves, roll } = await openTall(app);
+  await expect.poll(seen).toEqual([0]);
+  const bar = roll.locator('.scoreview [role="scrollbar"]'), at = async () => Number(await bar.getAttribute('aria-valuenow'));
+  const box = (await page.boundingBox())!, was = await at();
+  // the last instrument's staff just comes into the window, clear of the edge where a drag scrolls
+  await app.mouse.move(box.x + 5, box.y + box.height / 2);
+  await app.mouse.wheel(0, 78);
+  await expect.poll(at).toBeGreaterThan(was);
+  const now = await at(), nine = (await staves()).find(s => s.ch === 7308)!, ten = (await staves()).find(s => s.ch === 7309)!, [head] = await heads(page);
+  const space = head.y - nine.y, y = ten.y + space / 2;
+  expect(y).toBeLessThan(box.y + box.height);
+  const pitch = (ch: number) => app.evaluate(async c => {
+    const mock = (window as unknown as { __waveMock: { getState(): Promise<{ project: { patterns: { id: number; notes: { ch: number; step: number; p: number }[] }[] } }> } }).__waveMock;
+    return (await mock.getState()).project.patterns.find(p => p.id === 7299)!.notes.filter(n => n.ch === c).map(n => n.p);
+  }, ch);
+  const notes = await pitch(7309);
+  await app.mouse.move(head.x, y);
+  await app.mouse.down();
+  expect(await at()).toBe(now);
+  await app.mouse.move(head.x, y - space * 1.5, { steps: 4 });
+  await app.mouse.up();
+  await expect.poll(async () => (await pitch(7309))[0]).toBeGreaterThan(notes[0]);
+  expect((await pitch(7309)).length).toBe(notes.length);
+  // right by the staff, where its name ends
+  const own = (await staves()).find(s => s.ch === 7309)!, count = notes.length;
+  await app.mouse.dblclick(own.x - space, own.y);
+  await expect(roll.getByTestId('roll-view')).toHaveText(/^Score/);
+  expect((await pitch(7309)).length).toBe(count);
 });

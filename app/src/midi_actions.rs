@@ -468,12 +468,12 @@ fn import_into(app: &dyn Host, parts: &[&midi_file::Part], into: &Value, if_revi
 // ---------------------------------------------------------------- export
 
 /// How a channel is written: its MIDI channel, program and the key a note plays.
-struct Voice {
-    drum_key: Option<u8>,
-    program: Option<u8>,
+pub(crate) struct Voice {
+    pub(crate) drum_key: Option<u8>,
+    pub(crate) program: Option<u8>,
 }
 
-fn voice(p: &Project, c: &Channel) -> Voice {
+pub(crate) fn voice(p: &Project, c: &Channel) -> Voice {
     match &c.src {
         ChannelSrc::Keys { .. } => Voice { drum_key: None, program: Some(0) },
         // a Hybrid is written as its sampled instrument's family

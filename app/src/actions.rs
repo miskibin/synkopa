@@ -79,6 +79,10 @@ pub trait Host {
     fn fx_chain_dir(&self) -> PathBuf {
         crate::fx_chains::default_dir()
     }
+    /// Set to stop a running [`master_listen`].
+    fn listen_cancel(&self) -> &std::sync::atomic::AtomicBool {
+        &MASTER_LISTEN_CANCEL
+    }
 }
 
 /// Commands that need the audio device, the musician's undo history or the app's window.
@@ -168,6 +172,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "musicxml_import",
     "musicxml_export",
     "staff_view",
+    "full_score",
     "mix_assistant",
     "masking",
     "unmask",
@@ -557,8 +562,8 @@ pub fn master_listen(
     let base = e.revision();
     // the flag is cleared when a listen ends, not when it starts: a Stop pressed while the listen
     // still waits in the edit queue must cancel it
-    let got = e.master_listen(fx_id, target, &MASTER_LISTEN_CANCEL, progress).map_err(|x| x.to_string());
-    MASTER_LISTEN_CANCEL.store(false, Relaxed);
+    let got = e.master_listen(fx_id, target, app.listen_cancel(), progress).map_err(|x| x.to_string());
+    app.listen_cancel().store(false, Relaxed);
     let got = got?;
     let p = e.project();
     let at = p.locate_fx(fx_id).ok_or("the effect was removed while listening")?;
@@ -572,6 +577,37 @@ pub fn master_listen(
         .map_err(|x| format!("{x} (the project changed while the Master was listening; listen again)"))?;
     let fx = e.project().locate_fx(fx_id).map(|at| at.fx.clone());
     Ok(json!({ "revision": e.revision(), "fxId": fx_id, "fx": fx, "listen": got.report }))
+}
+
+/// What [`sound_audition`] plays.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SoundAuditionArgs {
+    candidate: wave_engine::Channel,
+    channel: Option<u64>,
+    pattern: Option<u64>,
+    mode: wave_engine::SoundMode,
+    key: Option<u8>,
+    /// `preview_stop(token)` cancels this audition even before its worker has started.
+    token: Option<u64>,
+}
+
+/// Nebula: hear a factory instrument play the selected channel's notes (or one note) on the
+/// preview voice. Read-only: nothing reaches the project or the history.
+pub fn sound_audition(app: &dyn Host, args: Value) -> R<Value> {
+    let args: SoundAuditionArgs = serde_json::from_value(args).map_err(|e| e.to_string())?;
+    let e = app.engine();
+    let request = e.begin_chord_audition(args.token, false).map_err(|e| e.to_string())?;
+    let sound = wave_engine::SoundAudition {
+        candidate: args.candidate,
+        channel: args.channel,
+        pattern: args.pattern,
+        mode: args.mode,
+        key: args.key,
+    };
+    let played =
+        e.audition_sound(request, sound, |id| app.audition_keys(id).map_err(wave_engine::EngineError::Msg)).map_err(|e| e.to_string())?;
+    serde_json::to_value(played).map_err(|e| e.to_string())
 }
 
 /// The RMVPE model download as one action, the button and `synkopa f0-model-install` share:

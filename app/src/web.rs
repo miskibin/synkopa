@@ -10,7 +10,10 @@
 //! - binary `[2, i16 stereo interleaved…]`: 48 kHz audio, continuous while anything sounds
 //!   (and for a second after), so gaps keep their length;
 //! - binary `[3, id u32 LE, bytes…]`: the reply to a command whose answer is bytes
-//!   (waveforms, a saved project, an exported file).
+//!   (waveforms, a saved project, an exported file);
+//! - binary `[4, id u32 LE, bytes…]`: a piece of such a reply; the closing `3` message carries
+//!   the last piece. A big file goes out this way, between the audio and the events, so a slow
+//!   connection neither stops the sound nor fills the queue.
 //!
 //! Requests are text `{"id":n,"cmd":"apply_ops","args":{…}}` with the desktop commands' names
 //! and camelCase arguments. Only the commands a visitor can use without a file system, audio
@@ -18,7 +21,8 @@
 //! reads only the shared sample library and the files they uploaded into their own session
 //! folder, which goes away with the session.
 
-use std::io::ErrorKind;
+use std::collections::VecDeque;
+use std::io::{ErrorKind, Read as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -33,6 +37,9 @@ use wave_engine::{Op, Project};
 
 use crate::actions::{self, Host};
 use crate::headless::Headless;
+
+#[path = "web_actions.rs"]
+mod web_actions;
 
 type R<T> = Result<T, String>;
 
@@ -56,9 +63,40 @@ const MAX_UNPACKED: u64 = 512 << 20;
 /// Requests of one visitor running at the same time.
 const MAX_JOBS: usize = 4;
 
+/// Replies bigger than this go out in pieces of [`PIECE`].
+const WHOLE: usize = 256 << 10;
+const PIECE: usize = 32 << 10;
+
 enum Out {
     Text(String),
     Bin(Vec<u8>),
+    /// A reply sent in pieces.
+    Long(Long),
+}
+
+/// The bytes of a long reply still to send: `head`, then `file` (whose folder goes with it).
+struct Long {
+    id: u32,
+    head: std::io::Cursor<Vec<u8>>,
+    file: Option<(std::fs::File, tempfile::TempDir)>,
+}
+
+impl Long {
+    /// The next message, and whether it was the last.
+    fn next(&mut self) -> std::io::Result<(Vec<u8>, bool)> {
+        let mut m = vec![4u8];
+        m.extend_from_slice(&self.id.to_le_bytes());
+        let mut left = PIECE as u64;
+        left -= (&mut self.head).take(left).read_to_end(&mut m)? as u64;
+        if let Some((f, _)) = &mut self.file {
+            left -= f.take(left).read_to_end(&mut m)? as u64;
+        }
+        let last = left > 0;
+        if last {
+            m[0] = 3;
+        }
+        Ok((m, last))
+    }
 }
 
 pub struct Config {
@@ -117,6 +155,8 @@ struct Session {
     next_file: AtomicUsize,
     /// What `midi_status` reports: never a device, but the channel the UI asked keys to play.
     midi: std::sync::Mutex<wave_midi_in::MidiStatus>,
+    /// Wakes the thread that loads the song's instruments.
+    keys: SyncSender<()>,
 }
 
 impl Session {
@@ -186,9 +226,12 @@ fn connection(stream: TcpStream, live: &AtomicUsize, max: usize) -> R<()> {
     }
     let _slot = Slot(live);
     let (tx, rx) = mpsc::sync_channel::<Out>(QUEUE);
+    let dir = tempfile::Builder::new().prefix("synkopa-web-").tempdir().map_err(es)?;
+    let (keys, wanted) = mpsc::sync_channel::<()>(1);
     let s = Arc::new(Session {
-        host: Headless::without_plugins(Project::demo()),
-        dir: tempfile::Builder::new().prefix("synkopa-web-").tempdir().map_err(es)?,
+        host: Headless::without_plugins(Project::demo(), dir.path()),
+        dir,
+        keys: keys.clone(),
         tx,
         lagging: AtomicBool::new(false),
         cancel: AtomicBool::new(false),
@@ -203,16 +246,17 @@ fn connection(stream: TcpStream, live: &AtomicUsize, max: usize) -> R<()> {
     engine.set_render_workers(1);
     // there is no microphone here: recording takes notes and automation
     engine.set_rec_filter(Some(false), None, None, None);
-    let keys = keys_loader(Arc::downgrade(&s));
+    keys_loader(Arc::downgrade(&s), wanted);
+    web_actions::arrived(&s);
     {
-        let (tx, keys) = (s.tx.clone(), keys.clone());
+        let tx = s.tx.clone();
         engine.on_change(move |dto| {
             let _ = tx.try_send(Out::Text(json!({ "event": "state", "payload": dto }).to_string()));
             // a piano channel added or opened: its instrument loads off this thread
             let _ = keys.try_send(());
         });
     }
-    let _ = keys.try_send(());
+    s.load_keys();
     let stop = Arc::new(AtomicBool::new(false));
     let clock = {
         let rt = engine.create_rt(SR as f32, BLOCK);
@@ -223,23 +267,22 @@ fn connection(stream: TcpStream, live: &AtomicUsize, max: usize) -> R<()> {
     let r = pump(&mut ws, &s, &rx);
     stop.store(true, Ordering::Relaxed);
     s.cancel.store(true, Ordering::Relaxed);
+    s.host.listen_cancel().store(true, Ordering::Relaxed);
     let _ = clock.join();
     engine.set_frame_sink(None);
     r
 }
 
-/// Loads the Synkopa Instruments banks the song needs, whenever it may need a new one.
-fn keys_loader(s: Weak<Session>) -> SyncSender<()> {
-    let (tx, rx) = mpsc::sync_channel::<()>(1);
+/// Loads the Synkopa Instruments banks the song needs, whenever `wanted` says it may need a
+/// new one; the Keys window hears how far each is (`keys-status`).
+fn keys_loader(s: Weak<Session>, wanted: Receiver<()>) {
     std::thread::spawn(move || {
-        while rx.recv().is_ok() {
+        while wanted.recv().is_ok() {
             let Some(s) = s.upgrade() else { return };
-            if let Err(e) = s.host.wait_keys() {
-                s.event("keys-error", json!(e));
-            }
+            // why one did not load is in its status
+            let _ = s.host.load_keys(&|| s.event("keys-status", json!(s.host.keys_status())));
         }
     });
-    tx
 }
 
 /// The sound card: renders a block every 5 ms of wall-clock time and sends it while anything
@@ -280,6 +323,7 @@ fn pump(ws: &mut WebSocket<TcpStream>, s: &Arc<Session>, rx: &Receiver<Out>) -> 
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(2))).map_err(es)?;
     ws.get_mut().set_write_timeout(Some(WRITE_TIMEOUT)).map_err(es)?;
     let mut last = Instant::now();
+    let mut long: VecDeque<Long> = VecDeque::new();
     loop {
         if s.lagging.load(Ordering::Relaxed) {
             let _ = ws.close(None);
@@ -289,8 +333,21 @@ fn pump(ws: &mut WebSocket<TcpStream>, s: &Arc<Session>, rx: &Receiver<Out>) -> 
             let m = match m {
                 Out::Text(t) => Message::Text(t.into()),
                 Out::Bin(b) => Message::Binary(b.into()),
+                Out::Long(l) => {
+                    long.push_back(l);
+                    continue;
+                }
             };
             ws.write(m).map_err(es)?;
+        }
+        if let Some(l) = long.front_mut() {
+            let (m, done) = l.next().map_err(es)?;
+            ws.write(Message::Binary(m.into())).map_err(es)?;
+            if done {
+                long.pop_front();
+            }
+            // someone waiting for a download is not away
+            last = Instant::now();
         }
         ws.flush().or_else(would_block).map_err(es)?;
         match ws.read() {
@@ -321,6 +378,12 @@ fn would_block(e: tungstenite::Error) -> Result<(), tungstenite::Error> {
 enum Reply {
     Json(Value),
     Bytes(Vec<u8>),
+    /// `head`, then the file; `dir` holds the file and goes once it is sent.
+    File {
+        head: Vec<u8>,
+        file: std::fs::File,
+        dir: tempfile::TempDir,
+    },
 }
 
 struct Job<'a>(&'a AtomicUsize);
@@ -341,6 +404,10 @@ fn request(s: &Arc<Session>, text: &str) {
     let reply = move |s: &Session, r: std::thread::Result<R<Reply>>| {
         s.send(match r {
             Ok(Ok(Reply::Json(v))) => Out::Text(json!({ "id": id, "ok": v }).to_string()),
+            Ok(Ok(Reply::File { head, file, dir })) => {
+                Out::Long(Long { id: id as u32, head: std::io::Cursor::new(head), file: Some((file, dir)) })
+            }
+            Ok(Ok(Reply::Bytes(b))) if b.len() > WHOLE => Out::Long(Long { id: id as u32, head: std::io::Cursor::new(b), file: None }),
             Ok(Ok(Reply::Bytes(b))) => {
                 let mut m = Vec::with_capacity(b.len() + 5);
                 m.push(3u8);
@@ -366,7 +433,14 @@ fn request(s: &Arc<Session>, text: &str) {
     }
     let inline = matches!(
         cmd.as_str(),
-        "typing_note" | "note_audition" | "transport_play" | "transport_stop" | "preview_stop" | "export_cancel" | "get_state"
+        "typing_note"
+            | "note_audition"
+            | "transport_play"
+            | "transport_stop"
+            | "preview_stop"
+            | "export_cancel"
+            | "master_listen_cancel"
+            | "get_state"
     );
     if inline {
         reply(s, std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(s, &cmd, &args))));
@@ -419,21 +493,24 @@ fn empty_answer(cmd: &str) -> Option<Value> {
     Some(match cmd {
         "recent_projects"
         | "draft_list"
-        | "template_list"
         | "recovery_list"
         | "take_project_open_requests"
         | "plugin_crash_suspects"
         | "global_midi_maps"
         | "midi_list_devices"
+        | "community_list"
         | "audio_hosts" => json!([]),
         "midi_list_outputs" => json!({ "devices": [], "clock": [] }),
-        "fx_chain" => json!({ "dir": "", "presets": [] }),
+        // no voicebank, store or community effect is on the server
+        "voice_banks" => json!({ "banks": [], "downloads": [], "g2p": { "installed": true, "error": null } }),
+        "audio_devices" => json!({ "outputs": [], "inputs": [] }),
+        "net_ignore_cert_errors" => json!(false),
         // no plugins on the server: the effect picker lists the built-in effects and says why
         "plugin_scan" => {
             let why = "plugins run in the desktop app, not in the browser demo";
             json!({ "plugins": [], "instruments": [], "unavailable": { "vst3": why, "clap": why, "lv2": why } })
         }
-        "opening_crash" | "crash_report" => Value::Null,
+        "opening_crash" | "opening_crash_dismiss" | "crash_report" | "update_check" => Value::Null,
         "set_selected_channel"
         | "midi_set_clock_ports"
         | "update_mark_seen"
@@ -455,6 +532,9 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             e.set_selected_channel(arg(a, "id").and_then(Value::as_u64));
         }
         return Ok(Reply::Json(v));
+    }
+    if let Some(r) = web_actions::control(ss, cmd, a) {
+        return r;
     }
     Ok(Reply::Json(match cmd {
         "get_state" => serde_json::to_value(e.state()).map_err(es)?,
@@ -644,6 +724,9 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             let _h = heavy(ss)?;
             let id = s(a, "id").ok_or("missing `id`")?.to_owned();
             crate::library::install(&id, |done, total| ss.event("library-progress", json!({ "id": id, "done": done, "total": total })))?;
+            // an instrument just arrived: channels that play it start playing
+            ss.host.retry_keys(&id);
+            ss.load_keys();
             Value::Null
         }
         "library_files" => {
@@ -671,7 +754,7 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
         }
         "web_project_save" => {
             let _h = heavy(ss)?;
-            return save(ss);
+            return save(ss, s(a, "name").unwrap_or("Song"));
         }
         // the page's own copy of the project, kept in the browser between visits: written
         // without taking the file-operation slot (an export or an upload is not refused while it
@@ -784,23 +867,23 @@ fn open(ss: &Session, a: &Value) -> R<Value> {
 }
 
 /// `[kind u8][file]`: kind 0 = a `.synkopa` (every sound is from the library), 1 = a project
-/// ZIP that carries the visitor's own audio with it.
-fn save(ss: &Session) -> R<Reply> {
+/// ZIP that carries the visitor's own audio with it. The project is then saved, as `name`.
+fn save(ss: &Session, name: &str) -> R<Reply> {
     let e = ss.host.engine();
     let own_audio = e.state().project.sources.iter().any(|s| !s.path.starts_with(wave_engine::factory::SCHEME));
+    let folder = ss.dir.path().join(format!("saved-{}", ss.next_file.fetch_add(1, Ordering::SeqCst)));
+    std::fs::create_dir(&folder).map_err(es)?;
+    let project = folder.join(format!("{}.synkopa", sanitize(name)));
+    e.save(&project).map_err(es)?;
     let dir = tempfile::tempdir_in(ss.dir.path()).map_err(es)?;
     let (kind, path) = if own_audio {
         let p = dir.path().join("Song.zip");
         e.export_project_zip(&p, None).map_err(es)?;
         (1u8, p)
     } else {
-        let p = dir.path().join("Song.synkopa");
-        e.save(&p).map_err(es)?;
-        (0u8, p)
+        (0u8, project)
     };
-    let mut out = vec![kind];
-    out.extend(std::fs::read(&path).map_err(es)?);
-    Ok(Reply::Bytes(out))
+    Ok(Reply::File { head: vec![kind], file: std::fs::File::open(path).map_err(es)?, dir })
 }
 
 /// The most of the visitor's own audio a [`snapshot`] carries: a bigger project is not kept
@@ -835,7 +918,8 @@ fn snapshot_in(e: &wave_engine::Engine, tmp: &Path) -> R<Vec<u8>> {
     Ok(out)
 }
 
-fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
+/// What an export asks for: its format and what is rendered.
+fn bounce_args(ss: &Session, a: &Value) -> R<(actions::ExportFormat, actions::Bounce)> {
     let fmt = actions::ExportFormat::parse(
         s(a, "format"),
         arg(a, "mp3Kbps").and_then(Value::as_u64).map(|k| k as u32),
@@ -849,6 +933,9 @@ fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
         return Err("sample rate must be 44100 or 48000".into());
     }
     let auto_tail = b(a, "autoTail").unwrap_or(false);
+    if auto_tail && wrap {
+        return Err("an automatic tail and a wrapped one exclude each other".into());
+    }
     let tail = f(a, "tail").unwrap_or(2.0);
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
@@ -856,23 +943,24 @@ fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
     let pattern = arg(a, "pattern").and_then(Value::as_u64);
     let st = ss.host.engine().state();
     let (from, to) = crate::export_span(&st.project, b(a, "useLoop").unwrap_or(false), wrap, pattern)?;
-    let bounce = actions::Bounce { from, to, tail, rate, wrap, auto_tail, pattern };
+    Ok((fmt, actions::Bounce { from, to, tail, rate, wrap, auto_tail, pattern }))
+}
+
+fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
+    let (fmt, bounce) = bounce_args(ss, a)?;
+    let cover = s(a, "coverArt").filter(|p| !p.is_empty()).map(|p| ss.readable(p)).transpose()?.map(PathBuf::from);
+    if cover.is_some() && !matches!(fmt, actions::ExportFormat::Mp3 { .. }) {
+        return Err("a cover image needs MP3 export".into());
+    }
     let dir = tempfile::tempdir_in(ss.dir.path()).map_err(es)?;
     let out = dir.path().join(format!("song.{}", fmt.extension()));
     let progress = |p: &actions::ExportStatus| ss.event("export-progress", json!(p));
     ss.cancel.store(false, Ordering::Relaxed);
-    let report = match actions::render_to_file(&ss.host, &out, bounce, &ss.cancel, fmt, None, &progress) {
+    let report = match actions::render_to_file(&ss.host, &out, bounce, &ss.cancel, fmt, cover.as_deref(), &progress) {
         Err(e) if e == "cancelled" => return Ok(Reply::Json(json!({ "cancelled": true }))),
         r => r?,
     };
-    let bytes = std::fs::read(&out).map_err(es)?;
-    // the report rides in front of the file: [len u32 LE][report JSON][file]
-    let report = serde_json::to_vec(&report).map_err(es)?;
-    let mut m = Vec::with_capacity(4 + report.len() + bytes.len());
-    m.extend_from_slice(&(report.len() as u32).to_le_bytes());
-    m.extend_from_slice(&report);
-    m.extend_from_slice(&bytes);
-    Ok(Reply::Bytes(m))
+    web_actions::file_reply(&report, &out, dir)
 }
 
 #[cfg(test)]
@@ -883,7 +971,8 @@ mod tests {
     #[test]
     fn a_snapshot_copies_the_project_without_making_it_the_projects_file() {
         use crate::actions::Host;
-        let h = crate::headless::Headless::without_plugins(wave_engine::Project::demo());
+        let home = tempfile::tempdir().unwrap();
+        let h = crate::headless::Headless::without_plugins(wave_engine::Project::demo(), home.path());
         let e = h.engine();
         e.apply(&[wave_engine::Op::SetBpm { bpm: 133.0 }], false, None).unwrap();
         let before = e.state();
@@ -895,7 +984,7 @@ mod tests {
         assert_eq!((after.path, after.dirty), (None, true), "the title and the dirty flag stay");
         let file = tmp.path().join("back.synkopa");
         std::fs::write(&file, &out[1..]).unwrap();
-        let other = crate::headless::Headless::without_plugins(wave_engine::Project::empty());
+        let other = crate::headless::Headless::without_plugins(wave_engine::Project::empty(), home.path());
         other.engine().open(&file).unwrap();
         assert_eq!(other.engine().state().project.bpm, 133.0, "the copy opens as the project it was taken from");
     }

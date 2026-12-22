@@ -490,8 +490,8 @@ export async function musicxmlImport(opts: { path?: string; beat?: number; track
     if (path) setU('musicxmlWin', { path, beat: opts.beat ?? U.start, track: opts.track, into: opts.into });
   } catch (e) { say(t('d.xml.fail', { err: String(e) })); }
 }
-/** Writes one pattern (the Piano roll's export) as a .musicxml score the notation apps open.
- *  The engine exports one pattern only (the full-score export comes later). */
+/** Writes one pattern (the Piano roll's export) as a .musicxml score the notation apps open,
+ *  a part per channel; drums are left out. */
 export async function musicxmlExport(pattern: Id) {
   const pat = pattern != null ? S.project.patterns.find(p => p.id === pattern) : undefined;
   const base = (pat?.name ?? (S.path?.split(/[\\/]/).pop()?.replace(/\.(synkopa|wave)$/i, '') || 'Synkopa')).replace(/[<>:"/\\|?*]+/g, '_');
@@ -500,7 +500,8 @@ export async function musicxmlExport(pattern: Id) {
     if (!out) return;
     await enqueue(() => Promise.resolve());
     const r = await be().musicxmlExport({ out, pattern });
-    say(t('d.xml.exported', { path: r.out, n: r.notes, measures: r.measures })
+    say(t('d.xml.exported', { path: r.out, n: r.notes, parts: r.parts, measures: r.measures })
+      + (r.drums.length ? ' · ' + t('d.xml.noDrums', { list: r.drums.join(', ') }) : '')
       + (r.shortened ? ' · ' + t('d.xml.shortened', { n: r.shortened }) : '')
       + (r.quantized ? ' · ' + t('d.xml.quantized', { n: r.quantized }) : ''));
   } catch (e) { say(t('d.xml.fail', { err: String(e) })); }

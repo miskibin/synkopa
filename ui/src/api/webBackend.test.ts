@@ -58,3 +58,75 @@ it('queues burst requests in order, releases failed jobs and lets transport thro
   release();
   await Promise.all(jobs.slice(1));
 });
+
+describe('files from the engine', () => {
+  it('takes the report and the file apart', async () => {
+    const { unpackFile } = await import('./webBackend');
+    const report = new TextEncoder().encode('{"notes":3}');
+    const buf = new Uint8Array([report.length, 0, 0, 0, ...report, 1, 2, 3]).buffer;
+    const r = unpackFile<{ notes: number }>(buf);
+    expect(r.report.notes).toBe(3);
+    expect([...r.file]).toEqual([1, 2, 3]);
+  });
+});
+
+describe('presets kept in the browser', () => {
+  it('keeps another tab’s presets, drops the removed one and follows a rename', async () => {
+    const { mergeUserFiles } = await import('./webBackend');
+    const kept = { fxChains: { Vocal: 'old', Drums: 'd' }, templates: { Start: 's' } };
+    expect(mergeUserFiles(kept, { fxChains: { vocal: 'new' }, templates: {} }))
+      .toEqual({ fxChains: { Drums: 'd', vocal: 'new' }, templates: { Start: 's' } });
+    expect(mergeUserFiles(kept, { fxChains: { Lead: 'old' }, templates: {} }, { kind: 'fxChains', name: 'Vocal' }).fxChains)
+      .toEqual({ Drums: 'd', Lead: 'old' });
+    expect(mergeUserFiles(undefined, { fxChains: {}, templates: {} })).toEqual({ fxChains: {}, templates: {} });
+  });
+});
+
+it('relinks the only match of a folder, offers several and reports the rest', async () => {
+  const { searchFolder } = await import('./webBackend');
+  const files = ['Kick.wav', 'loop.wav', 'loop.wav', 'other.wav'].map(n => new File(['x'], n));
+  const missing = [{ id: 1, path: 'C:\\Old\\kick.wav' }, { id: 2, path: '/old/loop.wav' }, { id: 3, path: '/old/gone.wav' }];
+  let n = 0;
+  const r = await searchFolder(files, missing, f => `browser:${++n}/${f.name}`,
+    async items => items.map(i => ({ ...i, error: null, lengthDiffers: false })));
+  expect(r.relinked.map(x => [x.sourceId, x.path])).toEqual([[1, 'browser:1/Kick.wav']]);
+  expect(r.candidates[2]).toHaveLength(2);
+  expect(r.notFound).toEqual([3]);
+});
+
+it('says a refused command in the visitor’s language and leaves other errors alone', async () => {
+  const { engineError } = await import('./webBackend');
+  const { t } = await import('../lib/i18n');
+  expect(engineError('stems_model_install is not available in the browser demo: download Synkopa for it').message).toBe(t('d.web.desktopOnly'));
+  expect(engineError('no pattern 4').message).toBe('no pattern 4');
+});
+
+it('puts a reply sent in pieces back together, also between other replies', async () => {
+  const sent: { id: number; cmd: string }[] = [];
+  class Socket {
+    static OPEN = 1;
+    readyState = 1; binaryType = ''; onmessage: ((m: { data: unknown }) => void) | null = null; onclose = null; onerror = null;
+    constructor() { sockets.push(this); setTimeout(() => this.say({ event: 'ready', payload: null })); }
+    say(m: unknown) { this.onmessage?.({ data: typeof m === 'object' && !(m instanceof ArrayBuffer) ? JSON.stringify(m) : m }); }
+    send(m: string) { sent.push(JSON.parse(m)); }
+  }
+  const sockets: Socket[] = [];
+  vi.stubGlobal('WebSocket', Socket);
+  vi.stubGlobal('window', { addEventListener: () => {} });
+  const { webBackend } = await import('./webBackend');
+  const be = await webBackend('ws://test');
+  const piece = (tag: number, id: number, floats: number[]) => {
+    const b = new ArrayBuffer(5 + floats.length * 4), v = new DataView(b);
+    v.setUint8(0, tag); v.setUint32(1, id, true);
+    floats.forEach((x, i) => v.setFloat32(5 + i * 4, x, true));
+    return b;
+  };
+  const a = be.sourcePeaks(1), b = be.sourcePeaks(2);
+  await vi.waitFor(() => expect(sent.filter(m => m.cmd === 'source_peaks')).toHaveLength(2));
+  const [ia, ib] = sent.filter(m => m.cmd === 'source_peaks').map(m => m.id);
+  const s = sockets[0];
+  s.say(piece(4, ia, [1, 2])); s.say(piece(3, ib, [9])); s.say(piece(4, ia, [3])); s.say(piece(3, ia, [4]));
+  expect([...await a]).toEqual([1, 2, 3, 4]);
+  expect([...await b]).toEqual([9]);
+  vi.unstubAllGlobals();
+}, 30_000); // loads the whole mock, slow on a busy machine

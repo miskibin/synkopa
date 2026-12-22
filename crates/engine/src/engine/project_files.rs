@@ -73,7 +73,7 @@ impl Engine {
         // `Song Audio` too), and the live project learns the chosen path only after the
         // document itself was written — a failed save must not re-point the audio.
         let audio_dir = dir.join(format!("{} Audio", path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()));
-        let scratch = scratch_dir();
+        let scratch = self.core.lock().scratch.clone().unwrap_or_else(scratch_dir);
         let mut moved: Vec<(String, String)> = vec![];
         for s in p.sources.iter_mut().filter(|s| !s.path.starts_with(crate::factory::SCHEME)) {
             let sp = PathBuf::from(&s.path);
@@ -118,6 +118,12 @@ impl Engine {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         write_project_file(&p, path, false)
+    }
+
+    /// Keeps the audio of this engine's unsaved projects (takes, bounces) in `dir` instead of the
+    /// shared [`scratch_dir`]: a process with several engines gives each its own folder.
+    pub fn set_scratch_dir(&self, dir: PathBuf) {
+        self.core.lock().scratch = Some(dir);
     }
 
     /// [`SideFile::write`] into the project's audio folder. Call without the engine lock.
@@ -378,7 +384,7 @@ pub(crate) fn audio_dir(c: &Core) -> PathBuf {
             .parent()
             .unwrap_or(Path::new("."))
             .join(format!("{} Audio", p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())),
-        None => scratch_dir(),
+        None => c.scratch.clone().unwrap_or_else(scratch_dir),
     }
 }
 

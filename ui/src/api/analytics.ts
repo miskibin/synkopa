@@ -15,6 +15,7 @@ const PLUMBING = new Set([
   'metronome_sound', 'library_files', 'plugin_header_state', 'plugin_params', 'plugin_state', 'midi_get_transport',
   'opening_crash', 'audio_get_config', 'audio_hosts', 'audio_devices', 'set_selected_channel', 'midi_set_target',
   'update_mark_seen', 'midi_status', 'recovery_list', 'keys_retry',
+  'library_analyze', 'web_user_files', 'web_user_files_put', 'sound_keys_off',
 ]);
 /** Reads the UI makes while drawing (status checks, lists, waveforms). */
 const READS = /(_status|_list|_peaks|_tile|_onsets|_catalog|_devices|_outputs)$/;

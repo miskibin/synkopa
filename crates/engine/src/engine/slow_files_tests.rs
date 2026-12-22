@@ -251,16 +251,33 @@ struct SlowPlugin {
     instance: std::sync::atomic::AtomicU64,
     /// The slot gets a new instance while the state is read.
     replaced: AtomicBool,
+    /// It answers only once this is off, however long that takes.
+    held: AtomicBool,
+    /// It was asked for its state.
+    asked: AtomicBool,
 }
 
 const READ: Duration = Duration::from_millis(400);
+
+/// Waits for `done`; the limit only keeps a broken engine from hanging the tests.
+fn wait_for(done: impl Fn() -> bool) {
+    let t0 = Instant::now();
+    while !done() && t0.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
 
 impl PluginFactory for SlowPlugin {
     fn create(&self, _: Id, p: &PluginRef, _: f32, _: usize, _: bool) -> Result<Box<dyn Processor>, String> {
         Err(p.name.clone())
     }
     fn state(&self, _: Id) -> Option<String> {
-        std::thread::sleep(READ);
+        self.asked.store(true, Relaxed);
+        if self.held.load(Relaxed) {
+            wait_for(|| !self.held.load(Relaxed));
+        } else {
+            std::thread::sleep(READ);
+        }
         if self.replaced.load(Relaxed) {
             self.instance.fetch_add(1, Relaxed);
         }
@@ -337,12 +354,16 @@ fn a_project_opened_while_a_plugin_answers_is_not_written_over_the_one_being_sav
     let works: [(&str, Work); 3] =
         [("save", |e, p| e.save(p)), ("copy", |e, p| e.save_copy(p)), ("zip", |e, p| e.export_project_zip(p, None))];
     for (what, work) in works {
-        let (e, _) = slow_plugin_song();
+        let (e, host) = slow_plugin_song();
+        host.held.store(true, Relaxed);
         let to = d.join(what);
         let (e2, to2) = (e.clone(), to.clone());
         let h = std::thread::spawn(move || work(&e2, &to2));
-        std::thread::sleep(READ / 4);
+        // the other project opens while the plugin is being asked, however slow the machine is
+        wait_for(|| host.asked.load(Relaxed));
+        assert!(host.asked.load(Relaxed), "{what} asks the plugin");
         e.open(&other).unwrap();
+        host.held.store(false, Relaxed);
         assert!(h.join().unwrap().is_err(), "{what} says it did not happen");
         assert!(!to.exists(), "{what} wrote nothing");
         assert_eq!(e.state().path.as_deref(), Some(other.display().to_string().as_str()), "{what}");

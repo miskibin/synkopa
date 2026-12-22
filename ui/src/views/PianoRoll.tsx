@@ -64,6 +64,7 @@ import { rollNotes } from './roll/notes';
 import { noteEndNear, onNoteEdge } from './roll/edge';
 import { patGeom, PatternChip, useSize } from './patternShared';
 import { rollOnly } from './score/edit';
+import { caret } from './score/entry';
 import { ScoreTools } from './score/ScoreTools';
 import { ScoreView, type ScoreApi, type Transport } from './score/ScoreView';
 import { KeyBadge } from './KeyBadge';
@@ -386,6 +387,8 @@ function Roll(props: { z: number; docked?: boolean }) {
   const snapNow = () => (rollSnap() < 0 ? autoRollSnap(scoreMode() ? score?.pps() ?? 16 : geo().pps) : rollSnap());
   /** The Score and Tab views' page, while one is shown. */
   let score: ScoreApi | undefined;
+  /** What the pointer and the keys do on a page, for the footer. */
+  const scoreKeys = () => t(rollView() === 'tab' ? 'b.pr.tabEdit' : caret() ? 'b.pr.entryKeys' : rollView() === 'full' ? 'b.pr.fullEdit' : 'b.pr.scoreEdit');
   /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   const backToRoll = (el: HTMLElement) => el.closest<HTMLElement>('.win')?.focus({ preventScroll: true });
   /** Width of the note grid (px): the keyboard column excluded. */
@@ -1305,7 +1308,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     );
   }
   return (
-    <PanelFrame name={t('a.mn.roll')} {...patGeom('rollWin')} z={props.z} class="rollwin" minW={560} minH={300} compactH={380} docked={props.docked} dockId="roll" front={rollFront} onKey={onKey} onHeadDbl={toggleRollMax}
+    <PanelFrame name={t('a.mn.roll')} {...patGeom('rollWin')} z={props.z} class="rollwin" minW={560} minH={300} compactH={380} docked={props.docked} dockId="roll" front={rollFront} onKey={onKey} keysFirst={() => !!caret()} onHeadDbl={toggleRollMax}
       controls={<WinControls dock={paneDock('roll')} max={props.docked ? undefined : { on: U.rollMax, toggle: toggleRollMax }}
         close={{ tip: t(props.docked ? 'b.dk.closeRoll' : 'b.pe.close'), act: closeRoll }} />}
       head={<>
@@ -1348,7 +1351,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         <SnapChip value={rollSnap()} auto={rollSnap() < 0 ? snapNow() : autoRollSnap(geo().pps)} unitName={rollSnapName}
           options={ROLL_SNAPS} triplets={ROLL_SNAPS_TRIPLET}
           onChange={(v, el) => { setRollSnap(v); backToRoll(el); }} />
-        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} back={backToRoll} /></Show>
+        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} entry={() => score?.entry()} back={backToRoll} /></Show>
         {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <Show when={!scoreMode()}>
@@ -1458,7 +1461,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         }}
       </Show>
       <Show when={scoreMode()}>
-        <ScoreView ctx={ctx} tab={rollView() === 'tab'} transport={transport} onRead={setScoreNote} onPress={e => { notePointer = e.pointerId; }} ref={api => { score = api; }} />
+        <ScoreView ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} onAlone={() => setRollView('score')} transport={transport} onRead={setScoreNote} onPress={e => { notePointer = e.pointerId; }} ref={api => { score = api; }} />
       </Show>
       <div class="rollgrid" style={{ display: scoreMode() ? 'none' : undefined }}>
         <div class="ovrow" style={{ 'padding-left': KW + 'px' }}>
@@ -1507,7 +1510,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       <div class="pstatus mono">
         <span>{ch().name} · {chanKindLabel(ch())}</span>
         <Show when={!scoreMode()} fallback={<><Show when={scoreNote()}><span style={{ color: 'var(--acc2)' }}>{scoreNote()}</span></Show>
-          <span title={t(rollView() === 'tab' ? 'b.pr.tabEdit' : 'b.pr.scoreEdit')}>{t(rollView() === 'tab' ? 'b.pr.tabEdit' : 'b.pr.scoreEdit')}</span></>}>
+          <span title={scoreKeys()}>{scoreKeys()}</span></>}>
           <span>{t(TOOLS.find(x => x.id === rollTool())!.tip)}</span>
         </Show>
         <Show when={!scoreMode() && hoverChord()}>

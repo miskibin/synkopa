@@ -61,7 +61,7 @@ import type {
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiActionConfig, MidiLearnResult, MidiMonitor, MidiMonitorEntry, MidiPress, MidiSource, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
-  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, StaffViewArgs, StaffViewResult,
+  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, FullScoreArgs, FullScoreResult, StaffViewArgs, StaffViewResult,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -3088,8 +3088,23 @@ export class MockBackend implements Backend {
     // notation::notate and reports what it shortened): the mock counts the same notes a MIDI
     // export writes and never shortens or quantizes any
     const sounding = pat.notes.filter(n => !n.slide && !n.muted);
-    if (!sounding.length) throw new Error(`the pattern ${pat.name} has no notes to export`);
-    return { out: a.out, what: pat.name, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes: sounding.length, shortened: 0, quantized: 0, bpm: this.p.bpm };
+    const used = (this.p.channels ?? []).filter(c => sounding.some(n => n.ch === c.id)), drums = used.filter(c => this.isDrum(c)).map(c => c.name);
+    const notes = sounding.filter(n => used.some(c => c.id === n.ch && !this.isDrum(c))).length;
+    if (!notes) throw new Error(drums.length ? `the pattern ${pat.name} has only drums (${drums.join(', ')}), which MusicXML export leaves out` : `the pattern ${pat.name} has no notes to export`);
+    return { out: a.out, what: pat.name, parts: used.length - drums.length, drums, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes, shortened: 0, quantized: 0, bpm: this.p.bpm };
+  }
+  /** midi_actions.rs `voice`: an unpitched library sample is a drum, and scores leave drums out. */
+  private isDrum(c: Channel): boolean { return c.kind === 'sample' && factoryFile(this.p.sources.find(s => s.id === c.source)?.path ?? '')?.pitched === false; }
+  async fullScore(a: FullScoreArgs): Promise<FullScoreResult> {
+    await delay(20);
+    const pat = this.p.patterns.find(p => p.id === a.pattern);
+    if (!pat) throw new Error(`no pattern ${a.pattern}`);
+    const { fifths, mode } = keyFifthsOf(this.p.key, this.p.scale ?? 1);
+    const heard = new Set(pat.notes.filter(n => !n.slide && !n.muted).map(n => n.ch)), used = (this.p.channels ?? []).filter(c => heard.has(c.id) || c.id === a.ch);
+    return {
+      pattern: pat.id, parts: used.filter(c => !this.isDrum(c)).map(c => ({ ch: c.id, ...mockNotation(pat, c, 'auto', fifths, mode) })),
+      drums: used.filter(c => heard.has(c.id) && this.isDrum(c)).map(c => c.name),
+    };
   }
   async staffView(a: StaffViewArgs): Promise<StaffViewResult> {
     await delay(20);

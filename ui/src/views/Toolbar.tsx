@@ -22,7 +22,7 @@ import { tempoLaneMenuItem } from '../state/tempoLaneView';
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
-import { be } from '../api/backend';
+import { be, isWebDemo } from '../api/backend';
 import { notify } from '../state/notice';
 import { baseName, clamp, fmtPos, TapTracker } from '../lib/format';
 import { compiledSig } from '../lib/signatures';
@@ -684,7 +684,7 @@ function MenuBar() {
       ] },
       { t: 'sub', label: t('a.mn.exportSub'), glyph: G.export, items: [
         { t: 'item', label: t('a.mn.xAudio'), kbd: kb('export'), act: () => setU('exportOpen', true) },
-        { t: 'item', label: t('a.mn.xVideo'), title: t('a.mn.exportVideoTip'), act: () => setU('videoExportOpen', true) },
+        { t: 'item', label: t('a.mn.xVideo'), title: isWebDemo() ? t('d.web.desktopOnly') : t('a.mn.exportVideoTip'), disabled: isWebDemo(), act: () => setU('videoExportOpen', true) },
         { t: 'item', label: t('a.mn.xMidi'), disabled: !S.project.clips.some(c => c.kind === 'pat' && !c.muted), act: () => void A.midiExport() },
         { t: 'item', label: t('a.mn.xZip'), disabled: U.projectZipBusy || U.openingProject, act: () => void A.projectExportZip() },
         { t: 'sep' },
@@ -759,9 +759,9 @@ function MenuBar() {
       { t: 'item', label: t('a.mn.shortcuts'), glyph: G.shortcuts, kbd: kb('help'), act: () => setU('help', true) },
       { t: 'sep' },
       { t: 'item', label: t('g.menu'), glyph: G.whatsNew, act: () => openGuide() },
-      { t: 'item', label: t('a.mn.updates'), glyph: G.updates, act: () => void checkUpdates() },
+      ...(isWebDemo() ? [] : [{ t: 'item', label: t('a.mn.updates'), glyph: G.updates, act: () => void checkUpdates() } as MenuItem]),
       { t: 'item', label: t('a.mn.whatsNew'), glyph: G.whatsNew, act: () => void showWhatsNew() },
-      { t: 'item', label: t('d.store.menu'), glyph: G.midiImport, title: t('d.store.menuTip'), act: () => openPluginStore() },
+      ...(isWebDemo() ? [] : [{ t: 'item', label: t('d.store.menu'), glyph: G.midiImport, title: t('d.store.menuTip'), act: () => openPluginStore() } as MenuItem]),
       { t: 'sep' },
       { t: 'item', label: t('a.mn.discord'), glyph: G.discord, act: () => void be().openDiscord().catch(e => notify(t('a.mn.discordFailed', { error: String(e) }))) },
       { t: 'sep' },

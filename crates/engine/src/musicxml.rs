@@ -1,6 +1,6 @@
 //! MusicXML (`.musicxml`): writing a [`Score`](crate::notation::Score) as a score-partwise
-//! document (one part, grand staff) and reading one back into notes, so sketches move
-//! cleanly into MuseScore, Dorico and Sibelius and written parts come home.
+//! document (a part per instrument, on one staff or two) and reading one back into notes, so
+//! sketches move cleanly into MuseScore, Dorico and Sibelius and written parts come home.
 //!
 //! Pure data: no project, no engine. Times are notation units (see
 //! [`crate::notation::DIVISIONS`]); the reader returns raw notated noteheads —
@@ -109,10 +109,27 @@ pub struct XmlPartInfo {
 const LETTER_NAMES: [&str; 7] = ["C", "D", "E", "F", "G", "A", "B"];
 const ACC_NAMES: [&str; 5] = ["sharp", "flat", "natural", "double-sharp", "flat-flat"];
 
-/// Serialize a score as plain `.musicxml`: one part, two staves, voices 1/2 on the treble
-/// staff and 5/6 on the bass staff (the convention MuseScore reads as a piano part).
-/// `tempo` becomes the quarter-note metronome mark of the first measure.
+/// One instrument of a written document.
+pub struct OutPart<'a> {
+    pub name: &'a str,
+    pub score: &'a Score,
+    /// The one staff the part is written on (1 = the treble one, 2 = the bass one); none = both,
+    /// as a piano part.
+    pub staff: Option<u8>,
+    /// The General MIDI program (0-based) a notation app plays the part with.
+    pub program: Option<u8>,
+}
+
+/// Serialize a score as plain `.musicxml`: one part, two staves (see [`write_parts`]).
 pub fn write(score: &Score, title: Option<&str>, part_name: &str, tempo: Option<f64>) -> Vec<u8> {
+    write_parts(&[OutPart { name: part_name, score, staff: None, program: None }], title, tempo)
+}
+
+/// Serialize a score of several instruments as plain `.musicxml`. The parts share their barlines:
+/// their scores must have the same meter and number of measures. A part on two staves has voices
+/// 1/2 on the treble staff and 5/6 on the bass staff (the convention MuseScore reads as a piano
+/// part). `tempo` becomes the quarter-note metronome mark of the first part's first measure.
+pub fn write_parts(parts: &[OutPart], title: Option<&str>, tempo: Option<f64>) -> Vec<u8> {
     let mut w = Writer::new_with_indent(Vec::new(), b' ', 2);
     let _ = w.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)));
     // The writer targets a Vec, which cannot fail, so io results are dropped.
@@ -124,39 +141,67 @@ pub fn write(score: &Score, title: Option<&str>, part_name: &str, tempo: Option<
             })?;
         }
         w.create_element("part-list").write_inner_content(|w| {
-            w.create_element("score-part").with_attribute(("id", "P1")).write_inner_content(|w| {
-                w.create_element("part-name").write_text_content(BytesText::new(part_name))?;
+            for (i, part) in parts.iter().enumerate() {
+                write_part_entry(w, i, part)?;
+            }
+            Ok(())
+        })?;
+        for (i, part) in parts.iter().enumerate() {
+            w.create_element("part").with_attribute(("id", format!("P{}", i + 1).as_str())).write_inner_content(|w| {
+                write_part(w, part.score, part.staff, tempo.filter(|_| i == 0))?;
                 Ok(())
             })?;
-            Ok(())
-        })?;
-        w.create_element("part").with_attribute(("id", "P1")).write_inner_content(|w| {
-            write_part(w, score, tempo)?;
-            Ok(())
-        })?;
+        }
         Ok(())
     });
     w.into_inner()
 }
 
-fn write_part(w: &mut Writer<Vec<u8>>, score: &Score, tempo: Option<f64>) -> io::Result<()> {
+/// A part's entry in the part list: its name, and the sound it plays with when one is known.
+fn write_part_entry(w: &mut Writer<Vec<u8>>, i: usize, part: &OutPart) -> io::Result<()> {
+    let id = format!("P{}", i + 1);
+    w.create_element("score-part").with_attribute(("id", id.as_str())).write_inner_content(|w| {
+        w.create_element("part-name").write_text_content(BytesText::new(part.name))?;
+        if let Some(program) = part.program {
+            let instrument = format!("{id}-I1");
+            // MIDI channels and programs count from 1 here, and channel 10 is the drums
+            let channel = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16][i % 15].to_string();
+            let program = (program as u16 + 1).to_string();
+            w.create_element("score-instrument").with_attribute(("id", instrument.as_str())).write_inner_content(|w| {
+                w.create_element("instrument-name").write_text_content(BytesText::new(part.name))?;
+                Ok(())
+            })?;
+            w.create_element("midi-instrument").with_attribute(("id", instrument.as_str())).write_inner_content(|w| {
+                w.create_element("midi-channel").write_text_content(BytesText::new(&channel))?;
+                w.create_element("midi-program").write_text_content(BytesText::new(&program))?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn write_part(w: &mut Writer<Vec<u8>>, score: &Score, only: Option<u8>, tempo: Option<f64>) -> io::Result<()> {
     let divisions = divisions_of(score);
     let scale = divisions / score.divisions as u64;
     for (mi, measure) in score.measures.iter().enumerate() {
         let m = mi as u32;
-        let voice_events = voice_events_of(score, m);
+        let mut voice_events = voice_events_of(score, m);
+        // a part on one staff has nothing on the other but rests
+        voice_events.retain(|(staff, ..)| only.is_none_or(|s| s == *staff));
         let number = (mi + 1).to_string();
         w.create_element("measure").with_attribute(("number", number.as_str())).write_inner_content(|w| {
             if mi == 0 {
-                write_attributes(w, score, divisions)?;
+                write_attributes(w, score, only, divisions)?;
                 if let Some(bpm) = tempo {
                     write_tempo(w, bpm)?;
                 }
-            } else if measure.clefs != score.measures[mi - 1].clefs {
+            } else if staves(only).any(|s| measure.clefs[s] != score.measures[mi - 1].clefs[s]) {
                 let was = score.measures[mi - 1].clefs;
                 w.create_element("attributes").write_inner_content(|w| {
-                    for staff in (0..2).filter(|&s| measure.clefs[s] != was[s]) {
-                        write_clef(w, staff, measure.clefs[staff])?;
+                    for staff in staves(only).filter(|&s| measure.clefs[s] != was[s]) {
+                        write_clef(w, only.is_none().then_some(staff), measure.clefs[staff])?;
                     }
                     Ok(())
                 })?;
@@ -173,7 +218,7 @@ fn write_part(w: &mut Writer<Vec<u8>>, score: &Score, tempo: Option<f64>) -> io:
                     })?;
                 }
                 first_voice = false;
-                let xml_voice = if *staff == 1 { *voice } else { *voice + 4 };
+                let xml_voice = if *staff == 1 || only.is_some() { *voice } else { *voice + 4 };
                 let mut last_start: Option<u64> = None;
                 let mut cursor = 0u64;
                 for (ei, ev) in events.iter().enumerate() {
@@ -182,7 +227,7 @@ fn write_part(w: &mut Writer<Vec<u8>>, score: &Score, tempo: Option<f64>) -> io:
                     // that carries the voice's timeline went out first).
                     let chord = matches!(last_start, Some(s) if s >= start);
                     let duration = duration_of(ev, scale);
-                    write_note(w, ev, chord, xml_voice, tuplet_role(events, ei), duration)?;
+                    write_note(w, ev, chord, (xml_voice, only.is_none().then_some(ev.staff)), tuplet_role(events, ei), duration)?;
                     last_start = Some(start);
                     if !chord {
                         cursor += duration;
@@ -194,6 +239,11 @@ fn write_part(w: &mut Writer<Vec<u8>>, score: &Score, tempo: Option<f64>) -> io:
         })?;
     }
     Ok(())
+}
+
+/// The indices of the staves a part is written on.
+fn staves(only: Option<u8>) -> impl Iterator<Item = usize> {
+    (0..2).filter(move |s| only.is_none_or(|o| o as usize == s + 1))
 }
 
 /// The divisions the file states per quarter: the score's own, unless a tuplet needs finer
@@ -319,7 +369,7 @@ fn tuplet_role(events: &[&crate::notation::NotEvent], ix: usize) -> (bool, bool)
     (false, false)
 }
 
-fn write_attributes(w: &mut Writer<Vec<u8>>, score: &Score, divisions: u64) -> io::Result<()> {
+fn write_attributes(w: &mut Writer<Vec<u8>>, score: &Score, only: Option<u8>, divisions: u64) -> io::Result<()> {
     let divisions = divisions.to_string();
     let fifths = score.fifths.to_string();
     let num = score.time_num.to_string();
@@ -338,22 +388,26 @@ fn write_attributes(w: &mut Writer<Vec<u8>>, score: &Score, divisions: u64) -> i
             w.create_element("beat-type").write_text_content(BytesText::new(den.as_str()))?;
             Ok(())
         })?;
-        w.create_element("staves").write_text_content(BytesText::new("2"))?;
+        if only.is_none() {
+            w.create_element("staves").write_text_content(BytesText::new("2"))?;
+        }
         let clefs = score.measures.first().map_or([Clef::Treble, Clef::Bass], |m| m.clefs);
-        for (staff, clef) in clefs.into_iter().enumerate() {
-            write_clef(w, staff, clef)?;
+        for staff in staves(only) {
+            write_clef(w, only.is_none().then_some(staff), clefs[staff])?;
         }
         Ok(())
     })?;
     Ok(())
 }
 
-fn write_clef(w: &mut Writer<Vec<u8>>, staff: usize, clef: Clef) -> io::Result<()> {
+/// `staff`: which of the part's two staves, none when it has one.
+fn write_clef(w: &mut Writer<Vec<u8>>, staff: Option<usize>, clef: Clef) -> io::Result<()> {
     let (sign, line) = match clef {
         Clef::Treble => ("G", "2"),
         Clef::Bass => ("F", "4"),
     };
-    w.create_element("clef").with_attribute(("number", if staff == 0 { "1" } else { "2" })).write_inner_content(|w| {
+    let number = staff.map(|s| ("number", if s == 0 { "1" } else { "2" }));
+    w.create_element("clef").with_attributes(number).write_inner_content(|w| {
         w.create_element("sign").write_text_content(BytesText::new(sign))?;
         w.create_element("line").write_text_content(BytesText::new(line))?;
         Ok(())
@@ -382,7 +436,7 @@ fn write_note(
     w: &mut Writer<Vec<u8>>,
     ev: &crate::notation::NotEvent,
     chord: bool,
-    xml_voice: u8,
+    (xml_voice, staff): (u8, Option<u8>),
     tuplet: (bool, bool),
     duration: u64,
 ) -> io::Result<()> {
@@ -435,7 +489,9 @@ fn write_note(
                 Ok(())
             })?;
         }
-        w.create_element("staff").write_text_content(BytesText::new(&ev.staff.to_string()))?;
+        if let Some(staff) = staff {
+            w.create_element("staff").write_text_content(BytesText::new(&staff.to_string()))?;
+        }
         if ev.tie_stop || ev.tie_start || tuplet.0 || tuplet.1 {
             w.create_element("notations").write_inner_content(|w| {
                 if ev.tie_stop {

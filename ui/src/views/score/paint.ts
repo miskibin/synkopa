@@ -58,7 +58,7 @@ export function drawMark(g: CanvasRenderingContext2D, m: Mark, ink: Ink): void {
     }
     case 'text': {
       g.font = `${m.dim ? 500 : 600} ${m.size}px ${ink.font}`;
-      g.textAlign = m.left ? 'left' : 'center'; g.textBaseline = 'alphabetic';
+      g.textAlign = m.left ? 'left' : m.name != null ? 'right' : 'center'; g.textBaseline = 'alphabetic';
       if (m.over) {
         const w = g.measureText(m.s).width, was = g.fillStyle;
         g.fillStyle = ink.paper; g.fillRect(m.x - w / 2 - 0.16, m.y - 0.6, w + 0.32, 1.2); g.fillStyle = was;
@@ -81,15 +81,15 @@ export function onSystem(g: CanvasRenderingContext2D, s: System, gap: number, to
 
 /** The page's systems in view: `gap` px to a staff space, `top` the scroll offset in px. `tint`:
  *  events in another colour (the selection); what they share with others keeps the ink. `fade`: events a
- *  drag has picked up. */
-export function paintPage(g: CanvasRenderingContext2D, page: Page, gap: number, top: number, h: number, ink: Ink, tint?: { ev: ReadonlySet<number>; colour: string }, fade?: ReadonlySet<number>): void {
+ *  drag has picked up. `active`: the instrument whose name stands out. */
+export function paintPage(g: CanvasRenderingContext2D, page: Page, gap: number, top: number, h: number, ink: Ink, tint?: { ev: ReadonlySet<number>; colour: string }, fade?: ReadonlySet<number>, active?: { part: number; colour: string }): void {
   for (const s of page.systems) {
     if ((s.y + s.h + 1) * gap < top || (s.y - 1) * gap > top + h) continue;
     onSystem(g, s, gap, top, () => {
       g.fillStyle = g.strokeStyle = ink.line;
       for (const m of s.lines) drawMark(g, m, ink);
       for (const m of s.marks) {
-        g.fillStyle = g.strokeStyle = m.t === 'text' && m.bad ? ink.bad : m.t === 'text' && m.dim ? ink.dim : tint && m.ev?.length && m.ev.every(i => tint.ev.has(i)) ? tint.colour : ink.ink;
+        g.fillStyle = g.strokeStyle = m.t === 'text' && m.bad ? ink.bad : m.t === 'text' && m.dim ? ink.dim : m.t === 'text' && m.name != null && m.name === active?.part ? active.colour : tint && m.ev?.length && m.ev.every(i => tint.ev.has(i)) ? tint.colour : ink.ink;
         g.globalAlpha = fade && m.ev?.length && m.ev.every(i => fade.has(i)) ? 0.22 : 1;
         drawMark(g, m, ink);
       }
