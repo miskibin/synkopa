@@ -21,6 +21,16 @@ test('the Playlist gives its pixels back under a full-screen Piano roll, and pai
   await expect.poll(() => painted(app)).toBe(true);
 });
 
+test('the Playlist gives its pixels back under the maximized Mixer, and paints itself again', async ({ app }) => {
+  await expect.poll(() => painted(app)).toBe(true);
+  await app.locator('.mixhd').dblclick({ position: { x: 400, y: 8 } });
+  await expect(app.locator('.mixview')).toBeVisible();
+  await expect.poll(async () => (await playlist(app))[0]).toBe(0);
+  await app.locator('.mixview .mixhd').dblclick({ position: { x: 400, y: 8 } });
+  await expect(app.locator('.mixview')).toHaveCount(0);
+  await expect.poll(() => painted(app)).toBe(true);
+});
+
 test('a Channel Rack brought in front of the full-screen Piano roll is shown', async ({ app }) => {
   const rack = app.locator('.rackwin');
   if (!await rack.count()) await app.keyboard.press('F6');
