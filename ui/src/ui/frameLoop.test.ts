@@ -64,3 +64,28 @@ describe('a write to a store', () => {
     expect(raf.size).toBe(1);
   });
 });
+
+describe('releaseCanvases', () => {
+  it('drops the pixels, and the next fit makes them again', () => {
+    const cv = document.createElement('canvas');
+    loop.fitCanvas(cv, 100, 50);
+    expect([cv.width, cv.height]).toEqual([100, 50]);
+    loop.releaseCanvases(cv, undefined, null);
+    expect([cv.width, cv.height]).toEqual([0, 0]);
+    expect(loop.fitCanvas(cv, 100, 50)).toBe(true);
+    expect([cv.width, cv.height]).toEqual([100, 50]);
+  });
+
+  it('a released layer draws again for the same key', () => {
+    const g = { setTransform: vi.fn(), clearRect: vi.fn() } as unknown as CanvasRenderingContext2D;
+    const get = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(g as never);
+    const layer = new loop.Layer(), draw = vi.fn();
+    layer.get(10, 10, 'k', draw); layer.get(10, 10, 'k', draw);
+    expect(draw).toHaveBeenCalledTimes(1);
+    loop.releaseCanvases(layer);
+    expect(layer.cv!.width).toBe(0);
+    expect((layer.get(10, 10, 'k', draw) as HTMLCanvasElement).width).toBe(10);
+    expect(draw).toHaveBeenCalledTimes(2);
+    get.mockRestore();
+  });
+});

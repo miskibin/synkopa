@@ -4,8 +4,6 @@ name: macOS memory
 # (perf/macos/memory.mjs). Run by hand: Actions → macOS memory.
 on:
   workflow_dispatch:
-  push:
-    branches: [perf/macos-memory]
 
 concurrency:
   group: macos-memory-${{ github.ref }}
