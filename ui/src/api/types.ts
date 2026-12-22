@@ -1552,11 +1552,15 @@ export interface MidiInfo {
   /** The file's meter map (empty: 4/4 throughout, or only the opener). */
   sigPoints?: SigPoint[];
   warnings: string[]; parts: MidiPart[]; projectBpm: number;
+  /** The starter channels nobody used (`replaceStarter` takes them away), by name. */
+  starter?: string[];
 }
 export interface MidiImportArgs {
   path: string; parts: number[]; setTempo?: boolean; beat?: number; track?: number;
-  /** FL's auto routing (Settings → Editing): every new channel also lands on a mixer insert of its own. */
+  /** Every new channel also lands on a mixer insert of its own (FL's auto routing). */
   routeFree?: boolean;
+  /** Takes away the starter channels nobody used and frees their inserts. */
+  replaceStarter?: boolean;
   /** One part's notes into a channel of a pattern instead of a new pattern. */
   into?: { pattern: Id; ch: Id; replace: boolean };
 }
@@ -1573,9 +1577,11 @@ export interface MusicXmlTempoPoint { beat: number; bpm: number }
 export interface MusicXmlInfo {
   path: string; title?: string; parts: MusicXmlPart[]; num: number; den: number; fifths: number; mode?: string;
   tempoPoints: MusicXmlTempoPoint[]; projectBpm: number;
+  /** The starter channels nobody used (`replaceStarter` takes them away), by name. */
+  starter?: string[];
 }
 export interface MusicXmlImportArgs {
-  path: string; parts?: number[]; setTempo?: boolean; routeFree?: boolean; beat?: number; track?: number;
+  path: string; parts?: number[]; setTempo?: boolean; routeFree?: boolean; replaceStarter?: boolean; beat?: number; track?: number;
   /** One part's notes into a channel of a pattern instead of a new pattern. */
   into?: { pattern: Id; ch: Id; replace?: boolean };
 }

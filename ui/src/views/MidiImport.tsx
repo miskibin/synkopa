@@ -14,11 +14,11 @@ import { barsText, notesText } from '../lib/pattern';
 import { tName } from '../lib/i18n';
 import { enqueue, resync } from '../state/edit';
 import { openRoll, setCurPattern } from '../state/pattern';
-import { prefs } from '../state/prefs';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+import { ImportOptions, importOptions } from './ImportOptions';
 
 
 export function MidiImport() {
@@ -28,6 +28,7 @@ export function MidiImport() {
   const [tempo, setTempo] = createSignal(false);
   const [replace, setReplace] = createSignal(true);
   const [busy, setBusy] = createSignal(false);
+  const options = importOptions();
   // the backend has the import (its reply arrived): submitting again would import the file
   // twice, so the Import button gives way to a state-refresh retry
   const [done, setDone] = createSignal(false);
@@ -47,7 +48,7 @@ const bpmText = (f: MidiInfo) => f.bpm?.toFixed(2).replace(/\.?0+$/, '') ?? '';
 const into = () => U.midiWin?.into ?? null;
   // the import keeps running once it is on its way: dismissing mid-flight (Cancel, ×, Esc, the
   // overlay) is blocked while busy, so no channel add can plan against the pre-import state and
-  // steal the insert the import is claiming (Route new channels to a free mixer insert)
+  // steal the insert the import is claiming
   const dismiss = () => setU('midiWin', null);
   const close = () => { if (!busy()) dismiss(); };
   watch(() => U.midiWin?.path, path => {
@@ -57,7 +58,7 @@ const into = () => U.midiWin?.into ?? null;
     const id = ++req;
     be().midiInspect(path).then(f => {
       if (id !== req) return;
-      setInfo(f);
+      setInfo(f); options.reset(f.starter);
       const withNotes = f.parts.filter(p => p.notes > 0);
       // into a channel: the first melodic part (drum notes rarely belong in a pitched channel)
       setPicked(new Set(into() ? [(withNotes.find(p => !p.drums) ?? withNotes[0])?.index].filter((x): x is number => x != null) : withNotes.map(p => p.index)));
@@ -89,7 +90,7 @@ const into = () => U.midiWin?.into ?? null;
       const parts = [...picked()].sort((a, b) => a - b);
       const r = await be().midiImport(w.into
         ? { path: w.path, parts, into: { ...w.into, replace: replace() } }
-        : { path: w.path, parts, setTempo: tempo(), beat: w.beat, track: w.track, routeFree: prefs().routeFreeInsert });
+        : { path: w.path, parts, setTempo: tempo(), beat: w.beat, track: w.track, ...options.args() });
       setDone(true);
       pending = { r, w, f };
       await finish(r, w, f);
@@ -102,8 +103,8 @@ const into = () => U.midiWin?.into ?? null;
 
   /**
    * The import's fresh state must be on screen before the dialog goes: dismissing on stale
-   * state is what would let a channel add plan against the pre-import project (and with
-   * "route new channels to a free mixer insert", steal the insert the import claimed). The
+   * state is what would let a channel add plan against the pre-import project (and
+   * steal the insert the import claimed). The
    * state event may already be here; a read that fails retries below. When the reads keep
    * failing, the dialog stays open with a pending-state line and the Retry button — leaving is
    * an informed choice, importing again is not possible.
@@ -181,14 +182,15 @@ const into = () => U.midiWin?.into ?? null;
                     )}
                   </For>
                 </ul>
-                <Show when={into()} fallback={
+                <Show when={into()} fallback={<>
                   <Show when={hasTime(f()) && worthTempo(f())}>
                     <label class="row midiopt"><input type="checkbox" checked={tempo()} disabled={busy()} onChange={e => setTempo(e.currentTarget.checked)} />
                       {f().bpm != null
                         ? t('d.midi.tempo', { bpm: bpmText(f()), now: f().projectBpm.toFixed(2).replace(/\.?0+$/, '') }) + (f().sigPoints?.length ? ' · ' + t('d.midi.withMeter', { list: meterList(f()) }) : '')
                         : t('d.midi.withMeter', { list: meterList(f()) })}</label>
                   </Show>
-                }>
+                  <ImportOptions of={options} busy={busy()} />
+                </>}>
                   <label class="row midiopt"><input type="checkbox" checked={replace()} disabled={busy()} onChange={e => setReplace(e.currentTarget.checked)} />{t('d.midi.replace')}</label>
                 </Show>
               </>

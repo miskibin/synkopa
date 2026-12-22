@@ -15,6 +15,7 @@ use wave_engine::midi_file::{self, Instrument, MidiFile, OutTrack, SmfNote, DRUM
 use wave_engine::{factory, Channel, ChannelSrc, Clip, ClipKind, Id, Insert, Note, Op, Pattern, Project, VOL_UNITY};
 
 use crate::actions::{arg, as_index, need_str, opt_f64, Host, R};
+use crate::import_tidy::{drop_starter, unused_starter_names, Names};
 
 /// The verbs this module answers (`crate::midi`'s whitelist walks it, like `fx_chains::COMMANDS`).
 pub const COMMANDS: &[&str] = &["midi_inspect", "midi_import", "midi_export"];
@@ -75,6 +76,7 @@ pub fn inspect(app: &dyn Host, a: &Value) -> R<Value> {
         "tempoPoints": f.tempo_points.iter().map(|t| json!({ "beat": r4(t.beat), "bpm": r4(t.bpm) })).collect::<Vec<_>>(),
         "sigPoints": f.sig_points.iter().map(|s| json!({ "beat": r4(s.beat), "num": s.num, "den": s.den })).collect::<Vec<_>>(),
         "end": r4(f.end), "warnings": f.warnings, "parts": parts, "projectBpm": app.engine().project().bpm,
+        "starter": unused_starter_names(&app.engine().project()),
     }))
 }
 
@@ -226,7 +228,8 @@ impl InsertRouter {
     }
 }
 
-/// `midi_import {path, parts?, setTempo?, beat?, track?}` → a new pattern on the Playlist;
+/// `midi_import {path, parts?, setTempo?, routeFree?, replaceStarter?, beat?, track?}` → a new
+/// pattern on the Playlist (`replaceStarter` takes the unused starter channels away);
 /// `midi_import {path, parts: [i], into: {pattern, ch, replace?}}` → that part's notes in a channel.
 pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
     let e = app.engine();
@@ -238,6 +241,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
     }
     let set_tempo = arg(a, "setTempo").and_then(Value::as_bool).unwrap_or(false);
     let route_free = arg(a, "routeFree").and_then(Value::as_bool).unwrap_or(false);
+    let replace_starter = arg(a, "replaceStarter").and_then(Value::as_bool).unwrap_or(false);
     let beat = opt_f64(a, "beat").unwrap_or(0.0).max(0.0);
     let keys = app.keys_installed();
     let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "MIDI".into());
@@ -255,7 +259,12 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                 next += 1;
                 next - 1
             };
-            let mut ops = vec![];
+            // the starter channels go first, so their inserts are free for the file's channels
+            let (mut ops, tidy) = if replace_starter { drop_starter(p) } else { (vec![], p.clone()) };
+            let p = &tidy;
+            let wanted: Vec<&str> =
+                drum_keys.iter().map(|k| midi_file::drum_for(*k).1).chain(parts.iter().filter(|p| p.channel != DRUM_CHANNEL).map(|p| p.name.as_str())).collect();
+            let mut names = Names::new(p, &wanted);
             // the opt-in covers the file's musical time: its tempo (#320) and its meters
             if set_tempo && (f.bpm.is_some() || !f.tempo_points.is_empty() || !f.sig_points.is_empty()) {
                 // a file with tempo changes but none at tick 0 plays MIDI's implied 120 until its
@@ -288,18 +297,17 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
             let pattern_id = id();
             let mut notes: Vec<Note> = vec![];
             let mut channels: Vec<Id> = vec![];
-            // "route new channels to a free mixer insert" (Settings → Editing): the routing runs
-            // here, in the import's own undo step
+            // a mixer insert for every channel: the routing runs here, in the import's own undo step
             let mut router = route_free.then(|| InsertRouter::new(p));
             // drums: one sampler per drum key, shared by every drum part
             let mut drum_ch: HashMap<u8, Id> = HashMap::new();
             for k in &drum_keys {
-                let (file, name) = midi_file::drum_for(*k);
+                let file = midi_file::drum_for(*k).0;
                 let ff = factory::file(file).ok_or(format!("no library sample {file}"))?;
                 let source = *src.get(file).ok_or(format!("the library sample {file} did not load"))?;
                 let cid = id();
                 // rooted at the drum key: the notes play the sample unpitched and export as that key
-                let mut ch = Channel { root: *k, ..Channel::sampler(cid, name, factory::color(ff), source) };
+                let mut ch = Channel { root: *k, ..Channel::sampler(cid, &names.next(), factory::color(ff), source) };
                 if let Some(r) = router.as_mut() {
                     r.route(&mut ops, p, &mut id, &mut ch);
                 }
@@ -314,13 +322,13 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                     }
                     continue;
                 }
-                let cid = id();
+                let (cid, name) = (id(), names.next());
                 let mut ch = match midi_file::instrument_for(part.program, keys) {
-                    Instrument::Keys => Channel::new(cid, &part.name, "#e0a44a", ChannelSrc::Keys { keys: wave_engine::KeysState::preset(wave_engine::keys::DEFAULT_INSTRUMENT) }),
+                    Instrument::Keys => Channel::new(cid, &name, "#e0a44a", ChannelSrc::Keys { keys: wave_engine::KeysState::preset(wave_engine::keys::DEFAULT_INSTRUMENT) }),
                     Instrument::Synth { preset } => {
                         let synth = wave_engine::poly::preset_state(preset).ok_or(format!("no synth preset {preset}"))?;
                         let bass = wave_engine::poly::presets::all().iter().any(|x| x.name == preset && matches!(x.category, "808" | "Bas"));
-                        Channel { root: if bass { 36 } else { 60 }, ..Channel::new(cid, &part.name, "#9b7cf8", ChannelSrc::Synth { synth }) }
+                        Channel { root: if bass { 36 } else { 60 }, ..Channel::new(cid, &name, "#9b7cf8", ChannelSrc::Synth { synth }) }
                     }
                 };
                 if let Some(r) = router.as_mut() {

@@ -22,6 +22,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Changed
 
+- **MIDI and MusicXML imports arrive ready to mix.** Every part gets its own mixer insert, named after it, and parts with the same name are numbered. In a new project the unused Kick, Clap, Hat and Snare make room, so your parts start at insert 1. Both are options in the import window, and one undo takes it all back.
 - **Reverb: drag the room.** The Reverb window now opens on a picture of the room your sound is in. Drag it bigger and it rings longer, from a closet to a cathedral, with its size in metres and what the walls are made of. A new **Size** knob does the same without touching the decay. The 17 presets, most of them for vocals, became 9 different places. Reverbs in your projects sound exactly the same.
 - **The Score view is new, and looks like printed sheet music.** Notes no longer overlap: bars are laid out in lines that fill the window, with proper clefs, beams, ties and spacing. Synkopa now divides a piano part between the hands, changes clef where a player would, and writes a played, slightly uneven rhythm on the beat. Click to write, drag to move, and pick note values in the toolbar. MusicXML export uses the same notation.
 - **Nebula: play the sound you picked.** While **Find a sound** is open, the MIDI keyboard plays the sound you selected last, so you can try it by hand before adding it. The window wastes less space: the search sits beside the title, sounds and instruments have icons, and the map is drawn as a soft cloud coloured by role.

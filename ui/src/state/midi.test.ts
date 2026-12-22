@@ -94,6 +94,36 @@ describe('MIDI files', () => {
     expect(store.S.project.inserts).toEqual(insBefore);
   });
 
+  it('replaceStarter takes the unused starter channels away, one undo step (engine parity)', async () => {
+    mock.simulateCrash();
+    await sync();
+    const before = store.plain(store.S.project), names = () => store.S.project.channels!.map(c => c.name);
+    expect((await mock.midiInspect(FILE)).starter).toEqual(['Kick', 'Clap', 'Hat', 'Snare']);
+    await mock.midiImport({ path: FILE, parts: [0, 1, 2], routeFree: true, replaceStarter: true });
+    await sync();
+    expect(names()).toEqual(['Bass Drum', 'Snare', 'Closed Hi-hat', 'Bass', 'Piano']);
+    expect(store.S.project.inserts.slice(1).map(m => m.name)).toEqual(['Bass Drum', 'Snare', 'Closed Hi-hat', 'Bass', 'Piano', 'Insert 6', 'Insert 7', 'Insert 8']);
+    await A.undo();
+    await sync();
+    expect(store.S.project.channels).toEqual(before.channels);
+    expect(store.S.project.inserts).toEqual(before.inserts);
+  });
+
+  it('a starter channel with notes or a prepared insert stays, and repeated names are numbered', async () => {
+    mock.simulateCrash();
+    await sync();
+    const p = store.plain(store.S.project), [kick, clap] = p.channels!;
+    await mock.applyOps([
+      { op: 'putPattern', pattern: { ...p.patterns[0], notes: [{ ch: kick.id, step: 0, len: 1 }] } },
+      { op: 'putInsert', insert: { ...p.inserts.find(m => m.id === clap.insert)!, vol: 0.5 } },
+    ]);
+    expect((await mock.midiInspect(FILE)).starter).toEqual(['Hat', 'Snare']);
+    await mock.midiImport({ path: FILE, parts: [1, 2], replaceStarter: true });
+    await mock.midiImport({ path: FILE, parts: [1] });
+    await sync();
+    expect(store.S.project.channels!.map(c => c.name)).toEqual(['Kick', 'Clap', 'Bass Drum', 'Snare', 'Closed Hi-hat', 'Piano', 'Piano 2']);
+  });
+
   it('one part goes into a channel, replacing or adding; only one part may', async () => {    const pat = store.S.project.patterns[0], ch = store.S.project.channels![0].id;
     const others = pat.notes.filter(n => n.ch !== ch).length;
     await mock.midiImport({ path: FILE, parts: [0], into: { pattern: pat.id, ch, replace: true } });

@@ -20,6 +20,7 @@ vi.mock('../api/backend', async orig => ({ ...(await orig<typeof import('../api/
 const { MidiImport } = await import('./MidiImport');
 const ui = await import('../state/ui');
 const store = await import('../state/store');
+const prefs = await import('../state/prefs');
 const { emptyProject } = await import('../lib/factory');
 
 const open = () => ui.setU('midiWin', { path: 'C:\\Music\\Groove.mid', beat: 0 });
@@ -45,6 +46,30 @@ beforeEach(async () => {
 });
 
 describe('MidiImport', () => {
+  it('offers a mixer insert per channel and the removal of the unused starter channels', async () => {
+    const box = (re: RegExp) => [...document.querySelectorAll<HTMLInputElement>('.midiopt input')].find(i => re.test(i.parentElement!.textContent ?? ''));
+    const args = () => (fake.midiImport.mock.calls as unknown as [Record<string, unknown>][]).at(-1)![0];
+    fake.midiInspect.mockImplementationOnce(async () => ({ ...(await fake.midiInspect()), starter: ['Kick', 'Clap'] }));
+    open();
+    await vi.waitFor(() => expect(box(/starter channels/)?.parentElement?.textContent).toMatch(/Kick, Clap/));
+    // nothing is in the project yet: both are on
+    expect([box(/mixer insert/)!.checked, box(/starter channels/)!.checked]).toEqual([true, true]);
+    fireEvent.click(box(/mixer insert/)!);
+    fireEvent.click(importBtn());
+    await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+    expect(args()).toMatchObject({ routeFree: false, replaceStarter: true });
+    prefs.setPref('importRoute', true);
+  });
+
+  it('leaves the starter channels alone when none is unused', async () => {
+    open();
+    await vi.waitFor(() => expect(importBtn()).toBeTruthy());
+    expect([...document.querySelectorAll('.midiopt')].some(o => /starter channels/.test(o.textContent ?? ''))).toBe(false);
+    fireEvent.click(importBtn());
+    await vi.waitFor(() => expect(fake.midiImport).toHaveBeenCalled());
+    expect(fake.midiImport).toHaveBeenCalledWith(expect.objectContaining({ routeFree: true, replaceStarter: false }));
+  });
+
   it('closes while idle, and refuses to dismiss while the import is in flight', async () => {
     open();
     await vi.waitFor(() => expect(importBtn()).toBeTruthy());
