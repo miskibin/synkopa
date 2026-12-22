@@ -29,6 +29,7 @@ shown in the app after an update and is published as the release notes (see
 - **Songs with many samples need less processor.** A drum hit or loop in the sampler now takes about a third of the work, and samples play on another core while the synths do, so busy drum tracks leave much more headroom. The sound is exactly the same.
 - **The Limiter is lighter.** It needs about a third of the processor while the signal stays well below the ceiling, with exactly the same sound.
 - **A lighter window while the song plays.** On Windows the moving meters, playheads and position slider need about half the processor and less than half the graphics card they did, which counts most on fast (120 Hz and up) screens and laptops. They look the same.
+- **Clicks show sooner.** While nothing plays, a click on a step appears on screen about a quarter faster, and the window rests between your actions instead of redrawing 60 times a second, which is easier on a laptop's battery.
 - **Lighter scrolling.** Scrolling the Playlist and the Piano roll makes the window do much less work per frame. The scrollbars look and work the same.
 - **Songs with tuned vocals open faster.** Pitch edits on several clips are prepared side by side instead of one after another.
 - **Saving and recording keep out of your way.** Synkopa stays responsive while it writes a long recording after Stop, copies your recordings on the first save, or renders a selection in place. A change you make while a save is running is kept and still counts as unsaved.

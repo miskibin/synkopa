@@ -59,6 +59,10 @@ Rules that keep it fast:
 * **The UI draws with canvas** for anything that moves (playlist clips,
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.
+  The loop (`ui/src/ui/frameLoop.ts`) rests while nothing moves: a page that asks
+  for every frame answers a click a frame later. Input, a new state and sound wake
+  it; a task that animates on its own calls `wakeFrames()` for as long as it does.
+  While it rests, tasks run ten times a second without asking for a frame.
   DOM elements that move with the sound or a scroll (playheads, meter bars, the
   position slider, scrollbar thumbs) go through `ui/src/ui/glide.ts`, never through `style.transform`,
   `top` or `width`: in WebView2 one such write per frame makes the browser work

@@ -38,7 +38,7 @@ import { isMobile } from '../state/mobile';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
 import { fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
-import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { addFrameTask, wakeFrames, fitCanvas, fonts } from '../ui/frameLoop';
 import { GLIDE_PX, glider } from '../ui/glide';
 import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
@@ -576,6 +576,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         if (dirtyOv) { dirtyOv = false; bumpOv(); }
         placePlayhead(beat);
         updateTpHead(beat);
+        wakeFrames(); // redrawn sharp once the zoom settles
         return;
       }
     }
@@ -612,7 +613,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     }
     // clips a pattern-length change resized (#245): the overlay fades their outline out
     const fl = followFlash(), flashK = fl ? 1 - (now - fl.at) / FOLLOW_FLASH_MS : 0;
-    if (flashK > 0 || flashOn) { dirtyFade = true; flashOn = flashK > 0; }
+    if (flashK > 0 || flashOn) { wakeFrames(); dirtyFade = true; flashOn = flashK > 0; }
     if (dirtyFade || fadeTracks.size) {
       const P = viewOf(rawOf(S.project)), v = frameView();
       let y = 0, end = t.h;

@@ -7,6 +7,7 @@ import { noteMasterPeak } from './masterClip';
 import { noteUnderruns } from './underruns';
 import { noteCollisions } from './mixAssist';
 import { setU, U } from './ui';
+import { wakeFrames } from '../ui/frameLoop';
 
 /** A frame can be older than the last play/stop/pattern command the UI sent (it was produced
  *  before the audio thread took the command): for this long after one, frames do not overwrite
@@ -17,6 +18,15 @@ let cmdAt = -Infinity;
 export function markPlayCmd() { cmdAt = performance.now(); }
 
 export const tele = new TelemetryDecoder();
+/** Does this frame show something that moves: playback, a take, or sound on any insert or the input? */
+export function frameMoves(f: typeof tele.frame): boolean {
+  if (f.playing || f.previewing || f.recording || f.patBeat >= 0 || f.rec || f.patRec || f.inLevel > SILENT) return true;
+  for (const m of f.ins.values()) if (m.l > SILENT || m.r > SILENT) return true;
+  return false;
+}
+/** Where the meters read zero. */
+const SILENT = 1e-5;
+
 /** Bumped on every decoded frame. */
 export const teleClock = { frames: 0, lastAt: 0 };
 
@@ -73,6 +83,7 @@ export function onFxFrame(id: number, cb: (a: FxFrame, at: number) => void): () 
 function onFrame() {
   const f = tele.frame;
   teleClock.frames++; teleClock.lastAt = performance.now();
+  if (frameMoves(f)) wakeFrames();
   for (const id of f.fxIds) {
     const ls = fxListeners.get(id), a = tele.fx.get(id);
     if (ls && a) for (const cb of ls) { try { cb(a, teleClock.lastAt); } catch (e) { console.error(e); } }

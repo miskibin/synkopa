@@ -41,7 +41,7 @@ import { toggleMixer, toggleMixView } from '../state/mixView';
 import { dockMenu, resetLayout, toggleHistory, togglePlaylist } from '../state/docking';
 import { heldLabel, midiFlash, midiHeld, midiStatus } from '../state/midi';
 import { track } from '../ui/drag';
-import { addFrameTask } from '../ui/frameLoop';
+import { addFrameTask, wakeFrames } from '../ui/frameLoop';
 import { glider } from '../ui/glide';
 import { Icon } from '../ui/icons';
 import { autoValueText, isPluginTarget, normalize, readTarget, targetAlive, targetLabel } from '../lib/automation';
@@ -152,7 +152,7 @@ export function Toolbar() {
       inHold = next < 1e-5 ? 0 : next;
       const scale = Math.round(Math.min(1, Math.sqrt(inHold)) * 1000) / 1000;
       if (scale !== lastInScale) {
-        lastInScale = scale;
+        lastInScale = scale; wakeFrames();
         if (moveEl !== inEl) { moveEl = inEl; moveIn = glider(inEl, v => `scaleX(${v})`); }
         moveIn!(scale);
       }
@@ -1012,6 +1012,7 @@ function MasterOut() {
       const nl = Math.max(e?.l ?? 0, hl * 0.9), nr = Math.max(e?.r ?? 0, hr * 0.9);
       if (nl === hl && nr === hr) return;
       hl = nl < 1e-5 ? 0 : nl; hr = nr < 1e-5 ? 0 : nr;
+      if (hl || hr) wakeFrames(); // still falling
       moveL(1 - meterPos(hl));
       moveR(1 - meterPos(hr));
     }));
@@ -1061,7 +1062,7 @@ const CPU_TEXT_MS = 250;
  */
 function CpuMeter() {
   let bar!: HTMLSpanElement;
-  let hold = 0, shownW = -1, textAt = 0;
+  let hold = 0, shownW = -1, textAt = 0, heldAt = 0;
   const [load, setLoad] = createSignal(0);
   const off = () => audioStatus()?.running === false;
   onMount(() => {
@@ -1069,7 +1070,9 @@ function CpuMeter() {
     onCleanup(addFrameTask(now => {
       const c = Math.max(0, tele.frame.cpu || 0);
       // the engine already peak-holds per callback; this keeps a spike visible between frames
-      hold = Math.max(c, hold * 0.92);
+      // (by the clock: the loop runs slower while nothing moves)
+      hold = Math.max(c, hold * Math.pow(0.92, (now - heldAt) / (1000 / 60)));
+      heldAt = now;
       const w = Math.min(1, hold);
       if (Math.abs(w - shownW) > 0.004) { shownW = w; move(w); }
       if (now - textAt >= CPU_TEXT_MS) { textAt = now; setLoad(hold); }

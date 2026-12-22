@@ -10,7 +10,7 @@ import type { AutoPoint, AutoTarget, Automation, Id, Op } from '../api/types';
 import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, denormalize, normalize, parseAutoValue, pluginHostId, readTarget, spansValue, targetAlive, targetKey, targetLabel, trackForAutomation, writeTargetOps } from '../lib/automation';
 import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
-import { addFrameTask } from '../ui/frameLoop';
+import { addFrameTask, wakeFrames } from '../ui/frameLoop';
 import { commit, enqueue, Gesture, wheelEdit } from './edit';
 import { armCcLearn } from './midiLearn';
 import { ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlobal } from './midiMaps';
@@ -428,6 +428,7 @@ function startLatch(key: string, l: CaptureTweak) {
   latches.set(key, l);
   if (latchStop) return;
   latchStop = addFrameTask(now => {
+    wakeFrames();
     for (const [k, l] of [...latches]) if (!l.tick(now)) latches.delete(k);
     if (!latches.size) {
       latchStop?.();

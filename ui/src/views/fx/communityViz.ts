@@ -13,7 +13,7 @@
  */
 
 import type { FxFrame } from '../../api/telemetry';
-import { addFrameTask } from '../../ui/frameLoop';
+import { addFrameTask, wakeFrames } from '../../ui/frameLoop';
 import { buildIframeSrcdoc, IFRAME_SANDBOX } from './communityVizFrame';
 import { buildClosedWorkerSource, MAX_GUEST_VIZ_BYTES, MAX_VIZ_HEIGHT, MAX_VIZ_WIDTH } from './communityVizWorker';
 
@@ -381,6 +381,7 @@ export class CommunityVizSupervisor {
   tick(now: number) {
     const visible = this.entries.filter((e) => e.session.state === 'ready' && e.isVisible());
     if (visible.length === 0) return;
+    wakeFrames(); // a visualisation may animate on its own
 
     // Cap admitted visible workers at MAX_CONCURRENT_WORKERS (6).
     const admitted = visible.slice(0, MAX_CONCURRENT_WORKERS);

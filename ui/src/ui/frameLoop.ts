@@ -1,5 +1,11 @@
 // The one requestAnimationFrame loop. Everything that animates (playhead, clock, meters,
 // effect visualisations) registers a task here and writes straight to canvas/DOM.
+//
+// It rests while nothing moves. A page that asks for every frame has already used up the current
+// one when a click comes, so the browser answers the click a frame later (10 ms at 60 Hz in the
+// median). Input, a new project state and sound wake it, and a task that is still moving something
+// calls `wakeFrames`. While it rests, the tasks run on a slow timer that asks for no frame: a
+// change nobody announced shows up to IDLE_MS late instead of never.
 import { theme } from './theme';
 import { dprOf, frameHost, listenAll, onSurfaceRemoved } from './surfaces';
 
@@ -8,6 +14,28 @@ export type FrameTask = (now: number) => void;
 const tasks = new Set<FrameTask>();
 let pendingHost: Window | null = null;
 let pendingId = 0;
+
+/** How long one wake keeps the loop running. */
+export const AWAKE_MS = 120;
+/** How often the tasks run while the loop rests. */
+export const IDLE_MS = 100;
+let awakeUntil = 0;
+let restTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Something moves or is about to: run every frame for a while. Cheap enough to call per event. */
+export function wakeFrames() {
+  awakeUntil = performance.now() + AWAKE_MS;
+  if (restTimer == null) return; // running already, or a task called: the frame's end decides
+  clearTimeout(restTimer); restTimer = null;
+  lastStart = 0;
+  schedule();
+}
+
+/** After a run of the tasks: the next frame, or a rest. A hidden window waits for its frame. */
+function next() {
+  if (performance.now() < awakeUntil || (document.hidden && !frameHost())) schedule();
+  else restTimer = setTimeout(() => { restTimer = null; lastStart = 0; runTasks(); next(); }, IDLE_MS);
+}
 
 // Work time per frame, for the performance check (window.__wavePerf).
 const N = 600;
@@ -31,10 +59,16 @@ function moveFrame() {
 }
 
 listenAll('visibilitychange', moveFrame);
+for (const t of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'scroll', 'resize', 'dragover', 'drop', 'visibilitychange'] as const) listenAll(t, wakeFrames, true);
 onSurfaceRemoved(moveFrame);
 
 function frame() {
-  schedule();
+  pendingHost = null;
+  runTasks();
+  next();
+}
+
+function runTasks() {
   // Tasks get performance.now(), not the rAF timestamp: telemetry arrival times are taken with
   // performance.now() too, and some webviews (WebKitGTK) use a different base for rAF stamps.
   const t0 = performance.now();
@@ -48,9 +82,11 @@ function frame() {
   wi = (wi + 1) % N; wn = Math.min(N, wn + 1);
 }
 
+let started = false;
 export function addFrameTask(t: FrameTask): () => void {
   tasks.add(t);
-  if (!pendingHost) schedule();
+  if (!started) { started = true; schedule(); }
+  wakeFrames();
   return () => { tasks.delete(t); };
 }
 

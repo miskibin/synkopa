@@ -24,7 +24,7 @@ import { hasSidechainInput, keyMenu } from '../state/sidechain';
 import { SIDECHAIN_FORMATS } from '../lib/routing';
 import { PluginBody as PluginBodyView } from './PluginBody';
 import { dblCheck, moveWindow, track } from '../ui/drag';
-import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { addFrameTask, wakeFrames, fitCanvas, fonts } from '../ui/frameLoop';
 import { DropdownArrow, FXMETA } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { Knob, MiniKnob, Segmented, type KnobSize } from '../ui/Knob';
@@ -1031,6 +1031,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; di
       const raw = tele.fx.get(props.fxId) ?? null;
       const a = raw && tele.frame.seq - raw.seq < 30 ? raw : null;
       const changed = viz.update(f, a, now);
+      if (changed) wakeFrames();
       const W = cv.clientWidth, H = height();
       if (!W) return;
       if (!changed && version === drawnVersion && W === lastW && fontEpoch === fonts.epoch && themeEpoch === theme.epoch) return;
