@@ -1,6 +1,6 @@
 //! MusicXML (`.musicxml`): writing a [`Score`](crate::notation::Score) as a score-partwise
-//! document (a part per instrument, on one staff or two) and reading one back into notes, so sketches move
-//! cleanly into MuseScore, Dorico and Sibelius and written parts come home.
+//! document (a part per instrument, on one staff or two) and reading one back into notes, so
+//! sketches move cleanly into MuseScore, Dorico and Sibelius and written parts come home.
 //!
 //! Pure data: no project, no engine. Times are notation units (see
 //! [`crate::notation::DIVISIONS`]); the reader returns raw notated noteheads —
