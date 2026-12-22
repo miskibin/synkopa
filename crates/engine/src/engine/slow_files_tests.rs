@@ -125,6 +125,25 @@ fn saving_and_new_project_wait_for_a_take_on_its_way() {
 }
 
 #[test]
+fn play_pressed_while_the_song_end_lands_a_take_keeps_its_own_recording() {
+    let d = dir("end");
+    let (e, _rt) = recording(&d, 60);
+    e.midi_configure(None, true);
+    e.shared().stopped_at_end.store(true, Relaxed);
+    let e2 = e.clone();
+    let h = std::thread::spawn(move || e2.housekeeping(1));
+    while e.core.lock().take.is_some() {
+        std::thread::yield_now();
+    }
+    e.play(0.0);
+    h.join().unwrap();
+    assert_eq!(e.project().clips.len(), 1, "the first take landed");
+    assert!(e.core.lock().take.is_some(), "the second one is recording");
+    assert!(e.midi_take.lock().rec.is_some(), "its notes too");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_take_that_cannot_be_written_holds_nothing_up() {
     let d = dir("fail");
     let (e, _rt) = recording(&d, 2);
@@ -158,10 +177,14 @@ fn an_edit_made_during_a_save_stays_unsaved() {
     let stop = Arc::new(AtomicBool::new(false));
     let (e2, s2) = (e.clone(), stop.clone());
     let edits = std::thread::spawn(move || {
-        let mut bpm = 60.0;
-        while !s2.load(Relaxed) {
-            bpm = if bpm > 180.0 { 60.0 } else { bpm + 1.0 };
-            e2.apply(&[Op::SetBpm { bpm }], false, None).unwrap();
+        // every edit gives the track a name it never had
+        let mut track = e2.project().tracks[0].clone();
+        for k in 0.. {
+            if s2.load(Relaxed) {
+                break;
+            }
+            track.name = format!("edit {k}");
+            e2.apply(&[Op::PutTrack { track: track.clone() }], false, None).unwrap();
         }
     });
     for _ in 0..40 {
@@ -172,7 +195,7 @@ fn an_edit_made_during_a_save_stays_unsaved() {
     let saved = Engine::new(Project::empty(), Arc::new(NoPlugins));
     saved.open(&file).unwrap();
     let s = e.state();
-    assert_eq!(s.dirty, saved.project().bpm != s.project.bpm, "clean means the file holds this song");
+    assert_eq!(s.dirty, saved.project().tracks[0].name != s.project.tracks[0].name, "clean means the file holds this song");
     e.save(&file).unwrap();
     assert!(!e.state().dirty);
     let _ = std::fs::remove_dir_all(d);

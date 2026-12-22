@@ -9,13 +9,22 @@ pub(crate) struct CutTake<'a> {
     take: RecBuf,
     /// Latency-compensated: the frames of `take.data` before it are dropped.
     skip: usize,
-    /// Per loop cycle: start beat, exact length (beats, frames), first and last frame.
-    passes: Vec<(f64, Option<(f64, usize)>, usize, usize)>,
+    /// One per loop cycle.
+    passes: Vec<CutPass>,
     tempo: super::tempo::TempoMap,
     /// The track has no name of its own: the recorded audio gives it one.
     classify: bool,
     dir: PathBuf,
     _landing: Landing<'a>,
+}
+
+/// One loop cycle of a take, in frames after `CutTake::skip`.
+struct CutPass {
+    start: f64,
+    /// Its exact length (beats, frames), when it is a whole cycle.
+    exact: Option<(f64, usize)>,
+    from: usize,
+    to: usize,
 }
 
 /// Counts a take in `Core::landing` until it is dropped, whatever ends it. Never drop it with the
@@ -130,7 +139,7 @@ impl Engine {
                     (beats, (tempo.seconds_between(from.max(0.0), from.max(0.0) + beats) * sr).round() as usize)
                 })
                 .filter(|(_, frames)| *frames > 0 && frames.abs_diff(f1 - f0) <= 1);
-            passes.push((start, exact, f0, f1));
+            passes.push(CutPass { start, exact, from: f0, to: f1 });
         }
         if passes.is_empty() {
             return None;
@@ -160,7 +169,7 @@ impl Engine {
         let mut role: Option<crate::take_kind::TakeRole> = None;
         let mut written = vec![];
         let mut failures = vec![];
-        for &(start, exact, f0, f1) in &cut.passes {
+        for &CutPass { start, exact, from: f0, to: f1 } in &cut.passes {
             let (a, b) = (f0.saturating_sub(handle), (f1 + handle).min(total));
             let mut data = data[a * 2..b * 2].to_vec();
             if let Some((_, frames)) = exact {

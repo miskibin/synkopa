@@ -2566,7 +2566,11 @@ impl Engine {
                 }
             }
         }
-        if shared.stopped_at_end.swap(false, Relaxed) {
+        if shared.stopped_at_end.load(Relaxed) {
+            // as Stop: Play and Record wait until the take is in, or the end of this one would
+            // finish theirs
+            let control = self.transport_control.lock();
+            shared.stopped_at_end.store(false, Relaxed);
             {
                 let mut c = self.core.lock();
                 c.transport.playing = false;
@@ -2580,6 +2584,7 @@ impl Engine {
             }
             self.finish_midi_take();
             let c = self.core.lock();
+            drop(control);
             self.changed(c);
         }
         if take_capped {

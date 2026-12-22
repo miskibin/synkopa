@@ -155,7 +155,7 @@ impl Engine {
         let part = Audio::from_stereo(data, audio.sr, 2);
         let file = self.write_side_file(part.content(), part.sr)?;
         let mut c = self.core.lock();
-        let same_source = c.project.sources.iter().any(|s| *s == src);
+        let same_source = c.project.sources.contains(&src);
         if !same_source || c.project.tempo_map() != tempo || !c.project.clips.contains(&clip) {
             return Err(err("the clip changed while it was rendered; try again"));
         }

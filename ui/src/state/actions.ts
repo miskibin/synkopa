@@ -313,7 +313,11 @@ export async function guardUnsaved(what: string, { archiveDraft = true } = {}): 
   const a = await confirmUnsaved(what);
   if (a === 'busy') { say(t('d.act.guard.busy')); return false; }
   if (a === 'cancel') return false;
-  if (a === 'save') return projectSave(false);
+  if (a === 'save') {
+    if (!(await projectSave(false))) return false;
+    // an edit made while the file was written (a controller, the CLI) is not in it: ask about that one too
+    return S.dirty ? guardUnsaved(what, { archiveDraft }) : true;
+  }
   if (archiveDraft && S.dirty && !S.path) {
     try { await enqueue(() => be().draftKeep()); }
     catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }

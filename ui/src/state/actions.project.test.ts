@@ -65,6 +65,21 @@ describe('guardUnsaved', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it('asks again when an edit landed while Save was writing', async () => {
+    await mock.applyOps([{ op: 'setBpm', bpm: 100 }]);
+    await sync();
+    const m = await confirmMock();
+    m.mockResolvedValueOnce('save').mockResolvedValueOnce('cancel');
+    const save = mock.projectSave.bind(mock);
+    vi.spyOn(mock, 'projectSave').mockImplementationOnce(async (...a) => {
+      const r = await save(...a);
+      await mock.applyOps([{ op: 'setBpm', bpm: 101 }]);
+      return r;
+    });
+    expect(await A.guardUnsaved('closing the app')).toBe(false);
+    expect(m).toHaveBeenCalledTimes(2);
+  });
+
   it('lands a running take before asking, so the question covers it', async () => {
     await mock.subscribeTelemetry(noop); // the mock records on its telemetry tick
     await mock.transportSet({ rec: true, countIn: false });
