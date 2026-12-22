@@ -9,6 +9,7 @@
 //! MuseScore, Dorico and Sibelius open as a piano part. The opt-in `setTempo` adopts the
 //! score's key, meters and tempo marks with the notes (one musical decision, one undo step).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +20,7 @@ use wave_engine::notation::{self, InNote};
 use wave_engine::{Channel, ChannelSrc, Clip, ClipKind, Id, Note, Op, Pattern, Project};
 
 use crate::actions::{arg, as_index, need_str, opt_f64, Host, R};
+use crate::import_tidy::{drop_starter, note_preview, part_name, unused_starter_names, Names};
 use crate::midi_actions::InsertRouter;
 
 /// The verbs this module answers (`crate::musicxml`'s whitelist walks it, like `crate::midi`).
@@ -74,21 +76,29 @@ fn part_notes(f: &MusicXmlFile, ix: usize) -> Vec<XmlNote> {
     musicxml::join_ties(&raw).into_iter().filter(|n| !n.rest && n.midi.is_some()).collect()
 }
 
-/// `musicxml_inspect {path}` → the file's parts, signature and tempo marks.
+/// `musicxml_inspect {path, preview?}` → the file's parts, signature and tempo marks.
 pub fn inspect(app: &dyn Host, a: &Value) -> R<Value> {
     let path = need_str(a, "path")?;
     let f = read(path)?;
+    let preview = arg(a, "preview").and_then(Value::as_bool).unwrap_or(false);
+    let end =
+        if preview { (0..f.parts.len()).flat_map(|i| part_notes(&f, i)).map(|n| n.start + n.len).max().unwrap_or(0) as f64 } else { 0.0 };
     let parts: Vec<Value> = f
         .parts
         .iter()
         .enumerate()
         .map(|(i, p)| {
             let played = p.measures.iter().flat_map(|m| &m.notes).filter(|n| !n.rest);
-            json!({
-                "index": i, "name": p.name, "measures": p.measures.len(),
+            let mut part = json!({
+                "index": i, "name": part_name(&p.name), "measures": p.measures.len(),
                 "notes": played.clone().count(),
                 "staves": played.map(|n| n.staff).max().unwrap_or(1),
-            })
+            });
+            if preview {
+                part["preview"] =
+                    json!(note_preview(part_notes(&f, i).iter().filter_map(|n| Some((n.midi?, n.start as f64, n.len as f64))), end));
+            }
+            part
         })
         .collect();
     let m0 = f.parts.first().and_then(|p| p.measures.first());
@@ -98,6 +108,7 @@ pub fn inspect(app: &dyn Host, a: &Value) -> R<Value> {
         "fifths": m0.map(|m| m.fifths).unwrap_or(0), "mode": m0.and_then(|m| m.mode.clone()),
         "tempoPoints": f.tempo.iter().map(|(b, v)| json!({ "beat": r3(*b), "bpm": r3(*v) })).collect::<Vec<_>>(),
         "projectBpm": app.engine().project().bpm,
+        "starter": unused_starter_names(&app.engine().project()),
     }))
 }
 
@@ -123,8 +134,8 @@ fn sig_transitions(f: &MusicXmlFile, ix: usize) -> Vec<(f64, u8, u8)> {
     out
 }
 
-/// `musicxml_import {path, parts?, setTempo?, routeFree?, beat?, track?}` → a new pattern on
-/// the Playlist; `musicxml_import {path, parts: [i], into: {pattern, ch, replace?}}` → that
+/// `musicxml_import {path, parts?, setTempo?, routeFree?, replaceStarter?, beat?, track?}` → a
+/// new pattern on the Playlist; `musicxml_import {path, parts: [i], into: {pattern, ch, replace?}}` → that
 /// part's notes in a channel.
 pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option<&str>) -> R<Value> {
     let e = app.engine();
@@ -136,6 +147,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
     }
     let set_tempo = arg(a, "setTempo").and_then(Value::as_bool).unwrap_or(false);
     let route_free = arg(a, "routeFree").and_then(Value::as_bool).unwrap_or(false);
+    let replace_starter = arg(a, "replaceStarter").and_then(Value::as_bool).unwrap_or(false);
     let beat = opt_f64(a, "beat").unwrap_or(0.0).max(0.0);
     let track_arg = opt_f64(a, "track").map(|t| t.max(0.0) as u32);
     let stem = Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Score".into());
@@ -151,7 +163,10 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
                 next += 1;
                 next - 1
             };
-            let mut ops = vec![];
+            let (mut ops, tidy) = if replace_starter { drop_starter(p) } else { (vec![], Cow::Borrowed(p)) };
+            let p: &Project = &tidy;
+            let wanted: Vec<&str> = picks.iter().map(|&ix| f.parts[ix].name.as_str()).collect();
+            let mut names = Names::new(p, &wanted);
             if set_tempo && (!f.tempo.is_empty() || !sigs.is_empty() || m0.fifths != 0 || m0.mode.is_some()) {
                 // the score's key signature: one project key (a signature no Synkopa scale
                 // spells keeps its fifths and reads major, like the round trip spells it)
@@ -184,9 +199,8 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
             let mut channels: Vec<Id> = vec![];
             let mut router = route_free.then(|| InsertRouter::new(p));
             for &ix in &picks {
-                let part = &f.parts[ix];
                 let cid = id();
-                let mut ch = Channel::new(cid, &part.name, "#e0a44a", ChannelSrc::Keys { keys: wave_engine::KeysState::preset(wave_engine::keys::DEFAULT_INSTRUMENT) });
+                let mut ch = Channel::new(cid, &names.next(), "#e0a44a", ChannelSrc::Keys { keys: wave_engine::KeysState::preset(wave_engine::keys::DEFAULT_INSTRUMENT) });
                 if let Some(r) = router.as_mut() {
                     r.route(&mut ops, p, &mut id, &mut ch);
                 }

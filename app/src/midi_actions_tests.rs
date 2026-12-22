@@ -561,7 +561,8 @@ fn route_free_lands_every_new_channel_on_its_own_insert() {
     let routed: Vec<(String, u64, u64)> =
         ids.iter().map(|id| (chan(*id)["name"].as_str().unwrap().into(), *id, chan(*id)["insert"].as_u64().unwrap())).collect();
     let names: Vec<&str> = routed.iter().map(|x| x.0.as_str()).collect();
-    assert_eq!(names, ["Bass Drum", "Snare", "Closed Hi-hat", "Bass", "Piano"]);
+    // (the starter kit has a Snare already)
+    assert_eq!(names, ["Bass Drum", "Snare 2", "Closed Hi-hat", "Bass", "Piano"]);
     // inserts 5-8 of the empty project are free (the starter kit plays into 1-4): the drums take
     // 5-7, Bass takes 8, each renamed and coloured after its channel
     let take: Vec<u64> = routed.iter().map(|x| x.2).collect();
@@ -637,5 +638,102 @@ fn route_free_leaves_an_insert_a_sidechain_listens_to() {
     // and it is named after the channel (a genuinely new one), not the detector's victim
     let name = ctx["project"]["inserts"].as_array().unwrap().iter().find(|m| m["id"] == routed).unwrap()["name"].clone();
     assert_eq!(name, "P");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+fn project_of(doc: &dyn wave_cli::Doc) -> Value {
+    call(doc, "context", json!({ "full": true }))["project"].clone()
+}
+
+/// Every channel as (name, the name of the insert it plays into).
+fn routing(p: &Value) -> Vec<(String, Option<String>)> {
+    let ins =
+        |id: &Value| p["inserts"].as_array().unwrap().iter().find(|m| &m["id"] == id).map(|m| m["name"].as_str().unwrap().to_string());
+    p["channels"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap().into(), ins(&c["insert"]))).collect()
+}
+
+#[test]
+fn an_import_takes_the_unused_starter_channels_away_and_plays_into_their_inserts() {
+    let d = tmp("starter");
+    let (path, _) = song_file(&d);
+    let doc = Files.create("empty").unwrap();
+    assert_eq!(call(&*doc, "midi_inspect", json!({ "path": path }))["starter"], json!(["Kick", "Clap", "Hat", "Snare"]));
+    let r = call(&*doc, "midi_import", json!({ "path": path, "routeFree": true, "replaceStarter": true }));
+    let p = project_of(&*doc);
+    let names = ["Bass Drum", "Snare", "Closed Hi-hat", "Bass", "Piano"];
+    assert_eq!(routing(&p), names.map(|n| (n.to_string(), Some(n.to_string()))));
+    // in mixer order from the first insert, and what is left is a plain insert again
+    let inserts: Vec<&str> = p["inserts"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect();
+    assert_eq!(&inserts[1..], &["Bass Drum", "Snare", "Closed Hi-hat", "Bass", "Piano", "Insert 6", "Insert 7", "Insert 8"]);
+    assert_eq!(r["channelIds"].as_array().unwrap().len(), 5);
+    // nothing of the kit is left to offer
+    assert_eq!(call(&*doc, "midi_inspect", json!({ "path": path }))["starter"], json!([]));
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn a_starter_channel_somebody_used_or_prepared_stays() {
+    let d = tmp("starter-used");
+    let (path, _) = song_file(&d);
+    let left = |change: &dyn Fn(&Value) -> Vec<Value>| -> Vec<String> {
+        let doc = Files.create("empty").unwrap();
+        let p = project_of(&*doc);
+        call(&*doc, "apply", json!({ "ops": change(&p) }));
+        let offered = call(&*doc, "midi_inspect", json!({ "path": path }))["starter"].clone();
+        call(&*doc, "midi_import", json!({ "path": path, "replaceStarter": true }));
+        let have = routing(&project_of(&*doc));
+        // what the dialog offers is what the import takes
+        for n in ["Kick", "Clap", "Hat"] {
+            assert_eq!(offered.as_array().unwrap().iter().any(|x| x == n), !have.iter().any(|h| h.0 == n), "{n}");
+        }
+        have.into_iter().map(|h| h.0).filter(|n| ["Kick", "Clap", "Hat"].contains(&n.as_str())).collect()
+    };
+    let with = |v: &Value, k: &str, x: Value| {
+        let mut v = v.clone();
+        v[k] = x;
+        v
+    };
+    assert_eq!(left(&|_| vec![]), Vec::<String>::new());
+    let kick = |p: &Value| p["channels"][0].clone();
+    // a note, another volume, a name or a colour of its own
+    let note = |p: &Value| {
+        let mut pat = p["patterns"][0].clone();
+        pat["notes"] = json!([{ "ch": kick(p)["id"], "step": 0.0, "len": 1.0 }]);
+        vec![json!({ "op": "putPattern", "pattern": pat })]
+    };
+    assert_eq!(left(&note), ["Kick"]);
+    assert_eq!(left(&|p| vec![json!({ "op": "putChannel", "channel": with(&kick(p), "vol", json!(0.5)) })]), ["Kick"]);
+    assert_eq!(left(&|p| vec![json!({ "op": "putChannel", "channel": with(&kick(p), "color", json!("#ffffff")) })]), ["Kick"]);
+    // its insert renamed, turned down, with an effect, or fed by something else
+    assert_eq!(left(&|p| vec![json!({ "op": "putInsert", "insert": with(&p["inserts"][1], "name", json!("Drum bus")) })]), ["Kick"]);
+    assert_eq!(left(&|p| vec![json!({ "op": "putInsert", "insert": with(&p["inserts"][1], "vol", json!(0.5)) })]), ["Kick"]);
+    assert_eq!(left(&|p| vec![json!({ "op": "putInsert", "insert": with(&p["inserts"][1], "color", json!("#ffffff")) })]), ["Kick"]);
+    let fx = json!({ "op": "putFx", "insertId": 1, "fx": { "id": 600, "type": "comp", "bypass": false, "params": {} } });
+    assert_eq!(left(&|_| vec![fx.clone()]), ["Kick"]);
+    assert_eq!(left(&|p| vec![json!({ "op": "putTrack", "track": with(&p["tracks"][0], "insert", json!(1)) })]), ["Kick"]);
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn repeated_part_names_are_numbered() {
+    let d = tmp("names");
+    let part = |name: &str, channel: u8| OutTrack { name: name.into(), channel, program: Some(48), notes: vec![n(60, 0.0, 1.0, 100)] };
+    let tracks =
+        [part("Strings", 0), part("Strings", 1), part("strings", 2), part("Strings 2", 3), part("Violin 1", 4), part("Violin 1", 5)];
+    let path = d.join("orchestra.mid");
+    std::fs::write(&path, midi_file::write(&[], "O", &tracks, &[]).unwrap()).unwrap();
+    let doc = Files.create("empty").unwrap();
+    let names = |doc: &dyn wave_cli::Doc, r: &Value| -> Vec<String> {
+        let p = project_of(doc);
+        let of =
+            |id: &Value| p["channels"].as_array().unwrap().iter().find(|c| &c["id"] == id).unwrap()["name"].as_str().unwrap().to_string();
+        r["channelIds"].as_array().unwrap().iter().map(of).collect()
+    };
+    let r = call(&*doc, "midi_import", json!({ "path": path, "routeFree": true }));
+    // a number never takes a name the file has for another part
+    assert_eq!(names(&*doc, &r), ["Strings", "Strings 3", "strings 4", "Strings 2", "Violin 1", "Violin 1 (2)"]);
+    // the second import goes on from the channels that are there
+    let r = call(&*doc, "midi_import", json!({ "path": path, "parts": [0, 4] }));
+    assert_eq!(names(&*doc, &r), ["Strings 5", "Violin 1 (3)"]);
     std::fs::remove_dir_all(&d).ok();
 }

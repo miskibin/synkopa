@@ -24,6 +24,7 @@ mod harmonize_actions;
 #[cfg(test)]
 mod harmonize_actions_tests;
 mod headless;
+mod import_tidy;
 mod keys;
 mod library;
 mod links;

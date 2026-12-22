@@ -65,10 +65,12 @@ export interface Prefs {
    *  through one channel opens the Piano roll on that channel; off (and patterns on several
    *  channels, or none): the Channel Rack always */
   dblPatternRoll: boolean;
-  /** FL's auto routing: every new channel (a sampler, a synth or plugin, a MIDI import) also lands
+  /** FL's auto routing: every new channel (a sampler, a synth or plugin) also lands
    *  on a mixer insert of its own — the first free one, else a new one after the last, named and
    *  coloured after the channel */
   routeFreeInsert: boolean;
+  /** the same for the channels of a MIDI or MusicXML import, as last chosen in its dialog */
+  importRoute: boolean;
   /** the keyboard at the bottom of an instrument's window (the Synth, Synkopa Instruments, a Music Box, a
    *  plugin's settings): hidden until the piano button in its title bar shows it, for every such window */
   chanKeys: boolean;
@@ -143,7 +145,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', scoreLayout: 'auto', tabTuning: 'auto', tabStaff: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', scoreLayout: 'auto', tabTuning: 'auto', tabStaff: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, importRoute: true, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
 
 function load(): Prefs {
   try {
