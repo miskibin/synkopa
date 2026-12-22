@@ -10,7 +10,7 @@
 // reference stays live (Solid 2's `reconcile` swaps in the engine's objects instead: a reference
 // taken before reads stale data afterwards). `M` never shares an object with the store.
 import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
-import type { Catalog, Clip, Fx, Id, Insert, MidiMap, Op, Project, StateDto, TransportDto } from '../api/types';
+import type { Catalog, Channel, Clip, Fx, Id, Insert, MidiMap, Op, Project, StateDto, TransportDto } from '../api/types';
 import { projectEq as same } from '../lib/projectEq';
 import { applyOp, checkClips, finishBatch, innerIds, storedClip, writeClips } from '../lib/applyOps';
 import { copyClip } from '../lib/clipOps';
@@ -533,6 +533,27 @@ export function findFx(fxId: Id): { m: Insert; f: Fx; owner?: Fx } | null {
   }
   return null;
 }
+// Keep engine indices (meters, automation and ops) intact. Only the public
+// projections omit dedicated strips and child voices of a live Patcher.
+const patchBuses = createRoot(() => createMemo(() => {
+  const buses = new Map<Id, Id>();
+  for (const m of S.project.inserts) for (const f of m.fx) if (f.type === 'patcher') buses.set(f.id, m.id);
+  return buses;
+}));
+export function patchBus(c: Channel) {
+  const z = c.func?.layer, owner = c.func?.patchOwner;
+  return z && owner != null && patchBuses().get(owner) === z.bus ? z.bus : undefined;
+}
+export const publicChannels = createRoot(() => createMemo(() =>
+  (S.project.channels ?? []).filter(c => patchBus(c) == null || c.func?.layer?.input === c.id)));
+export const mixerInserts = createRoot(() => createMemo(() => {
+  const hidden = new Set<Id>();
+  for (const c of S.project.channels ?? []) {
+    const bus = patchBus(c);
+    if (bus != null && c.insert && c.insert !== bus) hidden.add(c.insert);
+  }
+  return hidden.size ? S.project.inserts.filter(m => !hidden.has(m.id)) : S.project.inserts;
+}));
 export const insertById = (id: Id) => S.project.inserts.find(m => m.id === id);
 export const srcOf = (c: Clip) => c.kind === 'pat' ? S.project.patterns.find(p => p.id === c.ref) : c.kind === 'auto' ? S.project.automations?.find(a => a.id === c.ref) : c.kind === 'comp' ? S.project.comps?.find(a => a.id === c.ref) : S.project.sources.find(s => s.id === c.ref);
 export const autoById = (id: Id) => S.project.automations?.find(a => a.id === id);
@@ -549,7 +570,7 @@ export function clipSrcLen(c: Clip): number {
   return srcLenBeats(c.kind, c.ref) * (c.kind === 'audio' ? c.stretch ?? 1 : 1);
 }
 export function insName(m: Insert): string {
-  const i = S.project.inserts.indexOf(m);
+  const i = mixerInserts().indexOf(m);
   // a default name ("Insert 7") is the number it was given: after a move it would name another place
   return m.id === 0 ? 'Master' : 'Ins ' + i + ' · ' + (isDefaultInsertName(m.name) || !m.name.trim() ? 'Insert ' + i : m.name);
 }

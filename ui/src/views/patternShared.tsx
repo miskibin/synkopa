@@ -1,3 +1,4 @@
+import { patchBus, mixerInserts } from '../state/store';
 import { sounds, makePatch, openLayers } from '../state/instrumentPatch';
 // What the Channel Rack and the Piano roll windows share: sizing hooks, the window frame
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
@@ -65,12 +66,12 @@ export function patGeom(key: 'rackWin' | 'rollWin') {
 
 export function insLabel(c: Channel): string {
   if (c.insert == null) return '—';
-  const i = S.project.inserts.findIndex(m => m.id === c.insert);
+  const i = mixerInserts().findIndex(m => m.id === (patchBus(c) ?? c.insert));
   return i <= 0 ? 'M' : String(i);
 }
 export function insTitle(c: Channel): string {
   if (c.insert == null) return t('b.pe.insAuto');
-  const m = S.project.inserts.find(x => x.id === c.insert);
+  const m = mixerInserts().find(x => x.id === (patchBus(c) ?? c.insert));
   return t('b.pe.insTo', { name: m ? (m.id === 0 ? 'Master' : m.name) : '?' });
 }
 /** A channel's mixer box as an insert choice (the same one the channel window's MIXER picker makes). */
@@ -81,7 +82,7 @@ export function chanInsertChoice(c: Channel): InsertChoice {
 export function insertMenu(c: Channel, x: number, y: number) {
   const items: MenuItem[] = [{ t: 'title', label: t('b.pe.mixChName', { name: c.name }) },
     { t: 'item', label: t('b.pe.clipTrack'), kbd: c.insert == null ? '✓' : '', title: t('b.pe.clipTrackTitle'), act: () => pickInsert(chanInsertChoice(c), null) }, { t: 'sep' }];
-  S.project.inserts.forEach(m => items.push({ t: 'item', label: insName(m), kbd: c.insert === m.id ? '✓' : '', act: () => pickInsert(chanInsertChoice(c), m.id) }));
+  mixerInserts().forEach(m => items.push({ t: 'item', label: insName(m), kbd: c.insert === m.id ? '✓' : '', act: () => pickInsert(chanInsertChoice(c), m.id) }));
   openMenu(x, y, items, Math.min(window.innerHeight - 20, 60 + items.length * 26));
 }
 

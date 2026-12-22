@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 // FL's FX-track box: dragging up steps to higher inserts, down to lower ones, clamped to the list.
 vi.mock('../state/store', () => ({
-  S: { project: { inserts: [{ id: 0, name: 'Master' }, { id: 5, name: 'A' }, { id: 6, name: 'B' }, { id: 7, name: 'C' }] } },
+  mixerInserts: () => [{ id: 0, name: 'Master' }, { id: 5, name: 'A' }, { id: 6, name: 'B' }, { id: 7, name: 'C' }],
   allocId: () => 1, insName: (m: { name: string }) => m.name, rawOf: (x: unknown) => x,
 }));
 const calls = vi.hoisted(() => ({ wheel: [] as unknown[][], follow: [] as unknown[], sel: [] as unknown[][] }));

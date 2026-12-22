@@ -172,7 +172,7 @@ export function applyOp(p: Project, op: Op): void {
       p.inserts = p.inserts.filter(m => m.id !== op.id);
       forgetInsert(p, op.id);
       for (const c of p.channels ?? []) {
-        if (c.func?.layer?.bus === op.id) delete c.func.layer;
+        if (c.func?.layer?.bus === op.id) { delete c.func.layer; delete c.func.patchOwner; }
         if (c.insert === op.id) c.insert = null;
       }
       // sidechains from it fall back to their own signal; ignored pairs with it go

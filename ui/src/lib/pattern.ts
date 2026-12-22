@@ -450,7 +450,7 @@ export function copyPattern(pt: Pattern, notes = pt.notes.map(n => ({ ...n }))):
 
 function removeChannels(p: Project, gone: Set<Id>) {
   p.channels = (p.channels ?? []).filter(c => !gone.has(c.id));
-  for (const c of p.channels) if (c.func?.layer && gone.has(c.func.layer.input)) delete c.func.layer;
+  for (const c of p.channels) if (c.func?.layer && gone.has(c.func.layer.input)) { delete c.func.layer; delete c.func.patchOwner; }
 }
 
 /** Apply in place. The optimistic store leaves rejection to the engine. */
@@ -495,7 +495,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
       if (z) {
         if (![z.keyLo,z.keyHi,z.velLo,z.velHi,z.transpose].every(Number.isInteger) || z.keyLo < 0 || z.keyLo > z.keyHi || z.keyHi > 127 ||
             z.velLo < 1 || z.velLo > z.velHi || z.velHi > 127 || Math.abs(z.transpose) > 48) fail('Invalid Patcher note range');
-        if (c.midiOut || !z.bus || !p.inserts.some(m => m.id === z.bus)) fail('Patcher needs a mixer bus and a local instrument');
+        if (c.midiOut || (!z.bus && c.func?.patchOwner == null) || !p.inserts.some(m => m.id === z.bus)) fail('Patcher needs a mixer bus and a local instrument');
         if (c.id !== z.input && !others.some(x => x.id === z.input && x.func?.layer?.input === z.input && x.func.layer.bus === z.bus)) fail('Invalid Patcher input');
         if (others.filter(x => x.func?.layer?.input === z.input).length >= 8) fail('Patcher supports eight layers');
       }

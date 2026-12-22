@@ -1,3 +1,4 @@
+import { mixerInserts } from '../state/store';
 // The MIXER picker in the header of the sample and channel windows (FL's FX-track box): a list of
 // the mixer inserts, and the mouse wheel over it steps through them (down = next), one undo
 // step per burst of wheel ticks.
@@ -29,8 +30,8 @@ export interface InsertChoice {
   free?: { name: string; color: string };
 }
 
-const choiceIds = (p: InsertChoice): (Id | null)[] => [...(p.nullLabel != null ? [null] : []), ...S.project.inserts.filter(m => p.master || m.id !== 0).map(m => m.id)];
-const choiceName = (p: InsertChoice, id: Id | null) => { const m = id == null ? undefined : S.project.inserts.find(x => x.id === id); return m ? insName(m) : p.nullLabel ?? ''; };
+const choiceIds = (p: InsertChoice): (Id | null)[] => [...(p.nullLabel != null ? [null] : []), ...mixerInserts().filter(m => p.master || m.id !== 0).map(m => m.id)];
+const choiceName = (p: InsertChoice, id: Id | null) => { const m = id == null ? undefined : mixerInserts().find(x => x.id === id); return m ? insName(m) : p.nullLabel ?? ''; };
 /** The mixer selects the insert picked and scrolls its strip into view (where it shows), so the box's wheel walks the mixer. */
 const select = (id: Id | null) => { if (id != null) { setU('mixSel', id); followInsert(id); } };
 
@@ -51,7 +52,7 @@ export function pickFreeInsert(p: InsertChoice) {
   const plan = routeToFreeInsert(rawOf(S.project), p.free.name, p.free.color, allocId, p.ops);
   commit(plan.ops, p.label);
   showInsert(plan.insert.id);
-  const n = S.project.inserts.findIndex(m => m.id === plan.insert.id);
+  const n = mixerInserts().findIndex(m => m.id === plan.insert.id);
   say(t(plan.created ? 'd.smp.freeNew' : 'd.smp.freeTo', { name: p.free.name, n }));
 }
 
@@ -110,7 +111,7 @@ export function insertBoxDown(p: () => InsertChoice) {
 /** The box's text: the insert's number in the mixer, M for Master, — for the null choice (FL's FX-track box). */
 export function insertBoxLabel(p: InsertChoice): string {
   if (p.value == null) return '—';
-  const i = S.project.inserts.findIndex(m => m.id === p.value);
+  const i = mixerInserts().findIndex(m => m.id === p.value);
   return i < 0 ? '?' : i === 0 ? 'M' : String(i);
 }
 
@@ -120,7 +121,7 @@ export function insertChoiceMenu(p: InsertChoice, title: string, x: number, y: n
   if (p.nullLabel != null) items.push({ t: 'item', label: p.nullLabel, kbd: p.value == null ? '✓' : '', act: () => pickInsert(p, null) });
   if (p.free) items.push({ t: 'item', label: t('d.smp.freeOpt'), kbd: t('d.smp.dblClick'), act: () => pickFreeInsert(p) });
   items.push({ t: 'sep' });
-  S.project.inserts.forEach((m, i) => { if (i > 0 || p.master) items.push({ t: 'item', label: i === 0 ? 'Master' : i + ' · ' + m.name, kbd: p.value === m.id ? '✓' : '', act: () => pickInsert(p, m.id) }); });
+  mixerInserts().forEach((m, i) => { if (i > 0 || p.master) items.push({ t: 'item', label: i === 0 ? 'Master' : i + ' · ' + m.name, kbd: p.value === m.id ? '✓' : '', act: () => pickInsert(p, m.id) }); });
   openMenu(x, y, items, Math.min(window.innerHeight - 20, 60 + items.length * 26));
 }
 
@@ -151,7 +152,7 @@ export function insertBoxClick(p: () => InsertChoice, menu: (r: DOMRect) => void
  * Channel Rack's and the Playlist's (FL's FX-track box). Its name is in the tooltip.
  */
 export function InsertPicker(props: InsertChoice & { title: string }) {
-  const name = () => { const m = props.value == null ? undefined : S.project.inserts.find(x => x.id === props.value); return m ? (m.id === 0 ? 'Master' : m.name) : props.nullLabel ?? ''; };
+  const name = () => { const m = props.value == null ? undefined : mixerInserts().find(x => x.id === props.value); return m ? (m.id === 0 ? 'Master' : m.name) : props.nullLabel ?? ''; };
   const click = insertBoxClick(() => props, r => insertChoiceMenu(props, props.label, r.left, r.bottom + 2));
   return (
     <button class={['cins hd', { auto: props.value == null }]} title={name() + '\n' + props.title + '\n' + t('d.smp.mixer.boxTip')} aria-label={t('a.mn.mixer') + ' ' + insertBoxLabel(props)}
