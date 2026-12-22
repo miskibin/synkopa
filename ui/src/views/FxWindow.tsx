@@ -13,7 +13,7 @@ import { knobVal, paramDefs, pFmt, pNorm, presetInfo, presetList } from '../lib/
 import { noteName, stepBeats } from '../lib/beatDiv';
 import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, captureArmed, capturePair, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
-import { setsLatency } from '../lib/automation';
+import { latencyAutomatable, setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -291,8 +291,7 @@ function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; colo
   const val = () => autoDisplay(target()) ?? fx()?.params[props.p.id] ?? props.p.def;
   const p = props.p;
   let g: Tweak | null = null;
-  // armed automation recording leaves the latency parameters alone (see fxParamMenu)
-  const recordable = () => (fx() && setsLatency(fx()!.type, p.id) ? null : target());
+  const recordable = () => target();
   const reset = () => { const op = setParam(props.fxId, p.id, p.def); if (op) { const r = recordable(); if (r) noteManualTweak(r); commit([op], tName(p.label)); } };
   const staticOps = (t: number) => { const op = setParam(props.fxId, p.id, knobVal(p, t)); return op ? [op] : null; };
   return (
@@ -324,20 +323,25 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
   const pick = (i: number) => {
     if (Math.round(val()) === i) return;
     const op = setParam(props.fxId, props.p.id, i); if (!op) return;
-    // last tweaked (issue #360), but a choice that moves the latency cannot be automated — the
-    // same exclusion the knob path applies via `recordable()`
-    if (!fx() || !setsLatency(fx()!.type, props.p.id)) noteManualTweak(target());
-    commit([op], tName(props.p.label));
+    // one click = one undo step, through the same seam a knob drag uses: an armed capture
+    // records the choice as an envelope point, otherwise it is a static change (which also
+    // marks last-tweaked and overrides a running envelope, like every manual tweak)
+    const mkStatic = () => [op];
+    const g = autoTweak(target(), tName(props.p.label), mkStatic, { color: clipColor(props.color, fx()) });
+    g?.move(clamp(pNorm(props.p, i), 0, 1));
+    g?.end();
     say(A.fxName(fx()!) + ' · ' + tName(props.p.label) + ': ' + tName(props.p.options![i]));
   };
   return <Segmented label={props.hideLabel ? undefined : tName(props.p.label)} options={props.labels ?? props.p.options!.map(tName)} value={val} pick={pick} danger={props.danger} color={props.color} small={props.small}
     onMenu={(x, y) => fxParamMenu(x, y, fx(), props.p, target(), () => pick(props.p.def), clipColor(props.color, fx()))} />;
 }
 
-/** A parameter's right-click menu; one that moves the effect's latency cannot be automated, and says why. */
+/** A parameter's right-click menu; one that moves the effect's latency notes that sweeping it
+ * re-syncs the mixer. The locked ones (seconds-wide class steps) say nothing and drive nothing. */
 function fxParamMenu(x: number, y: number, fx: Fx | undefined, p: ParamDef, target: AutoTarget, reset: () => void, color?: string) {
-  if (fx && setsLatency(fx.type, p.id)) controlMenu(x, y, tName(p.label), reset, t('c.fx.latNoAuto'));
-  else paramMenu(x, y, target, reset, color);
+  const automatable = fx ? latencyAutomatable(fx.type, p.id) : false;
+  const note = fx && setsLatency(fx.type, p.id) && automatable ? t('c.fx.latReplan') : undefined;
+  paramMenu(x, y, target, reset, color, { note, locked: !!fx && setsLatency(fx.type, p.id) && !automatable });
 }
 
 /** One catalog parameter, as a knob (size tier) or segmented buttons — tinted with the effect's colour. */
@@ -658,9 +662,13 @@ function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: str
   const pick = (i: number) => {
     if (i === val()) return;
     const op = setParam(props.fx.id, props.id, i); if (!op) return;
-    // last tweaked (issue #360), but a choice that moves the latency cannot be automated
-    if (!setsLatency(props.fx.type, props.id)) noteManualTweak(target());
-    commit([op], label());
+    // one undo step, through the same seam the segment buttons use: an armed capture
+    // records the choice, otherwise it is a static change (which also marks last-tweaked
+    // and overrides a running envelope, like every manual tweak)
+    const mkStatic = () => [op];
+    const g = autoTweak(target(), label(), mkStatic, { color: FXMETA[props.fx.type].color });
+    g?.move(clamp(pNorm(p()!, i), 0, 1));
+    g?.end();
     say(A.fxName(props.fx) + ' · ' + label() + ': ' + names()[i]);
   };
   const open = (e: MouseEvent) => {

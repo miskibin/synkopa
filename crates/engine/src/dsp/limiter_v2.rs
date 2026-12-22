@@ -44,6 +44,9 @@ pub const MIN_LOOK_MS: f32 = 1.0;
 const MARGIN_DB: f32 = 0.05;
 
 fn look_samples(look_ms: f32, sr: f32) -> usize {
+    // the saved value answered exactly, as it always did: the whole-millisecond ladder is
+    // the automation's business (`catalog::latency_write_quantum` — a swept look-ahead is
+    // written on whole ms, so the delay line and the compensation class still move together)
     ((look_ms.clamp(MIN_LOOK_MS, MAX_LOOK_MS) / 1000.0 * sr).round() as usize).max(4)
 }
 
@@ -223,14 +226,28 @@ impl LimiterV2 {
         let look_ms = v[idx::LOOK].clamp(MIN_LOOK_MS, MAX_LOOK_MS);
         if self.sr > 0.0 {
             self.k_avg = 1.0 - (-1.0 / (self.sr * 0.4)).exp();
+            self.look_ms = look_ms;
             let look = look_samples(look_ms, self.sr);
-            if look != self.look || look_ms != self.look_ms {
-                self.look_ms = look_ms;
-                if look != self.look {
-                    self.look = look;
-                    self.reset();
-                }
+            if look != self.look {
+                // a live look change: the delay line is sized for the longest look-ahead, so
+                // only the read position and the gain window move (a reset would click)
+                self.look = look;
+                self.rewindow();
             }
+        }
+    }
+
+    /// Re-bases the moving-average sums on the new look-ahead window after a live look
+    /// change: the gains the ring already holds cover the new window too, so the envelope
+    /// continues without a step. `n` is the next slot to write, so the window is the `w`
+    /// entries *before* it (1..=w) — the recurrence in `process` then subtracts `hist[n-w]`
+    /// and adds the new sample, exactly as the sum expects.
+    fn rewindow(&mut self) {
+        let hl = self.paths[0].hist.len();
+        let w = self.look.min(hl);
+        let slot = (self.n % hl as u64) as usize;
+        for p in self.paths.iter_mut() {
+            p.sum = (1..=w).map(|k| f64::from(p.hist[(slot + hl - k) % hl])).sum();
         }
     }
 
@@ -549,6 +566,73 @@ mod tests {
         assert_eq!(l.iter().position(|v| v.abs() > 0.0), Some(100 + lat));
         assert!((l[100 + lat] - 0.5).abs() < 1e-6, "below the ceiling the limiter is transparent");
         assert_eq!(crate::catalog::latency(&new_fx(1, FxKind::Limit, 120.0), sr), lat);
+    }
+
+    #[test]
+    fn a_live_look_change_keeps_playing_without_a_reset() {
+        // automation sweeps the look-ahead: the delay line keeps playing (the buffer is sized
+        // for the longest look) and the gain envelope re-bases — the old reset zeroed the
+        // line, which is `look` samples of silence plus an envelope from scratch. The delay
+        // itself moves with its class (a ≤1 ms shift, the compensation's own step — the same
+        // semantics every look-ahead here has on a manual change), so continuity is judged
+        // against that, not against sample-exact smoothness.
+        let sr = 48000.0;
+        let n = (sr * 0.5) as usize;
+        let x: Vec<f32> = (0..n).map(|i| (2.0 * std::f32::consts::PI * 220.0 * i as f32 / sr).sin() * 0.9).collect();
+        let mut p = make(6.0, sr); // over the ceiling: the gain envelope rides while sweeping
+        let (mut out, mut r_out) = run(&mut p, &x[..n / 2], &x[..n / 2]);
+        // the sweep keeps the drive (only the look-ahead moves, as an automation would)
+        let mut pb = param_block(&new_fx(1, FxKind::Limit, 120.0));
+        pb.values[idx::GAIN] = 6.0;
+        for ms in [2.0f32, 3.0, 4.0, 5.0, 2.0, 4.0] {
+            pb.values[idx::LOOK] = ms;
+            p.set_params(&pb);
+            let (a, b) = run(&mut p, &x[n / 2..], &x[n / 2..]);
+            out.extend(a);
+            r_out.extend(b);
+        }
+        // the old reset's signature: the line cleared, `look` (44+) consecutive near-zero
+        // samples where the sine should be
+        let silent_run = |o: &[f32]| {
+            let mut best = 0usize;
+            let mut run = 0usize;
+            for v in o.iter().skip(n / 2 - 480) {
+                run = if v.abs() < 0.05 { run + 1 } else { 0 };
+                best = best.max(run);
+            }
+            best
+        };
+        assert!(silent_run(&out) < 20, "the look change cleared the delay line: {} silent samples", silent_run(&out));
+        assert!(silent_run(&r_out) < 20, "the look change cleared the right line: {} silent samples", silent_run(&r_out));
+        // and nothing exploded: the brickwall still holds, output finite
+        let ceil = db_to_gain(-1.0 + 0.02);
+        assert!(out.iter().chain(&r_out).all(|v| v.is_finite() && v.abs() <= ceil * 1.02), "the limiter overshot after a live look change");
+        assert!(p.gain_reduction_db() < -3.0, "the swept limiter stopped limiting: {}", p.gain_reduction_db());
+    }
+
+    #[test]
+    fn a_rewindow_sums_exactly_the_w_entries_before_the_next_write() {
+        // the re-base must take the window the recurrence continues from: the `w` entries
+        // before the next write slot (1..=w). A window that still holds the stale slot
+        // itself (0..w) leaves a permanent offset in the moving average until the next
+        // reset — the envelope sits at the wrong gain for the whole pass.
+        let sr = 48000.0;
+        let x = noise(4000, 7);
+        let mut p = make(6.0, sr);
+        let _ = run(&mut p, &x, &x); // fill the gain history with varying values
+        let hl = p.paths[0].hist.len();
+        for ms in [2.0f32, 5.0, 3.0] {
+            let mut pb = param_block(&new_fx(1, FxKind::Limit, 120.0));
+            pb.values[idx::GAIN] = 6.0;
+            pb.values[idx::LOOK] = ms;
+            p.set_params(&pb); // rewindows at the current write slot
+            let w = p.look.min(hl);
+            let slot = (p.n % hl as u64) as usize;
+            for path in &p.paths {
+                let want: f64 = (1..=w).map(|k| f64::from(path.hist[(slot + hl - k) % hl])).sum();
+                assert!((path.sum - want).abs() < 1e-6 * want.abs().max(1.0), "look {ms} ms: sum {} != window sum {want}", path.sum);
+            }
+        }
     }
 
     #[test]

@@ -35,6 +35,7 @@ mod instant_start;
 mod keys;
 mod keys_catalog_fixture;
 mod latency;
+mod latency_automation;
 mod library_apply;
 mod loop_fit;
 mod make_unique;

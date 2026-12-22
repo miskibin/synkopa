@@ -434,6 +434,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .menu .mi:hover { background: var(--line2); }
 .menu .mi.danger { color: var(--danger); }
 .menu .mi.dis { color: var(--fg5); cursor: default; }
+.menu .mnote { max-width: 260px; padding: 5px 8px 4px; color: var(--fg4); font: 400 11px/1.35 var(--sans); white-space: normal; cursor: default; }
 .menu .kbd { font: 500 10px var(--mono); color: var(--fg4); white-space: nowrap; }
 .menu input { margin: 3px 4px; height: 26px; padding: 0 8px; background: var(--bg0); color: var(--fg-hi); border: 1px solid var(--blue); border-radius: 3px; outline: none; font: 500 12px var(--sans); }
 .swatches { display: flex; gap: 4px; padding: 5px 8px; flex-wrap: wrap; }
