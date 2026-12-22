@@ -270,6 +270,8 @@ pub struct Voice {
     slide_at: u32,
     slide_to: f32,
     slide_len: u32,
+    /// Sampler: the pitch modulation of the last sample, as a rate factor.
+    bent: f64,
     /// The note's fine pitch as a rate factor (2^(cents/1200), 1 = none): constant for the
     /// voice's life, on top of the slide offset and the pitch bend.
     tune: f64,
@@ -311,6 +313,12 @@ impl Voice {
             self.st_left -= 1;
             self.st = if self.st_left == 0 { self.st_goal } else { self.st + self.st_step };
         }
+        self.glide()
+    }
+
+    /// The playback-rate factor of the pitch offset now, times the note's fine pitch.
+    #[inline]
+    fn glide(&self) -> f64 {
         if self.st == 0.0 {
             self.tune
         } else {
@@ -383,7 +391,7 @@ fn steady_run(
         return pos + n as f64;
     }
     for k in 0..n {
-        let (x, y) = a.sample(pos);
+        let (x, y) = crate::resample::read(a, pos, step, None);
         add(k, x, y);
         pos += step;
     }
@@ -445,6 +453,7 @@ impl Voice {
             slice: NO_SLICE,
             st: 0.0,
             st_goal: 0.0,
+            bent: 1.0,
             st_step: 0.0,
             st_left: 0,
             slide_at: u32::MAX,
@@ -570,6 +579,7 @@ const SLICE_TAIL_SECONDS: f32 = 0.005;
 
 impl VoicePool {
     pub fn new(sr: f32) -> Self {
+        crate::resample::prepare();
         Self {
             voices: vec![Voice::dead(); MAX_VOICES],
             sr,
@@ -1413,6 +1423,7 @@ impl VoicePool {
                     let looping_now = looping && (z.loop_mode == crate::sfz::LoopMode::Continuous || v.t < v.len);
                     if looping_now && v.pos >= z.loop_start + z.loop_len {
                         v.pos -= z.loop_len * ((v.pos - z.loop_start) / z.loop_len).floor();
+                        v.looped = true;
                     }
                     if v.pos >= z.end {
                         v.alive = false;
@@ -1476,7 +1487,7 @@ impl VoicePool {
                             break;
                         }
                     }
-                    let (mut x, mut y) = z.read(p, v.pos, looping_now);
+                    let (mut x, mut y) = z.read(p, v.pos, rate * bend as f64 * v.glide(), looping_now, v.looped);
                     v.k_width += (knobs.width - v.k_width) * glide;
                     v.k_noise += (noise_goal - v.k_noise) * glide;
                     if p.channels == 2 {
@@ -1778,13 +1789,22 @@ impl VoicePool {
                     fade *= edge_start.min(fade_start);
                     let note_end = if stops { ((v.len - v.t) as f32 * note_edge).min(1.0) } else { 1.0 };
                     fade *= edge_end.min(fade_end).min(note_end);
-                    let (mut x, mut y) = a.sample(v.pos);
+                    let speed = step * v.glide() * v.bent;
+                    // (with a crossfade the loop's two ends already meet in the file itself)
+                    let seam = (lp && xf <= 0.0).then_some(crate::resample::Seam {
+                        start: llo as i64,
+                        end: lhi as i64,
+                        pingpong,
+                        after: !m.reverse || v.looped,
+                        before: m.reverse || v.looped,
+                    });
+                    let (mut x, mut y) = crate::resample::read(a, v.pos, speed, seam);
                     if xf > 0.0 {
                         let (w, other) =
                             if m.reverse { ((llo + xf - v.pos) / xf, v.pos + ll) } else { ((v.pos - (lhi - xf)) / xf, v.pos - ll) };
                         if w > 0.0 {
                             let w = w.min(1.0) as f32;
-                            let (x2, y2) = a.sample(other);
+                            let (x2, y2) = crate::resample::read(a, other, speed, None);
                             x += (x2 - x) * w;
                             y += (y2 - y) * w;
                         }
@@ -1866,6 +1886,7 @@ impl VoicePool {
                         out_r[i] += y * gr * fade;
                     }
                     let step = step * v.slide_tick() * pitch;
+                    v.bent = pitch;
                     let back = if pingpong { v.back } else { m.reverse };
                     v.pos += if back { -step } else { step };
                     v.t += 1;

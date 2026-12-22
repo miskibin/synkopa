@@ -155,17 +155,18 @@ fn default_scene() -> Vec<f32> {
 fn default_settings_sound_as_before() {
     // captured from the sampler before the loop, filter, modulation and fit-to-tempo settings
     // existed (bit-identical on the machine it was taken on; the tolerance only absorbs libm
-    // differences between platforms, far below any audible change)
+    // differences between platforms, far below any audible change). Retaken when transposed notes
+    // got their band-limited read: the notes at the sample's own pitch kept every bit.
     let out = default_scene();
     assert_eq!(out.len(), 1_071_668);
     let sum: f64 = out.iter().map(|&x| x as f64).sum();
     let energy: f64 = out.iter().map(|&x| x as f64 * x as f64).sum();
     let abs: f64 = out.iter().map(|&x| x.abs() as f64).sum();
-    assert!((sum - 84.2517877550313).abs() < 1e-3, "sum {sum}");
-    assert!((energy - 65222.69605520889).abs() < 1e-3, "energy {energy}");
-    assert!((abs - 190061.0948657228).abs() < 1e-3, "abs {abs}");
+    assert!((sum - 84.26002108926856).abs() < 1e-3, "sum {sum}");
+    assert!((energy - 65220.19816816747).abs() < 1e-3, "energy {energy}");
+    assert!((abs - 190057.6027947479).abs() < 1e-3, "abs {abs}");
     for (i, want) in
-        [(1000, 0.22721733152866364), (123457, 0.4931371212005615), (400001, 0.0522640161216259), (777777, 0.09436818212270737)]
+        [(1000, 0.22721733152866364), (123457, 0.4931371212005615), (400001, 0.0522640161216259), (777777, 0.09436417371034622)]
     {
         assert!((out[i] as f64 - want).abs() < 1e-6, "sample {i}: {} vs {want}", out[i]);
     }

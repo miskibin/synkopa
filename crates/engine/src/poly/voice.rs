@@ -437,6 +437,8 @@ pub struct Layer {
     rate: f64,
     /// Frames of the recording per output sample at its own speed (the grain playhead's scan).
     sr_ratio: f64,
+    /// It has been round its loop.
+    lapped: bool,
     gl: f32,
     gr: f32,
 }
@@ -1382,6 +1384,7 @@ impl Voice {
         let th = (pan.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
         self.layers[i] = Layer {
             on: true,
+            lapped: false,
             zone,
             pos,
             sr_ratio,
@@ -1831,12 +1834,13 @@ impl Voice {
                 let looping = z.loop_len > 0.0 && (held || z.loop_mode == LoopMode::Continuous);
                 if looping && ly.pos >= z.loop_start + z.loop_len {
                     ly.pos -= z.loop_len * ((ly.pos - z.loop_start) / z.loop_len).floor();
+                    ly.lapped = true;
                 }
                 if ly.pos >= z.end {
                     ly.on = false;
                     continue;
                 }
-                let (a, b) = z.read(pcm, ly.pos, looping);
+                let (a, b) = z.read(pcm, ly.pos, ly.rate * step, looping, ly.lapped);
                 w.y[0][i] += a * ly.gl;
                 w.y[1][i] += b * ly.gr;
                 ly.pos += ly.rate * step;

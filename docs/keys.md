@@ -151,7 +151,8 @@ counted, not fatal; every catalog instrument parses with none.
 `crates/engine/src/keys.rs` loads the recordings an instrument names (decoded on a few threads,
 cut at 9 s with a 1.5 s fade unless a region loops them) and keeps them as 16-bit PCM — half of
 `f32`, far below the recordings' own noise. A note plays every region its key, velocity, round
-robin and keyswitch select, resampled with cubic interpolation, under its ADSR; a sequenced note
+robin and keyswitch select, resampled with a band-limited filter that follows the pitch
+(`resample.rs`: nothing folds back when a note is played or slid up), under its ADSR; a sequenced note
 schedules its key-release regions at its end, a live note plays them at its note-off (or when the
 pedal lets it go). Voices come from the engine's shared pool of 128, oldest stolen first. The
 bank is an `Arc` built off the audio thread; a voice only reads it. No allocation, lock or I/O in

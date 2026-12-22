@@ -22,6 +22,23 @@ pub struct Audio {
 
 pub const PEAK_RATE: f64 = 100.0;
 
+impl crate::resample::Frames for Audio {
+    #[inline]
+    fn frames(&self) -> usize {
+        self.frames
+    }
+    #[inline]
+    fn one(&self, i: usize) -> (f32, f32) {
+        let at = (i + wave_audio_file::PAD_LEAD) * 2;
+        (self.data[at], self.data[at + 1])
+    }
+    #[inline]
+    fn four(&self, i: usize) -> (wide::f32x4, wide::f32x4) {
+        let at = (i + wave_audio_file::PAD_LEAD) * 2;
+        crate::resample::sides(&self.data[at..at + 8].as_chunks::<8>().0[0])
+    }
+}
+
 impl Audio {
     pub fn from_stereo(interleaved: Vec<f32>, sr: u32, channels: u16) -> Self {
         let frames = interleaved.len() / 2;
