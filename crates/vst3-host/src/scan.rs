@@ -357,7 +357,7 @@ pub fn scan_instruments(rescan: bool) -> Vec<PluginInfo> {
     scan_both(rescan, &[]).1
 }
 
-/// Folders of plugins that ship with the app (Synkopa Demo Synth), scanned with every list.
+/// Folders of plugins that ship with the app (Synkopa Amber), scanned with every list.
 static BUNDLED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Adds a folder of plugins that ship with the app. Unlike the standard folders, its modules

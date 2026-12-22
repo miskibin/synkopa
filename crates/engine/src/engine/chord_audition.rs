@@ -75,7 +75,7 @@ struct AuditionKey {
     source: Weak<Audio>,
     // A weak reference guards identity without keeping unused sample banks alive.
     bank: Option<Weak<crate::keys::KeysBank>>,
-    plugins: Vec<(Id, Option<String>)>,
+    plugins: Vec<(Id, Option<Arc<str>>)>,
 }
 
 impl AuditionKey {
@@ -544,6 +544,7 @@ mod tests {
                     slide: false,
                     muted: false,
                     lyric: None,
+                    string: None,
                 })
                 .collect(),
         };

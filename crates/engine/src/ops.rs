@@ -262,6 +262,9 @@ fn check_notes(p: &Project, pt: &Pattern) -> Result<(), OpError> {
         if n.p.is_some_and(|k| k > 127) {
             return Err(OpError::Invalid("note key `p` must be 0..127".into()));
         }
+        if n.string.is_some_and(|s| !(1..=crate::model::NOTE_STRING_MAX).contains(&s)) {
+            return Err(OpError::Invalid(format!("note `string` must be 1..{} (1 = the highest)", crate::model::NOTE_STRING_MAX)));
+        }
         if let Some(lyric) = &n.lyric {
             if lyric.len() > crate::model::NOTE_LYRIC_MAX {
                 return Err(OpError::Invalid(format!("note lyric is longer than {} bytes", crate::model::NOTE_LYRIC_MAX)));
@@ -997,6 +1000,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if a.points.iter().any(|q| !q.t.is_finite() || !q.v.is_finite() || !q.tension.is_finite()) {
                 return Err(OpError::Invalid("automation points must be numbers".into()));
             }
+            // a latency parameter whose class steps are too large stays manual: automating it
+            // would refill seconds of delay line mid-play (silence across the mix)
+            if let AutoTarget::Fx { fx_id, param } = &a.target {
+                if let Some((_, f)) = p.find_fx(*fx_id) {
+                    if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                        return Err(OpError::Invalid(format!(
+                            "{:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
+                            f.kind,
+                            param,
+                            crate::catalog::latency_max_step_ms(f.kind, param) as i64
+                        )));
+                    }
+                }
+            }
             a.points.sort_by(|x, y| x.t.total_cmp(&y.t));
             for q in a.points.iter_mut() {
                 q.v = q.v.clamp(0.0, 1.0);
@@ -1316,6 +1333,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if n.p.is_some_and(|k| k > 127) {
                     return Err(OpError::Invalid("note key `p` must be 0..127".into()));
                 }
+                if n.string.is_some_and(|s| !(1..=crate::model::NOTE_STRING_MAX).contains(&s)) {
+                    return Err(OpError::Invalid(format!("note `string` must be 1..{} (1 = the highest)", crate::model::NOTE_STRING_MAX)));
+                }
                 if let Some(lyric) = &n.lyric {
                     if lyric.len() > crate::model::NOTE_LYRIC_MAX {
                         return Err(OpError::Invalid(format!("note lyric is longer than {} bytes", crate::model::NOTE_LYRIC_MAX)));
@@ -1535,6 +1555,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         "cc {}: the selected channel is a global-link target — a project's maps cannot use it",
                         m.cc
                     )));
+                }
+                // a latency parameter with too-large class steps stays manual (see PutAutomation)
+                if let AutoTarget::Fx { fx_id, param } = &m.target {
+                    if let Some((_, f)) = p.find_fx(*fx_id) {
+                        if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                            return Err(OpError::Invalid(format!(
+                                "cc {}: {:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
+                                m.cc,
+                                f.kind,
+                                param,
+                                crate::catalog::latency_max_step_ms(f.kind, param) as i64
+                            )));
+                        }
+                    }
                 }
                 if crate::model::RESERVED_CCS.contains(&m.cc) {
                     return Err(OpError::Invalid(format!("cc {} is reserved (mod wheel, pedal, all notes off)", m.cc)));
@@ -1964,6 +1998,7 @@ mod transform_tests {
                 slide: false,
                 muted: false,
                 lyric: None,
+                string: None,
             },
             Note {
                 ch: 1001,
@@ -1977,6 +2012,7 @@ mod transform_tests {
                 slide: false,
                 muted: false,
                 lyric: None,
+                string: None,
             },
             Note {
                 ch: 1001,
@@ -1990,6 +2026,7 @@ mod transform_tests {
                 slide: false,
                 muted: false,
                 lyric: None,
+                string: None,
             },
         ];
         p
@@ -2330,6 +2367,7 @@ mod transform_tests {
             slide: false,
             muted: false,
             lyric: None,
+            string: None,
         });
         // range select pinned to ch 1001, steps 4..9: E4 → Em, C4 → C; the C# (out of
         // scale) is outside the range and the drum hit is on another channel — both stay
@@ -2377,6 +2415,7 @@ mod transform_tests {
             slide: false,
             muted: false,
             lyric: None,
+            string: None,
         });
         crate::ops::apply_all(
             &mut p,
@@ -2631,6 +2670,15 @@ mod lyric_tests {
         crate::ops::apply_all(&mut p, &[Op::PutPattern { pattern: with_lyrics }]).unwrap();
         assert_eq!(p.patterns[0].notes[0].lyric.as_deref(), Some("you"));
         assert_eq!(p.patterns[0].notes[2].lyric, None);
+        // the tab string: kept, and refused past the strings there are
+        let mut tab = p.patterns[0].clone();
+        tab.notes[0].string = Some(3);
+        crate::ops::apply_all(&mut p, &[Op::PutPattern { pattern: tab.clone() }]).unwrap();
+        assert_eq!(p.patterns[0].notes[0].string, Some(3));
+        for bad in [0, crate::model::NOTE_STRING_MAX + 1] {
+            tab.notes[0].string = Some(bad);
+            assert!(crate::ops::apply_all(&mut p.clone(), &[Op::PutPattern { pattern: tab.clone() }]).is_err());
+        }
 
         let plain = serde_json::to_string(&p.patterns[0].notes[2]).unwrap();
         assert!(!plain.contains("lyric"), "an absent lyric is not serialized: {plain}");

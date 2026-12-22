@@ -6,12 +6,14 @@ import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reac
 import { type Fx, type FxKind, type Id, type Op, type ParamDef, type PluginRef } from '../api/types';
 import { clamp, fmtPdcMs } from '../lib/format';
 import { lang, t, tName, type TranslationKey } from '../lib/i18n';
+import { prefs } from '../state/prefs';
+import { KeyBadge } from './KeyBadge';
 import { NOTE_NAMES } from '../lib/pitch';
 import { knobVal, paramDefs, pFmt, pNorm, presetInfo, presetList } from '../lib/presets';
 import { noteName, stepBeats } from '../lib/beatDiv';
 import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, captureArmed, capturePair, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
-import { setsLatency } from '../lib/automation';
+import { latencyAutomatable, setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -23,6 +25,7 @@ import { SIDECHAIN_FORMATS } from '../lib/routing';
 import { PluginBody as PluginBodyView } from './PluginBody';
 import { dblCheck, moveWindow, track } from '../ui/drag';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { wakeFrames } from '../lib/wake';
 import { DropdownArrow, FXMETA } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { Knob, MiniKnob, Segmented, type KnobSize } from '../ui/Knob';
@@ -36,10 +39,12 @@ import { EqViz } from './fx/eq';
 import { EqStrips } from './fx/eqStrips';
 import { EqPanel, eqHover, eqLeave, eqPointerDown, eqWheel } from './fx/eqEdit';
 import { fetModes, FetViz } from './fx/fet';
-import { ReverbViz, verbDrag, verbHit, verbLayout, type VerbHandle } from './fx/reverb';
+import { ReverbViz, verbDrag, verbHit, verbLayout, verbView, type VerbHandle } from './fx/reverb';
+import { dragFactor, roomGeom, roomText } from './fx/reverbRoom';
+import { resizeRoom } from '../lib/reverbSpace';
 import { SatViz } from './fx/satDelay';
 import { DelayViz } from './fx/delay';
-import { TuneViz, tuneMask, tuneNextMask, tuneNoteAt, TUNE_SCALE_CUSTOM } from './fx/tune';
+import { TuneViz, displayedTune, tuneMask, tuneNextMask, TUNE_SCALE_CUSTOM } from './fx/tune';
 import { RiderViz } from './fx/rider';
 import { halfHit, HalfViz, halfXf } from './fx/half';
 import { ChorusViz, PhaserViz } from './fx/modulation';
@@ -72,7 +77,7 @@ function makeViz(f: Fx): Viz | null {
     case 'comp': case 'limit': return new DynViz();
     case 'sat': return new SatViz();
     case 'delay': return new DelayViz();
-    case 'reverb': return new ReverbViz();
+    case 'reverb': return new ReverbViz(f.id);
     case 'tune': return new TuneViz();
     case 'fet': return new FetViz(f.id);
     case 'deess': return new DeessViz();
@@ -96,7 +101,7 @@ function makeViz(f: Fx): Viz | null {
     default: return null;
   }
 }
-const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 300, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
+const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 360, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
 
 const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   eq: 'c.fx.hint.eq',
@@ -134,6 +139,10 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
     <Show when={ff()}>
       {got => {
         const fx = () => got().f, m = () => got().m;
+        const tune = createMemo(() => {
+          const f = fx();
+          return f.type === 'tune' ? displayedTune(f, param => autoDisplay({ kind: 'fx', fxId: f.id, param })) : undefined;
+        });
         const isVst = () => fx().type === 'plugin';
         const isCommunity = () => fx().type === 'community';
         const info = () => presetInfo(S.catalog, fx(), S.project.bpm);
@@ -149,7 +158,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
               <span class="title">{A.fxName(fx())}</span>
               {/* the delay this effect adds (a plugin's report, a built-in's look-ahead), which the
                   mixer's delay compensation lines the whole path up with: hidden while it is zero */}
-              <Show when={(S.fxLatencyMs[fx().id] ?? 0) > 0}>
+              <Show when={prefs().showPdc && (S.fxLatencyMs[fx().id] ?? 0) > 0}>
                 <span class="pdc" title={t('c.fx.pdcTip')}>{t('c.fx.pdc', { ms: fmtPdcMs(S.fxLatencyMs[fx().id] as number) })}</span>
               </Show>
               <Show when={fx().type === 'comp' || fx().type === 'fet'}>
@@ -193,16 +202,20 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                     </Show>
                   </>} />
                 }>
+                  <Show when={fx().type === 'reverb'}><ReverbBar fx={fx()} /></Show>
                   <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
                   <Show when={fx().type === 'eq'} fallback={
-                    fx().type === 'tune' ? (
-                      <div class="vizwrap">
-                        <VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />
-                        <TuneRibbonButtons fx={fx()} />
-                      </div>
-                    ) : (
+                    <Show when={tune()} fallback={
                       <VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />
-                    )
+                    }>{view => (
+                      <>
+                        <div class="vizwrap">
+                          <VizCanvas display={view()} fxId={props.pw.fxId} pw={props.pw} height={VIZ_H.tune!} />
+                          <TuneRibbonButtons fx={view()} />
+                        </div>
+                        <TuneHeader fx={view()} />
+                      </>
+                    )}</Show>
                   }>
                     {/* EQ: band bank beside the graph, like FL Parametric EQ 2 */}
                     <div class="eqmain">
@@ -279,8 +292,7 @@ function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; colo
   const val = () => autoDisplay(target()) ?? fx()?.params[props.p.id] ?? props.p.def;
   const p = props.p;
   let g: Tweak | null = null;
-  // armed automation recording leaves the latency parameters alone (see fxParamMenu)
-  const recordable = () => (fx() && setsLatency(fx()!.type, p.id) ? null : target());
+  const recordable = () => target();
   const reset = () => { const op = setParam(props.fxId, p.id, p.def); if (op) { const r = recordable(); if (r) noteManualTweak(r); commit([op], tName(p.label)); } };
   const staticOps = (t: number) => { const op = setParam(props.fxId, p.id, knobVal(p, t)); return op ? [op] : null; };
   return (
@@ -312,20 +324,25 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
   const pick = (i: number) => {
     if (Math.round(val()) === i) return;
     const op = setParam(props.fxId, props.p.id, i); if (!op) return;
-    // last tweaked (issue #360), but a choice that moves the latency cannot be automated — the
-    // same exclusion the knob path applies via `recordable()`
-    if (!fx() || !setsLatency(fx()!.type, props.p.id)) noteManualTweak(target());
-    commit([op], tName(props.p.label));
+    // one click = one undo step, through the same seam a knob drag uses: an armed capture
+    // records the choice as an envelope point, otherwise it is a static change (which also
+    // marks last-tweaked and overrides a running envelope, like every manual tweak)
+    const mkStatic = () => [op];
+    const g = autoTweak(target(), tName(props.p.label), mkStatic, { color: clipColor(props.color, fx()) });
+    g?.move(clamp(pNorm(props.p, i), 0, 1));
+    g?.end();
     say(A.fxName(fx()!) + ' · ' + tName(props.p.label) + ': ' + tName(props.p.options![i]));
   };
   return <Segmented label={props.hideLabel ? undefined : tName(props.p.label)} options={props.labels ?? props.p.options!.map(tName)} value={val} pick={pick} danger={props.danger} color={props.color} small={props.small}
     onMenu={(x, y) => fxParamMenu(x, y, fx(), props.p, target(), () => pick(props.p.def), clipColor(props.color, fx()))} />;
 }
 
-/** A parameter's right-click menu; one that moves the effect's latency cannot be automated, and says why. */
+/** A parameter's right-click menu; one that moves the effect's latency notes that sweeping it
+ * re-syncs the mixer. The locked ones (seconds-wide class steps) say nothing and drive nothing. */
 function fxParamMenu(x: number, y: number, fx: Fx | undefined, p: ParamDef, target: AutoTarget, reset: () => void, color?: string) {
-  if (fx && setsLatency(fx.type, p.id)) controlMenu(x, y, tName(p.label), reset, t('c.fx.latNoAuto'));
-  else paramMenu(x, y, target, reset, color);
+  const automatable = fx ? latencyAutomatable(fx.type, p.id) : false;
+  const note = fx && setsLatency(fx.type, p.id) && automatable ? t('c.fx.latReplan') : undefined;
+  paramMenu(x, y, target, reset, color, { note, locked: !!fx && setsLatency(fx.type, p.id) && !automatable });
 }
 
 /** One catalog parameter, as a knob (size tier) or segmented buttons — tinted with the effect's colour. */
@@ -419,11 +436,9 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
     { title: 'c.fx.sec.modulation', adv: true, items: [{ id: 'rate', size: 'sm' }, { id: 'mtime', size: 'sm' }, { id: 'mcut', size: 'sm' }] },
   ],
   reverb: [
-    { title: 'c.fx.sec.space', items: [{ stack: [{ id: 'space', small: true }] }, { id: 'size', size: 'lg' }, { id: 'pre' }] },
-    { title: 'c.fx.sec.tone', items: [{ id: 'tone', ends: ['c.fx.end.dark', 'c.fx.end.bright'] }] },
-    { title: 'c.fx.sec.amount', items: [{ id: 'mix', size: 'lg' }] },
-    { title: 'c.fx.sec.filters', adv: true, items: [{ id: 'lo', size: 'sm' }, { id: 'hi', size: 'sm' }, { id: 'bass', size: 'sm' }] },
-    { title: 'c.fx.sec.character', adv: true, items: [{ id: 'early', size: 'sm' }, { id: 'width', size: 'sm' }, { id: 'mod', size: 'sm' }, { id: 'duck', size: 'sm' }] },
+    // one row across the window, no boxes (FLAT)
+    { title: 'c.fx.sec.space', items: [{ id: 'room', size: 'lg' }, { id: 'size', size: 'lg' }, { id: 'pre', size: 'lg' }, { id: 'tone', size: 'lg' }, { id: 'mix', size: 'lg' }] },
+    { title: 'c.fx.sec.character', adv: true, items: [{ id: 'lo', size: 'sm' }, { id: 'hi', size: 'sm' }, { id: 'bass', size: 'sm' }, { id: 'early', size: 'sm' }, { id: 'width', size: 'sm' }, { id: 'mod', size: 'sm' }, { id: 'duck', size: 'sm' }] },
   ],
   rider: [
     { title: 'c.fx.sec.leveling', items: [{ id: 'amount', size: 'lg' }, { id: 'phrase' }, { stack: [{ id: 'speed', labels: ['c.fx.lab.sung', 'Rap'], small: true }] }] },
@@ -648,9 +663,13 @@ function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: str
   const pick = (i: number) => {
     if (i === val()) return;
     const op = setParam(props.fx.id, props.id, i); if (!op) return;
-    // last tweaked (issue #360), but a choice that moves the latency cannot be automated
-    if (!setsLatency(props.fx.type, props.id)) noteManualTweak(target());
-    commit([op], label());
+    // one undo step, through the same seam the segment buttons use: an armed capture
+    // records the choice, otherwise it is a static change (which also marks last-tweaked
+    // and overrides a running envelope, like every manual tweak)
+    const mkStatic = () => [op];
+    const g = autoTweak(target(), label(), mkStatic, { color: FXMETA[props.fx.type].color });
+    g?.move(clamp(pNorm(p()!, i), 0, 1));
+    g?.end();
     say(A.fxName(props.fx) + ' · ' + label() + ': ' + names()[i]);
   };
   const open = (e: MouseEvent) => {
@@ -690,6 +709,8 @@ function FxBar(props: { fx: Fx }) {
 
 /** Effects laid out as a strip of module columns (under a picture per module), RC-20 style. */
 const COLUMNS = new Set<string>(['patina']);
+/** Effects whose knobs are one plain row across the window, without boxes. */
+const FLAT = new Set<string>(['reverb']);
 /** The Multiband's thresholds: dragged in its display, not knobs. */
 const MB_THRESHOLDS = ['dl', 'dm', 'dh', 'ul', 'um', 'uh'];
 /** Chorus / Phaser: the LFO follows the tempo. */
@@ -824,8 +845,8 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
     lay.forEach(s => walk(s.items));
     barIds(props.fx.type).forEach(id => placed.add(id));
     const known = new Set(defs.map(p => p.id));
-    // the tuner's key/scale/voice have their own row and customScale is the ribbon's clicks; Warp's slots are picked on its slot strip
-    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'tune' && ['key', 'scale', 'voice', 'customScale'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
+    // the tuner's key/scale/voice have their own row and customScale is the ribbon's clicks; the reverb's space has a row too; Warp's slots are picked on its slot strip
+    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'reverb' && p.id === 'space') && !(props.fx.type === 'tune' && ['key', 'scale', 'voice', 'customScale'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
       && !(props.fx.type === 'multiband' && MB_THRESHOLDS.includes(p.id)));
     // drop layout items the engine does not define (older catalog), then sections left empty
     const keep = (xs: Item[]): Item[] => xs.flatMap((x): Item[] => {
@@ -840,7 +861,7 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
   const shown = () => secs().filter(s => (props.advOnly ? !!s.adv && adv() : !s.adv || adv()));
   const isVoc = () => props.fx.type === 'vocoder';
   return (
-    <div class={['fxsecs', { 'fxsecs-cols': COLUMNS.has(props.fx.type), 'fxsecs-voc': isVoc() }]} style={{ '--fxc': FXMETA[props.fx.type].color }}>
+    <div class={['fxsecs', { 'fxsecs-cols': COLUMNS.has(props.fx.type), 'fxsecs-flat': FLAT.has(props.fx.type), 'fxsecs-voc': isVoc() }]} style={{ '--fxc': FXMETA[props.fx.type].color }}>
       <For each={shown()}>
         {(sec, i) => (
           <>
@@ -878,7 +899,6 @@ function Body(props: { fx: Fx }): JSX.Element {
       <Show when={kind() === 'eq' && (props.fx.key != null || (props.fx.bands ?? []).some(b => b.dynamic))}>
         <div class="ctlrow"><div class="segp"><span class="lab">{t('c.sc.title').toUpperCase()}</span><KeyPicker fx={props.fx} /></div></div>
       </Show>
-      <Show when={kind() === 'tune'}><TuneHeader fx={props.fx} /></Show>
       <Show when={kind() === 'master'}><MasterHeader fx={props.fx} /></Show>
       <Show when={kind() === 'bloom'}><BloomPanel fx={props.fx} /></Show>
       <Show when={BAR[kind()]}>
@@ -890,13 +910,27 @@ function Body(props: { fx: Fx }): JSX.Element {
   );
 }
 
+/** Reverb: what kind of space, and which picture of it (the room, or its decay per frequency). */
+function ReverbBar(props: { fx: Fx }) {
+  const color = FXMETA.reverb.color;
+  return (
+    <div class="warptools">
+      <Show when={defOf(props.fx, 'space')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} small hideLabel />}</Show>
+      <div style={{ flex: 1 }} />
+      <Segmented small options={[t('c.verb.viewRoom'), t('c.verb.viewTone')]} value={() => (verbView.get(props.fx.id) === 'tone' ? 1 : 0)} color={color}
+        pick={i => verbView.set(props.fx.id, i ? 'tone' : 'room')} title={t('c.verb.viewTip')} />
+    </div>
+  );
+}
+
 /** Toggles pitch-class slot `k` (0..11 above `key`) in Pitch Correct's custom scale (one undo step).
  *  ONE op carries both params: two putFx ops would each take the full params map, and the second
  *  would overwrite the first's scale (both are built from the same snapshot). */
-function toggleTuneNote(fxId: Id, k: number) {
+function toggleTuneNote(view: Fx, k: number) {
+  const fxId = view.id;
   const cur = findFx(fxId)?.f;
   if (!cur) return;
-  const next = tuneNextMask(cur, k);
+  const next = tuneNextMask(view, k);
   if (next === null) { say(t('c.viz.scale.lastNote')); return; }
   const op = A.fxOp({ ...plain(cur), params: { ...plain(cur.params), scale: TUNE_SCALE_CUSTOM, customScale: next } });
   if (!op) return;
@@ -911,7 +945,7 @@ function toggleTuneNote(fxId: Id, k: number) {
 /** Keyboard-operable native buttons overlaid on Pitch Correct's 12-note canvas ribbon. */
 function TuneRibbonButtons(props: { fx: Fx }) {
   const key = () => ((Math.round(props.fx.params.key ?? 0) % 12) + 12) % 12;
-  const mask = () => tuneMask(props.fx);
+  const mask = createMemo(() => tuneMask(props.fx));
   return (
     <div class="tuneribbon" role="group" aria-label={t('c.viz.scale.ribbonLabel')}>
       <For each={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}>{k => {
@@ -920,7 +954,7 @@ function TuneRibbonButtons(props: { fx: Fx }) {
         const tip = () => t('c.viz.scale.noteTip', { note: note() });
         return (
           <button type="button" class="tunebtn" aria-pressed={on() ? 'true' : 'false'} aria-label={tip()} title={tip()}
-            onClick={() => toggleTuneNote(props.fx.id, k)} />
+            onClick={() => toggleTuneNote(props.fx, k)} />
         );
       }}</For>
     </div>
@@ -930,10 +964,41 @@ function TuneRibbonButtons(props: { fx: Fx }) {
 /** Pitch Correct: key / scale / voice / auto-key row above the knobs. */
 function TuneHeader(props: { fx: Fx }) {
   const color = FXMETA.tune.color;
+  const target = (param: 'key' | 'scale') => ({ kind: 'fx' as const, fxId: props.fx.id, param });
+  const value = (param: 'key' | 'scale') => Math.round(props.fx.params[param] ?? 0);
+  const pick = (root: number, scale: number) => {
+    const f = findFx(props.fx.id)?.f;
+    if (!f) return;
+    const keyChanged = root !== value('key'), scaleChanged = scale !== value('scale');
+    if (!keyChanged && !scaleChanged) return;
+    // A circle pick can change both parameters. Keep it a single undo step.
+    const next = plain(f);
+    if (keyChanged) next.params.key = root;
+    if (scaleChanged) next.params.scale = scale;
+    const op = A.fxOp(next);
+    if (!op) return;
+    if (keyChanged) noteManualTweak(target('key'));
+    if (scaleChanged) noteManualTweak(target('scale'));
+    commit([op], t('b.sk.scale'));
+  };
+  const menu = (param: 'key' | 'scale', x: number, y: number) => {
+    const p = defOf(props.fx, param);
+    if (!p) return;
+    fxParamMenu(x, y, props.fx, p, target(param), () => param === 'key'
+      ? pick(p.def, value('scale')) : pick(value('key'), p.def), clipColor(color, props.fx));
+  };
   return (
     <div class="ctlrow">
-      <Show when={defOf(props.fx, 'key')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} labels={NOTE_NAMES} small />}</Show>
-      <Show when={defOf(props.fx, 'scale')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} small />}</Show>
+      <div class="segp">
+        <span class="lab">{t('b.sk.scale')}</span>
+        <KeyBadge local={{
+          get root() { return value('key'); },
+          get scale() { return value('scale'); },
+          customId: TUNE_SCALE_CUSTOM,
+          get customMask() { return tuneMask(props.fx); },
+          onChange: pick, onMenu: menu,
+        }} />
+      </div>
       <Show when={defOf(props.fx, 'voice')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} labels={[t('c.fx.voice.auto'), t('c.fx.voice.bass'), t('c.fx.voice.male'), t('c.fx.voice.female'), t('c.fx.voice.soprano')]} small />}</Show>
       <div class="segp">
         <span class="lab">AUTO-KEY</span>
@@ -948,32 +1013,34 @@ function TuneHeader(props: { fx: Fx }) {
 }
 
 /** The window's canvas: one Viz drawn from the shared frame loop, only when something changed. */
-function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) {
+function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; display?: Fx | undefined }) {
   let cv!: HTMLCanvasElement;
   const ff = () => findFx(props.fxId);
   const viz = props.viz ?? makeViz(ff()!.f);
+  const display = createMemo(() => props.display);
   const height = createMemo(() => props.height);
   const pw = createMemo(() => props.pw);
   let version = 0, drawnVersion = -1, lastW = 0, fontEpoch = -1, themeEpoch = -1;
   effect(() => { // anything param-ish changes → redraw
-    const f = ff()?.f; if (!f) return;
+    const f = display() ?? ff()?.f; if (!f) return;
     f.bypass; f.mix; for (const k in f.params) void f.params[k];
     f.bands?.forEach(b => { b.on; b.type; b.f; b.g; b.q; b.slope; b.place; b.dynamic?.range; b.dynamic?.thr; });
     f.bands?.length;
     for (const b of [f.maps?.time, f.maps?.vol]) b?.forEach(sl => { sl.name; sl.points.forEach(q => { q.t; q.v; q.tension; q.shape; }); sl.points.length; });
-    U.eqSel[props.fxId]; U.fetMode[props.fxId]; S.project.bpm; lang();
+    U.eqSel[props.fxId]; U.fetMode[props.fxId]; verbView.get(props.fxId); S.project.bpm; lang();
     version++;
   });
   onMount(() => {
     const off = viz?.ingest ? onFxFrame(props.fxId, (a, at) => viz.ingest!(a, at)) : null;
     onCleanup(() => off?.());
     const stop = addFrameTask(now => {
-      const f = ff()?.f; if (!f || !viz) return;
+      const f = display() ?? ff()?.f; if (!f || !viz) return;
       const w = pw();
       if (w.x > window.innerWidth || w.y > window.innerHeight || w.x + w.w < 0 || document.hidden) return;
       const raw = tele.fx.get(props.fxId) ?? null;
       const a = raw && tele.frame.seq - raw.seq < 30 ? raw : null;
       const changed = viz.update(f, a, now);
+      if (changed) wakeFrames();
       const W = cv.clientWidth, H = height();
       if (!W) return;
       if (!changed && version === drawnVersion && W === lastW && fontEpoch === fonts.epoch && themeEpoch === theme.epoch) return;
@@ -999,7 +1066,6 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     else if (got.f.type === 'multiband') mbDown(e, got.f);
     else if (got.f.type === 'master') msDown(e, got.f);
     else if (got.f.type === 'warp') warpDown(e, cv, props.fxId, viz as WarpViz, () => version++);
-    else if (got.f.type === 'tune') tuneDown(e, got.f);
     else if (got.f.type === 'bloom') bloomDown(e, got.f);
     else if (got.f.type === 'pump') pumpDown(e, got.f);
     else if (got.f.type === 'fet' && e.button === 0) {
@@ -1017,7 +1083,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       if (onThr !== d.hoverThr || onF !== d.hoverFreq) { d.hoverThr = onThr; d.hoverFreq = onF; version++; }
       cv.style.cursor = onThr ? 'ns-resize' : onF ? 'ew-resize' : 'default';
     } else if (got.f.type === 'reverb') {
-      const v = viz as ReverbViz, { x, y, W, H } = rel(e), on = verbHit(got.f, x, y, W, H);
+      const v = viz as ReverbViz, { x, y, W, H } = rel(e), on = verbHit(v.shown(got.f), x, y, W, H, verbView.get(props.fxId));
       if (on !== v.hover) { v.hover = on; version++; }
       cv.style.cursor = on ? VERB_CURSOR[on] : 'default';
     } else if (got.f.type === 'bloom') {
@@ -1030,9 +1096,6 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       cv.style.cursor = on ? 'ew-resize' : 'default';
     } else if (got.f.type === 'warp') {
       if (warpHover(e, cv, props.fxId, viz as WarpViz)) version++;
-    } else if (got.f.type === 'tune') {
-      const { x, y, W, H } = rel(e);
-      cv.style.cursor = tuneNoteAt(x, y, W, H) !== null ? 'pointer' : 'default';
     } else if (got.f.type === 'half') {
       const v = viz as HalfViz, { x, y, W, H } = rel(e), on = halfHit(got.f, x, y, W, H);
       if (on !== v.hover) { v.hover = on; version++; }
@@ -1145,15 +1208,6 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     };
     at(e.clientX, e.clientY);
     track(ev => at(ev.clientX, ev.clientY), () => g.end(), 'grabbing');
-  };
-  /** The tuner's note ribbon: clicking a note toggles it in/out of the scale (one undo step). */
-  const tuneDown = (e: PointerEvent, _f: Fx) => {
-    if (e.button !== 0) return;
-    const { x, y, W, H } = rel(e);
-    const k = tuneNoteAt(x, y, W, H);
-    if (k === null) return;
-    e.preventDefault();
-    toggleTuneNote(props.fxId, k);
   };
   /** Pump: drag the display left/right = move the curve's slope so the duck fits the kick (the knee
    *  follows the pointer); double-click / Alt+click = back to the curve as drawn; right-click = automate. */
@@ -1301,34 +1355,92 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     }, () => g.end(), onThr ? 'ns-resize' : 'ew-resize');
     if (onF && !onThr) { const op = setParam(props.fxId, 'freq', Math.round(clamp(deessXf(x, W, H), frP.min, frP.max))); if (op) g.update([op]); }
   };
-  /** Reverb display: drag a decay dot (bass, decay, treble) up and down, a cut line or PRE sideways; one undo step, double-click = default. */
-  const verbDown = (e: PointerEvent, f: Fx) => {
+  /** Room and decay move together: automation points for both while a take records them, otherwise static values that win over an envelope. */
+  const roomTweak = (from: Record<string, number>) => {
+    const f = findFx(props.fxId)?.f, v = viz as ReverbViz, name = tName('Size');
+    const target = (param: 'room' | 'size') => ({ kind: 'fx' as const, fxId: props.fxId, param });
+    const caps = captureArmed() ? capturePair(name, target('room'), target('size'), FXMETA.reverb.color) : null;
+    if (!caps) { noteManualTweak(target('size')); noteManualTweak(target('room')); }
+    const room = f && defOf(f, 'room'), size = f && defOf(f, 'size');
+    return {
+      caps,
+      move(to: { room: number; size: number }) {
+        v.moved = to; version++;
+        say(roomText({ ...from, ...to }));
+        if (caps) { if (room) caps[0].move(pNorm(room, to.room)); if (size) caps[1].move(pNorm(size, to.size)); return []; }
+        const cur = findFx(props.fxId)?.f;
+        return cur ? [A.fxOp({ ...plain(cur), params: { ...plain(cur.params), ...to } })] : [];
+      },
+      end() { caps?.forEach(c => c.end()); v.moved = null; version++; },
+    };
+  };
+  /** A wheel over the room that records automation: one take until the wheel goes quiet. */
+  let roomWheel: { t: ReturnType<typeof roomTweak>; timer: number } | null = null;
+  const endRoomWheel = () => { if (!roomWheel) return; clearTimeout(roomWheel.timer); roomWheel.t.end(); roomWheel = null; };
+  onCleanup(endRoomWheel);
+  /** Reverb display: drag the room (away from its middle = bigger), a decay dot (bass, decay, treble) up and down, a cut line or PRE sideways; one undo step, double-click = default. */
+  const verbDown = (e: PointerEvent, own: Fx) => {
     if (e.button !== 0) return;
-    const { x, y, W, H } = rel(e), which = verbHit(f, x, y, W, H); if (!which) return;
+    endRoomWheel();
+    const v = viz as ReverbViz, f = v.shown(own);
+    const { x, y, W, H } = rel(e), view = verbView.get(props.fxId), which = verbHit(f, x, y, W, H, view); if (!which) return;
     e.preventDefault();
-    const L0 = verbLayout(W, H, f);
-    const id = verbDrag(which, L0, x, y, f.params).id, pd = defOf(f, id); if (!pd) return;
+    const L0 = verbLayout(W, H, f, view), r = cv.getBoundingClientRect();
+    const id = which === 'room' ? 'room' : verbDrag(which, L0, x, y, f.params).id, pd = defOf(f, id); if (!pd) return;
     const name = tName(pd.label);
-    if (e.altKey || dblCheck('verb' + which + props.fxId)) { const op = setParam(props.fxId, id, pd.def); if (op) commit([op], name); return; }
-    const g = new Gesture(name), v = viz as ReverbViz, r = cv.getBoundingClientRect();
+    /** One parameter's drag, recorded as automation or written like its knob's. */
+    const one = () => {
+      let value = pd.def;
+      const tw = autoTweak({ kind: 'fx', fxId: props.fxId, param: id }, name, () => { const op = setParam(props.fxId, id, value); return op ? [op] : null; }, { color: FXMETA.reverb.color });
+      return { move: (to: number) => { value = to; tw.move(pNorm(pd, to)); }, end: () => tw.end() };
+    };
+    if (e.altKey || dblCheck('verb' + which + props.fxId)) { const tw = one(); tw.move(pd.def); tw.end(); return; }
     v.drag = which; version++;
+    if (which === 'room') {
+      // the room and its decay together, as one undo step
+      const p0 = { ...plain(f.params) }, G = roomGeom(p0, W, L0.roomH), tw = roomTweak(p0), g = tw.caps ? null : new Gesture(name);
+      track(ev => {
+        const ops = tw.move(resizeRoom(p0, dragFactor(G, x, y, ev.clientX - r.left, ev.clientY - r.top)));
+        g?.update(ops);
+      }, () => { g?.end(); tw.end(); v.drag = null; version++; }, VERB_CURSOR.room);
+      return;
+    }
+    const tw = one();
     // map through the layout the user saw at the start of the drag: the axes would rescale under the pointer
     track(ev => {
       const cur = findFx(props.fxId)?.f; if (!cur) return;
-      const nv = verbDrag(which, L0, ev.clientX - r.left, ev.clientY - r.top, cur.params);
-      const op = setParam(props.fxId, nv.id, clamp(nv.value, pd.min, pd.max)); if (op) g.update([op]);
-      say(name + ': ' + pFmt(pd, findFx(props.fxId)?.f.params[nv.id] ?? nv.value));
-    }, () => { g.end(); v.drag = null; version++; }, VERB_CURSOR[which]);
+      const nv = verbDrag(which, L0, ev.clientX - r.left, ev.clientY - r.top, v.shown(cur).params), to = clamp(nv.value, pd.min, pd.max);
+      v.moved = { [id]: to }; version++;
+      tw.move(to);
+      say(name + ': ' + pFmt(pd, to));
+    }, () => { tw.end(); v.moved = null; v.drag = null; version++; }, VERB_CURSOR[which]);
   };
   const wheel = (e: WheelEvent) => {
     const got = ff(); if (!got || !viz) return;
     if (got.f.type === 'eq') eqWheel(e, props.fxId, viz as EqViz);
+    if (got.f.type === 'reverb') {
+      const v = viz as ReverbViz, params = plain(v.shown(got.f).params);
+      const { x, y, W, H } = rel(e); if (verbHit(v.shown(got.f), x, y, W, H, verbView.get(props.fxId)) !== 'room') return;
+      e.preventDefault();
+      const to = resizeRoom(params, e.deltaY < 0 ? 1.08 : 1 / 1.08);
+      if (!captureArmed()) {
+        endRoomWheel();
+        const tw = roomTweak(params), ops = tw.move(to);
+        wheelEdit('verbroom' + props.fxId, tName('Size'), ops);
+        tw.end();
+        return;
+      }
+      roomWheel ??= { t: roomTweak(params), timer: 0 };
+      roomWheel.t.move(to);
+      clearTimeout(roomWheel.timer);
+      roomWheel.timer = window.setTimeout(endRoomWheel, 450);
+    }
   };
   return <canvas ref={cv} class="vizcv" data-viz={props.fxId} style={{ height: props.height + 'px', cursor: viz?.cursor ?? 'default' }}
     onPointerDown={down} onPointerMove={move} onPointerLeave={leave} onWheel={wheel} onContextMenu={e => e.preventDefault()} />;
 }
 
-const VERB_CURSOR: Record<VerbHandle, string> = { pre: 'ew-resize', lo: 'ew-resize', hi: 'ew-resize', size: 'ns-resize', bass: 'ns-resize', tone: 'ns-resize' };
+const VERB_CURSOR: Record<VerbHandle, string> = { room: 'move', tail: 'ew-resize', pre: 'ew-resize', lo: 'ew-resize', hi: 'ew-resize', size: 'ns-resize', bass: 'ns-resize', tone: 'ns-resize' };
 
 
 export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boolean }) {

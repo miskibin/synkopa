@@ -49,13 +49,13 @@ impl Engine {
 }
 pub use clip_sampler::ClipSample;
 use graph::{
-    build_graph, build_timeline, c_watch, comp_audio, fx_latency_ms_map, live_audition, mix_state, monitor_of, playback_latency_with,
-    sample_audio,
+    build_graph, build_timeline, c_watch, comp_audio, fx_latency_ms_map, latency_driven, live_audition, mix_state, monitor_of,
+    playback_latency_with, sample_audio,
 };
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
 pub(crate) use project_files::project_document;
-use project_files::{audio_dir, fresh_path, load_library_sources, sanitize};
+use project_files::{audio_dir, load_library_sources, sanitize, SideFile};
 pub use project_files::{backup_path, scratch_dir};
 pub use render::{
     consolidate_clips, consolidated_track, decay_hold_s, pattern_project, unfreeze_ops, AppliedCleanup, CleanupTarget, InPlace, LevelTap,
@@ -107,8 +107,15 @@ pub trait PluginFactory: Send + Sync {
     fn community_param_ids(&self, _community: &crate::model::CommunityRef) -> Option<Vec<String>> {
         None
     }
-    /// Current opaque state of a live instance (base64), for saving.
+    /// Current opaque state of a live instance (base64), for saving. It may take long, so the
+    /// engine calls it without its lock.
     fn state(&self, _fx_id: Id) -> Option<String> {
+        None
+    }
+    /// Which live instance `fx_id` has now: a number no other instance ever had, `None` without
+    /// one. A state read without the engine lock is kept only while its instance is still there.
+    /// Must be quick: called with the engine lock held.
+    fn instance(&self, _fx_id: Id) -> Option<u64> {
         None
     }
     /// Whether hosted plugin `fx_id` (an effect, or a plugin instrument's channel) currently
@@ -367,8 +374,6 @@ struct RecBuf {
     skip: usize,
     /// The mixer's playback latency `skip` was taken with: the graph keeps it until the take ends.
     pdc: usize,
-    /// Per-effect latency map of the running graph while the take holds latency changes back.
-    fx_latency_ms: HashMap<Id, f32>,
     /// Loop range when recording in passes.
     lap: Option<(f64, f64)>,
     sr: u32,
@@ -445,9 +450,17 @@ impl RecBuf {
 }
 
 struct Wires {
+    /// Last mixer graph accepted by this stream's command queue. Pending edits and
+    /// deferred rebuilds must not change the readout or recording alignment.
+    pdc: usize,
+    fx_latency_ms: HashMap<Id, f32>,
     cmds: rtrb::Producer<Cmd>,
     garbage: rtrb::Consumer<Garbage>,
     record: rtrb::Consumer<f32>,
+    /// What watched built-in effects reported: an automated latency parameter crossing a
+    /// class step (`rt::FxSlot::lat_watch`). The engine drains it (housekeeping, a mixer
+    /// sync) and re-plans the compensation; the producer lives on `Rt`.
+    lat_reports: rtrb::Consumer<(u64, u32)>,
     analyzer: Analyzer,
     sr: f32,
     max_block: usize,
@@ -508,6 +521,9 @@ impl CcAnchor {
 
 pub(crate) struct Core {
     project: Project,
+    /// Takes cut from the stream whose files are being written, without this lock: they are not
+    /// in the project yet (`Engine::lock_landed` waits for them).
+    landing: usize,
     undo: Vec<UndoStep>,
     redo: Vec<UndoStep>,
     revision: u64,
@@ -595,6 +611,12 @@ pub(crate) struct Core {
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
+    /// Latency class the audio thread reported for built-in effects whose latency-affecting
+    /// parameters something automated (an envelope or a MIDI CC binding) — the truth about
+    /// the running instances, which the project's own values would not tell. Entries exist
+    /// only while something drives the parameter (`graph::latency_driven` prunes the rest at
+    /// every rebuild); the compensation plans with them like with `plugin_lat`.
+    builtin_lat: HashMap<Id, usize>,
     /// The live hosted plugin effects whose instance has a sidechain input
     /// (`Processor::has_sidechain_input`): what `StateDto::fx_sidechain` reports.
     plugin_side: HashSet<Id>,
@@ -739,24 +761,17 @@ impl PatLoopRec {
 }
 
 impl MidiTake {
-    /// The beat a keyboard event lands on: the song's, or the pattern loop's while recording
-    /// into it. During the pattern's count-in (`count` beats left) it is that long before the
-    /// take's start, as in the song's count-in.
-    fn beat(&mut self, song: f64, pat: f64, count: f64) -> f64 {
-        match self.pat.as_mut() {
-            Some(p) if count > 0.0 => p.at - count,
-            Some(p) => p.unwrap(pat),
-            None => song,
-        }
-    }
-
-    /// [`Self::beat`], with the audio thread on pattern loop `gen`. Until it plays the loop this
+    /// The beat a key played at `now` lands on: the one the player hears, in the song, or in the
+    /// pattern loop while recording into it. During the pattern's count-in it is that long before
+    /// the take's start, as in the song's count-in. Until the audio thread plays the loop this
     /// take is for, everything is before the take: a key counts only if it is still held then.
-    fn beat_in(&mut self, gen: u64, song: f64, pat: f64, count: f64) -> f64 {
-        if self.pat.as_ref().is_some_and(|p| p.gen != gen) {
-            return f64::NEG_INFINITY;
+    fn beat(&mut self, k: &crate::rt::KeyClock, now: f64) -> f64 {
+        match self.pat.as_mut() {
+            Some(p) if p.gen != k.gen => f64::NEG_INFINITY,
+            Some(p) if k.count > 0.0 => p.at - k.count - k.pat_behind(now),
+            Some(p) => p.unwrap(k.pat) - k.pat_behind(now),
+            None => k.song_heard(now),
         }
-        self.beat(song, pat, count)
     }
 }
 
@@ -786,6 +801,10 @@ pub type MidiOutSink = Mutex<Option<Box<dyn FnMut(&crate::midi::MidiOutEv) + Sen
 
 pub struct Engine {
     core: Mutex<Core>,
+    /// Signalled when `Core::landing` goes down.
+    landed: parking_lot::Condvar,
+    /// One save at a time: the file is written without the core lock. Taken before it.
+    saving: Mutex<()>,
     shared: Mutex<Arc<Shared>>,
     factory: Arc<dyn PluginFactory>,
     listeners: Mutex<Vec<Listener>>,
@@ -819,14 +838,11 @@ pub struct Engine {
 }
 
 const UNDO_LIMIT: usize = 200;
-/// Counter for half-written trim/flatten side files (`.tmp-<pid>-<n>.wav`): the final name is
-/// only chosen under the commit lock, so two runs of the same operation cannot share a file.
-static SIDE_FILE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Longest take kept in RAM (decoding an import stops at the same 30 minutes): recording
 /// buffers in memory, so an hour would hold ~1.4 GB. When a take reaches it, the take ends
 /// (as when the song reaches its end) and what was captured lands as the clip.
 const TAKE_MAX_SECONDS: usize = 30 * 60;
-/// Audio a loop pass keeps on each side of its loop range (see `finalize_take`).
+/// Audio a loop pass keeps on each side of its loop range (see `land_take`).
 const TAKE_HANDLE_SECONDS: f64 = 1.0;
 
 impl Engine {
@@ -835,8 +851,11 @@ impl Engine {
         let mut sources = SourceStore::default();
         load_library_sources(&project, &mut sources);
         let e = Arc::new(Self {
+            landed: parking_lot::Condvar::new(),
+            saving: Mutex::new(()),
             core: Mutex::new(Core {
                 project,
+                landing: 0,
                 undo: vec![],
                 gesture_label: None,
                 redo: vec![],
@@ -882,6 +901,7 @@ impl Engine {
                 sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
+                builtin_lat: HashMap::new(),
                 plugin_side: HashSet::new(),
                 plugin_gen: 0,
                 source_errors: HashMap::new(),
@@ -1051,6 +1071,9 @@ impl Engine {
         let (mout_tx, mout_rx) = rtrb::RingBuffer::<crate::midi::MidiOutEv>::new(1024);
         let (gb_tx, gb_rx) = rtrb::RingBuffer::<Garbage>::new(4096);
         let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize * 2 * 20);
+        // watched effects' latency-class reports (rt::FxSlot::lat_watch): a handful at most
+        // between the polls, and a missed one is retried by the next write
+        let (lat_tx, lat_rx) = rtrb::RingBuffer::<(u64, u32)>::new(256);
         let mut inputs = vec![];
         let mut outputs = vec![];
         let mut ain = vec![];
@@ -1088,6 +1111,7 @@ impl Engine {
             *current = shared.clone();
         }
         let mut rt = Rt::new(sample_rate, max_block, cmd_rx, gb_tx, shared.clone(), Taps { input: inputs, output: outputs }, rec_tx);
+        rt.set_lat_reports(lat_tx);
         rt.set_skip_silent(self.skip_silent.load(Relaxed));
         // synth instances and insert chains spread over several cores while playing too
         rt.set_workers(self.render_workers.load(Relaxed));
@@ -1114,13 +1138,16 @@ impl Engine {
         }
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
         self.collisions.lock().clear();
-        let mut c = self.core.lock();
         // everything is rebuilt for the new rate: hosted plugins keep their state through the project
-        self.snapshot_plugin_states(&mut c.project);
+        let states = self.read_plugin_states();
+        let cut; // outlives the lock: its file is written once the new stream runs
+        let mut c = self.core.lock();
+        self.keep_plugin_states(&mut c.project, states);
         for id in c.live_fx.drain().map(|(id, _)| id).collect::<Vec<_>>() {
             self.factory.release(id);
         }
         c.plugin_lat.clear();
+        c.builtin_lat.clear();
         c.plugin_side.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
@@ -1131,9 +1158,7 @@ impl Engine {
         c.resonator_routes.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take
-        if let Err(e) = self.finalize_take(&mut c) {
-            log::error!("{e}");
-        }
+        cut = self.cut_take(&mut c);
         // a new stream: nothing has landed on its `Shared`, and it has seen no reset
         c.cc_seen.fill(u64::MAX);
         c.cc_resets = 0;
@@ -1145,9 +1170,12 @@ impl Engine {
             shared.set_chord_preview(c.preview_generation as u32, -1.0);
         }
         c.wires = Some(Wires {
+            pdc: 0,
+            fx_latency_ms: HashMap::new(),
             cmds: cmd_tx,
             garbage: gb_rx,
             record: rec_rx,
+            lat_reports: lat_rx,
             analyzer: Analyzer::new(ain, aout, sample_rate),
             sr: sample_rate,
             max_block,
@@ -1172,6 +1200,11 @@ impl Engine {
         send(&mut c, watch);
         c.transport.playing = false;
         c.pat_loop = None; // the new stream plays nothing
+        drop(c);
+        if let Err(e) = self.land_take(cut) {
+            log::error!("{e}");
+        }
+        let mut c = self.core.lock();
         self.settle_rec_track(&mut c);
         self.changed(c);
         rt
@@ -1259,12 +1292,13 @@ impl Engine {
     fn dto(&self, c: &Core) -> StateDto {
         let (stretching, stretch_errors) = c.sources.stretch_status(&c.project.clips);
         let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
-        // while a take holds a latency change back (`graph_deferred`), the live graph still
-        // runs at the latency the take started with — report both the total and per-effect
-        // shares from that live graph, not the pending edits
-        let (pdc, fx_latency_ms) = match c.take.as_ref().filter(|_| c.graph_deferred) {
-            Some(t) => (t.pdc, t.fx_latency_ms.clone()),
-            None => (playback_latency_with(&c.project, sr, &c.plugin_lat), fx_latency_ms_map(&c.project, sr, &c.plugin_lat)),
+        let (pdc, fx_latency_ms) = match &c.wires {
+            Some(w) => (w.pdc, w.fx_latency_ms.clone()),
+            // Headless sessions have no graph to read.
+            None => (
+                playback_latency_with(&c.project, sr, &c.plugin_lat, &c.builtin_lat),
+                fx_latency_ms_map(&c.project, sr, &c.plugin_lat, &c.builtin_lat),
+            ),
         };
         StateDto {
             project: c.project.clone(),
@@ -1378,7 +1412,33 @@ impl Engine {
         if !added.is_empty() {
             self.factory.vet(&added);
         }
-        self.apply_locked(self.core.lock(), ops, transient, if_revision, label.map(str::to_owned))
+        let states = self.read_states_of(self.modules_an_edit_takes(ops));
+        self.apply_locked(self.core.lock(), ops, transient, if_revision, label.map(str::to_owned), states)
+    }
+
+    /// The hosted effects of every Patcher that `ops` take a module off (#679): removed, replaced,
+    /// copied or unplugged. Their running state goes into the project before the edit, so undo
+    /// brings it back, the copy starts from it, and a module taken off every path (no instance
+    /// while it is heard nowhere) comes back with the sound it had when it is wired in again.
+    fn modules_an_edit_takes(&self, ops: &[Op]) -> Vec<Id> {
+        use crate::patch::PatchChange::*;
+        let patchers: Vec<Id> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::EditPatch { patcher_id, changes }
+                    if changes.iter().any(|ch| matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. } | Disconnect { .. })) =>
+                {
+                    Some(*patcher_id)
+                }
+                _ => None,
+            })
+            .collect();
+        if patchers.is_empty() {
+            return vec![];
+        }
+        let c = self.core.lock();
+        let modules = patchers.iter().filter_map(|id| c.project.fx_slot(*id)?.fx.patch.as_ref()).flat_map(|g| &g.modules);
+        modules.filter(|m| m.fx.plugin.is_some()).map(|m| m.fx.id).collect()
     }
 
     /// [`PluginFactory::vet`] for every hosted plugin of `p` (outside the lock).
@@ -1398,6 +1458,7 @@ impl Engine {
         transient: bool,
         if_revision: Option<u64>,
         label: Option<String>,
+        states: graph::PluginStates,
     ) -> Result<u64, EngineError> {
         if let Some(r) = if_revision {
             if r != c.revision {
@@ -1417,23 +1478,7 @@ impl Engine {
         // snapshots just the (small) track list, to carry heights into the history below.
         let track_before =
             if !ops.is_empty() && ops.iter().all(|op| matches!(op, Op::PutTrack { .. })) { Some(c.project.tracks.clone()) } else { None };
-        // a hosted effect a Patcher edit removes, replaces, copies or unplugs (#679): its running
-        // state goes into the project first, so undo brings it back, the copy starts from it, and
-        // a module taken off every path (no instance while it is heard nowhere) comes back with
-        // the sound it had when it is wired in again
-        let takes_module = |ch: &crate::patch::PatchChange| {
-            use crate::patch::PatchChange::*;
-            matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. } | Disconnect { .. })
-        };
-        let hosts = |id: Id| {
-            c.project.fx_slot(id).and_then(|at| at.fx.patch.as_ref()).is_some_and(|g| g.modules.iter().any(|m| m.fx.plugin.is_some()))
-        };
-        if ops
-            .iter()
-            .any(|op| matches!(op, Op::EditPatch { patcher_id, changes } if changes.iter().any(takes_module) && hosts(*patcher_id)))
-        {
-            self.snapshot_plugin_states(&mut c.project);
-        }
+        self.keep_plugin_states(&mut c.project, states); // see `modules_an_edit_takes`
         let before = if in_gesture { None } else { Some(c.project.clone()) };
         // plugin automation targets are validated here, not in `ops::apply_all`:
         // whether a parameter id exists is knowledge the plugin factory holds
@@ -1462,6 +1507,26 @@ impl Engine {
                 }
             }
         }
+        let drop_lat: Vec<Id> = if c.builtin_lat.is_empty() {
+            Vec::new()
+        } else {
+            ops.iter()
+                .filter_map(|op| match op {
+                    Op::PutFx { fx, .. } if c.builtin_lat.contains_key(&fx.id) => {
+                        let moved = match c.project.find_fx(fx.id) {
+                            Some((_, old)) => {
+                                old.kind != fx.kind
+                                    || old.bypass != fx.bypass
+                                    || crate::catalog::latency_param_ids(fx.kind).iter().any(|&p| old.params.get(p) != fx.params.get(p))
+                            }
+                            None => true,
+                        };
+                        moved.then_some(fx.id)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         let d = ops::apply_all(&mut c.project, ops)?;
         let unchanged = match (&before, c.gesture.as_ref()) {
             (Some(b), _) => c.project == *b,
@@ -1476,6 +1541,15 @@ impl Engine {
                 self.changed(c);
             }
             return Ok(rev);
+        }
+        // a manual edit to a latency parameter or bypass takes effect immediately instead of
+        // staying pinned to a stale automated class while stopped or CC-driven
+        for id in drop_lat {
+            c.builtin_lat.remove(&id);
+        }
+        if let Some(b) = before.as_ref() {
+            let core = &mut *c;
+            invalidate_builtin_lat(&mut core.builtin_lat, b, &core.project);
         }
         // Lane heights are how the Playlist is viewed, not what the song is: zooming the tracks
         // is not an undo step (Ctrl+Z after it must take back the last edit, not the zoom). The
@@ -1649,13 +1723,14 @@ impl Engine {
     /// [`gc_sources`]: a hop only moves snapshots between the stacks, so the set of sources any
     /// state uses is the same before and after — a jump collects once, not once per hop.
     fn time_travel_locked(&self, c: &mut Core, dir: Travel) -> Option<Vec<(Id, String)>> {
-        let Core { undo, redo, project, sources, .. } = &mut *c;
+        let Core { undo, redo, project, sources, builtin_lat, .. } = &mut *c;
         let (pop, push) = match dir {
             Travel::Back => (undo, redo),
             Travel::Forward => (redo, undo),
         };
         let step = pop.pop()?;
         let cur = std::mem::replace(&mut *project, step.project);
+        invalidate_builtin_lat(builtin_lat, &cur, project);
         // an id handed out before the hop is not handed out again after it (a Patcher's
         // modules and cables, an editor or a plugin state still holding one)
         project.next_id = project.next_id.max(cur.next_id);
@@ -1707,7 +1782,7 @@ impl Engine {
         };
         let loaded: Vec<(Id, String, Result<Audio, String>)> =
             todo.into_iter().map(|(id, path)| (id, path.clone(), Audio::load_path(&path, Path::new(".")))).collect();
-        let mut c = self.core.lock();
+        let mut c = self.lock_landed();
         if let Some(r) = if_revision {
             if r != c.revision {
                 return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
@@ -2076,7 +2151,9 @@ impl Engine {
                 self.send_monitor(&mut c);
                 send(&mut c, Cmd::PunchIn { rec_loop: lap.is_some() });
             }
-            self.begin_midi_take(&mut c, track, at);
+            // notes count from the beat heard now (one before a loop's end was just wrapped from)
+            let (clock, now) = self.shared().key_clock();
+            self.begin_midi_take(&mut c, track, clock.song_heard(now).min(at));
         }
         // Record turned on while a pattern loops (PAT mode): the keyboard records into it from
         // here (no count-in: it already plays), and without a loop range the pattern plays on
@@ -2164,8 +2241,7 @@ impl Engine {
     fn new_take(&self, c: &Core, track: Id, start: f64, lap: Option<(f64, f64)>) -> Option<RecBuf> {
         let w = c.wires.as_ref()?;
         let sr = w.sr as u32;
-        let pdc = playback_latency_with(&c.project, w.sr, &c.plugin_lat);
-        let fx_latency_ms = fx_latency_ms_map(&c.project, w.sr, &c.plugin_lat);
+        let pdc = w.pdc;
         let shared = self.shared();
         let skip = shared.io_latency() as usize + pdc;
         shared.reset_take_latency();
@@ -2174,7 +2250,6 @@ impl Engine {
             start,
             skip,
             pdc,
-            fx_latency_ms,
             lap,
             sr,
             data: Vec::with_capacity(sr as usize * 2 * 60),
@@ -2271,7 +2346,7 @@ impl Engine {
     /// taken then, from the project as it stands then, so an undo that rewinds ids while
     /// the write is running cannot make a second trim collide with this one.
     pub fn trim_clip(&self, clip_id: Id) -> Result<Id, EngineError> {
-        let (clip, old, audio, bpm, a, b, tmp) = {
+        let (clip, old, audio, bpm, a, b, dir) = {
             let mut c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
             if clip.kind != ClipKind::Audio {
@@ -2294,18 +2369,16 @@ impl Engine {
                 return Err(EngineError::Msg("the region is empty".into()));
             }
             let old = c.project.sources.iter().find(|s| s.id == clip.source).cloned().unwrap();
-            let tmp = audio_dir(&c).join(format!(".tmp-{}-{}.wav", std::process::id(), SIDE_FILE.fetch_add(1, Relaxed)));
-            (clip, old, audio, c.project.bpm, a, b, tmp)
+            let dir = audio_dir(&c);
+            (clip, old, audio, c.project.bpm, a, b, dir)
         };
         let data = audio.content()[a * 2..b * 2].to_vec();
-        write_wav(&tmp, &data, audio.sr)?;
+        let file = SideFile::write(&dir, &data, audio.sr)?;
         let new = Audio::from_stereo(data, audio.sr, audio.channels);
         let mut c = self.core.lock();
         let now = c.project.clips.iter().find(|x| x.id == clip_id).cloned();
         let same_audio = c.sources.variant(clip.source, clip.norm, clip.rev).is_some_and(|a| Arc::ptr_eq(&a, &audio));
         if now.as_ref() != Some(&clip) || c.project.bpm != bpm || !same_audio {
-            // the half-written file is ours alone: no trim, no file
-            let _ = std::fs::remove_file(&tmp);
             return Err(EngineError::Msg(if same_audio {
                 "the clip changed while it was trimmed; try again".into()
             } else {
@@ -2313,11 +2386,7 @@ impl Engine {
             }));
         }
         let id = c.project.alloc_id();
-        let path = fresh_path(&audio_dir(&c), &format!("{} trim {}", sanitize(&old.name), id));
-        if let Err(e) = std::fs::rename(&tmp, &path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(EngineError::Msg(format!("could not write the trimmed audio: {e}")));
-        }
+        let path = file.land(&format!("{} trim {}", sanitize(&old.name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,
@@ -2539,11 +2608,14 @@ impl Engine {
             // finished time-stretches replace their resampled stand-ins
             let mut c = self.core.lock();
             // what a full audio command queue turned away goes out once there is room again
-            if c.timeline_retry || c.res_retry || c.graph_retry || c.mix_retry {
+            let retry_graph = c.graph_retry;
+            if c.timeline_retry || c.res_retry || retry_graph || c.mix_retry {
                 self.sync(&mut c, Dirty::default());
             }
             if c.sources.poll_stretch() {
                 self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+                self.changed(c);
+            } else if retry_graph && !c.graph_retry {
                 self.changed(c);
             }
         }
@@ -2627,7 +2699,11 @@ impl Engine {
                 }
             }
         }
-        if shared.stopped_at_end.swap(false, Relaxed) {
+        if shared.stopped_at_end.load(Relaxed) {
+            // as Stop: Play and Record wait until the take is in, or the end of this one would
+            // finish theirs
+            let control = self.transport_control.lock();
+            shared.stopped_at_end.store(false, Relaxed);
             {
                 let mut c = self.core.lock();
                 c.transport.playing = false;
@@ -2641,6 +2717,7 @@ impl Engine {
             }
             self.finish_midi_take();
             let c = self.core.lock();
+            drop(control);
             self.changed(c);
         }
         if take_capped {
@@ -2654,9 +2731,12 @@ impl Engine {
                 if let Some(t) = c.take.as_mut() {
                     t.resolve(&shared);
                 }
-                if let Err(e) = self.finalize_take(&mut c) {
+                let cut = self.cut_take(&mut c);
+                drop(c);
+                if let Err(e) = self.land_take(cut) {
                     log::warn!("could not finish the capped take: {e}");
                 }
+                let mut c = self.core.lock();
                 if c.graph_deferred {
                     self.sync(&mut c, Dirty { timeline: false, mixer: true, params: true });
                 }
@@ -2706,7 +2786,7 @@ impl Engine {
     /// back and the flatten refuses ("try again") if any of them changed in the meantime.
     /// The id and the final name are only taken then, from the project as it stands then.
     pub fn flatten_comp(&self, clip_id: Id) -> Result<Id, EngineError> {
-        let (clip, comp, map, tempo, sr, ch, frames, name, tmp) = {
+        let (clip, comp, map, tempo, sr, ch, frames, name, dir) = {
             let c = self.core.lock();
             let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
             if clip.kind != ClipKind::Comp {
@@ -2725,22 +2805,20 @@ impl Engine {
             // Guard frames cover rounding at the clip boundary during playback.
             let frames = frames + 2;
             let name = format!("{} (flat)", comp.name);
-            let tmp = audio_dir(&c).join(format!(".tmp-{}-{}.wav", std::process::id(), SIDE_FILE.fetch_add(1, Relaxed)));
-            (clip, comp, map, tempo, sr, ch, frames, name, tmp)
+            let dir = audio_dir(&c);
+            (clip, comp, map, tempo, sr, ch, frames, name, dir)
         };
         let rt = crate::comp::build(&comp, &tempo, None, &map);
         let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);
         rt.render_add(tempo.seconds_at(clip.start), clip.start - clip.offset, f64::from(sr), &mut l, &mut r, &tempo);
         let data: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
-        write_wav(&tmp, &data, sr)?;
+        let file = SideFile::write(&dir, &data, sr)?;
         let audio = Audio::from_stereo(data, sr, ch);
         let mut c = self.core.lock();
         let now = c.project.clips.iter().find(|x| x.id == clip_id).cloned();
         let now_map = comp_audio(&c.sources, std::slice::from_ref(&comp));
         let takes_same = now_map.len() == map.len() && map.iter().all(|(k, a)| now_map.get(k).is_some_and(|b| Arc::ptr_eq(a, b)));
         if now.as_ref() != Some(&clip) || c.project.comp(clip.source) != Some(&comp) || c.project.tempo_map() != tempo || !takes_same {
-            // the half-written file is ours alone: no flatten, no file
-            let _ = std::fs::remove_file(&tmp);
             return Err(EngineError::Msg(if takes_same {
                 "the comp changed while it was flattened; try again".into()
             } else {
@@ -2748,11 +2826,7 @@ impl Engine {
             }));
         }
         let id = c.project.alloc_id();
-        let path = fresh_path(&audio_dir(&c), &format!("{} flat {}", sanitize(&comp.name), id));
-        if let Err(e) = std::fs::rename(&tmp, &path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(EngineError::Msg(format!("could not write the flattened audio: {e}")));
-        }
+        let path = file.land(&format!("{} flat {}", sanitize(&comp.name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,
@@ -2897,6 +2971,7 @@ fn push_undo(c: &mut Core, before: Project, label: Option<String>) {
     // limit, redo goes): its decoded audio is collected now, not at some later undo
     let evicted = c.undo.len() >= UNDO_LIMIT;
     let redo_dropped = !c.redo.is_empty();
+    share_plugin_states(&before, &mut c.project);
     let id = c.step_gen;
     c.step_gen += 1;
     c.undo.push(UndoStep { id, project: before, label });
@@ -2906,6 +2981,59 @@ fn push_undo(c: &mut Core, before: Project, label: Option<String>) {
     c.redo.clear();
     if evicted || redo_dropped {
         gc_sources(c);
+    }
+}
+
+/// Drops `builtin_lat` entries whose built-in effect's kind, bypass or latency-affecting
+/// parameters moved in `new` compared to `old`: a manual `PutFx` (or undo/redo) takes effect
+/// at once instead of staying pinned to an older automated class while stopped or CC-driven.
+fn invalidate_builtin_lat(builtin: &mut HashMap<Id, usize>, old: &Project, new: &Project) {
+    if builtin.is_empty() {
+        return;
+    }
+    builtin.retain(|id, _| {
+        let (Some((_, a)), Some((_, b))) = (old.find_fx(*id), new.find_fx(*id)) else { return false };
+        if a.kind != b.kind || a.bypass != b.bypass {
+            return false;
+        }
+        crate::catalog::latency_param_ids(b.kind).iter().all(|&p| a.params.get(p) == b.params.get(p))
+    });
+}
+
+/// An edit from outside (a knob on a plugin's slot, a channel fader) carries the plugin's state
+/// along as a copy of its own. An unchanged one goes back to the copy the step before it holds, so
+/// the history keeps one per state, not one per step.
+fn share_plugin_states(before: &Project, now: &mut Project) {
+    fn plugin(ch: &Channel) -> Option<&PluginRef> {
+        match &ch.src {
+            ChannelSrc::Plugin { plugin } => Some(plugin),
+            _ => None,
+        }
+    }
+    let known: HashMap<Id, Arc<str>> = before
+        .addressable_fx()
+        .filter_map(|at| Some((at.fx.id, at.fx.plugin.as_ref()?.state.clone()?)))
+        .chain(before.channels.iter().filter_map(|ch| Some((ch.id, plugin(ch)?.state.clone()?))))
+        .collect();
+    if known.is_empty() {
+        return;
+    }
+    let share = |id: Id, state: &mut Option<Arc<str>>| {
+        if let (Some(st), Some(old)) = (state.as_mut(), known.get(&id)) {
+            if !Arc::ptr_eq(st, old) && st == old {
+                *st = old.clone();
+            }
+        }
+    };
+    now.for_each_addressable_mut(|at| {
+        if let Some(pl) = at.fx.plugin.as_mut() {
+            share(at.fx.id, &mut pl.state);
+        }
+    });
+    for ch in now.channels.iter_mut() {
+        if let ChannelSrc::Plugin { plugin } = &mut ch.src {
+            share(ch.id, &mut plugin.state);
+        }
     }
 }
 
@@ -3011,7 +3139,6 @@ mod rec_cap_tests {
             start: 0.0,
             skip: 0,
             pdc: 0,
-            fx_latency_ms: HashMap::new(),
             lap: None,
             sr: 48000,
             data: vec![],
@@ -3062,6 +3189,9 @@ mod sent_clip_audio_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod slow_files_tests;
 
 #[cfg(test)]
 mod full_queue_tests {
@@ -3120,6 +3250,27 @@ mod full_queue_tests {
             assert_eq!(c.resonators.get(&RES), Some(&want));
             assert!(!c.res_retry && !c.timeline_retry);
         }
+    }
+
+    #[test]
+    fn latency_follows_the_accepted_graph_across_queue_retry() {
+        let (e, mut rt) = engine();
+        drain(&mut rt);
+        // The default master already has a limiter. The new effect adds its own delay.
+        let before = e.state();
+        fill_queue(&e);
+        let fx = crate::catalog::new_fx(9201, FxKind::Deess, 120.0);
+        let frames = crate::catalog::latency(&fx, 48_000.0);
+        assert!(frames > 0);
+        e.apply(&[Op::PutFx { insert_id: 0, fx, index: None }], false, None).unwrap();
+        assert!(e.core.lock().graph_retry);
+        assert_eq!(e.playback_latency() as u64, before.playback_latency);
+        assert_eq!(e.state().fx_latency_ms, before.fx_latency_ms);
+        drain(&mut rt);
+        e.housekeeping(1);
+        let state = e.state();
+        assert_eq!(state.playback_latency, before.playback_latency + frames as u64);
+        assert_eq!(state.fx_latency_ms[&9201], frames as f32 * 1000.0 / 48_000.0);
     }
 
     /// A mixer graph or an effect parameter the full queue turned away is not recorded as sent:

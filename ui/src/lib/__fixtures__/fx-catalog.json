@@ -8,6 +8,10 @@
     "sat.hq",
     "limit.look"
   ],
+  "lockedLatencyParams": [
+    "rider.speed",
+    "rider.look"
+  ],
   "order": [
     "denoise",
     "tune",
@@ -3324,6 +3328,114 @@
     "pump": [],
     "reverb": [
       {
+        "name": "Room",
+        "params": {
+          "bass": 1.0,
+          "duck": 0.0,
+          "early": 50.0,
+          "hi": 9000.0,
+          "lo": 150.0,
+          "mix": 20.0,
+          "mod": 50.0,
+          "pre": 5.0,
+          "room": 100.0,
+          "size": 0.7,
+          "space": 1.0,
+          "tone": 0.0,
+          "width": 100.0
+        }
+      },
+      {
+        "name": "Studio Ambience",
+        "params": {
+          "bass": 1.0,
+          "duck": 0.0,
+          "early": 70.0,
+          "hi": 9000.0,
+          "lo": 150.0,
+          "mix": 18.0,
+          "mod": 50.0,
+          "pre": 0.0,
+          "room": 100.0,
+          "size": 0.35,
+          "space": 3.0,
+          "tone": 10.0,
+          "width": 100.0
+        }
+      },
+      {
+        "name": "Tiled Bathroom",
+        "params": {
+          "bass": 0.7,
+          "duck": 0.0,
+          "early": 50.0,
+          "hi": 13000.0,
+          "lo": 150.0,
+          "mix": 22.0,
+          "mod": 20.0,
+          "pre": 0.0,
+          "room": 40.0,
+          "size": 1.3,
+          "space": 1.0,
+          "tone": 70.0,
+          "width": 100.0
+        }
+      },
+      {
+        "name": "Concert Hall",
+        "params": {
+          "bass": 1.0,
+          "duck": 0.0,
+          "early": 50.0,
+          "hi": 8000.0,
+          "lo": 150.0,
+          "mix": 22.0,
+          "mod": 50.0,
+          "pre": 20.0,
+          "room": 100.0,
+          "size": 2.2,
+          "space": 2.0,
+          "tone": -10.0,
+          "width": 100.0
+        }
+      },
+      {
+        "name": "Cathedral",
+        "params": {
+          "bass": 1.1,
+          "duck": 0.0,
+          "early": 50.0,
+          "hi": 6500.0,
+          "lo": 150.0,
+          "mix": 28.0,
+          "mod": 50.0,
+          "pre": 40.0,
+          "room": 110.0,
+          "size": 7.0,
+          "space": 2.0,
+          "tone": -30.0,
+          "width": 100.0
+        }
+      },
+      {
+        "name": "Plate",
+        "params": {
+          "bass": 1.0,
+          "duck": 0.0,
+          "early": 50.0,
+          "hi": 12000.0,
+          "lo": 200.0,
+          "mix": 20.0,
+          "mod": 50.0,
+          "pre": 0.0,
+          "room": 100.0,
+          "size": 1.6,
+          "space": 0.0,
+          "tone": 20.0,
+          "width": 100.0
+        }
+      },
+      {
         "name": "Vocal Plate",
         "params": {
           "bass": 0.8,
@@ -3334,6 +3446,7 @@
           "mix": 15.0,
           "mod": 50.0,
           "pre": 25.0,
+          "room": 100.0,
           "size": 1.0,
           "space": 0.0,
           "tone": 0.0,
@@ -3341,254 +3454,17 @@
         }
       },
       {
-        "name": "Vocal Room",
-        "params": {
-          "bass": 0.9,
-          "duck": 0.0,
-          "early": 50.0,
-          "hi": 8000.0,
-          "lo": 250.0,
-          "mix": 12.0,
-          "mod": 50.0,
-          "pre": 10.0,
-          "size": 0.6,
-          "space": 1.0,
-          "tone": -10.0,
-          "width": 90.0
-        }
-      },
-      {
-        "name": "Vocal Hall",
-        "params": {
-          "bass": 0.8,
-          "duck": 4.0,
-          "early": 50.0,
-          "hi": 6500.0,
-          "lo": 250.0,
-          "mix": 14.0,
-          "mod": 50.0,
-          "pre": 35.0,
-          "size": 2.0,
-          "space": 2.0,
-          "tone": -20.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Ambience",
+        "name": "Endless Space",
         "params": {
           "bass": 1.0,
-          "duck": 0.0,
-          "early": 50.0,
-          "hi": 9000.0,
-          "lo": 200.0,
-          "mix": 12.0,
-          "mod": 50.0,
-          "pre": 0.0,
-          "size": 0.4,
-          "space": 3.0,
-          "tone": 10.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Ballada — długi plate",
-        "params": {
-          "bass": 0.8,
-          "duck": 6.0,
-          "early": 50.0,
-          "hi": 6000.0,
-          "lo": 350.0,
-          "mix": 18.0,
-          "mod": 50.0,
-          "pre": 40.0,
-          "size": 2.4,
-          "space": 0.0,
-          "tone": -30.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Bębny — pokój",
-        "params": {
-          "bass": 1.0,
-          "duck": 0.0,
-          "early": 50.0,
-          "hi": 9000.0,
-          "lo": 150.0,
-          "mix": 12.0,
-          "mod": 50.0,
-          "pre": 0.0,
-          "size": 0.7,
-          "space": 1.0,
-          "tone": 0.0,
-          "width": 80.0
-        }
-      },
-      {
-        "name": "Wysyłka — hala 100 %",
-        "params": {
-          "bass": 0.9,
-          "duck": 0.0,
-          "early": 50.0,
-          "hi": 7000.0,
-          "lo": 200.0,
-          "mix": 100.0,
-          "mod": 50.0,
-          "pre": 20.0,
-          "size": 2.2,
-          "space": 2.0,
-          "tone": -10.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Wokal — rap, krótko",
-        "params": {
-          "bass": 0.7,
-          "duck": 5.0,
-          "early": 50.0,
-          "hi": 7500.0,
-          "lo": 400.0,
-          "mix": 10.0,
-          "mod": 50.0,
-          "pre": 10.0,
-          "size": 0.5,
-          "space": 1.0,
-          "tone": 0.0,
-          "width": 80.0
-        }
-      },
-      {
-        "name": "Wokal — R&B, hala",
-        "params": {
-          "bass": 0.8,
-          "duck": 5.0,
-          "early": 50.0,
-          "hi": 6500.0,
-          "lo": 250.0,
-          "mix": 16.0,
-          "mod": 50.0,
-          "pre": 45.0,
-          "size": 2.6,
-          "space": 2.0,
-          "tone": -20.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Wokal — pop, jasny plate",
-        "params": {
-          "bass": 0.7,
-          "duck": 6.0,
-          "early": 50.0,
-          "hi": 9000.0,
-          "lo": 350.0,
-          "mix": 18.0,
-          "mod": 50.0,
-          "pre": 60.0,
-          "size": 1.8,
-          "space": 0.0,
-          "tone": 25.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Werbel — plate",
-        "params": {
-          "bass": 0.9,
-          "duck": 0.0,
-          "early": 50.0,
-          "hi": 9000.0,
-          "lo": 250.0,
-          "mix": 20.0,
-          "mod": 50.0,
-          "pre": 0.0,
-          "size": 1.1,
-          "space": 0.0,
-          "tone": 10.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Klawisze — ciepła hala",
-        "params": {
-          "bass": 1.1,
-          "duck": 0.0,
-          "early": 50.0,
-          "hi": 5500.0,
-          "lo": 200.0,
-          "mix": 22.0,
-          "mod": 50.0,
-          "pre": 20.0,
-          "size": 2.2,
-          "space": 2.0,
-          "tone": -30.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Lead — EDM, hala",
-        "params": {
-          "bass": 0.9,
-          "duck": 6.0,
-          "early": 50.0,
-          "hi": 9000.0,
-          "lo": 300.0,
-          "mix": 25.0,
-          "mod": 50.0,
-          "pre": 30.0,
-          "size": 3.5,
-          "space": 2.0,
-          "tone": 10.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Pad — ambientowa mgła",
-        "params": {
-          "bass": 1.0,
-          "duck": 0.0,
-          "early": 20.0,
-          "hi": 7000.0,
-          "lo": 200.0,
-          "mix": 35.0,
-          "mod": 80.0,
-          "pre": 60.0,
-          "size": 8.0,
-          "space": 2.0,
-          "tone": -10.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Lo-fi — ciemny pokój",
-        "params": {
-          "bass": 1.0,
-          "duck": 0.0,
-          "early": 50.0,
-          "hi": 3500.0,
-          "lo": 300.0,
-          "mix": 25.0,
-          "mod": 50.0,
-          "pre": 15.0,
-          "size": 1.0,
-          "space": 1.0,
-          "tone": -60.0,
-          "width": 100.0
-        }
-      },
-      {
-        "name": "Kosmos — 18 s",
-        "params": {
-          "bass": 0.9,
           "duck": 0.0,
           "early": 10.0,
           "hi": 6000.0,
           "lo": 250.0,
-          "mix": 40.0,
+          "mix": 35.0,
           "mod": 100.0,
           "pre": 80.0,
+          "room": 140.0,
           "size": 18.0,
           "space": 2.0,
           "tone": -20.0,
@@ -3596,19 +3472,20 @@
         }
       },
       {
-        "name": "Wysyłka — plate 100 %",
+        "name": "Hall Send (100 % wet)",
         "params": {
-          "bass": 0.8,
+          "bass": 1.0,
           "duck": 0.0,
           "early": 50.0,
-          "hi": 8000.0,
-          "lo": 300.0,
+          "hi": 7000.0,
+          "lo": 200.0,
           "mix": 100.0,
           "mod": 50.0,
           "pre": 20.0,
-          "size": 1.5,
-          "space": 0.0,
-          "tone": 0.0,
+          "room": 100.0,
+          "size": 2.2,
+          "space": 2.0,
+          "tone": -10.0,
           "width": 100.0
         }
       }
@@ -7063,6 +6940,15 @@
           "log": false,
           "max": 100.0,
           "min": 0.0,
+          "unit": "%"
+        },
+        {
+          "def": 100.0,
+          "id": "room",
+          "label": "Size",
+          "log": true,
+          "max": 400.0,
+          "min": 25.0,
           "unit": "%"
         }
       ]

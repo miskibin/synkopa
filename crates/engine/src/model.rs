@@ -610,6 +610,15 @@ impl Fx {
         self.kind.takes_key()
             || (self.kind == FxKind::Plugin && self.plugin.as_ref().is_some_and(|p| SIDECHAIN_FORMATS.contains(&p.format.as_str())))
     }
+
+    /// A Reverb saved before it had Size (and while its preset list was longer): 100 % is the size
+    /// it always had, and its preset number names another preset today.
+    pub fn migrate_reverb_size(&mut self) {
+        if self.kind == FxKind::Reverb && !self.params.contains_key("room") {
+            self.params.insert("room".into(), 100.0);
+            self.preset = None;
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -820,9 +829,10 @@ pub struct PluginRef {
     pub name: String,
     #[serde(default)]
     pub vendor: String,
-    /// Opaque plugin state (base64), refreshed on save.
+    /// Opaque plugin state (base64), refreshed on save. Shared, not copied: it can be megabytes,
+    /// and every undo step holds the whole project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<std::sync::Arc<str>>,
 }
 
 impl PluginRef {
@@ -1365,9 +1375,6 @@ pub struct KeysState {
     pub vibrato_rate: f32,
     #[serde(default = "keys_vibrato_delay", skip_serializing_if = "is_keys_vibrato_delay")]
     pub vibrato_delay: f32,
-    /// The speed snaps to the note division nearest to it at the song's tempo.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub vibrato_sync: bool,
 }
 
 fn keys_vibrato() -> f32 {
@@ -1419,7 +1426,6 @@ impl Default for KeysState {
             vibrato: keys_vibrato(),
             vibrato_rate: keys_vibrato_rate(),
             vibrato_delay: keys_vibrato_delay(),
-            vibrato_sync: false,
         }
     }
 }
@@ -1865,7 +1871,15 @@ pub struct Note {
     /// other channel kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyric: Option<String>,
+    /// The string this note is played on in the Score view's tablature, 1 = the highest. Set
+    /// when the user moves a note to another string; without one the tab picks the fingering.
+    /// Never changes the sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub string: Option<u8>,
 }
+
+/// Most strings a tablature has.
+pub const NOTE_STRING_MAX: u8 = 8;
 
 fn is_one(v: &f32) -> bool {
     *v == 1.0
@@ -1874,7 +1888,7 @@ fn is_one(v: &f32) -> bool {
 impl Note {
     /// A held note: note-on at `step`, note-off `len` steps later.
     pub fn new(ch: Id, step: f32, len: f32, p: Option<u8>) -> Self {
-        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None }
+        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None }
     }
     /// A Channel Rack step: a trigger in one grid cell.
     pub fn trigger(ch: Id, step: f32, p: Option<u8>) -> Self {
@@ -2144,28 +2158,37 @@ impl Pattern {
 /// Consumers that must match playback (the MIDI export, for one) use this instead of the
 /// raw notes. Muted notes are left out.
 pub fn played_notes(pat: &Pattern) -> Vec<Note> {
+    played_notes_ix(pat).into_iter().map(|(_, n)| n).collect()
+}
+
+/// [`played_notes`], each with the index of the stored note it plays (a loop's repeats share
+/// their cell's).
+pub fn played_notes_ix(pat: &Pattern) -> Vec<(usize, Note)> {
     let steps = (pat.len * 4.0).round();
     let loops = pat.loops_16ths();
-    let (mut base, mut extra): (Vec<Note>, Vec<Note>) = (vec![], vec![]);
+    let mut base: Vec<(usize, Note)> = vec![];
+    let mut extra: Vec<(usize, Note)> = vec![];
+    let stored = || pat.notes.iter().enumerate().filter(|(_, n)| !n.muted);
     for (ch, &l) in &loops {
-        let cell: Vec<Note> = pat.notes.iter().filter(|n| !n.muted && n.ch == *ch && (n.step as f64) < l - 1e-4).cloned().collect();
+        let cell: Vec<(usize, Note)> =
+            stored().filter(|(_, n)| n.ch == *ch && (n.step as f64) < l - 1e-4).map(|(i, n)| (i, n.clone())).collect();
         base.extend(cell.iter().cloned());
         let reps = (steps / l).ceil() as u32;
         for k in 1..=reps {
-            for n in &cell {
+            for (i, n) in &cell {
                 let step = (f64::from(n.step) + f64::from(k) * l) as f32;
                 if f64::from(step) >= steps - 1e-4 {
                     continue;
                 }
-                extra.push(Note { step, ..n.clone() });
+                extra.push((*i, Note { step, ..n.clone() }));
             }
         }
     }
     // a muted note never sounds (the timeline skips it too)
-    let mut out: Vec<Note> = pat.notes.iter().filter(|n| !n.muted && !loops.contains_key(&n.ch)).cloned().collect();
+    let mut out: Vec<(usize, Note)> = stored().filter(|(_, n)| !loops.contains_key(&n.ch)).map(|(i, n)| (i, n.clone())).collect();
     out.append(&mut base);
     out.append(&mut extra);
-    out.sort_by(|a, b| a.step.total_cmp(&b.step));
+    out.sort_by(|a, b| a.1.step.total_cmp(&b.1.step));
     out
 }
 
@@ -3417,10 +3440,15 @@ impl Project {
         if self.channels.is_empty() {
             self.add_starter_kit();
         }
-        // a stored Resonator out of range would play (playback clamps) but refuse every edit
+        // a stored Resonator or vibrato out of range would play but refuse every edit
         for ch in &mut self.channels {
             if let ChannelSrc::Resonator { resonator } = &mut ch.src {
                 resonator.normalize();
+            }
+            if let ChannelSrc::Keys { keys } = &mut ch.src {
+                use crate::keys::{VIBRATO, VIBRATO_RATE};
+                keys.vibrato = keys.vibrato.clamp(VIBRATO.0, VIBRATO.1);
+                keys.vibrato_rate = keys.vibrato_rate.clamp(VIBRATO_RATE.0, VIBRATO_RATE.1);
             }
         }
         // a hand-edited or scripted file may carry an unclamped song info: store it as the op would
@@ -3477,6 +3505,13 @@ impl Project {
                         pt.v = crate::dsp::delay::migrate_auto_value(param, pt.v);
                     }
                 }
+            }
+        }
+        // a reverb from before Size, in a rack or inside a Patcher
+        for fx in self.inserts.iter_mut().flat_map(|i| &mut i.fx) {
+            fx.migrate_reverb_size();
+            for m in fx.patch.iter_mut().flat_map(|p| &mut p.modules) {
+                m.fx.migrate_reverb_size();
             }
         }
         // projects from before the 20 s reverb decay: its automation lands on the same seconds

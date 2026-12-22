@@ -1,4 +1,4 @@
-import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonyStyle, CommunityReleaseView, CommunityStoreCatalogView, MetronomeSound, ProjectMeta } from './types';
+import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyLock, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonySlotAlternative, HarmonyStyle, HarmonizeSlotArgs, CommunityReleaseView, CommunityStoreCatalogView, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -10,7 +10,6 @@ import { newClip } from '../lib/clipOps';
 import { MCU_NOTES, MCU_RAW_UNITY, MCU_STRIPS, positionToRaw, rawToPosition } from '../lib/mcu';
 import type { HostKey } from '../lib/keymap';
 import { foldTempo } from '../lib/loopFit';
-import { loop16Of } from '../lib/pattern';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
 import { chordsOfNotes, feeds, finishChords, soundingNotes, uncovered } from '../lib/chordCoach';
 import { audibleInserts } from '../lib/routing';
@@ -40,6 +39,7 @@ import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
 import { notesReach, PUMP_LEN_BEATS, pumpGain } from '../lib/pump';
+import { mockNotation } from './mockNotation';
 import { WarpSim } from './mockWarp';
 import { onsetsFromPeaks } from '../lib/slicer';
 import { songEnd } from '../lib/export';
@@ -63,7 +63,7 @@ import type {
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiActionConfig, MidiLearnResult, MidiMonitor, MidiMonitorEntry, MidiPress, MidiSource, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
-  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
+  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, StaffViewArgs, StaffViewResult,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -75,6 +75,7 @@ import { fromNormalized, lv2Param } from '../lib/pluginParam';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault, tuneActive, VIDEO_STYLES } from './types';
 import { KEYS_CATALOG, keysInstrument } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
+import { dropStarter, notePreview, numbered, unusedStarter } from '../lib/importTidy';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
@@ -286,17 +287,130 @@ function voicePeaks(phrase: { midi: number; lyric: string; durS: number }[], hea
 /** A canned `HarmonyPlan` for the dev mock: shape and refusals of `harmonize_plan` without a second
  *  harmonizer. Triads from the key's scale, one chord per slot, a V–I at the end, voiced under the
  *  melody; the alternatives rotate the middle chords. */
+const HARM_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+/** The seven chord identities the mock's canned vocabulary can voice for a key and style —
+ *  the candidates locks and slot alternatives are validated against (one source with
+ *  chordForSlot, so a refusal never contradicts what the mock can build). */
+function mockVocab(key: { root: number; minor: boolean }, style: HarmonyStyle): { root: number; suffix: string }[] {
+  const pc = (n: number) => ((n % 12) + 12) % 12;
+  const seventh = style === 'jazz';
+  return [0, 1, 2, 3, 4, 5, 6].map(deg => {
+    const chordRoot = key.root + (key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11])[deg];
+    const isMinor = key.minor ? deg === 0 || deg === 3 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
+    const isDim = key.minor ? deg === 1 : deg === 6;
+    const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
+    return { root: pc(chordRoot), suffix };
+  });
+}
+
+/** The identities a LOCK may name: the style's own vocabulary, and — like the engine, whose
+ *  diatonic triad loop is shared by every style — the plain triads when jazz, so a chord
+ *  pinned in Basic or Emotional stays valid when the style turns to Jazz. */
+function mockLockVocab(key: { root: number; minor: boolean }, style: HarmonyStyle): { root: number; suffix: string }[] {
+  const ids = mockVocab(key, style);
+  if (style !== 'jazz') return ids;
+  return [...ids, ...mockVocab(key, 'basic').filter(p => !ids.some(i => i.root === p.root && i.suffix === p.suffix))];
+}
+
+/** The slot span of a melody, matching `harmonize::prep`: starts at the first note's slot
+ *  boundary (`t0`) and covers through the latest note end, regardless of note order. */
+function harmonySpan(melody: { start: number; len: number }[], slotLen: number): { t0: number; slots: number } {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const n of melody) {
+    if (n.start < first) first = n.start;
+    if (n.start + n.len > last) last = n.start + n.len;
+  }
+  const t0 = Math.floor(first / slotLen) * slotLen;
+  const slots = Math.min(512, Math.max(1, Math.ceil((last - t0) / slotLen)));
+  return { t0, slots };
+}
+
+/** A slot's chord from a scale degree: display strings, the candidate identity the locks and
+ *  slot alternatives name, and the triad (plus a seventh when jazz) voiced under the melody. */
+function chordForSlot(
+  melody: { start: number; len: number; key: number }[],
+  key: { root: number; minor: boolean },
+  style: HarmonyStyle, deg: number, slot: number, slotLen: number, t0 = 0,
+): { chord: HarmonyPlanChord; notes: HarmonyPlanNote[]; deg: number } {
+  const pc = (n: number) => ((n % 12) + 12) % 12;
+  const seventh = style === 'jazz';
+  const start = t0 + slot * slotLen;
+  const { root: chordRoot, suffix } = mockVocab(key, style)[deg];
+  const isMinor = suffix === 'm' || suffix === 'm7';
+  const isDim = suffix === 'dim';
+  const roman = key.minor ? ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'][deg] : ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'][deg];
+  const chord: HarmonyPlanChord = { start, len: slotLen, name: `${HARM_NAMES[pc(chordRoot)]}${suffix}`, roman, root: pc(chordRoot), suffix };
+  // a diminished triad's fifth is diminished: interval 6, not the perfect 7
+  const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, isDim ? 6 : 7].map(t => pc(chordRoot + t));
+  if (seventh) pcs.push(pc(chordRoot + (isMinor ? 10 : 11)));
+  // a bass line (under G3) is not the tune: it does not push the chord down (the engine's TUNE_FLOOR)
+  const ceiling = Math.min(...melody.filter(n => n.key >= 55 && n.start < start + slotLen && n.start + n.len > start).map(n => n.key), 72) - 1;
+  let top = ceiling;
+  while (pc(top) !== pcs[0]) top--;
+  const pitches = [top];
+  for (let k = 1; k < pcs.length; k++) {
+    let q = pitches[k - 1] - 1;
+    while (pc(q) !== pcs[k]) q--;
+    pitches.push(q);
+  }
+  const notes = pitches.map(pitch => ({ step: start * 4, len: slotLen * 4, key: pitch, v: 0.8 }));
+  return { chord, notes, deg };
+}
+
 function cannedPlan(
   melody: { start: number; len: number; key: number }[],
   key: { root: number; minor: boolean },
   style: HarmonyStyle, density: number, bar: number, inferred = false,
+  locked: HarmonyLock[] = [],
 ): HarmonyPlan {
-  const slot = bar / (density === 2 ? 2 : 1);
-  const slots = Math.max(1, Math.ceil((melody[melody.length - 1].start + melody[melody.length - 1].len) / slot));
+  // Approximate the native fit comparison with the mock's diatonic triads.
+  if (density === 0) {
+    const { t0, slots } = harmonySpan(melody, bar);
+    const vocab = mockVocab(key, 'basic').map(c => [0, c.suffix ? 3 : 4, c.suffix === 'dim' ? 6 : 7].map(x => (x + c.root) % 12));
+    let gain = 0, total = 0;
+    if (slots <= 256) for (let i = 0; i < slots; i++) {
+      const from = t0 + i * bar;
+      const scores = [from, from + bar / 2].map(a => {
+        const hits = vocab.map(() => 0);
+        for (const n of melody) {
+          const w = Math.min(n.start + n.len, a + bar / 2) - Math.max(a, n.start);
+          if (w <= 0) continue;
+          total += w;
+          vocab.forEach((pcs, j) => { if (pcs.includes(n.key % 12)) hits[j] += w; });
+        }
+        return hits;
+      });
+      gain += Math.max(...scores[0]) + Math.max(...scores[1]) - Math.max(...scores[0].map((x, j) => x + scores[1][j]));
+    }
+    density = gain > total * 0.12 ? 2 : 1;
+  }
+  const slotLen = bar / (density === 2 ? 2 : 1);
+  const { t0, slots } = harmonySpan(melody, slotLen);
+  // the engine refuses a lock past the plan, an out-of-range root, duplicate slots, and a
+  // chord its vocabulary does not know — the mock refuses the same inputs the same way
+  const vocab = mockLockVocab(key, style);
+  const seenSlots = new Set<number>();
+  for (const l of locked) {
+    if (!Number.isInteger(l.slot) || l.slot < 0 || l.slot >= slots) {
+      throw new Error(`harmonize: the locked chord names slot ${l.slot} past the plan's ${slots} slots`);
+    }
+    if (!Number.isInteger(l.root) || l.root < 0 || l.root >= 12) {
+      throw new Error(`harmonize: locked chord root ${l.root} is out of range (0..12)`);
+    }
+    if (seenSlots.has(l.slot)) {
+      throw new Error(`harmonize: slot ${l.slot} is locked more than once`);
+    }
+    seenSlots.add(l.slot);
+    if (!vocab.some(v => v.root === l.root && v.suffix === l.suffix)) {
+      throw new Error(`harmonize: ${HARM_NAMES[l.root]}${l.suffix} is not in this style's vocabulary`);
+    }
+  }
   const degs = key.minor ? [0, 2, 3, 5, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
-  const roman = key.minor ? ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'] : ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
-  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const seventh = style === 'jazz';
+  const romans = key.minor ? ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'] : ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
+  const baseVocab = mockVocab(key, style);
+  const triadVocab = mockVocab(key, 'basic');
   const progression = (rotate: number): number[] => {
     const d: number[] = [];
     for (let i = 0; i < slots; i++) d.push(degs[(i * 2 + rotate) % 4]);
@@ -304,36 +418,47 @@ function cannedPlan(
     return d;
   };
   const alternative = (rotate: number): HarmonyAlternative => {
-    const degrees = progression(rotate);
     const chords: HarmonyPlanChord[] = [];
     const notes: HarmonyPlanNote[] = [];
-    degrees.forEach((deg, i) => {
-      const start = i * slot;
-      const chordRoot = key.root + (key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11])[deg];
-      const isMinor = key.minor ? deg === 0 || deg === 3 || deg === 4 : deg === 1 || deg === 2 || deg === 5;
-      const isDim = key.minor ? deg === 1 : deg === 6;
-      const suffix = isDim ? 'dim' : isMinor ? (seventh ? 'm7' : 'm') : seventh ? 'maj7' : '';
-      chords.push({ start, len: slot, name: `${NAMES[((chordRoot % 12) + 12) % 12]}${suffix}`, roman: roman[deg] });
-      // root-position triad (plus a seventh when jazz), voiced under the slot's lowest melody note
-      const pc = (n: number) => ((n % 12) + 12) % 12;
-      const pcs = [0, isDim ? 3 : isMinor ? 3 : 4, 7].map(t => pc(chordRoot + t));
-      if (seventh) pcs.push(pc(chordRoot + (isMinor ? 10 : 11)));
-      // a bass line (under G3) is not the tune: it does not push the chord down (the engine's TUNE_FLOOR)
-      const ceiling = Math.min(...melody.filter(n => n.key >= 55 && n.start < start + slot && n.start + n.len > start).map(n => n.key), 72) - 1;
-      let top = ceiling;
-      while (pc(top) !== pcs[0]) top--;
-      const pitches = [top];
-      for (let k = 1; k < pcs.length; k++) {
-        let q = pitches[k - 1] - 1;
-        while (pc(q) !== pcs[k]) q--;
-        pitches.push(q);
+    progression(rotate).forEach((deg, i) => {
+      const lock = locked.find(l => l.slot === i);
+      if (lock) {
+        // the musician pinned this slot: the locked chord stays whatever the rotation did
+        const pc = (n: number) => ((n % 12) + 12) % 12;
+        const lroot = lock.root;
+        // 'maj7'.startsWith('m') is true: guard the major family before the minor triad
+        const minorish = lock.suffix.startsWith('m') && !lock.suffix.startsWith('maj');
+        const pcs = (lock.suffix.startsWith('dim') ? [0, 3, 6] : minorish ? [0, 3, 7] : [0, 4, 7])
+          .map(t => pc(lroot + t));
+        if (lock.suffix.endsWith('7')) pcs.push(pc(lroot + (minorish ? 10 : 11)));
+        const start = t0 + i * slotLen;
+        // match chordForSlot and engine TUNE_FLOOR: bass notes below G3 do not pull chords down
+        const ceiling = Math.min(...melody.filter(n => n.key >= 55 && n.start < start + slotLen && n.start + n.len > start).map(n => n.key), 72) - 1;
+        let top = ceiling;
+        while (pc(top) !== pcs[0]) top--;
+        const pitches = [top];
+        for (let k = 1; k < pcs.length; k++) {
+          let q = pitches[k - 1] - 1;
+          while (pc(q) !== pcs[k]) q--;
+          pitches.push(q);
+        }
+        const name = `${HARM_NAMES[lroot]}${lock.suffix}`;
+        let matchedDeg = baseVocab.findIndex(v => v.root === lroot && v.suffix === lock.suffix);
+        if (matchedDeg < 0) matchedDeg = triadVocab.findIndex(v => v.root === lroot && v.suffix === lock.suffix);
+        const roman = matchedDeg >= 0 ? romans[matchedDeg] : name;
+        chords.push({ start, len: slotLen, name, roman, root: lroot, suffix: lock.suffix });
+        pitches.forEach(pitch => notes.push({ step: start * 4, len: slotLen * 4, key: pitch, v: 0.8 }));
+        return;
       }
-      pitches.forEach(pitch => notes.push({ step: start * 4, len: slot * 4, key: pitch, v: 0.8 }));
+      const built = chordForSlot(melody, key, style, deg, i, slotLen, t0);
+      chords.push(built.chord);
+      notes.push(...built.notes);
     });
-    return { roman: degrees.map(d => roman[d]).join('–'), chords, notes };
+    return { roman: chords.map(c => c.roman).join('–'), chords, notes };
   };
-  return { root: key.root, minor: key.minor, inferred, alternatives: [alternative(0), alternative(1), alternative(2)] };
+  return { root: key.root, minor: key.minor, density, inferred, alternatives: [alternative(0), alternative(1), alternative(2)] };
 }
+
 
 export class MockBackend implements Backend {
   readonly isMock = true;
@@ -2060,7 +2185,7 @@ export class MockBackend implements Backend {
     if (!(a.from >= 0) || !(a.to > a.from)) throw new Error('auto chords: the range must run forward from beat 0');
     const to = a.to;
     // the engine's harmonizer plans at most MAX_SLOTS (512) chords; a longer range is refused
-    const slot = 4 / (a.density ?? 1);
+    const slot = 4 / (a.density || 1);
     if (Math.ceil((to - a.from) / slot) > 512) throw new Error(`auto chords: the range is too long — at most ${Math.floor((512 * slot) / 4)} bars at a time`);
     // a clip on a muted track, or on an unsoloed one while a track is soloed, is not heard
     const trackSolo = this.p.tracks.some(t => t.solo);
@@ -2121,33 +2246,75 @@ export class MockBackend implements Backend {
     return { beats: a.to - a.from };
   }
 
-  /** The engine's `harmonize_plan` (crates/engine/src/engine/analysis.rs) on the mock's project: chord
-   *  progression alternatives under the melody notes of `channel` in `pattern`. Read-only. */
-  async harmonizePlan(a: HarmonizePlanArgs): Promise<HarmonyPlan> {
-    const pt = this.p.patterns.find(x => x.id === a.pattern);
-    if (!pt) throw new Error(`no pattern ${a.pattern}`);
-    const chan = (this.p.channels ?? []).find(c => c.id === a.channel);
-    // the melody is whatever of the channel's notes plays on this channel (muted, slide and
-    // velocity-0 notes stay silent); selection indices name the pattern's notes like
-    // `transformNotes` does
-    const sings = (n: Note) => n.ch === a.channel && !n.muted && !n.slide && (n.v ?? 1) > 0;
-    const all = pt.notes.filter(sings);
+  /** Shared melody extraction for `harmonizePlan` and `harmonizeSlotAlternatives`, mirroring
+   *  `Engine::harmonize_context`. */
+  private selectHarmonyMelody(pattern: Id, channel: Id, select?: HarmonizePlanArgs['select']): { pt: Pattern; melody: { start: number; len: number; key: number }[] } {
+    const pt = this.p.patterns.find(x => x.id === pattern);
+    if (!pt) throw new Error(`no pattern ${pattern}`);
+    const chan = (this.p.channels ?? []).find(c => c.id === channel);
+    const sings = (n: Note) => n.ch === channel && !n.muted && !n.slide && (n.v ?? 1) > 0;
     let picked: Note[];
-    if (!a.select) picked = all;
-    else if (a.select.kind === 'indices') {
-      if (a.select.indices.some(i => i >= pt.notes.length)) throw new Error('harmonize: a note index is out of range');
-      picked = a.select.indices.map(i => pt.notes[i]).filter(sings);
+    if (!select) picked = pt.notes.filter(sings);
+    else if (select.kind === 'indices') {
+      if (select.indices.some(i => !Number.isInteger(i) || i < 0 || i >= pt.notes.length)) {
+        throw new Error('harmonize: a note index is out of range');
+      }
+      picked = select.indices.map(i => pt.notes[i]).filter(sings);
     } else {
-      const from = Math.min(a.select.from, a.select.to), to = Math.max(a.select.from, a.select.to);
-      const sel = a.select;
-      picked = sel.kind === 'range' ? all.filter(n => n.step >= from && n.step < to && (sel.ch == null || sel.ch === a.channel)) : all;
+      const from = Math.min(select.from, select.to), to = Math.max(select.from, select.to);
+      picked = select.kind === 'range'
+        ? pt.notes.filter(n => n.step >= from && n.step < to && sings(n) && (select.ch == null || select.ch === channel))
+        : pt.notes.filter(sings);
     }
     const melody = picked.map(n => ({ start: n.step / 4, len: (n.len > 0 ? n.len : 1) / 4, key: n.p ?? chan?.root ?? 60 }));
     if (!melody.length) throw new Error('harmonize needs melody notes on the channel');
+    return { pt, melody };
+  }
+
+  /** The engine's `harmonize_plan` (crates/engine/src/engine/analysis.rs) on the mock's project: chord
+   *  progression alternatives under the melody notes of `channel` in `pattern`. Read-only. */
+  async harmonizePlan(a: HarmonizePlanArgs): Promise<HarmonyPlan> {
+    const { pt, melody } = this.selectHarmonyMelody(a.pattern, a.channel, a.select);
     const { key, inferred } = this.harmonyKey(melody, a.keyChoice);
     // the dev mock serves a canned plan (the public demo runs the real engine; the Rust tests
     // cover the algorithm): same shape and refusals as `harmonize_plan`, no second implementation
-    return cannedPlan(melody, key, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4, inferred);
+    return cannedPlan(melody, key, a.style ?? 'basic', a.density ?? 1, pt.bar ?? 4, inferred, a.locked ?? []);
+  }
+
+  /** The canned slot alternatives: every other degree's chord at the slot, voiced under the
+   *  melody; the current chord is not its own option. Ordered closest to the current rotation. */
+  async harmonizeSlotAlternatives(a: HarmonizeSlotArgs): Promise<{ slot: number; alternatives: HarmonySlotAlternative[] }> {
+    const { pt, melody } = this.selectHarmonyMelody(a.pattern, a.channel, a.select);
+    const { key } = this.harmonyKey(melody, a.keyChoice ?? { kind: 'project' });
+    const slotLen = (pt.bar ?? 4) / ((a.density ?? 1) === 2 ? 2 : 1);
+    const { t0, slots } = harmonySpan(melody, slotLen);
+    if (!Number.isInteger(a.slot) || a.slot < 0 || a.slot >= slots) {
+      throw new Error(`harmonize: the slot is past the plan's ${slots} slots`);
+    }
+    if (a.progression.length !== slots) {
+      throw new Error(`harmonize: the progression has ${a.progression.length} chords but the melody spans ${slots} slots — re-plan first`);
+    }
+    // every chord of the displayed progression must be one the style can voice, like the
+    // engine's vocabulary check (including plain diatonic triads in jazz so locked Basic chords work)
+    const vocab = mockLockVocab(key, a.style ?? 'basic');
+    for (const c of a.progression) {
+      if (!Number.isInteger(c.root) || c.root < 0 || c.root >= 12) {
+        throw new Error(`harmonize: chord root ${c.root} is out of range (0..12)`);
+      }
+      if (!vocab.some(v => v.root === c.root && v.suffix === c.suffix)) {
+        throw new Error(`harmonize: ${HARM_NAMES[c.root]}${c.suffix} is not in this style's vocabulary — re-plan first`);
+      }
+    }
+    const cur = a.progression[a.slot];
+    const alternatives: HarmonySlotAlternative[] = [];
+    for (let deg = 0; deg <= 6 && alternatives.length < 5; deg++) {
+      const built = chordForSlot(melody, key, a.style ?? 'basic', deg, a.slot, slotLen, t0);
+      // the displayed chord is not its own option (identity: root pitch class + suffix)
+      if (built.chord.root === cur.root && built.chord.suffix === cur.suffix) continue;
+      alternatives.push({ name: built.chord.name, roman: built.chord.roman, chord: built.chord, notes: built.notes });
+    }
+    if (!alternatives.length) throw new Error('harmonize: the style has no other chord for this slot');
+    return { slot: a.slot, alternatives };
   }
 
   /** The engine's `harmonize_preview`: a looping preview of the pattern with the alternative's chords on a
@@ -2720,7 +2887,7 @@ export class MockBackend implements Backend {
     await delay(20);
     if (!/\.midi?$/i.test(path)) throw new Error(`${path}: not a MIDI file`);
     const f = this.midiFile(path);
-    return { ...f, parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }) };
+    return { ...f, parts: f.parts.map(({ raw, ...rest }) => ({ ...rest, preview: notePreview(raw, f.end) })), starter: unusedStarter(this.p).map(c => c.name) };
   }
   async midiImport(a: MidiImportArgs): Promise<MidiImportResult> {
     await delay(30);
@@ -2741,7 +2908,9 @@ export class MockBackend implements Backend {
     // engine.rs `apply_with_library`: the drum samples become sources, then all of it is one undo step
     const DRUM: Record<number, [string, string]> = { 36: ['kick-808.flac', 'Bass Drum'], 38: ['snare-studio.flac', 'Snare'], 42: ['hat-808-closed.flac', 'Closed Hi-hat'] };
     const keys = [...new Set(parts.filter(p => p.drums).flatMap(p => p.raw.map(n => n[0])))].sort((x, y) => x - y);
-    const ops: Op[] = [];
+    // the starter channels go first, so their inserts are free for the file's channels
+    const tidy = a.replaceStarter ? dropStarter(this.p) : { ops: [], after: this.p };
+    const ops: Op[] = [...tidy.ops];
     let next = this.p.nextId;
     // the opt-in covers the file's musical time — its tempo (#320) and its meters (#321) —
     // and everything lands relative to the insertion beat, as midi_actions.rs shifts it
@@ -2755,8 +2924,9 @@ export class MockBackend implements Backend {
     // the channels this import creates, so `routeFree` can route each to a mixer insert of its own
     // (the result mirrors midi_actions.rs's `InsertRouter`, ui/src/lib/mixer.ts `routeNewChannels`)
     const made: Channel[] = [];
+    const names = numbered(tidy.after, [...keys.map(k => DRUM[k][1]), ...parts.filter(p => !p.drums).map(p => p.name)]);
     for (const k of keys) {
-      const [file, name] = DRUM[k], path = libPath(file), fac = factoryFile(path)!;
+      const file = DRUM[k][0], name = names.shift()!, path = libPath(file), fac = factoryFile(path)!;
       let src = this.p.sources.find(s => s.path === path);
       if (!src) {
         const sm: MockSource = { id: next++, name: fac.name, color: fac.color, path, dur: fac.dur, sr: 44100, ch: fac.ch, peakDb: -1, seed: hash(path) };
@@ -2770,7 +2940,7 @@ export class MockBackend implements Backend {
     for (const p of parts) {
       if (p.drums) { for (const n of p.raw) notes.push(note(drumCh.get(n[0])!, n, false)); continue; }
       const id = next++;
-      const base = { id, name: p.name, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
+      const base = { id, name: names.shift()!, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
       const b = p.becomes;
       const ch: Channel = b.kind === 'synth'
         ? { ...newSynthChannel(this.cat.synth!, id, b.preset), ...base, root: /Bas|808/.test(b.preset) ? 36 : 60 }
@@ -2782,7 +2952,7 @@ export class MockBackend implements Backend {
     if (a.routeFree && made.length) {
       // every new channel a mixer insert of its own (FL): the inserts go first, so the whole
       // import stays one undo step, like the engine's batch
-      const plan = routeNewChannels(this.p, made, () => next++);
+      const plan = routeNewChannels(tidy.after, made, () => next++);
       ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
       plan.ids.forEach((id, k) => { made[k].insert = id; });
     }
@@ -2855,7 +3025,7 @@ export class MockBackend implements Backend {
     return {
       path, title: f.title, num: f.num, den: f.den, fifths: f.fifths, mode: f.mode,
       tempoPoints: f.tempo.map(t => ({ beat: t.beat, bpm: t.bpm })), projectBpm: f.projectBpm,
-      parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }),
+      parts: f.parts.map(({ raw, ...rest }) => ({ ...rest, preview: notePreview(raw, Math.max(...f.parts.flatMap(p => p.raw.map(n => n[1] + n[2])))) })), starter: unusedStarter(this.p).map(c => c.name),
     };
   }
   async musicxmlImport(a: MusicXmlImportArgs): Promise<MusicXmlImportResult> {
@@ -2888,7 +3058,9 @@ export class MockBackend implements Backend {
       return { patternId: pat.id, channelIds: [into.ch], notes: picks[0].raw.length, revision: this.revision };
     }
     // engine.rs `apply_with_library_labeled`: all of it is one undo step named "Import MusicXML"
-    const ops: Op[] = [];
+    // the starter channels go first, so their inserts are free for the file's channels
+    const tidy = a.replaceStarter ? dropStarter(this.p) : { ops: [], after: this.p };
+    const ops: Op[] = [...tidy.ops];
     let next = this.p.nextId;
     // the opt-in adopts the score's musical time with the notes — its key, meters and tempo marks
     // (score_actions.rs `import`), everything relative to the insertion beat
@@ -2906,9 +3078,10 @@ export class MockBackend implements Backend {
       }
     }
     const patternId = next++, notes: Note[] = [], channelIds: Id[] = [], made: Channel[] = [];
+    const names = numbered(tidy.after, picks.map(p => p.name));
     for (const p of picks) {
       const id = next++;
-      const base = { id, name: p.name, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
+      const base = { id, name: names.shift()!, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
       const ch: Channel = { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def, ...keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.effects }, root: 60 };
       ops.push({ op: 'putChannel', channel: ch });
       channelIds.push(id); made.push(ch);
@@ -2916,7 +3089,7 @@ export class MockBackend implements Backend {
     }
     if (a.routeFree && made.length) {
       // every new channel a mixer insert of its own (FL), like the midi import's batch
-      const plan = routeNewChannels(this.p, made, () => next++);
+      const plan = routeNewChannels(tidy.after, made, () => next++);
       ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
       plan.ids.forEach((id, k) => { made[k].insert = id; });
     }
@@ -2946,11 +3119,11 @@ export class MockBackend implements Backend {
     const pat = this.p.patterns.find(p => p.id === a.pattern);
     if (!pat) throw new Error(`no pattern ${a.pattern}`);
     // the mock has no notation engine (score_actions.rs `export` spells, ties and quantizes via
-    // notation::notate and reports what it dropped): the mock counts the same notes a MIDI export
-    // writes and never drops or quantizes any
+    // notation::notate and reports what it shortened): the mock counts the same notes a MIDI
+    // export writes and never shortens or quantizes any
     const sounding = pat.notes.filter(n => !n.slide && !n.muted);
     if (!sounding.length) throw new Error(`the pattern ${pat.name} has no notes to export`);
-    return { out: a.out, what: pat.name, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes: sounding.length, dropped: 0, quantized: 0, bpm: this.p.bpm };
+    return { out: a.out, what: pat.name, measures: Math.max(1, Math.ceil(pat.len / barOf(pat))), notes: sounding.length, shortened: 0, quantized: 0, bpm: this.p.bpm };
   }
   async staffView(a: StaffViewArgs): Promise<StaffViewResult> {
     await delay(20);
@@ -2958,117 +3131,8 @@ export class MockBackend implements Backend {
     if (!pat) throw new Error(`no pattern ${a.pattern}`);
     const chan = this.p.channels?.find(c => c.id === a.ch);
     if (!chan) throw new Error(`no channel ${a.ch}`);
-    const layout = a.layout ?? 'grand';
-    if (layout !== 'grand' && layout !== 'treble' && layout !== 'bass') throw new Error(`unknown layout ${JSON.stringify(layout)} (grand, treble or bass)`);
-    // notation.rs `bar_to_time_sig`: the smallest sensible unit that counts the bar exactly
-    const bar = pat.bar ?? 4;
-    let num = Math.max(1, Math.round(bar)), den = 4;
-    for (const d of [4, 2, 8, 16, 1]) { const n = bar * d / 4; if (Number.isInteger(n) && n >= 1 && n <= 32) { num = n; den = d; break; } }
-    const measureUnits = (num * 192) / den;
     const { fifths, mode } = keyFifthsOf(this.p.key, this.p.scale ?? 1);
-    // The mock has no notation engine (score_actions.rs `staff_view` quantizes onto the 48-unit
-    // grid, assigns voices, spells against the key signature and fills the rests via
-    // notation::notate_split): each sounding note becomes its own value at its exact position,
-    // a second voice only where two notes overlap. Black keys read the key's own side; rests
-    // are left out, so an empty measure draws bare staff lines.
-    const split = layout === 'treble' ? 0 : layout === 'bass' ? 128 : 60;
-    const VALUES: [number, string][] = [[192, 'whole'], [96, 'half'], [48, 'quarter'], [24, 'eighth'], [12, '16th'], [6, '32nd']];
-    const valueOf = (units: number): { noteType: string; dots: number } => {
-      for (const [u, name] of VALUES) for (const [dots, mul] of [[0, 1], [1, 1.5], [2, 1.75]] as const)
-        if (Math.round(units) === Math.round(u * mul)) return { noteType: name, dots };
-      const fit = VALUES.find(([u]) => u <= units) ?? VALUES[VALUES.length - 1];
-      return { noteType: fit[1], dots: 0 };
-    };
-    // black keys read the key's own side: a flat key spells B flat (letter B, alter −1),
-    // not A sharp, so the displayed pitch never changes with the spelling
-    const SPELL: [number, number][] = fifths < 0
-      ? [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]]
-      : [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
-    // the notes as they play, one channel: a channel loop repeats its cell across the pattern
-    // and that channel's own notes from the loop step on are dropped (model.rs `played_notes`,
-    // minus the cross-channel bookkeeping the notation never sees)
-    // the loop counts the channel's own lane steps: convert to 16ths (model.rs `loop_16ths`),
-    // so a non-default lane rate repeats at the right places here as the engine does
-    const loop = loop16Of(pat, a.ch);
-    const steps = Math.round(pat.len * 4);
-    let sounding: Note[] = [];
-    if (loop > 0 && loop < steps) {
-      const cell = pat.notes.filter(n => n.ch === a.ch && n.step < loop - 1e-4);
-      for (let k = 0; k * loop < steps; k++) for (const n of cell) { const step = n.step + k * loop; if (step < steps - 1e-4) sounding.push({ ...n, step }); }
-    } else sounding = pat.notes.filter(n => n.ch === a.ch);
-    sounding = sounding.filter(n => !n.slide && !n.muted);
-    const events: NotationEvent[] = [];
-    let dropped = 0;
-    // notes sounding together are one group on the staff of the group's lowest note — the
-    // engine's hand-span rule (an octave's reach, a fifth between neighbours, a sixth for a
-    // bare pair) — so a chord straddling middle C keeps its shape instead of tearing at it
-    const midiOf = (n: Note) => n.p ?? chan.root ?? 60;
-    const staffOf = new Map<Note, 1 | 2>();
-    const onsets = new Map<number, Note[]>();
-    for (const n of sounding) { const g = onsets.get(n.step); if (g) g.push(n); else onsets.set(n.step, [n]); }
-    for (const g of onsets.values()) {
-      const sorted = [...g].sort((x, y) => midiOf(x) - midiOf(y));
-      let low = midiOf(sorted[0]), staff: 1 | 2 = low >= split ? 1 : 2, inGroup = 0;
-      staffOf.set(sorted[0], staff);
-      for (let i = 1; i < sorted.length; i++) {
-        const m = midiOf(sorted[i]);
-        if (m - midiOf(sorted[i - 1]) > (inGroup === 0 ? 9 : 7) || m - low > 12) { low = m; staff = m >= split ? 1 : 2; inGroup = 0; }
-        else inGroup++;
-        staffOf.set(sorted[i], staff);
-      }
-    }
-    // accidental glyphs: within a measure, the first note whose alter differs from what is in
-    // force — the key signature, or an earlier accidental — carries the glyph (black keys read
-    // sharp-side, so a flat key's deviation shows natural rather than its flat)
-    const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6], FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];
-    const keyAlter = (letter: number) => {
-      const s = SHARP_ORDER.slice(0, Math.max(0, fifths)).indexOf(letter), f = FLAT_ORDER.slice(0, Math.max(0, -fifths)).indexOf(letter);
-      return s >= 0 ? 1 : f >= 0 ? -1 : 0;
-    };
-    const accState = new Map<string, number>();
-    let accMeasure = -1;
-    const ends: [number, number][] = [[0, 0], [0, 0]]; // per staff, both voices' last ends
-    const group: { onset: [number, number]; voice: [1 | 2, 1 | 2] } = { onset: [-1, -1], voice: [1, 1] };
-    for (const n of sounding.slice().sort((x, y) => x.step - y.step || (y.len - x.len))) {
-      const midi = n.p ?? chan.root ?? 60;
-      const units = Math.max(6, Math.round(n.len * 12));
-      const { noteType, dots } = valueOf(units);
-      const staff: 1 | 2 = staffOf.get(n) ?? (midi >= split ? 1 : 2);
-      const measure = Math.floor((n.step * 12) / measureUnits);
-      const [letter, alter] = SPELL[midi % 12];
-      if (measure !== accMeasure) { accState.clear(); accMeasure = measure; }
-      const accKey = `${staff}:${letter}:${Math.floor(midi / 12) - 1}`;
-      const inForce = accState.get(accKey) ?? keyAlter(letter);
-      // the glyph is the one that writes the target alteration: sharp, flat or natural
-      const accidental = alter === inForce ? undefined : alter > 0 ? 'sharp' : alter < 0 ? 'flat' : 'natural';
-      const two = ends[staff - 1];
-      // a note takes voice 1 when it starts after voice 1's last end, voice 2 otherwise; a
-      // chord member shares its onset group's voice — the group is tracked per staff, since
-      // the two staves' groups interleave in this sorted order — and when both voices already
-      // sound past the note it merges away (the engine drops it and says so)
-      let voice: 1 | 2;
-      if (n.step === group.onset[staff - 1]) voice = group.voice[staff - 1];
-      else if (n.step >= two[0]) voice = 1;
-      else if (n.step >= two[1]) voice = 2;
-      else { dropped++; continue; }
-      two[voice - 1] = Math.max(two[voice - 1], n.step + units / 12);
-      group.onset[staff - 1] = n.step; group.voice[staff - 1] = voice;
-      const ev: NotationEvent = {
-        measure, staff, voice, rest: false,
-        step: SPELL[midi % 12][0], alter: SPELL[midi % 12][1], octave: Math.floor(midi / 12) - 1,
-        units, noteType, dots, tieStart: false, tieStop: false,
-        onset: n.step, lenSteps: n.len, midi, noteIx: events.length,
-        ...(accidental ? { accidental } : {}),
-      };
-      events.push(ev);
-      // the measure's sounding state only moves for notes that survive the voice capacity:
-      // a dropped note must not hide a later, visible note's glyph
-      accState.set(accKey, alter);
-    }
-    const count = Math.max(1, Math.ceil((pat.len * 48) / measureUnits));
-    const measures: NotationMeasure[] = Array.from({ length: count }, (_, index) => ({ index, units: measureUnits }));
-    const score: NotationScore = { divisions: 48, timeNum: num, timeDen: den, fifths, ...(mode ? { mode } : {}), measures, events, dropped, quantized: 0 };
-    return { pattern: pat.id, ch: a.ch, layout, score, dropped, quantized: 0 };
+    return { pattern: pat.id, ch: a.ch, ...mockNotation(pat, chan, a.layout ?? 'auto', fifths, mode) };
   }
   // ---- FX chain presets (app/src/fx_chains.rs): kept for the session, across projects
   private chains = new Map<string, { name: string; fx: Fx[] }>();
@@ -4565,7 +4629,7 @@ export class MockBackend implements Backend {
     const tail = mockTail(opts);
     // a pattern bounce plays at one constant tempo (the base BPM, like PAT mode)
     const secs = exportSeconds(from, to, this.p.bpm, tail, opts.pattern != null ? undefined : this.p.tempoPoints);
-    if (opts.style != null && !(VIDEO_STYLES as readonly string[]).includes(opts.style)) throw new Error(`\`style\` is "horizon", "songmap", "keys", "stage", "glyphs" or "schematic", not \`${opts.style}\``);
+    if (opts.style != null && !(VIDEO_STYLES as readonly string[]).includes(opts.style)) throw new Error(`\`style\` is "horizon", "songmap", "keys", "stage", "glyphs", "schematic" or "train", not \`${opts.style}\``);
     if (opts.colors != null && opts.colors !== 'project' && opts.colors !== 'accent') throw new Error(`\`colors\` is "project" or "accent", not \`${opts.colors}\``);
     const container = opts.container ?? 'webm';
     const name = (this.path ? this.path.replace(/\.(synkopa|wave)$/i, '') : 'C:\\Users\\michal\\Music\\Song') + '.' + container;
@@ -4742,11 +4806,11 @@ export class MockBackend implements Backend {
     const ch = (this.p.channels ?? []).find(c => c.id === id);
     return ch?.kind === 'plugin' && !this.fxErrors()[id] ? ch.plugin : undefined;
   }
-  /** Like the engine: a plugin's own window under Synkopa's header (`label`), pinned on top when `pinned`; WAVE Demo Synth has none (plugins.rs `NO_EDITOR`). */
+  /** Like the engine: a plugin's own window under Synkopa's header (`label`), pinned on top when `pinned`; one named "Windowless" has none (plugins.rs `NO_EDITOR`). */
   async pluginEditor(fxId: Id, open: boolean, label?: { title: string; subtitle: string }, pinned?: boolean, keysToPlugin?: boolean) {
     const pl = this.hosted(fxId);
     if (!pl) throw new Error(`${fxId} is not a loaded plugin effect or instrument`);
-    if (open && /demo synth/i.test(pl.name)) throw new Error(ERR_NO_EDITOR + ' this plugin has no window of its own; its parameters are listed below');
+    if (open && /windowless/i.test(pl.name)) throw new Error(ERR_NO_EDITOR + ' this plugin has no window of its own; its parameters are listed below');
     if (open) {
       if (!this.editors.has(fxId)) this.editorKeys.set(fxId, !!keysToPlugin);
       this.editors.set(fxId, label ?? { title: '', subtitle: '' });

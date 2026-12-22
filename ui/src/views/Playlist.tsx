@@ -39,6 +39,7 @@ import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track
 import { fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { wakeFrames } from '../lib/wake';
 import { GLIDE_PX, glider } from '../ui/glide';
 import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
@@ -576,6 +577,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         if (dirtyOv) { dirtyOv = false; bumpOv(); }
         placePlayhead(beat);
         updateTpHead(beat);
+        wakeFrames(); // redrawn sharp once the zoom settles
         return;
       }
     }
@@ -612,7 +614,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     }
     // clips a pattern-length change resized (#245): the overlay fades their outline out
     const fl = followFlash(), flashK = fl ? 1 - (now - fl.at) / FOLLOW_FLASH_MS : 0;
-    if (flashK > 0 || flashOn) { dirtyFade = true; flashOn = flashK > 0; }
+    if (flashK > 0 || flashOn) { wakeFrames(); dirtyFade = true; flashOn = flashK > 0; }
     if (dirtyFade || fadeTracks.size) {
       const P = viewOf(rawOf(S.project)), v = frameView();
       let y = 0, end = t.h;
@@ -2302,7 +2304,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // lane taller or shorter (they keep their proportions), Ctrl+wheel over it zooms. Its unit is the
   // average lane, so a position stays put while the lanes change height. Heights are view state
   // (no undo step), like Alt+wheel.
-  const laneAvg = () => { const t = S.project.tracks; return t.length ? t.reduce((a, x) => a + x.h, 0) / t.length : 56; };
+  const laneAvg = createMemo(() => { const t = S.project.tracks; return t.length ? t.reduce((a, x) => a + x.h, 0) / t.length : 56; });
   const vRange = (): ZRange => { const a = laneAvg(); return { pos: scroll().y / a, len: ch() / a }; };
   const vLimits = () => { const a = laneAvg(); return { total: Math.max(gridH() + 40, ch()) / a, minLen: ch() / LANE_H_MAX, maxLen: ch() / LANE_H_MIN }; };
   const setV = (r: ZRange) => {

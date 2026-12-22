@@ -463,8 +463,8 @@ describe('Channel Rack step spacing', () => {
     const prefs = await import('./prefs');
     const at = (s: 'normal' | 'roomy' | 'wide') => { prefs.setPref('rackSpacing', s); return { cw: P.stepW(), pad: P.stepPad(), w: P.rackWidthFor(16, 0) }; };
     const n = at('normal'), r = at('roomy'), w = at('wide');
-    for (const g of [n, r, w]) expect(g.cw - 2 * g.pad).toBe(16);
-    expect([n.pad, r.pad, w.pad]).toEqual([2, 4, 6]);
+    for (const g of [n, r, w]) expect(g.cw - 2 * g.pad).toBe(18);
+    expect([n.pad, r.pad, w.pad]).toEqual([4, 6, 8]);
     expect(n.w).toBeLessThan(r.w);
     expect(r.w).toBeLessThan(w.w);
     prefs.setPref('rackSpacing', 'normal');

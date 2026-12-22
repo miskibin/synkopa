@@ -426,6 +426,8 @@
             <li>Optional: turn on <strong>1 BAR</strong> for a one-bar count-in.</li>
             <li>Click <strong>Record</strong>, press <kbd>Space</kbd>, play, and press <kbd>Space</kbd> to stop.<span class="result">A new pattern clip appears on the Playlist. Double-click it to see the notes.</span></li>
           </ol>
+          <h3>Where your notes land</h3>
+          <p>Each note goes to the beat you heard when you pressed the key. Synkopa subtracts the audio buffer, the delay your audio device reports and the delay of the effects in the mix, so play along with what you hear. Wireless headphones often add a delay they do not report: notes then land late, so use wired ones to record.</p>
           <h3>If nothing was recorded</h3>
           <ul>
             <li>Check that <strong>Record</strong> was lit and <strong>Notes</strong> was ticked.</li>
@@ -441,20 +443,22 @@
           <ol>
             <li>Click the Playlist ruler where the file should start.</li>
             <li>Choose <strong>File → Import → MIDI file…</strong> and pick the file. (Or drop the <code>.mid</code> on a Playlist track at the bar you want.)</li>
-            <li>In the dialog, keep ticked only the parts you want, and check the instrument suggested next to each. Drum parts are mapped to library drum sounds.</li>
-            <li>Check <strong>Use the file’s time</strong> if the project should take the file's tempo and meter. A file with only meter changes offers <strong>take the file’s meters</strong>. The option can start checked when the Playlist is empty.</li>
-            <li>To keep the project's tempo and time signatures, clear that option before importing. It controls tempo and meter together.</li>
+            <li>Keep ticked only the parts you want. Each row shows the instrument the file asks for, the Synkopa instrument that will play it, and a small picture of its notes across the whole file. The box above the list ticks or clears every part. Drum parts are mapped to library drum sounds.</li>
+            <li>Set <strong>Tempo and meter</strong> to <strong>File</strong> if the project should take the file's tempo, tempo changes and time signatures, or to <strong>Project</strong> to keep its own. It starts on <strong>File</strong> when the Playlist is empty, and is hidden when the file would change nothing.</li>
+            <li>Leave <strong>Mixer</strong> at <strong>Insert per channel</strong> to mix each part on its own fader, and <strong>Unused starter channels</strong> at <strong>Remove</strong> if you do not need the Kick, Clap, Hat and Snare a new project starts with.</li>
             <li>Click <strong>Import</strong>.<span class="result">A new pattern clip appears on the Playlist and the Piano roll opens on one of its parts.</span></li>
           </ol>
           <figure class="annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/compose-midi-import.webp"><img src="images/compose-midi-import.webp" width="560" height="319" alt="MIDI import dialog with multiple parts and their destination instruments." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 8.9%; --y: 33.2%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 87.9%; --y: 88.7%" aria-hidden="true">2</span>
+              <a class="shot" href="images/compose-midi-import.webp"><img src="images/compose-midi-import.webp" width="680" height="436" alt="MIDI import window: three parts with their instruments and a picture of their notes, then the choices for tempo, mixer inserts and starter channels." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 48%; --y: 28%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 50%; --y: 71%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 81%; --y: 91.5%" aria-hidden="true">3</span>
             </div>
             <figcaption>
               <ol>
-                <li>Keep only the parts you want, and check the instrument beside each.</li>
+                <li>Keep only the parts you want; each shows its instrument and its notes.</li>
+                <li>Choose the tempo, the mixer inserts and what happens to the unused starter drums.</li>
                 <li>Import them as one editable pattern with a clip on the Playlist.</li>
               </ol>
             </figcaption>
@@ -473,7 +477,13 @@
             </figcaption>
           </figure>
           <p>When you use the file's time, its tempo changes and time signatures move with the notes to the point where you import the clip. The imported time can replace your existing tempo or meter map. If the grid or tempo changes unexpectedly, undo the import and try again with the option off.</p>
-          <p>With <strong>Route new channels to a free mixer insert</strong> on (<strong>File → Settings… → General → Editing</strong>), every part the import turns into a channel also gets a mixer insert of its own, named after the part — inside the same import, so one <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes the channels, the routing and the pattern back together.</p>
+          <h3 id="import-mixer">Mixer inserts and starter channels</h3>
+          <ul>
+            <li><strong>Mixer: Insert per channel</strong> puts each new channel on the first insert nothing uses yet, named and coloured after the part, or on a new insert after the last. The window remembers your choice. With <strong>No inserts</strong>, the channels play through the Playlist track until you route them.</li>
+            <li><strong>Unused starter channels: Remove</strong> takes away the Kick, Clap, Hat and Snare of a new project and frees their inserts, so the imported parts start at insert 1. It lists only the ones without notes that you have not changed: one you renamed, turned down, automated or put an effect on stays. It starts on <strong>Remove</strong> in a project with no notes and no clips, and is hidden when there is nothing to remove.</li>
+            <li>Parts with the same name are numbered: a second <em>Strings</em> becomes <em>Strings 2</em> in the Channel Rack and the Mixer.</li>
+          </ul>
+          <p>It is all one step: <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes back the pattern, the channels and the routing, and returns the starter channels.</p>
           <h3>Import one part into an instrument you already set up</h3>
           <p>Use this when the instrument is already loaded (a VST, a sampler) and you only want the notes — no new <em>Synkopa Piano</em> channel to copy from and delete.</p>
           <ol>
@@ -504,11 +514,11 @@
             <li><strong>As a new pattern</strong> — one Channel Rack channel (a Keys instrument named after the part) per part, and the pattern placed on the Playlist.</li>
             <li><strong>Into a channel</strong> — one part's notes into a channel of the current pattern, adding to or replacing what is there.</li>
           </ul>
-          <p>With <strong>Take the score's key, meters and tempo</strong> ticked, the import also sets the project key from the score's key signature, its time-signature changes, and its tempo marks — one undo step covers everything. The pattern itself carries the score's meter either way — a 3/4 score lands as a 3/4 pattern, so its barlines line up even with the tick left off. Notes that sit between the grid (a rubato part, say) import where they land; run the Piano roll's Quantize tool afterwards to snap them. A pickup measure (an anacrusis — marked <code>implicit</code> or just a first measure shorter than half the meter) imports as an upbeat: its notes end at the first barline, so the score's bar numbers line up with the pattern's bars. Grace notes land on the beat as short notes before the note they decorate, taking part of its time. Tuplets keep their timing — each note is placed on the nearest 1/48 division, so a quintuplet neither runs long nor drifts — and the notation reads them back as tuplets.</p>
+          <p>With <strong>Key, tempo and meter</strong> set to <strong>File</strong>, the import also sets the project key from the score's key signature, its time-signature changes, and its tempo marks — one undo step covers everything. The options for <a href="#import-mixer">mixer inserts and starter channels</a> are the same as for a MIDI file. The pattern itself carries the score's meter either way — a 3/4 score lands as a 3/4 pattern, so its barlines line up even when the project keeps its own. Notes that sit between the grid (a rubato part, say) import where they land; run the Piano roll's Quantize tool afterwards to snap them. A pickup measure (an anacrusis — marked <code>implicit</code> or just a first measure shorter than half the meter) imports as an upbeat: its notes end at the first barline, so the score's bar numbers line up with the pattern's bars. Grace notes land on the beat as short notes before the note they decorate, taking part of its time. Tuplets keep their timing — each note is placed on the nearest 1/48 division, so a quintuplet neither runs long nor drifts — and the notation reads them back as tuplets.</p>
           <h3 id="musicxml-export">Export a pattern as MusicXML</h3>
-          <p>Right-click a pattern in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MusicXML…</strong> (also in the Piano roll's <strong>MIDI</strong> menu). The pattern's notes are written as a piano-style grand staff — melody notes on the treble staff, notes below middle C on the bass, and a chord that straddles middle C reads whole on the staff of its lowest note — with the project's key signature and tempo. The notation is derived automatically: durations are read as the longest notehead the meter allows (a held note that hides a strong beat is written tied), rests are inferred from the gaps, and accidentals follow the key signature. Tuplets are written exactly: five notes in the time of four each get their true length (the file states finer divisions for them). On the command line, <code>synkopa --project FILE musicxml export --out SCORE.musicxml --pattern P</code> writes the same file.</p>
+          <p>Right-click a pattern in the Browser's <strong>PATTERNS</strong> tab and choose <strong>Export pattern as MusicXML…</strong> (also in the Piano roll's <strong>MIDI</strong> menu). The notes are written on a grand staff, treble and bass, divided between the hands the way a pianist would play them, with the project's key signature and tempo. The notation is worked out automatically, exactly as the Score view shows it: clef changes, voices, ties, rests, dots and tuplets. On the command line, <code>synkopa --project FILE musicxml export --out SCORE.musicxml --pattern P</code> writes the same file.</p>
           <p>Compressed <code>.mxl</code> archives are not read yet — save the score as plain <code>.musicxml</code>.</p>
-          <p>The same notation also shows in the app itself: the Piano roll's <strong>Score</strong> view (<a href="patterns.html#score-view">Edit the notes as notation</a>) draws the current channel's notes on a staff without leaving the roll — and the score itself edits.</p>
+          <p>The same notation also shows in the app itself: the Piano roll's <strong>Score</strong> and <strong>Tab</strong> views (<a href="patterns.html#score-view">Read and write the notes as a score</a>) draw the current channel's notes on staves or guitar strings, and you can edit them there.</p>
         </section>
       </article>
     </main>

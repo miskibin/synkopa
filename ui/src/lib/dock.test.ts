@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultDock, defaultHomes, dockGuides, edgeTarget, findPane, fitStrips, guideAt, homeOf, parseDock, placePane, removePane, splitShares,
+  defaultDock, defaultHomes, dockGuides, edgeAt, edgeTarget, findPane, fitStrips, guideAt, homeOf, parseDock, placePane, removePane, splitShares,
   type DockLayout, type Guide,
 } from './dock';
 
@@ -112,13 +112,27 @@ describe('dock guides', () => {
     // the Mixer docked at the bottom stays at the bottom: a panel dropped there goes above it
     expect(find(g => g.dir === 'down').target).toEqual({ kind: 'strip', edge: 'bottom', at: 0 });
     // each at the middle of its edge
-    expect(find(g => g.dir === 'left')).toMatchObject({ x: 24, y: 500 });
-    expect(find(g => g.dir === 'down')).toMatchObject({ x: 800, y: 926 });
+    expect(find(g => g.dir === 'left')).toMatchObject({ x: 32, y: 500 });
+    expect(find(g => g.dir === 'down')).toMatchObject({ x: 800, y: 918 });
   });
-  it('only a guide under the pointer counts (a drop anywhere else leaves the window floating)', () => {
+  it('guideAt finds only the guide under the pointer', () => {
     const g = gs[0];
     expect(guideAt(gs, g.x + 10, g.y - 10)).toBe(g);
     expect(guideAt(gs, 600, 200)).toBeNull();
+  });
+  it('an edge counts anywhere along it and past it, not only at its arrow', () => {
+    expect(edgeAt(stage, 5, 100)).toBe('left');
+    expect(edgeAt(stage, -40, 700)).toBe('left');
+    expect(edgeAt(stage, 1599, 300)).toBe('right');
+    expect(edgeAt(stage, 200, 945)).toBe('bottom');
+    expect(edgeAt(stage, 600, 1000)).toBe('bottom');
+  });
+  it('a corner goes to the nearest edge; the middle and the toolbar above are no edge', () => {
+    expect(edgeAt(stage, 2, 940)).toBe('left');
+    expect(edgeAt(stage, 12, 949)).toBe('bottom');
+    expect(edgeAt(stage, 600, 400)).toBeNull();
+    expect(edgeAt(stage, 25, 400)).toBeNull();
+    expect(edgeAt(stage, 5, 20)).toBeNull();
   });
   it('previews stay inside what they split', () => {
     for (const g of gs) {

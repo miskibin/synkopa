@@ -54,6 +54,21 @@ describe('ContextMenu', () => {
     expect(U.menu).not.toBeNull();
   });
 
+  it('a note renders as non-interactive wrapping text, not a menuitem', () => {
+    openMenu(10, 10, [
+      { t: 'title', label: 'Lookahead' },
+      { t: 'item', label: 'Automate', act: vi.fn() },
+      { t: 'sep' },
+      { t: 'note', label: 'Automating this re-plans the mixer\u2019s delay compensation.' },
+    ]);
+    settle();
+    const note = screen.getByText(/re-plans the mixer/);
+    expect(note.className).toContain('mnote');
+    expect(note.getAttribute('role')).toBeNull();
+    fireEvent.click(note);
+    expect(U.menu).not.toBeNull();
+  });
+
   it('hovering a submenu row opens it; its items run like the others', () => {
     const act = vi.fn();
     openMenu(10, 10, items(act));

@@ -434,6 +434,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .menu .mi:hover { background: var(--line2); }
 .menu .mi.danger { color: var(--danger); }
 .menu .mi.dis { color: var(--fg5); cursor: default; }
+.menu .mnote { max-width: 260px; padding: 5px 8px 4px; color: var(--fg4); font: 400 11px/1.35 var(--sans); white-space: normal; cursor: default; }
 .menu .kbd { font: 500 10px var(--mono); color: var(--fg4); white-space: nowrap; }
 .menu input { margin: 3px 4px; height: 26px; padding: 0 8px; background: var(--bg0); color: var(--fg-hi); border: 1px solid var(--blue); border-radius: 3px; outline: none; font: 500 12px var(--sans); }
 .swatches { display: flex; gap: 4px; padding: 5px 8px; flex-wrap: wrap; }
@@ -528,20 +529,6 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .lfo-dlg .lfo-val { color: var(--fg-hi); min-width: 38px; text-align: right; }
 .lfo-dlg input[type="range"] { flex: 1 1 80px; min-width: 0; }
 .lfo-dlg .seg svg { display: block; }
-/* the Harmonize dialog (issue #570): alternatives as pickable rows with a preview button each */
-.harm-dlg { width: min(560px, calc(100vw / var(--ui-zoom, 1) - 48px)); }
-.harm-dlg .form { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin-top: 8px; }
-.harm-dlg .form label { font: 500 11px var(--sans); color: var(--fg3); white-space: nowrap; }
-.harm-dlg .form .row { display: flex; align-items: center; }
-.harm-note { color: var(--fg3); font: 400 11px var(--sans); margin: 8px 2px 0; }
-.harm-alts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.harm-alt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--bg4); }
-.harm-alt.on { border-color: var(--accent, var(--blue)); background: var(--bg3); }
-.harm-alt-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.harm-alt-main b { font: 600 12px var(--sans); color: var(--fg-hi); }
-.harm-alt-main span { font: 400 11px var(--sans); color: var(--fg3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.harm-alt .smallbtn { flex: none; min-width: 28px; }
-.harm-dlg .seg > button { width: auto; height: 26px; padding: 0 10px; white-space: nowrap; font: 500 11px var(--sans); }
 /* shortcuts: the search stays put while the list scrolls under it */
 .helpdlg { width: min(760px, 92vw); max-height: 90vh; display: flex; flex-direction: column; }
 .helpnote { margin: 0 16px 6px; font: 12px var(--sans); color: var(--fg3); }
@@ -799,10 +786,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .consent .row { display: flex; gap: 6px; margin-top: 4px; }
 .parea { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .pphead { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--playhead); opacity: 0; pointer-events: none; will-change: transform; }
-/* the Score view's sounding noteheads: a soft round patch of the channel colour under the head,
-   inside a layer clipped at the music area's left edge (the clef header stays clear) */
-.scorehlbox { position: absolute; top: 0; bottom: 0; right: 0; overflow: hidden; pointer-events: none; }
-.scorehl { position: absolute; width: 26px; height: 18px; border-radius: 50%; opacity: .3; filter: blur(2px); pointer-events: none; }
 .pstate { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; font: 500 12px var(--sans); color: var(--fg3); background: color-mix(in srgb, var(--viz) 70%, transparent); }
 .pstate.err { color: var(--danger); }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--blue); animation: spin 0.8s linear infinite; }
@@ -835,7 +818,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .panesplit:hover { background: var(--blue); }
 /* the dock guides while a title bar is dragged: over every window, never in the way of the pointer */
 .dockguides { position: fixed; inset: 0; z-index: 49; pointer-events: none; }
-.dockguide { position: absolute; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 6px;
+.dockguide { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 6px;
   background: var(--bg7); color: var(--fg2); border: 1px solid var(--line3); box-shadow: 0 4px 14px var(--shadow); }
 .dockguide.faint { opacity: .72; transform: scale(.82); color: var(--blue-hi); border-color: color-mix(in srgb, var(--blue) 55%, transparent); box-shadow: none; }
 .dockguide.hot { background: var(--blue); color: var(--on-accent, #fff); border-color: var(--blue-hi); }
@@ -859,8 +842,11 @@ select option { background: var(--bg4); color: var(--fg); }
 .patwin .bars > button:hover:not(:disabled) { color: var(--fg-hi); background: var(--line); }
 .patwin .bars > button:disabled { opacity: .35; cursor: default; }
 .patwin .chsel { max-width: 180px; font-weight: 600; }
-.crow.addrow { border-bottom: 0; padding-left: 12px; }
-.crow.addrow .addch { height: 20px; display: flex; align-items: center; gap: 4px; }
+/* + Channel stands in the name column, as wide as a name: --rack-name-x is where a row's name starts
+   (grab strip, mute light, two knobs, insert box and the gaps between them) */
+.crow.addrow { border-bottom: 0; padding-left: var(--rack-name-x); }
+.crow.addrow .addch { flex: 1; min-width: 0; box-sizing: border-box; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 1px dashed var(--line3); border-radius: 4px; background: transparent; color: var(--fg4); font: 500 12px var(--sans); text-align: left; }
+.crow.addrow .addch:hover { background: var(--tone1); color: var(--fg-hi); }
 .graphtabs > button { width: auto; padding: 0 8px; font: 600 10px var(--sans); color: var(--fg3); }
 .patselbox { display: flex; align-items: center; gap: 1px; }
 .patselbtn { height: 26px; max-width: 200px; min-width: 110px; overflow: hidden; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 6px 0 0 6px; background: var(--bg0); color: var(--fg-hi); font: 600 11px var(--sans); cursor: pointer; }
@@ -998,28 +984,40 @@ select option { background: var(--bg4); color: var(--fg); }
 .rack, .roll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rackbody { flex: 1; min-height: 0; display: flex; border-bottom: 1px solid var(--sep); background: var(--bg2); }
 /* room around the rows and the steps: the rack read as squeezed into its frame */
-.rackbody { --rack-padding: 8px; position: relative; overflow: hidden; padding: var(--rack-padding) 0; }
+.rackbody { --rack-padding: 8px; --rack-name-x: 115px; --rack-band: color-mix(in srgb, var(--blue) 12%, transparent); /* patternDraw.ts SEL_BAND */ position: relative; overflow: hidden; padding: var(--rack-padding) 0; }
 .rackbody > .rackleft { margin: calc(-1 * var(--rack-padding)) 0; padding: var(--rack-padding) 0; }
-.rackdivider { position: absolute; z-index: 3; inset-block: 0; width: 10px; cursor: col-resize; touch-action: none; }
+.rackdivider { position: absolute; z-index: 3; inset-block: 0; width: 10px; margin-left: -8px; /* over the gap after the names, clear of the select lights */ cursor: col-resize; touch-action: none; }
 .rackdivider:is(:hover, :focus-visible, .drag)::after { content: ''; position: absolute; inset: 0 4px; background: var(--blue-hi); opacity: .65; }
-.rackbody > .rackgrid { margin: 0 0 0 10px; }
+.rackbody > .rackgrid { margin: 0 10px 0 0; }
 .rackbody > .racksel { margin: calc(-1 * var(--rack-padding)) 0; padding: var(--rack-padding) 0; }
-.rack .lanerow > .lanecv { margin: 0 10px; }
-.rackleft { flex: none; overflow: hidden; background: var(--bg3); border-right: 1px solid var(--sep); }
+/* the graph's columns stand under the steps: past the select lights' column (RACK_SEL_W) */
+.rack .lanerow > .lanecv { margin: 0 10px 0 20px; }
+.rackleft { flex: none; overflow: hidden; background: var(--bg2); }
 .rackgrid { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--bg2); }
 .crow { display: flex; align-items: center; gap: 5px; padding: 0 8px 0 0; border-bottom: 1px solid color-mix(in srgb, var(--bg0) 60%, transparent); box-sizing: border-box; }
-.crow.sel { background: var(--sel-bg); border-radius: 4px; }
+/* a selected row is not the `.sel` drop-down: its border pushed the row's controls 1 px to the right */
+.crow.sel { border: 0; border-radius: 0; background: var(--rack-band); }
+/* selected is blue and bright (the band, the light, the ring); green only ever means "on" */
+.crow .cname.sel { border: 0; outline: 2px solid color-mix(in srgb, var(--fg-hi) 78%, transparent); outline-offset: -2px; }
 .crow[data-sample-drop="replace"] { box-shadow: inset 0 0 0 1px var(--blue); background: var(--sel-bg2); }
 .crow[data-sample-drop="before"] { box-shadow: inset 0 2px var(--blue); }
 .crow[data-sample-drop="after"] { box-shadow: inset 0 -2px var(--blue); }
 .rack-move-line { position: absolute; top: calc(var(--rack-padding) - 1px); inset-inline: 0 10px; height: 2px; background: var(--blue); pointer-events: none; }
 .crow .cstrip { display: flex; width: 9px; margin-right: -5px; align-self: stretch; flex: none; cursor: grab; touch-action: none; }
-.crow .cstrip::before { content: ''; width: 3px; margin-block: 6px; border-radius: 2px; background: currentColor; }
+.crow .cstrip::before { content: ''; width: 3px; margin-block: 6px; border-radius: 2px; background: currentColor; opacity: 0; }
+/* the name wears the channel's colour; the strip is the grip that moves the channel, shown on its row */
+.crow:is(:hover, :focus-within) .cstrip::before { opacity: 1; }
 .crow.muted .cstrip { opacity: .35; }
-.crow .miniknob { transform: scale(.84); }
-.crow:not(.sel, :hover, :focus-within) .miniknob { opacity: .76; }
-.crow .cins:not(:hover, :focus-visible) { background: transparent; }
-.crow .cins:not(.auto, :hover, :focus-visible) { color: var(--fg4); }
+.crow .cins { width: 26px; height: 28px; border-color: transparent; border-radius: 4px; }
+.crow .cins:not(.auto, :hover, :focus-visible) { color: var(--fg2); }
+/* the name button: as tall as the steps, in the channel's colour, its icon at the right */
+.crow .cname { height: 28px; background: color-mix(in srgb, var(--cc) 24%, var(--bg4)); color: var(--fg-hi); }
+.crow .cname:hover { background: color-mix(in srgb, var(--cc) 32%, var(--bg4)); }
+.crow .cname.sel { background: color-mix(in srgb, var(--cc) 42%, var(--bg4)); color: var(--fg-hi); }
+.crow .cname:not(.noicon) .ell { flex: 1; }
+.crow .cname .cicon { order: 1; margin: 0; }
+.crow.muted .cname { background: var(--bg4); }
+.crow.muted .cname.sel { background: color-mix(in srgb, var(--cc) 16%, var(--bg4)); }
 .led { width: 10px; height: 10px; flex: none; padding: 0; border: 0; border-radius: 50%; background: var(--line2); cursor: pointer; margin-left: 2px; }
 .led.on { background: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
 .led.solo { background: var(--amber); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 28%, transparent); }
@@ -1114,6 +1112,14 @@ select option { background: var(--bg4); color: var(--fg); }
 .rollgrid > .ovrow { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) var(--editor-vbar); gap: 3px; padding-right: 1px; }
 .rollgrid > .parea { min-width: 0; grid-row: 3; grid-column: 1; }
 .rollgrid > .zbar.v { margin: 1px 1px 1px 2px; grid-row: 3; grid-column: 2; }
+/* the Score and Tab views (views/score): a page of music and its scrollbar */
+.scoreview { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--editor-vbar) + 3px); background: var(--bg1); border-top: 1px solid var(--sep); border-bottom: 1px solid var(--sep); }
+.scoreview > .zbar.v { margin: 1px 1px 1px 2px; }
+.scorepage { position: relative; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; }
+.scorepage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scoremsg { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; text-align: center; font: 500 12px var(--sans); color: var(--fg3); pointer-events: none; }
+.ptools .tuning { width: 132px; }
+.ptools .values .chip { padding: 0; width: 24px; display: grid; place-content: center; }
 /* the Piano roll's time ruler (ui/timeRuler, as in the Playlist) */
 .rollruler { grid-row: 2; grid-column: 1; display: flex; min-width: 0; height: 26px; }
 .rollruler .corner { flex: none; background: var(--bg5); border-right: 1px solid var(--sep); border-bottom: 1px solid var(--sep); box-sizing: border-box; }
@@ -1157,9 +1163,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .rollprops .rpfoot.err { color: var(--danger); font-family: var(--sans); white-space: normal; }
 /* zoom scrollbar (ui/ZoomScrollbar): drag the thumb = scroll, drag an end of it = zoom */
 .zbar { position: relative; min-width: 0; min-height: 0; border-radius: 4px; background: var(--bg3); touch-action: none; cursor: pointer; }
-.zthumb { position: absolute; border-radius: 4px; cursor: grab; background: color-mix(in srgb, var(--fg-hi) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-hi) 45%, transparent); }
-.zbar.h .zthumb { top: 0; bottom: 0; }
-.zbar.v .zthumb { left: 0; right: 0; }
+.zthumb { position: absolute; border-radius: 4px; will-change: transform; cursor: grab; background: color-mix(in srgb, var(--fg-hi) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-hi) 45%, transparent); }
+.zbar.h .zthumb { top: 0; bottom: 0; left: 0; }
+.zbar.v .zthumb { left: 0; right: 0; top: 0; }
 .zbar:hover .zthumb { background: color-mix(in srgb, var(--fg-hi) 26%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-hi) 62%, transparent); }
 .zgrip { position: absolute; }
 /* overview bar: a zoom scrollbar over a minimap of the whole content (Playlist, Piano roll, Pitch editor) */
@@ -1472,6 +1478,13 @@ select option { background: var(--bg4); color: var(--fg); }
   background: color-mix(in srgb, var(--fxc, var(--blue)) 3%, var(--bg2)); }
 .fxsec.adv { border-style: dashed; }
 .fxsecs > .advbtn { align-self: flex-end; }
+/* one plain row across the window (Reverb): no boxes, the knobs share the width */
+.fxsecs-flat { padding: 12px 10px 10px; }
+.fxsecs-flat > .fxsec { flex: 1; padding: 0; border: 0; background: none; }
+.fxsecs-flat .fxsec-h { display: none; }
+.fxsecs-flat .fxsec-b { justify-content: space-around; gap: 4px; }
+.fxsecs-flat > .fxsec.adv { order: 1; flex: 1 0 100%; padding-top: 10px; border-top: 1px solid var(--line); }
+.fxsecs-flat > div:empty { display: none; }
 /* a strip of module columns (Patina): five modules side by side, lined up with the five panels
    of the picture above (same 8 px gutters), the global sections in the row below */
 .fxsecs.fxsecs-cols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -1730,9 +1743,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .chanwin .ksec { --dial-color: var(--brass); min-width: 0; }
 .chanwin .ksec:last-child { grid-row: 2; grid-column: 1; --dial-color: #82cebf; }
 .chanwin .kvib { grid-row: 3; grid-column: 1; }
-.chanwin .ktempo { order: 1; padding: 1px 8px; border: 1px solid var(--line2); border-radius: 3px; background: none; color: var(--fg3); font: 500 11px var(--sans); }
-.chanwin .ktempo:hover { color: var(--paper); }
-.chanwin .ktempo.on { border-color: var(--dial-color); color: var(--dial-color); }
 .chanwin .ksec-lab { display: flex; align-items: center; gap: 9px; font: 600 10px var(--sans); letter-spacing: .13em; text-transform: uppercase; color: var(--dial-color); }
 .chanwin .ksec-lab::after { content: ''; height: 1px; flex: 1; background: var(--rule); }
 .chanwin .ksec-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 6px; }
@@ -2215,16 +2225,49 @@ select option { background: var(--bg4); color: var(--fg); }
 .misscands .misspath { flex: 1; color: var(--fg2); }
 .misschip { background: var(--amber); }
 /* Import MIDI (views/MidiImport.tsx) */
-.dialog.mididlg { width: min(560px, 94vw); display: flex; flex-direction: column; gap: 4px; }
-.midilist { list-style: none; margin: 8px 0 4px; padding: 0; max-height: 46vh; overflow: auto; border-top: 1px solid var(--line); }
-.midilist > li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-.midilist > li.off .midiname, .midilist > li.off .midito { opacity: .5; }
-.midilist > li.empty { opacity: .45; }
-.midilist label { gap: 8px; min-width: 0; cursor: pointer; }
-.midiname { font: 600 12px var(--sans); color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
-.midigm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.midito { padding-left: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.midiopt { gap: 8px; margin-top: 8px; font: 12px var(--sans); color: var(--fg2); cursor: pointer; }
+.dialog.impdlg { width: min(680px, 94vw); padding: 18px 20px 20px; display: flex; flex-direction: column; }
+.impdlg .hd { align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+.imptitle { display: flex; flex-direction: column; gap: 4px; min-width: 0; font: 600 15px var(--sans); }
+.imptitle small { font: 400 12px var(--sans); color: var(--fg4); }
+.impwait { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 160px; color: var(--fg3); }
+.implist { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 96px; overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--bg0) 45%, transparent); }
+.implist > ul { list-style: none; margin: 0; padding: 4px; min-height: 0; overflow: auto; }
+.impall { display: flex; align-items: center; gap: 12px; flex: none; padding: 9px 14px 5px; font: 500 11.5px var(--sans); color: var(--fg4); cursor: pointer; }
+.imppart { display: grid; grid-template-columns: 16px 30px minmax(0, 1fr) minmax(0, 210px) 66px; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.imppart:hover { background: var(--tone1); }
+.imppart.empty { cursor: default; opacity: .45; }
+.imppart:not(.on) > :not(input) { opacity: .42; }
+.impicon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--part); background: color-mix(in srgb, var(--part) 17%, transparent); }
+.impname { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.impname b { font: 600 13px var(--sans); color: var(--fg-hi); }
+.impname small { font: 400 11.5px var(--sans); color: var(--fg4); }
+.impview { height: 30px; padding: 4px 5px; border-radius: 5px; background: var(--viz); }
+.impnotes { display: block; width: 100%; height: 100%; fill: var(--part); }
+.impcount { font: 400 11.5px var(--sans); color: var(--fg4); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.impdlg input { appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--fg6); cursor: inherit; display: grid; place-items: center; }
+.impdlg input[type=radio] { border-radius: 50%; }
+.impdlg input:checked, .impdlg input.some { background: var(--blue); box-shadow: none; }
+.impdlg input:checked::after { content: ''; width: 8px; height: 4px; margin-top: -3px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.impdlg input[type=radio]:checked::after { width: 6px; height: 6px; margin: 0; border: 0; border-radius: 50%; background: var(--on-accent); }
+.impdlg input.some:not(:checked)::after { content: ''; width: 8px; height: 2px; background: var(--on-accent); }
+.impdlg input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.impsets { flex: none; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.impset { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.implabel { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.implabel b { flex: none; max-width: 100%; font: 500 12.5px var(--sans); color: var(--fg); }
+.implabel small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11.5px var(--sans); color: var(--fg4); }
+.impset .seg { flex: none; display: grid; grid-template-columns: 1fr 1fr; width: 290px; }
+.impset .seg > button { width: auto; min-width: 0; height: 24px; padding: 0 8px; font: 500 12px var(--sans); color: var(--fg3); white-space: nowrap; }
+.impset .seg > button.on { color: var(--blue-hi); }
+.impnote { margin-top: 12px; }
+.impdlg .dlgfoot { flex: none; }
+.impmakes { font: 400 12px var(--sans); color: var(--fg4); }
+@media (max-width: 620px) {
+  .imppart { grid-template-columns: 16px 30px minmax(0, 1fr) 66px; }
+  .impview { display: none; }
+  .impset .seg { width: 250px; }
+  .implabel small { display: none; }
+}
 
 /* Export (views/Export.tsx): settings in two columns, a summary line, then the live render readout */
 .dialog.exdlg { width: min(500px, 94vw); }
@@ -2292,7 +2335,7 @@ select option { background: var(--bg4); color: var(--fg); }
    the way the video draws them), the look row, then the file's settings */
 .dialog.evdlg { width: min(600px, 94vw); }
 .evdlg .exbody { gap: 16px; }
-.evscenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
+.evscenes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
 .evlook { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .evlook > .exseg:first-child { flex: 0 0 auto; }
 .evlook > .exseg:first-child > button { padding: 0 10px; }
@@ -2427,8 +2470,8 @@ button.chip { color: var(--fg); }
 .rollwin .ptools .seg.tools { margin-right: 4px; }
 
 /* the key badge and its picker */
-.ptools .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
-.ptools .keybadge:hover, .ptools .keybadge.on { border-color: var(--line3); background: var(--bg5); }
+:is(.ptools, .ctlrow, .harm-head) .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
+:is(.ptools, .ctlrow, .harm-head) .keybadge:hover, :is(.ptools, .ctlrow, .harm-head) .keybadge.on { border-color: var(--line3); background: var(--bg5); }
 .keybadge .kname { font: 600 12px var(--sans); color: var(--fg-hi); white-space: nowrap; }
 .keybadge .kauto { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg5); }
 .minikeys rect { fill: var(--bg7); }
@@ -2437,7 +2480,7 @@ button.chip { color: var(--fg); }
 .minikeys rect.bk.in { fill: var(--blue); }
 .minikeys rect.root { fill: var(--fg-hi); }
 /* above the floating windows (.winlayer 45), below menus (51): the toolbar's picker opens over a Piano roll */
-.toolpop.keypop { left: 0; right: auto; width: 448px; gap: 12px; z-index: 50; }
+.toolpop.keypop { max-height: calc(100vh - 16px); overflow: auto; max-width: calc(100vw - 16px); left: 0; right: auto; width: 448px; gap: 12px; z-index: 50; }
 .toolpop .tphd { font: 600 12px var(--sans); color: var(--fg-hi); }
 .toolpop .tpnote { font: 11px/1.4 var(--sans); color: var(--fg5); }
 .keypop .keybody { display: flex; align-items: flex-start; gap: 14px; }
@@ -2448,6 +2491,7 @@ button.chip { color: var(--fg); }
 .keypop .scmore:focus-visible { outline: 1px solid var(--blue); border-radius: 4px; }
 .keypop .scalelist { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .keypop .scalelist button { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--bg2); color: var(--fg3); font: 500 11.5px var(--sans); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.keypop .scalelist button::first-letter { text-transform: uppercase; }
 .keypop .scalelist button.wide { grid-column: span 2; }
 .keypop .scalelist button:hover { background: var(--bg6); color: var(--fg-hi); }
 .keypop .scalelist button.on { background: color-mix(in srgb, var(--blue) 28%, var(--bg4)); color: var(--blue-hi); }
@@ -2616,7 +2660,7 @@ button.chip { color: var(--fg); }
 .strip .clipcap { margin: 0; }
 /* anything clickable shows it at rest: a faint fill, stronger under the pointer */
 .patwin .winhd :is(.patname, .chsel, .bars, .numf) { border-radius: var(--control-radius); border-color: var(--control-edge); }
-.chip, .ptools .keybadge, .toolbar .patselbox {
+.chip, :is(.ptools, .ctlrow, .harm-head) .keybadge, .toolbar .patselbox {
   border-radius: var(--control-radius);
   box-shadow: var(--control-rim);
 }
@@ -2706,13 +2750,14 @@ button.chip { color: var(--fg); }
 .audibility-light.solo > span { outline: 1px solid var(--light-color); outline-offset: 1px; }
 .audibility-light:hover, .rkled:hover { background: var(--tone2); }
 .audibility-light:focus-visible, .rkled:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
-/* FL's select lights right of the step grid: the whole row height is the target, the light shows the selection */
-.racksel { flex: none; overflow: hidden; margin-left: 2px; }
+/* FL's select lights between the names and the steps: the whole row height is the target, the light shows the selection */
+.racksel { flex: none; overflow: hidden; }
 .rksel { width: 100%; display: grid; place-items: center; padding: 0; border: 0; background: transparent; cursor: pointer; box-sizing: border-box; border-bottom: 1px solid transparent; }
 /* a small arrow pointing at its row: a cell-shaped light read as a cut-off step */
-.rksel > span { width: 7px; height: 10px; clip-path: polygon(100% 0, 0 50%, 100% 100%); background: color-mix(in srgb, var(--fg5) 22%, var(--bg1)); transition: background-color .06s; }
-.rksel:hover > span { background: color-mix(in srgb, var(--blue) 45%, var(--bg1)); }
-.rksel.on > span { background: var(--blue); }
+.rksel > span { box-sizing: border-box; width: 7px; height: 26px; border: 1px solid var(--line3); border-radius: 2px; background: var(--bg1); transition: background-color .06s, border-color .06s; }
+.rksel:hover > span { border-color: var(--blue); }
+.rksel.on { background: var(--rack-band); }
+.rksel.on > span { border-color: var(--blue); background: var(--blue); }
 .rksel:focus-visible { outline: 1px solid var(--blue); outline-offset: -2px; }
 /* one look for "add": a quiet chip with a plus */
 .linkbtn.add, .smallbtn.addch, .addTrack { display: inline-flex; align-items: center; width: auto; height: 22px; padding: 0 9px; border: 0; border-radius: var(--control-radius); background: var(--control-fill); color: var(--fg2); font: 500 11.5px var(--sans); cursor: pointer; }
@@ -2794,8 +2839,8 @@ button.chip { color: var(--fg); }
 .lane .mini.m:not(.on), .lane .mini.s:not(.on), .strip .mini.m:not(.on), .strip .mini.s:not(.on) { background: var(--tone2); box-shadow: none; }
 .fxchain .hd .chainbtn { border: 0; height: 20px; padding: 0 8px; border-radius: 5px; background: var(--tone1); color: var(--fg2); }
 .fxchain .hd .chainbtn:hover { background: var(--tone2); }
-.ptools .keybadge { border: 0; background: var(--control-fill); }
-.ptools .keybadge:hover, .ptools .keybadge.on { background: var(--control-hover); }
+:is(.ptools, .ctlrow, .harm-head) .keybadge { border: 0; background: var(--control-fill); }
+:is(.ptools, .ctlrow, .harm-head) .keybadge:hover, :is(.ptools, .ctlrow, .harm-head) .keybadge.on { background: var(--control-hover); }
 .chanwin .smptog { border: 0; background: var(--tone1); color: var(--fg2); }
 .chanwin .smptog:hover { background: var(--tone2); }
 .textin { border-color: transparent; }
@@ -2830,11 +2875,11 @@ button.chip { color: var(--fg); }
 .toolpop .toolgrid { border-bottom: 0; }
 /* rules between sections and rows: spacing and tone do the job */
 .kit, .nb-tabs, .nb-bar, .nb-top, .syn-top, .setdlg .setph, .cmdfind, .fxp-ft, .fxcl-ft, .bmore, .syn-mrow,
-.upddlg .newsrel + .newsrel, .misslist, .misslist > li, .midilist, .midilist > li { border-color: transparent; }
+.upddlg .newsrel + .newsrel, .misslist, .misslist > li { border-color: transparent; }
 .nb-gutter, .fxp-presets, .setdlg .settabs, .chanwin .smpgrp + .smpgrp { border-color: transparent; }
 .setdlg .settabs, .fxp-presets { background: color-mix(in srgb, var(--bg0) 30%, transparent); }
 .cmdfind, .fxp-ft, .fxcl-ft { background: color-mix(in srgb, var(--bg0) 25%, transparent); }
-.misslist > li:nth-child(even), .midilist > li:nth-child(even) { background: var(--tone1); }
+.misslist > li:nth-child(even) { background: var(--tone1); }
 .chanwin .smpgrp + .smpgrp { margin-left: 10px; }
 /* graphs and wells are darker than the panel already */
 .smpwin .smpwave, .smpwin .envgraph, .syn-plot { border-color: transparent; }
@@ -4464,6 +4509,9 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .mobshell .lane :is(.cins, .lvol, .lresize),
 .mobshell .mixhd, .mobshell .routelane, .mobshell .fxchain :is(.chainbtn, .grip, .slotmix, .eqpanel), .mobshell .addIns, .mobshell .strip :is(.kn, .fxn, .route, .rtport) { display: none; }
 .mobshell .crow .cname { flex: 1; }
+/* only the mute light stands before a name here */
+.mobshell .rackbody { --rack-name-x: 21px; }
+.mobshell .rackbody > .rackgrid { margin: 0 0 0 10px; }
 /* a plugin (channel window, sample editor, effect) on a phone: its desktop window over the whole
    screen, one at a time (MobileWindows); what does not fit the height scrolls */
 .mobwins .win { position: fixed !important; inset: 0 !important; width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
@@ -4543,5 +4591,3 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .lane.folded .stripe { align-self: stretch; }
 .lane.folded .nm { font: 500 10px/1 var(--sans); color: var(--fg4); }
 .lane.folded:hover .nm { color: var(--fg2); }
-.harm-alt.stale { opacity: 0.55; pointer-events: none; }
-

@@ -97,7 +97,7 @@ jobs:
           test -n "$nekobi"
           cp -R "$nekobi" "$scratch/Nekobi.vst3"
           hdiutil detach "$scratch/mnt"
-          export WAVE_VST3_GUI_PLUGINS="$RUNNER_TEMP/dexed/Dexed.vst3:$scratch/Nekobi.vst3"
+          export WAVE_VST3_GUI_PLUGINS="$RUNNER_TEMP/dexed/Dexed.vst3:$scratch/Nekobi.vst3:$PWD/app/resources/plugins/WAVE Demo Synth.vst3"
           cargo test --locked -p wave-vst3 --test editor_gui_macos -- --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
@@ -116,7 +116,7 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile
       - name: Synkopa Keys piano (bundled into the installer)
         run: node scripts/fetch-keys.mjs
-      - name: Bundle the release Demo Synth
+      - name: Bundle the release Synkopa Amber
         run: node scripts/build-demo-synth.mjs
       # without a tagName tauri-action only builds (nothing is published)
       - uses: tauri-apps/tauri-action@v0
@@ -135,7 +135,7 @@ jobs:
           bundled="$app/Contents/Resources/plugins/WAVE Demo Synth.vst3"
           test -d "$bundled"
           WAVE_SCAN_WORKER=vst3 WAVE_SCAN_MODULE="$PWD/$bundled" "$app/Contents/MacOS/wave-app" > scan.log
-          sed -n 's/^WAVE-SCAN-RESULT //p' scan.log | jq -es 'any(.[]; .status == "ok" and any(.plugins[]; .name == "Synkopa Demo Synth"))'
+          sed -n 's/^WAVE-SCAN-RESULT //p' scan.log | jq -es 'any(.[]; .status == "ok" and any(.plugins[]; .name == "Synkopa Amber"))'
           # a vendor-signed plugin loads in the signed app too (the hardened runtime's library
           # validation would refuse it without app/Entitlements.plist)
           codesign -d --entitlements - "$app" 2>/dev/null | grep -q disable-library-validation

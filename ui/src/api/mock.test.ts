@@ -56,6 +56,176 @@ describe('standard library in the mock', () => {
   });
 });
 
+describe('harmonize locks and slot alternatives (mock mirror)', () => {
+  /** A keys channel + a C-D-E-C melody (or other pitches) in its own pattern, on a fresh mock. */
+  async function seedMelody(be: MockBackend, pitches = [60, 62, 64, 60, 67, 67, 69, 67]) {
+    await be.projectNew();
+    const ch = 9001;
+    const chan = { id: ch, name: 'Melody', color: '#4f8ef7', kind: 'keys', keys: { instrument: 'grand-piano', dynamics: 100 }, vol: 0.7937, pan: 0, mute: false, solo: false, insert: 0, root: 60 } as Channel;
+    const notes = pitches.map((p, i) => ({ ch, step: i * 4, len: 4, p, v: 0.9 }));
+    const pat = { id: 9002, name: 'Melody', color: '#4f8ef7', len: pitches.length * 4, bar: 4, notes };
+    await be.applyOps([{ op: 'putChannel', channel: chan } as never, { op: 'putPattern', pattern: pat } as never]);
+    return { pattern: 9002, channel: ch };
+  }
+
+  it('a locked slot keeps its chord through a re-plan', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be);
+    // the pin is a deliberately different chord than the rotation would put there: if the
+    // mock dropped `locked`, slot 1 would fall back to its own chord and the test would tell
+    const locked = { slot: 1, root: 7, suffix: '' }; // G major, where the rotation plays Dm
+    const again = await be.harmonizePlan({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
+      locked: [locked],
+    });
+    const keep = again.alternatives[0].chords[1];
+    expect([((keep.root % 12) + 12) % 12, keep.suffix]).toEqual([7, '']);
+    expect(keep.name).toBe('G');
+    expect(again.alternatives[0].notes.some(n => n.step === keep.start * 4)).toBe(true);
+  });
+
+  it('refuses the inputs the engine refuses', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be);
+    // a lock past the plan
+    await expect(
+      be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, locked: [{ slot: 99, root: 0, suffix: '' }] }),
+    ).rejects.toThrow("past the plan's 2 slots");
+    // a chord the style does not know
+    await expect(
+      be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, locked: [{ slot: 0, root: 0, suffix: 'sus4' }] }),
+    ).rejects.toThrow('Csus4 is not in this style');
+    // a progression chord the style does not know
+    const plan = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false } });
+    const progression = plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix }));
+    await expect(
+      be.harmonizeSlotAlternatives({
+        pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, slot: 0,
+        progression: progression.map((c, i) => (i === 0 ? { root: c.root, suffix: 'sus4' } : c)),
+      }),
+    ).rejects.toThrow('not in this style');
+  });
+
+  it('voices a diminished alternative with its diminished fifth', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be, [60, 62, 63, 60, 67, 67, 69, 67, 65, 64, 62, 60]);
+    // C minor's ii° is the mock's dim candidate: the slot options walk every degree
+    const plan = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: true } });
+    const progression = plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix }));
+    const got = await be.harmonizeSlotAlternatives({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: true }, slot: 0, progression });
+    const dim = got.alternatives.find(a => a.chord.suffix === 'dim');
+    expect(dim).toBeTruthy();
+    const pitches = dim!.notes.map(n => n.key);
+    const above = pitches.map(k => (((k - dim!.chord.root) % 12) + 12) % 12);
+    for (const iv of above) expect([0, 3, 6]).toContain(iv);
+    expect(above).toContain(6);
+    expect(above).not.toContain(7);
+  });
+
+  it('slot alternatives exclude the displayed chord and come voiced in their own slot', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be);
+    const plan = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false } });
+    const progression = plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix }));
+    const got = await be.harmonizeSlotAlternatives({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, slot: 1, progression });
+    const current = progression[1];
+    expect(got.alternatives.length).toBeGreaterThan(0);
+    expect(got.alternatives.every(a => !(a.chord.root === current.root && a.chord.suffix === current.suffix))).toBe(true);
+    const slotStart = plan.alternatives[0].chords[1].start;
+    for (const a of got.alternatives) {
+      expect(a.chord.start).toBe(slotStart);
+      expect(a.notes.length).toBeGreaterThan(0);
+      expect(a.notes.every(n => n.step >= slotStart * 4 && n.step < (slotStart + a.chord.len) * 4)).toBe(true);
+    }
+  });
+
+  it('a locked maj7 chord voices a major triad, not a minor one', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be);
+    const plan = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, style: 'jazz' });
+    const maj7 = plan.alternatives[0].chords.find(c => c.suffix === 'maj7');
+    expect(maj7).toBeTruthy();
+    const again = await be.harmonizePlan({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, style: 'jazz',
+      locked: [{ slot: 0, root: maj7!.root, suffix: maj7!.suffix }],
+    });
+    const c = again.alternatives[0].chords[0];
+    const pitches = again.alternatives[0].notes.filter(n => n.step === c.start * 4).map(n => n.key);
+    const third = pitches.find(k => ((k - c.root) % 12 + 12) % 12 === 3);
+    expect(third).toBeUndefined();
+    expect(pitches.some(k => ((k - c.root) % 12 + 12) % 12 === 4)).toBe(true);
+  });
+
+  it('slot alternatives honor the selection and refuse a mismatched progression', async () => {
+    const be = new MockBackend();
+    const { pattern, channel } = await seedMelody(be);
+    const sel = { kind: 'indices' as const, indices: [0, 1, 2, 3] };
+    const plan = await be.harmonizePlan({ pattern, channel, select: sel, keyChoice: { kind: 'pick', root: 0, minor: false } });
+    expect(plan.alternatives[0].chords).toHaveLength(1); // four 1-beat notes, one bar, per-bar slots
+    const progression = plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix }));
+    const got = await be.harmonizeSlotAlternatives({ pattern, channel, select: sel, keyChoice: { kind: 'pick', root: 0, minor: false }, slot: 0, progression });
+    expect(got.alternatives.length).toBeGreaterThan(0);
+    const whole = await be.harmonizePlan({ pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false } });
+    expect(whole.alternatives[0].chords.length).toBeGreaterThan(1);
+    await expect(
+      be.harmonizeSlotAlternatives({
+        pattern, channel, select: sel, keyChoice: { kind: 'pick', root: 0, minor: false }, slot: 0,
+        progression: whole.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix })),
+      }),
+    ).rejects.toThrow('but the melody spans');
+  });
+
+  it('keeps TUNE_FLOOR, roman numerals, bar-offset selections and strict validation in parity with the engine', async () => {
+    const be = new MockBackend();
+    // Bass notes under G3 (MIDI 40) must not pull a locked chord into the sub register
+    const { pattern, channel } = await seedMelody(be, [40, 40, 40, 40, 67, 67, 69, 67]);
+    const lockedPlan = await be.harmonizePlan({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
+      locked: [{ slot: 0, root: 7, suffix: '' }],
+    });
+    expect(lockedPlan.alternatives[0].chords[0].roman).toBe('V');
+    const slot0Notes = lockedPlan.alternatives[0].notes.filter(n => n.step === 0);
+    // With TUNE_FLOOR (55), the MIDI 40 bass note is ignored so ceiling stays 71 (top = G4 = 67, not G1 = 31)
+    expect(Math.max(...slot0Notes.map(n => n.key))).toBeGreaterThanOrEqual(60);
+
+    // Selection starting on bar 2 (beat 4) produces 1 slot anchored at beat 4, not 2 slots from beat 0
+    const selBar2 = { kind: 'indices' as const, indices: [4, 5, 6, 7] };
+    const bar2Plan = await be.harmonizePlan({ pattern, channel, select: selBar2, keyChoice: { kind: 'pick', root: 0, minor: false } });
+    expect(bar2Plan.alternatives[0].chords).toHaveLength(1);
+    expect(bar2Plan.alternatives[0].chords[0].start).toBe(4);
+    const bar2Alts = await be.harmonizeSlotAlternatives({
+      pattern, channel, select: selBar2, keyChoice: { kind: 'pick', root: 0, minor: false }, slot: 0,
+      progression: bar2Plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix })),
+    });
+    expect(bar2Alts.alternatives[0].chord.start).toBe(4);
+
+    // Locked Basic triad in Jazz stays accepted by harmonizeSlotAlternatives
+    const jazzWithTriad = await be.harmonizePlan({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, style: 'jazz',
+      locked: [{ slot: 0, root: 0, suffix: '' }],
+    });
+    const jazzAlts = await be.harmonizeSlotAlternatives({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, style: 'jazz', slot: 1,
+      progression: jazzWithTriad.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix })),
+    });
+    expect(jazzAlts.alternatives.length).toBeGreaterThan(0);
+
+    // Duplicate lock slots and out-of-range roots refuse
+    await expect(
+      be.harmonizePlan({
+        pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
+        locked: [{ slot: 0, root: 0, suffix: '' }, { slot: 0, root: 5, suffix: '' }],
+      }),
+    ).rejects.toThrow('locked more than once');
+    await expect(
+      be.harmonizePlan({
+        pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
+        locked: [{ slot: 0, root: 12, suffix: '' }],
+      }),
+    ).rejects.toThrow('out of range');
+  });
+});
+
 describe('pattern export in the mock (#125)', () => {
   const opts = { useLoop: false, tail: 2, sampleRate: 48000 };
   it('renders the current pattern with an empty Playlist, over the pattern, and leaves the project as it was', async () => {

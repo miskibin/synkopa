@@ -26,6 +26,23 @@ async function boot(saved: object) {
   return m;
 }
 
+describe('PDC readouts', () => {
+  it('starts hidden and remembers an explicit choice', async () => {
+    const m = await boot({});
+    expect(m.prefs().showPdc).toBe(false);
+    m.setPref('showPdc', true);
+    expect((await boot(JSON.parse(store.get('wave.prefs')!))).prefs().showPdc).toBe(true);
+  });
+
+  it('keeps the previous display on upgrade until disabled or reset', async () => {
+    const m = await boot({ mixRouting: false });
+    expect(m.prefs().showPdc).toBe(true);
+    m.resetGeneralPrefs();
+    expect(m.prefs().showPdc).toBe(false);
+    expect((await boot({ mixRouting: true, showPdc: false })).prefs().showPdc).toBe(false);
+  });
+});
+
 describe('interface scale preference', () => {
   beforeEach(() => store.clear());
 
@@ -106,6 +123,7 @@ describe('workspace background preferences', () => {
   it('moves the retired Studio wave and Mix terrain styles to Horizon, which replaces both', async () => {
     expect((await boot({ backdrop: 'pulse' })).prefs().backdrop).toBe('horizon');
     expect((await boot({ backdrop: 'spectrum' })).prefs().backdrop).toBe('horizon');
+    expect((await boot({ backdrop: 'train' })).prefs().backdrop).toBe('train');
     expect((await boot({ backdrop: 'schematic' })).prefs().backdrop).toBe('schematic');
     expect((await boot({ backdrop: 'nonsense' })).prefs().backdrop).toBe('dots');
   });

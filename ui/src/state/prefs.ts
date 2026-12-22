@@ -9,6 +9,8 @@ import { setFullscreen } from './fullscreen';
 import { setAssistant } from './mixAssist';
 import { parseOverrides, type KeyOverrides } from '../lib/keymap';
 import { SCALE_MODES, type ScaleMode } from '../lib/scaleLock';
+import type { StaffLayout } from '../api/types';
+import { TUNINGS, type TuningId } from '../views/score/tab';
 
 export const RACK_LABELS = { min: 200, initial: 248, max: 336 } as const;
 
@@ -24,6 +26,11 @@ export interface Prefs {
   rollKeyHl: boolean;
   /** the Piano roll's scale mode (#736): show the key, lock edits to it, or fold the grid to it */
   rollScaleMode: ScaleMode;
+  /** the Score view's staves: 'auto' = the engine picks what the notes fit */
+  scoreLayout: StaffLayout | 'auto';
+  /** the Tab view's tuning ('auto': a bass for low parts, else a guitar), and whether it shows the staff above the tab */
+  tabTuning: TuningId | 'auto';
+  tabStaff: boolean;
   /** play notes while drawing / dragging them in the piano roll (and the rack's key lane), and presets
    *  while browsing them; lighting a Channel Rack step is silent, as in FL */
   noteAudition: boolean;
@@ -58,10 +65,12 @@ export interface Prefs {
    *  through one channel opens the Piano roll on that channel; off (and patterns on several
    *  channels, or none): the Channel Rack always */
   dblPatternRoll: boolean;
-  /** FL's auto routing: every new channel (a sampler, a synth or plugin, a MIDI import) also lands
+  /** FL's auto routing: every new channel (a sampler, a synth or plugin) also lands
    *  on a mixer insert of its own — the first free one, else a new one after the last, named and
    *  coloured after the channel */
   routeFreeInsert: boolean;
+  /** the same for the channels of a MIDI or MusicXML import, as last chosen in its dialog */
+  importRoute: boolean;
   /** the keyboard at the bottom of an instrument's window (the Synth, Synkopa Instruments, a Music Box, a
    *  plugin's settings): hidden until the piano button in its title bar shows it, for every such window */
   chanKeys: boolean;
@@ -82,6 +91,8 @@ export interface Prefs {
   mixDbFoot: boolean;
   /** the routing cables, send dots and "M" buttons of the maximized Mixer */
   mixRouting: boolean;
+  /** Display only. The audio graph always compensates for plugin latency. */
+  showPdc: boolean;
   /** the Playlist's tempo lane above the ruler (Settings → Look, View → Tempo lane); off by
    *  default. A song with a tempo map shows the lane either way (lib/tempoLane tempoLaneShown) */
   tempoLane: boolean;
@@ -119,10 +130,10 @@ export const STARTUP_CHOICES: readonly StartupChoice[] = ['empty', 'template', '
 /** the slot counts offered (Settings → General → Project); 10 is FL's mixer */
 export const MIX_SLOT_CHOICES = [0, 4, 6, 8, 10] as const;
 
-export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'horizon' | 'constellation' | 'harmony' | 'image';
-export const BACKDROP_STYLES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'horizon', 'constellation', 'harmony', 'aurora', 'dots', 'clean', 'image'];
+export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'train' | 'horizon' | 'constellation' | 'harmony' | 'image';
+export const BACKDROP_STYLES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train', 'horizon', 'constellation', 'harmony', 'aurora', 'dots', 'clean', 'image'];
 /** The scenes drawn from the project (colours, song info and intensity apply to them). */
-export const BACKDROP_SCENES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'horizon', 'constellation', 'harmony'];
+export const BACKDROP_SCENES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train', 'horizon', 'constellation', 'harmony'];
 export const BACKDROP_INTENSITY = { min: 0.1, max: 1.6, step: 0.1 } as const;
 /** Styles an older version saved that are gone now, and what replaced them. */
 const BACKDROP_RENAMED: Record<string, BackdropStyle> = { pulse: 'horizon', spectrum: 'horizon' };
@@ -134,7 +145,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', scoreLayout: 'auto', tabTuning: 'auto', tabStaff: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, importRoute: true, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
 
 function load(): Prefs {
   try {
@@ -155,7 +166,11 @@ function load(): Prefs {
     const defaultTemplate = typeof v.defaultTemplate === 'string' && /^(|genre:.+|user:.+)$/.test(v.defaultTemplate) ? v.defaultTemplate : '';
     const rollScaleMode: ScaleMode = (SCALE_MODES as readonly string[]).includes(v.rollScaleMode) ? v.rollScaleMode : 'highlight';
     const mixSlots = (MIX_SLOT_CHOICES as readonly number[]).includes(v.mixSlots) ? v.mixSlots : 0;
-    return { ...DEFAULTS, ...v, rollScaleMode, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+    // Older profiles saved the entire preferences object. Keep their visible readouts.
+    const showPdc = typeof v.showPdc === 'boolean' ? v.showPdc : v.showPdc === undefined && typeof v.mixRouting === 'boolean';
+    const scoreLayout: Prefs['scoreLayout'] = ['grand', 'treble', 'bass'].includes(v.scoreLayout) ? v.scoreLayout : 'auto';
+    const tabTuning: Prefs['tabTuning'] = v.tabTuning in TUNINGS ? v.tabTuning : 'auto';
+    return { ...DEFAULTS, ...v, showPdc, rollScaleMode, scoreLayout, tabTuning, tabStaff: v.tabStaff !== false, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);
@@ -173,7 +188,7 @@ export function resetPrefs() { resetKeys(Object.keys(DEFAULTS) as (keyof Prefs)[
 
 /** Settings → General → Restore defaults: what that page sets, except the language. Moved shortcuts,
  *  the interface scale and the rest of the other pages are not what the button says it resets. */
-const GENERAL_KEYS: (keyof Prefs)[] = ['autosaveMin', 'startup', 'defaultTemplate', 'mixSlots', 'clockTime', 'noteAudition', 'dblPatternRoll', 'routeFreeInsert', 'mixRouting', 'hints', 'askButton', 'rollSuggestions', 'mixAssistant'];
+const GENERAL_KEYS: (keyof Prefs)[] = ['autosaveMin', 'startup', 'defaultTemplate', 'mixSlots', 'clockTime', 'noteAudition', 'dblPatternRoll', 'routeFreeInsert', 'mixRouting', 'showPdc', 'hints', 'askButton', 'rollSuggestions', 'mixAssistant'];
 export function resetGeneralPrefs() { resetKeys(GENERAL_KEYS); }
 
 function resetKeys(keys: (keyof Prefs)[]) {

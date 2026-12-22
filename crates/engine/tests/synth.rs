@@ -281,7 +281,7 @@ fn stealing_retriggering_legato_and_preset_changes_do_not_click() {
     let sr = SR as f32;
     let ms = |x: f32| (x * sr / 1000.0) as u32;
     let all = presets::all();
-    for name in [
+    let names = [
         "808 Deep",
         "808 Distorted",
         "808 Glide",
@@ -299,7 +299,8 @@ fn stealing_retriggering_legato_and_preset_changes_do_not_click() {
         "Bite Lead",
         "Analog Pad",
         "Analog Keys",
-    ] {
+    ];
+    crate::par::map(&names, |&name| {
         let i = all.iter().position(|p| p.name == name).unwrap();
         let (p, next) = (&all[i], &all[(i + 1) % all.len()]);
         let key = p.probe_key();
@@ -336,13 +337,13 @@ fn stealing_retriggering_legato_and_preset_changes_do_not_click() {
         l.extend(l2);
         r.extend(r2);
         assert_eq!(clicks(&l, &r), 0, "{name} → {}: preset change", next.name);
-    }
+    });
 }
 
 #[test]
 fn presets_are_loudness_matched() {
     let sr = SR as f32;
-    for p in presets::all() {
+    crate::par::map(presets::all(), |p| {
         let (l, r) = lab::probe(p, sr);
         let (lufs, tp) = lab::loudness(&l, &r, sr);
         // polyphonic patches play 12 dB lower (POLY_HEADROOM) so chords fit below full scale
@@ -356,7 +357,7 @@ fn presets_are_loudness_matched() {
             "{}: {lufs:.1} LUFS (target {target}), {tp:.1} dBTP",
             p.name
         );
-    }
+    });
 }
 
 #[test]
@@ -393,17 +394,17 @@ fn a_notes_pan_moves_it_left_or_right() {
 }
 
 /// The in-browser mock backend serves the same synth catalog as the engine: a generated copy in
-/// ui/src/api/synthCatalog.ts. Regenerate with `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test synth`.
+/// ui/src/api/synthCatalog.ts. Regenerate with `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test all synth::`.
 #[test]
 fn the_ui_mock_catalog_is_current() {
     let json = serde_json::to_string_pretty(&poly::catalog()).unwrap();
-    let want = format!("// Generated from crates/engine/src/poly by `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test synth`. Do not edit.\nimport type {{ SynthCatalog }} from './types';\n\nexport const SYNTH_CATALOG: SynthCatalog = {json};\n");
+    let want = format!("// Generated from crates/engine/src/poly by `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test all synth::`. Do not edit.\nimport type {{ SynthCatalog }} from './types';\n\nexport const SYNTH_CATALOG: SynthCatalog = {json};\n");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/api/synthCatalog.ts");
     if std::env::var("WAVE_UPDATE_UI").is_ok() {
         std::fs::write(&path, &want).unwrap();
     }
     let have = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
-    assert!(have == want, "ui/src/api/synthCatalog.ts is stale: run WAVE_UPDATE_UI=1 cargo test -p wave-engine --test synth");
+    assert!(have == want, "ui/src/api/synthCatalog.ts is stale: run WAVE_UPDATE_UI=1 cargo test -p wave-engine --test all synth::");
 }
 
 /// Mean power of `l`/`r` over `[a, b)` seconds.
@@ -433,23 +434,7 @@ fn residual_db(a: &[f32], b: &[f32]) -> f64 {
 /// Runs `check` on every preset of `list` across all cores (each preset renders seconds of audio
 /// in a debug build) and returns the failures it reports, each naming its preset.
 fn par_presets(list: &[&'static presets::Preset], check: impl Fn(&presets::Preset) -> Option<String> + Sync) -> Vec<String> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(list.len().max(1));
-    std::thread::scope(|s| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| {
-                s.spawn(|| {
-                    let mut failed = Vec::new();
-                    while let Some(p) = list.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        failed.extend(check(p));
-                    }
-                    failed
-                })
-            })
-            .collect();
-        workers.into_iter().flat_map(|w| w.join().expect("a preset check panicked")).collect()
-    })
+    crate::par::map(list, |p| check(p)).into_iter().flatten().collect()
 }
 
 #[test]
@@ -492,7 +477,7 @@ fn polyphonic_presets_keep_global_drive_off() {
 fn chords_fit_below_full_scale_without_clicks() {
     // presets are levelled for one note; an 8-note chord of a keys patch is 9–13 dB louder
     let sr = SR as f32;
-    for p in presets::all() {
+    crate::par::map(presets::all(), |p| {
         let mut s = SynthInst::new(1, p.patch, sr);
         let k0 = p.probe_key();
         for (i, d) in [0u8, 4, 7, 11, 14, 16, 19, 24].into_iter().enumerate() {
@@ -502,7 +487,7 @@ fn chords_fit_below_full_scale_without_clicks() {
         let pk = peak(&l).max(peak(&r));
         assert!(pk <= 1.0, "{}: chord peak {:.1} dBFS", p.name, 20.0 * pk.log10());
         assert_eq!(clicks(&l, &r), 0, "{}: chord", p.name);
-    }
+    });
 }
 
 #[test]

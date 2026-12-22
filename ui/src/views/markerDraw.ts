@@ -19,20 +19,21 @@ export function markerTextWidth(s: string): number {
   return measureCtx.measureText(s).width;
 }
 
-// The last layout: hit tests run it on every pointer move and the ruler on every paint, while it
-// only changes with the markers (position, name) and the zoom. One entry, keyed by content (the
-// store may change the array in place), so a stale layout is impossible and memory stays bounded.
-let lastKey = '';
+// Only retain the last layout. Compare primitive snapshots because Solid can update
+// a marker in place. Pointer moves and paints should not serialize the entire list.
+let lastZoom = NaN;
+let lastMarkers: Marker[] = [];
 let lastBoxes: MarkerBox[] = [];
 
-/** Boxes of `markers` at `bw` px per beat (see `layoutMarkers`). */
 export function markerBoxes(markers: readonly Marker[] | undefined, bw: number): MarkerBox[] {
-  let key = String(bw);
-  for (const m of markers ?? []) key += '|' + m.id + ',' + m.at + ',' + JSON.stringify(m.name) + ',' + (m.color ?? '');
-  if (key !== lastKey) {
-    lastBoxes = layoutMarkers(markers, bw, markerTextWidth);
-    lastKey = key;
-  }
+  const list = markers ?? [];
+  if (bw === lastZoom && list.length === lastMarkers.length && list.every((m, i) => {
+    const prev = lastMarkers[i];
+    return m.id === prev.id && m.at === prev.at && m.name === prev.name && m.color === prev.color;
+  })) return lastBoxes;
+  lastBoxes = layoutMarkers(list, bw, markerTextWidth);
+  lastMarkers = list.map(m => ({ ...m }));
+  lastZoom = bw;
   return lastBoxes;
 }
 

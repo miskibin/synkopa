@@ -294,8 +294,6 @@ export interface KeysState {
   vibrato?: number;
   vibratoRate?: number;
   vibratoDelay?: number;
-  /** The speed snaps to the nearest note division at the song's tempo (`vibratoDivision`). Absent = free. */
-  vibratoSync?: boolean;
 }
 /** `def`: where the knob sits when the instrument's own release applies (and automation's neutral value). */
 export const KEYS_RELEASE = { min: 40, max: 3000, def: 350 } as const;
@@ -305,8 +303,8 @@ export const KEYS_TONE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_WIDTH = { min: 0, max: 150, def: 100 } as const;
 export const KEYS_TUNE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_NOISE = { min: 0, max: 100, def: 100 } as const;
-export const KEYS_VIBRATO = { min: 0, max: 50, def: 12 } as const;
-export const KEYS_VIBRATO_RATE = { min: 3, max: 8, def: 5.6 } as const;
+export const KEYS_VIBRATO = { min: 0, max: 20, def: 12 } as const;
+export const KEYS_VIBRATO_RATE = { min: 4.5, max: 7, def: 5.6 } as const;
 export const KEYS_VIBRATO_DELAY = { min: 0, max: 1500, def: 300 } as const;
 /** A Keys channel's automatable knobs. */
 export type KeysParam = 'release' | 'dynamics' | 'attack' | 'tone' | 'width' | 'tune' | 'noise' | 'space' | 'body' | 'ensemble'
@@ -520,7 +518,7 @@ export type Channel = {
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
 /** `lyric`: the syllable this note sings on a Voice channel (`br` = breath, `-` = rest); absent = carry
  * the previous note's vowel. Ignored by every other channel kind. */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string }
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string; /** The tablature string it is played on (1 = the highest); absent = the tab picks. */ string?: number }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -797,11 +795,27 @@ export interface ChordsToPatternArgs { clipId: Id; from?: number; to?: number; l
 export type HarmonyStyle = 'basic' | 'emotional' | 'jazz';
 export type HarmonyKeyChoice = { kind: 'project' } | { kind: 'infer' } | { kind: 'pick'; root: number; minor: boolean };
 export interface HarmonyPlanNote { key: number; step: number; len: number; v: number }
-export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string }
+export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string; root: number; suffix: string }
 export interface HarmonyAlternative { roman: string; chords: HarmonyPlanChord[]; notes: HarmonyPlanNote[] }
-export interface HarmonyPlan { root: number; minor: boolean; inferred: boolean; alternatives: HarmonyAlternative[] }
+export interface HarmonyPlan { density?: number; root: number; minor: boolean; inferred: boolean; alternatives: HarmonyAlternative[] }
+/** A chord pinned to its slot (FL's padlock): a re-plan keeps it. The chord is named like the
+ *  plan names its chords — root pitch class + symbol suffix, which the vocabulary looks up. */
+export interface HarmonyLock { slot: number; root: number; suffix: string }
+/** One replacement for a single slot: the chord and the voiced notes the apply writes for it. */
+export interface HarmonySlotAlternative { name: string; roman: string; chord: HarmonyPlanChord; notes: HarmonyPlanNote[] }
+export interface HarmonizeSlotArgs {
+  pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
+  /** The slot (0-based from the plan's start) asking for options. */
+  slot: number;
+  /** The displayed progression, each chord named like the plan names its candidates (the
+   *  dialog's working copy — locks and per-slot swaps included). */
+  progression: { root: number; suffix: string }[];
+}
+/** Density 0 selects a grid automatically, 1 and 2 are slots per bar. */
 export interface HarmonizePlanArgs {
   pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
+  /** Chords pinned to their slots: a re-plan keeps them. */
+  locked?: HarmonyLock[];
 }
 /** `harmonize_preview`: loops the pattern with an alternative's chords on a temporary piano. Not an edit.
  *  `exclude` names the channel Apply will replace, so the audition hears the replacement alone; `token`
@@ -1502,8 +1516,8 @@ export interface ExportVideoOptions extends ExportRangeOptions {
   wrapTail?: boolean;
 }
 /** The video's looks: the workspace background scenes the renderer draws at video size. */
-export type VideoStyle = 'horizon' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic';
-export const VIDEO_STYLES: readonly VideoStyle[] = ['horizon', 'songmap', 'keys', 'stage', 'glyphs', 'schematic'];
+export type VideoStyle = 'horizon' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'train';
+export const VIDEO_STYLES: readonly VideoStyle[] = ['horizon', 'songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train'];
 /** Result of `exportVideo`; `{ cancelled: true }` when the save dialog or the render was aborted. */
 export type ExportVideoResult =
   | { cancelled: true }
@@ -1551,6 +1565,8 @@ export type MidiBecomes =
 export interface MidiPart {
   index: number; track: number; channel: number; name: string; program: number | null; gmName: string;
   drums: boolean; notes: number; lowest: number; highest: number; end: number; becomes: MidiBecomes;
+  /** The part's notes at a glance: runs `[from, to, key]` in 200ths of the file's length. */
+  preview?: number[][];
 }
 /** One tempo change a MIDI file sets after tick 0, for the project's tempo map. */
 export interface MidiTempoPoint { beat: number; bpm: number }
@@ -1560,11 +1576,15 @@ export interface MidiInfo {
   /** The file's meter map (empty: 4/4 throughout, or only the opener). */
   sigPoints?: SigPoint[];
   warnings: string[]; parts: MidiPart[]; projectBpm: number;
+  /** The starter channels nobody used (`replaceStarter` takes them away), by name. */
+  starter?: string[];
 }
 export interface MidiImportArgs {
   path: string; parts: number[]; setTempo?: boolean; beat?: number; track?: number;
-  /** FL's auto routing (Settings → Editing): every new channel also lands on a mixer insert of its own. */
+  /** Every new channel also lands on a mixer insert of its own (FL's auto routing). */
   routeFree?: boolean;
+  /** Takes away the starter channels nobody used and frees their inserts. */
+  replaceStarter?: boolean;
   /** One part's notes into a channel of a pattern instead of a new pattern. */
   into?: { pattern: Id; ch: Id; replace: boolean };
 }
@@ -1574,16 +1594,22 @@ export interface MidiImportResult {
 }
 export interface MidiExportResult { out: string; what: string; tracks: number; notes: number; bpm: number }
 /** One part of a MusicXML file: how full it is, for the import picker. */
-export interface MusicXmlPart { index: number; name: string; measures: number; notes: number; staves: number }
+export interface MusicXmlPart {
+  index: number; name: string; measures: number; notes: number; staves: number;
+  /** As `MidiPart.preview`. */
+  preview?: number[][];
+}
 /** One tempo mark of a MusicXML file, for the project's tempo map. */
 export interface MusicXmlTempoPoint { beat: number; bpm: number }
 /** `musicxml_inspect`: a score's parts, its first signature and its tempo marks. */
 export interface MusicXmlInfo {
   path: string; title?: string; parts: MusicXmlPart[]; num: number; den: number; fifths: number; mode?: string;
   tempoPoints: MusicXmlTempoPoint[]; projectBpm: number;
+  /** The starter channels nobody used (`replaceStarter` takes them away), by name. */
+  starter?: string[];
 }
 export interface MusicXmlImportArgs {
-  path: string; parts?: number[]; setTempo?: boolean; routeFree?: boolean; beat?: number; track?: number;
+  path: string; parts?: number[]; setTempo?: boolean; routeFree?: boolean; replaceStarter?: boolean; beat?: number; track?: number;
   /** One part's notes into a channel of a pattern instead of a new pattern. */
   into?: { pattern: Id; ch: Id; replace?: boolean };
 }
@@ -1594,7 +1620,7 @@ export interface MusicXmlImportResult {
   notes?: number;
   revision: number;
 }
-export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; dropped: number; quantized: number; bpm: number }
+export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; /** Notes written clearly shorter than they sound (a staff holds two voices). */ shortened: number; quantized: number; bpm: number }
 
 /** One notated event of a staff view layout: a note or rest on a staff, inside one measure
  * (notation.rs `NotEvent`). `units` is the sounding length incl. dots; `onset`/`lenSteps`
@@ -1603,26 +1629,24 @@ export interface NotationEvent {
   measure: number; staff: 1 | 2; voice: 1 | 2;
   rest: boolean; measureRest?: boolean;
   step?: number; alter?: number; octave?: number;
-  /** The accidental glyph to draw: 'sharp' | 'flat' | 'natural', when this event changes the measure's sounding state. */
-  accidental?: 'sharp' | 'flat' | 'natural';
+  /** The accidental glyph to draw, when this event changes the measure's sounding state. */
+  accidental?: 'sharp' | 'flat' | 'natural' | 'double-sharp' | 'flat-flat';
   units: number; noteType: string; dots: number;
   /** The tuplet the value belongs to, as [notes played, notes replaced]: [3, 2] a triplet, [5, 4] a quintuplet. */
   tuplet?: [number, number];
   tieStart: boolean; tieStop: boolean;
   onset: number; lenSteps: number;
   midi?: number;
-  /** Index into the notated notes (tie pieces share one); null on a rest. */
+  /** Index into the notated notes (tie pieces share one; `StaffViewResult.notes` leads on to
+   *  the stored note); absent on a rest. */
   noteIx?: number | null;
-  /** The stored step this note started at, before strum grouping or grid rounding moved
-   *  the drawn onset: selection matches against this, not against `onset`. Absent on a
-   *  rest and in the mock's notation. */
-  srcStep?: number;
   /** The head absorbed a near-miss remainder: written under a tuplet's glyph, played at
    *  its own length. Absent unless set. */
   absorbed?: boolean;
 }
 /** One measure of a staff view layout (notation.rs `NotMeasure`). */
-export interface NotationMeasure { index: number; units: number }
+export type NotationClef = 'treble' | 'bass';
+export interface NotationMeasure { index: number; units: number; /** What staff 1 and staff 2 read in here. */ clefs: [NotationClef, NotationClef] }
 /** `staff_view`'s notation of one channel's played notes (notation.rs `Score`): measures of
  * 4/4-quarters split into 48 units, events ordered by measure, staff, voice, onset. */
 export interface NotationScore {
@@ -1630,11 +1654,14 @@ export interface NotationScore {
   /** Key signature: -7..7, 0 = none. */
   fifths: number; mode?: string;
   measures: NotationMeasure[]; events: NotationEvent[];
-  /** Notes merged away (two voices already sounding past each other) / rounded onto the grid. */
-  dropped: number; quantized: number;
+  /** Notes written clearly shorter than they sound (a staff holds two voices) / rounded onto the grid. */
+  shortened: number; quantized: number;
 }
-export interface StaffViewArgs { pattern: Id; ch: Id; layout?: 'grand' | 'treble' | 'bass' }
-export interface StaffViewResult { pattern: Id; ch: Id; layout: 'grand' | 'treble' | 'bass'; score: NotationScore; dropped: number; quantized: number }
+export type StaffLayout = 'grand' | 'treble' | 'bass';
+/** `layout` 'auto' (the default): one staff when the notes fit it, else both. */
+export interface StaffViewArgs { pattern: Id; ch: Id; layout?: StaffLayout | 'auto' }
+/** `notes[noteIx]`: the index in the pattern's stored notes that a written note comes from. */
+export interface StaffViewResult { pattern: Id; ch: Id; layout: StaffLayout; score: NotationScore; notes: number[] }
 
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }

@@ -3,6 +3,31 @@
 
 use super::*;
 
+/// Puts the state a plugin reports into the project; an unchanged one stays the copy the undo
+/// history already shares.
+fn keep_state(slot: &mut Option<Arc<str>>, now: String) {
+    if slot.as_deref() != Some(now.as_str()) {
+        *slot = Some(now.into());
+    }
+}
+
+/// The slots of `p` that hold a hosted plugin: effects, and channels with a plugin instrument.
+fn plugin_slots(p: &Project) -> Vec<Id> {
+    let fx = p.addressable_fx().filter(|at| at.fx.plugin.is_some()).map(|at| at.fx.id);
+    fx.chain(p.channels.iter().filter(|ch| ch.plugin().is_some()).map(|ch| ch.id)).collect()
+}
+
+pub(crate) fn same_project(c: &Core, epoch: u64) -> Result<(), EngineError> {
+    if c.replaced_at == epoch {
+        return Ok(());
+    }
+    Err(EngineError::Msg("another project was opened meanwhile".into()))
+}
+
+/// Plugin states read without the engine lock, each with the instance it came from.
+#[derive(Default)]
+pub(crate) struct PluginStates(HashMap<Id, (Option<u64>, String)>);
+
 impl Engine {
     /// Drops every plugin-instrument instance (the next sync makes new ones from the saved
     /// states). The audio thread's are removed by command (a rebuilt stream has none).
@@ -15,23 +40,62 @@ impl Engine {
         }
     }
 
-    pub(crate) fn snapshot_plugin_states(&self, project: &mut Project) {
-        let factory = &self.factory;
+    /// Reads what every hosted plugin of the project holds now. A plugin may take long to answer
+    /// (one in a process of its own up to half a minute), so call it without the engine lock, then
+    /// put the result into the project with [`Self::keep_plugin_states`].
+    pub(crate) fn read_plugin_states(&self) -> PluginStates {
+        let slots = plugin_slots(&self.core.lock().project);
+        self.read_states_of(slots)
+    }
+
+    /// The core lock with the states of `epoch`'s project ([`Core::replaced_at`]) in it. An error
+    /// when another project was opened while the plugins answered: what the caller was asked to
+    /// write or render is gone.
+    pub(crate) fn lock_with_plugin_states(&self, epoch: u64) -> Result<parking_lot::MutexGuard<'_, Core>, EngineError> {
+        let states = self.read_plugin_states();
+        let mut c = self.lock_landed();
+        same_project(&c, epoch)?;
+        self.keep_plugin_states(&mut c.project, states);
+        Ok(c)
+    }
+
+    pub(crate) fn read_states_of(&self, slots: Vec<Id>) -> PluginStates {
+        let read = |id| {
+            let instance = self.factory.instance(id);
+            Some((id, (instance, self.factory.state(id)?)))
+        };
+        PluginStates(slots.into_iter().filter_map(read).collect())
+    }
+
+    /// Puts states read earlier into `project`. A slot whose plugin was replaced or loaded again
+    /// since keeps what it has: that is what its present instance started from.
+    pub(crate) fn keep_plugin_states(&self, project: &mut Project, states: PluginStates) {
+        let mut states = states.0;
+        states.retain(|id, (instance, _)| self.factory.instance(*id) == *instance);
+        if states.is_empty() {
+            return;
+        }
         // a hosted effect inside a Patcher (#679) keeps its state the same way
         project.for_each_addressable_mut(|at| {
             if let Some(pl) = at.fx.plugin.as_mut() {
-                if let Some(st) = factory.state(at.fx.id) {
-                    pl.state = Some(st);
+                if let Some((_, st)) = states.remove(&at.fx.id) {
+                    keep_state(&mut pl.state, st);
                 }
             }
         });
         for ch in project.channels.iter_mut() {
             if let ChannelSrc::Plugin { plugin } = &mut ch.src {
-                if let Some(st) = factory.state(ch.id) {
-                    plugin.state = Some(st);
+                if let Some((_, st)) = states.remove(&ch.id) {
+                    keep_state(&mut plugin.state, st);
                 }
             }
         }
+    }
+
+    /// Both steps for a copy of the project. Never call it with the engine lock held.
+    pub(crate) fn snapshot_plugin_states(&self, project: &mut Project) {
+        let states = self.read_states_of(plugin_slots(project));
+        self.keep_plugin_states(project, states);
     }
 
     /// Pushes the project to the audio thread, with the sound the MIDI keyboard tries in Nebula
@@ -91,8 +155,32 @@ impl Engine {
         let retry_timeline = std::mem::take(&mut c.timeline_retry);
         let routes_held = sync_resonators(c, sr, max_block, d.timeline || retry_timeline);
         sync_plugs(c, sr, max_block, &*self.factory);
+        // what watched effects reported since the last sync: an automated look-ahead or
+        // quality switch that crossed a latency class step (see `write_target`). Only a
+        // mixer-bound sync consumes the ring — a report arriving with nothing else to do
+        // stays there for the housekeeping poll, which rebuilds on it.
+        if d.mixer {
+            drain_lat_reports(c);
+        }
+        // an override only lives while something drives the parameter — pruning here, not
+        // only at a rebuild, keeps the playback latency (the mixer's PDC readout) honest
+        // right after the automation went away (a clip deleted or muted, a lane removed, a
+        // binding unlearned). A prune is a latency change, not just bookkeeping: the
+        // running graph must follow (and a running take must hold it back), so it counts
+        // as a mixer change.
+        if d.mixer || d.timeline {
+            let driven = latency_driven(&c.project, &c.global_cc_maps, &c.auto_overrides);
+            let mut pruned = false;
+            c.builtin_lat.retain(|id, _| {
+                let keep = driven.contains(id);
+                pruned |= !keep;
+                keep
+            });
+            d.mixer |= pruned;
+        }
         // a take's alignment assumes the latency at its start: hold latency changes back
-        let defer = d.mixer && c.take.as_ref().is_some_and(|t| t.pdc != playback_latency_with(&c.project, sr, &c.plugin_lat));
+        let defer =
+            d.mixer && c.take.as_ref().is_some_and(|t| t.pdc != playback_latency_with(&c.project, sr, &c.plugin_lat, &c.builtin_lat));
         c.graph_deferred |= defer;
         if d.mixer && !defer {
             c.graph_deferred = false;
@@ -110,18 +198,22 @@ impl Engine {
             let mut errs = std::mem::take(&mut c.fx_errors);
             let mut hosted = std::mem::take(&mut c.plugin_lat);
             let mut side = std::mem::take(&mut c.plugin_side);
-            let mut graph = build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted, &mut side);
+            let mut graph =
+                build_graph(&c.project, &c.live_fx, sr, max_block, &*self.factory, true, &mut errs, &mut hosted, &mut side, &c.builtin_lat);
             graph.monitor_track = monitor_of(c);
             for_each_slot(&mut graph, |s| s.fresh = c.replace_fx.contains(&s.id));
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.plugin_side = side;
-            if let Some(t) = c.take.as_mut() {
-                t.fx_latency_ms = fx_latency_ms_map(&c.project, sr, &c.plugin_lat);
-            }
+            let pdc = graph.latency_frames();
+            let mut fx_latency_ms = HashMap::new();
             let (mut live, mut fresh) = (HashMap::new(), HashSet::new());
-            for_each_slot(&mut graph, |s| {
+            visit_slots(&mut graph, |s, active| {
                 live.insert(s.id, s.kind);
+                let frames = s.latency_frames();
+                if active && frames > 0 {
+                    fx_latency_ms.insert(s.id, frames as f32 * 1000.0 / sr);
+                }
                 // fresh processors got their maps in `build_graph`; carried ones keep what they had
                 if s.proc.is_some() && s.kind != FxKind::Patcher {
                     fresh.insert(s.id);
@@ -131,6 +223,10 @@ impl Engine {
             // the caches behind, so the next sync (housekeeping, see `graph_retry`) rebuilds
             // the same graph and sends it again
             if send(c, Cmd::Graph(Box::new(graph))) {
+                if let Some(w) = c.wires.as_mut() {
+                    w.pdc = pdc;
+                    w.fx_latency_ms = fx_latency_ms;
+                }
                 c.replace_fx.clear();
                 c.live_fx = live;
                 c.sent_params = c.project.addressable_fx().map(|at| (at.fx.id, fx_send(at.fx, &c.project, &*self.factory))).collect();
@@ -227,40 +323,42 @@ impl Engine {
         }
     }
 
-    /// Asks the live hosted plugins for their latency again; when one changed, the
-    /// mixer graph is rebuilt (running instances are kept) so the compensation follows.
-    /// The factory is asked without the engine lock: it may wait for the UI thread.
-    /// Returns whether anything changed.
+    /// Follows the latency the running effects report: hosted plugins are asked again (the
+    /// factory without the engine lock: it may wait for the UI thread), and built-in
+    /// effects with automated look-aheads have their class-step crossings drained
+    /// ([`drain_lat_reports`]). When anything changed, the mixer graph is rebuilt (running
+    /// instances are kept) so the compensation follows. Returns whether anything changed.
     pub fn refresh_plugin_latency(&self) -> bool {
-        let (ids, gen): (Vec<Id>, u64) = {
-            let c = self.core.lock();
+        let (ids, gen, mut changed): (Vec<Id>, u64, bool) = {
+            let mut c = self.core.lock();
             if c.wires.is_none() {
                 return false;
             }
-            (c.plugin_lat.keys().copied().collect(), c.plugin_gen)
+            let changed = drain_lat_reports(&mut c);
+            (c.plugin_lat.keys().copied().collect(), c.plugin_gen, changed)
         };
-        if ids.is_empty() {
-            return false;
-        }
-        let now: Vec<(Id, usize)> = ids.into_iter().filter_map(|id| self.factory.latency(id).map(|l| (id, l))).collect();
-        let mut c = self.core.lock();
-        // the query ran without the lock: if the instances were replaced meanwhile, the
-        // reports answer for the old ones — drop the whole batch, the next poll re-asks
-        if c.plugin_gen != gen {
-            return false;
-        }
-        let mut changed = false;
-        for (id, l) in now {
-            if let Some(old) = c.plugin_lat.get_mut(&id) {
-                if *old != l {
-                    log::info!("effect {id}: plugin latency {old} -> {l} samples; re-planning delay compensation");
-                    *old = l;
-                    changed = true;
+        if !ids.is_empty() {
+            let now: Vec<(Id, usize)> = ids.into_iter().filter_map(|id| self.factory.latency(id).map(|l| (id, l))).collect();
+            let mut c = self.core.lock();
+            // the query ran without the lock: if the instances were replaced meanwhile, the
+            // reports answer for the old ones — drop the whole batch, the next poll re-asks
+            if c.plugin_gen == gen {
+                for (id, l) in now {
+                    if let Some(old) = c.plugin_lat.get_mut(&id) {
+                        if *old != l {
+                            log::info!("effect {id}: plugin latency {old} -> {l} samples; re-planning delay compensation");
+                            *old = l;
+                            changed = true;
+                        }
+                    }
                 }
             }
         }
         if changed {
+            let mut c = self.core.lock();
             self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
+            // the state holds the running take's latency while the rebuild is deferred
+            // (`graph_deferred`), so announcing the change stays truthful mid-take
             self.changed(c);
         }
         changed
@@ -347,7 +445,7 @@ impl Engine {
                 return Err(format!("{id} is not a hosted plugin or Community effect"));
             };
             if let Some(st) = last {
-                plugin.state = Some(st);
+                keep_state(&mut plugin.state, st);
             }
         }
         *c.reloads.entry(id).or_default() += 1;
@@ -372,8 +470,7 @@ impl Engine {
     /// half, hosted plugins included (`playback_latency` counts built-in effects only).
     pub fn playback_latency(&self) -> usize {
         let c = self.core.lock();
-        let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
-        playback_latency_with(&c.project, sr, &c.plugin_lat)
+        c.wires.as_ref().map_or_else(|| playback_latency_with(&c.project, 48_000.0, &c.plugin_lat, &c.builtin_lat), |w| w.pdc)
     }
 }
 
@@ -714,12 +811,13 @@ fn audible_inserts(p: &Project) -> Vec<(Id, f32, f32, f32, bool, crate::model::S
 /// `crate::routing::latency`) plus the master chain.
 /// Built-in effects only: hosted plugins count as 0 here (see [`Engine::playback_latency`]).
 pub fn playback_latency(p: &Project, sr: f32) -> usize {
-    playback_latency_with(p, sr, &HashMap::new())
+    playback_latency_with(p, sr, &HashMap::new(), &HashMap::new())
 }
 
-/// [`playback_latency`] with the latency each hosted plugin reports (`hosted`, by effect id).
-pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted)).sum()).collect();
+/// [`playback_latency`] with the latency each hosted plugin reports (`hosted`, by effect id)
+/// and the classes the audio thread reported for automated built-in effects (`builtin`).
+pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> usize {
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted, builtin)).sum()).collect();
     let routes = crate::routing::latency(p, &crate::routing::order(p), &lat);
     lat.first().copied().unwrap_or(0) + routes.at_master
 }
@@ -727,42 +825,97 @@ pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, u
 /// How far each insert's meter runs ahead of the mixer's output, frames, by insert index: a meter
 /// reads the insert after its chain and fader, before the delay-compensation line that holds it
 /// back for slower parallel paths and before the master chain. The master's own lead is 0.
-/// `hosted` as in [`playback_latency_with`].
-pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> Vec<usize> {
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted)).sum()).collect();
+/// `hosted` and `builtin` as in [`playback_latency_with`].
+pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> Vec<usize> {
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted, builtin)).sum()).collect();
     let routes = crate::routing::latency(p, &crate::routing::order(p), &lat);
     let total = lat.first().copied().unwrap_or(0) + routes.at_master;
     (0..p.inserts.len()).map(|k| if k == 0 { 0 } else { total.saturating_sub(routes.input[k] + lat[k]) }).collect()
 }
 
-/// The delay one effect adds: `catalog::latency` for built-in effects, the reported value
-/// for hosted plugins (0 when bypassed or not loaded).
-pub(crate) fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
+/// The delay one effect adds: `catalog::latency` for built-in effects — or the class the
+/// audio thread reported (`builtin`), for ones whose latency-affecting parameters something
+/// automated — and the reported value for hosted plugins (0 when bypassed or not loaded).
+pub(crate) fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> usize {
     match f.kind {
         FxKind::Plugin | FxKind::Community if f.bypass => 0,
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
-        FxKind::Patcher => crate::patch::latency(p, f, sr, |m| fx_latency(m, p, sr, hosted)).unwrap_or(0),
-        _ => crate::catalog::latency(f, sr),
+        FxKind::Patcher => crate::patch::latency(p, f, sr, |m| fx_latency(m, p, sr, hosted, builtin)).unwrap_or(0),
+        _ if f.bypass => 0,
+        _ => builtin.get(&f.id).copied().unwrap_or_else(|| crate::catalog::latency(f, sr)),
     }
 }
 
+/// Takes what watched effects reported since the last sync: a built-in effect whose
+/// automated latency parameter crossed a class step (`write_target`), as `(effect id,
+/// latency class)`. False when nothing was reported.
+pub(crate) fn drain_lat_reports(c: &mut Core) -> bool {
+    let Some(w) = c.wires.as_mut() else { return false };
+    let mut changed = false;
+    while let Ok((id, lat)) = w.lat_reports.pop() {
+        let lat = lat as usize;
+        changed |= c.builtin_lat.get(&id) != Some(&lat);
+        c.builtin_lat.insert(id, lat);
+    }
+    changed
+}
+
+/// The built-in effects whose latency-affecting parameters something live drives: an
+/// unmuted automation clip of one, or an enabled MIDI CC binding onto one. Only these may
+/// carry an audio-thread-reported latency class ([`Core::builtin_lat`]); everything else
+/// answers the project's exact values, and a rebuild re-sends those to the running
+/// instances, so the two sides agree. Only bounded-step parameters qualify
+/// ([`catalog::latency_automatable`] — the engine rejects the others at creation too). An
+/// overridden automation drives nothing while it lasts (the timeline drops it, the manual
+/// value stands), so `overridden` names the ids to skip.
+pub(crate) fn latency_driven(p: &Project, global_maps: &[MidiMap], overridden: &HashSet<Id>) -> HashSet<Id> {
+    let mut driven = HashSet::new();
+    let mut check = |target: &AutoTarget| {
+        if let AutoTarget::Fx { fx_id, param } = target {
+            if let Some((_, f)) = p.find_fx(*fx_id) {
+                if crate::catalog::latency_automatable(f.kind, param) {
+                    driven.insert(*fx_id);
+                }
+            }
+        }
+    };
+    let mut live = HashSet::new();
+    for cl in &p.clips {
+        if cl.kind == ClipKind::Auto && !cl.muted {
+            live.insert(cl.source);
+        }
+    }
+    for a in &p.automations {
+        if live.contains(&a.id) && !overridden.contains(&a.id) {
+            check(&a.target);
+        }
+    }
+    for m in p.cc_maps.iter().chain(global_maps) {
+        if m.enabled {
+            check(&m.target);
+        }
+    }
+    driven
+}
+
 /// Delaying effects (hosted reports, built-in look-aheads, and live modules inside active
-/// Patchers): fx id → ms. Effects that delay nothing are omitted.
-pub(crate) fn fx_latency_ms_map(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> HashMap<Id, f32> {
+/// Patchers): fx id → ms. Effects that delay nothing are omitted. `hosted` and `builtin`
+/// as in [`fx_latency`].
+pub(crate) fn fx_latency_ms_map(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> HashMap<Id, f32> {
     let mut m: HashMap<Id, f32> = HashMap::new();
     for ins in &p.inserts {
         for f in &ins.fx {
-            let lat = fx_latency(f, p, sr, hosted);
+            let lat = fx_latency(f, p, sr, hosted, builtin);
             if lat > 0 {
                 m.insert(f.id, lat as f32 * 1000.0 / sr);
             }
             if f.kind == FxKind::Patcher && !f.bypass {
                 if let Some(g) = crate::patch::runnable(p, f) {
-                    let plan = crate::patch::plan(g, |mod_fx| fx_latency(mod_fx, p, sr, hosted));
+                    let plan = crate::patch::plan(g, |mod_fx| fx_latency(mod_fx, p, sr, hosted, builtin));
                     if plan.delay_total() <= crate::patch::budget(sr) {
                         for &i in &plan.order {
                             let mf = &g.modules[i].fx;
-                            let mlat = fx_latency(mf, p, sr, hosted);
+                            let mlat = fx_latency(mf, p, sr, hosted, builtin);
                             if mlat > 0 {
                                 m.insert(mf.id, mlat as f32 * 1000.0 / sr);
                             }
@@ -1022,6 +1175,9 @@ fn build_patterns(
 ///
 /// `side`: the hosted plugin effects whose instance has a sidechain input
 /// ([`Processor::has_sidechain_input`]), kept the same way as `hosted`.
+///
+/// `builtin`: the latency classes the audio thread reported for automated built-in effects
+/// (`Core::builtin_lat`), used the way `hosted` is.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_graph(
     p: &Project,
@@ -1033,6 +1189,7 @@ pub(crate) fn build_graph(
     errs: &mut HashMap<Id, String>,
     hosted: &mut HashMap<Id, usize>,
     side: &mut HashSet<Id>,
+    builtin: &HashMap<Id, usize>,
 ) -> Graph {
     let ins_state = audible_inserts(p);
     // processors first: a hosted plugin's latency is only known once it exists
@@ -1043,7 +1200,7 @@ pub(crate) fn build_graph(
         .collect();
     hosted.retain(|id, _| p.locate_fx(*id).is_some_and(|at| matches!(at.fx.kind, FxKind::Plugin | FxKind::Community)));
     side.retain(|id| hosted.contains_key(id));
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted)).sum()).collect();
+    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted, builtin)).sum()).collect();
     let order = crate::routing::order(p);
     let routes = crate::routing::latency(p, &order, &lat);
     let fed: Vec<bool> = (0..p.inserts.len()).map(|k| order.sends.iter().any(|v| v.iter().any(|s| s.0 == k))).collect();
@@ -1063,7 +1220,12 @@ pub(crate) fn build_graph(
                     .zip(procs)
                     .map(|(f, proc)| {
                         let (params, _) = fx_send(f, p, factory);
-                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted))
+                        // a built-in with latency-affecting parameters watches them: an
+                        // automated look-ahead reports its class so the compensation follows
+                        let watch =
+                            (params.is_some() && !crate::catalog::latency_param_ids(f.kind).is_empty()).then_some(crate::rt::LatWatch(sr));
+                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted, builtin))
+                            .with_lat_watch(watch)
                             .with_key(key_of(k, f))
                     })
                     .collect();
@@ -1090,7 +1252,7 @@ pub(crate) fn build_graph(
     let realtime: Vec<usize> = p
         .inserts
         .iter()
-        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, p, sr, hosted)).sum())
+        .map(|m| m.fx.iter().filter(|f| live_instances && f.kind == FxKind::Community).map(|f| fx_latency(f, p, sr, hosted, builtin)).sum())
         .collect();
     let realtime = crate::routing::latency(p, &order, &realtime).at_master + realtime.first().copied().unwrap_or(0);
     Graph::new(inserts, tracks, monitor_track(p), max_block)
@@ -1206,7 +1368,10 @@ fn build_patcher(
         let m = &g.modules[i].fx;
         procs.insert(i, make_proc(m, p, live, sr, max_block, factory, live_instances, errs, hosted, side));
     }
-    let plan = crate::patch::plan(g, |m| fx_latency(m, p, sr, hosted));
+    // patcher modules are not project-level effects, so nothing can automate their latency:
+    // no reported class applies to them (their ids share the global id space)
+    let no_builtin = HashMap::new();
+    let plan = crate::patch::plan(g, |m| fx_latency(m, p, sr, hosted, &no_builtin));
     if plan.delay_total() > crate::patch::budget(sr) {
         errs.insert(
             f.id,
@@ -1226,7 +1391,7 @@ fn build_patcher(
         .iter()
         .map(|&i| {
             let m = &g.modules[i].fx;
-            let lat = fx_latency(m, p, sr, hosted);
+            let lat = fx_latency(m, p, sr, hosted, &no_builtin);
             let (params, _) = fx_send(m, p, factory);
             (FxSlot::new(m.id, m.kind, m.bypass, m.mix.clamp(0.0, 1.0), procs.remove(&i).flatten(), params, lat), lat)
         })
@@ -1253,11 +1418,18 @@ fn build_patcher(
 
 /// Every slot of `g` and every module running inside its Patchers.
 pub(crate) fn for_each_slot(g: &mut crate::rt::Graph, mut f: impl FnMut(&mut FxSlot)) {
+    visit_slots(g, |s, _| f(s));
+}
+
+// Keep processors inside bypassed Patchers alive without counting their latency.
+fn visit_slots(g: &mut crate::rt::Graph, mut f: impl FnMut(&mut FxSlot, bool)) {
     for s in g.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
         if let Some(pt) = s.proc.as_mut().and_then(|p| p.as_patcher()) {
-            pt.modules_mut().for_each(&mut f);
+            let active = !s.bypass;
+            pt.modules_mut().for_each(|m| f(m, active));
         }
-        f(s);
+        let active = !s.bypass;
+        f(s, active);
     }
 }
 
@@ -1669,11 +1841,10 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
                 }
                 TargetRt::Band { fx: *fx_id, band, field }
             } else {
-                // a look-ahead or quality switch moves the effect's latency, which only a rebuilt
-                // graph compensates
-                if crate::catalog::sets_latency(f.kind, param) {
-                    return None;
-                }
+                // a latency-affecting parameter (a look-ahead, a quality switch) may be
+                // automated: when a sweep crosses a quantized class step
+                // (`catalog::latency_class`), the audio thread reports it and the engine
+                // re-plans the compensation, exactly as for a hosted plugin's latency report
                 let defs = crate::catalog::params(f.kind);
                 let idx = defs.iter().position(|d| d.id == param)?;
                 let d = &defs[idx];
@@ -1850,6 +2021,76 @@ mod override_timeline_tests {
             &crate::engine::NoPlugins,
         );
         assert!(tl.autos.is_empty() && tl.drives.is_empty() && tl.clips.is_empty(), "the override drops envelope, clip and drive");
+    }
+
+    /// An overridden automation drives nothing while it lasts (`latency_driven` prunes the
+    /// reported class): the timeline drops the lane and the manual value stands, so the
+    /// compensation must answer the project's values, not the automated class.
+    #[test]
+    fn an_overridden_automation_keeps_no_latency_class() {
+        let mut p = Project::empty();
+        let ins = p.tracks[0].insert;
+        let mut fx = crate::catalog::new_fx(7000, crate::model::FxKind::Limit, p.bpm);
+        fx.params.insert("look".into(), 5.0);
+        p.inserts.iter_mut().find(|m| m.id == ins).unwrap().fx.push(fx);
+        let aid: Id = 501;
+        p.automations.push(crate::model::Automation {
+            id: aid,
+            name: "look".into(),
+            color: "#e0a44a".into(),
+            target: AutoTarget::Fx { fx_id: 7000, param: "look".into() },
+            points: vec![crate::model::AutoPoint::at(0.0, 1.0), crate::model::AutoPoint::at(4.0, 1.0)],
+        });
+        p.clips.push(crate::model::Clip {
+            id: 502,
+            track: 0,
+            start: 0.0,
+            len: 8.0,
+            offset: 0.0,
+            kind: ClipKind::Auto,
+            source: aid,
+            muted: false,
+            gain: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            pan: 0.0,
+            norm: false,
+            rev: false,
+            tune: None,
+            stretch: 1.0,
+            resample: false,
+            follow_tempo: false,
+            pitch: 0.0,
+            insert: None,
+            root: 60,
+            warp: Vec::new(),
+            polarity: false,
+            swap_stereo: false,
+            group: None,
+        });
+        let none: HashSet<Id> = Default::default();
+        let driven = latency_driven(&p, &[], &none);
+        assert!(driven.contains(&7000), "a live automation clip of a latency parameter drives it");
+        let one: HashSet<Id> = [aid].into();
+        let driven = latency_driven(&p, &[], &one);
+        assert!(!driven.contains(&7000), "an overridden automation must not keep the reported class");
+        // a MIDI CC binding onto the same parameter still drives it: the override named one
+        // automation record, and the class answers to the binding until it is disabled
+        p.automations.clear();
+        p.cc_maps.push(crate::model::MidiMap {
+            id: 503,
+            cc: 7,
+            channel: None,
+            control: crate::model::CcControl::default(),
+            target: AutoTarget::Fx { fx_id: 7000, param: "look".into() },
+            min: 0.0,
+            max: 1.0,
+            enabled: true,
+            curve: Default::default(),
+            time_ms: 0,
+        });
+        let driven = latency_driven(&p, &[], &one);
+        assert!(driven.contains(&7000), "an enabled CC binding keeps the parameter latency-driven");
     }
 }
 

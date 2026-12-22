@@ -59,8 +59,13 @@ Rules that keep it fast:
 * **The UI draws with canvas** for anything that moves (playlist clips,
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.
-  DOM elements that move with the sound (playheads, meter bars, the position
-  slider) go through `ui/src/ui/glide.ts`, never through `style.transform`,
+  The loop (`ui/src/ui/frameLoop.ts`) rests while nothing moves: a page that asks
+  for every frame answers a click a frame later. Input, a write to the
+  stores and sound wake it; a task that animates on its own calls `wakeFrames()`
+  (`ui/src/lib/wake.ts`) for as long as it does.
+  While it rests, tasks run ten times a second without asking for a frame.
+  DOM elements that move with the sound or a scroll (playheads, meter bars, the
+  position slider, scrollbar thumbs) go through `ui/src/ui/glide.ts`, never through `style.transform`,
   `top` or `width`: in WebView2 one such write per frame makes the browser work
   out the layers of the whole page again, and a single element doing it costs as
   much as all of them.
@@ -320,8 +325,9 @@ the pattern) and one between panels sharing a strip (`splitShares`). Dragging a 
 (`paneHeadDown`) moves the window — a docked panel floats off under the pointer first — and
 shows the dock guides (`dockGuides`): one arrow per side (left, right, bottom; FL Studio's), each
 docking next to the Playlist, inside the strips there (a panel dropped on the bottom arrow goes above
-the docked Mixer). Only a drop on a guide docks; anywhere
-else the window stays floating. The title bar's dock button floats a panel or docks it back where
+the docked Mixer). A drop on a guide, or anywhere within `SNAP_EDGE` of that edge or past it
+(`edgeAt`), docks; anywhere else the window stays floating. An edge the drag began at is ignored
+until the pointer has left it. The title bar's dock button floats a panel or docks it back where
 it was (`U.dockHome`); its right-click menu and View → Window layout dock it to an edge without
 dragging, and *Reset window layout* restores the first-launch layout. Rows are keyed by strings,
 so opening, closing or resizing one panel never rebuilds the others. The docked Mixer alone in a
@@ -903,10 +909,16 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
 * **CLI.** `synkopa channels --plugin NAME|CID` adds a scanned instrument; `channels` lists a
   plugin channel with kind `plugin` and its plugin.
 
-* **Synkopa Demo Synth** (`crates/demo-synth`) ships with the app: a small VST3 instrument of
-  Synkopa's own (saw, square or triangle, resonant low-pass opened by the mod wheel, ADSR, 16
-  voices; no editor window, so Synkopa's parameter list is its UI; CC 1, CC 64 and pitch bend
-  through `IMidiMapping`). `node scripts/build-demo-synth.mjs` builds it into
+* **Synkopa Amber** (`crates/demo-synth`) ships with the app: a VST3 synth of Synkopa's
+  own (two oscillators, sub and noise, resonant low-pass with its own envelope, ADSR, LFO, drive,
+  chorus, 16 voices or mono with glide, 13 presets; CC 1, CC 64 and pitch bend through
+  `IMidiMapping`). It was the Synkopa Demo Synth: class ids, file name and the first eleven
+  parameter ids are the same, and a version 1 state still renders the same samples. Its window
+  (`src/editor`) is a page painted by `tiny-skia` into a `baseview` child window. The page queues
+  its edits and the host's UI thread passes them to `IComponentHandler`: directly on Windows and
+  macOS, from an `IRunLoop` timer on Linux, where the window has a thread of its own. The amber
+  (`editor/stone.rs`) is lit by the processor's peak: the controller finds its processor's meter by
+  the `IConnectionPoint` the host connects; behind a host's proxy the stone just stays unlit. `node scripts/build-demo-synth.mjs` builds it into
   `app/resources/plugins/WAVE Demo Synth.vst3`, which the installer ships as the resource
   `plugins/`. The app registers that folder (`wave_vst3::add_bundled_dir`, from
   `plugins::register_bundled`: the Tauri resource dir, or for the CLI on a file the
@@ -916,9 +928,10 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
 
 Test seams: `crates/engine/tests/plugin_instruments.rs` (a stand-in factory: format, instances,
 timing, live keys, state, missing plugins), `crates/vst3-host/tests/instrument.rs` (a real
-instrument when `WAVE_VST3_TEST_INSTRUMENT` names its bundle; CI builds Synkopa Demo Synth and runs
+instrument when `WAVE_VST3_TEST_INSTRUMENT` names its bundle; CI builds Synkopa Amber and runs
 it on Windows and Linux), `crates/demo-synth` (its DSP: pitch, release, note ids, pedal, bend,
-wheel, voice stealing, state).
+wheel, voice stealing, state, presets, mono; `tests/page.rs`: the editor's page and mouse without a
+window), `crates/vst3-host/tests/editor_gui.rs` (its window on an X server, a knob turned by mouse).
 
 ### Sampler slice mode
 
@@ -1003,8 +1016,8 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `missing_sources` | – | `[{sourceId, name, path, error, library, clips, channels}]` — sources whose audio is not loaded (also `StateDto.missing`: source id → why) |
 | `relink_sources` | `{args: {items: [{sourceId, path}]}}` | `{relinked: [{sourceId, path, error, lengthDiffers}]}` — decodes the files, then points the sources at them as one undo step (undo/redo also swap the decoded audio back; `SourceStore::relink`/`reconcile`). A file that does not decode leaves its source unchanged; none decoding is an error. `lib:` sources are refused |
 | `relink_search` | `{args: {folder}}` | `{search: {relinked, candidates: {[sourceId]: [{path, exactName, sharedFolders}]}, notFound, scanned, truncated}}` — walks the folder (≤ 250 000 entries, depth 24, no hidden or linked folders) for the missing sources' file names (`crates/engine/src/relink.rs`); relinks each one whose only best match has the remembered length, returns the rest ranked |
-| `midi` | `{cmd: "midi_inspect", args: {path}}` | `{bpm, tempoChanges, tempoPoints, warnings, end, parts: [{index, track, channel (1–16), name, program, gmName, drums, notes, becomes}]}` — a standard MIDI file (format 0/1, `crates/engine/src/midi_file.rs`); import turns `FF 51` tempo events after tick 0 into the project's tempo map (with `setTempo`), export writes the map back (holds once, ramps stepped per beat at each interval's effective BPM); `becomes` = `{kind:"drums", drums}` / `{kind:"keys"}` / `{kind:"synth", preset}` |
-| `midi` | `{cmd: "midi_import", args: {path, parts, setTempo?, beat?, track?, into?: {pattern, ch, replace}}}` | `{patternId, channelIds, clipId, len, revision, warnings, tempoSet}` — one new pattern (GM drums: a library sampler per drum key, rooted at the key; other parts the closest synth preset or Synkopa Instruments) and its clip at `beat` on the first free track; or one part's notes into a channel. One undo step (`Engine::apply_with_library`) |
+| `midi` | `{cmd: "midi_inspect", args: {path, preview?}}` | `{bpm, tempoChanges, tempoPoints, warnings, end, parts: [{index, track, channel (1–16), name, program, gmName, drums, notes, becomes, preview?}]}` (`preview: true` adds each part's notes as runs `[from, to, key]` in 200ths of the file's length) — a standard MIDI file (format 0/1, `crates/engine/src/midi_file.rs`); import turns `FF 51` tempo events after tick 0 into the project's tempo map (with `setTempo`), export writes the map back (holds once, ramps stepped per beat at each interval's effective BPM); `becomes` = `{kind:"drums", drums}` / `{kind:"keys"}` / `{kind:"synth", preset}` |
+| `midi` | `{cmd: "midi_import", args: {path, parts, setTempo?, routeFree?, replaceStarter?, beat?, track?, into?: {pattern, ch, replace}}}` | `{patternId, channelIds, clipId, len, revision, warnings, tempoSet}` — one new pattern (GM drums: a library sampler per drum key, rooted at the key; other parts the closest synth preset or Synkopa Instruments) and its clip at `beat` on the first free track; or one part's notes into a channel. `routeFree` gives every channel a mixer insert, `replaceStarter` removes the starter channels nobody used (`import_tidy.rs`; `midi_inspect` lists them as `starter`). One undo step (`Engine::apply_with_library`) |
 | `midi` | `{cmd: "midi_export", args: {out, pattern?}}` | `{out, what, tracks, notes, bpm}` — format 1, 960 PPQ, tempo + one signature meta per map point (4/4 opener first), one track per channel (drum samplers on channel 10 as their key); the song = pattern clips as placed (looped, cut at the clip end, muted clips left out) |
 | `mix_assist` | `{cmd: "mix_assistant", args: {on?}}` | `{on}` — the live detector (Settings ▸ Mix assistant; on by default) |
 | `mix_assist` | `{cmd: "masking", args: {scan?, from?, to?}}` | `{live, collisions: [{masker, maskerName, protect, protectName, lo, hi, center, overlap, keyDb}]}` — live: what the stream heard; `scan` (or no stream): `Engine::masking_scan` over the beats (default the song or loop) |

@@ -11,6 +11,7 @@ import { automationSpans, isPluginTarget, autoValueText, createAutomationOps, de
 import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
 import { addFrameTask } from '../ui/frameLoop';
+import { wakeFrames } from '../lib/wake';
 import { commit, enqueue, Gesture, wheelEdit } from './edit';
 import { armCcLearn } from './midiLearn';
 import { ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlobal } from './midiMaps';
@@ -132,8 +133,11 @@ export function controlMenu(x: number, y: number, label: string, reset: () => vo
 }
 
 /** The shared right-click menu of an automatable control. `opts` carries a hosted
- * plugin parameter's live value and name (see `automate`). */
-export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() => void) | null, color?: string, opts?: { current?: number; paramLabel?: string }) {
+ * plugin parameter's live value and name (see `automate`), `note` — an informational
+ * line for parameters whose automation re-syncs the mixer (a look-ahead sweep) — and
+ * `locked`: a control that drives nothing (a latency parameter with seconds-wide class
+ * steps), which gets manual edits only, no Automate / LFO / Link to controller. */
+export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() => void) | null, color?: string, opts?: { current?: number; paramLabel?: string; note?: string; locked?: boolean }) {
   const auto = isAutomated(target);
   const clips = () => S.project.clips.filter(c => c.kind === 'auto' && S.project.automations?.find(a => a.id === c.ref && targetKey(a.target) === targetKey(target)));
   const label = targetLabel(S.project, S.catalog, target, opts?.paramLabel);
@@ -165,20 +169,28 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
   const gtarget = globalLearnTarget(target);
   const gmap = gtarget ? ccMapOfGlobal(target) : undefined;
   const clipTarget = target.kind === 'clipGain' || target.kind === 'clipPan';
+  // a locked latency control (the Vocal Leveler's Look-ahead choice and Speed): its class
+  // steps re-plan the compensation by seconds, so it drives nothing — manual edits only
+  const locked = opts?.locked === true;
   openMenu(x, y, [
     { t: 'title', label },
-    { t: 'item', label: tl('a.au.automate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automate(target, color, opts) },
-    { t: 'item', label: tl('a.au.lfoCreate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automateLfo(target, color, opts) },
+    ...(!locked
+      ? [
+          { t: 'item' as const, label: tl('a.au.automate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automate(target, color, opts) },
+          { t: 'item' as const, label: tl('a.au.lfoCreate'), kbd: S.project.loop ? tl('a.au.loop') : tl('a.au.bars4'), act: () => automateLfo(target, color, opts) },
+        ]
+      : []),
     ...(auto ? [{ t: 'item' as const, label: tl('a.au.selClips'), act: () => setU('sel', clips().map(c => c.id)) }] : []),
     ...(ovr.length ? [{ t: 'item' as const, label: tl('a.au.reenable'), title: tl('a.au.reenableTip'), act: () => reEnableAutomation(target) }] : []),
     { t: 'sep' },
     // MIDI learn (FL's "Link to controller"): bind the next controller this parameter. Not
     // an audio clip's gain or pan: the knob edits every clip of the sample, a binding would
-    // drive one clip (a binding a file already holds can still be removed)
-    ...(clipTarget ? [] : [{ t: 'item' as const, label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, isPluginTarget(target) ? opts?.current : undefined) }]),
+    // drive one clip (a binding a file already holds can still be removed). A locked
+    // latency control binds nothing — it drives nothing.
+    ...(clipTarget || locked ? [] : [{ t: 'item' as const, label: tl('a.au.learnCc'), title: tl('a.au.learnCcTip'), act: () => armCcLearn(target, label, isPluginTarget(target) ? opts?.current : undefined) }]),
     // the global twin (FL's "Override global link", said plainly): only where the target
     // means the same thing in every project — the master insert, or the selected channel
-    ...(clipTarget || !gtarget || gmap ? [] : [{ t: 'item' as const, label: tl('a.au.learnCcGlobal'), title: tl('a.au.learnCcGlobalTip'), act: () => armCcLearn(gtarget, label, undefined, 'global') }]),
+    ...(clipTarget || locked || !gtarget || gmap ? [] : [{ t: 'item' as const, label: tl('a.au.learnCcGlobal'), title: tl('a.au.learnCcGlobalTip'), act: () => armCcLearn(gtarget, label, undefined, 'global') }]),
     ...(map ? [
       { t: 'sec' as const, label: tl('a.au.ccTag', { src: mapSourceLabel(map) }) },
       { t: 'item' as const, label: tl('a.au.ccRemove'), act: () => removeCcMap(target, label) },
@@ -192,6 +204,7 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
     // the reset is a manual tweak like a drag: it records last tweaked (issue #360) and, while
     // playing, marks the control's envelope overridden — the same record the knob's own reset makes
     ...(reset ? [{ t: 'item' as const, label: tl('a.au.reset'), kbd: tl('a.au.altClick'), act: () => { noteManualTweak(target); reset(); } }] : []),
+    ...(opts?.note ? [{ t: 'sep' as const }, { t: 'note' as const, label: opts.note }] : []),
   ], 170);
 }
 
@@ -428,6 +441,7 @@ function startLatch(key: string, l: CaptureTweak) {
   latches.set(key, l);
   if (latchStop) return;
   latchStop = addFrameTask(now => {
+    wakeFrames();
     for (const [k, l] of [...latches]) if (!l.tick(now)) latches.delete(k);
     if (!latches.size) {
       latchStop?.();

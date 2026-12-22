@@ -11,20 +11,23 @@ import { COMMON_SCALES, parentMajor, SCALES, scaleMask } from '../lib/pattern';
 import { modeOf } from '../lib/projectKey';
 import { commit } from '../state/edit';
 import { S } from '../state/store';
-import { keyName, setKeyOp, songKey } from '../state/songKey';
+import { keyName, setKeyOp, songKey, type SongKey } from '../state/songKey';
 import * as A from '../state/actions';
 import { keepCurrentKey, keySuggestion, projectKeyInfo, recheckProjectKey, watchProjectKey } from '../state/keySuggest';
 
 const WHITE = [0, 2, 4, 5, 7, 9, 11];
 const BLACK: [number, number][] = [[1, 0], [3, 1], [6, 3], [8, 4], [10, 5]];
 
-/** The tiny keyboard: each pitch class lit by its role in the key (`none` = no key known: all plain). */
-export function MiniKeys(props: { root: number; scale: number; known: boolean }) {
-  const cls = (pc: number) => {
-    if (!props.known) return 'out';
-    if (pc === props.root) return 'root';
-    return (scaleMask(props.scale) >> ((pc - props.root + 12) % 12)) & 1 ? 'in' : 'out';
-  };
+type Keyboard = { root: number; scale: number; known: boolean; mask?: number };
+
+function keyRole(props: Keyboard, pc: number) {
+  const mask = props.mask ?? scaleMask(props.scale);
+  if (!props.known || !(mask & (1 << ((pc - props.root + 12) % 12)))) return 'out';
+  return pc === props.root ? 'root' : 'in';
+}
+
+export function MiniKeys(props: Keyboard) {
+  const cls = (pc: number) => keyRole(props, pc);
   return (
     <svg class="minikeys" width="43" height="16" viewBox="0 0 43 16" aria-hidden="true">
       <For each={WHITE}>{(pc, i) => <rect x={i() * 6 + 0.5} y="0.5" width="5" height="15" rx="1" class={cls(pc)} />}</For>
@@ -53,7 +56,7 @@ function wedge(r0: number, r1: number, deg: number) {
  */
 function Fifths(props: { root: number; minor: boolean | null; scale: number; label: string; known: boolean; sug: { root: number; minor: boolean } | null; onPick: (root: number, minor: boolean, el: HTMLElement) => void }) {
   const ring = (minor: boolean) => FIFTHS.map((maj, i) => ({ root: minor ? (maj + 9) % 12 : maj, deg: i * 30, minor }));
-  const isOn = (r: number, minor: boolean) => props.known && props.root === r && (props.minor ?? false) === minor;
+  const isOn = (r: number, minor: boolean) => props.known && props.root === r && props.minor === minor;
   /** The keys with the same notes as the one in use (its parent major and that major's relative
    *  minor: C major / A minor for D dorian), tinted; none for harmonic minor, blues and the like. */
   const isRel = (r: number, minor: boolean) => {
@@ -89,8 +92,8 @@ function Fifths(props: { root: number; minor: boolean | null; scale: number; lab
 }
 
 /** One octave from C with the scale's notes lit and named (the root brightest). */
-function ScaleKeys(props: { root: number; scale: number; known: boolean }) {
-  const role = (pc: number) => (!props.known ? 'out' : pc === props.root ? 'root' : (scaleMask(props.scale) >> ((pc - props.root + 12) % 12)) & 1 ? 'in' : 'out');
+function ScaleKeys(props: Keyboard) {
+  const role = (pc: number) => keyRole(props, pc);
   const W = 26;
   return (
     <svg class="scalekeys" width={W * 7} height="58" viewBox={`0 0 ${W * 7} 58`} aria-hidden="true">
@@ -115,19 +118,40 @@ function ScaleKeys(props: { root: number; scale: number; known: boolean }) {
  * the keyboard back to its grid). The picker is placed under the badge in the window's coordinates,
  * so a toolbar or title bar that clips its children does not cut it off.
  */
-export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) => void }) {
-  const k = createMemo(songKey, { equals: (a, b) => a.root === b.root && a.scale === b.scale && a.from === b.from });
-  watchProjectKey();
+export function KeyBadge(props: {
+  class?: string;
+  /** Keep keyboard focus and the popup in the owning modal. */
+  inDialog?: boolean;
+  /** A passage-level estimate, never written to the project until a key is picked. */
+  inferredLabel?: string;
+  onPicked?: (el: HTMLElement) => void;
+  local?: {
+    root: number;
+    scale: number;
+    customId: number;
+    customMask: number;
+    onChange: (root: number, scale: number) => void;
+    onMenu?: (param: 'key' | 'scale', x: number, y: number) => void;
+  };
+}) {
+  const k = createMemo<SongKey>(() => props.local
+    ? { root: props.local.root, scale: props.local.scale, from: 'set' }
+    : songKey(), { equals: (a, b) => a.root === b.root && a.scale === b.scale && a.from === b.from });
+  if (!props.local) watchProjectKey();
   /** A key the song sounds in now that fits clearly better than the one in use. */
-  const sug = createMemo(keySuggestion);
-  /** The suggestion as a scale of the same family as the current one (a pentatonic stays pentatonic). */
+  const sug = createMemo(() => props.local ? null : keySuggestion());
+  const customId = props.local?.customId;
+  const custom = () => k().scale === customId;
+  const mask = () => custom() ? props.local?.customMask : undefined;
+  const heading = () => props.local ? t('b.sk.scale') : t('b.pr.songKey');
+  const displayName = () => custom() ? NOTE_NAMES[k().root] + ' ' + t('c.viz.scale.custom') : keyName(k());
   /** A key of the other mode keeps the scale family when it can: a Dorian song picking a minor key stays Dorian, a pentatonic one pentatonic. */
   const sugScale = (minor: boolean) => { const s = k().scale; return modeOf(s) === minor ? s : minor ? 2 : 1; };
   /** "More scales" open: by the user, or because the scale in use is one of them. */
-  const [moreOpen, setMoreOpen] = createSignal(false);
-  const showMore = () => moreOpen() || (k().from !== 'none' && !COMMON_SCALES.has(k().scale));
+  const [moreOpen, setMoreOpen] = createSignal<boolean | null>(null);
+  const showMore = () => moreOpen() ?? (k().from !== 'none' && !COMMON_SCALES.has(k().scale));
   const sugName = () => { const g = sug(); return g ? keyName({ root: g.root, scale: sugScale(g.minor) }) : ''; };
-  const scaleLabel = (id: number) => { const sc = SCALES.find(x => x[1] === id); return sc ? t(sc[0]).toLowerCase() : ''; };
+  const scaleLabel = (id: number) => { if (custom()) return t('c.viz.scale.custom'); const sc = SCALES.find(x => x[1] === id); return sc ? t(sc[0]).toLowerCase() : ''; };
   const scaleBtn = (l: TranslationKey, id: number) => (
     <button role="radio" title={t(l)} aria-checked={k().from !== 'none' && k().scale === id ? 'true' : 'false'} class={{ on: k().from !== 'none' && k().scale === id, wide: id === 9 }}
       onClick={e => pick(k().root, id, e.currentTarget)}>{t(l)}</button>
@@ -145,6 +169,7 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
   };
   const [open, setOpen] = createSignal<{ x: number; y: number } | null>(null);
   let box!: HTMLDivElement;
+  let popupHost: Element | undefined;
   let popEl: HTMLDivElement | undefined;
   effect(() => {
     if (!open()) return;
@@ -165,26 +190,38 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
   });
   const toggle = (el: HTMLElement) => {
     if (open()) return setOpen(null);
+    popupHost = props.inDialog ? el.closest('.dialog') ?? undefined : undefined;
+    setMoreOpen(null);
     const r = el.getBoundingClientRect();
-    setOpen({ x: Math.max(8, Math.min(r.left, window.innerWidth - POP_W - 8)), y: r.bottom + 6 });
+    // Float above low controls when there is room for the expanded list.
+    const y = props.local || props.inDialog ? Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 400)) : r.bottom + 6;
+    setOpen({ x: Math.max(8, Math.min(r.left, window.innerWidth - POP_W - 8)), y });
   };
   const pick = (root: number, scale: number, el: HTMLElement) => {
     const changed = k().from === 'none' || root !== k().root || scale !== k().scale;
-    commit([setKeyOp(root, scale)], t('b.pr.keySet'));
+    if (props.local) {
+      if (changed) props.local.onChange(root, scale);
+      if (scale === props.local.customId) setOpen(null);
+    } else commit([setKeyOp(root, scale)], t('b.pr.keySet'));
     if (changed) settleSelection(el.matches('.wedge') ? el.querySelector('text') : el);
     // the badge, not the clicked button: the picker lives on the page's top layer (a Portal),
     // so only the badge still sits inside the window that should get the keyboard back
     props.onPicked?.(box);
   };
-  const tip = () => sug() ? t('b.sk.upd.tip', { key: sugName() }) : k().from === 'set' ? t('b.pr.songKeyTip') : k().from === 'tune' ? t('b.pe.keyAuto') : t('b.sk.noneTip');
+  const tip = () => props.inferredLabel ? props.inferredLabel + ' · ' + t('b.pr.harm.inferred') : props.local ? heading() + ' · ' + displayName() : sug() ? t('b.sk.upd.tip', { key: sugName() }) : k().from === 'set' ? t('b.pr.songKeyTip') : k().from === 'tune' ? t('b.pe.keyAuto') : t('b.sk.noneTip');
   const hasAudio = () => S.project.clips.some(c => c.kind === 'audio');
   return (
     <div class={'keybox ' + (props.class ?? '')} ref={box}>
       <button class={['keybadge', { on: !!open(), none: k().from === 'none', upd: !!sug() }]} aria-haspopup="dialog" aria-expanded={open() ? 'true' : 'false'} title={tip()}
+        onContextMenu={e => {
+          if (!props.local?.onMenu) return;
+          e.preventDefault(); e.stopPropagation(); setOpen(null);
+          props.local.onMenu((e.target as Element).closest('.minikeys') ? 'key' : 'scale', e.clientX, e.clientY);
+        }}
         onClick={e => toggle(e.currentTarget)}>
-        <MiniKeys root={k().root} scale={k().scale} known={k().from !== 'none'} />
-        <span class="kname">{k().from === 'none' ? t('b.sk.none') : keyName(k())}</span>
-        <Show when={k().from === 'tune'}><span class="kauto">auto</span></Show>
+        <MiniKeys mask={mask()} root={k().root} scale={k().scale} known={k().from !== 'none'} />
+        <span class="kname">{props.inferredLabel ?? (k().from === 'none' ? t('b.sk.none') : displayName())}</span>
+        <Show when={props.inferredLabel || k().from === 'tune'}><span class="kauto">auto</span></Show>
         {/* the song moved to another key: the update mark takes the chevron's place (the bar's
             columns are shared with the status line, so the badge must not grow) */}
         <Show when={sug()} fallback={<svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>}>
@@ -193,9 +230,9 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
       </button>
       {/* on the page's top layer: the toolbar is a stacking context of its own, so a picker drawn
           inside it opened behind a floating window (the Piano roll) */}
-      <Show when={open()}>{pos => (<Portal>
-        <div class="toolpop keypop" ref={el => { popEl = el; }} role="dialog" aria-label={t('b.pr.songKey')} style={{ position: 'fixed', left: pos().x + 'px', top: pos().y + 'px', right: 'auto' }}>
-          <div class="tphd">{t('b.pr.songKey')}</div>
+      <Show when={open()}>{pos => (<Portal mount={popupHost}>
+        <div class="toolpop keypop" ref={el => { popEl = el; }} role="dialog" aria-label={heading()} style={{ position: 'fixed', left: pos().x + 'px', top: pos().y + 'px', right: 'auto' }}>
+          <div class="tphd">{heading()}</div>
           <Show when={sug()}>
             <div class="keysug" role="status">
               <div class="ksname">{t('b.sk.sounds', { key: sugName() })}</div>
@@ -223,20 +260,23 @@ export function KeyBadge(props: { class?: string; onPicked?: (el: HTMLElement) =
               <Show when={showMore()}>
                 <div class="scalelist" role="radiogroup" aria-label={t('b.sk.more')}>
                   <For each={SCALES.filter(x => !COMMON_SCALES.has(x[1]))}>{([l, id]) => scaleBtn(l, id)}</For>
+                  {customId !== undefined && scaleBtn('c.viz.scale.custom', customId)}
                 </div>
               </Show>
-              <ScaleKeys root={k().root} scale={k().scale} known={k().from !== 'none'} />
+              <ScaleKeys mask={mask()} root={k().root} scale={k().scale} known={k().from !== 'none'} />
             </div>
           </div>
-          <div class="keyfoot">
-            <Show when={k().from === 'set'}>
-              <button class="smallbtn" title={t('b.sk.clearTip')} onClick={() => { commit([setKeyOp(null, k().scale)], t('b.sk.cleared')); setOpen(null); }}>{t('b.sk.clear')}</button>
-            </Show>
-            <Show when={k().from !== 'set' && hasAudio()}>
-              <button class="smallbtn" onClick={() => { setOpen(null); A.openMusicAnalysis({}); }}>{t('a.tb.detectProj')}</button>
-            </Show>
-          </div>
-          <div class="tpnote">{t('b.pr.songKeyNote')}</div>
+          <Show when={!props.local}>
+            <div class="keyfoot">
+              <Show when={k().from === 'set'}>
+                <button class="smallbtn" title={t('b.sk.clearTip')} onClick={() => { commit([setKeyOp(null, k().scale)], t('b.sk.cleared')); setOpen(null); }}>{t('b.sk.clear')}</button>
+              </Show>
+              <Show when={k().from !== 'set' && hasAudio()}>
+                <button class="smallbtn" onClick={() => { setOpen(null); A.openMusicAnalysis({}); }}>{t('a.tb.detectProj')}</button>
+              </Show>
+            </div>
+            <div class="tpnote">{t('b.pr.songKeyNote')}</div>
+          </Show>
         </div>
       </Portal>)}</Show>
     </div>

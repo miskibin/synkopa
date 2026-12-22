@@ -311,9 +311,12 @@ impl Engine {
         mask: Option<&mut crate::masking::Detector>,
         levels: Option<&mut LevelTap>,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        let epoch = self.core.lock().replaced_at;
+        let states = self.read_plugin_states();
         self.render_projection(
             |c| {
-                self.snapshot_plugin_states(&mut c.project);
+                graph::same_project(c, epoch)?;
+                self.keep_plugin_states(&mut c.project, states);
                 Ok((scope(c.project.clone()), None))
             },
             from,
@@ -472,7 +475,9 @@ impl Engine {
             keep.push((b, d));
         }
         let shared = Arc::new(Shared::new());
+        let (lat_tx, mut lat_rx) = rtrb::RingBuffer::<(u64, u32)>::new(256);
         let mut rt = Rt::new(sr, block, cmd_rx, gb_tx, shared.clone(), taps, rec_tx);
+        rt.set_lat_reports(lat_tx);
         let mut mask_rx = vec![];
         if let Some(d) = mask.as_deref_mut() {
             d.configure(&project);
@@ -494,7 +499,10 @@ impl Engine {
         let watch = crate::processor::OfflineWatch::start();
         let mut errs = HashMap::new();
         let mut hosted = HashMap::new();
-        let graph = build_graph(&project, &HashMap::new(), sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut HashSet::new());
+        let mut side = HashSet::new();
+        // what watched effects report mid-render: an automated look-ahead crossing a class
+        // step re-plans the compensation here, so the file aligns like the live mix does
+        let mut builtin: HashMap<Id, usize> = HashMap::new();
         // the offline render is the song itself: a live tweak's override does not apply to it,
         // and neither do the app-level global bindings (a render has no controller, no selection)
         let mut tl = build_timeline(
@@ -513,6 +521,18 @@ impl Engine {
         let decay = matches!(tail, RenderTail::Decay { .. });
         tl.loop_range = wrap.then_some((from, to));
         tl.song_end = TOTAL_BEATS;
+        // what the automated latency parameters settle at when Cmd::Play starts: its settle
+        // writes the envelope's value at the start beat into the instances before the first
+        // block, so the compensation AND the front trim must plan that class, not the static
+        // one (a static 5 ms look-ahead automated to hold 1 ms would otherwise be built — and
+        // trimmed — at 5 ms, while the instances run 1 ms)
+        for (id, class) in settle_classes(&project, &tl, from, sr) {
+            builtin.insert(id, class);
+        }
+        // the ids the running graph holds: a re-plan rebuild keeps their processors
+        let mut live: HashMap<Id, FxKind> = HashMap::new();
+        let graph = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
+        live = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
         let _ = cmd_tx.push(Cmd::Graph(Box::new(graph)));
         let routes = super::graph::resonator_routes(&project);
         if !routes.is_empty() {
@@ -589,9 +609,12 @@ impl Engine {
         // plugin delay compensation delays everything by `pdc` frames: render that much
         // longer and drop it from the front, so the file starts on `from` and the last
         // `pdc` frames of the song are not cut off
-        let pdc = playback_latency_with(&project, sr, &hosted);
+        let base_pdc = playback_latency_with(&project, sr, &hosted, &builtin);
+        let mut pdc = base_pdc;
+        // what an automated latency parameter currently drives: re-plans prune to these
+        let driven = latency_driven(&project, &[], &HashSet::new());
         if let Some(t) = levels.as_deref_mut() {
-            let mut lead = super::graph::meter_leads(&project, sr, &hosted);
+            let mut lead = super::graph::meter_leads(&project, sr, &hosted, &builtin);
             lead.truncate(crate::rt::MAX_INSERTS);
             t.start(lead);
         }
@@ -603,16 +626,21 @@ impl Engine {
         // what plays there is never kept (the file ends on the last audible frame, and at
         // most at the limit)
         let hold = if decay { (decay_hold_s(&project) * f64::from(sample_rate)) as usize } else { 0 };
-        let total = frames.checked_add(discard).and_then(|t| t.checked_add(hold)).ok_or_else(too_long)?;
+        let base_total = frames.checked_add(discard).and_then(|t| t.checked_add(hold)).ok_or_else(too_long)?;
+        let mut total = base_total;
+        let mut reserved = base_total;
         let mut out = Vec::new();
         out.try_reserve_exact(frames.checked_add(hold).and_then(|f| f.checked_mul(2)).ok_or_else(too_long)?).map_err(|_| too_long())?;
         let mut l = vec![0f32; block];
         let mut r = vec![0f32; block];
         let mut done = 0;
+        // the stream span of a compensation growth's refill gap (silence): `keep` drops it,
+        // so the file's content after a re-planned step stays on the grid
+        let mut gap = (0usize, 0usize);
         let mut stopped = false;
         let mut ended_on_silence = false;
         let mut quiet = 0usize;
-        let beat_at = |done: usize| {
+        let beat_at = |done: usize, pdc: usize| {
             let rendered = done.saturating_sub(pdc);
             let at = if wrap { rendered % frames } else { rendered };
             if tempo.is_constant() {
@@ -625,11 +653,74 @@ impl Engine {
             }
         };
         let peak_of = |l: &[f32], r: &[f32]| l.iter().chain(r).fold(0f32, |m, x| if x.abs() > m { x.abs() } else { m });
-        let keep = |out: &mut Vec<f32>, at: usize, l: &[f32], r: &[f32]| {
-            for i in discard.saturating_sub(at)..l.len() {
+        let keep = |out: &mut Vec<f32>, at: usize, gap: &mut (usize, usize), l: &[f32], r: &[f32]| {
+            let start = discard.saturating_sub(at);
+            for i in start..l.len() {
+                // a compensation growth's refill gap is silence in the stream: skip it, so
+                // the file's later content stays on the grid (see `drain_replan`)
+                let s = at + i;
+                if s >= gap.0 && s < gap.1 {
+                    continue;
+                }
                 out.push(l[i]);
                 out.push(r[i]);
             }
+        };
+        #[allow(clippy::too_many_arguments)]
+        let mut drain_replan = |cmd_tx: &mut rtrb::Producer<Cmd>,
+                                out: &mut Vec<f32>,
+                                pdc: &mut usize,
+                                gap: &mut (usize, usize),
+                                total: &mut usize,
+                                reserved: &mut usize,
+                                next_at: usize|
+         -> Result<(), EngineError> {
+            let mut replan = false;
+            while let Ok((id, lat)) = lat_rx.pop() {
+                replan |= builtin.get(&id) != Some(&(lat as usize));
+                builtin.insert(id, lat as usize);
+            }
+            if !replan {
+                return Ok(());
+            }
+            builtin.retain(|id, _| driven.contains(id));
+            let g = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
+            live = g.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
+            let _ = cmd_tx.push(Cmd::Graph(Box::new(g)));
+            let now = playback_latency_with(&project, sr, &hosted, &builtin);
+            let prev = *pdc;
+            *pdc = now;
+            if !wrap {
+                if now > prev {
+                    // the compensation grew: from the next block on, the delay lines refill
+                    // with `now - prev` frames of silence — mark that span so `keep` drops it
+                    // and the file's content after the step stays on the grid
+                    *gap = (next_at, next_at.saturating_add(now - prev));
+                } else if now < prev {
+                    // the compensation shrank: the RT skips ahead (the old era's in-flight
+                    // tail is dropped, a hole of `prev - now` grid frames) — fill it with
+                    // silence, so the content after the step lands back on the grid
+                    let hole = prev - now;
+                    out.try_reserve_exact(hole.checked_mul(2).ok_or_else(too_long)?).map_err(|_| too_long())?;
+                    out.resize(out.len() + hole * 2, 0.0);
+                }
+            }
+            // The stream shift telescopes to `now - base_pdc` (each growth inserts a gap the
+            // file skips, each shrink skips ahead and the file fills the hole), so a non-wrap
+            // render needs `base_total + (now - base_pdc)` stream frames — signed, bounded
+            // even under repeated crossings. A wrapped bounce stays one kept period (its
+            // tail past a grown delay is cut instead).
+            if !wrap {
+                let want_i = base_total as i64 + (now as i64).saturating_sub(base_pdc as i64);
+                let want = want_i.max(next_at as i64).max(0) as usize;
+                if want > *reserved {
+                    let extra = want - *reserved;
+                    out.try_reserve_exact(extra.checked_mul(2).ok_or_else(too_long)?).map_err(|_| too_long())?;
+                    *reserved = want;
+                }
+                *total = want;
+            }
+            Ok(())
         };
         while done < total {
             if cancel.load(Relaxed) {
@@ -650,12 +741,20 @@ impl Engine {
                     if let Some(d) = mask.as_deref_mut() {
                         d.drain(&mut mask_rx);
                     }
-                    keep(&mut out, done, &l[..k], &r[..k]);
+                    keep(&mut out, done, &mut gap, &l[..k], &r[..k]);
+                    // after the block's keep: a re-plan's gap starts at the next block, and
+                    // a shrink's silence fill belongs between this block and the next
+                    drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut gap, &mut total, &mut reserved, done + k)?;
                     done += k;
                     if let Some(t) = levels.as_deref_mut() {
-                        t.sample(&shared, done, discard, beat_at(done));
+                        t.sample(&shared, done, discard, beat_at(done, pdc));
                     }
-                    progress(RenderProgress::Rendering { done, total, peak: peak_of(&l[..k], &r[..k]), beat: beat_at(done) });
+                    progress(RenderProgress::Rendering {
+                        done,
+                        total: total.max(done),
+                        peak: peak_of(&l[..k], &r[..k]),
+                        beat: beat_at(done, pdc),
+                    });
                 }
                 let _ = cmd_tx.push(Cmd::Stop);
                 stopped = true;
@@ -671,14 +770,18 @@ impl Engine {
             if let Some(d) = mask.as_deref_mut() {
                 d.drain(&mut mask_rx);
             }
-            keep(&mut out, done, &l[..n], &r[..n]);
+            keep(&mut out, done, &mut gap, &l[..n], &r[..n]);
+            // an automated look-ahead that crossed a class step: re-plan here too, so the
+            // file lines up like the live mix does — after this block's keep, since the
+            // swap (and its gap) takes effect at the next block boundary
+            drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut gap, &mut total, &mut reserved, done + n)?;
             done += n;
             if let Some(t) = levels.as_deref_mut() {
-                t.sample(&shared, done, discard, beat_at(done));
+                t.sample(&shared, done, discard, beat_at(done, pdc));
             }
             // the discarded warm-up and delay-compensation frames do not reach the file
             let peak = if done > discard { peak_of(&l[..n], &r[..n]) } else { 0.0 };
-            progress(RenderProgress::Rendering { done, total, peak, beat: beat_at(done) });
+            progress(RenderProgress::Rendering { done, total: total.max(done), peak, beat: beat_at(done, pdc) });
             while gb_rx.pop().is_ok() {}
             if decay && stopped && done > discard {
                 quiet = if peak < DECAY_FLOOR { quiet + n } else { 0 };
@@ -710,6 +813,36 @@ impl Engine {
         // a decay that rendered all it may without its closing silence was cut at its limit
         Ok((out, TailReport { play_s: duration, limited: decay && !ended_on_silence }))
     }
+}
+
+/// The latency class each automated latency parameter takes when playback starts at `beat`:
+/// `Cmd::Play`'s settle writes the envelope's value at the start beat into the instances
+/// before the first block (the same [`crate::rt::drive_value`] read), so the render's front
+/// trim plans that class instead of discovering it one report late. Only classes the
+/// automation actually moves are reported (a class the static values already have changes
+/// nothing). Bypassed effects delay nothing.
+fn settle_classes(p: &Project, tl: &crate::rt::Timeline, beat: f64, sr: f32) -> Vec<(Id, usize)> {
+    let mut vals: HashMap<Id, Vec<f32>> = HashMap::new();
+    for d in &tl.drives {
+        let crate::rt::TargetRt::Param { fx, idx, min, max, log } = d.target else { continue };
+        let Some(v) = crate::rt::drive_value(tl, d, beat) else { continue };
+        let Some((_, f)) = p.find_fx(fx) else { continue };
+        let block = crate::catalog::param_block(f);
+        if idx >= block.values.len() {
+            continue;
+        }
+        let values = vals.entry(fx).or_insert_with(|| block.values.to_vec());
+        values[idx] = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
+    }
+    let mut out = Vec::new();
+    for (fx, values) in vals {
+        let Some((_, f)) = p.find_fx(fx) else { continue };
+        let class = if f.bypass { 0 } else { crate::catalog::latency_class(f.kind, &values, sr) };
+        if class != crate::catalog::latency(f, sr) {
+            out.push((fx, class));
+        }
+    }
+    out
 }
 
 /// Channels the render's project plays notes on: notes that sound (not muted, channel loops
@@ -1125,6 +1258,9 @@ impl Engine {
         if audio.peak() < 1e-6 {
             return Err(err("the selection renders silent: nothing to export"));
         }
+        let file = self.write_side_file(&data, sample_rate)?;
+        // a plugin about to be unloaded keeps what its editor changed: saved into the channel first
+        let states = if freeze.is_some() { self.read_plugin_states() } else { Default::default() };
         let mut c = self.core.lock();
         // the bounce answers for the project it rendered: any edit after the snapshot (a clip
         // moved, its gain or sample changed, a track added) refuses the export — it must not
@@ -1155,12 +1291,8 @@ impl Engine {
             _ => format!("{} + {} (in place)", clip_name(&c.project, first), picked.len() - 1),
         };
         let color = from_track.as_ref().map_or_else(|| clip_color(&c.project, first), |t| t.color.clone());
-        if freeze.is_some() {
-            // a plugin about to be unloaded keeps what its editor changed: saved into the channel first
-            self.snapshot_plugin_states(&mut c.project);
-        }
-        let path = fresh_path(&audio_dir(&c), &sanitize(&name));
-        write_wav(&path, &data, sample_rate)?;
+        self.keep_plugin_states(&mut c.project, states);
+        let path = file.land(&sanitize(&name))?;
         let before = c.project.clone();
         let source_id = c.project.alloc_id();
         c.project.sources.push(Source {

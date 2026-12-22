@@ -24,6 +24,7 @@ mod harmonize_actions;
 #[cfg(test)]
 mod harmonize_actions_tests;
 mod headless;
+mod import_tidy;
 mod keys;
 mod library;
 mod links;
@@ -1030,6 +1031,15 @@ async fn harmonize_song_preview(app: St<'_>, args: Value) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_song_preview", &args, None, None)).await.map_err(es)?
 }
 
+/// Options for one chord slot with the rest of the displayed progression pinned. Read-only.
+#[tauri::command]
+async fn harmonize_slot_alternatives(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_slot_alternatives", &args, None, None))
+        .await
+        .map_err(es)?
+}
+
 /// Convert to MIDI (preview or convert): see `audio_midi_actions::audio_to_midi`.
 #[tauri::command]
 async fn audio_to_midi(app: St<'_>, args: Value) -> R<Value> {
@@ -1969,7 +1979,7 @@ async fn cover_thumb(path: String) -> R<String> {
 }
 
 /// Render a visualizer video of the song, loop or pattern — Horizon (the mix breathing out from a
-/// line) or a scene drawn from the song (`style`: songmap, keys, stage, glyphs, schematic) over
+/// line) or a scene drawn from the song (`style`: songmap, keys, stage, glyphs, schematic, train) over
 /// optional cover art, with the mix as the soundtrack — as WebM (default) or MP4. Same range and tail options as `export_audio`. The ffmpeg binary comes from the PATH,
 /// or is downloaded once into the app's Tools directory (progress emits the `download` stage).
 /// The render runs off the UI thread; call `export_cancel` to abort before the file is finished.
@@ -3010,6 +3020,7 @@ pub fn run(project_arg: Option<&str>) {
             harmonize_preview,
             harmonize_song,
             harmonize_song_preview,
+            harmonize_slot_alternatives,
             audio_to_midi,
             stems_model_status,
             stems_model_install,
@@ -3174,7 +3185,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     // text parsing must stay in the C locale (see ensure_c_numeric_locale)
     ensure_c_numeric_locale();
     let plugins = plugins::Plugins::new();
-    // the plugins the installer ships (Synkopa Demo Synth): listed without a rescan
+    // the plugins the installer ships (Synkopa Amber): listed without a rescan
     plugins::register_bundled(tapp.path().resource_dir().ok());
     let settings = settings::Settings::load();
     net::init(settings.ignore_cert_errors);

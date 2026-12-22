@@ -45,7 +45,7 @@ export interface GridChipProps {
   sections: { label?: string; options: ChipOption[] }[];
   /** The grid value a mode stands for now (auto → 1/16): tinted, so the grid shows what is in effect. */
   implied?: string;
-  /** Grayed and inert: the setting does not apply where its owner stands (the Score view's read-only toolbar). */
+  /** Grayed and inert: the setting does not apply where its owner stands. */
   disabled?: boolean;
   onChange: (v: string, el: HTMLElement) => void;
 }
@@ -135,14 +135,13 @@ export function SnapChip(props: {
   unitName: (unit: number) => string | undefined;
   options: [string, number][];
   triplets: [string, number][];
-  disabled?: boolean;
   onChange: (value: number, el: HTMLElement) => void;
 }) {
   const unit = () => props.unitName(props.auto) ?? '';
   const choices = ([label, value]: [string, number]): ChipOption => [label, String(value)];
   return (
-    <GridChip label="Snap" value={String(props.value)} disabled={props.disabled}
-      title={props.disabled ? t('b.pr.scoreReadonly') : props.value < 0 ? t('a.tb.snapTipAuto', { unit: unit() }) : t('b.pe.snapTitle')}
+    <GridChip label="Snap" value={String(props.value)}
+      title={props.value < 0 ? t('a.tb.snapTipAuto', { unit: unit() }) : t('b.pe.snapTitle')}
       modes={[
         { label: 'auto', value: '-1', note: unit(), hint: t('a.snap.autoNow', { unit: unit() }) },
         { label: t('a.snap.offName'), value: '0' },

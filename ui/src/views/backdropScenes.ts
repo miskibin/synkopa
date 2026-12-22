@@ -10,6 +10,7 @@
 //   changes;
 // - the song index is a sorted typed-array view of the clips, rebuilt when the arrangement
 //   changes, so "what plays now" is a binary search plus the few clips that overlap the playhead.
+import { trainStatic, trainOverlay } from './trainScene';
 import type { Id, Pattern, Project } from '../api/types';
 import { scaleMask } from '../lib/pitch';
 import { exportSeconds } from '../lib/export';
@@ -21,7 +22,7 @@ import { classifyInsertBand } from '../lib/backdropAudio';
 import { T, theme } from '../ui/theme';
 import { fonts } from '../ui/frameLoop';
 
-export type SceneId = 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'horizon' | 'constellation' | 'harmony';
+export type SceneId = 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'train' | 'horizon' | 'constellation' | 'harmony';
 
 /** Mixer inserts the live arrays cover (the engine's own limit is higher; the rest are not drawn). */
 export const MAX_INS = 256;
@@ -1524,13 +1525,14 @@ export interface SceneCtx {
 }
 
 /** Scenes with a cached static layer under their overlay. */
-export const HAS_STATIC: ReadonlySet<SceneId> = new Set(['songmap', 'keys', 'stage', 'glyphs', 'schematic']);
+export const HAS_STATIC: ReadonlySet<SceneId> = new Set(['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train']);
 
 export function drawStatic(id: SceneId, g: CanvasRenderingContext2D, w: number, h: number, c: SceneCtx) {
   if (id === 'songmap') songmapStatic(g, w, h, c.p, c.idx, c.s, c.o, c.tx);
   else if (id === 'keys') keysStatic(g, w, h, c.key, c.idx, c.s, c.o);
   else if (id === 'stage') stageStatic(g, w, h, c.o, c.tx);
   else if (id === 'glyphs') glyphsStatic(g, w, h, c.s, c.o);
+  else if (id === 'train') trainStatic(g, w, h, c.o);
   else if (id === 'schematic') schematicStatic(g, w, h, c.o);
 }
 
@@ -1539,6 +1541,7 @@ export function drawOverlay(id: SceneId, g: CanvasRenderingContext2D, w: number,
   else if (id === 'keys') keysOverlay(g, w, h, c.p, c.idx, c.s, c.L, c.o, c.tx, c.pat);
   else if (id === 'stage') stageOverlay(g, w, h, c.p, c.bands, c.s, c.L, c.o);
   else if (id === 'glyphs') { glyphsFeed(c.s, c.idx, c.L, c.o); glyphsOverlay(g, c.s, c.L, c.o, c.dpr ?? 1); }
+  else if (id === 'train') trainOverlay(g, w, h, c.L, c.o);
   else if (id === 'schematic') schematicOverlay(g, w, h, c.p, c.idx, c.s, c.L, c.o, c.sch);
   else if (id === 'horizon') horizonDraw(g, w, h, c.p, c.s, c.L, c.o, c.hz ?? HZ_NONE);
   else if (id === 'constellation') constellationDraw(g, w, h, c.phase, c.L, c.s, c.o);

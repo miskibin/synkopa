@@ -243,6 +243,7 @@ fn deferred_take_keeps_pdc_and_fx_latency_consistent_until_recording_ends() {
     assert!(e.refresh_plugin_latency());
     let during = e.state();
     assert_eq!(during.playback_latency, LAT as u64);
+    assert_eq!(e.playback_latency(), LAT);
     assert!(
         (during.fx_latency_ms.get(&7100).copied().unwrap_or(0.0) - initial_ms).abs() < 0.01,
         "deferred take must report the running take's fx latency, not pending: {:?}",

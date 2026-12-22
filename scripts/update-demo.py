@@ -10,8 +10,8 @@ standard library is an error: the demo ships no files of its own.
 
 Afterwards regenerate the mock's copy and run the demo test:
 
-    WAVE_UPDATE_FIXTURES=1 cargo test -p wave-engine --test sampler mock_fixture
-    cargo test -p wave-engine --test sampler demo
+    WAVE_UPDATE_FIXTURES=1 cargo test -p wave-engine --test all the_mock_fixture
+    cargo test -p wave-engine --test all the_demo_project
 """
 import json
 import re

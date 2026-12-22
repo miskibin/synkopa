@@ -874,15 +874,15 @@ fn vibrato_at(track: &[f64], hz: f64) -> f64 {
     2.0 * (c * c + s * s).sqrt() / track.len() as f64
 }
 
-/// A held C4 at `bpm` with the cello's vibrato, 1 s to 3 s.
-fn vibrato_track(bpm: f64, k: KeysState) -> Vec<f64> {
+/// A held C4 with the cello's vibrato, 1 s to 3 s.
+fn vibrato_track(k: KeysState) -> Vec<f64> {
     let b = bank_from(
         "<region> sample=a key=60 pitchlfo_depth=12 pitchlfo_freq=5.6 pitchlfo_delay=0.3 pitchlfo_fade=0.6",
         vec![("a", tone_for(261.63, 0.5, 6.0))],
     )
     .unwrap();
     let mut p = project(vec![note(0.0, 64.0, 60, 0.9)], k);
-    p.bpm = bpm;
+    p.bpm = 120.0;
     (p.patterns[0].len, p.clips[0].len) = (16.0, 16.0);
     let e = Engine::new(p, Arc::new(NoPlugins));
     e.set_keys_bank(wave_engine::keys::DEFAULT_INSTRUMENT, Some(Arc::new(b)));
@@ -891,41 +891,20 @@ fn vibrato_track(bpm: f64, k: KeysState) -> Vec<f64> {
 }
 
 #[test]
-fn a_tempo_rate_is_the_nearest_division_and_stays_natural() {
-    use wave_engine::keys::{tempo_rate, VIBRATO_RATE};
-    for (bpm, hz) in [(120.0, 6.0), (90.0, 6.0), (100.0, 5.0), (140.0, 4.6667), (60.0, 6.0), (174.0, 5.8)] {
-        assert!((tempo_rate(VIBRATO_RATE.2, bpm) - hz).abs() < 0.01, "{bpm} BPM: {}", tempo_rate(VIBRATO_RATE.2, bpm));
-    }
-    for bpm in 10..=999 {
-        let r = tempo_rate(VIBRATO_RATE.2, bpm as f64) / VIBRATO_RATE.2;
-        assert!((0.81..=1.23).contains(&r), "{bpm} BPM: {r}");
-    }
-}
-
-#[test]
-fn a_synced_vibrato_plays_at_the_tempo() {
-    let k = |sync| KeysState { vibrato_sync: sync, vibrato: 30.0, ..Default::default() };
-    for (bpm, hz) in [(120.0, 6.0), (100.0, 5.0)] {
-        let t = vibrato_track(bpm, k(true));
-        assert!(vibrato_at(&t, hz) > 20.0, "{bpm} BPM: {} cents at {hz} Hz", vibrato_at(&t, hz));
-    }
-    // free, the tempo does not matter
-    let (a, b) = (vibrato_track(120.0, k(false)), vibrato_track(100.0, k(false)));
-    assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 0.5));
-}
-
-#[test]
 fn the_vibrato_knobs_set_depth_speed_and_onset() {
-    let k = KeysState { vibrato_sync: true, ..Default::default() };
-    let depth = |cents| vibrato_at(&vibrato_track(120.0, KeysState { vibrato: cents, ..k.clone() }), 6.0);
+    // each note takes its own speed within ±8 %: the strongest one near `hz`
+    let near = |k: KeysState, hz: f64| {
+        let t = vibrato_track(k);
+        (-10..=10).map(|i| vibrato_at(&t, hz * (1.0 + i as f64 / 100.0))).fold(0.0, f64::max)
+    };
+    let depth = |cents| near(KeysState { vibrato: cents, ..Default::default() }, 5.6);
     assert!(depth(0.0) < 0.5, "{}", depth(0.0));
     assert!((9.0..=15.0).contains(&depth(12.0)), "{}", depth(12.0));
-    assert!(depth(40.0) > 2.5 * depth(12.0));
-    // 4 Hz asked for: an eighth at 120
-    let slow = vibrato_track(120.0, KeysState { vibrato_rate: 4.0, ..k.clone() });
-    assert!(vibrato_at(&slow, 4.0) > 8.0 && vibrato_at(&slow, 6.0) < 3.0);
+    assert!((15.0..=25.0).contains(&depth(20.0)), "{}", depth(20.0));
+    let slow = KeysState { vibrato_rate: 4.5, ..Default::default() };
+    assert!(near(slow.clone(), 4.5) > 8.0 && near(slow, 7.0) < 4.0);
     // a delay of 1.5 s leaves the start straight
-    let late = vibrato_track(120.0, KeysState { vibrato_delay: 1500.0, ..k });
+    let late = vibrato_track(KeysState { vibrato_delay: 1500.0, ..Default::default() });
     assert!(late[..80].iter().all(|c| c.abs() < 1.5));
     assert!(late[250..].iter().any(|c| c.abs() > 8.0));
 }
@@ -939,8 +918,12 @@ fn the_cello_has_the_vibrato_the_knobs_start_from() {
         assert_eq!((r.pitch_lfo.depth, r.pitch_lfo.freq), (VIBRATO.2, VIBRATO_RATE.2));
         assert!((r.pitch_lfo.delay * 1000.0 - VIBRATO_DELAY.2).abs() < 0.01);
     }
-    // a new cello follows the tempo; a project from before the switch keeps its free vibrato
-    assert!(KeysState::preset("cello").vibrato_sync);
     let old: KeysState = serde_json::from_str(r#"{"instrument":"cello","dynamics":100}"#).unwrap();
-    assert!(!old.vibrato_sync && old.vibrato == VIBRATO.2);
+    assert_eq!((old.vibrato, old.vibrato_rate), (VIBRATO.2, VIBRATO_RATE.2));
+    // a project saved while the knobs went further opens inside the range, and stays editable
+    let wide: KeysState = serde_json::from_str(r#"{"instrument":"cello","vibrato":40,"vibratoRate":3,"vibratoSync":true}"#).unwrap();
+    let mut p = project(vec![], wide);
+    p.migrate();
+    let keys = p.channels.iter().find_map(|c| if let ChannelSrc::Keys { keys } = &c.src { Some(keys) } else { None }).unwrap();
+    assert_eq!((keys.vibrato, keys.vibrato_rate), (VIBRATO.1, VIBRATO_RATE.0));
 }

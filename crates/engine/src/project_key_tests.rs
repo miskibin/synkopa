@@ -219,3 +219,16 @@ fn a_mode_is_not_nagged_towards_its_parent_major() {
     p.scale = 7; // C# dorian: B major's notes
     assert!(guess(&p).suggestion.is_some());
 }
+
+#[test]
+fn a_part_without_a_project_key_is_written_in_the_key_its_notes_are_in() {
+    let mut p = project();
+    let notes = |chords: &[&[u8]]| -> Vec<(u8, f32)> { chords.iter().flat_map(|c| c.iter().map(|k| (*k, 16.0))).collect() };
+    assert_eq!(written_key(&p, &notes(&C_MAJOR)), Some((0, 1)));
+    assert_eq!(written_key(&p, &notes(&D_MINOR)), Some((2, 2)));
+    assert_eq!(written_key(&p, &[(60, 4.0), (62, 4.0)]), None, "two notes tell nothing");
+    // the project's own key always wins
+    p.key = Some(3);
+    p.scale = 1;
+    assert_eq!(written_key(&p, &notes(&C_MAJOR)), Some((3, 1)));
+}

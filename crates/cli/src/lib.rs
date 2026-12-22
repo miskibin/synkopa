@@ -185,7 +185,7 @@ FILES
   render --video --out file.webm|.mp4 [--portrait] [--cover IMAGE] [--container webm|mp4]
                                            [--resolution 720] [--fps 60] [--accent blue|emerald|amber|mono]
                                            [--quality small|balanced|high]
-                                           [--style horizon|songmap|keys|stage|glyphs|schematic]
+                                           [--style horizon|songmap|keys|stage|glyphs|schematic|train]
                                            [--colors project|accent]
                                            video of the song (or --from/--to/--pattern): a scene drawn from
                                            its notes, arrangement and levels over optional cover art, with the
@@ -202,10 +202,12 @@ FILES
 
 MIDI FILES  (standard .mid, format 0 and 1)
   midi inspect FILE                        parts (track, channel, instrument, notes) and what each becomes
-  midi import FILE [--parts 0,2] [--tempo] [--beat B] [--track N]
+  midi import FILE [--parts 0,2] [--tempo] [--beat B] [--track N] [--mixer] [--replace-starter]
                                            a new pattern, one Channel Rack channel per part (GM drums:
                                            library samplers, one per drum), placed on the Playlist;
-                                           --tempo takes the file's BPM
+                                           --tempo takes the file's BPM;
+                                           --mixer gives every channel a mixer insert of its own,
+                                           --replace-starter removes the unused Kick, Clap, Hat, Snare
   midi import FILE --parts I --pattern P --ch C [--replace]
                                            one part's notes into channel C of pattern P
   midi export --out FILE.mid [--pattern P [--ch C]]
@@ -214,9 +216,11 @@ MIDI FILES  (standard .mid, format 0 and 1)
 
 MUSICXML  (scores in and out: MuseScore, Dorico, Sibelius)
   musicxml inspect FILE                    parts (name, measures, staves, notes), key and tempo marks
-  musicxml import FILE [--parts 0,2] [--tempo] [--beat B] [--track N]
+  musicxml import FILE [--parts 0,2] [--tempo] [--beat B] [--track N] [--mixer] [--replace-starter]
                                            a new pattern, one Keys channel per part, placed on the
-                                           Playlist; --tempo takes the score's key, meters and tempo
+                                           Playlist; --tempo takes the score's key, meters and tempo;
+                                           --mixer gives every channel a mixer insert of its own,
+                                           --replace-starter removes the unused Kick, Clap, Hat, Snare
   musicxml import FILE --parts I --pattern P --ch C [--replace]
                                            one part's notes into channel C of pattern P
   musicxml export --out FILE.musicxml --pattern P
@@ -394,6 +398,8 @@ const SWITCHES: &[&str] = &[
     "stems",
     "stop",
     "tempo",
+    "mixer",
+    "replace-starter",
     "to-pattern",
     "video",
     "portrait",
@@ -1832,7 +1838,7 @@ fn midi(cx: &Cx, a: &Args) -> Result<Value, Fail> {
     match a.pos.get(1).map(String::as_str) {
         Some("inspect") => send(cx, a, "midi_inspect", json!({ "path": file()? })),
         Some("import") => {
-            let mut args = json!({ "path": file()?, "setTempo": a.has("tempo") });
+            let mut args = json!({ "path": file()?, "setTempo": a.has("tempo"), "routeFree": a.has("mixer"), "replaceStarter": a.has("replace-starter") });
             if let Some(list) = a.get("parts") {
                 let ix: Result<Vec<u64>, _> = list.split(',').map(|s| s.trim().parse::<u64>()).collect();
                 args["parts"] = json!(ix.map_err(|_| u("--parts takes part indices, e.g. 0,2 (see `midi inspect`)".into()))?);
@@ -1872,7 +1878,7 @@ fn musicxml(cx: &Cx, a: &Args) -> Result<Value, Fail> {
     match a.pos.get(1).map(String::as_str) {
         Some("inspect") => send(cx, a, "musicxml_inspect", json!({ "path": file()? })),
         Some("import") => {
-            let mut args = json!({ "path": file()?, "setTempo": a.has("tempo") });
+            let mut args = json!({ "path": file()?, "setTempo": a.has("tempo"), "routeFree": a.has("mixer"), "replaceStarter": a.has("replace-starter") });
             if let Some(list) = a.get("parts") {
                 let ix: Result<Vec<u64>, _> = list.split(',').map(|s| s.trim().parse::<u64>()).collect();
                 args["parts"] = json!(ix.map_err(|_| u("--parts takes part indices, e.g. 0,2 (see `musicxml inspect`)".into()))?);

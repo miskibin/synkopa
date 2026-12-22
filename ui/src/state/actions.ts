@@ -28,7 +28,7 @@ import { keyError } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
-import { acceptReply, commit, editsPending, endWheelGestures, enqueue, inGesture, onProjectLanded, projectRevision, resync } from './edit';
+import { acceptReply, commit, editsPending, endWheelGestures, enqueue, enqueueFile, enqueueProject, inGesture, onProjectLanded, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
@@ -320,9 +320,13 @@ export async function guardUnsaved(what: string, { archiveDraft = true } = {}): 
   const a = await confirmUnsaved(what);
   if (a === 'busy') { say(t('d.act.guard.busy')); return false; }
   if (a === 'cancel') return false;
-  if (a === 'save') return projectSave(false);
+  if (a === 'save') {
+    if (!(await projectSave(false))) return false;
+    // an edit made while the file was written (a controller, the CLI) is not in it: ask about that one too
+    return S.dirty ? guardUnsaved(what, { archiveDraft }) : true;
+  }
   if (archiveDraft && S.dirty && !S.path) {
-    try { await enqueue(() => be().draftKeep()); }
+    try { await enqueueFile(() => be().draftKeep()); }
     catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }
   }
   return true;
@@ -335,7 +339,7 @@ export async function projectNew(demo: boolean | 'obsidian' = false): Promise<bo
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   if (!(await guardUnsaved(t(demo ? 'd.act.guard.demo' : 'd.act.guard.new'), { archiveDraft: false }))) return false;
   try {
-    acceptReply(await enqueue(() => be().projectNew(demo)));
+    acceptReply(await enqueueProject(() => be().projectNew(demo)));
     afterProjectLoad();
     await refreshRecent();
     if (demo) setPatMode(false);
@@ -374,7 +378,7 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
   starterRunning = true; // set before the first await: a second Create must not slip in
   try {
     if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
-    acceptReply(await enqueue(() => be().projectNew(false)));
+    acceptReply(await enqueueProject(() => be().projectNew(false)));
     afterProjectLoad();
     const mine = projectInstanceId(); // this fresh project, not whatever opens next
     await refreshRecent();
@@ -412,7 +416,7 @@ export async function projectOpen(path?: string, draftId?: string, withoutPlugin
     if (answer === 'save' && !(await projectSave(false))) return;
     if (answer === 'save' && S.dirty) { say(t('d.act.guard.busy.open')); return; }
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
-    const r = await enqueue(() => be().projectOpen(path, approvedRevision, draftId, withoutPlugins || undefined));
+    const r = await enqueueProject(() => be().projectOpen(path, approvedRevision, draftId, withoutPlugins || undefined));
     if (r.cancelled) return;
     acceptReply(r.state); afterProjectLoad();
     const openedPath = S.path ?? t('d.ui.unnamed');
@@ -447,7 +451,7 @@ export async function templateNew(name: string): Promise<boolean> {
     if (answer === 'save' && !(await projectSave(false))) return false;
     if (answer === 'save' && S.dirty) { say(t('d.act.guard.busy')); return false; }
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
-    acceptReply(await enqueue(() => be().templateOpen(name, approvedRevision)));
+    acceptReply(await enqueueProject(() => be().templateOpen(name, approvedRevision)));
     afterProjectLoad();
     await refreshRecent();
     offerRelink();
@@ -459,7 +463,7 @@ export async function templateNew(name: string): Promise<boolean> {
 /** File → Save as template…: keep the whole project under a name (an existing one of that name is replaced). */
 export async function templateSave(name: string): Promise<boolean> {
   try {
-    await enqueue(() => be().templateSave(name));
+    await enqueueFile(() => be().templateSave(name));
     await refreshRecent();
     say(t('d.act.tplsaved', { name }));
     return true;
@@ -504,7 +508,7 @@ export async function musicxmlExport(pattern: Id) {
     await enqueue(() => Promise.resolve());
     const r = await be().musicxmlExport({ out, pattern });
     say(t('d.xml.exported', { path: r.out, n: r.notes, measures: r.measures })
-      + (r.dropped ? ' · ' + t('d.xml.dropped', { n: r.dropped }) : '')
+      + (r.shortened ? ' · ' + t('d.xml.shortened', { n: r.shortened }) : '')
       + (r.quantized ? ' · ' + t('d.xml.quantized', { n: r.quantized }) : ''));
   } catch (e) { say(t('d.xml.fail', { err: String(e) })); }
 }
@@ -512,7 +516,7 @@ export async function projectSave(saveAs = false, version = false): Promise<bool
   flushNotebook();
   const from = S.path ?? null, fromId = projectInstanceId();
   try {
-    const r = await enqueue(() => be().projectSave(saveAs, version));
+    const r = await enqueueFile(() => be().projectSave(saveAs, version));
     if (r.cancelled) return false; // the save dialog was dismissed: nothing was written
     if (r.path) { rememberProjView(r.path); projectSavedTo(from, r.path); coverSavedTo(fromId, r.path); }
     say(t('d.act.saved', { path: r.path })); void refreshRecent(); await resync(); return true;
@@ -537,7 +541,7 @@ export async function projectExportZip() {
 }
 /** Autosave tick for a project without a file: keeps its crash-recovery copy current. */
 export async function recoveryTick() {
-  try { await enqueue(() => be().recoveryWrite()); } catch (e) { console.warn('[wave] recovery copy:', e); }
+  try { await enqueueFile(() => be().recoveryWrite()); } catch (e) { console.warn('[wave] recovery copy:', e); }
 }
 /**
  * Startup: offer back the unsaved projects a Synkopa that crashed or was killed left behind,
@@ -554,7 +558,7 @@ export async function offerRecovery() {
     if (a === 'discard') { await be().recoveryDiscard(r.id).catch(e => say(t('d.act.err', { err: String(e) }))); continue; }
     if (!(await guardUnsaved(t('d.act.guard.open'), { archiveDraft: false }))) return;
     try {
-      const res = await enqueue(() => be().recoveryRestore(r.id));
+      const res = await enqueueProject(() => be().recoveryRestore(r.id));
       acceptReply(res.state); afterProjectLoad();
       void refreshRecent();
       say(res.warnings.length ? t('d.act.openedwarn', { path: r.project ?? t('d.ui.unnamed'), n: res.warnings.length, first: res.warnings[0] })

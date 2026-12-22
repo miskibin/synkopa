@@ -107,7 +107,7 @@ fn frame(r: &FrameRenderer, o: &VideoOptions, f: usize) -> tiny_skia::Pixmap {
     pix
 }
 
-const SCENES: [Style; 6] = Style::ALL;
+const SCENES: [Style; 7] = Style::ALL;
 
 #[test]
 fn every_scene_draws_the_song_and_moves_with_it() {
@@ -217,4 +217,13 @@ fn horizon_is_still_in_silence_and_breathes_with_the_mix() {
     assert_eq!(rows(&a), rows(&b));
     let loud = renderer(&o);
     assert_ne!(rows(&frame(&loud, &o, 60)), rows(&a));
+}
+
+#[test]
+fn train_works_without_song_metadata_and_reacts_to_audio() {
+    let o = opts(Style::Train, 320, 180);
+    let mix = mix();
+    let loud = FrameRenderer::new(&o, analyze(&mix, RATE, FPS), None, None);
+    let quiet = FrameRenderer::new(&o, analyze(&vec![0.; mix.len()], RATE, FPS), None, None);
+    assert_ne!(frame(&loud, &o, 0).data(), frame(&quiet, &o, 0).data());
 }

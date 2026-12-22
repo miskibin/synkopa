@@ -10,7 +10,7 @@ import { t, type TranslationKey } from '../lib/i18n';
 import { be } from '../api/backend';
 import { plain, S } from './store';
 import { say, setU, U } from './ui';
-import { acceptReply, commit, enqueue } from './edit';
+import { acceptReply, commit, enqueueProject } from './edit';
 import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from './actions';
 import { projectId as projectInstanceId } from './keySuggest';
 import { openRack, selectChannel, setCurPattern, setGuidePanes, setGuidePattern, setPatMode, setRackFilter } from './pattern';
@@ -123,7 +123,7 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
   try {
     if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false })) || !live()) return false;
     if (U.playing) await stop();
-    acceptReply(await enqueue(() => be().projectNew(false)));
+    acceptReply(await enqueueProject(() => be().projectNew(false)));
     afterProjectLoad();
     const mine = projectInstanceId();
     const src = await importStarterFiles(genre);

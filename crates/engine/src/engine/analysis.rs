@@ -9,6 +9,15 @@ use super::*;
 /// transposed render that kept its source's name) are turned down.
 const NAMED_KEY_TRUST: f32 = 0.15;
 
+/// Everything the harmonize verbs share: the melody, the resolved key and diatonic offsets.
+struct HarmonyContext {
+    melody: Vec<crate::harmonize::MelodyNote>,
+    key: (u8, bool),
+    inferred: bool,
+    offsets: [u8; 7],
+    bar_beats: f64,
+}
+
 impl Engine {
     /// Pitch curve and notes of an audio clip's source (for the note editor).
     pub fn pitch_analysis(&self, clip_id: Id) -> Result<Arc<crate::pitch::PitchAnalysis>, EngineError> {
@@ -243,6 +252,7 @@ impl Engine {
     /// Chord progression alternatives under a melody: the notes of `channel` in `pattern`
     /// (a `select` narrows them, the roll's selection), harmonized per [`crate::harmonize`].
     /// Not an edit: the caller turns an alternative's notes into an op batch.
+    #[allow(clippy::too_many_arguments)]
     pub fn harmonize_plan(
         &self,
         pattern: Id,
@@ -251,9 +261,50 @@ impl Engine {
         key_choice: crate::harmonize::KeyChoice,
         style: crate::harmonize::HarmonyStyle,
         density: u32,
+        locked: &[crate::harmonize::HarmonyLock],
     ) -> Result<crate::harmonize::Plan, EngineError> {
-        if !(1..=2).contains(&density) {
-            return Err(EngineError::Msg("harmonize density is 1 (per bar) or 2 (per half bar)".into()));
+        let ctx = self.harmonize_context(pattern, channel, select, key_choice, style, density)?;
+        let mut plan =
+            crate::harmonize::plan(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, locked).map_err(EngineError::Msg)?;
+        plan.inferred = ctx.inferred;
+        Ok(plan)
+    }
+
+    /// Alternatives for ONE slot of the displayed `progression`, the rest of it pinned: every
+    /// candidate scores melody fit and the transitions both sides score, so what reads well
+    /// there reads well here. The progression comes from the caller (the dialog's working
+    /// copy — locks and per-slot swaps included); each chord is named like the plan names
+    /// its candidates. Read-only.
+    #[allow(clippy::too_many_arguments)]
+    pub fn harmonize_slot_alternatives(
+        &self,
+        pattern: Id,
+        channel: Id,
+        select: Option<crate::ops::TransformSelect>,
+        key_choice: crate::harmonize::KeyChoice,
+        style: crate::harmonize::HarmonyStyle,
+        density: u32,
+        slot: u64,
+        progression: &[crate::harmonize::HarmonyChord],
+    ) -> Result<Vec<crate::harmonize::SlotAlternative>, EngineError> {
+        let ctx = self.harmonize_context(pattern, channel, select, key_choice, style, density)?;
+        let slot = usize::try_from(slot).map_err(|_| EngineError::Msg("harmonize: the slot index is out of range".into()))?;
+        crate::harmonize::slot_alternatives(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, slot, progression)
+            .map_err(EngineError::Msg)
+    }
+
+    /// The melody, resolved key and diatonic offsets both harmonize verbs share.
+    fn harmonize_context(
+        &self,
+        pattern: Id,
+        channel: Id,
+        select: Option<crate::ops::TransformSelect>,
+        key_choice: crate::harmonize::KeyChoice,
+        _style: crate::harmonize::HarmonyStyle,
+        density: u32,
+    ) -> Result<HarmonyContext, EngineError> {
+        if density > 2 {
+            return Err(EngineError::Msg("harmonize density is 0 (auto), 1 (per bar) or 2 (per half bar)".into()));
         }
         let p = self.project();
         let pat = p.patterns.iter().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg(format!("no pattern {pattern}")))?;
@@ -291,10 +342,7 @@ impl Engine {
             return Err(EngineError::Msg("harmonize needs melody notes on the channel".into()));
         }
         let (key, offsets, inferred) = harmony_key(&p, key_choice, &melody, None)?;
-        let mut plan = crate::harmonize::plan(&melody, key, &offsets, style, density, pat.bar_beats())
-            .ok_or_else(|| EngineError::Msg("harmonize: the melody is too short to chord".into()))?;
-        plan.inferred = inferred;
-        Ok(plan)
+        Ok(HarmonyContext { melody, key, inferred, offsets, bar_beats: pat.bar_beats() })
     }
 
     /// The chords an audio clip plays, on the project's beats (see [`crate::chords::decode`]):
@@ -819,6 +867,8 @@ impl Engine {
         let offset = (pos - i0 as f64) / sr as f64 / spb / rate;
         let (stretch, resample) = if rate != 1.0 { (clip.stretch, clip.resample) } else { (1.0, false) };
 
+        let file = self.write_side_file(&data, sr)?;
+        let baked = Audio::from_stereo(data, sr, audio.channels);
         let mut c = self.core.lock();
         if let Some(r) = if_revision {
             if c.revision != r {
@@ -831,9 +881,7 @@ impl Engine {
         }
         let id = c.project.alloc_id();
         let name = format!("{src_name} (rider)");
-        let path = fresh_path(&audio_dir(&c), &format!("{} rider {}", sanitize(&src_name), id));
-        write_wav(&path, &data, sr)?;
-        let baked = Audio::from_stereo(data, sr, audio.channels);
+        let path = file.land(&format!("{} rider {}", sanitize(&src_name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,
@@ -888,21 +936,31 @@ impl Engine {
     /// its lyrics are untouched: edit and re-bake any time. One undo step.
     /// `if_revision` is checked under the commit lock, so a project that
     /// moved on while the voice was rendering refuses the bake before
-    /// anything is written. Returns (new source id, clip id).
+    /// anything lands. Returns (new source id, clip id).
     pub fn bake_voice(&self, clip_id: Id, bake: VoiceBake, if_revision: Option<u64>) -> Result<(Id, Id), EngineError> {
-        let mut c = self.core.lock();
-        let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
-        if clip.kind != ClipKind::Pat {
-            return Err(EngineError::Msg("only pattern clips can be baked to voice".into()));
-        }
-        if let Some(r) = if_revision {
-            if c.revision != r {
-                return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
+        let check = |c: &Core| {
+            let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
+            if clip.kind != ClipKind::Pat {
+                return Err(EngineError::Msg("only pattern clips can be baked to voice".into()));
             }
-        }
+            if let Some(r) = if_revision {
+                if c.revision != r {
+                    return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
+                }
+            }
+            Ok(clip)
+        };
+        check(&self.core.lock())?;
         if bake.samples.len() < 16 {
             return Err(EngineError::Msg("the baked phrase is empty".into()));
         }
+        // engine sources are stereo-interleaved; the mono phrase is centred
+        let data: Vec<f32> = bake.samples.iter().flat_map(|s| [*s, *s]).collect();
+        let file = self.write_side_file(&data, bake.sr)?;
+        let baked = Audio::from_stereo(data, bake.sr, 2);
+        // the song may have moved on while the file was written
+        let mut c = self.core.lock();
+        let clip = check(&c)?;
         let seconds = bake.samples.len() as f64 / bake.sr as f64;
         // the tempo map, not the base BPM: a ramp or tempo point under the
         // phrase moves both its start and its length
@@ -921,15 +979,7 @@ impl Engine {
             return Err(EngineError::Msg("the baked phrase does not fit the timeline".into()));
         }
         let id = c.project.alloc_id();
-        let path = fresh_path(&audio_dir(&c), &format!("{} voice {}", sanitize(&bake.name), id));
-        // engine sources are stereo-interleaved; the mono phrase is centred
-        let mut data = Vec::with_capacity(bake.samples.len() * 2);
-        for s in &bake.samples {
-            data.push(*s);
-            data.push(*s);
-        }
-        write_wav(&path, &data, bake.sr)?;
-        let baked = crate::sources::Audio::from_stereo(data, bake.sr, 2);
+        let path = file.land(&format!("{} voice {}", sanitize(&bake.name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,

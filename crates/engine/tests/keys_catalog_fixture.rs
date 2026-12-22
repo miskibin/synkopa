@@ -2,7 +2,7 @@
 //! catalog (with each instrument's articulations) to `ui/src/lib/__fixtures__/keys-catalog.json`,
 //! which the mock's `keysStatus` and the UI's op validation read. A catalog change the
 //! fixture has not caught up with fails CI. `WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine
-//! --test keys_catalog_fixture` rewrites it.
+//! --test all keys_catalog_fixture::` rewrites it.
 
 use serde_json::{json, Value};
 use wave_engine::keys::{articulations, release_noise, vibrato, CATALOG, RELEASE_MS};
@@ -45,6 +45,6 @@ fn the_keys_catalog_fixture_matches() {
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     assert_eq!(
         on_disk, text,
-        "ui/src/lib/__fixtures__/keys-catalog.json is stale: run with WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test keys_catalog_fixture"
+        "ui/src/lib/__fixtures__/keys-catalog.json is stale: run with WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test all keys_catalog_fixture::"
     );
 }

@@ -47,20 +47,6 @@ export function keysDenorm(p: KeysParam, v: number): number {
 /** A value as a knob stores it: whole units, the vibrato's speed in tenths of a Hz. */
 export const keysRound = (p: KeysParam, x: number) => (p === 'vibratoRate' ? Math.round(x * 10) / 10 : Math.round(x));
 
-/**
- * The note division a tempo-synced vibrato asked to run at `hz` plays, by the engine's rule (keys.rs `tempo_rate`): of
- * the straight and triplet divisions, the one whose rate at `bpm` is nearest. `name` is "1/16", "1/8T"…
- */
-export function vibratoDivision(hz: number, bpm: number): { name: string; hz: number } {
-  const beat = bpm / 60, cycles = hz / beat;
-  const k = Math.floor(Math.log2(cycles)), lo = 2 ** k;
-  const dist = (c: number) => Math.abs(Math.log(cycles / c));
-  let best = { c: lo, name: '1/' + 4 * lo };
-  // three cycles over two of the straight ones below: the triplet of the same note value
-  for (const x of [{ c: lo * 1.5, name: '1/' + 4 * lo + 'T' }, { c: lo * 2, name: '1/' + 8 * lo }]) if (dist(x.c) < dist(best.c)) best = x;
-  return { name: best.name, hz: best.c * beat };
-}
-
 /** The value as the knob shows it. */
 export function keysText(p: KeysParam, x: number): string {
   switch (p) {

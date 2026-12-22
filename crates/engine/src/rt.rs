@@ -108,6 +108,149 @@ pub struct Shared {
     /// How many `Cmd::CcReset`s (another project replaced the last one) the audio thread has
     /// processed: a landed value names the project it belongs to by this count.
     cc_epoch: AtomicU32,
+    /// Where the music was after the last callback, for placing played notes ([`KeyClock`]).
+    keys: KeyClockCell,
+    /// Callback → playback delay of the output device in frames; `u32::MAX` without a device.
+    out_latency: AtomicU32,
+    /// What the times in `keys` count from.
+    born: Instant,
+}
+
+/// The position of the music when the last callback had rendered, and when that was: tells where
+/// the music a player *hears* is at any moment. What is rendered now is heard after the mixer's
+/// playback latency and the output device's own, and a key can come at any time between two
+/// callbacks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct KeyClock {
+    /// The song beat, pattern beat, loop generation and count-in the next block starts from.
+    pub song: f64,
+    pub pat: f64,
+    pub gen: u64,
+    pub count: f64,
+    /// The song beats heard when the callback began and one period later, through the tempo map
+    /// and before any wrap: a tempo change between them and `song` is counted.
+    pub heard: (f64, f64),
+    /// Beats per second of the pattern loop.
+    pub pat_bps: f64,
+    /// The loop the song last wrapped in (NaN: it has not).
+    pub wrap: (f64, f64),
+    /// Seconds from rendering a frame to hearing it.
+    pub delay: f64,
+    /// When the callback began (seconds) and how long the audio it rendered lasts; 0 without a
+    /// device, whose callbacks follow no clock.
+    pub at: f64,
+    pub period: f64,
+}
+
+impl KeyClock {
+    /// Seconds since the callback began. One may come late; the music never gets ahead of what
+    /// is rendered.
+    fn ran(&self, now: f64) -> f64 {
+        (now - self.at).clamp(0.0, 2.0 * self.period).min(self.period + self.delay)
+    }
+
+    /// The song beat heard at `now`, wrapped back into the loop. It may lie before the beat
+    /// playback started from: nothing is heard yet.
+    pub fn song_heard(&self, now: f64) -> f64 {
+        let (h0, h1) = self.heard;
+        let h = if self.period > 0.0 { h0 + (h1 - h0) * self.ran(now) / self.period } else { h1 }.min(self.song);
+        let (ls, le) = self.wrap;
+        if h < ls && self.song >= ls {
+            (h + (le - ls)).max(ls)
+        } else {
+            h
+        }
+    }
+
+    /// Beats the pattern heard at `now` is behind its position (0 when no loop runs).
+    pub fn pat_behind(&self, now: f64) -> f64 {
+        if self.pat < 0.0 {
+            0.0
+        } else {
+            (self.period - self.ran(now) + self.delay) * self.pat_bps
+        }
+    }
+
+    fn pack(&self) -> [u64; 12] {
+        let f = f64::to_bits;
+        [
+            f(self.song),
+            f(self.pat),
+            self.gen,
+            f(self.count),
+            f(self.heard.0),
+            f(self.heard.1),
+            f(self.pat_bps),
+            f(self.wrap.0),
+            f(self.wrap.1),
+            f(self.delay),
+            f(self.at),
+            f(self.period),
+        ]
+    }
+
+    fn unpack(v: [u64; 12]) -> Self {
+        let f = f64::from_bits;
+        Self {
+            song: f(v[0]),
+            pat: f(v[1]),
+            gen: v[2],
+            count: f(v[3]),
+            heard: (f(v[4]), f(v[5])),
+            pat_bps: f(v[6]),
+            wrap: (f(v[7]), f(v[8])),
+            delay: f(v[9]),
+            at: f(v[10]),
+            period: f(v[11]),
+        }
+    }
+}
+
+/// A [`KeyClock`] the audio thread replaces without waiting; a reader that met a replacement
+/// reads again (a sequence lock with one writer).
+struct KeyClockCell {
+    seq: AtomicU32,
+    v: [AtomicU64; 12],
+}
+
+impl KeyClockCell {
+    fn new() -> Self {
+        let start = KeyClock {
+            song: 0.0,
+            pat: -1.0,
+            gen: 0,
+            count: 0.0,
+            heard: (0.0, 0.0),
+            pat_bps: 2.0,
+            wrap: (f64::NAN, f64::NAN),
+            delay: 0.0,
+            at: 0.0,
+            period: 0.0,
+        };
+        Self { seq: AtomicU32::new(0), v: start.pack().map(AtomicU64::new) }
+    }
+
+    fn store(&self, k: &KeyClock) {
+        let seq = self.seq.load(Relaxed);
+        self.seq.store(seq.wrapping_add(1), Relaxed);
+        std::sync::atomic::fence(Release);
+        for (a, x) in self.v.iter().zip(k.pack()) {
+            a.store(x, Relaxed);
+        }
+        self.seq.store(seq.wrapping_add(2), Release);
+    }
+
+    fn load(&self) -> KeyClock {
+        loop {
+            let seq = self.seq.load(Acquire);
+            let v = std::array::from_fn(|i| self.v[i].load(Relaxed));
+            std::sync::atomic::fence(Acquire);
+            if seq.is_multiple_of(2) && self.seq.load(Relaxed) == seq {
+                return KeyClock::unpack(v);
+            }
+            std::hint::spin_loop();
+        }
+    }
 }
 
 /// A landed CC value as one atomic word: the value's bits, the low 8 bits of the reset
@@ -174,7 +317,20 @@ impl Shared {
             metronome_sound: AtomicU8::new(MetronomeSound::default() as u8),
             cc_landed: (0..crate::model::MAX_CC_SLOTS).map(|_| AtomicU64::new(u64::MAX)).collect(),
             cc_epoch: AtomicU32::new(0),
+            keys: KeyClockCell::new(),
+            out_latency: AtomicU32::new(u32::MAX),
+            born: Instant::now(),
         }
+    }
+    /// Where the music is for a key played now, and the time now on its clock.
+    pub(crate) fn key_clock(&self) -> (KeyClock, f64) {
+        let now = self.born.elapsed().as_secs_f64();
+        (self.keys.load(), now)
+    }
+    /// Callback → playback delay of the output device (frames). The device layer sets it in
+    /// every callback, before [`Rt::process`].
+    pub fn set_out_latency(&self, frames: u32) {
+        self.out_latency.store(frames.min(u32::MAX - 1), Relaxed);
     }
     /// The packed value the learned binding in `slot` last landed (see [`pack_cc`]); `u64::MAX`
     /// while none has.
@@ -380,9 +536,26 @@ pub struct FxSlot {
     /// A Patcher ran in low-latency monitoring without its compensation (`patcher::monitor`):
     /// its dry-path line is cleared before it runs normally again.
     mon: bool,
+    /// Set for built-in effects with latency-affecting parameters (`catalog::latency_param_ids`):
+    /// a drive (automation envelope or learned MIDI CC) writing one reports the latency class
+    /// when its value crosses a step, so the engine re-plans the compensation.
+    pub lat_watch: Option<LatWatch>,
+    /// The latency class this slot runs at (`catalog::latency_class` of its parameters, 0
+    /// bypassed) — what the engine's compensation was planned for, and what a watch compares
+    /// against.
+    pub lat_class: usize,
 }
 
+/// See [`FxSlot::lat_watch`]: the sample rate the latency class is computed at.
+#[derive(Clone, Copy)]
+pub struct LatWatch(pub f32);
+
 impl FxSlot {
+    /// Dry path delay allocated by the graph builder, before any live state is carried over.
+    pub(crate) fn latency_frames(&self) -> usize {
+        self.dly_l.len()
+    }
+
     /// `latency` in samples (allocates; call off the audio thread).
     pub fn new(
         id: Id,
@@ -409,11 +582,20 @@ impl FxSlot {
             key: None,
             idle: false,
             mon: false,
+            lat_watch: None,
+            lat_class: latency,
         }
     }
 
     pub fn with_key(mut self, key: Option<usize>) -> Self {
         self.key = key;
+        self
+    }
+
+    /// Watches the effect's latency parameters when it has any (a built-in look-ahead or
+    /// quality switch; hosted plugins report their latency on their own).
+    pub fn with_lat_watch(mut self, watch: Option<LatWatch>) -> Self {
+        self.lat_watch = watch;
         self
     }
 
@@ -759,6 +941,11 @@ impl Graph {
         self.mon = (Ring::new(pdc), Ring::new(pdc));
         self.click = Ring::new(pdc + master);
         self
+    }
+
+    /// Same compensated path as the click and playback pre-roll.
+    pub(crate) fn latency_frames(&self) -> usize {
+        self.click.buf.len()
     }
 
     /// See [`Graph::realtime`]: the longest path's sum of real-time latencies, in frames.
@@ -1484,12 +1671,10 @@ pub struct KeysKnobs {
     pub space: f32,
     pub body: f32,
     pub ensemble: f32,
-    /// Vibrato: depth, speed and delay as factors of what the instrument's mapping says, and
-    /// whether the speed snaps to the tempo.
+    /// Vibrato: depth, speed and delay as factors of what the instrument's mapping says.
     pub vib_depth: f32,
     pub vib_rate: f32,
     pub vib_delay: f32,
-    pub vib_sync: bool,
     pub hall: bool,
 }
 
@@ -1513,7 +1698,6 @@ impl KeysKnobs {
             vib_depth: k.vibrato / crate::keys::VIBRATO.2,
             vib_rate: k.vibrato_rate / crate::keys::VIBRATO_RATE.2,
             vib_delay: k.vibrato_delay / crate::keys::VIBRATO_DELAY.2,
-            vib_sync: k.vibrato_sync,
             hall: crate::keys::instrument(&k.instrument)
                 .is_some_and(|i| matches!(i.category, crate::keys::Category::Strings | crate::keys::Category::Winds)),
         }
@@ -1919,6 +2103,10 @@ pub struct Rt {
     max_block: usize,
     cmds: rtrb::Consumer<Cmd>,
     garbage: rtrb::Producer<Garbage>,
+    /// Where a watched effect's latency-class change goes (`FxSlot::lat_watch`): the engine
+    /// drains it (housekeeping, never the audio callback) and re-plans the compensation.
+    /// `None` until the stream hands one over (tests render without one).
+    lat_reports: Option<rtrb::Producer<(u64, u32)>>,
     shared: Arc<Shared>,
     graph: Box<Graph>,
     timeline: Box<Timeline>,
@@ -2104,6 +2292,7 @@ impl Rt {
             max_block,
             cmds,
             garbage,
+            lat_reports: None,
             shared,
             graph: Box::new(Graph::new(vec![], vec![], None, max_block)),
             timeline: Box::new(Timeline {
@@ -2223,7 +2412,15 @@ impl Rt {
     /// Moves every automated target to its value at the playhead at once (no glide from the
     /// previous value). Allocation-free.
     fn settle_automation(&mut self) {
-        apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, self.beat);
+        apply_automation(
+            &mut self.timeline,
+            &mut self.graph,
+            &mut self.synths,
+            &mut self.plugs,
+            &mut self.lat_reports,
+            self.rec,
+            self.beat,
+        );
         for c in self.timeline.chans.iter_mut() {
             c.gain0 = c.gain;
             c.pan0 = c.pan;
@@ -2409,6 +2606,12 @@ impl Rt {
         self.mask_taps = taps;
     }
 
+    /// Hands the latency-report ring over (the live stream and the offline render do; a
+    /// report without a ring is a class change nobody re-plans).
+    pub fn set_lat_reports(&mut self, ring: rtrb::Producer<(u64, u32)>) {
+        self.lat_reports = Some(ring);
+    }
+
     pub fn set_midi_ring(&mut self, ring: rtrb::Consumer<Cmd>) {
         self.midi = Some(ring);
     }
@@ -2555,6 +2758,31 @@ impl Rt {
                                     std::mem::swap(&mut slot.dly_r, &mut old.dly_r);
                                     slot.dly_w = old.dly_w;
                                     took = true;
+                                } else if !slot.bypass {
+                                    // a latency class change re-sized the dry line: what it still
+                                    // holds goes over like a PDC line does (growth = a gap of the
+                                    // extra delay, shrink = the removed delay is skipped), so a
+                                    // partial-Mix slot keeps its dry contribution across the swap
+                                    let mut w = 0;
+                                    carry_line(&mut slot.dly_l, &mut w, &mut old.dly_l, old.dly_w);
+                                    carry_line(&mut slot.dly_r, &mut slot.dly_w, &mut old.dly_r, old.dly_w);
+                                    took = took || !slot.dly_l.is_empty();
+                                }
+                                // if the rebuilt graph planned a watched effect at an automated
+                                // class (`builtin_lat`) that differs from the static project params,
+                                // keep the carried slot's live latency params so `set_params` below
+                                // does not bounce the DSP to the static class and back (which would
+                                // duck Saturator or reset Rider/Vocoder state)
+                                if took && !slot.bypass {
+                                    if let (Some(w), Some(old_pb), Some(new_pb)) =
+                                        (slot.lat_watch, old.params.as_ref(), slot.params.as_mut())
+                                    {
+                                        let static_class = crate::catalog::latency_class(slot.kind, &new_pb.values, w.0);
+                                        let old_class = crate::catalog::latency_class(slot.kind, &old_pb.values, w.0);
+                                        if static_class != slot.lat_class && old_class == slot.lat_class {
+                                            copy_latency_params(slot.kind, old_pb, new_pb);
+                                        }
+                                    }
                                 }
                                 if took {
                                     carried = true;
@@ -2642,10 +2870,29 @@ impl Rt {
                 Cmd::Params { fx, params, mix } => {
                     if let Some(s) = slot(&mut self.graph, fx) {
                         s.mix = mix;
-                        if let Some(params) = params {
+                        if let Some(mut params) = params {
+                            // a running take holds its start latency: if a deferred manual edit
+                            // would cross a latency class, keep the slot's current latency params
+                            // until the deferred graph rebuild lands when the take ends
+                            let held = self.rec
+                                && !s.bypass
+                                && s.lat_watch.is_some_and(|w| crate::catalog::latency_class(s.kind, &params.values, w.0) != s.lat_class);
+                            if held {
+                                if let Some(cur) = s.params.as_ref() {
+                                    copy_latency_params(s.kind, cur, &mut params);
+                                }
+                            }
                             s.params = Some(params);
                             if let Some(p) = s.proc.as_mut() {
                                 p.set_params(&params);
+                            }
+                            // project parameters landed: the watch follows the project's class
+                            // (no report — a latency-affecting project change re-planned through
+                            // the mixer rebuild already, see `ops` `PutFx`)
+                            if !held {
+                                if let Some(w) = s.lat_watch {
+                                    s.lat_class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &params.values, w.0) };
+                                }
                             }
                         }
                     }
@@ -3410,6 +3657,7 @@ impl Rt {
         // the next callback's start
         self.mout_release(n);
         self.abs_frames += n as u64;
+        self.publish_key_clock(t0, n);
         // The pre-roll's cost estimate follows what this callback's own frames cost: one slow
         // block (a preempted thread, a cold cache, the small measuring block) raises it for a
         // few callbacks, not for good — held at its peak it would stop the pre-roll, and every
@@ -3717,6 +3965,8 @@ impl Rt {
             &mut self.graph,
             &mut self.synths,
             &mut self.plugs,
+            &mut self.lat_reports,
+            self.rec,
             &mut self.cc_state,
             &self.shared,
             n,
@@ -3724,7 +3974,15 @@ impl Rt {
             self.playing.then_some(block_beat),
         );
         if self.playing {
-            apply_automation(&mut self.timeline, &mut self.graph, &mut self.synths, &mut self.plugs, block_beat);
+            apply_automation(
+                &mut self.timeline,
+                &mut self.graph,
+                &mut self.synths,
+                &mut self.plugs,
+                &mut self.lat_reports,
+                self.rec,
+                block_beat,
+            );
         }
         let shared_beat = if self.playing { self.beat } else { block_beat };
         self.shared.beat.store(shared_beat.to_bits(), Relaxed);
@@ -4056,17 +4314,48 @@ impl Rt {
         }
     }
 
+    /// Tells the keyboard where the music is after a callback of `n` frames that began at `t0`.
+    fn publish_key_clock(&self, t0: Instant, n: usize) {
+        let s = &self.shared;
+        let sr = f64::from(self.sr);
+        let mixer = self.graph.click.buf.len() as f64 / sr;
+        let (delay, at, period) = match s.out_latency.load(Relaxed) {
+            u32::MAX => (mixer, 0.0, 0.0),
+            out => (mixer + f64::from(out) / sr, t0.saturating_duration_since(s.born).as_secs_f64(), n as f64 / sr),
+        };
+        let song = s.beat();
+        s.keys.store(&KeyClock {
+            song,
+            pat: s.pat_beat(),
+            gen: s.pat_gen(),
+            count: s.pat_count(),
+            heard: (self.beat_before(song, delay + period), self.beat_before(song, delay)),
+            pat_bps: self.timeline.bpm / 60.0,
+            wrap: self.wrapped.unwrap_or((f64::NAN, f64::NAN)),
+            delay,
+            at,
+            period,
+        });
+    }
+
+    /// The song beat `secs` before `beat`. A time, so it is subtracted in seconds and comes back
+    /// through the map. Before beat 0 the map back-extrapolates linearly at the opening tempo, and
+    /// callers fold that (negative) position back into the loop.
+    fn beat_before(&self, beat: f64, secs: f64) -> f64 {
+        let tempo = &self.timeline.tempo;
+        let sec = tempo.seconds_at(beat) - secs;
+        if sec < 0.0 {
+            sec / (60.0 / tempo.bpm_at(0.0))
+        } else {
+            tempo.beat_at(sec)
+        }
+    }
+
     /// The beat leaving the mixer while `beat` is rendered: the playback latency earlier
     /// (a time, so it is subtracted in seconds and converted back through the map),
     /// wrapped back into the loop after a wrap, never before the run's start.
     fn heard(&self, beat: f64) -> f64 {
-        let tempo = &self.timeline.tempo;
-        // the latency is a time: subtract it in seconds and come back through the map. Before
-        // beat 0 the map back-extrapolates linearly at the opening tempo, and the wrap arms
-        // below fold that (negative) position back into the loop.
-        let sec = tempo.seconds_at(beat) - self.graph.click.buf.len() as f64 / f64::from(self.sr);
-        let h = if sec < 0.0 { sec / (60.0 / tempo.bpm_at(0.0)) } else { tempo.beat_at(sec) };
-
+        let h = self.beat_before(beat, self.graph.click.buf.len() as f64 / f64::from(self.sr));
         match self.wrapped {
             Some((ls, le)) if h < ls => (h + (le - ls)).max(ls),
             Some(_) => h,
@@ -5035,7 +5324,7 @@ fn carry_automated(new: &mut Timeline, old: &Timeline) {
 /// the last one before ended; before the first clip, where that clip begins. So the value never
 /// depends on what played before (a jump back to the song start used to keep the last pass's
 /// value or the static one until the first clip was reached).
-fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
+pub(crate) fn drive_value(tl: &Timeline, d: &Drive, beat: f64) -> Option<f32> {
     let env_at = |ci: usize, t: f64| {
         let c = &tl.clips[ci];
         let ClipSrc::Auto(ai) = c.src else { return None };
@@ -5083,27 +5372,104 @@ fn res_onset(tl: &Timeline, chan: usize, beat: f64) -> Option<crate::resonator::
 }
 
 /// Moves automated parameters to their value at `beat`. Allocation-free.
-fn apply_automation(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, beat: f64) {
+fn apply_automation(
+    tl: &mut Timeline,
+    g: &mut Graph,
+    synths: &mut crate::poly::SynthBank,
+    plugs: &mut PlugBank,
+    reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    rec: bool,
+    beat: f64,
+) {
     for di in 0..tl.drives.len() {
         let Some(v) = drive_value(tl, &tl.drives[di], beat) else { continue };
-        write_target(tl, g, synths, plugs, tl.drives[di].target, v);
+        write_target(tl, g, synths, plugs, reports, rec, tl.drives[di].target, v);
+    }
+}
+
+/// Copies the latency-affecting parameter slots of `kind` from `from` into `to`.
+/// Allocation-free (reads `&'static` catalog tables).
+fn copy_latency_params(kind: FxKind, from: &ParamBlock, to: &mut ParamBlock) {
+    let ids = crate::catalog::latency_param_ids(kind);
+    if ids.is_empty() {
+        return;
+    }
+    for (i, d) in crate::catalog::params(kind).iter().enumerate().take(crate::processor::MAX_PARAMS) {
+        if ids.contains(&d.id) {
+            to.values[i] = from.values[i];
+        }
     }
 }
 
 /// Writes one target in the normalized envelope domain (0..1 over the parameter's own
 /// range) — the one place a target kind's units live, shared by the automation envelopes
-/// and the learned MIDI CC bindings. Allocation-free.
-fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::SynthBank, plugs: &mut PlugBank, target: TargetRt, v: f32) {
+/// and the learned MIDI CC bindings. Returns `false` when a running take held a
+/// latency-class crossing back (so `apply_cc` does not publish the held value to the
+/// project either). Allocation-free.
+#[allow(clippy::too_many_arguments)]
+fn write_target(
+    tl: &mut Timeline,
+    g: &mut Graph,
+    synths: &mut crate::poly::SynthBank,
+    plugs: &mut PlugBank,
+    reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    rec: bool,
+    target: TargetRt,
+    v: f32,
+) -> bool {
     match target {
         TargetRt::Param { fx, idx, min, max, log } => {
             if let Some(s) = slot(g, fx) {
                 let x = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
+                // automation and CC write on the class ladder: a continuous look-ahead lands
+                // on the whole millisecond the delay line and the compensation class share
+                // (a fractional value inside one step would plan a class the DSP never runs)
+                let x = match crate::catalog::params(s.kind).get(idx).and_then(|d| crate::catalog::latency_write_quantum(s.kind, d.id)) {
+                    Some(q) => (x / q).round() * q,
+                    None => x,
+                };
                 if let Some(pb) = s.params.as_mut() {
+                    // a running take holds its start alignment: the take subtracts the
+                    // playback latency it started with, so a latency-class crossing
+                    // mid-take would shift what the performer hears against a fixed skip
+                    // — the DSP value itself waits (the engine's sync holds the matching
+                    // graph rebuild the same way). Inside one class the sweep plays on.
+                    let hold = rec
+                        && s.lat_watch.is_some_and(|w| {
+                            let mut cand = *pb;
+                            cand.values[idx] = x;
+                            (if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &cand.values, w.0) }) != s.lat_class
+                        });
+                    if hold {
+                        return false;
+                    }
                     if (pb.values[idx] - x).abs() > 1e-6 * x.abs().max(1.0) {
                         pb.values[idx] = x;
                         let pb = *pb;
                         if let Some(p) = s.proc.as_mut() {
                             p.set_params(&pb);
+                        }
+                    }
+                    // an automated look-ahead or quality switch: when the value crossed into
+                    // the next latency class (a whole millisecond of look-ahead, the choice's
+                    // own step), the engine re-plans the compensation — the same path a
+                    // hosted plugin's latency report takes. Values inside one class change
+                    // nothing, and a bypassed effect delays nothing.
+                    //
+                    // checked outside the value guard above: an identical write still
+                    // retries a report the ring once rejected, or a full ring would strand
+                    // the queued (old) class over the params the graph now runs. Guarded
+                    // on `!rec` so a previously full ring never flushes mid-take.
+                    if !rec {
+                        if let Some(w) = s.lat_watch {
+                            let class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &pb.values, w.0) };
+                            if class != s.lat_class {
+                                // a full ring keeps the old class: the next write retries (a
+                                // sweep writes every block; the engine drains twice a second)
+                                if reports.as_mut().is_some_and(|r| r.push((s.id, class as u32)).is_ok()) {
+                                    s.lat_class = class;
+                                }
+                            }
                         }
                     }
                 }
@@ -5229,6 +5595,7 @@ fn write_target(tl: &mut Timeline, g: &mut Graph, synths: &mut crate::poly::Synt
             }
         }
     }
+    true
 }
 
 /// Smooths a learned CC's value into its target (FL Studio's smoothing): a one-pole glide
@@ -5241,6 +5608,8 @@ fn apply_cc(
     g: &mut Graph,
     synths: &mut crate::poly::SynthBank,
     plugs: &mut PlugBank,
+    reports: &mut Option<rtrb::Producer<(u64, u32)>>,
+    rec: bool,
     state: &mut [CcState],
     shared: &Shared,
     n: usize,
@@ -5283,11 +5652,13 @@ fn apply_cc(
         // a hosted plugin is told only what changed (its parameter has other writers: its
         // own editor and the generic slider); the rest are cheap and change-checked, and
         // rewritten every block so the held value survives an engine resync
-        if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
-            write_target(tl, g, synths, plugs, target, st.glide);
-        }
+        let applied = if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
+            write_target(tl, g, synths, plugs, reports, rec, target, st.glide)
+        } else {
+            true
+        };
         st.overridden = false;
-        if moved {
+        if moved && applied {
             st.written = st.glide;
             shared.publish_cc(slot, id, st.glide);
         }
@@ -5348,5 +5719,72 @@ mod underrun_tests {
         s.add_underrun();
         s.add_underrun();
         assert_eq!(s.underruns(), 2);
+    }
+}
+
+#[cfg(test)]
+mod key_clock_tests {
+    use super::*;
+
+    fn clock() -> KeyClock {
+        KeyClock {
+            song: 8.0,
+            pat: 1.0,
+            gen: 3,
+            count: 0.0,
+            heard: (7.92, 7.94),
+            pat_bps: 2.0,
+            wrap: (f64::NAN, f64::NAN),
+            delay: 0.03,
+            at: 10.0,
+            period: 0.01,
+        }
+    }
+
+    #[test]
+    fn the_heard_beat_moves_between_callbacks_and_never_passes_what_is_rendered() {
+        let k = clock();
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} against {b}");
+        near(k.song_heard(10.0), 8.0 - 0.04 * 2.0); // the callback's first frame, not yet played
+        near(k.song_heard(10.005), 8.0 - 0.035 * 2.0);
+        near(k.song_heard(10.015), 8.0 - 0.025 * 2.0); // the next callback is late
+        near(k.song_heard(99.0), 8.0 - 0.02 * 2.0); // the device stopped calling
+        near(KeyClock { delay: 0.0, heard: (7.98, 8.0), ..k }.song_heard(99.0), 8.0);
+        near(k.pat_behind(10.0), 0.08);
+        near(KeyClock { pat: -1.0, ..k }.pat_behind(10.0), 0.0);
+    }
+
+    #[test]
+    fn a_key_just_after_the_song_wrapped_lands_at_the_loop_end() {
+        let k = KeyClock { song: 4.01, heard: (3.93, 3.95), wrap: (4.0, 8.0), ..clock() };
+        assert!((k.song_heard(10.0) - 7.93).abs() < 1e-9, "{}", k.song_heard(10.0));
+        // playing before the loop: nothing to wrap
+        let k = KeyClock { song: 2.0, heard: (1.92, 1.94), wrap: (4.0, 8.0), ..clock() };
+        assert!((k.song_heard(10.0) - 1.92).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_reader_never_sees_half_a_clock() {
+        let cell = KeyClockCell::new();
+        let same = |x: f64| KeyClock {
+            song: x,
+            pat: x,
+            gen: x as u64,
+            count: x,
+            heard: (x, x),
+            pat_bps: x,
+            wrap: (x, x),
+            delay: x,
+            at: x,
+            period: x,
+        };
+        cell.store(&same(0.0));
+        std::thread::scope(|s| {
+            s.spawn(|| (0..200_000).for_each(|i| cell.store(&same(f64::from(i)))));
+            for _ in 0..50_000 {
+                let k = cell.load();
+                assert_eq!(k, same(k.song));
+            }
+        });
     }
 }

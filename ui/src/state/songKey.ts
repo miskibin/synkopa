@@ -16,7 +16,10 @@ const memoSongKey = createRoot(() => createMemo<SongKey>(() => {
   const p = rawOf(S.project);
   if (p.key != null) return { root: p.key, scale: p.scale ?? 1, from: 'set' };
   for (const m of p.inserts) for (const f of m.fx) {
-    if (f.type === 'tune' && (f.params.scale ?? 0) > 0) return { root: Math.round(f.params.key ?? 0), scale: f.params.scale ?? 1, from: 'tune' };
+    // Custom masks belong to the effect. Song and clip tools only know named scales.
+    if (f.type !== 'tune') continue;
+    const scale = Math.round(f.params.scale ?? 0);
+    if (scale > 0 && SCALES.some(s => s[1] === scale)) return { root: Math.round(f.params.key ?? 0), scale, from: 'tune' };
   }
   return { root: 0, scale: p.scale ?? 1, from: 'none' };
 }, { equals: (a, b) => a.root === b.root && a.scale === b.scale && a.from === b.from }));

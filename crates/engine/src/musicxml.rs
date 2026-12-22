@@ -17,7 +17,7 @@ use quick_xml::Reader;
 use quick_xml::Writer;
 use serde::Serialize;
 
-use crate::notation::{letter_midi, Score, UNITS_PER_STEP};
+use crate::notation::{letter_midi, Clef, Score, UNITS_PER_STEP};
 
 /// The compressed-archive magic (`PK\x03\x04`): `.mxl` files start with it.
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
@@ -107,7 +107,7 @@ pub struct XmlPartInfo {
 // -------------------------------------------------------------- writing
 
 const LETTER_NAMES: [&str; 7] = ["C", "D", "E", "F", "G", "A", "B"];
-const ACC_NAMES: [&str; 3] = ["sharp", "flat", "natural"];
+const ACC_NAMES: [&str; 5] = ["sharp", "flat", "natural", "double-sharp", "flat-flat"];
 
 /// Serialize a score as plain `.musicxml`: one part, two staves, voices 1/2 on the treble
 /// staff and 5/6 on the bass staff (the convention MuseScore reads as a piano part).
@@ -152,6 +152,14 @@ fn write_part(w: &mut Writer<Vec<u8>>, score: &Score, tempo: Option<f64>) -> io:
                 if let Some(bpm) = tempo {
                     write_tempo(w, bpm)?;
                 }
+            } else if measure.clefs != score.measures[mi - 1].clefs {
+                let was = score.measures[mi - 1].clefs;
+                w.create_element("attributes").write_inner_content(|w| {
+                    for staff in (0..2).filter(|&s| measure.clefs[s] != was[s]) {
+                        write_clef(w, staff, measure.clefs[staff])?;
+                    }
+                    Ok(())
+                })?;
             }
             let mut first_voice = true;
             let mut prev_cursor = 0u64;
@@ -211,11 +219,11 @@ fn divisions_of(score: &Score) -> u64 {
     for ev in &score.events {
         let (span, share) = match ev.tuplet {
             Some((actual, normal)) => {
-                let written = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64;
+                let (written, part) = written_units(ev);
                 let run = written.saturating_mul(normal as u64);
                 // each member's share of its run, rounded up so the sum keeps ahead of the
                 // exact fractions `duration_of` writes at the scale
-                let actual = (actual as u64).max(1);
+                let actual = (actual as u64).max(1) * part;
                 (run, run / actual + u64::from(!run.is_multiple_of(actual)))
             }
             None => (ev.units as u64, ev.units as u64),
@@ -232,8 +240,9 @@ fn divisions_of(score: &Score) -> u64 {
     for ev in &score.events {
         if let Some((actual, normal)) = ev.tuplet {
             // the written value's units times `normal` at `scale` divisions must divide by `actual`
-            let played = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64 * normal as u64;
-            let need = actual as u64 / gcd(actual as u64, played);
+            let (written, part) = written_units(ev);
+            let (played, actual) = (written * normal as u64, actual as u64 * part);
+            let need = actual / gcd(actual, played);
             let Some(next) = scale.checked_mul(need / gcd(scale, need)) else {
                 break;
             };
@@ -246,6 +255,14 @@ fn divisions_of(score: &Score) -> u64 {
     divisions * scale
 }
 
+/// What an event's notehead and dots are worth, in units, as a fraction: a dotted 64th is not a
+/// whole number of them.
+fn written_units(ev: &crate::notation::NotEvent) -> (u64, u64) {
+    let units = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64;
+    let part = 1u64 << ev.dots.min(3);
+    (units * (2 * part - 1), part)
+}
+
 /// An event's `<duration>` at `scale` divisions per unit: its units, except a tuplet
 /// member's, which is the exact share of its written value — so the tuplet sums to its
 /// span. A head that absorbed a near-miss remainder keeps its `units` instead: it is
@@ -255,8 +272,8 @@ fn divisions_of(score: &Score) -> u64 {
 fn duration_of(ev: &crate::notation::NotEvent, scale: u64) -> u64 {
     match ev.tuplet {
         Some((actual, normal)) if !ev.absorbed => {
-            let units = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u128;
-            ((units * normal as u128 * scale as u128 / actual as u128) as u64).max(1)
+            let (written, part) = written_units(ev);
+            ((written as u128 * normal as u128 * scale as u128 / (actual as u128 * part as u128)) as u64).max(1)
         }
         _ => ((ev.units as u128 * scale as u128) as u64).max(1),
     }
@@ -279,15 +296,27 @@ fn voice_events_of(score: &Score, m: u32) -> Vec<(u8, u8, Vec<&crate::notation::
     out
 }
 
-/// Tuplet bracket role of the event within its voice timeline: first/last of a run of
-/// events under one ratio.
+/// Tuplet bracket role of the event within its voice timeline: whether it opens and closes a
+/// bracket. A bracket holds one tuplet — neighbours under one ratio until they fill a beat or a
+/// plain part of one (triplets), or until their number is reached — and sits on the first note
+/// of a chord.
 fn tuplet_role(events: &[&crate::notation::NotEvent], ix: usize) -> (bool, bool) {
-    let Some(ratio) = events[ix].tuplet else {
+    if events[ix].tuplet.is_none() || (ix > 0 && events[ix - 1].onset == events[ix].onset) {
         return (false, false);
-    };
-    let start = ix - events[..ix].iter().rev().take_while(|e| e.tuplet == Some(ratio)).count();
-    let end = ix + events[ix + 1..].iter().take_while(|e| e.tuplet == Some(ratio)).count();
-    (ix == start, ix == end)
+    }
+    let mut heads = (0..events.len()).filter(|&i| i == 0 || events[i - 1].onset != events[i].onset).peekable();
+    while let Some(first) = heads.next() {
+        let Some(ratio) = events[first].tuplet else { continue };
+        let (mut last, mut sum, mut count) = (first, events[first].units, 1);
+        while !(if ratio.0 == 3 { count > 1 && matches!(sum, 12 | 24 | 48 | 96 | 192) } else { count == ratio.0 }) {
+            let Some(next) = heads.next_if(|&i| events[i].tuplet == Some(ratio)) else { break };
+            (last, sum, count) = (next, sum + events[next].units, count + 1);
+        }
+        if ix <= last {
+            return (ix == first, ix == last);
+        }
+    }
+    (false, false)
 }
 
 fn write_attributes(w: &mut Writer<Vec<u8>>, score: &Score, divisions: u64) -> io::Result<()> {
@@ -310,16 +339,23 @@ fn write_attributes(w: &mut Writer<Vec<u8>>, score: &Score, divisions: u64) -> i
             Ok(())
         })?;
         w.create_element("staves").write_text_content(BytesText::new("2"))?;
-        w.create_element("clef").with_attribute(("number", "1")).write_inner_content(|w| {
-            w.create_element("sign").write_text_content(BytesText::new("G"))?;
-            w.create_element("line").write_text_content(BytesText::new("2"))?;
-            Ok(())
-        })?;
-        w.create_element("clef").with_attribute(("number", "2")).write_inner_content(|w| {
-            w.create_element("sign").write_text_content(BytesText::new("F"))?;
-            w.create_element("line").write_text_content(BytesText::new("4"))?;
-            Ok(())
-        })?;
+        let clefs = score.measures.first().map_or([Clef::Treble, Clef::Bass], |m| m.clefs);
+        for (staff, clef) in clefs.into_iter().enumerate() {
+            write_clef(w, staff, clef)?;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn write_clef(w: &mut Writer<Vec<u8>>, staff: usize, clef: Clef) -> io::Result<()> {
+    let (sign, line) = match clef {
+        Clef::Treble => ("G", "2"),
+        Clef::Bass => ("F", "4"),
+    };
+    w.create_element("clef").with_attribute(("number", if staff == 0 { "1" } else { "2" })).write_inner_content(|w| {
+        w.create_element("sign").write_text_content(BytesText::new(sign))?;
+        w.create_element("line").write_text_content(BytesText::new(line))?;
         Ok(())
     })?;
     Ok(())
@@ -1130,19 +1166,17 @@ mod tests {
     }
 
     #[test]
-    fn a_two_re_entering_chord_round_trips_what_survives() {
-        // C4 whole plus two unequal members (E4 five steps, G4 nine): a sequential voice
-        // holds one re-entering line, so G4 (reaching furthest) keeps voice 2 and round-trips
-        // whole while the E4 merges away, disclosed in the result.
+    fn a_chord_of_three_lengths_round_trips_every_note() {
+        // C4 whole plus two unequal members (E4 five steps, G4 nine): two voices hold two
+        // lengths, so one of them is written at another length, and none is lost.
         let notes = [n(60, 0.0, 16.0), n(64, 0.0, 5.0), n(67, 0.0, 9.0)];
         let score = notate(&notes, 4.0, 16.0, Some(0), 1);
-        assert_eq!(score.dropped, 1);
         let bytes = write(&score, None, "Piano", None);
         let f = parse(&bytes).expect("parse");
         let raw: Vec<XmlNote> = f.parts[0].measures.iter().flat_map(|m| m.notes.iter().copied()).collect();
-        let mut got = strip_rests(join_ties(&raw));
-        got.sort_by_key(|x| (x.1, x.0));
-        assert_eq!(got, vec![(60, 0, 192), (67, 0, 108)]);
+        let mut got: Vec<(u8, u32)> = strip_rests(join_ties(&raw)).iter().map(|x| (x.0, x.1)).collect();
+        got.sort();
+        assert_eq!(got, vec![(60, 0), (64, 0), (67, 0)]);
     }
 
     #[test]
@@ -1634,18 +1668,14 @@ mod tests {
     }
 
     #[test]
-    fn an_absorbed_near_miss_keeps_its_duration_in_the_file() {
-        // A 2.75-step drag spells as a triplet quarter that absorbed its 2-unit remainder:
-        // the glyph says triplet, but the file must carry the played 34 units, not the
-        // ratio's 32 — the absorbed head is written under a tuplet's glyph, not played
-        // under its ratio.
-        let at = |units: u32| (units as f64 / 12.0) as f32;
-        let notes = [n(60, at(0), at(34))];
+    fn an_off_grid_length_goes_into_the_file_as_it_is_written() {
+        // A note dragged to 2.83 steps is written as a dotted eighth, and the file says so too.
+        let notes = [n(60, 0.0, 34.0 / 12.0)];
         let score = crate::notation::notate(&notes, 4.0, 3.0, Some(0), 1);
+        assert_eq!(score.quantized, 1, "and the export says it was changed");
         let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
         let f = parse(xml.as_bytes()).expect("parse");
-        let got: Vec<(u8, u32, u32)> = strip_rests(join_ties(&f.parts[0].measures[0].notes));
-        assert_eq!(got, vec![(60, 0, 34)], "the absorbed head exports its true units: {got:?}");
+        assert_eq!(strip_rests(join_ties(&f.parts[0].measures[0].notes)), vec![(60, 0, 36)]);
     }
 
     #[test]
@@ -1674,7 +1704,6 @@ mod tests {
             len_steps: 1.0,
             midi: Some(60),
             note_ix: Some(0),
-            src_step: None,
             absorbed: false,
         };
         let rest = crate::notation::NotEvent {
@@ -1697,7 +1726,6 @@ mod tests {
             len_steps: 16.0,
             midi: None,
             note_ix: None,
-            src_step: None,
             absorbed: false,
         };
         let score = crate::notation::Score {
@@ -1706,7 +1734,7 @@ mod tests {
             time_den: 4,
             fifths: 0,
             mode: None,
-            measures: vec![crate::notation::NotMeasure { index: 0, units: 192 }],
+            measures: vec![crate::notation::NotMeasure { index: 0, units: 192, clefs: [Clef::Treble, Clef::Bass] }],
             events: vec![
                 rest,
                 tuplet(47),
@@ -1724,7 +1752,7 @@ mod tests {
                 tuplet(5),
                 tuplet(3),
             ],
-            dropped: 0,
+            shortened: 0,
             quantized: 0,
         };
         // ratios whose coprime product grows the scale PAST the cap, so the growth guard
@@ -1783,7 +1811,6 @@ mod tests {
             len_steps: 1.0,
             midi: Some(60),
             note_ix: Some(0),
-            src_step: None,
             absorbed: false,
         };
         let member = |actual: u8| crate::notation::NotEvent {
@@ -1806,7 +1833,6 @@ mod tests {
             len_steps: 1.0,
             midi: Some(60),
             note_ix: Some(0),
-            src_step: None,
             absorbed: false,
         };
         let mut events = Vec::new();
@@ -1823,9 +1849,12 @@ mod tests {
             time_den: 4,
             fifths: 0,
             mode: None,
-            measures: vec![crate::notation::NotMeasure { index: 0, units: 192 }, crate::notation::NotMeasure { index: 1, units: 192 }],
+            measures: vec![
+                crate::notation::NotMeasure { index: 0, units: 192, clefs: [Clef::Treble, Clef::Bass] },
+                crate::notation::NotMeasure { index: 1, units: 192, clefs: [Clef::Treble, Clef::Bass] },
+            ],
             events,
-            dropped: 0,
+            shortened: 0,
             quantized: 0,
         };
         let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
@@ -1992,6 +2021,24 @@ mod tests {
             vec![(48, 0, 48), (67, 0, 3)],
             "the 64th keeps its 3 units; no grace survives its lost note"
         );
+    }
+
+    #[test]
+    fn a_dotted_note_in_a_triplet_fills_its_bar() {
+        let third = 1.0 / 3.0;
+        let notes = [n(72, 0.0, third), n(74, third, third), n(76, 2.0 * third, third), n(77, 1.0, 1.0), n(79, 2.0, 2.0)];
+        let mut score = notate(&notes, 4.0, 16.0, Some(0), 1);
+        // the same length either way: a dotted triplet eighth is an eighth's time
+        let e = score.events.iter_mut().find(|e| e.midi == Some(79)).unwrap();
+        (e.note_type, e.dots, e.units, e.tuplet) = ("eighth".into(), 1, 24, Some((3, 2)));
+        let scale = divisions_of(&score) / score.divisions as u64;
+        for (staff, voice, events) in voice_events_of(&score, 0) {
+            let mut at = std::collections::BTreeMap::new();
+            for e in events {
+                at.insert((e.onset * 1000.0) as u32, duration_of(e, scale));
+            }
+            assert_eq!(at.values().sum::<u64>(), 192 * scale, "staff {staff} voice {voice} fills the bar");
+        }
     }
 
     #[test]

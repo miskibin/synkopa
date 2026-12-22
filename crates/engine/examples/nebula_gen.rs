@@ -25,7 +25,20 @@ fn arg(a: &[String], name: &str) -> Option<String> {
 }
 
 fn note(step: f32, len: f32, key: u8, v: f32) -> Note {
-    Note { ch: 1, step, len, p: Some(key), v, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None }
+    Note {
+        ch: 1,
+        step,
+        len,
+        p: Some(key),
+        v,
+        trig: Some(false),
+        pan: 0.0,
+        fine: 0.0,
+        slide: false,
+        muted: false,
+        lyric: None,
+        string: None,
+    }
 }
 
 fn channel(s: &Sound) -> Channel {

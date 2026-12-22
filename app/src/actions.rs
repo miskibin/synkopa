@@ -147,6 +147,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "harmonize_preview",
     "harmonize_song",
     "harmonize_song_preview",
+    "harmonize_slot_alternatives",
     "structure_model",
     "structure_model_install",
     "structure_cancel",
@@ -1760,7 +1761,7 @@ impl VideoLook {
     /// absent; `portrait` for 1080×1920; `resolution`: 1080 (default) or 720; `fps`: 30 (default)
     /// or 60; `accent`: "blue" (default) | "emerald" | "amber" | "mono"; `quality`:
     /// "balanced" (default) | "small" | "high"; `style`: "horizon" (default) | "songmap" |
-    /// "keys" | "stage" | "glyphs" | "schematic"; `colors`: "project" (default) | "accent".
+    /// "keys" | "stage" | "glyphs" | "schematic" | "train"; `colors`: "project" (default) | "accent".
     pub fn parse(a: &Value, out: &Path) -> R<Self> {
         let by_ext =
             out.extension().and_then(|e| e.to_str()).and_then(|ext| ["webm", "mp4"].into_iter().find(|f| ext.eq_ignore_ascii_case(f)));
@@ -1792,7 +1793,7 @@ impl VideoLook {
         let style = match arg(a, "style").and_then(Value::as_str) {
             None => wave_video::scenes::Style::Horizon,
             Some(name) => wave_video::scenes::Style::from_name(name).ok_or_else(|| {
-                format!("`style` is \"horizon\", \"songmap\", \"keys\", \"stage\", \"glyphs\" or \"schematic\", not `{name}`")
+                format!("`style` is \"horizon\", \"songmap\", \"keys\", \"stage\", \"glyphs\", \"schematic\" or \"train\", not `{name}`")
             })?,
         };
         let project_colors = match arg(a, "colors").and_then(Value::as_str) {
@@ -2513,7 +2514,7 @@ pub fn schema() -> Value {
             ]},
             "moveFx": {"fxId": 0, "to": 0},
             "putPattern": {"pattern": {"id": 0, "name": "", "color": "#4f8ef7", "minLen": 4, "swing": 0, "channelLoops": "optional: {channel id: loop length in the channel's own steps} — the channel's steps 0..n repeat to fill the pattern (notes from step n on are ignored)", "channelLoopModes": "optional: {channel id: step | beat | bar} — the loop follows the channel's notes, ending at the next step, beat or bar after the last one (FL's loop points)", "channelRates": "optional: {channel id: lane step size in steps per beat, 2 (1/8) | 3 (1/8 triplet) | 6 (1/16 triplet) | 8 (1/32); 1/16 is the default, left out} — notes stay in 16ths, the rate sets the Channel Rack grid and the loop's unit", "notes": [{"ch": "channel id", "step": 0, "len": 1, "p": 36, "v": 1, "fine": "optional: fine pitch in cents, -1200..1200"}]}},
-            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8: a note of this channel stops the channels whose cutBy is this group), cutBy (0..8, absent = the same as cut: the group whose notes stop this channel)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise, space, body, ensemble (0..100 %), and for the cello vibrato (depth, 0..50 cents), vibratoRate (3..8 Hz), vibratoDelay (0..1500 ms), vibratoSync (true = the rate snaps to the tempo)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
+            "putChannel": {"channel": {"id": 0, "name": "Kick", "color": "#4f8ef7", "kind": "sample|synth|keys|musicbox|resonator|hybrid", "hybrid": "kind hybrid, optional: {instrument (Synkopa Instruments catalog id whose recordings are the sample layer, default grand-piano), preset (factory preset name, display only), params (the synth's parameter ids plus the layer's: smp_level 0..200 %, smp_coarse st, smp_fine cents, smp_start ms)}", "resonator": "kind resonator, optional: {preset, exciter (0..3), hardness, grit, sustain, material, structure, position, brightness, decay (0.08..10 s), dynamics, motion, motionTarget (0..2), life, ensemble, space}", "source": "source id (kind sample)", "sampler": "kind sample, optional: {start, end (0..1 of the file), reverse, norm, semi, fine, env (volume envelope on), delay, attack, hold, decay, release, fadeInMs, fadeOutMs (ms), sustain (0..1), attackTension, decayTension, releaseTension (-1..1), cut (0 = none, 1..8: a note of this channel stops the channels whose cutBy is this group), cutBy (0..8, absent = the same as cut: the group whose notes stop this channel)}", "slices": "kind sample, optional: slice mode, increasing fractions of the file in 0..1 where each slice starts (at most 128); key root plays slice 1, root+1 slice 2, ...; a slice plays to the next at the file's pitch and cuts the one sounding; omit or [] = off", "keys": "kind keys, optional: {instrument (catalog id, default grand-piano), release (ms; absent = the instrument's own), dynamics (0..100 %), articulation (keyswitch key of the instrument's articulations; absent = its default), attack (0..2000 ms), tone (-100..100), width (0..150 %), tune (-100..100 cents), noise, space, body, ensemble (0..100 %), and for the cello vibrato (depth, 0..20 cents), vibratoRate (4.5..7 Hz), vibratoDelay (0..1500 ms)}", "vol": 0.7937, "pan": 0, "mute": false, "solo": false, "insert": "insert id or null (= the clip's track)", "root": 60, "group": "Channel Rack filter group, optional (absent = unsorted)"}, "index": null},
             "removeChannel": {"id": 0},
             "removePattern": {"id": 0},
             "putSource": {"source": "rename/recolour an existing source"},
@@ -2697,7 +2698,6 @@ fn channel_json(p: &wave_engine::Project, c: &wave_engine::Channel) -> Value {
                 "vibrato": keys.vibrato,
                 "vibratoRate": keys.vibrato_rate,
                 "vibratoDelay": keys.vibrato_delay,
-                "vibratoSync": keys.vibrato_sync,
             }),
         ),
         ChannelSrc::MusicBox { music_box } => (
@@ -3143,11 +3143,10 @@ pub fn channels(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value>
                 "vibratoDelay" => {
                     keys.vibrato_delay = (value as f32).clamp(wave_engine::keys::VIBRATO_DELAY.0, wave_engine::keys::VIBRATO_DELAY.1)
                 }
-                "vibratoSync" => keys.vibrato_sync = value >= 0.5,
                 "noise" => keys.noise = (value as f32).clamp(wave_engine::keys::NOISE.0, wave_engine::keys::NOISE.1),
                 _ => {
                     return Err(format!(
-                        "Synkopa Instruments has no parameter `{param}` (release and attack in ms, 0 = the instrument's; dynamics, width, noise, space, body and ensemble in %; tone −100..100; tune in cents; on the cello vibrato in cents, vibratoRate in Hz, vibratoDelay in ms, vibratoSync 0/1)"
+                        "Synkopa Instruments has no parameter `{param}` (release and attack in ms, 0 = the instrument's; dynamics, width, noise, space, body and ensemble in %; tone −100..100; tune in cents; on the cello vibrato in cents, vibratoRate in Hz, vibratoDelay in ms)"
                     ))
                 }
             },
@@ -3467,7 +3466,8 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             }));
         }
         if let Some(ns) = notes {
-            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?, lyric?}")?;
+            let list =
+                ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?, lyric?, string?}")?;
             for n in list {
                 let step = opt_f64(n, "step").ok_or("each note needs `step` (16ths)")? as f32;
                 let len = opt_f64(n, "len").unwrap_or(1.0) as f32;
@@ -3500,7 +3500,11 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
                     }
                     Some(_) => return Err("note `lyric` is a string (one syllable) or null (a carried syllable)".into()),
                 };
-                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, lyric, ..Note::new(ch, step, len, key) });
+                // the tablature string (1 = the highest); the engine checks the range
+                let string = arg(n, "string")
+                    .map(|v| as_index(v).and_then(|s| u8::try_from(s).ok()).ok_or("note `string` is a string number (1 = the highest)"))
+                    .transpose()?;
+                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, lyric, string, ..Note::new(ch, step, len, key) });
             }
         }
     }
