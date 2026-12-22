@@ -19,7 +19,7 @@ import * as A from './state/actions';
 import * as MK from './state/markers';
 import { arrVersion, findFx, rawOf, setS, S } from './state/store';
 import { swapTake } from './state/comp';
-import { closeMenu, detached, docked, openRename, plFloating, plFloats, say, setU, tucked, U } from './state/ui';
+import { closeMenu, detached, docked, openRename, plFloating, plFloats, say, setU, tucked, U, underRoll, watchRollCover } from './state/ui';
 import { closePane as closeDockedPane, closePlaylist, plFront, togglePlaylist } from './state/docking';
 import type { Edge, PaneId } from './lib/dock';
 import { PlaylistFrame } from './views/PlaylistWindow';
@@ -439,6 +439,7 @@ export function App() {
   watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
   // a moved Play / stop, Save or window key works from a focused plugin window too (#723)
   watch(() => prefs().keys, keys => { void be().pluginHostKeys(pluginWindowKeys(keys)).catch(() => {}); });
+  watchRollCover();
   onMount(() => {
     startMidi();
     onCleanup(startMidiActions());
@@ -587,7 +588,7 @@ export function App() {
             </WindowBoundary>
           </div>
         )}</For>
-        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z) || underRoll(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
         <Show when={!guiding() && !docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
         <Show when={!guiding() && plFloating()}>
           <div class={['tuck', { hidden: tucked(U.plWin.z) }]}><PlaylistFrame z={plugRank(U.plWin.z)} /></div>

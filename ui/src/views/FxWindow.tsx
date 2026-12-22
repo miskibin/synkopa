@@ -24,7 +24,7 @@ import { hasSidechainInput, keyMenu } from '../state/sidechain';
 import { SIDECHAIN_FORMATS } from '../lib/routing';
 import { PluginBody as PluginBodyView } from './PluginBody';
 import { dblCheck, moveWindow, track } from '../ui/drag';
-import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, fonts, releaseCanvases } from '../ui/frameLoop';
 import { wakeFrames } from '../lib/wake';
 import { DropdownArrow, FXMETA } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
@@ -1051,7 +1051,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; di
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       onScreen(FX_FACE[f.type], () => viz.draw(g, W, H, f, a, { selBand: U.eqSel[props.fxId] ?? null, fxId: props.fxId, now }));
     });
-    onCleanup(stop);
+    onCleanup(() => { stop(); releaseCanvases(cv); });
   });
 
   const rel = (e: PointerEvent | WheelEvent) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, W: r.width, H: r.height }; };

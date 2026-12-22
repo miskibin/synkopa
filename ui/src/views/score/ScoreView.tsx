@@ -14,7 +14,7 @@ import { prefs } from '../../state/prefs';
 import { patternDataVersion, S } from '../../state/store';
 import { U } from '../../state/ui';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../../ui/drag';
-import { addFrameTask, fitCanvas, fonts } from '../../ui/frameLoop';
+import { addFrameTask, fitCanvas, fonts, releaseCanvases } from '../../ui/frameLoop';
 import { dprOf, winOf } from '../../ui/surfaces';
 import { rgba, T, themeVersion } from '../../ui/theme';
 import { ZoomScrollbar } from '../../ui/ZoomScrollbar';
@@ -236,7 +236,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     reading(); size(); top(); ctx.sel(); moving()?.gone; themeVersion(); void fonts.epoch; ctx.notes(); ctx.ch();
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; untrack(paint); });
   });
-  onCleanup(() => cancelAnimationFrame(raf));
+  onCleanup(() => { cancelAnimationFrame(raf); releaseCanvases(cv, over); });
 
   const bars = createMemo(() => { const r = reading(); ctx.notes(); return r ? spans(r, ctx, ctx.sel()) : []; });
   let drawn: unknown[] = [];

@@ -26,7 +26,7 @@ import { peaksVersion } from '../state/peaks';
 import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
 import { curBeat, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
-import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, type MenuItem } from '../state/ui';
+import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, underRoll, type MenuItem } from '../state/ui';
 import { plBarGrab, PlGap, PlWinControls, PlWinGrip } from './PlaylistWindow';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
@@ -38,10 +38,10 @@ import { isMobile } from '../state/mobile';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
 import { fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
-import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, fonts, releaseCanvases } from '../ui/frameLoop';
 import { wakeFrames } from '../lib/wake';
 import { GLIDE_PX, glider } from '../ui/glide';
-import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
+import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, hasFades, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
@@ -330,7 +330,16 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     ? tempoClock(S.project.tempoPoints, S.project.bpm) : undefined);
   watch(compTempo, () => { dirtyGrid = true; }, { defer: true });
   // back from the Mix view: paint everything again (a webview may have dropped the hidden canvases' pixels)
-  effect(() => { if (!U.mixView) { dirtyGrid = dirtyFade = dirtyRuler = dirtyOv = true; tile = null; } });
+  // or from under a full-screen Piano roll, where its canvases gave their pixels back
+  let coverTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => { clearTimeout(coverTimer); releaseCanvases(gridCv, fadeCv, rulerCv, mkCv, tpCv); });
+  const covered = () => U.mixView || underRoll(plFloats() ? U.plWin.z : undefined);
+  effect(() => {
+    clearTimeout(coverTimer);
+    // the Mix view's opening animation still shows it
+    if (covered()) coverTimer = setTimeout(() => releaseCanvases(gridCv, fadeCv), U.mixView ? 400 : 0);
+    else { dirtyGrid = dirtyFade = dirtyRuler = dirtyOv = true; tile = null; }
+  });
   // a zoom step is handled in `draw`: a full paint, or the tile stretched until the zoom settles
   watch(() => U.bw, () => { zoomed = true; }, { defer: true });
   // the loop range is shaded on the overlay: moving it repaints no clip
@@ -529,10 +538,14 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     setScroll({ x: scrollEl.scrollLeft, y: scrollEl.scrollTop });
   };
 
+  /** When the overlay last had something on it. */
+  let overlayAt = -Infinity, overlayTimer: ReturnType<typeof setTimeout> | undefined;
+  const OVERLAY_IDLE_MS = 3000;
+  onCleanup(() => clearTimeout(overlayTimer));
   let flashOn = false;
   const draw = (now: number) => {
     applyView();
-    if (U.mixView) return; // under the Mix view: nothing to paint (following catches up on the way back)
+    if (covered()) return; // under the Mix view or a full-screen Piano roll: nothing to paint (following catches up on the way back)
     const recActive = recState.active && tele.frame.playing;
     if (recActive && recState.version !== lastRecV) { dirtyGrid = true; lastRecV = recState.version; }
     else if (!recActive && lastRecV !== -1) { dirtyGrid = true; lastRecV = -1; }
@@ -629,6 +642,11 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       }
       dirtyFade = false;
       fadeTracks.clear();
+      const laps = overlaps.read(P.clips), whole = at(v, t, { x: 0, y: 0, w: t.w, h: t.h });
+      if (P.loop || flashK > 0 || laps.spans.length || laps.covers.size || hasFades(whole, P)) overlayAt = now;
+      // nothing on it for a while: no pixels for it either (it is as large as the grid)
+      else if (now - overlayAt > OVERLAY_IDLE_MS) { releaseCanvases(fadeCv); end = y; }
+      else overlayTimer ??= setTimeout(() => { overlayTimer = undefined; dirtyFade = true; wakeFrames(); }, OVERLAY_IDLE_MS + 100);
       if (end > y) {
         fitCanvas(fadeCv, t.w, t.h);
         const g = fadeCv.getContext('2d')!;
@@ -641,7 +659,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         const fv = at(v, t, { x: 0, y: a / dpr, w: t.w, h: (b - a) / dpr });
         if (P.loop) { g.fillStyle = rgba(T.green, 0.05); g.fillRect(P.loop.a * U.bw - t.x, 0, (P.loop.b - P.loop.a) * U.bw, Math.min(fv.H, gridH() - fv.offY)); }
         drawFades(g, fv, P);
-        drawOverlaps(g, fv, P, overlaps.read(P.clips));
+        drawOverlaps(g, fv, P, laps);
         if (fl && flashK > 0) drawFollowFlash(g, fv, P, fl.ids, fl.stopped, Math.min(1, flashK * 1.5));
         g.restore();
       }

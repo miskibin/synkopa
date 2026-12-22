@@ -467,6 +467,18 @@ export function drawFades(g: CanvasRenderingContext2D, v: View, p: Project) {
   g.restore();
 }
 
+/** Whether `drawFades` has anything to draw in the view. */
+export function hasFades(v: View, p: Project): boolean {
+  for (const c of p.clips) {
+    if (c.kind !== 'audio' && c.kind !== 'comp') continue;
+    const tr = p.tracks[c.track]; if (!tr) continue;
+    const x = c.start * v.bw, y = v.tops[c.track];
+    if (x > v.offX + v.W || x + Math.max(3, c.len * v.bw) < v.offX || y > v.offY + v.H || y + tr.h < v.offY) continue;
+    if (c.fadeIn || c.fadeOut || (v.editable && (v.sel.has(c.id) || v.gripClip === 'all' || v.gripClip === c.id))) return true;
+  }
+  return false;
+}
+
 /**
  * Overlapping clips, on the overlay: an amber hatch along the header where clips of a track
  * play at once, and "×N" on a clip that hides N − 1 clips entirely (a stacked duplicate).

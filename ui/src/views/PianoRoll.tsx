@@ -55,7 +55,7 @@ import { WindowBoundary } from '../ui/PanelBoundary';
 import { midiHeld } from '../state/midi';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
-import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { addFrameTask, fitCanvas, fonts, Layer, releaseCanvases } from '../ui/frameLoop';
 import { GLIDE_PX, glider } from '../ui/glide';
 import { dprOf, winOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
@@ -553,7 +553,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (U.mixView || scoreMode()) return; // the velocity lane is a Piano Roll surface
     if (!rafVel) rafVel = requestAnimationFrame(() => { rafVel = 0; untrack(drawVel); });
   });
-  onCleanup(() => { cancelAnimationFrame(rafMain); cancelAnimationFrame(rafVel); });
+  onCleanup(() => { cancelAnimationFrame(rafMain); cancelAnimationFrame(rafVel); releaseCanvases(cv, laneCv, layer); });
   // a pattern recording's notes are drawn over the roll as they are played: the frame task asks
   // for a repaint only when the take changed (while a key is held, it does every frame)
   let recSeen = -1;
@@ -658,7 +658,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     scoreMode();
     if (!rafRuler) rafRuler = requestAnimationFrame(() => { rafRuler = 0; untrack(drawRulerNow); });
   });
-  onCleanup(() => cancelAnimationFrame(rafRuler));
+  onCleanup(() => { cancelAnimationFrame(rafRuler); releaseCanvases(rulerCv); });
   // ---- the overview bar on top (as in the Playlist): the pattern's notes under the view's thumb
   const paintOverview = (g: CanvasRenderingContext2D, W: number, H: number, span: number) => {
     const ns = notesRaw(), id = ch().id, m = chansMap();
