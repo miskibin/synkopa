@@ -42,6 +42,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Docking the Channel Rack at the bottom** lands where the preview shows it. With many channels the rack ended up taller than its preview.
 - **Ctrl+Z right after an edit.** Undo pressed a moment after the first change in a project is no longer ignored.
 - **MIDI recording keeps the first note.** A note struck a moment before the recording starts, in the count-in or just before you turn on Record, was lost. It now starts with the recording.
 - **Playlist clips show the same instrument icons as the track headers.** The bass, drum and other icons on patterns and audio clips were still the old filled ones; menus and the Browser's Library use the new ones too.

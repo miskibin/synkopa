@@ -6,7 +6,7 @@ import { createSignal } from '../lib/reactive';
 import { t, type TranslationKey } from '../lib/i18n';
 import { clamp } from '../lib/format';
 import {
-  defaultDock, defaultHomes, defaultSizes, dockGuides, edgeAt, edgeTarget, EDGES, guideAt, homeOf, placePane, removePane,
+  defaultDock, defaultHomes, defaultSizes, dockGuides, edgeAt, edgeTarget, EDGES, guideAt, homeOf, PANE_MIN, placePane, removePane,
   type DockTarget, type Edge, type Guide, type PaneId, type PaneRect, type Rect,
 } from '../lib/dock';
 import { track } from '../ui/drag';
@@ -268,6 +268,12 @@ const rectOf = (el: Element | null): Rect | null => {
   const r = el.getBoundingClientRect();
   return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
 };
+/** The height a rack docked at the bottom grows to on its own (fitHeight in views/ChannelRack.tsx): all its rows. Null with that off. */
+function rackAutoHeight(): number | null {
+  const frame = document.querySelector<HTMLElement>('.rackwin'), grid = frame?.querySelector('.rackgrid'), rows = frame?.querySelector<HTMLElement>('.rackleft > div');
+  if (!prefs().rackAutoH || !frame || !grid || !rows) return null;
+  return Math.max(PANE_MIN.rack.h, frame.offsetHeight - grid.clientHeight + rows.offsetHeight);
+}
 /** The guides for the layout on screen now (the dragged panel already floats, so it is not among them). */
 function readGuides(id: PaneId): Guide[] {
   const stage = rectOf(document.querySelector('.stage')), center = rectOf(document.querySelector('.workrow > .plslot, .workrow > .plwrap'));
@@ -281,6 +287,7 @@ function readGuides(id: PaneId): Guide[] {
   // a rack docked at its automatic width (0) is as wide as the pattern's steps (PatDock)
   const want = { ...U.paneSize[id] };
   if (id === 'rack' && !want.w) { const pt = curPat(); want.w = rackDockFitWidth(pt ? stepsOf(pt) : 16, { left: rackLeft(), cw: stepW(), pad: RACK_FRAME_X, min: RACK_MIN_W }); }
+  if (id === 'rack') want.h = rackAutoHeight() ?? want.h;
   return dockGuides(stage, center, panes, { row, col, drag: id, want });
 }
 
