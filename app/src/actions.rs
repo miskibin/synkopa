@@ -2414,10 +2414,11 @@ fn db_string(g: f32) -> String {
 }
 
 /// A Patcher's graph as `context` shows it: every module (id, type, name, label, place, bypass,
-/// error) and every cable (`from`/`to` as `input`, `output` or a module id, level, mute).
+/// error) and every cable (`from`/`to` as `input`, `output`, a module id or a tagged instrument source, level, mute).
 fn patch_json(g: &wave_engine::model::Patch, errors: &std::collections::HashMap<u64, String>) -> Value {
     let end = |e: wave_engine::model::PatchEnd| match e {
         wave_engine::model::PatchEnd::Input => json!("input"),
+        wave_engine::model::PatchEnd::Instrument { .. } => json!(e),
         wave_engine::model::PatchEnd::Output => json!("output"),
         wave_engine::model::PatchEnd::Module { id } => json!(id),
     };
@@ -2492,7 +2493,7 @@ pub fn schema() -> Value {
         "units": "time in beats (quarter notes); pattern len in beats (a bar = the pattern's own grid: the signature where it was created, 4/4 by default; derived from the notes, at least minLen), note step/len in sixteenths, note v (velocity) 0..1, swing 0..1; fades in seconds; vol = fader 0..1 (0.7937 = 0 dB); clip gain in dB; pan -1..1",
         "patterns": "channels are global (Channel Rack rows, `synkopa channels`); a pattern note plays channel `ch`; trig = true for a step trigger without sampler note-off; p = MIDI key (absent = the channel's root, the key at which a sampler plays its file unpitched); swing delays notes on odd 16ths by swing × ½ step; the pattern length is derived: the end of the last note rounded up to a bar, at least `minLen` beats (a `len` you send is ignored); when it grows, clips that show exactly one whole pass (offset 0) follow, but stop at the next clip on their track; when it shrinks, clips that showed only the pattern are cut back to its new end. The Playlist keeps a pattern clip within one pass of its pattern (len <= pattern len - offset) when its edge is dragged. Easier: `synkopa pattern --id N --ch C --steps \"x...x...x...x...\"`",
         "ids": "take new ids from context.nextId and count up",
-        "patcher": "a Patcher (fx type `patcher`) holds effects on a map between From Synkopa (`input`) and To Synkopa (`output`): cables run sound from an outlet to an inlet; an inlet sums what reaches it, branches with different latencies are lined up, and a loop is refused. Change the map only with editPatch (one batch, checked as a whole, one undo step); the effects inside are addressed by id like any other (set_param, presets, automation, MIDI learn: putFx on the Patcher's insert, no index). context shows each Patcher's `patch` (modules, cables). An effect inside takes no sidechain from another insert, and a Patcher holds no Patcher. At most 32 effects and 128 cables",
+        "patcher": "a Patcher (fx type `patcher`) holds effects on a map between From Synkopa (`input`) and To Synkopa (`output`): cables run sound from an outlet to an inlet; an inlet sums what reaches it, branches with different latencies are lined up, and a loop is refused. Change the map only with editPatch (one batch, checked as a whole, one undo step); the effects inside are addressed by id like any other (set_param, presets, automation, MIDI learn: putFx on the Patcher's insert, no index). context shows each Patcher's `patch` (modules, cables). An instrument outlet uses {kind: 'instrument', id: source insert id}. An effect inside takes no sidechain from another insert, and a Patcher holds no Patcher. At most 32 effects and 128 cables",
         "routing": "an insert's output goes to the master (`master`: true, the default) and/or, post-fader, to other inserts through `sends` [{to, gain 0..2 linear}] (a bus, a shared reverb). `master` false = only where it sends. Loops and sends to itself or to the master (id 0) are refused. Easier: `synkopa route --from 3 --to 1 [--gain 0.5] [--only true]`, `synkopa unroute --from 3 --to 1`",
         "stretch": "audio clips only: `stretch` 0.25..4 = how many times longer the clip plays its audio (2 = half speed); `offset` and `len` are beats of the stretched audio, so stretching a clip from s0 to s1 multiplies its len and offset by s1/s0. Pitch is kept (rendered in the background; the clip plays resampled until it is ready, see state `stretching`) unless `resample` is true (speed and pitch change together, like a turntable)",
         "ops": {
@@ -4190,6 +4191,20 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
     use wave_engine::{Engine, NoPlugins, Project};
+
+    #[test]
+    fn patch_context_distinguishes_instrument_and_module_with_same_id() {
+        use wave_engine::model::{Patch, PatchEnd};
+
+        let mut patch = Patch::passthrough(1);
+        patch.cables[0].from = PatchEnd::Instrument { id: 7 };
+        patch.cables[0].to = PatchEnd::Module { id: 7 };
+
+        let context = super::patch_json(&patch, &Default::default());
+        let cable = &context["cables"][0];
+        assert_eq!(cable["from"], json!({"kind": "instrument", "id": 7}));
+        assert_eq!(cable["to"], json!(7));
+    }
 
     #[test]
     fn a_failed_export_keeps_the_file_that_was_there() {
