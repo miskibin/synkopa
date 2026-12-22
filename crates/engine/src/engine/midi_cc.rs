@@ -652,3 +652,7 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
         AutoTarget::Plugin { .. } | AutoTarget::PluginInst { .. } => None,
     }
 }
+
+#[cfg(test)]
+#[path = "midi_cc_tests.rs"]
+mod midi_cc_tests;
