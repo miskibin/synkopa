@@ -1052,10 +1052,23 @@ mod tests {
 
     #[test]
     fn unknown_opcodes_are_counted_not_fatal() {
-        let i = p("<region> sample=a.wav fil_type=lpf_2p cutoff=500 <effect> type=reverb");
+        let i = p("<region> sample=a.wav fil_type=lpf_2p resonance=500 <effect> type=reverb");
         assert_eq!(i.regions.len(), 1);
         let names: Vec<&str> = i.ignored.iter().map(|(n, _)| n.as_str()).collect();
-        assert!(names.contains(&"cutoff") && names.contains(&"fil_type") && names.contains(&"<effect>"), "{names:?}");
+        assert!(names.contains(&"resonance") && names.contains(&"fil_type") && names.contains(&"<effect>"), "{names:?}");
+    }
+
+    #[test]
+    fn a_low_pass_is_read_and_absent_by_default() {
+        let i = parse(
+            "<global> cutoff=500 fil_veltrack=4200 fil_random=250 <region> sample=a.wav <region> sample=b.wav cutoff=0",
+            Path::new("."),
+        )
+        .unwrap();
+        let (a, b) = (&i.regions[0], &i.regions[1]);
+        assert_eq!((a.cutoff, a.fil_veltrack, a.fil_random), (Some(500.0), 4200.0, 250.0));
+        assert_eq!((b.cutoff, Region::default().cutoff), (None, None));
+        assert!(i.ignored.is_empty());
     }
 
     #[test]
