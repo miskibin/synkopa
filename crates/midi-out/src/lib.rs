@@ -362,9 +362,12 @@ impl MidiOutManager {
             *live = None;
         }
         if let Ok(port) = self.backend.connect(&dev.id) {
-            // a new claim, or the port died and came back: the surface engine sees the
-            // generation move and re-sends the faders and LEDs. A reconnect whose open or
-            // send fails keeps no stale entry behind; the next pass retries from scratch.
+            // a new claim, or the port died and came back: the generation moves on EVERY
+            // successful open, also when this pass opened from a None slot — a feedback
+            // pass that ran mid-removal consumed the flag against the dead slot, and the
+            // device now on the line must still get the full resend. A reconnect whose
+            // open or send fails keeps no stale entry behind; the next pass retries.
+            self.surface_gen.fetch_add(1, Ordering::Relaxed);
             *live = Some(Live { name: name.to_owned(), port, clock: false, owned: Vec::new(), dead: false });
         }
     }

@@ -126,4 +126,33 @@ describe('mock MCU surface', () => {
     const moved = after.project.inserts.find(m => m.id === 5_000)!;
     expect(Math.abs(moved.vol - 0.2)).toBeLessThan(0.06);
   });
+
+  it('a history jump refreshes the feedback (faders and LEDs follow)', async () => {
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
+    mock.mockMidiInputPorts([{ id: 'x', name: 'X' }]);
+    const s = await mock.getState();
+    const m = s.project.inserts[1];
+    await mock.applyOps([{ op: 'putInsert', insert: { ...m, vol: 0.3 } } as Parameters<typeof mock.applyOps>[0][number]], { label: 'low' });
+    await mock.applyOps([{ op: 'putInsert', insert: { ...m, vol: 0.1 } } as Parameters<typeof mock.applyOps>[0][number]], { label: 'lower' });
+    await flush();
+    mock.mockMcuOutClear();
+    // jump to the first edit (timeTravelTo): the fader must be told the restored volume
+    await mock.timeTravelTo((await mock.undoHistory()).undo.findIndex(u => u.label === 'low') + 1);
+    await flush();
+    const faders = mock.mockMcuOut().filter(b => b[0] === 0xe0);
+    expect(faders.length, 'the jump spoke to the faders').toBeGreaterThan(0);
+    const raw = (faders.at(-1)![2] << 7) | faders.at(-1)![1];
+    expect(Math.abs(raw - 8192), 'the fader moved off unity to the restored value').toBeGreaterThan(2000);
+  });
+
+  it('switching the claim to another port restores the released port directly', async () => {
+    mock.mockMidiInputPorts([{ id: 'keys', name: 'Keystation' }, { id: 'x', name: 'X' }]);
+    await mock.midiSelectDevice('keys');
+    // claim the keyboard's port: it steps aside
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'keys', name: 'Keystation' }, output: 'Mock Out A' });
+    expect((await mock.midiStatus()).connected).toBeNull();
+    // the claim moves to another port while still enabled: the keyboard returns NOW
+    await mock.mcuSetConfig({ enabled: true, input: { id: 'x', name: 'X' }, output: 'Mock Out A' });
+    expect((await mock.midiStatus()).connected?.id).toBe('keys');
+  });
 });

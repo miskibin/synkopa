@@ -502,9 +502,12 @@ pub(crate) struct Core {
     gesture: Option<Project>,
     /// What the open gesture is called (the drag's label).
     gesture_label: Option<String>,
-    /// The revision the open gesture was begun at: its identity for writers that must not
-    /// end (or keep feeding) a gesture that undo, a project load or another drag replaced.
-    gesture_rev: u64,
+    /// Monotonic id handed to the gesture at `begin_gesture`: its identity for writers
+    /// that must not end (or keep feeding) a gesture that undo, a project load or
+    /// another drag replaced. Not the revision — an undo on an empty stack clears the
+    /// gesture without moving the revision, and a fresh gesture must never inherit the
+    /// cleared one's id.
+    gesture_seq: u64,
     /// A transient edit inside the open gesture was not reported to listeners yet.
     gesture_unreported: bool,
     /// A file imported on the way to another edit (`import_audio_with`, `step` false): the
@@ -811,7 +814,7 @@ impl Engine {
                 revision: 1,
                 step_gen: 1,
                 gesture: None,
-                gesture_rev: 0,
+                gesture_seq: 0,
                 gesture_unreported: false,
                 import_base: None,
                 sources,
@@ -1481,7 +1484,7 @@ impl Engine {
         if c.gesture.is_none() {
             c.gesture = Some(c.project.clone());
             c.gesture_label = label;
-            c.gesture_rev = c.revision;
+            c.gesture_seq += 1;
         }
     }
 
@@ -1498,7 +1501,7 @@ impl Engine {
     /// taken the slot means what it opened (or joined) is gone.
     pub fn gesture_token(&self) -> Option<u64> {
         let c = self.core.lock();
-        c.gesture.as_ref().map(|_| c.gesture_rev)
+        c.gesture.as_ref().map(|_| c.gesture_seq)
     }
 
     pub fn end_gesture(&self) {

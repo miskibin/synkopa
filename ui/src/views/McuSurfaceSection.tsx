@@ -5,6 +5,10 @@ import { t } from '../lib/i18n';
 import { createSignal, onCleanup } from '../lib/reactive';
 import { refreshMidiOutputs } from '../state/midi';
 
+/** The browser demo's server refuses MCU commands with this message; any other load
+ *  failure is a transient error, not "setup is unavailable here". */
+const BROWSER_REFUSAL = 'is not available in the browser demo';
+
 /**
  * Settings ▸ MIDI mappings ▸ Mackie Control (MCU): enable the surface and pick its in/out
  * port pair. The claimed ports are the surface's alone — they disappear from the keyboard,
@@ -22,6 +26,9 @@ export function McuSurfaceSection() {
    *  the latest staged configuration, so an output chosen while an input's save is still in
    *  flight cannot send that input's pre-edit snapshot. */
   let staged: McuSurfaceConfig | null = null;
+  /** Bumped on every save submission: a load that started before a save is stale when it
+   *  lands after that save — its response must not replace the saved state. */
+  let saveSeq = 0;
   /** Saves run one after another, in edit order; an older response never lands after a newer one. */
   let saving: Promise<unknown> = Promise.resolve();
   /** The connection status is read at a slow rate while the section is open: the input
@@ -30,13 +37,27 @@ export function McuSurfaceSection() {
 
   const config = () => state()?.config ?? { enabled: false, input: null, output: null };
   const status = () => state()?.status;
-  // a save response replaces the shown state only while nothing is staged — an older
-  // refresh (or save) must not wipe an edit the user just made
+  // a response replaces the shown state only while nothing is staged — an older load (or
+  // an older save) must not wipe an edit the user just made
   const showState = (st: McuSurfaceState) => {
     if (!staged) setState(st);
   };
   const refresh = () => {
-    void be().mcuGetConfig().then(st => { setUnsupported(false); showState(st); }, () => setUnsupported(true));
+    const stamp = saveSeq;
+    void be()
+      .mcuGetConfig()
+      .then(
+        st => {
+          if (stamp !== saveSeq) return; // a save was submitted since this load started: its response wins, this one predates it
+          setUnsupported(false);
+          showState(st);
+        },
+        e => {
+          if (stamp !== saveSeq) return;
+          if (String(e).includes(BROWSER_REFUSAL)) setUnsupported(true);
+          else setError(String(e)); // a load error, not an unavailable setup: the controls stay
+        },
+      );
     void be().midiListDevices().then(setPorts).catch(() => {});
     void be().midiListOutputs().then(setOuts).catch(() => {});
   };
@@ -45,16 +66,26 @@ export function McuSurfaceSection() {
     setError(null);
     staged = { ...(staged ?? config()), ...patch };
     const next = staged;
+    saveSeq += 1; // invalidates loads started before this save
     saving = saving
       .then(() => be().mcuSetConfig(next))
       .then(st => {
-        if (staged === next) staged = null;
-        setState(st);
-        // the claim changed the surface port: the shared output pickers follow (on the
-        // success path only — a failed save changed nothing)
-        void refreshMidiOutputs().catch(() => {});
+        // apply only while this save is still the newest: a newer staged edit owns the
+        // display until its own response lands (in order, since saves serialize)
+        if (staged === next) {
+          staged = null;
+          setState(st);
+          // the claim changed the surface port: the shared output pickers follow (on the
+          // success path only — a failed save changed nothing)
+          void refreshMidiOutputs().catch(() => {});
+        }
       })
-      .catch(e => setError(String(e)));
+      .catch(e => {
+        // the failed edit is discarded (only while it is still the latest one); newer
+        // staged edits survive, and the poll keeps the status display current
+        if (staged === next) staged = null;
+        setError(String(e));
+      });
   };
   const setOpen = (open: boolean) => {
     if (open) {

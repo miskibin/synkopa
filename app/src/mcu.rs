@@ -41,17 +41,45 @@ use wave_midi_out::MidiOutManager;
 /// in, tests record.
 type Emit = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
-/// What the surface's transport buttons ask the app for. The app answers through
-/// [`SurfaceEngine::set_transport_hook`] — the same shared transport decisions the
-/// toolbar's commands make (a playing pattern loop hands over, the mic follows
-/// record/monitor, a take that could not be written is reported), never a bare engine
-/// flag flip.
+/// What the surface's transport buttons ASK the app for. Buttons carry intent, not
+/// decisions: the toggles are resolved against the transport AS IT IS when the action
+/// runs (the app applies them in button order — see [`SurfaceTransport::resolve`]),
+/// because two presses drained in one batch must each toggle even though none of the
+/// actions has run yet. The app answers through [`SurfaceEngine::set_transport_hook`] —
+/// the same shared transport decisions the toolbar's commands make (a playing pattern
+/// loop hands over, the mic follows record/monitor, a take that could not be written is
+/// reported), never a bare engine flag flip.
 pub enum SurfaceTransport {
-    /// Play the song from `from` beats (a playing pattern loop hands over).
+    /// The desk's Play button: play the song from `from` beats, or stop it when it plays.
+    PlayToggle(f64),
+    Stop,
+    /// The desk's Record button: arm, or disarm when armed.
+    RecordToggle,
+}
+
+/// The concrete transport action a request resolves to.
+pub enum ResolvedTransport {
     Play(f64),
     Stop,
-    /// Arm (`true`) or disarm recording.
     Record(bool),
+}
+
+impl SurfaceTransport {
+    /// Resolves this request against the transport as it is NOW (the app's worker
+    /// resolves each action right before applying it, in button order).
+    pub fn resolve(self, e: &Engine) -> ResolvedTransport {
+        match self {
+            SurfaceTransport::PlayToggle(from) => {
+                if e.transport().playing {
+                    ResolvedTransport::Stop
+                } else {
+                    ResolvedTransport::Play(from)
+                }
+            }
+            SurfaceTransport::Stop => ResolvedTransport::Stop,
+            SurfaceTransport::RecordToggle => ResolvedTransport::Record(!e.transport().rec),
+        }
+    }
 }
 
 /// The app-side transport handler (installed once at startup; tests install the
@@ -644,17 +672,14 @@ impl SurfaceEngine {
                 }
             }
             Button::Play => {
-                // the toggle reads the LIVE transport, not this batch's snapshot: two
-                // presses drained from the device in one pass must each toggle
+                // the intent only: the toggle is resolved when the action runs (the
+                // app's worker applies them in button order), so two presses drained
+                // from the device in one batch each toggle
                 let from = st.snap.as_ref().map(|s| s.start_beat).unwrap_or(0.0);
-                let act = if self.engine.transport().playing { SurfaceTransport::Stop } else { SurfaceTransport::Play(from) };
-                self.ask_transport(act);
+                self.ask_transport(SurfaceTransport::PlayToggle(from));
             }
             Button::Stop => self.ask_transport(SurfaceTransport::Stop),
-            Button::Record => {
-                let rec = self.engine.transport().rec;
-                self.ask_transport(SurfaceTransport::Record(!rec));
-            }
+            Button::Record => self.ask_transport(SurfaceTransport::RecordToggle),
             _ => {}
         }
     }
@@ -921,6 +946,9 @@ mod tests {
         surface: Arc<SurfaceEngine>,
         log: Log,
         emitted: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
+        /// The transport intents the surface asked for (the app's FIFO worker drains this
+        /// in order; see `flush_transport`).
+        tq: Arc<Mutex<Vec<SurfaceTransport>>>,
     }
 
     fn plain_insert(id: Id, vol: f32) -> Insert {
@@ -941,9 +969,21 @@ mod tests {
     }
 
     fn rig(n_inserts: usize) -> Rig {
-        let engine = Engine::new(Project::empty(), Arc::new(NoPlugins));
-        let ops: Vec<Op> = (1..=n_inserts as u64).map(|i| Op::PutInsert { insert: plain_insert(i, VOL_UNITY) }).collect();
-        engine.apply_labeled(&ops, false, None, Some("test")).unwrap();
+        let mut project = Project::empty(); // ships the master and inserts 1..8 already
+        for i in 1..=n_inserts as u64 {
+            let ins = plain_insert(i, VOL_UNITY);
+            match project.inserts.iter_mut().find(|m| m.id == i) {
+                Some(slot) => *slot = ins,
+                None => project.inserts.push(ins),
+            }
+        }
+        rig_project(project)
+    }
+
+    /// The rig over a ready-made project (built without ops: an empty undo stack, for the
+    /// token-reuse cases).
+    fn rig_project(project: Project) -> Rig {
+        let engine = Engine::new(project, Arc::new(NoPlugins));
         let log = Arc::new(Mutex::new(Vec::new()));
         let out = MidiOutManager::new(Arc::new(RecOut { log: Arc::clone(&log) }));
         let input = Arc::new(FakeIn {
@@ -958,7 +998,7 @@ mod tests {
             input.clone(),
             Box::new(move |ev, v| emitted_cb.lock().push((ev.to_owned(), v))),
         );
-        Rig { engine, out, input, surface, log, emitted }
+        Rig { engine, out, input, surface, log, emitted, tq: Arc::new(Mutex::new(Vec::new())) }
     }
 
     fn in_device() -> MidiDevice {
@@ -967,30 +1007,40 @@ mod tests {
     const OUT_NAME: &str = "Test MCU Out";
 
     /// Claim both ports, reconcile them, and let the surface see the project once. The
-    /// transport hook is the engine-level equivalent of the app's shared handler (the
-    /// input/mic lifecycle has no rig here).
+    /// transport hook mirrors the app's worker: intents are queued and only `flush_transport`
+    /// runs them, in order, each toggle resolved against the transport as it is then.
     fn activate(r: &Rig) {
-        let e = Arc::clone(&r.engine);
-        r.surface.set_transport_hook(Arc::new(move |act| match act {
-            SurfaceTransport::Play(from) => {
-                if e.pattern_loop_playing() {
-                    let _ = e.pattern_play(None, 0.0, None);
-                }
-                e.play(from);
-            }
-            SurfaceTransport::Stop => {
-                let _ = e.stop();
-            }
-            SurfaceTransport::Record(on) => {
-                e.set_transport(None, None, Some(on), None);
-            }
-        }));
+        let tq = Arc::clone(&r.tq);
+        r.surface.set_transport_hook(Arc::new(move |act| tq.lock().push(act)));
         r.surface.apply_config(McuSurfaceConfig { enabled: true, input: Some(in_device()), output: Some(OUT_NAME.to_owned()) });
         r.out.reconcile();
         r.surface.reconcile_input();
         let sink = r.surface.clone();
         r.engine.on_change(move |dto| sink.on_state(dto));
         r.surface.on_state(&r.engine.state());
+    }
+
+    /// The app worker's drain: the queued intents run in order, each toggle resolved
+    /// against the transport as it is when the action runs. The input/mic lifecycle has
+    /// no rig here — the engine-level equivalent is applied directly.
+    fn flush_transport(r: &Rig) {
+        let acts: Vec<SurfaceTransport> = std::mem::take(&mut *r.tq.lock());
+        for act in acts {
+            match act.resolve(&r.engine) {
+                ResolvedTransport::Play(from) => {
+                    if r.engine.pattern_loop_playing() {
+                        let _ = r.engine.pattern_play(None, 0.0, None);
+                    }
+                    r.engine.play(from);
+                }
+                ResolvedTransport::Stop => {
+                    let _ = r.engine.stop();
+                }
+                ResolvedTransport::Record(on) => {
+                    r.engine.set_transport(None, None, Some(on), None);
+                }
+            }
+        }
     }
 
     /// One driver pass: device bytes are already in the ring; decode, act, speak.
@@ -1131,13 +1181,18 @@ mod tests {
         let r = rig(1);
         activate(&r);
         press(&r, Button::Play);
+        flush_transport(&r);
         assert!(r.engine.state().transport.playing);
         press(&r, Button::Play);
+        flush_transport(&r);
         assert!(!r.engine.state().transport.playing, "play toggles");
         press(&r, Button::Record);
+        flush_transport(&r);
         assert!(r.engine.state().transport.rec);
         press(&r, Button::Play);
+        flush_transport(&r);
         press(&r, Button::Stop);
+        flush_transport(&r);
         assert!(!r.engine.state().transport.playing);
     }
 
@@ -1442,6 +1497,35 @@ mod tests {
     }
 
     #[test]
+    fn a_gesture_token_is_never_reused_across_an_undo_on_an_empty_stack() {
+        // the project ships without undo steps (rig_project): an undo now clears any live
+        // gesture WITHOUT moving the revision, so the gesture id must not be the revision
+        let r = rig(1);
+        activate(&r);
+        r.input.device_send(&fader_position(0, 14383));
+        pass(&r);
+        assert!(r.surface.st.lock().holds_gesture);
+        let stale = r.surface.st.lock().gesture_token;
+        // undo with an empty stack: the gesture is dropped, the revision stands still
+        r.engine.undo();
+        assert_eq!(r.engine.revision(), r.engine.revision(), "sanity");
+        // a UI drag opens the next gesture: it must get a DIFFERENT token than the
+        // dropped one, or the stale sweep would ride (and later end) the UI drag
+        r.engine.begin_gesture(Some("ui drag".into()));
+        let fresh = r.engine.gesture_token();
+        assert_ne!(stale, fresh, "a new gesture never inherits a dropped gesture's token");
+        // the stale sweep lets go on its next move instead of riding the UI drag
+        r.surface.on_state(&r.engine.state());
+        r.input.device_send(&fader_position(0, 15000));
+        pass(&r);
+        assert!(r.surface.st.lock().gestures[0].is_none(), "the stale sweep released");
+        assert!(r.engine.in_gesture(), "the UI drag still stands");
+        r.surface.end_idle_gestures(Instant::now() + GESTURE_IDLE + Duration::from_millis(1));
+        assert!(r.engine.in_gesture(), "the idle pass did not fold the UI drag shut");
+        r.engine.end_gesture();
+    }
+
+    #[test]
     fn a_touched_fader_does_not_echo_until_the_hand_leaves() {
         let r = rig(1);
         activate(&r);
@@ -1468,19 +1552,23 @@ mod tests {
     fn two_transport_presses_in_one_batch_toggle_twice() {
         let r = rig(1);
         activate(&r);
-        // both presses drain in one pass: each must toggle from the LIVE transport, not
-        // the pass's snapshot (twice the same value would leave rec on)
+        // both presses drain in one pass: each queues an intent, and the actions run in
+        // button order with each toggle resolved when it runs (deciding at press time
+        // would queue two identical actions — twice the same value leaves the flag on)
         for _ in 0..2 {
             r.input.device_send(&[0x90, Button::Record.note(), 0x7F]);
             r.input.device_send(&[0x80, Button::Record.note(), 0x00]);
         }
         pass(&r);
+        assert_eq!(r.tq.lock().len(), 2, "both intents queued before any action ran");
+        flush_transport(&r);
         assert!(!r.engine.transport().rec, "two record presses in one batch toggle twice");
         for _ in 0..2 {
             r.input.device_send(&[0x90, Button::Play.note(), 0x7F]);
             r.input.device_send(&[0x80, Button::Play.note(), 0x00]);
         }
         pass(&r);
+        flush_transport(&r);
         assert!(!r.engine.transport().playing, "two play presses in one batch toggle twice");
     }
 

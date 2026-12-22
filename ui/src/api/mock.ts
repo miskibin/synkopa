@@ -681,7 +681,7 @@ export class MockBackend implements Backend {
       if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
       else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
     }
-    if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
+    if (hops !== 0) { this.revision += Math.abs(hops); this.mcuFeedback(); this.emit('state', this.dto()); }
     return this.dto();
   }
 
@@ -3882,7 +3882,9 @@ export class MockBackend implements Backend {
   }
 
   /** Native `mcu_sync_claims`: a claimed port's keyboard / control-port connection steps
-   *  aside; a released claim brings the saved setups back (what was suspended is kept). */
+   *  aside; a port that is no longer claimed brings its saved setup back — including on a
+   *  direct switch (claim `keys`, then claim `x`: `keys` restores even though `x` is
+   *  claimed now). */
   private mcuReconcileClaims() {
     const claimed = this.mcuStatus().enabled ? this.mcuConfig.input : null;
     if (claimed) {
@@ -3894,13 +3896,18 @@ export class MockBackend implements Backend {
         if (!this.mcuSuspendedControl) this.mcuSuspendedControl = structuredClone(this.control);
         void this.midiSetActions({ input: null, bindings: [...this.control.bindings] });
       }
-    } else if (this.mcuSuspendedKeys || this.mcuSuspendedControl) {
+    }
+    // anything suspended whose port is no longer claimed goes back to work (a released
+    // claim, or the claim moved to another port)
+    if (this.mcuSuspendedKeys && this.mcuSuspendedKeys.id !== claimed?.id) {
       const keys = this.mcuSuspendedKeys;
-      const control = this.mcuSuspendedControl;
       this.mcuSuspendedKeys = null;
+      void this.midiSelectDevice(keys.id);
+    }
+    if (this.mcuSuspendedControl && this.mcuSuspendedControl.input?.id !== claimed?.id) {
+      const control = this.mcuSuspendedControl;
       this.mcuSuspendedControl = null;
-      if (keys) void this.midiSelectDevice(keys.id);
-      if (control) void this.midiSetActions(control);
+      void this.midiSetActions(control);
     }
   }
 

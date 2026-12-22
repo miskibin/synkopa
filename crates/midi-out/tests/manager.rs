@@ -264,3 +264,30 @@ fn a_surface_claim_refuses_music_routes_and_clock_switches_on_the_same_name() {
     m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xFC, 0, 0] });
     assert!(sent_to(&log, "id-Surface").is_empty());
 }
+
+#[test]
+fn the_surface_generation_moves_on_every_connection_instance() {
+    let (be, _log) = backend(&["Surface"]);
+    let m = MidiOutManager::new(be);
+    // a fresh claim bumps nothing by itself; the successful open does
+    m.set_surface_port(Some("Surface".into()));
+    let after_claim = m.surface_generation();
+    m.reconcile();
+    let open_a = m.surface_generation();
+    assert_ne!(after_claim, open_a, "the first successful open bumps the generation");
+    // the claim drops (the connection instance dies with it), then a new claim opens
+    // again — a fresh instance must carry a fresh generation, even when this pass opened
+    // from a None slot
+    m.set_surface_port(None);
+    m.reconcile();
+    let closed = m.surface_generation();
+    assert_ne!(open_a, closed, "closing the connection bumps the generation");
+    m.set_surface_port(Some("Surface".into()));
+    m.reconcile();
+    let open_b = m.surface_generation();
+    assert_ne!(closed, open_b, "the second successful open bumps the generation");
+    assert_ne!(open_a, open_b, "the two open instances are never the same generation");
+    // a healthy pass changes nothing
+    m.reconcile();
+    assert_eq!(open_b, m.surface_generation(), "a healthy connection keeps its generation");
+}

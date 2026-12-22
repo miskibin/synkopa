@@ -3375,24 +3375,34 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     // The surface's transport buttons go through the app's shared transport (the toolbar's
     // decisions): a playing pattern loop hands over, the mic follows record/monitor, and a
     // take that could not be written is reported — never a bare engine flag flip from a
-    // device. Blocking pieces run on the blocking pool; the surface thread keeps ticking.
+    // device. ONE worker consumes the button requests in button order (a Record must fully
+    // arm — input open included — before a Play behind it starts), and each toggle is
+    // resolved against the transport as it is when the action runs: two presses drained
+    // from the device in one batch each toggle. The surface thread only enqueues.
     {
+        let (tx, rx) = std::sync::mpsc::channel::<mcu::SurfaceTransport>();
         let (h_engine, h_audio, h_status, h_events) = (engine.clone(), audio.clone(), audio_status.clone(), events.clone());
-        mcu.set_transport_hook(Arc::new(move |act| {
-            let (engine, audio, status, events) = (h_engine.clone(), h_audio.clone(), h_status.clone(), h_events.clone());
-            tauri::async_runtime::spawn_blocking(move || {
-                let r = match act {
-                    mcu::SurfaceTransport::Play(from) => shared_play(&engine, from),
-                    mcu::SurfaceTransport::Stop => shared_stop(&engine, &audio, &status),
-                    mcu::SurfaceTransport::Record(on) => shared_rec(&engine, on, &audio, &status),
-                };
-                if let Err(e) = r {
-                    log::warn!("control surface transport: {e}");
-                    if let Some(h) = events.get() {
-                        let _ = h.emit("mcu-transport-error", json!({ "error": e }));
+        std::thread::Builder::new()
+            .name("wave-mcu-transport".into())
+            .spawn(move || {
+                while let Ok(act) = rx.recv() {
+                    let r = match act.resolve(&h_engine) {
+                        mcu::ResolvedTransport::Play(from) => shared_play(&h_engine, from),
+                        mcu::ResolvedTransport::Stop => shared_stop(&h_engine, &h_audio, &h_status),
+                        mcu::ResolvedTransport::Record(on) => shared_rec(&h_engine, on, &h_audio, &h_status),
+                    };
+                    if let Err(e) = r {
+                        log::warn!("control surface transport: {e}");
+                        if let Some(h) = h_events.get() {
+                            let _ = h.emit("mcu-transport-error", json!({ "error": e }));
+                        }
                     }
                 }
-            });
+            })
+            .expect("spawn wave-mcu-transport thread");
+        let tx = Mutex::new(tx); // mpsc Sender is not Sync; the hook is
+        mcu.set_transport_hook(Arc::new(move |act| {
+            let _ = tx.lock().send(act);
         }));
     }
     // the pitch model loads in the background; analysis uses YIN until it is ready

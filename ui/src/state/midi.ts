@@ -74,7 +74,15 @@ export function startMidi() {
 }
 
 export async function selectMidiDevice(id: string | null) { setStatus(await be().midiSelectDevice(id)); }
-export async function refreshMidiOutputs() { claimOuts(await be().midiListOutputs()); }
+/** Output refreshes apply in submission order (like the velocity-curve saves): two quick
+ *  claim changes each refresh the shared list, and a stale response never lands after a
+ *  newer one. */
+let outsQueue: Promise<unknown> = Promise.resolve();
+export async function refreshMidiOutputs() {
+  const next = outsQueue.catch(() => {}).then(() => be().midiListOutputs()).then(claimOuts);
+  outsQueue = next;
+  await next;
+}
 export function setMidiClockPorts(names: string[]) {
   setClockPorts([...names]);
   void be().midiSetClockPorts(names).catch(() => {});
