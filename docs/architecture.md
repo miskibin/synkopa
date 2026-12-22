@@ -30,7 +30,8 @@ Rules that keep it fast:
   sent back to be dropped off-thread. DSP state (reverb tails, delay lines) is
   carried across a swap by effect id.
 * **Independent work runs on every core** (`crates/engine/src/pool.rs`). Each block, the
-  synth instances render into their own buffers and the non-master insert chains run on a
+  synth instances render into their own buffers beside the sampler's voices (one job, which
+  has the mix to itself meanwhile), and then the non-master insert chains, all on a
   pool of audio worker threads (time-critical priority, created with the stream), the audio
   thread taking jobs from the same atomic counter; the results are summed in a fixed order,
   so the output is bit-identical to one thread (`tests/rt_workers.rs`). A dispatch is a few

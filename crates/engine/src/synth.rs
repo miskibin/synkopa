@@ -324,6 +324,77 @@ impl Voice {
     }
 }
 
+/// Tests compare the stretches below with the sample-by-sample path by switching them off.
+#[cfg(not(test))]
+#[inline(always)]
+fn no_steady() -> bool {
+    false
+}
+#[cfg(test)]
+thread_local!(static NO_STEADY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+#[cfg(test)]
+fn no_steady() -> bool {
+    NO_STEADY.get()
+}
+
+impl Voice {
+    /// How many of the next `max` samples a forward sampler voice plays at a constant level and
+    /// speed (`step` frames a sample): no cut or slide begins, the head's fades (over at `from`
+    /// and after `head` samples) are done and the tail's (from `to` on) have not begun.
+    fn steady(&self, max: usize, step: f64, from: f64, to: f64, head: f32) -> usize {
+        // (a voice's own level only falls once it is cut)
+        if self.st != 0.0 || self.st_left > 0 || self.pos < from || (self.t as f32) < head || self.env < 1e-4 {
+            return 0;
+        }
+        let until = |at: u32| if at >= self.t { (at - self.t) as usize } else { usize::MAX };
+        if self.t >= self.cut_at {
+            return 0;
+        }
+        // two frames short of the fades, so rounding never reaches them (NaN counts as 0)
+        let room = ((to - self.pos) / step - 2.0) as usize;
+        max.min(room).min(until(self.cut_at)).min(until(self.slide_at))
+    }
+}
+
+/// Adds the samples read from `pos` on, `step` frames apart, times `gain(k)` = (left, right,
+/// level). Returns the position after them. The arithmetic is the sample-by-sample path's.
+#[inline(always)]
+fn steady_run(
+    a: &crate::sources::Audio,
+    mut pos: f64,
+    step: f64,
+    (swap, invert): (bool, bool),
+    out_l: &mut [f32],
+    out_r: &mut [f32],
+    gain: impl Fn(usize) -> (f32, f32, f32),
+) -> f64 {
+    let sign = if invert { -1.0 } else { 1.0 };
+    let (out_l, out_r) = (&mut out_l[..], &mut out_r[..]);
+    let n = out_l.len().min(out_r.len());
+    let mut add = |k: usize, x: f32, y: f32| {
+        let (x, y) = if swap { (y, x) } else { (x, y) };
+        let (gl, gr, level) = gain(k);
+        out_l[k] += sign * x * gl * level;
+        out_r[k] += sign * y * gr * level;
+    };
+    if step == 1.0 && pos.fract() == 0.0 {
+        // on the file's own samples there is nothing to interpolate (content starts one
+        // frame into the padded data, see `wave_audio_file::taps`)
+        let at = (pos as usize + 1) * 2;
+        let d = &a.data[at..at + n * 2];
+        for (k, x) in d.as_chunks::<2>().0.iter().enumerate() {
+            add(k, x[0], x[1]);
+        }
+        return pos + n as f64;
+    }
+    for k in 0..n {
+        let (x, y) = a.sample(pos);
+        add(k, x, y);
+        pos += step;
+    }
+    pos
+}
+
 /// A sampler voice that plays the channel's region, not a slice.
 const NO_SLICE: u16 = u16::MAX;
 /// Sentinel when a voice does not own a slot in `VoicePool::res_voices`.
@@ -1626,7 +1697,34 @@ impl VoicePool {
                 // A looping note without it fades out over a few ms from its note-off.
                 let stops = v.timed && !m.env && !lp;
                 let gate = lp && !m.env;
-                for i in start..n {
+                // the stretches in which nothing but the position moves go through `steady_run`
+                let plain = stereo && !lp && !m.reverse && !modded && !filt && step > 1e-6 && step < 1e3 && !no_steady();
+                // where the tail's fades begin
+                let tail = (if edge_out { edge_tail as f64 * step } else { 0.0 }).max(if out_scale > 0.0 { 1.0 + fade_out } else { 0.0 });
+                let mut i = start;
+                while i < n {
+                    if plain && (i == start || i & 15 == 0) {
+                        let left = v.steady(n - i, step * v.tune, lo + fade_in, hi - tail, if edge_in { edge_head } else { 0.0 });
+                        let left = match (stops, m.env) {
+                            // clear of the fade before a sized note's end
+                            (true, _) => left.min(v.len.saturating_sub(v.t).saturating_sub(edge as u32 + 2) as usize),
+                            // held at the envelope's sustain level
+                            (_, true) if v.t as f32 >= shaped + 1.0 && m.sustain > 0.0 => left.min(v.len.saturating_sub(v.t) as usize),
+                            (_, true) => 0,
+                            _ => left,
+                        };
+                        if left >= 8 {
+                            let fade = if m.env { m.sustain } else { 1.0 } * v.env;
+                            let (l, r) = (&mut out_l[i..i + left], &mut out_r[i..i + left]);
+                            v.pos = steady_run(a, v.pos, step * v.tune, (m.swap, m.invert), l, r, |k| {
+                                let (gl, gr) = side(i + k);
+                                (gl, gr, fade)
+                            });
+                            v.t += left as u32;
+                            i += left;
+                            continue;
+                        }
+                    }
                     if lp {
                         if pingpong {
                             let top = lhi - 1.0;
@@ -1777,6 +1875,7 @@ impl VoicePool {
                     let back = if pingpong { v.back } else { m.reverse };
                     v.pos += if back { -step } else { step };
                     v.t += 1;
+                    i += 1;
                 }
                 continue;
             }
@@ -1946,6 +2045,85 @@ mod resonator_pool_tests {
             func: crate::model::ChanFunc::default(),
             frozen: false,
         }
+    }
+
+    /// A sampler voice sounds the same, bit for bit, whether its steady stretches go through
+    /// `steady_run` or sample by sample: over fades, envelopes, sized notes, cuts, slides, an
+    /// automated gain and pan, transposes and block sizes.
+    #[test]
+    fn steady_stretches_match_the_sample_by_sample_path() {
+        use crate::sources::Audio;
+        use std::sync::Arc;
+        struct Off;
+        impl Drop for Off {
+            fn drop(&mut self) {
+                NO_STEADY.set(false);
+            }
+        }
+        let mut seed = 7u32;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut heard = 0;
+        for case in 0..400u32 {
+            let frames = 2000 + (rnd() * 20000.0) as usize;
+            let data: Vec<f32> = (0..frames * 2).map(|_| rnd() - 0.5).collect();
+            let mut ch = resonator_chan();
+            ch.kind = VoiceKind::Sample;
+            ch.sample = Some(Arc::new(Audio::from_stereo(data, if rnd() < 0.7 { 48_000 } else { 44_100 }, 2)));
+            let part = rnd() < 0.5;
+            ch.smp = crate::rt::SmpRt {
+                start: if part { rnd() * 0.4 } else { 0.0 },
+                end: if part { 0.6 + rnd() * 0.4 } else { 1.0 },
+                edge_in: part,
+                edge_out: part,
+                reverse: rnd() < 0.1,
+                fade_in: if rnd() < 0.3 { rnd() as f64 * 0.05 } else { 0.0 },
+                fade_out: if rnd() < 0.3 { rnd() as f64 * 0.05 } else { 0.0 },
+                env: rnd() < 0.4,
+                delay: rnd() * 0.01,
+                attack: rnd() * 0.01,
+                hold: rnd() * 0.01,
+                decay: rnd() * 0.05,
+                sustain: if rnd() < 0.2 { 0.0 } else { rnd() },
+                release: 0.001 + rnd() * 0.1,
+                invert: rnd() < 0.3,
+                swap: rnd() < 0.3,
+                loop_mode: if rnd() < 0.1 { 1 } else { 0 },
+                ..Default::default()
+            };
+            (ch.gain0, ch.gain, ch.pan0, ch.pan) = (rnd(), rnd(), rnd() * 2.0 - 1.0, rnd() * 2.0 - 1.0);
+            let secs = rnd() * 0.3;
+            let end = [NoteEnd::Natural, NoteEnd::Timed(secs), NoteEnd::Release(secs)][case as usize % 3];
+            let key = if rnd() < 0.5 { 60 } else { 40 + (rnd() * 40.0) as u8 };
+            let (delay, fine) = ((rnd() * 200.0) as u32, if rnd() < 0.2 { 13.0 } else { 0.0 });
+            let (slide, cut) = ((rnd() < 0.3).then(|| (rnd() * 3000.0) as u32), (rnd() < 0.3).then(|| (rnd() * 6000.0) as u32));
+            let n = [64, 100, 512][(rnd() * 3.0) as usize % 3];
+            let play = |off: bool| {
+                NO_STEADY.set(off);
+                let _reset = Off;
+                let mut pool = VoicePool::new(48_000.0);
+                assert!(pool.note(&ch, 0, Dest::Track(0), delay, end, key, 0.8, 1.0, 0.1, fine));
+                if let Some(at) = slide {
+                    pool.slide(ch.id, at, key + 5, 700);
+                }
+                if let Some(at) = cut {
+                    pool.cut_chan(ch.id, at);
+                }
+                let mut out = Vec::new();
+                for _ in 0..12_000 / n {
+                    let mut tracks = vec![(vec![0.0; n], vec![0.0; n])];
+                    pool.render(n, &mut tracks, &mut [], &mut [], std::slice::from_ref(&ch), &mut [false], 120.0);
+                    out.extend(tracks[0].0.iter().chain(&tracks[0].1).map(|x| if *x == 0.0 { 0 } else { x.to_bits() }));
+                }
+                out
+            };
+            let (fast, slow) = (play(false), play(true));
+            heard += slow.iter().any(|&x| x != 0) as u32;
+            assert!(fast == slow, "case {case}: first difference at {:?}", fast.iter().zip(&slow).position(|(a, b)| a != b));
+        }
+        assert!(heard > 300, "{heard} cases sounded");
     }
 
     fn fill(pool: &mut VoicePool, ch: &ChanRt) {

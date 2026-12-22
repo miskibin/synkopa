@@ -76,6 +76,20 @@ fn main() {
     let mut nosyn = p.clone();
     nosyn.channels.iter_mut().filter(|c| matches!(c.src, ChannelSrc::Synth { .. })).for_each(|c| c.mute = true);
     show("no synths", &nosyn, 8.0);
+    let mut dry = nosyn.clone();
+    dry.inserts.iter_mut().for_each(|i| i.fx.clear());
+    show("recordings only, no effects", &dry, 8.0);
+    for (i, c) in dry.channels.iter().enumerate().filter(|(_, c)| !c.mute) {
+        let mut q = dry.clone();
+        q.channels.iter_mut().enumerate().for_each(|(j, c)| c.mute = i != j);
+        q.clips.retain(|c| c.kind != ClipKind::Audio);
+        let (a, a99) = run(&q, Some(1), 512, mid, 8.0);
+        println!("  only {:29} {a:6.2}% (p99 {a99:6.2})", c.name);
+    }
+    dry.channels.iter_mut().for_each(|c| c.mute = true);
+    show("audio clips alone", &dry, 8.0);
+    dry.clips.clear();
+    show("empty mixer", &dry, 8.0);
     let ids: Vec<(Id, String, String)> = p
         .channels
         .iter()
@@ -96,12 +110,12 @@ fn main() {
             kinds.push(f.kind)
         }
     });
-    let (all, _) = run(&p, Some(1), 512, mid, 8.0);
+    let (all, _) = run(&nosyn, Some(1), 512, mid, 8.0);
     for k in kinds {
-        let mut q = p.clone();
+        let mut q = nosyn.clone();
         let n: usize = q.inserts.iter().map(|i| i.fx.iter().filter(|f| f.kind == k).count()).sum();
         q.inserts.iter_mut().for_each(|i| i.fx.retain(|f| f.kind != k));
         let (a, _) = run(&q, Some(1), 512, mid, 8.0);
-        println!("without {k:?} x{n}: saves {:.2}%", all - a);
+        println!("no synths, without {k:?} x{n}: saves {:.2}%", all - a);
     }
 }
