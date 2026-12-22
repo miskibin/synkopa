@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import type { Channel, Note, NotationScore, Pattern } from '../../api/types';
+import { mockNotation } from '../../api/mockNotation';
+import { engrave, overflow, type EngraveOpts } from './engrave';
+import { diaAt, diaToMidi, midiToDia, stepOfX, systemOfStep, xOfStep, yOfDia, type Page } from './model';
+import { finger, fingerScore, TUNINGS, type Attack } from './tab';
+
+const chan = { id: 1, root: 60 } as Channel;
+const note = (p: number, step: number, len: number, more: Partial<Note> = {}): Note => ({ ch: 1, step, len, p, trig: false, ...more });
+const pat = (notes: Note[], bars = 1): Pattern => ({ id: 1, name: '', color: '', len: bars * 4, bar: 4, notes }) as unknown as Pattern;
+const written = (notes: Note[], bars = 1, fifths = 0) => mockNotation(pat(notes, bars), chan, 'auto', fifths);
+const set = (score: NotationScore, o: Partial<EngraveOpts> = {}): Page => engrave(score, { width: 120, layout: 'treble', staves: true, ...o });
+const heads = (p: Page) => p.systems.flatMap(s => s.heads.map(h => ({ ...h, sys: s })));
+
+describe('the page', () => {
+  it('sets every note once, left to right in time', () => {
+    const { score } = written([60, 62, 64, 65, 67, 69, 71, 72].map((p, i) => note(p, i * 2, 2)));
+    const hs = heads(set(score));
+    expect(hs.map(h => h.e.midi)).toEqual([60, 62, 64, 65, 67, 69, 71, 72]);
+    for (let i = 1; i < hs.length; i++) expect(hs[i].x - hs[i - 1].x).toBeGreaterThan(hs[i].w);
+  });
+
+  it('never lets the notes of a dense chord share a place', () => {
+    const { score } = written([60, 61, 62, 64, 65, 66].map(p => note(p, 0, 4)));
+    const hs = heads(set(score));
+    expect(hs).toHaveLength(6);
+    for (const a of hs) for (const b of hs) if (a !== b) expect(Math.abs(a.x - b.x) > 0.9 || Math.abs(a.y - b.y) >= 0.99).toBe(true);
+  });
+
+  it('breaks bars into lines no wider than the page, keeping them all', () => {
+    const notes = Array.from({ length: 16 * 16 }, (_, i) => note(60 + (i * 5) % 17, i, 1)), { score } = written(notes, 16);
+    for (const width of [70, 110, 200]) {
+      const page = set(score, { width });
+      expect(page.systems.length).toBeGreaterThan(1);
+      expect(page.systems.flatMap(s => s.measures.map(m => m.index))).toEqual(Array.from({ length: 16 }, (_, i) => i));
+      for (const s of page.systems) expect(s.x1).toBeLessThanOrEqual(width + 0.01);
+      for (let i = 1; i < page.systems.length; i++) expect(page.systems[i].y).toBeGreaterThanOrEqual(page.systems[i - 1].y + page.systems[i - 1].h);
+    }
+  });
+
+  it('keeps everything inside its system, ledger lines and all', () => {
+    const { score } = written([note(36, 0, 4), note(100, 4, 4), note(24, 8, 4), note(108, 12, 4)]);
+    for (const layout of ['treble', 'bass', 'grand'] as const) {
+      const page = set(mockNotation(pat([note(36, 0, 4), note(100, 4, 4)]), chan, layout, 0).score, { layout });
+      for (const h of heads(page)) { expect(h.y).toBeGreaterThan(0); expect(h.y).toBeLessThan(h.sys.h); }
+    }
+    expect(heads(set(score, { layout: 'grand' }))).toHaveLength(4);
+  });
+
+  it('says when a bar is too full for its line, and by how much', () => {
+    const { score } = written(Array.from({ length: 16 }, (_, i) => note(60 + i % 8, i, 1))), tight = set(score, { width: 25 });
+    expect(overflow(set(score))).toBe(1);
+    expect(overflow(tight)).toBeGreaterThan(1.2);
+    expect(overflow(set(score, { width: 25 * overflow(tight) + 0.1 }))).toBe(1);
+  });
+
+  it('writes an empty part as bars of rest', () => {
+    const page = set(written([], 4).score);
+    expect(page.systems.flatMap(s => s.measures)).toHaveLength(4);
+    expect(heads(page)).toEqual([]);
+    expect(page.systems[0].marks.filter(m => m.t === 'glyph' && m.g === 'restWhole')).toHaveLength(4);
+  });
+});
+
+describe('places on the page', () => {
+  const { score } = written([note(60, 0, 1), note(64, 1, 1), note(67, 2, 2), note(72, 4, 12), note(60, 16, 16)], 2), page = set(score, { width: 60 });
+  it('finds a step again from its x', () => {
+    for (const step of [0, 0.5, 1, 2, 3, 4, 9, 15.5, 16, 24, 31]) { const s = systemOfStep(page, step)!; expect(stepOfX(s, xOfStep(s, step))).toBeCloseTo(step, 5); }
+  });
+  it('reads a pitch back from the line it is written on, in any key', () => {
+    const s = page.systems[0], b = s.staves[0];
+    for (let fifths = -7; fifths <= 7; fifths++) for (let d = 28; d <= 56; d++) {
+      expect(diaAt(s, s.x0, yOfDia(b, s.x0, d))?.d).toBe(d);
+      expect(midiToDia(diaToMidi(d, fifths), fifths)).toBe(d);
+    }
+  });
+  it('puts each head on the line of its pitch', () => {
+    for (const h of heads(page)) expect(diaToMidi(diaAt(h.sys, h.x, h.y)!.d, 0)).toBe(h.e.midi);
+  });
+});
+
+describe('tab fingering', () => {
+  const play = (chords: number[][], tuning: readonly number[] = TUNINGS.guitar, pins: Record<number, number> = {}) => {
+    let id = 0;
+    const attacks: Attack[] = chords.map((c, i) => ({ at: i * 24, notes: c.map(midi => ({ id: id++, midi, end: i * 24 + 24, pin: pins[id - 1] })) }));
+    const by = finger(attacks, tuning);
+    id = 0;
+    return chords.map(c => c.map(() => { const p = by.get(id++); return p && `${p.string + 1}:${p.fret}`; }));
+  };
+  it('plays open chords the way they are taught', () => {
+    expect(play([[40, 47, 52, 56, 59, 64]])).toEqual([['6:0', '5:2', '4:2', '3:1', '2:0', '1:0']]); // E
+    expect(play([[43, 47, 50, 55, 59, 67]])).toEqual([['6:3', '5:2', '4:0', '3:0', '2:0', '1:3']]); // G
+    expect(play([[48, 52, 55, 60, 64]])).toEqual([['5:3', '4:2', '3:0', '2:1', '1:0']]); // C
+  });
+  it('gives every note of a chord its own string', () => {
+    for (const [c] of [play([[52, 55, 59, 62]]), play([[45, 52, 57, 61, 64]])]) expect(new Set(c.map(p => p?.split(':')[0])).size).toBe(c.length);
+  });
+  it('keeps the hand in one place through a scale', () => {
+    const frets = play([57, 60, 62, 64, 67, 69, 72, 69, 67, 64, 62, 60, 57].map(m => [m])).flat().map(p => +p!.split(':')[1]).filter(f => f > 0);
+    expect(Math.max(...frets) - Math.min(...frets)).toBeLessThanOrEqual(4);
+  });
+  it('plays every note where it sounds, on every tuning', () => {
+    for (const tuning of Object.values(TUNINGS)) {
+      const line = Array.from({ length: 20 }, (_, i) => Math.min(...tuning) + (i * 7) % 24);
+      play(line.map(m => [m]), tuning).forEach(([p], i) => { const [s, f] = p!.split(':').map(Number); expect(tuning[s - 1] + f).toBe(line[i]); });
+    }
+  });
+  it('keeps a string the user chose, unless the note is not on it', () => {
+    expect(play([[64]], TUNINGS.guitar, { 0: 2 })).toEqual([['3:9']]);
+    expect(play([[41]], TUNINGS.guitar, { 0: 0 })).toEqual([['6:1']]);
+  });
+  it('two notes sent to one string both stay on the tab', () => {
+    const [c] = play([[60, 64]], TUNINGS.guitar, { 0: 1, 1: 1 });
+    expect(c.every(Boolean)).toBe(true);
+  });
+  it('leaves out what no string reaches', () => {
+    expect(play([[30], [40]])).toEqual([[undefined], ['6:0']]);
+  });
+  it('a note struck while a tied one still sounds goes on another string', () => {
+    const e = (noteIx: number, midi: number, onset: number, tieStart: boolean, tieStop: boolean) => ({ measure: 0, staff: 1, voice: 1, rest: false, midi, noteIx, onset, lenSteps: 4, units: 48, noteType: 'quarter', dots: 0, tieStart, tieStop });
+    const at = fingerScore({ events: [e(0, 64, 0, true, false), e(0, 64, 4, false, true), e(1, 65, 4, false, false)] } as unknown as NotationScore, TUNINGS.guitar);
+    expect(at.get(0)!.string).toBe(at.get(1)!.string);
+    expect(at.get(2)!.string).not.toBe(at.get(1)!.string);
+  });
+  it('a held note stays on the string it was struck on', () => {
+    const { score } = written([note(52, 12, 12)], 2), at = fingerScore(score, TUNINGS.guitar), places = score.events.flatMap((e, i) => (e.rest ? [] : [at.get(i)]));
+    expect(places.length).toBeGreaterThan(1);
+    expect(new Set(places.map(p => `${p!.string}:${p!.fret}`)).size).toBe(1);
+  });
+});
+
+describe('the mock engine’s notation', () => {
+  const sum = (score: NotationScore, staff: number, measure: number) => {
+    const at = new Map<number, number>();
+    for (const e of score.events) if (e.staff === staff && e.measure === measure) at.set(e.onset, e.units);
+    return [...at.values()].reduce((a, b) => a + b, 0);
+  };
+  it('fills every bar exactly', () => {
+    const { score } = written([note(60, 0.5, 1), note(64, 3, 6), note(67, 11, 9), note(72, 20 + 4 / 3, 4 / 3), note(48, 24, 2)], 2);
+    for (const m of score.measures) for (const staff of [1, 2]) if (score.events.some(e => e.staff === staff && e.measure === m.index)) expect(sum(score, staff, m.index)).toBe(m.units);
+  });
+  it('points each written note at the stored one', () => {
+    const notes = [note(72, 8, 4), note(60, 0, 4, { muted: true }), note(64, 0, 4), note(67, 4, 4, { slide: true })];
+    const r = written(notes);
+    expect(r.score.events.filter(e => !e.rest).map(e => r.notes[e.noteIx!])).toEqual([2, 0]);
+  });
+  it('ties a note over the barline and spells the key', () => {
+    const { score } = written([note(66, 14, 4), note(65, 18, 2)], 2, 1);
+    const ns = score.events.filter(e => !e.rest);
+    expect(ns.map(e => [e.midi, e.tieStart, e.tieStop, e.accidental])).toEqual([[66, true, false, undefined], [66, false, true, undefined], [65, false, false, 'natural']]);
+  });
+  it('picks one staff when the notes fit it', () => {
+    expect(written([note(72, 0, 4)]).layout).toBe('treble');
+    expect(written([note(36, 0, 4)]).layout).toBe('bass');
+    expect(written([note(36, 0, 4), note(84, 0, 4)]).layout).toBe('grand');
+    // a second staff would not help a line that is too low or too high for the one
+    expect(written([note(28, 0, 4)]).layout).toBe('bass');
+    expect(written([note(100, 0, 4)]).layout).toBe('treble');
+  });
+});

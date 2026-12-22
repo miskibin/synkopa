@@ -518,7 +518,7 @@ export type Channel = {
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
 /** `lyric`: the syllable this note sings on a Voice channel (`br` = breath, `-` = rest); absent = carry
  * the previous note's vowel. Ignored by every other channel kind. */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string }
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string; /** The tablature string it is played on (1 = the highest); absent = the tab picks. */ string?: number }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least
@@ -1585,7 +1585,7 @@ export interface MusicXmlImportResult {
   notes?: number;
   revision: number;
 }
-export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; dropped: number; quantized: number; bpm: number }
+export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; /** Notes written clearly shorter than they sound (a staff holds two voices). */ shortened: number; quantized: number; bpm: number }
 
 /** One notated event of a staff view layout: a note or rest on a staff, inside one measure
  * (notation.rs `NotEvent`). `units` is the sounding length incl. dots; `onset`/`lenSteps`
@@ -1594,26 +1594,24 @@ export interface NotationEvent {
   measure: number; staff: 1 | 2; voice: 1 | 2;
   rest: boolean; measureRest?: boolean;
   step?: number; alter?: number; octave?: number;
-  /** The accidental glyph to draw: 'sharp' | 'flat' | 'natural', when this event changes the measure's sounding state. */
-  accidental?: 'sharp' | 'flat' | 'natural';
+  /** The accidental glyph to draw, when this event changes the measure's sounding state. */
+  accidental?: 'sharp' | 'flat' | 'natural' | 'double-sharp' | 'flat-flat';
   units: number; noteType: string; dots: number;
   /** The tuplet the value belongs to, as [notes played, notes replaced]: [3, 2] a triplet, [5, 4] a quintuplet. */
   tuplet?: [number, number];
   tieStart: boolean; tieStop: boolean;
   onset: number; lenSteps: number;
   midi?: number;
-  /** Index into the notated notes (tie pieces share one); null on a rest. */
+  /** Index into the notated notes (tie pieces share one; `StaffViewResult.notes` leads on to
+   *  the stored note); absent on a rest. */
   noteIx?: number | null;
-  /** The stored step this note started at, before strum grouping or grid rounding moved
-   *  the drawn onset: selection matches against this, not against `onset`. Absent on a
-   *  rest and in the mock's notation. */
-  srcStep?: number;
   /** The head absorbed a near-miss remainder: written under a tuplet's glyph, played at
    *  its own length. Absent unless set. */
   absorbed?: boolean;
 }
 /** One measure of a staff view layout (notation.rs `NotMeasure`). */
-export interface NotationMeasure { index: number; units: number }
+export type NotationClef = 'treble' | 'bass';
+export interface NotationMeasure { index: number; units: number; /** What staff 1 and staff 2 read in here. */ clefs: [NotationClef, NotationClef] }
 /** `staff_view`'s notation of one channel's played notes (notation.rs `Score`): measures of
  * 4/4-quarters split into 48 units, events ordered by measure, staff, voice, onset. */
 export interface NotationScore {
@@ -1621,11 +1619,14 @@ export interface NotationScore {
   /** Key signature: -7..7, 0 = none. */
   fifths: number; mode?: string;
   measures: NotationMeasure[]; events: NotationEvent[];
-  /** Notes merged away (two voices already sounding past each other) / rounded onto the grid. */
-  dropped: number; quantized: number;
+  /** Notes written clearly shorter than they sound (a staff holds two voices) / rounded onto the grid. */
+  shortened: number; quantized: number;
 }
-export interface StaffViewArgs { pattern: Id; ch: Id; layout?: 'grand' | 'treble' | 'bass' }
-export interface StaffViewResult { pattern: Id; ch: Id; layout: 'grand' | 'treble' | 'bass'; score: NotationScore; dropped: number; quantized: number }
+export type StaffLayout = 'grand' | 'treble' | 'bass';
+/** `layout` 'auto' (the default): one staff when the notes fit it, else both. */
+export interface StaffViewArgs { pattern: Id; ch: Id; layout?: StaffLayout | 'auto' }
+/** `notes[noteIx]`: the index in the pattern's stored notes that a written note comes from. */
+export interface StaffViewResult { pattern: Id; ch: Id; layout: StaffLayout; score: NotationScore; notes: number[] }
 
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }

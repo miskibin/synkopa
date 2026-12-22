@@ -799,10 +799,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .consent .row { display: flex; gap: 6px; margin-top: 4px; }
 .parea { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .pphead { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--playhead); opacity: 0; pointer-events: none; will-change: transform; }
-/* the Score view's sounding noteheads: a soft round patch of the channel colour under the head,
-   inside a layer clipped at the music area's left edge (the clef header stays clear) */
-.scorehlbox { position: absolute; top: 0; bottom: 0; right: 0; overflow: hidden; pointer-events: none; }
-.scorehl { position: absolute; width: 26px; height: 18px; border-radius: 50%; opacity: .3; filter: blur(2px); pointer-events: none; }
 .pstate { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; font: 500 12px var(--sans); color: var(--fg3); background: color-mix(in srgb, var(--viz) 70%, transparent); }
 .pstate.err { color: var(--danger); }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--blue); animation: spin 0.8s linear infinite; }
@@ -1129,6 +1125,14 @@ select option { background: var(--bg4); color: var(--fg); }
 .rollgrid > .ovrow { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) var(--editor-vbar); gap: 3px; padding-right: 1px; }
 .rollgrid > .parea { min-width: 0; grid-row: 3; grid-column: 1; }
 .rollgrid > .zbar.v { margin: 1px 1px 1px 2px; grid-row: 3; grid-column: 2; }
+/* the Score and Tab views (views/score): a page of music and its scrollbar */
+.scoreview { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--editor-vbar) + 3px); background: var(--bg1); border-top: 1px solid var(--sep); border-bottom: 1px solid var(--sep); }
+.scoreview > .zbar.v { margin: 1px 1px 1px 2px; }
+.scorepage { position: relative; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; }
+.scorepage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scoremsg { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; text-align: center; font: 500 12px var(--sans); color: var(--fg3); pointer-events: none; }
+.ptools .tuning { width: 132px; }
+.ptools .values .chip { padding: 0; width: 24px; display: grid; place-content: center; }
 /* the Piano roll's time ruler (ui/timeRuler, as in the Playlist) */
 .rollruler { grid-row: 2; grid-column: 1; display: flex; min-width: 0; height: 26px; }
 .rollruler .corner { flex: none; background: var(--bg5); border-right: 1px solid var(--sep); border-bottom: 1px solid var(--sep); box-sizing: border-box; }

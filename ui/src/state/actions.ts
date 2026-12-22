@@ -501,7 +501,7 @@ export async function musicxmlExport(pattern: Id) {
     await enqueue(() => Promise.resolve());
     const r = await be().musicxmlExport({ out, pattern });
     say(t('d.xml.exported', { path: r.out, n: r.notes, measures: r.measures })
-      + (r.dropped ? ' · ' + t('d.xml.dropped', { n: r.dropped }) : '')
+      + (r.shortened ? ' · ' + t('d.xml.shortened', { n: r.shortened }) : '')
       + (r.quantized ? ' · ' + t('d.xml.quantized', { n: r.quantized }) : ''));
   } catch (e) { say(t('d.xml.fail', { err: String(e) })); }
 }

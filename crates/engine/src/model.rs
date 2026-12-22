@@ -1871,7 +1871,15 @@ pub struct Note {
     /// other channel kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyric: Option<String>,
+    /// The string this note is played on in the Score view's tablature, 1 = the highest. Set
+    /// when the user moves a note to another string; without one the tab picks the fingering.
+    /// Never changes the sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub string: Option<u8>,
 }
+
+/// Most strings a tablature has.
+pub const NOTE_STRING_MAX: u8 = 8;
 
 fn is_one(v: &f32) -> bool {
     *v == 1.0
@@ -1880,7 +1888,7 @@ fn is_one(v: &f32) -> bool {
 impl Note {
     /// A held note: note-on at `step`, note-off `len` steps later.
     pub fn new(ch: Id, step: f32, len: f32, p: Option<u8>) -> Self {
-        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None }
+        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None }
     }
     /// A Channel Rack step: a trigger in one grid cell.
     pub fn trigger(ch: Id, step: f32, p: Option<u8>) -> Self {
@@ -2150,28 +2158,37 @@ impl Pattern {
 /// Consumers that must match playback (the MIDI export, for one) use this instead of the
 /// raw notes. Muted notes are left out.
 pub fn played_notes(pat: &Pattern) -> Vec<Note> {
+    played_notes_ix(pat).into_iter().map(|(_, n)| n).collect()
+}
+
+/// [`played_notes`], each with the index of the stored note it plays (a loop's repeats share
+/// their cell's).
+pub fn played_notes_ix(pat: &Pattern) -> Vec<(usize, Note)> {
     let steps = (pat.len * 4.0).round();
     let loops = pat.loops_16ths();
-    let (mut base, mut extra): (Vec<Note>, Vec<Note>) = (vec![], vec![]);
+    let mut base: Vec<(usize, Note)> = vec![];
+    let mut extra: Vec<(usize, Note)> = vec![];
+    let stored = || pat.notes.iter().enumerate().filter(|(_, n)| !n.muted);
     for (ch, &l) in &loops {
-        let cell: Vec<Note> = pat.notes.iter().filter(|n| !n.muted && n.ch == *ch && (n.step as f64) < l - 1e-4).cloned().collect();
+        let cell: Vec<(usize, Note)> =
+            stored().filter(|(_, n)| n.ch == *ch && (n.step as f64) < l - 1e-4).map(|(i, n)| (i, n.clone())).collect();
         base.extend(cell.iter().cloned());
         let reps = (steps / l).ceil() as u32;
         for k in 1..=reps {
-            for n in &cell {
+            for (i, n) in &cell {
                 let step = (f64::from(n.step) + f64::from(k) * l) as f32;
                 if f64::from(step) >= steps - 1e-4 {
                     continue;
                 }
-                extra.push(Note { step, ..n.clone() });
+                extra.push((*i, Note { step, ..n.clone() }));
             }
         }
     }
     // a muted note never sounds (the timeline skips it too)
-    let mut out: Vec<Note> = pat.notes.iter().filter(|n| !n.muted && !loops.contains_key(&n.ch)).cloned().collect();
+    let mut out: Vec<(usize, Note)> = stored().filter(|(_, n)| !loops.contains_key(&n.ch)).map(|(i, n)| (i, n.clone())).collect();
     out.append(&mut base);
     out.append(&mut extra);
-    out.sort_by(|a, b| a.step.total_cmp(&b.step));
+    out.sort_by(|a, b| a.1.step.total_cmp(&b.1.step));
     out
 }
 

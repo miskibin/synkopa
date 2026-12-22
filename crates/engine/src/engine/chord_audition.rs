@@ -544,6 +544,7 @@ mod tests {
                     slide: false,
                     muted: false,
                     lyric: None,
+                    string: None,
                 })
                 .collect(),
         };

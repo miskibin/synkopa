@@ -3466,7 +3466,8 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
             }));
         }
         if let Some(ns) = notes {
-            let list = ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?, lyric?}")?;
+            let list =
+                ns.as_array().ok_or("--notes is a JSON array of {step, len, p?, v?, fine?, trig?, slide?, muted?, lyric?, string?}")?;
             for n in list {
                 let step = opt_f64(n, "step").ok_or("each note needs `step` (16ths)")? as f32;
                 let len = opt_f64(n, "len").unwrap_or(1.0) as f32;
@@ -3499,7 +3500,11 @@ pub fn pattern(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> 
                     }
                     Some(_) => return Err("note `lyric` is a string (one syllable) or null (a carried syllable)".into()),
                 };
-                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, lyric, ..Note::new(ch, step, len, key) });
+                // the tablature string (1 = the highest); the engine checks the range
+                let string = arg(n, "string")
+                    .map(|v| as_index(v).and_then(|s| u8::try_from(s).ok()).ok_or("note `string` is a string number (1 = the highest)"))
+                    .transpose()?;
+                pt.notes.push(Note { v, fine, trig: Some(trigger), slide, muted, lyric, string, ..Note::new(ch, step, len, key) });
             }
         }
     }

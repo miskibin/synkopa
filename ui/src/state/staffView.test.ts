@@ -33,13 +33,15 @@ describe('the Score view read (mock staff_view)', () => {
     const r = await mock.musicxmlImport({ path: FILE, parts: [0] });
     const pid = r.patternId, ch = r.channelIds[0];
     const grand = await mock.staffView({ pattern: pid, ch });
-    expect(grand.score.events.filter(e => !e.rest)).toHaveLength(9);
+    // every note is written, a tied one as more than one head
+    const written = (r: typeof grand) => new Set(r.score.events.filter(e => !e.rest).map(e => e.noteIx)).size;
+    expect(written(grand)).toBe(9);
     expect(new Set(grand.score.events.filter(e => !e.rest).map(e => e.staff))).toEqual(new Set([1, 2]));
     expect(grand.score.timeNum).toBe(4);
     expect(grand.score.divisions).toBe(48);
     const treble = await mock.staffView({ pattern: pid, ch, layout: 'treble' });
     expect(treble.score.events.every(e => e.staff === 1)).toBe(true);
-    expect(treble.score.events.filter(e => !e.rest)).toHaveLength(9);
+    expect(written(treble)).toBe(9);
     const bass = await mock.staffView({ pattern: pid, ch, layout: 'bass' });
     expect(bass.score.events.every(e => e.staff === 2)).toBe(true);
   });
@@ -66,7 +68,7 @@ describe('the Score view read (mock staff_view)', () => {
       { op: 'putPattern', pattern: { id: pid, name: 'Interleave', color: '#7c8cf8', bar: 4, len: 4, minLen: 4, notes: [note(60, 16), note(55, 12), note(64, 8), note(57, 4), note(67, 2)] } },
     ]);
     const r = await mock.staffView({ pattern: pid, ch, layout: 'grand' });
-    expect(r.dropped).toBe(0);
+    expect(r.score.shortened).toBe(0);
     expect(r.score.events.filter(e => !e.rest)).toHaveLength(5);
     expect(r.score.events.filter(e => e.staff === 1).every(e => e.voice === 1)).toBe(true);
     expect(r.score.events.filter(e => e.staff === 2).every(e => e.voice === 1)).toBe(true);
@@ -95,19 +97,19 @@ describe('the Score view read (mock staff_view)', () => {
     expect(bs[1]).toEqual({ step: 6, alter: -1, acc: 'flat' });
   });
 
-  it('a note the voice capacity drops leaves the accidental state alone', async () => {
+  it('a third line at once is written shorter, never left out', async () => {
     const ch = 4531, pid = 4532;
     const note = (p: number, step: number, len: number) => ({ ch, step, len, p, v: 0.9, trig: false });
+    const notes = [note(62, 0, 16), note(64, 2, 12), note(61, 4, 4), note(61, 14, 4)];
     await mock.applyOps([
-      { op: 'putChannel', channel: { id: ch, name: 'Drop', kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
-      // the C sharp at step 4 has both voices busy: it drops and must not silence the
-      // sharp of the visible C sharp at step 14 (no earlier C sharp sounds in the measure)
-      { op: 'putPattern', pattern: { id: pid, name: 'Drop', color: '#7c8cf8', bar: 4, len: 4, minLen: 4, notes: [note(62, 0, 16), note(64, 2, 12), note(61, 4, 4), note(61, 14, 4)] } },
+      { op: 'putChannel', channel: { id: ch, name: 'Lines', kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
+      { op: 'putPattern', pattern: { id: pid, name: 'Lines', color: '#7c8cf8', bar: 4, len: 4, minLen: 4, notes } },
     ]);
     const r = await mock.staffView({ pattern: pid, ch });
-    expect(r.dropped).toBe(1);
-    const sharps = r.score.events.filter(e => !e.rest && e.midi === 61).map(e => e.accidental);
-    expect(sharps).toEqual(['sharp']);
+    expect(r.score.shortened).toBeGreaterThan(0);
+    expect([...new Set(r.score.events.filter(e => !e.rest).map(e => r.notes[e.noteIx!]))].sort()).toEqual([0, 1, 2, 3]);
+    // one sharp for the bar's two C sharps
+    expect(r.score.events.filter(e => e.midi === 61 && !e.tieStop).map(e => e.accidental)).toEqual(['sharp', undefined]);
   });
 
   it('a channel loop counts its own lane steps: repeats land where the engine folds them', async () => {

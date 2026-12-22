@@ -202,6 +202,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
                         trig: Some(false),
                         pan: 0.0,
                         lyric: None,
+                        string: None,
                         fine: 0.0,
                         slide: false,
                         muted: false,
@@ -306,6 +307,7 @@ fn import_into(app: &dyn Host, f: &MusicXmlFile, picks: &[usize], into: &Value, 
                 p: n.midi,
                 v: 1.0,
                 lyric: None,
+                string: None,
                 trig: Some(false),
                 slide: false,
                 muted: false,
@@ -325,18 +327,12 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
         .and_then(as_index)
         .ok_or("`pattern` is required: MusicXML exports one pattern (the full-score export comes later)")?;
     let pat = p.patterns.iter().find(|x| x.id == pid).ok_or(format!("no pattern {pid}"))?;
-    // the same notes a MIDI export writes: played notes, a slide note has no sound of its own
-    let roots: std::collections::HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
-    let notes: Vec<InNote> = wave_engine::model::played_notes(pat)
-        .iter()
-        .filter(|n| !n.slide)
-        .map(|n| InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len })
-        .collect();
+    let (notes, _) = written_notes(&p, pat, None);
     if notes.is_empty() {
         return Err(format!("the pattern {} has no notes to export", pat.name));
     }
     // the pattern's fitted length (beats) travels too: trailing silent measures survive
-    let score = notation::notate(&notes, pat.bar, pat.len * 4.0, p.key, p.scale);
+    let score = notation::notate_on(&notes, &sheet(&p, pat, &notes, notation::STAFF_SPLIT_MIDI));
     let title = app
         .engine()
         .state()
@@ -354,45 +350,69 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
         "what": pat.name,
         "measures": score.measures.len(),
         "notes": score.events.iter().filter(|e| !e.rest).count(),
-        "dropped": score.dropped,
+        "shortened": score.shortened,
         "quantized": score.quantized,
         "bpm": p.bpm,
     }))
 }
 
+/// The notes a score writes: the pattern's played ones (loops expanded, mutes left out), as a
+/// MIDI export has them — a slide note has no sound of its own, a step note sounds at the
+/// channel's root — with the index of the stored note each comes from.
+fn written_notes(p: &Project, pat: &Pattern, ch: Option<Id>) -> (Vec<InNote>, Vec<usize>) {
+    let roots: std::collections::HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
+    wave_engine::model::played_notes_ix(pat)
+        .into_iter()
+        .filter(|(_, n)| !n.slide && ch.is_none_or(|c| c == n.ch))
+        .map(|(i, n)| (InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len }, i))
+        .unzip()
+}
+
+/// The sheet a pattern is written on: the project's meter for its bar length and its key; a
+/// project without a key gets the signature the notes themselves suggest.
+fn sheet(p: &Project, pat: &Pattern, notes: &[InNote], split: u8) -> notation::Sheet {
+    // 3/4 and 6/8 are the same length: the signature on the timeline says which, if one does
+    let meters: std::collections::BTreeSet<(u8, u8)> =
+        p.sig_points.iter().map(|s| (s.num, s.den)).filter(|m| (notation::time_sig_to_bar(m.0, m.1) - pat.bar).abs() < 1e-6).collect();
+    let pitches: Vec<(u8, f32)> = notes.iter().map(|n| (n.midi, n.len)).collect();
+    let (key, scale) = wave_engine::project_key::written_key(p, &pitches).map_or((None, 0), |(k, s)| (Some(k), s));
+    notation::Sheet {
+        bar_beats: pat.bar,
+        meter: if meters.len() == 1 { meters.first().copied() } else { None },
+        total_steps: pat.len * 4.0,
+        key,
+        scale,
+        split,
+    }
+}
+
 /// `staff_view {pattern, ch, layout?}`: the selected channel's played notes as a notation
 /// layout (the Piano Roll's Score view). A pure read — no op, no undo step — so the view
-/// can recompute on every edit. `layout` picks the staff split: "grand" (the default, C4),
-/// "treble" or "bass" put every note on one staff.
+/// can recompute on every edit. `layout`: "grand" (two staves, the hands parted where the
+/// music parts them), "treble" or "bass" (every note on that one staff), or "auto" (the
+/// default: one staff when the notes fit it, else both). The reply names the layout used, and
+/// `notes[noteIx]` is the index in the pattern's stored notes that a written note comes from.
 pub fn staff_view(app: &dyn Host, a: &Value) -> R<Value> {
     let p = app.engine().project();
     let pid = arg(a, "pattern").and_then(as_index).ok_or("`pattern` is required")?;
     let ch = arg(a, "ch").and_then(as_index).ok_or("`ch` is required")?;
-    let layout = arg(a, "layout").and_then(Value::as_str).unwrap_or("grand");
-    let split: u8 = match layout {
-        "grand" => notation::STAFF_SPLIT_MIDI,
-        "treble" => 0,
-        "bass" => 128,
-        other => return Err(format!("unknown layout {other:?} (grand, treble or bass)")),
-    };
+    let layout = arg(a, "layout").and_then(Value::as_str).unwrap_or("auto");
+    if !["auto", "grand", "treble", "bass"].contains(&layout) {
+        return Err(format!("unknown layout {layout:?} (auto, grand, treble or bass)"));
+    }
     let pat = p.patterns.iter().find(|x| x.id == pid).ok_or(format!("no pattern {pid}"))?;
     if p.channel(ch).is_none() {
         return Err(format!("no channel {ch}"));
     }
-    // the same notes a MIDI export of this channel writes: played (loops expanded, mutes
-    // left out), a slide note has no sound of its own, step notes sound at the root
-    let roots: std::collections::HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
-    let notes: Vec<InNote> = wave_engine::model::played_notes(pat)
-        .iter()
-        .filter(|n| n.ch == ch && !n.slide)
-        .map(|n| InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len })
-        .collect();
-    let score = notation::notate_split(&notes, pat.bar, pat.len * 4.0, p.key, p.scale, split);
-    Ok(json!({
-        "pattern": pid, "ch": ch, "layout": layout,
-        "score": score,
-        "dropped": score.dropped, "quantized": score.quantized,
-    }))
+    let (notes, from) = written_notes(&p, pat, Some(ch));
+    let layout = if layout == "auto" { notation::fitting_layout(&notes) } else { layout };
+    let split: u8 = match layout {
+        "treble" => 0,
+        "bass" => 128,
+        _ => notation::STAFF_SPLIT_MIDI,
+    };
+    let score = notation::notate_on(&notes, &sheet(&p, pat, &notes, split));
+    Ok(json!({ "pattern": pid, "ch": ch, "layout": layout, "score": score, "notes": from }))
 }
 
 #[cfg(test)]

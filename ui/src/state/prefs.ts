@@ -9,6 +9,8 @@ import { setFullscreen } from './fullscreen';
 import { setAssistant } from './mixAssist';
 import { parseOverrides, type KeyOverrides } from '../lib/keymap';
 import { SCALE_MODES, type ScaleMode } from '../lib/scaleLock';
+import type { StaffLayout } from '../api/types';
+import { TUNINGS, type TuningId } from '../views/score/tab';
 
 export const RACK_LABELS = { min: 200, initial: 248, max: 336 } as const;
 
@@ -24,6 +26,11 @@ export interface Prefs {
   rollKeyHl: boolean;
   /** the Piano roll's scale mode (#736): show the key, lock edits to it, or fold the grid to it */
   rollScaleMode: ScaleMode;
+  /** the Score view's staves: 'auto' = the engine picks what the notes fit */
+  scoreLayout: StaffLayout | 'auto';
+  /** the Tab view's tuning ('auto': a bass for low parts, else a guitar), and whether it shows the staff above the tab */
+  tabTuning: TuningId | 'auto';
+  tabStaff: boolean;
   /** play notes while drawing / dragging them in the piano roll (and the rack's key lane), and presets
    *  while browsing them; lighting a Channel Rack step is silent, as in FL */
   noteAudition: boolean;
@@ -136,7 +143,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', scoreLayout: 'auto', tabTuning: 'auto', tabStaff: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
 
 function load(): Prefs {
   try {
@@ -159,7 +166,9 @@ function load(): Prefs {
     const mixSlots = (MIX_SLOT_CHOICES as readonly number[]).includes(v.mixSlots) ? v.mixSlots : 0;
     // Older profiles saved the entire preferences object. Keep their visible readouts.
     const showPdc = typeof v.showPdc === 'boolean' ? v.showPdc : v.showPdc === undefined && typeof v.mixRouting === 'boolean';
-    return { ...DEFAULTS, ...v, showPdc, rollScaleMode, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+    const scoreLayout: Prefs['scoreLayout'] = ['grand', 'treble', 'bass'].includes(v.scoreLayout) ? v.scoreLayout : 'auto';
+    const tabTuning: Prefs['tabTuning'] = v.tabTuning in TUNINGS ? v.tabTuning : 'auto';
+    return { ...DEFAULTS, ...v, showPdc, rollScaleMode, scoreLayout, tabTuning, tabStaff: v.tabStaff !== false, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);

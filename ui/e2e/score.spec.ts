@@ -1,0 +1,219 @@
+// The Score and Tab views of the Piano roll: the same notes written, moved, stretched and erased on
+// a page. The page is a canvas; `.scorepage` says where its heads are (`heads()`), and every edit is
+// checked in the engine.
+import type { Locator, Page } from '@playwright/test';
+import type { Note } from '../src/api/types';
+import { drag, engine, expect, MOD, pollEngine, test } from './fixtures';
+
+const PAT = 7002, CH = 7001;
+type Head = { i: number; x: number; y: number; string?: number };
+const n = (p: number, step: number, len: number): Note => ({ ch: CH, step, len, p, v: 0.8, trig: false });
+const TUNE = [n(64, 0, 4), n(67, 4, 4), n(72, 8, 8), n(71, 16, 2), n(69, 18, 2), n(67, 20, 4), n(64, 24, 8)];
+
+/** Opens the roll on a piano part of its own and shows it as `view`. */
+async function open(app: Page, view: 'score' | 'tab', notes: Note[] = TUNE, len = 8): Promise<{ roll: Locator; page: Locator }> {
+  await app.evaluate(async ([notes, pid, ch, len]) => {
+    const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock;
+    await mock.applyOps([
+      { op: 'putChannel', channel: { id: ch, name: 'Piano', kind: 'keys', color: '#e0a44a', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 } },
+      { op: 'putPattern', pattern: { id: pid, name: 'Tune', color: '#7c8cf8', bar: 4, len, minLen: len, notes } },
+    ]);
+    const url = '/src/state/pattern.ts', st = await import(/* @vite-ignore */ url) as { setCurPattern(id: number): void; openRoll(ch: number): void; patById(id: number): unknown };
+    while (!st.patById(pid)) await new Promise(r => setTimeout(r, 20));
+    st.setCurPattern(pid); st.openRoll(ch);
+  }, [notes, PAT, CH, len] as const);
+  const roll = app.locator('.rollwin'), page = roll.locator('.scorepage');
+  await pick(roll, view);
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+  return { roll, page };
+}
+async function pick(roll: Locator, view: 'roll' | 'score' | 'tab') {
+  await roll.getByTestId('roll-view').click();
+  await roll.locator(`.viewchip [data-view="${view}"]`).click();
+}
+const heads = (page: Locator) => page.evaluate(el => (el as HTMLElement & { heads(): Head[] }).heads());
+/** The heads once the page shows `count` of them. */
+async function settled(page: Locator, count: number): Promise<Head[]> {
+  await expect.poll(async () => (await heads(page)).filter(h => h.i >= 0).length).toBe(count);
+  return heads(page);
+}
+const notesOf = async (app: Page) => (await engine(app)).project.patterns.find(p => p.id === PAT)!.notes;
+const pollNotes = (app: Page) => pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.map(x => [x.p, x.step, x.len]));
+const short = (ns: Note[]) => ns.map(x => [x.p, x.step, x.len]);
+
+test('Score: notes are written, moved, stretched and erased on the page', async ({ app }) => {
+  const { page } = await open(app, 'score');
+  let hs = await settled(page, TUNE.length);
+  // up one line and a space, a quarter later: E goes to B
+  const gap = (hs[0].y - hs[1].y) / 1, beat = hs[1].x - hs[0].x;
+  await app.mouse.move(hs[0].x, hs[0].y);
+  await drag(app, hs[0], { x: hs[0].x, y: hs[0].y - gap });
+  await pollNotes(app).toEqual(short([n(67, 0, 4), ...TUNE.slice(1)]));
+  await app.keyboard.press(`${MOD}+z`);
+  await pollNotes(app).toEqual(short(TUNE));
+  // a click on an empty line under the high note joins its chord
+  hs = await settled(page, TUNE.length);
+  await app.mouse.click(hs[2].x, hs[1].y);
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.length).toBe(TUNE.length + 1);
+  const made = (await notesOf(app)).at(-1)!;
+  expect([made.p, made.step]).toEqual([67, 8]);
+  // the arrows move what is selected, by a degree and by a semitone
+  await app.keyboard.press('ArrowUp');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.at(-1)!.p).toBe(69);
+  await app.keyboard.press('Shift+ArrowUp');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.at(-1)!.p).toBe(70);
+  // a value key sets its length
+  await app.keyboard.press('5');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.at(-1)!.len).toBe(4);
+  // the right button sweeps the second bar away, in one undo step
+  hs = await settled(page, TUNE.length + 1);
+  const second = hs.filter(h => h.i >= 3 && h.i <= 5);
+  expect(second.length).toBe(3);
+  await app.mouse.move(second[0].x, second[0].y);
+  await app.mouse.down({ button: 'right' });
+  for (const h of second) await app.mouse.move(h.x, h.y, { steps: 6 });
+  await app.mouse.up({ button: 'right' });
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.length).toBe(TUNE.length - 2);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.length).toBe(TUNE.length + 1);
+  expect(beat).toBeGreaterThan(0);
+});
+
+test('Tab: a click writes on a string, digits set the fret, a drag changes the string', async ({ app }) => {
+  const { page } = await open(app, 'tab');
+  const onTab = async () => (await heads(page)).filter(h => h.string != null);
+  await expect.poll(async () => (await onTab()).length).toBe(TUNE.length);
+  const [first] = await onTab();
+  // every note stands on a string that can play it
+  const open6 = [64, 59, 55, 50, 45, 40];
+  for (const h of await onTab()) expect(TUNE[h.i].p! - open6[h.string!]).toBeGreaterThanOrEqual(0);
+  await app.mouse.click(first.x, first.y);
+  await app.keyboard.press('1');
+  await app.keyboard.press('2');
+  await pollEngine(app, s => { const x = s.project.patterns.find(p => p.id === PAT)!.notes[0]; return [x.p, x.string]; }).toEqual([open6[first.string!] + 12, first.string! + 1]);
+  // the next string down plays the same pitch higher up the neck
+  await expect.poll(async () => (await onTab()).filter(h => h.i === 0).length).toBe(1);
+  const h0 = (await onTab()).find(h => h.i === 0)!;
+  await app.keyboard.press('Alt+ArrowDown');
+  await pollEngine(app, s => { const x = s.project.patterns.find(p => p.id === PAT)!.notes[0]; return [x.p, x.string]; }).toEqual([open6[first.string!] + 12, first.string! + 2]);
+  await expect.poll(async () => (await onTab()).find(h => h.i === 0)?.y ?? 0).toBeGreaterThan(h0.y);
+});
+
+test('The view menu keeps the notes: roll, score and tab show the same part', async ({ app }) => {
+  const { roll, page } = await open(app, 'score');
+  await settled(page, TUNE.length);
+  await expect(roll.locator('.rollgrid')).toBeHidden();
+  await pick(roll, 'tab');
+  await expect.poll(async () => (await heads(page)).some(h => h.string != null)).toBe(true);
+  await pick(roll, 'roll');
+  await expect(page).toHaveCount(0);
+  await expect(roll.locator('.rollgrid')).toBeVisible();
+  await pollNotes(app).toEqual(short(TUNE));
+  // the menu works from the keyboard, and Escape leaves the view as it was
+  await roll.getByTestId('roll-view').press('Enter');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+  await roll.getByTestId('roll-view').click();
+  await app.keyboard.press('Escape');
+  await expect(roll.locator('.scalepop')).toHaveCount(0);
+  await expect(page).toBeVisible();
+});
+
+test('Score shows no other channel while the notation loads', async ({ app }) => {
+  const { roll, page } = await open(app, 'score');
+  await settled(page, TUNE.length);
+  await app.evaluate(() => {
+    const mock = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    const original = mock.staffView.bind(mock);
+    const gate = new Promise<void>(resolve => { (window as unknown as { __releaseScore: () => void }).__releaseScore = resolve; });
+    mock.staffView = async args => { await gate; return original(args); };
+  });
+  const channels = roll.locator('select.chsel'), current = await channels.inputValue();
+  const next = await channels.locator('option').evaluateAll((options, current) => (options as HTMLOptionElement[]).find(o => o.value !== current)!.value, current);
+  await channels.selectOption(next);
+  await expect(page).toHaveAttribute('data-score-state', 'loading');
+  expect(await heads(page)).toEqual([]);
+  await app.evaluate(() => (window as unknown as { __releaseScore: () => void }).__releaseScore());
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+});
+
+test('Score: a blur in the middle of an erase finishes the drag', async ({ app }) => {
+  const { page } = await open(app, 'score');
+  const [head] = await settled(page, TUNE.length);
+  const dragcur = () => app.evaluate(() => document.documentElement.classList.contains('dragcur'));
+  await app.mouse.move(head.x, head.y);
+  await app.mouse.down({ button: 'right' });
+  await pollNotes(app).toEqual(short(TUNE.slice(1)));
+  await app.mouse.move(head.x + 8, head.y - 30, { steps: 4 });
+  await expect.poll(dragcur).toBe(true);
+  // a release over another app never arrives: the cursor comes back and the undo step closes
+  await app.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect.poll(dragcur).toBe(false);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollNotes(app).toEqual(short(TUNE));
+  // the late release does nothing
+  await app.mouse.move(head.x + 200, head.y, { steps: 4 });
+  await app.mouse.up({ button: 'right' });
+  await pollNotes(app).toEqual(short(TUNE));
+});
+
+test('Score follows playback, and the bar numbers set where it starts', async ({ app }) => {
+  const long = Array.from({ length: 80 }, (_, i) => TUNE.map(x => ({ ...x, step: x.step + i * 32 }))).flat();
+  const { roll, page } = await open(app, 'score', long, 640);
+  await expect.poll(async () => (await heads(page)).length).toBe(long.length);
+  const bar = roll.locator('.scoreview [role="scrollbar"]');
+  await expect(bar).toHaveAttribute('aria-valuenow', '0');
+  // the margin: over a head the wheel would change its pitch
+  const box = (await page.boundingBox())!, now = async () => Number(await bar.getAttribute('aria-valuenow'));
+  await app.mouse.move(box.x + 5, box.y + box.height / 2);
+  await app.mouse.wheel(0, 1500);
+  await expect.poll(now).toBeGreaterThan(0);
+  // a click by a bar number puts the start there
+  const strip = await page.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    for (let y = box.top + 40; y < box.bottom; y += 3) {
+      el.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + box.width / 2, clientY: y, bubbles: true }));
+      if (el.style.cursor === 'pointer') return { x: box.left + box.width / 2, y: y + 3 };
+    }
+    return null;
+  });
+  expect(strip).toBeTruthy();
+  await app.mouse.click(strip!.x, strip!.y);
+  const start = () => app.evaluate(async id => { const url = '/src/state/pattern.ts'; return (await import(/* @vite-ignore */ url) as { patStartOf(id: number): number }).patStartOf(id); }, PAT);
+  await expect.poll(start).toBeGreaterThan(16);
+  await app.keyboard.press('PageUp');
+  await app.keyboard.press('PageUp');
+  await app.keyboard.press('PageUp');
+  await expect.poll(now).toBe(0);
+  // playback starts there, and the page goes with it
+  await app.keyboard.press('Space');
+  await expect.poll(now).toBeGreaterThan(0);
+  await app.keyboard.press('Space');
+});
+
+test('A selection made on the page is still there in the roll after the window was reopened', async ({ app }) => {
+  const { roll, page } = await open(app, 'score');
+  await app.keyboard.press('F7');
+  await expect(roll).toHaveCount(0);
+  await app.evaluate(async ch => { const url = '/src/state/pattern.ts'; ((await import(/* @vite-ignore */ url)) as { openRoll(ch: number): void }).openRoll(ch); }, CH);
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+  const h = (await settled(page, TUNE.length)).find(x => x.i === 2)!;
+  await app.mouse.click(h.x, h.y);
+  await pick(roll, 'roll');
+  await app.keyboard.press('Delete');
+  await pollNotes(app).toEqual(short(TUNE.filter((_, i) => i !== 2)));
+});
+
+test('Score: no note leaves the page however far it is zoomed in', async ({ app }) => {
+  const { page } = await open(app, 'score', Array.from({ length: 16 }, (_, i) => n(60 + (i * 5) % 13, i, 1)), 4);
+  await settled(page, 16);
+  const box = (await page.boundingBox())!;
+  await app.mouse.move(box.x + 3, box.y + box.height - 12);
+  await app.keyboard.down(MOD);
+  for (let i = 0; i < 20; i++) await app.mouse.wheel(0, -240);
+  await app.keyboard.up(MOD);
+  await expect.poll(async () => Math.max(...(await heads(page)).map(h => h.x)) > box.x + box.width * 0.6).toBe(true);
+  const hs = await settled(page, 16);
+  for (const h of hs) expect(h.x).toBeLessThan(box.x + box.width);
+});

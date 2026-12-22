@@ -89,6 +89,24 @@ fn pitch_class(p: &Project, ch: &crate::model::Channel, key: u8) -> Option<u8> {
     sounding_key(p, ch, key).map(|k| k % 12)
 }
 
+/// The key signature a part is written in while the project has none: the project's or a Pitch
+/// Correct's key where there is one, else what the part's own notes `(key, length)` sound like,
+/// when they are enough to tell. `(root, scale id)`.
+pub fn written_key(p: &Project, notes: &[(u8, f32)]) -> Option<(u8, u32)> {
+    if let Some((root, _, scale)) = current_key(p) {
+        return Some((root, scale));
+    }
+    let mut chroma = [0f32; 12];
+    for &(key, len) in notes {
+        chroma[key as usize % 12] += len.clamp(1.0, 16.0);
+    }
+    if notes.len() < MIN_NOTES || chroma.iter().filter(|v| **v > 0.0).count() < MIN_PITCH_CLASSES {
+        return None;
+    }
+    // relative keys share a signature, so only the pick itself matters, not its margin
+    music::estimate_key(&chroma, 0.0).map(|k| (k.root, if k.minor { 2 } else { 1 }))
+}
+
 /// Most pattern repeats counted per clip (a 1-step pattern under a 512-bar clip would
 /// otherwise walk tens of thousands of repeats for no new information).
 const MAX_REPEATS: f64 = 256.0;
