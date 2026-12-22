@@ -11,6 +11,16 @@ fn keep_state(slot: &mut Option<Arc<str>>, now: String) {
     }
 }
 
+/// The slots of `p` that hold a hosted plugin: effects, and channels with a plugin instrument.
+fn plugin_slots(p: &Project) -> Vec<Id> {
+    let fx = p.addressable_fx().filter(|at| at.fx.plugin.is_some()).map(|at| at.fx.id);
+    fx.chain(p.channels.iter().filter(|ch| ch.plugin().is_some()).map(|ch| ch.id)).collect()
+}
+
+/// Plugin states read without the engine lock, each with the instance it came from.
+#[derive(Default)]
+pub(crate) struct PluginStates(HashMap<Id, (Option<u64>, String)>);
+
 impl Engine {
     /// Drops every plugin-instrument instance (the next sync makes new ones from the saved
     /// states). The audio thread's are removed by command (a rebuilt stream has none).
@@ -23,23 +33,57 @@ impl Engine {
         }
     }
 
-    pub(crate) fn snapshot_plugin_states(&self, project: &mut Project) {
-        let factory = &self.factory;
+    /// Reads what every hosted plugin of the project holds now. A plugin may take long to answer
+    /// (one in a process of its own up to half a minute), so call it without the engine lock, then
+    /// put the result into the project with [`Self::keep_plugin_states`].
+    pub(crate) fn read_plugin_states(&self) -> PluginStates {
+        let slots = plugin_slots(&self.core.lock().project);
+        self.read_states_of(slots)
+    }
+
+    pub(crate) fn read_states_of(&self, slots: Vec<Id>) -> PluginStates {
+        let read = |id| {
+            let instance = self.factory.instance(id);
+            Some((id, (instance, self.read_state(id)?)))
+        };
+        PluginStates(slots.into_iter().filter_map(read).collect())
+    }
+
+    /// One plugin's state. One read at a time: plugins need not expect two threads asking at once.
+    fn read_state(&self, id: Id) -> Option<String> {
+        let _one = self.state_reads.lock();
+        self.factory.state(id)
+    }
+
+    /// Puts states read earlier into `project`. A slot whose plugin was replaced or loaded again
+    /// since keeps what it has: that is what its present instance started from.
+    pub(crate) fn keep_plugin_states(&self, project: &mut Project, states: PluginStates) {
+        let mut states = states.0;
+        states.retain(|id, (instance, _)| self.factory.instance(*id) == *instance);
+        if states.is_empty() {
+            return;
+        }
         // a hosted effect inside a Patcher (#679) keeps its state the same way
         project.for_each_addressable_mut(|at| {
             if let Some(pl) = at.fx.plugin.as_mut() {
-                if let Some(st) = factory.state(at.fx.id) {
+                if let Some((_, st)) = states.remove(&at.fx.id) {
                     keep_state(&mut pl.state, st);
                 }
             }
         });
         for ch in project.channels.iter_mut() {
             if let ChannelSrc::Plugin { plugin } = &mut ch.src {
-                if let Some(st) = factory.state(ch.id) {
+                if let Some((_, st)) = states.remove(&ch.id) {
                     keep_state(&mut plugin.state, st);
                 }
             }
         }
+    }
+
+    /// Both steps for a copy of the project. Never call it with the engine lock held.
+    pub(crate) fn snapshot_plugin_states(&self, project: &mut Project) {
+        let states = self.read_states_of(plugin_slots(project));
+        self.keep_plugin_states(project, states);
     }
 
     /// Pushes the project to the audio thread, with the sound the MIDI keyboard tries in Nebula
@@ -338,7 +382,7 @@ impl Engine {
             let c = self.core.lock();
             (c.replaced_at, c.reloads.get(&id).copied())
         };
-        let last = self.factory.state(id).or_else(|| self.factory.last_state(id));
+        let last = self.read_state(id).or_else(|| self.factory.last_state(id));
         let mut c = self.core.lock();
         if c.replaced_at != epoch {
             return Err("another project was opened while the plugin was being reloaded".into());

@@ -686,7 +686,7 @@ impl Engine {
             group: None,
         };
         ops.extend([Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }]);
-        if let Err(e) = self.apply_locked(c, &ops, false, None, None) {
+        if let Err(e) = self.apply_locked(c, &ops, false, None, None, Default::default()) {
             log::error!("could not place the MIDI take: {e}");
         }
     }

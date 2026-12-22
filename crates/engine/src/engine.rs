@@ -107,8 +107,15 @@ pub trait PluginFactory: Send + Sync {
     fn community_param_ids(&self, _community: &crate::model::CommunityRef) -> Option<Vec<String>> {
         None
     }
-    /// Current opaque state of a live instance (base64), for saving.
+    /// Current opaque state of a live instance (base64), for saving. It may take long, so the
+    /// engine calls it without its lock, one read at a time.
     fn state(&self, _fx_id: Id) -> Option<String> {
+        None
+    }
+    /// Which live instance `fx_id` has now: a number no other instance ever had, `None` without
+    /// one. A state read without the engine lock is kept only while its instance is still there.
+    /// Must be quick: called with the engine lock held.
+    fn instance(&self, _fx_id: Id) -> Option<u64> {
         None
     }
     /// Whether hosted plugin `fx_id` (an effect, or a plugin instrument's channel) currently
@@ -789,6 +796,8 @@ pub struct Engine {
     landed: parking_lot::Condvar,
     /// One save at a time: the file is written without the core lock. Taken before it.
     saving: Mutex<()>,
+    /// Held while one plugin's state is read. Never taken with the core lock held.
+    state_reads: Mutex<()>,
     shared: Mutex<Arc<Shared>>,
     factory: Arc<dyn PluginFactory>,
     listeners: Mutex<Vec<Listener>>,
@@ -837,6 +846,7 @@ impl Engine {
         let e = Arc::new(Self {
             landed: parking_lot::Condvar::new(),
             saving: Mutex::new(()),
+            state_reads: Mutex::new(()),
             core: Mutex::new(Core {
                 project,
                 landing: 0,
@@ -1116,10 +1126,11 @@ impl Engine {
         }
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
         self.collisions.lock().clear();
+        // everything is rebuilt for the new rate: hosted plugins keep their state through the project
+        let states = self.read_plugin_states();
         let cut; // outlives the lock: its file is written once the new stream runs
         let mut c = self.core.lock();
-        // everything is rebuilt for the new rate: hosted plugins keep their state through the project
-        self.snapshot_plugin_states(&mut c.project);
+        self.keep_plugin_states(&mut c.project, states);
         for id in c.live_fx.drain().map(|(id, _)| id).collect::<Vec<_>>() {
             self.factory.release(id);
         }
@@ -1371,7 +1382,33 @@ impl Engine {
         if !added.is_empty() {
             self.factory.vet(&added);
         }
-        self.apply_locked(self.core.lock(), ops, transient, if_revision, label.map(str::to_owned))
+        let states = self.read_states_of(self.modules_an_edit_takes(ops));
+        self.apply_locked(self.core.lock(), ops, transient, if_revision, label.map(str::to_owned), states)
+    }
+
+    /// The hosted effects of every Patcher that `ops` take a module off (#679): removed, replaced,
+    /// copied or unplugged. Their running state goes into the project before the edit, so undo
+    /// brings it back, the copy starts from it, and a module taken off every path (no instance
+    /// while it is heard nowhere) comes back with the sound it had when it is wired in again.
+    fn modules_an_edit_takes(&self, ops: &[Op]) -> Vec<Id> {
+        use crate::patch::PatchChange::*;
+        let patchers: Vec<Id> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::EditPatch { patcher_id, changes }
+                    if changes.iter().any(|ch| matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. } | Disconnect { .. })) =>
+                {
+                    Some(*patcher_id)
+                }
+                _ => None,
+            })
+            .collect();
+        if patchers.is_empty() {
+            return vec![];
+        }
+        let c = self.core.lock();
+        let modules = patchers.iter().filter_map(|id| c.project.fx_slot(*id)?.fx.patch.as_ref()).flat_map(|g| &g.modules);
+        modules.filter(|m| m.fx.plugin.is_some()).map(|m| m.fx.id).collect()
     }
 
     /// [`PluginFactory::vet`] for every hosted plugin of `p` (outside the lock).
@@ -1391,6 +1428,7 @@ impl Engine {
         transient: bool,
         if_revision: Option<u64>,
         label: Option<String>,
+        states: graph::PluginStates,
     ) -> Result<u64, EngineError> {
         if let Some(r) = if_revision {
             if r != c.revision {
@@ -1410,23 +1448,7 @@ impl Engine {
         // snapshots just the (small) track list, to carry heights into the history below.
         let track_before =
             if !ops.is_empty() && ops.iter().all(|op| matches!(op, Op::PutTrack { .. })) { Some(c.project.tracks.clone()) } else { None };
-        // a hosted effect a Patcher edit removes, replaces, copies or unplugs (#679): its running
-        // state goes into the project first, so undo brings it back, the copy starts from it, and
-        // a module taken off every path (no instance while it is heard nowhere) comes back with
-        // the sound it had when it is wired in again
-        let takes_module = |ch: &crate::patch::PatchChange| {
-            use crate::patch::PatchChange::*;
-            matches!(ch, Remove { .. } | Replace { .. } | Duplicate { .. } | Disconnect { .. })
-        };
-        let hosts = |id: Id| {
-            c.project.fx_slot(id).and_then(|at| at.fx.patch.as_ref()).is_some_and(|g| g.modules.iter().any(|m| m.fx.plugin.is_some()))
-        };
-        if ops
-            .iter()
-            .any(|op| matches!(op, Op::EditPatch { patcher_id, changes } if changes.iter().any(takes_module) && hosts(*patcher_id)))
-        {
-            self.snapshot_plugin_states(&mut c.project);
-        }
+        self.keep_plugin_states(&mut c.project, states); // see `modules_an_edit_takes`
         let before = if in_gesture { None } else { Some(c.project.clone()) };
         // plugin automation targets are validated here, not in `ops::apply_all`:
         // whether a parameter id exists is knowledge the plugin factory holds

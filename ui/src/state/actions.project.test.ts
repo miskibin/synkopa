@@ -198,6 +198,25 @@ describe('cancelExportOrClose (Escape on the export dialog)', () => {
 });
 
 describe('recoveryTick', () => {
+  it('a slow recovery copy holds up no edit, and a new project waits for it', async () => {
+    const write = mock.recoveryWrite.bind(mock);
+    let finish = () => {};
+    const slow = new Promise<void>(r => { finish = r; });
+    vi.spyOn(mock, 'recoveryWrite').mockImplementationOnce(async () => { await slow; return write(); });
+    const tick = A.recoveryTick();
+    await edit.enqueue(() => mock.applyOps([{ op: 'setBpm', bpm: 93 }])); // would wait for the copy in the old queue
+    expect((await mock.getState()).project.bpm).toBe(93);
+
+    const open = vi.spyOn(mock, 'projectNew');
+    const next = A.projectNew();
+    await new Promise(r => setTimeout(r, 60));
+    expect(open).not.toHaveBeenCalled();
+    finish();
+    await tick;
+    expect(await next).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('enqueues a recovery write for a dirty project, which a later start would offer back', async () => {
     await mock.applyOps([{ op: 'setBpm', bpm: 90 }]); // unsaved: the snapshot has something to keep
     await sync();

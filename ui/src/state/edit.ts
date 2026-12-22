@@ -41,6 +41,18 @@ export function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
+let files: Promise<unknown> = Promise.resolve();
+const afterFiles = <T,>(fn: () => Promise<T>): Promise<T> => {
+  const p = files.then(fn);
+  files = p.catch(() => {});
+  return p;
+};
+/** Run `fn`, which writes the project to a file: after every edit made so far, but without holding
+ *  up the next ones (a plugin may take seconds to hand over its settings). One at a time. */
+export const enqueueFile = <T,>(fn: () => Promise<T>): Promise<T> => afterFiles(() => enqueue(() => Promise.resolve()).then(fn));
+/** Run `fn`, which puts another project in place of this one: not while this one is being written. */
+export const enqueueProject = <T,>(fn: () => Promise<T>): Promise<T> => afterFiles(() => enqueue(fn));
+
 /** The revision at which the project on screen replaced another one (see `StateDto`).
  *  Absent from an older backend's states: then nothing is ever taken for a landing. */
 let replacedAt: number | undefined;

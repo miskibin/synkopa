@@ -311,9 +311,10 @@ impl Engine {
         mask: Option<&mut crate::masking::Detector>,
         levels: Option<&mut LevelTap>,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        let states = self.read_plugin_states();
         self.render_projection(
             |c| {
-                self.snapshot_plugin_states(&mut c.project);
+                self.keep_plugin_states(&mut c.project, states);
                 Ok((scope(c.project.clone()), None))
             },
             from,
@@ -1126,6 +1127,8 @@ impl Engine {
             return Err(err("the selection renders silent: nothing to export"));
         }
         let file = self.write_side_file(&data, sample_rate)?;
+        // a plugin about to be unloaded keeps what its editor changed: saved into the channel first
+        let states = if freeze.is_some() { self.read_plugin_states() } else { Default::default() };
         let mut c = self.core.lock();
         // the bounce answers for the project it rendered: any edit after the snapshot (a clip
         // moved, its gain or sample changed, a track added) refuses the export — it must not
@@ -1156,10 +1159,7 @@ impl Engine {
             _ => format!("{} + {} (in place)", clip_name(&c.project, first), picked.len() - 1),
         };
         let color = from_track.as_ref().map_or_else(|| clip_color(&c.project, first), |t| t.color.clone());
-        if freeze.is_some() {
-            // a plugin about to be unloaded keeps what its editor changed: saved into the channel first
-            self.snapshot_plugin_states(&mut c.project);
-        }
+        self.keep_plugin_states(&mut c.project, states);
         let path = file.land(&sanitize(&name))?;
         let before = c.project.clone();
         let source_id = c.project.alloc_id();

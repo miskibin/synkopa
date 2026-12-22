@@ -499,6 +499,9 @@ impl PluginFactory for Factory {
             }
         }
     }
+    fn instance(&self, fx_id: Id) -> Option<u64> {
+        self.0.instances.lock().get(&fx_id).copied()
+    }
     fn has_plugin_param(&self, fx_id: Id, param_id: u32) -> bool {
         self.0.params(fx_id).ok().is_some_and(|ps| ps.iter().any(|p| p.id() == param_id))
     }

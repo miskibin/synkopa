@@ -240,11 +240,9 @@ impl Engine {
         });
         standalone.loop_range = None;
         let beats = to - from;
+        self.snapshot_plugin_states(&mut standalone);
         let (pcm, _) = self.render_projection(
-            |_| {
-                self.snapshot_plugin_states(&mut standalone);
-                Ok((standalone, Some((crate::keys::DEFAULT_INSTRUMENT.to_owned(), bank))))
-            },
+            |_| Ok((standalone, Some((crate::keys::DEFAULT_INSTRUMENT.to_owned(), bank)))),
             from,
             to,
             RenderTail::Seconds(TAIL_S),

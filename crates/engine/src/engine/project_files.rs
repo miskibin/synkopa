@@ -62,8 +62,9 @@ impl Engine {
         // the file holds what plays: a controller value still on its way is committed first
         self.flush_midi_cc();
         let (mut p, revision, epoch) = {
+            let states = self.read_plugin_states();
             let mut c = self.lock_landed();
-            self.snapshot_plugin_states(&mut c.project);
+            self.keep_plugin_states(&mut c.project, states);
             (c.project.clone(), c.revision, c.replaced_at)
         };
         let dir = path.parent().unwrap_or(Path::new("."));
@@ -111,8 +112,9 @@ impl Engine {
     pub fn save_copy(&self, path: &Path) -> Result<(), EngineError> {
         // the file holds what plays: a controller value still on its way is committed first
         self.flush_midi_cc();
+        let states = self.read_plugin_states();
         let mut c = self.lock_landed();
-        self.snapshot_plugin_states(&mut c.project);
+        self.keep_plugin_states(&mut c.project, states);
         let p = c.project.clone();
         drop(c);
         if let Some(dir) = path.parent() {
@@ -129,6 +131,7 @@ impl Engine {
 
     /// Exports the current project and its audio sources without changing the open document.
     pub fn export_project_zip(&self, path: &Path, if_revision: Option<u64>) -> Result<(), EngineError> {
+        let states = self.read_plugin_states();
         let c = self.lock_landed();
         if c.take.is_some() || self.midi_take.lock().rec.is_some() {
             return Err(EngineError::Msg("recording: stop it first".into()));
@@ -140,7 +143,7 @@ impl Engine {
         }
         let origin = c.path.clone();
         let mut project = c.project.clone();
-        self.snapshot_plugin_states(&mut project);
+        self.keep_plugin_states(&mut project, states);
         drop(c);
         crate::project_zip::write(project, path, origin.as_deref()).map_err(EngineError::Msg)
     }
