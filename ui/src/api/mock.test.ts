@@ -387,6 +387,26 @@ describe('pattern recording in the mock (like the engine: tests/midi_input.rs)',
       expect((await pat()).notes).toHaveLength(notes0);
     } finally { done(); }
   });
+  it('a note struck early and held into the take is its first note; a jump does not repeat a held key', async () => {
+    const { be, pt, at, key, inner, pat, done } = await setup();
+    try {
+      await be.transportSet({ rec: true, countIn: true, recNotes: true });
+      await be.patternPlay(pt.id, { from: 0 });
+      at(3.8); await key(48, true);
+      expect(inner.patRecFrame()!.held).toEqual([]);
+      at(0.05); await key(52, true); at(0.05); await key(52, false); // short, just before the start
+      at(1.1);
+      expect(inner.patRecFrame()!.held[0]).toMatchObject({ step: 0, len: 4 });
+      await be.patternPlay(pt.id, { from: 0 });
+      at(1); await key(48, false);
+      await be.patternPlay(null);
+      const got = (await pat()).notes.filter(n => n.p === 48 || n.p === 52).map(n => [n.p, n.step, n.len]);
+      expect(got).toHaveLength(2);
+      expect(got.find(n => n[0] === 48)![1]).toBe(0);
+      expect(got.find(n => n[0] === 48)![2]).toBeCloseTo(4);
+      expect(got.find(n => n[0] === 52)![1]).toBe(0);
+    } finally { done(); }
+  });
   it('a running pattern take refuses another project, so it never lands in it (like the engine)', async () => {
     const { be, pt, at, key, done } = await setup();
     try {

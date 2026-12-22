@@ -15,7 +15,7 @@ import { audibleInserts } from '../lib/routing';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
-import { patTakeNotes, type PlayedNote } from '../lib/patTake';
+import { endNote, heldNotes, patTakeNotes, type PlayedNote } from '../lib/patTake';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -376,8 +376,10 @@ export class MockBackend implements Backend {
   private patPlay: null | { id: Id; t0: number; from: number; range: BeatRange | null; count: number; grow: boolean } = null;
   /** A pattern recording (engine takes.rs `begin_pat_take`): keys typed while the loop plays
    *  land in the pattern when it ends. Beats counted on from the loop's first pass. */
-  private patRec: null | { id: Id; grow: boolean; la: number; span: number; serial: number; done: PlayedNote[]; open: PlayedNote[]; sent: number } = null;
+  private patRec: null | { id: Id; grow: boolean; la: number; span: number; from: number; lands: number; serial: number; done: PlayedNote[]; open: PlayedNote[]; sent: number } = null;
   private patRecSerial = 0;
+  /** The computer keyboard's keys down now: a take that starts records the ones still held. */
+  private keysDown: PlayedNote[] = [];
   private flash = new Map<Id, number>();
   private srcMeta = new Map<Id, MockSource>();
   private takeN = 0;
@@ -711,12 +713,13 @@ export class MockBackend implements Backend {
   async transportStop() {
     this.interruptChordAudition();
     this.finishRec();
+    this.keysDown = []; // Stop lets every key go
     this.tr = { ...this.tr, playing: false };
     this.overriddenAutos.clear(); // like the engine: a stopped transport re-arms every automation
     this.changedTransport();
   }
   /** Like the engine's Silence: the preview stops (the mock renders no tails to cut). */
-  async transportSilence() { this.replacePreview(null); }
+  async transportSilence() { this.replacePreview(null); this.keysDown = []; }
   async transportSet(patch: Partial<TransportDto>) {
     const wasRec = this.tr.rec;
     // like the engine: one capturer stays on (audio, notes or automation)
@@ -900,7 +903,7 @@ export class MockBackend implements Backend {
     const now = this.patRecBeat(), loops = loops16Of(pt), offset = r.sent;
     const f = (ns: Note[]) => ns.map(n => ({ ch: n.ch, key: n.p ?? 60, vel: n.v ?? 1, step: n.step, len: n.len }));
     const done = f(patTakeNotes(r.done.slice(offset), r, this.tr.recQuantize, loops));
-    const held = f(patTakeNotes(r.open.map(n => ({ ...n, end: Math.max(n.start, now) })), r, this.tr.recQuantize, loops));
+    const held = f(patTakeNotes(heldNotes(r.open, now, r), r, this.tr.recQuantize, loops));
     r.sent = r.done.length;
     return { pattern: r.id, serial: r.serial, offset, done, held };
   }
@@ -3544,11 +3547,14 @@ export class MockBackend implements Backend {
   }
   async typingNote(a: { ch: Id; key: number; vel?: number; on: boolean }) {
     // like the engine: while a pattern recording runs, the computer keyboard plays into it
-    const r = this.patRec;
+    const r = this.patRec, same = (n: PlayedNote) => n.key === a.key && n.ch === a.ch;
+    const key = { ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127) };
+    this.keysDown = this.keysDown.filter(n => !same(n));
+    if (a.on) this.keysDown.push({ ...key, start: -Infinity, end: -Infinity });
     if (r && this.patPlay?.id === r.id) {
-      const at = this.patRecBeat(), i = r.open.findIndex(n => n.key === a.key && n.ch === a.ch);
-      if (i >= 0) { const [n] = r.open.splice(i, 1); r.done.push({ ...n, end: Math.max(n.start, at) }); }
-      if (a.on && at >= r.la) r.open.push({ ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127), start: at, end: at });
+      const at = this.patRecBeat(), i = r.open.findIndex(same);
+      if (i >= 0) { const n = endNote(r.open.splice(i, 1)[0], at, r); if (n) r.done.push(n); }
+      if (a.on) r.open.push({ ...key, start: at, end: at });
     }
     if (a.on) await this.noteAudition({ ch: a.ch, key: a.key, vel: a.vel });
   }
@@ -3561,8 +3567,9 @@ export class MockBackend implements Backend {
     // like the engine: a jump inside the loop that plays does not count in again
     const jump = id != null && this.patPlay?.id === id;
     this.finishPatRec();
+    if (jump || (id == null && this.patPlay)) this.keysDown = []; // both cut what the keys sound
     this.patPlay = id == null ? null : { id, t0: performance.now(), from: Math.max(0, from), range: r ? { a: r.a, b: r.b } : null, count: 0, grow: false };
-    if (this.patPlay && this.beginPatRec()) {
+    if (this.patPlay && this.beginPatRec(jump ? 'jump' : 'start')) {
       const pt = this.p.patterns.find(x => x.id === id)!;
       this.patPlay.grow = this.patRec!.grow;
       if (this.tr.countIn && !jump) this.patPlay.count = barOf(pt);
@@ -3598,21 +3605,24 @@ export class MockBackend implements Backend {
     return Math.max(0, pp.count - (performance.now() - pp.t0) / 1000 / this.spb());
   }
   /** Where a key lands in the pattern recording: beats counted on from the loop's first pass
-   *  (the engine's `PatLoopRec::unwrap`); during the count-in, before the take (dropped). */
+   *  (the engine's `PatLoopRec::unwrap`); during the count-in, that long before the take. */
   private patRecBeat(): number {
     const pp = this.patPlay!, pt = this.p.patterns.find(x => x.id === pp.id);
     const el = (performance.now() - pp.t0) / 1000 / this.spb() - pp.count;
-    if (el < 0 || !pt) return -Infinity;
+    if (!pt) return -Infinity;
     if (pp.grow) return Math.max(0, pp.from) + el;
     const { a, b } = loopSpan(pp.range, pt.len), p0 = pp.from >= a && pp.from < b ? pp.from : a;
     return p0 + el;
   }
   /** Begins a pattern recording over the loop that plays, when Record captures notes (engine `begin_pat_take`). */
-  private beginPatRec(): boolean {
+  private beginPatRec(how: 'start' | 'jump' | 'playing' = 'playing'): boolean {
     const pp = this.patPlay; if (!pp || this.patRec || !this.tr.rec || !this.tr.recNotes) return false;
     const pt = this.p.patterns.find(x => x.id === pp.id); if (!pt) return false;
     const grow = pp.range == null, { a, b } = loopSpan(pp.range, pt.len);
-    this.patRec = { id: pp.id, grow, la: grow ? 0 : a, span: b - a, serial: ++this.patRecSerial, done: [], open: [], sent: 0 };
+    const la = grow ? 0 : a, at = this.patCount() > 0 || how !== 'playing' ? pp.from : this.patPos(pt.len, this.spb());
+    const lands = at >= la && at < (grow ? TOTAL_BEATS : b) ? at : la;
+    this.patRec = { id: pp.id, grow, la, span: b - a, from: how === 'playing' ? la : lands, lands, serial: ++this.patRecSerial,
+      done: [], open: how === 'jump' ? [] : this.keysDown.map(n => ({ ...n })), sent: 0 };
     return true;
   }
   /** Ends the pattern recording: its notes join the pattern as one undo step, the pattern fitted
@@ -3622,7 +3632,8 @@ export class MockBackend implements Backend {
     const pp = this.patPlay;
     const end = pp && pp.id === r.id ? this.patRecBeat() : -Infinity;
     this.patRec = null;
-    const played = [...r.done, ...r.open.map(n => ({ ...n, end: Math.max(n.start, end) }))];
+    // ended in the count-in: nothing was recorded
+    const played = end <= r.lands && end !== -Infinity ? [] : [...r.done, ...r.open.map(n => endNote(n, end, r)).filter(n => n != null)];
     const pt = this.p.patterns.find(x => x.id === r.id);
     if (pp && r.grow && pt) this.patPlay = { ...pp, ...this.patNow(pt.len), grow: false };
     if (!pt || !played.length) return;

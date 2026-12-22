@@ -650,8 +650,8 @@ struct MidiTake {
     /// The take being played in: recorder, the track it lands on (`None`: into the looping
     /// pattern), target channel.
     rec: Option<(MidiRecorder, Option<Id>, Id)>,
-    /// The running take received notes (then its audio take is dropped).
-    played: bool,
+    /// The keys sounding now: a take that starts records the ones still held.
+    held: midi::HeldKeys,
     /// Set when the take records into the looping pattern (PAT mode) instead of the song.
     pat: Option<PatLoopRec>,
     /// Counts the pattern takes begun: the live notes the telemetry shows name their take.
@@ -667,6 +667,8 @@ struct PatLoopRec {
     /// The loop: from beat `la` of the pattern, `span` beats long.
     la: f64,
     span: f64,
+    /// Where the playhead was when the take began.
+    at: f64,
     /// No loop range: the pattern plays on past its end and the take extends it (beats are
     /// pattern beats as they are, nothing folds).
     grow: bool,
@@ -714,14 +716,23 @@ impl PatLoopRec {
 
 impl MidiTake {
     /// The beat a keyboard event lands on: the song's, or the pattern loop's while recording
-    /// into it. During the pattern's count-in (`count` beats left) it is before the take's
-    /// start, so the recorder drops it, as the song's count-in does.
+    /// into it. During the pattern's count-in (`count` beats left) it is that long before the
+    /// take's start, as in the song's count-in.
     fn beat(&mut self, song: f64, pat: f64, count: f64) -> f64 {
         match self.pat.as_mut() {
-            Some(p) if count > 0.0 => p.la - count,
+            Some(p) if count > 0.0 => p.at - count,
             Some(p) => p.unwrap(pat),
             None => song,
         }
+    }
+
+    /// [`Self::beat`], with the audio thread on pattern loop `gen`. Until it plays the loop this
+    /// take is for, everything is before the take: a key counts only if it is still held then.
+    fn beat_in(&mut self, gen: u64, song: f64, pat: f64, count: f64) -> f64 {
+        if self.pat.as_ref().is_some_and(|p| p.gen != gen) {
+            return f64::NEG_INFINITY;
+        }
+        self.beat(song, pat, count)
     }
 }
 
@@ -1854,6 +1865,8 @@ impl Engine {
         // caller came here to hear about (the UI shows it where it shows every action error)
         let written = self.finish_take();
         self.finish_midi_take();
+        // Stop let every key go: the next take must not begin with one of them
+        self.midi_take.lock().held.clear();
         let mut c = self.core.lock();
         self.settle_rec_track(&mut c);
         if !c.auto_overrides.is_empty() {
@@ -1971,7 +1984,7 @@ impl Engine {
         // never counts a wrap, so one the audio thread makes before it grows lands where heard.
         if c.transport.rec && !c.transport.playing && c.pat_loop.is_some() && self.midi_take.lock().rec.is_none() {
             let gen = c.pat_gen;
-            let grow = self.begin_pat_take(&mut c).unwrap_or(false);
+            let grow = self.begin_pat_take(&mut c, takes::PatStart::Playing).unwrap_or(false);
             send(&mut c, Cmd::PatGrow(grow, gen));
         }
         let f = Cmd::Flags { metro: c.transport.metro, monitor: c.transport.monitor };

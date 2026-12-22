@@ -150,11 +150,12 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       }
       g.restore();
     }
-    if (!notes.length) continue;
+    const rec = lane.rec ?? [];
+    if (!notes.length && !rec.length) continue;
     if (lane.roll) {
       // more than steps (lengths, chords): a mini piano roll over the pattern; a click opens the Piano roll
       let lo = Infinity, hi = -Infinity;
-      for (const n of notes) {
+      for (const list of [notes, rec]) for (const n of list) {
         const key = keyOf(n, c);
         lo = Math.min(lo, key);
         hi = Math.max(hi, key);
@@ -201,6 +202,12 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
             g.globalAlpha = 1;
           }
         }
+      }
+      // a recording that runs: its notes as they are played, in the record red
+      g.fillStyle = T.red;
+      for (const n of rec) {
+        const x = stepX(n.step, G.cw) - G.sx, w = Math.max(2, stepX(n.step + n.len, G.cw) - G.sx - x - 1);
+        if (x <= W && x + w >= 0) g.fillRect(x, top + (hi - keyOf(n, c)) * nh, w, Math.max(1.5, nh - 0.5));
       }
       g.restore();
       continue;
