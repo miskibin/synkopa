@@ -1,7 +1,9 @@
 import './studio.css'
 import './explore.css'
+import './sheets.css'
 import { initExplore } from './explore'
 import { listenTo, preview } from './motion'
+import { initSheets } from './sheets'
 import { installer } from '../installer'
 installer().then((url) => {
   if (url)
@@ -49,7 +51,7 @@ const items = [
     cx: 786,
     cy: 745,
     zoom: 1.22,
-    annotation: [175, 743, '617,759 692,687'],
+    annotation: [1290, 632, '1262,648 1050,697'],
     clip: 'midi',
     sample: ['marimba', 'Example beat \u00b7 Marimba'],
   },
@@ -128,9 +130,23 @@ const items = [
     clip: 'drums',
     sample: ['drums', 'Isolated drums \u00b7 Night Tram'],
   },
+  {
+    label: 'Read the score',
+    gear: 'Sheet music',
+    title: 'See your notes on paper',
+    desc: 'Switch the piano roll to a score or guitar tab. Synkopa writes both from the notes you played, and you can edit them on the page. Click a bar to play from there.',
+    doc: 'patterns#score-view',
+    // the scene stays where it is and the page comes up from the desk
+    cx: 468.16,
+    cy: 470.5,
+    zoom: 1,
+    annotation: [205, 642, '372,658 300,770'],
+    sample: ['march', 'Hear it on the piano'],
+    sheet: true,
+  },
 ]
 const groups = [
-  [7, 2, 8, 0],
+  [7, 2, 8, 0, 9],
   [1, 3, 4, 6, 5],
 ]
 const stage = $('#stage'),
@@ -138,7 +154,7 @@ const stage = $('#stage'),
   dialog = $('dialog'),
   listen = $('#listen'),
   parts = $('#parts')
-const focusAreas = { 1: 'mic', 2: 'keys', 5: 'scarlett', 7: 'mic' }
+const focusAreas = { 1: 'mic', 2: 'keys', 5: 'scarlett', 7: 'mic', 9: 'sheet' }
 const movie = document.createElement('video'),
   audio = new Audio()
 movie.muted = true
@@ -153,6 +169,7 @@ let current = -1,
 const adjacent = (step) =>
   order[(order.indexOf(current) + step + order.length) % order.length]
 function placeMovie() {
+  if (items[shown]?.sheet) return
   const inline = current >= 0 && (mobile.matches || focusAreas[current])
   const parent = dialog.open ? $('#large') : inline ? $('#inline') : screenBox
   if (movie.parentNode !== parent) {
@@ -173,7 +190,7 @@ function showImage(i) {
     movie.pause()
     movie.muted = true
     movie.classList.remove('ready')
-    if (i < 0) {
+    if (i < 0 || items[i].sheet) {
       movie.remove()
       return
     }
@@ -232,31 +249,41 @@ function soundLabel() {
   const sample = items[current]?.sample
   if (!sample) return
   const playing =
-    sample[0] === 'video' ? !movie.muted && !movie.paused : !audio.paused
+    sample[0] === 'video'
+      ? !movie.muted && !movie.paused
+      : !audio.muted && !audio.paused
   listen.textContent = playing ? 'Ⅱ  Pause audio' : '▶  ' + sample[1]
 }
 function silence() {
-  audio.pause()
+  // the notes on the page go on without sound, as the videos do
+  if (items[current]?.sheet) audio.muted = true
+  else audio.pause()
   movie.muted = true
   soundLabel()
 }
-function playSample(name, offset = 0) {
+function playSample(name, offset = 0, quiet = false) {
   if (name !== source) {
     source = name
     audio.src =
-      (['marimba', 'pazur'].includes(name) ? 'studio/' : 'media/real-ai/') +
+      (['marimba', 'pazur', 'march'].includes(name) ? 'studio/' : 'media/real-ai/') +
       name +
       '.mp3'
     audio.currentTime = offset
   }
   for (const button of parts.children)
     button.setAttribute('aria-pressed', button.value === source)
-  listenTo(audio)
+  if (!quiet) listenTo(audio)
   audio.play().catch((e) => {
     if (e.name !== 'AbortError') listen.textContent = 'Audio unavailable'
   })
 }
-audio.onplay = audio.onpause = audio.onended = soundLabel
+// The march, from a time in seconds; `quiet` only moves the notes on the page.
+function playSheet(from, quiet = false) {
+  playSample('march', 0, quiet)
+  audio.muted = quiet
+  audio.currentTime = from
+}
+audio.onplay = audio.onpause = audio.onended = audio.onvolumechange = soundLabel
 listen.onclick = () => {
   const [name] = items[current].sample
   if (name === 'video') {
@@ -266,6 +293,9 @@ listen.onclick = () => {
     listenTo(movie)
     movie.play().catch(silence)
     soundLabel()
+  } else if (items[current].sheet) {
+    if (!audio.muted && !audio.paused) silence()
+    else playSheet(0)
   } else if (!audio.paused) audio.pause()
   else playSample(source || name)
 }
@@ -281,9 +311,32 @@ for (const [id, title] of Object.entries({
   b.onclick = () => playSample(id, audio.ended ? 0 : audio.currentTime)
   parts.append(b)
 }
+const sheets = initSheets({
+  main,
+  stage,
+  inline: $('#inline'),
+  audio,
+  mobile,
+  play: playSheet,
+})
+for (const [id, title] of Object.entries({ score: 'Score', tab: 'Guitar tab' })) {
+  const b = document.createElement('button')
+  b.textContent = title
+  b.value = id
+  b.onclick = () => showPage(id)
+  $('#pages').append(b)
+}
+function showPage(id) {
+  sheets.show(id)
+  for (const b of $('#pages').children)
+    b.setAttribute('aria-pressed', b.value === id)
+}
 function select(i) {
   if (current < 0) last = mobile.matches ? items[i].mobile : items[i].pin
   silence()
+  audio.pause()
+  audio.muted = false
+  audio.loop = !!items[i].sheet
   source = null
   audio.removeAttribute('src')
   audio.load()
@@ -301,6 +354,11 @@ function select(i) {
   $('#desc').textContent = v.desc
   listen.hidden = !v.sample
   parts.hidden = i !== 4
+  $('#shot').hidden = !!v.sheet
+  $('#pages').hidden = !v.sheet
+  showPage(v.sheet ? 'score' : null)
+  if (v.sheet && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    playSheet(0, true)
   for (const b of parts.children)
     b.setAttribute('aria-pressed', b.value === 'original')
   soundLabel()
@@ -311,6 +369,8 @@ function select(i) {
 }
 function reset(restore = true) {
   silence()
+  audio.pause()
+  sheets.show(null)
   current = -1
   showImage(-1)
   panel.hidden = true
@@ -361,6 +421,7 @@ const gear = {
   display: 'M417 143H1255V594H417Z',
   mic: 'M289 238H364V360H400V510H264V360H289Z',
   keys: 'M404 780L480 684H1092L1174 780V828H404Z',
+  sheet: 'M120 750L195 709L418 730L443 890L170 912L86 868Z',
   scarlett: 'M1169 690L1502 676L1583 716V805L1215 818L1169 770Z',
 }
 for (const [area, d] of Object.entries(gear)) {
@@ -459,6 +520,7 @@ document.addEventListener('keydown', (e) => {
 })
 window.addEventListener('resize', () => {
   position()
+  sheets.place()
   drawLeaders()
 })
 window.addEventListener('blur', () => {
@@ -471,6 +533,7 @@ window.addEventListener('blur', () => {
 mobile.addEventListener('change', () => {
   if (current < 0) showImage(-1)
   else placeMovie()
+  if (sheets.open) sheets.show(sheets.open)
 })
 
 initExplore({ $, main, movie, audio, silence })
