@@ -193,7 +193,7 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
     // the reset is a manual tweak like a drag: it records last tweaked (issue #360) and, while
     // playing, marks the control's envelope overridden — the same record the knob's own reset makes
     ...(reset ? [{ t: 'item' as const, label: tl('a.au.reset'), kbd: tl('a.au.altClick'), act: () => { noteManualTweak(target); reset(); } }] : []),
-    ...(opts?.note ? [{ t: 'item' as const, label: opts.note, disabled: true, title: opts.note, act: () => {} }] : []),
+    ...(opts?.note ? [{ t: 'sep' as const }, { t: 'note' as const, label: opts.note }] : []),
   ], 170);
 }
 

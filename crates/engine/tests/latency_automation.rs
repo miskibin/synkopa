@@ -55,6 +55,19 @@ fn burst(e: &Engine, track: u32, beat: f64, tag: &str) {
     x.extend(std::iter::repeat_n(0.0, 2000));
     wave_engine::sources::write_wav(&wav, &x, SR).unwrap();
     e.import_audio(&[wav], Some((track, beat))).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A sustained stereo sine clip on `track` for continuity tests across mid-stream rebuilds.
+fn tone_clip(e: &Engine, track: u32, beat: f64, secs: f32, tag: &str) {
+    let dir = std::env::temp_dir().join(format!("wave-lata-tone-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join(format!("tone{track}.wav"));
+    let n = (SR as f32 * secs) as usize;
+    let x: Vec<f32> = (0..n).map(|i| (2.0 * std::f32::consts::PI * 220.0 * i as f32 / SR as f32).sin() * 0.5).collect();
+    wave_engine::sources::write_wav(&wav, &x, SR).unwrap();
+    e.import_audio(&[wav], Some((track, beat))).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn onsets(x: &[f32], th: f32) -> Vec<usize> {
@@ -591,6 +604,7 @@ fn a_mix_zero_sweep_keeps_the_dry_path_aligned() {
     // era 1 (1 ms): beat-exact; era 2 (5 ms): the growth's gap lands the burst late by the
     // class delta; era 3 (back to 1 ms): the shrink takes the delay back out going forward,
     // so the accumulated offset cancels and the burst lands beat-exact again
+    assert_eq!(out.len(), frames(7.0, bpm) * 2, "a round-trip sweep returns to the base render length");
     let got = onsets(&left, 0.3);
     assert_eq!(got.len(), 3, "three bursts expected, got {got:?}");
     assert!(got[0].abs_diff(frames(1.0, bpm)) <= 1, "first onset at {}, want {}", got[0], frames(1.0, bpm));
@@ -606,4 +620,270 @@ fn a_mix_zero_sweep_keeps_the_dry_path_aligned() {
         let peak: f32 = left[at..at + 150].iter().fold(0.0, |a, b| a.max(b.abs()));
         assert!(peak > 1.2, "the two paths do not line up at beat {b} (peak {peak})");
     }
+}
+
+#[test]
+fn a_rebuild_while_automated_does_not_duck_saturator_or_wipe_rider_and_vocoder() {
+    // When `Cmd::Graph` carries a processor whose latency parameter is held away from the
+    // static project value by automation, it must NOT bounce `set_params` through the static
+    // value before `apply_automation` restores it: Saturator would duck to silence (-60 dB),
+    // Rider would call `go_dormant()` (wiping ~1.6 s of buffered audio), and Vocoder would
+    // wipe its LPC output/state.
+    let bpm = 120.0;
+
+    // 1. Saturator: static hq = 0, automated to hq = 1 from beat 0
+    {
+        let mut p = two_paths(new_fx(7000, FxKind::Sat, bpm), 0);
+        let (a, c) = step(9300, 7000, FxKind::Sat, "hq", 1.0, 1.0, 2.0);
+        p.automations.push(a);
+        p.clips.push(c);
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        tone_clip(&e, 0, 0.0, 4.0, "sat-cont");
+        let mut rt = e.create_rt(SR as f32, BLOCK);
+        e.play(0.0);
+        let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        // settle and let the initial hq = 1 report land and rebuild
+        for _ in 0..80 {
+            rt.process(&mut l, &mut r, None);
+            let _ = e.refresh_plugin_latency();
+        }
+        // trigger an unrelated mixer rebuild while hq = 1 is automated
+        let ins1 = e.project().tracks[1].insert;
+        e.apply(&[Op::PutFx { insert_id: ins1, fx: new_fx(7100, FxKind::Eq, bpm), index: None }], false, None).unwrap();
+        let mut min_block_peak = f32::INFINITY;
+        for _ in 0..40 {
+            rt.process(&mut l, &mut r, None);
+            let pk = l.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            min_block_peak = min_block_peak.min(pk);
+        }
+        let _ = e.stop();
+        assert!(min_block_peak > 0.15, "Saturator ducked on mixer rebuild while hq was automated (min block peak {min_block_peak})");
+    }
+
+    // 2. Rider: static look = 2 (Live), automated to look = 1 (Long, ~1.6 s latency)
+    {
+        let mut p = two_paths(new_fx(7000, FxKind::Rider, bpm), 0);
+        let (a, c) = step(9300, 7000, FxKind::Rider, "look", 1.0, 1.0, 2.0);
+        p.automations.push(a);
+        p.clips.push(c);
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        tone_clip(&e, 0, 0.0, 6.0, "rider-cont");
+        let mut rt = e.create_rt(SR as f32, BLOCK);
+        e.play(0.0);
+        let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        // run ~2.2 s so the 1.6 s Long look-ahead line is full and outputting audio
+        for _ in 0..(22 * SR as usize / 10 / BLOCK) {
+            rt.process(&mut l, &mut r, None);
+            let _ = e.refresh_plugin_latency();
+        }
+        let before_pk = l.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(before_pk > 0.1, "Rider should be outputting before rebuild (peak {before_pk})");
+        // trigger an unrelated mixer rebuild: Rider must NOT go_dormant() and drop to silence
+        let ins1 = e.project().tracks[1].insert;
+        e.apply(&[Op::PutFx { insert_id: ins1, fx: new_fx(7100, FxKind::Eq, bpm), index: None }], false, None).unwrap();
+        let mut min_block_peak = f32::INFINITY;
+        for _ in 0..40 {
+            rt.process(&mut l, &mut r, None);
+            let pk = l.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            min_block_peak = min_block_peak.min(pk);
+        }
+        let _ = e.stop();
+        assert!(min_block_peak > 0.1, "Rider wiped its delay line on mixer rebuild (min block peak {min_block_peak})");
+    }
+
+    // 3. Vocoder: static engine = 0 (Filterbank), automated to engine = 1 (LPC)
+    {
+        let mut p = two_paths(new_fx(7000, FxKind::Vocoder, bpm), 0);
+        let (a, c) = step(9300, 7000, FxKind::Vocoder, "engine", 1.0, 1.0, 2.0);
+        p.automations.push(a);
+        p.clips.push(c);
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        tone_clip(&e, 0, 0.0, 4.0, "voc-cont");
+        let mut rt = e.create_rt(SR as f32, BLOCK);
+        e.play(0.0);
+        let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        for _ in 0..80 {
+            rt.process(&mut l, &mut r, None);
+            let _ = e.refresh_plugin_latency();
+        }
+        let before_pk = l.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(before_pk > 0.02, "Vocoder LPC should be audible before rebuild (peak {before_pk})");
+        let ins1 = e.project().tracks[1].insert;
+        e.apply(&[Op::PutFx { insert_id: ins1, fx: new_fx(7100, FxKind::Eq, bpm), index: None }], false, None).unwrap();
+        let mut min_block_peak = f32::INFINITY;
+        for _ in 0..20 {
+            rt.process(&mut l, &mut r, None);
+            let pk = l.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            min_block_peak = min_block_peak.min(pk);
+        }
+        let _ = e.stop();
+        assert!(min_block_peak > 0.01, "Vocoder LPC output wiped on mixer rebuild (min block peak {min_block_peak})");
+    }
+}
+
+#[test]
+fn a_cc_move_and_manual_look_edit_during_a_take_do_not_shift_dsp_latency() {
+    // Neither a learned MIDI CC move nor a manual PutFx edit may shift DSP latency mid-take
+    // while the take holds its start PDC: the backing cue keeps its start alignment, and
+    // once the take ends the deferred change lands.
+    let mut p = Project::routed();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    for t in p.tracks.iter_mut() {
+        t.arm = false;
+    }
+    p.tracks[0].arm = true;
+    let bpm = p.bpm;
+    add_fx(&mut p, 1, limiter(7000, 1.0, bpm));
+    let ins1 = p.tracks[1].insert;
+    p.cc_maps.push(MidiMap {
+        id: 8000,
+        cc: 7,
+        channel: None,
+        control: CcControl::default(),
+        target: AutoTarget::Fx { fx_id: 7000, param: "look".into() },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::default(),
+        time_ms: 0,
+    });
+    let dir = std::env::temp_dir().join(format!("wave-lata-cctake-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    burst(&e, 1, 3.0, "cctake");
+    e.save(&dir.join("song.wave")).unwrap();
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    let pdc1 = pdc(&e.project());
+    let mut p5 = e.project();
+    *p5.inserts.iter_mut().find(|m| m.id == ins1).unwrap().fx.last_mut().unwrap() = limiter(7000, 5.0, bpm);
+    let pdc5 = pdc(&p5);
+    assert!(pdc5 > pdc1);
+
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(2.0);
+    // CC 7 jumps to max (5 ms) right at the start of the take
+    e.midi_event(midi::MidiMsg::Controller { ch: 0, cc: 7, value: 127 });
+    let total = frames(3.0, bpm);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let mut at = 0usize;
+    let mut fed = 0usize;
+    let mut hit: Option<usize> = None;
+    let mut cue_seen = false;
+    let mut manual_sent = false;
+    while fed < total {
+        let n = BLOCK.min(total - fed);
+        let inp: Vec<f32> = (0..n).map(|i| if hit == Some(at + i) { 0.9 } else { 0.0 }).collect();
+        rt.process(&mut l[..n], &mut r[..n], Some((&inp[..], &inp[..])));
+        // flushing CC mid-take must not commit the held 5 ms value into the project
+        e.flush_midi_cc();
+        if !manual_sent && at > frames(0.3, bpm) {
+            assert_eq!(e.project().find_fx(7000).unwrap().1.params["look"], 1.0, "held CC must not publish mid-take");
+            // also send a manual PutFx look=5 ms mid-take: sync defers the graph AND Cmd::Params
+            // must hold the DSP look at 1 ms until the take ends
+            e.apply(&[Op::PutFx { insert_id: ins1, fx: limiter(7000, 5.0, bpm), index: None }], false, None).unwrap();
+            manual_sent = true;
+        }
+        assert!(!e.refresh_plugin_latency(), "no latency re-plan may commit during a take");
+        if !cue_seen {
+            for (i, v) in l[..n].iter().enumerate() {
+                if v.abs() > 0.3 {
+                    cue_seen = true;
+                    hit = Some(at + i + BLOCK);
+                    break;
+                }
+            }
+        }
+        at += n;
+        fed += n;
+    }
+    assert!(cue_seen, "the backing cue never became audible");
+    let _ = e.stop();
+    // once the take ends, the deferred manual edit lands at 5 ms
+    assert_eq!(e.playback_latency(), pdc5, "the deferred look-ahead change must land after the take");
+    drop(rt);
+    let pr = e.project();
+    let clip = pr.clips.iter().find(|c| c.kind == ClipKind::Audio && c.track == 0).expect("a take");
+    let s = pr.sources.iter().find(|s| s.id == clip.source).expect("take source");
+    let audio = Audio::load(Path::new(&s.path)).unwrap();
+    let body: Vec<f32> = audio.content().chunks(2).map(|f| f[0]).collect();
+    let got = body.iter().position(|x| x.abs() > 0.5).expect("the hit was recorded");
+    assert_eq!(
+        got,
+        frames(1.0, bpm) + BLOCK,
+        "CC / manual edit shifted the take by {} frames",
+        got as i64 - (frames(1.0, bpm) + BLOCK) as i64
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_manual_put_fx_clears_a_stale_automated_class_while_stopped() {
+    // Sweeping live populates `builtin_lat`; after stopping, a manual PutFx edit to `look`
+    // must take effect immediately rather than staying pinned to the older automated class.
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 1.0, bpm), 0);
+    let ins0 = p.tracks[0].insert;
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 1.0);
+    p.automations.push(a);
+    p.clips.push(c);
+    let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    for _ in 0..(3 * SR as usize / BLOCK) {
+        rt.process(&mut l, &mut r, None);
+        let _ = e.refresh_plugin_latency();
+    }
+    let _ = e.stop();
+
+    let mut p3 = p.clone();
+    *p3.inserts.iter_mut().find(|m| m.id == ins0).unwrap().fx.last_mut().unwrap() = limiter(7000, 3.0, bpm);
+    let pdc3 = pdc(&p3);
+    assert_ne!(e.playback_latency(), pdc3, "swept class should be 5 ms before the manual edit");
+
+    e.apply(&[Op::PutFx { insert_id: ins0, fx: limiter(7000, 3.0, bpm), index: None }], false, None).unwrap();
+    assert_eq!(e.playback_latency(), pdc3, "manual PutFx must clear the stale automated latency class");
+}
+
+#[test]
+fn repeated_class_oscillations_keep_non_wrap_render_bounded() {
+    // Repeated 1 ↔ 5 ms crossings in a non-wrap export must telescope to `base_total + max(0,
+    // final_pdc - base_pdc)` rather than adding `pdc5 - pdc1` on every up-crossing.
+    let bpm = 120.0;
+    let p1 = two_paths(limiter(7000, 1.0, bpm), 0);
+    let bpm = p1.bpm;
+    let mut p5 = p1.clone();
+    *p5.inserts.iter_mut().find(|m| m.id == p5.tracks[0].insert).unwrap().fx.last_mut().unwrap() = limiter(7000, 5.0, bpm);
+    let delta = pdc(&p5) - pdc(&p1);
+    assert!(delta > 0);
+
+    let make_osc = |end_ms: f64| {
+        let mut p = p1.clone();
+        let (mut a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 1.0);
+        let mut pts = vec![AutoPoint::at(0.0, norm(FxKind::Limit, "look", 1.0))];
+        for k in 0..6 {
+            let t = 0.5 + k as f64;
+            pts.push(AutoPoint::at(t - 0.01, norm(FxKind::Limit, "look", 1.0)));
+            pts.push(AutoPoint::at(t, norm(FxKind::Limit, "look", 5.0)));
+            pts.push(AutoPoint::at(t + 0.49, norm(FxKind::Limit, "look", 5.0)));
+            pts.push(AutoPoint::at(t + 0.5, norm(FxKind::Limit, "look", 1.0)));
+        }
+        pts.push(AutoPoint::at(6.99, norm(FxKind::Limit, "look", 1.0)));
+        pts.push(AutoPoint::at(7.0, norm(FxKind::Limit, "look", end_ms)));
+        pts.push(AutoPoint::at(16.0, norm(FxKind::Limit, "look", end_ms)));
+        a.points = pts;
+        p.automations.push(a);
+        p.clips.push(c);
+        p
+    };
+
+    let base_frames = frames(8.0, bpm);
+    let out_low = Engine::new(make_osc(1.0), Arc::new(NoPlugins)).render(0.0, 8.0, 0.0, SR).unwrap();
+    assert_eq!(out_low.len(), base_frames * 2, "ending at base class keeps base render length");
+
+    let out_high = Engine::new(make_osc(5.0), Arc::new(NoPlugins)).render(0.0, 8.0, 0.0, SR).unwrap();
+    assert_eq!(out_high.len(), (base_frames + delta) * 2, "ending one step up adds at most one delta, not 6×");
 }

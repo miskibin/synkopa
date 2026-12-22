@@ -437,7 +437,7 @@ struct Wires {
     record: rtrb::Consumer<f32>,
     /// What watched built-in effects reported: an automated latency parameter crossing a
     /// class step (`rt::FxSlot::lat_watch`). The engine drains it (housekeeping, a mixer
-    /// sync) and re-plans the compensation; clones of the producer ride every graph.
+    /// sync) and re-plans the compensation; the producer lives on `Rt`.
     lat_reports: rtrb::Consumer<(u64, u32)>,
     analyzer: Analyzer,
     sr: f32,
@@ -1435,6 +1435,26 @@ impl Engine {
                 }
             }
         }
+        let drop_lat: Vec<Id> = if c.builtin_lat.is_empty() {
+            Vec::new()
+        } else {
+            ops.iter()
+                .filter_map(|op| match op {
+                    Op::PutFx { fx, .. } if c.builtin_lat.contains_key(&fx.id) => {
+                        let moved = match c.project.find_fx(fx.id) {
+                            Some((_, old)) => {
+                                old.kind != fx.kind
+                                    || old.bypass != fx.bypass
+                                    || crate::catalog::latency_param_ids(fx.kind).iter().any(|&p| old.params.get(p) != fx.params.get(p))
+                            }
+                            None => true,
+                        };
+                        moved.then_some(fx.id)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         let d = ops::apply_all(&mut c.project, ops)?;
         let unchanged = match (&before, c.gesture.as_ref()) {
             (Some(b), _) => c.project == *b,
@@ -1449,6 +1469,15 @@ impl Engine {
                 self.changed(c);
             }
             return Ok(rev);
+        }
+        // a manual edit to a latency parameter or bypass takes effect immediately instead of
+        // staying pinned to a stale automated class while stopped or CC-driven
+        for id in drop_lat {
+            c.builtin_lat.remove(&id);
+        }
+        if let Some(b) = before.as_ref() {
+            let core = &mut *c;
+            invalidate_builtin_lat(&mut core.builtin_lat, b, &core.project);
         }
         // Lane heights are how the Playlist is viewed, not what the song is: zooming the tracks
         // is not an undo step (Ctrl+Z after it must take back the last edit, not the zoom). The
@@ -1573,13 +1602,14 @@ impl Engine {
     /// [`gc_sources`]: a hop only moves snapshots between the stacks, so the set of sources any
     /// state uses is the same before and after — a jump collects once, not once per hop.
     fn time_travel_locked(&self, c: &mut Core, dir: Travel) -> Option<Vec<(Id, String)>> {
-        let Core { undo, redo, project, sources, .. } = &mut *c;
+        let Core { undo, redo, project, sources, builtin_lat, .. } = &mut *c;
         let (pop, push) = match dir {
             Travel::Back => (undo, redo),
             Travel::Forward => (redo, undo),
         };
         let step = pop.pop()?;
         let cur = std::mem::replace(&mut *project, step.project);
+        invalidate_builtin_lat(builtin_lat, &cur, project);
         // an id handed out before the hop is not handed out again after it (a Patcher's
         // modules and cables, an editor or a plugin state still holding one)
         project.next_id = project.next_id.max(cur.next_id);
@@ -2829,6 +2859,22 @@ fn push_undo(c: &mut Core, before: Project, label: Option<String>) {
     if evicted || redo_dropped {
         gc_sources(c);
     }
+}
+
+/// Drops `builtin_lat` entries whose built-in effect's kind, bypass or latency-affecting
+/// parameters moved in `new` compared to `old`: a manual `PutFx` (or undo/redo) takes effect
+/// at once instead of staying pinned to an older automated class while stopped or CC-driven.
+fn invalidate_builtin_lat(builtin: &mut HashMap<Id, usize>, old: &Project, new: &Project) {
+    if builtin.is_empty() {
+        return;
+    }
+    builtin.retain(|id, _| {
+        let (Some((_, a)), Some((_, b))) = (old.find_fx(*id), new.find_fx(*id)) else { return false };
+        if a.kind != b.kind || a.bypass != b.bypass {
+            return false;
+        }
+        crate::catalog::latency_param_ids(b.kind).iter().all(|&p| a.params.get(p) == b.params.get(p))
+    });
 }
 
 /// Asks the source store to drop what no part of the history can reach: the project, its

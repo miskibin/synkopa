@@ -201,6 +201,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
                   </Match>
                   <Match when={it.t === 'sep'}><div class="ms" /></Match>
                   <Match when={it.t === 'sec' && it}>{i => <div class="msec">{i().label}</div>}</Match>
+                  <Match when={it.t === 'note' && it}>{i => <div class="mnote" title={i().label}>{i().label}</div>}</Match>
                   <Match when={it.t === 'sub' && it}>
                     {i => {
                       const idx = props.items.indexOf(i());

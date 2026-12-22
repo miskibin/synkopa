@@ -283,8 +283,9 @@ impl Engine {
         if changed {
             let mut c = self.core.lock();
             self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
+            return !c.graph_deferred;
         }
-        changed
+        false
     }
 
     /// Tries every hosted plugin that did not load once more (an effect or a plugin

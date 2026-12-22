@@ -2600,9 +2600,26 @@ impl Rt {
                                     // holds goes over like a PDC line does (growth = a gap of the
                                     // extra delay, shrink = the removed delay is skipped), so a
                                     // partial-Mix slot keeps its dry contribution across the swap
-                                    carry_line(&mut slot.dly_l, &mut slot.dly_w, &mut old.dly_l, old.dly_w);
+                                    let mut w = 0;
+                                    carry_line(&mut slot.dly_l, &mut w, &mut old.dly_l, old.dly_w);
                                     carry_line(&mut slot.dly_r, &mut slot.dly_w, &mut old.dly_r, old.dly_w);
                                     took = took || !slot.dly_l.is_empty();
+                                }
+                                // if the rebuilt graph planned a watched effect at an automated
+                                // class (`builtin_lat`) that differs from the static project params,
+                                // keep the carried slot's live latency params so `set_params` below
+                                // does not bounce the DSP to the static class and back (which would
+                                // duck Saturator or reset Rider/Vocoder state)
+                                if took && !slot.bypass {
+                                    if let (Some(w), Some(old_pb), Some(new_pb)) =
+                                        (slot.lat_watch, old.params.as_ref(), slot.params.as_mut())
+                                    {
+                                        let static_class = crate::catalog::latency_class(slot.kind, &new_pb.values, w.0);
+                                        let old_class = crate::catalog::latency_class(slot.kind, &old_pb.values, w.0);
+                                        if static_class != slot.lat_class && old_class == slot.lat_class {
+                                            copy_latency_params(slot.kind, old_pb, new_pb);
+                                        }
+                                    }
                                 }
                                 if took {
                                     carried = true;
@@ -2690,7 +2707,18 @@ impl Rt {
                 Cmd::Params { fx, params, mix } => {
                     if let Some(s) = slot(&mut self.graph, fx) {
                         s.mix = mix;
-                        if let Some(params) = params {
+                        if let Some(mut params) = params {
+                            // a running take holds its start latency: if a deferred manual edit
+                            // would cross a latency class, keep the slot's current latency params
+                            // until the deferred graph rebuild lands when the take ends
+                            let held = self.rec
+                                && !s.bypass
+                                && s.lat_watch.is_some_and(|w| crate::catalog::latency_class(s.kind, &params.values, w.0) != s.lat_class);
+                            if held {
+                                if let Some(cur) = s.params.as_ref() {
+                                    copy_latency_params(s.kind, cur, &mut params);
+                                }
+                            }
                             s.params = Some(params);
                             if let Some(p) = s.proc.as_mut() {
                                 p.set_params(&params);
@@ -2698,8 +2726,10 @@ impl Rt {
                             // project parameters landed: the watch follows the project's class
                             // (no report — a latency-affecting project change re-planned through
                             // the mixer rebuild already, see `ops` `PutFx`)
-                            if let Some(w) = s.lat_watch {
-                                s.lat_class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &params.values, w.0) };
+                            if !held {
+                                if let Some(w) = s.lat_watch {
+                                    s.lat_class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &params.values, w.0) };
+                                }
                             }
                         }
                     }
@@ -5162,9 +5192,25 @@ fn apply_automation(
     }
 }
 
+/// Copies the latency-affecting parameter slots of `kind` from `from` into `to`.
+/// Allocation-free (reads `&'static` catalog tables).
+fn copy_latency_params(kind: FxKind, from: &ParamBlock, to: &mut ParamBlock) {
+    let ids = crate::catalog::latency_param_ids(kind);
+    if ids.is_empty() {
+        return;
+    }
+    for (i, d) in crate::catalog::params(kind).iter().enumerate().take(crate::processor::MAX_PARAMS) {
+        if ids.contains(&d.id) {
+            to.values[i] = from.values[i];
+        }
+    }
+}
+
 /// Writes one target in the normalized envelope domain (0..1 over the parameter's own
 /// range) — the one place a target kind's units live, shared by the automation envelopes
-/// and the learned MIDI CC bindings. Allocation-free.
+/// and the learned MIDI CC bindings. Returns `false` when a running take held a
+/// latency-class crossing back (so `apply_cc` does not publish the held value to the
+/// project either). Allocation-free.
 #[allow(clippy::too_many_arguments)]
 fn write_target(
     tl: &mut Timeline,
@@ -5175,7 +5221,7 @@ fn write_target(
     rec: bool,
     target: TargetRt,
     v: f32,
-) {
+) -> bool {
     match target {
         TargetRt::Param { fx, idx, min, max, log } => {
             if let Some(s) = slot(g, fx) {
@@ -5187,13 +5233,15 @@ fn write_target(
                     // — the DSP value itself waits (the engine's sync holds the matching
                     // graph rebuild the same way). Inside one class the sweep plays on.
                     let hold = rec
-                        && s.lat_watch.is_some()
                         && s.lat_watch.is_some_and(|w| {
                             let mut cand = *pb;
                             cand.values[idx] = x;
                             (if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &cand.values, w.0) }) != s.lat_class
                         });
-                    if !hold && (pb.values[idx] - x).abs() > 1e-6 * x.abs().max(1.0) {
+                    if hold {
+                        return false;
+                    }
+                    if (pb.values[idx] - x).abs() > 1e-6 * x.abs().max(1.0) {
                         pb.values[idx] = x;
                         let pb = *pb;
                         if let Some(p) = s.proc.as_mut() {
@@ -5208,14 +5256,17 @@ fn write_target(
                     //
                     // checked outside the value guard above: an identical write still
                     // retries a report the ring once rejected, or a full ring would strand
-                    // the queued (old) class over the params the graph now runs.
-                    if let Some(w) = s.lat_watch {
-                        let class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &pb.values, w.0) };
-                        if class != s.lat_class {
-                            // a full ring keeps the old class: the next write retries (a
-                            // sweep writes every block; the engine drains twice a second)
-                            if reports.as_mut().is_some_and(|r| r.push((s.id, class as u32)).is_ok()) {
-                                s.lat_class = class;
+                    // the queued (old) class over the params the graph now runs. Guarded
+                    // on `!rec` so a previously full ring never flushes mid-take.
+                    if !rec {
+                        if let Some(w) = s.lat_watch {
+                            let class = if s.bypass { 0 } else { crate::catalog::latency_class(s.kind, &pb.values, w.0) };
+                            if class != s.lat_class {
+                                // a full ring keeps the old class: the next write retries (a
+                                // sweep writes every block; the engine drains twice a second)
+                                if reports.as_mut().is_some_and(|r| r.push((s.id, class as u32)).is_ok()) {
+                                    s.lat_class = class;
+                                }
                             }
                         }
                     }
@@ -5342,6 +5393,7 @@ fn write_target(
             }
         }
     }
+    true
 }
 
 /// Smooths a learned CC's value into its target (FL Studio's smoothing): a one-pole glide
@@ -5398,11 +5450,13 @@ fn apply_cc(
         // a hosted plugin is told only what changed (its parameter has other writers: its
         // own editor and the generic slider); the rest are cheap and change-checked, and
         // rewritten every block so the held value survives an engine resync
-        if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
-            write_target(tl, g, synths, plugs, reports, rec, target, st.glide);
-        }
+        let applied = if moved || st.overridden || !matches!(target, TargetRt::PluginParam { .. } | TargetRt::PluginInstParam { .. }) {
+            write_target(tl, g, synths, plugs, reports, rec, target, st.glide)
+        } else {
+            true
+        };
         st.overridden = false;
-        if moved {
+        if moved && applied {
             st.written = st.glide;
             shared.publish_cc(slot, id, st.glide);
         }

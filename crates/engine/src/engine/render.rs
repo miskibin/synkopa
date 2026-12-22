@@ -606,7 +606,8 @@ impl Engine {
         // plugin delay compensation delays everything by `pdc` frames: render that much
         // longer and drop it from the front, so the file starts on `from` and the last
         // `pdc` frames of the song are not cut off
-        let mut pdc = playback_latency_with(&project, sr, &hosted, &builtin);
+        let base_pdc = playback_latency_with(&project, sr, &hosted, &builtin);
+        let mut pdc = base_pdc;
         // what an automated latency parameter currently drives: re-plans prune to these
         let driven = latency_driven(&project, &[], &HashSet::new());
         if let Some(t) = levels.as_deref_mut() {
@@ -622,7 +623,9 @@ impl Engine {
         // what plays there is never kept (the file ends on the last audible frame, and at
         // most at the limit)
         let hold = if decay { (decay_hold_s(&project) * f64::from(sample_rate)) as usize } else { 0 };
-        let mut total = frames.checked_add(discard).and_then(|t| t.checked_add(hold)).ok_or_else(too_long)?;
+        let base_total = frames.checked_add(discard).and_then(|t| t.checked_add(hold)).ok_or_else(too_long)?;
+        let mut total = base_total;
+        let mut reserved = base_total;
         let mut out = Vec::new();
         out.try_reserve_exact(frames.checked_add(hold).and_then(|f| f.checked_mul(2)).ok_or_else(too_long)?).map_err(|_| too_long())?;
         let mut l = vec![0f32; block];
@@ -650,6 +653,42 @@ impl Engine {
                 out.push(r[i]);
             }
         };
+        let mut drain_replan = |cmd_tx: &mut rtrb::Producer<Cmd>,
+                                out: &mut Vec<f32>,
+                                pdc: &mut usize,
+                                total: &mut usize,
+                                reserved: &mut usize|
+         -> Result<(), EngineError> {
+            let mut replan = false;
+            while let Ok((id, lat)) = lat_rx.pop() {
+                replan |= builtin.get(&id) != Some(&(lat as usize));
+                builtin.insert(id, lat as usize);
+            }
+            if !replan {
+                return Ok(());
+            }
+            builtin.retain(|id, _| driven.contains(id));
+            let g = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
+            live = g.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
+            let _ = cmd_tx.push(Cmd::Graph(Box::new(g)));
+            let now = playback_latency_with(&project, sr, &hosted, &builtin);
+            // The cumulative stream shift telescopes to `now - base_pdc` (each growth
+            // inserts a gap, each shrink skips ahead), so a non-wrap render needs
+            // `base_total + max(0, now - base_pdc)` total frames — bounded even under
+            // repeated crossings. A wrapped bounce stays one kept period (its tail past a
+            // grown delay is cut instead).
+            if !wrap {
+                let want = base_total.checked_add(now.saturating_sub(base_pdc)).ok_or_else(too_long)?;
+                if want > *reserved {
+                    let extra = want - *reserved;
+                    out.try_reserve_exact(extra.checked_mul(2).ok_or_else(too_long)?).map_err(|_| too_long())?;
+                    *reserved = want;
+                }
+                *total = want;
+            }
+            *pdc = now;
+            Ok(())
+        };
         while done < total {
             if cancel.load(Relaxed) {
                 return Err(EngineError::Cancelled);
@@ -666,6 +705,7 @@ impl Engine {
                 let k = play_frames.saturating_sub(done);
                 if k > 0 {
                     rt.process(&mut l[..k], &mut r[..k], None);
+                    drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut total, &mut reserved)?;
                     if let Some(d) = mask.as_deref_mut() {
                         d.drain(&mut mask_rx);
                     }
@@ -674,7 +714,12 @@ impl Engine {
                     if let Some(t) = levels.as_deref_mut() {
                         t.sample(&shared, done, discard, beat_at(done, pdc));
                     }
-                    progress(RenderProgress::Rendering { done, total, peak: peak_of(&l[..k], &r[..k]), beat: beat_at(done, pdc) });
+                    progress(RenderProgress::Rendering {
+                        done,
+                        total: total.max(done),
+                        peak: peak_of(&l[..k], &r[..k]),
+                        beat: beat_at(done, pdc),
+                    });
                 }
                 let _ = cmd_tx.push(Cmd::Stop);
                 stopped = true;
@@ -682,32 +727,8 @@ impl Engine {
             }
             rt.process(&mut l[..n], &mut r[..n], None);
             // an automated look-ahead that crossed a class step: re-plan here too, so the
-            // file lines up like the live mix does. The compensation growing means the song
-            // needs the extra frames (the re-plan's gap is part of the audio); shrinking
-            // ends the loop that much earlier.
-            let mut replan = false;
-            while let Ok((id, lat)) = lat_rx.pop() {
-                replan |= builtin.get(&id) != Some(&(lat as usize));
-                builtin.insert(id, lat as usize);
-            }
-            if replan {
-                builtin.retain(|id, _| driven.contains(id));
-                let g = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
-                live = g.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
-                let _ = cmd_tx.push(Cmd::Graph(Box::new(g)));
-                let now = playback_latency_with(&project, sr, &hosted, &builtin);
-                // a growth extends the render by the extra frames (the song needs them to
-                // sound past the new delay). A wrapped bounce stays one kept period: its
-                // endpoint must not chase a repeating LIVE↔LONG sweep — each crossing would
-                // add more frames than one loop advances, and the render would never finish.
-                // The period's tail past a grown delay is cut instead.
-                if now > pdc && !wrap {
-                    let extra = now - pdc;
-                    total += extra;
-                    out.try_reserve_exact(extra * 2).map_err(|_| too_long())?;
-                }
-                pdc = now;
-            }
+            // file lines up like the live mix does
+            drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut total, &mut reserved)?;
             // every ~1 s of audio: a stopped plugin process ends the render early
             if (done / block) % 96 == 0 {
                 if let Some(why) = watch.failure() {
@@ -724,7 +745,7 @@ impl Engine {
             }
             // the discarded warm-up and delay-compensation frames do not reach the file
             let peak = if done > discard { peak_of(&l[..n], &r[..n]) } else { 0.0 };
-            progress(RenderProgress::Rendering { done, total, peak, beat: beat_at(done, pdc) });
+            progress(RenderProgress::Rendering { done, total: total.max(done), peak, beat: beat_at(done, pdc) });
             while gb_rx.pop().is_ok() {}
             if decay && stopped && done > discard {
                 quiet = if peak < DECAY_FLOOR { quiet + n } else { 0 };
@@ -774,7 +795,7 @@ fn settle_classes(p: &Project, tl: &crate::rt::Timeline, beat: f64, sr: f32) -> 
         if idx >= block.values.len() {
             continue;
         }
-        let values = vals.entry(fx).or_insert(block.values.to_vec());
+        let values = vals.entry(fx).or_insert_with(|| block.values.to_vec());
         values[idx] = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
     }
     let mut out = Vec::new();

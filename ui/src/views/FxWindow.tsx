@@ -300,7 +300,7 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
     // one click = one undo step, through the same seam a knob drag uses: an armed capture
     // records the choice as an envelope point, otherwise it is a static change (which also
     // marks last-tweaked and overrides a running envelope, like every manual tweak)
-    const mkStatic = () => { const o = setParam(props.fxId, props.p.id, i); return o ? [o] : null; };
+    const mkStatic = () => [op];
     const g = autoTweak(target(), tName(props.p.label), mkStatic, { color: clipColor(props.color, fx()) });
     g?.move(clamp(pNorm(props.p, i), 0, 1));
     g?.end();
@@ -639,7 +639,7 @@ function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: str
     // one undo step, through the same seam the segment buttons use: an armed capture
     // records the choice, otherwise it is a static change (which also marks last-tweaked
     // and overrides a running envelope, like every manual tweak)
-    const mkStatic = () => { const o = setParam(props.fx.id, props.id, i); return o ? [o] : null; };
+    const mkStatic = () => [op];
     const g = autoTweak(target(), label(), mkStatic, { color: FXMETA[props.fx.type].color });
     g?.move(clamp(pNorm(p()!, i), 0, 1));
     g?.end();
