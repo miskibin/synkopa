@@ -382,14 +382,23 @@ pub(crate) fn audio_dir(c: &Core) -> PathBuf {
 
 /// `dir/stem.wav`, or `dir/stem (2).wav` … when that file exists: ids restart in every new
 /// project and unsaved projects share the scratch folder, so a new take must never
-/// overwrite audio another project (or an older save of this one) still points at.
+/// overwrite audio another project (or an older save of this one) still points at. The
+/// caller writes the file right after, and another engine in this process asking in between would
+/// get the same name: the latest ones are remembered until their files exist.
 pub(crate) fn fresh_path(dir: &Path, stem: &str) -> PathBuf {
+    const PENDING: usize = 64;
+    static GIVEN: parking_lot::Mutex<std::collections::VecDeque<PathBuf>> = parking_lot::Mutex::new(std::collections::VecDeque::new());
+    let mut given = GIVEN.lock();
     let mut p = dir.join(format!("{stem}.wav"));
     let mut k = 2;
-    while p.exists() {
+    while p.exists() || given.contains(&p) {
         p = dir.join(format!("{stem} ({k}).wav"));
         k += 1;
     }
+    if given.len() == PENDING {
+        given.pop_front();
+    }
+    given.push_back(p.clone());
     p
 }
 
@@ -458,4 +467,15 @@ fn copy_no_replace(src: &Path, dir: &Path) -> Result<PathBuf, String> {
         }
     }
     Err("no free name for the recording".into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_name_is_not_given_out_twice_before_its_file_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = super::fresh_path(dir.path(), "guitar");
+        let second = super::fresh_path(dir.path(), "guitar");
+        assert_eq!((first, second), (dir.path().join("guitar.wav"), dir.path().join("guitar (2).wav")));
+    }
 }

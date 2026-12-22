@@ -193,7 +193,7 @@ size into `assets-manifest.json`, and writes the instrument's SFZ mapping. Recor
 host needs a login (Freesound) are mirrored as assets of a `samples-<kit>-v1` pre-release of
 this repository, with their licence file, and a kit's `source.release` names it instead of a commit. Add the instrument to
 `CATALOG` in `keys.rs`, level it with `keys_demo`, and run
-`WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test keys_catalog_fixture` so the browser mock
+`WAVE_WRITE_FIXTURES=1 cargo test -p wave-engine --test all keys_catalog_fixture::` so the browser mock
 lists it. A kit mapped from one folder of recordings is a `vcslKit({...})` entry: `even: { level, tune }`
 has the script measure every recording and write its own `volume` (a note that stands out is
 brought to its neighbours) and `tune` (a note more than `tune` cents off its key is brought onto

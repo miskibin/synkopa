@@ -1,7 +1,7 @@
 //! The reverb's display (ui/src/views/fx/reverb.ts) draws the space, its early reflections and
 //! the decay per band from `ui/src/api/reverbSpaces.json`, generated here from the DSP. After a
 //! change to the spaces or `derive`, regenerate it:
-//! `WAVE_UPDATE_FIXTURES=1 cargo test -p wave-engine --test reverb_spaces`.
+//! `WAVE_UPDATE_FIXTURES=1 cargo test -p wave-engine --test all reverb_spaces::`.
 //! `ui/src/lib/reverbSpace.test.ts` checks the UI reproduces the sample values below.
 
 use wave_engine::dsp::reverb_v2::{self, idx};

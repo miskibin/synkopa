@@ -13,7 +13,7 @@ by `putChannel`. Projects without synth channels load unchanged (serde defaults)
   parameter set. `waves[wave][frame][point]` is one cycle (96 points, peak 1) of every frame of
   every oscillator wave, read from the engine's own tables: the panel draws them, with the warp
   applied, instead of an approximation. The browser mock serves the generated copy `ui/src/api/synthCatalog.ts`
-  (regenerate: `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test synth`; a test fails when stale).
+  (regenerate: `WAVE_UPDATE_UI=1 cargo test -p wave-engine --test all synth::`; a test fails when stale).
 - New channel: `newSynthChannel(catalog.synth, id, presetName | null)` then the `putChannel` op.
   Knob edit: `withSynthParam(...)` + `putChannel` (fast path, no timeline rebuild, held notes
   follow). Preset: `withSynthPreset(...)` + `putChannel`.

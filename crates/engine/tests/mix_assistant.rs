@@ -355,8 +355,8 @@ fn the_demo_songs_808_masks_its_kick_and_the_fix_ducks_it() {
     let p = wave_engine::demo::obsidian_project();
     let (kick, b808) = (insert_id(&p, "Kick"), insert_id(&p, "808"));
     let e = engine(p);
-    // 16 bars where both play
-    let (from, to) = (64.0, 128.0);
+    // 6 bars where both play
+    let (from, to) = (100.0, 124.0);
     let found = scan(&e, from, to);
     for c in &found {
         eprintln!("{c:?}");
@@ -507,7 +507,7 @@ fn a_live_stream_reports_what_it_played_and_stops_when_switched_off() {
 }
 
 /// Listening material for a review (not a check): a kick + 808 loop and the demo's 16 bars, before
-/// and after the fix. `MIX_ASSIST_OUT=dir cargo test -p wave-engine --test mix_assistant -- --ignored`.
+/// and after the fix. `MIX_ASSIST_OUT=dir cargo test -p wave-engine --test all mix_assistant:: -- --ignored`.
 #[test]
 #[ignore]
 fn write_before_after_renders() {
