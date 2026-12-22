@@ -20,6 +20,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.web.small.copyBy": "Abre esta dirección en tu computadora:",
   "d.web.privacy": "Privacidad",
   "d.web.settingsNote": "Los dispositivos de audio y MIDI, los plugins y las actualizaciones se configuran en la aplicación de escritorio.",
+  "d.web.desktopOnly": "Esto no está disponible en la demo del navegador. Descargar Synkopa",
   "a.app.followOff": "Seguir cursor de reproducción: desactivado",
   "a.app.followOn": "Seguir cursor de reproducción: activado",
   "a.app.tool": "Herramienta: {name}",

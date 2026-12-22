@@ -8,7 +8,7 @@
 import { createMemo, For, Show } from 'solid-js';
 import { openPluginStore } from '../state/pluginStore';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
-import { be } from '../api/backend';
+import { be, isWebDemo } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type BuiltinKind, type CommunityDescriptor, type Fx, type Id, type PluginInfo } from '../api/types';
 import { t as tr, tName, type TranslationKey } from '../lib/i18n';
 import { presetList } from '../lib/presets';
@@ -436,8 +436,10 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
                 <div class="fxp-h">
                   {tr('c.picker.cat.vst')}<Show when={pluginScan()}><span> · {plugins().length}</span></Show>
                   <span class="grow" />
-                  <button class="fxp-link" title={tr('d.store.menuTip')} onClick={() => openPluginStore('effect')} data-fxp-store>{tr('d.store.getFree')}</button>
-                  <button class="fxp-link" disabled={!pluginScan()} title={tr('d.set.rescan.tip')} onClick={() => void runPluginScan(true)}>{tr('d.set.rescan')}</button>
+                  <Show when={!isWebDemo()}>
+                    <button class="fxp-link" title={tr('d.store.menuTip')} onClick={() => openPluginStore('effect')} data-fxp-store>{tr('d.store.getFree')}</button>
+                    <button class="fxp-link" disabled={!pluginScan()} title={tr('d.set.rescan.tip')} onClick={() => void runPluginScan(true)}>{tr('d.set.rescan')}</button>
+                  </Show>
                 </div>
                 <For each={unavailable()}>{s => <div class="fxp-note" title={s}>{s}</div>}</For>
                 <Show when={pluginScan()} fallback={<div class="fxp-note">{tr('c.picker.scanning')}</div>}>

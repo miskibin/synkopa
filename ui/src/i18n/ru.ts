@@ -20,6 +20,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.web.small.copyBy": "Откройте этот адрес на компьютере:",
   "d.web.privacy": "Конфиденциальность",
   "d.web.settingsNote": "Аудио- и MIDI-устройства, плагины и обновления настраиваются в приложении для компьютера.",
+  "d.web.desktopOnly": "Этого нет в демо в браузере. Скачать Synkopa",
   "settings.language": "Язык",
   "settings.english": "English",
   "settings.polish": "Polski",

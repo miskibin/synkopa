@@ -927,44 +927,11 @@ async fn chords_audition(app: St<'_>, args: Value) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "chords_audition", &args, None, None)).await.map_err(es)?
 }
 
-/// Nebula: hear a factory instrument play the selected channel's notes (or one note) on the
-/// preview voice. Read-only: nothing reaches the project or the history.
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SoundAuditionArgs {
-    candidate: wave_engine::Channel,
-    channel: Option<u64>,
-    pattern: Option<u64>,
-    mode: wave_engine::SoundMode,
-    key: Option<u8>,
-    /// `preview_stop(token)` cancels this audition even before its worker has started.
-    token: Option<u64>,
-}
-
+/// Nebula: hear a factory instrument (see [`actions::sound_audition`]).
 #[tauri::command]
 async fn sound_audition(app: St<'_>, args: Value) -> R<Value> {
     let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let args: SoundAuditionArgs = serde_json::from_value(args).map_err(es)?;
-        let e = &a.engine;
-        let request = e.begin_chord_audition(args.token, false).map_err(es)?;
-        let played = e
-            .audition_sound(
-                request,
-                wave_engine::SoundAudition {
-                    candidate: args.candidate,
-                    channel: args.channel,
-                    pattern: args.pattern,
-                    mode: args.mode,
-                    key: args.key,
-                },
-                |id| keys::audition_bank(&a, id).map_err(wave_engine::EngineError::Msg),
-            )
-            .map_err(es)?;
-        serde_json::to_value(played).map_err(es)
-    })
-    .await
-    .map_err(es)?
+    tauri::async_runtime::spawn_blocking(move || actions::sound_audition(&*a, args)).await.map_err(es)?
 }
 
 /// Nebula closed: the MIDI keyboard plays the project's channel again, not the sound being tried.

@@ -38,6 +38,13 @@ impl wave_cli::Files for Files {
     }
 }
 
+/// How far an instrument is: being loaded, or done (loaded, or why not).
+#[derive(Clone)]
+enum KeysLoad {
+    Loading,
+    Done(R<()>),
+}
+
 pub struct Headless {
     engine: Arc<Engine>,
     plugins: Arc<Plugins>,
@@ -45,7 +52,13 @@ pub struct Headless {
     /// `err` saying why it is unusable (inner `None` = usable).
     model: Mutex<Option<Option<String>>>,
     /// Synkopa Instruments instruments loaded (or that failed to load) so far, by catalog id.
-    keys: Mutex<std::collections::HashMap<&'static str, R<()>>>,
+    keys: Mutex<std::collections::HashMap<&'static str, KeysLoad>>,
+    /// Held while an instrument loads: one at a time.
+    keys_loading: Mutex<()>,
+    /// This host's own FX chain presets (a visitor of the browser demo); `None`: the user's library.
+    fx_dir: Option<PathBuf>,
+    /// This host's own Stop for a listening Master.
+    listen_cancel: std::sync::atomic::AtomicBool,
     /// The audition piano previews use (harmonize), loaded once and shared with the engine.
     audition_bank: Mutex<Option<(&'static str, Arc<wave_engine::keys::KeysBank>)>>,
     /// The audio-thread half nobody plays: it makes the engine instantiate hosted plugins
@@ -63,8 +76,73 @@ impl Headless {
 
     /// The browser demo's host: no plugin is ever loaded (a project naming one gets a
     /// missing-plugin placeholder), so a visitor's project cannot run code on the server.
-    pub(crate) fn without_plugins(project: Project) -> Self {
-        Self::with_factory(project, Plugins::headless(), Arc::new(wave_engine::NoPlugins))
+    /// What it writes (bounces, FX chain presets) stays in `dir`, never in the shared folders.
+    pub(crate) fn without_plugins(project: Project, dir: &Path) -> Self {
+        let mut h = Self::with_factory(project, Plugins::headless(), Arc::new(wave_engine::NoPlugins));
+        h.engine.set_scratch_dir(dir.join("Audio"));
+        h.fx_dir = Some(dir.join("FX Chains"));
+        h
+    }
+
+    /// Loads one instrument unless it was tried already (a failure is remembered).
+    fn load_instrument(&self, info: &'static wave_engine::keys::InstrumentInfo, changed: &dyn Fn()) -> R<()> {
+        let _one = self.keys_loading.lock();
+        if let Some(KeysLoad::Done(r)) = self.keys.lock().get(info.id) {
+            return r.clone();
+        }
+        self.keys.lock().insert(info.id, KeysLoad::Loading);
+        changed();
+        let r = crate::keys::find_dir(bundled_keys(), info)
+            .ok_or_else(|| crate::keys::missing_msg(info))
+            .and_then(|d| KeysBank::load_instrument(info, &d).map_err(|e| crate::keys::error_msg(info, &e)))
+            .map(|bank| self.engine.set_keys_bank(info.id, Some(Arc::new(bank))));
+        self.keys.lock().insert(info.id, KeysLoad::Done(r.clone()));
+        changed();
+        r
+    }
+
+    /// Loads every instrument the project plays that was not tried yet; one that is missing
+    /// does not keep the others from loading. `changed` runs whenever an instrument's state moves.
+    pub(crate) fn load_keys(&self, changed: &dyn Fn()) -> R<()> {
+        let mut first = self.engine.load_layer_banks().map_err(|e| e.to_string());
+        for id in self.engine.keys_instruments() {
+            if wave_engine::engine::is_layer_source(&id) {
+                continue;
+            }
+            let r = match wave_engine::keys::instrument(&id) {
+                Some(info) => self.load_instrument(info, changed),
+                None => Err(crate::keys::unknown_msg(&id)),
+            };
+            first = first.and(r);
+        }
+        first
+    }
+
+    /// Forgets that instruments of `kit` (or the instrument `kit` itself) failed, so the next
+    /// [`Self::load_keys`] tries them again.
+    pub(crate) fn retry_keys(&self, kit: &str) {
+        let mut st = self.keys.lock();
+        for i in wave_engine::keys::CATALOG.iter().filter(|i| i.id == kit || i.kit == kit) {
+            if matches!(st.get(i.id), Some(KeysLoad::Done(Err(_)))) {
+                st.remove(i.id);
+            }
+        }
+    }
+
+    /// Where every instrument stands, as the Keys window shows it.
+    pub(crate) fn keys_status(&self) -> crate::keys::KeysStatus {
+        use crate::keys::Phase;
+        let st = self.keys.lock().clone();
+        crate::keys::status_of(|i| {
+            let on_disk = crate::keys::find_dir(bundled_keys(), i).is_some();
+            match st.get(i.id) {
+                _ if self.engine.has_keys_bank(i.id) => (Phase::Ready, None, true),
+                Some(KeysLoad::Loading) => (Phase::Loading, None, on_disk),
+                Some(KeysLoad::Done(Err(_))) if !on_disk => (Phase::Missing, None, false),
+                Some(KeysLoad::Done(Err(e))) => (Phase::Error, Some(e.clone()), true),
+                _ => (Phase::Idle, None, on_disk),
+            }
+        })
     }
 
     fn with_factory(project: Project, plugins: Arc<Plugins>, factory: Arc<dyn wave_engine::PluginFactory>) -> Self {
@@ -76,6 +154,9 @@ impl Headless {
             plugins,
             model: Mutex::new(None),
             keys: Mutex::new(Default::default()),
+            keys_loading: Mutex::new(()),
+            fx_dir: None,
+            listen_cancel: Default::default(),
             audition_bank: Mutex::new(None),
             rt: Mutex::new(None),
         }
@@ -126,26 +207,13 @@ impl Host for Headless {
         *self.model.lock() = Some(e);
     }
     fn wait_keys(&self) -> R<()> {
-        self.engine.load_layer_banks()?;
-        for id in self.engine.keys_instruments() {
-            if wave_engine::engine::is_layer_source(&id) {
-                continue;
-            }
-            let Some(info) = wave_engine::keys::instrument(&id) else { return Err(crate::keys::unknown_msg(&id)) };
-            // each instrument is loaded once per command-line session (a failure is remembered)
-            let mut done = self.keys.lock();
-            let r = done
-                .entry(info.id)
-                .or_insert_with(|| {
-                    let d = crate::keys::find_dir(bundled_keys(), info).ok_or_else(|| crate::keys::missing_msg(info))?;
-                    let bank = KeysBank::load_instrument(info, &d).map_err(|e| crate::keys::error_msg(info, &e))?;
-                    self.engine.set_keys_bank(info.id, Some(Arc::new(bank)));
-                    Ok(())
-                })
-                .clone();
-            r?;
-        }
-        Ok(())
+        self.load_keys(&|| {})
+    }
+    fn fx_chain_dir(&self) -> PathBuf {
+        self.fx_dir.clone().unwrap_or_else(crate::fx_chains::default_dir)
+    }
+    fn listen_cancel(&self) -> &std::sync::atomic::AtomicBool {
+        &self.listen_cancel
     }
     fn audition_keys(&self, id: &str) -> R<Arc<wave_engine::keys::KeysBank>> {
         let Some(info) = wave_engine::keys::instrument(id) else { return Err(crate::keys::unknown_msg(id)) };
