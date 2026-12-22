@@ -147,6 +147,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "harmonize_preview",
     "harmonize_song",
     "harmonize_song_preview",
+    "harmonize_slot_alternatives",
     "structure_model",
     "structure_model_install",
     "structure_cancel",

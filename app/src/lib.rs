@@ -1001,6 +1001,15 @@ async fn harmonize_song_preview(app: St<'_>, args: Value) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_song_preview", &args, None, None)).await.map_err(es)?
 }
 
+/// Options for one chord slot with the rest of the displayed progression pinned. Read-only.
+#[tauri::command]
+async fn harmonize_slot_alternatives(app: St<'_>, args: Value) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_slot_alternatives", &args, None, None))
+        .await
+        .map_err(es)?
+}
+
 /// Convert to MIDI (preview or convert): see `audio_midi_actions::audio_to_midi`.
 #[tauri::command]
 async fn audio_to_midi(app: St<'_>, args: Value) -> R<Value> {
@@ -2880,6 +2889,7 @@ pub fn run(project_arg: Option<&str>) {
             harmonize_preview,
             harmonize_song,
             harmonize_song_preview,
+            harmonize_slot_alternatives,
             audio_to_midi,
             stems_model_status,
             stems_model_install,
