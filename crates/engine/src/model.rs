@@ -3270,6 +3270,10 @@ pub struct Marker {
     pub at: f64,
     #[serde(default)]
     pub name: String,
+    /// The strip's flag and label take this colour (`#rrggbb`, like a track's or channel's);
+    /// absent keeps the usual amber. Purely visual, like every project colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// Limits of the markers (a bad CLI script must not bloat every undo snapshot).

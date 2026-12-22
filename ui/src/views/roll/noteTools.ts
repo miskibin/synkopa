@@ -7,10 +7,10 @@
 // unscoped; `chord` is positional like humanize.
 import type { Id, TransformSelect, TransformVerb } from '../../api/types';
 import type { TranslationKey } from '../../lib/i18n';
-import { MIN_PIECE, PROGRESSION_TEMPLATES } from '../../lib/transforms';
+import { FLAM_MIN_SPREAD, MIN_PIECE, PROGRESSION_TEMPLATES } from '../../lib/transforms';
 import { ICONS } from '../../ui/icons';
 
-export type ToolId = 'humanize' | 'quantize' | 'euclid' | 'strum' | 'chop' | 'glue' | 'arp' | 'drums' | 'melody' | 'chord' | 'progression' | 'lfo';
+export type ToolId = 'humanize' | 'quantize' | 'euclid' | 'strum' | 'flam' | 'chop' | 'glue' | 'arp' | 'drums' | 'melody' | 'chord' | 'progression' | 'lfo';
 
 /** The LFO tool's shapes, in strip order. */
 export const LFO_SHAPES: { v: string; l: import('../../lib/i18n').TranslationKey }[] = [
@@ -59,6 +59,11 @@ export const TOOL_META: Record<ToolId, { label: TranslationKey; icon: string; fi
   strum: { label: 'b.pr.tool.strum', icon: 'M4 18h7 M8 12h7 M12 6h7', fields: [
     { kind: 'num', label: 'b.pr.tool.strumA', def: 0.5, min: 0, max: 4, step: 0.05 }, { kind: 'num', label: 'b.pr.tool.strumB', def: 0.05, min: -0.5, max: 0.5, step: 0.01 },
     { kind: 'check', label: 'b.pr.tool.strumEnds', def: true },
+  ] },
+  flam: { label: 'b.pr.tool.flam', icon: 'M4 12h6 M12 12h4 M18 12h2', fields: [
+    { kind: 'num', label: 'b.pr.tool.flamA', def: 3, min: 2, max: 6, step: 1 },
+    { kind: 'num', label: 'b.pr.tool.flamB', def: 0.5, min: FLAM_MIN_SPREAD, max: 8, step: FLAM_MIN_SPREAD },
+    { kind: 'num', label: 'b.pr.tool.flamC', def: 0.7, min: 0.05, max: 1, step: 0.05 },
   ] },
   chop: { label: 'b.pr.tool.chop', icon: ICONS.slice, fields: [
     { kind: 'num', label: 'b.pr.tool.chopA', def: 1, min: MIN_PIECE, max: 8, step: MIN_PIECE },
@@ -118,6 +123,7 @@ export function buildTransformOp(
     : id === 'quantize' ? { kind: 'quantize', grid: num(0, 1) || 1, amount: Math.min(1, Math.max(0, num(1, 1))), scaleAware: false }
     : id === 'euclid' ? { kind: 'euclidFill', ch: chan, k: Math.max(1, Math.round(num(0, 4))), n: Math.max(1, Math.round(num(1, 16))), rotate: 0 }
     : id === 'strum' ? { kind: 'strum', width: num(0, 0.5), ramp: num(1, 0.05), keepEnds: vals[2] !== false }
+    : id === 'flam' ? { kind: 'flam', times: Math.min(6, Math.max(2, Math.round(num(0, 3)))), spread: Math.max(FLAM_MIN_SPREAD, num(1, 0.5)), falloff: Math.min(1, Math.max(0.05, num(2, 0.7))) }
     : id === 'drums' ? { kind: 'euclidDrums', voices: [{ ch: chan, k: Math.max(1, Math.round(num(0, 4))), n: Math.max(1, Math.round(num(1, 16))) }], bars: Math.max(1, Math.round(patLen / bar)) }
     : id === 'melody' ? { kind: 'melody', ch: chan, bars: Math.max(1, Math.round(patLen / bar)), density: Math.min(1, Math.max(0.05, num(0, 0.5))), repeat: Math.max(1, Math.round(num(1, 2))) }
     : id === 'chord' ? { kind: 'chord', harmony: str(0) }
@@ -140,7 +146,7 @@ export function buildTransformOp(
   return {
     op: 'transformNotes', pattern: patId, verb,
     ...(seed !== undefined ? { seed } : {}),
-    ...(id === 'humanize' || id === 'quantize' || id === 'strum' || id === 'chord' || id === 'chop' || id === 'glue' || id === 'arp' || id === 'lfo'
+    ...(id === 'humanize' || id === 'quantize' || id === 'strum' || id === 'flam' || id === 'chord' || id === 'chop' || id === 'glue' || id === 'arp' || id === 'lfo'
       ? sel.size > 0
         ? { select: { kind: 'indices' as const, indices: Array.from(sel).sort((x, y) => x - y) } }
         : { select: { kind: 'range' as const, from: 0, to: 1e9, ch: chan } }

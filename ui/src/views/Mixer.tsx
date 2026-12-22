@@ -6,7 +6,7 @@ import { motionOK } from '../ui/reorderMotion';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, loadErrorText, stoppedReason, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
-import { clamp, panText, volText, widthText as widText } from '../lib/format';
+import { clamp, fmtPdcMs, panText, volText, widthText as widText } from '../lib/format';
 import { stripLabel } from '../lib/mixer';
 import { t as tr, tName } from '../lib/i18n';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
@@ -1184,6 +1184,12 @@ function MixHead() {
           onPointerDown={e => e.stopPropagation()} onClick={() => { const on = !prefs().mixRouting; setPref('mixRouting', on); say(tr(on ? 'c.mv.cablesOn' : 'c.mv.cablesOff')); }}>
           {tr('c.mv.cables')}
         </button>
+      </Show>
+      {/* the path's latency, compensated (FL hides it, REAPER shows it): hidden while nothing reports any,
+          and the plugin windows chip their own share. In the bar, not the master strip — the strip's
+          readout row is 72 px and a third item would overlap the dB readout. */}
+      <Show when={S.playbackLatency > 0}>
+        <span class="pdc" title={tr('c.mix.pdcTip', { ms: fmtPdcMs(S.playbackLatencyMs), n: S.playbackLatency })}>{tr('c.mix.pdc', { ms: fmtPdcMs(S.playbackLatencyMs) })}</span>
       </Show>
       {/* channels picked in the Channel rack can be sent to the selected insert from here (Ctrl+L); nothing picked, nothing shown */}
       <Show when={n()}>
