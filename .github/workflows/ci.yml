@@ -377,7 +377,7 @@ jobs:
   # The engine's unit tests cover its Windows file paths. Its integration tests
   # (crates/engine/tests) render audio and have no Windows-specific code: Linux runs them.
   windows-engine:
-    name: Windows — engine unit tests
+    name: Windows — engine unit tests and ASIO recovery
     needs: changes
     if: needs.changes.outputs.rust != 'false'
     runs-on: windows-latest
@@ -386,10 +386,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - run: cargo test -p wave-engine --lib
+      # cpal's asio-sys runs bindgen (needs libclang) and downloads the Steinberg ASIO SDK itself.
+      - name: LLVM for bindgen
+        run: |
+          if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) { choco install llvm -y --no-progress }
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      - name: ASIO SDK with retries
+        shell: pwsh
+        run: ./scripts/setup-asio-sdk.ps1
+      # with the engine's own tests: in the installer job they compiled the engine once more
+      - name: Engine unit tests and ASIO device recovery tests
+        run: cargo test --locked -p wave-engine -p wave-audio-io --features wave-audio-io/asio --lib
 
   windows-installer:
-    name: Windows — ASIO recovery and installer smoke test
+    name: Windows — installer smoke test
     needs: changes
     # engine and DSP changes cannot affect it; main runs it for every push
     if: needs.changes.outputs.installer != 'false'
@@ -416,8 +426,6 @@ jobs:
       # Bundle the same instrument that the workspace tests exercise.
       - name: Synkopa Amber
         run: node scripts/build-demo-synth.mjs --debug
-      - name: ASIO device recovery tests
-        run: cargo test --locked -p wave-audio-io --features asio
       - name: Stage optional ONNX CPU runtime
         run: node scripts/fetch-onnxruntime.mjs
       - name: Stage app-local x64 Visual C++ runtime
@@ -429,9 +437,11 @@ jobs:
       - name: Initialize the optional ONNX CPU runtime
         # the app's packages and features again, or cargo picks other ones and builds the engine anew
         run: cargo test --locked -p wave-app -p wave-cli -p wave-rmvpe --features asio,custom-protocol --test windows_runtime -- --ignored
+      # Nobody downloads this installer: tauri.ci.conf.json leaves it uncompressed, as LZMA alone
+      # took two minutes. The release compresses its own.
       - name: Bundle NSIS installer
         working-directory: app
-        run: pnpm dlx @tauri-apps/cli@2.12.4 bundle --debug --features asio --bundles nsis --ci
+        run: pnpm dlx @tauri-apps/cli@2.12.4 bundle --debug --features asio --config tauri.ci.conf.json --bundles nsis --ci
       - name: Test project file association
         shell: pwsh
         run: ./scripts/test-project-association.ps1
