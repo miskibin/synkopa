@@ -310,3 +310,17 @@ it('clones a shared legacy strip once and separates both voices without duplicat
   expect(members()[0].insert).not.toBe(members()[1].insert);
   expect(store.findFx(owner)!.f.patch!.cables.filter(c => c.from.kind === 'instrument')).toHaveLength(4);
 });
+
+it('keeps the private strips of a patch out of the sidechain menus', async () => {
+  const { startInstrument, addLayer } = await import('./instrumentPatch');
+  const { owner } = await patched();
+  await startInstrument(owner, { kind: 'musicbox' });
+  await sync();
+  addLayer(store.publicChannels().find(c => c.func?.patchOwner === owner)!, { kind: 'resonator' });
+  await sync();
+  expect(store.S.project.inserts.length).toBeGreaterThan(store.mixerInserts().length);
+  const menu = sc.sidechainItems(store.mixerInserts()[2]);
+  const rows = menu.t === 'sub' ? menu.items.flatMap(i => (i.t === 'item' ? [i.label] : [])) : [];
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter(l => l.includes('-1'))).toEqual([]);
+});

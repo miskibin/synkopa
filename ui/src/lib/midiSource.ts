@@ -26,6 +26,11 @@ export const sameSource = (a: MidiSource, b: MidiSource) => a.kind === b.kind &&
 
 /** A CC gesture ends after this long without a message (the contract's 250 ms). */
 export const LEARN_QUIET_MS = 250;
+/** A gesture of only 127s waits this long: it may be a momentary button still held. */
+export const LEARN_HELD_MS = 1500;
+/** How long the learn waits after the values so far (mirrors `finish_quiet`). */
+export const learnWait = (values: readonly number[]) =>
+  values.length < 3 && values.every(v => v === 127) ? LEARN_HELD_MS : LEARN_QUIET_MS;
 
 /** What a finished CC gesture was, from the values it sent in order:
  *  - only 0 and 127 → a button (momentary when a press and its release were both seen);
@@ -33,6 +38,8 @@ export const LEARN_QUIET_MS = 250;
  *  - anything else → an absolute knob or fader. */
 export function classifyCc(values: readonly number[]): MidiLearnControl {
   if (!values.length) return { kind: 'knob' };
+  // 127 again and again with no 0 between: a two's-complement encoder turned slowly left
+  if (values.length >= 3 && values.every(v => v === 127)) return { kind: 'encoder', mode: 'twosComplement' };
   if (values.every(v => v === 0 || v === 127)) {
     const released = values.some((v, i) => v === 0 && values.slice(0, i).includes(127));
     return { kind: 'button', press: released ? 'momentary' : 'latched' };

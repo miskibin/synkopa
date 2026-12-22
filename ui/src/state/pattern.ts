@@ -367,7 +367,7 @@ export function routeSelectedChannels(insId: Id, spread: boolean) {
   for (const [ch, ins] of plan.assign) { const c = chanById(ch); if (c && c.insert !== ins) ops.push(chanOp(c, { insert: ins })); }
   if (!ops.length) { say(t('c.mv.already')); return; }
   commit(ops, t(spread ? 'c.mv.undoSpread' : 'c.mv.undoRoute'));
-  const label = (id: Id) => { const i = S.project.inserts.findIndex(m => m.id === id); return i === 0 ? 'Master' : t('b.pe.insWord', { n: i }); };
+  const label = (id: Id) => { const i = mixerInserts().findIndex(m => m.id === id); return i === 0 ? 'Master' : t('b.pe.insWord', { n: i }); };
   const last = plan.assign[plan.assign.length - 1][1];
   say(spread
     ? t('c.mv.saySpread', { n: cs.length, from: label(insId), to: label(last) }) + (plan.create.length ? t('c.mv.sayNew', { n: plan.create.length }) : '')

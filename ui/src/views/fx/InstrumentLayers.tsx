@@ -29,7 +29,7 @@ export function InstrumentLayers(props: { root: Channel }) {
     setLinking(false);
     void commit(layerOps(c, props.root.id, z.bus), 'Connect instrument to Patcher');
   };
-  return <section class="iplayer" onKeyDown={e => { if (e.key === 'Escape') { if (!linking()) return; setLinking(false); } e.stopPropagation(); }}>
+  return <section class="iplayer" onKeyDown={e => { if (e.key === 'Escape' && linking()) { setLinking(false); e.stopPropagation(); } }}>
 
       <button class={['smallbtn',{on:linking()}]} disabled={!available().length || members().length >= 8}
         title="Click or drag to connect an existing channel to this bus" draggable="true"
@@ -51,7 +51,7 @@ export function InstrumentLayers(props: { root: Channel }) {
 }
 
 export function LayerInspector(props: { channel: Channel }) {
-  return <section onKeyDown={e => e.stopPropagation()}>
+  return <section class="iplayers">
     <For each={[props.channel]}>{c => {
       const z = () => c.func!.layer!;
       const strip = () => firstVoiceStrip(c);

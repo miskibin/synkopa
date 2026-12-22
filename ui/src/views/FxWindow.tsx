@@ -13,7 +13,7 @@ import { knobVal, paramDefs, pFmt, pNorm, presetInfo, presetList } from '../lib/
 import { noteName, stepBeats } from '../lib/beatDiv';
 import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, captureArmed, capturePair, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
-import { latencyAutomatable, setsLatency } from '../lib/automation';
+import { latencyLocked, setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -286,13 +286,20 @@ function clipColor(color: string | undefined, fx: Fx | undefined): string | unde
   return color?.startsWith('var(') ? (fx ? FXMETA[fx.type].color : undefined) : color;
 }
 
+/** The target a tweak of this parameter may record to; null: it stays manual, so an armed
+ *  recording changes the setting itself instead of writing an envelope the engine refuses. */
+function recordTarget(fxId: Id, param: string): AutoTarget | null {
+  const at = findFx(fxId);
+  return at && latencyLocked(at.f.type, param, !!at.owner) ? null : { kind: 'fx', fxId, param };
+}
+
 function ParamKnob(props: { fxId: Id; p: ParamDef; ends?: [string, string]; color?: string; size?: KnobSize }) {
   const fx = () => findFx(props.fxId)?.f;
   const target = () => ({ kind: 'fx' as const, fxId: props.fxId, param: props.p.id });
   const val = () => autoDisplay(target()) ?? fx()?.params[props.p.id] ?? props.p.def;
   const p = props.p;
   let g: Tweak | null = null;
-  const recordable = () => target();
+  const recordable = () => recordTarget(props.fxId, props.p.id);
   const reset = () => { const op = setParam(props.fxId, p.id, p.def); if (op) { const r = recordable(); if (r) noteManualTweak(r); commit([op], tName(p.label)); } };
   const staticOps = (t: number) => { const op = setParam(props.fxId, p.id, knobVal(p, t)); return op ? [op] : null; };
   return (
@@ -328,7 +335,7 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
     // records the choice as an envelope point, otherwise it is a static change (which also
     // marks last-tweaked and overrides a running envelope, like every manual tweak)
     const mkStatic = () => [op];
-    const g = autoTweak(target(), tName(props.p.label), mkStatic, { color: clipColor(props.color, fx()) });
+    const g = autoTweak(recordTarget(props.fxId, props.p.id), tName(props.p.label), mkStatic, { color: clipColor(props.color, fx()) });
     g?.move(clamp(pNorm(props.p, i), 0, 1));
     g?.end();
     say(A.fxName(fx()!) + ' · ' + tName(props.p.label) + ': ' + tName(props.p.options![i]));
@@ -340,9 +347,9 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
 /** A parameter's right-click menu; one that moves the effect's latency notes that sweeping it
  * re-syncs the mixer. The locked ones (seconds-wide class steps) say nothing and drive nothing. */
 function fxParamMenu(x: number, y: number, fx: Fx | undefined, p: ParamDef, target: AutoTarget, reset: () => void, color?: string) {
-  const automatable = fx ? latencyAutomatable(fx.type, p.id) : false;
-  const note = fx && setsLatency(fx.type, p.id) && automatable ? t('c.fx.latReplan') : undefined;
-  paramMenu(x, y, target, reset, color, { note, locked: !!fx && setsLatency(fx.type, p.id) && !automatable });
+  const locked = !!fx && latencyLocked(fx.type, p.id, !!findFx(fx.id)?.owner);
+  const note = fx && setsLatency(fx.type, p.id) && !locked ? t('c.fx.latReplan') : undefined;
+  paramMenu(x, y, target, reset, color, { note, locked });
 }
 
 /** One catalog parameter, as a knob (size tier) or segmented buttons — tinted with the effect's colour. */
@@ -667,7 +674,7 @@ function ParamDropdown(props: { fx: Fx; id: string; label?: string; labels?: str
     // records the choice, otherwise it is a static change (which also marks last-tweaked
     // and overrides a running envelope, like every manual tweak)
     const mkStatic = () => [op];
-    const g = autoTweak(target(), label(), mkStatic, { color: FXMETA[props.fx.type].color });
+    const g = autoTweak(recordTarget(props.fx.id, props.id), label(), mkStatic, { color: FXMETA[props.fx.type].color });
     g?.move(clamp(pNorm(p()!, i), 0, 1));
     g?.end();
     say(A.fxName(props.fx) + ' · ' + label() + ': ' + names()[i]);

@@ -312,3 +312,60 @@ fn a_hosted_plugin_module_is_vetted_passed_through_when_missing_and_its_state_ke
     let back = st(&e.project(), PATCHER + 1).unwrap();
     assert!(back.starts_with(&format!("state-{}-", PATCHER + 1)) && back != copy, "undo restores the state read at the removal: {back}");
 }
+
+/// A Patcher lines its branches up when it is built: a module's look-ahead cannot follow an
+/// envelope or a controller, so neither is taken, and one already in a file drives nothing.
+#[test]
+fn a_module_s_look_ahead_stays_manual() {
+    let auto = |param: &str| Automation {
+        id: 9500,
+        name: param.into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::Fx { fx_id: PATCHER + 1, param: param.into() },
+        points: vec![AutoPoint::at(0.0, 0.0), AutoPoint::at(16.0, 0.0)],
+    };
+    let e = Engine::new(project_with(one_module(new_fx(PATCHER + 1, FxKind::Limit, 120.0), 120.0)), Arc::new(NoPlugins));
+    assert!(e.apply(&[Op::PutAutomation { automation: auto("look") }], false, None).is_err());
+    e.apply(&[Op::PutAutomation { automation: auto("ceil") }], false, None).unwrap();
+}
+
+/// A layer plays under the shared fader of its patch from the first sample on: turning the
+/// root down sounds exactly like turning the layer itself down.
+#[test]
+fn a_layer_starts_at_the_shared_fader_s_level() {
+    let render = |root_vol: f64, layer_vol: f64| {
+        let mut p = Project::sketch();
+        for m in p.inserts.iter_mut() {
+            m.fx.clear();
+        }
+        let owner = new_fx(p.alloc_id(), FxKind::Patcher, p.bpm);
+        let (root, layer) = (p.channels[0].id, p.channels[1].id);
+        let bus = p.inserts[1].id;
+        for (i, vol) in [(0, root_vol), (1, layer_vol)] {
+            let c = &mut p.channels[i];
+            c.vol = vol as _;
+            c.pan = 0.0;
+            c.insert = Some(bus);
+            c.func.patch_owner = Some(owner.id);
+            // the root's own voice is out of the played range: only the layer sounds
+            let (key_lo, key_hi) = if i == 0 { (127, 127) } else { (0, 126) };
+            c.func.layer = Some(NoteCable { input: root, bus, key_lo, key_hi, vel_lo: 1, vel_hi: 127, transpose: 0 });
+        }
+        p.inserts[1].fx.push(owner);
+        for pt in p.patterns.iter_mut() {
+            pt.notes.clear();
+        }
+        let pat = p.patterns[0].id;
+        let note = serde_json::json!({ "ch": root, "step": 0.0, "len": 4.0, "p": 60 });
+        p.patterns[0].notes.push(serde_json::from_value(note).unwrap());
+        let clip = serde_json::json!({ "id": 9700, "kind": "pat", "ref": pat, "track": 0, "start": 0.0, "len": 4.0, "offset": 0.0, "muted": false, "gain": 0.0 });
+        p.clips = vec![serde_json::from_value(clip).unwrap()];
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        assert!(e.project().channel(layer).is_some());
+        e.render(0.0, 1.0, 0.0, SR).unwrap()
+    };
+    let (shared, own) = (render(0.2, 0.8), render(0.8, 0.2));
+    assert!(peak(&own) > 1e-3, "the layer sounds");
+    let worst = shared.iter().zip(&own).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(worst < 1e-5, "the layer starts at another level than the shared fader's: off by {worst}");
+}

@@ -371,6 +371,14 @@ export function latencyAutomatable(type: string, param: string): boolean {
   return setsLatency(type, param) && !(type === 'rider' && (param === 'look' || param === 'speed'));
 }
 
+/**
+ * Whether the engine refuses to automate this parameter here: a latency parameter with too large
+ * steps, or any latency parameter of an effect inside a Patcher (`FxAt::latency_automatable`),
+ * whose branches are lined up when it is built.
+ */
+export const latencyLocked = (type: string, param: string, inPatcher: boolean): boolean =>
+  setsLatency(type, param) && (inPatcher || !latencyAutomatable(type, param));
+
 /** An automation clip of one target: beats [start, end) play `points` from `offset` on. */
 export type AutoSpan = { start: number; end: number; offset: number; points: AutoPoint[] };
 

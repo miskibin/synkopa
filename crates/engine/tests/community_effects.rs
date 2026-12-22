@@ -6,7 +6,7 @@
 //! - Automation (`AutoTarget::Fx` string param IDs)
 //! - Missing / revoked / faulting Community slot: live dry fallback, active export failure with
 //!   slot + digest diagnostics, explicit bypass exports dry
-//! - Older v9 project loading under `PROJECT_VERSION == 10`
+//! - Older v9 project loading under the current `PROJECT_VERSION`
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -225,8 +225,6 @@ fn community_effect_processes_at_44k_48k_96k_and_transforms_audio() {
 
 #[test]
 fn automation_drives_community_effect_parameter_and_v9_projects_still_load() {
-    assert_eq!(PROJECT_VERSION, 10);
-
     // Older v9 project JSON loads cleanly without `community` field.
     let mut v9 = Project::routed();
     v9.version = 9;
@@ -288,4 +286,30 @@ fn automation_drives_community_effect_parameter_and_v9_projects_still_load() {
     assert!(!pcm.is_empty() && pcm.iter().all(|s| s.is_finite()));
 
     let _ = (NoPlugins, new_fx(1, FxKind::Eq, 120.0));
+}
+
+/// Version 11: Pitch Correct's Scale grew from 12 to 13 choices, and envelopes store it
+/// normalised. An older song keeps the scales it was written with, in a chain and in a Patcher.
+#[test]
+fn scale_automation_from_before_the_custom_scale_keeps_its_scales() {
+    let mut p = Project::routed();
+    p.version = 10;
+    let tune = 9400;
+    p.inserts[1].fx.push(new_fx(tune, FxKind::Tune, 120.0));
+    let auto = |id: Id, param: &str| Automation {
+        id,
+        name: param.into(),
+        color: "#e0a44a".into(),
+        target: AutoTarget::Fx { fx_id: tune, param: param.into() },
+        points: (0..12).map(|i| AutoPoint::at(f64::from(i), i as f32 / 11.0)).collect(),
+    };
+    p.automations = vec![auto(9410, "scale"), auto(9411, "retune")];
+    let untouched = p.automations[1].points.clone();
+    let mut p = Project::from_json(serde_json::to_value(&p).unwrap()).unwrap();
+    p.migrate();
+    let scales = |p: &Project| p.automations[0].points.iter().map(|q| (q.v * 12.0).round() as i32).collect::<Vec<_>>();
+    assert_eq!(scales(&p), (0..12).collect::<Vec<_>>());
+    assert_eq!(p.automations[1].points, untouched, "other parameters keep their envelope");
+    p.migrate();
+    assert_eq!(scales(&p), (0..12).collect::<Vec<_>>(), "once only");
 }

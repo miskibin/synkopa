@@ -988,3 +988,76 @@ fn a_bounded_sweep_plays_on_at_the_housekeeping_cadence() {
     assert!(worst < 480, "a bounded sweep must play on: {worst} consecutive silent frames at the housekeeping cadence");
     assert!(end_peak > 0.2, "the swept mix went quiet by the 5 ms era: peak {end_peak}");
 }
+
+/// A saved look-ahead may be a fraction of a millisecond. Automating another parameter of that
+/// effect leaves it alone: no re-plan while it plays, and the export stays aligned.
+#[test]
+fn automating_another_parameter_leaves_a_fractional_look_ahead_alone() {
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 3.5, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "ceil", 0.0, -0.1, 2.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Arc::new(Engine::new(p.clone(), Arc::new(NoPlugins)));
+    burst(&e, 0, 1.0, "frac");
+    burst(&e, 1, 1.0, "frac");
+    let out = e.render(0.0, 2.0, 0.0, SR).unwrap();
+    let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+    let got = onsets(&left, 0.3);
+    assert_eq!(got.len(), 1, "one burst expected, got {got:?}");
+    assert!(got[0].abs_diff(frames(1.0, bpm)) <= 1, "planned for another look-ahead than it plays: {}", got[0]);
+    let at = frames(1.0, bpm);
+    // half a millisecond apart, the copies would leave a step of one copy alone before both
+    assert!(left[at + 4].abs() > 1.2, "the two paths do not line up: {}", left[at + 4]);
+
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    for _ in 0..3 * SR as usize / BLOCK {
+        rt.process(&mut l, &mut r, None);
+        assert!(!e.refresh_plugin_latency(), "the mix was planned again although no latency moved");
+    }
+    let _ = e.stop();
+    assert_eq!(e.playback_latency(), pdc(&p));
+}
+
+/// The same effect while a take records: only its latency waits, its other automation plays.
+#[test]
+fn automation_beside_a_fractional_look_ahead_plays_during_a_take() {
+    let mut p = Project::routed();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    for t in p.tracks.iter_mut() {
+        t.arm = false;
+    }
+    p.tracks[0].arm = true;
+    let bpm = p.bpm;
+    add_fx(&mut p, 1, limiter(7000, 3.5, bpm));
+    let (a, c) = step(9300, 7000, FxKind::Limit, "ceil", 0.0, -12.0, 2.0);
+    p.automations.push(a);
+    p.clips.push(c);
+    let dir = std::env::temp_dir().join(format!("wave-lata-fractake-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    tone_clip(&e, 1, 0.0, 4.0, "fractake");
+    e.save(&dir.join("song.wave")).unwrap();
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(0.0);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let silent = vec![0f32; BLOCK];
+    let mut left = Vec::new();
+    while left.len() < frames(3.5, bpm) {
+        rt.process(&mut l, &mut r, Some((&silent, &silent)));
+        left.extend_from_slice(&l);
+    }
+    let _ = e.stop();
+    drop(rt);
+    let peak = |from: f64, to: f64| left[frames(from, bpm)..frames(to, bpm)].iter().fold(0f32, |m, v| m.max(v.abs()));
+    let (before, after) = (peak(1.0, 1.8), peak(2.8, 3.4));
+    assert!(after < before * 0.7, "the ceiling stayed frozen for the take: {before} then {after}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

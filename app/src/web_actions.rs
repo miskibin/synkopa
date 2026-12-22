@@ -109,7 +109,12 @@ pub(super) fn control(ss: &Session, cmd: &str, a: &Value) -> Option<R<Reply>> {
         "unfreeze_track" => u(a, "track").and_then(|t| actions::unfreeze_track(host, t as u32)).map(Reply::Json),
         // --- files the visitor picked
         "relink_sources" => relink(ss, a),
-        "cover_thumb" => ss.readable(s(a, "path").unwrap_or("")).and_then(|p| actions::cover_thumb(Path::new(&p))).and_then(to_json),
+        // a big picture unpacks to hundreds of MB, and every visitor shares this process
+        "cover_thumb" => (|| {
+            let _h = heavy(ss)?;
+            let p = ss.readable(s(a, "path").unwrap_or(""))?;
+            to_json(actions::cover_thumb(Path::new(&p))?)
+        })(),
         "web_export_stems" => export_stems(ss, a),
         "web_project_zip" => project_zip(ss, a),
         // --- FX chain presets (above) and templates: kept by the browser between visits

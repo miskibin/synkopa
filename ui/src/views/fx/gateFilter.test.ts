@@ -4,7 +4,7 @@ import type { AnyBuiltinKind, ParamDef, Preset } from '../../api/types';
 import { pFmt } from '../../lib/presets';
 import engine from '../../lib/__fixtures__/fx-catalog.json';
 import { filterEnvStep, gateStep, type GateSim } from '../../api/mockGateFilter';
-import { automatedKeys, latencyAutomatable, setsLatency } from '../../lib/automation';
+import { automatedKeys, latencyAutomatable, latencyLocked, setsLatency } from '../../lib/automation';
 import type { Project } from '../../api/types';
 import { djMap, filterResponseDb, svfQ } from './filter';
 import { gateCurve } from './gateCurve';
@@ -93,6 +93,11 @@ describe('latency parameters', () => {
   it("stay manual exactly where the engine locks them (catalog::latency_automatable): the leveler's seconds-wide steps", () => {
     const ui = eng.order.flatMap(k => eng.types[k].params.filter(p => setsLatency(k, p.id) && !latencyAutomatable(k, p.id)).map(p => k + '.' + p.id));
     expect(ui.sort()).toEqual([...eng.lockedLatencyParams].sort());
+  });
+  it('are all manual inside a Patcher, whose branches are lined up when it is built', () => {
+    expect([latencyLocked('limit', 'look', false), latencyLocked('limit', 'look', true)]).toEqual([false, true]);
+    expect(latencyLocked('rider', 'speed', false)).toBe(true);
+    expect(latencyLocked('limit', 'gain', true)).toBe(false);
   });
   it("an automation of the gate's look-ahead drives the control like any other (the engine re-plans on a class step)", () => {
     const p = {

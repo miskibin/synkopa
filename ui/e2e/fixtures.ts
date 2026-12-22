@@ -15,6 +15,16 @@ export const engine = (page: Page): Promise<StateDto> =>
 /** Poll the engine until `pick(state)` passes `check` (an edit is answered asynchronously). */
 export const pollEngine = <T>(page: Page, pick: (s: StateDto) => T) => expect.poll(async () => pick(await engine(page)));
 
+/** The song plays, with recording armed or not, and the page shows it. The engine knows first:
+ *  a tweak made before its state reaches the page is a tweak of a stopped song (nothing records,
+ *  no envelope is overridden), so a journey that drives the engine itself waits for both. */
+export async function playing(page: Page, rec: boolean) {
+  await pollEngine(page, s => s.transport.playing && s.transport.rec === rec).toBe(true);
+  await expect(page.locator('[data-act="play"]')).toHaveClass(/(^|\s)play(\s|$)/);
+  const armed = expect(page.locator('.toolbar button.rec'));
+  await (rec ? armed : armed.not).toHaveClass(/armed/);
+}
+
 /** The centre of a locator's box, in page coordinates. */
 export async function centre(l: Locator) {
   const b = (await l.boundingBox())!;

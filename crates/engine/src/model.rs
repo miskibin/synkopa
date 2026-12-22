@@ -73,10 +73,12 @@ impl ProjectMeta {
 /// warp markers. 7: `cc_maps` (MIDI learn). 8: CC map curve + smoothing (mapping formulas).
 /// 9: `meta`, the song info (title, creator, license) that exported files carry as their tags.
 /// 10: `community` effects (`FxKind::Community` + `Fx::community` exact ZIP digest reference).
+/// 11: Pitch Correct's Scale has a 13th choice (Custom), so automation and controller ranges on
+/// it (stored normalised) are rescaled once.
 /// A build drops fields it does not know (serde
 /// ignores them), so a round-trip through an older app loses them silently and the version
 /// it leaves behind is the only trace — `open` warns about files saved by a newer app.
-pub const PROJECT_VERSION: u32 = 10;
+pub const PROJECT_VERSION: u32 = 11;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3587,6 +3589,18 @@ impl Project {
                         }
                     }
                 }
+            }
+        }
+        // projects from before Pitch Correct's Custom scale: 0..1 spanned 12 scales, not 13
+        if self.version < 11 {
+            let tunes: Vec<Id> = self.addressable_fx().filter(|at| at.fx.kind == FxKind::Tune).map(|at| at.fx.id).collect();
+            let scale = |t: &AutoTarget| matches!(t, AutoTarget::Fx { fx_id, param } if param == "scale" && tunes.contains(fx_id));
+            for pt in self.automations.iter_mut().filter(|a| scale(&a.target)).flat_map(|a| a.points.iter_mut()) {
+                pt.v *= 11.0 / 12.0;
+            }
+            for m in self.cc_maps.iter_mut().filter(|m| scale(&m.target)) {
+                m.min *= 11.0 / 12.0;
+                m.max *= 11.0 / 12.0;
             }
         }
         // a file is data, not an op: nothing else on the load path bounds the map (the op path

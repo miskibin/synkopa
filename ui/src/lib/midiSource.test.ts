@@ -2,7 +2,15 @@
 // 64 and must read as knobs, its S1/S2 send Program Change, a momentary button sends 127 then 0,
 // a latching one only one of them, and the three endless-encoder encodings repeat small steps.
 import { describe, expect, it } from 'vitest';
-import { classify, classifyCc, controlOf, mapHears, mapKey, parseMidi } from './midiSource';
+import { classify, classifyCc, learnWait, LEARN_HELD_MS, LEARN_QUIET_MS, controlOf, mapHears, mapKey, parseMidi } from './midiSource';
+
+describe('learnWait', () => {
+  it('waits for the release of a button still held', () => {
+    expect(learnWait([127])).toBe(LEARN_HELD_MS);
+    expect(learnWait([127, 127, 127])).toBe(LEARN_QUIET_MS);
+    expect(learnWait([64])).toBe(LEARN_QUIET_MS);
+  });
+});
 
 describe('parseMidi', () => {
   it('reads the channel-voice messages a controller sends', () => {
@@ -31,6 +39,7 @@ describe('classify', () => {
     expect(classifyCc([0])).toEqual({ kind: 'button', press: 'latched' });
   });
   it('repeating small steps are an endless encoder, per encoding', () => {
+    expect(classifyCc([127, 127, 127])).toEqual({ kind: 'encoder', mode: 'twosComplement' });
     expect(classifyCc([1, 1, 1, 127, 127])).toEqual({ kind: 'encoder', mode: 'twosComplement' });
     expect(classifyCc([65, 65, 65, 63])).toEqual({ kind: 'encoder', mode: 'binaryOffset' });
     expect(classifyCc([1, 1, 65, 65, 65])).toEqual({ kind: 'encoder', mode: 'signedBit' });

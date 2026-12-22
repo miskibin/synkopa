@@ -15,7 +15,7 @@ import { t } from '../lib/i18n';
 import { fxTakesKey, keyError } from '../lib/routing';
 import * as A from './actions';
 import { commit, enqueue, resync } from './edit';
-import { findFx, insName, plain, S } from './store';
+import { findFx, insName, mixerInserts, plain, S } from './store';
 import { say, setU, type MenuItem } from './ui';
 
 const insertOf = (id: Id) => S.project.inserts.find(m => m.id === id);
@@ -45,7 +45,7 @@ export async function setKey(fxId: Id, key: Id | null) {
 export function keyMenu(fxId: Id): MenuItem[] {
   const ff = findFx(fxId); if (!ff || ff.owner) return [];
   const own = ff.m.id, cur = ff.f.key ?? null;
-  const others = S.project.inserts.filter(m => m.id !== 0 && m.id !== own);
+  const others = mixerInserts().filter(m => m.id !== 0 && m.id !== own);
   return [
     { t: 'title', label: t('c.sc.title') },
     // a plugin without a key: its sidechain input hears silence (it has no "own input" to fall back to)
@@ -102,14 +102,14 @@ export const hasSidechainInput = (id: Id) => S.fxSidechain.includes(id) && !S.fx
 
 /** The plugin effects on inserts other than `from` that have a sidechain input: what "Sidechain to" offers besides ducking. */
 export function sidechainPlugins(from: Id): { m: Insert; f: Fx }[] {
-  return S.project.inserts.filter(x => x.id !== 0 && x.id !== from)
+  return mixerInserts().filter(x => x.id !== 0 && x.id !== from)
     .flatMap(x => x.fx.filter(f => f.type === 'plugin' && fxTakesKey(f) && hasSidechainInput(f.id)).map(f => ({ m: x, f })));
 }
 
 /** "Sidechain to ▸": every other insert, checked where this one already drives a Compressor; then every plugin with a
  *  sidechain input, checked where this insert feeds it (a click feeds it, or stops feeding it). */
 export function sidechainItems(m: Insert): MenuItem {
-  const targets = S.project.inserts.filter(x => x.id !== 0 && x.id !== m.id);
+  const targets = mixerInserts().filter(x => x.id !== 0 && x.id !== m.id);
   const plugins = sidechainPlugins(m.id);
   return {
     t: 'sub', label: t('c.sc.to'), items: [

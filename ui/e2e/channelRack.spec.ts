@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { centre, drag, engine, expect, MOD, pollEngine, test } from './fixtures';
+import { centre, drag, engine, expect, MOD, playing, pollEngine, test } from './fixtures';
 
 const stepsOf = async (page: Page, pattern: number, ch: number) =>
   (await engine(page)).project.patterns.find(p => p.id === pattern)!.notes.filter(n => n.ch === ch).map(n => n.step).sort((a, b) => a - b);
@@ -238,7 +238,7 @@ test('Resonator records Material and selector automation, and undoes a Material 
     await mock.transportSet({ recAudio: false, recNotes: false, recAutomation: true, rec: true, countIn: false });
     await mock.transportPlay(0);
   });
-  await pollEngine(app, s => s.transport.playing && s.transport.rec).toBe(true);
+  await playing(app, true);
   await drag(app, { x: box.x + box.width * 0.3, y }, { x: box.x + box.width * 0.7, y });
   await panel.getByRole('button', { name: 'Pluck', exact: true }).click();
   await panel.getByRole('button', { name: 'Shimmer', exact: true }).click();

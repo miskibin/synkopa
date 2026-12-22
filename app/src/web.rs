@@ -874,15 +874,14 @@ fn save(ss: &Session, name: &str) -> R<Reply> {
     let folder = ss.dir.path().join(format!("saved-{}", ss.next_file.fetch_add(1, Ordering::SeqCst)));
     std::fs::create_dir(&folder).map_err(es)?;
     let project = folder.join(format!("{}.synkopa", sanitize(name)));
-    e.save(&project).map_err(es)?;
     let dir = tempfile::tempdir_in(ss.dir.path()).map_err(es)?;
-    let (kind, path) = if own_audio {
-        let p = dir.path().join("Song.zip");
-        e.export_project_zip(&p, None).map_err(es)?;
-        (1u8, p)
-    } else {
-        (0u8, project)
-    };
+    // the ZIP first: when it fails the visitor gets no file, so the song must not count as saved
+    let zip = dir.path().join("Song.zip");
+    if own_audio {
+        e.export_project_zip(&zip, None).map_err(es)?;
+    }
+    e.save(&project).map_err(es)?;
+    let (kind, path) = if own_audio { (1u8, zip) } else { (0u8, project) };
     Ok(Reply::File { head: vec![kind], file: std::fs::File::open(path).map_err(es)?, dir })
 }
 

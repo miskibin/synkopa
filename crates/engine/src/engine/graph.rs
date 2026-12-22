@@ -1020,7 +1020,7 @@ fn build_patterns(
     let first = first_pattern_tracks(p);
     let pat_home = |pid: Id| first.get(&pid).and_then(|&(_, t)| track_ins(t));
     let gains = audible_channels(p);
-    let chans: Vec<ChanRt> = p
+    let mut chans: Vec<ChanRt> = p
         .channels
         .iter()
         .zip(gains)
@@ -1125,6 +1125,7 @@ fn build_patterns(
             }
         })
         .collect();
+    crate::rt::settle_layers(&mut chans);
     // what the channels' functions need, once for every pattern (see `chanfunc`)
     let funcs: Vec<_> = p.channels.iter().map(|c| c.func).collect();
     let glides: Vec<bool> = chans.iter().map(|c| crate::chanfunc::can_glide(c.kind)).collect();
@@ -1448,7 +1449,7 @@ fn build_patcher(
         let m = &g.modules[i].fx;
         procs.insert(i, make_proc(m, p, live, sr, max_block, factory, live_instances, errs, hosted, side));
     }
-    // patcher modules are not project-level effects, so nothing can automate their latency:
+    // a module's latency parameters stay manual (`FxAt::latency_automatable`):
     // no reported class applies to them (their ids share the global id space)
     let no_builtin = HashMap::new();
     let plan = crate::patch::plan(g, |m| fx_latency(m, p, sr, hosted, &no_builtin));
@@ -1904,7 +1905,14 @@ pub(super) fn resolve_target(p: &Project, t: &AutoTarget) -> Option<TargetRt> {
 pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn PluginFactory) -> Option<TargetRt> {
     Some(match t {
         AutoTarget::Fx { fx_id, param } => {
-            let f = p.locate_fx(*fx_id)?.fx;
+            let at = p.locate_fx(*fx_id)?;
+            let f = at.fx;
+            // only a slot effect's look-ahead re-plans the compensation: driven inside a Patcher,
+            // or by a file that automates one the ops refuse, it would shift against the rest of
+            // the mix, so it stays at the project's value
+            if crate::catalog::sets_latency(f.kind, param) && !at.latency_automatable(param) {
+                return None;
+            }
             if f.kind == FxKind::Community {
                 let ids = f.community.as_ref().and_then(|c| factory.community_param_ids(c))?;
                 let idx = ids.iter().position(|id| id == param)?;

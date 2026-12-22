@@ -23,7 +23,7 @@ import { insertChoiceMenu, insertBoxClick, insertBoxDown, wheelInsert, type Inse
 import { AudibilityLight } from '../ui/AudibilityLight';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
-import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
+import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, mixerInserts, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
 import { curBeat, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, underRoll, type MenuItem } from '../state/ui';
@@ -2427,7 +2427,7 @@ export function openRouteMenu(i: number, x: number, y: number) {
 /** Where track `i` plays: the master (the default) or a mixer insert the user picks. */
 function routeItems(i: number): MenuItem[] {
   const t = S.project.tracks[i]; if (!t) return [];
-  return S.project.inserts.map(m => {
+  return mixerInserts().map(m => {
     // the label is captured at menu build: the row's toast matches what the row showed,
     // even if the insert was renamed (or replaced in the array) while the menu was open
     const label = insName(m);
@@ -2512,7 +2512,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   const g = () => props.grp;
   const icon = () => trackIcon(t()) ?? props.auto;
   const audible = () => !t().muted && (!anyTrackSolo() || t().solo);
-  const routeIdx = () => S.project.inserts.findIndex(m => m.id === t().insert);
+  const routeIdx = () => mixerInserts().findIndex(m => m.id === t().insert);
   const down = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); return openLaneMenu(e.clientX, e.clientY, props.i, icon()); }
     if (e.button === 0) { A.selectInsert(t().insert); laneDragStart?.(e, props.i); }
@@ -2556,7 +2556,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   const routeClick = insertBoxClick(routeChoice, r => openRouteMenu(props.i, r.left, r.bottom + 2));
   const route = () => (
     <Show when={routeIdx() > 0}>
-              <button class="cins trk" title={tl('a.pl.routeTip', { out: stripLabel(S.project.inserts[routeIdx()]?.name ?? '', routeIdx()).full })} aria-label={tl('a.pl.routing') + ' ' + routeIdx()}
+              <button class="cins trk" title={tl('a.pl.routeTip', { out: stripLabel(mixerInserts()[routeIdx()]?.name ?? '', routeIdx()).full })} aria-label={tl('a.pl.routing') + ' ' + routeIdx()}
                 onPointerDown={insertBoxDown(routeChoice)} onClick={routeClick} onWheel={e => wheelInsert(routeChoice(), e)}>{routeIdx()}</button>
             </Show>
   );

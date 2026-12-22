@@ -4,16 +4,22 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.66 — 2026-12-22
 
 ### Added
 
+- **Layer instruments in the Patcher.** Play up to eight instruments from one Piano roll: split bass and keys across the keyboard, bring in brass only on hard hits, and send each layer through its own effects on one map. Start from **+ Channel → Instrument Patcher** with six ready sounds (Slow Burn, Night Bus, Left Bank, Underpass, Dust Trail, Afterimage), right-click a channel and choose **Wrap in Patcher**, or add an instrument inside any mixer Patcher.
+- **Lock to scale and Fold to scale in the Piano roll.** The new menu beside the song key keeps every note you place, paint or drag in the key, and Fold shows only the key's rows. Hold **Alt** for a note outside it. Notes already in the pattern never move on their own.
+- **Harmonize: shape the progression chord by chord.** See it on a small roll above the melody, compare progressions with the arrows, click a chord to swap it and lock the ones you like before you try another style. Synkopa now decides by itself when the chords should change twice a bar.
+- **Any MIDI control can be learned.** Move a knob, an endless encoder or a button and Synkopa recognises which it is. Buttons, pads and keys that send Program Change can run twelve actions, from Play and Record to Undo and the next pattern. Everything is in one window, **File → MIDI mappings…** (**Ctrl+Alt+M**), which shows live what your controller sends.
+- **Patina: softer crackle and an old radio.** New **Soft Sizzle**, **Warm Vinyl**, **Dusty Vinyl**, **Old Radio**, **Melted Tape** and **Pocket Sampler** presets, with controls for the small-speaker tone, tape slips and glue. Your existing Patina settings sound the same.
+- **Night train.** A train passing a sunset skyline, behind the workspace or as an MP4/WebM video of your song (**File → Export → Video**).
 - **Electric Bass in Synkopa Instruments.** A Jazz Bass recorded direct: round when you play softly, brighter and growling the harder you hit it, with notes that end like a finger stopping the string. It glides with slide notes. Download it from the instrument library (92 MB).
 - **Look-aheads automate.** A limiter's, gate's or de-esser's **Lookahead**, the Saturator's **Oversampling** and the Vocoder's **Engine** can now be automated, drawn and MIDI-learned like any other knob. Continuous look-aheads step in whole milliseconds and mode switches step at their options, and the mixer re-plans its delay compensation at each step so parallel tracks stay in time: an export keeps every hit on the grid, and the mix briefly re-syncs at the step (while a take records, that waits until the take ends). The Rider's **Look-ahead** and **Speed** stay manual — their steps move the whole mix's delay by seconds, which would silence it refilling its delay lines.
 - **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
 - **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.
 - **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.
-- **See the delay compensation.** While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
+- **See the delay compensation.** Turn on **Show plugin delay (PDC)** in **Settings → General** or by right-clicking the Mixer's title bar. While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
 - **Full score.** The Piano roll's view menu has a fourth view: every instrument of the pattern on staves under each other, with names, braces and shared bar lines. Click a staff to edit that instrument right there; click its name twice to see it alone. Drums are left out, as they have no pitch.
 - **Type notes on the Score view.** Press **N** there and a caret appears on the staff: A–G write notes, 0 a rest, the number keys set the value and the arrows move the caret, as in notation programs. It is off until you turn it on, and the roll and the tab do not have it.
 - **Guitar and bass tab.** The Piano roll's new view menu (**Roll**, **Score**, **Tab**) shows a part as tab with a fingering you can play. Click a string and type the fret, or drag a number to another string. Tunings include drop D, DADGAD, open G, 7-string, bass and ukulele, and a staff can be shown above the tab.
@@ -26,6 +32,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Changed
 
+- **Dock windows along the whole edge.** Drag the Channel Rack, Piano roll, Mixer or Playlist to the left, right or bottom edge and let go anywhere along it; you no longer have to hit the small arrow.
 - **Less memory, most of all on a Mac.** The Playlist, the Piano roll, the Score and the other windows no longer hold on to picture memory while they are closed or covered. On a Retina screen the Piano roll, the Score view and playback take roughly 140 to 200 MB less.
 - **MusicXML export writes a part per instrument.** A pattern with a violin, a piano and a cello opens in MuseScore, Dorico or Sibelius as three named parts, each on the staff or staves it needs, instead of one piano part with everything in it. Importing the file again gives the same parts back. Drums are left out, and the message after the export says so.
 - **A new import window for MIDI and MusicXML.** Every part shows its icon, the instrument that will play it and a picture of its notes, so you can tell the parts of a big file apart; one box ticks or clears them all, and the tempo, mixer and starter channel options are plain either-or choices.
@@ -57,6 +64,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Rolls in the Channel Rack stay inside their step.** The last hit of a roll was drawn over the next step, and long notes ran past the pattern's end.
 - **Browser demo: instruments you download play.** An instrument that was still loading, or one that failed once, stayed silent for the whole visit and could keep others silent too. Saving an FX chain also did nothing there, and saving a song could rename it.
 - **Recorded MIDI notes land where you played them.** They came out late, by the audio buffer, the device's delay and any delay your effects add, and unevenly so. Each note now goes to the beat you heard when you pressed the key, in the song and in a pattern, from a MIDI or the computer keyboard.
 - **Clean slides and pitched samples.** A slide note no longer brings a whistle or a metallic edge that moves against the note. Samples, Synkopa Instruments and the synth's sample layer stay clean when they are played, bent or slid far from the key they were recorded on.
