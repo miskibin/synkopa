@@ -3,9 +3,11 @@ import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, Harmon
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
 import { filterEnvStep, gateStep } from './mockGateFilter';
+import type { McuSurfaceConfig, McuSurfaceState, SurfaceStatus } from './types';
 import { MOCK_STORE, mockStoreCatalog } from './mockStore';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
 import { newClip } from '../lib/clipOps';
+import { MCU_NOTES, MCU_RAW_UNITY, MCU_STRIPS, positionToRaw, rawToPosition } from '../lib/mcu';
 import type { HostKey } from '../lib/keymap';
 import { foldTempo } from '../lib/loopFit';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
@@ -547,6 +549,22 @@ export class MockBackend implements Backend {
   private midiOutPorts: MidiDevice[] = [{ id: 'mock-out-a', name: 'Mock Out A' }, { id: 'mock-out-b', name: 'Mock Out B' }];
   private midiOutClock: string[] = [];
   private midi: MidiStatus = { connected: null, selected: null, error: null, lastNote: null, noteCount: 0, target: null, fixedVelocity: null, velocityCurve: { ...LINEAR_CURVE } };
+  // ---------- Mackie Control surface: the mock mirrors the v1 core of app/src/mcu.rs ----------
+  private mcuConfig: McuSurfaceConfig = { enabled: false, input: null, output: null };
+  private mcuPage = 0;
+  private mcuSelected: Id | null = null;
+  /** What the mock device was last told per LED/fader slot (diffed like the engine). */
+  private mcuSent: Record<string, number> = {};
+  /** Every byte the mock surface port sent (tests read it with {@link mockMcuOut}). */
+  private mcuOutLog: number[][] = [];
+  private mcuGesture: { strip: number; insertId: Id; baseVol: number; baseRaw: number; relative: boolean } | null = null;
+  /** Whether the open gesture is the surface's own (`beginGesture` was its doing): only the
+   *  starter ends it, like the engine — an idle timer must never fold a UI drag shut. */
+  private mcuOwnsGesture = false;
+  private mcuIdle: ReturnType<typeof setTimeout> | null = null;
+  /** The keyboard / control-port setups a claim suspended (`mcu_sync_claims`), restored on release. */
+  private mcuSuspendedKeys: MidiDevice | null = null;
+  private mcuSuspendedControl: MidiActionConfig | null = null;
 
   private clock: ReturnType<typeof setInterval>;
   constructor() {
@@ -555,7 +573,10 @@ export class MockBackend implements Backend {
   }
 
   /** Stops the frame clock (tests call this so intervals do not outlive a case). */
-  dispose() { clearInterval(this.clock); }
+  dispose() {
+    clearInterval(this.clock);
+    this.mcuEndIdle(); // a sweep's idle timer must not fire into a disposed mock (or the next one)
+  }
 
   /** The engine never writes a field at its serde default, so its state JSON never carries
    * one; an injected fixture may. Normalize once at the door — the engine compares structs,
@@ -642,7 +663,7 @@ export class MockBackend implements Backend {
     const ls = this.listeners.get(ev); if (!ls) return;
     setTimeout(() => ls.forEach(cb => cb(payload)), 0);
   }
-  private changed() { this.revision++; this.emit('state', this.dto()); }
+  private changed() { this.revision++; this.emit('state', this.dto()); this.mcuFeedback(); }
   /** engine.rs `import_base`: a file loaded for the next edit (and the revision it left) is undone with that edit. */
   private importBase: { rev: number; p: Project } | null = null;
   private pushUndo(prev: Project, label?: string) {
@@ -732,7 +753,7 @@ export class MockBackend implements Backend {
     const g = this.gesture; this.gesture = null;
     if (g && !projectEq(g, now)) this.pushUndo(g, this.gestureLabel);
   }
-  async beginGesture(label?: string) { this.bankGesture(this.p); this.gesture = copyProject(this.p); this.gestureLabel = label; }
+  async beginGesture(label?: string) { this.bankGesture(this.p); this.gesture = copyProject(this.p); this.gestureLabel = label; this.mcuOwnsGesture = false; }
   async endGesture() {
     const g = this.gesture; this.gesture = null;
     const unreported = this.gestureUnreported; this.gestureUnreported = false;
@@ -751,20 +772,31 @@ export class MockBackend implements Backend {
   }
   async undo() {
     // a gesture still held is the newest step, and goes on from the restored project
-    const held = !!this.gesture;
+    // (a surface sweep drops here instead of staying open without an idle timer)
+    const held = !!this.gesture && !this.mcuOwnsGesture;
     this.bankGesture(this.p);
     const step = this.undoStack.pop();
-    if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
+    if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.mcuSweepDropped(); this.changed(); }
+    else if (this.mcuOwnsGesture) { this.mcuSweepDropped(); }
     if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
   }
   async redo() {
-    const held = !!this.gesture;
+    const held = !!this.gesture && !this.mcuOwnsGesture;
     if (this.redoStack.length) this.gesture = null; else this.bankGesture(this.p);
     const step = this.redoStack.pop();
-    if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
+    if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.mcuSweepDropped(); this.changed(); }
+    else if (this.mcuOwnsGesture) { this.mcuSweepDropped(); }
     if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
+  }
+  /** The project moved under the surface's sweep (undo, redo, a history jump — the engine
+   *  drops any live gesture there): the sweep lets go, its pickup anchor and idle timer
+   *  with it. */
+  private mcuSweepDropped() {
+    this.mcuEndIdle();
+    this.mcuGesture = null;
+    this.mcuOwnsGesture = false;
   }
   /** engine.rs `time_travel_locked`: a snapshot comes back with the id high-water mark of now, so an
    *  id handed out before the undo (a Patcher's cables and modules included) is never handed out again. */
@@ -795,13 +827,15 @@ export class MockBackend implements Backend {
         : false; // the now is no row: whatever the listing showed at this index is gone
       if (!there) throw new Error('the history moved since it was listed; refresh the undo history');
     }
-    const held = !!this.gesture;
+    const held = !!this.gesture && !this.mcuOwnsGesture;
+    if (this.mcuOwnsGesture) { this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false; }
+    this.mcuSweepDropped();
     for (let k = 0; k < Math.abs(hops); k++) {
       if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
       else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
     }
     if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
-    if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
+    if (hops !== 0) { this.revision += Math.abs(hops); this.mcuFeedback(); this.emit('state', this.dto()); }
     return this.dto();
   }
 
@@ -874,7 +908,7 @@ export class MockBackend implements Backend {
     this.changedTransport();
     return { ...this.tr };
   }
-  private changedTransport() { this.emit('state', this.dto()); }
+  private changedTransport() { this.emit('state', this.dto()); this.mcuFeedback(); }
   private startRec(clipStart: number) {
     // the mock has no MIDI keyboard: with Audio unticked nothing is recorded
     if (!this.tr.recAudio) return;
@@ -3780,13 +3814,277 @@ export class MockBackend implements Backend {
   }
 
   // ---------- MIDI keyboard ----------
-  async midiListDevices() { return this.midiPorts.map(d => ({ ...d })); }
+  private mcuClaimsInput(d: MidiDevice | null | undefined): boolean {
+    if (!d || !this.mcuConfig.enabled || !this.mcuConfig.input) return false;
+    return d.name === this.mcuConfig.input.name || d.id === this.mcuConfig.input.id;
+  }
+  async midiListDevices() {
+    // the Mackie surface's claimed port never reaches the pickers or MIDI learn
+    return this.midiPorts.filter(d => !this.mcuClaimsInput(d)).map(d => ({ ...d }));
+  }
   mockMidiInputPorts(ports: MidiDevice[]) { this.midiPorts = structuredClone(ports); }
 
-  async midiListOutputs() { return { devices: this.midiOutPorts.map(d => ({ ...d })), clock: [...this.midiOutClock] }; }
+  async midiListOutputs() { return { devices: this.midiOutPorts.map(d => ({ ...d })), clock: [...this.midiOutClock], surface: this.mcuStatus().enabled ? this.mcuConfig.output : null }; }
 
-  async midiSetClockPorts(names: string[]) { this.midiOutClock = [...names]; }
+  async midiSetClockPorts(names: string[]) {
+    if (this.mcuConfig.enabled && this.mcuConfig.output && names.includes(this.mcuConfig.output)) {
+      throw new Error('the port is claimed by the Mackie control surface');
+    }
+    this.midiOutClock = [...names];
+  }
+
+  // ---------- Mackie Control surface ----------
+  private mcuStatus(): SurfaceStatus {
+    const { enabled, input, output } = this.mcuConfig;
+    return {
+      enabled,
+      inputConnected: !!enabled && !!input && this.midiPorts.some(d => d.id === input.id),
+      outputConnected: !!enabled && !!output && this.midiOutPorts.some(d => d.name === output),
+    };
+  }
+
+  async mcuGetConfig(): Promise<McuSurfaceState> {
+    return { config: structuredClone(this.mcuConfig), status: this.mcuStatus() };
+  }
+
+  async mcuSetConfig(config: McuSurfaceConfig): Promise<McuSurfaceState> {
+    const claimBefore = this.mcuConfig.enabled ? this.mcuConfig.input?.id : undefined;
+    this.mcuConfig = structuredClone(config);
+    if (claimBefore !== (config.enabled ? config.input?.id : undefined)) this.mcuReconcileClaims();
+    this.mcuPage = 0;
+    // the owned undo step must not leak past the reset, and its timer must not close a
+    // later UI gesture (native `apply_config` ends its owned gesture)
+    this.mcuEndIdle();
+    if (this.mcuOwnsGesture) {
+      this.mcuOwnsGesture = false;
+      await this.endGesture();
+    }
+    this.mcuGesture = null;
+    this.mcuSent = {};
+    if (this.mcuStatus().outputConnected) this.mcuFeedback();
+    return this.mcuGetConfig();
+  }
+
+  /** Native `mcu_sync_claims`: a claimed port's keyboard / control-port connection steps
+   *  aside; a port that is no longer claimed brings its saved setup back — including on a
+   *  direct switch (claim `keys`, then claim `x`: `keys` restores even though `x` is
+   *  claimed now). */
+  private mcuReconcileClaims() {
+    if (this.mcuClaimsInput(this.midi.selected ?? this.midi.connected)) {
+      if (!this.mcuSuspendedKeys && this.midi.selected) this.mcuSuspendedKeys = { ...this.midi.selected };
+      void this.midiSelectDevice(null);
+    }
+    if (this.mcuClaimsInput(this.control.input)) {
+      if (!this.mcuSuspendedControl) this.mcuSuspendedControl = structuredClone(this.control);
+      void this.midiSetActions({ input: null, bindings: [...this.control.bindings] });
+    }
+    // anything suspended whose port is no longer claimed goes back to work (a released
+    // claim, or the claim moved to another port)
+    if (this.mcuSuspendedKeys && !this.mcuClaimsInput(this.mcuSuspendedKeys)) {
+      const keys = this.mcuSuspendedKeys;
+      this.mcuSuspendedKeys = null;
+      void this.midiSelectDevice(keys.id);
+    }
+    if (this.mcuSuspendedControl && !this.mcuClaimsInput(this.mcuSuspendedControl.input)) {
+      const control = this.mcuSuspendedControl;
+      this.mcuSuspendedControl = null;
+      void this.midiSetActions(control);
+    }
+  }
+
+  /** Cancels a pending sweep idle timer: after a reset (or dispose) it must not fire. */
+  private mcuEndIdle() {
+    if (this.mcuIdle) {
+      clearTimeout(this.mcuIdle);
+      this.mcuIdle = null;
+    }
+  }
+
+  async mcuSelectInsert(id: Id | null) {
+    this.mcuSelected = id;
+    this.mcuFeedback();
+  }
+
+  /** The insert a strip drives now (strip 8 = the master fader's insert), or null past the bank. */
+  private mcuStrip(strip: number) {
+    const list = this.p.inserts;
+    if (strip === 8) return list[0] ?? null;
+    const ids = list.slice(1).map(m => m.id);
+    const pages = Math.max(1, Math.ceil(ids.length / MCU_STRIPS));
+    const page = Math.min(this.mcuPage, pages - 1);
+    const id = ids[page * MCU_STRIPS + strip];
+    return id == null ? null : list.find(m => m.id === id) ?? null;
+  }
+
+  /** Diff the bank against what the device was last told; only the changes go out. Empty
+   *  slots of a partial bank go quiet (the native mirror ships quiet targets), so a lit
+   *  LED from the previous page never survives onto a slot with no insert. */
+  private mcuFeedback() {
+    if (!this.mcuStatus().outputConnected) return;
+    const says = (on: boolean) => (on ? 0x7f : 0); // the LED state rides the velocity: on solid / off
+    for (let s = 0; s < MCU_STRIPS; s++) {
+      const m = this.mcuStrip(s);
+      if (!m) {
+        this.mcuWire('mute', MCU_NOTES.muteBase + s, 0);
+        this.mcuWire('solo', MCU_NOTES.soloBase + s, 0);
+        this.mcuWire('rec', MCU_NOTES.recBase + s, 0);
+        this.mcuWire('sel', MCU_NOTES.selectBase + s, 0);
+        this.mcuFaderWire(s, MCU_RAW_UNITY);
+        continue;
+      }
+      this.mcuWire('mute', MCU_NOTES.muteBase + s, says(m.muted));
+      this.mcuWire('solo', MCU_NOTES.soloBase + s, says(m.solo));
+      this.mcuWire('rec', MCU_NOTES.recBase + s, says(this.p.tracks.some(t => t.insert === m.id && t.arm)));
+      this.mcuWire('sel', MCU_NOTES.selectBase + s, says(this.mcuSelected === m.id));
+      if (this.mcuGesture?.strip !== s) this.mcuFaderWire(s, positionToRaw(m.vol));
+    }
+    const master = this.p.inserts[0];
+    if (master && this.mcuGesture?.strip !== 8) this.mcuFaderWire(8, positionToRaw(master.vol));
+    this.mcuWire('play', MCU_NOTES.play, says(this.tr.playing));
+    this.mcuWire('stop', MCU_NOTES.stop, says(!this.tr.playing));
+    this.mcuWire('record', MCU_NOTES.record, says(this.tr.rec));
+  }
+
+  /** One LED write if it differs from what was sent (velocity 0/1/2 off/on/blink → 0/1 here). */
+  private mcuWire(kind: string, note: number, state: number) {
+    const key = `${kind}:${note}`;
+    if (this.mcuSent[key] === state) return;
+    this.mcuSent[key] = state;
+    this.mcuOutLog.push([0x90, note, state]);
+  }
+
+  private mcuFaderWire(strip: number, raw: number) {
+    const key = `fader:${strip}`;
+    if (this.mcuSent[key] === raw) return;
+    this.mcuSent[key] = raw;
+    this.mcuOutLog.push([0xe0 | strip, raw & 0x7f, raw >> 7]);
+  }
+
+  /** The mock MCU device speaks: a fader move (pitch bend, 14-bit raw) on a bank strip. */
+  mockMcuFader(strip: number, raw: number) {
+    if (!this.mcuStatus().inputConnected) return;
+    const m = this.mcuStrip(strip);
+    if (!m) return;
+    const hwPos = rawToPosition(raw);
+    let g = this.mcuGesture;
+    if (g && g.strip === strip && g.insertId !== m.id) {
+      // the bank paged (or the insert was removed) under the hand: the pickup anchor
+      // belongs to the insert that was grabbed — end any owned gesture cleanly before
+      // rebasing onto the new insert
+      this.mcuEndIdle();
+      if (this.mcuOwnsGesture) {
+        this.mcuOwnsGesture = false;
+        void this.endGesture();
+      }
+      g = null;
+    }
+    if (!g || g.strip !== strip) {
+      // FL pickup: far from the UI value, the gesture is relative to the grab point
+      g = { strip, insertId: m.id, baseVol: m.vol, baseRaw: raw, relative: Math.abs(hwPos - m.vol) > 0.06 };
+      this.mcuGesture = g;
+      if (!this.gesture) {
+        void this.beginGesture('Control surface fader');
+        this.mcuOwnsGesture = true;
+      }
+    }
+    const vol = g.relative ? Math.max(0, Math.min(1, g.baseVol + (hwPos - rawToPosition(g.baseRaw)))) : hwPos;
+    const insert = { ...m, vol };
+    void this.applyOps([{ op: 'putInsert', insert } as Op], { label: 'Control surface fader', transient: true });
+    // one gesture per sweep: the engine closes an idle gesture after 350 ms — only the
+    // gesture this surface opened, never a UI drag that started meanwhile
+    this.mcuEndIdle();
+    this.mcuIdle = setTimeout(() => {
+      this.mcuIdle = null;
+      this.mcuGesture = null;
+      if (this.mcuOwnsGesture) {
+        this.mcuOwnsGesture = false;
+        void this.endGesture();
+      } else {
+        this.mcuFeedback(); // the hold is over: the fader catches up (native `full_resend`)
+      }
+    }, 400);
+  }
+
+  /** The mock MCU device presses a button (a note bang on MIDI channel 0). */
+  mockMcuButton(note: number) {
+    if (!this.mcuStatus().inputConnected) return;
+    const stripOf = (base: number) => {
+      const s = this.mcuStrip(note - base);
+      return s ? { ...s } : null;
+    };
+    if (note >= MCU_NOTES.muteBase && note < MCU_NOTES.muteBase + MCU_STRIPS) {
+      const m = stripOf(MCU_NOTES.muteBase);
+      if (!m) return;
+      const muted = !m.muted;
+      void this.applyOps([{ op: 'putInsert', insert: { ...m, muted, solo: muted ? false : m.solo } } as Op], { label: 'Mute' });
+    } else if (note >= MCU_NOTES.soloBase && note < MCU_NOTES.soloBase + MCU_STRIPS) {
+      const m = stripOf(MCU_NOTES.soloBase);
+      if (!m) return;
+      const soloed = this.p.inserts.filter(x => x.solo).length;
+      const release = m.solo && soloed === 1;
+      const ops = this.p.inserts
+        .filter(x => x.solo || x.id === m.id)
+        .map(x => ({ ...x, solo: !release && x.id === m.id, muted: !release && x.id === m.id ? false : x.muted }))
+        .filter(x => {
+          const before = this.p.inserts.find(o => o.id === x.id)!;
+          return before.solo !== x.solo || before.muted !== x.muted;
+        })
+        .map(insert => ({ op: 'putInsert', insert } as Op));
+      void this.applyOps(ops, { label: 'Solo' });
+    } else if (note >= MCU_NOTES.recBase && note < MCU_NOTES.recBase + MCU_STRIPS) {
+      const m = stripOf(MCU_NOTES.recBase);
+      if (!m) return;
+      const routed = this.p.tracks.filter(t => t.insert === m.id);
+      if (!routed.length) return;
+      const arm = !routed.some(t => t.arm);
+      void this.applyOps(routed.filter(t => t.arm !== arm).map(t => ({ op: 'putTrack', track: { ...t, arm } } as Op)), { label: 'Record arm' });
+    } else if (note >= MCU_NOTES.selectBase && note < MCU_NOTES.selectBase + MCU_STRIPS) {
+      const m = stripOf(MCU_NOTES.selectBase);
+      if (!m) return;
+      this.mcuSelected = m.id;
+      this.emit('mcu-select', { insertId: m.id });
+      this.mcuFeedback();
+    } else if (note === MCU_NOTES.bankLeft || note === MCU_NOTES.channelLeft) {
+      this.mcuEndIdle();
+      this.mcuGesture = null;
+      if (this.mcuOwnsGesture) {
+        this.mcuOwnsGesture = false;
+        void this.endGesture();
+      }
+      this.mcuPage = Math.max(0, this.mcuPage - 1);
+      this.mcuSent = {};
+      this.mcuFeedback();
+    } else if (note === MCU_NOTES.bankRight || note === MCU_NOTES.channelRight) {
+      this.mcuEndIdle();
+      this.mcuGesture = null;
+      if (this.mcuOwnsGesture) {
+        this.mcuOwnsGesture = false;
+        void this.endGesture();
+      }
+      const pages = Math.max(1, Math.ceil(this.p.inserts.slice(1).length / MCU_STRIPS));
+      if (this.mcuPage + 1 < pages) this.mcuPage += 1;
+      this.mcuSent = {};
+      this.mcuFeedback();
+    } else if (note === MCU_NOTES.play) {
+      if (this.tr.playing) void this.transportStop();
+      else void this.transportPlay(this.tr.startBeat);
+    } else if (note === MCU_NOTES.stop) {
+      void this.transportStop();
+    } else if (note === MCU_NOTES.record) {
+      void this.transportSet({ rec: !this.tr.rec });
+    }
+  }
+
+  /** What the mock surface port sent so far (each entry one MIDI message). */
+  mockMcuOut(): number[][] { return this.mcuOutLog.map(b => [...b]); }
+  mockMcuOutClear() { this.mcuOutLog = []; this.mcuSent = {}; }
   async midiSelectDevice(id: string | null) {
+    if (id != null) {
+      const target = this.midiPorts.find(x => x.id === id) ?? { id, name: id };
+      if (this.mcuClaimsInput(target)) {
+        throw new Error('the port is claimed by the Mackie control surface');
+      }
+    }
     const before = this.controlStatus();
     const d = id == null ? null : this.midiPorts.find(x => x.id === id) ?? null;
     if (id != null && !d) this.midi = { ...this.midi, connected: null, selected: { id, name: id }, error: `${id} is not connected` };
@@ -3814,6 +4112,9 @@ export class MockBackend implements Backend {
   async midiGetActions() { return structuredClone(this.control); }
   /** Like `Config::validate`: one binding per action, a source runs one action per device. */
   async midiSetActions(cfg: MidiActionConfig) {
+    if (this.mcuClaimsInput(cfg.input)) {
+      throw new Error('the port is claimed by the Mackie control surface');
+    }
     for (const [i, b] of cfg.bindings.entries()) {
       if (!MIDI_ACTIONS.includes(b.action)) throw new Error(`unknown action ${b.action}`);
       const s = b.source;
@@ -4072,6 +4373,14 @@ export class MockBackend implements Backend {
     // as the engine: anchors computed in the replaced project are stale from here on, and
     // the pending ones are gone
     this.replacedAt = this.revision; this.ccAnchors.clear();
+    // the surface's sweep belongs to the replaced project too (its pickup anchor and timer
+    // must not write the old insert's values into the new one); the new bank speaks on the
+    // next feedback pass (the cleared sent map makes it a full resend)
+    this.mcuEndIdle();
+    this.mcuGesture = null;
+    this.mcuOwnsGesture = false;
+    this.mcuSent = {};
+    this.mcuFeedback();
     this.emit('state', this.dto());
   }
   private drafts = new Map<string, { savedMs: number; project: Project }>();

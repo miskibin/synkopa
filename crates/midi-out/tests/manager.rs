@@ -224,3 +224,70 @@ fn system_realtime_messages_leave_as_one_byte() {
     assert_eq!(live_len(&[0xF2, 16, 0]), 3, "song position is a real three-byte message");
     assert_eq!(live_len(&[0x92, 60, 100]), 3);
 }
+
+#[test]
+fn the_surface_port_opens_without_the_hygiene_flush_and_takes_raw_bytes() {
+    let (be, log) = backend(&["Surface", "Box"]);
+    let m = MidiOutManager::new(be);
+    m.set_surface_port(Some("Surface".into()));
+    m.reconcile();
+    assert!(m.surface_connected());
+    // opening the surface is silent: no CC 123 / sustain-off hygiene reaches it (its LEDs
+    // light on note-ons, so stray bytes would fight the surface engine's own feedback)
+    assert!(sent_to(&log, "id-Surface").is_empty());
+    // raw bytes of any length go out — SysEx frames included, which the fixed-size music
+    // `sink` cannot carry
+    m.surface_sink(&[0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 0x00, b'H', b'i', 0xF7]);
+    m.surface_sink(&[0x90, 0x10, 0x01]);
+    assert_eq!(sent_to(&log, "id-Surface").len(), 2);
+    // releasing the claim closes the port and the sends go nowhere
+    m.set_surface_port(None);
+    m.reconcile();
+    assert!(!m.surface_connected());
+    m.surface_sink(&[0x90, 0x10, 0x00]);
+    assert_eq!(sent_to(&log, "id-Surface").len(), 2);
+}
+
+#[test]
+fn a_surface_claim_refuses_music_routes_and_clock_switches_on_the_same_name() {
+    let (be, log) = backend(&["Surface"]);
+    let m = MidiOutManager::new(be);
+    m.set_surface_port(Some("Surface".into()));
+    m.set_routes(vec![(7, "Surface".into())]);
+    m.set_clock_ports(vec!["Surface".into()]);
+    m.reconcile();
+    assert!(m.open_ports().is_empty(), "the name never opens a music port");
+    assert!(m.surface_connected());
+    m.sink(OutMsg { chan: 7, bytes: [0x90, 60, 100] });
+    assert!(sent_to(&log, "id-Surface").is_empty(), "music never speaks into the surface");
+    // the stop flush reaches music ports, never the surface
+    m.sink(OutMsg { chan: ALL_PORTS, bytes: [0xFC, 0, 0] });
+    assert!(sent_to(&log, "id-Surface").is_empty());
+}
+
+#[test]
+fn the_surface_generation_moves_on_every_connection_instance() {
+    let (be, _log) = backend(&["Surface"]);
+    let m = MidiOutManager::new(be);
+    // a fresh claim bumps nothing by itself; the successful open does
+    m.set_surface_port(Some("Surface".into()));
+    let after_claim = m.surface_generation();
+    m.reconcile();
+    let open_a = m.surface_generation();
+    assert_ne!(after_claim, open_a, "the first successful open bumps the generation");
+    // the claim drops (the connection instance dies with it), then a new claim opens
+    // again — a fresh instance must carry a fresh generation, even when this pass opened
+    // from a None slot
+    m.set_surface_port(None);
+    m.reconcile();
+    let closed = m.surface_generation();
+    assert_ne!(open_a, closed, "closing the connection bumps the generation");
+    m.set_surface_port(Some("Surface".into()));
+    m.reconcile();
+    let open_b = m.surface_generation();
+    assert_ne!(closed, open_b, "the second successful open bumps the generation");
+    assert_ne!(open_a, open_b, "the two open instances are never the same generation");
+    // a healthy pass changes nothing
+    m.reconcile();
+    assert_eq!(open_b, m.surface_generation(), "a healthy connection keeps its generation");
+}

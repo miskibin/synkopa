@@ -1,6 +1,6 @@
 import { createDetachedRoot, createSignal, effect } from '../lib/reactive';
 import { be } from '../api/backend';
-import type { Id, MidiDevice, MidiStatus, VelocityCurve } from '../api/types';
+import type { Id, MidiDevice, MidiOutputs, MidiStatus, VelocityCurve } from '../api/types';
 import { U } from './ui';
 import { chordName } from '../lib/transforms';
 
@@ -24,6 +24,12 @@ const [outs, setOuts] = createSignal<MidiDevice[]>([]);
 const [clockPorts, setClockPorts] = createSignal<string[]>([]);
 export const midiOutputs = outs;
 export const midiClockPorts = clockPorts;
+/** The Mackie surface's claimed output never reaches the pickers that consume `midiOutputs`
+ *  (Settings ▸ Outputs, the channel "plays on" menu): the surface speaks that port alone. */
+const claimOuts = (o: MidiOutputs) => {
+  setOuts(o.devices.filter(d => d.name !== o.surface));
+  setClockPorts(o.clock);
+};
 export const midiHeld = held;
 /** Clear any held MIDI keys (e.g. on panic / Stop sound, where note-offs may never arrive). */
 export function clearMidiHeld() { setHeld([]); }
@@ -39,7 +45,7 @@ let flashTimer: ReturnType<typeof setTimeout> | undefined;
 export function startMidi() {
   if (started) return; started = true;
   be().midiStatus().then(s => { setStatus(s); if (s.lastNote?.on && s.lastNote.inVelocity) setLastHit(s.lastNote.inVelocity); }).catch(() => {});
-  void be().midiListOutputs().then(o => { setOuts(o.devices); setClockPorts(o.clock); }).catch(() => {});
+  void refreshMidiOutputs().catch(() => {});
   void be().on('midi-status', st => {
     const before = status()?.connected?.id ?? null;
     setStatus(st);
@@ -51,6 +57,15 @@ export function startMidi() {
     if (ev.note.on) setLastHit(ev.note.inVelocity);
     if (ev.note.on) { setFlash(true); clearTimeout(flashTimer); flashTimer = setTimeout(() => setFlash(false), 120); }
   });
+  // the hardware's Select button chose a mixer insert: the UI follows it
+  void be().on('mcu-select', ev => {
+    void import('../state/actions').then(A => A.selectInsert(ev.insertId));
+  });
+  // a hardware transport action failed where the hardware cannot show it (a take that
+  // could not be written, a mic that would not open)
+  void be().on('mcu-transport-error', ev => {
+    void import('../state/actions').then(A => A.surfaceTransportError(String(ev.error), ev.kind));
+  });
   // called from App's onMount: a root of its own (Solid 2 creates no primitive in a callback)
   createDetachedRoot(() => effect(() => {
     const ch = U.selCh ?? null;
@@ -59,7 +74,15 @@ export function startMidi() {
 }
 
 export async function selectMidiDevice(id: string | null) { setStatus(await be().midiSelectDevice(id)); }
-export async function refreshMidiOutputs() { const o = await be().midiListOutputs(); setOuts(o.devices); setClockPorts(o.clock); }
+/** Output refreshes apply in submission order (like the velocity-curve saves): two quick
+ *  claim changes each refresh the shared list, and a stale response never lands after a
+ *  newer one. */
+let outsQueue: Promise<unknown> = Promise.resolve();
+export async function refreshMidiOutputs() {
+  const next = outsQueue.catch(() => {}).then(() => be().midiListOutputs()).then(claimOuts);
+  outsQueue = next;
+  await next;
+}
 export function setMidiClockPorts(names: string[]) {
   setClockPorts([...names]);
   void be().midiSetClockPorts(names).catch(() => {});

@@ -6854,6 +6854,7 @@ dependencies = [
  "wave-engine",
  "wave-game",
  "wave-lv2",
+ "wave-mcu",
  "wave-midi-in",
  "wave-midi-out",
  "wave-plugin-sandbox",
@@ -7054,6 +7055,10 @@ dependencies = [
  "wave-plugin-windows",
  "x11rb",
 ]
+
+[[package]]
+name = "wave-mcu"
+version = "0.4.0"
 
 [[package]]
 name = "wave-midi-in"

@@ -318,6 +318,12 @@ impl Engine {
         self.midi_take.lock().held.clear();
     }
 
+    /// Whether a pattern loop preview plays right now (the transport's shared Play hands
+    /// over from it — a loop and the song are exclusive).
+    pub fn pattern_loop_playing(&self) -> bool {
+        self.core.lock().pat_loop.is_some()
+    }
+
     /// Plays one note of a channel right away (step clicks, the piano-roll keyboard, Ctrl+click
     /// on a channel). `pattern`: the pattern being edited, so a channel that follows its clip's
     /// track is heard through that track. Not an edit.

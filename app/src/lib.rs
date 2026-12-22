@@ -30,6 +30,7 @@ mod library;
 mod links;
 #[cfg(test)]
 mod markers_tests;
+mod mcu;
 mod midi_actions;
 mod mix_assist;
 mod models;
@@ -88,11 +89,17 @@ pub struct App {
     pub midi: Arc<MidiInput>,
     /// MIDI out: the port manager the engine's drained messages go to (issue #477).
     pub midi_out: Arc<MidiOutManager>,
+    /// The Mackie Control surface engine: one claimed in/out port pair (PR #738).
+    pub mcu: Arc<mcu::SurfaceEngine>,
     pub plugins: Arc<plugins::Plugins>,
     pub settings: Mutex<settings::Settings>,
-    pub status: Mutex<AudioStatus>,
+    pub status: Arc<Mutex<AudioStatus>>,
     /// Serializes Settings → Audio changes (opening a device can take seconds).
     pub audio_apply: Mutex<()>,
+    /// Serializes the control surface's claim changes against the keyboard and transport
+    /// commands: the check for a claimed port and the commit that opens one are one step,
+    /// so a selection can never slip past an admission check that a claim then flips.
+    pub claim_gate: Mutex<()>,
     pub cli: Mutex<CliStatus>,
     /// Set while an offline bounce is running; flipped by `export_cancel`.
     pub export_cancel: AtomicBool,
@@ -261,28 +268,50 @@ async fn fx_catalog() -> R<wave_engine::catalog::Catalog> {
 
 // ---------------------------------------------------------------- transport & telemetry
 
+/// The transport Play the toolbar and the control surface share: a playing pattern loop
+/// hands over first (a loop and the song are exclusive, like FL's PAT / SONG).
+fn shared_play(engine: &Engine, from: f64) -> Result<(), String> {
+    if engine.pattern_loop_playing() {
+        engine.pattern_play(None, 0.0, None).map_err(|e| e.to_string())?;
+    }
+    engine.play(from);
+    Ok(())
+}
+
+/// The transport Stop both share: the transport stops even when the take could not be
+/// written — the input is released either way, and only then is the write failure
+/// reported to the caller (stopped playback alone is not evidence the take was saved).
+fn shared_stop(engine: &Engine, audio: &AudioIo, status: &Mutex<AudioStatus>) -> Result<(), String> {
+    let written = engine.stop();
+    let t = engine.state().transport;
+    if !t.rec && !t.monitor {
+        *status.lock() = audio.set_input(false);
+    }
+    written.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Record arm/disarm both share: the mic is opened only while recording or monitoring
+/// needs it (Bluetooth headphones drop to the low-quality headset profile whenever a mic
+/// stream is open); notes-only recording needs no mic.
+fn shared_rec(engine: &Engine, on: bool, audio: &AudioIo, status: &Mutex<AudioStatus>) -> Result<(), String> {
+    let t = engine.set_transport(None, None, Some(on), None);
+    let need = t.rec && t.rec_audio || t.monitor;
+    if need || !t.playing {
+        *status.lock() = audio.set_input(need);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn transport_play(app: St<'_>, from_beat: f64) -> R<()> {
-    app.engine.play(from_beat);
-    Ok(())
+    let e = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || shared_play(&e, from_beat)).await.map_err(es)?
 }
 
 #[tauri::command]
 async fn transport_stop(app: St<'_>) -> R<()> {
     let a = app.inner().clone();
-    let (written, st) = tauri::async_runtime::spawn_blocking(move || {
-        // the transport stops even when the take could not be written: the input is
-        // released either way, and only then is the write failure reported
-        let written = a.engine.stop();
-        let t = a.engine.state().transport;
-        (written, (!t.rec && !t.monitor).then(|| a.audio.set_input(false)))
-    })
-    .await
-    .map_err(es)?;
-    if let Some(st) = st {
-        *app.status.lock() = st;
-    }
-    written.map(|_| ()).map_err(es)
+    tauri::async_runtime::spawn_blocking(move || shared_stop(&a.engine, &a.audio, &a.status)).await.map_err(es)?
 }
 
 #[tauri::command]
@@ -1297,7 +1326,8 @@ async fn audio_measure_latency(app: St<'_>) -> R<LatencyReport> {
 #[tauri::command]
 async fn midi_list_devices(app: St<'_>) -> R<Vec<MidiDevice>> {
     let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || a.midi.list()).await.map_err(es)
+    // the Mackie surface's claimed port never reaches the pickers or MIDI learn
+    tauri::async_runtime::spawn_blocking(move || a.midi.list().into_iter().filter(|d| !a.mcu.claims(&d.name)).collect()).await.map_err(es)
 }
 
 /// Chooses the keyboard (`None` = none) and opens it; the choice is saved and reopened at startup.
@@ -1305,14 +1335,23 @@ async fn midi_list_devices(app: St<'_>) -> R<Vec<MidiDevice>> {
 async fn midi_select_device(app: St<'_>, id: Option<String>) -> R<MidiStatus> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // the claim check and the open commit are one step against the surface's own
+        // claim pass: a selection must never slip past an admission check a claim flips
+        let _gate = a.claim_gate.lock();
+        if let Some(id) = &id {
+            let claimed = a.mcu.claims_id(id) || a.midi.list().iter().find(|d| &d.id == id).map(|d| a.mcu.claims(&d.name)).unwrap_or(false);
+            if claimed {
+                return Err("the port is claimed by the Mackie control surface".into());
+            }
+        }
         let st = a.midi.select(id.as_deref(), None);
         let mut s = a.settings.lock();
         s.midi_device = st.selected.clone();
         s.save();
-        st
+        Ok(st)
     })
     .await
-    .map_err(es)
+    .map_err(es)?
 }
 
 #[tauri::command]
@@ -1331,6 +1370,11 @@ async fn midi_set_actions(app: St<'_>, config: midi_controls::Config) -> R<midi_
     config.validate().map_err(es)?;
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // admission and commit are one step against the surface's own claim pass
+        let _gate = a.claim_gate.lock();
+        if config.input.as_ref().map(|d| a.mcu.claims(&d.name)).unwrap_or(false) {
+            return Err("the port is claimed by the Mackie control surface".into());
+        }
         let mut settings = a.settings.lock();
         let mut next = settings.clone();
         next.midi_transport = config.clone();
@@ -1394,6 +1438,8 @@ async fn midi_set_target(app: St<'_>, channel: Option<u64>) -> R<MidiStatus> {
 struct MidiOutputs {
     devices: Vec<wave_midi_out::MidiDevice>,
     clock: Vec<String>,
+    /// The claimed control-surface port, so the clock picker leaves it alone.
+    surface: Option<String>,
 }
 
 #[tauri::command]
@@ -1402,6 +1448,7 @@ async fn midi_list_outputs(app: St<'_>) -> R<MidiOutputs> {
     tauri::async_runtime::spawn_blocking(move || MidiOutputs {
         devices: a.midi_out.list(),
         clock: a.settings.lock().midi_clock_ports.clone(),
+        surface: a.midi_out.surface_port(),
     })
     .await
     .map_err(es)
@@ -1410,13 +1457,96 @@ async fn midi_list_outputs(app: St<'_>) -> R<MidiOutputs> {
 /// Which output ports transport sync goes out on (by exact name); saved and applied at once.
 #[tauri::command]
 async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
-    app.midi_out.set_clock_ports(names.clone());
-    app.midi_out.reconcile();
+    let _gate = app.claim_gate.lock();
+    if let Some(surface) = app.midi_out.surface_port() {
+        if names.iter().any(|n| n == &surface) {
+            return Err("the port is claimed by the Mackie control surface".into());
+        }
+    }
     {
         let mut s = app.settings.lock();
-        s.midi_clock_ports = names;
-        s.save();
+        let mut next = s.clone();
+        next.midi_clock_ports = names.clone();
+        next.try_save().map_err(es)?;
+        *s = next;
     }
+    app.midi_out.set_clock_ports(names);
+    app.midi_out.reconcile();
+    Ok(())
+}
+
+// ---------------------------------------------------------------- MCU control surface
+
+/// The surface's saved setup and live status in one read (Settings ▸ MIDI mappings ▸ Mackie Control).
+#[tauri::command]
+async fn mcu_get_config(app: St<'_>) -> R<mcu::McuSurfaceState> {
+    Ok(app.mcu.state())
+}
+
+/// Whether the Mackie surface claims the port `d` names.
+fn mcu_claims(a: &App, d: Option<&MidiDevice>) -> bool {
+    d.map(|d| a.mcu.claims(&d.name)).unwrap_or(false)
+}
+
+/// A claimed port is the surface's alone (two openers on one port break WinMM): when a
+/// claim appears over the keyboard's port or a transport mapping's, that connection is
+/// dropped; when the claim is gone, the saved choices go back to work.
+fn mcu_sync_claims(a: &App) {
+    let transport = a.settings.lock().midi_transport.clone();
+    let device = a.settings.lock().midi_device.clone();
+    if mcu_claims(a, a.midi.status().selected.as_ref()) {
+        log::info!("Mackie surface claimed the keyboard's port; the keyboard connection steps aside");
+        a.midi.select(None, None); // the watcher closes the port and stops reopening it
+    }
+    if mcu_claims(a, transport.input.as_ref()) {
+        a.midi.set_actions(Default::default());
+    }
+    if let Some(d) = &device {
+        if !mcu_claims(a, Some(d)) {
+            let held = a.midi.status().selected.as_ref().map(|c| c.id == d.id || c.name == d.name).unwrap_or(false);
+            if !held {
+                // restored even while the device is absent: `select` remembers the choice
+                // and the watcher reopens it when it plugs back in. Requiring it in the
+                // current list would lose an unplugged keyboard's automatic return for
+                // good. The claim check above keeps a surface-claimed port away.
+                log::info!("Mackie surface released its ports; the keyboard connection returns");
+                a.midi.select(Some(&d.id), Some(&d.name));
+            }
+        }
+    }
+    if !mcu_claims(a, transport.input.as_ref()) && transport.validate().is_ok() {
+        a.midi.set_actions(transport);
+    }
+}
+
+/// Applies the surface setup: claims and releases the ports, persists like the clock
+/// ports. The save is part of the answer — a setup that reports saved but could not
+/// persist would be quietly reversed at the next startup, with the older claim taking the
+/// port back.
+#[tauri::command]
+async fn mcu_set_config(app: St<'_>, config: mcu::McuSurfaceConfig) -> R<mcu::McuSurfaceState> {
+    // the claim change and the keyboard/transport commands' commits are one step. Persist
+    // BEFORE mutating live state (as `midi_set_actions` does): a save failure must not
+    // leave ports claimed or released while returning an error to the UI.
+    let _gate = app.claim_gate.lock();
+    {
+        let mut s = app.settings.lock();
+        let mut next = s.clone();
+        next.midi_surface = config.clone();
+        next.try_save().map_err(es)?;
+        *s = next;
+    }
+    app.mcu.apply_config(config);
+    app.midi_out.reconcile();
+    // the claim just appeared or vanished: the keyboard and transport keep their hands off it
+    mcu_sync_claims(app.inner());
+    Ok(app.mcu.state())
+}
+
+/// The UI selected a mixer insert: the surface's Select LEDs follow it.
+#[tauri::command]
+async fn mcu_select_insert(app: St<'_>, id: Option<u64>) -> R<()> {
+    app.mcu.set_selected(id);
     Ok(())
 }
 
@@ -2943,6 +3073,9 @@ pub fn run(project_arg: Option<&str>) {
             midi_list_devices,
             midi_list_outputs,
             midi_set_clock_ports,
+            mcu_get_config,
+            mcu_set_config,
+            mcu_select_insert,
             midi_select_device,
             midi_status,
             midi_get_actions,
@@ -3093,6 +3226,28 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     }
     let loading = boot.loading();
     let events: Arc<std::sync::OnceLock<AppHandle>> = Arc::new(std::sync::OnceLock::new());
+    // MCU control surfaces (PR #738): the claimed in/out pair drives the mixer and the
+    // transport like a mixing desk and takes the bank's faders and LEDs back; a Select
+    // press reaches the UI as `mcu-select`. Its thread starts now; the saved setup is
+    // applied in the Tauri setup below, like the clock ports.
+    let mcu = {
+        let ev = events.clone();
+        mcu::SurfaceEngine::new(
+            engine.clone(),
+            midi_out.clone(),
+            Arc::new(wave_midi_in::MidirBackend),
+            Box::new(move |name, v| {
+                if let Some(h) = ev.get() {
+                    let _ = h.emit(name, v);
+                }
+            }),
+        )
+    };
+    mcu.start();
+    {
+        let m = mcu.clone();
+        engine.on_change(move |dto| m.on_state(dto));
+    }
     // Audio status changes are published in the order processed by the audio thread.
     let audio = {
         let ev = events.clone();
@@ -3147,14 +3302,17 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
             },
         )
     };
+    let audio_status = Arc::new(Mutex::new(AudioStatus::default()));
     let app = Arc::new(App {
         engine: engine.clone(),
-        audio,
+        audio: audio.clone(),
         midi,
         midi_out,
+        mcu: mcu.clone(),
         plugins,
-        status: Mutex::new(AudioStatus::default()),
+        status: audio_status.clone(),
         audio_apply: Mutex::new(()),
+        claim_gate: Mutex::new(()),
         settings: Mutex::new(settings),
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
@@ -3175,6 +3333,29 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         boot: boot.clone(),
     });
     boot.mark("app state built");
+    // The surface's transport buttons go through the app's shared transport (the toolbar's
+    // decisions): a playing pattern loop hands over, the mic follows record/monitor, and a
+    // take that could not be written is reported — never a bare engine flag flip from a
+    // device. ONE worker consumes the button requests in button order (a Record must fully
+    // arm — input open included — before a Play behind it starts), and each toggle is
+    // resolved against the transport as it is when the action runs: two presses drained
+    // from the device in one batch each toggle. The surface thread only enqueues.
+    {
+        let (h_engine, h_audio, h_status, h_events) = (engine.clone(), audio.clone(), audio_status.clone(), events.clone());
+        mcu.set_transport_hook(mcu::spawn_transport_worker(engine.clone(), move |resolved| {
+            let (kind, r) = match resolved {
+                mcu::ResolvedTransport::Play(from) => ("play", shared_play(&h_engine, from)),
+                mcu::ResolvedTransport::Stop => ("stop", shared_stop(&h_engine, &h_audio, &h_status)),
+                mcu::ResolvedTransport::Record(on) => ("record", shared_rec(&h_engine, on, &h_audio, &h_status)),
+            };
+            if let Err(e) = r {
+                log::warn!("control surface transport: {e}");
+                if let Some(h) = h_events.get() {
+                    let _ = h.emit("mcu-transport-error", json!({ "error": e, "kind": kind }));
+                }
+            }
+        }));
+    }
     // the pitch model loads in the background; analysis uses YIN until it is ready
     let a = app.clone();
     std::thread::spawn(move || {
@@ -3282,16 +3463,23 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     }
     // MIDI out: reopen the clock switches' ports (routes re-resolve on the first state)
     a.midi_out.set_clock_ports(a.settings.lock().midi_clock_ports.clone());
+    a.mcu.apply_config(a.settings.lock().midi_surface.clone());
     a.midi_out.reconcile();
     std::thread::spawn(move || {
+        // the saved choices re-apply as one step against any claim change racing in
+        let _gate = a.claim_gate.lock();
         let settings = a.settings.lock();
         // Open the keyboard before a separately configured control port, so an explicit
-        // choice of that same port never creates a second connection.
+        // choice of that same port never creates a second connection. A port the surface
+        // claims (its config was applied just above) is not a keyboard while it is.
         if let Some(d) = &settings.midi_device {
-            a.midi.select(Some(&d.id), Some(&d.name));
+            if !a.mcu.claims(&d.name) {
+                a.midi.select(Some(&d.id), Some(&d.name));
+            }
         }
-        if settings.midi_transport.validate().is_ok() {
-            a.midi.set_actions(settings.midi_transport.clone());
+        let transport = &settings.midi_transport;
+        if transport.validate().is_ok() && !transport.input.as_ref().map(|d| a.mcu.claims(&d.name)).unwrap_or(false) {
+            a.midi.set_actions(transport.clone());
         }
     });
     let h = tapp.handle().clone();

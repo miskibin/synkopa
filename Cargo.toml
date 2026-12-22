@@ -19,6 +19,7 @@ members = [
     "crates/tune-bench",
     "crates/midi-in",
     "crates/midi-out",
+    "crates/mcu",
     "crates/perf",
     "crates/keys-prep",
     "crates/stretch",
@@ -84,6 +85,7 @@ wave-chords = { path = "crates/chords" }
 wave-structure = { path = "crates/structure" }
 wave-game = { path = "crates/game" }
 wave-midi-in = { path = "crates/midi-in" }
+wave-mcu = { path = "crates/mcu" }
 wave-stretch = { path = "crates/stretch" }
 wave-video = { path = "crates/video" }
 wave-community-dsp = { path = "crates/community-dsp" }

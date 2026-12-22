@@ -533,6 +533,12 @@ pub(crate) struct Core {
     gesture: Option<Project>,
     /// What the open gesture is called (the drag's label).
     gesture_label: Option<String>,
+    /// Monotonic id handed to the gesture at `begin_gesture`: its identity for writers
+    /// that must not end (or keep feeding) a gesture that undo, a project load or
+    /// another drag replaced. Not the revision — an undo on an empty stack clears the
+    /// gesture without moving the revision, and a fresh gesture must never inherit the
+    /// cleared one's id.
+    gesture_seq: u64,
     /// A transient edit inside the open gesture was not reported to listeners yet.
     gesture_unreported: bool,
     /// A file imported on the way to another edit (`import_audio_with`, `step` false): the
@@ -856,6 +862,7 @@ impl Engine {
                 revision: 1,
                 step_gen: 1,
                 gesture: None,
+                gesture_seq: 0,
                 gesture_unreported: false,
                 import_base: None,
                 sources,
@@ -1334,6 +1341,19 @@ impl Engine {
         self.core.lock().project.clone()
     }
 
+    /// One mixer insert by id, read fresh. A control surface applies each fader move onto
+    /// the record as the project has it now, so a mute pressed mid-sweep survives the next
+    /// move (`putInsert` replaces the record whole).
+    pub fn insert(&self, id: Id) -> Option<Insert> {
+        self.core.lock().project.inserts.iter().find(|m| m.id == id).cloned()
+    }
+
+    /// The transport flags alone (the surface's Play/Record buttons toggle from the live
+    /// state, not from the last snapshot).
+    pub fn transport(&self) -> TransportDto {
+        self.core.lock().transport.clone()
+    }
+
     /// The project with every VST3 slot's state read from its running plugin, as a save writes it.
     pub fn project_with_plugin_states(&self) -> Project {
         let mut project = self.project();
@@ -1596,10 +1616,59 @@ impl Engine {
         }
         c.gesture = Some(c.project.clone());
         c.gesture_label = label;
+        // every begin opens a new gesture (a still-open one was banked above): the seq
+        // moves so tokens captured for the previous gesture can never end this one
+        c.gesture_seq += 1;
+    }
+
+    /// Joins the gesture open right now (`(token, false)`), or opens a new one
+    /// (`(token, true)`) atomically under the core lock.
+    pub fn begin_or_join_gesture(&self, label: Option<String>) -> (u64, bool) {
+        let mut c = self.core.lock();
+        if c.gesture.is_some() {
+            return (c.gesture_seq, false);
+        }
+        c.gesture = Some(c.project.clone());
+        c.gesture_label = label;
+        c.gesture_seq += 1;
+        (c.gesture_seq, true)
+    }
+
+    /// Whether a gesture is open right now (a UI drag, or the control surface's fader): a
+    /// second starter joins the live one instead of opening its own, and only the starter
+    /// ends it.
+    pub fn in_gesture(&self) -> bool {
+        self.core.lock().gesture.is_some()
+    }
+
+    /// The identity of the gesture open right now (`None` = none): the monotonic id the
+    /// gesture was begun with. A writer that captured this token releases its sweep and
+    /// skips its cleanup when the token changed — undo, a project load or another gesture
+    /// having taken the slot means what it opened (or joined) is gone. Not the revision:
+    /// an undo on an empty stack clears the gesture without moving the revision.
+    pub fn gesture_token(&self) -> Option<u64> {
+        let c = self.core.lock();
+        c.gesture.as_ref().map(|_| c.gesture_seq)
     }
 
     pub fn end_gesture(&self) {
-        let mut c = self.core.lock();
+        self.end_gesture_locked(self.core.lock());
+    }
+
+    /// Ends the open gesture ONLY if its monotonic token still matches `token`, checked
+    /// and ended under a single core lock (a racing UI drag that opened after a stale
+    /// gesture closed can never be folded shut). Returns `true` if the gesture matched
+    /// and was ended.
+    pub fn end_gesture_if_token(&self, token: u64) -> bool {
+        let c = self.core.lock();
+        if c.gesture.is_none() || c.gesture_seq != token {
+            return false;
+        }
+        self.end_gesture_locked(c);
+        true
+    }
+
+    fn end_gesture_locked(&self, mut c: parking_lot::MutexGuard<'_, Core>) {
         let unreported = std::mem::take(&mut c.gesture_unreported);
         let label = c.gesture_label.take();
         if let Some(g) = c.gesture.take() {

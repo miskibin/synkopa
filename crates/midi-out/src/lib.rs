@@ -9,6 +9,7 @@
 //! (`FA`/`FB`/`F8`/`F2`). A stop flush (`FC` + all-notes-off) reaches every open port.
 
 use parking_lot::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -65,6 +66,19 @@ pub struct MidiOutManager {
     inner: Mutex<Inner>,
     routes: Mutex<Vec<(u64, String)>>,
     clock: Mutex<Vec<String>>,
+    /// The control-surface port (an MCU device in Mackie mode) by exact name. It is claimed
+    /// exclusively: a channel route or a clock switch on the same name never opens a second
+    /// connection and never sends into it — surface LEDs light on note-ons, so stray music
+    /// bytes would fight the surface's own feedback.
+    surface: Mutex<Option<String>>,
+    /// The open surface port, apart from `ports` so the music flush and note bookkeeping
+    /// never touch it.
+    surface_live: Mutex<Option<Live>>,
+    /// Bumped every time the surface connection instance changes (the claim moved, a
+    /// reconnect, a fresh open): a consumer that saw the generation change knows the
+    /// device on the other end knows nothing, even when `surface_connected` stayed true
+    /// across the swap.
+    surface_gen: AtomicU64,
 }
 
 struct Inner {
@@ -73,7 +87,15 @@ struct Inner {
 
 impl MidiOutManager {
     pub fn new(backend: Arc<dyn OutBackend>) -> Arc<Self> {
-        Arc::new(Self { backend, inner: Mutex::new(Inner { ports: vec![] }), routes: Mutex::new(vec![]), clock: Mutex::new(vec![]) })
+        Arc::new(Self {
+            backend,
+            inner: Mutex::new(Inner { ports: vec![] }),
+            routes: Mutex::new(vec![]),
+            clock: Mutex::new(vec![]),
+            surface: Mutex::new(None),
+            surface_live: Mutex::new(None),
+            surface_gen: AtomicU64::new(0),
+        })
     }
 
     /// The output ports the system offers right now.
@@ -112,9 +134,61 @@ impl MidiOutManager {
         *self.clock.lock() = names;
     }
 
+    /// Claims (or releases) the control-surface port by exact name. The watcher picks the
+    /// change up on its next pass; the caller reconciles to apply it at once.
+    pub fn set_surface_port(&self, name: Option<String>) {
+        let mut claim = self.surface.lock();
+        if *claim != name {
+            *claim = name;
+            self.surface_gen.fetch_add(1, Ordering::Relaxed); // the connection instance changes with the claim
+        }
+    }
+
+    /// The claimed surface port's name, if any (exclusion checks, the status line).
+    pub fn surface_port(&self) -> Option<String> {
+        self.surface.lock().clone()
+    }
+
+    /// Which connection instance the surface sits on right now. It changes with the claim
+    /// and on every (re)connect — the surface engine re-sends its whole state when it
+    /// moves, because the device on that connection knows nothing.
+    pub fn surface_generation(&self) -> u64 {
+        self.surface_gen.load(Ordering::Relaxed)
+    }
+
+    /// Whether the surface port is open and taking bytes: the live connection exists, is
+    /// alive, and IS the claimed port (a claim that moved leaves the old connection open
+    /// until the watcher's next pass — it is not the surface's port anymore, and neither
+    /// readiness nor feedback may ride it).
+    pub fn surface_connected(&self) -> bool {
+        let name = self.surface.lock().clone();
+        let live = self.surface_live.lock();
+        match (name.as_deref(), live.as_ref()) {
+            (Some(claim), Some(l)) => !l.dead && l.name == claim,
+            _ => false,
+        }
+    }
+
+    /// Raw bytes to the claimed surface port only — pitch bends, note-on LEDs, whole SysEx
+    /// frames (the music `sink` carries fixed 3-byte messages and never touches this port).
+    pub fn surface_sink(&self, bytes: &[u8]) {
+        let name = self.surface.lock().clone();
+        let mut live = self.surface_live.lock();
+        if let (Some(claim), Some(l)) = (name.as_deref(), live.as_mut()) {
+            if l.name != claim {
+                return; // the claim moved: the old connection is retired, never spoken to
+            }
+            if l.port.send(bytes).is_err() {
+                l.dead = true; // the watcher reconnects; the engine re-sends on the generation change
+            }
+        }
+    }
+
     /// One already-due message from the engine's drain thread. Send errors park the port
     /// (the watcher reconnects it); a full write never blocks the caller for long.
     pub fn sink(&self, msg: OutMsg) {
+        // the surface claim is read before the ports, never nested with them
+        let surface_name = self.surface.lock().clone();
         let mut inner = self.inner.lock();
         match msg.chan {
             ALL_PORTS => {
@@ -136,6 +210,9 @@ impl MidiOutManager {
             chan => {
                 let name = self.routes.lock().iter().find(|(id, _)| *id == chan).map(|(_, n)| n.clone());
                 let Some(name) = name else { return };
+                if surface_name.as_deref() == Some(name.as_str()) {
+                    return; // music never speaks into the control surface
+                }
                 if let Some(live) = inner.ports.iter_mut().find(|l| l.name == name) {
                     // the book: note-ons the port holds (by Synkopa channel), dropped by
                     // their note-offs
@@ -175,16 +252,20 @@ impl MidiOutManager {
 
     /// One reconcile pass: the wanted set (clock ports + routed names) against the open
     /// ports, by exact name. A name the system offers twice is ambiguous: nothing opens for
-    /// it, and an open port under that name closes (which endpoint would it even be?).
+    /// it, and an open port under that name closes (which endpoint would it even be?). The
+    /// claimed surface port is handled after, on its own.
     pub fn reconcile(&self) {
         let want_clock = self.clock.lock().clone();
         let routes = self.routes.lock().clone();
+        let surface_name = self.surface.lock().clone();
         let mut want: Vec<(String, bool)> = want_clock.iter().map(|n| (n.clone(), true)).collect();
         for (_, name) in routes {
             if !want.iter().any(|(n, _)| *n == name) {
                 want.push((name, false));
             }
         }
+        // the surface claim wins: no music route and no clock switch opens the same port again
+        want.retain(|(name, _)| surface_name.as_deref() != Some(name.as_str()));
         let listed = self.backend.list();
         let mut inner = self.inner.lock();
         want.retain(|(name, _)| listed.iter().filter(|d| &d.name == name).count() == 1);
@@ -205,18 +286,22 @@ impl MidiOutManager {
         // a dead port reconnects only under its own exact name; before anything new leaves,
         // the gear is flushed (CC 123 + sustain off on all 16 channels — Nota's hygiene)
         for (name, clock) in want.iter_mut() {
-            let live = inner.ports.iter_mut().find(|l| &l.name == name);
-            match live {
-                Some(live) => {
-                    live.clock = *clock;
-                    if live.dead {
+            let idx = inner.ports.iter().position(|l| &l.name == name);
+            match idx {
+                Some(i) => {
+                    inner.ports[i].clock = *clock;
+                    if inner.ports[i].dead {
+                        // the dead handle is dropped before the reconnect opens: a second
+                        // open must not fight the first (WinMM refuses a device another
+                        // handle still holds)
+                        drop(inner.ports.remove(i));
                         if let Some(dev) = listed.iter().find(|d| &d.name == name) {
                             if let Ok(mut port) = self.backend.connect(&dev.id) {
                                 for n in 0u8..16 {
                                     let _ = port.send(&[0xB0 | n, 123, 0]);
                                     let _ = port.send(&[0xB0 | n, 64, 0]);
                                 }
-                                *live = Live { name: name.clone(), port, clock: *clock, owned: Vec::new(), dead: false };
+                                inner.ports.push(Live { name: name.clone(), port, clock: *clock, owned: Vec::new(), dead: false });
                             }
                         }
                     }
@@ -239,6 +324,51 @@ impl MidiOutManager {
                     }
                 }
             }
+        }
+        drop(inner);
+        self.reconcile_surface(&listed, surface_name.as_deref());
+    }
+
+    /// Open, reconnect or close the claimed surface port. No hygiene flush here: an MCU
+    /// device does not hold notes, and its LEDs must not be told anything before the surface
+    /// engine has re-sent the real state.
+    fn reconcile_surface(&self, listed: &[MidiDevice], surface_name: Option<&str>) {
+        let mut live = self.surface_live.lock();
+        let Some(name) = surface_name else {
+            if live.is_some() {
+                self.surface_gen.fetch_add(1, Ordering::Relaxed);
+            }
+            *live = None;
+            return;
+        };
+        // the claim is only as good as one unambiguous port of that exact name
+        let matches: Vec<&MidiDevice> = listed.iter().filter(|d| d.name == name).collect();
+        let Some(dev) = (matches.len() == 1).then(|| matches[0]) else {
+            // the device is gone or ambiguous: nothing stays open
+            if live.is_some() {
+                self.surface_gen.fetch_add(1, Ordering::Relaxed);
+            }
+            *live = None;
+            return;
+        };
+        if let Some(cur) = live.as_ref() {
+            if !cur.dead && cur.name == name {
+                return; // healthy, still the claimed port
+            }
+            // the claim moved, or the connection died: the old port closes first — a dead
+            // handle must not survive under the reconnect, or a second open fights the
+            // first (WinMM refuses a device another handle still holds)
+            self.surface_gen.fetch_add(1, Ordering::Relaxed);
+            *live = None;
+        }
+        if let Ok(port) = self.backend.connect(&dev.id) {
+            // a new claim, or the port died and came back: the generation moves on EVERY
+            // successful open, also when this pass opened from a None slot — a feedback
+            // pass that ran mid-removal consumed the flag against the dead slot, and the
+            // device now on the line must still get the full resend. A reconnect whose
+            // open or send fails keeps no stale entry behind; the next pass retries.
+            self.surface_gen.fetch_add(1, Ordering::Relaxed);
+            *live = Some(Live { name: name.to_owned(), port, clock: false, owned: Vec::new(), dead: false });
         }
     }
 
