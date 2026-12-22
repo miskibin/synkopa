@@ -2,6 +2,7 @@ import { sounds, makePatch, openLayers } from '../state/instrumentPatch';
 // What the Channel Rack and the Piano roll windows share: sizing hooks, the window frame
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
+import { isWebDemo } from '../api/backend';
 import { openPluginStore } from '../state/pluginStore';
 import { openNebula } from '../state/nebula';
 import { t, tName } from '../lib/i18n';
@@ -327,6 +328,7 @@ function pluginItems(pick: (p: InstrumentPick) => void): MenuItem[] {
     }
     items.push(...ranges(sorted));
   }
+  if (isWebDemo()) return items;
   items.push({ t: 'item', label: t('d.store.menu'), title: t('d.store.menuTip'), act: () => openPluginStore('instrument') });
   items.push({ t: 'item', label: t('b.pe.menuRescan'), title: t('b.pe.menuRescanTip'), act: () => {
     say(t('b.pe.rescanning'));

@@ -56,6 +56,12 @@ Rules that keep it fast:
   WebView2 runs an event as a script, and a big song's whole project (~600 KB) took ~17 ms
   to arrive after every edit; a patch takes a few. The browser demo (`web.rs`) still sends
   whole states.
+* **The browser demo runs the shared actions.** `app/src/web.rs` holds the connection, one
+  engine per visitor and the commands of its own; `app/src/web_actions.rs` answers the
+  desktop's commands through the same `actions.rs`, after checking that every path in a
+  request is inside the visitor's own folder or the library. A reply that is a file goes out
+  in pieces between audio blocks (binary tag 4, the last one tag 3), so a long download never
+  starves the sound. A command the demo cannot do is refused and logged by name.
 * **The UI draws with canvas** for anything that moves (playlist clips,
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.

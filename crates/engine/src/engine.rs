@@ -521,6 +521,8 @@ impl CcAnchor {
 
 pub(crate) struct Core {
     project: Project,
+    /// Where an unsaved project's audio goes instead of [`scratch_dir`] ([`Engine::set_scratch_dir`]).
+    scratch: Option<PathBuf>,
     /// Takes cut from the stream whose files are being written, without this lock: they are not
     /// in the project yet (`Engine::lock_landed` waits for them).
     landing: usize,
@@ -849,6 +851,7 @@ impl Engine {
             saving: Mutex::new(()),
             core: Mutex::new(Core {
                 project,
+                scratch: None,
                 landing: 0,
                 undo: vec![],
                 gesture_label: None,
