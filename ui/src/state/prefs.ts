@@ -130,10 +130,10 @@ export const STARTUP_CHOICES: readonly StartupChoice[] = ['empty', 'template', '
 /** the slot counts offered (Settings → General → Project); 10 is FL's mixer */
 export const MIX_SLOT_CHOICES = [0, 4, 6, 8, 10] as const;
 
-export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'train' | 'horizon' | 'constellation' | 'harmony' | 'image';
-export const BACKDROP_STYLES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train', 'horizon', 'constellation', 'harmony', 'aurora', 'dots', 'clean', 'image'];
+export type BackdropStyle = 'dots' | 'clean' | 'aurora' | 'songmap' | 'keys' | 'stage' | 'glyphs' | 'schematic' | 'train' | 'lighthouse' | 'horizon' | 'constellation' | 'harmony' | 'image';
+export const BACKDROP_STYLES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train', 'lighthouse', 'horizon', 'constellation', 'harmony', 'aurora', 'dots', 'clean', 'image'];
 /** The scenes drawn from the project (colours, song info and intensity apply to them). */
-export const BACKDROP_SCENES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train', 'horizon', 'constellation', 'harmony'];
+export const BACKDROP_SCENES: readonly BackdropStyle[] = ['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train', 'lighthouse', 'horizon', 'constellation', 'harmony'];
 export const BACKDROP_INTENSITY = { min: 0.1, max: 1.6, step: 0.1 } as const;
 /** Styles an older version saved that are gone now, and what replaced them. */
 const BACKDROP_RENAMED: Record<string, BackdropStyle> = { pulse: 'horizon', spectrum: 'horizon' };

@@ -107,7 +107,7 @@ fn frame(r: &FrameRenderer, o: &VideoOptions, f: usize) -> tiny_skia::Pixmap {
     pix
 }
 
-const SCENES: [Style; 7] = Style::ALL;
+const SCENES: [Style; 8] = Style::ALL;
 
 #[test]
 fn every_scene_draws_the_song_and_moves_with_it() {
@@ -226,4 +226,18 @@ fn train_works_without_song_metadata_and_reacts_to_audio() {
     let loud = FrameRenderer::new(&o, analyze(&mix, RATE, FPS), None, None);
     let quiet = FrameRenderer::new(&o, analyze(&vec![0.; mix.len()], RATE, FPS), None, None);
     assert_ne!(frame(&loud, &o, 0).data(), frame(&quiet, &o, 0).data());
+}
+
+#[test]
+fn lighthouse_flashes_on_the_downbeat() {
+    let o = opts(Style::Lighthouse, 320, 180);
+    let r = renderer(&o);
+    // the sky above the lamp: 120 BPM at 30 fps is 60 frames a bar
+    let sky = |f: usize| {
+        let pix = frame(&r, &o, f);
+        (0..30).flat_map(|y| (210..276).map(move |x| (x, y))).map(|(x, y)| u32::from(pix.pixel(x, y).unwrap().red())).sum::<u32>()
+    };
+    for down in [60, 120] {
+        assert!(sky(down) > sky(down - 30) * 5 / 4, "no flash at frame {down}: {} vs {}", sky(down), sky(down - 30));
+    }
 }
