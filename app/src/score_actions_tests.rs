@@ -414,3 +414,100 @@ fn parts_without_a_name_are_called_part() {
     assert_eq!(names, ["Part", "Part 2"]);
     std::fs::remove_dir_all(&d).ok();
 }
+
+/// A trio in 3/4 for two staves' worth of piano, a treble and a bass instrument.
+fn trio(d: &Path) -> (PathBuf, Vec<(&'static str, Vec<InNote>)>) {
+    let parts = vec![
+        ("Violin", vec![n(76, 0.0, 4.0), n(79, 4.0, 8.0), n(74, 12.0, 6.0), n(72, 18.0, 6.0)]),
+        ("Piano", vec![n(72, 0.0, 12.0), n(41, 0.0, 12.0), n(74, 12.0, 12.0), n(43, 12.0, 12.0)]),
+        // rests in the first bar: the parts still share their barlines
+        ("Cello", vec![n(48, 12.0, 4.0), n(43, 16.0, 8.0)]),
+    ];
+    let scores: Vec<_> = parts.iter().map(|(_, notes)| notation::notate(notes, 3.0, 24.0, Some(0), 1)).collect();
+    let out: Vec<_> =
+        parts.iter().zip(&scores).map(|((name, _), score)| musicxml::OutPart { name, score, staff: None, program: None }).collect();
+    let path = d.join("trio.musicxml");
+    std::fs::write(&path, musicxml::write_parts(&out, Some("Trio"), Some(90.0))).unwrap();
+    (path, parts)
+}
+
+/// A file's part: name, staves, measures and notes `(midi, start, len)`.
+type PartRead = (String, u32, usize, Vec<(u8, u32, u32)>);
+
+fn parts_of(path: &Path) -> Vec<PartRead> {
+    let f = musicxml::parse(&std::fs::read(path).unwrap()).unwrap();
+    f.parts
+        .iter()
+        .map(|p| {
+            let raw: Vec<musicxml::XmlNote> = p.measures.iter().flat_map(|m| m.notes.iter().copied()).collect();
+            let staves = raw.iter().map(|n| n.staff).max().unwrap_or(1);
+            let mut notes: Vec<_> =
+                musicxml::join_ties(&raw).iter().filter(|n| !n.rest).map(|n| (n.midi.unwrap(), n.start, n.len)).collect();
+            notes.sort_by_key(|x| (x.1, x.0));
+            (p.name.clone(), staves, p.measures.len(), notes)
+        })
+        .collect()
+}
+
+#[test]
+fn every_instrument_is_a_part_of_its_own_and_comes_back_as_it_went_out() {
+    let d = tmp("parts");
+    let (path, parts) = trio(&d);
+    let doc = Files.create("empty").unwrap();
+    let mut from = path;
+    // import, export, and the same again with the exported file
+    for round in ["once.musicxml", "twice.musicxml"] {
+        let made = call(&*doc, "musicxml_import", json!({ "path": from }));
+        let out = d.join(round);
+        let r = call(&*doc, "musicxml_export", json!({ "out": out, "pattern": made["patternId"] }));
+        assert_eq!((&r["parts"], &r["drums"], &r["measures"]), (&json!(3), &json!([]), &json!(2)), "{round}");
+        let got = parts_of(&out);
+        for ((name, notes), (got_name, staves, measures, got_notes)) in parts.iter().zip(&got) {
+            // the second import finds the first one's channels: its names are numbered
+            assert!(got_name.starts_with(name), "{round}: {got_name}");
+            assert_eq!((*staves, *measures), (if *name == "Piano" { 2 } else { 1 }, 2), "{round}: {name}");
+            let mut want: Vec<_> = notes.iter().map(|n| (n.midi, (n.step * 12.0) as u32, (n.len * 12.0) as u32)).collect();
+            want.sort_by_key(|x| (x.1, x.0));
+            assert_eq!(got_notes, &want, "{round}: {name}");
+        }
+        let f = musicxml::parse(&std::fs::read(&out).unwrap()).unwrap();
+        assert!(f.parts.iter().flat_map(|p| &p.measures).all(|m| (m.num, m.den) == (3, 4)), "one meter for every part");
+        from = out;
+    }
+    let xml = std::fs::read_to_string(&from).unwrap();
+    assert_eq!(xml.matches("<per-minute>").count(), 1, "one tempo mark");
+    assert_eq!(xml.matches("<staves>").count(), 1, "only the piano has two staves");
+    assert_eq!(xml.matches("<sign>F</sign>").count(), 2, "the piano's left hand and the cello");
+    assert!(xml.contains("<midi-program>1</midi-program>"), "a piano sounds as one");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn drums_are_left_out_and_named() {
+    let d = tmp("drums");
+    let (path, _) = score_file(&d);
+    let doc = Files.create("empty").unwrap();
+    let made = call(&*doc, "musicxml_import", json!({ "path": path }));
+    let ctx = call(&*doc, "context", json!({ "full": true }));
+    let kick = ctx["project"]["channels"].as_array().unwrap().iter().find(|c| c["name"] == "Kick").unwrap()["id"].clone();
+    let with_kick = |doc: &dyn wave_cli::Doc, pid: &Value, keep: bool| {
+        let ctx = call(doc, "context", json!({ "full": true }));
+        let mut pat = ctx["project"]["patterns"].as_array().unwrap().iter().find(|p| &p["id"] == pid).unwrap().clone();
+        let mut notes = if keep { pat["notes"].as_array().unwrap().clone() } else { vec![] };
+        notes.push(json!({ "ch": kick, "step": 0, "len": 1 }));
+        pat["notes"] = json!(notes);
+        call(doc, "apply", json!({ "ops": [{ "op": "putPattern", "pattern": pat }] }));
+    };
+    let out = d.join("out.musicxml");
+    with_kick(&*doc, &made["patternId"], true);
+    let r = call(&*doc, "musicxml_export", json!({ "out": out, "pattern": made["patternId"] }));
+    assert_eq!((&r["parts"], &r["drums"]), (&json!(1), &json!(["Kick"])));
+    assert_eq!(parts_of(&out).iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["Piano"]);
+    // nothing but drums: said, and no file written over
+    std::fs::remove_file(&out).unwrap();
+    with_kick(&*doc, &made["patternId"], false);
+    let e = doc.call("musicxml_export", &json!({ "out": out, "pattern": made["patternId"] }), None).unwrap_err();
+    assert!(e.contains("only drums (Kick)"), "{e}");
+    assert!(!out.exists());
+    std::fs::remove_dir_all(&d).ok();
+}

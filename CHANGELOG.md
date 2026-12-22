@@ -23,6 +23,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Changed
 
+- **MusicXML export writes a part per instrument.** A pattern with a violin, a piano and a cello opens in MuseScore, Dorico or Sibelius as three named parts, each on the staff or staves it needs, instead of one piano part with everything in it. Importing the file again gives the same parts back. Drums are left out, and the message after the export says so.
 - **A new import window for MIDI and MusicXML.** Every part shows its icon, the instrument that will play it and a picture of its notes, so you can tell the parts of a big file apart; one box ticks or clears them all, and the tempo, mixer and starter channel options are plain either-or choices.
 - **MIDI and MusicXML imports arrive ready to mix.** Every part gets its own mixer insert, named after it, and parts with the same name are numbered. In a new project the unused Kick, Clap, Hat and Snare make room, so your parts start at insert 1. Both are options in the import window, and one undo takes it all back.
 - **Reverb: drag the room.** The Reverb window now opens on a picture of the room your sound is in. Drag it bigger and it rings longer, from a closet to a cathedral, with its size in metres and what the walls are made of. A new **Size** knob does the same without touching the decay. The 17 presets, most of them for vocals, became 9 different places. Reverbs in your projects sound exactly the same.

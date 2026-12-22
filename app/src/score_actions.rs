@@ -21,7 +21,7 @@ use wave_engine::{Channel, ChannelSrc, Clip, ClipKind, Id, Note, Op, Pattern, Pr
 
 use crate::actions::{arg, as_index, need_str, opt_f64, Host, R};
 use crate::import_tidy::{drop_starter, note_preview, part_name, unused_starter_names, Names};
-use crate::midi_actions::InsertRouter;
+use crate::midi_actions::{voice, InsertRouter};
 
 /// The verbs this module answers (`crate::musicxml`'s whitelist walks it, like `crate::midi`).
 pub const COMMANDS: &[&str] = &["musicxml_inspect", "musicxml_import", "musicxml_export", "staff_view"];
@@ -332,21 +332,64 @@ fn import_into(app: &dyn Host, f: &MusicXmlFile, picks: &[usize], into: &Value, 
     Ok(json!({ "patternId": pid, "channelIds": [ch], "notes": added, "revision": rev }))
 }
 
-/// `musicxml_export {out, pattern}`: one pattern as a score-partwise document the notation
-/// apps open as a piano part. The song export (multi-part arrangement) comes later.
+/// `musicxml_export {out, pattern}`: one pattern as a score-partwise document, a part per channel
+/// in Channel Rack order, each on the staff its notes fit or on two. Drum channels (the library's
+/// unpitched samples, as the MIDI export tells them) are left out and named in the reply: their
+/// notes are hits, not pitches, and need percussion notation.
 pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     let p = app.engine().project();
     let out = PathBuf::from(need_str(a, "out")?);
-    let pid = arg(a, "pattern")
-        .and_then(as_index)
-        .ok_or("`pattern` is required: MusicXML exports one pattern (the full-score export comes later)")?;
+    let pid = arg(a, "pattern").and_then(as_index).ok_or("`pattern` is required: MusicXML exports one pattern")?;
     let pat = p.patterns.iter().find(|x| x.id == pid).ok_or(format!("no pattern {pid}"))?;
-    let (notes, _) = written_notes(&p, pat, None);
-    if notes.is_empty() {
-        return Err(format!("the pattern {} has no notes to export", pat.name));
+    // the pattern is unrolled once, whatever the number of channels
+    let mut by_channel: std::collections::HashMap<Id, Vec<InNote>> = Default::default();
+    for (ch, note, _) in written(&p, pat) {
+        by_channel.entry(ch).or_default().push(note);
     }
-    // the pattern's fitted length (beats) travels too: trailing silent measures survive
-    let score = notation::notate_on(&notes, &sheet(&p, pat, &notes, notation::STAFF_SPLIT_MIDI));
+    let (mut drums, mut played) = (vec![], vec![]);
+    for c in &p.channels {
+        let Some(notes) = by_channel.remove(&c.id) else { continue };
+        let voice = voice(&p, c);
+        if voice.drum_key.is_some() {
+            drums.push(c.name.as_str());
+        } else {
+            played.push((c, voice.program, notes));
+        }
+    }
+    if played.is_empty() {
+        return Err(match drums.is_empty() {
+            true => format!("the pattern {} has no notes to export", pat.name),
+            false => format!("the pattern {} has only drums ({}), which MusicXML export leaves out", pat.name, drums.join(", ")),
+        });
+    }
+    // one key, meter and number of measures for every part, read from all the notes together: the
+    // pattern's fitted length (beats) travels too, so trailing silent measures survive
+    let all: Vec<InNote> = played.iter().flat_map(|(_, _, n)| n.iter().copied()).collect();
+    let mut common = sheet(&p, pat, &all, notation::STAFF_SPLIT_MIDI);
+    let whole = notation::notate_on(&all, &common);
+    common.meter = Some((whole.time_num, whole.time_den));
+    common.total_steps = common.total_steps.max(whole.measures.len() as f64 * common.bar_beats * 4.0);
+    let scores: Vec<(Option<u8>, notation::Score)> = played
+        .iter()
+        .map(|(_, _, notes)| {
+            let staff = match notation::fitting_layout(notes) {
+                "treble" => Some(1),
+                "bass" => Some(2),
+                _ => None,
+            };
+            let split = match staff {
+                Some(1) => 0,
+                Some(_) => 128,
+                None => notation::STAFF_SPLIT_MIDI,
+            };
+            (staff, notation::notate_on(notes, &notation::Sheet { split, ..common }))
+        })
+        .collect();
+    let parts: Vec<musicxml::OutPart> = played
+        .iter()
+        .zip(&scores)
+        .map(|((c, program, _), (staff, score))| musicxml::OutPart { name: &c.name, score, staff: *staff, program: *program })
+        .collect();
     let title = app
         .engine()
         .state()
@@ -354,7 +397,7 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
         .as_deref()
         .and_then(|s| Path::new(s).file_stem().map(|x| x.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "Synkopa".into());
-    let bytes = musicxml::write(&score, Some(&title), &pat.name, Some(p.bpm));
+    let bytes = musicxml::write_parts(&parts, Some(&title), Some(p.bpm));
     if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
@@ -362,24 +405,25 @@ pub fn export(app: &dyn Host, a: &Value) -> R<Value> {
     Ok(json!({
         "out": out.display().to_string(),
         "what": pat.name,
-        "measures": score.measures.len(),
-        "notes": score.events.iter().filter(|e| !e.rest).count(),
-        "shortened": score.shortened,
-        "quantized": score.quantized,
+        "parts": parts.len(),
+        "drums": drums,
+        "measures": whole.measures.len(),
+        "notes": scores.iter().flat_map(|(_, s)| &s.events).filter(|e| !e.rest).count(),
+        "shortened": scores.iter().map(|(_, s)| s.shortened).sum::<usize>(),
+        "quantized": scores.iter().map(|(_, s)| s.quantized).sum::<usize>(),
         "bpm": p.bpm,
     }))
 }
 
 /// The notes a score writes: the pattern's played ones (loops expanded, mutes left out), as a
 /// MIDI export has them — a slide note has no sound of its own, a step note sounds at the
-/// channel's root — with the index of the stored note each comes from.
-fn written_notes(p: &Project, pat: &Pattern, ch: Option<Id>) -> (Vec<InNote>, Vec<usize>) {
+/// channel's root — each with its channel and the index of the stored note it comes from.
+fn written(p: &Project, pat: &Pattern) -> impl Iterator<Item = (Id, InNote, usize)> {
     let roots: std::collections::HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
     wave_engine::model::played_notes_ix(pat)
         .into_iter()
-        .filter(|(_, n)| !n.slide && ch.is_none_or(|c| c == n.ch))
-        .map(|(i, n)| (InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len }, i))
-        .unzip()
+        .filter(|(_, n)| !n.slide)
+        .map(move |(i, n)| (n.ch, InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len }, i))
 }
 
 /// The sheet a pattern is written on: the project's meter for its bar length and its key; a
@@ -418,7 +462,7 @@ pub fn staff_view(app: &dyn Host, a: &Value) -> R<Value> {
     if p.channel(ch).is_none() {
         return Err(format!("no channel {ch}"));
     }
-    let (notes, from) = written_notes(&p, pat, Some(ch));
+    let (notes, from): (Vec<InNote>, Vec<usize>) = written(&p, pat).filter(|(c, ..)| *c == ch).map(|(_, note, i)| (note, i)).unzip();
     let layout = if layout == "auto" { notation::fitting_layout(&notes) } else { layout };
     let split: u8 = match layout {
         "treble" => 0,

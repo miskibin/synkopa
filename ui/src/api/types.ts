@@ -1600,7 +1600,7 @@ export interface MusicXmlImportResult {
   notes?: number;
   revision: number;
 }
-export interface MusicXmlExportResult { out: string; what: string; measures: number; notes: number; /** Notes written clearly shorter than they sound (a staff holds two voices). */ shortened: number; quantized: number; bpm: number }
+export interface MusicXmlExportResult { out: string; what: string; /** One per channel with notes. */ parts: number; /** The drum channels left out, by name. */ drums: string[]; measures: number; notes: number; /** Notes written clearly shorter than they sound (a staff holds two voices). */ shortened: number; quantized: number; bpm: number }
 
 /** One notated event of a staff view layout: a note or rest on a staff, inside one measure
  * (notation.rs `NotEvent`). `units` is the sounding length incl. dots; `onset`/`lenSteps`
