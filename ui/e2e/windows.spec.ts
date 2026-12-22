@@ -142,6 +142,81 @@ test.describe('Windows', () => {
     await expect(plBtn).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('a window dragged to any part of an edge docks there, as on the desktop', async ({ app }) => {
+    await app.keyboard.press('F6');
+    const rack = app.locator('.rackwin'), preview = app.locator('.dockpreview');
+    const grip = async () => { const b = (await rack.locator('.winhd > div[style*="flex"]').first().boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const inDock = async () => { const d = (await layout(app)).dock ?? {}; return ['left', 'right', 'bottom'].filter(e => (d[e] ?? []).flat().some((p: { id: string }) => p.id === 'rack')); };
+    // far from the arrows, which sit at the middle of each edge
+    for (const [edge, x, y] of [['right', 1596, 180], ['left', 3, 200], ['bottom', 300, 897]] as const) {
+      const g = await grip();
+      await app.mouse.move(g.x, g.y);
+      await app.mouse.down();
+      await app.mouse.move(800, 300, { steps: 5 });
+      await expect(preview).toHaveCount(0);
+      await app.mouse.move(x, y, { steps: 5 });
+      await expect(preview).toBeVisible();
+      const area = (await preview.boundingBox())!;
+      await app.mouse.up();
+      await expect(preview).toHaveCount(0);
+      await expect(rack).toHaveClass(/docked/);
+      await expect.poll(inDock).toEqual([edge]);
+      // it lands where the preview showed it (within the preview's border and the splitter)
+      const b = (await rack.boundingBox())!;
+      expect(Math.abs(b.x - area.x)).toBeLessThanOrEqual(8);
+      expect(Math.abs(b.y - area.y)).toBeLessThanOrEqual(8);
+    }
+    // dropped away from the edges it floats
+    const g = await grip();
+    await app.mouse.move(g.x, g.y);
+    await app.mouse.down();
+    await app.mouse.move(800, 300, { steps: 5 });
+    await app.mouse.up();
+    await expect(rack).not.toHaveClass(/docked/);
+  });
+
+  test('a drag that begins at an edge docks there only after leaving it', async ({ app }) => {
+    await app.keyboard.press('F6');
+    const rack = app.locator('.rackwin'), preview = app.locator('.dockpreview');
+    const b = (await rack.locator('.winhd > div[style*="flex"]').first().boundingBox())!;
+    const x = b.x + b.width / 2, y = b.y + b.height / 2, box = (await rack.boundingBox())!;
+    // park the window with its title bar's grip just inside the left edge, then grab it at the edge
+    await app.mouse.move(x, y);
+    await app.mouse.down();
+    await app.mouse.move(40, 300, { steps: 6 });
+    await app.mouse.up();
+    await expect(rack).not.toHaveClass(/docked/);
+    await app.mouse.move(20, 300);
+    await app.mouse.down();
+    await app.mouse.move(15, 400, { steps: 6 });
+    await expect(app.locator('.dockguide')).toHaveCount(3);
+    await expect(preview).toHaveCount(0);
+    await app.mouse.move(200, 400, { steps: 4 });
+    await app.mouse.move(5, 400, { steps: 4 });
+    await expect(preview).toBeVisible();
+    await app.mouse.move(400, 400, { steps: 4 });
+    await expect(preview).toHaveCount(0);
+    await app.mouse.up();
+    await expect(rack).not.toHaveClass(/docked/);
+    // leaving through the arrow, which reaches further in than the edge does, counts as leaving too
+    const grab = (await rack.locator('.winhd > div[style*="flex"]').first().boundingBox())!;
+    await app.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
+    await app.mouse.down();
+    await app.mouse.move(40, 300, { steps: 6 });
+    await app.mouse.up();
+    await app.mouse.move(20, 300);
+    await app.mouse.down();
+    await app.mouse.move(20, 480, { steps: 6 });
+    await app.mouse.move(40, 480, { steps: 4 });
+    await app.mouse.move(20, 480, { steps: 4 });
+    await app.mouse.move(5, 400, { steps: 4 });
+    await expect(preview).toBeVisible();
+    await app.mouse.move(400, 400, { steps: 4 });
+    await app.mouse.up();
+    await expect(rack).not.toHaveClass(/docked/);
+    expect((await rack.boundingBox())!.width).toBe(box.width);
+  });
+
   test("the Playlist's grip strips beside its overview drag it out as a window", async ({ app }) => {
     const gaps = app.locator('.plbar > .plgap');
     await expect(gaps).toHaveCount(2);

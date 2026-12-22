@@ -1,12 +1,12 @@
 // Docking the Channel Rack, the Piano roll, the Mixer and the Playlist (#90): to the left, right or bottom edge,
 // beside or sharing a strip with another docked panel, or floating. The where is `lib/dock.ts`; this
 // is the doing: the title bar's dock button and right-click menu, the View menu, and dragging a
-// title bar onto the dock guides (Visual Studio's), docked panels included (they float off first).
+// title bar to an edge or its dock guide, docked panels included (they float off first).
 import { createSignal } from '../lib/reactive';
 import { t, type TranslationKey } from '../lib/i18n';
 import { clamp } from '../lib/format';
 import {
-  defaultDock, defaultHomes, defaultSizes, dockGuides, edgeTarget, EDGES, guideAt, homeOf, placePane, removePane,
+  defaultDock, defaultHomes, defaultSizes, dockGuides, edgeAt, edgeTarget, EDGES, guideAt, homeOf, placePane, removePane,
   type DockTarget, type Edge, type Guide, type PaneId, type PaneRect, type Rect,
 } from '../lib/dock';
 import { track } from '../ui/drag';
@@ -294,9 +294,10 @@ function floatGeo(id: PaneId) {
 
 /**
  * A press on a dockable panel's title bar (floating or docked). A drag moves the window — a docked
- * panel floats off under the pointer first — and, over a dock slot, shows that slot's guide; let go
- * on it docks the panel there, anywhere else it stays a window where it was dropped (a plain move
- * of a window covers no edges with guides). Without a drag nothing happens.
+ * panel floats off under the pointer first — and, on a dock guide or anywhere along an edge, shows
+ * the area the panel would take; let go there docks it, anywhere else it stays a window where it
+ * was dropped. An edge the drag began at counts only once the pointer has left it, so moving a
+ * window whose title bar is already there does not dock it. Without a drag nothing happens.
  */
 export function paneHeadDown(e: PointerEvent, id: PaneId) {
   // a detached window moves with the system's title bar (to another monitor too)
@@ -312,6 +313,16 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
   /** Where the window was when the drag began: a drop on a dock guide leaves its floating place there, not at the guide. */
   let home: { x: number; y: number } | null = null;
   const g = floatGeo(id);
+  let stage: Rect | null = null, startEdge: Edge | null = null;
+  /** The guide the panel docks at if let go here: the arrow under the pointer, else the edge it is at. */
+  const targetAt = (gs: Guide[], x: number, y: number) => {
+    const edge = stage && edgeAt(stage, x, y);
+    // before the arrows: one reaches further in than its edge, so the pointer can leave the edge over it
+    if (edge !== startEdge) startEdge = null;
+    const at = guideAt(gs, x, y);
+    if (at) return at;
+    return edge && edge !== startEdge ? gs.find(v => v.target.edge === edge) ?? null : null;
+  };
   track(ev => {
     if (!off) {
       if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
@@ -338,6 +349,8 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
       }
       const h = g.get(); if (h) home = { x: h.x, y: h.y };
       if (id === 'mix') mixFront();
+      stage = rectOf(document.querySelector('.stage'));
+      startEdge = stage && edgeAt(stage, sx, sy);
       setGuides({ list: readGuides(id), hot: null });
     }
     const o = g.get(); if (!o) return;
@@ -346,7 +359,7 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
     if (gs) {
       // at the top edge the window snaps to maximized (as on the desktop); a dock guide does not light up there
       const snap = canMaximize(id) && ev.clientY <= SNAP_TOP;
-      const hot = snap ? null : guideAt(gs.list, ev.clientX, ev.clientY);
+      const hot = snap ? null : targetAt(gs.list, ev.clientX, ev.clientY);
       if (hot !== gs.hot || snap !== !!gs.max) setGuides({ ...gs, hot, max: snap ? maxArea(id) : null });
     }
   }, ev => {
@@ -354,7 +367,7 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
     setGuides(null);
     if (!off || !gs) return;
     if (canMaximize(id) && ev.clientY <= SNAP_TOP && home) return snapMaximize(id, home);
-    const hot = guideAt(gs.list, ev.clientX, ev.clientY);
+    const hot = targetAt(gs.list, ev.clientX, ev.clientY);
     if (hot) { if (home) g.set(home.x, home.y); dockPane(id, hot.target); }
   }, 'grabbing');
 }
