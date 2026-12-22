@@ -70,6 +70,23 @@ test('Suggested counts what is added from the menu, most used first, both format
   await expect(tiles.nth(1)).toContainText('used 1×');
 });
 
+test('pressing a row and letting go elsewhere adds nothing', async ({ app }) => {
+  await open(app);
+  const row = (await app.locator('.fxp-li', { hasText: 'Abacus' }).boundingBox())!;
+  await app.mouse.move(row.x + 20, row.y + 10);
+  await app.mouse.down();
+  await app.mouse.move(row.x + 20, row.y + 90, { steps: 5 });
+  await app.mouse.up();
+  await expect(field(app)).toBeVisible();
+  // a hand that slips along the row still clicks it
+  await app.mouse.move(row.x + 20, row.y + 10);
+  await app.mouse.down();
+  await app.mouse.move(row.x + 50, row.y + 10, { steps: 5 });
+  await app.mouse.up();
+  await expect(field(app)).toBeHidden();
+  await pollEngine(app, s => s.project.channels?.filter(c => c.kind === 'plugin').map(c => c.name)).toEqual(['Abacus']);
+});
+
 test('the mouse reaches the formats of a plugin in the first column, across the others', async ({ app }) => {
   await open(app);
   await app.locator('.fxp-li', { hasText: 'Abacus' }).hover();

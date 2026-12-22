@@ -155,8 +155,8 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
       tip={e => (e.plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported }) : (e.desc ? e.desc + '\n' : '') + tr('c.ipick.tip'))}
       note={e => (e.plugin?.unsupported ? tr('c.picker.unsupportedTip', { why: e.plugin.unsupported }) : e.plugin ? tr('c.picker.pluginPresets') : e.desc)}
       uses={uses}
-      pinned={e => memory.pins().includes(e.key)}
-      pin={e => memory.togglePin(baseKey(e), e.name)}
+      pinned={e => keysOf(e).some(k => memory.pins().includes(k))}
+      pin={e => memory.togglePin(keysOf(e), e.name)}
       add={add} store="instrument"
       opener={() => (props.to.opener?.isConnected ? props.to.opener : undefined)}
       close={closeInstrumentPicker} />

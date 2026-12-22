@@ -150,9 +150,10 @@ export function PickerDialog<E extends PickEntry>(p: PickerSource<E>) {
     const e = items()[i].e;
     setFocus(i); setPresetFocus(-1);
     const x0 = ev.clientX, y0 = ev.clientY;
-    let dragging = false;
+    let dragging = false, moved = false;
     const mv = (m: PointerEvent) => {
       if (!dragging && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+      moved = true;
       if (!p.drop?.can(e)) return;
       dragging = true;
       setDrag({ e, x: m.clientX, y: m.clientY, over: p.drop.at(m.clientX, m.clientY) });
@@ -162,7 +163,12 @@ export function PickerDialog<E extends PickEntry>(p: PickerSource<E>) {
       // find the drop target while the picker is still click-through, then end the drag
       const target = dragging ? p.drop!.at(u.clientX, u.clientY) : null;
       setDrag(null);
-      if (!dragging) return p.add(e, e.preset);
+      if (!dragging) {
+        // pressed, then moved off the row: a change of mind, as on any button
+        const on = !moved || (document.elementFromPoint(u.clientX, u.clientY)?.closest('[data-i]') as HTMLElement | null)?.dataset.i === String(i);
+        if (on) p.add(e, e.preset);
+        return;
+      }
       if (target != null) p.add(e, e.preset, target);
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);

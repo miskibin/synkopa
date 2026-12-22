@@ -24,9 +24,11 @@ export function pickMemory(store: string) {
     /** Times `key` was added, on any sound. */
     uses: (key: string) => usage()['*']?.[key]?.n ?? 0,
     remember(sound: Sound, key: string) { const u = recordUse(usage(), sound, key, Date.now()); setUsage(u); save(store + '.usage', u); },
-    togglePin(key: string, name: string) {
-      const on = pins().includes(key);
-      const next = on ? pins().filter(k => k !== key) : [...pins(), key];
+    /** `keys`: every key the entry goes by; the first is the one a new pin is kept under. */
+    togglePin(keys: string | readonly string[], name: string) {
+      const all = typeof keys === 'string' ? [keys] : keys;
+      const on = pins().some(k => all.includes(k));
+      const next = on ? pins().filter(k => !all.includes(k)) : [...pins(), all[0]];
       setPins(next); save(store + '.pins', next);
       say(t(on ? 'c.picker.unpinned' : 'c.picker.pinned', { name }));
     },
