@@ -28,7 +28,7 @@ import { keyError } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
-import { acceptReply, commit, endWheelGestures, enqueue, inGesture, onProjectLanded, projectRevision, resync } from './edit';
+import { acceptReply, commit, editsPending, endWheelGestures, enqueue, inGesture, onProjectLanded, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
@@ -283,7 +283,14 @@ const travelled = (dto: Parameters<typeof acceptReply>[0]) => {
   travelling = true;
   try { acceptReply(dto); } finally { travelling = false; }
 };
-export async function undo() { if (!S.canUndo && !inGesture()) return say(t('d.act.noUndo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().undo())); say(t('d.act.undone')); }
+export async function undo() {
+  // an edit made a moment ago can be undone before the engine has said so
+  if (!S.canUndo && !inGesture() && !editsPending()) return say(t('d.act.noUndo'));
+  flushNotebook(); endWheelGestures();
+  const dto = await enqueue(() => be().undo());
+  travelled(dto);
+  say(t(dto.canRedo ? 'd.act.undone' : 'd.act.noUndo')); // the edit it waited for may have been refused
+}
 export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().redo())); say(t('d.act.redone')); }
 /** Jump to any state in the undo history (the browser's row click): one command ending in one
  *  state event — the skipped steps become redo entries (or replay), like repeated undo/redo. */
