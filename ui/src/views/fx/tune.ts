@@ -12,7 +12,10 @@ import { FXMETA } from '../../ui/icons';
 import { MONO10, MONO9, Needle, rgba, T, type Viz, type VizExtra } from './common';
 
 const RANGE = 100; // cents, each side of the meter
-const SCALE_NAMES: TranslationKey[] = ['c.viz.scale.chromatic', 'c.viz.scale.major', 'c.viz.scale.minor', 'c.viz.scale.majPent', 'c.viz.scale.minPent'];
+const SCALE_NAMES: TranslationKey[] = [
+  'c.viz.scale.chromatic', 'c.viz.scale.major', 'c.viz.scale.minor', 'c.viz.scale.majPent', 'c.viz.scale.minPent',
+  'b.sc.harmonicMin', 'b.sc.blues', 'b.sc.dorian', 'b.sc.phrygian', 'b.sc.phrygianDom', 'b.sc.lydian', 'b.sc.mixolydian',
+];
 /** The scale choice's "Custom": the notes clicked on the ribbon (engine `catalog::TUNE_SCALE_CUSTOM`). */
 export const TUNE_SCALE_CUSTOM = 12;
 /** A full 12-bit mask, the `customScale` default: every pitch class allowed. */
@@ -31,21 +34,6 @@ export function tuneMask(fx: Fx): number {
 export function tuneNextMask(fx: Fx, k: number): number | null {
   const next = tuneMask(fx) ^ (1 << k);
   return next ? next : null;
-}
-
-/** The note ribbon's slot `k` (the same numbers draw uses), for hit tests. */
-function ribbonSlot(k: number, W: number, H: number) {
-  const ribbonH = 34, pad = 10, gap = 4, ry = H - ribbonH - 2, pw = (W - 2 * pad - 11 * gap) / 12;
-  return { x: pad + k * (pw + gap), y: ry, w: pw, h: ribbonH - 6 };
-}
-
-/** The ribbon slot under canvas x/y, or null. */
-export function tuneNoteAt(x: number, y: number, W: number, H: number): number | null {
-  for (let k = 0; k < 12; k++) {
-    const s = ribbonSlot(k, W, H);
-    if (x >= s.x && x <= s.x + s.w && y >= s.y - 2 && y <= s.y + s.h + 2) return k;
-  }
-  return null;
 }
 
 export class TuneViz implements Viz {
@@ -142,7 +130,7 @@ export class TuneViz implements Viz {
     for (let c = -RANGE; c <= RANGE; c += 10) {
       const major = c % 50 === 0, a = ang(c);
       const r0 = R + 10, r1 = R + (major ? 18 : 14);
-      g.strokeStyle = major ? T.fg3 : rgba(T.fg3, 0.45); g.lineWidth = major ? 1.4 : 1;
+      g.strokeStyle = major ? T.fg3 : T.fg3; g.lineWidth = major ? 1.4 : 1;
       g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
       if (major) { g.fillStyle = T.vizLabel; g.fillText(c === 0 ? '0' : (c > 0 ? '+' : '−') + Math.abs(c), cx + Math.cos(a) * (R + 30), cy + Math.sin(a) * (R + 30) + 3); }
     }
@@ -170,8 +158,11 @@ export class TuneViz implements Viz {
     leg(() => { g.fillStyle = T.amber; g.fillRect(lx, ly - 1, 9, 2.4); }, tr('c.viz.input'));
     leg(() => { g.fillStyle = accent; g.fillRect(lx, ly - 2, 9, 5); }, tr('c.viz.correction'));
     leg(() => { g.fillStyle = T.ink; g.beginPath(); g.arc(lx + 4.5, ly, 3, 0, Math.PI * 2); g.fill(); }, tr('c.viz.output'));
-    g.textAlign = 'right'; g.fillStyle = T.fg4;
-    g.fillText(`${NOTE_NAMES[key]} ${custom ? tr('c.viz.scale.custom') : SCALE_NAMES[scale] ? tr(SCALE_NAMES[scale]) : ''}`, W - 10, ly + 3);
+    const scaleName = tr(custom ? 'c.viz.scale.custom' : SCALE_NAMES[scale] ?? 'c.viz.scale.chromatic');
+    const label = `${NOTE_NAMES[key]} ${scaleName}`;
+    g.textAlign = 'right'; g.fillStyle = T.fg2;
+    // Leave room for translated scale names on narrow windows.
+    g.fillText(g.measureText(label).width <= W - 10 - lx ? label : NOTE_NAMES[key], W - 10, ly + 3);
 
     // ---- note ribbon (bottom): the 12 notes, scale lit, target highlighted
     const ry = H - ribbonH - 2, pad = 10, gap = 4;

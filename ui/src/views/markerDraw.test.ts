@@ -5,6 +5,19 @@ import { markerBoxes } from './markerDraw';
 describe('markerBoxes', () => {
   const mk = (id: number, at: number, name: string): Marker => ({ id, at, name }) as Marker;
 
+  it('tracks in-place colour changes, clearing and removal', () => {
+    const m = mk(1, 0, 'Intro');
+    const before = markerBoxes([m], 24);
+    m.color = '#000000';
+    const tinted = markerBoxes([m], 24);
+    expect(tinted).not.toBe(before);
+    expect(tinted[0].color).toBe('#000000');
+    expect(markerBoxes([{ ...m }], 24)).toBe(tinted);
+    delete m.color;
+    expect(markerBoxes([m], 24)[0].color).toBeUndefined();
+    expect(markerBoxes(undefined, 24)).toEqual([]);
+  });
+
   it('reuses the layout while nothing changed and redoes it when a marker or the zoom does', () => {
     const ms = [mk(1, 0, 'Intro'), mk(2, 8, 'Drop')];
     const a = markerBoxes(ms, 20);

@@ -6,7 +6,7 @@ import type { Fx } from '../../api/types';
 import { hzToMidi, scaleMask } from '../../lib/pitch';
 import { t as tr } from '../../lib/i18n';
 import { patchCanvasRecording, texts } from '../../test/canvasRecorder';
-import { TuneViz, tuneMask, tuneNextMask, tuneNoteAt } from './tune';
+import { TuneViz, tuneMask, tuneNextMask } from './tune';
 
 beforeAll(() => {
   patchCanvasRecording();
@@ -139,12 +139,8 @@ describe('custom scale (the ribbon clicks, #232)', () => {
     expect(tuneNextMask(fx({ key: 0, scale: 12, customScale: 1 << 4 }), 4)).toBeNull();
   });
 
-  it('the ribbon hit test finds the slot the draw loop paints', () => {
-    // slot 3 of a 460 px wide display: its left edge plus a step inside
-    const W = 460, H = 180;
-    const pad = 10, gap = 4, pw = (W - 2 * pad - 11 * gap) / 12, ry = H - 34 - 2;
-    expect(tuneNoteAt(pad + 3 * (pw + gap) + pw / 2, ry + 10, W, H)).toBe(3);
-    expect(tuneNoteAt(pad + 3 * (pw + gap) - 2, ry + 10, W, H)).toBeNull(); // in the gap
-    expect(tuneNoteAt(pad + pw / 2, ry - 8, W, H)).toBeNull(); // above the ribbon
+  it('names the other seven scales and the custom mask', () => {
+    const names = ['Harmonic minor', 'Blues', 'Dorian', 'Phrygian', 'Phrygian dominant', 'Lydian', 'Mixolydian', 'custom'];
+    names.forEach((name, i) => expect(texts(draw([], { key: 2, scale: i + 5 }))).toContain('D ' + name));
   });
 });

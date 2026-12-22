@@ -367,8 +367,6 @@ struct RecBuf {
     skip: usize,
     /// The mixer's playback latency `skip` was taken with: the graph keeps it until the take ends.
     pdc: usize,
-    /// Per-effect latency map of the running graph while the take holds latency changes back.
-    fx_latency_ms: HashMap<Id, f32>,
     /// Loop range when recording in passes.
     lap: Option<(f64, f64)>,
     sr: u32,
@@ -445,6 +443,10 @@ impl RecBuf {
 }
 
 struct Wires {
+    /// Last mixer graph accepted by this stream's command queue. Pending edits and
+    /// deferred rebuilds must not change the readout or recording alignment.
+    pdc: usize,
+    fx_latency_ms: HashMap<Id, f32>,
     cmds: rtrb::Producer<Cmd>,
     garbage: rtrb::Consumer<Garbage>,
     record: rtrb::Consumer<f32>,
@@ -1138,6 +1140,8 @@ impl Engine {
             shared.set_chord_preview(c.preview_generation as u32, -1.0);
         }
         c.wires = Some(Wires {
+            pdc: 0,
+            fx_latency_ms: HashMap::new(),
             cmds: cmd_tx,
             garbage: gb_rx,
             record: rec_rx,
@@ -1252,11 +1256,9 @@ impl Engine {
     fn dto(&self, c: &Core) -> StateDto {
         let (stretching, stretch_errors) = c.sources.stretch_status(&c.project.clips);
         let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
-        // while a take holds a latency change back (`graph_deferred`), the live graph still
-        // runs at the latency the take started with — report both the total and per-effect
-        // shares from that live graph, not the pending edits
-        let (pdc, fx_latency_ms) = match c.take.as_ref().filter(|_| c.graph_deferred) {
-            Some(t) => (t.pdc, t.fx_latency_ms.clone()),
+        let (pdc, fx_latency_ms) = match &c.wires {
+            Some(w) => (w.pdc, w.fx_latency_ms.clone()),
+            // Headless sessions have no graph to read.
             None => (playback_latency_with(&c.project, sr, &c.plugin_lat), fx_latency_ms_map(&c.project, sr, &c.plugin_lat)),
         };
         StateDto {
@@ -2095,8 +2097,7 @@ impl Engine {
     fn new_take(&self, c: &Core, track: Id, start: f64, lap: Option<(f64, f64)>) -> Option<RecBuf> {
         let w = c.wires.as_ref()?;
         let sr = w.sr as u32;
-        let pdc = playback_latency_with(&c.project, w.sr, &c.plugin_lat);
-        let fx_latency_ms = fx_latency_ms_map(&c.project, w.sr, &c.plugin_lat);
+        let pdc = w.pdc;
         let shared = self.shared();
         let skip = shared.io_latency() as usize + pdc;
         shared.reset_take_latency();
@@ -2105,7 +2106,6 @@ impl Engine {
             start,
             skip,
             pdc,
-            fx_latency_ms,
             lap,
             sr,
             data: Vec::with_capacity(sr as usize * 2 * 60),
@@ -2470,11 +2470,14 @@ impl Engine {
             // finished time-stretches replace their resampled stand-ins
             let mut c = self.core.lock();
             // what a full audio command queue turned away goes out once there is room again
-            if c.timeline_retry || c.res_retry || c.graph_retry || c.mix_retry {
+            let retry_graph = c.graph_retry;
+            if c.timeline_retry || c.res_retry || retry_graph || c.mix_retry {
                 self.sync(&mut c, Dirty::default());
             }
             if c.sources.poll_stretch() {
                 self.sync(&mut c, Dirty { timeline: true, ..Default::default() });
+                self.changed(c);
+            } else if retry_graph && !c.graph_retry {
                 self.changed(c);
             }
         }
@@ -2942,7 +2945,6 @@ mod rec_cap_tests {
             start: 0.0,
             skip: 0,
             pdc: 0,
-            fx_latency_ms: HashMap::new(),
             lap: None,
             sr: 48000,
             data: vec![],
@@ -3051,6 +3053,24 @@ mod full_queue_tests {
             assert_eq!(c.resonators.get(&RES), Some(&want));
             assert!(!c.res_retry && !c.timeline_retry);
         }
+    }
+
+    #[test]
+    fn latency_follows_the_accepted_graph_across_queue_retry() {
+        let (e, mut rt) = engine();
+        drain(&mut rt);
+        fill_queue(&e);
+        let fx = crate::catalog::new_fx(9201, FxKind::Deess, 120.0);
+        let frames = crate::catalog::latency(&fx, 48_000.0);
+        assert!(frames > 0);
+        e.apply(&[Op::PutFx { insert_id: 0, fx, index: None }], false, None).unwrap();
+        assert_eq!(e.playback_latency(), 0);
+        assert!(e.state().fx_latency_ms.is_empty());
+        drain(&mut rt);
+        e.housekeeping(1);
+        let state = e.state();
+        assert_eq!(state.playback_latency, frames as u64);
+        assert_eq!(state.fx_latency_ms[&9201], state.playback_latency_ms);
     }
 
     /// A mixer graph or an effect parameter the full queue turned away is not recorded as sent:
