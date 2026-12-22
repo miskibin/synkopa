@@ -6,7 +6,7 @@ import type { Fx } from '../../api/types';
 import { hzToMidi, scaleMask } from '../../lib/pitch';
 import { t as tr } from '../../lib/i18n';
 import { patchCanvasRecording, texts } from '../../test/canvasRecorder';
-import { TuneViz, tuneMask, tuneNextMask } from './tune';
+import { TuneViz, displayedTune, tuneMask, tuneNextMask } from './tune';
 
 beforeAll(() => {
   patchCanvasRecording();
@@ -119,6 +119,18 @@ describe('TuneViz.draw', () => {
 
 describe('custom scale (the ribbon clicks, #232)', () => {
   const fx = (params: Partial<Fx['params']>): Fx => ({ id: 1, type: 'tune', bypass: false, params }) as Fx;
+
+  it('uses the automated key and custom notes without modifying the saved scale', () => {
+    const saved = fx({ key: 0, scale: 1, customScale: 3 });
+    const view = displayedTune(saved, p => ({ key: 9, scale: 12, customScale: 16 })[p]);
+    expect(view.params.key).toBe(9);
+    expect(tuneMask(view)).toBe(16);
+    expect(tuneNextMask(view, 4)).toBeNull();
+    expect(tuneMask(displayedTune(saved, p => p === 'scale' ? 12 : null))).toBe(3);
+    expect(tuneMask(displayedTune(saved, p => p === 'scale' ? 12 : 0))).toBe(0xfff);
+    expect(displayedTune(saved, () => null)).toBe(saved);
+    expect(saved.params).toEqual({ key: 0, scale: 1, customScale: 3 });
+  });
 
   it('named scales light their notes, Custom lights the clicked bits', () => {
     expect(tuneMask(fx({ key: 0, scale: 1 }))).toBe(scaleMask(1)); // major

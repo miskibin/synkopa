@@ -41,7 +41,7 @@ import { fetModes, FetViz } from './fx/fet';
 import { ReverbViz, verbDrag, verbHit, verbLayout, type VerbHandle } from './fx/reverb';
 import { SatViz } from './fx/satDelay';
 import { DelayViz } from './fx/delay';
-import { TuneViz, tuneMask, tuneNextMask, TUNE_SCALE_CUSTOM } from './fx/tune';
+import { TuneViz, displayedTune, tuneMask, tuneNextMask, TUNE_SCALE_CUSTOM } from './fx/tune';
 import { RiderViz } from './fx/rider';
 import { halfHit, HalfViz, halfXf } from './fx/half';
 import { ChorusViz, PhaserViz } from './fx/modulation';
@@ -136,6 +136,10 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
     <Show when={ff()}>
       {got => {
         const fx = () => got().f, m = () => got().m;
+        const tune = createMemo(() => {
+          const f = fx();
+          return f.type === 'tune' ? displayedTune(f, param => autoDisplay({ kind: 'fx', fxId: f.id, param })) : undefined;
+        });
         const isVst = () => fx().type === 'plugin';
         const isCommunity = () => fx().type === 'community';
         const info = () => presetInfo(S.catalog, fx(), S.project.bpm);
@@ -197,14 +201,17 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                 }>
                   <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
                   <Show when={fx().type === 'eq'} fallback={
-                    fx().type === 'tune' ? (
-                      <div class="vizwrap">
-                        <VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />
-                        <TuneRibbonButtons fx={fx()} />
-                      </div>
-                    ) : (
+                    <Show when={tune()} fallback={
                       <VizCanvas fxId={props.pw.fxId} pw={props.pw} height={VIZ_H[fx().type] ?? 190} viz={warpViz} />
-                    )
+                    }>{view => (
+                      <>
+                        <div class="vizwrap">
+                          <VizCanvas display={view()} fxId={props.pw.fxId} pw={props.pw} height={VIZ_H.tune!} />
+                          <TuneRibbonButtons fx={view()} />
+                        </div>
+                        <TuneHeader fx={view()} />
+                      </>
+                    )}</Show>
                   }>
                     {/* EQ: band bank beside the graph, like FL Parametric EQ 2 */}
                     <div class="eqmain">
@@ -880,7 +887,6 @@ function Body(props: { fx: Fx }): JSX.Element {
       <Show when={kind() === 'eq' && (props.fx.key != null || (props.fx.bands ?? []).some(b => b.dynamic))}>
         <div class="ctlrow"><div class="segp"><span class="lab">{t('c.sc.title').toUpperCase()}</span><KeyPicker fx={props.fx} /></div></div>
       </Show>
-      <Show when={kind() === 'tune'}><TuneHeader fx={props.fx} /></Show>
       <Show when={kind() === 'master'}><MasterHeader fx={props.fx} /></Show>
       <Show when={kind() === 'bloom'}><BloomPanel fx={props.fx} /></Show>
       <Show when={BAR[kind()]}>
@@ -895,10 +901,11 @@ function Body(props: { fx: Fx }): JSX.Element {
 /** Toggles pitch-class slot `k` (0..11 above `key`) in Pitch Correct's custom scale (one undo step).
  *  ONE op carries both params: two putFx ops would each take the full params map, and the second
  *  would overwrite the first's scale (both are built from the same snapshot). */
-function toggleTuneNote(fxId: Id, k: number) {
+function toggleTuneNote(view: Fx, k: number) {
+  const fxId = view.id;
   const cur = findFx(fxId)?.f;
   if (!cur) return;
-  const next = tuneNextMask(cur, k);
+  const next = tuneNextMask(view, k);
   if (next === null) { say(t('c.viz.scale.lastNote')); return; }
   const op = A.fxOp({ ...plain(cur), params: { ...plain(cur.params), scale: TUNE_SCALE_CUSTOM, customScale: next } });
   if (!op) return;
@@ -922,7 +929,7 @@ function TuneRibbonButtons(props: { fx: Fx }) {
         const tip = () => t('c.viz.scale.noteTip', { note: note() });
         return (
           <button type="button" class="tunebtn" aria-pressed={on() ? 'true' : 'false'} aria-label={tip()} title={tip()}
-            onClick={() => toggleTuneNote(props.fx.id, k)} />
+            onClick={() => toggleTuneNote(props.fx, k)} />
         );
       }}</For>
     </div>
@@ -933,7 +940,7 @@ function TuneRibbonButtons(props: { fx: Fx }) {
 function TuneHeader(props: { fx: Fx }) {
   const color = FXMETA.tune.color;
   const target = (param: 'key' | 'scale') => ({ kind: 'fx' as const, fxId: props.fx.id, param });
-  const value = (param: 'key' | 'scale') => Math.round(autoDisplay(target(param)) ?? props.fx.params[param] ?? 0);
+  const value = (param: 'key' | 'scale') => Math.round(props.fx.params[param] ?? 0);
   const pick = (root: number, scale: number) => {
     const f = findFx(props.fx.id)?.f;
     if (!f) return;
@@ -981,15 +988,16 @@ function TuneHeader(props: { fx: Fx }) {
 }
 
 /** The window's canvas: one Viz drawn from the shared frame loop, only when something changed. */
-function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) {
+function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; display?: Fx | undefined }) {
   let cv!: HTMLCanvasElement;
   const ff = () => findFx(props.fxId);
   const viz = props.viz ?? makeViz(ff()!.f);
+  const display = createMemo(() => props.display);
   const height = createMemo(() => props.height);
   const pw = createMemo(() => props.pw);
   let version = 0, drawnVersion = -1, lastW = 0, fontEpoch = -1, themeEpoch = -1;
   effect(() => { // anything param-ish changes → redraw
-    const f = ff()?.f; if (!f) return;
+    const f = display() ?? ff()?.f; if (!f) return;
     f.bypass; f.mix; for (const k in f.params) void f.params[k];
     f.bands?.forEach(b => { b.on; b.type; b.f; b.g; b.q; b.slope; b.place; b.dynamic?.range; b.dynamic?.thr; });
     f.bands?.length;
@@ -1001,7 +1009,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     const off = viz?.ingest ? onFxFrame(props.fxId, (a, at) => viz.ingest!(a, at)) : null;
     onCleanup(() => off?.());
     const stop = addFrameTask(now => {
-      const f = ff()?.f; if (!f || !viz) return;
+      const f = display() ?? ff()?.f; if (!f || !viz) return;
       const w = pw();
       if (w.x > window.innerWidth || w.y > window.innerHeight || w.x + w.w < 0 || document.hidden) return;
       const raw = tele.fx.get(props.fxId) ?? null;
