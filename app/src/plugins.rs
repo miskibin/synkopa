@@ -654,7 +654,7 @@ impl Plugins {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.instances.lock().insert(id, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         match &p.state {
-            Some(st) => self.states.lock().insert(id, st.clone()),
+            Some(st) => self.states.lock().insert(id, st.to_string()),
             None => self.states.lock().remove(&id),
         };
         self.reported.lock().remove(&id);
@@ -690,7 +690,7 @@ impl Plugins {
             name: p.name.clone(),
             instrument,
             offline: !live,
-            state: p.state.clone(),
+            state: p.state.as_deref().map(str::to_owned),
             sample_rate: sr,
             max_block: max_block as u32,
         };

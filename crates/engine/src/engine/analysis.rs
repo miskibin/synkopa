@@ -819,6 +819,8 @@ impl Engine {
         let offset = (pos - i0 as f64) / sr as f64 / spb / rate;
         let (stretch, resample) = if rate != 1.0 { (clip.stretch, clip.resample) } else { (1.0, false) };
 
+        let file = self.write_side_file(&data, sr)?;
+        let baked = Audio::from_stereo(data, sr, audio.channels);
         let mut c = self.core.lock();
         if let Some(r) = if_revision {
             if c.revision != r {
@@ -831,9 +833,7 @@ impl Engine {
         }
         let id = c.project.alloc_id();
         let name = format!("{src_name} (rider)");
-        let path = fresh_path(&audio_dir(&c), &format!("{} rider {}", sanitize(&src_name), id));
-        write_wav(&path, &data, sr)?;
-        let baked = Audio::from_stereo(data, sr, audio.channels);
+        let path = file.land(&format!("{} rider {}", sanitize(&src_name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,
@@ -888,21 +888,31 @@ impl Engine {
     /// its lyrics are untouched: edit and re-bake any time. One undo step.
     /// `if_revision` is checked under the commit lock, so a project that
     /// moved on while the voice was rendering refuses the bake before
-    /// anything is written. Returns (new source id, clip id).
+    /// anything lands. Returns (new source id, clip id).
     pub fn bake_voice(&self, clip_id: Id, bake: VoiceBake, if_revision: Option<u64>) -> Result<(Id, Id), EngineError> {
-        let mut c = self.core.lock();
-        let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
-        if clip.kind != ClipKind::Pat {
-            return Err(EngineError::Msg("only pattern clips can be baked to voice".into()));
-        }
-        if let Some(r) = if_revision {
-            if c.revision != r {
-                return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
+        let check = |c: &Core| {
+            let clip = c.project.clips.iter().find(|x| x.id == clip_id).cloned().ok_or(EngineError::Msg("no such clip".into()))?;
+            if clip.kind != ClipKind::Pat {
+                return Err(EngineError::Msg("only pattern clips can be baked to voice".into()));
             }
-        }
+            if let Some(r) = if_revision {
+                if c.revision != r {
+                    return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
+                }
+            }
+            Ok(clip)
+        };
+        check(&self.core.lock())?;
         if bake.samples.len() < 16 {
             return Err(EngineError::Msg("the baked phrase is empty".into()));
         }
+        // engine sources are stereo-interleaved; the mono phrase is centred
+        let data: Vec<f32> = bake.samples.iter().flat_map(|s| [*s, *s]).collect();
+        let file = self.write_side_file(&data, bake.sr)?;
+        let baked = Audio::from_stereo(data, bake.sr, 2);
+        // the song may have moved on while the file was written
+        let mut c = self.core.lock();
+        let clip = check(&c)?;
         let seconds = bake.samples.len() as f64 / bake.sr as f64;
         // the tempo map, not the base BPM: a ramp or tempo point under the
         // phrase moves both its start and its length
@@ -921,15 +931,7 @@ impl Engine {
             return Err(EngineError::Msg("the baked phrase does not fit the timeline".into()));
         }
         let id = c.project.alloc_id();
-        let path = fresh_path(&audio_dir(&c), &format!("{} voice {}", sanitize(&bake.name), id));
-        // engine sources are stereo-interleaved; the mono phrase is centred
-        let mut data = Vec::with_capacity(bake.samples.len() * 2);
-        for s in &bake.samples {
-            data.push(*s);
-            data.push(*s);
-        }
-        write_wav(&path, &data, bake.sr)?;
-        let baked = crate::sources::Audio::from_stereo(data, bake.sr, 2);
+        let path = file.land(&format!("{} voice {}", sanitize(&bake.name), id))?;
         let before = c.project.clone();
         c.project.sources.push(Source {
             id,
