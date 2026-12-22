@@ -84,6 +84,7 @@ mod stop_sound;
 mod stretch;
 mod strip_eq;
 mod synth;
+mod transform_notes;
 mod ui_fx_catalog_fixture;
 #[path = "ui_ops_fixture/main.rs"]
 mod ui_ops_fixture;
