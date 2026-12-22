@@ -90,6 +90,17 @@ fn main() {
     show("audio clips alone", &dry, 8.0);
     dry.clips.clear();
     show("empty mixer", &dry, 8.0);
+    // each insert's chain, with everything still playing: what the whole chain adds
+    let (all, _) = run(&p, Some(1), 512, mid, 8.0);
+    for i in 0..p.inserts.len() {
+        if p.inserts[i].fx.is_empty() {
+            continue;
+        }
+        let mut q = p.clone();
+        q.inserts[i].fx.clear();
+        let (a, _) = run(&q, Some(1), 512, mid, 8.0);
+        println!("chain of insert {i} {:24} {:.2}%", p.inserts[i].name, all - a);
+    }
     let ids: Vec<(Id, String, String)> = p
         .channels
         .iter()
