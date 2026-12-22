@@ -134,7 +134,9 @@ export interface Guide { x: number; y: number; dir: 'left' | 'right' | 'up' | 'd
 export interface PaneRect { edge: Edge; strip: number; at: number; rect: Rect; id?: PaneId }
 
 /** The guide buttons' size. */
-export const GUIDE = 32;
+export const GUIDE = 48;
+/** How close to the left, right or bottom edge of the work area the pointer must come to dock there without aiming at the arrow. */
+export const SNAP_EDGE = 24;
 /** The splitter beside each strip and between panels sharing one (px; PatDock, styles.css). */
 export const DOCK_SPLIT = 5;
 /** The narrowest / lowest the Playlist gets beside the strips (lib/layout's PLAYLIST_MIN_W / _H). */
@@ -223,6 +225,17 @@ export function guideAt(gs: Guide[], x: number, y: number): Guide | null {
   const h = GUIDE / 2;
   for (let i = gs.length - 1; i >= 0; i--) { const g = gs[i]; if (Math.abs(x - g.x) <= h && Math.abs(y - g.y) <= h) return g; }
   return null;
+}
+
+/**
+ * The edge of the work area the pointer is at, anywhere along it or past it (Windows' Aero Snap).
+ * In a corner the edge it is nearest to (or furthest past) wins.
+ */
+export function edgeAt(stage: Rect, x: number, y: number): Edge | null {
+  if (y < stage.y) return null; // the toolbar above it
+  const d: Record<Edge, number> = { left: x - stage.x, right: stage.x + stage.w - x, bottom: stage.y + stage.h - y };
+  const e = EDGES.reduce((a, b) => (d[b] < d[a] ? b : a));
+  return d[e] <= SNAP_EDGE ? e : null;
 }
 
 // ---------------------------------------------------------------- saved layout
