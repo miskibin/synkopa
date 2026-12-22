@@ -13,6 +13,7 @@ shown in the app after an update and is published as the release notes (see
 - **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
 - **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**. With **Tempo** on (the default for a new cello) the vibrato runs in time with the song: the speed snaps to the nearest note division and follows tempo changes. Older projects keep the free vibrato until you turn it on.
 - **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
+- **Synkopa Amber, a synth with its own window.** The bare Demo Synth that came with Synkopa grew into an instrument you would use: two oscillators with sub and noise, a filter and envelope you shape by dragging their curves, drive, chorus, mono with glide, and 13 sounds from Honey Keys to Acid Line. The sound lies in a piece of amber that turns from cognac to honey as the filter opens and lights up as you play. Find it under **Plugin instruments**. Projects with the Demo Synth open with it and sound the same.
 
 ### Changed
 

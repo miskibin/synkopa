@@ -252,7 +252,7 @@ describe('the gear flips between the plugin window and the settings window', () 
 
   it('a plugin without a window of its own: the settings window only, no Plugin button', async () => {
     ph.startHeaderSync();
-    pattern.addPlugin(vst3('WAVE Demo Synth'));
+    pattern.addPlugin(vst3('Windowless Synth'));
     await sync();
     const c = pattern.channels().at(-1)!;
     let fell = false;

@@ -3041,7 +3041,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     // text parsing must stay in the C locale (see ensure_c_numeric_locale)
     ensure_c_numeric_locale();
     let plugins = plugins::Plugins::new();
-    // the plugins the installer ships (Synkopa Demo Synth): listed without a rescan
+    // the plugins the installer ships (Synkopa Amber): listed without a rescan
     plugins::register_bundled(tapp.path().resource_dir().ok());
     let settings = settings::Settings::load();
     net::init(settings.ignore_cert_errors);

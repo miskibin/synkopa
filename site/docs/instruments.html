@@ -110,6 +110,7 @@
           <a href="#kalimba">Kalimba</a>
           <a href="#music-box">Music Box</a>
           <a href="#resonator">Resonator</a>
+          <a href="#amber">Amber</a>
           <a href="#hybrid">Hybrid</a>
           <a href="#plugins">Plugin instruments</a>
           <a href="#free-plugins">Get free plugins</a>
@@ -127,6 +128,7 @@
               <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments</strong></td></tr>
               <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
               <tr><td><a href="#resonator"><strong>Resonator</strong></a></td><td>Physical modeling: strike, pluck, bow or dust strings, wood bars, glass bells, metal plates and membranes on one screen. Nothing to download.</td><td><strong>Resonator</strong></td></tr>
+              <tr><td><a href="#amber"><strong>Amber</strong></a></td><td>Warm analog-style keys, pads, basses and leads, quick to shape by hand. It is a VST3 plugin that comes with Synkopa.</td><td><strong>Synkopa Amber</strong> under <strong>Plugin instruments</strong></td></tr>
               <tr><td><a href="#hybrid"><strong>Hybrid</strong></a></td><td>Keys, pads, bells, textures, basses and leads that mix a recorded instrument, a built-in texture or your own sample with the synth, played straight or as a grain cloud.</td><td>A preset under <strong>Hybrid</strong></td></tr>
               <tr><td><a href="#plugins"><strong>Plugin instruments</strong></a></td><td>A third-party VST3 or CLAP instrument you already own.</td><td>Under <strong>Plugin instruments</strong></td></tr>
             </tbody>
@@ -886,6 +888,30 @@
             <li><strong>Space</strong>: <strong>Ensemble</strong> adds a 3-voice stereo chorus; <strong>Space</strong> moves smoothly from intimate body reflections into a diffuse room and ambient tail.</li>
           </ul>
           <p>Click <strong>Mutate</strong> in the top bar to nudge the current sound randomly by about ±10% in one undoable step (<strong>Ctrl+Z</strong> reverts the whole nudge). Right-click any control to automate it on the Playlist or map it to a MIDI knob. With automation recording armed during Song playback, drag <strong>Material</strong> or pick an <strong>Exciter</strong> or <strong>Motion</strong> target to record that control. A Material drag is one undo step.</p>
+        </section>
+
+        <section>
+          <h2 id="amber" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Amber</h2>
+          <p>A small analog-style synth where the whole sound is on one page. It is a VST3 plugin that comes with Synkopa, so there is nothing to install. Add it with <strong>+ Channel → Plugin instruments → Synkopa Amber</strong> and play: it starts on <strong>Honey Keys</strong>.</p>
+          <figure class="plugin-shot">
+            <a class="shot" href="images/plugin-amber.webp"><img src="images/plugin-amber.webp" width="1520" height="824" alt="Amber window with the Honey Keys preset: the waveform, the filter curve and the envelope inside a piece of amber, with their knobs below." loading="lazy"></a>
+          </figure>
+          <p>The piece of amber shows the sound. It is dark as cognac when the filter is closed and clear as honey when it is open, noise leaves bubbles in it, and it lights up while you play.</p>
+          <h3>Quick start</h3>
+          <ol>
+            <li>Click the name at the top to choose one of 13 sounds, or step through them with <strong>‹</strong> and <strong>›</strong>.</li>
+            <li>Drag the dot on the <strong>Filter</strong> curve left for a darker sound, right for a brighter one, up to make it ring.</li>
+            <li>Drag the dots on the <strong>Envelope</strong>: how fast a note starts, where it settles while you hold the key, and how long it fades.</li>
+          </ol>
+          <h3>Controls</h3>
+          <ul>
+            <li><strong>Oscillators:</strong> pick saw, square or triangle. <strong>Osc 2</strong> adds a second one, <strong>Pitch</strong> moves it by semitones and <strong>Detune</strong> by a hair for a thicker sound. <strong>Sub</strong> adds a sine an octave below, <strong>Noise</strong> adds breath. The picture shows what they add up to.</li>
+            <li><strong>Filter:</strong> <strong>Envelope</strong> opens the filter at the start of each note (or closes it, to the left) and <strong>Env decay</strong> sets how fast it returns: the faint curve is where it starts. <strong>LFO</strong> moves the cutoff up and down at the <strong>LFO rate</strong>.</li>
+            <li><strong>Vibrato</strong> wavers the pitch at the same LFO rate. <strong>Drive</strong> adds warmth and grit, <strong>Chorus</strong> makes the sound wide.</li>
+            <li><strong>Mono</strong> plays one note at a time, for basses and leads: hold a key and press another to slide between them. <strong>Glide</strong> sets how long the slide takes. <strong>Poly</strong> plays up to 16 notes.</li>
+          </ul>
+          <p>Drag a knob up or down, hold <kbd>Shift</kbd> for fine steps, use the mouse wheel, or double-click to reset it. An asterisk after the preset's name means you have changed it. The mod wheel opens the filter. Every knob can be automated from Synkopa's settings window (the <strong>gear</strong> in the header).</p>
+          <p>Amber replaces the Synkopa Demo Synth. Projects that used it open with Amber and sound the same.</p>
         </section>
 
         <section>
