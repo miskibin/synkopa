@@ -13,10 +13,17 @@ const SR: f32 = 48000.0;
 /// `RUNS` passes over the same music, so other programs on the machine hardly count.
 fn run(p: &Project, workers: Option<usize>, block: usize, from: f64, secs: f64) -> (f64, f64) {
     const RUNS: usize = 5;
+    // opened from a file next to the song, so that its recordings play too
+    let song = std::env::args().nth(1).expect("project");
+    let copy = std::path::Path::new(&song).with_extension("hot.wave");
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&song).unwrap()).unwrap();
+    doc["project"] = serde_json::to_value(p).unwrap();
+    std::fs::write(&copy, doc.to_string()).unwrap();
     let mut us: Vec<f64> = vec![];
     for _ in 0..RUNS {
         let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
-        let _ = e.new_project(p.clone());
+        let missing = e.open(&copy).unwrap();
+        assert!(missing.is_empty(), "{missing:?}");
         let mut rt = e.create_rt(SR, block);
         if let Some(w) = workers {
             rt.set_workers(w);
@@ -39,6 +46,7 @@ fn run(p: &Project, workers: Option<usize>, block: usize, from: f64, secs: f64) 
             us.iter_mut().zip(pass).for_each(|(a, b)| *a = a.min(b));
         }
     }
+    let _ = std::fs::remove_file(&copy);
     let period = block as f64 / SR as f64 * 1e6;
     let mean = us.iter().sum::<f64>() / us.len() as f64;
     us.sort_by(f64::total_cmp);
