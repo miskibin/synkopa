@@ -33,6 +33,7 @@ shown in the app after an update and is published as the release notes (see
 - **Less memory with big plugins.** Undo no longer keeps a separate copy of a plugin's settings for every step, so long sessions with large plugins (samplers, big synths) take less memory.
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
+- **A clearer Channel Rack.** Steps are taller, with more room between them. Each name button has its channel's color, the light that selects a channel stands between its name and its steps, the whole selected row is lit in blue, and **+ Channel** lines up under the names. Point at a row to see the strip that moves the channel. **File → Settings… → Look → Channel Rack step spacing** still offers two wider settings.
 - **Quieter clips and Piano roll.** The fade handles of an audio clip show only while you point at it or have it selected, so waveforms are no longer covered by white squares. In dark themes the Piano roll's rows and grid lines are softer and the notes stand out.
 - **Windows and switches move into place.** Windows, the Mixer and dialogs open with a quick motion (about a tenth of a second) and close at once; the light of **PAT / SONG** and the line under the Browser's tabs slide to your choice. With *reduce motion* on in your system, nothing moves.
 - **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
@@ -43,6 +44,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Docking the Channel Rack at the bottom** lands where the preview shows it. With many channels the rack ended up taller than its preview.
 - **Ctrl+Z right after an edit.** Undo pressed a moment after the first change in a project is no longer ignored.
 - **MIDI recording keeps the first note.** A note struck a moment before the recording starts, in the count-in or just before you turn on Record, was lost. It now starts with the recording.
 - **Playlist clips show the same instrument icons as the track headers.** The bass, drum and other icons on patterns and audio clips were still the old filled ones; menus and the Browser's Library use the new ones too.

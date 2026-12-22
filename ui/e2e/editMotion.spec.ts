@@ -1,5 +1,8 @@
 import { engine, expect, pollEngine, test } from './fixtures';
 
+// the motion itself is what this file checks
+test.use({ stillWindows: false });
+
 for (const reducedMotion of ['reduce', 'no-preference'] as const) {
   test(`stamping a chord confirms the written notes with motion set to ${reducedMotion}`, async ({ app }) => {
     await app.emulateMedia({ reducedMotion });
@@ -58,7 +61,15 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
 for (const reducedMotion of ['reduce', 'no-preference'] as const) {
   test(`windows, the Mixer, dialogs and mode switches move only with motion set to ${reducedMotion}`, async ({ app }) => {
     await app.emulateMedia({ reducedMotion });
-    const name = (n: string) => (reducedMotion === 'reduce' ? 'none' : n);
+    /** The opening motion runs (a named animation that takes time) and is over soon after; none at all when reduced. */
+    const opens = async (selector: string, n: string) => {
+      const el = app.locator(selector).first();
+      await expect(el).toHaveCSS('animation-name', reducedMotion === 'reduce' ? 'none' : n);
+      const ms = await el.evaluate(e => parseFloat(getComputedStyle(e).animationDuration) * 1000);
+      if (reducedMotion === 'reduce') expect(ms).toBe(0); else { expect(ms).toBeGreaterThan(50); expect(ms).toBeLessThanOrEqual(150); }
+      await expect.poll(() => el.evaluate(e => e.getAnimations().length)).toBe(0);
+      await expect(el).toHaveCSS('opacity', '1');
+    };
     const songLight = () => app.locator('.toolbar .patsong').evaluate(el => {
       const s = getComputedStyle(el, '::before'), on = el.querySelector<HTMLElement>('button.on')!;
       // where the light stands, relative to the half that is on
@@ -76,12 +87,12 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
       })).toBe(true);
     }
     await app.keyboard.press('F7');
-    await expect(app.locator('.rollwin')).toHaveCSS('animation-name', name('win-in'));
+    await opens('.rollwin', 'win-in');
     await app.keyboard.press('F7');
     await expect(app.locator('.rollwin')).toHaveCount(0);
-    await expect(app.locator('.mixdock > *').first()).toHaveCSS('animation-name', name('mix-in'));
+    await opens('.mixdock > *', 'mix-in');
     await app.keyboard.press('Control+k');
-    await expect(app.locator('.overlay > .dialog')).toHaveCSS('animation-name', name('dialog-in'));
+    await opens('.overlay > .dialog', 'dialog-in');
   });
 }
 

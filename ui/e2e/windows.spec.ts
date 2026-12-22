@@ -142,8 +142,15 @@ test.describe('Windows', () => {
     await expect(plBtn).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('a window dragged to any part of an edge docks there, as on the desktop', async ({ app }) => {
+  for (const added of [0, 3]) test(`a window dragged to any part of an edge docks there, as on the desktop${added ? ', a rack with more channels too' : ''}`, async ({ app }) => {
     await app.keyboard.press('F6');
+    // the rack grows to show all its rows, so the preview has to say so
+    for (let i = 0; i < added; i++) {
+      await app.locator('.rackwin .addch').click();
+      await app.getByRole('menuitem', { name: 'Resonator', exact: true }).click();
+      await app.locator('.chanwin').last().locator('.closebtn').click();
+      await expect(app.locator('.chanwin')).toHaveCount(0);
+    }
     const rack = app.locator('.rackwin'), preview = app.locator('.dockpreview');
     const grip = async () => { const b = (await rack.locator('.winhd > div[style*="flex"]').first().boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
     const inDock = async () => { const d = (await layout(app)).dock ?? {}; return ['left', 'right', 'bottom'].filter(e => (d[e] ?? []).flat().some((p: { id: string }) => p.id === 'rack')); };

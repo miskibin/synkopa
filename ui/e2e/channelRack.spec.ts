@@ -412,3 +412,29 @@ test('Channel rack shows a pattern recording as it is played, past the end of th
   await expect(grid).toHaveAttribute('data-rec-notes', '0');
   await pollEngine(app, st => st.project.patterns[0].notes.filter(n => n.ch === ch.id && n.trig === false).length).toBe(4);
 });
+
+test('Channel rack: + Channel stands in the name column, and the select light sits between the name and the steps', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const rack = app.locator('.rackwin');
+  const box = async (sel: string) => (await rack.locator(sel).first().boundingBox())!;
+  const name = await box('.crow .cname'), add = await box('.addch');
+  expect(Math.abs(add.x - name.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(add.width - name.width)).toBeLessThanOrEqual(1);
+  // a selected row stands exactly where the others do
+  const xs = await rack.locator('.crow .cname').evaluateAll(els => els.map(e => e.getBoundingClientRect().x));
+  expect(new Set(xs).size).toBe(1);
+  const light = await box('.rksel'), grid = await box('.rackgrid');
+  expect(light.x).toBeGreaterThanOrEqual(name.x + name.width);
+  expect(light.x + light.width).toBeLessThanOrEqual(grid.x);
+  // the light selects its channel, the divider beside it does not take the click
+  const lights = rack.locator('.rksel');
+  for (const x of [2, light.width - 2]) {
+    await lights.nth(0).click();
+    await lights.nth(2).click({ position: { x, y: 18 } });
+    await expect(lights.nth(2)).toHaveAttribute('aria-pressed', 'true');
+    await expect(lights.nth(0)).toHaveAttribute('aria-pressed', 'false');
+  }
+  // the graph's columns stand under the steps
+  await rack.getByTitle(/graph/i).first().click();
+  expect(Math.abs((await box('.lanecv')).x - grid.x)).toBeLessThanOrEqual(1);
+});
