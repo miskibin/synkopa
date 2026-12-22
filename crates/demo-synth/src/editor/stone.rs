@@ -178,7 +178,7 @@ impl Stone {
                 continue;
             }
             let at = ((y * pw + self.at.0 + from as i32) * 4) as usize;
-            for (px, s) in data[at..].chunks_exact_mut(4).zip(&row[from..to]) {
+            for (px, s) in data[at..].as_chunks_mut::<4>().0.iter_mut().zip(&row[from..to]) {
                 let (depth, light) = (s.depth as usize, s.light as usize);
                 if s.cover == 255 {
                     let (t, e, l, g) = (&through[depth], &inner[depth], &lights[light], &shine[s.gloss as usize]);

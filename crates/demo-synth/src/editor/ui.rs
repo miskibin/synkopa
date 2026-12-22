@@ -781,7 +781,7 @@ impl Canvas<'_> {
 
 /// Puts `front` (premultiplied) over `pix`; most of it is empty or solid.
 fn lay(pix: &mut Pixmap, front: &Pixmap) {
-    for (to, from) in pix.data_mut().chunks_exact_mut(4).zip(front.data().chunks_exact(4)) {
+    for (to, from) in pix.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(front.data().as_chunks::<4>().0) {
         match from[3] {
             0 => {}
             255 => to.copy_from_slice(from),
