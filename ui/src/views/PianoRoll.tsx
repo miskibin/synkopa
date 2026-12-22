@@ -490,8 +490,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     for (const i of s) if (!valid(i)) { setSel(new Set([...s].filter(valid))); break; }
     if (props && !props.every(valid)) setPropsFor(null);
   });
-  // another pattern: the selection is note indices of the old one, they would point at random notes
-  watch(patId, () => { setSel(new Set<number>()); setPropsFor(null); }, { defer: true });
+  // another pattern or channel: the selection is note indices of the old one, they would point at random notes
+  watch([patId, () => ch()?.id], () => { setSel(new Set<number>()); setPropsFor(null); }, { defer: true });
   // initial vertical position: centred on the channel's notes (or its root)
   let centred = -1;
   effect(() => {
@@ -501,7 +501,6 @@ function Roll(props: { z: number; docked?: boolean }) {
     // an empty channel: the guided start's melody register, else the channel's root
     const mid = own.length ? (lo + hi) / 2 : (rollCentreHint(id) ?? ch().root);
     setViewS(v => { const rh = Math.max(v.rowH, rowMin()); return { ...v, sy: clamp((foldedRows() ? rowAt(Math.round(mid)) : 127 - mid) * rh - h / 2, 0, maxSyAt(rh)) }; });
-    setSel(new Set<number>());
   });
   // folding or unfolding keeps the key at the view's centre where it was
   let lastRows = untrack(foldedRows);

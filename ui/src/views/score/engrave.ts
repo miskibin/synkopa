@@ -61,6 +61,9 @@ function justify(line: Bar[], want: number, cap: number): number {
   return lo;
 }
 
+/** How much wider than its page the fullest line is (1 = it fits): a bar goes on one line whole. */
+export const overflow = (page: Page): number => page.systems.reduce((m, s) => Math.max(m, (s.x1 + 0.6) / page.width), 1);
+
 export function engrave(score: NotationScore, o: EngraveOpts): Page {
   const units = score.measures[0]?.units ?? 192, spu = 1 / 12;
   const staves = !o.staves ? [] : o.layout === 'grand' ? [1, 2] : o.layout === 'treble' ? [1] : [2];

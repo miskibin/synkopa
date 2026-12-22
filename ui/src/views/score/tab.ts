@@ -126,7 +126,9 @@ export function finger(attacks: readonly Attack[], tuning: readonly number[]): M
 /** Places for the events of a notation: tied pieces stay on the string they were struck on.
  *  `pin`: the string the user chose for a note, by its index in the notated notes. */
 export function fingerScore(score: NotationScore, tuning: readonly number[], pin?: (noteIx: number) => number | undefined): Map<number, Place> {
-  const attacks = new Map<number, Attack>(), seen = new Set<number>();
+  const attacks = new Map<number, Attack>(), seen = new Set<number>(), ends = new Map<number, number>();
+  // a held note is over with the last of its tied pieces
+  for (const e of score.events) if (e.noteIx != null) ends.set(e.noteIx, Math.max(ends.get(e.noteIx) ?? 0, Math.round((e.onset + e.lenSteps) * 12)));
   for (const e of score.events) {
     if (e.rest || e.midi == null || e.noteIx == null) continue;
     const at = Math.round(e.onset * 12);
@@ -134,7 +136,7 @@ export function fingerScore(score: NotationScore, tuning: readonly number[], pin
     seen.add(e.noteIx);
     let a = attacks.get(at);
     if (!a) attacks.set(at, a = { at, notes: [] });
-    a.notes.push({ id: e.noteIx, midi: e.midi, end: at + Math.round(e.lenSteps * 12), pin: pin?.(e.noteIx) });
+    a.notes.push({ id: e.noteIx, midi: e.midi, end: ends.get(e.noteIx)!, pin: pin?.(e.noteIx) });
   }
   const by = finger([...attacks.values()].sort((a, b) => a.at - b.at), tuning);
   const out = new Map<number, Place>();

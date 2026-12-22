@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, Note, NotationScore, Pattern } from '../../api/types';
 import { mockNotation } from '../../api/mockNotation';
-import { engrave, type EngraveOpts } from './engrave';
+import { engrave, overflow, type EngraveOpts } from './engrave';
 import { diaAt, diaToMidi, midiToDia, stepOfX, systemOfStep, xOfStep, yOfDia, type Page } from './model';
 import { finger, fingerScore, TUNINGS, type Attack } from './tab';
 
@@ -45,6 +45,13 @@ describe('the page', () => {
       for (const h of heads(page)) { expect(h.y).toBeGreaterThan(0); expect(h.y).toBeLessThan(h.sys.h); }
     }
     expect(heads(set(score, { layout: 'grand' }))).toHaveLength(4);
+  });
+
+  it('says when a bar is too full for its line, and by how much', () => {
+    const { score } = written(Array.from({ length: 16 }, (_, i) => note(60 + i % 8, i, 1))), tight = set(score, { width: 25 });
+    expect(overflow(set(score))).toBe(1);
+    expect(overflow(tight)).toBeGreaterThan(1.2);
+    expect(overflow(set(score, { width: 25 * overflow(tight) + 0.1 }))).toBe(1);
   });
 
   it('writes an empty part as bars of rest', () => {
@@ -108,6 +115,12 @@ describe('tab fingering', () => {
   });
   it('leaves out what no string reaches', () => {
     expect(play([[30], [40]])).toEqual([[undefined], ['6:0']]);
+  });
+  it('a note struck while a tied one still sounds goes on another string', () => {
+    const e = (noteIx: number, midi: number, onset: number, tieStart: boolean, tieStop: boolean) => ({ measure: 0, staff: 1, voice: 1, rest: false, midi, noteIx, onset, lenSteps: 4, units: 48, noteType: 'quarter', dots: 0, tieStart, tieStop });
+    const at = fingerScore({ events: [e(0, 64, 0, true, false), e(0, 64, 4, false, true), e(1, 65, 4, false, false)] } as unknown as NotationScore, TUNINGS.guitar);
+    expect(at.get(0)!.string).toBe(at.get(1)!.string);
+    expect(at.get(2)!.string).not.toBe(at.get(1)!.string);
   });
   it('a held note stays on the string it was struck on', () => {
     const { score } = written([note(52, 12, 12)], 2), at = fingerScore(score, TUNINGS.guitar), places = score.events.flatMap((e, i) => (e.rest ? [] : [at.get(i)]));

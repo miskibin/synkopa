@@ -219,11 +219,11 @@ fn divisions_of(score: &Score) -> u64 {
     for ev in &score.events {
         let (span, share) = match ev.tuplet {
             Some((actual, normal)) => {
-                let written = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64;
+                let (written, part) = written_units(ev);
                 let run = written.saturating_mul(normal as u64);
                 // each member's share of its run, rounded up so the sum keeps ahead of the
                 // exact fractions `duration_of` writes at the scale
-                let actual = (actual as u64).max(1);
+                let actual = (actual as u64).max(1) * part;
                 (run, run / actual + u64::from(!run.is_multiple_of(actual)))
             }
             None => (ev.units as u64, ev.units as u64),
@@ -240,8 +240,9 @@ fn divisions_of(score: &Score) -> u64 {
     for ev in &score.events {
         if let Some((actual, normal)) = ev.tuplet {
             // the written value's units times `normal` at `scale` divisions must divide by `actual`
-            let played = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64 * normal as u64;
-            let need = actual as u64 / gcd(actual as u64, played);
+            let (written, part) = written_units(ev);
+            let (played, actual) = (written * normal as u64, actual as u64 * part);
+            let need = actual / gcd(actual, played);
             let Some(next) = scale.checked_mul(need / gcd(scale, need)) else {
                 break;
             };
@@ -254,6 +255,14 @@ fn divisions_of(score: &Score) -> u64 {
     divisions * scale
 }
 
+/// What an event's notehead and dots are worth, in units, as a fraction: a dotted 64th is not a
+/// whole number of them.
+fn written_units(ev: &crate::notation::NotEvent) -> (u64, u64) {
+    let units = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u64;
+    let part = 1u64 << ev.dots.min(3);
+    (units * (2 * part - 1), part)
+}
+
 /// An event's `<duration>` at `scale` divisions per unit: its units, except a tuplet
 /// member's, which is the exact share of its written value — so the tuplet sums to its
 /// span. A head that absorbed a near-miss remainder keeps its `units` instead: it is
@@ -263,8 +272,8 @@ fn divisions_of(score: &Score) -> u64 {
 fn duration_of(ev: &crate::notation::NotEvent, scale: u64) -> u64 {
     match ev.tuplet {
         Some((actual, normal)) if !ev.absorbed => {
-            let units = crate::notation::type_units(&ev.note_type).unwrap_or(ev.units) as u128;
-            ((units * normal as u128 * scale as u128 / actual as u128) as u64).max(1)
+            let (written, part) = written_units(ev);
+            ((written as u128 * normal as u128 * scale as u128 / (actual as u128 * part as u128)) as u64).max(1)
         }
         _ => ((ev.units as u128 * scale as u128) as u64).max(1),
     }
@@ -1663,6 +1672,7 @@ mod tests {
         // A note dragged to 2.83 steps is written as a dotted eighth, and the file says so too.
         let notes = [n(60, 0.0, 34.0 / 12.0)];
         let score = crate::notation::notate(&notes, 4.0, 3.0, Some(0), 1);
+        assert_eq!(score.quantized, 1, "and the export says it was changed");
         let xml = String::from_utf8(write(&score, None, "Piano", None)).expect("utf8");
         let f = parse(xml.as_bytes()).expect("parse");
         assert_eq!(strip_rests(join_ties(&f.parts[0].measures[0].notes)), vec![(60, 0, 36)]);
@@ -2011,6 +2021,24 @@ mod tests {
             vec![(48, 0, 48), (67, 0, 3)],
             "the 64th keeps its 3 units; no grace survives its lost note"
         );
+    }
+
+    #[test]
+    fn a_dotted_note_in_a_triplet_fills_its_bar() {
+        let third = 1.0 / 3.0;
+        let notes = [n(72, 0.0, third), n(74, third, third), n(76, 2.0 * third, third), n(77, 1.0, 1.0), n(79, 2.0, 2.0)];
+        let mut score = notate(&notes, 4.0, 16.0, Some(0), 1);
+        // the same length either way: a dotted triplet eighth is an eighth's time
+        let e = score.events.iter_mut().find(|e| e.midi == Some(79)).unwrap();
+        (e.note_type, e.dots, e.units, e.tuplet) = ("eighth".into(), 1, 24, Some((3, 2)));
+        let scale = divisions_of(&score) / score.divisions as u64;
+        for (staff, voice, events) in voice_events_of(&score, 0) {
+            let mut at = std::collections::BTreeMap::new();
+            for e in events {
+                at.insert((e.onset * 1000.0) as u32, duration_of(e, scale));
+            }
+            assert_eq!(at.values().sum::<u64>(), 192 * scale, "staff {staff} voice {voice} fills the bar");
+        }
     }
 
     #[test]

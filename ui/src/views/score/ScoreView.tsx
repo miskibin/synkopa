@@ -4,7 +4,7 @@
 import { createMemo, Show, untrack } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../../lib/reactive';
 import { be } from '../../api/backend';
-import type { StaffLayout, StaffViewResult } from '../../api/types';
+import type { Note, StaffLayout, StaffViewResult } from '../../api/types';
 import { clamp } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { keyOf, snapStep } from '../../lib/pattern';
@@ -21,7 +21,7 @@ import { ZoomScrollbar } from '../../ui/ZoomScrollbar';
 import { useSize } from '../patternShared';
 import type { Box, RollCtx } from '../roll/types';
 import { endGesture, eventsOf, hover, key, press, spans, spotOn, storedOf, wheel, type Moving, type Reading, type Surface } from './edit';
-import { BAND, engrave } from './engrave';
+import { BAND, engrave, overflow } from './engrave';
 import { stepOfX, systemAt, systemOfStep, xOfStep, type System } from './model';
 import { drawOverlay, type Over } from './overlay';
 import { paintPage } from './paint';
@@ -58,7 +58,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
   let box!: HTMLDivElement, cv!: HTMLCanvasElement, over!: HTMLCanvasElement;
   const ctx = untrack(() => props.ctx), size = useSize(() => box);
   const [top, setTop] = createSignal(0);
-  const [data, setData] = createSignal<(StaffViewResult & { pins: (number | undefined)[] }) | null>(null);
+  const [data, setData] = createSignal<(StaffViewResult & { was: readonly Note[]; pins: (number | undefined)[] }) | null>(null);
   const [state, setState] = createSignal<'loading' | 'ready' | 'error'>('loading');
   const [failed, setFailed] = createSignal('');
   const [moving, setMoving] = createSignal<Moving | null>(null);
@@ -81,9 +81,10 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
     const mine = ++gen;
     if (!untrack(data)) setState('loading');
     be().staffView({ pattern, ch, layout }).then(r => {
-      if (mine !== gen) return;
+      // a gesture that began meanwhile holds this page; its end reads again
+      if (mine !== gen || gestureDepth()) return;
       const notes = ctx.notes();
-      setData({ ...r, pins: r.notes.map(i => { const s = notes[i]?.string; return s == null ? undefined : s - 1; }) });
+      setData({ ...r, was: notes, pins: r.notes.map(i => { const s = notes[i]?.string; return s == null ? undefined : s - 1; }) });
       setMoving(null); setState('ready');
       props.onRead([r.score.shortened ? t('b.pr.scoreShortened', { n: r.score.shortened }) : '', r.score.quantized ? t('b.pr.scoreQuantized', { n: r.score.quantized }) : ''].filter(Boolean).join(' · '));
     }).catch(e => {
@@ -102,7 +103,13 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
   const sheet = createMemo(() => {
     const d = data(), { w, h } = size(), id = tuning(), staff = !id || prefs().tabStaff, chosen = zoom();
     if (!d || w < 60) return null;
-    const set = (gap: number) => ({ gap, page: engrave(d.score, { width: (w - 2 * PAD) / gap, layout: d.layout, staves: staff, octaveUp: id ? id !== 'ukulele' : d.layout === 'bass' && deep(), ...(id ? { tab: { strings: TUNINGS[id].length, at: places() } } : {}) }) });
+    const at = (gap: number) => ({ gap, page: engrave(d.score, { width: (w - 2 * PAD) / gap, layout: d.layout, staves: staff, octaveUp: id ? id !== 'ukulele' : d.layout === 'bass' && deep(), ...(id ? { tab: { strings: TUNINGS[id].length, at: places() } } : {}) }) });
+    // a bar too full for its line sets the size: nothing may run off the side of the page
+    const set = (gap: number) => {
+      let s = at(gap);
+      for (let over = overflow(s.page); over > 1.001 && s.gap > 2; over = overflow(s.page)) s = at(Math.max(2, Math.min(s.gap / over, s.gap - 0.1)));
+      return s;
+    };
     if (chosen != null) return set(whole(chosen));
     // from the least up, so a part of hundreds of bars is set once
     let best: ReturnType<typeof set> | null = null;
@@ -110,12 +117,12 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; transport: Transp
       const s = set(whole(g));
       if (best && s.page.h * s.gap + 2 * PAD > h) break;
       best = s;
-      if (s.page.h * s.gap + 2 * PAD > h) break;
+      if (s.page.h * s.gap + 2 * PAD > h || s.gap < whole(g)) break;
     }
     return best;
   });
   const gap = () => sheet()?.gap ?? 8;
-  const reading = createMemo<Reading | null>(() => { const d = data(), s = sheet(); return d && s ? { page: s.page, score: d.score, notes: d.notes, places: places() } : null; });
+  const reading = createMemo<Reading | null>(() => { const d = data(), s = sheet(); return d && s ? { page: s.page, score: d.score, notes: d.notes, was: d.was, places: places() } : null; });
   const total = () => (sheet()?.page.h ?? 0) + (2 * PAD) / gap();
   const maxTop = () => Math.max(0, total() * gap() - size().h);
   const scroll = (to: number) => { const v = clamp(to, 0, maxTop()), moved = Math.abs(v - top()) > 0.01; if (moved) setTop(v); return moved; };

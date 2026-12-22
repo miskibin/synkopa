@@ -191,3 +191,29 @@ test('Score follows playback, and the bar numbers set where it starts', async ({
   await expect.poll(now).toBeGreaterThan(0);
   await app.keyboard.press('Space');
 });
+
+test('A selection made on the page is still there in the roll after the window was reopened', async ({ app }) => {
+  const { roll, page } = await open(app, 'score');
+  await app.keyboard.press('F7');
+  await expect(roll).toHaveCount(0);
+  await app.evaluate(async ch => { const url = '/src/state/pattern.ts'; ((await import(/* @vite-ignore */ url)) as { openRoll(ch: number): void }).openRoll(ch); }, CH);
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+  const h = (await settled(page, TUNE.length)).find(x => x.i === 2)!;
+  await app.mouse.click(h.x, h.y);
+  await pick(roll, 'roll');
+  await app.keyboard.press('Delete');
+  await pollNotes(app).toEqual(short(TUNE.filter((_, i) => i !== 2)));
+});
+
+test('Score: no note leaves the page however far it is zoomed in', async ({ app }) => {
+  const { page } = await open(app, 'score', Array.from({ length: 16 }, (_, i) => n(60 + (i * 5) % 13, i, 1)), 4);
+  await settled(page, 16);
+  const box = (await page.boundingBox())!;
+  await app.mouse.move(box.x + 3, box.y + box.height - 12);
+  await app.keyboard.down(MOD);
+  for (let i = 0; i < 20; i++) await app.mouse.wheel(0, -240);
+  await app.keyboard.up(MOD);
+  await expect.poll(async () => Math.max(...(await heads(page)).map(h => h.x)) > box.x + box.width * 0.6).toBe(true);
+  const hs = await settled(page, 16);
+  for (const h of hs) expect(h.x).toBeLessThan(box.x + box.width);
+});

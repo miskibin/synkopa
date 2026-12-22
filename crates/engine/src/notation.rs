@@ -417,8 +417,9 @@ pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
         measures: Vec::new(),
         events: Vec::new(),
         shortened: 0,
-        quantized: read.moved,
+        quantized: 0,
     };
+    let mut moved = read.moved;
     let mut laid: Vec<(u8, Vec<[Vec<Heard>; 2]>)> = Vec::new();
     let mut count = total_units.max(last_end).div_ceil(mu).max(1);
     for (si, mut list) in staves.into_iter().enumerate() {
@@ -433,11 +434,12 @@ pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
             lines[v as usize].push(*n);
         }
         for line in &mut lines {
-            settle_ends(line, &meter);
+            settle_ends(line, &meter, &mut moved);
         }
         count = count.max(lines.iter().flatten().map(|n| n.end).max().unwrap_or(0).div_ceil(mu));
         laid.push((si as u8 + 1, vec![lines]));
     }
+    score.quantized = moved.len();
 
     for m in 0..count {
         let mut events: Vec<Temp> = Vec::new();
@@ -464,8 +466,9 @@ pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
 
 /// Where the loose ends of a voice are written: a held note lets go somewhere before the next
 /// one, and the score says the simplest thing that is true to it — up to the next note where
-/// it nearly gets there, a plain value and a rest where it does not.
-fn settle_ends(line: &mut [Heard], meter: &Meter) {
+/// it nearly gets there, a plain value and a rest where it does not. The notes whose end that
+/// changes join `moved`.
+fn settle_ends(line: &mut [Heard], meter: &Meter, moved: &mut std::collections::BTreeSet<u32>) {
     let mut i = 0;
     while i < line.len() {
         let start = line[i].start;
@@ -507,6 +510,9 @@ fn settle_ends(line: &mut [Heard], meter: &Meter) {
                 consider((end / unit + 1) * unit);
             }
             for x in &mut line[i..i + n] {
+                if x.end != best.1 {
+                    moved.insert(x.note_ix);
+                }
                 x.end = best.1;
             }
         }

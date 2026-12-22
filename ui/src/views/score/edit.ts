@@ -18,6 +18,8 @@ export interface Reading {
   page: Page; score: NotationScore;
   /** The stored note behind each notated one. */
   notes: readonly number[];
+  /** The pattern's notes as they were read. */
+  was: readonly Note[];
   /** Where each event is played on the neck (tab). */
   places: ReadonlyMap<number, Place>;
 }
@@ -55,8 +57,16 @@ export interface Surface {
 export function storedOf(r: Reading, ctx: Pick<RollCtx, 'notes' | 'ch'>, ev: number): number {
   const e = r.score.events[ev];
   if (!e || e.rest || e.noteIx == null) return -1;
-  const i = r.notes[e.noteIx], n = ctx.notes()[i];
-  return n && n.ch === ctx.ch().id && keyOf(n, ctx.ch()) === e.midi ? i : -1;
+  const i = r.notes[e.noteIx], n = ctx.notes()[i], was = r.was[i];
+  // the index alone may name another note by now: it must also stand where this one stood
+  return n && was && Math.abs(n.step - was.step) < 1e-3 && n.ch === ctx.ch().id && keyOf(n, ctx.ch()) === e.midi ? i : -1;
+}
+/** As `storedOf`, and for a note the wheel is still turning: the page keeps its old pitch until then. */
+function grabbed(r: Reading, ctx: RollCtx, ev: number): number {
+  const i = storedOf(r, ctx, ev), ix = r.score.events[ev]?.noteIx;
+  if (i >= 0 || ix == null || wheelOn?.r !== r) return i;
+  const k = r.notes[ix];
+  return wheelOn.idx.includes(k) && same(ctx.notes()[k], wheelOn.seen[k]) ? k : -1;
 }
 /** Events of the given stored notes. */
 export function eventsOf(r: Reading, ctx: RollCtx, has: (i: number) => boolean): Set<number> {
@@ -78,14 +88,14 @@ export function hitHead(r: Reading, ctx: RollCtx, p: Spot): Hit | null {
     if (dx > 0.35 || dy > 0.25) continue;
     const d = Math.hypot(p.x - head.x, (p.y - head.y) * 1.5);
     if (d >= off) continue;
-    const i = storedOf(r, ctx, head.ev);
+    const i = grabbed(r, ctx, head.ev);
     if (i >= 0) { off = d; best = { head, sys: p.sys, i }; }
   }
   return best;
 }
 /** Where a selected note's length handle stands: just before what comes at its end. */
 export const HANDLE = 0.95;
-export interface Span { i: number; sys: System; x0: number; x1: number; y: number; /** The note ends on this system. */ end: boolean }
+export interface Span { i: number; /** Steps to the repeat of the loop it is in. */ rep: number; sys: System; x0: number; x1: number; y: number; /** The note ends on this system. */ end: boolean }
 /** The selected notes' sounding lengths, as bars from their heads. */
 export function spans(r: Reading, ctx: RollCtx, sel: ReadonlySet<number>): Span[] {
   const out: Span[] = [];
@@ -96,9 +106,9 @@ export function spans(r: Reading, ctx: RollCtx, sel: ReadonlySet<number>): Span[
     if ((h.e.tieStop && !first) || h.e.noteIx == null || !sel.has(r.notes[h.e.noteIx])) continue;
     const i = storedOf(r, ctx, h.ev);
     if (i < 0) continue;
-    const n = ctx.notes()[i], from = n.step + repOf(ctx, n, h.e.onset), end = from + n.len, stop = sys.time[sys.time.length - 1].step;
+    const n = ctx.notes()[i], rep = repOf(ctx, n, h.e.onset), from = n.step + rep, end = from + n.len, stop = sys.time[sys.time.length - 1].step;
     if (end <= h.e.onset + 1e-6) continue;
-    out.push({ i, sys, x0: h.x, x1: Math.max(h.x + h.w / 2 + 0.2, xOfStep(sys, Math.min(end, stop)) - (end < stop - 1e-6 ? HANDLE : 0.4)), y: h.y, end: end <= stop + 1e-6 });
+    out.push({ i, rep, sys, x0: h.x, x1: Math.max(h.x + h.w / 2 + 0.2, xOfStep(sys, Math.min(end, stop)) - (end < stop - 1e-6 ? HANDLE : 0.4)), y: h.y, end: end <= stop + 1e-6 });
   }
   return out;
 }
@@ -161,6 +171,10 @@ const stringsOf = (r: Reading): Map<number, number> => {
   return out;
 };
 
+/** The events a gesture takes off the page for its notes. */
+const marksOf = (r: Reading, ctx: RollCtx, has: (i: number) => boolean): Set<number> =>
+  new Set(r.score.events.flatMap((e, k) => { const i = e.rest ? -1 : grabbed(r, ctx, k); return i >= 0 && has(i) ? [k] : []; }));
+
 // ---- gestures
 
 let open: (() => void) | null = null;
@@ -200,7 +214,7 @@ function moveDrag(s: Surface, e: PointerEvent, p0: Spot, idx0: number[], opts: {
   let idx = idx0, orig = opts.made?.notes ?? ctx.notes().slice(), g = opts.clone ? null : opts.made?.g ?? ctx.gest(t('b.pe.gestMove'));
   if (opts.made && p0.string >= 0) strings.set(idx[0], p0.string);
   let heard = keyOf(orig[idx[idx.length - 1]], ch);
-  const old = new Set(idx0), gone = opts.clone || opts.made ? new Set<number>() : eventsOf(r, ctx, i => old.has(i));
+  const old = new Set(idx0), gone = opts.clone || opts.made ? new Set<number>() : marksOf(r, ctx, i => old.has(i));
   if (opts.made) s.show({ idx, gone, rep: opts.rep, staff: p0.staff?.staff ?? 0 });
   drag(s, e, 'grabbing', (p, m) => {
     if (!g) {
@@ -224,7 +238,7 @@ function moveDrag(s: Surface, e: PointerEvent, p0: Spot, idx0: number[], opts: {
 /** Drags the end of notes: their length. */
 function lengthDrag(s: Surface, e: PointerEvent, p0: Spot, idx: number[], rep: number, made?: { g: ReturnType<RollCtx['gest']>; notes: Note[] }, staff?: number): void {
   const { ctx } = s, r = s.read()!, orig = made?.notes ?? ctx.notes().slice(), g = made?.g ?? ctx.gest(t('b.pe.gestLen')), held = new Set(idx);
-  const gone = made ? new Set<number>() : eventsOf(r, ctx, i => held.has(i)), lead = orig[idx[idx.length - 1]];
+  const gone = made ? new Set<number>() : marksOf(r, ctx, i => held.has(i)), lead = orig[idx[idx.length - 1]];
   if (made) s.show({ idx, gone, rep, staff });
   drag(s, e, 'ew-resize', (p, m) => {
     const unit = unitOf(ctx, m), room = MAX_STEP - Math.max(...idx.map(i => orig[i].step + orig[i].len));
@@ -270,7 +284,7 @@ function erase(s: Surface, e: PointerEvent, first: Hit | null): void {
   };
   // the stored notes behind the heads, as they were: taking one shifts the rest
   const was = new Map<Head, number>();
-  for (const sys of r.page.systems) for (const h of sys.heads) { const i = storedOf(r, ctx, h.ev); if (i >= 0) was.set(h, i); }
+  for (const sys of r.page.systems) for (const h of sys.heads) { const i = grabbed(r, ctx, h.ev); if (i >= 0) was.set(h, i); }
   ctx.setSel(new Set());
   if (first) take(first.i);
   let from = s.spot(e);
@@ -313,8 +327,13 @@ export function press(s: Surface, e: PointerEvent): void {
   const ctrl = e.ctrlKey || e.metaKey, sel = ctx.sel();
   const group = (i: number) => (ctx.sel().has(i) ? [...ctx.sel()].filter(k => k !== i && ctx.notes()[k]?.ch === ctx.ch().id).concat(i) : [i]);
   const grip = !ctrl && !e.shiftKey ? handleAt(s, p) : undefined;
-  if (grip && !hit) return lengthDrag(s, e, p, group(grip.i), repOf(ctx, ctx.notes()[grip.i], p.step));
-  if (!hit) return ctrl ? marquee(s, e, p) : writeNote(s, e, p);
+  if (grip && !hit) return lengthDrag(s, e, p, group(grip.i), grip.rep);
+  if (!hit) {
+    if (ctrl) return marquee(s, e, p);
+    // nothing to write on beside the strings, nor on a head whose note is just being read again
+    if ((!p.staff && p.string < 0) || onHead(p)) return;
+    return writeNote(s, e, p);
+  }
   const n = ctx.notes()[hit.i], toggle = () => { const next = new Set(sel); if (!next.delete(hit.i)) next.add(hit.i); ctx.setSel(next); };
   ctx.setLastLen(n.len, !!n.trig);
   ctx.setLastVel(n.v ?? 1);
@@ -326,6 +345,7 @@ export function press(s: Surface, e: PointerEvent): void {
   const from: Spot = { ...p, ...(hit.head.string != null ? { string: hit.head.string, staff: null } : diaSpot(p, hit)) };
   moveDrag(s, e, from, group(hit.i), { clone: e.shiftKey && !ctrl ? toggle : undefined, rep: repOf(ctx, n, hit.head.e.onset), grab: p.y - hit.head.y });
 }
+const onHead = (p: Spot) => p.sys.heads.some(h => Math.abs(p.x - h.x) <= h.w / 2 && Math.abs(p.y - h.y) <= h.box);
 const diaSpot = (p: Spot, hit: Hit) => { const on = diaAt(p.sys, hit.head.x, hit.head.y); return { staff: on?.staff ?? null, d: on?.d ?? p.d, string: -1 }; };
 
 /** What the pointer would do at a point: its cursor, and the note a click would write. */
@@ -396,6 +416,12 @@ export function setValue(ctx: RollCtx, next: (len: number) => number): void {
 }
 export const dotted = (len: number): number => (isDotted(len) ? Math.round(len / 1.5 * 1e6) / 1e6 : len * 1.5);
 
+/** The string a note is on: the one chosen for it when that can play it, else the one it is shown on. */
+function stringNow(n: Note, shown: number | undefined, tuning: readonly number[], chan: Channel): number | undefined {
+  const own = n.string == null ? undefined : n.string - 1, fret = own == null || tuning[own] == null ? -1 : keyOf(n, chan) - tuning[own];
+  return fret >= 0 && fret <= FRETS ? own : shown;
+}
+
 let typed: { at: number; digits: string; sel: string } | null = null;
 /** A digit typed on a tab: the selected notes' fret; two in a row make one number. */
 function typeFret(s: Surface, idx: number[], digit: string, now: number): void {
@@ -404,7 +430,7 @@ function typeFret(s: Surface, idx: number[], digit: string, now: number): void {
   typed = { at: now, digits: two, sel };
   const notes = ctx.notes().slice();
   for (const i of idx) {
-    const k = notes[i].string != null && notes[i].string! <= tuning.length ? notes[i].string! - 1 : strings.get(i);
+    const k = stringNow(notes[i], strings.get(i), tuning, ctx.ch());
     if (k == null) continue;
     notes[i] = { ...notes[i], p: Math.min(127, tuning[k] + +two), string: k + 1 };
   }
@@ -431,11 +457,12 @@ export function key(s: Surface, e: KeyboardEvent): boolean {
   else if (!idx.length) ctx.say(t('b.pe.noSel'));
   else if (digit) typeFret(s, idx, e.key, performance.now());
   else if (strings) {
-    const at = stringsOf(r), moved = moveStrings(ctx.notes(), idx, up ? -1 : 1, i => { const n = ctx.notes()[i]; return n.string != null ? n.string - 1 : at.get(i); }, s.tuning()!, ch);
+    const at = stringsOf(r), moved = moveStrings(ctx.notes(), idx, up ? -1 : 1, i => stringNow(ctx.notes()[i], at.get(i), s.tuning()!, ch), s.tuning()!, ch);
     if (moved) ctx.commitNotes(moved, t('b.pr.tabString')); else ctx.say(t('b.pr.tabNoString'));
   } else {
-    const notes = moveNotes(ctx.notes(), idx, 0, up ? 1 : -1, r.score.fifths, ch), lead = notes[idx[idx.length - 1]];
-    ctx.commitNotes(notes, t('b.pr.scoreDia'));
+    // a degree on a staff, a fret on a tab
+    const by = up ? 1 : -1, tab = !!s.tuning(), notes = tab ? transpose(ctx.notes(), idx, by, ch) : moveNotes(ctx.notes(), idx, 0, by, r.score.fifths, ch), lead = notes[idx[idx.length - 1]];
+    ctx.commitNotes(notes, t(tab ? 'b.pe.transpose' : 'b.pr.scoreDia'));
     ctx.audition(keyOf(lead, ch), lead.v ?? 1);
   }
   return true;

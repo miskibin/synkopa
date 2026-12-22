@@ -2,16 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel, Note, Op, Pattern } from '../../api/types';
 import { mockNotation } from '../../api/mockNotation';
 import type { Mods, RollCtx } from '../roll/types';
-import { endGesture, eventsOf, gestureOpen, hover, isDotted, dotted, key, moveNotes, moveStrings, press, rollOnly, setValue, spotOn, storedOf, type Moving, type Reading, type Surface } from './edit';
+vi.mock('../../state/edit', async original => ({ ...await original<object>(), wheelEdit: (_k: string, _l: string, ops: unknown[]) => { turned = ops[0] as Note[]; } }));
+import { endGesture, eventsOf, gestureOpen, hover, isDotted, dotted, key, moveNotes, moveStrings, press, rollOnly, setValue, spotOn, storedOf, type Moving, type Reading, type Surface, spans, wheel } from './edit';
 import { engrave } from './engrave';
 import { xOfStep, yOfDia, type Head } from './model';
 import { fingerScore, TUNINGS } from './tab';
 
+let turned: Note[] = [];
 const chan = { id: 1, root: 60 } as Channel;
 const note = (p: number, step: number, len: number, more: Partial<Note> = {}): Note => ({ ch: 1, step, len, p, trig: false, ...more });
 
 /** A page of `notes` with fake hands: `at` presses, `to` drags, `up` lets go. */
-function desk(notes: Note[], o: { tab?: boolean; bars?: number; fifths?: number; loop?: number; snap?: number } = {}) {
+function desk(notes: Note[], o: { tab?: boolean; noStaff?: boolean; bars?: number; fifths?: number; loop?: number; snap?: number } = {}) {
   const pattern = { id: 1, name: '', color: '', len: (o.bars ?? 1) * 4, bar: 4, notes, ...(o.loop ? { channelLoops: { 1: o.loop } } : {}) } as unknown as Pattern;
   const s = { notes: notes.slice(), sel: new Set<number>(), len: 4, vel: 1, said: '', shown: null as Moving | null, steps: 0, open: 0 };
   const ctx = {
@@ -23,8 +25,8 @@ function desk(notes: Note[], o: { tab?: boolean; bars?: number; fifths?: number;
   } as unknown as RollCtx;
   let mods: (m: Mods) => void = () => {};
   const m = mockNotation(pattern, chan, o.tab ? 'treble' : 'auto', o.fifths ?? 0), places = o.tab ? fingerScore(m.score, TUNINGS.guitar, ix => { const k = notes[m.notes[ix]]?.string; return k == null ? undefined : k - 1; }) : new Map();
-  const page = engrave(m.score, { width: 140, layout: m.layout, staves: true, octaveUp: o.tab, ...(o.tab ? { tab: { strings: 6, at: places } } : {}) });
-  const read: Reading = { page, score: m.score, notes: m.notes, places };
+  const page = engrave(m.score, { width: 140, layout: m.layout, staves: !o.noStaff, octaveUp: o.tab, ...(o.tab ? { tab: { strings: 6, at: places } } : {}) });
+  const read: Reading = { page, score: m.score, notes: m.notes, was: notes, places };
   let move: (e: PointerEvent) => void = () => {}, up = () => {};
   const surface: Surface = {
     ctx, read: () => read, spot: e => spotOn(page, e.clientX / 10, e.clientY / 10), tuning: () => (o.tab ? TUNINGS.guitar : null),
@@ -32,8 +34,9 @@ function desk(notes: Note[], o: { tab?: boolean; bars?: number; fifths?: number;
   };
   const ev = (x: number, y: number, more = {}) => ({ clientX: x * 10, clientY: y * 10, button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, preventDefault() {}, ...more }) as unknown as PointerEvent;
   const sys = page.systems[0], five = sys.staves.find(b => b.staff)!, tabStaff = sys.staves.find(b => !b.staff);
+  const turn = (h: Head, by: number) => { const was = wheel(surface, ev(h.x, sys.y + h.y, { deltaY: -100 * by, deltaX: 0, deltaMode: 0 }) as unknown as WheelEvent); s.notes = turned; return was; };
   return {
-    s, ctx, surface, read, sys, ev, mods: (x: Mods) => mods(x),
+    s, ctx, surface, read, sys, ev, turn, mods: (x: Mods) => mods(x),
     at: (x: number, y: number, more = {}) => press(surface, ev(x, sys.y + y, more)), to: (x: number, y: number, more = {}) => move(ev(x, sys.y + y, more)), up: () => up(),
     /** Where a pitch's line and a step meet on the staff. */
     place: (d: number, step: number): [number, number] => [xOfStep(sys, step), yOfDia(five, 0, d)],
@@ -133,7 +136,59 @@ describe('dragging', () => {
   });
 });
 
+describe('on a page that is about to be read again', () => {
+  it('a press on a head the wheel just moved takes that note', () => {
+    const d = desk([note(72, 0, 4), note(60, 8, 4)]), h = d.head(0), [x] = d.place(0, 4);
+    expect(d.turn(h, 1)).toBe(true);
+    expect(d.s.notes.map(n => n.p)).toEqual([74, 60]);
+    d.at(h.x, h.y); d.to(x, h.y);
+    expect([...d.s.shown!.gone]).toHaveLength(1);
+    d.up();
+    expect(d.s.notes.map(short)).toEqual([[74, 4, 4], [60, 8, 4]]);
+  });
+  it('and the right button erases it', () => {
+    const d = desk([note(72, 0, 4), note(60, 8, 4)]), h = d.head(0);
+    d.turn(h, -1);
+    d.at(h.x, h.y, { button: 2 }); d.up();
+    expect(d.s.notes.map(short)).toEqual([[60, 8, 4]]);
+  });
+  it('a press on a head whose note changed elsewhere writes nothing', () => {
+    const d = desk([note(72, 0, 4)]), h = d.head(0);
+    d.s.notes = [note(79, 0, 4)];
+    d.at(h.x, h.y); d.up();
+    expect(d.s.notes).toHaveLength(1);
+  });
+});
+
+it('the length handle works in the repeat it is in', () => {
+  const d = desk([note(72, 0, 8)], { loop: 8 });
+  d.s.sel = new Set([0]);
+  const [first, second] = spans(d.read, d.ctx, d.s.sel);
+  expect([first.rep, second.rep]).toEqual([0, 8]);
+  d.at(first.x1, first.y); d.to(first.x1 - 2, first.y);
+  expect(d.s.shown!.rep).toBe(0);
+  d.up();
+});
+
 describe('on a tab', () => {
+  it('a click beside the strings writes nothing', () => {
+    const d = desk([], { tab: true, noStaff: true }), [x, y] = d.string(6, 4);
+    d.at(x, y + 6); d.up();
+    expect(d.s.notes).toEqual([]);
+  });
+  it('arrows move by a fret', () => {
+    const d = desk([note(72, 0, 4)], { tab: true });
+    d.s.sel = new Set([0]);
+    d.key('ArrowUp');
+    expect(d.s.notes[0].p).toBe(73);
+  });
+  it('a fret goes on the string the note is shown on when its own cannot play it', () => {
+    const d = desk([note(63, 0, 4, { string: 1 })], { tab: true });
+    expect(d.head(0, true).string).toBe(1);
+    d.s.sel = new Set([0]);
+    d.key('3');
+    expect(d.s.notes[0]).toMatchObject({ p: 62, string: 2 });
+  });
   it('a click writes on the string, and digits set its fret', () => {
     const d = desk([], { tab: true });
     d.at(...d.string(2, 4)); d.up();
@@ -190,6 +245,13 @@ describe('pitch and value', () => {
     for (const e of [k('c', '', { ctrlKey: true }), k('z', '', { ctrlKey: true }), k(' '), k('Delete'), k('r')]) expect(rollOnly(e)).toBe(false);
     for (const e of [k('p'), k('s'), k('1', 'Digit1', { shiftKey: true }), k('a', '', { altKey: true })]) expect(rollOnly(e)).toBe(true);
   });
+});
+
+it('a second click on a deleted note does not take the next one of its pitch', () => {
+  const d = desk([note(60, 0, 2), note(60, 4, 2)]), h = d.head(0);
+  d.at(h.x, h.y, { button: 2 }); d.up();
+  d.at(h.x, h.y, { button: 2 }); d.up();
+  expect(d.s.notes.map(short)).toEqual([[60, 4, 2]]);
 });
 
 it('a page older than the pattern never points at another note', () => {

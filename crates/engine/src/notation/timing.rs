@@ -58,8 +58,8 @@ pub struct Timing {
     pub notes: Vec<Heard>,
     /// The notes let go around their ends rather than on them.
     pub loose: bool,
-    /// Notes written elsewhere than they sound.
-    pub moved: usize,
+    /// Notes written elsewhere than they sound, by their index.
+    pub moved: std::collections::BTreeSet<u32>,
 }
 
 /// Reads the attacks of a part. `beat` is the meter's beat in units (72 in compound meters).
@@ -130,7 +130,7 @@ pub fn read(notes: &[InNote], beat: u32) -> Timing {
         starts = by_beat(&starts, beat as f64);
     }
     let mut out = Vec::with_capacity(raw.len());
-    let mut moved = 0;
+    let mut moved = std::collections::BTreeSet::new();
     for (&(a, b), &at) in chords.iter().zip(&starts) {
         let start = to_units(at);
         // a strummed chord is written with one length: up to where its last note ends
@@ -144,7 +144,9 @@ pub fn read(notes: &[InNote], beat: u32) -> Timing {
                 units = start + 3;
             }
             let shift = (r.start - start as f64).abs().max((r.end - units as f64).abs());
-            moved += (shift > 0.5) as usize;
+            if shift > 0.5 {
+                moved.insert(r.ix as u32);
+            }
             out.push(Heard { start, end: units, firm, midi: notes[r.ix].midi, note_ix: r.ix as u32 });
         }
     }
