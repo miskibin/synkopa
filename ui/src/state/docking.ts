@@ -316,10 +316,11 @@ export function paneHeadDown(e: PointerEvent, id: PaneId) {
   let stage: Rect | null = null, startEdge: Edge | null = null;
   /** The guide the panel docks at if let go here: the arrow under the pointer, else the edge it is at. */
   const targetAt = (gs: Guide[], x: number, y: number) => {
-    const at = guideAt(gs, x, y);
-    if (at || !stage) return at;
-    const edge = edgeAt(stage, x, y);
+    const edge = stage && edgeAt(stage, x, y);
+    // before the arrows: one reaches further in than its edge, so the pointer can leave the edge over it
     if (edge !== startEdge) startEdge = null;
+    const at = guideAt(gs, x, y);
+    if (at) return at;
     return edge && edge !== startEdge ? gs.find(v => v.target.edge === edge) ?? null : null;
   };
   track(ev => {

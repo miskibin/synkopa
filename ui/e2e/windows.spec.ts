@@ -198,6 +198,22 @@ test.describe('Windows', () => {
     await expect(preview).toHaveCount(0);
     await app.mouse.up();
     await expect(rack).not.toHaveClass(/docked/);
+    // leaving through the arrow, which reaches further in than the edge does, counts as leaving too
+    const grab = (await rack.locator('.winhd > div[style*="flex"]').first().boundingBox())!;
+    await app.mouse.move(grab.x + grab.width / 2, grab.y + grab.height / 2);
+    await app.mouse.down();
+    await app.mouse.move(40, 300, { steps: 6 });
+    await app.mouse.up();
+    await app.mouse.move(20, 300);
+    await app.mouse.down();
+    await app.mouse.move(20, 480, { steps: 6 });
+    await app.mouse.move(40, 480, { steps: 4 });
+    await app.mouse.move(20, 480, { steps: 4 });
+    await app.mouse.move(5, 400, { steps: 4 });
+    await expect(preview).toBeVisible();
+    await app.mouse.move(400, 400, { steps: 4 });
+    await app.mouse.up();
+    await expect(rack).not.toHaveClass(/docked/);
     expect((await rack.boundingBox())!.width).toBe(box.width);
   });
 
