@@ -59,8 +59,8 @@ Rules that keep it fast:
 * **The UI draws with canvas** for anything that moves (playlist clips,
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.
-  DOM elements that move with the sound (playheads, meter bars, the position
-  slider) go through `ui/src/ui/glide.ts`, never through `style.transform`,
+  DOM elements that move with the sound or a scroll (playheads, meter bars, the
+  position slider, scrollbar thumbs) go through `ui/src/ui/glide.ts`, never through `style.transform`,
   `top` or `width`: in WebView2 one such write per frame makes the browser work
   out the layers of the whole page again, and a single element doing it costs as
   much as all of them.

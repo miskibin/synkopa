@@ -2301,7 +2301,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // lane taller or shorter (they keep their proportions), Ctrl+wheel over it zooms. Its unit is the
   // average lane, so a position stays put while the lanes change height. Heights are view state
   // (no undo step), like Alt+wheel.
-  const laneAvg = () => { const t = S.project.tracks; return t.length ? t.reduce((a, x) => a + x.h, 0) / t.length : 56; };
+  const laneAvg = createMemo(() => { const t = S.project.tracks; return t.length ? t.reduce((a, x) => a + x.h, 0) / t.length : 56; });
   const vRange = (): ZRange => { const a = laneAvg(); return { pos: scroll().y / a, len: ch() / a }; };
   const vLimits = () => { const a = laneAvg(); return { total: Math.max(gridH() + 40, ch()) / a, minLen: ch() / LANE_H_MAX, maxLen: ch() / LANE_H_MIN }; };
   const setV = (r: ZRange) => {

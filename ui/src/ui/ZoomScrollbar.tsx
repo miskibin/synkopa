@@ -11,6 +11,7 @@ import { centreAt, clampPos, dragEdge, dragThumb, spanOf, thumbOf, zoomAround, t
 import { isMobile } from '../state/mobile';
 import { track } from './drag';
 import { fitCanvas } from './frameLoop';
+import { GLIDE_PX, glider } from './glide';
 import { dprOf } from './surfaces';
 import { themeVersion } from './theme';
 
@@ -32,7 +33,7 @@ export function ZoomScrollbar(props: {
   /** What the minimap shows changed (read reactively). */
   paintKey?: () => unknown;
 }) {
-  let el!: HTMLDivElement;
+  let el!: HTMLDivElement, thumbEl!: HTMLDivElement;
   const vert = props.orient === 'v';
   const [L, setL] = createSignal(0);
   onMount(() => {
@@ -63,7 +64,13 @@ export function ZoomScrollbar(props: {
     if (!raf) raf = requestAnimationFrame(() => untrack(paintNow));
   });
   onCleanup(() => cancelAnimationFrame(raf));
-  const thumb = () => thumbOf(props.range(), props.limits().total, L(), MIN_THUMB);
+  const thumb = createMemo(() => thumbOf(props.range(), props.limits().total, L(), MIN_THUMB));
+  // it moves on every frame of a scroll: written as `top` / `left`, each one laid out and painted the window again
+  let move: ((x: number) => void) | null = null;
+  effect(() => {
+    const { x } = thumb();
+    (move ??= glider(thumbEl, v => `translate${vert ? 'Y' : 'X'}(${v}px)`, GLIDE_PX))(x);
+  });
   const at = (e: PointerEvent | WheelEvent) => { const r = el.getBoundingClientRect(); return vert ? e.clientY - r.top : e.clientX - r.left; };
 
   const down = (e: PointerEvent) => {
@@ -90,7 +97,7 @@ export function ZoomScrollbar(props: {
       props.onChange(zoomAround(r, lim, anchor, Math.pow(1.0015, d)));
     } else props.onChange(clampPos(r, lim.total, r.pos + (d / 100) * r.len * 0.25));
   };
-  const pos = () => { const th = thumb(); return vert ? { top: th.x + 'px', height: th.w + 'px' } : { left: th.x + 'px', width: th.w + 'px' }; };
+  const size = createMemo(() => thumb().w + 'px');
   const r = () => props.range(), tot = () => props.limits().total;
   return (
     <div ref={el} class={'zbar ' + (vert ? 'v' : 'h') + (props.class ? ' ' + props.class : '')} title={props.title}
@@ -98,7 +105,7 @@ export function ZoomScrollbar(props: {
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(tot() - r().len > 0 ? (r().pos / (tot() - r().len)) * 100 : 0)}
       onPointerDown={down} onWheel={wheel}>
       {props.paint && <canvas ref={cv} class="zmini" />}
-      <div class="zthumb" data-z="thumb" style={pos()}>
+      <div ref={thumbEl} class="zthumb" data-z="thumb" style={vert ? { height: size() } : { width: size() }}>
         <div class="zgrip lo" data-z="lo" />
         <div class="zgrip hi" data-z="hi" />
       </div>

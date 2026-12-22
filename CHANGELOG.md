@@ -21,6 +21,7 @@ shown in the app after an update and is published as the release notes (see
 - **Songs with many samples need less processor.** A drum hit or loop in the sampler now takes about a third of the work, and samples play on another core while the synths do, so busy drum tracks leave much more headroom. The sound is exactly the same.
 - **The Limiter is lighter.** It needs about a third of the processor while the signal stays well below the ceiling, with exactly the same sound.
 - **A lighter window while the song plays.** On Windows the moving meters, playheads and position slider need about half the processor and less than half the graphics card they did, which counts most on fast (120 Hz and up) screens and laptops. They look the same.
+- **Lighter scrolling.** Scrolling the Playlist and the Piano roll makes the window do much less work per frame. The scrollbars look and work the same.
 - **Songs with tuned vocals open faster.** Pitch edits on several clips are prepared side by side instead of one after another.
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
