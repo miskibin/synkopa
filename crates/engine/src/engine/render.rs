@@ -631,6 +631,9 @@ impl Engine {
         let mut l = vec![0f32; block];
         let mut r = vec![0f32; block];
         let mut done = 0;
+        // the stream span of a compensation growth's refill gap (silence): `keep` drops it,
+        // so the file's content after a re-planned step stays on the grid
+        let mut gap = (0usize, 0usize);
         let mut stopped = false;
         let mut ended_on_silence = false;
         let mut quiet = 0usize;
@@ -647,17 +650,27 @@ impl Engine {
             }
         };
         let peak_of = |l: &[f32], r: &[f32]| l.iter().chain(r).fold(0f32, |m, x| if x.abs() > m { x.abs() } else { m });
-        let keep = |out: &mut Vec<f32>, at: usize, l: &[f32], r: &[f32]| {
-            for i in discard.saturating_sub(at)..l.len() {
+        let keep = |out: &mut Vec<f32>, at: usize, gap: &mut (usize, usize), l: &[f32], r: &[f32]| {
+            let start = discard.saturating_sub(at);
+            for i in start..l.len() {
+                // a compensation growth's refill gap is silence in the stream: skip it, so
+                // the file's later content stays on the grid (see `drain_replan`)
+                let s = at + i;
+                if s >= gap.0 && s < gap.1 {
+                    continue;
+                }
                 out.push(l[i]);
                 out.push(r[i]);
             }
         };
+        #[allow(clippy::too_many_arguments)]
         let mut drain_replan = |cmd_tx: &mut rtrb::Producer<Cmd>,
                                 out: &mut Vec<f32>,
                                 pdc: &mut usize,
+                                gap: &mut (usize, usize),
                                 total: &mut usize,
-                                reserved: &mut usize|
+                                reserved: &mut usize,
+                                next_at: usize|
          -> Result<(), EngineError> {
             let mut replan = false;
             while let Ok((id, lat)) = lat_rx.pop() {
@@ -672,13 +685,31 @@ impl Engine {
             live = g.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
             let _ = cmd_tx.push(Cmd::Graph(Box::new(g)));
             let now = playback_latency_with(&project, sr, &hosted, &builtin);
-            // The cumulative stream shift telescopes to `now - base_pdc` (each growth
-            // inserts a gap, each shrink skips ahead), so a non-wrap render needs
-            // `base_total + max(0, now - base_pdc)` total frames — bounded even under
-            // repeated crossings. A wrapped bounce stays one kept period (its tail past a
-            // grown delay is cut instead).
+            let prev = *pdc;
+            *pdc = now;
             if !wrap {
-                let want = base_total.checked_add(now.saturating_sub(base_pdc)).ok_or_else(too_long)?;
+                if now > prev {
+                    // the compensation grew: from the next block on, the delay lines refill
+                    // with `now - prev` frames of silence — mark that span so `keep` drops it
+                    // and the file's content after the step stays on the grid
+                    *gap = (next_at, next_at.saturating_add(now - prev));
+                } else if now < prev {
+                    // the compensation shrank: the RT skips ahead (the old era's in-flight
+                    // tail is dropped, a hole of `prev - now` grid frames) — fill it with
+                    // silence, so the content after the step lands back on the grid
+                    let hole = prev - now;
+                    out.try_reserve_exact(hole.checked_mul(2).ok_or_else(too_long)?).map_err(|_| too_long())?;
+                    out.resize(out.len() + hole * 2, 0.0);
+                }
+            }
+            // The stream shift telescopes to `now - base_pdc` (each growth inserts a gap the
+            // file skips, each shrink skips ahead and the file fills the hole), so a non-wrap
+            // render needs `base_total + (now - base_pdc)` stream frames — signed, bounded
+            // even under repeated crossings. A wrapped bounce stays one kept period (its
+            // tail past a grown delay is cut instead).
+            if !wrap {
+                let want_i = base_total as i64 + (now as i64).saturating_sub(base_pdc as i64);
+                let want = want_i.max(next_at as i64).max(0) as usize;
                 if want > *reserved {
                     let extra = want - *reserved;
                     out.try_reserve_exact(extra.checked_mul(2).ok_or_else(too_long)?).map_err(|_| too_long())?;
@@ -686,7 +717,6 @@ impl Engine {
                 }
                 *total = want;
             }
-            *pdc = now;
             Ok(())
         };
         while done < total {
@@ -705,11 +735,13 @@ impl Engine {
                 let k = play_frames.saturating_sub(done);
                 if k > 0 {
                     rt.process(&mut l[..k], &mut r[..k], None);
-                    drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut total, &mut reserved)?;
                     if let Some(d) = mask.as_deref_mut() {
                         d.drain(&mut mask_rx);
                     }
-                    keep(&mut out, done, &l[..k], &r[..k]);
+                    keep(&mut out, done, &mut gap, &l[..k], &r[..k]);
+                    // after the block's keep: a re-plan's gap starts at the next block, and
+                    // a shrink's silence fill belongs between this block and the next
+                    drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut gap, &mut total, &mut reserved, done + k)?;
                     done += k;
                     if let Some(t) = levels.as_deref_mut() {
                         t.sample(&shared, done, discard, beat_at(done, pdc));
@@ -726,9 +758,6 @@ impl Engine {
                 continue;
             }
             rt.process(&mut l[..n], &mut r[..n], None);
-            // an automated look-ahead that crossed a class step: re-plan here too, so the
-            // file lines up like the live mix does
-            drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut total, &mut reserved)?;
             // every ~1 s of audio: a stopped plugin process ends the render early
             if (done / block) % 96 == 0 {
                 if let Some(why) = watch.failure() {
@@ -738,7 +767,11 @@ impl Engine {
             if let Some(d) = mask.as_deref_mut() {
                 d.drain(&mut mask_rx);
             }
-            keep(&mut out, done, &l[..n], &r[..n]);
+            keep(&mut out, done, &mut gap, &l[..n], &r[..n]);
+            // an automated look-ahead that crossed a class step: re-plan here too, so the
+            // file lines up like the live mix does — after this block's keep, since the
+            // swap (and its gap) takes effect at the next block boundary
+            drain_replan(&mut cmd_tx, &mut out, &mut pdc, &mut gap, &mut total, &mut reserved, done + n)?;
             done += n;
             if let Some(t) = levels.as_deref_mut() {
                 t.sample(&shared, done, discard, beat_at(done, pdc));

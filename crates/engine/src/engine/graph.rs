@@ -799,15 +799,17 @@ pub(crate) fn drain_lat_reports(c: &mut Core) -> bool {
 /// The built-in effects whose latency-affecting parameters something live drives: an
 /// unmuted automation clip of one, or an enabled MIDI CC binding onto one. Only these may
 /// carry an audio-thread-reported latency class ([`Core::builtin_lat`]); everything else
-/// answers the project's values, and a rebuild re-sends those to the running instances, so
-/// the two sides agree. An overridden automation drives nothing while it lasts (the
-/// timeline drops it, the manual value stands), so `overridden` names the ids to skip.
+/// answers the project's exact values, and a rebuild re-sends those to the running
+/// instances, so the two sides agree. Only bounded-step parameters qualify
+/// ([`catalog::latency_automatable`] — the engine rejects the others at creation too). An
+/// overridden automation drives nothing while it lasts (the timeline drops it, the manual
+/// value stands), so `overridden` names the ids to skip.
 pub(crate) fn latency_driven(p: &Project, global_maps: &[MidiMap], overridden: &HashSet<Id>) -> HashSet<Id> {
     let mut driven = HashSet::new();
     let mut check = |target: &AutoTarget| {
         if let AutoTarget::Fx { fx_id, param } = target {
             if let Some((_, f)) = p.find_fx(*fx_id) {
-                if crate::catalog::sets_latency(f.kind, param) {
+                if crate::catalog::latency_automatable(f.kind, param) {
                     driven.insert(*fx_id);
                 }
             }

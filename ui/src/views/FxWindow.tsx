@@ -11,7 +11,7 @@ import { knobVal, paramDefs, pFmt, pNorm, presetInfo, presetList } from '../lib/
 import { noteName, stepBeats } from '../lib/beatDiv';
 import * as A from '../state/actions';
 import { autoDisplay, autoTweak, autoWheel, captureArmed, capturePair, controlMenu, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
-import { setsLatency } from '../lib/automation';
+import { latencyAutomatable, setsLatency } from '../lib/automation';
 import type { AutoTarget } from '../api/types';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture, wheelEdit } from '../state/edit';
@@ -324,10 +324,12 @@ function ParamChoice(props: { fxId: Id; p: ParamDef; danger?: number; color?: st
     onMenu={(x, y) => fxParamMenu(x, y, fx(), props.p, target(), () => pick(props.p.def), clipColor(props.color, fx()))} />;
 }
 
-/** A parameter's right-click menu; one that moves the effect's latency notes that sweeping it re-syncs the mixer. */
+/** A parameter's right-click menu; one that moves the effect's latency notes that sweeping it
+ * re-syncs the mixer. The locked ones (seconds-wide class steps) say nothing and drive nothing. */
 function fxParamMenu(x: number, y: number, fx: Fx | undefined, p: ParamDef, target: AutoTarget, reset: () => void, color?: string) {
-  const note = fx && setsLatency(fx.type, p.id) ? t('c.fx.latReplan') : undefined;
-  paramMenu(x, y, target, reset, color, { note });
+  const automatable = fx ? latencyAutomatable(fx.type, p.id) : false;
+  const note = fx && setsLatency(fx.type, p.id) && automatable ? t('c.fx.latReplan') : undefined;
+  paramMenu(x, y, target, reset, color, { note, locked: !!fx && setsLatency(fx.type, p.id) && !automatable });
 }
 
 /** One catalog parameter, as a knob (size tier) or segmented buttons — tinted with the effect's colour. */

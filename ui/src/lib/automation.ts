@@ -349,9 +349,9 @@ export function automatedKeys(p: Project): Set<string> {
 
 /**
  * Parameters that change an effect's latency (engine `catalog::sets_latency`): look-aheads and
- * quality switches. They automate like any other — when a sweep crosses a quantized step, the
- * engine re-plans the delay compensation and the mix briefly re-syncs (the FX window's
- * right-click menu says so).
+ * quality switches. The bounded-step ones automate like any other — when a sweep crosses a
+ * quantized step, the engine re-plans the delay compensation and the mix briefly re-syncs (the
+ * FX window's right-click menu says so).
  */
 export function setsLatency(type: string, param: string): boolean {
   if (type === 'gate' || type === 'limit' || type === 'deess') return param === 'look';
@@ -359,6 +359,16 @@ export function setsLatency(type: string, param: string): boolean {
   if (type === 'sat') return param === 'hq';
   if (type === 'vocoder') return param === 'engine';
   return false;
+}
+
+/**
+ * Latency parameters that stay manual (engine `catalog::latency_automatable` is false): the
+ * Vocal Leveler's Look-ahead choice and Speed re-plan the compensation by hundreds of
+ * milliseconds a step — automating one would refill seconds of delay line mid-play, silence
+ * across the mix. The engine rejects them too; the menu just doesn't offer it.
+ */
+export function latencyAutomatable(type: string, param: string): boolean {
+  return setsLatency(type, param) && !(type === 'rider' && (param === 'look' || param === 'speed'));
 }
 
 /** An automation clip of one target: beats [start, end) play `points` from `offset` on. */

@@ -4,13 +4,13 @@ import type { AnyBuiltinKind, ParamDef, Preset } from '../../api/types';
 import { pFmt } from '../../lib/presets';
 import engine from '../../lib/__fixtures__/fx-catalog.json';
 import { filterEnvStep, gateStep, type GateSim } from '../../api/mockGateFilter';
-import { automatedKeys, setsLatency } from '../../lib/automation';
+import { automatedKeys, latencyAutomatable, setsLatency } from '../../lib/automation';
 import type { Project } from '../../api/types';
 import { djMap, filterResponseDb, svfQ } from './filter';
 import { gateCurve } from './gateCurve';
 
 // What the engine serves (crates/engine/tests/ui_fx_catalog_fixture.rs) against the mock's copy.
-const eng = engine as unknown as { types: Record<string, { name: string; params: ParamDef[] }>; presets: Record<string, Preset[]>; latencyParams: string[]; order: string[] };
+const eng = engine as unknown as { types: Record<string, { name: string; params: ParamDef[] }>; presets: Record<string, Preset[]>; latencyParams: string[]; lockedLatencyParams: string[]; order: string[] };
 
 describe('mock catalog', () => {
   const cat = mockCatalog();
@@ -89,6 +89,10 @@ describe('latency parameters', () => {
   it("are the engine's list (catalog::sets_latency): the ones whose sweep re-plans the compensation", () => {
     const ui = eng.order.flatMap(k => eng.types[k].params.filter(p => setsLatency(k, p.id)).map(p => k + '.' + p.id));
     expect(ui.sort()).toEqual([...eng.latencyParams].sort());
+  });
+  it("stay manual exactly where the engine locks them (catalog::latency_automatable): the leveler's seconds-wide steps", () => {
+    const ui = eng.order.flatMap(k => eng.types[k].params.filter(p => setsLatency(k, p.id) && !latencyAutomatable(k, p.id)).map(p => k + '.' + p.id));
+    expect(ui.sort()).toEqual([...eng.lockedLatencyParams].sort());
   });
   it("an automation of the gate's look-ahead drives the control like any other (the engine re-plans on a class step)", () => {
     const p = {

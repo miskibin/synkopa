@@ -5236,6 +5236,13 @@ fn write_target(
         TargetRt::Param { fx, idx, min, max, log } => {
             if let Some(s) = slot(g, fx) {
                 let x = if log { min * (max / min).powf(v) } else { min + (max - min) * v };
+                // automation and CC write on the class ladder: a continuous look-ahead lands
+                // on the whole millisecond the delay line and the compensation class share
+                // (a fractional value inside one step would plan a class the DSP never runs)
+                let x = match crate::catalog::params(s.kind).get(idx).and_then(|d| crate::catalog::latency_write_quantum(s.kind, d.id)) {
+                    Some(q) => (x / q).round() * q,
+                    None => x,
+                };
                 if let Some(pb) = s.params.as_mut() {
                     // a running take holds its start alignment: the take subtracts the
                     // playback latency it started with, so a latency-class crossing

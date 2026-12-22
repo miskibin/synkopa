@@ -261,11 +261,12 @@ impl Default for DeEss {
 }
 
 /// Look-ahead of the de-esser in samples for `look` ms at `sr` (the effect's latency).
-/// Whole milliseconds, so the delay line and the compensation class
-/// ([`crate::catalog::latency_class`]) move in the same steps.
+/// The saved value answered exactly, as it always did (truncated); the whole-millisecond
+/// ladder is the automation's business — the automation writes whole ms
+/// ([`crate::catalog::latency_write_quantum`]), so the delay line and the compensation
+/// class still move together.
 pub fn deess_latency_samples(look_ms: f32, sr: f32) -> usize {
-    let ms = look_ms.clamp(0.0, 15.0).round();
-    (ms / 1000.0 * sr).round() as usize
+    ((f64::from(look_ms.clamp(0.0, 15.0)) / 1000.0) * f64::from(sr)) as usize
 }
 
 impl DeEss {

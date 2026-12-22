@@ -44,9 +44,10 @@ pub const MIN_LOOK_MS: f32 = 1.0;
 const MARGIN_DB: f32 = 0.05;
 
 fn look_samples(look_ms: f32, sr: f32) -> usize {
-    // whole milliseconds: the delay line and the compensation class (`latency_class`) move
-    // in the same steps, so a swept look-ahead re-plans once per step, not once per sample
-    ((look_ms.clamp(MIN_LOOK_MS, MAX_LOOK_MS).round() / 1000.0 * sr).round() as usize).max(4)
+    // the saved value answered exactly, as it always did: the whole-millisecond ladder is
+    // the automation's business (`catalog::latency_write_quantum` — a swept look-ahead is
+    // written on whole ms, so the delay line and the compensation class still move together)
+    ((look_ms.clamp(MIN_LOOK_MS, MAX_LOOK_MS) / 1000.0 * sr).round() as usize).max(4)
 }
 
 /// Delay the limiter adds (samples) at the given look-ahead, for latency compensation.

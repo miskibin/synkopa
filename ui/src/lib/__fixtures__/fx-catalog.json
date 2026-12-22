@@ -8,6 +8,10 @@
     "sat.hq",
     "limit.look"
   ],
+  "lockedLatencyParams": [
+    "rider.speed",
+    "rider.look"
+  ],
   "order": [
     "denoise",
     "tune",

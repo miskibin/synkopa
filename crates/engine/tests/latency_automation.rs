@@ -177,33 +177,33 @@ fn an_automated_look_ahead_stays_aligned_like_a_manual_change() {
     let pdc1 = pdc(&p1);
     assert!(pdc5 > pdc1, "the classes must differ: {} vs {pdc1}", pdc5);
 
-    // the file starts on `from`, trimmed by the compensation of the moment: in the sweep the
-    // front was the 1 ms class, so the growth over that era lands late by the difference
+    // the file stays on the grid: each re-plan's refill gap is silence and the render drops
+    // it, so every onset lands where the grid puts it — no growth carried into the file
     let first = onsets(&left, 0.3);
     assert_eq!(first.len(), 2, "two bursts expected, got {first:?}");
     assert!(first[0].abs_diff(frames(1.0, bpm)) <= 1, "early onset at {}, want {}", first[0], frames(1.0, bpm));
     assert!(
-        first[1].abs_diff(frames(4.0, bpm) + (pdc5 - pdc1)) <= 1,
-        "late onset at {}, want {} (the re-plan did not follow the sweep)",
+        first[1].abs_diff(frames(4.0, bpm)) <= 1,
+        "late onset at {}, want {} (a re-plan's gap reached the file)",
         first[1],
-        frames(4.0, bpm) + (pdc5 - pdc1)
+        frames(4.0, bpm)
     );
 
     // and every era lands exactly where the manual change of the same value puts it: the
     // static 1 ms render is trimmed by pdc1 like the sweep's front, the static 5 ms render
-    // by pdc5 — the sweep's late era carries the growth the static one never had
+    // by pdc5 — and the sweep's late era carries none of the growth
     let man1o = onsets(&man1.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0.3);
     let man5o = onsets(&man5.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0.3);
     assert_eq!(man1o.len(), 2, "two bursts in the manual 1 ms render");
     assert_eq!(man5o.len(), 2, "two bursts in the manual 5 ms render");
     assert_eq!(first[0], man1o[0], "the automated 1 ms era differs from the manual 1 ms render");
-    assert_eq!(first[1], man5o[1] + (pdc5 - pdc1), "the automated 5 ms era differs from the manual 5 ms render");
+    assert_eq!(first[1], man5o[1], "the automated 5 ms era differs from the manual 5 ms render");
 
     // both copies line up: the summed peak reaches what two aligned bursts give
     let at1 = frames(1.0, bpm);
     let peak: f32 = left[at1..at1 + 150].iter().fold(0.0, |a, b| a.max(b.abs()));
     assert!(peak > 1.2, "the two paths do not line up in the 1 ms era (peak {peak})");
-    let at2 = frames(4.0, bpm) + (pdc5 - pdc1);
+    let at2 = frames(4.0, bpm);
     let peak: f32 = left[at2..at2 + 150].iter().fold(0.0, |a, b| a.max(b.abs()));
     assert!(peak > 1.2, "the two paths do not line up in the 5 ms era (peak {peak})");
 }
@@ -328,11 +328,12 @@ fn an_automated_oversampling_flip_moves_the_compensation_too() {
     assert!(early[0].abs_diff(frames(1.0, bpm)) <= 1, "early onset at {}, want {}", early[0], frames(1.0, bpm));
     let late = onsets_from(&left, 0.3, frames(3.0, bpm));
     assert!(!late.is_empty(), "no burst after the hq flip");
+    // the flip's growth gap is silence the render drops: the burst stays on the grid
     assert!(
-        late[0].abs_diff(frames(4.0, bpm) + (pdc1 - pdc0)) <= 1,
-        "late onset at {}, want {} (the hq flip did not re-plan)",
+        late[0].abs_diff(frames(4.0, bpm)) <= 1,
+        "late onset at {}, want {} (the hq flip's gap reached the file)",
         late[0],
-        frames(4.0, bpm) + (pdc1 - pdc0)
+        frames(4.0, bpm)
     );
 }
 
@@ -601,17 +602,21 @@ fn a_mix_zero_sweep_keeps_the_dry_path_aligned() {
     };
     assert!(d > 0, "the classes must differ for this test to bite");
 
-    // era 1 (1 ms): beat-exact; era 2 (5 ms): the growth's gap lands the burst late by the
-    // class delta; era 3 (back to 1 ms): the shrink takes the delay back out going forward,
-    // so the accumulated offset cancels and the burst lands beat-exact again
+    // every era lands on the grid: the growth's refill gap is silence the render drops, the
+    // shrink's hole is silence the render fills — and the dry path carries through both
     assert_eq!(out.len(), frames(7.0, bpm) * 2, "a round-trip sweep returns to the base render length");
     let got = onsets(&left, 0.3);
     assert_eq!(got.len(), 3, "three bursts expected, got {got:?}");
     assert!(got[0].abs_diff(frames(1.0, bpm)) <= 1, "first onset at {}, want {}", got[0], frames(1.0, bpm));
-    assert!(got[1].abs_diff(frames(4.0, bpm) + d) <= 1, "growth-era onset at {}, want {}", got[1], frames(4.0, bpm) + d);
+    assert!(
+        got[1].abs_diff(frames(4.0, bpm)) <= 1,
+        "growth-era onset at {}, want {} (the growth's gap reached the file)",
+        got[1],
+        frames(4.0, bpm)
+    );
     assert!(
         got[2].abs_diff(frames(5.5, bpm)) <= 1,
-        "shrink-era onset at {}, want {} (the dry line did not carry)",
+        "shrink-era onset at {}, want {} (the shrink's hole or the dry line did not carry)",
         got[2],
         frames(5.5, bpm)
     );
@@ -660,17 +665,25 @@ fn a_rebuild_while_automated_does_not_duck_saturator_or_wipe_rider_and_vocoder()
         assert!(min_block_peak > 0.15, "Saturator ducked on mixer rebuild while hq was automated (min block peak {min_block_peak})");
     }
 
-    // 2. Rider: static look = 2 (Live), automated to look = 1 (Long, ~1.6 s latency)
+    // 2. Rider: a manual look change to Long runs the ~1.6 s line (the leveler's controls
+    // cannot be automated — their class steps are seconds — so this is the manual path a
+    // rebuild must survive without go_dormant() wiping the buffered audio)
     {
-        let mut p = two_paths(new_fx(7000, FxKind::Rider, bpm), 0);
-        let (a, c) = step(9300, 7000, FxKind::Rider, "look", 1.0, 1.0, 2.0);
-        p.automations.push(a);
-        p.clips.push(c);
+        let p = two_paths(new_fx(7000, FxKind::Rider, bpm), 0);
         let e = Engine::new(p, Arc::new(NoPlugins));
         tone_clip(&e, 0, 0.0, 6.0, "rider-cont");
         let mut rt = e.create_rt(SR as f32, BLOCK);
         e.play(0.0);
         let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        for _ in 0..40 {
+            rt.process(&mut l, &mut r, None);
+            let _ = e.refresh_plugin_latency();
+        }
+        // the manual change: look 2 (Live) → 1 (Long) — a project edit, rebuilt live
+        let ins0 = e.project().tracks[0].insert;
+        let mut f = e.project().find_fx(7000).unwrap().1.clone();
+        f.params.insert("look".to_string(), 1.0);
+        e.apply(&[Op::PutFx { insert_id: ins0, fx: f, index: None }], false, None).unwrap();
         // run ~2.2 s so the 1.6 s Long look-ahead line is full and outputting audio
         for _ in 0..(22 * SR as usize / 10 / BLOCK) {
             rt.process(&mut l, &mut r, None);
@@ -888,5 +901,90 @@ fn repeated_class_oscillations_keep_non_wrap_render_bounded() {
     assert_eq!(out_low.len(), base_frames * 2, "ending at base class keeps base render length");
 
     let out_high = Engine::new(make_osc(5.0), Arc::new(NoPlugins)).render(0.0, 8.0, 0.0, SR).unwrap();
-    assert_eq!(out_high.len(), (base_frames + delta) * 2, "ending one step up adds at most one delta, not 6×");
+    // every crossing's refill gap is skipped and every shrink's hole filled: the export
+    // stays exactly one song long, on the grid, whichever class it ends at
+    assert_eq!(out_high.len(), base_frames * 2, "the export length never carries a re-plan's gap");
+}
+
+/// The Vocal Leveler's Look-ahead choice and Speed re-plan by hundreds of milliseconds a
+/// step (seconds of delay-line refill — silence across the mix), so the engine refuses to
+/// automate them; a bounded look-ahead goes through.
+#[test]
+fn the_leveler_s_unbounded_controls_reject_automation_and_cc() {
+    let bpm = 120.0;
+    let mut p = two_paths(new_fx(7000, FxKind::Rider, bpm), 0);
+    add_fx(&mut p, 1, limiter(7100, 3.0, bpm));
+    let e = Engine::new(p, Arc::new(NoPlugins));
+
+    for param in ["look", "speed"] {
+        let (a, _c) = step(9300, 7000, FxKind::Rider, param, 1.0, 1.0, 2.0);
+        assert!(e.apply(&[Op::PutAutomation { automation: a }], false, None).is_err(), "the leveler's {param} must not be automatable");
+    }
+    let (a, _c) = step(9301, 7100, FxKind::Limit, "look", 5.0, 5.0, 2.0);
+    e.apply(&[Op::PutAutomation { automation: a }], false, None).unwrap();
+    assert_eq!(e.project().automations.len(), 1, "the bounded limiter look-ahead automates");
+
+    // the same lock on MIDI CC bindings
+    let map = MidiMap {
+        id: 8000,
+        cc: 7,
+        channel: None,
+        control: CcControl::default(),
+        target: AutoTarget::Fx { fx_id: 7000, param: "look".into() },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::default(),
+        time_ms: 0,
+    };
+    assert!(e.apply(&[Op::SetCcMaps { maps: vec![map] }], false, None).is_err(), "the leveler's look cannot be CC-bound");
+}
+
+/// Uninterrupted playback under a bounded sweep, at the housekeeping cadence (~every 30
+/// blocks, not every block like the older sweep tests): each crossing's refill is at most
+/// its own step — brief, never the seconds of silence a leveler-mode switch used to cost.
+#[test]
+fn a_bounded_sweep_plays_on_at_the_housekeeping_cadence() {
+    let bpm = 120.0;
+    let mut p = two_paths(limiter(7000, 1.0, bpm), 0);
+    let (a, c) = step(9300, 7000, FxKind::Limit, "look", 1.0, 5.0, 0.5);
+    p.automations.push(a);
+    p.clips.push(c);
+    let bpm = p.bpm;
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    tone_clip(&e, 0, 0.0, 6.0, "cont");
+    tone_clip(&e, 1, 0.0, 6.0, "cont");
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let mut silent_run = 0usize;
+    let mut worst = 0usize;
+    let mut fed = 0usize;
+    let mut end_peak = 0.0f32;
+    let total = frames(6.0, bpm);
+    while fed < total {
+        rt.process(&mut l, &mut r, None);
+        // the housekeeping cadence: the engine polls plugin latency every 30 ticks
+        if fed.is_multiple_of(30 * BLOCK) {
+            let _ = e.refresh_plugin_latency();
+        }
+        for v in l.iter().chain(&r) {
+            if v.abs() < 0.05 {
+                silent_run += 1;
+                worst = worst.max(silent_run);
+            } else {
+                silent_run = 0;
+            }
+        }
+        // the mix is still loud in the settled 5 ms era (the last half second)
+        if fed > total - frames(0.5, bpm) {
+            end_peak = end_peak.max(l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs())));
+        }
+        fed += BLOCK;
+    }
+    let _ = e.stop();
+    // four crossings, each a 1 ms refill (48 frames) — with the poll coalescing them, still
+    // only a few ms of dip; a regression to pause-for-the-whole-sweep would be 4× that
+    assert!(worst < 480, "a bounded sweep must play on: {worst} consecutive silent frames at the housekeeping cadence");
+    assert!(end_peak > 0.2, "the swept mix went quiet by the 5 ms era: peak {end_peak}");
 }
