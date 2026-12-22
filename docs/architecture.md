@@ -56,6 +56,12 @@ Rules that keep it fast:
   WebView2 runs an event as a script, and a big song's whole project (~600 KB) took ~17 ms
   to arrive after every edit; a patch takes a few. The browser demo (`web.rs`) still sends
   whole states.
+* **Bug reports** (Help → Report a bug). The page itself posts the report (`ui/src/lib/bugReport.ts`),
+  so it goes out while the engine is stuck. The demo server (`app/src/web_reports.rs`, `POST /report`)
+  opens the GitHub issue and keeps the screenshot, which GitHub's API cannot take. Its token is the
+  repository secret `REPORT_GITHUB_TOKEN` (fine-grained, `Issues: write` on this repository only),
+  written to the server by the web-demo workflow; it never ships in the app. Without it the server
+  refuses reports and the app offers GitHub's own form.
 * **The browser demo runs the shared actions.** `app/src/web.rs` holds the connection, one
   engine per visitor and the commands of its own; `app/src/web_actions.rs` answers the
   desktop's commands through the same `actions.rs`, after checking that every path in a

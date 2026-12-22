@@ -4,6 +4,17 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Report a bug from Synkopa.** The bug button at the right end of the toolbar (or **Help → Report a bug…**) takes a screenshot, fills in the details of your system and project, and sends your description straight to the developers. No GitHub account needed. You see everything that goes out, and can leave any of it out.
+
+### Fixed
+
+- **A MIDI device that stops responding no longer freezes Synkopa.** With a stuck MIDI driver, edits could stay on screen without being heard, and lists such as the instrument library could stay empty.
+- **The instrument library says when the engine is not answering** instead of looking empty.
+
 ## 0.9.66 — 2026-12-22
 
 ### Added

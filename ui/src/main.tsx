@@ -30,7 +30,9 @@ import { keepChanges, restoreKept } from './state/browserKeep';
 
 import { installSelectPopups } from './ui/SelectPopup';
 import { install as installModals } from './ui/modal';
+import { watchErrors } from './lib/bugReport';
 
+watchErrors(window);
 initTheme();
 installSelectPopups();
 installModals();

@@ -226,6 +226,8 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     pluginCrashSuspects: () => invoke('plugin_crash_suspects'),
     crashReport: () => invoke('crash_report'),
     openNewIssue: (title, body, fallback) => invoke('open_new_issue', { title, body, fallback }),
+    openIssue: number => invoke('open_issue', { number }),
+    captureWindow: () => invoke('capture_window'),
     openingCrash: () => invoke('opening_crash'),
     openingCrashDismiss: () => invoke('opening_crash_dismiss'),
     pluginBlock: (format, path) => invoke('plugin_block', { format, path }),

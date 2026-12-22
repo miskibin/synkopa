@@ -176,6 +176,29 @@ describe('KeysPanel failure paths', () => {
     expect(document.querySelector('.keysmsg')?.textContent).toContain('No instruments');
     spy.mockRestore();
   });
+  it('an engine that does not answer is said, not shown as an empty library', async () => {
+    let answer!: () => void;
+    const real = await mock.keysStatus();
+    const spy = vi.spyOn(mock, 'keysStatus').mockImplementation(() => new Promise(r => { answer = () => r(real); }));
+    // the four-second wait, ended by hand
+    const later = window.setTimeout.bind(window);
+    let late: (() => void) | undefined;
+    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((f: () => void, ms?: number) => {
+      if (ms === 4000) { late = f; return 0; }
+      return later(f, ms);
+    }) as typeof setTimeout);
+    const breathe = async () => { for (let i = 0; i < 4; i++) { await nextTask(); settle(); } };
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /Instruments/ }));
+    await breathe();
+    expect(document.querySelector('.keysmsg')?.textContent).toContain('Reading the library');
+    late!(); await breathe();
+    expect(document.querySelector('.keysmsg.bad')?.textContent).toContain('not answering');
+    answer(); await breathe();
+    expect(document.querySelector('.keysmsg.bad')).toBeNull();
+    expect(document.querySelectorAll('.kcard').length).toBeGreaterThan(1);
+    timers.mockRestore(); spy.mockRestore();
+  });
   it('a failed download keeps its banner across a successful status refresh', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Next instrument' })); // to an uninstalled instrument

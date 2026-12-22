@@ -4,6 +4,16 @@
 	handle /engine {
 		reverse_proxy 127.0.0.1:8787
 	}
+	# Help > Report a bug: becomes a GitHub issue; its screenshots are served from /reports/
+	handle /report {
+		reverse_proxy 127.0.0.1:8788
+	}
+	handle_path /reports/* {
+		root * /srv/synkopa/reports
+		header X-Content-Type-Options nosniff
+		header X-Robots-Tag noindex
+		file_server
+	}
 	handle {
 		root * /srv/synkopa/ui
 		try_files {path} /index.html

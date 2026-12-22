@@ -45,6 +45,7 @@ import { AudioToast } from './views/AudioToast';
 import { Notice } from './views/Notice';
 import { Updates } from './views/Updates';
 import { About } from './views/About';
+import { BugReport } from './views/BugReport';
 import { ProjectInfo } from './views/ProjectInfo';
 import { midiStatus, startMidi } from './state/midi';
 import { startMidiActions } from './state/midiActions';
@@ -624,6 +625,7 @@ export function App() {
       <Show when={!isMobile()}><WebDemoNotice /></Show>
       <Updates />
       <About />
+      <BugReport />
       <ProjectInfo />
       <VstPicker />
       <FxPickerHost />

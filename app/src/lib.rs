@@ -65,6 +65,7 @@ mod voice_actions_tests;
 #[cfg(test)]
 mod watch_tests;
 pub mod web;
+mod web_reports;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2543,6 +2544,26 @@ async fn open_discord() -> R<()> {
     links::open_browser(links::DISCORD_URL)
 }
 
+/// The main window as it looks now, as a JPEG data URL (Help ▸ Report a bug). `None` when the
+/// system's web view gives no picture: the user can still add one.
+#[tauri::command]
+async fn capture_window(handle: AppHandle) -> R<Option<String>> {
+    let Some(w) = handle.get_webview_window("main") else { return Ok(None) };
+    // it waits for the picture: not on an async worker
+    tauri::async_runtime::spawn_blocking(move || {
+        let shot = tauri_plugin_mcp_bridge::screenshot::capture_viewport_screenshot(&w, "jpeg", 85, Some(1920));
+        tauri::async_runtime::block_on(shot).map(|s| s.data_url).inspect_err(|e| log::warn!("window screenshot: {e}")).ok()
+    })
+    .await
+    .map_err(es)
+}
+
+/// Opens issue `number` of Synkopa's repository in the system browser (a sent bug report).
+#[tauri::command]
+async fn open_issue(number: u64) -> R<()> {
+    links::open_browser(&format!("{}/issues/{number}", links::REPO_URL))
+}
+
 /// Help ▸ About Synkopa ▸ Source code: opens the GitHub repository in the system browser.
 #[tauri::command]
 async fn open_source_code() -> R<()> {
@@ -2982,6 +3003,8 @@ pub fn run(project_arg: Option<&str>) {
             plugin_crash_suspects,
             crash_report,
             open_new_issue,
+            open_issue,
+            capture_window,
             opening_crash,
             opening_crash_dismiss,
             plugin_block,
