@@ -59,3 +59,14 @@ test('the overlay of the Playlist has pixels only with something on it', async (
   await loop(true);
   await expect.poll(overlay).toBeGreaterThan(0);
 });
+
+test('the phone view, which has no floating windows, draws its Playlist with a Piano roll left open', async ({ app }) => {
+  await app.keyboard.press('F7');
+  await expect(app.locator('.rollwin')).toBeVisible();
+  await expect.poll(async () => (await playlist(app))[0]).toBe(0);
+  await app.evaluate(async () => { const path = '/src/state/mobile.ts'; (await import(/* @vite-ignore */ path)).enterMobile(); });
+  await app.getByTestId('mobile-shell').getByRole('tab').nth(1).click();
+  await expect.poll(() => app.evaluate(() => document.querySelector<HTMLCanvasElement>('[data-testid=mobile-shell] canvas.gridCanvas')?.width ?? 0)).toBeGreaterThan(0);
+  await app.waitForTimeout(700); // longer than the cover's delay
+  expect(await app.evaluate(() => document.querySelector<HTMLCanvasElement>('[data-testid=mobile-shell] canvas.gridCanvas')!.width)).toBeGreaterThan(0);
+});

@@ -439,7 +439,7 @@ export function App() {
   watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
   // a moved Play / stop, Save or window key works from a focused plugin window too (#723)
   watch(() => prefs().keys, keys => { void be().pluginHostKeys(pluginWindowKeys(keys)).catch(() => {}); });
-  watchRollCover();
+  watchRollCover(() => !guiding() && !isMobile());
   onMount(() => {
     startMidi();
     onCleanup(startMidiActions());

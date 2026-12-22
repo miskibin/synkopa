@@ -231,10 +231,11 @@ export const tucked = (z: number | undefined) => U.plugsHidden && (z ?? 0) <= U.
 const [rollOver, setRollOver] = createSignal(false);
 /** A window at stack place `z` (none: the workspace) lies unseen under a full-screen Piano roll. */
 export const underRoll = (z?: number) => rollOver() && (z ?? 0) < (U.rollWin?.z ?? 0);
-export function watchRollCover() {
+/** `floats`: the layout has floating windows (the phone view and the guided start have none, whatever `rollWin` says). */
+export function watchRollCover(floats: () => boolean) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
-    const over = !!U.rollWin && U.rollMax && !docked('roll') && !detached('roll') && !tucked(U.rollWin.z) && !U.mixView;
+    const over = floats() && !!U.rollWin && U.rollMax && !docked('roll') && !detached('roll') && !tucked(U.rollWin.z) && !U.mixView;
     clearTimeout(timer);
     if (over) timer = setTimeout(() => setRollOver(true), 400); else setRollOver(false);
   });
