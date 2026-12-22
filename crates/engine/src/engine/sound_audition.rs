@@ -11,6 +11,17 @@
 use super::*;
 use std::collections::VecDeque;
 
+/// The channel id of the sound the MIDI keyboard tries, outside every id a project allocates.
+pub(super) const KEYS_CHAN: Id = (u64::MAX >> 12) - 1;
+
+/// The sound picked in Nebula as the MIDI keyboard plays it: live, on its own channel.
+#[derive(Clone)]
+pub(super) struct SoundKeys {
+    pub channel: Channel,
+    /// The recordings it needs, by instrument id.
+    pub bank: Option<(String, Arc<crate::keys::KeysBank>)>,
+}
+
 const RATE: u32 = 48_000;
 /// Renders kept: a musician flicks between a handful of neighbours.
 const CACHE_ENTRIES: usize = 8;
@@ -204,6 +215,7 @@ impl Engine {
             (Some(id), None) => Some((id.clone(), load_keys(&id)?)),
             _ => None,
         };
+        self.lend_sound_keys(&request, &a.candidate, bank.clone())?;
         let key = SoundKey {
             revision: request.revision,
             candidate: serde_json::to_string(&a.candidate.src).unwrap_or_default()
@@ -271,6 +283,51 @@ impl Engine {
             render_ms,
             silent: render.silent,
         })
+    }
+
+    /// Gives the MIDI keyboard the candidate, before the render so the keys play at once. It is
+    /// heard on the master, past every channel's insert. A key held on the sound before is let go.
+    fn lend_sound_keys(
+        &self,
+        request: &AuditionRequest,
+        candidate: &Channel,
+        bank: Option<(String, Arc<crate::keys::KeysBank>)>,
+    ) -> Result<(), EngineError> {
+        let mut c = self.core.lock();
+        request.check(&c)?;
+        // playback began while the recordings loaded: the keys stay with the project
+        if c.transport.playing || c.pat_loop.is_some() {
+            return Err(EngineError::Cancelled);
+        }
+        let mut channel = candidate.clone();
+        channel.id = KEYS_CHAN;
+        channel.mute = false;
+        channel.solo = false;
+        channel.midi_out = None;
+        channel.insert = c.project.inserts.first().map(|m| m.id);
+        if c.sound_keys.as_ref().is_some_and(|k| k.channel == channel) {
+            return Ok(());
+        }
+        self.midi_panic();
+        c.sound_keys = Some(SoundKeys { channel, bank });
+        self.sync(&mut c, Dirty { timeline: true, mixer: false, params: false });
+        Ok(())
+    }
+
+    /// Nebula closed, or its selection was cleared: the MIDI keyboard plays the project's
+    /// channel again.
+    pub fn sound_keys_off(&self) {
+        let mut c = self.core.lock();
+        // an audition still loading must not take the keys back
+        c.preview_generation += 1;
+        self.drop_sound_keys(&mut c);
+    }
+
+    pub(super) fn drop_sound_keys(&self, c: &mut Core) {
+        if c.sound_keys.take().is_some() {
+            self.midi_panic();
+            self.sync(c, Dirty { timeline: true, mixer: false, params: false });
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -464,6 +521,52 @@ mod tests {
 
     fn first_preset() -> String {
         crate::poly::presets::all().iter().find(|p| p.category == "Pluck").expect("a pluck").name.to_string()
+    }
+
+    fn peak(rt: &mut Rt, blocks: usize) -> f32 {
+        let (mut l, mut r) = ([0f32; 256], [0f32; 256]);
+        (0..blocks).fold(0f32, |m, _| {
+            rt.process(&mut l, &mut r, None);
+            l.iter().chain(&r).fold(m, |a, x| a.max(x.abs()))
+        })
+    }
+
+    /// The MIDI keyboard plays the sound last picked, until Nebula closes or playback starts;
+    /// the project never holds it, and a soloed channel does not silence it.
+    #[test]
+    fn the_midi_keyboard_plays_the_sound_picked_last() {
+        use crate::midi::MidiMsg;
+        let (e, ch, pat) = fixture();
+        let mut p = e.project();
+        // the project's own channel is silent: what is heard is the sound being tried
+        p.channels[0].vol = 0.0;
+        p.channels[0].solo = true;
+        let e = Engine::new(p.clone(), Arc::new(NoPlugins));
+        let mut rt = e.create_rt(48_000.0, 256);
+        e.midi_configure(Some(ch), true);
+        let strike = |rt: &mut Rt| {
+            e.preview_stop();
+            peak(rt, 20);
+            e.midi_event(MidiMsg::NoteOn { ch: 0, key: 60, vel: 100 });
+            let heard = peak(rt, 40);
+            e.midi_event(MidiMsg::NoteOff { ch: 0, key: 60 });
+            peak(rt, 2000);
+            heard
+        };
+        assert!(strike(&mut rt) < 1e-4, "the silent channel has the keys");
+        for cand in [synth(&first_preset()), Channel::new(0, "Box", "#ffffff", ChannelSrc::MusicBox { music_box: Default::default() })] {
+            play(&e, pattern(ch, pat, cand)).unwrap();
+            assert!(strike(&mut rt) > 0.01, "the picked sound has the keys");
+            assert_eq!(e.midi_target(), Some(ch), "recording still goes to the channel");
+        }
+        assert_eq!(e.project().channels, p.channels, "the project never holds the sound");
+        e.sound_keys_off();
+        assert!(strike(&mut rt) < 1e-4, "the channel has the keys back");
+
+        play(&e, pattern(ch, pat, synth(&first_preset()))).unwrap();
+        e.pattern_play(Some(pat), 0.0, None).unwrap();
+        e.pattern_play(None, 0.0, None).unwrap();
+        assert!(strike(&mut rt) < 1e-4, "playback gives the keys back");
     }
 
     #[test]

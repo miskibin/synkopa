@@ -357,6 +357,9 @@ impl Engine {
         let jump = pattern.is_some() && c.pat_loop.map(|p| p.0) == pattern;
         // notes recorded over the loop so far join their pattern before it stops or restarts
         let recorded = self.finish_pat_take(&mut c);
+        if pattern.is_some() {
+            self.drop_sound_keys(&mut c);
+        }
         // stopping the loop, or jumping in it, cuts what the keys sound: a later take must not
         // begin with a note nobody hears
         if jump || (pattern.is_none() && c.pat_loop.is_some()) {

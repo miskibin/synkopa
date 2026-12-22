@@ -697,6 +697,7 @@ export class MockBackend implements Backend {
     return b;
   }
   async transportPlay(fromBeat: number) {
+    this.soundKeys = null;
     this.interruptChordAudition();
     if (this.tr.playing) this.finishRec();
     this.finishPatRec(); // notes recorded over the pattern loop join it before the song starts
@@ -1903,6 +1904,9 @@ export class MockBackend implements Backend {
   }
   /** The last Nebula audition: what the engine would render (tests read it). */
   soundAuditionPlaying: null | { args: SoundAuditionArgs; result: SoundAuditionResult } = null;
+  /** The sound the MIDI keyboard tries: the last one auditioned, until Nebula closes or playback starts. */
+  soundKeys: Channel | null = null;
+  async soundKeysOff() { this.previewGeneration++; this.soundKeys = null; }
   private soundCache: string[] = [];
   async soundAudition(a: SoundAuditionArgs): Promise<SoundAuditionResult> {
     // the engine's rules: never while the song plays, a newer request wins, the project is untouched
@@ -1915,6 +1919,7 @@ export class MockBackend implements Backend {
     const generation = this.previewGeneration;
     await Promise.resolve();
     if (generation !== this.previewGeneration) throw new Error('cancelled');
+    this.soundKeys = a.candidate;
     const ch = a.channel == null ? null : (this.p.channels ?? []).find(c => c.id === a.channel) ?? null;
     const pat = a.pattern == null ? null : this.p.patterns.find(p => p.id === a.pattern) ?? null;
     const notes = ch && pat ? pat.notes.filter(n => n.ch === ch.id && !n.muted) : [];
@@ -3563,6 +3568,7 @@ export class MockBackend implements Backend {
     if (!Number.isFinite(from) || (r && (!Number.isFinite(r.a) || !Number.isFinite(r.b)))) throw new Error('pattern position: not a number');
     if (id != null && !this.p.patterns.some(x => x.id === id)) throw new Error('no pattern ' + id);
     this.interruptChordAudition();
+    if (id != null) this.soundKeys = null;
     if (id != null && this.tr.playing) { this.finishRec(); this.tr = { ...this.tr, playing: false }; this.changedTransport(); }
     // like the engine: a jump inside the loop that plays does not count in again
     const jump = id != null && this.patPlay?.id === id;

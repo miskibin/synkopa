@@ -966,6 +966,13 @@ async fn sound_audition(app: St<'_>, args: Value) -> R<Value> {
     .map_err(es)?
 }
 
+/// Nebula closed: the MIDI keyboard plays the project's channel again, not the sound being tried.
+#[tauri::command]
+async fn sound_keys_off(app: St<'_>) -> R<()> {
+    app.engine.sound_keys_off();
+    Ok(())
+}
+
 /// Chord progression alternatives under a melody (`wave_engine::harmonize`). Read-only.
 #[tauri::command]
 async fn harmonize_plan(app: St<'_>, args: Value) -> R<Value> {
@@ -2868,6 +2875,7 @@ pub fn run(project_arg: Option<&str>) {
             chords_to_pattern,
             chords_audition,
             sound_audition,
+            sound_keys_off,
             harmonize_plan,
             harmonize_preview,
             harmonize_song,

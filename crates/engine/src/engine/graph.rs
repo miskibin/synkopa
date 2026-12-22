@@ -34,8 +34,24 @@ impl Engine {
         }
     }
 
-    /// Pushes the project to the audio thread.
-    pub(crate) fn sync(&self, c: &mut Core, mut d: Dirty) {
+    /// Pushes the project to the audio thread, with the sound the MIDI keyboard tries in Nebula
+    /// (`Core::sound_keys`) as one more channel. That channel exists only in here, under the
+    /// lock: the project, its history and its files never hold it.
+    pub(crate) fn sync(&self, c: &mut Core, d: Dirty) {
+        let Some(k) = c.sound_keys.clone() else { return self.sync_project(c, d) };
+        c.project.channels.push(k.channel);
+        let lent = k.bank.filter(|(id, _)| !c.keys.contains_key(id)).map(|(id, bank)| {
+            c.keys.insert(id.clone(), bank);
+            id
+        });
+        self.sync_project(c, d);
+        if let Some(id) = lent {
+            c.keys.remove(&id);
+        }
+        c.project.channels.pop();
+    }
+
+    fn sync_project(&self, c: &mut Core, mut d: Dirty) {
         if d.timeline {
             // Evict before building the timeline and before the app checks has_keys_bank
             // to schedule a background reload. Source ids can survive relinks and project swaps.
@@ -748,7 +764,8 @@ pub(crate) fn mix_state(p: &Project) -> MixState {
 /// with any channel soloed, only soloed channels play.
 fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
     let any_solo = p.channels.iter().any(|c| c.solo);
-    p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), !c.mute && (!any_solo || c.solo))).collect()
+    let on = |c: &Channel| !c.mute && (!any_solo || c.solo || c.id == super::sound_audition::KEYS_CHAN);
+    p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), on(c))).collect()
 }
 
 /// The earliest clip of each pattern decides where its live auditions go.

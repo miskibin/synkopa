@@ -216,11 +216,11 @@ impl Engine {
         let changed = c.midi.target != target || c.midi.live != live;
         c.midi.target = target;
         c.midi.live = live;
+        if changed {
+            self.midi_panic(); // while the keys still go to the old channel
+        }
         self.refresh_midi(&c);
         self.midi_fast.live.store(live, Release);
-        if changed {
-            self.midi_panic();
-        }
     }
 
     /// The channel the keyboard plays right now (the chosen one, else the first pitched
@@ -261,15 +261,29 @@ impl Engine {
         }
     }
 
-    /// Releases every sounding keyboard note (device unplugged).
+    /// Releases every sounding keyboard note (device unplugged, or the keys move to another
+    /// channel: call it before they do). Each key goes up on the channel it plays, so an
+    /// external instrument a channel is routed to hears it too.
     pub fn midi_panic(&self) {
+        let keys: Vec<_> = {
+            let mut t = self.midi_take.lock();
+            let keys = t.held.keys().collect();
+            t.held.clear();
+            keys
+        };
+        let own = self.midi_fast.chan.load(Relaxed);
+        for (key, ch) in keys {
+            let chan = ch.unwrap_or(own);
+            self.midi_fast.send(Cmd::MidiNote { chan, key, vel: 0.0, on: false, ins: None });
+        }
         self.midi_fast.send(Cmd::MidiOff);
-        self.midi_take.lock().held.clear();
     }
 
     /// Publishes the channel and insert the keyboard plays for the lock-free event path.
     pub(crate) fn refresh_midi(&self, c: &Core) {
-        self.midi_fast.chan.store(midi_channel(c).unwrap_or(u64::MAX), Relaxed);
+        // a sound being tried in Nebula takes the keys; what records is still the channel's
+        let chan = if c.sound_keys.is_some() { Some(sound_audition::KEYS_CHAN) } else { midi_channel(c) };
+        self.midi_fast.chan.store(chan.unwrap_or(u64::MAX), Relaxed);
         self.midi_fast.ins.store(armed_insert(c).unwrap_or(usize::MAX), Relaxed);
     }
 

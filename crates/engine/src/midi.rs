@@ -212,6 +212,11 @@ impl HeldKeys {
         }
     }
 
+    /// The keys sounding, each with the channel it plays (`None`: the MIDI keyboard's).
+    pub fn keys(&self) -> impl Iterator<Item = (u8, Option<Id>)> + '_ {
+        self.open.iter().map(|o| (o.key, o.ch))
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }

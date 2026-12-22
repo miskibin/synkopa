@@ -587,6 +587,8 @@ pub(crate) struct Core {
     pending_chord_token: Option<u64>,
     chord_preview_token: Option<u64>,
     stopped_chord_tokens: std::collections::VecDeque<u64>,
+    /// The sound picked in Nebula, played by the MIDI keyboard until Nebula closes.
+    sound_keys: Option<sound_audition::SoundKeys>,
     take: Option<RecBuf>,
     /// The pattern the loop preview plays and the part of it that loops (PAT mode).
     pat_loop: Option<(Id, Option<(f64, f64)>)>,
@@ -864,6 +866,7 @@ impl Engine {
                 preview_generation: 0,
                 pending_chord_token: None,
                 chord_preview_token: None,
+                sound_keys: None,
                 stopped_chord_tokens: Default::default(),
                 take: None,
                 pat_loop: None,
@@ -1832,6 +1835,7 @@ impl Engine {
             None => from,
         };
         c.pat_loop = None; // the song and the pattern loop are exclusive
+        self.drop_sound_keys(&mut c);
         let rec_track = rec.then(|| self.rec_target(&mut c, from, lap.map_or(f64::INFINITY, |l| l.1)));
         // one bar of count-in — the signature at the record start (3/4 counts three, 7/8 counts its 3.5)
         let count_in = if rec_track.is_some() && c.transport.count_in { c.project.sig_map().bar_beats_at(from) } else { 0.0 };
