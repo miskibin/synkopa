@@ -34,6 +34,10 @@ const fn choice(id: &'static str, label: &'static str, def: f64, options: &'stat
     ParamDef { id, label, min: 0.0, max: (options.len() - 1) as f64, def, unit: "", log: false, options: Some(options) }
 }
 
+/// The Tune scale choice's "Custom": the notes clicked on the display's ribbon. The bits ride
+/// the `customScale` param (bit k = pitch class k above the key is allowed).
+pub const TUNE_SCALE_CUSTOM: u32 = 12;
+
 pub fn params(kind: FxKind) -> &'static [ParamDef] {
     const EQ: &[ParamDef] = &[p("out", "Output", -18.0, 18.0, 0.0, "dB", false)];
     const COMP: &[ParamDef] = &[
@@ -159,6 +163,7 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
                 "Phryg dom",
                 "Lydian",
                 "Mixolydian",
+                "Custom",
             ],
         ),
         p("retune", "Retune", 0.0, 400.0, 20.0, "ms", false),
@@ -169,6 +174,10 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         p("formant", "Formant", -12.0, 12.0, 0.0, "st", false),
         // like Auto-Tune's input type: the pitch search range, so a loud harmonic can't be taken for the note
         choice("voice", "Voice", 0.0, &["Auto", "Low male", "Male", "Female", "Soprano"]),
+        // "Custom" scale (`TUNE_SCALE_CUSTOM`): the notes clicked on the display's ribbon,
+        // bit k = pitch class k above the key is allowed (the value is a 12-bit mask).
+        // Appended last: the params before it keep the indices `vocal.rs` reads.
+        p("customScale", "Custom notes", 0.0, 4095.0, 4095.0, "", false),
     ];
     const DENOISE: &[ParamDef] = &[
         p("reduction", "Reduction", 0.0, 40.0, 12.0, "dB", false),

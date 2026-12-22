@@ -116,9 +116,15 @@ impl Engine {
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.plugin_side = side;
+            let pdc = graph.latency_frames();
+            let mut fx_latency_ms = HashMap::new();
             let (mut live, mut fresh) = (HashMap::new(), HashSet::new());
-            for_each_slot(&mut graph, |s| {
+            visit_slots(&mut graph, |s, active| {
                 live.insert(s.id, s.kind);
+                let frames = s.latency_frames();
+                if active && frames > 0 {
+                    fx_latency_ms.insert(s.id, frames as f32 * 1000.0 / sr);
+                }
                 // fresh processors got their maps in `build_graph`; carried ones keep what they had
                 if s.proc.is_some() && s.kind != FxKind::Patcher {
                     fresh.insert(s.id);
@@ -128,6 +134,10 @@ impl Engine {
             // the caches behind, so the next sync (housekeeping, see `graph_retry`) rebuilds
             // the same graph and sends it again
             if send(c, Cmd::Graph(Box::new(graph))) {
+                if let Some(w) = c.wires.as_mut() {
+                    w.pdc = pdc;
+                    w.fx_latency_ms = fx_latency_ms;
+                }
                 c.replace_fx.clear();
                 c.live_fx = live;
                 c.sent_params = c.project.addressable_fx().map(|at| (at.fx.id, fx_send(at.fx, &c.project, &*self.factory))).collect();
@@ -258,6 +268,7 @@ impl Engine {
         }
         if changed {
             self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
+            self.changed(c);
         }
         changed
     }
@@ -368,8 +379,7 @@ impl Engine {
     /// half, hosted plugins included (`playback_latency` counts built-in effects only).
     pub fn playback_latency(&self) -> usize {
         let c = self.core.lock();
-        let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
-        playback_latency_with(&c.project, sr, &c.plugin_lat)
+        c.wires.as_ref().map_or_else(|| playback_latency_with(&c.project, 48_000.0, &c.plugin_lat), |w| w.pdc)
     }
 }
 
@@ -733,13 +743,42 @@ pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> 
 
 /// The delay one effect adds: `catalog::latency` for built-in effects, the reported value
 /// for hosted plugins (0 when bypassed or not loaded).
-fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
+pub(crate) fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
     match f.kind {
         FxKind::Plugin | FxKind::Community if f.bypass => 0,
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
         FxKind::Patcher => crate::patch::latency(p, f, sr, |m| fx_latency(m, p, sr, hosted)).unwrap_or(0),
         _ => crate::catalog::latency(f, sr),
     }
+}
+
+/// Delaying effects (hosted reports, built-in look-aheads, and live modules inside active
+/// Patchers): fx id → ms. Effects that delay nothing are omitted.
+pub(crate) fn fx_latency_ms_map(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> HashMap<Id, f32> {
+    let mut m: HashMap<Id, f32> = HashMap::new();
+    for ins in &p.inserts {
+        for f in &ins.fx {
+            let lat = fx_latency(f, p, sr, hosted);
+            if lat > 0 {
+                m.insert(f.id, lat as f32 * 1000.0 / sr);
+            }
+            if f.kind == FxKind::Patcher && !f.bypass {
+                if let Some(g) = crate::patch::runnable(p, f) {
+                    let plan = crate::patch::plan(g, |mod_fx| fx_latency(mod_fx, p, sr, hosted));
+                    if plan.delay_total() <= crate::patch::budget(sr) {
+                        for &i in &plan.order {
+                            let mf = &g.modules[i].fx;
+                            let mlat = fx_latency(mf, p, sr, hosted);
+                            if mlat > 0 {
+                                m.insert(mf.id, mlat as f32 * 1000.0 / sr);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    m
 }
 
 fn monitor_track(p: &Project) -> Option<usize> {
@@ -1220,11 +1259,18 @@ fn build_patcher(
 
 /// Every slot of `g` and every module running inside its Patchers.
 pub(crate) fn for_each_slot(g: &mut crate::rt::Graph, mut f: impl FnMut(&mut FxSlot)) {
+    visit_slots(g, |s, _| f(s));
+}
+
+// Keep processors inside bypassed Patchers alive without counting their latency.
+fn visit_slots(g: &mut crate::rt::Graph, mut f: impl FnMut(&mut FxSlot, bool)) {
     for s in g.inserts.iter_mut().flat_map(|i| i.fx.iter_mut()) {
         if let Some(pt) = s.proc.as_mut().and_then(|p| p.as_patcher()) {
-            pt.modules_mut().for_each(&mut f);
+            let active = !s.bypass;
+            pt.modules_mut().for_each(|m| f(m, active));
         }
-        f(s);
+        let active = !s.bypass;
+        f(s, active);
     }
 }
 

@@ -229,10 +229,21 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (scoreMode()) return; // the Score view reads: no tool may edit notes through it
     // the LFO tool writes what the lane under the grid edits (velocity, note pan or fine pitch)
     const lfoLane = lane() === 'pan' ? 'pan' : lane() === 'fine' ? 'fine' : 'velocity';
-    const op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel(), lfoLane);
-    commit([op], t(TOOL_META[toolId()].label));
-    setSel(new Set<number>());
-    say(t('b.pr.toolApplied', { verb: t(TOOL_META[toolId()].label) }));
+    let op: ReturnType<typeof buildTransformOp>;
+    try {
+      op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel(), lfoLane);
+    } catch (err) {
+      say(String((err as Error)?.message ?? err)); // the tool refused its own inputs: keep the selection
+      return;
+    }
+    // the engine can still refuse (its own bounds, a stale pattern): only a real apply clears
+    // the selection and says so — a refusal resyncs, which puts the notes back as they were
+    void commit([op], t(TOOL_META[toolId()].label)).then(ok => {
+      if (ok) {
+        setSel(new Set<number>());
+        say(t('b.pr.toolApplied', { verb: t(TOOL_META[toolId()].label) }));
+      }
+    });
   };
 
   // Contextual "Start for me" suggestions for empty bass and chord channels.

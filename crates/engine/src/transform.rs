@@ -132,6 +132,17 @@ pub enum TransformVerb {
         #[serde(default = "yes")]
         keep_ends: bool,
     },
+    /// FL's flam: every note becomes `times` hits `spread` steps apart, each echo
+    /// `falloff`× quieter than the hit before it (a rolled drum hit). Step triggers
+    /// duplicate like any note; slide notes stay as they are.
+    Flam {
+        #[serde(default = "three_u")]
+        times: u32,
+        #[serde(default = "eighth")]
+        spread: f32,
+        #[serde(default = "flam_falloff")]
+        falloff: f32,
+    },
     /// Generate one Euclidean drum voice per entry across `bars` bars.
     EuclidDrums {
         voices: Vec<DrumVoice>,
@@ -218,6 +229,8 @@ pub enum TransformVerb {
 pub const ARP_MODES: [&str; 4] = ["up", "down", "upDown", "random"];
 /// The shortest chop piece / arpeggio step (a 128th).
 pub const MIN_PIECE: f32 = 0.125;
+/// The shortest flam spread (a 64th).
+pub const FLAM_MIN_SPREAD: f32 = 0.25;
 /// The shortest a strummed note gets when its end stays put (a 64th).
 const STRUM_MIN_LEN: f32 = 0.25;
 
@@ -262,6 +275,13 @@ fn pop_template() -> String {
 }
 fn voice_lead_on() -> bool {
     true
+}
+
+fn three_u() -> u32 {
+    3
+}
+fn flam_falloff() -> f32 {
+    0.7
 }
 
 // ---------------------------------------------------------------------------
@@ -617,6 +637,59 @@ pub fn strum(notes: &mut [Note], width: f32, ramp: f32, keep_ends: bool) {
             n.v = (n.v + k as f32 * ramp).clamp(0.0, 1.0);
         }
     }
+}
+
+/// How many notes [`flam`] makes of `notes` (for a bound checked before anything allocates).
+/// Only echoes that fit inside the pattern count, with the same check as [`flam`]: a valid
+/// edit near the end must not be refused because the count imagined echoes past the end.
+pub fn flam_count(notes: &[Note], times: u32, spread: f32, len_steps: u32) -> usize {
+    let end = len_steps as f32;
+    notes
+        .iter()
+        .map(|n| {
+            if n.slide {
+                1
+            } else {
+                let mut hits = 1;
+                for k in 1..times.max(1) {
+                    if n.step + k as f32 * spread < end {
+                        hits += 1;
+                    }
+                }
+                hits
+            }
+        })
+        .sum()
+}
+
+/// FL's flam (see [`TransformVerb::Flam`]). Every note stays where it is and gains
+/// `times` − 1 echoes `spread` steps later, each `falloff`× quieter than the hit before
+/// it. An echo is at most `spread` long (a hit, not a re-strike of a held note) and never
+/// runs past the pattern's end; a start past it drops the echo and the ones after.
+/// Slide notes stay as they are (a doubled slide is not a roll); step triggers duplicate
+/// like any note — they are the drum hits a flam is for.
+pub fn flam(notes: &mut Vec<Note>, times: u32, spread: f32, falloff: f32, len_steps: u32) {
+    let end = len_steps as f32;
+    let mut out = Vec::with_capacity(flam_count(notes, times, spread, len_steps));
+    for n in notes.drain(..) {
+        if n.slide {
+            out.push(n);
+            continue;
+        }
+        let v = n.v;
+        let fall = falloff.clamp(0.05, 1.0);
+        out.push(n.clone());
+        let mut quiet = 1.0f32;
+        for k in 1..times.max(1) {
+            quiet *= fall;
+            let step = n.step + k as f32 * spread;
+            if step >= end {
+                break;
+            }
+            out.push(Note { step, len: n.len.min(spread).min(end - step), v: v * quiet, lyric: None, ..n.clone() });
+        }
+    }
+    *notes = out;
 }
 
 /// Replace channel `ch`'s notes with a scale-constrained melody: `bars` bars of `spb`
@@ -1908,6 +1981,69 @@ mod note_tools_and_slides {
         arpeggiate(&mut n, &[], "up", 1.0, 0.5, 1, &mut SplitMix64::new(1));
         assert!(n.contains(&slide));
         assert_eq!(n.iter().filter(|x| !x.slide).count(), 8);
+    }
+}
+
+#[cfg(test)]
+mod flam {
+    use super::*;
+
+    fn hit(ch: Id, step: f32, v: f32) -> Note {
+        Note { ch, step, len: 1.0, p: Some(60), v, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None }
+    }
+
+    #[test]
+    fn flam_echoes_fall_off_by_spread_and_falloff() {
+        let mut n = vec![hit(1, 4.0, 0.8)];
+        flam(&mut n, 3, 0.5, 0.7, 16);
+        assert_eq!(n.iter().map(|x| (x.step, x.v)).collect::<Vec<_>>(), [(4.0, 0.8), (4.5, 0.8 * 0.7), (5.0, 0.8 * (0.7 * 0.7))]);
+        // every echo is at most one spread long (a hit, not a re-strike of the held note)
+        assert!(n.iter().skip(1).all(|x| x.len <= 0.5));
+    }
+
+    #[test]
+    fn flam_drops_echoes_past_the_pattern_end() {
+        let mut n = vec![hit(1, 15.0, 0.9)];
+        flam(&mut n, 4, 0.5, 0.7, 16);
+        // echoes at 15.5 fit; 16.0 is the pattern's end — it and the rest are dropped
+        assert_eq!(n.iter().map(|x| x.step).collect::<Vec<_>>(), [15.0, 15.5]);
+        let mut m = vec![hit(1, 15.75, 0.9)];
+        flam(&mut m, 4, 0.5, 0.7, 16);
+        assert_eq!(m.len(), 1); // even the first echo would start past the end
+    }
+
+    #[test]
+    fn flam_clamps_the_last_echo_at_the_end() {
+        let mut n = vec![Note::new(1, 14.0, 8.0, Some(60))];
+        flam(&mut n, 6, 0.5, 1.0, 16);
+        // echoes at 14.5, 15.0, 15.5 fit; each is capped so it ends with the pattern
+        assert_eq!(n.iter().map(|x| x.step).collect::<Vec<_>>(), [14.0, 14.5, 15.0, 15.5]);
+        assert_eq!(n[3].len, 0.5);
+        assert_eq!(n[1].len, 0.5);
+    }
+
+    #[test]
+    fn flam_duplicates_step_triggers_and_leaves_slides_alone() {
+        let trig = Note::trigger(1, 2.0, Some(38));
+        let slide = Note { slide: true, ..Note::new(1, 6.0, 2.0, Some(72)) };
+        let mut n = vec![trig, slide];
+        flam(&mut n, 2, 0.25, 0.5, 16);
+        assert_eq!(n.iter().filter(|x| x.trig == Some(true)).count(), 2); // the roll
+        assert_eq!(n.iter().filter(|x| x.slide).count(), 1);
+        assert!(n.iter().any(|x| x.step == 2.25 && x.trig == Some(true)));
+    }
+
+    #[test]
+    fn flam_echoes_do_not_repeat_lyrics() {
+        let mut n = vec![Note { lyric: Some("sun".into()), ..hit(1, 2.0, 0.8) }];
+        flam(&mut n, 3, 0.5, 0.7, 16);
+        assert_eq!(n.iter().map(|x| x.lyric.as_deref()).collect::<Vec<_>>(), [Some("sun"), None, None]);
+    }
+
+    #[test]
+    fn flam_wire_defaults() {
+        let v: TransformVerb = serde_json::from_str(r#"{"kind":"flam"}"#).unwrap();
+        assert!(matches!(v, TransformVerb::Flam { times: 3, spread: 0.5, falloff: 0.7 }));
     }
 }
 

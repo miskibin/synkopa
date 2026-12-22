@@ -1085,8 +1085,13 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             send(cx, a, "channels", args)
         }
         "markers" => {
+            // `--color` needs a value: an empty one clears the colour, a bare flag would
+            // otherwise be dropped silently and add an uncolored marker
+            if a.has("color") && a.get("color").is_none() {
+                return Err(u("`--color` needs a value: \"#rrggbb\" to set one, \"\" to clear it".into()));
+            }
             let mut args = json!({});
-            for k in ["add", "name"] {
+            for k in ["add", "name", "color"] {
                 if let Some(v) = a.get(k) {
                     args[k] = json!(v);
                 }
@@ -1524,7 +1529,9 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             let verb = a
                 .pos
                 .get(1)
-                .ok_or_else(|| u("notes <humanize|quantize|euclid|strum|chop|glue|arp|drums|melody|chord|progression|stamp> …".into()))?
+                .ok_or_else(
+                    || u("notes <humanize|quantize|euclid|strum|flam|chop|glue|arp|drums|melody|chord|progression|stamp> …".into()),
+                )?
                 .clone();
             let pattern = a.num("pattern").map_err(u)?.ok_or_else(|| u("missing --pattern".into()))? as u64;
             let f = |k: &str| a.num(k);
@@ -1558,6 +1565,19 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                     json!({"kind": "strum", "width": f("width").map_err(u)?.unwrap_or(0.5), "ramp": f("ramp").map_err(u)?.unwrap_or(0.05), "keepEnds": !a.has("move-ends")}),
                     false,
                 ),
+                "flam" => {
+                    if a.has("times") && a.get("times").is_none() {
+                        return Err(u("`--times` needs a whole number (2..6)".into()));
+                    }
+                    let times = match a.get("times") {
+                        Some(s) => s.trim().parse::<u32>().map_err(|_| u(format!("--times must be a whole number (2..6), got `{s}`")))?,
+                        None => 3,
+                    };
+                    (
+                        json!({"kind": "flam", "times": times, "spread": f("spread").map_err(u)?.unwrap_or(0.5), "falloff": f("falloff").map_err(u)?.unwrap_or(0.7)}),
+                        false,
+                    )
+                }
                 "chop" => (json!({"kind": "chop", "len": f("len").map_err(u)?.unwrap_or(1.0)}), false),
                 "glue" => (json!({"kind": "glue"}), false),
                 "arp" => (
@@ -1617,8 +1637,8 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 ),
                 other => {
                     return Err(u(format!(
-                        "unknown notes verb `{other}` (humanize|quantize|euclid|strum|chop|glue|arp|drums|melody|chord|progression|stamp)"
-                    )))
+                    "unknown notes verb `{other}` (humanize|quantize|euclid|strum|flam|chop|glue|arp|drums|melody|chord|progression|stamp)"
+                )))
                 }
             };
             if needs_ch {
@@ -2561,6 +2581,23 @@ mod tests {
         }
         new_file(Some(&f), &args(&["new", &base, "--force"])).unwrap();
         assert!(matches!(new_file(Some(&f), &args(&["new", &base, "--force", "--template", "nope"])), Err(Fail::Usage(_))));
+    }
+
+    #[test]
+    fn flam_times_requires_an_exact_integer() {
+        let d = dir("flam-times");
+        let p = project(&d);
+        let f = FakeFiles::default();
+        for bad in ["3.5", "-1", "abc"] {
+            match file(&f, &["notes", "flam", "--pattern", "1", "--times", bad, "--project", &p]) {
+                Err(Fail::Usage(m)) => assert!(m.contains("--times must be a whole number"), "{bad}: {m}"),
+                other => panic!("{bad}: {other:?}"),
+            }
+        }
+        match file(&f, &["notes", "flam", "--pattern", "1", "--times", "--project", &p]) {
+            Err(Fail::Usage(m)) => assert!(m.contains("--times"), "{m}"),
+            other => panic!("bare --times: {other:?}"),
+        }
     }
 
     #[test]

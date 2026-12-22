@@ -54,6 +54,26 @@ fn bad_requests_say_what_is_wrong() {
 }
 
 #[test]
+fn colors_set_and_clear() {
+    let doc = Files.create("sketch").unwrap();
+    call(&*doc, "markers", json!({"add": "Hook", "bar": 9, "color": "#e05a8a"}));
+    let r = call(&*doc, "markers", json!({}));
+    assert_eq!(r[0]["color"], json!("#e05a8a"));
+    // renaming without a colour keeps it; an empty colour clears it (the edits answer
+    // with the {revision, …, markers} wrapper, the bare call answers with the list)
+    let r = call(&*doc, "markers", json!({"marker": "Hook", "name": "Drop"}));
+    assert_eq!(r["markers"][0]["color"], json!("#e05a8a"));
+    let r = call(&*doc, "markers", json!({"marker": "Drop", "color": ""}));
+    assert!(r["markers"][0].get("color").is_none(), "{}", r["markers"][0]);
+    // a colour that is not text refuses instead of being dropped silently
+    let e = doc.call("markers", &json!({"add": "A", "color": 5}), None).unwrap_err();
+    assert!(e.contains("`color` is text"), "{e}");
+    // and the summary's marker carries no colour after the clear
+    let ctx = call(&*doc, "context", json!({}));
+    assert!(ctx["markers"][0].get("color").is_none(), "{}", ctx["markers"][0]);
+}
+
+#[test]
 fn the_command_line_on_a_file() {
     let d = std::env::temp_dir().join(format!("wave-markers-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -72,6 +92,22 @@ fn the_command_line_on_a_file() {
     let list = run(&["markers"]);
     assert_eq!(names(&json!({"markers": list})), ["Verse 1", "Hook"]);
     run(&["markers", "--remove", "Hook"]);
+    // a colour rides the CLI flags too: set on add, cleared by an empty one (the
+    // allow-list in the CLI's markers arm must forward `color` to the shared action)
+    run(&["markers", "--add", "Bridge", "--bar", "7", "--color", "#4f8ef7"]);
+    let list = run(&["markers"]);
+    let bridge = |run_list: &Value| run_list.as_array().unwrap().iter().find(|m| m["name"] == "Bridge").unwrap().clone();
+    assert_eq!(bridge(&list)["color"], json!("#4f8ef7"), "{list}");
+    run(&["markers", "--marker", "Bridge", "--color", ""]);
+    let list = run(&["markers"]);
+    assert!(bridge(&list).get("color").is_none(), "{list}");
+    // a bare `--color` (no value) is a usage error, not a silently dropped flag
+    let e = wave_cli::execute(
+        vec!["--project".into(), file.clone(), "markers".into(), "--marker".into(), "Bridge".into(), "--color".into()],
+        Some(&Files),
+    )
+    .unwrap_err();
+    assert!(e.contains("`--color` needs a value"), "{e}");
     // the file holds what was done
     let text = std::fs::read_to_string(&f).unwrap();
     assert!(text.contains("\"Verse 1\"") && !text.contains("\"Hook\""), "{text}");
