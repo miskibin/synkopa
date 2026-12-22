@@ -6,7 +6,7 @@
 
 <global> sw_lokey=16 sw_hikey=17 sw_default=16 ampeg_release=0.12 amp_veltrack=70
 
-<master> sw_last=16 sw_label=Sustain global_volume=0
+<master> sw_last=16 sw_label=Sustain global_volume=4
 <group> lovel=1 hivel=40
 <region> sample=db2_pp_rr1.wav lokey=23 hikey=26 pitch_keycenter=25 seq_length=4 seq_position=1 volume=1.1 tune=10
 <region> sample=db2_pp_rr2.wav lokey=23 hikey=26 pitch_keycenter=25 seq_length=4 seq_position=2 volume=1.1 tune=10
@@ -236,7 +236,7 @@
 <region> sample=eb5_ff_rr3.wav lokey=62 hikey=69 pitch_keycenter=63 seq_length=4 seq_position=3 volume=-4.1 tune=-6
 <region> sample=eb5_ff_rr4.wav lokey=62 hikey=69 pitch_keycenter=63 seq_length=4 seq_position=4 volume=-4.1 tune=-6
 
-<master> sw_last=17 sw_label=Staccato global_volume=0
+<master> sw_last=17 sw_label=Staccato global_volume=4
 <group>
 <region> sample=db2_staccato_rr1.wav lokey=23 hikey=26 pitch_keycenter=25 seq_length=5 seq_position=1 tune=10
 <region> sample=db2_staccato_rr2.wav lokey=23 hikey=26 pitch_keycenter=25 seq_length=5 seq_position=2 tune=10
@@ -309,7 +309,7 @@
 <region> sample=eb5_staccato_rr4.wav lokey=62 hikey=69 pitch_keycenter=63 seq_length=5 seq_position=4 volume=-6.0 tune=-6
 <region> sample=eb5_staccato_rr5.wav lokey=62 hikey=69 pitch_keycenter=63 seq_length=5 seq_position=5 volume=-6.0 tune=-6
 
-<master> trigger=release rt_decay=5 amp_veltrack=40 global_volume=-9
+<master> trigger=release rt_decay=5 amp_veltrack=40 global_volume=-5
 <group>
 <region> sample=db2_rel_rr1.wav lokey=23 hikey=26 pitch_keycenter=25 seq_length=5 seq_position=1
 <region> sample=db2_rel_rr2.wav lokey=23 hikey=26 pitch_keycenter=25 seq_length=5 seq_position=2

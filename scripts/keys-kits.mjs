@@ -406,9 +406,9 @@ const electricBass = {
       };
       // the fretting hand stops a bass string at once: a short release keeps lines tight
       o += '\n<global> sw_lokey=16 sw_hikey=17 sw_default=16 ampeg_release=0.12 amp_veltrack=70\n';
-      o += '\n<master> sw_last=16 sw_label=Sustain global_volume=0\n' + await even(sus, 0.5);
-      o += '\n<master> sw_last=17 sw_label=Staccato global_volume=0\n' + await even(stac, 0.2);
-      o += '\n<master> trigger=release rt_decay=5 amp_veltrack=40 global_volume=-9\n' + rel.text();
+      o += '\n<master> sw_last=16 sw_label=Sustain global_volume=4\n' + await even(sus, 0.5);
+      o += '\n<master> sw_last=17 sw_label=Staccato global_volume=4\n' + await even(stac, 0.2);
+      o += '\n<master> trigger=release rt_decay=5 amp_veltrack=40 global_volume=-5\n' + rel.text();
       return { 'electric-bass': o };
     };
     return { files: [...sus.files, ...stac.files, ...rel.files], after };
