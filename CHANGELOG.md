@@ -47,6 +47,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Recorded MIDI notes land where you played them.** They came out late, by the audio buffer, the device's delay and any delay your effects add, and unevenly so. Each note now goes to the beat you heard when you pressed the key, in the song and in a pattern, from a MIDI or the computer keyboard.
 - **Docking the Channel Rack at the bottom** lands where the preview shows it. With many channels the rack ended up taller than its preview.
 - **Ctrl+Z right after an edit.** Undo pressed a moment after the first change in a project is no longer ignored.
 - **MIDI recording keeps the first note.** A note struck a moment before the recording starts, in the count-in or just before you turn on Record, was lost. It now starts with the recording.

@@ -108,6 +108,149 @@ pub struct Shared {
     /// How many `Cmd::CcReset`s (another project replaced the last one) the audio thread has
     /// processed: a landed value names the project it belongs to by this count.
     cc_epoch: AtomicU32,
+    /// Where the music was after the last callback, for placing played notes ([`KeyClock`]).
+    keys: KeyClockCell,
+    /// Callback → playback delay of the output device in frames; `u32::MAX` without a device.
+    out_latency: AtomicU32,
+    /// What the times in `keys` count from.
+    born: Instant,
+}
+
+/// The position of the music when the last callback had rendered, and when that was: tells where
+/// the music a player *hears* is at any moment. What is rendered now is heard after the mixer's
+/// playback latency and the output device's own, and a key can come at any time between two
+/// callbacks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct KeyClock {
+    /// The song beat, pattern beat, loop generation and count-in the next block starts from.
+    pub song: f64,
+    pub pat: f64,
+    pub gen: u64,
+    pub count: f64,
+    /// The song beats heard when the callback began and one period later, through the tempo map
+    /// and before any wrap: a tempo change between them and `song` is counted.
+    pub heard: (f64, f64),
+    /// Beats per second of the pattern loop.
+    pub pat_bps: f64,
+    /// The loop the song last wrapped in (NaN: it has not).
+    pub wrap: (f64, f64),
+    /// Seconds from rendering a frame to hearing it.
+    pub delay: f64,
+    /// When the callback began (seconds) and how long the audio it rendered lasts; 0 without a
+    /// device, whose callbacks follow no clock.
+    pub at: f64,
+    pub period: f64,
+}
+
+impl KeyClock {
+    /// Seconds since the callback began. One may come late; the music never gets ahead of what
+    /// is rendered.
+    fn ran(&self, now: f64) -> f64 {
+        (now - self.at).clamp(0.0, 2.0 * self.period).min(self.period + self.delay)
+    }
+
+    /// The song beat heard at `now`, wrapped back into the loop. It may lie before the beat
+    /// playback started from: nothing is heard yet.
+    pub fn song_heard(&self, now: f64) -> f64 {
+        let (h0, h1) = self.heard;
+        let h = if self.period > 0.0 { h0 + (h1 - h0) * self.ran(now) / self.period } else { h1 }.min(self.song);
+        let (ls, le) = self.wrap;
+        if h < ls && self.song >= ls {
+            (h + (le - ls)).max(ls)
+        } else {
+            h
+        }
+    }
+
+    /// Beats the pattern heard at `now` is behind its position (0 when no loop runs).
+    pub fn pat_behind(&self, now: f64) -> f64 {
+        if self.pat < 0.0 {
+            0.0
+        } else {
+            (self.period - self.ran(now) + self.delay) * self.pat_bps
+        }
+    }
+
+    fn pack(&self) -> [u64; 12] {
+        let f = f64::to_bits;
+        [
+            f(self.song),
+            f(self.pat),
+            self.gen,
+            f(self.count),
+            f(self.heard.0),
+            f(self.heard.1),
+            f(self.pat_bps),
+            f(self.wrap.0),
+            f(self.wrap.1),
+            f(self.delay),
+            f(self.at),
+            f(self.period),
+        ]
+    }
+
+    fn unpack(v: [u64; 12]) -> Self {
+        let f = f64::from_bits;
+        Self {
+            song: f(v[0]),
+            pat: f(v[1]),
+            gen: v[2],
+            count: f(v[3]),
+            heard: (f(v[4]), f(v[5])),
+            pat_bps: f(v[6]),
+            wrap: (f(v[7]), f(v[8])),
+            delay: f(v[9]),
+            at: f(v[10]),
+            period: f(v[11]),
+        }
+    }
+}
+
+/// A [`KeyClock`] the audio thread replaces without waiting; a reader that met a replacement
+/// reads again (a sequence lock with one writer).
+struct KeyClockCell {
+    seq: AtomicU32,
+    v: [AtomicU64; 12],
+}
+
+impl KeyClockCell {
+    fn new() -> Self {
+        let start = KeyClock {
+            song: 0.0,
+            pat: -1.0,
+            gen: 0,
+            count: 0.0,
+            heard: (0.0, 0.0),
+            pat_bps: 2.0,
+            wrap: (f64::NAN, f64::NAN),
+            delay: 0.0,
+            at: 0.0,
+            period: 0.0,
+        };
+        Self { seq: AtomicU32::new(0), v: start.pack().map(AtomicU64::new) }
+    }
+
+    fn store(&self, k: &KeyClock) {
+        let seq = self.seq.load(Relaxed);
+        self.seq.store(seq.wrapping_add(1), Relaxed);
+        std::sync::atomic::fence(Release);
+        for (a, x) in self.v.iter().zip(k.pack()) {
+            a.store(x, Relaxed);
+        }
+        self.seq.store(seq.wrapping_add(2), Release);
+    }
+
+    fn load(&self) -> KeyClock {
+        loop {
+            let seq = self.seq.load(Acquire);
+            let v = std::array::from_fn(|i| self.v[i].load(Relaxed));
+            std::sync::atomic::fence(Acquire);
+            if seq.is_multiple_of(2) && self.seq.load(Relaxed) == seq {
+                return KeyClock::unpack(v);
+            }
+            std::hint::spin_loop();
+        }
+    }
 }
 
 /// A landed CC value as one atomic word: the value's bits, the low 8 bits of the reset
@@ -174,7 +317,20 @@ impl Shared {
             metronome_sound: AtomicU8::new(MetronomeSound::default() as u8),
             cc_landed: (0..crate::model::MAX_CC_SLOTS).map(|_| AtomicU64::new(u64::MAX)).collect(),
             cc_epoch: AtomicU32::new(0),
+            keys: KeyClockCell::new(),
+            out_latency: AtomicU32::new(u32::MAX),
+            born: Instant::now(),
         }
+    }
+    /// Where the music is for a key played now, and the time now on its clock.
+    pub(crate) fn key_clock(&self) -> (KeyClock, f64) {
+        let now = self.born.elapsed().as_secs_f64();
+        (self.keys.load(), now)
+    }
+    /// Callback → playback delay of the output device (frames). The device layer sets it in
+    /// every callback, before [`Rt::process`].
+    pub fn set_out_latency(&self, frames: u32) {
+        self.out_latency.store(frames.min(u32::MAX - 1), Relaxed);
     }
     /// The packed value the learned binding in `slot` last landed (see [`pack_cc`]); `u64::MAX`
     /// while none has.
@@ -3417,6 +3573,7 @@ impl Rt {
         // the next callback's start
         self.mout_release(n);
         self.abs_frames += n as u64;
+        self.publish_key_clock(t0, n);
         // The pre-roll's cost estimate follows what this callback's own frames cost: one slow
         // block (a preempted thread, a cold cache, the small measuring block) raises it for a
         // few callbacks, not for good — held at its peak it would stop the pre-roll, and every
@@ -4063,17 +4220,48 @@ impl Rt {
         }
     }
 
+    /// Tells the keyboard where the music is after a callback of `n` frames that began at `t0`.
+    fn publish_key_clock(&self, t0: Instant, n: usize) {
+        let s = &self.shared;
+        let sr = f64::from(self.sr);
+        let mixer = self.graph.click.buf.len() as f64 / sr;
+        let (delay, at, period) = match s.out_latency.load(Relaxed) {
+            u32::MAX => (mixer, 0.0, 0.0),
+            out => (mixer + f64::from(out) / sr, t0.saturating_duration_since(s.born).as_secs_f64(), n as f64 / sr),
+        };
+        let song = s.beat();
+        s.keys.store(&KeyClock {
+            song,
+            pat: s.pat_beat(),
+            gen: s.pat_gen(),
+            count: s.pat_count(),
+            heard: (self.beat_before(song, delay + period), self.beat_before(song, delay)),
+            pat_bps: self.timeline.bpm / 60.0,
+            wrap: self.wrapped.unwrap_or((f64::NAN, f64::NAN)),
+            delay,
+            at,
+            period,
+        });
+    }
+
+    /// The song beat `secs` before `beat`. A time, so it is subtracted in seconds and comes back
+    /// through the map. Before beat 0 the map back-extrapolates linearly at the opening tempo, and
+    /// callers fold that (negative) position back into the loop.
+    fn beat_before(&self, beat: f64, secs: f64) -> f64 {
+        let tempo = &self.timeline.tempo;
+        let sec = tempo.seconds_at(beat) - secs;
+        if sec < 0.0 {
+            sec / (60.0 / tempo.bpm_at(0.0))
+        } else {
+            tempo.beat_at(sec)
+        }
+    }
+
     /// The beat leaving the mixer while `beat` is rendered: the playback latency earlier
     /// (a time, so it is subtracted in seconds and converted back through the map),
     /// wrapped back into the loop after a wrap, never before the run's start.
     fn heard(&self, beat: f64) -> f64 {
-        let tempo = &self.timeline.tempo;
-        // the latency is a time: subtract it in seconds and come back through the map. Before
-        // beat 0 the map back-extrapolates linearly at the opening tempo, and the wrap arms
-        // below fold that (negative) position back into the loop.
-        let sec = tempo.seconds_at(beat) - self.graph.click.buf.len() as f64 / f64::from(self.sr);
-        let h = if sec < 0.0 { sec / (60.0 / tempo.bpm_at(0.0)) } else { tempo.beat_at(sec) };
-
+        let h = self.beat_before(beat, self.graph.click.buf.len() as f64 / f64::from(self.sr));
         match self.wrapped {
             Some((ls, le)) if h < ls => (h + (le - ls)).max(ls),
             Some(_) => h,
@@ -5355,5 +5543,72 @@ mod underrun_tests {
         s.add_underrun();
         s.add_underrun();
         assert_eq!(s.underruns(), 2);
+    }
+}
+
+#[cfg(test)]
+mod key_clock_tests {
+    use super::*;
+
+    fn clock() -> KeyClock {
+        KeyClock {
+            song: 8.0,
+            pat: 1.0,
+            gen: 3,
+            count: 0.0,
+            heard: (7.92, 7.94),
+            pat_bps: 2.0,
+            wrap: (f64::NAN, f64::NAN),
+            delay: 0.03,
+            at: 10.0,
+            period: 0.01,
+        }
+    }
+
+    #[test]
+    fn the_heard_beat_moves_between_callbacks_and_never_passes_what_is_rendered() {
+        let k = clock();
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} against {b}");
+        near(k.song_heard(10.0), 8.0 - 0.04 * 2.0); // the callback's first frame, not yet played
+        near(k.song_heard(10.005), 8.0 - 0.035 * 2.0);
+        near(k.song_heard(10.015), 8.0 - 0.025 * 2.0); // the next callback is late
+        near(k.song_heard(99.0), 8.0 - 0.02 * 2.0); // the device stopped calling
+        near(KeyClock { delay: 0.0, heard: (7.98, 8.0), ..k }.song_heard(99.0), 8.0);
+        near(k.pat_behind(10.0), 0.08);
+        near(KeyClock { pat: -1.0, ..k }.pat_behind(10.0), 0.0);
+    }
+
+    #[test]
+    fn a_key_just_after_the_song_wrapped_lands_at_the_loop_end() {
+        let k = KeyClock { song: 4.01, heard: (3.93, 3.95), wrap: (4.0, 8.0), ..clock() };
+        assert!((k.song_heard(10.0) - 7.93).abs() < 1e-9, "{}", k.song_heard(10.0));
+        // playing before the loop: nothing to wrap
+        let k = KeyClock { song: 2.0, heard: (1.92, 1.94), wrap: (4.0, 8.0), ..clock() };
+        assert!((k.song_heard(10.0) - 1.92).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_reader_never_sees_half_a_clock() {
+        let cell = KeyClockCell::new();
+        let same = |x: f64| KeyClock {
+            song: x,
+            pat: x,
+            gen: x as u64,
+            count: x,
+            heard: (x, x),
+            pat_bps: x,
+            wrap: (x, x),
+            delay: x,
+            at: x,
+            period: x,
+        };
+        cell.store(&same(0.0));
+        std::thread::scope(|s| {
+            s.spawn(|| (0..200_000).for_each(|i| cell.store(&same(f64::from(i)))));
+            for _ in 0..50_000 {
+                let k = cell.load();
+                assert_eq!(k, same(k.song));
+            }
+        });
     }
 }

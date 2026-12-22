@@ -745,24 +745,17 @@ impl PatLoopRec {
 }
 
 impl MidiTake {
-    /// The beat a keyboard event lands on: the song's, or the pattern loop's while recording
-    /// into it. During the pattern's count-in (`count` beats left) it is that long before the
-    /// take's start, as in the song's count-in.
-    fn beat(&mut self, song: f64, pat: f64, count: f64) -> f64 {
-        match self.pat.as_mut() {
-            Some(p) if count > 0.0 => p.at - count,
-            Some(p) => p.unwrap(pat),
-            None => song,
-        }
-    }
-
-    /// [`Self::beat`], with the audio thread on pattern loop `gen`. Until it plays the loop this
+    /// The beat a key played at `now` lands on: the one the player hears, in the song, or in the
+    /// pattern loop while recording into it. During the pattern's count-in it is that long before
+    /// the take's start, as in the song's count-in. Until the audio thread plays the loop this
     /// take is for, everything is before the take: a key counts only if it is still held then.
-    fn beat_in(&mut self, gen: u64, song: f64, pat: f64, count: f64) -> f64 {
-        if self.pat.as_ref().is_some_and(|p| p.gen != gen) {
-            return f64::NEG_INFINITY;
+    fn beat(&mut self, k: &crate::rt::KeyClock, now: f64) -> f64 {
+        match self.pat.as_mut() {
+            Some(p) if p.gen != k.gen => f64::NEG_INFINITY,
+            Some(p) if k.count > 0.0 => p.at - k.count - k.pat_behind(now),
+            Some(p) => p.unwrap(k.pat) - k.pat_behind(now),
+            None => k.song_heard(now),
         }
-        self.beat(song, pat, count)
     }
 }
 
@@ -2039,7 +2032,9 @@ impl Engine {
                 self.send_monitor(&mut c);
                 send(&mut c, Cmd::PunchIn { rec_loop: lap.is_some() });
             }
-            self.begin_midi_take(&mut c, track, at);
+            // notes count from the beat heard now (one before a loop's end was just wrapped from)
+            let (clock, now) = self.shared().key_clock();
+            self.begin_midi_take(&mut c, track, clock.song_heard(now).min(at));
         }
         // Record turned on while a pattern loops (PAT mode): the keyboard records into it from
         // here (no count-in: it already plays), and without a loop range the pattern plays on
