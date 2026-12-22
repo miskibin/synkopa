@@ -387,9 +387,9 @@ function Roll(props: { z: number; docked?: boolean }) {
   const snapNow = () => (rollSnap() < 0 ? autoRollSnap(scoreMode() ? score?.pps() ?? 16 : geo().pps) : rollSnap());
   /** The Score and Tab views' page, while one is shown. */
   let score: ScoreApi | undefined;
-  /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   /** What the pointer and the keys do on a page, for the footer. */
   const scoreKeys = () => t(rollView() === 'tab' ? 'b.pr.tabEdit' : caret() ? 'b.pr.entryKeys' : 'b.pr.scoreEdit');
+  /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   const backToRoll = (el: HTMLElement) => el.closest<HTMLElement>('.win')?.focus({ preventScroll: true });
   /** Width of the note grid (px): the keyboard column excluded. */
   const gridW = () => Math.max(1, size().w - KW);
