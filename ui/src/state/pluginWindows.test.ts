@@ -81,7 +81,7 @@ describe('plugin windows (FL wrapper)', () => {
 
   it('a plugin with no window of its own opens Synkopa\'s window, and is remembered', async () => {
     const m = insert();
-    A.addPlugin(m.id, vst3('WAVE Demo Synth'));
+    A.addPlugin(m.id, vst3('Windowless Synth'));
     await sync();
     const f = store.S.project.inserts.find(x => x.id === m.id)!.fx.at(-1)!;
     await vi.waitFor(() => expect(ui.U.plugs.some(p => p.fxId === f.id)).toBe(true));

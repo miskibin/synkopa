@@ -212,10 +212,6 @@ export const names: Record<string, string> = {
   'Ćwierćnuta 1/4': 'Quarter 1/4',
   'Kropkowana 1/8': 'Dotted 1/8',
   'Triola 1/8T': 'Triplet 1/8T',
-  // reverb
-  'Ballada — długi plate': 'Ballad — long plate',
-  'Bębny — pokój': 'Drums — room',
-  'Wysyłka — hala 100 %': 'Send — hall 100 %',
   // limiter
   'Bezpieczny': 'Safe',
   'Głośny master': 'Loud master',
@@ -289,17 +285,6 @@ export const names: Record<string, string> = {
   'Wir stereo': 'Stereo swirl',
   'Pusty (ujemny feedback)': 'Hollow (negative feedback)',
   'Pad — przemiatanie (2 takty)': 'Pad sweep (2 bars)',
-  // reverb (added presets)
-  'Wokal — rap, krótko': 'Vocal — rap, short',
-  'Wokal — R&B, hala': 'Vocal — R&B hall',
-  'Wokal — pop, jasny plate': 'Vocal — pop, bright plate',
-  'Werbel — plate': 'Snare plate',
-  'Klawisze — ciepła hala': 'Keys — warm hall',
-  'Lead — EDM, hala': 'Lead — EDM hall',
-  'Pad — ambientowa mgła': 'Pad — ambient haze',
-  'Lo-fi — ciemny pokój': 'Lo-fi — dark room',
-  'Kosmos — 18 s': 'Cosmos — 18 s',
-  'Wysyłka — plate 100 %': 'Send — plate 100 %',
   // stereo
   'Bas w mono (120 Hz)': 'Bass mono (120 Hz)',
   'Szerzej, bas w mono': 'Wider, bass mono',

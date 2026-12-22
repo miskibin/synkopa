@@ -2,6 +2,7 @@
 //! the plugin's `IRunLoop` served by the installed loop, and a user's mouse (XTEST) turning
 //! a knob that reaches the plugin's parameter. Uses DISTRHO's Nekobi (Debian/Ubuntu
 //! `dpf-plugins-vst3`, the framework Vitalium is built with) or `WAVE_VST3_GUI_PLUGIN`.
+//! The same with the synth that ships with Synkopa, from `WAVE_VST3_TEST_INSTRUMENT`.
 //! Skips without a display or the plugin unless `WAVE_REQUIRE_PLUGIN_GUI=1`.
 #![cfg(target_os = "linux")]
 
@@ -12,9 +13,12 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xtest::ConnectionExt as _;
 
-fn plugin() -> Option<String> {
+/// One screen, one mouse, one event loop: the tests take turns.
+static SCREEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn plugin(var: &str, usual: &str) -> Option<String> {
     let required = std::env::var_os("WAVE_REQUIRE_PLUGIN_GUI").is_some_and(|v| v == "1");
-    let path = std::env::var("WAVE_VST3_GUI_PLUGIN").unwrap_or_else(|_| "/usr/lib/vst3/Nekobi.vst3".into());
+    let path = std::env::var(var).unwrap_or_else(|_| usual.into());
     let why = match (wave_plugin_windows::available(), std::path::Path::new(&path).exists()) {
         (Err(e), _) => e.to_string(),
         (_, false) => format!("{path} is not installed"),
@@ -34,7 +38,21 @@ fn pump(lp: &PollLoop, for_: Duration) {
 
 #[test]
 fn a_dpf_editor_opens_under_waves_header_runs_on_the_loop_and_its_knobs_reach_the_plugin() {
-    let Some(path) = plugin() else { return };
+    let Some(path) = plugin("WAVE_VST3_GUI_PLUGIN", "/usr/lib/vst3/Nekobi.vst3") else { return };
+    turn_a_knob(&path, (208, 97)); // Nekobi's cutoff knob
+}
+
+#[test]
+fn the_synth_that_ships_with_synkopa_has_an_editor_whose_knobs_reach_it() {
+    let Some(path) = plugin("WAVE_VST3_TEST_INSTRUMENT", "") else { return };
+    let moved = turn_a_knob(&path, (303, 246 + wave_plugin_windows::header::HEIGHT as i16));
+    assert_eq!(moved, ["Cutoff"], "only the knob under the pointer");
+}
+
+/// Opens `path`'s editor, turns the knob at `knob` in the window (header included) with the wheel
+/// and by dragging, closes it. Returns the names of the parameters that changed.
+fn turn_a_knob(path: &str, knob: (i16, i16)) -> Vec<String> {
+    let _turn = SCREEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let lp = PollLoop::new();
     event_loop::install(lp.clone());
     let windows = wave_plugin_windows::Service::new();
@@ -42,8 +60,8 @@ fn a_dpf_editor_opens_under_waves_header_runs_on_the_loop_and_its_knobs_reach_th
     let scan_root = std::env::temp_dir().join(format!("wave-vst3-gui-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scan_root);
     std::fs::create_dir_all(&scan_root).unwrap();
-    let link = scan_root.join(std::path::Path::new(&path).file_name().unwrap());
-    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let link = scan_root.join(std::path::Path::new(path).file_name().unwrap());
+    std::os::unix::fs::symlink(path, &link).unwrap();
     let instruments = wave_vst3::testing::scan_instrument_roots(std::slice::from_ref(&scan_root), None);
     let (effects, ..) = wave_vst3::testing::scan_roots(std::slice::from_ref(&scan_root), None);
     // an instrument when it is one (Nekobi), an effect otherwise
@@ -80,7 +98,7 @@ fn a_dpf_editor_opens_under_waves_header_runs_on_the_loop_and_its_knobs_reach_th
     assert!(g.height > wave_plugin_windows::header::HEIGHT as u16, "the plugin area is below the header");
     let before = handle.params();
     let at = x.translate_coordinates(frame, root, 0, 0).unwrap().reply().unwrap();
-    let (cx, cy) = (at.dst_x + 208, at.dst_y + 97); // Nekobi's cutoff knob
+    let (cx, cy) = (at.dst_x + knob.0, at.dst_y + knob.1);
     x.xtest_fake_input(6, 0, 0, root, cx, cy, 0).unwrap();
     for _ in 0..6 {
         x.xtest_fake_input(4, 4, 0, root, 0, 0, 0).unwrap(); // wheel up
@@ -94,8 +112,9 @@ fn a_dpf_editor_opens_under_waves_header_runs_on_the_loop_and_its_knobs_reach_th
     x.flush().unwrap();
     pump(&lp, Duration::from_millis(800));
     let after = handle.params();
-    let moved = before.iter().zip(&after).filter(|(a, b)| (a.value - b.value).abs() > 1e-6).count();
-    assert!(moved > 0, "turning a knob in the plugin's own window changed its parameter");
+    let moved: Vec<String> =
+        before.iter().zip(&after).filter(|(a, b)| (a.value - b.value).abs() > 1e-6).map(|(a, _)| a.name.clone()).collect();
+    assert!(!moved.is_empty(), "turning a knob in the plugin's own window changed its parameter");
 
     handle.close_editor().unwrap();
     assert!(!handle.is_editor_open());
@@ -104,4 +123,5 @@ fn a_dpf_editor_opens_under_waves_header_runs_on_the_loop_and_its_knobs_reach_th
     assert!(lp.is_empty(), "nothing of the plugin is left on the loop ({} sources)", lp.len());
     event_loop::uninstall();
     let _ = std::fs::remove_dir_all(&scan_root);
+    moved
 }

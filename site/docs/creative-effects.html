@@ -156,23 +156,32 @@
         <section>
           <h2 id="reverb" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#reverb"></use></svg>Reverb</h2>
           <p><strong>Use it when</strong> a voice or instrument sounds dry and too close, and should sit in a room, hall or plate. Reverb adds the reflections a real space would, ending in a fading <dfn>tail</dfn>.</p>
-          <h3>Quick start: a vocal plate</h3>
+          <h3>Quick start: size the room</h3>
           <ol>
-            <li>Add <strong>Reverb</strong> to a dry lead vocal.</li>
-            <li>Set <strong>Space</strong> to <strong>Plate</strong>, <strong>Decay</strong> to about 1 s and <strong>Mix</strong> to 15%.</li>
+            <li>Add <strong>Reverb</strong> to a dry sound and play it. The window shows the room the sound is in, with its size in metres.</li>
+            <li>Drag the room outwards.<span class="result">It grows and rings longer, as a real room with the same walls would. The name, the metres and the walls follow: from a closet through a concert hall to a cathedral.</span></li>
+            <li>Drag it back in, or roll the mouse wheel over it for small steps.<span class="result">The room gets smaller and its tail shorter.</span></li>
+            <li>Set how much of it you hear with <strong>Mix</strong>.</li>
+          </ol>
+          <p>The presets are places: a room, a studio's ambience, a tiled bathroom, a concert hall, a cathedral, a plate, and an endless space. Pick the closest one, then drag the room to fit your song. <strong>Hall Send (100 % wet)</strong> is for an insert that other sounds are sent to.</p>
+          <h3>A vocal plate</h3>
+          <ol>
+            <li>Choose the <strong>Vocal Plate</strong> preset on a dry lead vocal.</li>
             <li>Play a phrase and listen to the end of it.<span class="result">A short, smooth tail follows the last word.</span></li>
             <li>Compare <strong>Pre-delay</strong> at 0 and 25 ms.<span class="result">With 25 ms, the start of each word stays distinct before the reverb comes in.</span></li>
           </ol>
           <h3>Controls</h3>
           <dl class="terms">
-            <dt>Space</dt>
-            <dd><strong>Plate</strong> is smooth and bright, <strong>Room</strong> has audible reflections, <strong>Hall</strong> is large and diffuse, <strong>Ambience</strong> is short and subtle.</dd>
+            <dt>Plate, Room, Hall, Ambience</dt>
+            <dd>The kind of space, in the row above the picture. <strong>Plate</strong> is smooth and bright, <strong>Room</strong> has audible reflections, <strong>Hall</strong> is large and diffuse, <strong>Ambience</strong> is short and subtle.</dd>
+            <dt>Size</dt>
+            <dd>How big the space is, from a quarter to four times its usual size (100%). The knob leaves <strong>Decay</strong> where it is, so you can have a big room with soft walls or a small tiled one; dragging the picture moves both. Double-click the room for 100%.</dd>
             <dt>Decay</dt>
-            <dd>How long the tail rings.</dd>
+            <dd>How long the tail rings. You can also drag the end of the tail under the picture. With the same size, a longer decay means harder walls, and the picture shows them: carpet and curtains, wood, plaster, stone.</dd>
             <dt>Pre-delay</dt>
             <dd>A short gap between the dry sound and the start of the reverb.</dd>
             <dt>Tone</dt>
-            <dd>How long the highs ring: darker or brighter.</dd>
+            <dd>How long the highs ring: darker or brighter. The <strong>Tone</strong> tab above the picture shows how long each frequency rings; drag its dots and the two cut lines.</dd>
             <dt>Mix</dt>
             <dd>How much reverb you hear. On a shared reverb insert, set it to 100%.</dd>
             <dt>Advanced</dt>
@@ -180,14 +189,14 @@
           </dl>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-reverb.webp"><img src="images/plugin-reverb.webp" width="700" height="476" alt="Reverb with a frequency-dependent decay plot and space controls." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 35.6%; --y: 82.8%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 46.6%; --y: 85.7%" aria-hidden="true">2</span>
+              <a class="shot" href="images/plugin-reverb.webp"><img src="images/plugin-reverb.webp" width="700" height="557" alt="Reverb showing a concert hall 46 by 28 by 17 metres with wooden walls, above its fading tail." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 69.5%; --y: 44.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 5.5%; --y: 82%" aria-hidden="true">2</span>
             </div>
             <figcaption>
               <ol>
-                <li><strong>Decay</strong> sets how long the reverb rings.</li>
-                <li><strong>Pre-delay</strong> leaves space between the dry attack and the reverb.</li>
+                <li>Drag the room bigger or smaller: its decay follows.</li>
+                <li><strong>Size</strong> changes the room and leaves the decay where it is.</li>
               </ol>
             </figcaption>
           </figure>

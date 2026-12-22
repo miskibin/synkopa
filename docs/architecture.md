@@ -904,10 +904,16 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
 * **CLI.** `synkopa channels --plugin NAME|CID` adds a scanned instrument; `channels` lists a
   plugin channel with kind `plugin` and its plugin.
 
-* **Synkopa Demo Synth** (`crates/demo-synth`) ships with the app: a small VST3 instrument of
-  Synkopa's own (saw, square or triangle, resonant low-pass opened by the mod wheel, ADSR, 16
-  voices; no editor window, so Synkopa's parameter list is its UI; CC 1, CC 64 and pitch bend
-  through `IMidiMapping`). `node scripts/build-demo-synth.mjs` builds it into
+* **Synkopa Amber** (`crates/demo-synth`) ships with the app: a VST3 synth of Synkopa's
+  own (two oscillators, sub and noise, resonant low-pass with its own envelope, ADSR, LFO, drive,
+  chorus, 16 voices or mono with glide, 13 presets; CC 1, CC 64 and pitch bend through
+  `IMidiMapping`). It was the Synkopa Demo Synth: class ids, file name and the first eleven
+  parameter ids are the same, and a version 1 state still renders the same samples. Its window
+  (`src/editor`) is a page painted by `tiny-skia` into a `baseview` child window. The page queues
+  its edits and the host's UI thread passes them to `IComponentHandler`: directly on Windows and
+  macOS, from an `IRunLoop` timer on Linux, where the window has a thread of its own. The amber
+  (`editor/stone.rs`) is lit by the processor's peak: the controller finds its processor's meter by
+  the `IConnectionPoint` the host connects; behind a host's proxy the stone just stays unlit. `node scripts/build-demo-synth.mjs` builds it into
   `app/resources/plugins/WAVE Demo Synth.vst3`, which the installer ships as the resource
   `plugins/`. The app registers that folder (`wave_vst3::add_bundled_dir`, from
   `plugins::register_bundled`: the Tauri resource dir, or for the CLI on a file the
@@ -917,9 +923,10 @@ Channel Rack's "+" and "Replace" menus list the scanned instruments (`plugin_sca
 
 Test seams: `crates/engine/tests/plugin_instruments.rs` (a stand-in factory: format, instances,
 timing, live keys, state, missing plugins), `crates/vst3-host/tests/instrument.rs` (a real
-instrument when `WAVE_VST3_TEST_INSTRUMENT` names its bundle; CI builds Synkopa Demo Synth and runs
+instrument when `WAVE_VST3_TEST_INSTRUMENT` names its bundle; CI builds Synkopa Amber and runs
 it on Windows and Linux), `crates/demo-synth` (its DSP: pitch, release, note ids, pedal, bend,
-wheel, voice stealing, state).
+wheel, voice stealing, state, presets, mono; `tests/page.rs`: the editor's page and mouse without a
+window), `crates/vst3-host/tests/editor_gui.rs` (its window on an X server, a knob turned by mouse).
 
 ### Sampler slice mode
 

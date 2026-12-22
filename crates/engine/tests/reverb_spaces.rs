@@ -7,12 +7,13 @@
 use wave_engine::dsp::reverb_v2::{self, idx};
 use wave_engine::processor::MAX_PARAMS;
 
-fn params(space: usize, size: f32, tone: f32, bass: f32) -> [f32; MAX_PARAMS] {
+fn params(space: usize, size: f32, tone: f32, bass: f32, room: f32) -> [f32; MAX_PARAMS] {
     let mut v = [0.0; MAX_PARAMS];
     v[idx::SPACE] = space as f32;
     v[idx::SIZE] = size;
     v[idx::TONE] = tone;
     v[idx::BASS] = bass;
+    v[idx::ROOM] = room;
     v
 }
 
@@ -21,11 +22,11 @@ fn the_display_fixture_matches_the_dsp() {
     let mut samples = vec![];
     for space in 0..4 {
         for size in [0.2f32, 0.6, 1.0, 2.0, 6.0, reverb_v2::MAX_DECAY] {
-            for (tone, bass) in [(0.0f32, 1.0f32), (-100.0, 0.5), (100.0, 1.5)] {
-                let v = params(space, size, tone, bass);
+            for (tone, bass, room) in [(0.0f32, 1.0f32, 100.0f32), (-100.0, 0.5, 25.0), (100.0, 1.5, 250.0)] {
+                let v = params(space, size, tone, bass, room);
                 let d = reverb_v2::derive(&v);
                 samples.push(serde_json::json!({
-                    "space": space, "size": size, "tone": tone, "bass": bass,
+                    "space": space, "size": size, "tone": tone, "bass": bass, "room": room,
                     "tLow": d.t_low, "tMid": d.t_mid, "tHigh": d.t_high, "scale": d.scale,
                     "roomM": reverb_v2::equivalent_room_m(&v),
                 }));
@@ -34,7 +35,9 @@ fn the_display_fixture_matches_the_dsp() {
     }
     let want = serde_json::json!({
         "spaces": reverb_v2::space_info(),
+        "auto": [reverb_v2::AUTO_LIMITS.0, reverb_v2::AUTO_LIMITS.1],
         "scale": [reverb_v2::SCALE_LIMITS.0, reverb_v2::SCALE_LIMITS.1],
+        "room": [reverb_v2::ROOM_RANGE.0, reverb_v2::ROOM_RANGE.1],
         "decay": [0.2, reverb_v2::MAX_DECAY],
         "samples": samples,
     });
@@ -49,7 +52,7 @@ fn the_display_fixture_matches_the_dsp() {
 
 #[test]
 fn rooms_grow_with_the_space_and_the_decay_within_the_scale_limits() {
-    let m = |space, size| reverb_v2::equivalent_room_m(&params(space, size, 0.0, 1.0));
+    let m = |space, size| reverb_v2::equivalent_room_m(&params(space, size, 0.0, 1.0, 100.0));
     // Ambience < Room < Hall at the same decay
     assert!(m(3, 1.0) < m(1, 1.0) && m(1, 1.0) < m(2, 1.0));
     // a longer decay is a bigger room, until the network scale hits its limit

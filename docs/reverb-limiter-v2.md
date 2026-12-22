@@ -48,6 +48,15 @@ finite T60 (also the 30 s bass band at 1.5×), and the network size stops growin
 limit (the delay lines are sized for it); `the_longest_decay_is_stable_and_really_decays` measures
 the 20 s mid RT60 and checks the tail is gone by `tail_samples`.
 
+**Size** (`idx::ROOM`, 25–400 %, 100 = the network scale the decay gives by itself, which is what
+the reverb had before the control). It multiplies the network scale (total clamped to 0.25–3), and
+the early reflections' span with it (at most 300 ms); a new tap pattern crossfades over 30 ms, so a
+drag does not click. The late gain follows √size, which keeps the wet level while the room changes.
+A parameter block without it (0) reads as 100, so older projects and the instruments' built-in
+reverbs are bit-identical. The knob leaves Decay alone; dragging the picture moves both by Sabine's
+law (RT60 = 0.161·V/(S·α): the same walls at twice the side ring twice as long), which is also how
+the picture finds the walls' material from the size and the decay.
+
 **Limiter.** Audit of the old limiter (1 ms look-ahead, instant gain step, 60 ms release,
 sample-peak only, hard clip, latency not reported to PDC) found real defects (table below):
 inter-sample overs up to +4.9 dBTP over a −1 dB ceiling, 1.9 % THD on 50 Hz, an
@@ -59,13 +68,16 @@ for the gain-computer structure), program-dependent release, stereo link, latenc
 ## Display
 
 The reverb window draws the space and its decay from the DSP's own numbers
-(`ui/src/views/fx/reverb.ts`, `ui/src/lib/reverbSpace.ts`):
-- **Room**: the equivalent room of the network, `reverb_v2::equivalent_room_m`: the mean
+(`ui/src/views/fx/reverb.ts`, `ui/src/views/fx/reverbRoom.ts`, `ui/src/lib/reverbSpace.ts`), in two
+tabs over the same tail:
+- **Size**: the equivalent room of the network, `reverb_v2::equivalent_room_m`: the mean
   delay-line length (× the decay's network scale) is the mean free path, `4V/S`, which for a
-  cube of side `L` is `2L/3`; the box is that volume in the space's usual proportions, drawn to
-  one scale for all spaces (a hall is visibly bigger than a room), with the first reflections off
-  its walls (brighter with *Early*). A Plate is drawn as a plate: it has no room.
-- **Decay**: pre-delay, the early reflections in the space's real span and slope, and the late
+  cube of side `L` is `2L/3`; the box is that volume in the space's usual proportions, with its
+  measures in metres (pixels grow slower than metres, so a closet and a cathedral both fit), the
+  walls' material, and the first reflections from the source to the listener (brighter with *Early*). Drag it to resize. A Plate is
+  drawn as a plate: it has no room.
+- **Tone**: the decay time per frequency and the wet cuts.
+- Under both, the **tail**: pre-delay, the early reflections in the space's real span and slope, and the late
   tail per band (`derive`: bass, mid, treble) to −60 dB, with the output after the last hit traced
   over it. PRE and the mid tail's end are drag handles (Pre-delay, Decay; one undo step each).
 
@@ -79,8 +91,8 @@ checks the UI reproduces them.
 |---|---|---|---|---|---|
 | old (1.0 s) | 139 ms | 0.469 | 12.8 / 15.1 dB | 0.122 | 3.3 |
 | new Vocal Plate | 52 ms | 0.488 | 11.7 / 15.2 dB | 0.002 | 33 |
-| new Vocal Room | 54 ms | 0.542 | 10.2 / 11.0 dB | 0.046 | 45 |
-| new Vocal Hall | 101 ms | 0.490 | 10.1 / 10.9 dB | −0.015 | 44 |
+| Vocal Room (former preset) | 54 ms | 0.542 | 10.2 / 11.0 dB | 0.046 | 45 |
+| Vocal Hall (former preset) | 101 ms | 0.490 | 10.1 / 10.9 dB | −0.015 | 44 |
 | white noise ref. | – | 0.563 | 10.1 / 11.7 dB | – | – |
 
 RT60 per octave band (measured / designed): Plate 1.0 s within 10 %, Hall 2.0 s within 3 %,

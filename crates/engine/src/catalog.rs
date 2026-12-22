@@ -113,6 +113,8 @@ pub fn params(kind: FxKind) -> &'static [ParamDef] {
         p("early", "Early", 0.0, 100.0, 50.0, "%", false),
         p("bass", "Bass decay", 0.5, 1.5, 1.0, "×", false),
         p("mod", "Modulation", 0.0, 100.0, 50.0, "%", false),
+        // appended so saved projects keep their slots; 100 % = the size a reverb had before this
+        p("room", "Size", crate::dsp::reverb_v2::ROOM_RANGE.0 as f64, crate::dsp::reverb_v2::ROOM_RANGE.1 as f64, 100.0, "%", true),
     ];
     // order = dsp::limiter_v2::idx
     const LIMIT: &[ParamDef] = &[
@@ -854,52 +856,35 @@ pub fn presets(kind: FxKind) -> Vec<Preset> {
                 &[("model", 3.0), ("dry", 0.0), ("cutoff", 1800.0), ("res", 55.0), ("level", -14.0), ("mcut", 45.0), ("rate", 0.25)],
             ),
         ],
+        // places, not sources: each one is a different space you can hear at once, and the
+        // picture shows it. Changing the material or the amount is what the knobs are for.
         FxKind::Reverb => {
-            let with = |mut p: Preset, kv: &[(&'static str, f64)]| {
-                p.params.extend(kv.iter().copied());
+            // space: 0 plate, 1 room, 2 hall, 3 ambience; size % (the room), decay s
+            let rv = |name, space, room, size, pre, tone, mix, more: &[(&'static str, f64)]| {
+                let mut p = pr(name, &[("space", space), ("room", room), ("size", size), ("pre", pre), ("tone", tone), ("mix", mix)]);
+                p.params.extend([
+                    ("lo", 150.0),
+                    ("hi", 9000.0),
+                    ("duck", 0.0),
+                    ("early", 50.0),
+                    ("bass", 1.0),
+                    ("mod", 50.0),
+                    ("width", 100.0),
+                ]);
+                p.params.extend(more.iter().copied());
                 p
             };
-            let rv = |name, size, pre, lo, hi, width, mix, tone, space, duck, bass| {
-                pr(
-                    name,
-                    &[
-                        ("size", size),
-                        ("pre", pre),
-                        ("lo", lo),
-                        ("hi", hi),
-                        ("width", width),
-                        ("mix", mix),
-                        ("tone", tone),
-                        ("space", space),
-                        ("duck", duck),
-                        ("early", 50.0),
-                        ("bass", bass),
-                        ("mod", 50.0),
-                    ],
-                )
-            };
             vec![
-                rv("Vocal Plate", 1.0, 25.0, 300.0, 7000.0, 100.0, 15.0, 0.0, 0.0, 3.0, 0.8),
-                rv("Vocal Room", 0.6, 10.0, 250.0, 8000.0, 90.0, 12.0, -10.0, 1.0, 0.0, 0.9),
-                rv("Vocal Hall", 2.0, 35.0, 250.0, 6500.0, 100.0, 14.0, -20.0, 2.0, 4.0, 0.8),
-                rv("Ambience", 0.4, 0.0, 200.0, 9000.0, 100.0, 12.0, 10.0, 3.0, 0.0, 1.0),
-                rv("Ballada — długi plate", 2.4, 40.0, 350.0, 6000.0, 100.0, 18.0, -30.0, 0.0, 6.0, 0.8),
-                rv("Bębny — pokój", 0.7, 0.0, 150.0, 9000.0, 80.0, 12.0, 0.0, 1.0, 0.0, 1.0),
-                rv("Wysyłka — hala 100 %", 2.2, 20.0, 200.0, 7000.0, 100.0, 100.0, -10.0, 2.0, 0.0, 0.9),
-                // added later: kept after the first seven so saved effects keep their preset number
-                rv("Wokal — rap, krótko", 0.5, 10.0, 400.0, 7500.0, 80.0, 10.0, 0.0, 1.0, 5.0, 0.7),
-                rv("Wokal — R&B, hala", 2.6, 45.0, 250.0, 6500.0, 100.0, 16.0, -20.0, 2.0, 5.0, 0.8),
-                rv("Wokal — pop, jasny plate", 1.8, 60.0, 350.0, 9000.0, 100.0, 18.0, 25.0, 0.0, 6.0, 0.7),
-                rv("Werbel — plate", 1.1, 0.0, 250.0, 9000.0, 100.0, 20.0, 10.0, 0.0, 0.0, 0.9),
-                rv("Klawisze — ciepła hala", 2.2, 20.0, 200.0, 5500.0, 100.0, 22.0, -30.0, 2.0, 0.0, 1.1),
-                rv("Lead — EDM, hala", 3.5, 30.0, 300.0, 9000.0, 100.0, 25.0, 10.0, 2.0, 6.0, 0.9),
-                with(
-                    rv("Pad — ambientowa mgła", 8.0, 60.0, 200.0, 7000.0, 100.0, 35.0, -10.0, 2.0, 0.0, 1.0),
-                    &[("mod", 80.0), ("early", 20.0)],
-                ),
-                rv("Lo-fi — ciemny pokój", 1.0, 15.0, 300.0, 3500.0, 100.0, 25.0, -60.0, 1.0, 0.0, 1.0),
-                with(rv("Kosmos — 18 s", 18.0, 80.0, 250.0, 6000.0, 100.0, 40.0, -20.0, 2.0, 0.0, 0.9), &[("mod", 100.0), ("early", 10.0)]),
-                rv("Wysyłka — plate 100 %", 1.5, 20.0, 300.0, 8000.0, 100.0, 100.0, 0.0, 0.0, 0.0, 0.8),
+                rv("Room", 1.0, 100.0, 0.7, 5.0, 0.0, 20.0, &[]),
+                rv("Studio Ambience", 3.0, 100.0, 0.35, 0.0, 10.0, 18.0, &[("early", 70.0)]),
+                rv("Tiled Bathroom", 1.0, 40.0, 1.3, 0.0, 70.0, 22.0, &[("hi", 13000.0), ("bass", 0.7), ("mod", 20.0)]),
+                rv("Concert Hall", 2.0, 100.0, 2.2, 20.0, -10.0, 22.0, &[("hi", 8000.0)]),
+                rv("Cathedral", 2.0, 110.0, 7.0, 40.0, -30.0, 28.0, &[("hi", 6500.0), ("bass", 1.1)]),
+                rv("Plate", 0.0, 100.0, 1.6, 0.0, 20.0, 20.0, &[("lo", 200.0), ("hi", 12000.0)]),
+                rv("Vocal Plate", 0.0, 100.0, 1.0, 25.0, 0.0, 15.0, &[("lo", 300.0), ("hi", 7000.0), ("duck", 3.0), ("bass", 0.8)]),
+                rv("Endless Space", 2.0, 140.0, 18.0, 80.0, -20.0, 35.0, &[("lo", 250.0), ("hi", 6000.0), ("mod", 100.0), ("early", 10.0)]),
+                // on a bus fed by sends: only the reverb, no dry sound
+                rv("Hall Send (100 % wet)", 2.0, 100.0, 2.2, 20.0, -10.0, 100.0, &[("lo", 200.0), ("hi", 7000.0)]),
             ]
         }
         FxKind::Limit => vec![

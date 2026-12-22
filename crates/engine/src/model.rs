@@ -610,6 +610,15 @@ impl Fx {
         self.kind.takes_key()
             || (self.kind == FxKind::Plugin && self.plugin.as_ref().is_some_and(|p| SIDECHAIN_FORMATS.contains(&p.format.as_str())))
     }
+
+    /// A Reverb saved before it had Size (and while its preset list was longer): 100 % is the size
+    /// it always had, and its preset number names another preset today.
+    pub fn migrate_reverb_size(&mut self) {
+        if self.kind == FxKind::Reverb && !self.params.contains_key("room") {
+            self.params.insert("room".into(), 100.0);
+            self.preset = None;
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -3477,6 +3486,13 @@ impl Project {
                         pt.v = crate::dsp::delay::migrate_auto_value(param, pt.v);
                     }
                 }
+            }
+        }
+        // a reverb from before Size, in a rack or inside a Patcher
+        for fx in self.inserts.iter_mut().flat_map(|i| &mut i.fx) {
+            fx.migrate_reverb_size();
+            for m in fx.patch.iter_mut().flat_map(|p| &mut p.modules) {
+                m.fx.migrate_reverb_size();
             }
         }
         // projects from before the 20 s reverb decay: its automation lands on the same seconds

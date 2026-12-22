@@ -1,9 +1,11 @@
-//! Synkopa Demo Synth: a small polyphonic VST3 instrument that ships with Synkopa.
+//! Synkopa Amber: a subtractive synth that ships with Synkopa as a VST3 instrument (it was the
+//! Synkopa Demo Synth; the class ids, file names and first parameters are the same, so projects
+//! that use it still do).
 //!
 //! It is what a new user can load from the Channel Rack's plugin list to hear Synkopa host a
 //! real VST3 instrument, and the plugin the host's end-to-end tests run against
-//! (`crates/vst3-host/tests/instrument.rs`). The sound is in [`dsp`]; this file is the VST3
-//! glue, after the `vst3` crate's `gain` example: a processor (`IComponent` +
+//! (`crates/vst3-host/tests/instrument.rs`, `editor_gui.rs`). The sound is in [`dsp`], the window
+//! in [`editor`]; this file is the VST3 glue, after the `vst3` crate's `gain` example: a processor (`IComponent` +
 //! `IAudioProcessor`) and a separate edit controller (`IEditController` + `IMidiMapping`),
 //! classified `Instrument|Synth` through `IPluginFactory2`.
 //!
@@ -11,25 +13,25 @@
 //! calls never run concurrently with it. The processor's voices live in an `UnsafeCell`
 //! touched only by those calls; parameter values are atomics, so a state restore from the UI
 //! thread is safe at any time. `process` does not allocate.
-//!
-//! No editor window: hosts show the generic parameter list.
 
 #![allow(non_snake_case)] // the VST3 interface methods
 #![allow(clippy::unnecessary_cast)] // enum constants are c_int on Windows, c_uint elsewhere
 
 pub mod dsp;
+pub mod editor;
 
-use std::cell::{Cell, UnsafeCell};
+use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_void};
 use std::slice;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 use dsp::{id, Synth, PARAMS};
 use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::*;
 use vst3::{uid, Class, ComRef, ComWrapper};
 
-pub const PLUGIN_NAME: &str = "Synkopa Demo Synth";
+pub const PLUGIN_NAME: &str = "Synkopa Amber";
 pub const VENDOR: &str = "Synkopa";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SUBCATEGORIES: &str = "Instrument|Synth";
@@ -94,6 +96,8 @@ struct Processor {
     /// A state restore changed `params`: `process` reloads them.
     restored: AtomicBool,
     synth: UnsafeCell<Synth>,
+    /// How loud it plays, for the window.
+    meter: Arc<editor::Meter>,
 }
 
 // SAFETY: `synth` is touched only by `process`, `setupProcessing` and `setActive`, which a
@@ -101,7 +105,7 @@ struct Processor {
 unsafe impl Sync for Processor {}
 
 impl Class for Processor {
-    type Interfaces = (IComponent, IAudioProcessor, IProcessContextRequirements);
+    type Interfaces = (IComponent, IAudioProcessor, IProcessContextRequirements, IConnectionPoint);
 }
 
 impl Processor {
@@ -109,9 +113,10 @@ impl Processor {
 
     fn new() -> Self {
         Self {
-            params: std::array::from_fn(|i| AtomicU64::new(PARAMS[i].def.to_bits())),
+            params: editor::first_values().map(|v| AtomicU64::new(v.to_bits())),
             restored: AtomicBool::new(true),
             synth: UnsafeCell::new(Synth::new(48_000.0)),
+            meter: Arc::default(),
         }
     }
 
@@ -348,11 +353,26 @@ impl IAudioProcessorTrait for Processor {
         if frames > at {
             render_into(synth, l, r, at, frames);
         }
+        self.meter.hear(l.iter().chain(r.iter()).fold(0.0, |a, x| a.max(x.abs())));
         kResultOk
     }
 
     unsafe fn getTailSamples(&self) -> u32 {
         kInfiniteTail
+    }
+}
+
+impl IConnectionPointTrait for Processor {
+    unsafe fn connect(&self, _other: *mut IConnectionPoint) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn disconnect(&self, _other: *mut IConnectionPoint) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn notify(&self, _message: *mut IMessage) -> tresult {
+        kResultFalse
     }
 }
 
@@ -392,18 +412,18 @@ unsafe fn apply_note(synth: &mut Synth, ev: &Event) {
 // ---------------------------------------------------------------------------
 
 struct Controller {
-    values: [Cell<f64>; PARAMS.len()],
+    link: Arc<editor::Link>,
 }
 
 impl Class for Controller {
-    type Interfaces = (IEditController, IMidiMapping);
+    type Interfaces = (IEditController, IConnectionPoint, IMidiMapping);
 }
 
 impl Controller {
     const CID: TUID = uid(0x57415645, 0x44454D4F, 0x53594E54, 0x48000002);
 
     fn new() -> Self {
-        Self { values: std::array::from_fn(|i| Cell::new(PARAMS[i].def)) }
+        Self { link: editor::Link::new(editor::first_values()) }
     }
 }
 
@@ -416,15 +436,31 @@ impl IPluginBaseTrait for Controller {
     }
 }
 
+impl IConnectionPointTrait for Controller {
+    unsafe fn connect(&self, other: *mut IConnectionPoint) -> tresult {
+        self.link.listen(other as usize);
+        kResultOk
+    }
+
+    unsafe fn disconnect(&self, _other: *mut IConnectionPoint) -> tresult {
+        self.link.listen(0);
+        kResultOk
+    }
+
+    unsafe fn notify(&self, _message: *mut IMessage) -> tresult {
+        kResultFalse
+    }
+}
+
 impl IEditControllerTrait for Controller {
     unsafe fn setComponentState(&self, state: *mut IBStream) -> tresult {
         let Some(bytes) = read_stream(state) else { return kResultFalse };
-        let mut values: [f64; PARAMS.len()] = std::array::from_fn(|i| self.values[i].get());
+        let mut values = self.link.all();
         if !dsp::load_params(&bytes, &mut values) {
             return kResultFalse;
         }
-        for (cell, v) in self.values.iter().zip(values) {
-            cell.set(v);
+        for (id, v) in values.into_iter().enumerate() {
+            self.link.set(id as u32, v);
         }
         kResultOk
     }
@@ -453,7 +489,7 @@ impl IEditControllerTrait for Controller {
         info.defaultNormalizedValue = def.def;
         info.unitId = 0;
         let mut flags = ParameterInfo_::ParameterFlags_::kCanAutomate as i32;
-        if def.id == id::WAVE {
+        if matches!(def.id, id::WAVE | id::MONO) {
             flags |= ParameterInfo_::ParameterFlags_::kIsList as i32;
         }
         if !def.listed {
@@ -480,30 +516,32 @@ impl IEditControllerTrait for Controller {
         dsp::plain(id, value)
     }
 
-    unsafe fn plainParamToNormalized(&self, _id: u32, plain: f64) -> f64 {
-        plain.clamp(0.0, 1.0)
+    unsafe fn plainParamToNormalized(&self, id: u32, plain: f64) -> f64 {
+        dsp::norm(id, plain)
     }
 
     unsafe fn getParamNormalized(&self, id: u32) -> f64 {
-        self.values.get(id as usize).map_or(0.0, Cell::get)
+        self.link.get(id).unwrap_or(0.0)
     }
 
     unsafe fn setParamNormalized(&self, id: u32, value: f64) -> tresult {
-        match self.values.get(id as usize) {
-            Some(cell) if value.is_finite() => {
-                cell.set(value.clamp(0.0, 1.0));
-                kResultOk
-            }
-            _ => kInvalidArgument,
+        if value.is_finite() && self.link.set(id, value) {
+            kResultOk
+        } else {
+            kInvalidArgument
         }
     }
 
-    unsafe fn setComponentHandler(&self, _handler: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        self.link.set_handler(handler);
         kResultOk
     }
 
-    unsafe fn createView(&self, _name: *const c_char) -> *mut IPlugView {
-        std::ptr::null_mut()
+    unsafe fn createView(&self, name: *const c_char) -> *mut IPlugView {
+        if name.is_null() || std::ffi::CStr::from_ptr(name) != std::ffi::CStr::from_ptr(ViewType::kEditor) {
+            return std::ptr::null_mut();
+        }
+        editor::View::create(&self.link)
     }
 }
 
@@ -571,7 +609,13 @@ impl IPluginFactoryTrait for Factory {
             return kInvalidArgument;
         }
         let instance = match *(cid as *const TUID) {
-            Processor::CID => ComWrapper::new(Processor::new()).to_com_ptr::<FUnknown>(),
+            Processor::CID => {
+                let processor = ComWrapper::new(Processor::new());
+                if let Some(point) = processor.to_com_ptr::<IConnectionPoint>() {
+                    editor::announce(point.as_ptr() as usize, &processor.meter);
+                }
+                processor.to_com_ptr::<FUnknown>()
+            }
             Controller::CID => ComWrapper::new(Controller::new()).to_com_ptr::<FUnknown>(),
             _ => None,
         };
@@ -645,4 +689,46 @@ extern "system" fn ModuleExit() -> bool {
 #[no_mangle]
 pub extern "system" fn GetPluginFactory() -> *mut IPluginFactory {
     ComWrapper::new(Factory).to_com_ptr::<IPluginFactory>().map_or(std::ptr::null_mut(), |f| f.into_raw())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vst3::ComPtr;
+
+    unsafe fn point(cid: TUID) -> ComPtr<IConnectionPoint> {
+        let mut obj = std::ptr::null_mut();
+        let made = Factory.createInstance(cid.as_ptr() as FIDString, IConnectionPoint_iid.as_ptr() as FIDString, &mut obj);
+        assert_eq!(made, kResultOk);
+        ComPtr::from_raw(obj as *mut IConnectionPoint).unwrap()
+    }
+
+    #[test]
+    fn a_controller_hears_the_processor_it_is_connected_to_and_no_other() {
+        unsafe {
+            let (one, two) = (point(Processor::CID), point(Processor::CID));
+            let link = editor::Link::new(editor::first_values());
+            let meter = Arc::new(editor::Meter::default());
+            editor::announce(one.as_ptr() as usize, &meter);
+            meter.hear(-0.25);
+            meter.hear(0.5);
+            meter.hear(0.1);
+            link.listen(two.as_ptr() as usize);
+            assert_eq!(link.peak(), 0.0);
+            link.listen(one.as_ptr() as usize);
+            assert_eq!(link.peak(), 0.5, "the loudest since the last look");
+            assert_eq!(link.peak(), 0.0);
+            // the controller side as a host calls it
+            let controller = point(Controller::CID);
+            assert_eq!(controller.connect(one.as_ptr()), kResultOk);
+            assert_eq!(controller.disconnect(one.as_ptr()), kResultOk);
+            // disconnected, or the processor is gone: silence
+            meter.hear(0.5);
+            link.listen(0);
+            assert_eq!(link.peak(), 0.0);
+            link.listen(one.as_ptr() as usize);
+            drop(meter);
+            assert_eq!(link.peak(), 0.0);
+        }
+    }
 }

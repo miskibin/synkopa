@@ -219,6 +219,7 @@ fn a_long_reverb_that_ends_before_the_limit_is_not_flagged() {
         e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
     }
     let mut f = new_fx(e.project().next_id, FxKind::Reverb, 120.0);
+    load_preset(&mut f, 6, 120.0); // Vocal Plate
     f.params.insert("mix".into(), 100.0);
     f.params.insert("size".into(), 20.0);
     e.apply(&[Op::PutFx { insert_id: ins, fx: f, index: None }], false, None).unwrap();
