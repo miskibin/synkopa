@@ -227,8 +227,11 @@ pub fn slot_alternatives(
     let path: Vec<usize> = progression
         .iter()
         .map(|ch| {
-            cands.iter().position(|c| c.root == ch.root % 12 && c.suffix == ch.suffix).ok_or_else(|| {
-                format!("harmonize: {}{} is not in this style's vocabulary — re-plan first", note_name(ch.root % 12, flats), ch.suffix)
+            if ch.root >= 12 {
+                return Err(format!("harmonize: chord root {} is out of range (0..12)", ch.root));
+            }
+            cands.iter().position(|c| c.root == ch.root && c.suffix == ch.suffix).ok_or_else(|| {
+                format!("harmonize: {}{} is not in this style's vocabulary — re-plan first", note_name(ch.root, flats), ch.suffix)
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -641,52 +644,30 @@ pub fn plan(
     bar_beats: f64,
     locked: &[HarmonyLock],
 ) -> Result<Plan, String> {
-    let first = melody.iter().map(|n| n.start).fold(f64::MAX, f64::min);
-    let last = melody.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max).min(crate::model::TOTAL_BEATS);
-    if last <= first + 1e-9 {
-        return Err("harmonize: the melody is too short to chord".into());
-    }
-    let density = density.clamp(1, 2);
-    let slot_len = bar_beats / density as f64;
-    let t0 = (first / slot_len).floor() * slot_len;
-    let slot_count = (((last - t0) / slot_len).ceil() as usize).clamp(1, MAX_SLOTS);
-    let span_end = t0 + slot_count as f64 * slot_len;
-
-    // per slot: (weight, key) of every melody piece sounding in it
-    let mut slot_notes: Vec<Vec<(f64, u8)>> = vec![Vec::new(); slot_count];
-    for n in melody {
-        let a = n.start.max(t0);
-        let b = (n.start + n.len).min(span_end);
-        if b <= a {
-            continue;
-        }
-        let w0 = metric_weight(n.start, bar_beats) * n.vel;
-        let s0 = (((a - t0) / slot_len).floor() as usize).min(slot_count - 1);
-        let s1 = (((b - t0) / slot_len).ceil() as usize).max(s0 + 1).min(slot_count);
-        for (s, slot) in slot_notes[s0..s1].iter_mut().enumerate() {
-            let sa = t0 + (s + s0) as f64 * slot_len;
-            let overlap = (b.min(sa + slot_len) - a.max(sa)).max(0.0);
-            if overlap > 1e-9 {
-                slot.push((w0 * overlap, n.key));
-            }
-        }
-    }
-
-    let cands = vocabulary(key.0, key.1, offsets, style);
-    let scale_pcs: Vec<u8> = (0..7u8).map(|d| (key.0 + offsets[d as usize]) % 12).collect();
+    let Prep { t0, slot_len, slot_notes } = prep(melody, density, bar_beats)?;
+    let slot_count = slot_notes.len();
+    let (cands, fits, cand_penalty) = vocab_fits(&slot_notes, key, offsets, style);
+    let flats = key_uses_flats(key.0, key.1);
 
     // a locked slot may only pick its locked chord; the melody fit still scores it (a lock
     // is the musician's choice, even over a melody that no longer agrees). A locked chord
-    // outside the style's vocabulary refuses.
+    // outside the style's vocabulary, an out-of-range pitch class, or a duplicate slot refuses.
     let mut allow: Vec<Option<usize>> = vec![None; slot_count];
     for l in locked {
-        if l.slot as usize >= slot_count {
+        let Some(slot) = usize::try_from(l.slot).ok().filter(|&s| s < slot_count) else {
             return Err(format!("harmonize: the locked chord names slot {} past the plan's {} slots", l.slot, slot_count));
+        };
+        if l.root >= 12 {
+            return Err(format!("harmonize: locked chord root {} is out of range (0..12)", l.root));
         }
-        let ci = cands.iter().position(|c| c.root == l.root % 12 && c.suffix == l.suffix).ok_or_else(|| {
-            format!("harmonize: {}{} is not in this style's vocabulary", note_name(l.root % 12, key_uses_flats(key.0, key.1)), l.suffix)
-        })?;
-        allow[l.slot as usize] = Some(ci);
+        if allow[slot].is_some() {
+            return Err(format!("harmonize: slot {} is locked more than once", l.slot));
+        }
+        let ci = cands
+            .iter()
+            .position(|c| c.root == l.root && c.suffix == l.suffix)
+            .ok_or_else(|| format!("harmonize: {}{} is not in this style's vocabulary", note_name(l.root, flats), l.suffix))?;
+        allow[slot] = Some(ci);
     }
 
     // the step cost of every (previous, current) pair is the same on every slot but the last
@@ -710,17 +691,14 @@ pub fn plan(
     // what a slot costs a chord on its own: the melody fit and Basic's dim-triad penalty
     let own: Vec<Vec<f64>> = (0..slot_count)
         .map(|s| {
-            cands
-                .iter()
-                .enumerate()
-                .map(|(ci_index, c)| {
-                    let dim = if style == HarmonyStyle::Basic && c.suffix == "dim" { VIIO_BASIC } else { 0.0 };
+            (0..n)
+                .map(|ci_index| {
                     // a locked slot offers only its pinned chord: everything else is infinite
                     let pinned = match allow[s] {
                         Some(locked_ci) if locked_ci != ci_index => f64::INFINITY,
                         _ => 0.0,
                     };
-                    FIT_WEIGHT * (1.0 - fit(&slot_notes[s], &c.tones, &scale_pcs, c.root)) + dim + pinned
+                    FIT_WEIGHT * (1.0 - fits[s][ci_index]) + cand_penalty[ci_index] + pinned
                 })
                 .collect()
         })
@@ -729,14 +707,13 @@ pub fn plan(
     // each alternative is the best progression once the earlier ones' chords cost extra in
     // their slots (MySong-style re-weighting: the next pick moves where a change costs least),
     // so the alternatives differ by construction
-    let flats = key_uses_flats(key.0, key.1);
     let mut used = vec![vec![0.0; n]; slot_count];
     let mut kept: Vec<Vec<usize>> = Vec::new();
     let mut alternatives: Vec<Alternative> = Vec::new();
     let mut penalty = DIVERSITY;
-    // every alternative keeps the opening and the cadence the model prefers: they vary inside
-    // (a progression of three slots or fewer has no inside to vary)
-    let varies = |s: usize| slot_count <= 3 || (s != 0 && s != slot_count - 1);
+    // every alternative keeps the opening and the cadence the model prefers, plus locked slots:
+    // they vary on free interior slots (a progression of three slots or fewer has no inside)
+    let varies = |s: usize| allow[s].is_none() && (slot_count <= 3 || (s != 0 && s != slot_count - 1));
     for _ in 0..ALTERNATIVES * 4 {
         if alternatives.len() >= ALTERNATIVES {
             break;
@@ -764,9 +741,6 @@ pub fn plan(
                 }
             }
         }
-    }
-    if alternatives.is_empty() {
-        return Err("harmonize: the locked chords leave no alternative that fits".into());
     }
     Ok(Plan { root: key.0, minor: key.1, inferred: false, alternatives })
 }
@@ -1030,6 +1004,40 @@ mod tests {
         )
         .unwrap_err()
         .contains("not in this style's vocabulary"));
+        // duplicate lock slot refuses instead of silently overwriting
+        assert!(plan(
+            &t,
+            (0, false),
+            &MAJOR_OFFSETS,
+            HarmonyStyle::Basic,
+            2,
+            4.0,
+            &[HarmonyLock { slot: 1, root: 0, suffix: String::new() }, HarmonyLock { slot: 1, root: 5, suffix: String::new() }]
+        )
+        .unwrap_err()
+        .contains("locked more than once"));
+        // out-of-range pitch classes (>= 12) refuse instead of silently wrapping
+        assert!(plan(
+            &t,
+            (0, false),
+            &MAJOR_OFFSETS,
+            HarmonyStyle::Basic,
+            2,
+            4.0,
+            &[HarmonyLock { slot: 0, root: 12, suffix: String::new() }]
+        )
+        .unwrap_err()
+        .contains("out of range"));
+        let mut bad_root = chords.clone();
+        bad_root[0].root = 24;
+        assert!(slot_alternatives(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, 0, &bad_root)
+            .unwrap_err()
+            .contains("out of range"));
+        // locking every slot still yields the single pinned progression
+        let all_locked: Vec<HarmonyLock> =
+            chords.iter().enumerate().map(|(i, c)| HarmonyLock { slot: i as u64, root: c.root, suffix: c.suffix.clone() }).collect();
+        let pinned = plan(&t, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 2, 4.0, &all_locked).unwrap();
+        assert_eq!(pinned.alternatives.len(), 1);
     }
 
     /// Replacing the middle of [C, G, C] ranks the way the plan ends: the option's own

@@ -174,6 +174,56 @@ describe('harmonize locks and slot alternatives (mock mirror)', () => {
       }),
     ).rejects.toThrow('but the melody spans');
   });
+
+  it('keeps TUNE_FLOOR, roman numerals, bar-offset selections and strict validation in parity with the engine', async () => {
+    const be = new MockBackend();
+    // Bass notes under G3 (MIDI 40) must not pull a locked chord into the sub register
+    const { pattern, channel } = await seedMelody(be, [40, 40, 40, 40, 67, 67, 69, 67]);
+    const lockedPlan = await be.harmonizePlan({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
+      locked: [{ slot: 0, root: 7, suffix: '' }],
+    });
+    expect(lockedPlan.alternatives[0].chords[0].roman).toBe('V');
+    const slot0Notes = lockedPlan.alternatives[0].notes.filter(n => n.step === 0);
+    // With TUNE_FLOOR (55), the MIDI 40 bass note is ignored so ceiling stays 71 (top = G4 = 67, not G1 = 31)
+    expect(Math.max(...slot0Notes.map(n => n.key))).toBeGreaterThanOrEqual(60);
+
+    // Selection starting on bar 2 (beat 4) produces 1 slot anchored at beat 4, not 2 slots from beat 0
+    const selBar2 = { kind: 'indices' as const, indices: [4, 5, 6, 7] };
+    const bar2Plan = await be.harmonizePlan({ pattern, channel, select: selBar2, keyChoice: { kind: 'pick', root: 0, minor: false } });
+    expect(bar2Plan.alternatives[0].chords).toHaveLength(1);
+    expect(bar2Plan.alternatives[0].chords[0].start).toBe(4);
+    const bar2Alts = await be.harmonizeSlotAlternatives({
+      pattern, channel, select: selBar2, keyChoice: { kind: 'pick', root: 0, minor: false }, slot: 0,
+      progression: bar2Plan.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix })),
+    });
+    expect(bar2Alts.alternatives[0].chord.start).toBe(4);
+
+    // Locked Basic triad in Jazz stays accepted by harmonizeSlotAlternatives
+    const jazzWithTriad = await be.harmonizePlan({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, style: 'jazz',
+      locked: [{ slot: 0, root: 0, suffix: '' }],
+    });
+    const jazzAlts = await be.harmonizeSlotAlternatives({
+      pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false }, style: 'jazz', slot: 1,
+      progression: jazzWithTriad.alternatives[0].chords.map(c => ({ root: c.root, suffix: c.suffix })),
+    });
+    expect(jazzAlts.alternatives.length).toBeGreaterThan(0);
+
+    // Duplicate lock slots and out-of-range roots refuse
+    await expect(
+      be.harmonizePlan({
+        pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
+        locked: [{ slot: 0, root: 0, suffix: '' }, { slot: 0, root: 5, suffix: '' }],
+      }),
+    ).rejects.toThrow('locked more than once');
+    await expect(
+      be.harmonizePlan({
+        pattern, channel, keyChoice: { kind: 'pick', root: 0, minor: false },
+        locked: [{ slot: 0, root: 12, suffix: '' }],
+      }),
+    ).rejects.toThrow('out of range');
+  });
 });
 
 describe('pattern export in the mock (#125)', () => {

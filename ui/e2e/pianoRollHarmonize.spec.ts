@@ -149,7 +149,59 @@ test('a locked chord survives a re-plan', async ({ app }) => {
   await expect(dialog.locator('.harm-card').first().locator('b')).toHaveText(firstName!);
   await expect(dialog.locator('.harm-card').first()).toHaveClass(/locked/);
   await expect(dialog.locator('.harm-card').nth(1).locator('b')).not.toHaveText(secondBefore!);
-  // and the whole flow still applies
+  // and the whole flow still applies and writes the Harmony channel notes
   await dialog.getByRole('button', { name: applyLabel }).click();
   await expect(dialog).not.toBeVisible();
+  await pollEngine(app, s => {
+    const pat = s.project.patterns.find(p => p.id === pattern);
+    const harmCh = (s.project.channels ?? []).find(c => c.harmonyOf === pattern);
+    return harmCh ? pat?.notes.filter(n => n.ch === harmCh.id).length ?? 0 : 0;
+  }).toBeGreaterThan(0);
+});
+
+test('per-chord alternatives menu stays inside viewport and swaps a chord', async ({ app }) => {
+  await app.keyboard.press('F7');
+  const { pattern, channel } = await seedMelody(app);
+  await app.evaluate(async ({ pattern, channel }) => {
+    const uiUrl = '/src/state/ui.ts', pUrl = '/src/state/pattern.ts';
+    const ui = await import(uiUrl), p = await import(pUrl);
+    ui.setU('pat', pattern);
+    p.selectChannel(channel);
+  }, { pattern, channel });
+  const applyLabel = await t(app, 'b.pr.harm.apply');
+  await app.keyboard.press('Alt+KeyH');
+  const dialog = app.locator('.harm-dlg');
+  await expect(dialog).toBeVisible();
+  const card = dialog.locator('.harm-card').first();
+  const before = await card.locator('b').textContent();
+  await card.locator('[data-slot-menu]').click();
+  const menu = dialog.locator('.harm-slotmenu');
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('[role=option]').first()).toBeVisible();
+  // Every option fits inside the viewport without clipping below the dialog fold
+  const box = await menu.boundingBox();
+  const vp = app.viewportSize()!;
+  expect(box).toBeTruthy();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(vp.height);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width);
+  // First Escape closes only the slot menu, keeping the dialog open
+  await app.keyboard.press('Escape');
+  await expect(menu).not.toBeVisible();
+  await expect(dialog).toBeVisible();
+  // Reopen, pick the first option, verify card updates and Apply writes chords
+  await card.locator('[data-slot-menu]').click();
+  const firstOpt = menu.locator('[role=option]').first();
+  const optName = await firstOpt.locator('b').textContent();
+  expect(optName).not.toBe(before);
+  await firstOpt.click();
+  await expect(menu).not.toBeVisible();
+  await expect(card.locator('b')).toHaveText(optName!);
+  await dialog.getByRole('button', { name: applyLabel }).click();
+  await expect(dialog).not.toBeVisible();
+  await pollEngine(app, s => {
+    const pat = s.project.patterns.find(p => p.id === pattern);
+    const harmCh = (s.project.channels ?? []).find(c => c.harmonyOf === pattern);
+    return harmCh ? pat?.notes.filter(n => n.ch === harmCh.id).length ?? 0 : 0;
+  }).toBeGreaterThan(0);
 });

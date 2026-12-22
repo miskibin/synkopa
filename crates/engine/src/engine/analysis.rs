@@ -288,7 +288,8 @@ impl Engine {
         progression: &[crate::harmonize::HarmonyChord],
     ) -> Result<Vec<crate::harmonize::SlotAlternative>, EngineError> {
         let ctx = self.harmonize_context(pattern, channel, select, key_choice, style, density)?;
-        crate::harmonize::slot_alternatives(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, slot as usize, progression)
+        let slot = usize::try_from(slot).map_err(|_| EngineError::Msg("harmonize: the slot index is out of range".into()))?;
+        crate::harmonize::slot_alternatives(&ctx.melody, ctx.key, &ctx.offsets, style, density, ctx.bar_beats, slot, progression)
             .map_err(EngineError::Msg)
     }
 

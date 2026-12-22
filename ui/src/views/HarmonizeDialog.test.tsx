@@ -267,8 +267,79 @@ describe('the Harmonize dialog', () => {
     await nextTask();
     // the swap stopped the loop with the token the preview was started under
     expect(stopSpy.mock.calls.some(call => call[0] === token)).toBe(true);
-    // and the swap landed: the first card now shows the option's chord
+    // and the swap landed: the first card and chosen alternative header now show the option's chord
     expect(document.querySelectorAll('.harm-card')[0].querySelector('b')!.textContent).toBe(optName);
+    expect(document.querySelector('.harm-alt.on .harm-alt-main span')!.textContent).toContain(optName!);
+  });
+
+  it('picking another whole progression stops a running preview', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await waitRows();
+    const previewSpy = vi.spyOn(mock, 'harmonizePreview');
+    const stopSpy = vi.spyOn(mock, 'previewStop');
+    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    await nextTask();
+    const token = previewSpy.mock.calls[0][0].token;
+    (document.querySelectorAll('.harm-alt')[1] as HTMLElement).click();
+    settle();
+    expect(stopSpy.mock.calls.some(call => call[0] === token)).toBe(true);
+  });
+
+  it('offers Clear locks recovery when a style change rejects a locked chord', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await waitRows();
+    // Switch to Jazz, wait for the seventh chords to land, lock one, then switch back to Basic (which rejects it)
+    const jazzBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.styleJazz')) as HTMLElement;
+    jazzBtn.click();
+    await vi.waitFor(() => expect(document.querySelector('.harm-card b')?.textContent).toMatch(/7$/));
+    (document.querySelector('.harm-card .smallbtn') as HTMLButtonElement).click();
+    const basicBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.styleBasic')) as HTMLElement;
+    basicBtn.click();
+    await vi.waitFor(() => expect(document.querySelector('[role=alert]')?.textContent).toContain('not in this style'));
+    const clearBtn = document.querySelector('.harm-err-locks button') as HTMLButtonElement;
+    expect(clearBtn).toBeTruthy();
+    clearBtn.click();
+    await vi.waitFor(() => expect(document.querySelectorAll('.harm-card').length).toBeGreaterThan(0));
+    expect(document.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('keeps locks when clicking the already-active density button and closes slot menu on Esc / outside click', async () => {
+    const { ptId, chId } = melodyPattern();
+    await syncEngine(mock, store, edit);
+    let closed = false;
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => { closed = true; }} />);
+    await waitRows();
+    // ARIA: cards container is a group, not a listbox; buttons carry aria-labels
+    expect(document.querySelector('.harm-cards')!.getAttribute('role')).toBe('group');
+    const [lockBtn, menuBtn] = [...document.querySelectorAll('.harm-card')[0].querySelectorAll('.smallbtn')] as HTMLButtonElement[];
+    expect(lockBtn.getAttribute('aria-label')).toBeTruthy();
+    expect(menuBtn.getAttribute('aria-label')).toBeTruthy();
+    // Locking survives clicking the already-active Per bar density button
+    lockBtn.click();
+    expect(document.querySelector('.harm-card')!.classList.contains('locked')).toBe(true);
+    const perBarBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.perBar')) as HTMLElement;
+    perBarBtn.click();
+    settle();
+    expect(document.querySelector('.harm-card')!.classList.contains('locked')).toBe(true);
+    // Open slot menu: first Escape closes only the menu (dialog stays open), outside click also closes it
+    menuBtn.click();
+    await nextTask();
+    expect(document.querySelector('.harm-slotmenu')).toBeTruthy();
+    document.querySelector('.harm-dlg')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    settle();
+    expect(document.querySelector('.harm-slotmenu')).toBeNull();
+    expect(closed).toBe(false);
+    menuBtn.click();
+    await nextTask();
+    expect(document.querySelector('.harm-slotmenu')).toBeTruthy();
+    document.querySelector('.harm-dlg .hd')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    settle();
+    expect(document.querySelector('.harm-slotmenu')).toBeNull();
+    expect(closed).toBe(false);
   });
 
   it('issues unique preview tokens across dialog mounts and stops with them', async () => {

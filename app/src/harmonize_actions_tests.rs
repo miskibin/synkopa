@@ -182,3 +182,60 @@ fn auto_chords_plan_what_the_playlist_plays_in_a_range() {
     let err = doc.call("harmonize_song", &json!({ "from": 64.0, "to": 80.0 }), None).unwrap_err();
     assert!(err.to_string().contains("nothing melodic"), "{err}");
 }
+
+#[test]
+fn locked_replan_and_slot_alternatives_work_through_both_envelopes() {
+    let (doc, pat, ch) = seed();
+    let kc = json!({ "kind": "pick", "root": 0, "minor": false });
+    let base = doc.call("harmonize_plan", &json!({ "pattern": pat, "channel": ch, "keyChoice": kc, "density": 2 }), None).unwrap();
+    let chords = base["alternatives"][0]["chords"].as_array().unwrap();
+    assert_eq!(chords.len(), 2, "one 4-beat bar at density 2 yields 2 slots");
+
+    // Lock slot 0 to F major (different from tonic C) through both direct and browser `{ args }` envelopes
+    let locked_payload = json!({
+        "pattern": pat, "channel": ch, "keyChoice": kc, "density": 2,
+        "locked": [{ "slot": 0, "root": 5, "suffix": "" }]
+    });
+    let direct_locked = doc.call("harmonize_plan", &locked_payload, None).unwrap();
+    let enveloped_locked = doc.call("harmonize_plan", &json!({ "args": locked_payload }), None).unwrap();
+    assert_eq!(direct_locked, enveloped_locked);
+    assert_eq!(direct_locked["alternatives"][0]["chords"][0]["root"], 5);
+    assert_eq!(direct_locked["alternatives"][0]["chords"][0]["suffix"], "");
+
+    // Request slot alternatives for slot 0 through both direct and `{ args }` envelopes
+    let progression: Vec<Value> = direct_locked["alternatives"][0]["chords"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| json!({ "root": c["root"], "suffix": c["suffix"] }))
+        .collect();
+    let slot_payload = json!({
+        "pattern": pat, "channel": ch, "keyChoice": kc, "density": 2,
+        "slot": 0, "progression": progression
+    });
+    let direct_alts = doc.call("harmonize_slot_alternatives", &slot_payload, None).unwrap();
+    let enveloped_alts = doc.call("harmonize_slot_alternatives", &json!({ "args": slot_payload }), None).unwrap();
+    assert_eq!(direct_alts, enveloped_alts);
+    assert_eq!(direct_alts["slot"], 0);
+    let alts = direct_alts["alternatives"].as_array().unwrap();
+    assert!(!alts.is_empty());
+    assert!(alts.iter().all(|a| !(a["chord"]["root"] == 5 && a["chord"]["suffix"] == "")), "current chord excluded: {alts:#?}");
+
+    // Refusals propagate through the action boundary
+    let bad_slot = doc
+        .call(
+            "harmonize_slot_alternatives",
+            &json!({ "args": { "pattern": pat, "channel": ch, "keyChoice": kc, "density": 2, "slot": 9, "progression": progression } }),
+            None,
+        )
+        .unwrap_err();
+    assert!(bad_slot.contains("past the plan's"), "{bad_slot}");
+    let bad_lock = doc
+        .call(
+            "harmonize_plan",
+            &json!({ "args": { "pattern": pat, "channel": ch, "keyChoice": kc, "locked": [{ "slot": 0, "root": 0, "suffix": "m9" }] } }),
+            None,
+        )
+        .unwrap_err();
+    assert!(bad_lock.contains("not in this style's vocabulary"), "{bad_lock}");
+}
