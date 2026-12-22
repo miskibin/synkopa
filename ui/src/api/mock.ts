@@ -1,4 +1,4 @@
-import type { Automation, HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyAlternative, HarmonyKeyChoice, HarmonyLock, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonySlotAlternative, HarmonyStyle, HarmonizeSlotArgs, CommunityReleaseView, CommunityStoreCatalogView, ImportResult, MetronomeSound, ProjectMeta } from './types';
+import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyLock, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonySlotAlternative, HarmonyStyle, HarmonizeSlotArgs, CommunityReleaseView, CommunityStoreCatalogView, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
 // streams binary telemetry frames (encoded exactly like the real ones).
@@ -15,7 +15,7 @@ import { audibleInserts } from '../lib/routing';
 import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
-import { patTakeNotes, type PlayedNote } from '../lib/patTake';
+import { endNote, heldNotes, patTakeNotes, type PlayedNote } from '../lib/patTake';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -23,7 +23,7 @@ import { FACTORY_FILES, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, LIB_SCHE
 
 /** Reverb mix (%) the engine computes for the research plate at a -18 dB send (autovocal::reverb_mix_for_send). */
 const MOCK_REVERB_MIX = 37.2;
-import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT, VARY_CLIP_CHANGED } from './errors';
+import { ERR_EXISTS, ERR_INVALID_TARGET, ERR_NO_CHORD_MODEL, ERR_NO_STRUCTURE_MODEL, ERR_NO_EDITOR, ERR_NO_STEM_MODEL, ERR_REVISION_CONFLICT } from './errors';
 import { chordName, chordsIn, keyUsesFlats, simpleQuality, voiceChord } from '../lib/chords';
 import { findChordLoops, fitBars, nameChordLoops } from '../lib/chordLoops';
 import { projectEq } from '../lib/projectEq';
@@ -43,7 +43,7 @@ import { onsetsFromPeaks } from '../lib/slicer';
 import { songEnd } from '../lib/export';
 import { MASTER_TARGETS, THIRDS, toneDb } from '../lib/master';
 import { eqCurve } from '../lib/eq';
-import { CLICK_RATE, patinaScaled, toCents, wearCutoff, wowDepth } from '../lib/patina';
+import { patinaClickRate, patinaScaled, toCents, wearCutoff, wowDepth } from '../lib/patina';
 import { bloomEff, bloomKey, sprayLanes, voicingNotes } from '../lib/bloom';
 import { ATTACK as MB_ATTACK, BAND_IN_DB as MB_BAND_IN_DB, bandGain as mbBandGain, MAKEUP_DB as MB_MAKEUP_DB, RELEASE as MB_RELEASE } from '../lib/multiband';
 import { clamp, dbg } from '../lib/format';
@@ -58,7 +58,7 @@ import { synthVocal, vocalAt, vocalPeaks, type VocalSample } from './mockVocal';
 import type {
   AudioToMidiArgs, ClipSample, AudioToMidiResult,
   PreviewWave,
-  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiTransportConfig, MidiTransportButton, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
+  AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiActionConfig, MidiLearnResult, MidiMonitor, MidiMonitorEntry, MidiPress, MidiSource, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
   MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, NotationEvent, NotationMeasure, NotationScore, StaffViewArgs, StaffViewResult,
@@ -66,7 +66,7 @@ import type {
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
 import { MOCK_LV2 } from './mockPlugins';
-import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, PLUGIN_STOPPED, UNSAFE_PLUGIN, VOL_UNITY, isGlobalTarget } from './types';
+import { MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MIDI_ACTIONS, RESERVED_CCS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, PLUGIN_STOPPED, UNSAFE_PLUGIN, VOL_UNITY, isGlobalTarget } from './types';
 /** engine `sample_info::FIT_MAX_BEATS`: the longest file a drop stretches to the song. */
 const FIT_MAX_BEATS = 64.5;
 import { fromNormalized, lv2Param } from '../lib/pluginParam';
@@ -76,6 +76,7 @@ import { newSynthChannel } from '../lib/synth';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
+import { classify, LEARN_QUIET_MS, mapKey, parseMidi, sameKey, sameSource as sameSrc } from '../lib/midiSource';
 
 const TC = ['#4f8ef7', '#5aa9e6', '#69c3d6', '#47b8a8', '#5fbf8a', '#7c8cf8', '#e0a44a', '#9a8cf0', '#d9678f', '#8b93a1'];
 const BAND_F = new Float32Array(SPEC_BANDS).map((_, k) => 20 * Math.pow(1000, k / (SPEC_BANDS - 1)));
@@ -448,8 +449,10 @@ export class MockBackend implements Backend {
   private patPlay: null | { id: Id; t0: number; from: number; range: BeatRange | null; count: number; grow: boolean } = null;
   /** A pattern recording (engine takes.rs `begin_pat_take`): keys typed while the loop plays
    *  land in the pattern when it ends. Beats counted on from the loop's first pass. */
-  private patRec: null | { id: Id; grow: boolean; la: number; span: number; serial: number; done: PlayedNote[]; open: PlayedNote[]; sent: number } = null;
+  private patRec: null | { id: Id; grow: boolean; la: number; span: number; from: number; lands: number; serial: number; done: PlayedNote[]; open: PlayedNote[]; sent: number } = null;
   private patRecSerial = 0;
+  /** The computer keyboard's keys down now: a take that starts records the ones still held. */
+  private keysDown: PlayedNote[] = [];
   private flash = new Map<Id, number>();
   private srcMeta = new Map<Id, MockSource>();
   private takeN = 0;
@@ -660,10 +663,22 @@ export class MockBackend implements Backend {
     }
     // like the engine: no state event per transient batch of a gesture (endGesture reports it)
     if (opts?.transient && this.gesture) { this.revision++; this.gestureUnreported = true; }
-    else { this.pushUndo(prev, opts?.label); this.changed(); }
+    else {
+      // an edit while a gesture is held: the gesture so far is a step of its own below it
+      const held = !!this.gesture;
+      this.bankGesture(prev);
+      this.pushUndo(prev, opts?.label);
+      if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
+      this.changed();
+    }
     return { revision: this.revision };
   }
-  async beginGesture(label?: string) { this.gesture = copyProject(this.p); this.gestureLabel = label; }
+  /** engine.rs `bank_gesture`: closes the open gesture, its edits up to `now` one undo step. */
+  private bankGesture(now: Project) {
+    const g = this.gesture; this.gesture = null;
+    if (g && !projectEq(g, now)) this.pushUndo(g, this.gestureLabel);
+  }
+  async beginGesture(label?: string) { this.bankGesture(this.p); this.gesture = copyProject(this.p); this.gestureLabel = label; }
   async endGesture() {
     const g = this.gesture; this.gesture = null;
     const unreported = this.gestureUnreported; this.gestureUnreported = false;
@@ -681,13 +696,20 @@ export class MockBackend implements Backend {
     }
   }
   async undo() {
+    // a gesture still held is the newest step, and goes on from the restored project
+    const held = !!this.gesture;
+    this.bankGesture(this.p);
     const step = this.undoStack.pop();
     if (step) { this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
   }
   async redo() {
+    const held = !!this.gesture;
+    if (this.redoStack.length) this.gesture = null; else this.bankGesture(this.p);
     const step = this.redoStack.pop();
     if (step) { this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); this.changed(); }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     return this.dto();
   }
   /** engine.rs `time_travel_locked`: a snapshot comes back with the id high-water mark of now, so an
@@ -707,8 +729,8 @@ export class MockBackend implements Backend {
     // whole jump (each hop still costs its snapshot restore); a new edit after a jump back
     // truncates the redo tail exactly as pushUndo always did. `expect` is the row's `id` from
     // the listing: at the undo limit an edit shifts every index without changing the length,
-    // so a stale row is refused, not re-pointed at whatever took its index. A jump, like a
-    // single undo (engine.rs time_travel), drops any live gesture.
+    // so a stale row is refused, not re-pointed at whatever took its index.
+    // A jump cuts a live gesture, which goes on from where it lands.
     const n = this.undoStack.length, m = this.redoStack.length;
     const hops = index - n;
     if (expect == null && hops === 0) return this.dto(); // the now is not a hop
@@ -719,11 +741,12 @@ export class MockBackend implements Backend {
         : false; // the now is no row: whatever the listing showed at this index is gone
       if (!there) throw new Error('the history moved since it was listed; refresh the undo history');
     }
-    this.gesture = null; this.gestureLabel = undefined; this.gestureUnreported = false;
+    const held = !!this.gesture;
     for (let k = 0; k < Math.abs(hops); k++) {
       if (hops < 0) { const step = this.undoStack.pop()!; this.redoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
       else { const step = this.redoStack.pop()!; this.undoStack.push({ p: this.p, label: step.label, id: step.id }); this.p = this.restore(step.p); }
     }
+    if (held) { this.gesture = copyProject(this.p); this.gestureUnreported = true; }
     if (hops !== 0) { this.revision += Math.abs(hops); this.emit('state', this.dto()); }
     return this.dto();
   }
@@ -747,6 +770,7 @@ export class MockBackend implements Backend {
     return b;
   }
   async transportPlay(fromBeat: number) {
+    this.soundKeys = null;
     this.interruptChordAudition();
     if (this.tr.playing) this.finishRec();
     this.finishPatRec(); // notes recorded over the pattern loop join it before the song starts
@@ -763,12 +787,13 @@ export class MockBackend implements Backend {
   async transportStop() {
     this.interruptChordAudition();
     this.finishRec();
+    this.keysDown = []; // Stop lets every key go
     this.tr = { ...this.tr, playing: false };
     this.overriddenAutos.clear(); // like the engine: a stopped transport re-arms every automation
     this.changedTransport();
   }
   /** Like the engine's Silence: the preview stops (the mock renders no tails to cut). */
-  async transportSilence() { this.replacePreview(null); }
+  async transportSilence() { this.replacePreview(null); this.keysDown = []; }
   async transportSet(patch: Partial<TransportDto>) {
     const wasRec = this.tr.rec;
     // like the engine: one capturer stays on (audio, notes or automation)
@@ -952,7 +977,7 @@ export class MockBackend implements Backend {
     const now = this.patRecBeat(), loops = loops16Of(pt), offset = r.sent;
     const f = (ns: Note[]) => ns.map(n => ({ ch: n.ch, key: n.p ?? 60, vel: n.v ?? 1, step: n.step, len: n.len }));
     const done = f(patTakeNotes(r.done.slice(offset), r, this.tr.recQuantize, loops));
-    const held = f(patTakeNotes(r.open.map(n => ({ ...n, end: Math.max(n.start, now) })), r, this.tr.recQuantize, loops));
+    const held = f(patTakeNotes(heldNotes(r.open, now, r), r, this.tr.recQuantize, loops));
     r.sent = r.done.length;
     return { pattern: r.id, serial: r.serial, offset, done, held };
   }
@@ -1283,7 +1308,7 @@ export class MockBackend implements Backend {
     } else if (fx.type === 'patina') {
       // dsp::patina meters: [0] noise peak, [1]/[2] cents, [3] drive in, [4] rate, [5] bits, [6]/[7] dropouts,
       // [8] wear low-pass, [9] wear GR, [10..15] module amounts, [15] magnitude, [16] clicks started
-      const k = patinaScaled(pr), ty = Math.round(pr.ntype ?? 0);
+      const k = patinaScaled(pr), ty = (pr.sizzle ?? 0) >= 0.5 ? 6 : Math.round(pr.ntype ?? 0);
       const follow = (pr.nfollow ?? 0) / 100, e = Math.min(2, level * 10);
       const dyn = follow >= 0 ? 1 - follow + follow * e : 1 / (1 - 6 * follow * e);
       meters[0] = k[0] ** 1.5 * 0.08 * dyn * (0.7 + 0.3 * Math.random());
@@ -1293,10 +1318,11 @@ export class MockBackend implements Backend {
       sim.m[0] = Math.max(0, (sim.m[0] ?? 0) - dt * 6);
       if (Math.random() < (0.15 + 3.4 * k[5] * k[5]) * dt && k[5] > 0) sim.m[0] = Math.sqrt(k[5]);
       meters[6] = sim.m[0]; meters[7] = (pr.dstereo ?? 0) >= 0.5 ? 0 : sim.m[0];
-      meters[8] = wearCutoff(k[4], pr.tape ?? 0); meters[9] = level > 0.25 ? -k[4] * 2 : 0;
+      meters[8] = wearCutoff(k[4], pr.tape ?? 0); const density = (pr.glue ?? 0) / 100 * Math.min(1, k[4] * 2.5);
+      meters[9] = (level > 0.25 ? -k[4] * 2 : 0) - 4.2 * density * Math.log10(1 + (level / 0.09) ** 2);
       for (let i = 0; i < 5; i++) meters[10 + i] = k[i];
       meters[15] = (pr.amount ?? 100) / 100;
-      sim.m[1] = ((sim.m[1] ?? 0) + CLICK_RATE[ty] * dt * (k[0] > 0 ? 1 : 0)) % 16777216; meters[16] = sim.m[1];
+      sim.m[1] = ((sim.m[1] ?? 0) + patinaClickRate(ty, pr.crackle ?? 0) * dt * (k[0] > 0 ? 1 : 0)) % 16777216; meters[16] = sim.m[1];
       for (let i = 0; i < SPEC_BANDS; i++) specOut[i] = specIn[i] - (BAND_F[i] > meters[8] ? 12 * Math.log2(BAND_F[i] / meters[8]) : 0);
     } else if (fx.type === 'bloom') {
       // dsp::bloom meters: [0..12) grains ±(st + 48 + back/4 s), [12..28) modes round(midi·10) + level,
@@ -1951,6 +1977,9 @@ export class MockBackend implements Backend {
   }
   /** The last Nebula audition: what the engine would render (tests read it). */
   soundAuditionPlaying: null | { args: SoundAuditionArgs; result: SoundAuditionResult } = null;
+  /** The sound the MIDI keyboard tries: the last one auditioned, until Nebula closes or playback starts. */
+  soundKeys: Channel | null = null;
+  async soundKeysOff() { this.previewGeneration++; this.soundKeys = null; }
   private soundCache: string[] = [];
   async soundAudition(a: SoundAuditionArgs): Promise<SoundAuditionResult> {
     // the engine's rules: never while the song plays, a newer request wins, the project is untouched
@@ -1963,6 +1992,7 @@ export class MockBackend implements Backend {
     const generation = this.previewGeneration;
     await Promise.resolve();
     if (generation !== this.previewGeneration) throw new Error('cancelled');
+    this.soundKeys = a.candidate;
     const ch = a.channel == null ? null : (this.p.channels ?? []).find(c => c.id === a.channel) ?? null;
     const pat = a.pattern == null ? null : this.p.patterns.find(p => p.id === a.pattern) ?? null;
     const notes = ch && pat ? pat.notes.filter(n => n.ch === ch.id && !n.muted) : [];
@@ -2373,130 +2403,6 @@ export class MockBackend implements Backend {
     if (takeId != null && !cp.takes.some(t => t.id === takeId)) throw new Error(`comp ${compId} has no take ${takeId}`);
     if (takeId == null) delete this.audition[compId]; else this.audition[compId] = takeId;
     this.emit('state', this.dto());
-  }
-  private variationModels = new Set(['Turbo']);
-  async variationChoices() {
-    return {ready: true, devices: ['CPU'], models: ['Turbo','Base','XL Turbo','XL Base'].map(name => ({
-      name, id: 'acestep-v15-' + name.toLowerCase().replace(' ','-') + '-Q4_K_M.gguf',
-      bytes: name.startsWith('XL') ? 2989922688 : 1445710272, installed: this.variationModels.has(name),
-    }))};
-  }
-  private variationDownload: { stop: boolean } | null = null;
-  /** Streams in ten steps like the engine's chunked fetch, so the progress bar and Cancel are exercised. */
-  async downloadVariationModel(id: string, progress?: (done: number, total: number) => void) {
-    const model = (await this.variationChoices()).models.find(m => m.id === id);
-    if (!model) throw new Error('Unknown variation model.');
-    if (this.variationDownload) throw new Error('A model download is already running.');
-    const job = this.variationDownload = { stop: false };
-    try {
-      for (let i = 0; i <= 10; i++) {
-        if (job.stop) throw new Error('download cancelled');
-        progress?.(Math.round(model.bytes * i / 10), model.bytes);
-        if (i < 10) await delay(60);
-      }
-      this.variationModels.add(model.name);
-    } finally { this.variationDownload = null; }
-  }
-  async cancelVariationDownload() { if (this.variationDownload) this.variationDownload.stop = true; }
-  // ---------- AI variations (app/src/sketchpad.rs `vary_*`, engine/variation.rs) ----------
-  private vary: { session: string; clip: Clip; content: string; from: number; to: number; epoch: number; takes: number; busy: { stop: boolean } | null; insert?: Id | null } | null = null;
-  /** engine/variation.rs `Content` and the tempo map: what the clip plays, as it was rendered. */
-  private varyContent(c: Clip) {
-    const pat = c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref) : undefined;
-    const channels = pat ? (this.p.channels ?? []).filter(ch => pat.notes.some(n => n.ch === ch.id)) : [];
-    const comp = c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref) : undefined;
-    const files = (comp ? comp.takes.map(t => t.ref) : c.kind === 'audio' ? [c.ref] : []).map(id => this.p.sources.find(x => x.id === id)?.path);
-    return JSON.stringify([this.p.bpm, this.p.tempoPoints ?? [], pat, channels, comp, files]);
-  }
-  private varyPeaks(seed: number) { return Array.from({ length: 240 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.21 + seed))); }
-  private varyCurrent(id: string) {
-    const v = this.vary;
-    if (!v || v.session !== id) throw new Error('Choose a clip range first.');
-    return v;
-  }
-  async sketchVarySource(id: string, clipId: Id, from: number, to: number) {
-    if (this.vary?.session === id && this.vary.busy) throw new Error('A render is already running.');
-    const c = this.p.clips.find(x => x.id === clipId);
-    if (!c) throw new Error('Clip no longer exists.');
-    if (c.kind === 'auto') throw new Error('Select an audio, comp or pattern clip.');
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from < c.start - 1e-8 || to > c.start + c.len + 1e-8 || from >= to) throw new Error('Select a range inside the clip.');
-    from = Math.max(from, c.start); to = Math.min(to, c.start + c.len);
-    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), duration = clock.secondsAt(to) - clock.secondsAt(from);
-    if (duration < 0.1 || duration > 60) throw new Error('Select between 0.1 and 60 seconds inside the clip.');
-    // engine: one destination insert renders before it; a pattern spread over several goes to the master
-    let insert = c.kind === 'pat' ? undefined : c.insert;
-    if (c.kind === 'pat') {
-      const pat = this.p.patterns.find(x => x.id === c.ref);
-      const own = c.insert ?? this.p.tracks[c.track]?.insert ?? 0;
-      const dests = [...new Set((this.p.channels ?? []).filter(ch => pat?.notes.some(n => n.ch === ch.id)).map(ch => (ch.insert != null && this.p.inserts.some(m => m.id === ch.insert) ? ch.insert : own)))]; // a deleted insert falls back, like clip_sources
-      insert = dests.length > 1 ? 0 : dests[0] !== undefined && dests[0] !== own ? dests[0] : c.insert;
-    }
-    const busy = { stop: false };
-    const v = this.vary = { session: id, clip: structuredClone(c), content: this.varyContent(c), from, to, epoch: this.replacedAt, takes: 0, busy: busy as { stop: boolean } | null, insert };
-    await delay(120);
-    v.busy = null;
-    if (busy.stop) { if (this.vary === v) this.vary = null; throw new Error('Cancelled.'); }
-    return { peaks: this.varyPeaks(0), takes: 0 };
-  }
-  async sketchVary(id: string, _direction: string, options = { model: '', device: '' }) {
-    const v = this.varyCurrent(id);
-    if (v.busy) throw new Error('A render is already running.');
-    if (v.takes >= 16) throw new Error('All 16 take slots are used.');
-    if (options.device && options.device !== 'CPU') throw new Error(`Device ${options.device} is unavailable. Select Auto or another device.`);
-    const busy = v.busy = { stop: false };
-    await delay(350);
-    v.busy = null;
-    if (busy.stop) throw new Error('Cancelled.');
-    if (this.vary !== v) throw new Error('The range changed during generation.');
-    const index = ++v.takes;
-    return { index, peaks: this.varyPeaks(index) };
-  }
-  async sketchVaryAudition(id: string, index: number | null) {
-    if (index == null) return;
-    const v = this.varyCurrent(id);
-    if (index > v.takes) throw new Error('Unknown take');
-  }
-  async sketchVaryReplace(id: string, index: number) {
-    const v = this.varyCurrent(id);
-    if (index === 0) throw new Error('Choose a variation.');
-    if (index > v.takes) throw new Error('Unknown take');
-    const cur = this.p.clips.find(x => x.id === v.clip.id);
-    // like the engine: takes of a changed clip are dropped; any other failure keeps them
-    this.vary = null;
-    if (this.replacedAt !== v.epoch || !cur || JSON.stringify(cur) !== JSON.stringify(v.clip) || this.varyContent(cur) !== v.content) throw new Error(VARY_CLIP_CHANGED);
-    const prev = structuredClone(this.p), c = v.clip, { from, to } = v;
-    const baseName = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : c.kind === 'comp' ? this.p.comps?.find(x => x.id === c.ref)?.name : this.srcMeta.get(c.ref)?.name) ?? 'Render';
-    const color = (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.color : this.srcMeta.get(c.ref)?.color) ?? '#47b8a8';
-    const clock = tempoClock(this.p.tempoPoints, this.p.bpm), name = baseName + ' variation';
-    const source = this.p.nextId++;
-    const meta: MockSource = { id: source, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: clock.secondsAt(to) - clock.secondsAt(from), sr: 48000, ch: 2, peakDb: -3, seed: source };
-    this.srcMeta.set(source, meta); this.p.sources.push(strip(meta));
-    const crop = (x: Clip, a: number, b: number): Clip => {
-      const s0 = Math.max(a, x.start), e0 = Math.min(b, x.start + x.len), r = { ...x, start: s0, len: e0 - s0 };
-      if (s0 > x.start) { r.offset = x.offset + (s0 - x.start); r.fadeIn = 0; }
-      if (e0 < x.start + x.len) r.fadeOut = 0;
-      return r;
-    };
-    const SEAM = 0.003, end = c.start + c.len, parts: Clip[] = [];
-    if (c.start < from - 1e-6) parts.push({ ...crop(c, c.start, from), fadeOut: SEAM });
-    if (end > to + 1e-6) parts.push({ ...crop(c, to, end), fadeIn: SEAM });
-    this.p.clips = this.p.clips.filter(x => x.id !== c.id);
-    parts.forEach((x, i) => {
-      if (!i) { this.p.clips.push(x); return; }
-      // the part after the range gets a copy of the clip's gain/pan automation and its clips
-      const id = this.p.nextId++;
-      this.p.clips.push({ ...x, id });
-      for (const a of (this.p.automations ?? []).filter(a => (a.target.kind === 'clipGain' || a.target.kind === 'clipPan') && a.target.id === c.id)) {
-        const copy: Automation = { ...structuredClone(a), id: this.p.nextId++, target: { kind: a.target.kind as 'clipGain' | 'clipPan', id } };
-        for (const ac of this.p.clips.filter(y => y.kind === 'auto' && y.ref === a.id)) this.p.clips.push({ ...ac, id: this.p.nextId++, ref: copy.id });
-        this.p.automations!.push(copy);
-      }
-    });
-    const clipId = this.p.nextId++;
-    this.p.clips.push({ ...newClip(clipId, c.track, from, to - from, 'audio', source), muted: c.muted,
-      fadeIn: from > c.start + 1e-6 ? SEAM : 0, fadeOut: to < end - 1e-6 ? SEAM : 0, ...(v.insert !== undefined ? { insert: v.insert } : {}) });
-    this.pushUndo(prev); this.changed();
-    return { clipId, revision: this.revision };
   }
   async flattenComp(clipId: Id) {
     const c = this.p.clips.find(x => x.id === clipId);
@@ -3725,14 +3631,6 @@ export class MockBackend implements Backend {
     const rate = 2 ** ((Math.min(127, a.key) - (c.root ?? SAMPLE_ROOT) + (c.pitch ?? 0)) / 12);
     this.replacePreview({ t0: performance.now(), dur: (b0 - a0) / rate, off: a0, rate });
   }
-  async sketchOpen() { return { ready: false, root: '', installable: false }; }
-  async sketchInstall() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchSlip(): Promise<{peaks:number[]; start:number}> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchClose(id: string) { const v = this.vary; if (v && v.session === id) { if (v.busy) v.busy.stop = true; this.vary = null; } }
-  async sketchCancel(id: string) { const v = this.vary; if (v && v.session === id && v.busy) v.busy.stop = true; }
-  async sketchGenerate(): Promise<{ index:number; peaks:number[]; start:number; maxStart:number }> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchAudition() { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
-  async sketchPlace(): Promise<ImportResult> { throw new Error('Loop Sketchpad requires the desktop runtime.'); }
   async previewFile(path: string): Promise<PreviewWave> {
     const dur = 0.6 + (hash(path) % 400) / 100;
     this.replacePreview({ t0: performance.now(), dur, off: 0 });
@@ -3779,11 +3677,14 @@ export class MockBackend implements Backend {
   }
   async typingNote(a: { ch: Id; key: number; vel?: number; on: boolean }) {
     // like the engine: while a pattern recording runs, the computer keyboard plays into it
-    const r = this.patRec;
+    const r = this.patRec, same = (n: PlayedNote) => n.key === a.key && n.ch === a.ch;
+    const key = { ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127) };
+    this.keysDown = this.keysDown.filter(n => !same(n));
+    if (a.on) this.keysDown.push({ ...key, start: -Infinity, end: -Infinity });
     if (r && this.patPlay?.id === r.id) {
-      const at = this.patRecBeat(), i = r.open.findIndex(n => n.key === a.key && n.ch === a.ch);
-      if (i >= 0) { const [n] = r.open.splice(i, 1); r.done.push({ ...n, end: Math.max(n.start, at) }); }
-      if (a.on && at >= r.la) r.open.push({ ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127), start: at, end: at });
+      const at = this.patRecBeat(), i = r.open.findIndex(same);
+      if (i >= 0) { const n = endNote(r.open.splice(i, 1)[0], at, r); if (n) r.done.push(n); }
+      if (a.on) r.open.push({ ...key, start: at, end: at });
     }
     if (a.on) await this.noteAudition({ ch: a.ch, key: a.key, vel: a.vel });
   }
@@ -3792,12 +3693,14 @@ export class MockBackend implements Backend {
     if (!Number.isFinite(from) || (r && (!Number.isFinite(r.a) || !Number.isFinite(r.b)))) throw new Error('pattern position: not a number');
     if (id != null && !this.p.patterns.some(x => x.id === id)) throw new Error('no pattern ' + id);
     this.interruptChordAudition();
+    if (id != null) this.soundKeys = null;
     if (id != null && this.tr.playing) { this.finishRec(); this.tr = { ...this.tr, playing: false }; this.changedTransport(); }
     // like the engine: a jump inside the loop that plays does not count in again
     const jump = id != null && this.patPlay?.id === id;
     this.finishPatRec();
+    if (jump || (id == null && this.patPlay)) this.keysDown = []; // both cut what the keys sound
     this.patPlay = id == null ? null : { id, t0: performance.now(), from: Math.max(0, from), range: r ? { a: r.a, b: r.b } : null, count: 0, grow: false };
-    if (this.patPlay && this.beginPatRec()) {
+    if (this.patPlay && this.beginPatRec(jump ? 'jump' : 'start')) {
       const pt = this.p.patterns.find(x => x.id === id)!;
       this.patPlay.grow = this.patRec!.grow;
       if (this.tr.countIn && !jump) this.patPlay.count = barOf(pt);
@@ -3833,21 +3736,24 @@ export class MockBackend implements Backend {
     return Math.max(0, pp.count - (performance.now() - pp.t0) / 1000 / this.spb());
   }
   /** Where a key lands in the pattern recording: beats counted on from the loop's first pass
-   *  (the engine's `PatLoopRec::unwrap`); during the count-in, before the take (dropped). */
+   *  (the engine's `PatLoopRec::unwrap`); during the count-in, that long before the take. */
   private patRecBeat(): number {
     const pp = this.patPlay!, pt = this.p.patterns.find(x => x.id === pp.id);
     const el = (performance.now() - pp.t0) / 1000 / this.spb() - pp.count;
-    if (el < 0 || !pt) return -Infinity;
+    if (!pt) return -Infinity;
     if (pp.grow) return Math.max(0, pp.from) + el;
     const { a, b } = loopSpan(pp.range, pt.len), p0 = pp.from >= a && pp.from < b ? pp.from : a;
     return p0 + el;
   }
   /** Begins a pattern recording over the loop that plays, when Record captures notes (engine `begin_pat_take`). */
-  private beginPatRec(): boolean {
+  private beginPatRec(how: 'start' | 'jump' | 'playing' = 'playing'): boolean {
     const pp = this.patPlay; if (!pp || this.patRec || !this.tr.rec || !this.tr.recNotes) return false;
     const pt = this.p.patterns.find(x => x.id === pp.id); if (!pt) return false;
     const grow = pp.range == null, { a, b } = loopSpan(pp.range, pt.len);
-    this.patRec = { id: pp.id, grow, la: grow ? 0 : a, span: b - a, serial: ++this.patRecSerial, done: [], open: [], sent: 0 };
+    const la = grow ? 0 : a, at = this.patCount() > 0 || how !== 'playing' ? pp.from : this.patPos(pt.len, this.spb());
+    const lands = at >= la && at < (grow ? TOTAL_BEATS : b) ? at : la;
+    this.patRec = { id: pp.id, grow, la, span: b - a, from: how === 'playing' ? la : lands, lands, serial: ++this.patRecSerial,
+      done: [], open: how === 'jump' ? [] : this.keysDown.map(n => ({ ...n })), sent: 0 };
     return true;
   }
   /** Ends the pattern recording: its notes join the pattern as one undo step, the pattern fitted
@@ -3857,7 +3763,8 @@ export class MockBackend implements Backend {
     const pp = this.patPlay;
     const end = pp && pp.id === r.id ? this.patRecBeat() : -Infinity;
     this.patRec = null;
-    const played = [...r.done, ...r.open.map(n => ({ ...n, end: Math.max(n.start, end) }))];
+    // ended in the count-in: nothing was recorded
+    const played = end <= r.lands && end !== -Infinity ? [] : [...r.done, ...r.open.map(n => endNote(n, end, r)).filter(n => n != null)];
     const pt = this.p.patterns.find(x => x.id === r.id);
     if (pp && r.grow && pt) this.patPlay = { ...pp, ...this.patNow(pt.len), grow: false };
     if (!pt || !played.length) return;
@@ -3951,51 +3858,127 @@ export class MockBackend implements Backend {
     this.emit('midi-status', await this.midiStatus());
     return this.midiStatus();
   }
-  private control: MidiTransportConfig = { input: null, bindings: [] };
+
+  // ---------- MIDI controls (crates/midi-in `controls`): actions, learn, monitor ----------
+  private control: MidiActionConfig = { input: null, bindings: [] };
   private controlGeneration = 0;
-  private controlLearn: number | null = null;
+  /** CC action sources held down (a momentary button fires once per press). */
   private controlDown = new Set<string>();
   private controlStatus() {
     const { input } = this.control;
     const shared = !input || input.id === this.midi.connected?.id;
     const connected = shared ? this.midi.connected : this.midiPorts.find(d => d.id === input.id) ?? null;
-    return { connected, shared, error: !connected && input ? 'Not connected' : null, generation: this.controlGeneration };
+    return { connected, shared, error: !connected && input ? `${input.name} is not connected` : null, generation: this.controlGeneration };
   }
-  async midiGetTransport() { return structuredClone(this.control); }
-  async midiSetTransport(cfg: MidiTransportConfig) {
+  async midiGetActions() { return structuredClone(this.control); }
+  /** Like `Config::validate`: one binding per action, a source runs one action per device. */
+  async midiSetActions(cfg: MidiActionConfig) {
+    for (const [i, b] of cfg.bindings.entries()) {
+      if (!MIDI_ACTIONS.includes(b.action)) throw new Error(`unknown action ${b.action}`);
+      const s = b.source;
+      if (s.channel < 0 || s.channel > 15 || s.number < 0 || s.number > 127 || !['cc', 'note', 'program'].includes(s.kind)
+        || (s.kind === 'cc' && RESERVED_CCS.includes(s.number))) throw new Error('This control cannot run an action');
+      if (cfg.bindings.slice(0, i).some(a => a.action === b.action)) throw new Error('An action can have one button');
+      if (cfg.bindings.slice(0, i).some(a => a.device.id === b.device.id && sameSrc(a.source, b.source))) {
+        throw new Error('This button already runs another action');
+      }
+    }
     const before = this.controlStatus();
     this.control = structuredClone(cfg);
-    this.controlLearn = null;
     this.controlGeneration++;
     if (before.connected?.id !== this.controlStatus().connected?.id) this.controlDown.clear();
     this.emit('midi-status', await this.midiStatus());
-    return this.midiGetTransport();
+    return this.midiGetActions();
   }
-  async midiTransportLearn(token: number | null) {
-    this.controlLearn = token;
-    if (token !== null) this.ccLearnListen = false;
+  /** The armed learn: its token and the CC gesture being collected. */
+  private learn: { token: number; gesture: { device: MidiDevice; source: MidiSource; values: number[]; timer: ReturnType<typeof setTimeout> } | null } | null = null;
+  async midiLearn(token: number | null) {
+    if (this.learn?.gesture) clearTimeout(this.learn.gesture.timer);
+    this.learn = token === null ? null : { token, gesture: null };
   }
-  /** Control-port input fixture. Note On may repeat with no Note Off. */
-  sendMidiTransport(button: MidiTransportButton, value = 127) {
-    const { connected, shared, generation } = this.controlStatus();
-    if (!connected) return;
-    if (button.kind === 'cc') {
-      if (RESERVED_CCS.includes(button.number)) return;
-      const key = JSON.stringify(button);
-      if (value < 64) { this.controlDown.delete(key); return; }
-      if (this.controlDown.has(key)) return;
-      this.controlDown.add(key);
-    } else if (value <= 0) return;
-    const binding = this.control.bindings.find(b => b.device.id === connected.id
-      && b.button.kind === button.kind && b.button.number === button.number && b.button.channel === button.channel);
-    const token = this.controlLearn;
-    this.controlLearn = null;
-    if (binding || token !== null) {
-      this.emit('midi-transport', { action: token === null ? binding?.action ?? null : null, token,
-        device: { ...connected }, button, shared, generation });
+  private monitorRing: MidiMonitorEntry[] = [];
+  private monitorSeq = 0;
+  async midiMonitor(since: number): Promise<MidiMonitor> {
+    return { seq: this.monitorSeq, entries: this.monitorRing.filter(e => e.seq > since).slice(-24).map(e => structuredClone(e)) };
+  }
+  /** Ends the CC gesture now (tests; the app waits for 250 ms of quiet). */
+  finishMidiLearn() {
+    const l = this.learn, g = l?.gesture;
+    if (!l || !g) return;
+    clearTimeout(g.timer);
+    this.learn = null;
+    const result: MidiLearnResult = { token: l.token, device: { ...g.device }, source: { ...g.source }, control: classify(g.source, g.values) };
+    this.emit('midi-learn', result);
+  }
+  /**
+   * A raw message "from the hardware" (dev tools, tests, journeys): `device` is the port it came
+   * from (default the keyboard). Like the app it feeds the monitor, then an armed learn takes it;
+   * otherwise a bound action button fires (and is consumed), else a note plays.
+   */
+  injectMidi(bytes: number[], device?: string) {
+    const st = this.controlStatus();
+    const keyboard = this.midi.connected;
+    const port = device == null ? keyboard : this.midiPorts.find(d => d.id === device) ?? null;
+    if (!port) return;
+    const isKeyboard = port.id === keyboard?.id;
+    const isControl = !st.shared && port.id === st.connected?.id;
+    if (!isKeyboard && !isControl) return; // not an open port
+    const msg = parseMidi(bytes);
+    if (!msg) {
+      if ((bytes[0] & 0xf0) === 0x90 || (bytes[0] & 0xf0) === 0x80) this.releaseActionNote(bytes, port, isKeyboard);
+      return;
     }
+    const { source, value } = msg;
+    this.monitorRing.push({ seq: ++this.monitorSeq, device: port.name, source: { ...source }, value });
+    if (this.monitorRing.length > 64) this.monitorRing.shift();
+    const l = this.learn;
+    if (l) {
+      if (source.kind !== 'cc') {
+        if (l.gesture) return; // a CC gesture is under way: it owns this learn
+        this.learn = null;
+        this.emit('midi-learn', { token: l.token, device: { ...port }, source, control: classify(source, [value]) });
+        return;
+      }
+      if (l.gesture && !sameSrc(l.gesture.source, source)) return;
+      if (l.gesture) clearTimeout(l.gesture.timer);
+      const g = l.gesture ?? { device: { ...port }, source, values: [], timer: setTimeout(() => {}, 0) };
+      g.values.push(value);
+      l.gesture = g;
+      // a press and its release is a whole button gesture: no need to wait for quiet
+      if (value === 0 && g.values.includes(127) && g.values.every(v => v === 0 || v === 127)) return this.finishMidiLearn();
+      g.timer = setTimeout(() => this.finishMidiLearn(), LEARN_QUIET_MS);
+      return;
+    }
+    const b = this.control.bindings.find(x => x.device.id === port.id && sameSrc(x.source, source));
+    if (b && st.connected?.id === port.id && this.fires(b.source, b.press, value)) {
+      this.emit('midi-action', { action: b.action, generation: st.generation });
+    }
+    if (b) return; // a bound control never plays or reaches a parameter
+    if (isKeyboard && source.kind === 'note') this.mockMidiKey(source.number, value);
   }
-  async midiStatus() { return { ...this.midi, transport: this.controlStatus() }; }
+  /** Whether this message is a press of an action button (contract: note on; every program change;
+   *  a momentary CC's rising edge across 64; every change of a latching CC). */
+  private fires(src: MidiSource, press: MidiPress, value: number): boolean {
+    if (src.kind !== 'cc') return true;
+    const key = JSON.stringify(src);
+    if (press === 'latched') {
+      const last = this.ccLast.get(key);
+      this.ccLast.set(key, value);
+      return last !== value;
+    }
+    if (value < 64) { this.controlDown.delete(key); return false; }
+    if (this.controlDown.has(key)) return false;
+    this.controlDown.add(key);
+    return true;
+  }
+  private ccLast = new Map<string, number>();
+  /** A note-off of an unbound key releases it on the keyboard (a bound one was consumed). */
+  private releaseActionNote(bytes: number[], port: MidiDevice, isKeyboard: boolean) {
+    const src: MidiSource = { kind: 'note', channel: bytes[0] & 0x0f, number: bytes[1] & 0x7f };
+    if (this.control.bindings.some(x => x.device.id === port.id && sameSrc(x.source, src))) return;
+    if (isKeyboard) this.mockMidiKey(src.number, 0);
+  }
+  async midiStatus() { return { ...this.midi, control: this.controlStatus() }; }
   async midiSetVelocity(fixed: number | null) {
     this.midi = { ...this.midi, fixedVelocity: fixed == null ? null : Math.min(127, Math.max(1, Math.round(fixed))) };
     return this.midiStatus();
@@ -4018,48 +4001,41 @@ export class MockBackend implements Backend {
     this.emit('midi-status', await this.midiStatus());
     return this.midiStatus();
   }
-  /** Mirrors the engine's `cc_learn_arm`: an anchor is refused for a CC the project holds no
-   * enabled binding on, and dropped when a project replaced the one its value was read in
-   * (`sinceRevision` is older than the replacement — every edit moves the revision, so
-   * equality would drop the anchor of each successful learn). The mock's fake mixer computes
-   * values directly, so an accepted anchor is only recorded: tests read it back through
-   * `midiCcAnchors`. */
+  /** Mirrors the engine's `cc_learn_arm`: an anchor is refused for a (channel, CC) key the project
+   * holds no enabled binding on, and dropped when a project replaced the one its value was read in
+   * (`sinceRevision` is older than the replacement — every edit moves the revision, so equality
+   * would drop the anchor of each successful learn). The mock's fake mixer computes values
+   * directly, so an accepted anchor is only recorded: tests read it back through `midiCcAnchors`. */
   private replacedAt = 1;
-  /** Per CC: the anchor and the binding it is the position of (the engine's `CcAnchor`). */
-  private ccAnchors = new Map<number, { value: number; binding: string }>();
+  /** Per map key: the anchor and the binding it is the position of (the engine's slot anchor). */
+  private ccAnchors = new Map<string, { value: number; binding: string }>();
   private static ccBinding(m: MidiMap) {
-    return JSON.stringify([m.id, m.cc, m.target, m.min, m.max]);
+    return JSON.stringify([m.id, m.cc, m.channel ?? null, m.target, m.min, m.max]);
   }
-  async armMidiCc(cc: number, anchor: number, sinceRevision: number) {
+  async armMidiCc(cc: number, channel: number | null, anchor: number, sinceRevision: number) {
     if (cc > 127 || !Number.isFinite(anchor)) return;
     if (sinceRevision != null && sinceRevision < this.replacedAt) return;
-    const m = (this.p.ccMaps ?? []).find(m => m.enabled && m.cc === cc);
+    const key = mapKey({ cc, channel });
+    const m = (this.p.ccMaps ?? []).find(m => m.enabled && mapKey(m) === key);
     if (!m) return;
-    this.ccAnchors.set(cc, { value: Math.min(1, Math.max(0, anchor)), binding: MockBackend.ccBinding(m) });
+    this.ccAnchors.set(key, { value: Math.min(1, Math.max(0, anchor)), binding: MockBackend.ccBinding(m) });
   }
   /** As the engine's `sync`: an anchor whose binding is gone or changed (removed, re-learned,
    * undone away) is forgotten at the project change — restoring the binding later does not
    * bring it back. */
   private pruneCcAnchors() {
-    for (const [cc, a] of this.ccAnchors) {
-      const live = (this.p.ccMaps ?? []).some(m => m.enabled && m.cc === cc && MockBackend.ccBinding(m) === a.binding);
-      if (!live) this.ccAnchors.delete(cc);
+    for (const [key, a] of this.ccAnchors) {
+      const live = (this.p.ccMaps ?? []).some(m => m.enabled && mapKey(m) === key && MockBackend.ccBinding(m) === a.binding);
+      if (!live) this.ccAnchors.delete(key);
     }
   }
-  /** The anchors the backend currently holds, by CC number (the engine's audio-thread slots). */
-  midiCcAnchors(): Record<number, number> {
+  /** The anchors the backend currently holds, by map key ("0:74", "*:21" for any channel). */
+  midiCcAnchors(): Record<string, number> {
     this.pruneCcAnchors();
-    return Object.fromEntries([...this.ccAnchors].map(([cc, a]) => [cc, a.value]));
+    return Object.fromEntries([...this.ccAnchors].map(([k, a]) => [k, a.value]));
   }
-  /** Whether the learn banner listens (the app forwards controller moves only then). */
-  private ccLearnListen = false;
-  async midiLearnListen(on: boolean) { this.ccLearnListen = on; if (on) this.controlLearn = null; }
-  /** A controller change "from the keyboard": what the Tauri app emits on `midi-cc` — only
-   * while a learn listens, like the app (tests and journeys drive MIDI learn through this). */
-  sendMidiCc(cc: number, value: number) {
-    if (!this.ccLearnListen) return;
-    this.emit('midi-cc', { cc, value });
-  }
+  /** Test/journey shorthand: a controller change on `channel` (default 0) from the keyboard. */
+  sendMidiCc(cc: number, value: number, channel = 0) { this.injectMidi([0xb0 | channel, cc, value]); }
 
   // ---------- library ----------
   async libraryList(): Promise<LibraryList> { await delay(); return { kits: this.kits.map(k => ({ ...k })), folders: [...this.folders] }; }
@@ -4147,7 +4123,6 @@ export class MockBackend implements Backend {
   // ---------- project files ----------
   private resetTo(p: Project, path: string | null) {
     this.patPlay = null; this.patRec = null; // a pattern take never reaches another project
-    if (this.vary) void this.sketchClose(this.vary.session);
     // ids start over in a new project: the audio of the previous one must not answer to them
     this.srcMeta.clear(); this.recPeaks.clear();
     this.overriddenAutos.clear(); // overrides of the previous project are gone with it
@@ -4885,10 +4860,10 @@ export class MockBackend implements Backend {
     }
     const out: MidiMap[] = [];
     for (const m of maps) {
-      if (m.cc > 127 || RESERVED_CCS.includes(m.cc)) continue;
+      if (m.cc > 127 || RESERVED_CCS.includes(m.cc) || (m.channel != null && (m.channel < 0 || m.channel > 15))) continue;
       const a = Number.isFinite(m.min) ? m.min : 0;
       const b = Number.isFinite(m.max) ? m.max : 1;
-      const found = out.find(x => x.cc === m.cc);
+      const found = out.find(x => sameKey(x, m));
       const norm: MidiMap = { ...m, min: Math.min(1, Math.max(0, a)), max: Math.min(1, Math.max(0, b)), timeMs: Math.min(MAX_CC_SMOOTH_MS, m.timeMs ?? 0) };
       if (found) Object.assign(found, norm);
       else out.push(norm);

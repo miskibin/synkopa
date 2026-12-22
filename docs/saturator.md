@@ -95,6 +95,12 @@ dB), measured on pink noise at −18 dBFS RMS and stored in the source
 music. It is exact at the calibration level; on hotter input a heavily driven stage comes
 out quieter than it went in, on quieter input louder (tables below).
 
+**Two channels at once.** Left and right run in the lanes of one vector (the `wide` crate: SSE2,
+NEON): the half-bands, the filters and the envelope in f32, the curve and its antiderivative in
+f64 (`dsp/curve2.rs`, accurate to the last bits, because ADAA divides differences of it by steps
+as small as 1e-6). At mix 0 only the dry path is computed; when the mix comes up the wet path
+starts from rest under the mix's glide.
+
 **Real-time.** No allocation after `prepare`; the coefficient tables are computed once.
 Continuous parameters glide (gains per sample, filters and voicing per 16-sample block
 with coefficients recomputed only when they moved). Oversampling factor and steep slope

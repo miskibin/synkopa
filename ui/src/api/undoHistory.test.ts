@@ -131,14 +131,14 @@ describe('undo history (mock)', () => {
     expect((await mock.getState()).revision).toBe(rev);
   });
 
-  it('a moving jump drops the live gesture: endGesture pushes no spurious step', async () => {
+  it('a moving jump cuts the live gesture: endGesture pushes no spurious step', async () => {
     mock = new MockBackend();
     await setVol(mock, 0.3, 'First edit');
     await setVol(mock, 0.4, 'Second edit');
     await mock.beginGesture('Fader drag');
     const s = (await mock.getState()).project;
     await mock.applyOps([{ op: 'putTrack', track: { ...s.tracks[0], vol: 0.9 } }], { transient: true });
-    await mock.timeTravelTo(0); // engine.rs time_travel: a jump, like a single undo, drops the gesture
+    await mock.timeTravelTo(0); // engine.rs time_travel: the gesture goes on from where the jump lands
     await new Promise(r => setTimeout(r, 0));
     expect(await rows(mock)).toEqual({ undo: [], redo: [[1, 'First edit'], [2, 'Second edit']] });
     await mock.endGesture();

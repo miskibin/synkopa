@@ -430,12 +430,36 @@ fn residual_db(a: &[f32], b: &[f32]) -> f64 {
     10.0 * (e / r.max(1e-30)).log10()
 }
 
+/// Runs `check` on every preset of `list` across all cores (each preset renders seconds of audio
+/// in a debug build) and returns the failures it reports, each naming its preset.
+fn par_presets(list: &[&'static presets::Preset], check: impl Fn(&presets::Preset) -> Option<String> + Sync) -> Vec<String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(list.len().max(1));
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut failed = Vec::new();
+                    while let Some(p) = list.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        failed.extend(check(p));
+                    }
+                    failed
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|w| w.join().expect("a preset check panicked")).collect()
+    })
+}
+
 #[test]
 fn a_chord_is_the_sum_of_its_notes() {
     // an output limiter used to squash chords by 5–11 dB: notes got quieter and the tone
     // changed as keys were added. Without global drive a polyphonic patch is linear: the chord
     // is exactly its notes played alone, added up.
-    for p in presets::all().iter().filter(|p| p.patch[ix::V_MODE] == 0.0 && p.patch[ix::FX_DRIVE] == 0.0) {
+    let poly: Vec<_> = presets::all().iter().filter(|p| p.patch[ix::V_MODE] == 0.0 && p.patch[ix::FX_DRIVE] == 0.0).collect();
+    assert!(!poly.is_empty());
+    let failed = par_presets(&poly, |p| {
         let k0 = p.probe_key();
         let (l, r) = chord(&p.patch, k0, |_| true);
         let (mut sl, mut sr) = (vec![0f32; l.len()], vec![0f32; r.len()]);
@@ -450,8 +474,9 @@ fn a_chord_is_the_sum_of_its_notes() {
         sl.iter_mut().zip(a).for_each(|(s, x)| *s -= 5.0 * x);
         sr.iter_mut().zip(b).for_each(|(s, x)| *s -= 5.0 * x);
         let db = residual_db(&l, &sl).max(residual_db(&r, &sr));
-        assert!(db < -60.0, "{}: chord departs from the sum of its notes ({db:.0} dB)", p.name);
-    }
+        (db >= -60.0).then(|| format!("{}: chord departs from the sum of its notes ({db:.0} dB)", p.name))
+    });
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 #[test]

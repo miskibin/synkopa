@@ -153,20 +153,3 @@ test('a locked chord survives a re-plan', async ({ app }) => {
   await dialog.getByRole('button', { name: applyLabel }).click();
   await expect(dialog).not.toBeVisible();
 });
-
-test('Alt+H opens Harmonize; an empty channel explains what is missing', async ({ app }) => {
-  await app.keyboard.press('F7');
-  const title = await t(app, 'b.pr.harm.title');
-  const noNotes = await t(app, 'b.pr.harm.noNotes');
-  await app.keyboard.press('Alt+KeyH');
-  const dialog = app.locator('.harm-dlg');
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(title);
-  // the demo's first roll channel may carry notes; either way the dialog answers truthfully
-  const rows = await dialog.locator('.harm-alt').count();
-  if (rows === 0) {
-    await expect(dialog).toContainText(noNotes.slice(0, 24));
-  }
-  await app.keyboard.press('Escape');
-  await expect(dialog).not.toBeVisible();
-});

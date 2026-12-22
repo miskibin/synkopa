@@ -6,8 +6,9 @@ import type { HostKey } from '../lib/keymap';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createCommandBackend, toF32 } from './commandBackend';
+import { StatePipe } from './statePipe';
 import type { BeatRange } from '../lib/patLoop';
-import type { MidiMap, ProjectMeta, MidiTransportConfig, MidiTransportEvent,
+import type { MidiMap, ProjectMeta, MidiActionConfig, MidiActionEvent, MidiLearnResult, MidiMonitor,
   ClipSample, PreviewWave,
   AudioConfig, AudioDevices, AudioHost, AudioStatus, LatencyReport, Catalog, CliStatus, ExportAudioOptions, ExportProgress, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, FxChainLoadResult, FxChainPreset, Id, ImportResult, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, Relinked, RelinkSearch, StaffViewArgs, StaffViewResult,
   KeysStatus, LibraryFiles, LibraryList, LibraryProgress, SampleAnalysisBatch, SampleAnalyzed, ProjectKey, Melody, MelodyChannel, MidiDevice, MidiNoteEvent, MidiOutputs, MidiStatus, VelocityCurve, ModelProgress, AppInfo, UpdateInfo, UpdateProgress, MusicAnalysis, MetronomeSound, AutoVocalPlan, AutoVocalResult, AutoVocalStyle, MasterListenResult, Op, OpenResult, PitchAnalysis, ProjectTemplate, RecentDraft, RecentProject, PitchTarget, RecoveredProject, RefTune, SaveResult, StateDto, TransportDto, UndoHistoryDto, PluginFolders, PluginScan, PluginScanTarget, PluginParam, PluginCrashSuspect, PluginWho, StoreCatalog, StoreLink,
@@ -92,15 +93,10 @@ export interface EventMap {
   /** A key went down or up on the MIDI keyboard. */
   'midi-note': MidiNoteEvent;
   /** A controller change arrived (MIDI learn binds the next one). */
-  'midi-transport': MidiTransportEvent;
-  'midi-cc': { cc: number; value: number };
+  'midi-action': MidiActionEvent;
+  'midi-learn': MidiLearnResult;
 }
 
-export interface VariationChoices {
-  models: {id: string; name: string; bytes: number; installed: boolean}[];
-  devices: string[];
-  ready: boolean;
-}
 export interface Backend {
   readonly isMock: boolean;
   getState(): Promise<StateDto>;
@@ -187,6 +183,8 @@ export interface Backend {
   chordsAudition(args: ChordAuditionArgs): Promise<ChordAuditionResult>;
   /** Nebula: hear a factory instrument on the selected channel's notes (see `SoundAuditionArgs`). Not an edit. */
   soundAudition(args: SoundAuditionArgs): Promise<SoundAuditionResult>;
+  /** Nebula closed or its selection cleared: the MIDI keyboard, which plays the sound last auditioned, plays its own channel again. */
+  soundKeysOff(): Promise<void>;
   chordsToPattern(args: ChordsToPatternArgs): Promise<ChordsToPatternResult>;
   /** "Harmonize" (issue #570): chord progression alternatives under the melody notes of `channel` in `pattern`
    *  (a `select` narrows them; key from the project, inferred or picked). Read-only; the alternatives' `notes`
@@ -336,18 +334,6 @@ export interface Backend {
   /** Native "save" dialog for a .musicxml file, suggesting `name`; null when cancelled. */
   pickMusicXmlSave(name: string): Promise<string | null>;
   /** Renders a comp clip to a new source; the clip becomes an ordinary audio clip (one undo step). */
-  variationChoices(): Promise<VariationChoices>;
-  /** Downloads one variation model; `progress` gets bytes done and total. Rejects with "download cancelled" after `cancelVariationDownload`. */
-  downloadVariationModel(id: string, progress?: (done: number, total: number) => void): Promise<void>;
-  cancelVariationDownload(): Promise<void>;
-  /** Renders `from..to` of an audio, comp or pattern clip once for variations; take 0 is the original. */
-  sketchVarySource(id: string, clipId: Id, from: number, to: number): Promise<{ peaks: number[]; takes: number }>;
-  /** One more AI variation of the session's source range. */
-  sketchVary(id: string, direction: string, options: {model: string; device: string}): Promise<{ index: number; peaks: number[] }>;
-  /** Plays take `index` (0 = the original) alone and looped; null stops. */
-  sketchVaryAudition(id: string, index: number | null): Promise<void>;
-  /** Replaces the source range of the clip with variation `index` (one undo step). */
-  sketchVaryReplace(id: string, index: number): Promise<{ clipId: Id; revision: number }>;
   flattenComp(clipId: Id): Promise<{ sourceId: Id }>;
   /** Plays one whole take instead of the comp (null = back to the comp). Live only, not undone. */
   compAudition(compId: Id, takeId: Id | null): Promise<void>;
@@ -361,16 +347,6 @@ export interface Backend {
   melodyChannels(clipId: Id): Promise<MelodyChannel[]>;
   /** The notes `channel` plays over the clip as a melody reference (a copy; `span`: seconds of the source). */
   melodyReference(clipId: Id, channel: Id, span?: [number, number] | null): Promise<{ melody: Melody; fit: number }>;
-  /** Start a Generate audio session or recheck setup for the same ID. Hiding the dialog leaves it active. */
-  sketchOpen(id: string): Promise<{ ready: boolean; root: string; installable: boolean }>;
-  sketchInstall(id: string, progress: (done: number, total: number) => void): Promise<void>;
-  sketchSlip(id: string, index: number, start: number): Promise<{peaks:number[]; start:number}>;
-  /** Discard unplaced takes and cancel pending work for this session. */
-  sketchClose(id: string): Promise<void>;
-  sketchCancel(id: string): Promise<void>;
-  sketchGenerate(id: string, request: { prompt: string; bpm: number; bars: number; key: string | null; seed: number }): Promise<{ index: number; peaks: number[]; start: number; maxStart: number }>;
-  sketchAudition(id: string, index: number | null, anchor: number | null): Promise<void>;
-  sketchPlace(id: string, index: number, track: number, beat: number): Promise<ImportResult>;
   /** Play a file alone (the Browser's preview); resolves with its length and waveform (the toolbar's status line). */
   previewFile(path: string): Promise<PreviewWave>;
   /** Hear the loaded factory preset on a short phrase while the transport is stopped. */
@@ -404,9 +380,15 @@ export interface Backend {
   midiSetClockPorts(names: string[]): Promise<void>;
   /** Choose the MIDI keyboard (null = none) and open it. Saved with the audio settings and reopened at startup. */
   midiSelectDevice(id: string | null): Promise<MidiStatus>;
-  midiGetTransport(): Promise<MidiTransportConfig>;
-  midiSetTransport(config: MidiTransportConfig): Promise<MidiTransportConfig>;
-  midiTransportLearn(token: number | null): Promise<void>;
+  /** The app-wide action bindings (buttons that run Play, Record, Undo…) and the control port. */
+  midiGetActions(): Promise<MidiActionConfig>;
+  /** Replaces them; refused when an action is bound twice or a source on one device runs two actions. */
+  midiSetActions(config: MidiActionConfig): Promise<MidiActionConfig>;
+  /** Arms (token) or cancels (null) the one MIDI learn: the next gesture on the keyboard or control port
+   *  is classified and answered as a `midi-learn` event carrying the token. */
+  midiLearn(token: number | null): Promise<void>;
+  /** The incoming-MIDI monitor: messages after `since` (the mappings dialog polls it while open). */
+  midiMonitor(since: number): Promise<MidiMonitor>;
   midiStatus(): Promise<MidiStatus>;
   /** Which channel (instrument) the keyboard plays (null = the first pitched channel). With a track armed and transport recording, played notes land as a pattern clip on that track. */
   midiSetTarget(channel: Id | null): Promise<MidiStatus>;
@@ -418,10 +400,7 @@ export interface Backend {
    * on the audio thread until this arrives. `sinceRevision` is the project revision that value was
    * read at: the engine drops the anchor once a project was opened or created after it (an ordinary
    * edit does not drop it), and refuses it when the project holds no enabled binding on that CC. */
-  armMidiCc(cc: number, anchor: number, sinceRevision: number): Promise<void>;
-  /** The MIDI learn banner is up (`true`) or gone: the app forwards controller moves as
-   * `midi-cc` events only while it is. */
-  midiLearnListen(on: boolean): Promise<void>;
+  armMidiCc(cc: number, channel: number | null, anchor: number, sinceRevision: number): Promise<void>;
   /** The app-level global MIDI links (they survive opening another project; the mappings
    * manager's Global list). The engine normalizes like a project load and refuses targets
    * that cannot be global (only the master insert and the selected channel survive). */
@@ -556,6 +535,11 @@ export interface Backend {
   cliStatus(): Promise<CliStatus>;
   /** The running version, the version whose release notes were last shown, and whether updates are checked automatically. */
   appInfo(): Promise<AppInfo>;
+  /** The browser demo only: keeps a copy of the open project in this browser, for the next visit.
+   *  False when it was not kept (the visitor's own audio is too big for it). */
+  browserKeep?(): Promise<boolean>;
+  /** The browser demo only: opens the copy `browserKeep` kept; null when there is none. */
+  browserRestore?(): Promise<OpenResult | null>;
   /** Asks GitHub Releases for a newer version (null = this is the newest). Rejects when offline or the release is malformed. */
   updateCheck(): Promise<UpdateInfo | null>;
   /** Downloads the update found by `updateCheck` (progress: `update-progress`) and verifies its signature. Nothing restarts. */
@@ -674,15 +658,41 @@ function tauriWindow(): WindowCtl {
   };
 }
 
+/** Bytes from base64 (a telemetry frame). */
+export function fromBase64(s: string): ArrayBuffer {
+  const bin = atob(s), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
 export function tauriBackend(): Backend {
-  return createCommandBackend({
+  // the `state` event is a patch on the previous one (app/src/state_pipe.rs); one pipe per
+  // window rebuilds whole states for every listener
+  const pipe = new StatePipe(() => invoke<string | null>('state_last'));
+  let piped: Promise<unknown> | null = null;
+  const onState = (receive: (dto: StateDto) => void) => {
+    const off = pipe.subscribe(receive);
+    piped ??= listen<string>('state', e => pipe.receive(e.payload));
+    return piped.then(() => off);
+  };
+  /** The state an undo, redo or history jump left: its `state` event is sent before the command returns. */
+  const stateAfter = async (revision: number): Promise<StateDto> => {
+    if (!piped) return invoke<StateDto>('get_state');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<StateDto>(done => { timer = setTimeout(() => done(invoke<StateDto>('get_state')), 2000); });
+    try { return await Promise.race([pipe.stateAt(revision), late]); } finally { clearTimeout(timer); }
+  };
+  const base = createCommandBackend({
     invoke,
-    listen: <T>(event: string, receive: (payload: T) => void) => listen<T>(event, e => receive(e.payload)),
+    listen: <T>(event: string, receive: (payload: T) => void) => event === 'state'
+      ? onState(receive as unknown as (dto: StateDto) => void)
+      : listen<T>(event, e => receive(e.payload)),
   }, {
     win: tauriWindow(),
     async subscribeTelemetry(onFrame) {
-      const ch = new Channel<ArrayBuffer>();
-      ch.onmessage = m => onFrame(m instanceof ArrayBuffer ? m : (toF32(m).buffer as ArrayBuffer));
+      // a usual frame comes as a base64 string (one hop: app/src/lib.rs `telemetry_body`), a big one as bytes
+      const ch = new Channel<ArrayBuffer | string>();
+      ch.onmessage = m => onFrame(typeof m === 'string' ? fromBase64(m) : m instanceof ArrayBuffer ? m : (toF32(m).buffer as ArrayBuffer));
       await invoke('telemetry_subscribe', { channel: ch });
     },
     async pickAudioFiles() {
@@ -754,6 +764,13 @@ export function tauriBackend(): Backend {
       import('@tauri-apps/api/window').then(m => m.getCurrentWindow().setTitle(title)).catch(() => {});
     },
   });
+  return {
+    ...base,
+    // these return the revision they leave; the state itself is the `state` event
+    undo: async () => stateAfter(await invoke<number>('undo')),
+    redo: async () => stateAfter(await invoke<number>('redo')),
+    timeTravelTo: async (index, expect) => stateAfter(await invoke<number>('time_travel_to', { index, expect: expect ?? null })),
+  };
 }
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;

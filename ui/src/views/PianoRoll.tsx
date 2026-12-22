@@ -11,7 +11,9 @@ import { createMemo, For, Show, untrack } from 'solid-js';
 import { batch, createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { Id, Note } from '../api/types';
-import { prefs } from '../state/prefs';
+import { prefs, setPref } from '../state/prefs';
+import { foldRows, snapToScale, stepNotes, type ScaleKey, type ScaleMode } from '../lib/scaleLock';
+import { ScaleModeChip } from './roll/ScaleModeChip';
 import { t, type TranslationKey } from '../lib/i18n';
 import { zoomAround, type ZRange } from '../lib/zoomBar';
 import { ZoomScrollbar } from '../ui/ZoomScrollbar';
@@ -45,7 +47,7 @@ import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
 import { typingIn } from '../lib/keys';
 import { fmtPos } from '../lib/format';
-import { midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
+import { historyMoving, midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
 import { detectSuggestionContext, generateSuggestions, type SuggestHintKind, type SuggestionContext, type SuggestionPlan, type VariationLabelKind } from '../lib/rollSuggest';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
@@ -54,16 +56,17 @@ import { midiHeld } from '../state/midi';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { GLIDE_PX, glider } from '../ui/glide';
 import { dprOf, winOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
-import { drawRecNotes, drawRollLane, drawRoll, rollX, rollY, type RollGeo, type RollLaneMode } from './patternDraw';
+import { drawRecNotes, drawRollLane, drawRoll, keyAtY, rollX, rollY, rowOfKey, type RollGeo, type RollLaneMode } from './patternDraw';
 import { rollNotes } from './roll/notes';
 import { noteEndNear, onNoteEdge } from './roll/edge';
 import { patGeom, PatternChip, useSize } from './patternShared';
 import { drawScore, scoreHead, scoreHeadW, scorePlane, soundingEvents } from './scoreView';
 import { endScoreGesture, scoreDown, scoreHover, scoreKey, scoreWheel, type ScoreEnv } from './scoreEdit';
 import { KeyBadge } from './KeyBadge';
-import { songKey } from '../state/songKey';
+import { keyName, songKey } from '../state/songKey';
 import { PanelFrame, WinControls } from './PanelFrame';
 import { paneDock } from '../state/docking';
 import { KW, type RollCtx, type RollPtr, type Tool } from './roll/types';
@@ -72,6 +75,7 @@ import { pointerAudition } from './roll/pointerAudition';
 import { muteNotes } from './roll/mute';
 import { buildTransformOp, TOOL_META, type ToolId } from './roll/noteTools';
 import type { NotationScore, TransformVerb } from '../api/types';
+import { MIN_PIECE } from '../lib/transforms';
 import { STAMP_INVS, STAMP_TYPES } from './roll/stamp';
 
 /** The lane's height (px): the one it opens with (right-click its top edge to get back to it) and the smallest it gets. */
@@ -362,7 +366,13 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** The key the grid shows (root -1: none): only one that is known — set, or detected by a Pitch
    *  Correct — and only while Settings → Look → Highlight the key is on. */
   // the guided start always shows it: its melody snaps to the key, so the allowed rows must read
-  const shownKey = () => (prefs().rollKeyHl || guiding()) && songKey().from !== 'none' ? { root: root(), mask: mask() } : { root: -1, mask: 0xfff };
+  // ---- scale mode (#736): Highlight shows the key, Lock keeps edits on it, Fold shows only its
+  // rows (and locks). Without a song key there is nothing to lock to: the mode reads Highlight.
+  const keyKnown = () => songKey().from !== 'none';
+  const scaleMode = (): ScaleMode => (keyKnown() ? prefs().rollScaleMode : 'highlight');
+  const scaleLock = (): ScaleKey | null => (scaleMode() === 'highlight' || mask() === 0xfff ? null : { root: root(), mask: mask() });
+  // Lock and Fold need the key on screen, whatever Settings → Look says about highlighting it
+  const shownKey = () => (prefs().rollKeyHl || guiding() || scaleLock()) && keyKnown() ? { root: root(), mask: mask() } : { root: -1, mask: 0xfff };
   /** A tool field's name without its "(0..1)" range note: the slider shows the range. */
   const shortLabel = (l: string) => l.replace(/\s*\(.*\)\s*$/, '');
   const numText = (v: number, step: number) => v.toFixed(step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
@@ -388,10 +398,18 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** Px per step at zoom 1: the pattern as it was opened fits the window (within sensible limits). */
   const basePps = () => clamp(gridW() / fitSteps(), 6, 48);
   /** Smallest key height: never so small that the 128 keys leave the grid half empty. */
-  const rowMin = () => Math.max(ROW_MIN, size().h / 128);
+  const rows = () => foldedRows()?.keys.length ?? 128;
+  const rowMin = () => Math.max(ROW_MIN, size().h / rows());
   const geo = (): RollGeo => {
     const steps = stepsOf(pt());
-    return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: scoreKw(), steps };
+    return { pps: basePps() * view().zoom, sx: view().sx, sy: view().sy, rowH: Math.max(view().rowH, rowMin()), kw: scoreKw(), steps, rows: foldedRows() };
+  };
+  /** The row (from the top, fractional) a key sits on, folded or not: a key folded away counts as
+   *  the nearest degree, so centring and fitting on it still land somewhere sensible. */
+  const rowAt = (key: number) => {
+    const G = geo(), s = scaleLock();
+    const r = rowOfKey(G, key);
+    return r >= 0 || !s ? (r >= 0 ? r : 127 - key) : rowOfKey(G, snapToScale(key, s, -1));
   };
   /** Steps the view scrolls over: the pattern plus room to draw on (the pattern grows to fit). */
   // a recording that extends this pattern reaches past its end before the take lands: the view
@@ -405,7 +423,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const maxSx = () => maxSxAt(geo().pps);
   /** Zoom-out limit: half the fitted width, or further when that is needed to see all the steps the view scrolls over (pattern + room). */
   const zMin = () => Math.min(Z_MIN, gridW() / hTotal() / basePps());
-  const maxSyAt = (rowH: number) => Math.max(0, 128 * rowH - size().h);
+  const maxSyAt = (rowH: number) => Math.max(0, rows() * rowH - size().h);
   // the zoom scrollbars, in steps (time) and keys from the top (key height)
   const hRange = (): ZRange => { const G = geo(); return { pos: G.sx / G.pps, len: gridW() / G.pps }; };
   const hLimits = () => ({ total: hTotal(), minLen: gridW() / (basePps() * Z_MAX), maxLen: gridW() / (basePps() * zMin()) });
@@ -427,7 +445,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** The time scrollbar (scrolls or zooms by hand). */
   const setH = (r: ZRange) => applyH(r);
   const vRange = (): ZRange => { const G = geo(), h = Math.max(1, size().h); return { pos: G.sy / G.rowH, len: h / G.rowH }; };
-  const vLimits = () => { const h = Math.max(1, size().h); return { total: 128, minLen: h / ROW_MAX, maxLen: h / rowMin() }; };
+  const vLimits = () => { const h = Math.max(1, size().h); return { total: rows(), minLen: h / ROW_MAX, maxLen: h / rowMin() }; };
   const setV = (r: ZRange) => {
     const rowH = clamp(Math.max(1, size().h) / r.len, rowMin(), ROW_MAX);
     setViewS(v => ({ ...v, rowH, sy: clamp(r.pos * rowH, 0, maxSyAt(rowH)) }));
@@ -437,6 +455,18 @@ function Roll(props: { z: number; docked?: boolean }) {
     return rollNotes(notesRaw(), rawOf(ch()));
   });
   const chanNotes = () => roll().own;
+  // folded rows: the key's degrees plus every row the channel already has a note on (never hidden)
+  // While a pointer gesture runs the rows only ever grow: a note dragged off a row outside the
+  // key must not take its row (and every row below it) away under the pointer mid-drag.
+  const [gridDrag, setGridDrag] = createSignal(false);
+  let heldKeys: number[] = [];
+  const foldedRows = createMemo(() => {
+    const s = scaleMode() === 'fold' ? scaleLock() : null;
+    if (!s) return undefined;
+    const keys = roll().own.map(o => keyOf(o.n, rawOf(ch())));
+    heldKeys = gridDrag() ? [...new Set([...heldKeys, ...keys])] : keys;
+    return foldRows(s, heldKeys);
+  }, { equals: (a, b) => a?.sig === b?.sig });
   // ---- the Score view's notation: one read per change of the notes, the channel, the key or
   // the layout — the engine lays the notes out (`staff_view`), the view never re-derives them
   // per frame. The read also rides the engine's revision: an edit committed while the view is
@@ -496,6 +526,15 @@ function Roll(props: { z: number; docked?: boolean }) {
     });
   });
   onCleanup(() => { ++scoreGen; endScoreGesture(); });
+  // An undo or redo that adds or removes notes shifts the indices the selection is made of: they
+  // would name other notes, and Delete would take those. One that only moved notes keeps it.
+  let count = notesRaw().length;
+  effect(() => {
+    patternDataVersion();
+    const n = notesRaw().length;
+    if (historyMoving() && n !== count) { setSel(new Set<number>()); setPropsFor(null); }
+    count = n;
+  });
   // Undo or external edits may remove notes or change their channel.
   effect(() => {
     patternDataVersion();
@@ -514,9 +553,20 @@ function Roll(props: { z: number; docked?: boolean }) {
     const { own, lo, hi } = roll();
     // an empty channel: the guided start's melody register, else the channel's root
     const mid = own.length ? (lo + hi) / 2 : (rollCentreHint(id) ?? ch().root);
-    setViewS(v => { const rh = Math.max(v.rowH, rowMin()); return { ...v, sy: clamp((127 - mid) * rh - h / 2, 0, maxSyAt(rh)) }; });
+    setViewS(v => { const rh = Math.max(v.rowH, rowMin()); return { ...v, sy: clamp((foldedRows() ? rowAt(Math.round(mid)) : 127 - mid) * rh - h / 2, 0, maxSyAt(rh)) }; });
     setSel(new Set<number>());
   });
+  // folding or unfolding keeps the key at the view's centre where it was
+  let lastRows = untrack(foldedRows);
+  watch(foldedRows, now => {
+    const was = lastRows; lastRows = now;
+    const h = size().h; if (!h) return;
+    setViewS(v => {
+      const rh = Math.max(v.rowH, rowMin()), r = (v.sy + h / 2) / rh;
+      const key = was ? was.keys[clamp(Math.floor(r), 0, was.keys.length - 1)] : clamp(127 - Math.floor(r), 0, 127);
+      return { ...v, sy: clamp((rowAt(key) + 0.5) * rh - h / 2, 0, maxSyAt(rh)) };
+    });
+  }, { defer: true });
   // Drawing runs at most once per frame: a touchpad sends several wheel / pointer events per
   // frame and each one redrew the whole roll synchronously.
   const drawMain = () => {
@@ -579,6 +629,8 @@ function Roll(props: { z: number; docked?: boolean }) {
   // header cannot paint over it — the layer clips where the canvas does.
   const hlPool: HTMLDivElement[] = [];
   let hlBox: HTMLDivElement | null = null;
+  const phX = (v: number) => `translateX(${v}px)`;
+  let phMoves: { el: HTMLElement; roll: (x: number) => void; ruler: (x: number) => void } | null = null;
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);
@@ -594,8 +646,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     const x = rollX(geo(), b * 4);
     phead.style.opacity = phRuler.style.opacity = x >= KW ? '0.85' : '0';
-    phead.style.transform = `translateX(${Math.round(x)}px)`;
-    phRuler.style.transform = `translateX(${Math.round(x) - KW}px)`;
+    if (phMoves?.el !== phead) phMoves = { el: phead, roll: glider(phead, phX, GLIDE_PX), ruler: glider(phRuler, phX, GLIDE_PX) };
+    phMoves.roll(Math.round(x)); phMoves.ruler(Math.round(x) - KW);
     const sp = scoreMode() ? scoreData() : null;
     const sc = sp?.score ?? null;
     if (sc && !hlBox) {
@@ -733,7 +785,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   const pos = (e: { clientX: number; clientY: number }) => {
     const r = cv.getBoundingClientRect(), G = geo();
     const x = e.clientX - r.left, y = e.clientY - r.top;
-    return { x, y, step: (x - G.kw + G.sx) / G.pps, key: clamp(127 - Math.floor((y + G.sy) / G.rowH), 0, 127) };
+    return { x, y, step: (x - G.kw + G.sx) / G.pps, key: keyAtY(G, y) };
   };
   const hitNote = (step: number, key: number) => roll().hit(step, key, geo().pps);
   /** Index of another channel's note (a ghost) under (step, key), or −1. */
@@ -757,9 +809,10 @@ function Roll(props: { z: number; docked?: boolean }) {
     pushView();
     applyH(fitRange(0, stepsOf(pt()), hLimits()));
     const { lo, hi } = roll();
-    const mid = (lo + hi) / 2;
-    const span = Math.max(12, hi - lo + 7);
-    setV(fitRange(Math.max(0, 127 - mid - span / 2), Math.min(128, 128 - mid + span / 2), vLimits()));
+    // in rows from the top (folded: the key's rows), with room for a few rows around the notes
+    const top = rowAt(hi), bottom = rowAt(lo), mid = (top + bottom) / 2;
+    const span = Math.max(foldedRows() ? 7 : 12, bottom - top + 7);
+    setV(fitRange(Math.max(0, mid - span / 2), Math.min(rows(), mid + span / 2), vLimits()));
     say(t('b.pr.zoomFit'));
   };
   /** Time zoom to `len` visible steps around the pointer (or the view's centre when the pointer is not over the grid). */
@@ -819,7 +872,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   });
   const ctx: RollCtx = {
     pt: () => pt(), ch: () => rawOf(ch()), notes: notesRaw, chanNotes: () => chanNotes(), chans: chansMap,
-    geo, snap: () => snapNow(),
+    geo, snap: () => snapNow(), scaleLock,
     hit: hitNote, edgeHit, edgeAfter, ghostAt,
     tool: () => rollTool(),
     sel: () => sel(), setSel,
@@ -840,7 +893,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     stampAccent(step, pitches) {
       const g = geo(), x = KW + step * g.pps - g.sx;
       if (x < KW) return;
-      for (const key of pitches) editMark(wrap, x, (127 - key) * g.rowH - g.sy + 1, 2, Math.max(1, g.rowH - 2));
+      for (const key of pitches) { const y = rollY(g, key); if (y > -g.rowH) editMark(wrap, x, y + 1, 2, Math.max(1, g.rowH - 2)); }
     },
     setMarq, setZoomBox: setZbox, setStampGhost, stampGhost: () => stampGhost(), setHoverChord, setHoverKey,
     propsOpen: () => !!propsFor(), closeProps: () => setPropsFor(null), openProps: idx => setPropsFor(idx),
@@ -856,7 +909,12 @@ function Roll(props: { z: number; docked?: boolean }) {
     pan: e => (e ? pan(e) : false),
     setDragging: on => { dragging = on; },
     setDragCursor: dragCursor,
-    beginDrag: (o, move, up) => (o.frame ? trackFrame : track)(ev => move({ ...modsOf(ev), p: pos(ev), raw: ev }), ev => up({ ...modsOf(ev), p: pos(ev), raw: ev }), o.cursor, notePointer ?? undefined),
+    beginDrag: (o, move, up) => {
+      setGridDrag(true);
+      const off = (o.frame ? trackFrame : track)(ev => move({ ...modsOf(ev), p: pos(ev), raw: ev }), ev => { try { up({ ...modsOf(ev), p: pos(ev), raw: ev }); } finally { setGridDrag(false); } }, o.cursor, notePointer ?? undefined);
+      // a drag torn down without a pointer-up (the view closing) frees the rows too
+      return () => { off(); setGridDrag(false); };
+    },
     bindMods: cb => {
       const h = (ke: KeyboardEvent) => cb(modsOf(ke));
       window.addEventListener('keydown', h, true); window.addEventListener('keyup', h, true);
@@ -918,7 +976,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       setViewS(v => ({ ...v, zoom: z, sx: clamp(p.step * pps - (p.x - geo().kw), 0, maxSxAt(pps)) }));
     } else if (e.altKey && !scoreMode()) {
       const r0 = geo().rowH, rowH = clamp(r0 * Math.pow(1.0015, -d), rowMin(), ROW_MAX);
-      setViewS(v => { const k = 127 - (v.sy + h / 2) / r0; return { ...v, rowH, sy: clamp((127 - k) * rowH - h / 2, 0, maxSyAt(rowH)) }; });
+      setViewS(v => { const r = (v.sy + h / 2) / r0; return { ...v, rowH, sy: clamp(r * rowH - h / 2, 0, maxSyAt(rowH)) }; });
     } else if (scoreMode() && scoreWheel(scoreEnv, e)) {
       // over a notehead the wheel nudges its pitch (a degree, Shift a semitone); elsewhere the
       // score has no vertical axis and every wheel scrolls time, as the branch below does
@@ -1123,7 +1181,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       stop();
       if (!chanNotes().length) return;
       const grid = rollSnapName(snapNow()) ?? '1/16';
-      const verb: TransformVerb = k === 'u' ? { kind: 'chop', len: Math.max(0.25, snapNow() || 1) } : { kind: 'glue' };
+      const verb: TransformVerb = k === 'u' ? { kind: 'chop', len: Math.max(MIN_PIECE, snapNow() || 1) } : { kind: 'glue' };
       const before = chanNotes().length;
       commit([{ op: 'transformNotes', pattern: pt().id, verb, select: s.length ? { kind: 'indices', indices: [...s].sort((a, b) => a - b) } : { kind: 'range', from: 0, to: 1e9, ch: ch().id } }],
         t(k === 'u' ? 'b.pr.tool.chop' : 'b.pr.tool.glue'));
@@ -1137,7 +1195,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (e.altKey && !m && !e.shiftKey && (k === 'u' || k === 'a' || k === 'o')) {
       stop();
       const id: ToolId = k === 'u' ? 'chop' : k === 'o' ? 'lfo' : 'arp';
-      setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(0.25, snapNow() || 1) : f.def)));
+      setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(MIN_PIECE, snapNow() || 1) : f.def)));
       setToolsOpen(true);
       return;
     }
@@ -1200,10 +1258,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     // FL: Shift+↑↓ a semitone, Ctrl+↑↓ an octave, Shift+←→ one grid step; the selection, else every note.
     // A bare arrow moves nothing: every drawn note is left selected, so a stray ↑ used to transpose it.
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.shiftKey !== m && !e.altKey) {
+    // Scale lock: Shift+↑↓ steps a degree of the key (Alt+Shift+↑↓ a plain semitone); octaves stay octaves.
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.shiftKey !== m && (!e.altKey || (e.shiftKey && !m && scaleLock()))) {
       stop(); const w = orAll(); if (!w.length) return;
-      const d = (e.key === 'ArrowUp' ? 1 : -1) * (m ? 12 : 1);
-      const notes = transpose(notesRaw(), w, d, ch());
+      const d = (e.key === 'ArrowUp' ? 1 : -1) * (m ? 12 : 1), sc = !m && !e.altKey ? scaleLock() : null;
+      const notes = sc ? stepNotes(notesRaw(), w, d, sc, ch()) : transpose(notesRaw(), w, d, ch());
       commitNotes(notes, t(m ? 'b.pe.octave' : 'b.pe.transpose'));
       const lead = notes[w[w.length - 1]]; audition(ch().id, keyOf(lead, ch()), lead.v ?? 1);
       return;
@@ -1427,6 +1486,10 @@ function Roll(props: { z: number; docked?: boolean }) {
         </Show>
         {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
+        <Show when={!scoreMode()}>
+          <ScaleModeChip mode={scaleMode()} keyName={keyKnown() ? keyName(songKey()) : null}
+            onChange={(m, el) => { setPref('rollScaleMode', m); say(t('b.pr.scale.now', { mode: t(m === 'fold' ? 'b.pr.scale.fold' : m === 'lock' ? 'b.pr.scale.lock' : 'b.pr.scale.highlight') })); backToRoll(el); }} />
+        </Show>
         <div style={{ flex: 1 }} />
         <Show when={suggestCtx()}>
           {sctx => (

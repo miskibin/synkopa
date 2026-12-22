@@ -183,8 +183,13 @@ test('Piano roll: draw, move, transpose and delete a note, with undo', async ({ 
   // drag up: higher, same time
   const p1 = { x: xAtStep(moved.step), y: p0.y };
   await drag(app, p1, { x: p1.x, y: p1.y - 60 });
-  await expect.poll(async () => (await notesOf(app, pat, ch)).some(same(moved))).toBe(false);
-  const up = (await notesOf(app, pat, ch)).find(n => !before.some(same(n)))!;
+  // the engine gets the drag a frame at a time: read the note once it has stopped where it was dropped
+  let up = moved;
+  await expect.poll(async () => {
+    const was = up;
+    up = (await notesOf(app, pat, ch)).find(n => !before.some(same(n)))!;
+    return !same(moved)(up) && same(was)(up);
+  }).toBe(true);
   expect(up.p!).toBeGreaterThan(moved.p!);
   expect(up.step).toBe(moved.step);
 
@@ -447,11 +452,18 @@ for (const end of ['pointercancel', 'lostpointercapture', 'blur'] as const) {
     const grid = app.locator('.rollwin .parea canvas');
     await expect(grid).toBeVisible();
     const calls = await observeAuditions(app);
-    await grid.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.auditionPointer = String((e as PointerEvent).pointerId); }, { once: true }));
+    await grid.evaluate(el => {
+      el.addEventListener('pointerdown', e => { el.dataset.auditionPointer = String((e as PointerEvent).pointerId); }, { once: true });
+      el.addEventListener('gotpointercapture', () => { el.dataset.captured = '1'; }, { once: true });
+    });
     const b = (await grid.boundingBox())!;
     await app.mouse.move(b.x + 12, b.y + b.height * 0.4);
     await app.mouse.down();
     await expect.poll(() => calls.evaluate(a => a.map(n => n.on))).toEqual([true]);
+    // the browser grants the capture with the next pointer event: released before that, it was never
+    // there and no lostpointercapture comes
+    await app.mouse.move(b.x + 13, b.y + b.height * 0.4);
+    await expect(grid).toHaveAttribute('data-captured', '1');
     await grid.evaluate((el, reason) => {
       const id = Number(el.dataset.auditionPointer);
       if (reason === 'blur') window.dispatchEvent(new Event('blur'));
@@ -572,4 +584,40 @@ test('Score: a blur mid-erase finishes the drag — the forced cursor clears, th
   await app.mouse.up({ button: 'right' });
   await expect.poll(async () => (await notesOf(app, pat, ch)).every(n => before.some(same(n)))).toBe(true);
   expect(await notesOf(app, pat, ch)).toHaveLength(before.length);
+});
+
+test('Piano roll: an undo that brings a note back leaves no other notes selected', async ({ app }) => {
+  await app.keyboard.press('F7');
+  await expect(app.locator('.rollwin .parea canvas').first()).toBeVisible();
+  const picked = await app.evaluate(async () => {
+    const url = '/src/state/pattern.ts';
+    const { curPat, selChan } = await import(url);
+    return { pattern: curPat().id as number, ch: selChan().id as number };
+  });
+  const before = await notesOf(app, picked.pattern, picked.ch);
+  expect(before.length).toBeGreaterThan(1);
+  // the first note of the pattern goes, so every index after it moves by one
+  await app.evaluate(async id => {
+    type P = { id: number; notes: { ch: number }[] };
+    const mock = (window as unknown as { __waveMock: { getState(): Promise<{ project: { patterns: P[] } }>; applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock;
+    const pt = (await mock.getState()).project.patterns.find(p => p.id === id.pattern)!;
+    const first = pt.notes.findIndex(n => n.ch === id.ch);
+    await mock.applyOps([{ op: 'putPattern', pattern: { ...pt, notes: pt.notes.filter((_, i) => i !== first) } }]);
+  }, picked);
+  await app.locator('.rollwin .parea canvas').first().hover();
+  await app.keyboard.press(`${MOD}+a`);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(async () => (await notesOf(app, picked.pattern, picked.ch)).length).toBe(before.length);
+  await app.keyboard.press('Delete');
+  await app.waitForTimeout(300); // nothing is expected to happen: there is no condition to wait for
+  expect(await notesOf(app, picked.pattern, picked.ch)).toEqual(before);
+});
+
+test('a held window key acts once', async ({ app }) => {
+  const roll = app.locator('.rollwin');
+  const was = await roll.count();
+  await app.keyboard.down('F7');
+  for (let i = 0; i < 3; i++) await app.keyboard.down('F7'); // auto-repeat
+  await app.keyboard.up('F7');
+  await expect(roll).toHaveCount(was ? 0 : 1);
 });

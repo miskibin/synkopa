@@ -53,13 +53,13 @@ pub fn tanh_ratio(x: f32) -> f32 {
 /// of Diva's filters (a saw at 46 Hz, 100 % resonance, cutoff swept down and up): the level of
 /// the resonant peak over the fundamental at 400 Hz is +9.5 dB here (Diva's ladder +9.6),
 /// Cascade +6.2 (+6.8), Bite +6.9 (+5.9). See `synth_lab sweep` and docs/synth.md.
-const LADDER_V: f32 = 0.3;
-const CASCADE_V: f32 = 0.3;
+pub(super) const LADDER_V: f32 = 0.3;
+pub(super) const CASCADE_V: f32 = 0.3;
 /// Cascade: scale of the feedback limiter (sets the self-oscillation level).
-const CASCADE_FB: f32 = 1.0;
+pub(super) const CASCADE_FB: f32 = 1.0;
 /// Bite: input level, and the scale of the feedback clipper (the band level where it gives).
-const BITE_IN: f32 = 0.3;
-const BITE_V: f32 = 1.6;
+pub(super) const BITE_IN: f32 = 0.3;
+pub(super) const BITE_V: f32 = 1.6;
 /// Loop gains at 100 % resonance (small-signal self-oscillation at 4 for Ladder and Cascade,
 /// 2 for Bite: from about 83 %, 87 % and 77 % of the knob the filters sing on their own).
 const LADDER_K: f32 = 4.8;
@@ -69,21 +69,21 @@ const CASCADE_COMP: f32 = 0.7;
 const BITE_K: f32 = 2.6;
 /// Bite's limiter is asymmetric (a diode pair of unequal forward drops): the negative side
 /// gives later, which adds the even harmonics of its honk.
-const BITE_ASYM: f32 = 0.6;
+pub(super) const BITE_ASYM: f32 = 0.6;
 
 /// Largest state a model may hold. Never reached by a finite input under any modulation the
 /// patch can make (tested); a guard so a pathological input can never run away.
-const GUARD: f32 = 64.0;
+pub(super) const GUARD: f32 = 64.0;
 
 /// Coefficients of one model for one sub-sample: `g` = tan(π·fc / (2·fs)), `res` 0..1.
 #[derive(Clone, Copy)]
 pub struct Coef {
     pub g: f32,
     /// Loop gain (Ladder / Cascade: 4 = the small-signal self-oscillation threshold; Bite: 2).
-    k: f32,
+    pub(super) k: f32,
     /// Cascade: input gain restoring the low end the feedback takes away (low-pass modes only:
     /// a high pass or band pass has no low end to restore, and would only get louder).
-    comp: f32,
+    pub(super) comp: f32,
 }
 
 impl Coef {
@@ -111,12 +111,12 @@ impl Coef {
 #[derive(Clone, Copy, Default)]
 pub struct Analog {
     /// Integrator states (trapezoidal: s = 2y − s after each step).
-    s: [f32; 4],
+    pub(super) s: [f32; 4],
     /// Last outputs of the stages and the loop input, for the next linearisation.
-    y: [f32; 4],
-    u: f32,
+    pub(super) y: [f32; 4],
+    pub(super) u: f32,
     /// Bite's second (clean) pole pair for LP24.
-    z: [f32; 2],
+    pub(super) z: [f32; 2],
 }
 
 impl Analog {

@@ -12,7 +12,9 @@ import { fmtPos } from '../lib/format';
 import { newClip } from '../lib/clipOps';
 import { addFrameTask } from '../ui/frameLoop';
 import { commit, enqueue, Gesture, wheelEdit } from './edit';
-import { armCcLearn, ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlobal } from './ccLearn';
+import { armCcLearn } from './midiLearn';
+import { ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlobal } from './midiMaps';
+import { mapSourceLabel } from '../lib/midiSource';
 import { be } from '../api/backend';
 import { allocId, rawOf, S } from './store';
 import { curBeat } from './telemetry';
@@ -178,11 +180,11 @@ export function paramMenu(x: number, y: number, target: AutoTarget, reset: (() =
     // means the same thing in every project — the master insert, or the selected channel
     ...(clipTarget || !gtarget || gmap ? [] : [{ t: 'item' as const, label: tl('a.au.learnCcGlobal'), title: tl('a.au.learnCcGlobalTip'), act: () => armCcLearn(gtarget, label, undefined, 'global') }]),
     ...(map ? [
-      { t: 'sec' as const, label: tl('a.au.ccTag', { cc: map.cc }) },
+      { t: 'sec' as const, label: tl('a.au.ccTag', { src: mapSourceLabel(map) }) },
       { t: 'item' as const, label: tl('a.au.ccRemove'), act: () => removeCcMap(target, label) },
     ] : []),
     ...(gmap ? [
-      { t: 'sec' as const, label: tl('a.au.ccTagGlobal', { cc: gmap.cc }) },
+      { t: 'sec' as const, label: tl('a.au.ccTagGlobal', { src: mapSourceLabel(gmap) }) },
       { t: 'item' as const, label: tl('a.au.ccRemoveGlobal'), act: () => gtarget && removeCcMapGlobal(gtarget, label) },
     ] : []),
     { t: 'sep' },

@@ -30,15 +30,16 @@ import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say
 import { plBarGrab, PlGap, PlWinControls, PlWinGrip } from './PlaylistWindow';
 import { showInsert } from '../state/mixView';
 import { tempoLaneMenuItem, tempoLaneOn as tpOn } from '../state/tempoLaneView';
-import { openVariation } from '../state/variation';
 import { openStems } from '../state/stems';
 import { openCleanup } from '../state/cleanup';
 import { openAudioMidi } from '../state/audioMidi';
 import { autoChordsRange, HarmonizeDialog, type HarmonizeRequest } from './HarmonizeDialog';
+import { isMobile } from '../state/mobile';
 import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track } from '../ui/drag';
 import { fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { GLIDE_PX, glider } from '../ui/glide';
 import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
@@ -352,6 +353,15 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // width of affected lanes, even when the moved clip itself is outside the tile.
   const overlaps = new OverlapCache();
   const fadeTracks = new Set<number>();
+  /** The clip under the pointer, whose fade grips show (`drawFades`); only its lane's overlay repaints. */
+  let gripClip: { id: Id; track: number } | null = null;
+  const setGripClip = (c: Clip | null) => {
+    const next = c && (c.kind === 'audio' || c.kind === 'comp') ? c : null;
+    if ((next?.id ?? null) === (gripClip?.id ?? null)) return;
+    if (gripClip) fadeTracks.add(gripClip.track);
+    if (next) fadeTracks.add(next.track);
+    gripClip = next && { id: next.id, track: next.track };
+  };
   const damageMove = (prev: Clip | undefined, next: Clip | undefined, p: Project) => {
     overlaps.change(prev, next);
     if (prev) fadeTracks.add(prev.track);
@@ -452,7 +462,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
 
   /** The grid view of one frame; `at` places it on a region of the tile (tile-local CSS px). */
   const frameView = (): View => ({
-    offX: 0, offY: 0, W: 0, H: 0, bw: U.bw, snap: U.snap, spb: 60 / S.project.bpm, tops: tops(), sel: new Set(U.sel), editable: editable(), recArmedBg: S.transport.rec, env: envHover(), autoSel: U.autoSel ? { clip: U.autoSel.clip, idx: [...U.autoSel.idx] } : null,
+    offX: 0, offY: 0, W: 0, H: 0, bw: U.bw, snap: U.snap, spb: 60 / S.project.bpm, tops: tops(), sel: new Set(U.sel), editable: editable(), recArmedBg: S.transport.rec, gripClip: isMobile() ? 'all' : gripClip?.id ?? null, env: envHover(), autoSel: U.autoSel ? { clip: U.autoSel.clip, idx: [...U.autoSel.idx] } : null,
     rows: rows().map(r => r && { clip: rawOf(r.clip), comp: rawOf(r.comp) }), laneH: LANE_H, audition: { ...S.audition }, stretching: { ...S.stretching }, missing: { ...S.missing }, compSel: U.compSel ? { ...U.compSel } : null, bndHover: bndHover(), compTempo: compTempo(),
   });
   const at = (v: View, t: Tile, r: Rect): View => ({ ...v, offX: t.x + r.x, offY: t.y + r.y, W: r.w, H: r.h });
@@ -671,11 +681,12 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     mkCv.style.transform = `translateX(${t.x}px)`;
   };
   /** The playhead lives in grid coordinates like the canvases: it scrolls with them. */
+  let movePh: ((x: number) => void)[] | null = null;
   const placePlayhead = (beat: number) => {
     const x = Math.max(0, beat) * U.bw;
     if (x !== lastPhX) {
       lastPhX = x;
-      phGrid.style.transform = phRuler.style.transform = `translateX(${x}px)`;
+      for (const move of movePh ??= [phGrid, phRuler].map(el => glider(el, v => `translateX(${v}px)`, GLIDE_PX))) move(x);
     }
   };
   /** The head cell's live BPM: what the map plays at the playhead (the draw loop runs per frame). */
@@ -954,6 +965,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     if (e.buttons) return;
     const p = pt(e), L = laneHit(p.x, p.y), h0 = L ? null : hit(p.x, p.y);
     const near = L || h0 ? null : nearEdge(p.x, p.y), h: Hit | null = h0 ?? near;
+    setGripClip(h?.c ?? null);
     const deleteHover = h?.edge === 'delete', title = deleteHover ? tl('a.pl.deleteClip') : '';
     if (gridCv.title !== title) gridCv.title = title;
     if (L) { CA.compHover.clipId = L.clip.id; CA.compHover.cb = L.cb; }
@@ -987,8 +999,36 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   };
 
   // ---------- pointer interactions ----------
+  /** Phone view: a finger on the lanes away from a clip scrolls the Playlist both ways, like any
+   *  list on a phone; a tap (a touch that did not travel) acts as a click there (Draw places
+   *  the pattern). A clip under the finger keeps its drags. */
+  let tapping = false;
+  const touchPan = (e: PointerEvent): boolean => {
+    if (tapping || !isMobile() || e.pointerType !== 'touch' || e.button !== 0) return false;
+    const p = pt(e);
+    if (hit(p.x, p.y)) return false;
+    e.preventDefault();
+    const x0 = e.clientX, y0 = e.clientY, sx = scrollEl.scrollLeft, sy = scrollEl.scrollTop;
+    let moved = false;
+    track(ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+      if (!moved) { holdFollow(); closeMenu(); }
+      moved = true;
+      scrollEl.scrollLeft = sx - (ev.clientX - x0);
+      scrollEl.scrollTop = sy - (ev.clientY - y0);
+      syncScroll();
+    }, ev => {
+      if (moved || ev.type !== 'pointerup') return;
+      tapping = true;
+      try { gridDown(e); } finally { tapping = false; }
+      // the click's own drag (if it began one) ends here: the finger is already up
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: e.pointerId, pointerType: 'touch', isPrimary: true, button: 0, buttons: 0, clientX: ev.clientX, clientY: ev.clientY }));
+    }, 'grabbing', e.pointerId);
+    return true;
+  };
   const gridDown = (e: PointerEvent) => {
     if (e.button === 1) return; // the scroll view pans
+    if (touchPan(e)) return;
     const modK = e.ctrlKey || e.metaKey;
     if (e.button === 2 && modK) return zoomBoxDrag(e);
     const p = pt(e), h = hit(p.x, p.y), id = h?.c.id ?? null;
@@ -1816,7 +1856,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
             { t: 'item', label: tl('b.pm.split'), disabled: !multi, title: multi ? tl('b.pm.splitTitle') : tl('b.st.splitOne'), act: () => pt && splitByChannel(pt) } as MenuItem,
           ];
         })()),
-        { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) } as MenuItem,
         autoChords,
         // the voice bake: the pattern's lyrics become a sung audio clip; the pattern stays
         ...((() => {
@@ -1837,7 +1876,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
           { t: 'sub', label: tl('a.pl.audioTools'), items: [
             { t: 'item', label: tl('a.pl.extractStems'), title: tl('a.pl.extractStemsTip'), act: () => openStems(c.id) },
             { t: 'item', label: tl('a.pl.cleanup'), title: tl('a.pl.cleanupTip'), disabled: c.ref in S.missing, act: () => openCleanup(c.id) },
-            { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
             { t: 'sep' },
             { t: 'item', label: tl('a.pl.autoVocalSing'), act: () => void A.autoVocal(c.id, 'natural'), title: tl('a.pl.autoVocalSingTip') },
             { t: 'item', label: tl('a.pl.autoVocalRap'), act: () => void A.autoVocal(c.id, 'hard'), title: tl('a.pl.autoVocalRapTip') },
@@ -1896,7 +1934,6 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       { t: 'title', label: comp.name + ' · ' + CA.takesLabel(comp.takes.length) },
       { t: 'item', label: tl('a.pl.compEditor'), kbd: tl('a.pl.dblClickName'), title: tl('a.pl.compEditorTip'), act: () => A.openEditor(c.id, takeAt(c, comp, toComp(c, p.beat))) },
       { t: 'item', label: open ? tl('a.pl.hideTakes') : tl('a.pl.showTakes'), kbd: tl('a.pl.dblClick'), act: () => CA.toggleTakes(c.track) },
-      { t: 'item', label: tl('a.var.menu'), act: () => openVariation(c, p.beat) },
       ...(aud != null ? [{ t: 'item', label: tl('a.pl.endSoloPrev'), act: () => CA.audition(comp.id, null) } as MenuItem] : []),
       { t: 'item', label: tl('a.pl.rename'), act: () => openRename(x, y, comp.name, v => CA.renameComp(comp, v)) },
       { t: 'chips', label: 'Crossfade', options: XF.map(v => v * 1000 + ' ms'), active: XF.findIndex(v => Math.abs(v - comp.xfade) < 1e-6), pick: k => CA.setXfade(comp, XF[k]) },
@@ -2221,7 +2258,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         say(p.ramp ? tl('a.tp.glideOff') : tl('a.tp.glideOn'));
       } },
       { t: 'sep' },
-      { t: 'item', label: tl('a.tp.deletePoint'), kbd: 'Del', danger: true, act: () => {
+      { t: 'item', label: tl('a.tp.deletePoint'), danger: true, act: () => {
         commit([putTempo(deleteTempoPoint(tpList(), hit))], tl('a.tp.deletePoint'));
         say(tl('a.tp.pointDeleted'));
       } },
@@ -2339,7 +2376,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
             <div ref={gridEl} class="gridArea" style={{ width: gridW() + 'px', height: gridH() + 'px' }}>
               <div class="phtile"><div ref={phGrid} class="phead" style={{ height: gridH() + 'px' }} /></div>
               <canvas ref={gridCv} class="gridCanvas" style={{ cursor: toolCursor() }}
-                onPointerDown={gridDown} onPointerMove={hover} onPointerLeave={() => setEnvHover(null)}
+                onPointerDown={gridDown} onPointerMove={hover} onPointerLeave={() => { setEnvHover(null); setGripClip(null); }}
                 onDblClick={gridDbl} onContextMenu={e => e.preventDefault()} />
               <canvas ref={fadeCv} class="gridCanvas gridOverlay" />
               <Show when={mq()}>{m => <div class="marquee" style={{ left: m().x + 'px', top: m().y + 'px', width: m().w + 'px', height: m().h + 'px' }} />}</Show>

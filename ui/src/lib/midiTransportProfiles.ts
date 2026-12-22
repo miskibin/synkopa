@@ -1,6 +1,6 @@
-import type { MidiDevice, MidiTransportAction, MidiTransportConfig } from '../api/types';
+import type { AutoTarget, MidiAction, MidiActionConfig, MidiDevice } from '../api/types';
 
-type Mapping = readonly [MidiTransportAction, number];
+type Mapping = readonly [MidiAction, number];
 export interface TransportProfile {
   id: 'nektar' | 'korg';
   name: string;
@@ -8,15 +8,20 @@ export interface TransportProfile {
   port: RegExp;
   channel: number;
   controls: readonly Mapping[];
+  /** Knobs and faders with one fixed meaning, any channel: links for every project (global links). */
+  links?: readonly { cc: number; target: AutoTarget }[];
 }
 
 export const transportProfiles: readonly TransportProfile[] = [
   // USB Port Setup 000 / MIDI 1. Manufacturer setup instructions and CC facts:
   // https://support.nektartech.com/using-harrison-mixbus-or-ardour-with-impact/
   // https://github.com/Ardour/ardour/blob/master/share/midi_maps/Nektar_Impact_LX.map
+  // (the transport row and the track − / + buttons send on channel 16 whatever the preset is).
+  // The fader and the last pot are GM channel volume and pan in preset 1, as the user guide lists.
   { id: 'nektar', name: 'Nektar Impact LX+',
     port: /^(?:nektar )?impact lx(?:25|49|61|88) *(?:\+|plus)(?: midi\s*1(?: \(in\))?)?$/i,
-    channel: 15, controls: [['loop', 102], ['stop', 105], ['playPause', 106], ['record', 107]] },
+    channel: 15, controls: [['loop', 102], ['rewind', 103], ['forward', 104], ['stop', 105], ['playPause', 106], ['record', 107], ['prevChannel', 109], ['nextChannel', 110]],
+    links: [{ cc: 7, target: { kind: 'selChanVol' } }, { cc: 10, target: { kind: 'selChanPan' } }] },
   // nanoKONTROL2 CC mode, not the Mackie/DAW modes.
   // https://github.com/Ardour/ardour/blob/master/share/midi_maps/Korg_nanoKONTROL2.map
   { id: 'korg', name: 'Korg nanoKONTROL2',
@@ -38,16 +43,18 @@ export const detectProfilePort = (devices: MidiDevice[], profile: TransportProfi
 export const detectAkaiControlPort = (devices: MidiDevice[]) =>
   uniquePort(devices, /^(?:akai )?mpk mini (?:iv|mk\s*4) software control(?: port)?$/i);
 
-/** User mappings win, both by action and by physical button. A profile only fills empty rows. */
+/** User mappings win, both by action and by physical button. A profile only fills empty rows.
+ *  `taken`: controls to leave alone (a parameter linked to one would go silent). */
 export function applyTransportProfile(
-  cfg: MidiTransportConfig, profile: TransportProfile, device: MidiDevice, keyboard: MidiDevice | null,
-): MidiTransportConfig {
+  cfg: MidiActionConfig, profile: TransportProfile, device: MidiDevice, keyboard: MidiDevice | null,
+  taken: (channel: number, cc: number) => boolean = () => false,
+): MidiActionConfig {
   const input = device.id === keyboard?.id ? null : device;
   const bindings = [...cfg.bindings];
   for (const [action, number] of profile.controls) {
-    if (bindings.some(b => b.action === action || ((b.device.id === device.id || b.device.name === device.name)
-      && b.button.kind === 'cc' && b.button.channel === profile.channel && b.button.number === number))) continue;
-    bindings.push({ action, device, button: { kind: 'cc', channel: profile.channel, number } });
+    if (taken(profile.channel, number) || bindings.some(b => b.action === action || ((b.device.id === device.id || b.device.name === device.name)
+      && b.source.kind === 'cc' && b.source.channel === profile.channel && b.source.number === number))) continue;
+    bindings.push({ action, device, source: { kind: 'cc', channel: profile.channel, number }, press: 'momentary' });
   }
   return { input, bindings };
 }

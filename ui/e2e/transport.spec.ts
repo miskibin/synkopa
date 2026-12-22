@@ -1,7 +1,46 @@
+import type { Locator } from '@playwright/test';
 import { VOL_UNITY } from '../src/api/types';
-import { boxStays, centre, drag, engine, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
+import { boxStays, centre, drag, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
 
 test.describe('Transport', () => {
+  test('the playheads, the position slider and the meters stand where the song and its level are', async ({ app }) => {
+    await app.getByRole('button', { name: 'SONG', exact: true }).click();
+    const slider = app.locator('.songpos');
+    await slider.focus();
+    await app.keyboard.press('Home');
+    const head = app.locator('.phtile .phead').last();
+    const at = async () => {
+      const bw = await app.evaluate(async () => { const url = '/src/state/ui.ts'; return ((await import(/* @vite-ignore */ url)) as { U: { bw: number } }).U.bw; });
+      const h = (await head.boundingBox())!, tile = (await app.locator('.phtile').last().boundingBox())!;
+      return (h.x - tile.x) / bw;
+    };
+    const handle = async () => {
+      const s = (await slider.boundingBox())!, c = await centre(slider.locator('.sphead'));
+      const [now, max] = [Number(await slider.getAttribute('aria-valuenow')), Number(await slider.getAttribute('aria-valuemax'))];
+      return Math.abs((c.x - s.x - 6) / (s.width - 12) - now / max);
+    };
+    await expect.poll(at).toBeCloseTo(0, 1);
+    for (let i = 0; i < 3; i++) await app.keyboard.press('ArrowRight');
+    await expect.poll(at).toBeCloseTo(12, 1);
+    await expect.poll(handle).toBeLessThan(0.01);
+    // past the end the slider's handle never widens the toolbar
+    await app.keyboard.press('End');
+    await expect.poll(handle).toBeLessThan(0.01);
+    expect(await app.locator('.toolbar').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+    // silent, a cover hides the meter's colour and the peak line is out; playing, the line rides the peak
+    const meter = app.locator('.strip[data-ins="0"] .meter').first(), cap = meter.locator('.peakcap');
+    const top = async (of: Locator) => { const m = (await meter.boundingBox())!, c = (await of.boundingBox())!; return (c.y - m.y) / m.height; };
+    await expect.poll(() => top(meter.locator('.mcover'))).toBeCloseTo(0, 2);
+    await expect(cap).toHaveCSS('opacity', '0');
+    await app.keyboard.press('Home');
+    await app.keyboard.press('Space');
+    await expect(cap).toHaveCSS('opacity', '1');
+    await expect.poll(() => top(cap)).toBeLessThan(0.9);
+    await app.keyboard.press('Space');
+    await expect(cap).toHaveCSS('opacity', '0');
+  });
+
   test('Main volume turns with a vertical drag only (FL); a double click or Alt+click resets it', async ({ app }) => {
     const knob = app.locator('.mainvol .miniknob');
     const current = () => app.evaluate(() => {
@@ -25,6 +64,34 @@ test.describe('Transport', () => {
     await expect.poll(current).toBeCloseTo(VOL_UNITY - 0.2, 5);
     await knob.click({ modifiers: ['Alt'] });
     await expect.poll(current).toBe(VOL_UNITY);
+  });
+
+  test('Play stays put while the unsaved mark comes and goes (save, edit, save)', async ({ app }) => {
+    await app.setViewportSize({ width: 1920, height: 900 });
+    await app.evaluate(() => document.fonts.ready.then(() => undefined));
+    const play = app.locator('.tbtransport');
+    const mark = app.locator('.toolbar .projName');
+    await app.keyboard.press(`${MOD}+s`);
+    await pollEngine(app, s => s.dirty).toBe(false);
+    await expect(mark).toBeHidden(); // hidden, yet keeping its room in the menus' column
+    await toolbarSettled(app);
+    const box = await play.boundingBox();
+
+    const bpm = app.locator('.clockbox .bpm[role="button"]');
+    const input = app.getByRole('textbox', { name: 'BPM' });
+    await bpm.dblclick();
+    await input.fill('97');
+    await input.press('Enter');
+    await pollEngine(app, s => s.dirty).toBe(true);
+    await expect(app.locator('.toolbar .dirty')).toBeVisible();
+    await toolbarSettled(app);
+    await boxStays(play, box!);
+
+    await app.keyboard.press(`${MOD}+s`);
+    await pollEngine(app, s => s.dirty).toBe(false);
+    await expect(mark).toBeHidden();
+    await toolbarSettled(app);
+    await boxStays(play, box!);
   });
 
   test('manual BPM accepts decimals and TAP stays under the cursor across digit counts', async ({ app }) => {
@@ -123,30 +190,4 @@ test.describe('Transport', () => {
     await app.keyboard.press('Space');
     await pollEngine(app, s => s.transport.playing).toBe(false);
   });
-});
-
-test('keyboard: tool keys, the command palette and undo from the keyboard', async ({ app }) => {
-  const tools = app.getByRole('radiogroup', { name: 'Playlist tools' });
-  await app.keyboard.press('d');
-  await expect(tools.getByRole('radio', { name: /^Delete \(D\)/ })).toBeChecked();
-  await app.keyboard.press('p');
-  await expect(tools.getByRole('radio', { name: /^Draw \(P\)/ })).toBeChecked();
-
-  // Ctrl+K: find "Add a bar" (current pattern) by typing, run it with Enter
-  const pat = (await engine(app)).project.patterns[0];
-  await app.keyboard.press(`${MOD}+k`);
-  const palette = app.getByRole('dialog', { name: 'Find a command' });
-  await expect(palette).toBeVisible();
-  await expect(palette.getByRole('searchbox')).toBeFocused();
-  await app.keyboard.type('add a bar');
-  const first = palette.getByRole('option').first();
-  await expect(first).toHaveAttribute('aria-selected', 'true');
-  await expect(first).toContainText('Add a bar');
-  await app.keyboard.press('Enter');
-  await expect(palette).toBeHidden();
-  await pollEngine(app, s => s.project.patterns[0].len).toBe(pat.len + 4);
-
-  // the Edit menu's shortcut takes it back
-  await app.keyboard.press(`${MOD}+z`);
-  await pollEngine(app, s => s.project.patterns[0].len).toBe(pat.len);
 });

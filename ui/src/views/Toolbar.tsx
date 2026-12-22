@@ -42,12 +42,12 @@ import { dockMenu, resetLayout, toggleHistory, togglePlaylist } from '../state/d
 import { heldLabel, midiFlash, midiHeld, midiStatus } from '../state/midi';
 import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
+import { glider } from '../ui/glide';
 import { Icon } from '../ui/icons';
 import { autoValueText, isPluginTarget, normalize, readTarget, targetAlive, targetLabel } from '../lib/automation';
 import { automateLastTweaked } from '../state/automation';
 import { lastTweaked, tweakCount } from '../state/lastTweaked';
 import { UpdateChip } from './Updates';
-import { GenerateChip } from './GenerateDialog';
 import { AskButton, AskSlot, askChatGPT } from './Ask';
 import { openAbout } from './About';
 import { setCommandMenus, setPaletteOpen } from './Palette';
@@ -145,6 +145,7 @@ export function Toolbar() {
   });
   let inHold = 0, lastInScale = -1, lastInBg = '';
   onMount(() => {
+    let moveIn: ((v: number) => void) | null = null, moveEl: HTMLElement | null = null;
     const stop = addFrameTask(() => {
       if (!inEl) return;
       const next = Math.max(tele.frame.inLevel, inHold * 0.9);
@@ -152,7 +153,8 @@ export function Toolbar() {
       const scale = Math.round(Math.min(1, Math.sqrt(inHold)) * 1000) / 1000;
       if (scale !== lastInScale) {
         lastInScale = scale;
-        inEl.style.transform = `scaleX(${scale})`;
+        if (moveEl !== inEl) { moveEl = inEl; moveIn = glider(inEl, v => `scaleX(${v})`); }
+        moveIn!(scale);
       }
       const bg = inHold > 0.89 ? 'var(--red)' : inHold > 0.5 ? 'var(--amber)' : 'var(--green)';
       if (bg !== lastInBg) {
@@ -377,8 +379,10 @@ export function Toolbar() {
                 when compact it shrinks and then disappears with the button (f5 / f7) */}
             <Show when={prefs().askButton} fallback={<AskSlot />}><AskButton /></Show>
             <MissingChip />
-            {/* the project's name is the window's (taskbar) title; here only the unsaved mark, with the path on hover */}
-            <Show when={S.dirty}><span data-drag class="projName" title={(S.path ?? t('a.tb.unsavedProj')) + t('a.tb.unsavedChanges')}><span data-drag class="dirty">•</span></span></Show>
+            {/* the project's name is the window's (taskbar) title; here only the unsaved mark, with the path on hover.
+                Its room stays when the project is saved: the menus' column sets where the transport starts,
+                and the Play button must not move when an edit makes the project unsaved */}
+            <span data-drag class={['projName', { clean: !S.dirty }]} title={S.dirty ? (S.path ?? t('a.tb.unsavedProj')) + t('a.tb.unsavedChanges') : undefined}><span data-drag class="dirty">•</span></span>
           </ChipBoundary>
         </div>
         {/* the status line (FL's hint bar): the Browser's preview while it plays, else what the last action did and what the tool does */}
@@ -405,7 +409,7 @@ export function Toolbar() {
         </div>
         <div class="tbc tbtransport" data-drag>
           <ChipBoundary name={t('d.ui.pn.transport')}>
-            <div class="seg patsong" title={t('a.tb.patSongTip')}>
+            <div class={['seg patsong', { insong: !patMode() }]} title={t('a.tb.patSongTip')}>
               <button class={['pat', { on: patMode() }]} onClick={() => A.switchMode(true)}>PAT</button>
               <button class={['song', { on: !patMode() }]} onClick={() => A.switchMode(false)}>SONG</button>
             </div>
@@ -539,7 +543,6 @@ export function Toolbar() {
           <ChipBoundary name={t('d.ui.pn.panels')}>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
-            <GenerateChip />
             <Show when={S.project.loop}>{l => (
               <span data-drag class="loopText" title={t('a.tb.loopTip')}
                 onContextMenu={e => { e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'item', label: t('a.pl.deleteLoop'), act: () => { A.setLoop(null, t('a.pl.deleteLoop')); say(t('a.pl.loopDeleted')); } }]); }}>
@@ -979,14 +982,17 @@ const FULL_POS = meterPos(1);
 function MasterOut() {
   let l!: HTMLDivElement, r!: HTMLDivElement;
   let hl = -1, hr = -1;
-  onMount(() => onCleanup(addFrameTask(() => {
-    const e = tele.frame.ins.get(0);
-    const nl = Math.max(e?.l ?? 0, hl * 0.9), nr = Math.max(e?.r ?? 0, hr * 0.9);
-    if (nl === hl && nr === hr) return;
-    hl = nl < 1e-5 ? 0 : nl; hr = nr < 1e-5 ? 0 : nr;
-    l.style.transform = `scaleX(${1 - meterPos(hl)})`;
-    r.style.transform = `scaleX(${1 - meterPos(hr)})`;
-  })));
+  onMount(() => {
+    const cover = (v: number) => `scaleX(${v})`, moveL = glider(l, cover), moveR = glider(r, cover);
+    onCleanup(addFrameTask(() => {
+      const e = tele.frame.ins.get(0);
+      const nl = Math.max(e?.l ?? 0, hl * 0.9), nr = Math.max(e?.r ?? 0, hr * 0.9);
+      if (nl === hl && nr === hr) return;
+      hl = nl < 1e-5 ? 0 : nl; hr = nr < 1e-5 ? 0 : nr;
+      moveL(1 - meterPos(hl));
+      moveR(1 - meterPos(hr));
+    }));
+  });
   // a clip belongs to the mix it happened in
   watch(() => S.path, () => resetMasterClip(), { defer: true });
   return (
@@ -1035,14 +1041,17 @@ function CpuMeter() {
   let hold = 0, shownW = -1, textAt = 0;
   const [load, setLoad] = createSignal(0);
   const off = () => audioStatus()?.running === false;
-  onMount(() => onCleanup(addFrameTask(now => {
-    const c = Math.max(0, tele.frame.cpu || 0);
-    // the engine already peak-holds per callback; this keeps a spike visible between frames
-    hold = Math.max(c, hold * 0.92);
-    const w = Math.min(1, hold);
-    if (Math.abs(w - shownW) > 0.004) { shownW = w; bar.style.transform = `scaleX(${w})`; }
-    if (now - textAt >= CPU_TEXT_MS) { textAt = now; setLoad(hold); }
-  })));
+  onMount(() => {
+    const move = glider(bar, v => `scaleX(${v})`);
+    onCleanup(addFrameTask(now => {
+      const c = Math.max(0, tele.frame.cpu || 0);
+      // the engine already peak-holds per callback; this keeps a spike visible between frames
+      hold = Math.max(c, hold * 0.92);
+      const w = Math.min(1, hold);
+      if (Math.abs(w - shownW) > 0.004) { shownW = w; move(w); }
+      if (now - textAt >= CPU_TEXT_MS) { textAt = now; setLoad(hold); }
+    }));
+  });
   const tip = () => off() ? t('a.tb.cpuOff') : t('a.tb.cpuTip', {
     pct: cpuText(load()), n: underruns(),
     act: underruns() ? t('a.tb.cpuActReset') : t('a.tb.cpuActOpen'),

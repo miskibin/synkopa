@@ -263,24 +263,20 @@ impl Engine {
         request.check(&c)?;
         send(
             &mut c,
-            Cmd::LoopPreview(
-                Box::new(Preview {
-                    audio,
-                    pos: 0.0,
-                    start: 0.0,
-                    end,
-                    gain: 1.0,
-                    rate: 1.0,
-                    fade_in: 0.002,
-                    fade_out: 0.002,
-                    preset: false,
-                    invert: false,
-                    flip: false,
-                    chord_mix: None,
-                }),
-                beats,
-                None,
-            ),
+            Cmd::LoopPreview(Box::new(Preview {
+                audio,
+                pos: 0.0,
+                start: 0.0,
+                end,
+                gain: 1.0,
+                rate: 1.0,
+                fade_in: 0.002,
+                fade_out: 0.002,
+                preset: false,
+                invert: false,
+                flip: false,
+                chord_mix: None,
+            })),
         );
         Ok(beats)
     }

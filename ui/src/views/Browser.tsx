@@ -1,6 +1,5 @@
 import { Glyph } from '../ui/Glyph';
 import { DemoMessage } from '../ui/DownloadSynkopa';
-import { openGenerate } from '../state/generate';
 import { recentSamples, rememberSample } from '../state/recentSamples';
 import { favs, isFav, toggleFav } from '../state/browserFavs';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
@@ -1256,7 +1255,6 @@ function LibraryTab() {
           <For each={instrumentKits()}>{kitRow}</For>
         </Show>
         </div>
-        <button type="button" class="bhead" style={{ width: '100%', background: 'transparent', border: 0 }} onClick={() => openGenerate('loop')}>{t('gen.menu')}</button>
       </div>
     </>
   );
@@ -1281,7 +1279,7 @@ export function Browser() {
   return (
     <>
       <div class="browser" style={{ width: U.pickW + 'px' }}>
-        <div class="btabs">
+        <div class="btabs" style={{ '--tab': BROWSER_TABS.indexOf(U.browserTab), '--tabs': BROWSER_TABS.length }}>
           <For each={BROWSER_TABS}>{k => <button class={{ on: U.browserTab === k }} onClick={() => setU('browserTab', k)}>{t(`d.br.tab.${k}`)}</button>}</For>
         </div>
         {/* each tab behind its own error boundary: a failed tab leaves the tabs and the splitter working */}

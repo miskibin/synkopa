@@ -28,6 +28,7 @@ import { detached, openGradient, openMenu, openRename, say, setU, U, type MenuIt
 import { elementAt, query } from '../ui/surfaces';
 import { dragCursor, edgeScroller, escCancels, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
+import { glider } from '../ui/glide';
 import { FXMETA, Icon, ICONS } from '../ui/icons';
 import { DeviceIcon, fxDevice } from '../ui/deviceIcons';
 import { openFxPicker } from './FxPicker';
@@ -46,8 +47,12 @@ const L30 = 51.84, C30 = 69.12;
 
 // the peak cap lines per insert, updated from the frame loop
 const meterEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
-// the RMS bodies (the meter's fill)
-const rmsEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
+// what moves in an insert's meters (0..1 of their height): the cap lines, and the covers over the
+// colour, which slide up off it to show the RMS (the meter's body)
+type Move = (v: number) => void;
+const meterMoves = new Map<Id, { cap: [Move, Move]; cover: [Move, Move] }>();
+const capMove = (el: HTMLElement) => glider(el, v => `translateY(${(1 - v) * 100}%)`);
+const coverMove = (el: HTMLElement) => glider(el, v => `translateY(${-v * 100}%)`);
 // last written [peakL, peakR, rmsL, rmsR] and last rendered quantized [pL, pR, pRL, pRR]
 const hold = new Map<Id, Float32Array>();
 const drawn = new Map<Id, Int32Array>();
@@ -74,22 +79,21 @@ function meterTask() {
     if (!d) { d = new Int32Array([-1, -1, -1, -1]); drawn.set(id, d); }
     // the RMS is the body; the peak rides above it as a bright line, held briefly (the ×0.9
     // decay above) so fast transients stay readable
-    const rms = rmsEls.get(id);
-    if (rms) {
-      // clip the top away: the fill stays anchored at the strip's bottom and grows up
-      if (prl !== d[2]) { d[2] = prl; rms[0].style.clipPath = `inset(${(1000 - prl) / 10}% 0 0 0)`; }
-      if (prr !== d[3]) { d[3] = prr; rms[1].style.clipPath = `inset(${(1000 - prr) / 10}% 0 0 0)`; }
+    const mv = meterMoves.get(id);
+    if (mv) {
+      if (prl !== d[2]) { d[2] = prl; mv.cover[0](prl / 1000); }
+      if (prr !== d[3]) { d[3] = prr; mv.cover[1](prr / 1000); }
     }
     if (pl !== d[0]) {
       const wasZero = d[0] <= 0, isZero = pl <= 0;
       d[0] = pl;
-      els[0].style.top = `${(1000 - pl) / 10}%`;
+      mv?.cap[0](pl / 1000);
       if (fresh || wasZero !== isZero) els[0].style.opacity = isZero ? '0' : '1';
     }
     if (pr !== d[1]) {
       const wasZero = d[1] <= 0, isZero = pr <= 0;
       d[1] = pr;
-      els[1].style.top = `${(1000 - pr) / 10}%`;
+      mv?.cap[1](pr / 1000);
       if (fresh || wasZero !== isZero) els[1].style.opacity = isZero ? '0' : '1';
     }
   }
@@ -352,11 +356,11 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
   let fl!: HTMLDivElement, fr!: HTMLDivElement, rl!: HTMLDivElement, rr!: HTMLDivElement;
   onMount(() => {
     meterEls.set(props.m.id, [fl, fr]);
-    rmsEls.set(props.m.id, [rl, rr]);
+    meterMoves.set(props.m.id, { cap: [capMove(fl), capMove(fr)], cover: [coverMove(rl), coverMove(rr)] });
     hold.delete(props.m.id);
     drawn.delete(props.m.id);
   });
-  onCleanup(() => { meterEls.delete(props.m.id); rmsEls.delete(props.m.id); hold.delete(props.m.id); drawn.delete(props.m.id); });
+  onCleanup(() => { meterEls.delete(props.m.id); meterMoves.delete(props.m.id); hold.delete(props.m.id); drawn.delete(props.m.id); });
   // solo follows the routing: a soloed bus keeps what feeds it (lib/routing.ts)
   const audible = () => heardInserts().has(m().id);
   // what plays into this insert: tracks, channels, samples routed to it ('' when nothing is)
@@ -545,8 +549,8 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
           <div class="mscale" aria-hidden="true">
             <For each={METER_MARKS}>{db => <span class={{ u: db === 0 }} style={{ top: `${(METER_TOP - db) / METER_SPAN * 100}%` }}>{db === 0 ? '0' : String(-db)}</span>}</For>
           </div>
-          <div class="meter"><div class="rms" ref={rl} /><div class="peakcap" ref={fl} /><div class="m0" /></div>
-          <div class="meter"><div class="rms" ref={rr} /><div class="peakcap" ref={fr} /><div class="m0" /></div>
+          <div class="meter"><div class="rms" /><div class="mcover" ref={rl} /><div class="peakcap" ref={fl} /><div class="m0" /></div>
+          <div class="meter"><div class="rms" /><div class="mcover" ref={rr} /><div class="peakcap" ref={fr} /><div class="m0" /></div>
         </div>
         <div class={['fader', { auto: isAutomated(volT()), 'loc-pulse': locateMatches(volT()) }]} onPointerDown={faderDown} onWheel={wheel('vol')} onContextMenu={e => e.preventDefault()} title={tr('c.mix.faderTip') + ' · ' + volText(shownVol())}>
           <div class="fslot" />
@@ -1226,7 +1230,7 @@ export function MixDockPane() {
   return (
     <div class="mixdock">
       <MixBar docked />
-      {/* on a side edge the mixer is narrow and tall: the effect chain goes under the strips */}
+      {/* on a side edge or in its own window: the effect chain goes under the strips when they are too narrow for both (styles.css, `mixdock`) */}
       <div class={['mixer docked', { side: findPane(U.dock, 'mix')?.edge !== 'bottom' }]}>
         <Show when={!U.mixView}>
           <PanelBoundary name={tr('c.mv.mixer')}>

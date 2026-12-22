@@ -542,6 +542,19 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     expect(lit()).toEqual(Array.from({ length: n }, (_, i) => i === 1));
   });
 
+  it("the Channel rack's lights (one shared solo check) follow every mute, solo and undo", async () => {
+    const heard = () => store.S.project.channels!.map(c => P.chanHeard(c));
+    expect(heard()).toEqual(lit());
+    P.toggleChanSolo(ch(1)); expect(heard()).toEqual(lit());
+    P.toggleChanMute(ch(2)); expect(heard()).toEqual(lit());
+    P.toggleChanSolo(ch(1)); expect(heard()).toEqual(lit());
+    P.toggleChanMute(ch(0)); expect(heard()).toEqual(lit());
+    await sync();
+    await A.undo(); await sync(); expect(heard()).toEqual(lit());
+    await A.undo(); await sync(); expect(heard()).toEqual(lit());
+    expect(heard().filter(Boolean).length).toBeLessThan(heard().length); // a light is off: the check saw a change
+  });
+
   it('keeps a manually muted hi-hat muted after soloing and unsoloing the kick', async () => {
     P.toggleChanMute(ch(2));
     P.toggleChanSolo(ch(0));
@@ -625,5 +638,23 @@ describe('the "route new channels to a free mixer insert" setting', () => {
     await sync();
     expect(store.S.project.channels!.length).toBe(nChan);
     expect(store.S.project.inserts.length).toBe(nIns);
+  });
+});
+
+describe('the pattern playhead', () => {
+  it('is where the song playhead is inside a clip that plays the pattern, and nowhere for a muted clip or track', async () => {
+    const T = await import('./telemetry');
+    const pt = store.S.project.patterns[0];
+    const P0 = store.rawOf(store.S.project);
+    const clip = P0.clips.find(c => c.kind === 'pat' && c.ref === pt.id && !c.muted && !P0.tracks[c.track]?.muted);
+    expect(clip).toBeTruthy();
+    const at = (beat: number) => { T.tele.frame.playing = true; T.tele.frame.beat = beat; ui.setU('playing', true); return P.patPlayhead(pt); };
+    expect(at(clip!.start + 1.5)).toBeCloseTo((1.5 + clip!.offset) % pt.len, 6);
+    expect(at(1e6)).toBe(-1); // past every clip
+    edit.commit([{ op: 'putClips', clips: [{ ...store.plain(clip!), muted: true }] }], 'mute');
+    const others = P0.clips.some(c => c.id !== clip!.id && c.kind === 'pat' && c.ref === pt.id && clip!.start + 1.5 >= c.start && clip!.start + 1.5 < c.start + c.len);
+    if (!others) expect(at(clip!.start + 1.5)).toBe(-1);
+    ui.setU('playing', false);
+    expect(P.patPlayhead(pt)).toBe(-1);
   });
 });

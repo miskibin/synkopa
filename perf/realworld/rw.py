@@ -25,6 +25,12 @@ try:
 except Exception:
     user32.SetProcessDPIAware()
 
+user32.WindowFromPoint.argtypes = [wt.POINT]
+user32.WindowFromPoint.restype = wt.HWND
+user32.GetForegroundWindow.restype = wt.HWND
+user32.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+user32.GetAncestor.restype = wt.HWND
+
 now = time.perf_counter
 
 
@@ -103,6 +109,16 @@ def focus(hwnd: int) -> None:
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE (only a minimized window: it would un-maximize)
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.15)
+    if user32.GetForegroundWindow() != hwnd:
+        # Windows refused (a notification or the taskbar holds the focus): click the window's
+        # own title bar, where nothing is drawn
+        l, t, r, _ = _rect(hwnd)
+        x, y = l + (r - l) * 5 // 8, t + 27
+        if user32.GetAncestor(user32.WindowFromPoint(wt.POINT(x, y)), 2) == hwnd:  # GA_ROOT
+            click(x, y)
+            time.sleep(0.3)
+    # else the keys that follow would go to someone else's window
+    assert user32.GetForegroundWindow() == hwnd, "could not bring the app to the front"
 
 
 def clear_desktop() -> None:
@@ -117,11 +133,15 @@ def maximize(hwnd: int) -> None:
     time.sleep(0.3)
 
 
-def kill(image: str) -> None:
-    subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
-    t = now()
-    while process_ids(image) and now() - t < 10:
-        time.sleep(0.1)
+def kill(proc: subprocess.Popen) -> None:
+    """Ends one process this script started (by its handle, never by name: the user may have
+    the same app open with unsaved work)."""
+    if proc.poll() is None:
+        proc.kill()
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def close(hwnd: int) -> None:
@@ -163,7 +183,7 @@ VK = {
     "alt": 0x12, "ctrl": 0x11, "shift": 0x10, "esc": 0x1B, "enter": 0x0D, "space": 0x20, "tab": 0x09,
     "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74, "f6": 0x75, "f7": 0x76, "f8": 0x77, "f9": 0x78,
     "f10": 0x79, "f11": 0x7A, "f12": 0x7B, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "delete": 0x2E,
-    "home": 0x24, "end": 0x23, "pgup": 0x21, "pgdn": 0x22, "backspace": 0x08,
+    "add": 0x6B, "subtract": 0x6D, "home": 0x24, "end": 0x23, "pgup": 0x21, "pgdn": 0x22, "backspace": 0x08,
 }
 
 
@@ -174,8 +194,10 @@ def _vk(k: str) -> int:
 def key(combo: str) -> float:
     """Presses e.g. "f7", "shift+f9", "ctrl+z"; returns the time the key went down."""
     keys = [_vk(k) for k in combo.lower().split("+")]
-    downs = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, 0, 0, 0, 0))) for k in keys]
-    ups = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, 0, KEYEVENTF_KEYUP, 0, 0))) for k in reversed(keys)]
+    # with its scan code, as a keyboard sends it: a browser derives `KeyboardEvent.code` from it
+    sc = {k: user32.MapVirtualKeyW(k, 0) for k in keys}
+    downs = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, sc[k], 0, 0, 0))) for k in keys]
+    ups = [INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(k, sc[k], KEYEVENTF_KEYUP, 0, 0))) for k in reversed(keys)]
     t = _send(*downs)
     time.sleep(0.02)
     _send(*ups)
@@ -200,6 +222,11 @@ def move(x: int, y: int) -> float:
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(ax, ay, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, 0, 0))))
 
 
+def move_rel(dx: int, dy: int) -> float:
+    """A relative move, as a mouse sends it: what a pointer-locked drag (knobs, faders) reads."""
+    return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(dx, dy, 0, MOUSEEVENTF_MOVE, 0, 0))))
+
+
 def down(right: bool = False) -> float:
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(0, 0, 0, MOUSEEVENTF_RIGHTDOWN if right else MOUSEEVENTF_LEFTDOWN, 0, 0))))
 
@@ -208,11 +235,11 @@ def up(right: bool = False) -> float:
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(0, 0, 0, MOUSEEVENTF_RIGHTUP if right else MOUSEEVENTF_LEFTUP, 0, 0))))
 
 
-def click(x: int, y: int, right: bool = False, double: bool = False) -> float:
+def click(x: int, y: int, right: bool = False, double: bool = False, hold: float = 0.02) -> float:
     move(x, y)
     time.sleep(0.03)
     t = down(right)
-    time.sleep(0.02)
+    time.sleep(hold)
     up(right)
     if double:
         time.sleep(0.05)
@@ -227,7 +254,64 @@ def wheel(x: int, y: int, clicks: int) -> float:
     return _send(INPUT(INPUT_MOUSE, _U(mi=MOUSEINPUT(0, 0, ctypes.c_ulong(120 * clicks).value, MOUSEEVENTF_WHEEL, 0, 0))))
 
 
+class hold:
+    """`with hold("ctrl"):` keeps a modifier down around mouse input."""
+
+    def __init__(self, k: str) -> None:
+        self.k = _vk(k)
+        self.sc = user32.MapVirtualKeyW(self.k, 0)
+
+    def __enter__(self):
+        _send(INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(self.k, self.sc, 0, 0, 0))))
+        time.sleep(0.05)
+
+    def __exit__(self, *a):
+        time.sleep(0.05)
+        _send(INPUT(INPUT_KEYBOARD, _U(ki=KEYBDINPUT(self.k, self.sc, KEYEVENTF_KEYUP, 0, 0))))
+
+
 # ------------------------------------------------------------------ screen
+
+
+def monitor_attached() -> bool:
+    """A physical display is attached to the primary output (a headless machine has only
+    Windows' fallback output, with no monitor behind it)."""
+
+    class DD(ctypes.Structure):
+        _fields_ = [("cb", wt.DWORD), ("name", ctypes.c_wchar * 32), ("string", ctypes.c_wchar * 128),
+                    ("flags", wt.DWORD), ("id", ctypes.c_wchar * 128), ("key", ctypes.c_wchar * 128)]
+
+    a = DD(cb=ctypes.sizeof(DD))
+    if not user32.EnumDisplayDevicesW(None, 0, ctypes.byref(a), 0):
+        return False
+    m = DD(cb=ctypes.sizeof(DD))
+    return bool(user32.EnumDisplayDevicesW(a.name, 0, ctypes.byref(m), 0))
+
+
+def refresh_hz() -> int:
+    return ctypes.windll.gdi32.GetDeviceCaps(user32.GetDC(0), 116)  # VREFRESH
+
+
+class _Compose:
+    """With no monitor attached, DWM composes only when someone asks for frames, so Desktop
+    Duplication alone never sees a change. A Windows Graphics Capture session of the screen
+    asks for them: DWM then composes at the fallback output's refresh rate, as it would for a
+    display."""
+
+    def __init__(self) -> None:
+        from windows_capture import WindowsCapture
+
+        cap = WindowsCapture(cursor_capture=False, draw_border=False, monitor_index=1)
+
+        @cap.event
+        def on_frame_arrived(frame, control):
+            pass
+
+        @cap.event
+        def on_closed():
+            pass
+
+        self.control = cap.start_free_threaded()
 
 
 class Screen:
@@ -235,6 +319,10 @@ class Screen:
 
     def __init__(self) -> None:
         import dxcam
+
+        self.headless = not monitor_attached()
+        self._keep = _Compose() if self.headless else None
+        time.sleep(0.5 if self.headless else 0)
 
         self.cam = dxcam.create(output_color="GRAY")
         self.w, self.h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
@@ -267,6 +355,15 @@ class Screen:
     def snapshot(self) -> np.ndarray:
         self._frame()
         return self.last.copy()
+
+    def seen(self, template: np.ndarray, region=None, thr: float = 0.9) -> bool:
+        """Whether `template` (a grey crop of an earlier frame) shows inside `region` now."""
+        import cv2
+
+        a = self.snapshot() if region is None else self._crop(self.snapshot(), region)
+        if a.shape[0] < template.shape[0] or a.shape[1] < template.shape[1]:
+            return False
+        return float(cv2.matchTemplate(a, template, cv2.TM_CCOEFF_NORMED).max()) >= thr
 
     @staticmethod
     def _crop(f: np.ndarray, r: tuple[int, int, int, int]) -> np.ndarray:
@@ -334,6 +431,8 @@ class Loopback:
         self.sr = int(self.dev["defaultSampleRate"])
         self.ch = int(self.dev["maxInputChannels"])
         self.chunks: list[np.ndarray] = []
+        self.arrived: list[tuple[float, int]] = []  # (when a chunk arrived, frames recorded by then)
+        self.frames = 0
         self.stream = None
 
     def start(self) -> None:
@@ -341,6 +440,8 @@ class Loopback:
 
         def cb(data, n, ti, st):
             self.chunks.append(np.frombuffer(data, np.float32).copy())
+            self.frames += n
+            self.arrived.append((now(), self.frames))
             return (None, pa.paContinue)
 
         self.stream = self.pa.open(format=pa.paFloat32, channels=self.ch, rate=self.sr, input=True,
@@ -353,6 +454,42 @@ class Loopback:
         self.pa.terminate()
         a = np.concatenate(self.chunks) if self.chunks else np.zeros(0, np.float32)
         return a.reshape(-1, self.ch)
+
+    def edges(self, since: float, timeout: float = 3.0, level: float = 1e-4, sound: bool = True) -> float | None:
+        """Seconds from `since` to the first output frame that is audible (`sound`) or, with
+        `sound=False`, to the start of 50 ms of silence. A frame's time is its chunk's arrival
+        minus the frames after it in that chunk; loopback adds its own buffering (the same for
+        any app). Polls the chunks still arriving."""
+        t_end = since + timeout
+        i = 0
+        quiet_from = None
+        last_loud = since
+        while now() < t_end + 0.1:
+            while i < len(self.arrived):
+                t, end = self.arrived[i]
+                c = self.chunks[i].reshape(-1, self.ch)
+                loud = np.abs(c).max(axis=1) > level
+                start = end - len(c)
+                for k in range(len(c)):
+                    tk = t - (end - (start + k)) / self.sr
+                    if tk < since:
+                        continue
+                    if sound:
+                        if loud[k]:
+                            return tk - since
+                    elif loud[k]:
+                        quiet_from = None
+                        last_loud = tk
+                    elif quiet_from is None:
+                        quiet_from = tk
+                    elif tk - quiet_from >= 0.05:
+                        return quiet_from - since
+                i += 1
+            # an output that stops playing stops delivering loopback chunks altogether
+            if not sound and self.arrived and now() - self.arrived[-1][0] > 0.25 and now() - since > 0.25:
+                return (quiet_from if quiet_from is not None else max(last_loud, min(self.arrived[-1][0], now()))) - since
+            time.sleep(0.002)
+        return None
 
 def find_dropouts(x: np.ndarray, sr: int = 48000, min_gap_ms: float = 1.5, loud_db: float = -35.0) -> list[dict]:
     """Gaps of exact digital silence inside otherwise loud audio: what a missed audio

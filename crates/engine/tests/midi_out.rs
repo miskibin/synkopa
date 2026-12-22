@@ -319,6 +319,36 @@ fn live_keys_on_a_routed_channel_leave_as_midi_too() {
     e.stop().unwrap();
 }
 
+/// The keys move to another channel, or to a sound tried in Nebula, with a key down: the
+/// external instrument gets its note-off (the key's own release goes to the new target).
+#[test]
+fn a_key_held_while_the_keyboard_changes_target_is_let_go_on_the_external_instrument() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let id = routed_tone(&e, &wav, Some(0));
+    let other = e.project().channels.iter().find(|c| c.id != id).map(|c| c.id);
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    let offs = || events.lock().unwrap().iter().filter(|(_, ch, b)| *ch == id && b[0] == 0x80 && b[1] == 64).count();
+    let retarget = || e.midi_configure(other, true);
+    let tried = || {
+        let candidate = Channel::new(0, "Box", "#ffffff", ChannelSrc::MusicBox { music_box: Default::default() });
+        let a = SoundAudition { candidate, channel: None, pattern: None, mode: SoundMode::Note, key: None };
+        e.audition_sound(e.begin_chord_audition(None, false).unwrap(), a, |_| unreachable!()).unwrap();
+    };
+    let ways: [&dyn Fn(); 2] = [&retarget, &tried];
+    for (i, hand_over) in ways.into_iter().enumerate() {
+        e.midi_configure(Some(id), true);
+        e.midi_event(midi::MidiMsg::NoteOn { ch: 0, key: 64, vel: 100 });
+        let _ = peak_of(&mut rt, 4);
+        hand_over();
+        let _ = peak_of(&mut rt, 4);
+        until(|| offs() == i + 1);
+    }
+}
+
 #[test]
 fn a_channel_route_validates_and_survives_a_round_trip() {
     let e = Engine::new(Project::routed(), Arc::new(NoPlugins));

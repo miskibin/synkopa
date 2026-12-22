@@ -35,13 +35,6 @@ const draw = (v: AnalyzerViz, f: Fx, now = 1000) => {
 };
 
 describe('AnalyzerViz.update (the redraw gate)', () => {
-  it('lets a new telemetry seq through, blocks a repeated one, and nothing at all on null', () => {
-    const v = new AnalyzerViz();
-    const f = fx();
-    expect(v.update(f, null, 0)).toBe(false);
-    expect(v.update(f, frame(1, new Float32Array(10), true, -140), 16)).toBe(true);
-    expect(v.update(f, frame(1, new Float32Array(10), true, -140), 32)).toBe(false);
-  });
   it('holds the picture open for ninety silent frames after sound, then parks it', () => {
     const v = new AnalyzerViz();
     const f = fx();

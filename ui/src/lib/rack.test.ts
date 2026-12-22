@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { samplerDefault, type Channel, type Note, type Project } from '../api/types';
 import { applyAll } from './applyOps';
 import { copyChannelNotes, gridW, pasteChannelNotes } from './pattern';
-import { rackRows, fitOnScreen, moveIndex, RACK_DOCK_FIT_STEPS, RACK_FIT_STEPS, rackDockFitWidth, rackFitWidth, rackSnapWidth, rackMoveIndex, rackSampleDrop } from './rack';
+import { rackRows, fitOnScreen, moveIndex, RACK_DOCK_FIT_STEPS, RACK_FIT_STEPS, rackDockFitWidth, rackFitWidth, rackSnapWidth, rackMoveIndex, rackSampleDrop, withRecording } from './rack';
 
 const geo = { left: 212, cw: 22, pad: 8, min: 480, room: 5000 };
 const ch = (id: number, name: string): Channel => ({ id, name, color: '#4f8ef7', kind: 'sample', source: 1, sampler: samplerDefault(), vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60 });
@@ -12,6 +12,19 @@ const project = (notes: Note[]): Project => ({
   patterns: [{ id: 1, name: 'A', color: '#fff', len: 4, minLen: 4, notes }],
   sources: [{ id: 1, name: 's', color: '#fff', path: 'x.wav', dur: 1, sr: 44100, ch: 1 }], clips: [],
 } as unknown as Project);
+
+describe('a recording in the rack', () => {
+  it('puts the notes on their channel as a mini roll and leaves the other rows alone', () => {
+    const p = project([{ ch: 10, step: 0, len: 1, trig: true }]);
+    const rows = rackRows(p.patterns[0], p.channels!);
+    expect(withRecording(rows, [])).toBe(rows);
+    const live = withRecording(rows, [{ ch: 11, key: 62, vel: 0.5, step: 2.1, len: 3 }, { ch: 99, key: 60, vel: 1, step: 0, len: 1 }]);
+    expect(live.get(11)).toMatchObject({ roll: true, notes: [], rec: [{ p: 62, v: 0.5, step: 2.1, len: 3 }] });
+    expect(live.get(10)).toBe(rows.get(10));
+    expect(live.has(99)).toBe(false);
+    expect(rows.get(11)!.roll).toBe(false);
+  });
+});
 
 describe('Channel Rack window width', () => {
   it('shows exactly the pattern (2 bars = 2 bars, no greyed extra bar) at the comfortable step width', () => {

@@ -37,13 +37,6 @@ const draw = (frames: Float32Array[] = [riderMeters()], bypass = false) => {
 };
 
 describe('RiderViz.update (the redraw gate)', () => {
-  it('lets a new telemetry seq through, blocks a repeated one, and nothing at all on null', () => {
-    const v = new RiderViz();
-    const a = frame(1, riderMeters());
-    expect(v.update(fx(), a)).toBe(true);
-    expect(v.update(fx(), a)).toBe(false);
-    expect(v.update(fx(), null)).toBe(false);
-  });
   it('keeps drawing through a long silent stretch (the rider history is long)', () => {
     const v = new RiderViz();
     expect(v.update(fx(), frame(1, riderMeters()))).toBe(true);

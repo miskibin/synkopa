@@ -104,16 +104,13 @@ In the box: a wavetable synth, 17 sampled instruments from open recordings, a sl
 ![From the first FL Studio in 2010 to Synkopa in 2026](site/img/journey.svg)
 
 I have made music in FL Studio since 2010, went through music school (cello, guitar, piano), and sold beats to rappers in Poland for six years. Since 2022 I work at Nokia on noise cancellation for telecom radios, which is DSP math all day. I wanted a DAW where every instrument and effect feels like part of the same application, and I ended up using Synkopa more than FL Studio itself. That is why it keeps getting releases: it is the tool I make my own music in.
-
-**Most of the code is written with AI coding agents, and I say so up front.** What I do not delegate is deciding what gets built, how it should sound, and whether it is good enough to ship. The written quality bar is in [AGENTS.md](AGENTS.md) and applies to people and agents alike. Every change runs engine tests for clicks, aliasing and loudness and a benchmark that fails if the audio thread allocates. Other contributors review the architecture and add their own work; see [Credits](#credits).
-
 **You do not need AI to use Synkopa.** It is a normal DAW driven by mouse, keyboard and MIDI, with no chat sidebar and no song generator. The design rules and non-goals are in [docs/philosophy.md](docs/philosophy.md).
 
 ## Performance
 
 The audio callback never allocates, locks or touches a file, and moving a knob never rebuilds the audio graph. Sixteen synth voices with seven-voice unison on both oscillators and every effect on take about 17% of one core at 48 kHz with 64-sample blocks. The oscillators stay more than 60 dB above their aliasing up to C7. Measurements: [synth](docs/synth.md), [architecture](docs/architecture.md).
 
-On a matched 89-channel project, Synkopa 0.9 opens in 0.44 s and shows a piano roll in 39 ms. FL Studio 20.7.2 on the same PC takes 10.57 s and 639 ms, and is slightly ahead on clip-drag latency. That FL Studio version is from 2020, so read it as a reference point rather than a verdict on the current release. The full table, the method and the scripts to rerun it are in [`perf/realworld/README.md`](perf/realworld/README.md).
+On a matched 89-channel project, Synkopa 0.9.64 opens it in 0.36 s and shows a 62-note piano roll in 110 ms. FL Studio 20.7.2 on the same PC takes 11.13 s and 449 ms. Opening the Channel rack, Mixer or Piano roll takes 64–119 ms in Synkopa and 317–560 ms in FL Studio, and saving takes 22 ms vs 73 ms. Clip dragging is a tie at a 10–11 ms median. FL Studio answers step clicks, fader drags and undo faster (17 vs 38 ms, 16 vs 36 ms, 25 vs 50 ms). That FL Studio version is from 2020, so read it as a reference point rather than a verdict on the current release. The full table, the method and the scripts to rerun it are in [`perf/realworld/README.md`](perf/realworld/README.md).
 
 ## Scripting and AI agents (optional)
 

@@ -42,3 +42,15 @@ it('an outside change right after an own edit survives the idle reconcile', asyn
   await new Promise(r => setTimeout(r, 400)); // past the idle reconcile of the own edit
   expect(store.S.project.inserts[0].vol).toBe(0.25);
 });
+
+it('undo takes back an edit made a moment ago, before the engine has answered', async () => {
+  const { undo } = await import('./actions');
+  const before = store.S.project.inserts[0].vol;
+  expect(store.S.canUndo).toBe(false);
+  void edit.commit(volOp(0.5), 'own');
+  expect(edit.editsPending()).toBe(true);
+  await undo();
+  expect(store.S.project.inserts[0].vol).toBe(before);
+  expect((await mock.getState()).project.inserts[0].vol).toBe(before);
+  expect(edit.editsPending()).toBe(false);
+});

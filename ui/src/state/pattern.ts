@@ -2,7 +2,7 @@ import { rememberSample } from './recentSamples';
 // Pattern commands: the current pattern (FL's pattern selector), the Channel Rack and Piano roll
 // windows, pattern and channel edits, auditions and the pattern loop preview.
 // Every edit is an op (putPattern / putChannel / removeChannel) and one undo step.
-import { createRoot } from 'solid-js';
+import { createMemo, createRoot } from 'solid-js';
 import { createSignal, watch } from '../lib/reactive';
 import { inFilter, liveFilter, type RackFilter } from '../lib/rackGroups';
 import { topFloating } from './winOrder';
@@ -22,7 +22,7 @@ import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, 
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { dockKeyAction } from '../lib/layout';
-import { commit, enqueue, resync } from './edit';
+import { commit, enqueue, onProjectLanded, resync } from './edit';
 import { planMoveNotes } from '../lib/moveNotes';
 import { allocId, anyTrackSolo, plain, plainNotes, rawOf, S } from './store';
 import { curBeat, tele } from './telemetry';
@@ -526,6 +526,10 @@ export function chanOp(c: Channel, patch: Partial<Channel> = {}, index?: number)
 export function setChannel(c: Channel, patch: Partial<Channel>, label: string) { commit([chanOp(c, patch)], label); }
 /** Channel audition uses the same mute and solo flags as the audio engine. */
 export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!all.some(x => x.solo) || !!c.solo);
+/** Is any channel soloed? Shared, so a view asking per channel does not scan every channel each time. */
+const anyChanSolo = createRoot(() => createMemo(() => channels().some(x => x.solo)));
+/** `chanAudible` among the project's channels (one row of the Channel rack per channel). */
+export const chanHeard = (c: Channel) => !c.mute && (!anyChanSolo() || !!c.solo);
 
 export function toggleChanMute(c: Channel) {
   const anySolo = channels().some(x => x.solo);
@@ -664,11 +668,12 @@ export function automationLostOnReplace(c: Channel, made: Channel): number {
  * FL "Replace": the channel plays another instrument. Its notes, level, pan, mute/solo, mixer
  * routing and colour stay; the name and the root key come from the new instrument. One undo step.
  */
-export function replaceChannel(c: Channel, pick: InstrumentPick) {
-  const fresh = makeChannel(c.id, pick); if (!fresh) return;
+export function replaceChannel(c: Channel, pick: InstrumentPick): boolean {
+  const fresh = makeChannel(c.id, pick); if (!fresh) return false;
   const keep = { id: c.id, color: c.color, vol: c.vol, pan: c.pan, mute: c.mute, solo: c.solo, insert: c.insert, ...(c.group ? { group: c.group } : {}) };
   commit([{ op: 'putChannel', channel: { ...fresh, ...keep } }], t('b.st.replaceCh'));
   say(t('b.st.replacedCh', { from: c.name, to: fresh.name }));
+  return true;
 }
 /** An audio file to make a sampler of: a library file (which may know its root key) or a path dropped from disk. */
 export type SampleFile = Pick<LibFile, 'path'> & Partial<LibFile>;
@@ -1027,6 +1032,8 @@ export async function togglePreview(id: Id) {
 // position and time selection): per pattern, for this session — not saved, not an edit.
 const [patLoops, setPatLoops] = createSignal<ReadonlyMap<Id, BeatRange>>(new Map());
 const [patStarts, setPatStarts] = createSignal<ReadonlyMap<Id, number>>(new Map());
+// ids start over in every project: another one's pattern 5 must not take over this one's loop
+onProjectLanded(() => { setPatLoops(new Map()); setPatStarts(new Map()); });
 /** The part of pattern `id` its loop plays (null = all of it). */
 export const patLoopOf = (id: Id): BeatRange | null => patLoops().get(id) ?? null;
 /** Where pattern `id`'s loop starts playing (beats), as last clicked on its ruler. */
@@ -1062,9 +1069,12 @@ export function patPlayhead(pt: Pattern): number {
   if (U.patPlaying && previewId === pt.id && tele.frame.patBeat >= 0) return tele.frame.patBeat;
   if (!U.playing) return -1;
   const b = curBeat();
-  for (const c of S.project.clips) {
+  // the plain project: this runs every frame over every clip, and a store read per field
+  // cost ~4 ms a second of playback on a big song (callers draw; nothing here is tracked)
+  const P = rawOf(S.project);
+  for (const c of P.clips) {
     if (c.kind !== 'pat' || c.ref !== pt.id || c.muted || b < c.start || b >= c.start + c.len) continue;
-    const track = S.project.tracks[c.track];
+    const track = P.tracks[c.track];
     if (!track || track.muted || (anyTrackSolo() && !track.solo)) continue;
     return mod(b - c.start + c.offset, pt.len);
   }

@@ -3,6 +3,7 @@
 // offscreen in `Layer`s keyed by geometry and theme; notes are drawn on top on change only.
 import type { IndexedNote } from './roll/notes';
 import type { RackRows } from '../lib/rack';
+import type { RollRows } from '../lib/scaleLock';
 import { shadeBands, shadeUnit } from '../lib/gridShade';
 import type { Channel, Id, Note, Pattern } from '../api/types';
 import { t } from '../lib/i18n';
@@ -149,11 +150,12 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
       }
       g.restore();
     }
-    if (!notes.length) continue;
+    const rec = lane.rec ?? [];
+    if (!notes.length && !rec.length) continue;
     if (lane.roll) {
       // more than steps (lengths, chords): a mini piano roll over the pattern; a click opens the Piano roll
       let lo = Infinity, hi = -Infinity;
-      for (const n of notes) {
+      for (const list of [notes, rec]) for (const n of list) {
         const key = keyOf(n, c);
         lo = Math.min(lo, key);
         hi = Math.max(hi, key);
@@ -200,6 +202,12 @@ export function drawRack(g: CanvasRenderingContext2D, W: number, H: number, G: R
             g.globalAlpha = 1;
           }
         }
+      }
+      // a recording that runs: its notes as they are played, in the record red
+      g.fillStyle = T.red;
+      for (const n of rec) {
+        const x = stepX(n.step, G.cw) - G.sx, w = Math.max(2, stepX(n.step + n.len, G.cw) - G.sx - x - 1);
+        if (x <= W && x + w >= 0) g.fillRect(x, top + (hi - keyOf(n, c)) * nh, w, Math.max(1.5, nh - 0.5));
       }
       g.restore();
       continue;
@@ -401,8 +409,28 @@ export function drawKeyGraph(g: CanvasRenderingContext2D, W: number, H: number, 
 }
 
 /** Piano-roll geometry: px per step, scroll (px), row height, keyboard width, steps. */
-export interface RollGeo { pps: number; sx: number; sy: number; rowH: number; kw: number; steps: number }
-export const rollY = (G: RollGeo, key: number) => (127 - key) * G.rowH - G.sy;
+export interface RollGeo {
+  pps: number; sx: number; sy: number; rowH: number; kw: number; steps: number;
+  /** Fold to scale: the rows shown (keys top to bottom) and each key's row; absent = all 128 keys. */
+  rows?: RollRows;
+}
+/** Rows the grid has: 128 keys, or the folded ones. */
+export const rowCount = (G: RollGeo) => (G.rows ? G.rows.keys.length : 128);
+/** A key's row from the top (−1: folded away). */
+export const rowOfKey = (G: RollGeo, key: number) => {
+  const k = Math.round(key);
+  if (k < 0 || k > 127) return -1;
+  return G.rows ? G.rows.row[k] : 127 - k;
+};
+/** The key of row `r` from the top (clamped to the rows there are). */
+export const keyOfRow = (G: RollGeo, r: number) => {
+  const n = rowCount(G), i = Math.max(0, Math.min(n - 1, Math.floor(r)));
+  return G.rows ? G.rows.keys[i] : 127 - i;
+};
+/** A key's row top (px in the grid); a folded-away key lies far above the view. */
+export const rollY = (G: RollGeo, key: number) => { const r = rowOfKey(G, key); return r < 0 ? -1e6 : r * G.rowH - G.sy; };
+/** The key under grid y (px). */
+export const keyAtY = (G: RollGeo, y: number) => keyOfRow(G, (y + G.sy) / G.rowH);
 export const rollX = (G: RollGeo, step: number) => G.kw + step * G.pps - G.sx;
 
 /**
@@ -416,30 +444,36 @@ export function rollPalette() {
   const L = theme.light;
   const ink = T.fgHi;
   return {
-    white: L ? T.viz : mix(T.viz, 35, T.bg5),
-    black: L ? mix(T.bg5, 90, T.viz) : mix(T.viz, 70, T.bg0),
+    white: L ? T.viz : mix(T.bg3, 50, T.bg4),
+    black: L ? mix(T.bg5, 90, T.viz) : mix(T.bg1, 90, T.bg3),
     // the song's key (Settings → Look → Highlight the key): rows out of it go back under a veil
     // (black and white keep their order beneath it) and its own rows come up a touch, so the
     // scale reads as a pattern without hiding a note written out of it on purpose
-    outKey: L ? rgba(T.fg, 0.045) : rgba('#000000', 0.24),
-    inKey: L ? rgba(T.blue, 0.025) : rgba('#ffffff', 0.025),
-    root: rgba(T.blue, L ? 0.12 : 0.13),
-    seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.55),
-    octave: rgba(ink, L ? 0.2 : 0.13),
-    sub: rgba(ink, L ? 0.045 : 0.035),
+    outKey: L ? rgba(T.fg, 0.045) : rgba('#000000', 0.2),
+    inKey: L ? rgba(T.blue, 0.025) : rgba('#ffffff', 0.012),
+    root: rgba(T.blue, L ? 0.12 : 0.085),
+    seam: L ? rgba(ink, 0.05) : rgba('#000000', 0.22),
+    octave: rgba(ink, L ? 0.2 : 0.16),
+    sub: rgba(ink, L ? 0.045 : 0.03),
     // beats read at a glance (FL's grid lines are the reference), bars a little softer than before;
     // sub stays a texture
-    beat: rgba(ink, L ? 0.14 : 0.12),
-    bar: rgba(ink, L ? 0.24 : 0.22),
+    beat: rgba(ink, L ? 0.14 : 0.085),
+    bar: rgba(ink, L ? 0.24 : 0.2),
   };
 }
 
 function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, root: number, mask: number, grid: number, spb = 16) {
-  const k0 = Math.max(0, Math.floor(127 - (G.sy + H) / G.rowH)), k1 = Math.min(127, Math.ceil(127 - G.sy / G.rowH));
+  // the rows in view, top to bottom (all keys, or the folded ones); the octave seam goes under
+  // each octave's lowest row (the C, unfolded)
+  const r0 = Math.max(0, Math.floor(G.sy / G.rowH)), r1 = Math.min(rowCount(G) - 1, Math.ceil((G.sy + H) / G.rowH));
+  const shown: number[] = [];
+  for (let r = r0; r <= r1; r++) shown.push(keyOfRow(G, r));
+  const octaveEnd = (r: number) => { const k = keyOfRow(G, r); return r === rowCount(G) - 1 || Math.floor(keyOfRow(G, r + 1) / 12) !== Math.floor(k / 12); };
+  const folded = !!G.rows;
   // root < 0: no key to show (none is known, or the highlight is off in Settings)
   const P = rollPalette(), keyed = root >= 0, scaled = keyed && mask !== 0xfff;
   g.fillStyle = P.white; g.fillRect(0, 0, W, H);
-  for (let k = k0; k <= k1; k++) {
+  for (const k of shown) {
     const y = rollY(G, k);
     if (isBlack(k)) { g.fillStyle = P.black; g.fillRect(G.kw, y, W - G.kw, G.rowH); }
     if (!keyed) continue;
@@ -460,8 +494,9 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
   }
   g.globalAlpha = 1;
   // a seam under every row (the octave's is drawn last, stronger)
-  for (let k = k0; k <= k1; k++) {
-    if (k % 12 === 0) continue;
+  for (let r = r0; r <= r1; r++) {
+    if (octaveEnd(r)) continue;
+    const k = keyOfRow(G, r);
     g.fillStyle = P.seam; g.fillRect(G.kw, Math.round(rollY(G, k) + G.rowH) - 1, W - G.kw, 1);
   }
   const u = grid > 0 && grid < 4 ? grid : 1;
@@ -479,24 +514,25 @@ function rollBg(g: CanvasRenderingContext2D, W: number, H: number, G: RollGeo, r
   }
   // the octave seam (B under C) over the time lines, so octaves read as one block each
   g.fillStyle = P.octave;
-  for (let k = Math.ceil(k0 / 12) * 12; k <= k1; k += 12) g.fillRect(G.kw, Math.round(rollY(G, k) + G.rowH) - 1, W - G.kw, 1);
+  for (let r = r0; r <= r1; r++) if (octaveEnd(r)) g.fillRect(G.kw, Math.round(rollY(G, keyOfRow(G, r)) + G.rowH) - 1, W - G.kw, 1);
   // past the pattern end: drawing there makes the pattern longer
   const endX = rollX(G, G.steps);
   if (endX < W) { g.fillStyle = T.shade; g.fillRect(Math.max(G.kw, endX), 0, W - Math.max(G.kw, endX), H); }
   // keyboard
   g.fillStyle = T.vizPanel; g.fillRect(0, 0, G.kw, H);
-  for (let k = k0; k <= k1; k++) {
-    const y = rollY(G, k), b = isBlack(k), kw = b ? G.kw * 0.62 : G.kw - 1;
+  for (let r = r0; r <= r1; r++) {
+    const k = keyOfRow(G, r), y = rollY(G, k), b = isBlack(k), kw = b ? G.kw * 0.62 : G.kw - 1;
     const inKey = keyed && inScale(k, root, mask), isRoot = keyed && (((k - root) % 12) + 12) % 12 === 0;
     // the keyboard stays a plain piano (the grid rows already show the song's key): only the root is
     // tinted and the key's notes are lettered, so it never reads as a second, busier pattern
     g.fillStyle = b ? T.keyB : T.keyW;
     g.fillRect(0, y + 0.5, kw, G.rowH - 1);
     if (isRoot) { g.fillStyle = rgba(T.blue, b ? 0.35 : 0.18); g.fillRect(0, y + 0.5, kw, G.rowH - 1); }
-    if (k % 12 === 0 && G.rowH >= 9) {
+    // folded, the octave's number goes on its lowest row (a key without C still says which octave)
+    if ((folded ? octaveEnd(r) : k % 12 === 0) && G.rowH >= 9) {
       g.fillStyle = T.keyWText; g.font = MONO9; g.textBaseline = 'middle'; g.textAlign = 'right';
       g.fillText(noteName(k), G.kw - 4, y + G.rowH / 2 + 0.5);
-    } else if (G.rowH >= 11 && keyed && inKey) {
+    } else if (G.rowH >= 11 && keyed && (inKey || folded)) {
       // the other notes of the song's key, by letter only (the octave is on the C): where the scale is on the keyboard
       g.fillStyle = b ? rgba(T.keyBText, 0.8) : rgba(T.keyWText, 0.75); g.font = MONO8; g.textBaseline = 'middle'; g.textAlign = 'right';
       g.fillText(noteName(k).replace(/-?\d+$/, ''), (b ? G.kw * 0.62 : G.kw) - 4, y + G.rowH / 2 + 0.5);
@@ -517,7 +553,7 @@ export function drawRoll(g: CanvasRenderingContext2D, W: number, H: number, G: R
   stampGhost?: { s: number; len: number; pitches: number[] } | null;
 }) {
   g.clearRect(0, 0, W, H);
-  const bg = layer.get(W, H, ['roll', G.pps, G.sx, G.sy, G.rowH, G.kw, G.steps, o.root, o.mask, o.grid, o.spb].join('|'), (gg, w, h) => rollBg(gg, w, h, G, o.root, o.mask, o.grid, o.spb), dprOf(g.canvas));
+  const bg = layer.get(W, H, ['roll', G.pps, G.sx, G.sy, G.rowH, G.kw, G.steps, o.root, o.mask, o.grid, o.spb, G.rows?.sig ?? ''].join('|'), (gg, w, h) => rollBg(gg, w, h, G, o.root, o.mask, o.grid, o.spb), dprOf(g.canvas));
   g.drawImage(bg, 0, 0, W, H);
   g.save();
   g.beginPath(); g.rect(G.kw, 0, W - G.kw, H); g.clip();

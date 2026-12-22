@@ -19,6 +19,8 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 log.workspace = true
 parking_lot.workspace = true
+# portable SIMD for the synth and the reverb: SSE2 on x86-64, NEON on Apple silicon
+wide = "1.8"
 mp3lame-encoder = "0.3.0"
 tempfile = "3"
 zip = { version = "9.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }

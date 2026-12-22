@@ -8,14 +8,15 @@ import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
 import { t, tName } from '../lib/i18n';
 import { PLUGIN_FORMAT_LABEL, VOL_UNITY, type AnyBuiltinKind, type PluginInfo, type Clip, type Fx, type Id, type Insert, type Op, type RecoveredProject, type Track } from '../api/types';
-import { copyPattern, MAX_LOOP_NOTES } from '../lib/pattern';
+import { barOf, copyPattern, MAX_LOOP_NOTES } from '../lib/pattern';
 import { clampMove, clipBounds, copyClip, duplicateSpan, insertTrackOps, moveClips, muteOps, newClip, pasteClips, sliceClip, TOTAL } from '../lib/clipOps';
 import { planSmartTracks } from '../lib/smartTrack';
 import { planMergePatternClips } from '../lib/mergePatterns';
 import { consolidateClips, consolidatedTrack } from '../lib/consolidate';
 import { parseViews, rememberView, viewFor } from '../lib/projView';
 import { clamp, fmtPos } from '../lib/format';
-import { compiledSig } from '../lib/signatures';
+import { loopSpan } from '../lib/patLoop';
+import { barAt, beatAtBar, compiledSig } from '../lib/signatures';
 import { createMemo } from 'solid-js';
 import { loadPreset as loadPresetFx, newFx, presetInfo, presetList } from '../lib/presets';
 import { snapName, snapRes } from '../lib/snap';
@@ -27,11 +28,11 @@ import { keyError } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
-import { acceptReply, commit, endWheelGestures, enqueue, inGesture, projectRevision, resync } from './edit';
+import { acceptReply, commit, editsPending, endWheelGestures, enqueue, inGesture, onProjectLanded, projectRevision, resync } from './edit';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
-import { forgetAuditioned, modePattern, openRack, patMode, setPatMode, stopPreview, togglePreview } from './pattern';
+import { forgetAuditioned, modePattern, openRack, patFrom, patLoopOf, patMode, patPlayhead, setPatMode, setPatStart, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { dismissNotice, notify } from './notice';
@@ -68,8 +69,9 @@ export async function play(from = U.start) {
   }
   catch (e) { setU('playing', false); say(t('d.act.playerr', { err: String(e) })); }
 }
-/** `rewind` also moves the start marker (and the stopped playhead) to the beginning of the song. */
-export async function stop(rewind = false) {
+/** `rewind` also moves the start marker (and the stopped playhead) to the beginning of the song.
+ *  False: a recording could not be written (the user was told). */
+export async function stop(rewind = false): Promise<boolean> {
   // Stop while nothing plays (the second press) also cuts what still rings: reverb and delay tails, held notes, a preview
   const again = !U.playing && !U.patPlaying;
   if (U.patPlaying) await stopPreview();
@@ -81,10 +83,11 @@ export async function stop(rewind = false) {
     // the engine stopped anyway; the error is a recording it could not write to disk
     setTransport({ playing: false });
     notify(t('d.act.stoperr', { err: String(e) }));
-    return;
+    return false;
   }
-  if (again) return silence(rewind);
-  say(rewind ? t('d.act.stop.rew') : 'Stop');
+  if (again) await silence(rewind);
+  else say(rewind ? t('d.act.stop.rew') : 'Stop');
+  return true;
 }
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {
@@ -168,6 +171,24 @@ export function toggleSong() {
   if (U.patPlaying) void stopPreview();
   if (patMode()) setPatMode(false);
   return play(U.start);
+}
+/** A controller's « and »: to the start of this bar (of the one before when already there), or of the next. */
+export function stepBar(d: 1 | -1) {
+  if (S.transport.rec && (U.playing || U.patPlaying)) return; // moving the playhead would tear the take
+  // while it plays, the first half beat still counts as "at the start": a second press goes further back
+  const near = U.playing || U.patPlaying ? 0.5 : 1e-6;
+  const pt = U.patPlaying || (patMode() && !U.playing) ? modePattern() : undefined;
+  if (pt) {
+    const r = loopSpan(patLoopOf(pt.id), pt.len), len = barOf(pt), head = patPlayhead(pt);
+    const at = U.patPlaying && head >= 0 ? head : patFrom(pt), bar = Math.floor(at / len + 1e-9);
+    const to = (d > 0 ? bar + 1 : at - bar * len > near ? bar : bar - 1) * len;
+    const beat = to >= r.b - 1e-9 ? r.a : Math.max(r.a, to); // past the end it loops, like the pattern
+    setPatStart(pt.id, beat);
+    say('Start: ' + fmtPos(beat, compiledSig([{ beat: 0, num: len, den: 4 }])));
+    return;
+  }
+  const at = U.playing ? curBeat() : U.start, bar = barAt(sigs(), at);
+  seek(beatAtBar(sigs(), d > 0 ? bar + 1 : at - beatAtBar(sigs(), bar) > near ? bar : bar - 1));
 }
 export function seek(b: number) {
   setU('start', Math.max(0, b));
@@ -254,14 +275,40 @@ export function toggleMonitor() {
 }
 
 // ---------- history / project ----------
-export async function undo() { if (!S.canUndo) return say(t('d.act.noUndo')); flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().undo())); say(t('d.act.undone')); }
-export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().redo())); say(t('d.act.redone')); }
+let travelling = false;
+/** True while the state an undo, redo or history jump brought is being installed (effects run
+ *  inside it): an editor that selects by index drops what the jump made stale. */
+export const historyMoving = () => travelling;
+const travelled = (dto: Parameters<typeof acceptReply>[0]) => {
+  travelling = true;
+  try { acceptReply(dto); } finally { travelling = false; }
+};
+export async function undo() {
+  // an edit made a moment ago can be undone before the engine has said so
+  if (!S.canUndo && !inGesture() && !editsPending()) return say(t('d.act.noUndo'));
+  flushNotebook(); endWheelGestures();
+  const dto = await enqueue(() => be().undo());
+  travelled(dto);
+  say(t(dto.canRedo ? 'd.act.undone' : 'd.act.noUndo')); // the edit it waited for may have been refused
+}
+export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().redo())); say(t('d.act.redone')); }
 /** Jump to any state in the undo history (the browser's row click): one command ending in one
  *  state event — the skipped steps become redo entries (or replay), like repeated undo/redo. */
-export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); acceptReply(await enqueue(() => be().timeTravelTo(index, expect))); }
+export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().timeTravelTo(index, expect))); }
+/** A take lives in memory until Stop: land it before asking about unsaved changes, so the question
+ *  covers it and Save keeps it. False = it could not be written. */
+async function landTake(): Promise<boolean> {
+  if (!(S.transport.rec && (U.playing || U.patPlaying))) return true;
+  if (!(await stop())) return false;
+  // a latched control writes until the transport stops: its tail closes on the next frames
+  for (let n = 0; n < 30 && inGesture(); n++) await new Promise(r => setTimeout(r, 16));
+  await resync();
+  return true;
+}
 /** Ask about unsaved changes; false = the user cancelled (or the save failed). */
 export async function guardUnsaved(what: string, { archiveDraft = true } = {}): Promise<boolean> {
   if (U.openingProject) { say(t('d.act.guard.opening')); return false; }
+  if (!(await landTake())) return false;
   flushNotebook();
   const a = await confirmUnsaved(what);
   if (a === 'busy') { say(t('d.act.guard.busy')); return false; }
@@ -276,6 +323,8 @@ export async function guardUnsaved(what: string, { archiveDraft = true } = {}): 
 /** A new empty project, or with `demo` the built-in demo project (asks about unsaved changes first). */
 export async function projectNew(demo: boolean | 'obsidian' = false): Promise<boolean> {
   endWheelGestures();
+  if (U.openingProject) { say(t('d.act.guard.busy')); return false; }
+  if (!(await landTake())) return false;
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   if (!(await guardUnsaved(t(demo ? 'd.act.guard.demo' : 'd.act.guard.new'), { archiveDraft: false }))) return false;
   try {
@@ -343,6 +392,8 @@ export async function projectOpen(path?: string, draftId?: string, withoutPlugin
   endWheelGestures();
   flushNotebook();
   await enqueue(() => Promise.resolve());
+  if (U.openingProject) { say(t('d.act.guard.busy.open')); return; }
+  if (!(await landTake())) return;
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy.open')); return; }
   const revision = projectRevision();
   const answer = await confirmUnsaved(t('d.act.guard.open'));
@@ -376,6 +427,8 @@ export async function templateNew(name: string): Promise<boolean> {
   endWheelGestures();
   flushNotebook();
   await enqueue(() => Promise.resolve());
+  if (U.openingProject) { say(t('d.act.guard.busy')); return false; }
+  if (!(await landTake())) return false;
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   const revision = projectRevision(); // before the prompt: a mid-prompt edit must not ride along
   const answer = await confirmUnsaved(t('d.act.guard.new'));
@@ -571,6 +624,8 @@ function selClips(ids: readonly Id[] = U.sel): Clip[] {
 let clipboard: Clip[] = [];
 /** Where Ctrl+V puts the next copy: right after the copied block, then after each paste (chains like the piano roll). */
 let pasteAt: number | null = null;
+// the copies name patterns, sources and tracks of the project they came from
+onProjectLanded(() => { clipboard = []; pasteAt = null; });
 export const hasClipboard = () => clipboard.length > 0;
 
 /** Delete / Backspace with envelope points selected: they go (one undo step; one point always stays). */
@@ -988,8 +1043,16 @@ export function gradientClips(ids: readonly Id[], colors: readonly string[]) {
   if (ops.length) commit(ops, t('a.ui.gradientUndo'));
 }
 
+/** Lanes keep their ids in place while the contents move, so a running take would land on the lane
+ *  that took its target's place: moving lanes waits for Stop. Says so when it does. */
+function lanesHeld(): boolean {
+  if (!(S.transport.rec && U.playing)) return false;
+  say(t('d.act.lanesHeld'));
+  return true;
+}
 /** A new lane at index `i`; `grouped`: it is a sub-track there (default: when it lands inside a group). */
 export function insertTrack(i: number, grouped?: boolean) {
+  if (i < S.project.tracks.length && lanesHeld()) return;
   const ids = S.project.tracks.map(t => t.id), movedId = allocId();
   commit(insertTrackOps(rawOf(S.project), i, movedId, grouped), t('d.act.op.addtrack'));
   shiftTakesOpen(ids, i, movedId);
@@ -998,6 +1061,7 @@ export const addTrack = () => insertTrack(S.project.tracks.length);
 /** Apply a lane rearrangement (lib/trackGroups `planTrackMove` / `planStep`) as one undo step. What is keyed by a
  *  slot's id (ids stay with their slots) follows the lanes: the open take lanes. */
 function reorderTracks(plan: { order: number[]; grouped: boolean[] }, say_: string) {
+  if (lanesHeld()) return false;
   const ops = reorderTrackOps(rawOf(S.project), plan.order, plan.grouped);
   if (!ops.length) return false;
   const ids = S.project.tracks.map(tr => tr.id);

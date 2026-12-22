@@ -4,6 +4,61 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **See a recording in the Channel Rack.** Notes you record into a pattern appear in red on their channel as you play them, and the rack follows the playhead past the pattern's end.
+- **Nektar Impact LX+ keyboards work out of the box.** Choose the LX25+ (or LX49+, LX61+, LX88+) as your MIDI keyboard and its Play, Stop, Record, Loop, rewind, forward and track buttons run Synkopa at once; the fader and the last knob move the selected channel's volume and pan.
+- **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
+- **Vibrato controls for the Solo Cello.** A new **Vibrato** section sets its **Depth**, **Speed** and **Onset**. With **Tempo** on (the default for a new cello) the vibrato runs in time with the song: the speed snaps to the nearest note division and follows tempo changes. Older projects keep the free vibrato until you turn it on.
+- **1/128 snap** in the Piano roll and the Playlist, below 1/64 in the Snap menu. Quantize and Chop follow it too.
+
+### Changed
+
+- **Nebula: play the sound you picked.** While **Find a sound** is open, the MIDI keyboard plays the sound you selected last, so you can try it by hand before adding it. The window wastes less space: the search sits beside the title, sounds and instruments have icons, and the map is drawn as a soft cloud coloured by role.
+- **Songs with many synths need much less processor.** The built-in synth now needs about a third of the work it did, and Saturator and Reverb are lighter too, with the same sound. Big songs have more headroom at small buffer sizes and export faster.
+- **Songs with many samples need less processor.** A drum hit or loop in the sampler now takes about a third of the work, and samples play on another core while the synths do, so busy drum tracks leave much more headroom. The sound is exactly the same.
+- **The Limiter is lighter.** It needs about a third of the processor while the signal stays well below the ceiling, with exactly the same sound.
+- **A lighter window while the song plays.** On Windows the moving meters, playheads and position slider need about half the processor and less than half the graphics card they did, which counts most on fast (120 Hz and up) screens and laptops. They look the same.
+- **Songs with tuned vocals open faster.** Pitch edits on several clips are prepared side by side instead of one after another.
+- **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
+- **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
+- **Quieter clips and Piano roll.** The fade handles of an audio clip show only while you point at it or have it selected, so waveforms are no longer covered by white squares. In dark themes the Piano roll's rows and grid lines are softer and the notes stand out.
+- **Windows and switches move into place.** Windows, the Mixer and dialogs open with a quick motion (about a tenth of a second) and close at once; the light of **PAT / SONG** and the line under the Browser's tabs slide to your choice. With *reduce motion* on in your system, nothing moves.
+- **Snappier editing in big projects.** Clicking steps in the Channel rack, opening the rack, and every edit in a large song (moving clips, undo, redo) reach the screen sooner. Nothing looks or works differently.
+
+### Removed
+
+- **AI audio generation.** The **Generate audio** window (Loop Sketchpad and AI variations) and the `synkopa variation` command are gone. Synkopa's tools work with your notes, takes and mix instead of rendering finished audio from a prompt. Loops and variations already in your projects are ordinary audio clips and keep playing. If you installed the models, you can delete the `Loop Sketchpad` folder next to your Synkopa library to free the space.
+
+### Fixed
+
+- **Ctrl+Z right after an edit.** Undo pressed a moment after the first change in a project is no longer ignored.
+- **MIDI recording keeps the first note.** A note struck a moment before the recording starts, in the count-in or just before you turn on Record, was lost. It now starts with the recording.
+- **Playlist clips show the same instrument icons as the track headers.** The bass, drum and other icons on patterns and audio clips were still the old filled ones; menus and the Browser's Library use the new ones too.
+- **The Mixer in its own window lists the effects on the right**, beside the channels and at full height, as in FL Studio. They used to sit in a short strip under the channels, however wide the window was. A Mixer docked at the side does the same once it is wide enough.
+- **A project always opens again after you delete a channel.** Removing the channel that kept a pattern long, while another channel had a longer loop, could save a project that refused to open. Such projects open now. When the removed channel was the only reason for the pattern's length, the pattern and its clips shorten right away instead of at the next open.
+- **Closing Synkopa or opening another project while recording keeps the take.** The recording is stopped and placed on its track first, then you are asked about unsaved changes.
+- **A take lands on the track you recorded it on,** even if you add, remove or undo tracks while recording. If the track itself is gone, it comes back with the take. Tracks can be reordered again after Stop.
+- **Ctrl+Z in the middle of a drag takes back that drag,** not the edit before it, and moving a control while latched automation is still recording no longer fills the undo history with tiny steps.
+- **Edits made while a project is being saved or a clip rendered stay on screen.**
+- **If an update fails to install, crash recovery stays on** for the rest of the session.
+- **A failed export no longer destroys the file it was replacing.** The new mix takes the old file's place only when it is complete.
+- **One unreadable setting no longer resets all of them.** Library folders, devices and recent projects survive a damaged settings file, and a copy of it is kept.
+- **Downloads give up on a server that does not answer,** with an error instead of a progress bar that stands still.
+- **Restore defaults in Settings → General resets only that page and the theme.** Your moved shortcuts, interface scale and language stay.
+- **A double-click resets again** on the synth's filter display and modulation amounts, and on the Hybrid's XY pad and sample display.
+- **Undo in the Piano roll no longer leaves other notes selected** when it adds or removes notes.
+- **Another project starts clean:** clips copied in the previous one are no longer pasted into it, and a pattern does not take over a loop set in the old project.
+- **Holding a key does its job once.** A held window key (F5–F9), tool letter, Ctrl+N or Ctrl+S no longer repeats.
+- **What you see right after an edit is what the engine keeps.** Removing an insert, a channel or a Patcher module takes its sidechains, automation and MIDI links off the screen at once, and an edit that cannot be made no longer flashes before it is taken back.
+- **Convert to MIDI keeps the keyboard to itself,** so Delete or Space no longer reach the Playlist behind it.
+- **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
+- **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.
+- **The browser demo on a phone works upright.** The phone view no longer asks you to turn the phone: the top bar wraps and the Mixer stacks its effects under the channels. Swiping the Channel rack's steps now scrolls the pattern instead of lighting a line of steps (a tap still lights one), swiping empty Playlist lanes scrolls the song, and the horizontal scrollbar follows your finger.
+- **Score view: pick a note's length before placing it.** The value keys (1–7, `.`, Q/W) work with nothing selected: they set the length the next notes you place get, instead of asking for a selection. Click the positions of a quarter-note melody after pressing 5 and every note lands as a quarter.
+
 ## 0.9.65 — 2026-12-20
 
 ### Added

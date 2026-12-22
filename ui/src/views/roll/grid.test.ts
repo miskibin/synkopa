@@ -11,6 +11,8 @@ import { rollDown, rollMove } from './grid';
 import { muteNotes } from './mute';
 import { noteEndNear, onNoteEdge } from './edge';
 import { resetMuteArm } from '../../lib/muteArm';
+import { scaleMask } from '../../lib/pattern';
+import type { ScaleKey } from '../../lib/scaleLock';
 import { KW, type Mods, type Pt, type RollCtx, type RollMove, type Tool } from './types';
 
 // ---- fake geometry and the fake context ----
@@ -60,12 +62,14 @@ function makeCtx(notes: Note[], tool: Tool = 'draw') {
   let drag: RecDrag | null = null;
   let dblArmed = false;
   let modCb: ((m: Mods) => void) | null = null;
+  let lock: ScaleKey | null = null;
   const ctx: RollCtx = {
     pt: () => pat,
     ch: () => CH,
     notes: () => live,
     chanNotes: () => rollNotes(live, CH).own,
     chans: () => new Map([[CH.id, CH]]),
+    scaleLock: () => lock,
     geo: () => GEO,
     snap: () => 1,
     hit: (s, k) => rollNotes(live, CH).hit(s, k, GEO.pps),
@@ -125,7 +129,7 @@ function makeCtx(notes: Note[], tool: Tool = 'draw') {
     bindMods: cb => { modCb = cb; return () => { modCb = null; }; },
     autoScroll: () => ({ move: () => {}, stop: () => {} }),
   };
-  return { ctx, rec, live, setSlide: (on: boolean) => { slideMode = on; }, drag: () => drag, armDbl: () => { dblArmed = true; }, fireMods: (m: Mods) => modCb?.(m), setLen: (n: number) => { pat.len = n; pat.minLen = n; }, patLen: () => pat.len };
+  return { ctx, rec, live, setLock: (s: ScaleKey | null) => { lock = s; }, setSlide: (on: boolean) => { slideMode = on; }, drag: () => drag, armDbl: () => { dblArmed = true; }, fireMods: (m: Mods) => modCb?.(m), setLen: (n: number) => { pat.len = n; pat.minLen = n; }, patLen: () => pat.len };
 }
 
 // every test starts with no armed right-click (the quick mute's first half is module state)
@@ -297,6 +301,78 @@ describe('draw tool', () => {
     expect(c.rec.says).toContain('Moving in pitch only (Ctrl)');
     c.drag()?.up(mv(c, at(16, 76), { ctrl: true }));
     expect(c.rec.gestures[0].ended).toBe(1);
+  });
+});
+
+describe('scale lock (#736)', () => {
+  const CMAJ: ScaleKey = { root: 0, mask: scaleMask(1) };
+  it('a click on a row off the key writes the nearest degree, the lower one on a tie', () => {
+    const c = makeCtx([]);
+    c.setLock(CMAJ);
+    down(c, 0, at(0.2, 61));
+    expect(notesOf(c.rec.gestures[0]).at(-1)?.p).toBe(60);
+    expect(c.rec.held).toBe(60); // heard where it is written
+  });
+  it('Alt writes on the clicked row', () => {
+    const c = makeCtx([]);
+    c.setLock(CMAJ);
+    down(c, 0, at(0.2, 61), { alt: true });
+    expect(notesOf(c.rec.gestures[0]).at(-1)?.p).toBe(61);
+  });
+  it('a dragged chord moves by degrees of the key and stays diatonic', () => {
+    // C E G selected, dragged by its top note from G up to the A row: one degree, D F A
+    const c = makeCtx([note(0, 60), note(0, 64), note(0, 67)]);
+    c.setLock(CMAJ);
+    c.ctx.setSel(new Set([0, 1, 2]));
+    down(c, 0, at(1, 67));
+    c.drag()?.move(mv(c, at(1, 69)));
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 65, 69]);
+    // over an off-key row (A#) the chord stays where the nearest degree below puts it
+    c.drag()?.move(mv(c, at(1, 70)));
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 65, 69]);
+    c.drag()?.up(mv(c, at(1, 70)));
+  });
+  it('a note off the key dragged one row reaches that row (C# down to C, then B)', () => {
+    const c = makeCtx([note(0, 61)]);
+    c.setLock(CMAJ);
+    down(c, 0, at(1, 61));
+    c.drag()?.move(mv(c, at(1, 60)));
+    expect(notesOf(c.rec.gestures.at(-1)!)[0].p).toBe(60);
+    c.drag()?.move(mv(c, at(1, 59)));
+    expect(notesOf(c.rec.gestures.at(-1)!)[0].p).toBe(59);
+  });
+  it('a locked chord at the top of the range stops as a whole', () => {
+    const c = makeCtx([note(0, 60), note(0, 127)]);
+    c.setLock(CMAJ);
+    c.ctx.setSel(new Set([0, 1]));
+    down(c, 0, at(1, 60));
+    c.drag()?.move(mv(c, at(1, 62)));
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([60, 127]); // the chord keeps its shape
+  });
+  it('Alt pressed mid-drag frees the pitches at once, within the same cell', () => {
+    const c = makeCtx([note(0, 60), note(0, 64), note(0, 67)]);
+    c.setLock(CMAJ);
+    c.ctx.setSel(new Set([0, 1, 2]));
+    down(c, 0, at(1, 67));
+    c.drag()?.move(mv(c, at(1, 69)));
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 65, 69]);
+    c.fireMods({ alt: true, shift: false, ctrl: false });
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 66, 69]);
+  });
+  it('unlocked, the same drag moves by semitones', () => {
+    const c = makeCtx([note(0, 60), note(0, 64), note(0, 67)]);
+    c.ctx.setSel(new Set([0, 1, 2]));
+    down(c, 0, at(1, 67));
+    c.drag()?.move(mv(c, at(1, 69)));
+    expect(notesOf(c.rec.gestures.at(-1)!).map(n => n.p)).toEqual([62, 66, 69]);
+  });
+  it('a painted sweep keeps every note on the key', () => {
+    const c = makeCtx([], 'paint');
+    c.setLock(CMAJ);
+    down(c, 0, at(0.2, 61));
+    c.drag()?.move(mv(c, at(4.2, 63)));
+    c.drag()?.move(mv(c, at(8.2, 66)));
+    expect(notesOf(c.rec.gestures[0]).map(n => n.p)).toEqual([60, 62, 65]);
   });
 });
 

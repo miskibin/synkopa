@@ -8,8 +8,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use ureq::tls::{RootCerts, TlsConfig};
+
+/// How long a download waits for the connection, and then for the server's first answer.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
 
 static INSECURE: AtomicBool = AtomicBool::new(false);
 static AGENTS: OnceLock<[ureq::Agent; 2]> = OnceLock::new();
@@ -30,7 +35,14 @@ pub fn init(insecure: bool) {
 
 fn build(insecure: bool) -> ureq::Agent {
     let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).disable_verification(insecure).build();
-    ureq::Agent::config_builder().tls_config(tls).build().into()
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        // a server that never answers must end in an error, not in a progress bar that stands still
+        // for ever; the body has no limit (a model is gigabytes on a slow line)
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(RESPONSE_TIMEOUT))
+        .build()
+        .into()
 }
 
 /// The agent for the current choice (built once per choice, connections are pooled).

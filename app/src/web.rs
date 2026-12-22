@@ -439,7 +439,7 @@ fn empty_answer(cmd: &str) -> Option<Value> {
         | "update_mark_seen"
         | "recent_forget"
         | "recovery_write"
-        | "midi_learn_listen"
+        | "midi_learn"
         | "plugin_typing_keys"
         | "plugin_host_keys"
         | "draft_keep" => Value::Null,
@@ -628,7 +628,8 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             }
             return to_json(&*st);
         }
-        "midi_get_transport" => return to_json(wave_midi_in::transport::Config::default()),
+        "midi_get_actions" => return to_json(wave_midi_in::controls::Config::default()),
+        "midi_monitor" => return to_json(wave_midi_in::controls::Monitor::default()),
         // the "device" is the browser: what it plays is streamed from here
         "audio_get_config" => json!({
             "host": "browser", "output": "This browser", "input": null, "sampleRate": SR, "bufferSize": BLOCK,
@@ -672,6 +673,10 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             let _h = heavy(ss)?;
             return save(ss);
         }
+        // the page's own copy of the project, kept in the browser between visits: written
+        // without taking the file-operation slot (an export or an upload is not refused while it
+        // runs) and without making it the project's file (the title and the dirty flag stay)
+        "web_project_snapshot" => return snapshot(ss),
         "web_project_open" => {
             let _h = heavy(ss)?;
             open(ss, a)?
@@ -798,6 +803,38 @@ fn save(ss: &Session) -> R<Reply> {
     Ok(Reply::Bytes(out))
 }
 
+/// The most of the visitor's own audio a [`snapshot`] carries: a bigger project is not kept
+/// in the browser (the visitor saves it as a file).
+const MAX_SNAPSHOT_AUDIO: u64 = 24 << 20;
+
+/// `[kind u8][file]` as [`save`], without changing the open document; an empty reply when the
+/// visitor's own audio is over [`MAX_SNAPSHOT_AUDIO`].
+fn snapshot(ss: &Session) -> R<Reply> {
+    snapshot_in(ss.host.engine(), ss.dir.path()).map(Reply::Bytes)
+}
+
+fn snapshot_in(e: &wave_engine::Engine, tmp: &Path) -> R<Vec<u8>> {
+    let own: Vec<String> =
+        e.state().project.sources.iter().filter(|s| !s.path.starts_with(wave_engine::factory::SCHEME)).map(|s| s.path.clone()).collect();
+    let size: u64 = own.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
+    if size > MAX_SNAPSHOT_AUDIO {
+        return Ok(vec![]);
+    }
+    let dir = tempfile::tempdir_in(tmp).map_err(es)?;
+    let (kind, path) = if own.is_empty() {
+        let p = dir.path().join("Song.synkopa");
+        e.save_copy(&p).map_err(es)?;
+        (0u8, p)
+    } else {
+        let p = dir.path().join("Song.zip");
+        e.export_project_zip(&p, None).map_err(es)?;
+        (1u8, p)
+    };
+    let mut out = vec![kind];
+    out.extend(std::fs::read(&path).map_err(es)?);
+    Ok(out)
+}
+
 fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
     let fmt = actions::ExportFormat::parse(
         s(a, "format"),
@@ -840,8 +877,28 @@ fn export_audio(ss: &Session, a: &Value) -> R<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::{readable_in, readable_path, sanitize, vet_sources};
+    use super::{readable_in, readable_path, sanitize, snapshot_in, vet_sources};
     use serde_json::json;
+
+    #[test]
+    fn a_snapshot_copies_the_project_without_making_it_the_projects_file() {
+        use crate::actions::Host;
+        let h = crate::headless::Headless::without_plugins(wave_engine::Project::demo());
+        let e = h.engine();
+        e.apply(&[wave_engine::Op::SetBpm { bpm: 133.0 }], false, None).unwrap();
+        let before = e.state();
+        assert!(before.dirty && before.path.is_none());
+        let tmp = tempfile::tempdir().unwrap();
+        let out = snapshot_in(e, tmp.path()).unwrap();
+        assert_eq!(out[0], 0, "only library sounds: a .synkopa");
+        let after = e.state();
+        assert_eq!((after.path, after.dirty), (None, true), "the title and the dirty flag stay");
+        let file = tmp.path().join("back.synkopa");
+        std::fs::write(&file, &out[1..]).unwrap();
+        let other = crate::headless::Headless::without_plugins(wave_engine::Project::empty());
+        other.engine().open(&file).unwrap();
+        assert_eq!(other.engine().state().project.bpm, 133.0, "the copy opens as the project it was taken from");
+    }
 
     #[test]
     fn uploaded_names_cannot_leave_the_session_folder() {

@@ -1319,6 +1319,7 @@ impl Default for SamplerState {
 
 /// A Synkopa Instruments channel's settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KeysState {
     /// Which instrument of `crate::keys::CATALOG` it plays (projects made before there was a
     /// choice play the grand piano).
@@ -1356,8 +1357,37 @@ pub struct KeysState {
     pub body: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ensemble: f32,
+    /// Vibrato of an instrument that has one: depth in cents (`crate::keys::VIBRATO`), speed in
+    /// Hz (`VIBRATO_RATE`) and the wait before it sets in, ms (`VIBRATO_DELAY`).
+    #[serde(default = "keys_vibrato", skip_serializing_if = "is_keys_vibrato")]
+    pub vibrato: f32,
+    #[serde(default = "keys_vibrato_rate", skip_serializing_if = "is_keys_vibrato_rate")]
+    pub vibrato_rate: f32,
+    #[serde(default = "keys_vibrato_delay", skip_serializing_if = "is_keys_vibrato_delay")]
+    pub vibrato_delay: f32,
+    /// The speed snaps to the note division nearest to it at the song's tempo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vibrato_sync: bool,
 }
 
+fn keys_vibrato() -> f32 {
+    crate::keys::VIBRATO.2
+}
+fn is_keys_vibrato(v: &f32) -> bool {
+    *v == keys_vibrato()
+}
+fn keys_vibrato_rate() -> f32 {
+    crate::keys::VIBRATO_RATE.2
+}
+fn is_keys_vibrato_rate(v: &f32) -> bool {
+    *v == keys_vibrato_rate()
+}
+fn keys_vibrato_delay() -> f32 {
+    crate::keys::VIBRATO_DELAY.2
+}
+fn is_keys_vibrato_delay(v: &f32) -> bool {
+    *v == keys_vibrato_delay()
+}
 fn keys_instrument() -> String {
     crate::keys::DEFAULT_INSTRUMENT.into()
 }
@@ -1386,6 +1416,10 @@ impl Default for KeysState {
             space: 0.0,
             body: 0.0,
             ensemble: 0.0,
+            vibrato: keys_vibrato(),
+            vibrato_rate: keys_vibrato_rate(),
+            vibrato_delay: keys_vibrato_delay(),
+            vibrato_sync: false,
         }
     }
 }
@@ -2057,6 +2091,22 @@ impl Pattern {
         self.fit_auto_loops();
     }
 
+    /// [`Self::fit_len`] that first keeps enough bars (`min_len`) for every channel loop set by
+    /// hand: when notes go away under a loop (their channel removed), the loop keeps its length
+    /// instead of sticking out of a shorter pattern, which no write or open accepts.
+    pub fn fit_len_holding_loops(&mut self) {
+        let need = self
+            .channel_loops
+            .iter()
+            .filter(|(ch, _)| !self.channel_loop_modes.contains_key(ch))
+            .map(|(ch, &l)| f64::from(l) / f64::from(self.lane_rate(*ch)))
+            .fold(0.0, f64::max);
+        if need > self.min_len && need > Self::content_len_in(&self.notes, self.bar_beats()) {
+            self.min_len = need;
+        }
+        self.fit_len();
+    }
+
     /// The loop an automatic channel loop ([`Self::channel_loop_modes`]) has now, in the
     /// channel's lane steps: the next step, beat or bar after its last note (one unit when it
     /// has none), never past the pattern.
@@ -2433,8 +2483,9 @@ pub fn is_global_target(t: &AutoTarget) -> bool {
 
 /// Normalizes a list of CC maps with [`Project::migrate`]'s laws: an out-of-range or
 /// reserved CC drops, non-finite endpoints read as the default full range, endpoints
-/// clamp to 0..1 (min > max stays — the inverted map), the smoothing time caps, one map
-/// per CC (a repeat replaces — the learn flow moves a binding), the list caps. The
+/// clamp to 0..1 (min > max stays — the inverted map), the smoothing time caps, a channel
+/// past 15 reads as any channel, one map per key ([`MidiMap::key`]: a repeat replaces — the
+/// learn flow moves a binding), the list caps. The
 /// global maps use the same rules; the project's op path refuses bad input outright
 /// instead of dropping it, so a learn's whole batch fails loudly.
 pub fn normalize_cc_maps(maps: Vec<MidiMap>) -> Vec<MidiMap> {
@@ -2445,8 +2496,9 @@ pub fn normalize_cc_maps(maps: Vec<MidiMap>) -> Vec<MidiMap> {
         }
         let a = if m.min.is_finite() { m.min } else { 0.0 };
         let b = if m.max.is_finite() { m.max } else { 1.0 };
-        let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), time_ms: m.time_ms.min(MAX_CC_SMOOTH_MS), ..m };
-        match out.iter_mut().find(|x| x.cc == m.cc) {
+        let channel = m.channel.filter(|c| *c < 16);
+        let m = MidiMap { min: a.clamp(0.0, 1.0), max: b.clamp(0.0, 1.0), time_ms: m.time_ms.min(MAX_CC_SMOOTH_MS), channel, ..m };
+        match out.iter_mut().find(|x| x.key() == m.key()) {
             Some(x) => *x = m,
             None => out.push(m),
         }
@@ -2455,8 +2507,12 @@ pub fn normalize_cc_maps(maps: Vec<MidiMap>) -> Vec<MidiMap> {
     out
 }
 
-/// At most this many MIDI CC maps per project (one per CC number).
+/// At most this many MIDI CC maps per project (and as many global ones): the engine's
+/// runtime holds one slot per active binding, [`MAX_CC_SLOTS`] in all.
 pub const MAX_CC_MAPS: usize = 128;
+
+/// Runtime slots for active CC bindings: a project's maps plus the global ones.
+pub const MAX_CC_SLOTS: usize = 2 * MAX_CC_MAPS;
 
 /// Cap on a binding's smoothing time in ms (the op clamps; FL's field is the same order).
 pub const MAX_CC_SMOOTH_MS: u32 = 2000;
@@ -2516,6 +2572,73 @@ impl CcCurve {
     }
 }
 
+/// What kind of hardware control a binding listens to — how its CC values read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CcControl {
+    /// An absolute knob or fader (0..127 is its travel): FL-style pickup, curve and range.
+    #[default]
+    Knob,
+    /// An endless encoder sending steps: each tick moves the target 1/127 of the map's range,
+    /// never jumps (no pickup), and stops at the range's ends.
+    Encoder { mode: EncoderMode },
+    /// A button: value >= 64 is pressed. No pickup.
+    Button { mode: ButtonMode },
+}
+
+impl CcControl {
+    pub fn is_knob(&self) -> bool {
+        *self == CcControl::Knob
+    }
+}
+
+/// How a relative encoder writes its step into the 7-bit value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EncoderMode {
+    /// 1..=63 up, 65..=127 down (127 = one step down).
+    TwosComplement,
+    /// Centered on 64: 65 one step up, 63 one step down.
+    BinaryOffset,
+    /// Bit 6 is the sign: 1 one step up, 65 one step down.
+    SignedBit,
+}
+
+impl EncoderMode {
+    /// The signed number of steps a value carries (0 = none).
+    pub fn steps(self, v: u8) -> i32 {
+        let v = (v & 0x7f) as i32;
+        match self {
+            Self::TwosComplement => {
+                if v >= 64 {
+                    v - 128
+                } else {
+                    v
+                }
+            }
+            Self::BinaryOffset => v - 64,
+            Self::SignedBit => {
+                if v & 64 != 0 {
+                    -(v & 63)
+                } else {
+                    v & 63
+                }
+            }
+        }
+    }
+}
+
+/// What a button does to its parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ButtonMode {
+    /// Each press flips the parameter between the two ends of the map's range.
+    Toggle,
+    /// The parameter follows the button: pressed = the range's top, released = its bottom
+    /// (a latched button that sends 127 and 0 on alternate presses works as a switch).
+    Follow,
+}
+
 /// One learned MIDI controller binding: CC number → parameter (`AutoTarget`, the
 /// automation target set). `min`/`max` are the fraction of the target's own range the
 /// CC sweep covers (normalized envelope domain, `0.0..=1.0`, full range by default —
@@ -2526,6 +2649,13 @@ pub struct MidiMap {
     pub id: Id,
     /// The controller number 0..=127 (outside [`RESERVED_CCS`]).
     pub cc: u8,
+    /// The MIDI channel 0..=15 the controller sends on; `None` = any channel (every map
+    /// saved before channels existed). A message matches a channel's own map first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<u8>,
+    /// What the hardware control is (knob, encoder or button).
+    #[serde(default, skip_serializing_if = "CcControl::is_knob")]
+    pub control: CcControl,
     pub target: AutoTarget,
     #[serde(default)]
     pub min: f32,
@@ -2544,6 +2674,19 @@ pub struct MidiMap {
 
 fn one_f32() -> f32 {
     1.0
+}
+
+impl MidiMap {
+    /// What the controller sends: (channel, CC). One map per key in a list; a project map
+    /// shadows the global one with the same key.
+    pub fn key(&self) -> (Option<u8>, u8) {
+        (self.channel, self.cc)
+    }
+
+    /// True when a message on channel `ch`, controller `cc` reaches this map.
+    pub fn hears(&self, ch: u8, cc: u8) -> bool {
+        self.cc == cc && self.channel.is_none_or(|c| c == ch)
+    }
 }
 
 /// How an automation segment travels from the previous point to this one (FL's curve types).

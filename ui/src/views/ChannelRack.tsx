@@ -13,17 +13,18 @@ import { t } from '../lib/i18n';
 import { loadErrorClause, TOTAL_BEATS, VOL_UNITY, type Channel, type Op } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
 import { barsText, channelStepsOf, clearChannel, copyChannelNotes, gridW, pasteChannelNotes, panOf, posAt, stepAt, stepX, stepsIn, keyOf, laneStepsOf, loopModeOf, loopStepsOf, notesText, barOf, rotate, setKeyAt, setPanAt, setShiftAt, setStep, setVelAt, shiftOf, MAX_SHIFT, stepsOf, type ChannelClip } from '../lib/pattern';
-import { moveIndex, rackRows, rackMoveIndex, rackSnapWidth } from '../lib/rack';
+import { moveIndex, rackRows, rackMoveIndex, rackSnapWidth, withRecording } from '../lib/rack';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
-  addBar, RACK_FLOAT_MIN_H, RACK_FLOAT_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
-  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanAudible,
+  addBar, RACK_FLOAT_MIN_H, RACK_FLOAT_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, patPlayhead, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
+  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanHeard,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
 import { patternDataVersion, rawOf, S } from '../state/store';
+import { patRecState, patRecSteps } from '../state/telemetry';
 import { ensurePluginScan } from '../state/pluginScan';
 import { openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { edgeScroller, track } from '../ui/drag';
@@ -89,7 +90,9 @@ function Rack(props: { z: number; docked?: boolean }) {
   // Preserve a few steps in narrow shared docks without overwriting the preferred width.
   const bodySize = useSize(() => gridWrap.parentElement ?? undefined);
   const labelMax = () => clamp((bodySize().w || RACK_FLOAT_MIN_W) - RACK_FRAME_X - 80, RACK_LABELS.min, RACK_LABELS.max);
-  const labelWidth = () => Math.min(rackLeft(), labelMax());
+  // the phone view shows only the mute light and the name there: a third of the screen at most,
+  // the rest for steps (upright, the desktop column took more than half of it)
+  const labelWidth = () => isMobile() ? clamp(Math.round((bodySize().w || 400) * 0.3), 104, 180) : Math.min(rackLeft(), labelMax());
   const resizeLabels = (e: PointerEvent) => {
     if (e.button !== 0) return;
     const handle = e.currentTarget as HTMLElement;
@@ -122,9 +125,12 @@ function Rack(props: { z: number; docked?: boolean }) {
   // While steps are being painted the grid keeps its step width and count: the first step in the
   // greyed bar makes the pattern a bar longer, and a grid that refitted at once would slide under
   // the pointer (the rest of the run landed in the wrong columns). It refits on release.
+  const [recV, setRecV] = createSignal(0);
   const [hold, setHold] = createSignal<{ cw: number; pad: number; steps: number } | null>(null);
+  /** A recording into the shown pattern runs (it moves with `recV`). */
+  const recHere = () => { recV(); return patRecState.active && patRecState.pattern === pt().id; };
   const geo = (): RackGeo => {
-    const end = stepsOf(pt()), h = hold();
+    const end = Math.max(stepsOf(pt()), recHere() ? patRecSteps() : 0), h = hold(); // a recording makes the pattern longer
     const cw = h ? h.cw : stepW(), pad = h ? h.pad : stepPad();
     const steps = h ? h.steps : Math.min(TOTAL_BEATS * 4, Math.max(end, stepsIn(size().w, cw)));
     return { cw, pad, sx: scroll().x, sy: scroll().y, rh: RACK_ROW, steps, end, rows: chans().length };
@@ -151,8 +157,12 @@ function Rack(props: { z: number; docked?: boolean }) {
     patternDataVersion();
     return rackRows(rawOf(pt()), rawOf(channels()));
   });
+  /** The rows as drawn: with the notes of a recording that runs, as they are played. */
+  const shownRows = () => recHere() ? withRecording(rows(), [...patRecState.notes.filter(n => n != null), ...patRecState.held]) : rows();
   const unitOf = (id: number) => rows().get(id)?.unit ?? 1;
   const isRoll = (id: number) => rows().get(id)?.roll ?? false;
+  /** The row shows a note preview now (a step row being recorded does too): clicks open the notes, never edit steps under it. */
+  const showsRoll = (id: number) => shownRows().get(id)?.roll ?? false;
   const laneRows = createMemo(() => {
     const lanes: LaneRow[] = [], byId = rows();
     chans().forEach((c, row) => {
@@ -171,7 +181,9 @@ function Rack(props: { z: number; docked?: boolean }) {
     fitCanvas(cv, w, h); fitCanvas(head, w, h);
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRack(g, w, h, G, layer, rows(), rawOf(chans()), selCh()?.id ?? null, chans().some(c => c.solo), handle(), hints());
+    drawRack(g, w, h, G, layer, shownRows(), rawOf(chans()), selCh()?.id ?? null, chans().some(c => c.solo), handle(), hints());
+    // how many recorded notes it shows (the journeys read it: canvas pixels are not asserted)
+    cv.dataset.recNotes = String(recHere() ? patRecState.notes.length + patRecState.held.length : 0);
     lastHead = '';
   });
   effect(() => {
@@ -221,9 +233,17 @@ function Rack(props: { z: number; docked?: boolean }) {
   let lastHead = '';
   // the cached plugin list (opens no plugin), so "+" lists the VST3 instruments at once
   onMount(ensurePluginScan);
+  let recSeen = -1;
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !head || U.mixView) return;
-    const pos = playPos(p), lanes = laneRows();
+    const st = patRecState, rec = st.active && st.pattern === p.id, v = rec ? st.version : -1;
+    if (v !== recSeen) { recSeen = v; setRecV(x => x + 1); }
+    // a recording plays on past the pattern's end, and the view pages along with it
+    const pos = rec ? patPlayhead(p) * 4 : playPos(p), lanes = laneRows();
+    if (rec && pos >= 0) {
+      const x = stepX(Math.floor(pos), stepW()), left = scroll().x, max = maxScroll().x;
+      if ((x + stepW() > left + size().w && left < max) || x < left) setScroll(s => ({ ...s, x: clamp(x, 0, max) }));
+    }
     updateLights(pos);
     let key = pos < 0 ? '-' : String(Math.floor(pos + 1e-6));
     if (pos >= 0) for (const lane of lanes) key += ':' + laneCellAt(pos, lane);
@@ -256,7 +276,7 @@ function Rack(props: { z: number; docked?: boolean }) {
   /** The lane-length handle the pointer is on (within a few px of a row's end), or null. */
   const handleHit = (e: PointerEvent | MouseEvent): LaneHandle | null => {
     const { row } = cellAt(e), c = chans()[row];
-    if (!c || isRoll(c.id)) return null;
+    if (!c || showsRoll(c.id)) return null;
     const at = handleAt(c.id);
     // a row end scrolled past the right edge has no handle: grabbing a pinned one would jump the loop to the view
     if (!handleShown(at * unitOf(c.id), geo(), size().w)) return null;
@@ -295,14 +315,29 @@ function Rack(props: { z: number; docked?: boolean }) {
     cv.style.cursor = h ? 'ew-resize' : 'pointer';
     if (h?.row !== cur?.row || h?.at !== cur?.at) setHandle(h);
   };
-  const gridDown = (e: PointerEvent) => {
+  /** Phone view: a finger on the steps scrolls the grid both ways, like any list on a phone; a
+   *  tap (a touch that did not travel) lights or clears the step under it. Painting runs of
+   *  steps with a finger made the pattern impossible to scroll: every swipe drew a line. */
+  const gridPan = (e: PointerEvent) => {
+    e.preventDefault();
+    const x0 = e.clientX, y0 = e.clientY, s0 = scroll();
+    let moved = false;
+    track(ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+      moved = true;
+      const m = maxScroll();
+      setScroll({ x: clamp(s0.x - (ev.clientX - x0), 0, m.x), y: clamp(s0.y - (ev.clientY - y0), 0, m.y) });
+    }, ev => { if (!moved && ev.type === 'pointerup') gridDown(e, true); }, 'grabbing', e.pointerId);
+  };
+  const gridDown = (e: PointerEvent, tap = false) => {
     if (e.button !== 0 && e.button !== 2) return;
+    if (!tap && e.button === 0 && e.pointerType === 'touch' && isMobile()) { gridPan(e); return; }
     e.preventDefault();
     const G = geo(), { row, step } = cellAt(e), c = chans()[row];
     if (!c || step < 0 || step >= G.steps) return;
     selectChannel(c.id);
-    if (e.button === 0) { const h = handleHit(e); if (h) { dragHandle(e, h); return; } }
-    if (isRoll(c.id) && step < G.end) {
+    if (e.button === 0 && !tap) { const h = handleHit(e); if (h) { dragHandle(e, h); return; } }
+    if (showsRoll(c.id) && step < G.end) {
       // a melodic line (lengths / chords): the steps cannot show it — the piano roll does (FL: click the mini roll)
       // stop here: the rack's own pointerdown would bring the rack back over the roll. Either
       // button opens it: a right press has nothing to clear on a row the steps cannot show
@@ -345,6 +380,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     };
     put();
     // FL: lighting a step is silent (Ctrl+click on the channel's name plays it); hearing a pitch is the Piano roll's job
+    if (tap) { g.end(); setHold(null); return; }
     const endX = gridW(G.steps, G.cw) - 1;
     let last = { row, x: gridX(e) };
     track(ev => {
@@ -357,7 +393,7 @@ function Rack(props: { z: number; docked?: boolean }) {
         const cc = chans()[rr]; if (!cc) continue;
         const q = laneCell(rr, xx);
         if (q.s >= G.steps - 1e-4 || !grow(cc.id, q.k)) continue;
-        if (!isRoll(cc.id) || q.s >= G.end) notes = setStep(notes, cc.id, q.s, on, q.u);
+        if (!showsRoll(cc.id) || q.s >= G.end) notes = setStep(notes, cc.id, q.s, on, q.u);
       }
       last = { row: r, x };
       put();
@@ -439,8 +475,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     const sx = e.clientX, x0 = scroll().x, G = geo(), k = gridW(G.steps, G.cw) / size().w;
     track(ev => setScroll(s => ({ ...s, x: clamp(x0 + (ev.clientX - sx) * k, 0, maxScroll().x) })), null, 'grabbing');
   };
-  /** Phone view: a wide bar beside the rows (a finger on the grid paints steps, and the names
-   *  are a small target to swipe). */
+  /** Phone view: a wide bar beside the rows, to travel a long list in one drag. */
   const vbar = () => { const m = maxScroll(), h = size().h; if (!m.y || !h) return null; const total = h + m.y, height = Math.max(40, h / total * h); return { top: scroll().y / m.y * (h - height), height }; };  // the same travel the drag maps back from: the thumb stays in its track
   const vbarDown = (e: PointerEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -750,7 +785,7 @@ function Rack(props: { z: number; docked?: boolean }) {
             onPointerDown={resizeLabels} onKeyDown={labelKey} onDblClick={() => setPref('rackLabelWidth', RACK_LABELS.initial)} />
           <div ref={gridWrap} class="rackgrid">
             <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'touch-action': 'none', cursor: 'pointer' }}
-              onPointerDown={gridDown} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
+              onPointerDown={e => gridDown(e)} onPointerMove={gridMove} onPointerLeave={() => { if (!handle()?.drag) setHandle(null); }} onContextMenu={e => e.preventDefault()} />
             <canvas ref={head} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', 'pointer-events': 'none' }} />
             <Show when={!chans().length}><div class="pstate">{t('b.pe.noChannels')}</div></Show>
             <Show when={hbar()}>{b => <div class="hbar"><div style={{ left: b().left + 'px', width: b().width + 'px' }} onPointerDown={hbarDown} /></div>}</Show>
@@ -821,7 +856,7 @@ function SelLight(props: { c: Channel }) {
 function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => void; onMove: (c: Channel, e: PointerEvent) => void }) {
   const c = () => props.c;
   const sel = () => isChannelSelected(c().id);
-  const audible = () => chanAudible(c(), channels());
+  const audible = () => chanHeard(c());
   let vg: Tweak | null = null, pg: Tweak | null = null;
   const live = () => chanById(c().id) ?? c();
   // one click opens the insert menu; a double-click gives a channel without its own insert a free

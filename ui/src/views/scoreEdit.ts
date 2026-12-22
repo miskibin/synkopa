@@ -497,12 +497,19 @@ export function scoreWheel(env: ScoreEnv, e: WheelEvent): boolean {
 
 /** MuseScore's duration keys: 1 = 64th … 7 = whole, in steps (the pattern's own currency). */
 const DUR: [string, number][] = [['1', 0.25], ['2', 0.5], ['3', 1], ['4', 2], ['5', 4], ['6', 8], ['7', 16]];
-const isDotted = (len: number) => DUR.some(([, v]) => Math.abs(len / 1.5 - v) < 1e-6);
+/** The length a dot is already on: a whole number of 64ths over 1.5 — the family the value
+ *  keys actually reach (Q/W double past the 1–7 table, so 48 must un-dot back to 32 the same
+ *  way 6 un-dots to 4), not just the table itself. */
+const isDotted = (len: number) => {
+  const v = len / 1.5;
+  return v >= 0.25 - 1e-6 && Math.abs(v / 0.25 - Math.round(v / 0.25)) < 1e-6;
+};
 
 /** Keyboard edits on the selection. The roll's contract (Shift+↑↓ a semitone, Ctrl+↑↓ an
  *  octave, Shift+←→ one grid step, Delete removes) with the bare ↑↓ it leaves free — a degree,
- *  the staff's own row — and MuseScore's duration keys (1–7, `.`, Q/W). True = the key was an
- *  edit (the caller stops it); false falls through (navigation, the score's swallow). */
+ *  the staff's own row — and MuseScore's duration keys (1–7, `.`, Q/W), which with nothing
+ *  selected pick the ENTRY length instead of editing (the value first, then the notes). True =
+ *  the key was an edit (the caller stops it); false falls through (navigation, the swallow). */
 export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
   const ctx = env.ctx, ch = ctx.ch();
   // a pointer drag is open: a keyboard write now would race the drag's stale note array —
@@ -520,9 +527,31 @@ export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
   const dot = !m && !e.shiftKey && !numpad && e.key === '.';
   const qw = !m && !e.shiftKey && (e.key === 'q' || e.key === 'w');
   if (!pitch && !time && !del && !dur && !dot && !qw) return false;
+  // the value keys' new length from a seed: 1–7 set it, `.` the dot, Q/W halve and double —
+  // the same arithmetic the selection applies, shared here so the entry path below matches it
+  const nextLenOf = (len: number): number => {
+    if (dur) return dur[1];
+    if (dot) return isDotted(len) ? Math.round(len / 1.5 * 1e6) / 1e6 : len * 1.5;
+    return e.key.toLowerCase() === 'q' ? Math.max(0.25, len / 2) : Math.min(MAX_STEP, len * 2);
+  };
   if (!s.length) {
-    // bare arrows stay inert with nothing selected (the roll's rule); the edit keys say so
-    if (del || dur || dot || qw) { e.preventDefault(); e.stopPropagation(); ctx.say(t('b.pe.noSel')); return true; }
+    // bare arrows stay inert with nothing selected (the roll's rule); Delete says so. The value
+    // keys pick the ENTRY length instead (MuseScore's order — the value first, then the notes
+    // are placed with it): a plain press on the staff writes the pending length, so the choice
+    // has to land there. Affects only the next entered note; existing notes stay untouched.
+    if (del) { e.preventDefault(); e.stopPropagation(); ctx.say(t('b.pe.noSel')); return true; }
+    if (dur || dot || qw) {
+      e.preventDefault(); e.stopPropagation();
+      const len = nextLenOf(ctx.lastLen() || 1);
+      // the pending length must still be writable somewhere (step 0 — the engine rejects an
+      // end past the song's bound, and createDown rejects every press that would not fit):
+      // a length past it would kill entry silently. Retain the old one and say so, as the
+      // selection path does; a number key always restores entry (1–7 are far under the bound).
+      if (len > MAX_STEP) { ctx.say(t('b.pe.noFit')); return true; }
+      ctx.setLastLen(len, false);
+      ctx.say(t('b.pr.scoreDurEntry', { len: fmtLen(len) }));
+      return true;
+    }
     return false;
   }
   const f = fifths(env);
@@ -553,19 +582,14 @@ export function scoreKey(env: ScoreEnv, e: KeyboardEvent): boolean {
   }
   // the value keys (MuseScore): 1–7 set the length, `.` the dot, Q/W halve and double
   e.preventDefault(); e.stopPropagation();
-  const nextLen = (n: Note) => {
-    if (dur) return dur[1];
-    if (dot) return isDotted(n.len) ? Math.round(n.len / 1.5 * 1e6) / 1e6 : n.len * 1.5;
-    return e.key.toLowerCase() === 'q' ? Math.max(0.25, n.len / 2) : Math.min(MAX_STEP, n.len * 2);
-  };
   // every selected end must still fit: the engine rejects an end past the song's bound, and a
   // rejected write must not have announced a length or set the next note's default
   const notes = ctx.notes().slice();
-  if (s.some(i => notes[i].step + nextLen(notes[i]) > MAX_STEP)) {
+  if (s.some(i => notes[i].step + nextLenOf(notes[i].len) > MAX_STEP)) {
     ctx.say(t('b.pe.noFit'));
     return true;
   }
-  for (const i of s) notes[i] = { ...notes[i], len: nextLen(notes[i]), trig: false };
+  for (const i of s) notes[i] = { ...notes[i], len: nextLenOf(notes[i].len), trig: false };
   ctx.commitNotes(notes, t('b.pr.scoreDur'));
   const lead = notes[s[s.length - 1]];
   ctx.setLastLen(lead.len, false);
