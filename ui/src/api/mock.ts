@@ -480,7 +480,9 @@ export class MockBackend implements Backend {
     return { project: copyProject(this.p), ...structuredClone({ revision: this.revision, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0,
       undoLabel: this.undoStack.at(-1)?.label ?? null, redoLabel: this.redoStack.at(-1)?.label ?? null,
       transport: this.tr, path: this.path, dirty: this.revision !== this.savedRev, replacedAt: this.replacedAt, audition: this.liveAudition(), missing: this.missing(), fxErrors: this.fxErrors(),
-      fxSidechain: this.fxSidechain(), overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b) }) };
+      fxSidechain: this.fxSidechain(), overriddenAutos: [...this.overriddenAutos].sort((a, b) => a - b),
+      // the mock has no audio graph, so nothing reports latency and every readout stays hidden
+      playbackLatency: 0, playbackLatencyMs: 0, fxLatencyMs: {} }) };
   }
   /** Like the engine's `fx_sidechain`: loaded VST3 / CLAP effect slots whose plugin has a sidechain input (`MOCK_SIDECHAIN`). */
   private fxSidechain(): Id[] {

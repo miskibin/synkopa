@@ -1098,6 +1098,9 @@ export type TransformVerb =
   | { kind: 'quantize'; grid?: number; amount?: number; scaleAware?: boolean }
   | { kind: 'euclidFill'; ch: Id; k: number; n: number; rotate?: number; vel?: number }
   | { kind: 'strum'; width?: number; ramp?: number; /** A delayed note gets shorter so its end stays (default true). */ keepEnds?: boolean }
+  /** FL's flam: each note becomes `times` (2..6) hits `spread` steps apart, each echo
+   * `falloff`× quieter than the hit before it. Slide notes stay as they are. */
+  | { kind: 'flam'; times?: number; spread?: number; falloff?: number }
   | { kind: 'euclidDrums'; voices: { ch: Id; k: number; n: number; rotate?: number; vel?: number }[]; bars?: number }
   | { kind: 'melody'; ch: Id; bars?: number; density?: number; repeat?: number }
   | { kind: 'chord'; harmony?: string }
@@ -1121,8 +1124,9 @@ export type TransformSelect =
 /** One notebook page: each line of `text` is a bar counted from `startBar` (1-based); `[…]` lines are headers. */
 export interface LyricPage { id: Id; name: string; startBar: number; text: string }
 export interface Notebook { pages: LyricPage[] }
-/** A named point on the song timeline ("Intro", "Hook"): `at` in beats like a clip's `start`. Only a label, never played. */
-export interface Marker { id: Id; at: number; name: string }
+/** A named point on the song timeline ("Intro", "Hook"): `at` in beats like a clip's `start`. Only a label, never played.
+ * `color` tints the strip's flag and label (`#rrggbb`, like a track's); absent keeps the usual amber. */
+export interface Marker { id: Id; at: number; name: string; color?: string }
 
 export type Op =
   | { op: 'putClips'; clips: Clip[] }
@@ -1215,6 +1219,15 @@ export interface StateDto {
   fxSidechain?: Id[];
   /** Automations a manual tweak overrode while playing (they drive again on re-enable or stop). Live only, not undone. */
   overriddenAutos?: Id[];
+  /** Frames between the timeline and the speakers — what the plugin delay compensation lines every
+   * path up with (hosted plugins and built-in look-aheads included). 0 when nothing reports latency;
+   * it moves on graph rebuilds and when a plugin reports a new value. Live only, not undone. */
+  playbackLatency?: number;
+  /** The same, in ms at the audio sample rate. */
+  playbackLatencyMs?: number;
+  /** Delaying effects (a hosted plugin's reported latency, a built-in's look-ahead): fx id
+   * (as a string key) → ms. Effects that delay nothing are left out. Live only. */
+  fxLatencyMs?: Record<string, number>;
 }
 
 /** `options`: a discrete choice (value = index), shown as buttons instead of a knob. */

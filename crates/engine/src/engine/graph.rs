@@ -116,6 +116,9 @@ impl Engine {
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.plugin_side = side;
+            if let Some(t) = c.take.as_mut() {
+                t.fx_latency_ms = fx_latency_ms_map(&c.project, sr, &c.plugin_lat);
+            }
             let (mut live, mut fresh) = (HashMap::new(), HashSet::new());
             for_each_slot(&mut graph, |s| {
                 live.insert(s.id, s.kind);
@@ -258,6 +261,7 @@ impl Engine {
         }
         if changed {
             self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
+            self.changed(c);
         }
         changed
     }
@@ -733,13 +737,42 @@ pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> 
 
 /// The delay one effect adds: `catalog::latency` for built-in effects, the reported value
 /// for hosted plugins (0 when bypassed or not loaded).
-fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
+pub(crate) fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> usize {
     match f.kind {
         FxKind::Plugin | FxKind::Community if f.bypass => 0,
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
         FxKind::Patcher => crate::patch::latency(p, f, sr, |m| fx_latency(m, p, sr, hosted)).unwrap_or(0),
         _ => crate::catalog::latency(f, sr),
     }
+}
+
+/// Delaying effects (hosted reports, built-in look-aheads, and live modules inside active
+/// Patchers): fx id → ms. Effects that delay nothing are omitted.
+pub(crate) fn fx_latency_ms_map(p: &Project, sr: f32, hosted: &HashMap<Id, usize>) -> HashMap<Id, f32> {
+    let mut m: HashMap<Id, f32> = HashMap::new();
+    for ins in &p.inserts {
+        for f in &ins.fx {
+            let lat = fx_latency(f, p, sr, hosted);
+            if lat > 0 {
+                m.insert(f.id, lat as f32 * 1000.0 / sr);
+            }
+            if f.kind == FxKind::Patcher && !f.bypass {
+                if let Some(g) = crate::patch::runnable(p, f) {
+                    let plan = crate::patch::plan(g, |mod_fx| fx_latency(mod_fx, p, sr, hosted));
+                    if plan.delay_total() <= crate::patch::budget(sr) {
+                        for &i in &plan.order {
+                            let mf = &g.modules[i].fx;
+                            let mlat = fx_latency(mf, p, sr, hosted);
+                            if mlat > 0 {
+                                m.insert(mf.id, mlat as f32 * 1000.0 / sr);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    m
 }
 
 fn monitor_track(p: &Project) -> Option<usize> {
