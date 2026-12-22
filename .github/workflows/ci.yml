@@ -9,7 +9,10 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main finishes even when the next merge is waiting: it saves the caches every pull
+  # request builds from. Merges close together cancelled each other, and the caches went stale.
+  # Of the runs waiting, GitHub keeps only the newest.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
