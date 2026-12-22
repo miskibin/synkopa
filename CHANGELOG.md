@@ -57,6 +57,7 @@ shown in the app after an update and is published as the release notes (see
 - **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
 - **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.
 - **The browser demo on a phone works upright.** The phone view no longer asks you to turn the phone: the top bar wraps and the Mixer stacks its effects under the channels. Swiping the Channel rack's steps now scrolls the pattern instead of lighting a line of steps (a tap still lights one), swiping empty Playlist lanes scrolls the song, and the horizontal scrollbar follows your finger.
+- **Score view: pick a note's length before placing it.** The value keys (1–7, `.`, Q/W) work with nothing selected: they set the length the next notes you place get, instead of asking for a selection. Click the positions of a quarter-note melody after pressing 5 and every note lands as a quarter.
 
 ## 0.9.65 — 2026-12-20
 
