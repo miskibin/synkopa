@@ -226,24 +226,20 @@ impl Engine {
         request.check(&c)?;
         send(
             &mut c,
-            Cmd::LoopPreview(
-                Box::new(Preview {
-                    audio,
-                    pos: 0.0,
-                    start: 0.0,
-                    end,
-                    gain: 1.0,
-                    rate: 1.0,
-                    fade_in: 0.002,
-                    fade_out: 0.002,
-                    preset: false,
-                    invert: false,
-                    flip: false,
-                    chord_mix: None,
-                }),
-                beats,
-                None,
-            ),
+            Cmd::LoopPreview(Box::new(Preview {
+                audio,
+                pos: 0.0,
+                start: 0.0,
+                end,
+                gain: 1.0,
+                rate: 1.0,
+                fade_in: 0.002,
+                fade_out: 0.002,
+                preset: false,
+                invert: false,
+                flip: false,
+                chord_mix: None,
+            })),
         );
         Ok(beats)
     }
@@ -257,7 +253,6 @@ impl Engine {
         once: bool,
         load_keys: impl FnOnce(&str) -> Result<Arc<crate::keys::KeysBank>, EngineError>,
     ) -> Result<(u32, f64), EngineError> {
-        let beats = span.to - span.from;
         let identity = ChordPreviewSpan {
             revision: request.revision,
             clip: span.clip,
@@ -295,7 +290,7 @@ impl Engine {
         });
         let mut c = self.core.lock();
         request.check(&c)?;
-        send(&mut c, if once { Cmd::Preview(Some(p)) } else { Cmd::LoopPreview(p, beats, None) });
+        send(&mut c, if once { Cmd::Preview(Some(p)) } else { Cmd::LoopPreview(p) });
         c.chord_preview_token = request.token;
         Ok((audition_id, end / f64::from(RATE)))
     }

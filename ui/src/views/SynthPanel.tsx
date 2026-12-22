@@ -1,6 +1,7 @@
 // The built-in synth's page in the channel window: a horizontal 2:1 soft-synth studio layout
 // with visual 2.5D wavetables, interactive filter and ADSR graphs, drag-and-drop modulation,
 // macros, and three tabs (OSC / MOD / FX). Edits are `putChannel` (engine fast path).
+import { dblCheck } from '../ui/drag';
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
@@ -497,7 +498,7 @@ export function FilterPlot(props: { ctx: Ctx }) {
     const r = el.getBoundingClientRect();
     const cutDef = c.def('flt_cutoff')!;
     const resDef = c.def('flt_res')!;
-    if (e.detail === 2) {
+    if (dblCheck('fltplot' + c.ch().id)) {
       c.setMany({ flt_cutoff: cutDef.def, flt_res: resDef.def }, t('b.sp.filter'));
       return;
     }
@@ -671,7 +672,7 @@ export function AmtBar(props: { ctx: Ctx; id: string }) {
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return; e.preventDefault();
     const el = e.currentTarget as HTMLElement, r = el.getBoundingClientRect();
-    if (e.detail === 2) { props.ctx.set(props.id, 0, t('b.sp.modAmt')); return; }
+    if (dblCheck('amt' + props.ctx.ch().id + props.id)) { props.ctx.set(props.id, 0, t('b.sp.modAmt')); return; }
     const g = new Gesture(t('b.sp.modAmt'));
     const at = (x: number) => { const amt = Math.max(-1, Math.min(1, ((x - r.left) / r.width) * 2 - 1)); g.update([chanOp(withSynthParam(props.ctx.cat, props.ctx.ch(), props.id, Math.round(amt * 100)))]); say(t('b.sp.amtSay', { n: Math.round(amt * 100) })); };
     at(e.clientX);

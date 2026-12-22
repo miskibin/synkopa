@@ -54,7 +54,7 @@ test('learns buttons on a separate control port, keeps them across projects and 
   await pollEngine(app, s => s.transport.rec).toBe(false);
 });
 
-test('offers the Nektar profile, then toggles the playlist loop and restores it through undo', async ({ app }) => {
+test('sets the Nektar keyboard up by itself, then toggles the playlist loop and restores it through undo', async ({ app }) => {
   await app.evaluate(async () => {
     const m = (window as unknown as MockWindow).__waveMock;
     m.mockMidiInputPorts([{ id: 'midi-1', name: 'Impact LX25+ MIDI1' }, { id: 'midi-2', name: 'Impact LX25+ MIDI2' }]);
@@ -63,10 +63,9 @@ test('offers the Nektar profile, then toggles the playlist loop and restores it 
   });
   await app.keyboard.press(`${MOD}+Alt+m`);
   const dialog = app.getByRole('dialog', { name: 'MIDI mappings' });
-  await expect(dialog.getByText('Nektar Impact LX+')).toBeVisible();
   const loopRow = dialog.locator('[data-mm-action="loop"]');
-  await dialog.getByRole('button', { name: 'Apply profile' }).click();
   await expect(loopRow.getByText('CC 102', { exact: false })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Apply profile' })).toHaveCount(0); // nothing left to apply
   await dialog.getByRole('button', { name: 'Done' }).click();
   const cycle = () => app.evaluate(() => {
     const m = (window as unknown as MockWindow).__waveMock;

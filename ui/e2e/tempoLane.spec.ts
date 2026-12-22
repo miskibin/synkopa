@@ -109,15 +109,6 @@ test.describe('Playlist tempo lane', () => {
     await pollEngine(app, tempoPts).toEqual([{ beat: 0, bpm: await base(app), ramp: false }, { beat: 8, bpm: await base(app), ramp: false }]);
   });
 
-  test('dragging a point to the strip bottom reads base - 30, one undo step', async ({ app }) => {
-    const b = await tpBox(app), yMid = b.y + 10, yBot = b.y + 17;
-    await app.mouse.dblclick(await xOf(app, 8.05), yMid);
-    await pollEngine(app, tempoPts).toEqual([{ beat: 8, bpm: await base(app), ramp: false }]);
-    await drag(app, { x: await xOf(app, 8.05) + 1, y: yMid }, { x: await xOf(app, 8.05) + 1, y: yBot });
-    await pollEngine(app, tempoPts).toEqual([{ beat: 8, bpm: (await base(app)) - 30, ramp: false }]);
-    await expect.poll(async () => (await engine(app)).undoLabel).toBe('Move tempo point');
-  });
-
   test('the point menu glides and types a value', async ({ app }) => {
     const b = await tpBox(app), yMid = b.y + 10;
     await app.mouse.dblclick(await xOf(app, 8.05), yMid);

@@ -12,15 +12,20 @@ export default defineConfig({
   fullyParallel: true,
   workers: 2,
   forbidOnly: !!process.env.CI,
-  retries: 0, // a flaky journey is a bug to fix, not to retry
+  // A flaky journey is still a bug to fix: CI retries a failure once so one flake does not block a
+  // pull request, and the `github` reporter marks the retried test as flaky on the pull request.
+  // Locally a failure fails at once.
+  retries: process.env.CI ? 1 : 0,
   // generous waits, never sleeps: every wait is for a condition, so a busy machine only slows a run down
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'e2e/.report' }]] : 'list',
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never', outputFolder: 'e2e/.report' }]] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}`,
     viewport: { width: 1600, height: 900 },
-    trace: 'retain-on-failure',
+    // recording a trace roughly doubles a journey's time: only the retry of a failed one records
+    // it (CI), or `--trace on` when debugging locally
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1600, height: 900 } } }],

@@ -47,7 +47,6 @@ import { autoValueText, isPluginTarget, normalize, readTarget, targetAlive, targ
 import { automateLastTweaked } from '../state/automation';
 import { lastTweaked, tweakCount } from '../state/lastTweaked';
 import { UpdateChip } from './Updates';
-import { GenerateChip } from './GenerateDialog';
 import { AskButton, AskSlot, askChatGPT } from './Ask';
 import { openAbout } from './About';
 import { setCommandMenus, setPaletteOpen } from './Palette';
@@ -407,7 +406,7 @@ export function Toolbar() {
         </div>
         <div class="tbc tbtransport" data-drag>
           <ChipBoundary name={t('d.ui.pn.transport')}>
-            <div class="seg patsong" title={t('a.tb.patSongTip')}>
+            <div class={['seg patsong', { insong: !patMode() }]} title={t('a.tb.patSongTip')}>
               <button class={['pat', { on: patMode() }]} onClick={() => A.switchMode(true)}>PAT</button>
               <button class={['song', { on: !patMode() }]} onClick={() => A.switchMode(false)}>SONG</button>
             </div>
@@ -541,7 +540,6 @@ export function Toolbar() {
           <ChipBoundary name={t('d.ui.pn.panels')}>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
-            <GenerateChip />
             <Show when={S.project.loop}>{l => (
               <span data-drag class="loopText" title={t('a.tb.loopTip')}
                 onContextMenu={e => { e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'item', label: t('a.pl.deleteLoop'), act: () => { A.setLoop(null, t('a.pl.deleteLoop')); say(t('a.pl.loopDeleted')); } }]); }}>

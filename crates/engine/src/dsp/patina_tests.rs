@@ -313,9 +313,164 @@ fn no_parameter_is_left_unread() {
         (idx::DSTEREO, "dstereo"),
         (idx::WANDER, "wander"),
         (idx::OUT, "out"),
+        (idx::CRACKLE, "crackle"),
+        (idx::RADIO, "radio"),
+        (idx::GLUE, "glue"),
+        (idx::SLIP, "slip"),
+        (idx::JITTER, "jitter"),
+        (idx::SIZZLE, "sizzle"),
+        (idx::HISS, "hiss"),
     ];
     for (i, id) in ids {
         assert_eq!(defs[i].id, id);
     }
-    assert_eq!(defs.len(), idx::OUT + 1);
+    assert_eq!(defs.len(), idx::HISS + 1);
+}
+
+#[test]
+fn radio_focuses_the_midrange_and_respects_magnitude() {
+    for sr in [44100.0, 96000.0] {
+        let response = |f| {
+            let x = sine(f, 0.06, sr, sr as usize);
+            let y = run(&[("radio", 100.0)], &x, sr);
+            db(rms(&y[1024..]) / rms(&x[1024..]))
+        };
+        let mid = response(1180.0);
+        assert!((3.0..7.0).contains(&mid), "{mid}");
+        assert!(response(70.0) < -15.0 && response(12000.0) < -18.0);
+        let x = sine(70.0, 0.3, sr, 8000);
+        assert_eq!(run(&[("amount", 0.0), ("radio", 100.0)], &x, sr), run(&[], &x, sr));
+    }
+}
+
+#[test]
+fn crackle_keeps_the_bed_and_leaves_tape_alone() {
+    let x = vec![0.0; 96000];
+    let noise = |ty, amt| run(&[("noise", 65.0), ("ntype", ty), ("crackle", amt)], &x, 48000.0);
+    assert_eq!(noise(3.0, 100.0), noise(3.0, 0.0));
+    for ty in [0.0, 1.0] {
+        let bed = noise(ty, -100.0);
+        let original = noise(ty, 0.0);
+        let warm = noise(ty, 100.0);
+        assert!(rms(&bed) > 0.00001 && rms(&bed) < rms(&original));
+        let edge =
+            |v: &[f32]| rms(&v.windows(2).zip(bed.windows(2)).map(|(a, b)| (a[1] - a[0]) - (b[1] - b[0])).collect::<Vec<_>>()) / rms(v);
+        assert!(edge(&warm) < edge(&original));
+    }
+}
+
+#[test]
+fn inactive_drive_band_is_phase_neutral_in_parallel() {
+    for sr in [44100.0, 48000.0, 96000.0] {
+        for hz in [200.0, 8000.0] {
+            let input = sine(hz, 0.08, sr, 16384);
+            let dry = run(&[], &input, sr);
+            for (drive, magnitude) in [(0.0, 100.0), (50.0, 0.0)] {
+                let parallel = run(&[("drive", drive), ("amount", magnitude), ("dlow", 200.0), ("dhigh", 8000.0)], &input, sr);
+                assert!(dry.iter().zip(parallel).all(|(a, b)| (a - b).abs() < 1e-6));
+            }
+        }
+    }
+}
+
+#[test]
+fn glue_responds_to_level_and_brightness_only_with_wear() {
+    for sr in [44100.0, 96000.0] {
+        let response = |f, amp| {
+            let x = sine(f, amp, sr, sr as usize);
+            let measure = |glue| rms(&run(&[("wear", 40.0), ("wander", 0.0), ("glue", glue)], &x, sr)[8000..]);
+            db(measure(100.0) / measure(0.0))
+        };
+        let soft = response(440.0, 0.02);
+        let loud = response(440.0, 0.5);
+        let bright = response(6000.0, 0.5);
+        assert!(soft > loud + 3.0 && loud > bright + 4.0, "{soft} {loud} {bright}");
+        let x = sine(3150.0, 0.3, sr, 16000);
+        for settings in [vec![("glue", 100.0)], vec![("glue", 100.0), ("amount", 0.0), ("wear", 100.0)]] {
+            assert_eq!(run(&settings, &x, sr), run(&[], &x, sr));
+        }
+    }
+}
+
+#[test]
+fn slip_recovers_to_pitch_and_does_not_detune_the_other_side() {
+    for sr in [44100.0, 96000.0] {
+        let mut slip = Slip::new(sr);
+        let mut peak = 0.0f32;
+        let mut prev = 0.0;
+        for _ in 0..(sr * 1.5) as usize {
+            let d = slip.tick(sr);
+            assert!((d - prev).abs() < 0.06);
+            peak = peak.max(d);
+            prev = d;
+        }
+        assert!((0.002..=0.0041).contains(&(peak / sr)));
+        assert_eq!(prev, 0.0);
+        let x = sine(440.0, 0.3, sr, (sr * 2.0) as usize);
+        let (l, r) = run_lr(&[("slip", 100.0), ("wobble", 65.0)], &x, None, sr, 128);
+        assert_eq!(l, r);
+        let plain = run(&[("wobble", 65.0)], &x, sr);
+        assert_ne!(l, plain);
+        assert_eq!(run(&[("slip", 100.0)], &x, sr), run(&[], &x, sr));
+    }
+}
+
+#[test]
+fn jitter_is_stereo_linked_repeatable_and_neutral_at_native_rate() {
+    let sr = 48000.0;
+    let x = sine(6300.0, 0.2, sr, 48000);
+    let params = |jitter, rate| [("digital", 100.0), ("srate", rate), ("bits", 10.0), ("wander", 0.0), ("jitter", jitter)];
+    let (a, b) = run_lr(&params(100.0, 8400.0), &x, None, sr, 17);
+    assert_eq!(a, b);
+    assert_eq!(a, run(&params(100.0, 8400.0), &x, sr));
+    assert_ne!(a, run(&params(0.0, 8400.0), &x, sr));
+    assert_eq!(run(&params(100.0, sr), &x, sr), run(&params(0.0, sr), &x, sr));
+}
+
+#[test]
+fn sizzle_has_silent_gaps_and_variable_density() {
+    assert_eq!(crate::catalog::params(crate::model::FxKind::Patina)[idx::NTYPE].max, 5.0);
+    assert_eq!(Settings::from_values(&values(&[("ntype", 5.0)])).ntype, 5);
+    assert_eq!(Settings::from_values(&values(&[("ntype", 5.0), ("sizzle", 1.0)])).ntype, SIZZLE);
+    for sr in [44100.0, 48000.0, 96000.0] {
+        let count = |crackle| {
+            let mut generator = NoiseGen::default();
+            generator.prepare(sr);
+            generator.set_type(SIZZLE);
+            let mut silent = 0;
+            let mut gap = 0;
+            let mut longest = 0;
+            for _ in 0..(sr * 4.0) as usize {
+                let (l, r) = generator.tick(1.0, crackle);
+                if l == 0.0 && r == 0.0 {
+                    silent += 1;
+                    gap += 1;
+                    longest = longest.max(gap);
+                } else {
+                    gap = 0;
+                }
+            }
+            assert!(silent > (sr * 3.0) as usize && longest > (sr * 0.01) as usize);
+            generator.started
+        };
+        let sparse = count(-1.0);
+        assert!(sparse > 50 && count(1.0) > 4 * sparse);
+    }
+}
+
+#[test]
+fn sizzle_hiss_is_independent_and_only_active_in_sizzle() {
+    for sr in [44100.0, 48000.0, 96000.0] {
+        let silence = vec![0.0; sr as usize];
+        let render =
+            |sizzle, hiss| run(&[("noise", 64.0), ("sizzle", sizzle), ("crackle", 42.0), ("ntone", -25.0), ("hiss", hiss)], &silence, sr);
+        assert_eq!(render(0.0, 0.0), render(0.0, 100.0));
+        let grains = render(1.0, 0.0);
+        let soft = render(1.0, 22.0);
+        let full = render(1.0, 100.0);
+        let floor: Vec<_> = soft.iter().zip(&grains).map(|(x, g)| x - g).collect();
+        let delta = db(rms(&floor) / rms(&grains));
+        assert!((-20.0..-8.0).contains(&delta), "{delta}");
+        assert!(grains.iter().zip(soft).zip(full).all(|((g, x), y)| (x - g - 0.22 * (y - g)).abs() < 1e-5));
+    }
 }

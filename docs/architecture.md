@@ -30,7 +30,8 @@ Rules that keep it fast:
   sent back to be dropped off-thread. DSP state (reverb tails, delay lines) is
   carried across a swap by effect id.
 * **Independent work runs on every core** (`crates/engine/src/pool.rs`). Each block, the
-  synth instances render into their own buffers and the non-master insert chains run on a
+  synth instances render into their own buffers beside the sampler's voices (one job, which
+  has the mix to itself meanwhile), and then the non-master insert chains, all on a
   pool of audio worker threads (time-critical priority, created with the stream), the audio
   thread taking jobs from the same atomic counter; the results are summed in a fixed order,
   so the output is bit-identical to one thread (`tests/rt_workers.rs`). A dispatch is a few
@@ -42,7 +43,19 @@ Rules that keep it fast:
 * **The UI never polls JSON at frame rate.** Meters, playhead, recording peaks
   and the analysis of *open* effect windows arrive as one binary frame on a
   Tauri `Channel` (≤60 Hz). FFTs run on an analysis thread in Rust, only for
-  effects whose window is open (`watch_fx`).
+  effects whose window is open (`watch_fx`). A frame under ~6 KB goes as a base64
+  string, which Tauri runs in the webview in one hop; raw bytes over 1 KB would take two
+  (a notice, then a fetch).
+* **A state event carries what changed, not the song.** The desktop app's `state` event is a
+  patch on the message before it (`app/src/state_pipe.rs`): the project fields that changed,
+  and of a list keyed by `id` (clips, patterns, channels…) only the items that changed plus
+  the new order of ids. `ui/src/api/statePipe.ts` rebuilds the whole `StateDto` for every
+  listener, so the store sees what it always did. Messages are numbered; a window that does
+  not hold the one a patch applies to fetches the last one whole (`state_last`). `undo`,
+  `redo` and `time_travel_to` return only the revision they leave: their state is the event.
+  WebView2 runs an event as a script, and a big song's whole project (~600 KB) took ~17 ms
+  to arrive after every edit; a patch takes a few. The browser demo (`web.rs`) still sends
+  whole states.
 * **The UI draws with canvas** for anything that moves (playlist clips,
   meters, visualisations) with a single `requestAnimationFrame` loop; static
   layers (grids, curves that depend only on parameters) are cached offscreen.

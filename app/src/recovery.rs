@@ -79,17 +79,24 @@ impl Recovery {
         let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let id = format!("{}-{}-{seq}", std::process::id(), now_ms(SystemTime::now()));
         let file = dir.join(format!("{id}.synkopa"));
-        let lock = std::fs::create_dir_all(&dir)
-            .and_then(|_| File::create(dir.join(format!("{id}.lock"))))
+        let me = Self { dir, file, lock: Mutex::new(None) };
+        me.reopen();
+        me
+    }
+
+    /// Takes this session's lock: at the start, and after [`Self::close`] when Synkopa keeps
+    /// running after all (an update that would not install).
+    pub fn reopen(&self) {
+        let lock = std::fs::create_dir_all(&self.dir)
+            .and_then(|_| File::create(self.file.with_extension("lock")))
             .and_then(|f| f.try_lock().map(|_| f).map_err(std::io::Error::other));
-        let lock = match lock {
+        *self.lock.lock() = match lock {
             Ok(f) => Some(f),
             Err(e) => {
-                log::warn!("crash recovery is off: {}: {e}", dir.display());
+                log::warn!("crash recovery is off: {}: {e}", self.dir.display());
                 None
             }
         };
-        Self { dir, file, lock: Mutex::new(lock) }
     }
 
     fn enabled(&self) -> bool {
@@ -312,6 +319,21 @@ mod tests {
         a.close();
         assert!(Recovery::start(dir.clone()).orphans().is_empty());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_exit_that_does_not_happen_keeps_recovery_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = Recovery::start(dir.path().to_path_buf());
+        let e = edited();
+        r.close();
+        assert!(!r.write(&e).unwrap(), "a closed session writes nothing");
+        r.reopen();
+        assert!(r.write(&e).unwrap(), "the update failed: the autosave goes on");
+        let other = Recovery::start(dir.path().to_path_buf());
+        assert_eq!(other.orphans(), vec![], "the session holds its lock again");
+        drop(r);
+        assert_eq!(other.orphans().len(), 1);
     }
 
     #[test]

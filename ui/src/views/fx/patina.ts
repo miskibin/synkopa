@@ -14,7 +14,7 @@ import { MONO9, rgba, T, type Viz } from './common';
 
 /** Module accents, in chain order: noise, wobble, drive, digital, wear. */
 export const PATINA_COLORS = ['#e8705a', '#e8a64a', '#e8cf5a', '#c9d1dc', '#6fa8ff'];
-const NOISE_TYPES = ['Winyl', 'Winyl — kurz', 'Szelak 78', 'Kaseta', 'Taśma szpulowa', 'Brum'];
+const NOISE_TYPES = ['Winyl', 'Winyl — kurz', 'Szelak 78', 'Kaseta', 'Taśma szpulowa', 'Brum', 'Sizzle'];
 const STYLES = ['Taśma', 'Konsola', 'Transformator', 'Trioda', 'Pentoda'];
 const TAPES = ['Kaseta', 'Taśma 19 cm/s', 'Taśma 38 cm/s'];
 const HIST = 120;
@@ -111,7 +111,7 @@ export class PatinaViz implements Viz {
 
   private caption(k: number, p: Record<string, number>): string {
     if (k === 0) {
-      const ty = clamp(Math.round(p.ntype ?? 0), 0, 5), rate = this.clickRate;
+      const ty = (p.sizzle ?? 0) >= 0.5 ? 6 : clamp(Math.round(p.ntype ?? 0), 0, 5), rate = this.clickRate;
       return tName(NOISE_TYPES[ty]) + (rate > 0.5 && this.eff[0] > 0.002 ? ' · ' + tr('c.fx.pt.clicks', { n: Math.round(rate) }) : '');
     }
     if (k === 1) {

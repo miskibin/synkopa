@@ -50,7 +50,7 @@ mod recovery;
 mod sample_index;
 mod score_actions;
 mod settings;
-mod sketchpad;
+mod state_pipe;
 mod stems_actions;
 #[cfg(test)]
 mod stems_actions_tests;
@@ -112,6 +112,8 @@ pub struct App {
     pub handle: std::sync::OnceLock<AppHandle>,
     /// Crash-recovery copy of a project that was never saved.
     pub recovery: recovery::Recovery,
+    /// The `state` event as a patch on the previous one (see `state_pipe`).
+    pub state_pipe: state_pipe::StatePipe,
     /// The project being opened, kept on disk until Synkopa survives it (a crash loop guard).
     pub open_guard: Arc<open_guard::OpenGuard>,
     drafts: drafts::Drafts,
@@ -131,9 +133,6 @@ impl App {
 }
 
 impl actions::Host for App {
-    fn variation_gpu(&self) -> Option<std::path::PathBuf> {
-        sketchpad::packaged_gpu(self)
-    }
     fn engine(&self) -> &Arc<Engine> {
         &self.engine
     }
@@ -220,15 +219,23 @@ async fn end_gesture(app: St<'_>, label: Option<String>) -> R<()> {
 }
 
 #[tauri::command]
-async fn undo(app: St<'_>) -> R<StateDto> {
+async fn undo(app: St<'_>) -> R<u64> {
+    // the state itself reaches the UI as the `state` event (a patch), sent before this returns
     app.engine.undo();
-    Ok(app.engine.state())
+    Ok(app.engine.revision())
 }
 
 #[tauri::command]
-async fn redo(app: St<'_>) -> R<StateDto> {
+async fn redo(app: St<'_>) -> R<u64> {
     app.engine.redo();
-    Ok(app.engine.state())
+    Ok(app.engine.revision())
+}
+
+/// The last `state` message whole, for a webview that does not hold the one a patch applies
+/// to (it opened after the first, or missed one); `None` before the first message.
+#[tauri::command]
+async fn state_last(app: St<'_>) -> R<Option<String>> {
+    Ok(app.state_pipe.last())
 }
 
 #[tauri::command]
@@ -241,9 +248,9 @@ async fn undo_history(app: St<'_>) -> R<UndoHistoryDto> {
 /// like repeating undo/redo, minus the round-trips. `expect` is the row's `id` from the
 /// listing; a stale row is refused, not silently re-pointed at whatever took its index.
 #[tauri::command]
-async fn time_travel_to(app: St<'_>, index: usize, expect: Option<u64>) -> R<StateDto> {
+async fn time_travel_to(app: St<'_>, index: usize, expect: Option<u64>) -> R<u64> {
     app.engine.time_travel_to(index, expect).map_err(es)?;
-    Ok(app.engine.state())
+    Ok(app.engine.revision())
 }
 
 #[tauri::command]
@@ -326,10 +333,27 @@ async fn transport_set(
 #[tauri::command]
 async fn telemetry_subscribe(app: St<'_>, channel: Channel<InvokeResponseBody>) -> R<()> {
     app.engine.set_frame_sink(Some(Box::new(move |bytes| {
-        let _ = channel.send(InvokeResponseBody::Raw(bytes));
+        let _ = channel.send(telemetry_body(bytes));
     })));
     Ok(())
 }
+
+/// A telemetry frame for the UI's channel. Tauri runs a JSON message under 8 KiB straight in
+/// the webview but sends raw bytes over 1 KiB in two hops (a notice, then a fetch for the
+/// bytes): a usual frame (~1.5 KiB, 60 a second) goes as one base64 string instead. Bigger
+/// ones (spectra being watched, a recording's peaks) still go raw.
+fn telemetry_body(bytes: Vec<u8>) -> InvokeResponseBody {
+    use base64::Engine as _;
+    // base64 is 4/3 the size, plus the quotes
+    if bytes.len() * 4 / 3 + 8 < TELEMETRY_JSON_MAX {
+        InvokeResponseBody::Json(format!("\"{}\"", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+    } else {
+        InvokeResponseBody::Raw(bytes)
+    }
+}
+
+/// Tauri's `MAX_JSON_DIRECT_EXECUTE_THRESHOLD` (tauri/src/ipc/channel.rs), with some margin.
+const TELEMETRY_JSON_MAX: usize = 8000;
 
 #[tauri::command]
 async fn watch_fx(app: St<'_>, ids: Vec<u64>) -> R<()> {
@@ -942,6 +966,13 @@ async fn sound_audition(app: St<'_>, args: Value) -> R<Value> {
     .map_err(es)?
 }
 
+/// Nebula closed: the MIDI keyboard plays the project's channel again, not the sound being tried.
+#[tauri::command]
+async fn sound_keys_off(app: St<'_>) -> R<()> {
+    app.engine.sound_keys_off();
+    Ok(())
+}
+
 /// Chord progression alternatives under a melody (`wave_engine::harmonize`). Read-only.
 #[tauri::command]
 async fn harmonize_plan(app: St<'_>, args: Value) -> R<Value> {
@@ -968,92 +999,6 @@ async fn harmonize_song(app: St<'_>, args: Value) -> R<Value> {
 async fn harmonize_song_preview(app: St<'_>, args: Value) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::control(&*a, "harmonize_song_preview", &args, None, None)).await.map_err(es)?
-}
-
-#[tauri::command]
-fn sketch_open(app: St<'_>, id: String) -> R<Value> {
-    sketchpad::open(&**app, id, sketchpad::bundled(&app))
-}
-#[tauri::command]
-fn sketch_close(app: St<'_>, id: String) {
-    sketchpad::close(&**app, &id);
-}
-#[tauri::command]
-fn sketch_cancel(id: String) {
-    sketchpad::cancel(&id);
-}
-#[tauri::command]
-async fn variation_choices(app: St<'_>) -> R<Value> {
-    let gpu = sketchpad::packaged_gpu(&app);
-    tauri::async_runtime::spawn_blocking(move || sketchpad::variation_choices(gpu.as_deref())).await.map_err(es)
-}
-#[tauri::command]
-async fn download_variation_model(handle: AppHandle, id: String) -> R<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        sketchpad::download_variation_model(&id, |done, total| {
-            let _ = handle.emit("variation-download-progress", serde_json::json!({"id":id,"done":done,"total":total}));
-        })
-    })
-    .await
-    .map_err(es)?
-}
-#[tauri::command]
-fn cancel_variation_download() {
-    sketchpad::cancel_variation_download();
-}
-#[tauri::command]
-async fn sketch_vary_source(app: St<'_>, id: String, clip_id: u64, from: f64, to: f64) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_source(&*a, &id, clip_id, from, to)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_vary(app: St<'_>, id: String, direction: String, options: Option<wave_loop_sketchpad::RepaintOptions>) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        use actions::Host;
-        sketchpad::vary(&id, &direction, &options.unwrap_or_default(), a.variation_gpu().as_deref())
-    })
-    .await
-    .map_err(es)?
-}
-#[tauri::command]
-async fn sketch_vary_audition(app: St<'_>, id: String, index: Option<usize>) -> R<()> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_audition(&*a, &id, index)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_vary_replace(app: St<'_>, id: String, index: usize) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::vary_replace(&*a, &id, index)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_generate(id: String, request: wave_loop_sketchpad::Request) -> R<Value> {
-    tauri::async_runtime::spawn_blocking(move || sketchpad::generate(&id, request)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_install(app: St<'_>, handle: AppHandle, id: String) -> R<()> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        sketchpad::install(sketchpad::bundled(&a), &id, |done, total| {
-            let _ = handle.emit("sketch-install-progress", serde_json::json!({"id":id,"done":done,"total":total}));
-        })
-    })
-    .await
-    .map_err(es)?
-}
-#[tauri::command]
-async fn sketch_slip(id: String, index: usize, start: usize) -> R<Value> {
-    tauri::async_runtime::spawn_blocking(move || sketchpad::slip(&id, index, start)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_audition(app: St<'_>, id: String, index: Option<usize>, anchor: Option<f64>) -> R<()> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::audition(&*a, &id, index, anchor)).await.map_err(es)?
-}
-#[tauri::command]
-async fn sketch_place(app: St<'_>, id: String, index: usize, track: u32, beat: f64) -> R<Value> {
-    let a = app.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || sketchpad::place(&*a, &id, index, track, beat)).await.map_err(es)?
 }
 
 /// Convert to MIDI (preview or convert): see `audio_midi_actions::audio_to_midi`.
@@ -2563,15 +2508,19 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
     let res = tauri::async_runtime::spawn_blocking(move || {
         let ready = updater::ready(&a.updater)?;
         // the installer may end the process without a normal exit: detach plugin editors and stop audio first
-        shutdown(&h, &a);
-        ready.update.install(ready.bytes.as_slice()).map_err(es)
+        let live = shutdown(&h, &a);
+        ready.update.install(ready.bytes.as_slice()).map_err(|e| {
+            // the old version keeps running: a crash from here on must still be recoverable
+            a.recovery.reopen();
+            a.plugins.keep_running(live);
+            es(e)
+        })
     })
     .await
     .map_err(es)?;
     match res {
         Ok(()) => handle.restart(),
         Err(e) => {
-            sketchpad::resume_after_failed_update();
             // the old version keeps running: audio comes back
             let a = app.inner().clone();
             let st = tauri::async_runtime::spawn_blocking(move || {
@@ -2624,9 +2573,9 @@ async fn cli_status(app: St<'_>) -> R<CliStatus> {
 
 // ---------------------------------------------------------------- boot
 
-/// Plugin editors detach first, then audio stops, then instances go.
-fn shutdown(h: &AppHandle, app: &App) {
-    sketchpad::shutdown();
+/// Plugin editors detach first, then audio stops, then instances go. Returns the plugins that
+/// were live, for an exit that does not happen after all ([`plugins::Plugins::keep_running`]).
+fn shutdown(h: &AppHandle, app: &App) -> plugins::Live {
     if let Some(w) = h.try_state::<wave_plugin_windows::Service>() {
         w.close_all();
     }
@@ -2634,8 +2583,9 @@ fn shutdown(h: &AppHandle, app: &App) {
     // a normal exit: the user already answered the unsaved-changes question
     app.recovery.close();
     // nothing is suspect when Synkopa left the front door
-    app.plugins.clean_exit();
+    let live = app.plugins.clean_exit();
     app.open_guard.clear();
+    live
 }
 
 /// Keeps `LC_NUMERIC` in the C locale. `gtk_init` runs `setlocale(LC_ALL, "")`,
@@ -2874,6 +2824,7 @@ pub fn run(project_arg: Option<&str>) {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            state_last,
             detach::close_detached,
             detach::set_detached_zoom,
             apply_ops,
@@ -2924,25 +2875,11 @@ pub fn run(project_arg: Option<&str>) {
             chords_to_pattern,
             chords_audition,
             sound_audition,
+            sound_keys_off,
             harmonize_plan,
             harmonize_preview,
             harmonize_song,
             harmonize_song_preview,
-            sketch_open,
-            sketch_close,
-            sketch_cancel,
-            sketch_generate,
-            sketch_vary_source,
-            sketch_vary,
-            sketch_vary_audition,
-            sketch_vary_replace,
-            variation_choices,
-            download_variation_model,
-            cancel_variation_download,
-            sketch_audition,
-            sketch_install,
-            sketch_slip,
-            sketch_place,
             audio_to_midi,
             stems_model_status,
             stems_model_install,
@@ -3222,6 +3159,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         samples: sample_index::Index::new(),
         templates: templates::Templates::new(wave_engine::engine::scratch_dir().parent().unwrap().join("Templates")),
         recovery: recovery::Recovery::start(recovery::default_dir()),
+        state_pipe: Default::default(),
         open_guard,
         boot: boot.clone(),
     });
@@ -3354,7 +3292,9 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         // big song's project (~600 KB) parses about 3x faster with JSON.parse (the UI's
         // listener) than as an object literal: ~12 ms less on the UI thread after every edit
         if let Ok(json) = serde_json::to_string(dto) {
-            let _ = h.emit("state", json);
+            a.state_pipe.send(&json, |msg| {
+                let _ = h.emit("state", msg);
+            });
         }
     });
     if let Some(w) = tapp.get_webview_window("main") {
@@ -3506,4 +3446,19 @@ mod locale_tests {
 /// `_EMBED_INFO_PLIST` symbol, so a second expansion in this crate fails to link.
 fn tauri_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
+}
+
+#[cfg(test)]
+mod telemetry_body_tests {
+    use super::*;
+    use base64::Engine as _;
+
+    #[test]
+    fn a_usual_frame_goes_as_one_base64_string_and_a_big_one_as_bytes() {
+        let frame: Vec<u8> = (0..1500u32).map(|i| (i * 7) as u8).collect();
+        let InvokeResponseBody::Json(s) = telemetry_body(frame.clone()) else { panic!("a 1.5 KiB frame went raw") };
+        let text: String = serde_json::from_str(&s).unwrap();
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(text).unwrap(), frame);
+        assert!(matches!(telemetry_body(vec![1; 7000]), InvokeResponseBody::Raw(_)));
+    }
 }

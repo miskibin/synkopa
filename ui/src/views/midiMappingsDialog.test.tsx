@@ -628,7 +628,7 @@ describe('control kinds, the MIDI-in strip and the action buttons', () => {
   it('lists all twelve actions; Learn binds the A-49\'s Program Change button, Remove clears it', async () => {
     await open();
     const rows = document.querySelectorAll('[data-mm-action]');
-    expect(rows.length).toBe(12);
+    expect(rows.length).toBe(14);
     const play = () => document.querySelector('[data-mm-action="playPause"]') as HTMLElement;
     fireEvent.click(play().querySelector('button.mt-btn')!);
     await tick();

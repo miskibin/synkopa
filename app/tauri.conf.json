@@ -57,7 +57,6 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "resources/sketchpad/": "sketchpad/",
       "resources/keys/": "keys/",
       "resources/plugins/": "plugins/"
     },

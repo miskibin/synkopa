@@ -25,7 +25,11 @@ test('the profile fills empty controls without overriding a learned button or ac
   expect(out.input).toBeNull();
   expect(out.bindings.slice(0, 2)).toEqual(cfg.bindings);
   expect(out.bindings.slice(2).map(b => [b.action, b.source])).toEqual([
+    ['rewind', { channel: 15, kind: 'cc', number: 103 }],
+    ['forward', { channel: 15, kind: 'cc', number: 104 }],
     ['playPause', { channel: 15, kind: 'cc', number: 106 }],
     ['record', { channel: 15, kind: 'cc', number: 107 }],
+    ['prevChannel', { channel: 15, kind: 'cc', number: 109 }],
+    ['nextChannel', { channel: 15, kind: 'cc', number: 110 }],
   ]);
 });

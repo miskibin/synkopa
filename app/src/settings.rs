@@ -88,10 +88,30 @@ impl Settings {
     }
     pub fn load() -> Self {
         let Ok(t) = std::fs::read_to_string(path()) else { return Self::default() }; // no settings yet
-        serde_json::from_str(&t).unwrap_or_else(|e| {
-            log::warn!("settings.json did not parse ({e}); starting with defaults");
-            Self::default()
-        })
+        match serde_json::from_str(&t) {
+            Ok(s) => s,
+            Err(e) => {
+                // the next save replaces the file: keep what the user had
+                let kept = path().with_extension("json.bad");
+                let copied = std::fs::write(&kept, &t).is_ok();
+                log::warn!("settings.json did not parse ({e}); a copy is kept: {copied} ({})", kept.display());
+                Self::salvage(&t)
+            }
+        }
+    }
+    /// What can still be read from a settings file that does not parse as a whole: every setting
+    /// on its own, so one bad value (a newer version's, a hand edit) costs that setting and not
+    /// the library folders, the devices and the recent projects.
+    fn salvage(text: &str) -> Self {
+        let Ok(serde_json::Value::Object(all)) = serde_json::from_str(text) else { return Self::default() };
+        let mut good = serde_json::Map::new();
+        for (k, v) in all {
+            good.insert(k.clone(), v);
+            if serde_json::from_value::<Self>(good.clone().into()).is_err() {
+                good.remove(&k);
+            }
+        }
+        serde_json::from_value(good.into()).unwrap_or_default()
     }
     pub fn save(&self) {
         if let Err(e) = self.try_save() {
@@ -123,6 +143,14 @@ mod tests {
         assert_eq!(s.seen_version, None);
         assert!(!s.ignore_cert_errors, "certificates are checked unless the user opts out");
         assert_eq!(s.folders, ["a"]);
+    }
+
+    #[test]
+    fn one_bad_setting_costs_only_itself() {
+        let s = Settings::salvage(r#"{"folders":["a"],"programVolume":"loud","lastProject":"x.synkopa","recent":["x.synkopa"]}"#);
+        assert_eq!((s.folders, s.program_volume), (vec!["a".to_string()], None));
+        assert_eq!((s.last_project.as_deref(), s.recent.len()), (Some("x.synkopa"), 1));
+        assert_eq!(Settings::salvage(r#"{"folders":["a"]"#).folders, Vec::<String>::new(), "a cut-off file");
     }
 
     #[test]

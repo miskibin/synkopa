@@ -20,7 +20,7 @@ import { commit, Gesture } from '../state/edit';
 import { chanOp, hybridInstrument, hybridSampleFile, hybridSampleSource } from '../state/pattern';
 import { plain, S } from '../state/store';
 import { say } from '../state/ui';
-import { track } from '../ui/drag';
+import { dblCheck, track } from '../ui/drag';
 import { themeVersion } from '../ui/theme';
 import { SynthBrowser } from './SynthBrowser';
 import {
@@ -201,7 +201,7 @@ function XyPad(props: { ctx: Ctx; ch: () => HyCh }) {
     if (e.button !== 0) return;
     e.preventDefault();
     const el = (e.currentTarget as HTMLElement).querySelector('.hyb-xy-in') ?? (e.currentTarget as HTMLElement), r = el.getBoundingClientRect();
-    if (e.detail === 2 || e.altKey) { c.setMany({ macro1: d1().def, macro2: d2().def }, label()); tell(); return; }
+    if (dblCheck('hybxy' + props.ch().id) || e.altKey) { c.setMany({ macro1: d1().def, macro2: d2().def }, label()); tell(); return; }
     const t1 = c.target('macro1'), t2 = c.target('macro2');
     const caps = captureArmed() ? capturePair(label(), t1, t2, '#b28cff') : null;
     if (!caps) { noteManualTweak(t1); noteManualTweak(t2); }
@@ -455,7 +455,7 @@ function LayerDisplay(props: { ctx: Ctx }) {
     e.preventDefault();
     const id = grain() ? 'gr_pos' : 'smp_start', d = c.def(id); if (!d) return;
     const r = cv.getBoundingClientRect();
-    if (e.detail === 2 || e.altKey) { c.set(id, d.def); return; }
+    if (dblCheck('hybdisp' + c.ch().id) || e.altKey) { c.set(id, d.def); return; }
     const span = sampleSpan(c);
     const tw = autoTweak(c.target(id), tName(d.label), n => [chanOp(withSynthParam(c.cat, c.ch(), id, pVal(d, n)))], { color: '#7fdcff' });
     const at = (cx: number) => {

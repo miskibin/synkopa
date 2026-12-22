@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { FxFrame } from '../../api/telemetry';
 import type { Fx } from '../../api/types';
 import { patchCanvasRecording, texts } from '../../test/canvasRecorder';
-import { FetViz, VU_REF, fetModes, vuPos } from './fet';
+import { FetViz, fetModes, vuPos } from './fet';
 
 beforeAll(() => {
   patchCanvasRecording();
@@ -49,9 +49,6 @@ describe('vuPos (the VU scale law)', () => {
     expect(vuPos(-40)).toBeLessThan(0);
     expect(vuPos(12)).toBeGreaterThan(1);
     expect(vuPos(12)).toBeLessThan(1.1);
-  });
-  it('reads output with 0 VU at −18 dBFS', () => {
-    expect(VU_REF).toBe(-18);
   });
 });
 

@@ -26,6 +26,8 @@
 // per-line / per-channel DSP loops index several parallel arrays at once
 #![allow(clippy::needless_range_loop)]
 
+use wide::f32x4;
+
 use crate::processor::{ParamBlock, ProcessCtx, Processor};
 
 use super::ducker::WetDucker;
@@ -48,6 +50,10 @@ pub mod idx {
 }
 
 const N: usize = 16;
+/// The 16 lines are computed four at a time.
+const Q: usize = N / 4;
+/// Longest stretch the feed-forward stages process at once (samples).
+const CHUNK: usize = 32;
 const ER_TAPS: usize = 24;
 const DIFF: usize = 4;
 const MAX_PRE_MS: f32 = 150.0;
@@ -98,9 +104,10 @@ const SPACES: [Space; 4] = [
 ];
 
 const DIFF_MS: [[f32; DIFF]; 2] = [[3.13, 4.71, 7.93, 11.27], [3.41, 5.29, 7.13, 10.69]];
-/// Output sign patterns: rows 5 and 10 of the 16×16 Sylvester Hadamard matrix (orthogonal → uncorrelated L/R).
-const OUT_L: u16 = 0b0101_1010_0101_1010;
-const OUT_R: u16 = 0b0110_0110_1001_1001;
+/// The outputs are rows 5 and 11 (negated) of the network's own Hadamard matrix: orthogonal, so
+/// left and right are uncorrelated, and already computed by the feedback.
+const OUT_L: usize = 5;
+const OUT_R: usize = 11;
 /// Input sign pattern (decorrelates the injection across lines).
 const IN_SIGN: u16 = 0b1011_0010_1101_0110;
 
@@ -113,6 +120,11 @@ fn sign(mask: u16, k: usize) -> f32 {
     }
 }
 
+/// One value per line, four lines to a vector.
+fn lanes(f: impl Fn(usize) -> f32) -> [f32x4; Q] {
+    std::array::from_fn(|q| f32x4::from_array(std::array::from_fn(|k| f(q * 4 + k))))
+}
+
 #[inline]
 fn flush(x: f32) -> f32 {
     // the long decay tail sits at very small values, so this flushes earlier than the
@@ -120,9 +132,15 @@ fn flush(x: f32) -> f32 {
     super::flush_to(x, 1e-18)
 }
 
-/// Cubic Hermite (Catmull–Rom) interpolation between x0 and x1.
-#[inline]
-fn hermite(f: f32, xm1: f32, x0: f32, x1: f32, x2: f32) -> f32 {
+/// [`flush`] on four lanes.
+#[inline(always)]
+fn flush4(x: f32x4) -> f32x4 {
+    x.abs().simd_ge(f32x4::splat(1e-18)) & x
+}
+
+/// Cubic Hermite (Catmull–Rom) interpolation between x0 and x1, on four lanes.
+#[inline(always)]
+fn hermite(f: f32x4, xm1: f32x4, x0: f32x4, x1: f32x4, x2: f32x4) -> f32x4 {
     let c1 = 0.5 * (x1 - xm1);
     let c2 = xm1 - 2.5 * x0 + 2.0 * x1 - 0.5 * x2;
     let c3 = 0.5 * (x2 - xm1) + 1.5 * (x0 - x1);
@@ -130,6 +148,9 @@ fn hermite(f: f32, xm1: f32, x0: f32, x1: f32, x2: f32) -> f32 {
 }
 
 /// Power-of-two ring buffer with fractional reads. Delay `d` (samples) ≥ 2.
+///
+/// The first [`CHUNK`] samples are repeated after the end, so any run of up to `CHUNK` samples
+/// is contiguous in `buf`.
 struct Ring {
     buf: Vec<f32>,
     mask: usize,
@@ -137,32 +158,35 @@ struct Ring {
 }
 impl Ring {
     fn new(min_len: usize) -> Self {
-        let n = (min_len + 4).next_power_of_two();
-        Self { buf: vec![0.0; n], mask: n - 1, w: 0 }
+        let n = (min_len + 4).next_power_of_two().max(CHUNK);
+        Self { buf: vec![0.0; n + CHUNK], mask: n - 1, w: 0 }
     }
     fn empty() -> Self {
-        Self { buf: vec![0.0; 4], mask: 3, w: 0 }
+        Self::new(0)
     }
-    #[inline]
+    #[inline(always)]
     fn at(&self, d: usize) -> f32 {
         self.buf[self.w.wrapping_sub(d) & self.mask]
     }
-    #[inline]
-    fn read_cubic(&self, d: f32) -> f32 {
-        let di = d as usize;
-        let f = d - di as f32;
-        hermite(f, self.at(di - 1), self.at(di), self.at(di + 1), self.at(di + 2))
+    /// The four samples `d + 2`, `d + 1`, `d`, `d - 1` behind (oldest first).
+    #[inline(always)]
+    fn four(&self, d: usize) -> f32x4 {
+        let i = self.w.wrapping_sub(d + 2) & self.mask;
+        let s: [f32; 4] = self.buf[i..i + 4].try_into().unwrap();
+        f32x4::from_array(s)
     }
-    #[inline]
-    fn read_lin(&self, d: f32) -> f32 {
-        let di = d as usize;
-        let f = d - di as f32;
-        let a = self.at(di);
-        a + (self.at(di + 1) - a) * f
+    /// `n` ≤ [`CHUNK`] samples in time order, the first of them `d` behind.
+    #[inline(always)]
+    fn run(&self, d: usize, n: usize) -> &[f32] {
+        let i = self.w.wrapping_sub(d) & self.mask;
+        &self.buf[i..i + n]
     }
-    #[inline]
+    #[inline(always)]
     fn push(&mut self, x: f32) {
         self.buf[self.w] = x;
+        if self.w < CHUNK {
+            self.buf[self.w + self.mask + 1] = x;
+        }
         self.w = (self.w + 1) & self.mask;
     }
     fn clear(&mut self) {
@@ -184,12 +208,10 @@ struct Absorb {
     lb0: f32,
     lb1: f32,
     la1: f32,
-    lz: f32,
     // high shelf (DC 1, Nyquist gh/gm)
     hb0: f32,
     hb1: f32,
     ha1: f32,
-    hz: f32,
 }
 impl Absorb {
     /// `wl`, `wh`: prewarped crossovers tan(π f / sr).
@@ -208,36 +230,52 @@ impl Absorb {
         self.hb1 = (wh - ghs) / d;
         self.ha1 = (wh - 1.0) / d;
     }
-    #[inline]
-    fn tick(&mut self, x: f32) -> f32 {
+}
+
+/// [`Absorb`] of four lines at once.
+#[derive(Clone, Copy, Default)]
+struct Absorb4 {
+    g: f32x4,
+    lb0: f32x4,
+    lb1: f32x4,
+    la1: f32x4,
+    lz: f32x4,
+    hb0: f32x4,
+    hb1: f32x4,
+    ha1: f32x4,
+    hz: f32x4,
+}
+impl Absorb4 {
+    /// Takes the coefficients of four designed lines; the filter state stays.
+    fn load(&mut self, a: &[Absorb; 4]) {
+        let f = |g: fn(&Absorb) -> f32| f32x4::from_array([g(&a[0]), g(&a[1]), g(&a[2]), g(&a[3])]);
+        self.g = f(|a| a.g);
+        self.lb0 = f(|a| a.lb0);
+        self.lb1 = f(|a| a.lb1);
+        self.la1 = f(|a| a.la1);
+        self.hb0 = f(|a| a.hb0);
+        self.hb1 = f(|a| a.hb1);
+        self.ha1 = f(|a| a.ha1);
+    }
+    #[inline(always)]
+    fn tick(&mut self, x: f32x4) -> f32x4 {
         // transposed direct form I, first order
         let y = self.lb0 * x + self.lz;
-        self.lz = flush(self.lb1 * x - self.la1 * y);
+        self.lz = flush4(self.lb1 * x - self.la1 * y);
         let z = self.hb0 * y + self.hz;
-        self.hz = flush(self.hb1 * y - self.ha1 * z);
+        self.hz = flush4(self.hb1 * y - self.ha1 * z);
         z * self.g
     }
 }
 
-/// In-place orthonormal 16-point Walsh–Hadamard transform.
-#[inline]
-fn wht16(o: &mut [f32; N]) {
-    let mut h = 1;
-    while h < N {
-        let mut j = 0;
-        while j < N {
-            for k in j..j + h {
-                let (a, b) = (o[k], o[k + h]);
-                o[k] = a + b;
-                o[k + h] = a - b;
-            }
-            j += h * 2;
-        }
-        h *= 2;
-    }
-    for v in o.iter_mut() {
-        *v *= 0.25;
-    }
+/// Orthonormal 16-point Walsh–Hadamard transform.
+#[inline(always)]
+fn wht16(o: [f32x4; Q]) -> [f32x4; Q] {
+    let [a, b, c, d] = f32x4::transpose(o);
+    let (a, b, c, d) = (a + b, a - b, c + d, c - d);
+    let [a, b, c, d] = f32x4::transpose([a + c, b + d, a - c, b - d]);
+    let (a, b, c, d) = (a + b, a - b, c + d, c - d);
+    [(a + c) * 0.25, (b + d) * 0.25, (a - c) * 0.25, (b - d) * 0.25]
 }
 
 /// Resolved, derived settings for a parameter set.
@@ -377,11 +415,13 @@ pub struct ReverbV2 {
     diff: [[Allpass; DIFF]; 2],
     diff_g: f32,
     lines: [Ring; N],
-    len_target: [f32; N],
-    len_cur: [f32; N],
-    absorb: [Absorb; N],
-    lfo: [(f32, f32); N],
-    lfo_rot: [(f32, f32); N],
+    len_target: [f32x4; Q],
+    len_cur: [f32x4; Q],
+    absorb: [Absorb4; Q],
+    /// Phasors (cos, sin) of the delay modulation, and their rotation per sample.
+    lfo: [(f32x4, f32x4); Q],
+    lfo_rot: [(f32x4, f32x4); Q],
+    in_gain: [f32x4; Q],
     mod_depth: f32,
     late_gain: f32,
     // output
@@ -395,6 +435,8 @@ pub struct ReverbV2 {
     duck: WetDucker,
     k_param: f32,
     k_len: f32,
+    /// Input gain while it fades in, and its step per sample.
+    fade: (f32, f32),
     wet: Vec<f32>,
     wet_n: usize,
 }
@@ -428,11 +470,12 @@ impl Default for ReverbV2 {
             diff: std::array::from_fn(|_| std::array::from_fn(|_| Allpass { ring: Ring::empty(), d: 1 })),
             diff_g: 0.6,
             lines: std::array::from_fn(|_| Ring::empty()),
-            len_target: [2.0; N],
-            len_cur: [2.0; N],
-            absorb: [Absorb::default(); N],
-            lfo: [(1.0, 0.0); N],
-            lfo_rot: [(1.0, 0.0); N],
+            len_target: [f32x4::splat(2.0); Q],
+            len_cur: [f32x4::splat(2.0); Q],
+            absorb: [Absorb4::default(); Q],
+            lfo: [(f32x4::ONE, f32x4::ZERO); Q],
+            lfo_rot: [(f32x4::ONE, f32x4::ZERO); Q],
+            in_gain: lanes(|k| sign(IN_SIGN, k)),
             mod_depth: 0.0,
             late_gain: 1.0,
             width: 1.0,
@@ -445,6 +488,7 @@ impl Default for ReverbV2 {
             duck: WetDucker::default(),
             k_param: 1.0,
             k_len: 1.0,
+            fade: (1.0, 0.0),
             wet: vec![],
             wet_n: 0,
         }
@@ -473,11 +517,12 @@ fn lfo_hz(k: usize) -> f32 {
 impl ReverbV2 {
     /// Sets every LFO to its phase at time `t` (s); phases start spread by the golden angle.
     fn sync_lfo(&mut self, t: f64) {
-        for k in 0..N {
+        let ph: [f32; N] = std::array::from_fn(|k| {
             let cycles = (lfo_hz(k) as f64 * t).fract();
-            let ph = (cycles * std::f64::consts::TAU) as f32 + k as f32 * 2.399_963;
-            self.lfo[k] = (ph.cos(), ph.sin());
-        }
+            (cycles * std::f64::consts::TAU) as f32 + k as f32 * 2.399_963
+        });
+        let (c, s) = (lanes(|k| ph[k].cos()), lanes(|k| ph[k].sin()));
+        self.lfo = std::array::from_fn(|q| (c[q], s[q]));
     }
 
     fn line_ms(sp: &Space, k: usize) -> f32 {
@@ -494,6 +539,11 @@ impl ReverbV2 {
         let m = percent.clamp(0.0, 100.0) / 100.0;
         self.wet_g = (2.0 * m).min(1.0);
         self.dry_g = (2.0 * (1.0 - m)).min(1.0);
+    }
+
+    /// The input fades in over the next `secs` (after a `reset` in the middle of a sound).
+    pub(crate) fn fade_in(&mut self, secs: f32) {
+        self.fade = (0.0, 1.0 / (secs * self.sr));
     }
 
     /// The exponential ramp never reaches zero exactly. Park below -100 dB.
@@ -542,19 +592,20 @@ impl ReverbV2 {
         // FDN lengths and absorption
         let wl = (std::f32::consts::PI * d.x_low / sr).tan();
         let wh = (std::f32::consts::PI * d.x_high.min(sr * 0.4) / sr).tan();
+        let mut absorb = [Absorb::default(); N];
+        let len: [f32; N] = std::array::from_fn(|k| Self::line_ms(&sp, k) * d.scale / 1000.0 * sr);
         for k in 0..N {
-            let len = Self::line_ms(&sp, k) * d.scale / 1000.0 * sr;
-            self.len_target[k] = len;
-            if first {
-                self.len_cur[k] = len;
-            }
-            let ls = len / sr;
+            let ls = len[k] / sr;
             let g = |t: f32| 10f32.powf(-3.0 * ls / t);
-            self.absorb[k].design(g(d.t_low), g(d.t_mid), g(d.t_high), wl, wh);
-            let w = 2.0 * std::f32::consts::PI * lfo_hz(k) / sr;
-            self.lfo_rot[k] = (w.cos(), w.sin());
+            absorb[k].design(g(d.t_low), g(d.t_mid), g(d.t_high), wl, wh);
         }
+        self.absorb.iter_mut().zip(absorb.as_chunks::<4>().0).for_each(|(a, b)| a.load(b));
+        self.len_target = lanes(|k| len[k]);
+        let w = |k: usize| 2.0 * std::f32::consts::PI * lfo_hz(k) / sr;
+        let (c, s) = (lanes(|k| w(k).cos()), lanes(|k| w(k).sin()));
+        self.lfo_rot = std::array::from_fn(|q| (c[q], s[q]));
         if first {
+            self.len_cur = self.len_target;
             self.pre_cur = self.pre_target;
         }
         self.mod_depth = v[idx::MOD].clamp(0.0, 100.0) / 100.0 * MAX_MOD_MS / 1000.0 * sr;
@@ -568,6 +619,138 @@ impl ReverbV2 {
             self.width_cur = self.width;
         }
     }
+}
+
+impl ReverbV2 {
+    /// At most [`CHUNK`] samples, `at` samples into the block.
+    fn stretch(&mut self, l: &mut [f32], r: &mut [f32], at: usize) {
+        let n = l.len();
+        let kp = self.k_param;
+        let kl = self.k_len;
+        // ducking side-chain from the dry input (the target moves slowly: every 16 samples)
+        let mut duck = [0f32; CHUNK];
+        for i in 0..n {
+            duck[i] = self.duck.tick(l[i], r[i], (at + i).is_multiple_of(16));
+        }
+
+        // pre-delay per sample; settled: the early taps sit on whole samples, no interpolation
+        let mut pd = [0f32; CHUNK];
+        for p in &mut pd[..n] {
+            self.pre_cur += (self.pre_target - self.pre_cur) * kp;
+            *p = self.pre_cur;
+        }
+        let settled = (self.pre_target - pd[0]).abs() < 1e-3;
+        let pd_i = self.pre_target.round() as usize;
+        let dg = self.diff_g;
+        let mut er = [[0f32; CHUNK]; 2];
+        let mut dif = [[0f32; CHUNK]; 2];
+        for (c, x) in [&*l, &*r].into_iter().enumerate() {
+            // wet input: band-limit, then into the pre-delay
+            let ring = &mut self.pre[c];
+            let mut gain = self.fade.0;
+            for &x in x {
+                gain = (gain + self.fade.1).min(1.0);
+                ring.push(flush(self.lp[c].tick(self.hp[c].tick(x * gain))));
+            }
+            if self.er_lvl > 0.0 {
+                let mut s = [0f32; CHUNK];
+                for t in 0..ER_TAPS {
+                    let (pos, g) = (self.er_pos[c][t], self.er_gain[c][t]);
+                    if settled {
+                        for (s, x) in s[..n].iter_mut().zip(ring.run(pd_i + pos as usize + n - 1, n)) {
+                            *s += x * g;
+                        }
+                    } else {
+                        for i in 0..n {
+                            s[i] += read_lin(ring, pd[i] + pos, n - 1 - i) * g;
+                        }
+                    }
+                }
+                for i in 0..n {
+                    self.er_lp[c] = flush(self.er_lp[c] + (s[i] - self.er_lp[c]) * self.er_lp_k);
+                    er[c][i] = self.er_lp[c] * self.er_lvl;
+                }
+            }
+            // input diffusion: every allpass delay is at least one stretch long
+            let x = &mut dif[c];
+            for i in 0..n {
+                x[i] = read_lin(ring, pd[i], n - 1 - i);
+            }
+            for a in self.diff[c].iter_mut() {
+                let mut v = [0f32; CHUNK];
+                for ((v, x), z) in v[..n].iter_mut().zip(&mut x[..n]).zip(a.ring.run(a.d, n)) {
+                    let y = -dg * *x + z;
+                    *v = flush(*x + dg * y);
+                    *x = y;
+                }
+                v[..n].iter().for_each(|v| a.ring.push(*v));
+            }
+        }
+
+        self.fade.0 = (self.fade.0 + self.fade.1 * n as f32).min(1.0);
+
+        // late field
+        let mut late = [[0f32; CHUNK]; 2];
+        let depth = f32x4::splat(self.mod_depth);
+        for i in 0..n {
+            let mut o = [f32x4::ZERO; Q];
+            for q in 0..Q {
+                self.len_cur[q] += (self.len_target[q] - self.len_cur[q]) * kl;
+                let (c, s) = self.lfo[q];
+                let (rc, rs) = self.lfo_rot[q];
+                self.lfo[q] = (c * rc - s * rs, c * rs + s * rc);
+                let d = (self.len_cur[q] + depth * (1.0 + s)).max(f32x4::splat(2.0));
+                let di = d.trunc_int();
+                let f = d - f32x4::from_i32x4(di);
+                let di = di.to_array();
+                let ln = &self.lines[q * 4..q * 4 + 4];
+                let [x2, x1, x0, xm1] = f32x4::transpose([
+                    ln[0].four(di[0] as usize),
+                    ln[1].four(di[1] as usize),
+                    ln[2].four(di[2] as usize),
+                    ln[3].four(di[3] as usize),
+                ]);
+                o[q] = self.absorb[q].tick(hermite(f, xm1, x0, x1, x2));
+            }
+            let o = wht16(o);
+            late[0][i] = o[OUT_L / 4].to_array()[OUT_L % 4];
+            late[1][i] = -o[OUT_R / 4].to_array()[OUT_R % 4];
+            let (a, b) = (dif[0][i], dif[1][i]);
+            let x = f32x4::from_array([a, b, a, b]);
+            for q in 0..Q {
+                let v = flush4(o[q] + x * self.in_gain[q] * 0.35).to_array();
+                for (ln, v) in self.lines[q * 4..q * 4 + 4].iter_mut().zip(v) {
+                    ln.push(v);
+                }
+            }
+        }
+
+        // output
+        for i in 0..n {
+            let g = self.norm * duck[i];
+            let wl = (late[0][i] * self.late_gain + er[0][i]) * g;
+            let wr = (late[1][i] * self.late_gain + er[1][i]) * g;
+            self.width_cur += (self.width - self.width_cur) * kp;
+            self.wet_cur += (self.wet_g - self.wet_cur) * kp;
+            self.dry_cur += (self.dry_g - self.dry_cur) * kp;
+            let mid = (wl + wr) * 0.5;
+            let side = (wl - wr) * 0.5 * self.width_cur;
+            if at + i < self.wet_n {
+                self.wet[at + i] = mid;
+            }
+            l[i] = l[i] * self.dry_cur + (mid + side) * self.wet_cur;
+            r[i] = r[i] * self.dry_cur + (mid - side) * self.wet_cur;
+        }
+    }
+}
+
+/// Linear read `d` behind the sample that was newest `later` pushes ago.
+#[inline(always)]
+fn read_lin(ring: &Ring, d: f32, later: usize) -> f32 {
+    let di = d as usize;
+    let f = d - di as f32;
+    let a = ring.at(di + later);
+    a + (ring.at(di + 1 + later) - a) * f
 }
 
 impl Processor for ReverbV2 {
@@ -606,9 +789,6 @@ impl Processor for ReverbV2 {
             return;
         }
         self.wet_n = l.len().min(self.wet.len());
-        let kp = self.k_param;
-        let kl = self.k_len;
-        let dg = self.diff_g;
         if c.playing && c.bpm > 0.0 {
             // follow the playhead, so a render is the same whether or not silent stretches
             // were skipped (and a re-render is bit-identical)
@@ -616,88 +796,15 @@ impl Processor for ReverbV2 {
         } else {
             // free-running: renormalise the phasors once per block (rotation drifts by rounding)
             for p in self.lfo.iter_mut() {
-                let m = 1.0 / (p.0 * p.0 + p.1 * p.1).sqrt();
+                let m = f32x4::ONE / (p.0 * p.0 + p.1 * p.1).sqrt();
                 p.0 *= m;
                 p.1 *= m;
             }
         }
-        for i in 0..l.len() {
-            let (xl, xr) = (l[i], r[i]);
-            // ducking side-chain from the dry input (the target moves slowly: every 16 samples)
-            let duck = self.duck.tick(xl, xr, i % 16 == 0);
-
-            // wet input: band-limit, pre-delay
-            let inp = [self.lp[0].tick(self.hp[0].tick(xl)), self.lp[1].tick(self.hp[1].tick(xr))];
-            self.pre[0].push(flush(inp[0]));
-            self.pre[1].push(flush(inp[1]));
-            self.pre_cur += (self.pre_target - self.pre_cur) * kp;
-            let pd = self.pre_cur;
-            // settled pre-delay: the early taps sit on whole samples, no interpolation needed
-            let settled = (self.pre_target - pd).abs() < 1e-3;
-            let pd_i = self.pre_target.round() as usize;
-            let mut er = [0f32; 2];
-            let mut dif = [0f32; 2];
-            for c in 0..2 {
-                let ring = &self.pre[c];
-                if self.er_lvl > 0.0 {
-                    let mut s = 0f32;
-                    if settled {
-                        for t in 0..ER_TAPS {
-                            s += ring.at(pd_i + self.er_pos[c][t] as usize) * self.er_gain[c][t];
-                        }
-                    } else {
-                        for t in 0..ER_TAPS {
-                            s += ring.read_lin(pd + self.er_pos[c][t]) * self.er_gain[c][t];
-                        }
-                    }
-                    self.er_lp[c] = flush(self.er_lp[c] + (s - self.er_lp[c]) * self.er_lp_k);
-                    er[c] = self.er_lp[c] * self.er_lvl;
-                }
-                // input diffusion
-                let mut x = ring.read_lin(pd);
-                for a in self.diff[c].iter_mut() {
-                    let z = a.ring.at(a.d);
-                    let y = -dg * x + z;
-                    a.ring.push(flush(x + dg * y));
-                    x = y;
-                }
-                dif[c] = x;
-            }
-
-            // late field
-            let mut o = [0f32; N];
-            let mut late = [0f32; 2];
-            for k in 0..N {
-                self.len_cur[k] += (self.len_target[k] - self.len_cur[k]) * kl;
-                let (c, s) = self.lfo[k];
-                let (rc, rs) = self.lfo_rot[k];
-                self.lfo[k] = (c * rc - s * rs, c * rs + s * rc);
-                let d = self.len_cur[k] + self.mod_depth * (1.0 + s);
-                let y = self.absorb[k].tick(self.lines[k].read_cubic(d.max(2.0)));
-                o[k] = y;
-                late[0] += sign(OUT_L, k) * y;
-                late[1] += sign(OUT_R, k) * y;
-            }
-            wht16(&mut o);
-            for k in 0..N {
-                let x = dif[k & 1] * sign(IN_SIGN, k) * 0.35;
-                self.lines[k].push(flush(o[k] + x));
-            }
-
-            // output
-            let g = self.norm * duck;
-            let wl = (late[0] * 0.25 * self.late_gain + er[0]) * g;
-            let wr = (late[1] * 0.25 * self.late_gain + er[1]) * g;
-            self.width_cur += (self.width - self.width_cur) * kp;
-            self.wet_cur += (self.wet_g - self.wet_cur) * kp;
-            self.dry_cur += (self.dry_g - self.dry_cur) * kp;
-            let mid = (wl + wr) * 0.5;
-            let side = (wl - wr) * 0.5 * self.width_cur;
-            if i < self.wet_n {
-                self.wet[i] = mid;
-            }
-            l[i] = xl * self.dry_cur + (mid + side) * self.wet_cur;
-            r[i] = xr * self.dry_cur + (mid - side) * self.wet_cur;
+        // the feed-forward stages run on whole stretches no longer than the shortest diffuser
+        let step = self.diff.iter().flatten().map(|a| a.d).min().unwrap_or(1).clamp(1, CHUNK);
+        for (k, (l, r)) in l.chunks_mut(step).zip(r.chunks_mut(step)).enumerate() {
+            self.stretch(l, r, k * step);
         }
     }
 
@@ -714,11 +821,12 @@ impl Processor for ReverbV2 {
             ln.clear();
         }
         for a in self.absorb.iter_mut() {
-            a.lz = 0.0;
-            a.hz = 0.0;
+            a.lz = f32x4::ZERO;
+            a.hz = f32x4::ZERO;
         }
         self.er_lp = [0.0; 2];
         self.duck.reset();
+        self.fade = (1.0, 0.0);
     }
 
     fn tail_samples(&self) -> Option<usize> {

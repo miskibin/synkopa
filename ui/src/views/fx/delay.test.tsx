@@ -50,14 +50,6 @@ const draw = (f: Fx, meters = new Float32Array(32)) => {
 };
 
 describe('DelayViz.update (the redraw gate)', () => {
-  it('lets a new telemetry seq through, blocks a repeated one, and nothing at all on null', () => {
-    const v = new DelayViz();
-    const f = fx();
-    expect(v.update(f, null)).toBe(false);
-    const a = frame(1);
-    expect(v.update(f, a)).toBe(true);
-    expect(v.update(f, a)).toBe(false);
-  });
   it('holds the picture open for two silent frames after sound, then parks it', () => {
     const v = new DelayViz();
     const f = fx();

@@ -13,8 +13,6 @@ import { SCALE_MODES, type ScaleMode } from '../lib/scaleLock';
 export const RACK_LABELS = { min: 200, initial: 248, max: 336 } as const;
 
 export interface Prefs {
-  variationModel: string;
-  variationDevice: string;
   /** interface language */
   lang: Lang;
   /** interface zoom, 0.8–1.5 */
@@ -136,7 +134,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { variationModel: 'acestep-v15-turbo-Q4_K_M.gguf', variationDevice: '', lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
 
 function load(): Prefs {
   try {
@@ -170,10 +168,19 @@ export function setPref<K extends keyof Prefs>(k: K, v: Prefs[K]) {
   applyPref(k, next);
 }
 
-export function resetPrefs() {
-  setPrefsSig({ ...DEFAULTS });
-  try { localStorage.removeItem(KEY); } catch { /* ignore */ }
-  for (const k of Object.keys(DEFAULTS) as (keyof Prefs)[]) applyPref(k, DEFAULTS);
+/** Every preference back to its default (tests start from here). */
+export function resetPrefs() { resetKeys(Object.keys(DEFAULTS) as (keyof Prefs)[]); }
+
+/** Settings → General → Restore defaults: what that page sets, except the language. Moved shortcuts,
+ *  the interface scale and the rest of the other pages are not what the button says it resets. */
+const GENERAL_KEYS: (keyof Prefs)[] = ['autosaveMin', 'startup', 'defaultTemplate', 'mixSlots', 'clockTime', 'noteAudition', 'dblPatternRoll', 'routeFreeInsert', 'mixRouting', 'hints', 'askButton', 'rollSuggestions', 'mixAssistant'];
+export function resetGeneralPrefs() { resetKeys(GENERAL_KEYS); }
+
+function resetKeys(keys: (keyof Prefs)[]) {
+  const next = { ...prefs(), ...Object.fromEntries(keys.map(k => [k, DEFAULTS[k]])) } as Prefs;
+  setPrefsSig(next);
+  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private window */ }
+  for (const k of keys) applyPref(k, next);
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;

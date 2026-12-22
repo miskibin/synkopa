@@ -29,8 +29,16 @@ impl Engine {
         if take.start.is_nan() {
             return Ok(()); // punched in, but the audio thread never started capturing
         }
-        if self.midi_take.lock().played {
-            return Ok(()); // the armed track was played on a MIDI keyboard: this is a MIDI take
+        {
+            let end = self.shared().beat();
+            let mut t = self.midi_take.lock();
+            if t.rec.as_ref().is_some_and(|(r, ..)| r.played(end)) {
+                return Ok(()); // the armed track was played on a MIDI keyboard: this is a MIDI take
+            }
+            // an audio take: keys only held since before it are not a second, MIDI take
+            if t.pat.is_none() {
+                t.rec = None;
+            }
         }
         // one beat's worth of seconds and every beat conversion below go through the map
         // (anchored where the take plays), not the base tempo
@@ -75,6 +83,7 @@ impl Engine {
             return Ok(());
         }
         let before = c.project.clone();
+        let track = rec_track_index(&mut c.project, take.track);
         let dir = audio_dir(c);
         let mut landed = vec![];
         let mut failed = 0usize;
@@ -91,7 +100,7 @@ impl Engine {
         let mut resolved_track_color: Option<String> = None;
         let mut take_name_prefix = String::from("Take");
         let mut track_was_default = false;
-        if let Some(tr) = c.project.tracks.get(take.track) {
+        if let Some(tr) = c.project.tracks.get(track) {
             if !crate::take_kind::is_default_track_name(&tr.name) {
                 take_name_prefix = format!("{} – Take", tr.name.trim());
                 resolved_track_color = Some(tr.color.clone());
@@ -165,11 +174,13 @@ impl Engine {
             landed.push((id, start, beats, offset));
         }
         if landed.is_empty() {
+            // the track brought back for the take goes again
+            c.project.tracks = before.tracks;
             // nothing landed: no undo step for a recording that never made it to disk
             return Err(EngineError::Msg(format!("could not write the recording: {}", failures.join("; "))));
         }
         if let Some((new_name, col, icon)) = pending_track_update {
-            if let Some(tr) = c.project.tracks.get_mut(take.track) {
+            if let Some(tr) = c.project.tracks.get_mut(track) {
                 tr.name = new_name;
                 tr.color = col;
                 if tr.icon.is_none() {
@@ -177,7 +188,7 @@ impl Engine {
                 }
             }
         }
-        crate::comp::land_takes(&mut c.project, take.track as u32, &landed);
+        crate::comp::land_takes(&mut c.project, track as u32, &landed);
         let written = if failed > 0 {
             Err(EngineError::Msg(format!(
                 "could not write {} of {} recording pass(es): {}; the rest is in the project",
@@ -188,9 +199,10 @@ impl Engine {
         } else {
             Ok(())
         };
+        let brought_back = c.project.tracks.len() != before.tracks.len();
         push_undo(c, before, Some("Record take".into()));
         c.revision += 1;
-        self.sync(c, Dirty { timeline: true, ..Default::default() });
+        self.sync(c, Dirty { timeline: true, mixer: brought_back, params: brought_back });
         written
     }
 
@@ -204,11 +216,11 @@ impl Engine {
         let changed = c.midi.target != target || c.midi.live != live;
         c.midi.target = target;
         c.midi.live = live;
+        if changed {
+            self.midi_panic(); // while the keys still go to the old channel
+        }
         self.refresh_midi(&c);
         self.midi_fast.live.store(live, Release);
-        if changed {
-            self.midi_fast.send(Cmd::MidiOff);
-        }
     }
 
     /// The channel the keyboard plays right now (the chosen one, else the first pitched
@@ -233,26 +245,45 @@ impl Engine {
         let shared = self.shared();
         let (gen, song, pat, count) = (shared.pat_gen(), shared.beat(), shared.pat_beat(), shared.pat_count());
         let mut t = self.midi_take.lock();
-        let beat = t.beat(song, pat, count);
-        let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
-        if let Some((r, _, _)) = t.rec.as_mut().filter(|_| this_loop || !on) {
+        let beat = t.beat_in(gen, song, pat, count);
+        let vel = (vel * 127.0).round() as u8;
+        if on {
+            t.held.note_on(key, vel, Some(chan));
+        } else {
+            t.held.note_off(key, Some(chan));
+        }
+        if let Some((r, _, _)) = t.rec.as_mut() {
             if on {
-                r.note_on_ch(beat, key, (vel * 127.0).round() as u8, Some(chan));
-                t.played = true;
+                r.note_on_ch(beat, key, vel, Some(chan));
             } else {
                 r.note_off_ch(beat, key, Some(chan));
             }
         }
     }
 
-    /// Releases every sounding keyboard note (device unplugged).
+    /// Releases every sounding keyboard note (device unplugged, or the keys move to another
+    /// channel: call it before they do). Each key goes up on the channel it plays, so an
+    /// external instrument a channel is routed to hears it too.
     pub fn midi_panic(&self) {
+        let keys: Vec<_> = {
+            let mut t = self.midi_take.lock();
+            let keys = t.held.keys().collect();
+            t.held.clear();
+            keys
+        };
+        let own = self.midi_fast.chan.load(Relaxed);
+        for (key, ch) in keys {
+            let chan = ch.unwrap_or(own);
+            self.midi_fast.send(Cmd::MidiNote { chan, key, vel: 0.0, on: false, ins: None });
+        }
         self.midi_fast.send(Cmd::MidiOff);
     }
 
     /// Publishes the channel and insert the keyboard plays for the lock-free event path.
     pub(crate) fn refresh_midi(&self, c: &Core) {
-        self.midi_fast.chan.store(midi_channel(c).unwrap_or(u64::MAX), Relaxed);
+        // a sound being tried in Nebula takes the keys; what records is still the channel's
+        let chan = if c.sound_keys.is_some() { Some(sound_audition::KEYS_CHAN) } else { midi_channel(c) };
+        self.midi_fast.chan.store(chan.unwrap_or(u64::MAX), Relaxed);
         self.midi_fast.ins.store(armed_insert(c).unwrap_or(usize::MAX), Relaxed);
     }
 
@@ -284,41 +315,34 @@ impl Engine {
                 let Some(chan) = chan else { return };
                 mf.send(Cmd::MidiNote { chan, key, vel: MidiMsg::vel_gain(vel), on: true, ins });
                 let mut t = self.midi_take.lock();
-                let beat = t.beat(song, pat, count);
-                let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
+                let beat = t.beat_in(gen, song, pat, count);
+                t.held.note_on(key, vel, None);
                 if let Some((r, _, _)) = t.rec.as_mut() {
-                    if this_loop {
-                        r.note_on(beat, key, vel);
-                        t.played = true;
-                    }
+                    r.note_on(beat, key, vel);
                 }
             }
             MidiMsg::NoteOff { key, .. } => {
                 let Some(chan) = chan else { return };
                 mf.send(Cmd::MidiNote { chan, key, vel: 0.0, on: false, ins: None });
                 let mut t = self.midi_take.lock();
-                let beat = t.beat(song, pat, count);
-                let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
+                let beat = t.beat_in(gen, song, pat, count);
+                t.held.note_off(key, None);
                 if let Some((r, _, _)) = t.rec.as_mut() {
-                    if this_loop {
-                        r.note_off(beat, key);
-                    }
+                    r.note_off(beat, key);
                 }
             }
             MidiMsg::Sustain { down, .. } => {
                 mf.send(Cmd::MidiSustain(down));
                 let mut t = self.midi_take.lock();
-                let beat = t.beat(song, pat, count);
-                let this_loop = t.pat.as_ref().is_none_or(|p| p.gen == gen);
+                let beat = t.beat_in(gen, song, pat, count);
+                t.held.sustain(down);
                 if let Some((r, _, _)) = t.rec.as_mut() {
-                    if this_loop {
-                        r.sustain(beat, down);
-                    }
+                    r.sustain(beat, down);
                 }
             }
             MidiMsg::PitchBend { value, .. } => mf.send(Cmd::MidiBend(MidiMsg::bend_semitones(value))),
             MidiMsg::ModWheel { value, .. } => mf.send(Cmd::MidiMod(value as f32 / 127.0)),
-            MidiMsg::AllNotesOff { .. } => mf.send(Cmd::MidiOff),
+            MidiMsg::AllNotesOff { .. } => self.midi_panic(),
             MidiMsg::Controller { ch, cc, value } => mf.send(Cmd::MidiCc { ch, cc, val: value }),
         }
     }
@@ -365,7 +389,7 @@ impl Engine {
     /// Without a loop range the pattern plays on past its end while the take runs, so the
     /// take extends it (FL's pattern recording); with one, the passes overdub that range.
     /// `Some(grow)` when a take began (the caller tells the audio thread whether to grow).
-    pub(crate) fn begin_pat_take(&self, c: &mut Core) -> Option<bool> {
+    pub(crate) fn begin_pat_take(&self, c: &mut Core, start: PatStart) -> Option<bool> {
         let (id, range) = c.pat_loop?;
         if !(c.transport.rec && c.transport.rec_notes) {
             return None;
@@ -379,12 +403,21 @@ impl Engine {
         if t.rec.is_some() {
             return None;
         }
-        t.played = false;
         t.serial = t.serial.wrapping_add(1);
         t.sent = 0;
-        // events before the take's start (a count-in) are dropped
-        t.rec = Some((MidiRecorder::new(la), usize::MAX, ch));
-        t.pat = Some(PatLoopRec { id, la, span: lb - la, grow, prev: f64::NEG_INFINITY, laps: 0.0, gen: c.pat_gen });
+        let end = if grow { crate::model::TOTAL_BEATS } else { lb };
+        let within = |b: f64| if (la..end).contains(&b) { b } else { la };
+        let (rec, at) = match start {
+            PatStart::From(b) => (MidiRecorder::new(within(b)).hold(&t.held), within(b)),
+            // the jump cut what the keys sounded: only what is struck from here on is played
+            PatStart::Jump(b) => (MidiRecorder::new(within(b)), within(b)),
+            PatStart::Playing => {
+                let at = within(self.shared().pat_beat());
+                (MidiRecorder::joining(la, at).hold(&t.held), at)
+            }
+        };
+        t.rec = Some((rec, None, ch));
+        t.pat = Some(PatLoopRec { id, la, span: lb - la, at, grow, prev: at, laps: 0.0, gen: c.pat_gen });
         Some(grow)
     }
 
@@ -394,17 +427,19 @@ impl Engine {
     pub(crate) fn finish_pat_take(&self, c: &mut Core) -> bool {
         let shared = self.shared();
         // the playhead counts as this loop's end only while the audio thread plays it
-        let pb =
-            if shared.pat_gen() == self.midi_take.lock().pat.as_ref().map_or(0, |p| p.gen) { shared.pat_beat() } else { f64::NEG_INFINITY };
+        let (gen, pb, count) = (shared.pat_gen(), shared.pat_beat(), shared.pat_count());
         let (rec, ch, mut pl) = {
             let mut t = self.midi_take.lock();
             let Some(pl) = t.pat.take() else { return false };
-            t.played = false;
             t.sent = 0;
             let Some((rec, _, ch)) = t.rec.take() else { return true };
             (rec, ch, pl)
         };
-        let end = pl.unwrap(pb);
+        let end = match pl.gen == gen {
+            true if count > 0.0 => pl.at - count, // stopped in the count-in
+            true => pl.unwrap(pb),
+            false => pl.peek(-1.0),
+        };
         let played = rec.finish(end);
         self.land_pat_take(c, played, &pl, ch);
         // a growing loop plays on: it wraps at the pattern's end again from here. Sent after
@@ -479,24 +514,19 @@ impl Engine {
         let done = rec.done();
         let offset = t.sent.min(done.len());
         let fresh = pat_take_notes(done[offset..].to_vec(), pl, *ch, c.transport.rec_quantize, loops);
-        let held = rec.held().map(|mut n| {
-            n.end = now.max(n.start);
-            n
-        });
-        let held = pat_take_notes(held.collect(), pl, *ch, c.transport.rec_quantize, loops);
+        let held = pat_take_notes(rec.held(now).collect(), pl, *ch, c.transport.rec_quantize, loops);
         t.sent = done.len();
         Some(crate::telemetry::PatRecFrame { pattern: pl.id, serial: t.serial, offset: offset as u32, done: fresh, held })
     }
 
     /// Starts collecting keyboard notes for a take on armed track `track` from beat `from`.
-    pub(crate) fn begin_midi_take(&self, c: &mut Core, track: usize, from: f64) {
+    pub(crate) fn begin_midi_take(&self, c: &mut Core, track: Id, from: f64) {
         let mut t = self.midi_take.lock();
-        t.played = false;
         if !c.transport.rec_notes {
             return;
         }
         if let Some(ch) = midi_channel(c) {
-            t.rec = Some((MidiRecorder::new(from), track, ch));
+            t.rec = Some((MidiRecorder::new(from).hold(&t.held), Some(track), ch));
         }
     }
 
@@ -508,9 +538,8 @@ impl Engine {
         if self.finish_pat_take(&mut c) {
             return;
         }
-        let Some((rec, track, ch)) = ({
+        let Some((rec, Some(track), ch)) = ({
             let mut t = self.midi_take.lock();
-            t.played = false;
             t.rec.take()
         }) else {
             return;
@@ -535,9 +564,18 @@ impl Engine {
             channel_rates: std::collections::BTreeMap::new(),
             channel_loop_modes: std::collections::BTreeMap::new(),
         };
+        let mut ops = vec![];
+        let track = match c.project.tracks.iter().position(|t| t.id == track) {
+            Some(i) => i,
+            None => {
+                // removed (or undone) while the take ran: it comes back with the notes, one step
+                ops.push(Op::PutTrack { track: Track::new(track, format!("Track {}", c.project.tracks.len() + 1), "#8b93a1", 0) });
+                c.project.tracks.len()
+            }
+        } as u32;
         let clip = Clip {
             id: cid,
-            track: track as u32,
+            track,
             start: laid.start,
             len: laid.len,
             offset: 0.0,
@@ -562,10 +600,32 @@ impl Engine {
             swap_stereo: false,
             group: None,
         };
-        if let Err(e) = self.apply_locked(c, &[Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None, None) {
+        ops.extend([Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }]);
+        if let Err(e) = self.apply_locked(c, &ops, false, None, None) {
             log::error!("could not place the MIDI take: {e}");
         }
     }
+}
+
+/// Where a pattern take starts.
+pub(crate) enum PatStart {
+    /// The loop starts from silence at this beat.
+    From(f64),
+    /// The loop that plays jumps to this beat (a click on the ruler).
+    Jump(f64),
+    /// The loop plays on: from where it is.
+    Playing,
+}
+
+/// Where the track a take was recorded on is now. One removed (or undone) while the take ran
+/// comes back at the bottom under its id: what was played is never dropped or put on another track.
+fn rec_track_index(p: &mut Project, id: Id) -> usize {
+    if let Some(i) = p.tracks.iter().position(|t| t.id == id) {
+        return i;
+    }
+    let n = p.tracks.len();
+    p.tracks.push(Track::new(id, format!("Track {}", n + 1), "#8b93a1", 0));
+    n
 }
 
 /// True when the caller read its value before the last project replacement: what it computed

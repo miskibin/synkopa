@@ -35,6 +35,8 @@ interface NebState {
   favsOnly: boolean;
   favs: string[];
   sel: string | null;
+  /** The sound the MIDI keyboard plays: the last one that loaded (null: the project's channel has the keys). */
+  keys: string | null;
   mode: SoundMode;
   /** The channel whose notes play and that Replace swaps (null: none, Add only). */
   target: Id | null;
@@ -49,7 +51,7 @@ const FAVS = 'wave.nebula.favs';
 const readFavs = (): string[] => { try { const v = JSON.parse(localStorage.getItem(FAVS) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } };
 
 const [st, setSt] = createStore<NebState>({
-  open: false, data: null, stale: null, sounds: [], q: '', role: null, src: 'all', favsOnly: false, favs: [], sel: null, mode: 'pattern', target: null,
+  open: false, data: null, stale: null, sounds: [], q: '', role: null, src: 'all', favsOnly: false, favs: [], sel: null, keys: null, mode: 'pattern', target: null,
   status: { kind: 'idle' }, confirm: false, view: { cx: 0.5, cy: 0.5, k: 1 },
 });
 export const NEB = st;
@@ -125,8 +127,17 @@ export async function openNebula(replace?: Id, from: HTMLElement | null = null) 
   joinLive(st.data ?? ((await import('../data/nebula.json')).default as unknown as NebData));
 }
 
+/** The MIDI keyboard goes back to the project's channel. */
+function keysOff() {
+  setSt('keys', null);
+  void be().soundKeysOff().catch(() => {});
+}
+/** Playback started (a controller's Play button): the engine took the keys back. */
+export const keysTaken = () => setSt('keys', null);
+
 export function closeNebula() {
   stopAudition();
+  if (st.open) keysOff();
   setSt({ open: false, confirm: false });
 }
 
@@ -139,6 +150,7 @@ let token: number | null = null;
 export function selectSound(id: string | null, hear = true, soon = false) {
   setSt({ sel: id, confirm: false });
   clearTimeout(timer);
+  if (!id) keysOff();
   if (!id || !hear) return;
   if (soon) timer = setTimeout(() => void audition(id), 120);
   else void audition(id);
@@ -155,7 +167,7 @@ export async function audition(id: string) {
   try {
     const r = await be().soundAudition({ candidate, channel: st.target, pattern: curPat()?.id ?? null, mode: st.mode, token: mine });
     if (my !== seq) return;
-    setSt('status', { kind: 'playing', id, r, ms: Math.round(performance.now() - began) });
+    setSt({ status: { kind: 'playing', id, r, ms: Math.round(performance.now() - began) }, keys: id });
   } catch (e) {
     if (my !== seq) return;
     const msg = String((e as Error)?.message ?? e);

@@ -26,6 +26,8 @@ export interface View {
   orgX?: number; orgY?: number;
   bw: number; snap: number; spb: number;
   tops: number[]; sel: Set<number>; editable: boolean; recArmedBg: boolean;
+  /** The audio clip or comp whose fade grips show under the pointer; 'all' where there is no pointer to hover with. */
+  gripClip?: number | 'all' | null;
   /** The automation clip and control under the pointer. */
   env?: { clip: number; hover: EnvHit | null; deleteHover: boolean } | null;
   /** selected envelope points of one automation clip */
@@ -450,9 +452,10 @@ export function drawFades(g: CanvasRenderingContext2D, v: View, p: Project) {
       if (fo) { g.moveTo(cx + cw - fo, by); g.lineTo(cx + cw, by + bh); }
       g.stroke();
     }
-    if (v.editable && cw > 36) {
-      // the fade grips: full on a selected clip and on a fade that is set; otherwise a quiet corner mark
-      const on = v.sel.has(c.id);
+    const on = v.sel.has(c.id);
+    if (v.editable && cw > 36 && (on || v.gripClip === 'all' || v.gripClip === c.id)) {
+      // the fade grips, on the clip being worked on only (selected or under the pointer): full on a
+      // selected clip and on a fade that is set, otherwise a quiet corner mark
       g.fillStyle = rgba(T.ink, on || fi ? 0.85 : 0.28);
       g.beginPath(); g.roundRect(cx + fi - 1, by, on || fi ? 9 : 6, on || fi ? 9 : 6, [0, 0, 3, 0]); g.fill();
       g.fillStyle = rgba(T.ink, on || fo ? 0.85 : 0.28);
@@ -575,7 +578,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     let tx = cx + 5;
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; }
     if (c.group != null && cw > 24) tx = drawGroupMark(g, tx, cy);
-    if (icon && cw > 30) { drawGlyph(g, icon, tx, cy + 2.5, 10); tx += 13; }
+    if (icon && cw > 30) { drawGlyph(g, icon, tx, cy + 2, 11, src.name); tx += 14; }
     g.font = FONT; g.fillText(src.name, tx, cy + 11);
     const st = isAudio ? c.stretch ?? 1 : 1, pt = isAudio ? c.pitch ?? 0 : 0;
     const status0 = v.stretching?.[c.id];

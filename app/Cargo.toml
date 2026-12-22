@@ -56,7 +56,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 parking_lot.workspace = true
 log.workspace = true
 ureq.workspace = true
@@ -92,6 +92,3 @@ webkit2gtk = "2"
 # tests/plugin_host_process.rs finds and clicks a plugin host's window like a user (XTEST)
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
-
-[dependencies.wave-loop-sketchpad]
-path = "../crates/loop-sketchpad"

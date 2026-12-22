@@ -261,6 +261,9 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                     "space" => range(k.space, keys::DYNAMICS),
                     "body" => range(k.body, keys::DYNAMICS),
                     "ensemble" => range(k.ensemble, keys::DYNAMICS),
+                    "vibrato" => range(k.vibrato, keys::VIBRATO),
+                    "vibratoRate" => range(k.vibrato_rate, keys::VIBRATO_RATE),
+                    "vibratoDelay" => range(k.vibrato_delay, keys::VIBRATO_DELAY),
                     _ => return None,
                 }
             }
@@ -583,6 +586,9 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
                 "space" => put(&mut k.space, range(keys::DYNAMICS), timeline_d),
                 "body" => put(&mut k.body, range(keys::DYNAMICS), timeline_d),
                 "ensemble" => put(&mut k.ensemble, range(keys::DYNAMICS), timeline_d),
+                "vibrato" => put(&mut k.vibrato, range(keys::VIBRATO), timeline_d),
+                "vibratoRate" => put(&mut k.vibrato_rate, range(keys::VIBRATO_RATE), timeline_d),
+                "vibratoDelay" => put(&mut k.vibrato_delay, range(keys::VIBRATO_DELAY), timeline_d),
                 _ => None,
             }
         }
