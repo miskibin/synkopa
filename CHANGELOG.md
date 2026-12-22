@@ -4,6 +4,17 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Lighthouse.** A new workspace background and video scene (**File → Export → Video**): the lamp flashes on every downbeat, the bass raises the waves, the highs light the stars, and a ship sails to the harbour as the song plays.
+
+### Fixed
+
+- **No more rings and stripes in the workspace background.** The faint glow behind the scenes, Studio grid, Minimal and your own photo is gone: a plain picture now looks plain. Soft glow keeps its glow, with fine grain that hides the steps.
+- **Choosing or changing the background photo works every time on Linux.** The picture you picked could be ignored until you restarted Synkopa.
+
 ## 0.9.66 — 2026-12-22
 
 ### Added

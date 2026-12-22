@@ -17,7 +17,7 @@ test('customize the workspace background from the backdrop itself', async ({ app
 
   // every scene drawn from the project, then the presets
   const tiles = panel.getByRole('radio');
-  for (const name of ['Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic', 'Night train', 'Harmonic mesh', 'Note halo', 'Soft glow', 'Studio grid', 'Minimal'])
+  for (const name of ['Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic', 'Night train', 'Lighthouse', 'Harmonic mesh', 'Note halo', 'Soft glow', 'Studio grid', 'Minimal'])
     await expect(panel.getByRole('radio', { name, exact: true })).toBeVisible();
   expect(await tiles.count()).toBeGreaterThanOrEqual(11);
 
@@ -27,6 +27,9 @@ test('customize the workspace background from the backdrop itself', async ({ app
 
   await panel.getByRole('radio', { name: 'Night train' }).click();
   await expect(bd).toHaveAttribute('data-backdrop-style', 'train');
+  await expect(panel.getByRole('switch', { name: 'Song info' })).toBeDisabled();
+  await panel.getByRole('radio', { name: 'Lighthouse' }).click();
+  await expect(bd).toHaveAttribute('data-backdrop-style', 'lighthouse');
   await expect(panel.getByRole('switch', { name: 'Song info' })).toBeDisabled();
   await panel.getByRole('radio', { name: 'Song map' }).click();
   await expect(bd).toHaveAttribute('data-backdrop-style', 'songmap');
@@ -85,4 +88,56 @@ test('calm motion is remembered per background', async ({ app }) => {
   await panel.getByRole('radio', { name: 'Key & notes' }).click();
   await expect(calm).toHaveAttribute('aria-checked', 'true');
   await expect(bd).toHaveClass(/bd-calm/);
+});
+
+// A flat photo stays flat (no rings from a vignette over it), and the photo can be changed again
+// and again: the file input stays in the document, or WebKitGTK collects it with its dialog open.
+test('a photo background is even and can be changed repeatedly', async ({ app }) => {
+  await app.getByRole('button', { name: 'Playlist', exact: true }).click();
+  const bd = app.locator('[data-playlist-backdrop]');
+  await bd.hover({ position: { x: 300, y: 200 } });
+  await app.locator('.bd-gear').click();
+  const panel = app.getByRole('dialog', { name: 'Workspace background' });
+  const flat = (color: string) => app.evaluate(c => {
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 36;
+    const g = cv.getContext('2d')!;
+    g.fillStyle = c; g.fillRect(0, 0, 64, 36);
+    return cv.toDataURL('image/png').split(',')[1];
+  }, color);
+  const image = app.locator('.pl-backdrop-img').last();
+  let last = '';
+  for (const [button, color] of [['Choose photo…', '#141820'], ['Change photo…', '#402020'], ['Change photo…', '#204020']]) {
+    const chooser = app.waitForEvent('filechooser');
+    await panel.getByRole(button === 'Choose photo…' ? 'radio' : 'button', { name: button }).click();
+    const fc = await chooser;
+    expect(await fc.element().evaluate(el => el.isConnected)).toBe(true);
+    await fc.setFiles({ name: 'flat.png', mimeType: 'image/png', buffer: Buffer.from(await flat(color), 'base64') });
+    await expect(bd).toHaveAttribute('data-backdrop-style', 'image');
+    await expect.poll(() => image.evaluate(el => (el as HTMLElement).style.backgroundImage)).not.toBe(last);
+    last = await image.evaluate(el => (el as HTMLElement).style.backgroundImage);
+  }
+  await expect(app.locator('input[data-backdrop-file]')).toHaveCount(1);
+  await app.keyboard.press('Escape');
+  await app.mouse.move(5, 5);
+
+  const box = (await bd.boundingBox())!;
+  const colours = async () => {
+    const shot = await app.screenshot({ clip: { x: box.x + 10, y: box.y + 60, width: box.width - 20, height: box.height - 70 } });
+    return app.evaluate(async b64 => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + b64;
+      await img.decode();
+      const cv = document.createElement('canvas');
+      cv.width = img.width; cv.height = img.height;
+      const g = cv.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      return new Set(new Uint32Array(g.getImageData(0, 0, cv.width, cv.height).data.buffer)).size;
+    }, shot.toString('base64'));
+  };
+  expect(await colours()).toBe(1);
+  await bd.click({ button: 'right', position: { x: 300, y: 200 } });
+  await app.getByRole('menuitemcheckbox', { name: 'Minimal' }).click();
+  await app.mouse.move(5, 5);
+  await expect.poll(colours).toBe(1);
 });

@@ -3,9 +3,9 @@ import { T } from '../ui/theme';
 import type { SceneLive, SceneOpts } from './backdropScenes';
 
 const ink = '#120e1e', light = '#ffde96';
-const noise = (i: number) => ((Math.imul(i, 2654435761) ^ Math.imul(i, 17431)) >>> 16) / 65536;
+export const noise = (i: number) => ((Math.imul(i, 2654435761) ^ Math.imul(i, 17431)) >>> 16) / 65536;
 
-function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+export function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
   g.beginPath();
   g.arc(x, y, r, 0, Math.PI * 2);
   g.fill();

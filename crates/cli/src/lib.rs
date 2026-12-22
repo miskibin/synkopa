@@ -185,7 +185,7 @@ FILES
   render --video --out file.webm|.mp4 [--portrait] [--cover IMAGE] [--container webm|mp4]
                                            [--resolution 720] [--fps 60] [--accent blue|emerald|amber|mono]
                                            [--quality small|balanced|high]
-                                           [--style horizon|songmap|keys|stage|glyphs|schematic|train]
+                                           [--style horizon|songmap|keys|stage|glyphs|schematic|train|lighthouse]
                                            [--colors project|accent]
                                            video of the song (or --from/--to/--pattern): a scene drawn from
                                            its notes, arrangement and levels over optional cover art, with the

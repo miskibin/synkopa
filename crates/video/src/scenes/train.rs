@@ -3,7 +3,7 @@
 use super::*;
 
 // A stable skyline, independent of resolution, frame order and platform RNG.
-fn noise(seed: u32) -> f32 {
+pub(super) fn noise(seed: u32) -> f32 {
     ((seed.wrapping_mul(2654435761) ^ seed.wrapping_mul(17431)) >> 16) as f32 / 65536.
 }
 
