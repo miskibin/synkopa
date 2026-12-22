@@ -1032,7 +1032,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
       if (onThr !== d.hoverThr || onF !== d.hoverFreq) { d.hoverThr = onThr; d.hoverFreq = onF; version++; }
       cv.style.cursor = onThr ? 'ns-resize' : onF ? 'ew-resize' : 'default';
     } else if (got.f.type === 'reverb') {
-      const v = viz as ReverbViz, { x, y, W, H } = rel(e), on = verbHit(got.f, x, y, W, H, verbView.get(props.fxId));
+      const v = viz as ReverbViz, { x, y, W, H } = rel(e), on = verbHit(v.shown(got.f), x, y, W, H, verbView.get(props.fxId));
       if (on !== v.hover) { v.hover = on; version++; }
       cv.style.cursor = on ? VERB_CURSOR[on] : 'default';
     } else if (got.f.type === 'bloom') {
@@ -1304,47 +1304,85 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz }) 
     }, () => g.end(), onThr ? 'ns-resize' : 'ew-resize');
     if (onF && !onThr) { const op = setParam(props.fxId, 'freq', Math.round(clamp(deessXf(x, W, H), frP.min, frP.max))); if (op) g.update([op]); }
   };
+  /** Room and decay move together: automation points for both while a take records them, otherwise static values that win over an envelope. */
+  const roomTweak = (from: Record<string, number>) => {
+    const f = findFx(props.fxId)?.f, v = viz as ReverbViz, name = tName('Size');
+    const target = (param: 'room' | 'size') => ({ kind: 'fx' as const, fxId: props.fxId, param });
+    const caps = captureArmed() ? capturePair(name, target('room'), target('size'), FXMETA.reverb.color) : null;
+    if (!caps) { noteManualTweak(target('size')); noteManualTweak(target('room')); }
+    const room = f && defOf(f, 'room'), size = f && defOf(f, 'size');
+    return {
+      caps,
+      move(to: { room: number; size: number }) {
+        v.moved = to; version++;
+        say(roomText({ ...from, ...to }));
+        if (caps) { if (room) caps[0].move(pNorm(room, to.room)); if (size) caps[1].move(pNorm(size, to.size)); return []; }
+        const cur = findFx(props.fxId)?.f;
+        return cur ? [A.fxOp({ ...plain(cur), params: { ...plain(cur.params), ...to } })] : [];
+      },
+      end() { caps?.forEach(c => c.end()); v.moved = null; version++; },
+    };
+  };
+  /** A wheel over the room that records automation: one take until the wheel goes quiet. */
+  let roomWheel: { t: ReturnType<typeof roomTweak>; timer: number } | null = null;
+  const endRoomWheel = () => { if (!roomWheel) return; clearTimeout(roomWheel.timer); roomWheel.t.end(); roomWheel = null; };
+  onCleanup(endRoomWheel);
   /** Reverb display: drag the room (away from its middle = bigger), a decay dot (bass, decay, treble) up and down, a cut line or PRE sideways; one undo step, double-click = default. */
-  const verbDown = (e: PointerEvent, f: Fx) => {
+  const verbDown = (e: PointerEvent, own: Fx) => {
     if (e.button !== 0) return;
+    endRoomWheel();
+    const v = viz as ReverbViz, f = v.shown(own);
     const { x, y, W, H } = rel(e), view = verbView.get(props.fxId), which = verbHit(f, x, y, W, H, view); if (!which) return;
     e.preventDefault();
-    const L0 = verbLayout(W, H, f, view);
+    const L0 = verbLayout(W, H, f, view), r = cv.getBoundingClientRect();
+    const id = which === 'room' ? 'room' : verbDrag(which, L0, x, y, f.params).id, pd = defOf(f, id); if (!pd) return;
+    const name = tName(pd.label);
+    /** One parameter's drag, recorded as automation or written like its knob's. */
+    const one = () => {
+      let value = pd.def;
+      const tw = autoTweak({ kind: 'fx', fxId: props.fxId, param: id }, name, () => { const op = setParam(props.fxId, id, value); return op ? [op] : null; }, { color: FXMETA.reverb.color });
+      return { move: (to: number) => { value = to; tw.move(pNorm(pd, to)); }, end: () => tw.end() };
+    };
+    if (e.altKey || dblCheck('verb' + which + props.fxId)) { const tw = one(); tw.move(pd.def); tw.end(); return; }
+    v.drag = which; version++;
     if (which === 'room') {
       // the room and its decay together, as one undo step
-      const p0 = { ...plain(f.params) }, G = roomGeom(p0, W, L0.roomH), name = tName('Size');
-      if (e.altKey || dblCheck('verbroom' + props.fxId)) { const op = setParam(props.fxId, 'room', 100); if (op) commit([op], name); return; }
-      const g = new Gesture(name), v = viz as ReverbViz, r = cv.getBoundingClientRect();
-      v.drag = which; version++;
+      const p0 = { ...plain(f.params) }, G = roomGeom(p0, W, L0.roomH), tw = roomTweak(p0), g = tw.caps ? null : new Gesture(name);
       track(ev => {
-        const cur = findFx(props.fxId)?.f; if (!cur) return;
-        g.update([A.fxOp({ ...plain(cur), params: { ...plain(cur.params), ...resizeRoom(p0, dragFactor(G, x, y, ev.clientX - r.left, ev.clientY - r.top)) } })]);
-        say(roomText(findFx(props.fxId)?.f.params ?? p0));
-      }, () => { g.end(); v.drag = null; version++; }, VERB_CURSOR.room);
+        const ops = tw.move(resizeRoom(p0, dragFactor(G, x, y, ev.clientX - r.left, ev.clientY - r.top)));
+        g?.update(ops);
+      }, () => { g?.end(); tw.end(); v.drag = null; version++; }, VERB_CURSOR.room);
       return;
     }
-    const id = verbDrag(which, L0, x, y, f.params).id, pd = defOf(f, id); if (!pd) return;
-    const name = tName(pd.label);
-    if (e.altKey || dblCheck('verb' + which + props.fxId)) { const op = setParam(props.fxId, id, pd.def); if (op) commit([op], name); return; }
-    const g = new Gesture(name), v = viz as ReverbViz, r = cv.getBoundingClientRect();
-    v.drag = which; version++;
+    const tw = one();
     // map through the layout the user saw at the start of the drag: the axes would rescale under the pointer
     track(ev => {
       const cur = findFx(props.fxId)?.f; if (!cur) return;
-      const nv = verbDrag(which, L0, ev.clientX - r.left, ev.clientY - r.top, cur.params);
-      const op = setParam(props.fxId, nv.id, clamp(nv.value, pd.min, pd.max)); if (op) g.update([op]);
-      say(name + ': ' + pFmt(pd, findFx(props.fxId)?.f.params[nv.id] ?? nv.value));
-    }, () => { g.end(); v.drag = null; version++; }, VERB_CURSOR[which]);
+      const nv = verbDrag(which, L0, ev.clientX - r.left, ev.clientY - r.top, v.shown(cur).params), to = clamp(nv.value, pd.min, pd.max);
+      v.moved = { [id]: to }; version++;
+      tw.move(to);
+      say(name + ': ' + pFmt(pd, to));
+    }, () => { tw.end(); v.moved = null; v.drag = null; version++; }, VERB_CURSOR[which]);
   };
   const wheel = (e: WheelEvent) => {
     const got = ff(); if (!got || !viz) return;
     if (got.f.type === 'eq') eqWheel(e, props.fxId, viz as EqViz);
     if (got.f.type === 'reverb') {
-      const { x, y, W, H } = rel(e); if (verbHit(got.f, x, y, W, H, verbView.get(props.fxId)) !== 'room') return;
+      const v = viz as ReverbViz, params = plain(v.shown(got.f).params);
+      const { x, y, W, H } = rel(e); if (verbHit(v.shown(got.f), x, y, W, H, verbView.get(props.fxId)) !== 'room') return;
       e.preventDefault();
-      const params = { ...plain(got.f.params), ...resizeRoom(got.f.params, e.deltaY < 0 ? 1.08 : 1 / 1.08) };
-      wheelEdit('verbroom' + props.fxId, tName('Size'), [A.fxOp({ ...plain(got.f), params })]);
-      say(roomText(params));
+      const to = resizeRoom(params, e.deltaY < 0 ? 1.08 : 1 / 1.08);
+      if (!captureArmed()) {
+        endRoomWheel();
+        const tw = roomTweak(params), ops = tw.move(to);
+        wheelEdit('verbroom' + props.fxId, tName('Size'), ops);
+        tw.end();
+        return;
+      }
+      roomWheel ??= { t: roomTweak(params), timer: 0 };
+      roomWheel.t.move(to);
+      clearTimeout(roomWheel.timer);
+      roomWheel.timer = window.setTimeout(endRoomWheel, 450);
     }
   };
   return <canvas ref={cv} class="vizcv" data-viz={props.fxId} style={{ height: props.height + 'px', cursor: viz?.cursor ?? 'default' }}

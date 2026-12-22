@@ -632,11 +632,11 @@ impl Synth {
         // modulation, once per CTL samples
         let (env_oct, wobble, vibrato) = (self.p(id::FILTER_ENV) * ENV_OCT, self.p(id::WOBBLE) * WOBBLE_OCT, self.p(id::VIBRATO));
         let moving = env_oct.abs() > 1e-6 || wobble > 0.0;
-        let fdec = fall(self.p(id::FILTER_DECAY)).powi(CTL as i32);
-        let slide = match self.p(id::GLIDE) {
-            ms if ms >= 0.5 => 1.0 - fall(ms).powi(CTL as i32),
-            _ => 1.0,
-        };
+        // (the filter envelope's fall, the glide) over the `m` samples up to the next look: the host
+        // may ask for fewer than CTL
+        let (fdec, glide_ms) = (fall(self.p(id::FILTER_DECAY)), self.p(id::GLIDE));
+        let over = |m: usize| (fdec.powi(m as i32), if glide_ms >= 0.5 { 1.0 - fall(glide_ms).powi(m as i32) } else { 1.0 });
+        let (whole, tail) = (over(CTL), over(n % CTL));
         let lfo_step = self.p(id::LFO_RATE) / sr;
         let lfo_at = |i: usize| ((self.lfo + lfo_step * i as f64) * std::f64::consts::TAU).sin();
         let mut buf = [0f32; BLOCK];
@@ -647,6 +647,7 @@ impl Synth {
             let mut dt = 0.0;
             for (i, out) in buf[..n].iter_mut().enumerate() {
                 if i % CTL == 0 {
+                    let (fdec, slide) = if n - i >= CTL { whole } else { tail };
                     let key = f64::from(v.key);
                     v.pitch += (key - v.pitch) * slide;
                     if (key - v.pitch).abs() < 1e-3 {
@@ -731,8 +732,9 @@ impl Synth {
         if !driven {
             self.drive = 0.0;
         }
-        if !wide {
-            self.chorus.wet = 0.0;
+        if !wide && self.chorus.wet > 0.0 {
+            // off: what it still holds must not sound when it is turned on again
+            self.chorus.clear();
         }
         for ((&x, l), r) in x.iter().zip(l).zip(r) {
             let mut x = x;
@@ -1007,6 +1009,45 @@ mod tests {
         }
         levels.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert!(levels[levels.len() - 1].0 - levels[0].0 < 12.0, "presets are of one loudness: {levels:?}");
+    }
+
+    #[test]
+    fn filter_envelope_and_glide_take_the_same_time_however_the_host_cuts_its_blocks() {
+        let play = |cut: usize| {
+            let mut s = Synth::new(48_000.0);
+            for (id, v) in [(id::MONO, 1.0), (id::GLIDE, 200.0), (id::FILTER_ENV, 0.8), (id::FILTER_DECAY, 400.0)] {
+                s.set_param(id, norm(id, v));
+            }
+            s.note_on(45, 1.0, 1);
+            run(&mut s, 960);
+            s.note_on(57, 1.0, 2);
+            for _ in 0..4800 / cut {
+                run(&mut s, cut);
+            }
+            let v = s.voices.iter().find(|v| v.stage != Stage::Off).unwrap();
+            (v.pitch, v.fenv)
+        };
+        let (pitch, fenv) = play(64);
+        assert!(pitch > 46.0 && pitch < 56.9 && fenv > 0.05 && fenv < 0.9, "still moving: {pitch} {fenv}");
+        for cut in [1, 5, 8, 24, 100] {
+            let (p, f) = play(cut);
+            assert!((p - pitch).abs() < 1e-6 && (f - fenv).abs() < 1e-6, "{cut}: {p} {f}, whole blocks {pitch} {fenv}");
+        }
+    }
+
+    #[test]
+    fn a_chorus_turned_on_again_does_not_play_what_it_held() {
+        let mut s = Synth::new(48_000.0);
+        s.set_param(id::CHORUS, 0.8);
+        s.set_param(id::RELEASE, norm(id::RELEASE, 5.0));
+        s.note_on(57, 1.0, 1);
+        run(&mut s, 9600);
+        s.set_param(id::CHORUS, 0.0);
+        run(&mut s, 9600);
+        s.note_off(57, 1);
+        run(&mut s, 9600);
+        s.set_param(id::CHORUS, 0.8);
+        assert!(run(&mut s, 9600).iter().all(|v| *v == 0.0));
     }
 
     #[test]

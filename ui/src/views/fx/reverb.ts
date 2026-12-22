@@ -18,6 +18,7 @@ import { fx2x, x2f } from '../../lib/eq';
 import { clamp } from '../../lib/format';
 import { t as tr } from '../../lib/i18n';
 import { createSignal } from '../../lib/reactive';
+import { autoDisplay } from '../../state/automation';
 import { decayAt, derive, envelope, timeSpan } from '../../lib/reverbSpace';
 import { Layer } from '../../ui/frameLoop';
 import { BAND_F, MONO10, rgba, SANS10, SANS11, SpecSmoother, T, type Viz } from './common';
@@ -108,12 +109,27 @@ export function verbDrag(h: Exclude<VerbHandle, 'room'>, L: ReturnType<typeof ve
   }
 }
 
+/** The parameters the picture is drawn from. */
+const DRAWN = ['size', 'pre', 'space', 'tone', 'bass', 'early', 'lo', 'hi', 'room'];
+
 export class ReverbViz implements Viz {
   cursor = 'default';
   hover: VerbHandle | null = null;
   /** The handle being dragged (drawn highlighted). */
   drag: VerbHandle | null = null;
+  /** What a drag has set so far: while it records automation, the project's own values stay as they were. */
+  moved: Record<string, number> | null = null;
   constructor(private fxId = -1) {}
+  /** `fx` with the values it has right now: a drag's, or an automation clip's at the playhead. */
+  shown(fx: Fx): Fx {
+    let params: Record<string, number> | null = null;
+    for (const id of DRAWN) {
+      const v = this.moved?.[id] ?? autoDisplay({ kind: 'fx', fxId: fx.id, param: id });
+      if (v != null && v !== fx.params[id]) (params ??= { ...fx.params })[id] = v;
+    }
+    return params ? { ...fx, params } : fx;
+  }
+  private shownKey = '';
   private stat = new Layer();
   private spec = new SpecSmoother(128, 24, 0.8, 18);
   private live = false;
@@ -123,8 +139,10 @@ export class ReverbViz implements Viz {
   private floorDb = -120;
   private lastT = 0;
 
-  update(_fx: Fx, a: FxFrame | null, now: number): boolean {
+  update(fx: Fx, a: FxFrame | null, now: number): boolean {
     let changed = false;
+    const params = this.shown(fx).params, key = DRAWN.map(k => params[k]).join('|');
+    if (key !== this.shownKey) { changed = this.shownKey !== ''; this.shownKey = key; }
     if (a) { this.spec.feed(a.specOut); this.live = true; } else if (this.live) { this.spec.silence(); this.live = false; }
     if (this.spec.step(now)) changed = true;
     const t = now / 1000;
@@ -160,9 +178,10 @@ export class ReverbViz implements Viz {
     return clamp((top + 70) / 60, 0, 1);
   }
 
-  draw(g: CanvasRenderingContext2D, W: number, H: number, fx: Fx) {
+  draw(g: CanvasRenderingContext2D, W: number, H: number, own: Fx) {
+    const fx = this.shown(own);
     const view = verbView.get(this.fxId);
-    const p = fx.params, key = [W, H, view, fx.bypass, this.hover, this.drag, ...['size', 'pre', 'space', 'tone', 'bass', 'early', 'lo', 'hi', 'room'].map(k => p[k])].join('|');
+    const p = fx.params, key = [W, H, view, fx.bypass, this.hover, this.drag, ...DRAWN.map(k => p[k])].join('|');
     const L = verbLayout(W, H, fx, view);
     g.fillStyle = T.viz; g.fillRect(0, 0, W, H);
     if (view === 'tone') this.drawSpectrum(g, L);
