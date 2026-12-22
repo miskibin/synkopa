@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The shared frame loop: every frame while something moves, a slow timer (no frames) while nothing does.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { wakeFrames } from '../lib/wake';
 
 let id = 0, loop: typeof import('./frameLoop'), stops: (() => void)[] = [];
 const raf = new Map<number, FrameRequestCallback>();
@@ -35,20 +36,31 @@ describe('the frame loop', () => {
   });
   it('one loop only, however often it is woken', () => {
     const task = vi.fn(); stops.push(loop.addFrameTask(task));
-    settle(); for (let i = 0; i < 5; i++) loop.wakeFrames();
+    settle(); for (let i = 0; i < 5; i++) wakeFrames();
     expect(raf.size).toBe(1);
-    frame(); loop.wakeFrames(); expect(raf.size).toBe(1);
+    frame(); wakeFrames(); expect(raf.size).toBe(1);
   });
   it('a task that keeps moving gets every frame, then the loop rests', () => {
-    let left = 100; const task = vi.fn(() => { if (left-- > 0) loop.wakeFrames(); });
+    let left = 100; const task = vi.fn(() => { if (left-- > 0) wakeFrames(); });
     stops.push(loop.addFrameTask(task));
     for (let i = 0; i < 100; i++) expect(frame()).toBe(true);
     settle(); expect(raf.size).toBe(0);
   });
   it('a change found by the slow timer brings the frames back', () => {
-    let moved = false; stops.push(loop.addFrameTask(() => { if (moved) { moved = false; loop.wakeFrames(); } }));
+    let moved = false; stops.push(loop.addFrameTask(() => { if (moved) { moved = false; wakeFrames(); } }));
     settle(); moved = true;
     vi.advanceTimersByTime(loop.IDLE_MS);
+    expect(raf.size).toBe(1);
+  });
+});
+
+describe('a write to a store', () => {
+  it('wakes the loop without any input', async () => {
+    const { createStore } = await import('../lib/reactive');
+    const [, set] = createStore({ n: 0 });
+    stops.push(loop.addFrameTask(() => { }));
+    settle(); expect(raf.size).toBe(0);
+    set('n', 1);
     expect(raf.size).toBe(1);
   });
 });

@@ -7,7 +7,7 @@ import { noteMasterPeak } from './masterClip';
 import { noteUnderruns } from './underruns';
 import { noteCollisions } from './mixAssist';
 import { setU, U } from './ui';
-import { wakeFrames } from '../ui/frameLoop';
+import { wakeFrames } from '../lib/wake';
 
 /** A frame can be older than the last play/stop/pattern command the UI sent (it was produced
  *  before the audio thread took the command): for this long after one, frames do not overwrite

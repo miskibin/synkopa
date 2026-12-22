@@ -3,9 +3,10 @@
 //
 // It rests while nothing moves. A page that asks for every frame has already used up the current
 // one when a click comes, so the browser answers the click a frame later (10 ms at 60 Hz in the
-// median). Input, a new project state and sound wake it, and a task that is still moving something
+// median). Input, a write to the stores and sound wake it, and a task that is still moving something
 // calls `wakeFrames`. While it rests, the tasks run on a slow timer that asks for no frame: a
 // change nobody announced shows up to IDLE_MS late instead of never.
+import { onWake, wakeFrames } from '../lib/wake';
 import { theme } from './theme';
 import { dprOf, frameHost, listenAll, onSurfaceRemoved } from './surfaces';
 
@@ -22,14 +23,13 @@ export const IDLE_MS = 100;
 let awakeUntil = 0;
 let restTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Something moves or is about to: run every frame for a while. Cheap enough to call per event. */
-export function wakeFrames() {
+onWake(() => {
   awakeUntil = performance.now() + AWAKE_MS;
   if (restTimer == null) return; // running already, or a task called: the frame's end decides
   clearTimeout(restTimer); restTimer = null;
   lastStart = 0;
   schedule();
-}
+});
 
 /** After a run of the tasks: the next frame, or a rest. A hidden window waits for its frame. */
 function next() {

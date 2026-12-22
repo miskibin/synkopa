@@ -13,7 +13,8 @@
  */
 
 import type { FxFrame } from '../../api/telemetry';
-import { addFrameTask, wakeFrames } from '../../ui/frameLoop';
+import { addFrameTask } from '../../ui/frameLoop';
+import { wakeFrames } from '../../lib/wake';
 import { buildIframeSrcdoc, IFRAME_SANDBOX } from './communityVizFrame';
 import { buildClosedWorkerSource, MAX_GUEST_VIZ_BYTES, MAX_VIZ_HEIGHT, MAX_VIZ_WIDTH } from './communityVizWorker';
 

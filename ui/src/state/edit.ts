@@ -10,7 +10,6 @@ import type { Clip, Op, StateDto } from '../api/types';
 import { setGestureProbe } from './peaks';
 import { armArrivedCcBindings, ccBindings } from './midiMaps';
 import { clearLocate } from './locate';
-import { wakeFrames } from '../ui/frameLoop';
 import { applyLocal, replaceMeta, replaceState, S } from './store';
 import { say } from './ui';
 
@@ -96,7 +95,6 @@ export function install(dto: StateDto) {
 
 /** Called for every `state` event. */
 export function onStateEvent(dto: StateDto) {
-  wakeFrames();
   if (inflight > 0 || gestures > 0) {
     if (!stash || dto.revision >= stash.revision) stash = dto;
     return;
