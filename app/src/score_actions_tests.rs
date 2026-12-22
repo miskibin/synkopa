@@ -431,8 +431,10 @@ fn trio(d: &Path) -> (PathBuf, Vec<(&'static str, Vec<InNote>)>) {
     (path, parts)
 }
 
-/// A file's parts as `(name, staves, measures, [(midi, start, len)])`.
-fn parts_of(path: &Path) -> Vec<(String, u32, usize, Vec<(u8, u32, u32)>)> {
+/// A file's part: name, staves, measures and notes `(midi, start, len)`.
+type PartRead = (String, u32, usize, Vec<(u8, u32, u32)>);
+
+fn parts_of(path: &Path) -> Vec<PartRead> {
     let f = musicxml::parse(&std::fs::read(path).unwrap()).unwrap();
     f.parts
         .iter()
