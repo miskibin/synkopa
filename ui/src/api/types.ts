@@ -797,7 +797,7 @@ export type HarmonyKeyChoice = { kind: 'project' } | { kind: 'infer' } | { kind:
 export interface HarmonyPlanNote { key: number; step: number; len: number; v: number }
 export interface HarmonyPlanChord { start: number; len: number; name: string; roman: string; root: number; suffix: string }
 export interface HarmonyAlternative { roman: string; chords: HarmonyPlanChord[]; notes: HarmonyPlanNote[] }
-export interface HarmonyPlan { root: number; minor: boolean; inferred: boolean; alternatives: HarmonyAlternative[] }
+export interface HarmonyPlan { density?: number; root: number; minor: boolean; inferred: boolean; alternatives: HarmonyAlternative[] }
 /** A chord pinned to its slot (FL's padlock): a re-plan keeps it. The chord is named like the
  *  plan names its chords — root pitch class + symbol suffix, which the vocabulary looks up. */
 export interface HarmonyLock { slot: number; root: number; suffix: string }
@@ -811,6 +811,7 @@ export interface HarmonizeSlotArgs {
    *  dialog's working copy — locks and per-slot swaps included). */
   progression: { root: number; suffix: string }[];
 }
+/** Density 0 selects a grid automatically, 1 and 2 are slots per bar. */
 export interface HarmonizePlanArgs {
   pattern: Id; channel: Id; select?: TransformSelect | null; keyChoice?: HarmonyKeyChoice; style?: HarmonyStyle; density?: number;
   /** Chords pinned to their slots: a re-plan keeps them. */

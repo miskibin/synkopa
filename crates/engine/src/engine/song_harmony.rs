@@ -119,8 +119,8 @@ impl Engine {
         style: HarmonyStyle,
         density: u32,
     ) -> Result<Plan, EngineError> {
-        if !(1..=2).contains(&density) {
-            return Err(EngineError::Msg("auto chords density is 1 (per bar) or 2 (per half bar)".into()));
+        if density > 2 {
+            return Err(EngineError::Msg("auto chords density is 0 (auto), 1 (per bar) or 2 (per half bar)".into()));
         }
         if !(from.is_finite() && to.is_finite() && from >= 0.0 && to > from) {
             return Err(EngineError::Msg("auto chords: the range must run forward from beat 0".into()));
@@ -128,7 +128,7 @@ impl Engine {
         let p = self.project();
         let bar = p.sig_map().bar_beats_at(from);
         // the harmonizer plans at most MAX_SLOTS chords: a longer range is refused, not cut short
-        let slot = bar / f64::from(density);
+        let slot = bar / f64::from(density.max(1));
         if ((to - from) / slot).ceil() > crate::harmonize::MAX_SLOTS as f64 {
             let bars = (crate::harmonize::MAX_SLOTS as f64 * slot / bar).floor();
             return Err(EngineError::Msg(format!("auto chords: the range is too long — at most {bars} bars at a time")));

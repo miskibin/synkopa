@@ -303,8 +303,8 @@ impl Engine {
         _style: crate::harmonize::HarmonyStyle,
         density: u32,
     ) -> Result<HarmonyContext, EngineError> {
-        if !(1..=2).contains(&density) {
-            return Err(EngineError::Msg("harmonize density is 1 (per bar) or 2 (per half bar)".into()));
+        if density > 2 {
+            return Err(EngineError::Msg("harmonize density is 0 (auto), 1 (per bar) or 2 (per half bar)".into()));
         }
         let p = self.project();
         let pat = p.patterns.iter().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg(format!("no pattern {pattern}")))?;

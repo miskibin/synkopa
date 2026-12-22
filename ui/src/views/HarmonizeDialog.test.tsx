@@ -1,5 +1,5 @@
 // The Harmonize dialog (issue #570): the roll's Tools → Harmonize opens it on the melody
-// channel, the alternatives are listed and previewable, and "Write chords" lands the chords
+// channel, the alternatives are navigable and previewable, and "Write chords" lands the chords
 // on a new piano channel of the melody's pattern in one undo step. The mock serves a canned
 // plan (same shape and refusals as the engine's); the algorithm's numbers are Rust-tested.
 import { cleanup, render } from '@solidjs/testing-library';
@@ -40,7 +40,7 @@ function melodyPattern(pitches = [60, 62, 64, 60, 67, 67, 69, 67]) {
 }
 
 async function waitRows() {
-  await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+  await vi.waitFor(() => expect(document.querySelector('.harm-nav')).toBeTruthy());
 }
 
 describe('the Harmonize dialog', () => {
@@ -52,10 +52,9 @@ describe('the Harmonize dialog', () => {
     await syncEngine(mock, store, edit);
     await waitRows();
 
-    const rows = [...document.querySelectorAll('.harm-alt')];
-    expect(rows.length).toBeGreaterThan(0);
-    // the first alternative starts on the tonic of the inferred/project key
-    expect(rows[0].querySelector('b')!.textContent).toMatch(/I/);
+    expect(document.querySelector('.harm-nav span')!.textContent).toBe('1 / 3');
+    expect(document.querySelector('.harm-card b')!.textContent).toBeTruthy();
+    expect(document.querySelector('.harm-settings')).toBeNull();
 
     const chansBefore = (store.S.project.channels ?? []).length;
     const notesBefore = store.S.project.patterns.find(x => x.id === ptId)!.notes.length;
@@ -90,13 +89,13 @@ describe('the Harmonize dialog', () => {
     await waitRows();
     const previewSpy = vi.spyOn(mock, 'harmonizePreview');
     const stopSpy = vi.spyOn(mock, 'previewStop');
-    const first = document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement;
+    const first = document.querySelector('.harm-listen') as HTMLButtonElement;
     first.click();
     await syncEngine(mock, store, edit);
     expect(previewSpy).toHaveBeenCalledTimes(1);
     expect(previewSpy.mock.calls[0][0].pattern).toBe(ptId);
     expect(previewSpy.mock.calls[0][0].notes.length).toBeGreaterThan(0);
-    const close = document.querySelector('.harm-dlg .hd button') as HTMLButtonElement;
+    const close = document.querySelector('.harm-close') as HTMLButtonElement;
     close.click();
     expect(stopSpy).toHaveBeenCalled();
   });
@@ -174,6 +173,24 @@ describe('the Harmonize dialog', () => {
     expect(grown.notes.filter(n => n.ch === chId).length).toBe(8);
   });
 
+  it('resolves Auto to half bars and keeps that grid when a locked plan is regenerated', async () => {
+    const { ptId, chId } = melodyPattern([60, 60, 62, 62]);
+    await syncEngine(mock, store, edit);
+    const plan = vi.spyOn(mock, 'harmonizePlan');
+    render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
+    await waitRows();
+    expect(plan.mock.calls[0][0].density).toBe(0);
+    expect(document.querySelectorAll('.harm-card')).toHaveLength(2);
+    document.querySelectorAll<HTMLButtonElement>('.harm-lock')[1].click();
+    document.querySelectorAll<HTMLButtonElement>('.harm-row [role=radio]')[1].click();
+    await vi.waitFor(() => expect(plan.mock.calls.at(-1)![0]).toMatchObject({ density: 2, locked: [{ slot: 1 }] }));
+    expect(document.querySelectorAll('.harm-card')[1].classList.contains('locked')).toBe(true);
+    document.querySelector<HTMLButtonElement>('.harm-advanced')!.click();
+    document.querySelectorAll<HTMLButtonElement>('.harm-settings [role=radio]')[1].click();
+    await vi.waitFor(() => expect(document.querySelectorAll('.harm-card')).toHaveLength(1));
+    expect(document.querySelector('.harm-card.locked')).toBeNull();
+  });
+
   it('a locked chord survives a re-plan', async () => {
     const { ptId, chId } = melodyPattern();
     await syncEngine(mock, store, edit);
@@ -185,7 +202,7 @@ describe('the Harmonize dialog', () => {
     // lock the first card, then re-plan through a style change. Jazz voices sevenths the
     // basic plan does not, so the replan provably changes the unlocked chords — a test
     // that re-plans into the same chords cannot tell a dropped lock from a kept one.
-    (document.querySelector('.harm-card .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-lock') as HTMLButtonElement).click();
     const styleBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.styleJazz')) as HTMLElement;
     styleBtn.click();
     await syncEngine(mock, store, edit);
@@ -207,8 +224,8 @@ describe('the Harmonize dialog', () => {
     const firstName = document.querySelector('.harm-card b')!.textContent;
     // lock the first card, then choose another whole progression — planned before the lock,
     // so its first slot holds a different chord than the one the padlock pins
-    (document.querySelector('.harm-card .smallbtn') as HTMLButtonElement).click();
-    (document.querySelectorAll('.harm-alt')[1] as HTMLElement).click();
+    (document.querySelector('.harm-lock') as HTMLButtonElement).click();
+    (document.querySelector('.harm-next') as HTMLElement).click();
     settle();
     const cards = [...document.querySelectorAll('.harm-card')];
     expect(cards[0].classList.contains('locked')).toBe(true);
@@ -228,12 +245,12 @@ describe('the Harmonize dialog', () => {
     vi.spyOn(mock, 'harmonizeSlotAlternatives').mockImplementation(
       () => new Promise<{ slot: number; alternatives: HarmonySlotAlternative[] }>(res => { resolveFetch = res; }).then(() => ({ slot: 0, alternatives: stale })),
     );
-    const menuBtn = () => document.querySelectorAll('.harm-card')[0].querySelectorAll('.smallbtn')[1] as HTMLButtonElement;
+    const menuBtn = () => document.querySelectorAll('.harm-card')[0].querySelector('.harm-name') as HTMLButtonElement;
     menuBtn().click();
     await nextTask();
     expect(document.querySelector('.harm-slotmenu')).toBeTruthy();
     // pick another whole progression while the read is in flight: the cache clears
-    (document.querySelectorAll('.harm-alt')[1] as HTMLElement).click();
+    (document.querySelector('.harm-next') as HTMLElement).click();
     settle();
     // the stale reply lands afterwards: it must be dropped, not cached
     resolveFetch({ slot: 0, alternatives: stale });
@@ -253,11 +270,11 @@ describe('the Harmonize dialog', () => {
     const previewSpy = vi.spyOn(mock, 'harmonizePreview');
     const stopSpy = vi.spyOn(mock, 'previewStop');
     // start the preview on the chosen row, then swap its first chord
-    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-listen') as HTMLButtonElement).click();
     await nextTask();
     const token = previewSpy.mock.calls[0][0].token;
     const before = document.querySelectorAll('.harm-card')[0].querySelector('b')!.textContent;
-    const menuBtn = document.querySelectorAll('.harm-card')[0].querySelectorAll('.smallbtn')[1] as HTMLButtonElement;
+    const menuBtn = document.querySelectorAll('.harm-card')[0].querySelector('.harm-name') as HTMLButtonElement;
     menuBtn.click();
     await nextTask();
     const opt = document.querySelector('.harm-slotmenu [role=option]') as HTMLButtonElement;
@@ -269,7 +286,7 @@ describe('the Harmonize dialog', () => {
     expect(stopSpy.mock.calls.some(call => call[0] === token)).toBe(true);
     // and the swap landed: the first card and chosen alternative header now show the option's chord
     expect(document.querySelectorAll('.harm-card')[0].querySelector('b')!.textContent).toBe(optName);
-    expect(document.querySelector('.harm-alt.on .harm-alt-main span')!.textContent).toContain(optName!);
+    expect(document.querySelector('.harm-roll path')?.getAttribute('d')).toBeTruthy();
   });
 
   it('picking another whole progression stops a running preview', async () => {
@@ -279,10 +296,10 @@ describe('the Harmonize dialog', () => {
     await waitRows();
     const previewSpy = vi.spyOn(mock, 'harmonizePreview');
     const stopSpy = vi.spyOn(mock, 'previewStop');
-    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-listen') as HTMLButtonElement).click();
     await nextTask();
     const token = previewSpy.mock.calls[0][0].token;
-    (document.querySelectorAll('.harm-alt')[1] as HTMLElement).click();
+    (document.querySelector('.harm-next') as HTMLElement).click();
     settle();
     expect(stopSpy.mock.calls.some(call => call[0] === token)).toBe(true);
   });
@@ -296,7 +313,7 @@ describe('the Harmonize dialog', () => {
     const jazzBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.styleJazz')) as HTMLElement;
     jazzBtn.click();
     await vi.waitFor(() => expect(document.querySelector('.harm-card b')?.textContent).toMatch(/7$/));
-    (document.querySelector('.harm-card .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-lock') as HTMLButtonElement).click();
     const basicBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.styleBasic')) as HTMLElement;
     basicBtn.click();
     await vi.waitFor(() => expect(document.querySelector('[role=alert]')?.textContent).toContain('not in this style'));
@@ -315,14 +332,15 @@ describe('the Harmonize dialog', () => {
     await waitRows();
     // ARIA: cards container is a group, not a listbox; buttons carry aria-labels
     expect(document.querySelector('.harm-cards')!.getAttribute('role')).toBe('group');
-    const [lockBtn, menuBtn] = [...document.querySelectorAll('.harm-card')[0].querySelectorAll('.smallbtn')] as HTMLButtonElement[];
+    const [lockBtn, menuBtn] = [...document.querySelectorAll('.harm-card')[0].querySelectorAll('button')] as HTMLButtonElement[];
     expect(lockBtn.getAttribute('aria-label')).toBeTruthy();
     expect(menuBtn.getAttribute('aria-label')).toBeTruthy();
-    // Locking survives clicking the already-active Per bar density button
+    // Locking survives clicking the already-active Auto density button
     lockBtn.click();
     expect(document.querySelector('.harm-card')!.classList.contains('locked')).toBe(true);
-    const perBarBtn = [...document.querySelectorAll('.seg [role=radio]')].find(b => b.textContent === t('b.pr.harm.perBar')) as HTMLElement;
-    perBarBtn.click();
+    (document.querySelector('.harm-advanced') as HTMLElement).click();
+    settle();
+    (document.querySelector('.harm-settings [role=radio]') as HTMLElement).click();
     settle();
     expect(document.querySelector('.harm-card')!.classList.contains('locked')).toBe(true);
     // Open slot menu: first Escape closes only the menu (dialog stays open), outside click also closes it
@@ -336,7 +354,7 @@ describe('the Harmonize dialog', () => {
     menuBtn.click();
     await nextTask();
     expect(document.querySelector('.harm-slotmenu')).toBeTruthy();
-    document.querySelector('.harm-dlg .hd')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    document.querySelector('.harm-head')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     settle();
     expect(document.querySelector('.harm-slotmenu')).toBeNull();
     expect(closed).toBe(false);
@@ -348,7 +366,7 @@ describe('the Harmonize dialog', () => {
     render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
     await waitRows();
     const previewSpy = vi.spyOn(mock, 'harmonizePreview');
-    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-listen') as HTMLButtonElement).click();
     await syncEngine(mock, store, edit);
     const firstToken = previewSpy.mock.calls[0][0].token;
     expect(firstToken).toBeGreaterThan(0);
@@ -360,7 +378,7 @@ describe('the Harmonize dialog', () => {
     render(() => <HarmonizeDialog req={{ pattern: ptId, channel: chId, sel: null }} onClose={() => {}} />);
     await waitRows();
     const spy2 = vi.spyOn(mock, 'harmonizePreview');
-    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-listen') as HTMLButtonElement).click();
     await syncEngine(mock, store, edit);
     const secondToken = spy2.mock.calls[0][0].token;
     expect(secondToken).toBeGreaterThan(firstToken!);
@@ -377,7 +395,7 @@ describe('the Harmonize dialog', () => {
     vi.spyOn(mock, 'harmonizePreview').mockImplementationOnce(() => gate.then(() => ({ beats: 8 })));
     const stopSpy = vi.spyOn(mock, 'previewStop');
     const saySpy = vi.spyOn(await import('../state/ui'), 'say').mockImplementation(() => {});
-    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-listen') as HTMLButtonElement).click();
     await syncEngine(mock, store, edit);
     const stopsBefore = stopSpy.mock.calls.length;
     // stopping (an option change here) cancels the pending request

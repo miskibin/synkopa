@@ -7,7 +7,8 @@
 // Auto chords (a `song` request) runs the same dialog on what the Playlist plays between two beats
 // (`harmonize_song`, audio loops included): Apply writes a Chords channel, a chord pattern and its
 // Playlist clip at the range start, one undo step; a re-run over the same range replaces those chords.
-import { For, Show } from 'solid-js';
+import './HarmonizeDialog.css';
+import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
 
 import type { Clip, HarmonyAlternative, HarmonyKeyChoice, HarmonyLock, HarmonyPlan, HarmonyPlanChord, HarmonySlotAlternative, HarmonyStyle, Op, Pattern, Project } from '../api/types';
@@ -18,8 +19,11 @@ import { barAt, barBeatsAt, beatAtBar, compiledSig } from '../lib/signatures';
 import { insertTrackOps, newClip } from '../lib/clipOps';
 import { commit, settled } from '../state/edit';
 import { addChannelOps, keysChannel, putNotes } from '../state/pattern';
-import { allocId, rawOf, S } from '../state/store';
+import { allocId, projVersion, rawOf, S } from '../state/store';
 import { say } from '../state/ui';
+import { KeyBadge } from './KeyBadge';
+import { HarmonyRoll } from './HarmonyRoll';
+import { Icon, ICONS } from '../ui/icons';
 import { modal } from '../ui/modal';
 
 /** A pattern's melody (the Piano roll's Harmonize), or what the Playlist plays from beat `from` to `to`
@@ -58,13 +62,6 @@ export function songChords(r: SongRequest): { ch: number; pattern: Pattern } | n
 }
 
 const STYLES: HarmonyStyle[] = ['basic', 'emotional', 'jazz'];
-const KEY_KINDS = ['project', 'infer', 'pick'] as const;
-type KeyKind = (typeof KEY_KINDS)[number];
-const KEY_KIND_KEY: Record<KeyKind, 'b.pr.harm.keyProject' | 'b.pr.harm.keyInfer' | 'b.pr.harm.keyPick'> = {
-  project: 'b.pr.harm.keyProject',
-  infer: 'b.pr.harm.keyInfer',
-  pick: 'b.pr.harm.keyPick',
-};
 const STYLE_KEY: Record<HarmonyStyle, 'b.pr.harm.styleBasic' | 'b.pr.harm.styleEmotional' | 'b.pr.harm.styleJazz'> = {
   basic: 'b.pr.harm.styleBasic',
   emotional: 'b.pr.harm.styleEmotional',
@@ -84,11 +81,11 @@ const romanOf = (chords: HarmonyPlanChord[]) => (
 );
 
 export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => void }) {
-  const [keyKind, setKeyKind] = createSignal<KeyKind>('project');
-  const [pickRoot, setPickRoot] = createSignal(S.project.key ?? 0);
-  const [pickMinor, setPickMinor] = createSignal(false);
+  const [advanced, setAdvanced] = createSignal(false);
+  const [degrees, setDegrees] = createSignal(false);
+  const patternReq = () => props.req.kind === 'song' ? undefined : props.req;
   const [style, setStyle] = createSignal<HarmonyStyle>('basic');
-  const [density, setDensity] = createSignal(1);
+  const [density, setDensity] = createSignal(0);
   const [chosen, setChosen] = createSignal(0);
   const [playing, setPlaying] = createSignal<number | null>(null);
   /** The working progression: the chosen alternative with the user's per-slot swaps applied.
@@ -96,6 +93,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   const [current, setCurrent] = createSignal<HarmonyAlternative | null>(null);
   /** Locked slots (FL's padlock): a re-plan keeps their chords. Locked by slot, cleared when
    *  the melody's shape changes (a density change re-numbers slots). */
+  let lockedDensity = 1;
   const [locks, setLocks] = createSignal(new Map<number, HarmonyLock>());
   /** Per-slot alternative lists, fetched when a card's menu opens. */
   const [slotAlts, setSlotAlts] = createSignal<Record<number, HarmonySlotAlternative[]>>({});
@@ -108,17 +106,21 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
    *  response does nothing (it cannot stop a newer preview or surface its own cancellation). */
   let live = 0;
 
-  const keyChoice = (): HarmonyKeyChoice => {
-    const kind = keyKind();
-    return kind === 'pick' ? { kind, root: pickRoot(), minor: pickMinor() } : { kind };
-  };
+  const keyChoice: HarmonyKeyChoice = { kind: 'project' };
   const [plan, setPlan] = createSignal<HarmonyPlan | null>(null);
   const [err, setErr] = createSignal('');
   const [busy, setBusy] = createSignal(false);
+  const projectKey = createMemo(() => {
+    projVersion();
+    return `${S.project.key}/${S.project.scale}`;
+  });
   // one plan per option set; the read queues behind preceding edits (the roll snapshots its
   // selection from optimistic notes) and stays idempotent, so a plain re-run is enough
   effect(() => {
-    void fetchPlan(props.req, { keyChoice: keyChoice(), style: style(), density: density() });
+    // Subscribe only to the global key and scale, not every edit in the project.
+    void projectKey();
+    if (live) stopPreview();
+    void fetchPlan(props.req, { keyChoice, style: style(), density: density() });
   });
   let run = 0;
   /** Which generation of the working progression a slot-alternatives response belongs to:
@@ -131,7 +133,11 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     setBusy(true);
     setErr('');
     try {
+      // The global picker applies the key optimistically before enqueueing its edit.
+      // Let commit() finish enqueueing before taking the queue snapshot.
+      await Promise.resolve();
       await settled();
+      if (mine !== run) return;
       const song = songOf(req);
       const got = song
         ? await be().harmonizeSong({ from: song.from, to: song.to, ...opts })
@@ -139,6 +145,8 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
           pattern: (req as PatternRequest).pattern, channel: (req as PatternRequest).channel,
           select: (req as PatternRequest).sel ? { kind: 'indices', indices: (req as PatternRequest).sel! } : null,
           ...opts,
+          // A lock refers to a slot, so keep its resolved grid when Auto re-plans.
+          density: locks().size ? lockedDensity : opts.density,
           locked: [...locks().values()],
         });
       if (mine !== run) return;
@@ -295,7 +303,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   const clearLocksAndReplan = () => {
     stopPreview();
     setLocks(new Map());
-    void fetchPlan(props.req, { keyChoice: keyChoice(), style: style(), density: density() });
+    void fetchPlan(props.req, { keyChoice, style: style(), density: density() });
   };
 
   /** Close the open slot menu; optionally return focus to its card trigger. */
@@ -393,6 +401,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     else {
       const c = current()?.chords[slot];
       if (!c) return;
+      lockedDensity = plan()?.density ?? (density() || 1);
       next.set(slot, { slot, root: c.root, suffix: c.suffix });
     }
     setLocks(next);
@@ -416,7 +425,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
       const got = await be().harmonizeSlotAlternatives({
         pattern: req.pattern, channel: req.channel,
         select: req.sel ? { kind: 'indices', indices: req.sel } : null,
-        keyChoice: keyChoice(), style: style(), density: density(),
+        keyChoice, style: style(), density: plan()?.density ?? density(),
         slot,
         progression: (current()?.chords ?? []).map(c => ({ root: c.root, suffix: c.suffix })),
       });
@@ -434,7 +443,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
   /** Whether a note step (16ths) belongs to `slot` of `cur`: uses the chord's own clipped
    *  length and a 1e-9 beat tolerance matching `harmonize.rs:slot_alternatives`. */
   const inSlotRange = (cur: HarmonyAlternative, slot: number) => {
-    const slotLen = (S.project.patterns.find(x => x.id === (props.req as PatternRequest).pattern)?.bar ?? 4) / density();
+    const slotLen = (S.project.patterns.find(x => x.id === (props.req as PatternRequest).pattern)?.bar ?? 4) / (plan()?.density || density() || 1);
     const chord = cur.chords[slot];
     const from = chord?.start ?? 0;
     const to = from + (chord?.len ?? slotLen);
@@ -487,11 +496,6 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     }
   };
 
-  const usedKey = () => {
-    const p = plan();
-    if (!p) return '';
-    return keyLabel(p.root, p.minor) + (p.inferred ? ` · ${t('b.pr.harm.inferred')}` : '');
-  };
   const planError = () => {
     const msg = err();
     if (!msg) return '';
@@ -515,36 +519,24 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
           }
         }}
         ref={el => { dialogEl = el; modal(el, { close: () => { if (slotMenu() !== null) closeSlotMenu(true); else close(); } }, document.activeElement as HTMLElement); }}>
-        <div class="hd"><span>{songOf(props.req) ? t('b.pl.autoChords') : t('b.pr.harm.title')}</span><button onClick={close}>×</button></div>
-        <div class="form">
-          <label>{t('b.pr.harm.key')}</label>
-          <div class="seg" role="radiogroup" aria-label={t('b.pr.harm.key')}>
-            {(['project', 'infer', 'pick'] as const).map(kind => (
-              <button role="radio" aria-checked={keyKind() === kind ? 'true' : 'false'} class={{ on: keyKind() === kind }} onClick={() => change(setKeyKind)(kind)}>{t(KEY_KIND_KEY[kind])}</button>
-            ))}
-          </div>
-          <Show when={keyKind() === 'pick'}>
-            <div class="row" style={{ gap: '6px', 'flex-wrap': 'wrap' }}>
-              <select class="sel" aria-label={t('b.pr.harm.key')} value={String(pickRoot())} onChange={e => change(setPickRoot)(+e.currentTarget.value)}>
-                <For each={NOTE_NAMES}>{(nm, i) => <option value={String(i())}>{nm}</option>}</For>
-              </select>
-              <select class="sel" aria-label={t('b.pr.harm.major')} value={pickMinor() ? 'm' : 'M'} onChange={e => change(setPickMinor)(e.currentTarget.value === 'm')}>
-                <option value="M">{t('b.pr.harm.major')}</option>
-                <option value="m">{t('b.pr.harm.minor')}</option>
-              </select>
-            </div>
-          </Show>
-          <label>{t('b.pr.harm.style')}</label>
-          <div class="seg" role="radiogroup">
+        <div class="harm-head">
+          <strong>{songOf(props.req) ? t('b.pl.autoChords') : t('b.pr.harm.title')}</strong>
+          <KeyBadge inDialog inferredLabel={plan()?.inferred ? keyLabel(plan()!.root, plan()!.minor) : undefined} />
+          <button class="harm-close" aria-label={t('a.tb.close')} onClick={close}><Icon d="M6 6l12 12M18 6L6 18" /></button>
+        </div>
+        <div class="harm-row">
+          <div class="seg" role="radiogroup" aria-label={t('b.pr.harm.style')}>
             {STYLES.map(s => (
               <button role="radio" aria-checked={style() === s ? 'true' : 'false'} class={{ on: style() === s }} onClick={() => change(setStyle)(s)}>{t(STYLE_KEY[s])}</button>
             ))}
           </div>
-          <label>{t('b.pr.harm.density')}</label>
-          <div class="seg" role="radiogroup">
-            <button role="radio" aria-checked={density() === 1 ? 'true' : 'false'} class={{ on: density() === 1 }} onClick={() => changeDensity(1)}>{t('b.pr.harm.perBar')}</button>
-            <button role="radio" aria-checked={density() === 2 ? 'true' : 'false'} class={{ on: density() === 2 }} onClick={() => changeDensity(2)}>{t('b.pr.harm.perHalf')}</button>
-          </div>
+          <Show when={plan()?.alternatives.length}>{count => (
+            <div class="harm-nav" role="group" aria-label={t('b.pr.harm.alts')}>
+              <button disabled={busy() || count() < 2} aria-label={t('b.pr.harm.prev')} onClick={() => pickAlternative((chosen() + count() - 1) % count())}><Icon d="M15 5l-7 7 7 7" /></button>
+              <span aria-live="polite">{chosen() + 1} / {count()}</span>
+              <button disabled={busy() || count() < 2} class="harm-next" aria-label={t('b.pr.harm.next')} onClick={() => pickAlternative((chosen() + 1) % count())}><Icon d="M9 5l7 7-7 7" /></button>
+            </div>
+          )}</Show>
         </div>
         <Show when={busy()}><div class="harm-note">{t('b.pr.harm.busy')}</div></Show>
         <Show when={planError()}>
@@ -555,80 +547,92 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
             </div>
           </Show>
         </Show>
-        <Show when={plan()}>
-          {p => (
-            <>
-              <div class="harm-note">{usedKey()}</div>
-              <div class="harm-alts" role="listbox" aria-label={t('b.pr.harm.alts')}>
-                <For each={p().alternatives}>{(alt, i) => {
-                  const shown = () => (chosen() === i() && current() ? current()! : alt);
-                  return (
-                    <div class={['harm-alt', { on: chosen() === i() && !busy(), stale: busy() }]} role="option" aria-selected={chosen() === i() ? 'true' : 'false'} aria-disabled={busy() ? 'true' : 'false'}
-                      tabindex={busy() ? -1 : (0 as unknown as number)}
-                      onClick={() => { if (!busy()) pickAlternative(i()); }} onKeyDown={e => { if (e.key === 'Enter' && !busy()) { e.preventDefault(); pickAlternative(i()); } }}>
-                      <button class="smallbtn" disabled={busy()} title={playing() === i() ? t('b.pe.previewStop') : t(songOf(props.req) ? 'b.pl.autoChordsPreviewTip' : 'b.pr.harm.previewTip')}
-                        onClick={e => { e.stopPropagation(); void preview(shown(), i()); }}>
-                        <Show when={playing() === i()} fallback="▶">■</Show>
-                      </button>
-                      <div class="harm-alt-main">
-                        <b>{shown().roman}</b>
-                        <span>{shown().chords.map(c => c.name).join('  ·  ')}</span>
-                      </div>
-                    </div>
-                  );
-                }}</For>
-              </div>
-              <Show when={current()}>
-                {cur => (
-                  <>
-                    <div class="harm-cards" role="group" aria-label={t('b.pr.harm.chords')}>
-                      <For each={cur().chords}>{(c, i) => (
-                        <div class={['harm-card', { locked: locks().has(i()) }]} role="group" aria-label={c.name}>
-                          <div class="harm-card-main">
-                            <b>{c.name}</b>
-                            <span>{c.roman}</span>
-                          </div>
-                          <div class="harm-card-btns">
-                            <button class="smallbtn" aria-label={t('b.pr.harm.lockCard', { name: c.name })}
-                              title={songOf(props.req) ? t('b.pr.harm.songNoPerChord') : locks().has(i()) ? t('b.pr.harm.lockedTip') : t('b.pr.harm.lockTip')}
-                              aria-pressed={locks().has(i()) ? 'true' : 'false'}
-                              disabled={busy() || !!songOf(props.req)} onClick={e => { e.stopPropagation(); toggleLock(i()); }}>
-                              {locks().has(i()) ? '🔒' : '🔓'}
-                            </button>
-                            <button class="smallbtn" data-slot-menu={i()} aria-label={t('b.pr.harm.slotAlts', { name: c.name })}
-                              title={songOf(props.req) ? t('b.pr.harm.songNoPerChord') : t('b.pr.harm.slotAltsTip')} aria-haspopup="listbox"
-                              aria-expanded={slotMenu() === i() ? 'true' : 'false'}
-                              disabled={busy() || !!songOf(props.req)} onClick={e => { e.stopPropagation(); void openSlotMenu(i(), e.currentTarget); }}>▾</button>
-                          </div>
-                          <Show when={slotMenu() === i()}>
-                            <div class="harm-slotmenu" role="listbox" aria-label={t('b.pr.harm.slotAlts', { name: c.name })}
-                              ref={el => setMenuEl(el)}
-                              style={menuPos() ? { left: `${menuPos()!.left}px`, top: `${menuPos()!.top}px` } : { visibility: 'hidden' }}
-                              onKeyDown={onSlotMenuKeyDown}>
-                              <Show when={slotAlts()[i()]} fallback={<div class="harm-note">{t('b.pr.harm.slotLoading')}</div>}>
-                                {alts => (
-                                  <For each={alts()}>{(opt: HarmonySlotAlternative) => (
-                                    <button role="option" aria-selected="false" disabled={busy()} onClick={e => { e.stopPropagation(); swapSlot(i(), opt); }}>
-                                      <b>{opt.name}</b><span>{opt.roman}</span>
-                                    </button>
-                                  )}</For>
-                                )}
-                              </Show>
-                            </div>
+        <Show when={current()}>{cur => (
+          <>
+            <div class="harm-scroll" onScroll={() => { if (slotMenu() !== null) closeSlotMenu(); }}>
+              <div class="harm-grid" style={{ '--slot': (100 / cur().chords.length) + '%', 'min-width': (cur().chords.length * 96) + 'px' }}>
+                <div class="harm-cards" role="group" aria-label={t('b.pr.harm.chords')}>
+                  <For each={cur().chords}>{(c, i) => (
+                    <div class={['harm-card', { locked: locks().has(i()) }]} role="group" aria-label={c.name}>
+                      <Show when={patternReq()} fallback={<b>{c.name}</b>}>
+                        <button class="harm-lock" aria-label={t('b.pr.harm.lockCard', { name: c.name })}
+                          title={locks().has(i()) ? t('b.pr.harm.lockedTip') : t('b.pr.harm.lockTip')}
+                          aria-pressed={locks().has(i()) ? 'true' : 'false'} disabled={busy()} onClick={() => toggleLock(i())}>
+                          <Icon d={locks().has(i()) ? 'M7 10V7a5 5 0 0110 0v3M5 10h14v11H5zM12 14v3' : 'M7 10V7a5 5 0 0110 0M5 10h14v11H5zM12 14v3'} />
+                        </button>
+                        <button class="harm-name" data-slot-menu={i()} aria-label={t('b.pr.harm.slotAlts', { name: c.name })}
+                          title={t('b.pr.harm.slotAltsTip')} aria-haspopup="listbox" aria-expanded={slotMenu() === i() ? 'true' : 'false'}
+                          disabled={busy()} onClick={e => void openSlotMenu(i(), e.currentTarget)}>
+                          <b>{c.name}</b><Icon d="M6 9l6 6 6-6" size={11} />
+                        </button>
+                      </Show>
+                      <Show when={degrees()}><span class="harm-roman">{c.roman}</span></Show>
+                      <Show when={slotMenu() === i()}>
+                        <div class="harm-slotmenu" role="listbox" aria-label={t('b.pr.harm.slotAlts', { name: c.name })}
+                          ref={el => setMenuEl(el)}
+                          style={menuPos() ? { left: `${menuPos()!.left}px`, top: `${menuPos()!.top}px` } : { visibility: 'hidden' }}
+                          onKeyDown={onSlotMenuKeyDown}>
+                          <Show when={slotAlts()[i()]} fallback={<div class="harm-note">{t('b.pr.harm.slotLoading')}</div>}>
+                            {alts => (
+                              <For each={alts()}>{(opt: HarmonySlotAlternative) => (
+                                <button role="option" aria-selected="false" disabled={busy()} onClick={e => { e.stopPropagation(); swapSlot(i(), opt); }}>
+                                  <b>{opt.name}</b><span>{opt.roman}</span>
+                                </button>
+                              )}</For>
+                            )}
                           </Show>
                         </div>
-                      )}</For>
+                      </Show>
                     </div>
-                    <div class="harm-note">{destText()}</div>
-                  </>
-                )}
-              </Show>
-              <div style={{ display: 'flex', 'justify-content': 'flex-end', gap: '8px' }}>
-                <button class="smallbtn primary" disabled={busy() || !current()} onClick={() => { const alt = current(); if (alt) apply(alt); }}>{t('b.pr.harm.apply')}</button>
+                  )}</For>
+                </div>
+                <HarmonyRoll alt={cur()} playing={playing() !== null} from={songOf(props.req)?.from ?? 0}
+                  pattern={S.project.patterns.find(p => p.id === patternReq()?.pattern)}
+                  root={S.project.channels?.find(c => c.id === patternReq()?.channel)?.root}
+                  channel={patternReq()?.channel} selected={patternReq()?.sel} />
               </div>
-            </>
-          )}
+            </div>
+            <div class="harm-row harm-audition">
+              <button class="smallbtn harm-listen" disabled={busy()} title={playing() !== null ? t('b.pe.previewStop') : t(songOf(props.req) ? 'b.pl.autoChordsPreviewTip' : 'b.pr.harm.previewTip')}
+                onClick={() => void preview(cur(), chosen())}>
+                <Icon d={playing() !== null ? 'M6 6h12v12H6z' : 'M6 4l13 8-13 8z'} />
+                {t(playing() !== null ? 'g.stop' : 'd.br.srcListen')}
+              </button>
+              <div class="harm-legend">
+                <Show when={patternReq()}><span>{t('g.st.melody')}</span></Show>
+                <span>{t('d.chords.play.chords')}</span>
+              </div>
+            </div>
+          </>
+        )}</Show>
+        <Show when={advanced()}>
+          <div class="harm-settings">
+            <div class="harm-row">
+              <span>{t('b.pr.harm.changes')}</span>
+              <div class="seg" role="radiogroup" aria-label={t('b.pr.harm.changes')}>
+                {[0, 1, 2].map(n => (
+                  <button role="radio" aria-checked={density() === n ? 'true' : 'false'} class={{ on: density() === n }}
+                    onClick={() => changeDensity(n)}>
+                    {n ? t(n === 1 ? 'b.pr.harm.perBar' : 'b.pr.harm.perHalf') : t('d.set.auto')}
+                    <Show when={n === 0 && !density() && plan()?.density}> · {plan()?.density}×</Show>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label><input type="checkbox" checked={degrees()} onChange={e => setDegrees(e.currentTarget.checked)} />{t('b.pr.harm.degrees')}</label>
+          </div>
         </Show>
+        <div class="harm-footer">
+          <button class="harm-advanced" aria-expanded={advanced() ? 'true' : 'false'} onClick={() => setAdvanced(!advanced())}>
+            <Icon d={advanced() ? 'M6 9l6 6 6-6' : 'M9 5l7 7-7 7'} size={12} />{t('c.fx.advanced')}
+          </button>
+          <Show when={current()}>
+            <span title={destText()}>{targetCh() != null ? destText() : t('d.chords.newPiano')}</span>
+            <button class="smallbtn primary" title={destText()} disabled={busy() || !current()} onClick={() => { const alt = current(); if (alt) apply(alt); }}>
+              <Show when={targetCh() == null}><Icon d={ICONS.plus} /></Show>{t('b.pr.harm.apply')}
+            </button>
+          </Show>
+        </div>
       </div>
     </div>
   );

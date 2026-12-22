@@ -174,6 +174,9 @@ pub struct Alternative {
 /// A harmonization plan: the key that was used and the alternatives.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Plan {
+    /// Resolved slots per bar, also used to keep locks on the same grid.
+    #[serde(default = "one_per_bar")]
+    pub density: u32,
     /// Tonic pitch class.
     pub root: u8,
     pub minor: bool,
@@ -212,6 +215,7 @@ pub fn slot_alternatives(
     progression: &[HarmonyChord],
 ) -> Result<Vec<SlotAlternative>, String> {
     let flats = key_uses_flats(key.0, key.1);
+    let density = if density == 0 { auto_density(melody, key, offsets, style, bar_beats)? } else { density };
     let Prep { t0, slot_len, slot_notes } = prep(melody, density, bar_beats)?;
     if slot >= slot_notes.len() {
         return Err(format!("harmonize: the slot is past the plan's {} slots", slot_notes.len()));
@@ -600,6 +604,35 @@ fn prep(melody: &[MelodyNote], density: u32, bar_beats: f64) -> Result<Prep, Str
     Ok(Prep { t0, slot_len, slot_notes })
 }
 
+fn one_per_bar() -> u32 {
+    1
+}
+
+/// Auto (0) uses a single grid for the passage. Compare the best shared chord
+/// against separate chords on each half, using the planner's own weighted fits.
+/// Require a 12 percentage point gain so passing notes rarely double the rate.
+fn auto_density(melody: &[MelodyNote], key: (u8, bool), offsets: &[u8; 7], style: HarmonyStyle, bar: f64) -> Result<u32, String> {
+    let end = melody.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
+    let start = melody.iter().map(|n| n.start).fold(f64::MAX, f64::min);
+    let origin = (start / bar).floor() * bar;
+    if end - origin > MAX_SLOTS as f64 * bar / 2.0 {
+        return Ok(1);
+    }
+    let half = prep(melody, 2, bar)?;
+    let (_, fits, _) = vocab_fits(&half.slot_notes, key, offsets, style);
+    let weights: Vec<f64> = half.slot_notes.iter().map(|ns| ns.iter().map(|n| n.0).sum()).collect();
+    let mut gain = 0.0;
+    // A pickup in the second half of a bar has no first half to compare.
+    let first = usize::from(half.t0 > origin + 1e-9);
+    for i in (first..fits.len().saturating_sub(1)).step_by(2) {
+        let (a, b) = (weights[i], weights[i + 1]);
+        let best = |j: usize| fits[j].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let shared = fits[i].iter().zip(&fits[i + 1]).map(|(x, y)| a * x + b * y).fold(f64::NEG_INFINITY, f64::max);
+        gain += a * best(i) + b * best(i + 1) - shared;
+    }
+    Ok(if gain > 0.12 * weights.iter().sum::<f64>() { 2 } else { 1 })
+}
+
 /// The style's vocabulary, every slot's melody fit, and the style's candidate penalties.
 fn vocab_fits(
     slot_notes: &[Vec<(f64, u8)>],
@@ -644,6 +677,7 @@ pub fn plan(
     bar_beats: f64,
     locked: &[HarmonyLock],
 ) -> Result<Plan, String> {
+    let density = if density == 0 { auto_density(melody, key, offsets, style, bar_beats)? } else { density };
     let Prep { t0, slot_len, slot_notes } = prep(melody, density, bar_beats)?;
     let slot_count = slot_notes.len();
     let (cands, fits, cand_penalty) = vocab_fits(&slot_notes, key, offsets, style);
@@ -742,7 +776,7 @@ pub fn plan(
             }
         }
     }
-    Ok(Plan { root: key.0, minor: key.1, inferred: false, alternatives })
+    Ok(Plan { density, root: key.0, minor: key.1, inferred: false, alternatives })
 }
 /// The cheapest path through `slots` × `n` states: `own(s, c)` per state, `step(s, p, c)` to
 /// enter `c` on slot `s` from `p`, `start(c)` on the first slot. O(slots · n²) time.
@@ -867,6 +901,16 @@ mod tests {
             }
         }
         v
+    }
+
+    #[test]
+    fn auto_changes_only_for_a_better_half_bar_fit() {
+        let choose = |m: &[MelodyNote]| plan(m, (0, false), &MAJOR_OFFSETS, HarmonyStyle::Basic, 0, 4.0, &[]).unwrap().density;
+        assert_eq!(choose(&[n(0.0, 4.0, 60)]), 1);
+        assert_eq!(choose(&[n(0.0, 2.0, 60), n(2.0, 2.0, 64)]), 1);
+        assert_eq!(choose(&[n(0.0, 2.0, 60), n(2.0, 2.0, 62)]), 2);
+        assert_eq!(choose(&[n(2.0, 2.0, 60), n(4.0, 2.0, 62)]), 1);
+        assert_eq!(choose(&[n(0.0, 2.0, 60), n(2.0, 2.0, 62), n(1024.0, 1.0, 62)]), 1);
     }
 
     fn basic(melody: &[MelodyNote]) -> Plan {

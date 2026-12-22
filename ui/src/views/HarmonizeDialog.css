@@ -1,0 +1,46 @@
+.dialog.harm-dlg { width: min(650px, calc(100vw / var(--ui-zoom, 1) - 32px)); padding: 16px 20px 14px; max-height: calc(100vh / var(--ui-zoom, 1) - 32px); }
+.harm-head, .harm-row, .harm-nav, .harm-legend, .harm-footer, .harm-settings label { display: flex; align-items: center; gap: 10px; }
+.harm-head { margin-bottom: 14px; flex-wrap: wrap; }
+.harm-head strong { margin-right: auto; font-size: 15px; color: var(--fg-hi); }
+.harm-note, .harm-legend, .harm-footer > span { font: 400 11px var(--sans); color: var(--fg3); }
+.harm-note { margin: 8px 0; }
+.harm-row { justify-content: space-between; flex-wrap: wrap; }
+.harm-row .seg { display: inline-flex; flex: none; max-width: 100%; background: var(--bg2); border-radius: 7px; padding: 3px; flex-wrap: wrap; height: auto; }
+.harm-dlg .seg > button { width: auto; height: 26px; padding: 0 11px; white-space: nowrap; font: 500 12px var(--sans); }
+.harm-nav { gap: 3px; color: var(--fg3); font: 500 12px var(--sans); font-variant-numeric: tabular-nums; }
+.harm-nav span { min-width: 36px; text-align: center; }
+.harm-close, .harm-nav button, .harm-lock, .harm-name, .harm-advanced { display: inline-flex; justify-content: center; align-items: center; gap: 5px; background: transparent; padding: 0; height: 28px; min-width: 26px; color: var(--fg3); border: none; border-radius: 5px; cursor: pointer; }
+.harm-dlg :is(.harm-close,.harm-nav button,.harm-lock,.harm-advanced):hover { background: var(--tone2); color: var(--fg-hi); }
+.harm-scroll { margin-top: 14px; overflow-x: auto; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg2); }
+.harm-grid { position: relative; }
+.harm-cards { display: flex; background: var(--bg4); border-bottom: 1px solid var(--line2); }
+.harm-card { flex: 1 1 0; min-width: 0; display: flex; align-items: center; padding: 7px 6px 7px 10px; flex-wrap: wrap; }
+.harm-card + .harm-card { border-left: 1px solid var(--line2); }
+.harm-name { justify-content: flex-start; flex: 1; color: var(--fg-hi); }
+.harm-card b { font: 600 15px var(--sans); letter-spacing: -.3px; color: var(--fg-hi); }
+.harm-name svg { color: var(--fg3); }
+.harm-name:is(:hover,[aria-expanded=true]) b { color: var(--blue); }
+.harm-lock { order: 1; opacity: .58; }
+.harm-card:hover .harm-lock, .harm-lock:focus-visible { opacity: 1; }
+.harm-card.locked { background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.harm-card.locked .harm-lock { color: var(--amber); opacity: 1; }
+.harm-roman { order: 2; width: 100%; color: var(--fg3); font-size: 11px; }
+.harm-roll { width: 100%; height: 136px; display: block; background: repeating-linear-gradient(to bottom,transparent 0 7px,var(--tone1, var(--line)) 7px 14px); }
+.harm-grid::after { content: ''; pointer-events: none; position: absolute; inset: auto 0 0; height: 136px; background: linear-gradient(90deg, var(--line2) 1px, transparent 1px) 0 0 / var(--slot) 100%, linear-gradient(90deg, var(--sep) 1px, transparent 1px) 0 0 / calc(var(--slot) / 4) 100%; }
+.harm-audition { margin-top: 10px; }
+.harm-dlg .harm-listen, .harm-footer .primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; font-size: 12px; }
+.harm-listen svg { fill: currentColor; }
+.harm-legend span::before { content: ''; display: inline-block; width: 10px; height: 5px; border-radius: 1px; margin-right: 5px; vertical-align: 1px; background: var(--fg-hi); }
+.harm-legend span:last-child::before { background: var(--blue); }
+.harm-settings, .harm-footer { margin-top: 14px; border-top: 1px solid var(--line2); padding-top: 12px; color: var(--fg3); font-size: 12px; }
+.harm-settings label { margin-top: 10px; gap: 6px; }
+.harm-advanced { margin-right: auto; padding: 0 4px; font-size: 12px; }
+.harm-footer { flex-wrap: wrap; }
+.harm-footer > span { max-width: 46%; text-align: right; overflow-wrap: anywhere; }
+.harm-err-locks { margin-top: 6px; }
+.harm-dlg .keypop { max-height: min(390px, calc(100vh - 16px)); }
+.harm-slotmenu { position: fixed; z-index: 80; display: flex; flex-direction: column; min-width: 120px; max-height: calc(100vh / var(--ui-zoom, 1) - 16px); overflow-y: auto; background: var(--bg3); border: 1px solid var(--sep); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 35%); }
+.harm-slotmenu > button { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 5px 9px; border: 0; background: transparent; color: var(--fg); font: 12.5px var(--sans); cursor: pointer; text-align: left; }
+.harm-slotmenu > button:hover, .harm-slotmenu > button:focus-visible { background: var(--sel-bg2); outline: none; }
+.harm-slotmenu > button span { color: var(--fg3); }
+.harm-slotmenu .harm-note { margin: 4px 8px; }

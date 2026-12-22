@@ -64,10 +64,10 @@ describe('the Auto chords dialog', () => {
     const before = { chans: (store.S.project.channels ?? []).length, pats: store.S.project.patterns.length, clips: store.S.project.clips.length };
     const planSpy = vi.spyOn(mock, 'harmonizeSong');
     await openSong(AT, AT + 8);
-    await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.harm-nav')).toBeTruthy());
     expect(planSpy.mock.calls[0][0]).toMatchObject({ from: AT, to: AT + 8 });
-    expect(document.querySelector('.harm-dlg .hd span')!.textContent).toBe(t('b.pl.autoChords'));
-    expect(document.body.textContent).toContain(t('b.pr.harm.songDest'));
+    expect(document.querySelector('.harm-head strong')!.textContent).toBe(t('b.pl.autoChords'));
+    expect(applyBtn().title).toBe(t('b.pr.harm.songDest'));
 
     applyBtn().click();
     await syncEngine(mock, store, edit);
@@ -94,7 +94,7 @@ describe('the Auto chords dialog', () => {
   it('replaces the chords of an earlier run over the same range and auditions without them', async () => {
     await melodyClip();
     await openSong(AT, AT + 8);
-    await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.harm-nav')).toBeTruthy());
     applyBtn().click();
     await syncEngine(mock, store, edit);
     cleanup();
@@ -102,15 +102,14 @@ describe('the Auto chords dialog', () => {
     const chords = (store.S.project.channels ?? []).find(c => c.harmonyOf != null && c.name === t('b.pr.harm.chordCh'))!;
 
     await openSong(AT, AT + 8);
-    await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.harm-nav')).toBeTruthy());
     expect(document.body.textContent).toContain(t('b.pr.harm.destReplace', { name: chords.name }));
     const previewSpy = vi.spyOn(mock, 'harmonizeSongPreview');
-    (document.querySelector('.harm-alt .smallbtn') as HTMLButtonElement).click();
+    (document.querySelector('.harm-listen') as HTMLButtonElement).click();
     await syncEngine(mock, store, edit);
     expect(previewSpy.mock.calls[0][0]).toMatchObject({ from: AT, to: AT + 8, exclude: chords.id });
 
-    const rows = [...document.querySelectorAll('.harm-alt')] as HTMLElement[];
-    rows[rows.length - 1].click();
+    (document.querySelector('.harm-next') as HTMLElement).click();
     applyBtn().click();
     await syncEngine(mock, store, edit);
     expect((store.S.project.channels ?? []).length).toBe(chans);
@@ -121,7 +120,7 @@ describe('the Auto chords dialog', () => {
   it('says what to do when nothing melodic plays in the range', async () => {
     await openSong(AT + 64, AT + 72);
     await vi.waitFor(() => expect(document.querySelector('[role=alert]')?.textContent).toBe(t('b.pl.autoChordsNone')));
-    expect(document.querySelector('.harm-alt')).toBeNull();
+    expect(document.querySelector('.harm-nav')).toBeNull();
   });
 
   it('hears only what plays: a melody on a muted track is not heard', async () => {
@@ -142,7 +141,7 @@ describe('the Auto chords dialog', () => {
     edit.commit([{ op: 'putTrack', track: { ...t0, solo: true } }], 'solo');
     await syncEngine(mock, store, edit);
     await openSong(AT + 128, AT + 136);
-    await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.harm-nav')).toBeTruthy());
     applyBtn().click();
     await syncEngine(mock, store, edit);
     const cclip = store.S.project.clips.find(c => c.kind === 'pat' && c.start === AT + 128 && c.track !== 0)!;
@@ -157,7 +156,7 @@ describe('the Auto chords dialog', () => {
   it('does not rewrite chords whose clip was trimmed at its start', async () => {
     await melodyClip(AT + 256);
     await openSong(AT + 256, AT + 264);
-    await vi.waitFor(() => expect(document.querySelector('.harm-alt')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.harm-nav')).toBeTruthy());
     applyBtn().click();
     await syncEngine(mock, store, edit);
     const cclip = store.S.project.clips.find(c => c.kind === 'pat' && c.start === AT + 256 && c.track !== 0)!;
