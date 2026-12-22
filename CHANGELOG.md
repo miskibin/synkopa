@@ -8,6 +8,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Electric Bass in Synkopa Instruments.** A Jazz Bass recorded direct, in four dynamics: round when you play softly, growling when you hit it hard. It glides with slide notes. Download it from the instrument library (185 MB).
 - **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
 - **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.
 - **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.

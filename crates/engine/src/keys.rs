@@ -177,6 +177,8 @@ const CLARINET_AUTO: Option<AutoArticulation> = Some(AutoArticulation { short: 2
 const CLARINET_LEGATO: Option<Legato> = Some(Legato { switch: 24, skip: 0.07, fade: 0.04, glide: 0.025, swell: 2.0 });
 /// A guitar in standard tuning: E2 A2 D3 G3 B3 E4.
 const GUITAR_STRINGS: &[u8] = &[40, 45, 50, 55, 59, 64];
+/// A four-string bass, E1 A1 D2 G2, its lowest string reaching down to C#1 (as it was recorded).
+const BASS_STRINGS: &[u8] = &[25, 33, 38, 43];
 /// The highest fret a note is placed on.
 pub const FRETS: u8 = 22;
 
@@ -419,6 +421,24 @@ pub const CATALOG: &[InstrumentInfo] = &[
         strings: GUITAR_STRINGS,
         legato: None,
         sfz: include_str!("../instruments/jazz-guitar.sfz"),
+    },
+    InstrumentInfo {
+        id: "electric-bass",
+        effects: Effects { space: 0, body: 15, ensemble: 0 },
+        name: "Electric Bass",
+        category: Category::Guitar,
+        description: "Jazz Bass recorded direct: round when soft, growling against the frets when hit hard",
+        kit: "electric-bass",
+        bundled: false,
+        credit: "Growlybass by Karoryfer Lecolds",
+        license: "CC0-1.0",
+        range: (25, 67),
+        // (its staccato has one dynamic: picked for short notes, it would lose the growl)
+        auto: None,
+        stereo: false,
+        strings: BASS_STRINGS,
+        legato: None,
+        sfz: include_str!("../instruments/electric-bass.sfz"),
     },
     InstrumentInfo {
         id: "vibraphone",

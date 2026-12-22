@@ -22,6 +22,7 @@ slide notes glide it.
 | Concert Harp | `harp` | rings out on its own | VSCO 2 CE | CC0 | 35 MB |
 | Hollow Body Guitar | `hollow-body-guitar` | Gretsch Anniversary, clean: every semitone E2–D6, 3 dynamics × up to 4 round robins, staccato, hand-damping noises | [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), Karoryfer Samples (Brian Wood) | CC0 | 306 MB |
 | Jazz Club Guitar | `jazz-guitar` | Höfner Club archtop: the same | same | CC0 | 211 MB |
+| Electric Bass | `electric-bass` | Jazz Bass recorded direct, C♯1–G4: 4 dynamics × 4 round robins, staccato, release noises, mono | [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass), Karoryfer Lecolds | CC0 | 185 MB |
 | Vibraphone | `vibraphone` | soft mallets, motor off, 2 dynamics | [VCSL](https://github.com/sgossner/VCSL), Versilian Studios | CC0 | 42 MB |
 | Celesta | `celesta` | C4–G#7, 2 dynamics, key-release noise | [Celeste Samples](https://freesound.org/people/stamperadam/packs/6166/), stamperadam (mirrored as the `samples-celesta-v1` pre-release) | CC0 | 46 MB |
 | FM Electric Piano | `fm-piano` | Yamaha TX81Z FM piano, 3 dynamics, mono | VCSL, Versilian Studios | CC0 | 53 MB |
@@ -92,6 +93,11 @@ mappings level each note against its neighbours (the recordings vary from note t
 staccato against the sustain; `scripts/keys-kits.mjs` measures the files when it writes them.
 For a natural strum, spread a chord's notes by a few milliseconds per string (the piano roll's
 strum tool), lighter on the upstrokes.
+
+The electric bass uses the same rule with four strings (E1 A1 D2 G2, the lowest reaching down to
+C♯1). Its articulations are **Sustain** (E0) and **Staccato** (F0), below its range. It has no
+**Auto**: the staccato was recorded in one dynamic, so short loud notes would lose their growl. Each
+note is tuned from where its string settles, so a hard hit still starts a little sharp.
 
 The solo cello plays one line like a cellist: on **Sustain** (C1) a note that starts while the
 previous one is still held is slurred into, FL Studio's mono legato. The held note fades out over

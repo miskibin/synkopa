@@ -21,6 +21,7 @@ const VCSL = { repo: 'sgossner/VCSL', commit: 'c1ea7bcc3c7309650ab0da9d15c9cd1fb
 const GSEP = { repo: 'sfzinstruments/GregSullivan.E-Pianos', commit: '8c3e581acda3594b553948ff0222d4f84a698376', author: 'Greg Sullivan', ...CCBY3 };
 const BG = { repo: 'sfzinstruments/karoryfer.black-and-green-guitars', commit: 'b3b3249d37dc977a1a297bd2dc053e6d9b6b805c', author: 'Karoryfer Samples (Brian Wood)', ...CC0 };
 const KBC = { repo: 'sfzinstruments/karoryfer-bigcat.cello', commit: '6fd75fbfc1dbb3109bf26220ba1adea46188a18b', author: 'Karoryfer Samples and bigcat instruments (played by Kamila Borowiak)', ...CC0 };
+const GROWLY = { repo: 'sfzinstruments/karoryfer.growlybass', commit: '4f483268fc66b5a6d5781d421c0d11b8d08d3fc6', author: 'Karoryfer Lecolds', ...CC0 };
 /** Recordings mirrored as assets of a Synkopa pre-release (their original host needs a login):
  *  downloaded from `releases/download/<tag>/<file>`, never from a commit. */
 const CELESTA = { repo: 'miskibin/synkopa', release: 'samples-celesta-v1', author: 'stamperadam', ...CC0 };
@@ -183,12 +184,12 @@ async function readMono(path, loudest = false) {
   return { x, sr: fmt.sr };
 }
 
-/** How far (cents) the partial nearest `key`'s pitch is from it, in the half second after the
- *  attack: a Goertzel scan of ±`span` cents. `null` when the strongest point is at the scan's
+/** How far (cents) the partial nearest `key`'s pitch is from it, over `secs` from `after` seconds
+ *  (by default the half second after the attack): a Goertzel scan of ±`span` cents. `null` when the strongest point is at the scan's
  *  edge (no partial there: the note is not what its name says). */
-function centsOff({ x, sr }, key, span = 70) {
-  const from = Math.min(Math.floor(0.06 * sr), Math.max(0, x.length - 2048));
-  const n = Math.min(Math.floor(0.5 * sr), x.length - from);
+function centsOff({ x, sr }, key, { span = 70, after = 0.06, secs = 0.5 } = {}) {
+  const from = Math.min(Math.floor(after * sr), Math.max(0, x.length - 2048));
+  const n = Math.min(Math.floor(secs * sr), x.length - from);
   const power = c => {
     const w = 2 * Math.PI * 440 * 2 ** ((key - 69 + c / 100) / 12) / sr, k = 2 * Math.cos(w);
     let a = 0, b = 0;
@@ -366,6 +367,53 @@ function bgGuitar({ id, name, folder, description, attribution, gain }) {
     },
   };
 }
+
+/** Karoryfer's Growlybass: a Jazz Bass recorded direct, both pickups full up, at every minor
+ *  third from C#1 (the E string tuned down) to D#4. Sustained in four dynamics (the string growls
+ *  against the frets when hit hard) x 4 round robins, staccato and release noises x 5. */
+const electricBass = {
+  id: 'electric-bass',
+  name: 'Electric Bass',
+  description: 'Karoryfer Growlybass for Synkopa Instruments: 14 notes x 4 dynamics x 4 round robins, staccato, release noises',
+  attribution: 'Growlybass by Karoryfer Lecolds, released to the public domain under CC0-1.0. Source: https://github.com/sfzinstruments/karoryfer.growlybass',
+  source: GROWLY,
+  files: async () => {
+    const tree = await repoTree(GROWLY, 'growlybass');
+    // they name their notes an octave up: e2 is E1, key 28
+    const at = n => key(n, 48);
+    const take = (dir, parse) => folderRegions({ tree, dir, parse, lo: 23, hi: 69 });
+    const sus = take('sustain', n => { const m = /^([a-g]b?\d)_(pp|p|f|ff)_rr(\d)$/.exec(n); return m && { k: at(m[1]), v: ['pp', 'p', 'f', 'ff'].indexOf(m[2]), rr: Number(m[3]) }; });
+    const stac = take('staccato', n => { const m = /^([a-g]b?\d)_staccato_rr(\d)$/.exec(n); return m && { k: at(m[1]), rr: Number(m[2]) }; });
+    const rel = take('release', n => { const m = /^([a-g]b?\d)_rel_rr(\d)$/.exec(n); return m && { k: at(m[1]), rr: Number(m[2]) }; });
+    const after = async cache => {
+      let o = header('Electric Bass', 'Growlybass by Karoryfer Lecolds', GROWLY, [
+        'Mapping by Synkopa: each note levelled against its neighbours and brought onto its key',
+        '(scripts/keys-kits.mjs measures the recordings); a release noise per note.',
+      ]);
+      // one correction per note, from where its string settles: a hard hit starts sharp and
+      // sinks onto it, which is the sound of it
+      const tune = new Map();
+      for (const k of new Set(sus.files.map(f => f.k))) {
+        const c = [];
+        for (const f of sus.files.filter(f => f.k === k)) c.push(centsOff(await readMono(join(cache, f.file)), k, { after: 1, secs: 1 }));
+        const got = c.filter(v => v != null).sort((a, b) => a - b);
+        tune.set(k, -got[got.length >> 1]);
+      }
+      const even = async (r, level) => {
+        const fix = await evened(cache, r.files, { level });
+        for (const f of r.files) if (Math.abs(tune.get(f.k)) > 3) fix.get(f.file).tune = tune.get(f.k);
+        return r.text(fix);
+      };
+      // the fretting hand stops a bass string at once: a short release keeps lines tight
+      o += '\n<global> sw_lokey=16 sw_hikey=17 sw_default=16 ampeg_release=0.12 amp_veltrack=70\n';
+      o += '\n<master> sw_last=16 sw_label=Sustain global_volume=0\n' + await even(sus, 0.5);
+      o += '\n<master> sw_last=17 sw_label=Staccato global_volume=0\n' + await even(stac, 0.2);
+      o += '\n<master> trigger=release rt_decay=5 amp_veltrack=40 global_volume=-9\n' + rel.text();
+      return { 'electric-bass': o };
+    };
+    return { files: [...sus.files, ...stac.files, ...rel.files], after };
+  },
+};
 
 /** Loop points for a sustained recording that does not loop by itself (a bowed note):
  *  `[start, end, crossfade]` in frames, or null when the recording is too short. The loop
@@ -864,6 +912,7 @@ const KITS = [
     parse: n => { const m = /^FMPiano_([A-G]#?\d)_vl(\d)$/.exec(n); return m && { k: key(m[1], FM_C4), v: Number(m[2]) }; },
     global: 'ampeg_release=0.3 amp_veltrack=65 global_volume=11.5',
   }),
+  electricBass,
   cello,
   clarinet,
   celesta,

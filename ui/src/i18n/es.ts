@@ -1547,6 +1547,7 @@ export const es: Record<keyof typeof en, string> = {
   "b.kp.d.kalimba": "Piano de pulgar de Tanzania: lengüetas metálicas pulsadas, suave y amaderado",
   "b.kp.d.hollow-body-guitar": "Gretsch Anniversary de caja hueca, limpia: acordes, ritmo y líneas; las notas cortas suenan en staccato",
   "b.kp.d.jazz-guitar": "Höfner Club archtop, cálida y redonda: acompañamiento de jazz y melodías suaves",
+  "b.kp.d.electric-bass": "Jazz Bass grabado directo: redondo al tocar suave, gruñe contra los trastes al tocar fuerte",
   "b.kp.all": "Todos",
   "b.kp.libEmpty": "No hay instrumentos en el catálogo",
   "b.kp.browse": "Instrumentos",
