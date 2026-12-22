@@ -1,3 +1,4 @@
+import { sounds, makePatch, openLayers } from '../state/instrumentPatch';
 // What the Channel Rack and the Piano roll windows share: sizing hooks, the window frame
 // (move, resize and focus live in PanelFrame; here: keys that must not reach the playlist), channel and pattern menus.
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
@@ -136,7 +137,8 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
       setChannel(c, { frozen: undefined }, t('b.pe.unfreeze'));
       say(t('b.pe.unfrozeSay', { name: c.name }));
     } } as MenuItem] : []),
-    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => { const was = chanWin(); if (replaceChannel(c, p)) showChannelWindow(c.id, was); }, findFrom(opener => void openNebula(c.id, opener))) },
+    { t: 'item', label: c.func?.layer ? 'Instrument Patcher…' : 'Wrap in Patcher', disabled: !!c.midiOut || !!c.frozen, act: () => c.func?.layer ? openLayers(c) : void makePatch(undefined, c) },
+    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => { const was = chanWin(); if (replaceChannel(c, p)) showChannelWindow(c.id, was); }, findFrom(opener => void openNebula(c.id, opener)), c) },
     ...clipboardItems,
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,
@@ -343,9 +345,16 @@ function findFrom(open: (opener: HTMLElement | null) => void): () => void {
   return () => open(opener?.isConnected ? opener : null);
 }
 /** `find`: opens Nebula for this menu (to add a channel, or to replace one). */
-function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => void): MenuItem[] {
+function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => void, replace?: Channel): MenuItem[] {
   const stock: MenuItem[] = [];
   if (find) stock.push({ t: 'item', label: t('d.neb.menu'), glyph: APP_GLYPH.findSound, title: t('d.neb.menuTip'), act: find }, { t: 'sep' });
+  if (find && !replace?.func?.layer && !replace?.midiOut && !replace?.frozen) {
+    stock.push({ t: 'sub', label: 'Instrument Patcher', items: [
+      { t: 'item', label: replace ? 'Wrap in Patcher' : 'New patch', act: () => void makePatch(undefined, replace) },
+      { t: 'sep' },
+      ...sounds.map(s => ({ t: 'item' as const, label: s.name, title: s.tip, act: () => void makePatch(s, replace) })),
+    ] });
+  }
   const synth = presetItems('synth', pick);
   if (synth.length) stock.push({ t: 'sub', label: t('b.pe.menuSynth'), device: { t: 'inst', kind: 'synth' }, items: synth });
   stock.push({ t: 'item', label: 'Synkopa Instruments', device: { t: 'inst', kind: 'keys' }, act: () => pick({ kind: 'keys' }) });
@@ -361,9 +370,9 @@ function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => vo
   );
   return stock;
 }
-function instrumentItems(pick: (p: InstrumentPick) => void, find?: () => void): MenuItem[] {
+export function instrumentItems(pick: (p: InstrumentPick) => void, find?: () => void, replace?: Channel): MenuItem[] {
   ensurePluginScan();
-  return [...stockInstrumentItems(pick, find), ...pluginItems(pick)];
+  return [...stockInstrumentItems(pick, find, replace), ...pluginItems(pick)];
 }
 
 export function addChannelMenu(x: number, y: number) {

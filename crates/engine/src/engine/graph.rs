@@ -377,6 +377,7 @@ impl Engine {
             // an instrument channel is made again by `sync_plugs`; an effect by the graph build,
             // which makes only the slots it does not already hold (a failed one is held empty)
             c.plugs.remove(&id);
+            c.plugin_lat.remove(&id);
             c.live_fx.remove(&id);
         }
         self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
@@ -778,6 +779,9 @@ fn sync_plugs(c: &mut Core, sr: f32, max_block: usize, factory: &dyn PluginFacto
         match factory.create_instrument(id, &plugin, sr, max_block, true) {
             Ok(inst) => {
                 c.fx_errors.remove(&id);
+                if c.project.channel(id).is_some_and(|ch| ch.func.layer.is_some()) {
+                    c.plugin_lat.insert(id, inst.latency_samples());
+                }
                 send(c, Cmd::PlugAdd(Box::new(crate::plug::PlugInst::new(id, inst, max_block))));
             }
             Err(e) => {
@@ -817,7 +821,7 @@ pub fn playback_latency(p: &Project, sr: f32) -> usize {
 /// [`playback_latency`] with the latency each hosted plugin reports (`hosted`, by effect id)
 /// and the classes the audio thread reported for automated built-in effects (`builtin`).
 pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> usize {
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted, builtin)).sum()).collect();
+    let lat = strip_latencies(p, sr, hosted, builtin);
     let routes = crate::routing::latency(p, &crate::routing::order(p), &lat);
     lat.first().copied().unwrap_or(0) + routes.at_master
 }
@@ -827,7 +831,7 @@ pub(crate) fn playback_latency_with(p: &Project, sr: f32, hosted: &HashMap<Id, u
 /// back for slower parallel paths and before the master chain. The master's own lead is 0.
 /// `hosted` and `builtin` as in [`playback_latency_with`].
 pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> Vec<usize> {
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted, builtin)).sum()).collect();
+    let lat = strip_latencies(p, sr, hosted, builtin);
     let routes = crate::routing::latency(p, &crate::routing::order(p), &lat);
     let total = lat.first().copied().unwrap_or(0) + routes.at_master;
     (0..p.inserts.len()).map(|k| if k == 0 { 0 } else { total.saturating_sub(routes.input[k] + lat[k]) }).collect()
@@ -955,6 +959,22 @@ fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
     let any_solo = p.channels.iter().any(|c| c.solo);
     let on = |c: &Channel| !c.mute && (!any_solo || c.solo || c.id == super::sound_audition::KEYS_CHAN);
     p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), on(c))).collect()
+}
+
+/// Hosted layers have a dedicated source strip sending to the common patch bus.
+/// Counting the delay there lets the mixer's existing send compensation line up
+/// every path, including built-ins playing directly into the bus.
+fn strip_latencies(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> Vec<usize> {
+    let mut lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted, builtin)).sum()).collect();
+    for c in p.channels.iter().filter(|c| !c.frozen && c.plugin().is_some()) {
+        let (Some(z), Some(id), Some(&delay)) = (c.func.layer, c.insert, hosted.get(&c.id)) else { continue };
+        if id != 0 && id != z.bus {
+            if let Some(i) = p.inserts.iter().position(|m| m.id == id && m.sends.iter().any(|s| s.to == z.bus)) {
+                lat[i] += delay.min((sr * 10.0) as usize);
+            }
+        }
+    }
+    lat
 }
 
 /// The earliest clip of each pattern decides where its live auditions go.
@@ -1090,6 +1110,15 @@ fn build_patterns(
     let funcs: Vec<_> = p.channels.iter().map(|c| c.func).collect();
     let glides: Vec<bool> = chans.iter().map(|c| crate::chanfunc::can_glide(c.kind)).collect();
     let ids: Vec<Id> = p.channels.iter().map(|c| c.id).collect();
+    let mut layers: HashMap<Id, Vec<_>> = HashMap::new();
+    for (i, f) in funcs.iter().enumerate() {
+        if let Some(cable) = f.layer {
+            let out = layers.entry(cable.input).or_default();
+            if out.len() < crate::model::NoteCable::MAX_LAYERS {
+                out.push((i, cable));
+            }
+        }
+    }
     let pats = p
         .patterns
         .iter()
@@ -1153,6 +1182,26 @@ fn build_patterns(
                 let swing = (pt.swing + p.channels[n.chan].func.swing).min(1.0);
                 n.beat = (step + swing_offset(step, swing)) as f64 / 4.0;
             }
+            // Fan out after repeating the input lane, before each destination's arp/echo.
+            if !layers.is_empty() {
+                let mut routed = Vec::with_capacity(notes.len());
+                for note in notes {
+                    let Some(routes) = layers.get(&ids[note.chan]) else {
+                        routed.push(note);
+                        continue;
+                    };
+                    if p.channels[note.chan].frozen {
+                        continue;
+                    }
+                    for &(chan, cable) in routes {
+                        if let Some(key) = cable.route(note.key, Some(note.vel)) {
+                            let sampler_trigger = if chan == note.chan { note.sampler_trigger } else { None };
+                            routed.push(NoteRt { chan, key, sampler_trigger, ..note.clone() });
+                        }
+                    }
+                }
+                notes = routed;
+            }
             // the channels' key ranges, arpeggios, echoes and mono (see `chanfunc`)
             let mut notes = crate::chanfunc::apply(notes, &funcs, &glides, &ids, pt.len);
             let tail = notes.iter().map(|n| n.beat - n.origin).fold(0.0, f64::max);
@@ -1198,9 +1247,17 @@ pub(crate) fn build_graph(
         .iter()
         .map(|m| m.fx.iter().map(|f| make_proc(f, p, live, sr, max_block, factory, live_instances, errs, hosted, side)).collect())
         .collect();
-    hosted.retain(|id, _| p.locate_fx(*id).is_some_and(|at| matches!(at.fx.kind, FxKind::Plugin | FxKind::Community)));
+    hosted.retain(|id, _| {
+        p.locate_fx(*id).is_some_and(|at| matches!(at.fx.kind, FxKind::Plugin | FxKind::Community))
+            || p.channel(*id).is_some_and(|c| c.func.layer.is_some() && c.plugin().is_some() && !c.frozen)
+    });
+    if live_instances {
+        for c in p.channels.iter().filter(|c| c.func.layer.is_some() && c.plugin().is_some() && !c.frozen) {
+            hosted.entry(c.id).or_insert_with(|| factory.latency(c.id).unwrap_or_default());
+        }
+    }
     side.retain(|id| hosted.contains_key(id));
-    let lat: Vec<usize> = p.inserts.iter().map(|m| m.fx.iter().map(|f| fx_latency(f, p, sr, hosted, builtin)).sum()).collect();
+    let lat = strip_latencies(p, sr, hosted, builtin);
     let order = crate::routing::order(p);
     let routes = crate::routing::latency(p, &order, &lat);
     let fed: Vec<bool> = (0..p.inserts.len()).map(|k| order.sends.iter().any(|v| v.iter().any(|s| s.0 == k))).collect();
@@ -1748,6 +1805,8 @@ pub(crate) fn unfed_inserts(p: &Project) -> Vec<bool> {
     let mut chans_of: HashMap<Id, Vec<Id>> = HashMap::new();
     for pt in &p.patterns {
         let mut v: Vec<Id> = pt.notes.iter().map(|n| n.ch).collect();
+        let inputs: HashSet<_> = v.iter().copied().collect();
+        v.extend(p.channels.iter().filter(|c| c.func.layer.is_some_and(|z| inputs.contains(&z.input))).map(|c| c.id));
         v.sort_unstable();
         v.dedup();
         chans_of.insert(pt.id, v);

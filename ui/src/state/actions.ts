@@ -1261,6 +1261,22 @@ export function addPatcher(insId: Id) {
   openPlug(f.id);
   say(t('d.act.added', { name: t('c.picker.patcher') }));
 }
+export async function copyLiveFx(f: Fx): Promise<Fx> {
+  // a Patcher's modules and cables take new ids too: the copy sits beside the original
+  let fx: Fx = copyWithNewIds(plain(f), allocId);
+  // a hosted plugin keeps its current sound, also as a module of a copied Patcher
+  const live = async (from: Fx, to: Fx): Promise<Fx> => {
+    if (to.type !== 'plugin' || !to.plugin || S.fxErrors[from.id]) return to;
+    try { return { ...to, plugin: { ...to.plugin, state: await be().pluginState(from.id) } }; } catch (e) { console.warn(e); return to; }
+  };
+  fx = await live(f, fx);
+  if (fx.patch && f.patch) {
+    const src = f.patch.modules;
+    fx.patch.modules = await Promise.all(fx.patch.modules.map(async (m, i) => ({ ...m, fx: await live(src[i].fx, m.fx) })));
+  }
+  return fx;
+}
+
 /**
  * Effects dragged onto another mixer insert (FL): moved to the end of its chain — the running
  * instance, its automation and an open window go with it — or, with `copy`, copied there (a hosted
@@ -1276,18 +1292,7 @@ export async function moveFxTo(fxIds: Id[], toIns: Id, copy: boolean) {
   const keyed = (fx: Fx): Fx => { if (fx.key != null && keyError(S.project, toIns, fx)) delete fx.key; return fx; };
   for (const { f } of list) {
     if (!copy) { ops.push({ op: 'removeFx', fxId: f.id }, { op: 'putFx', insertId: toIns, fx: keyed(plain(f)) }); continue; }
-    // a Patcher's modules and cables take new ids too: the copy sits beside the original
-    let fx: Fx = keyed(copyWithNewIds(plain(f), allocId));
-    // a hosted plugin keeps its current sound, also as a module of a copied Patcher
-    const live = async (from: Fx, to: Fx): Promise<Fx> => {
-      if (to.type !== 'plugin' || !to.plugin || S.fxErrors[from.id]) return to;
-      try { return { ...to, plugin: { ...to.plugin, state: await be().pluginState(from.id) } }; } catch (e) { console.warn(e); return to; }
-    };
-    fx = await live(f, fx);
-    if (fx.patch && f.patch) {
-      const src = f.patch.modules;
-      fx.patch.modules = await Promise.all(fx.patch.modules.map(async (m, i) => ({ ...m, fx: await live(src[i].fx, m.fx) })));
-    }
+    const fx = keyed(await copyLiveFx(f));
     ops.push({ op: 'putFx', insertId: toIns, fx });
   }
   const one = list.length === 1 ? fxName(list[0].f) : t('d.act.fxN', { n: list.length });

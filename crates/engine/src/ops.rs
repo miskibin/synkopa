@@ -586,6 +586,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             p.inserts.retain(|m| m.id != *id);
             crate::routing::forget(p, *id);
+            for c in p.channels.iter_mut() {
+                if c.func.layer.is_some_and(|z| z.bus == *id) {
+                    c.func.layer = None;
+                }
+                if c.insert == Some(*id) {
+                    c.insert = None;
+                }
+            }
             // effects listening to it as their sidechain go back to their own signal
             p.for_each_addressable_mut(|at| {
                 if at.fx.key == Some(*id) {
@@ -749,6 +757,30 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 return Err(OpError::Invalid("channel group: 1..40 characters (absent = unsorted)".into()));
             }
             c.func.check().map_err(OpError::Invalid)?;
+            let previous = p.channel(c.id).and_then(|x| x.func.layer);
+            if let Some(l) = c.func.layer {
+                if c.midi_out.is_some() || !p.inserts.iter().any(|m| m.id == l.bus && m.id != 0) {
+                    return Err(OpError::Invalid("Patcher needs a mixer bus and a local instrument".into()));
+                }
+                if l.input != c.id && !p.channel(l.input).and_then(|x| x.func.layer).is_some_and(|x| x.input == l.input && x.bus == l.bus) {
+                    return Err(OpError::Invalid("Patcher note cables must start at the input channel".into()));
+                }
+                if p.channels.iter().filter(|x| x.id != c.id && x.func.layer.is_some_and(|z| z.input == l.input)).count()
+                    >= NoteCable::MAX_LAYERS
+                {
+                    return Err(OpError::Invalid("Patcher supports eight layers".into()));
+                }
+            }
+            if previous.map(|l| (l.input, l.bus)) != c.func.layer.map(|l| (l.input, l.bus))
+                && p.channels.iter().any(|x| x.id != c.id && x.func.layer.is_some_and(|z| z.input == c.id))
+            {
+                return Err(OpError::Invalid("Disconnect the Patcher layers first".into()));
+            }
+            if previous != c.func.layer
+                || c.func.layer.is_some() && p.channel(c.id).is_none_or(|x| x.insert != c.insert || x.plugin() != c.plugin())
+            {
+                d.mixer = true;
+            }
             if let Some(hp) = c.harmony_of {
                 if !p.patterns.iter().any(|x| x.id == hp) {
                     return Err(OpError::Missing { what: "pattern", id: hp });
@@ -938,7 +970,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if p.channel(*id).is_none() {
                 return Err(OpError::Missing { what: "channel", id: *id });
             }
-            p.channels.retain(|c| c.id != *id);
+            remove_channels(p, &[*id], &mut d);
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
@@ -966,7 +998,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             // sampler channels playing it go, with their notes
             let gone: Vec<Id> = p.channels.iter().filter(|c| c.sample_source() == Some(*id)).map(|c| c.id).collect();
-            p.channels.retain(|c| !gone.contains(&c.id));
+            remove_channels(p, &gone, &mut d);
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| !gone.contains(&n.ch));
                 // their loops and lane step sizes too: a later write would name a missing channel
@@ -1616,6 +1648,22 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         }
     }
     Ok(d)
+}
+
+fn remove_channels(p: &mut Project, gone: &[Id], dirty: &mut Dirty) {
+    if gone.is_empty() {
+        return;
+    }
+    p.channels.retain_mut(|ch| {
+        let remove = gone.contains(&ch.id);
+        if let Some(layer) = ch.func.layer {
+            if remove || gone.contains(&layer.input) {
+                dirty.mixer = true;
+                ch.func.layer = None;
+            }
+        }
+        !remove
+    });
 }
 
 /// After a channel left with its notes: every pattern takes the length its remaining notes and

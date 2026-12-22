@@ -529,11 +529,6 @@ impl Engine {
         for (id, class) in settle_classes(&project, &tl, from, sr) {
             builtin.insert(id, class);
         }
-        // the ids the running graph holds: a re-plan rebuild keeps their processors
-        let mut live: HashMap<Id, FxKind> = HashMap::new();
-        let graph = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
-        live = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
-        let _ = cmd_tx.push(Cmd::Graph(Box::new(graph)));
         let routes = super::graph::resonator_routes(&project);
         if !routes.is_empty() {
             let _ = cmd_tx.push(Cmd::ResFx(super::graph::make_resonator_fx(&routes, &[], sr, block)));
@@ -552,7 +547,7 @@ impl Engine {
         // would leave its part out of the file without a word (the intro melody missing, the
         // rest fine): the render fails and says which one. One retry first: a plugin process
         // that was slow to start loads then.
-        let mut plays = played_channels(&project);
+        let mut plays = played_channels(&project, &tl);
         plays.retain(|id| !live_failed.contains(id));
         let mut loading: Vec<Loading> = vec![];
         for ch in project.channels.iter().filter(|c| !c.frozen) {
@@ -581,6 +576,17 @@ impl Engine {
         // its samples after the state is restored): rendered at once, the first bars of the song
         // would come out without it. Each one sounds once before the song starts.
         wait_until_loaded(&mut loading, sr, block, project.bpm, from, cancel, progress)?;
+        for (id, inst, _) in &loading {
+            if project.channel(*id).is_some_and(|c| c.func.layer.is_some()) {
+                hosted.insert(*id, inst.latency_samples());
+            }
+        }
+        // Plan after loading instruments so the first block includes layer delays too.
+        // the ids the running graph holds: a re-plan rebuild keeps their processors
+        let mut live: HashMap<Id, FxKind> = HashMap::new();
+        let graph = build_graph(&project, &live, sr, block, &*self.factory, false, &mut errs, &mut hosted, &mut side, &builtin);
+        live = graph.inserts.iter().flat_map(|i| i.fx.iter().map(|s| (s.id, s.kind))).collect();
+        let _ = cmd_tx.push(Cmd::Graph(Box::new(graph)));
         for (id, inst, _) in loading {
             let _ = cmd_tx.push(Cmd::PlugAdd(Box::new(crate::plug::PlugInst::new(id, inst, block))));
         }
@@ -848,18 +854,21 @@ fn settle_classes(p: &Project, tl: &crate::rt::Timeline, beat: f64, sr: f32) -> 
 /// Channels the render's project plays notes on: notes that sound (not muted, channel loops
 /// expanded) of channels that are heard (mute, Solo), in patterns an unmuted clip on a heard
 /// track plays (a pattern export's project has its pattern as such a clip).
-fn played_channels(p: &Project) -> HashSet<Id> {
+fn played_channels(p: &Project, tl: &crate::rt::Timeline) -> HashSet<Id> {
     let track_solo = p.tracks.iter().any(|t| t.solo);
     let heard_track = |i: u32| p.tracks.get(i as usize).is_some_and(|t| p.track_audible_with(t, track_solo));
     let pats: HashSet<Id> =
         p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted && heard_track(c.track)).map(|c| c.source).collect();
-    let chan_solo = p.channels.iter().any(|c| c.solo);
-    let heard: HashSet<Id> = p.channels.iter().filter(|c| !c.mute && (!chan_solo || c.solo)).map(|c| c.id).collect();
-    p.patterns
+    // Use the sequencer's actual destinations after splits, transposition and channel
+    // functions. A missing plugin outside the played zones must not block export.
+    tl.pats
         .iter()
-        .filter(|x| pats.contains(&x.id))
-        .flat_map(|x| crate::model::played_notes(x).into_iter().map(|n| n.ch))
-        .filter(|ch| heard.contains(ch))
+        .filter(|pat| pats.contains(&pat.id))
+        .flat_map(|pat| &pat.notes)
+        .filter(|note| !note.slide)
+        .filter_map(|note| tl.chans.get(note.chan))
+        .filter(|ch| ch.on && !ch.frozen && ch.midi_out.is_none())
+        .map(|ch| ch.id)
         .collect()
 }
 
@@ -889,8 +898,16 @@ pub(crate) fn probe_keys(p: &Project, ch: &Channel) -> Vec<(u8, f32)> {
     let pats: HashSet<Id> = p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted).map(|c| c.source).collect();
     let mut count: HashMap<u8, (usize, f32)> = HashMap::new();
     for pat in p.patterns.iter().filter(|x| pats.contains(&x.id)) {
-        for n in crate::model::played_notes(pat).iter().filter(|n| n.ch == ch.id && !n.slide) {
-            let e = count.entry(n.p.unwrap_or(ch.root).min(127)).or_insert((0, 0.0));
+        for n in crate::model::played_notes(pat).iter().filter(|n| !n.slide) {
+            let key = if let Some(z) = ch.func.layer.filter(|z| z.input == n.ch) {
+                let Some(k) = z.route(n.p.unwrap_or_else(|| p.channel(n.ch).map_or(ch.root, |x| x.root)), Some(n.v)) else { continue };
+                k
+            } else if n.ch == ch.id {
+                n.p.unwrap_or(ch.root).min(127)
+            } else {
+                continue;
+            };
+            let e = count.entry(key).or_insert((0, 0.0));
             e.0 += 1;
             e.1 = e.1.max(n.v);
         }

@@ -4584,3 +4584,14 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .lane.folded .stripe { align-self: stretch; }
 .lane.folded .nm { font: 500 10px/1 var(--sans); color: var(--fg4); }
 .lane.folded:hover .nm { color: var(--fg2); }
+
+.iplayer { height: 340px; overflow: auto; }
+.iprow { display: grid; grid-template-columns: 72px minmax(100px,1fr) 128px 128px 80px 90px 28px 28px; align-items: center; gap: 7px; min-width: 720px; padding: 6px 0; min-height: 46px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.iphead { color: var(--dim); min-height: 26px; font-size: 11px; }
+.iprow input[type=number] { width: 52px; padding: 3px; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+.iprow small { display: block; color: var(--dim); margin-top: 2px; }
+.iprow input[type=range] { width: 100%; accent-color: var(--blue); }
+.iprow .ipname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.iprow .on { color: var(--amber); }
+.ipwire { display:flex; align-items:center; gap:6px; color: var(--blue); }
+.ipwire i { flex:1; border-top: 2px dashed currentColor; }

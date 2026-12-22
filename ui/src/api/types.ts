@@ -439,7 +439,9 @@ export const RATES: readonly { beats: number; label: string }[] = [
   { beats: 1, label: '1/4' }, { beats: 0.5, label: '1/8' }, { beats: 0.25, label: '1/16' }, { beats: 0.125, label: '1/32' },
 ];
 /** What a channel does to its notes (engine `model::ChanFunc`, FL's Miscellaneous settings): every kind of channel. */
+export interface NoteCable { input: Id; bus: Id; keyLo: number; keyHi: number; velLo: number; velHi: number; transpose: number }
 export interface ChanFunc {
+  layer?: NoteCable;
   keyLo: number; keyHi: number;
   /** One note at a time; `glide` ms of portamento (built-in instruments). */
   mono: boolean; glide: number;

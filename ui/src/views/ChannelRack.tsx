@@ -43,6 +43,7 @@ import { paneDock } from '../state/docking';
 import { findPane, PANE_MIN } from '../lib/dock';
 import { prefs, RACK_LABELS, setPref } from '../state/prefs';
 import { insertBoxClick, insertBoxDown, wheelInsert } from '../ui/InsertPicker';
+import { openLayers } from '../state/instrumentPatch';
 import { ChannelLed, toggleChannelWindow } from './ChannelWindow';
 import { rackHints } from '../state/guide';
 import { drawKeyGraph, drawLane, drawRack, drawRackHead, handleShown, handleX, laneCellAt, type LaneHandle, type LaneRow, type RackGeo, laneColor } from './patternDraw';
@@ -867,7 +868,7 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
   const panOp = (v: number) => chanOp(live(), { pan: Math.round(clamp(v * 2 - 1, -1, 1) * 100) / 100 });
   // the phone view has no channel window: a tap picks the channel and plays its sound
   // phone view: a tap opens the channel's window over the whole screen (FL: a click on the name opens it)
-  const nameTap = () => { if (!isMobile() || panMoved) return; selectChannel(c().id); toggleChannelWindow(c().id); };
+  const nameTap = () => { if (!isMobile() || panMoved) return; selectChannel(c().id); c().func?.layer?.input === c().id ? openLayers(c()) : toggleChannelWindow(c().id); };
   const nameDown = (e: PointerEvent) => {
     if (e.button === 2) { e.stopPropagation(); props.onMenu(c(), e); return; }
     if (e.button !== 0 || isMobile()) return; // the phone view acts on the tap (nameTap): a swipe on a name scrolls the list
@@ -876,7 +877,7 @@ function ChanRow(props: { c: Channel; onMenu: (c: Channel, e: MouseEvent) => voi
     selectChannel(c().id);
     if (e.ctrlKey || e.metaKey) { audition(c().id, undefined, 0.8, true); return; }
     // FL: every click opens / closes the channel's window; the Piano roll is F7, the mini roll or the menu
-    toggleChannelWindow(c().id);
+    c().func?.layer?.input === c().id ? openLayers(c()) : toggleChannelWindow(c().id);
   };
   return (
     <div class={['crow', { sel: sel(), muted: !audible(), frozen: !!c().frozen }]} data-ch={c().id} style={{ height: RACK_ROW + 'px', '--cc': c().color }}

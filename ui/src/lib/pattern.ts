@@ -448,6 +448,11 @@ export function copyPattern(pt: Pattern, notes = pt.notes.map(n => ({ ...n }))):
   return copy;
 }
 
+function removeChannels(p: Project, gone: Set<Id>) {
+  p.channels = (p.channels ?? []).filter(c => !gone.has(c.id));
+  for (const c of p.channels) if (c.func?.layer && gone.has(c.func.layer.input)) delete c.func.layer;
+}
+
 /** Apply in place. The optimistic store leaves rejection to the engine. */
 export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
   const fail = (m: string) => { if (strict) throw new PatternOpError(m); };
@@ -485,6 +490,16 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
     }
     case 'putChannel': {
       const c = structuredClone(op.channel);
+      const z = c.func?.layer, prev = p.channels?.find(x => x.id === c.id)?.func?.layer;
+      const others = (p.channels ?? []).filter(x => x.id !== c.id);
+      if (z) {
+        if (![z.keyLo,z.keyHi,z.velLo,z.velHi,z.transpose].every(Number.isInteger) || z.keyLo < 0 || z.keyLo > z.keyHi || z.keyHi > 127 ||
+            z.velLo < 1 || z.velLo > z.velHi || z.velHi > 127 || Math.abs(z.transpose) > 48) fail('Invalid Patcher note range');
+        if (c.midiOut || !z.bus || !p.inserts.some(m => m.id === z.bus)) fail('Patcher needs a mixer bus and a local instrument');
+        if (c.id !== z.input && !others.some(x => x.id === z.input && x.func?.layer?.input === z.input && x.func.layer.bus === z.bus)) fail('Invalid Patcher input');
+        if (others.filter(x => x.func?.layer?.input === z.input).length >= 8) fail('Patcher supports eight layers');
+      }
+      if ((prev?.input !== z?.input || prev?.bus !== z?.bus) && others.some(x => x.func?.layer?.input === c.id)) fail('Disconnect the Patcher layers first');
       if (!(c.vol >= 0 && c.vol <= 1)) fail('channel vol is a fader position 0..1');
       if (!(c.pan >= -1 && c.pan <= 1)) fail('channel pan must be -1..1');
       if (c.root > 127) fail('channel root must be 0..127');
@@ -545,7 +560,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
     case 'removeChannel': {
       const chans = p.channels ?? [];
       if (!chans.some(c => c.id === op.id)) { fail(`no channel with id ${op.id}`); return true; }
-      p.channels = chans.filter(c => c.id !== op.id);
+      removeChannels(p, new Set([op.id]));
       for (const pt of p.patterns) {
         pt.notes = pt.notes.filter(n => n.ch !== op.id);
         if (pt.channelLoops) { delete pt.channelLoops[op.id]; if (!Object.keys(pt.channelLoops).length) delete pt.channelLoops; }
@@ -567,7 +582,7 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
       // sampler channels playing it go, with their notes (the caller removes the source)
       const gone = new Set((p.channels ?? []).filter(c => c.kind === 'sample' && c.source === op.id).map(c => c.id));
       if (gone.size) {
-        p.channels = (p.channels ?? []).filter(c => !gone.has(c.id));
+        removeChannels(p, gone);
         for (const pt of p.patterns) {
           pt.notes = pt.notes.filter(n => !gone.has(n.ch));
           // their loops and lane step sizes too: a later write would name a missing channel (ops.rs)
