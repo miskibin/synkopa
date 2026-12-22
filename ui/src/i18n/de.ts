@@ -2381,6 +2381,8 @@ export const de: Record<keyof typeof en, string> = {
   "c.mix.showValsTip": "Zahlen unter den Panorama- und Stereoreglern (die Hinweisleiste zeigt sie beim Drehen)",
   "c.mix.showDb": "Lautstärke in dB",
   "c.mix.showDbTip": "Der Fader-Pegel unter jeder Spur",
+  "c.mix.showPdc": "Plugin-Latenz anzeigen (PDC)",
+  "c.mix.showPdcTip": "Zeigt die Latenz in den Titelleisten von Mixer und Effekten. Der Latenzausgleich bleibt auch beim Ausblenden aktiv.",
   "c.mix.showRouting": "Routing-Kabel im angedockten Mixer",
   "c.mix.showRoutingTip": "Routing-Kabel mit Send-Punkten unter den Spuren im angedockten und schwebenden Mixer. Der maximierte Mixer zeigt sie immer",
   "c.eq.bandN": "Band {n}",

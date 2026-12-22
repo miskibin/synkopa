@@ -203,6 +203,7 @@ describe('KeyBadge scales', () => {
     expect(more.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(more);
     await breathe();
+    expect(names()).not.toContain('custom');
     expect(names()).toContain('Dorian');
     expect(names()).toContain('Phrygian dominant');
     fireEvent.click([...document.querySelectorAll('.keypop .scalelist button')].find(b => b.textContent === 'Dorian')!);
@@ -212,5 +213,44 @@ describe('KeyBadge scales', () => {
     expect(store.S.project.scale).toBe(7);
     // with a mode in use the list stays open (the scale in use is never hidden)
     expect(document.querySelector('.keypop .scmore')!.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+describe('Pitch Correct key picker', () => {
+  it('picks the effect key and custom scale without changing the song', async () => {
+    const { S } = await import('../state/store');
+    const before = [S.project.key, S.project.scale];
+    const onChange = vi.fn(), onMenu = vi.fn();
+    render(() => <KeyBadge local={{ root: 2, scale: 2, customId: 12, customMask: 16, onChange, onMenu }} />);
+    await breathe();
+    fireEvent.click(document.querySelector('.keybadge')!);
+    await breathe();
+    expect(pop()!.querySelector('.keyfoot')).toBeNull();
+    expect(pop()!.querySelector('.scalelist [title="custom"]')).toBeNull();
+    fireEvent.click(pop()!.querySelector('[data-root="9"][data-minor="1"]')!);
+    await breathe();
+    expect(onChange).toHaveBeenCalledWith(9, 2);
+    fireEvent.click(pop()!.querySelector('.scmore')!);
+    await breathe();
+    fireEvent.click(pop()!.querySelector('[title="custom"]')!);
+    await breathe();
+    expect(onChange).toHaveBeenLastCalledWith(2, 12);
+    expect(pop()).toBeNull();
+    expect([S.project.key, S.project.scale]).toEqual(before);
+    fireEvent.contextMenu(document.querySelector('.minikeys')!);
+    fireEvent.contextMenu(document.querySelector('.kname')!);
+    expect(onMenu.mock.calls.map(args => args[0])).toEqual(['key', 'scale']);
+  });
+
+  it('lights the actual custom notes even when the root is disabled', async () => {
+    render(() => <KeyBadge local={{ root: 9, scale: 12, customId: 12, customMask: 16, onChange: vi.fn() }} />);
+    await breathe();
+    expect(document.querySelector('.keybadge .kname')!.textContent).toBe('A custom');
+    expect(document.querySelector('.minikeys .root')).toBeNull();
+    expect(document.querySelectorAll('.minikeys .in')).toHaveLength(1);
+    fireEvent.click(document.querySelector('.keybadge')!);
+    await breathe();
+    expect(pop()!.querySelector('.scalekeys')!.textContent).toBe('C#');
+    expect(pop()!.querySelector('[title="custom"]')!.getAttribute('aria-checked')).toBe('true');
   });
 });

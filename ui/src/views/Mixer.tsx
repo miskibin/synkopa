@@ -753,7 +753,7 @@ export function stripSizeItems(): MenuItem[] {
 }
 /** What the strips show (the Mixer's title-bar menu and a strip's): each is a switch, kept on this computer. */
 export function stripShowItems(): MenuItem[] {
-  const sw = (k: 'mixFxRows' | 'mixStripEq' | 'mixKnobVals' | 'mixDbFoot' | 'mixRouting', label: string, title: string, disabled = false): MenuItem =>
+  const sw = (k: 'mixFxRows' | 'mixStripEq' | 'mixKnobVals' | 'mixDbFoot' | 'mixRouting' | 'showPdc', label: string, title: string, disabled = false): MenuItem =>
     ({ t: 'item', label, title, checked: prefs()[k], disabled, act: () => setPref(k, !prefs()[k]) });
   const compact = prefs().mixStrip === 'compact';
   return [
@@ -763,6 +763,7 @@ export function stripShowItems(): MenuItem[] {
     sw('mixKnobVals', tr('c.mix.showVals'), tr('c.mix.showValsTip')),
     sw('mixDbFoot', tr('c.mix.showDb'), tr('c.mix.showDbTip')),
     sw('mixRouting', tr('c.mix.showRouting'), tr('c.mix.showRoutingTip')),
+    sw('showPdc', tr('c.mix.showPdc'), tr('c.mix.showPdcTip')),
   ];
 }
 setPaneMenuExtra('mix', () => [...stripSizeItems(), { t: 'sep' }]);
@@ -1188,7 +1189,7 @@ function MixHead() {
       {/* the path's latency, compensated (FL hides it, REAPER shows it): hidden while nothing reports any,
           and the plugin windows chip their own share. In the bar, not the master strip — the strip's
           readout row is 72 px and a third item would overlap the dB readout. */}
-      <Show when={S.playbackLatency > 0}>
+      <Show when={prefs().showPdc && S.playbackLatency > 0}>
         <span class="pdc" title={tr('c.mix.pdcTip', { ms: fmtPdcMs(S.playbackLatencyMs), n: S.playbackLatency })}>{tr('c.mix.pdc', { ms: fmtPdcMs(S.playbackLatencyMs) })}</span>
       </Show>
       {/* channels picked in the Channel rack can be sent to the selected insert from here (Ctrl+L); nothing picked, nothing shown */}

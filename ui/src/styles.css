@@ -2427,8 +2427,8 @@ button.chip { color: var(--fg); }
 .rollwin .ptools .seg.tools { margin-right: 4px; }
 
 /* the key badge and its picker */
-.ptools .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
-.ptools .keybadge:hover, .ptools .keybadge.on { border-color: var(--line3); background: var(--bg5); }
+:is(.ptools, .ctlrow) .keybadge { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); color: var(--fg4); cursor: pointer; transition: border-color .12s, background .12s; }
+:is(.ptools, .ctlrow) .keybadge:hover, :is(.ptools, .ctlrow) .keybadge.on { border-color: var(--line3); background: var(--bg5); }
 .keybadge .kname { font: 600 12px var(--sans); color: var(--fg-hi); white-space: nowrap; }
 .keybadge .kauto { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--fg5); }
 .minikeys rect { fill: var(--bg7); }
@@ -2437,7 +2437,7 @@ button.chip { color: var(--fg); }
 .minikeys rect.bk.in { fill: var(--blue); }
 .minikeys rect.root { fill: var(--fg-hi); }
 /* above the floating windows (.winlayer 45), below menus (51): the toolbar's picker opens over a Piano roll */
-.toolpop.keypop { left: 0; right: auto; width: 448px; gap: 12px; z-index: 50; }
+.toolpop.keypop { max-height: calc(100vh - 16px); overflow: auto; max-width: calc(100vw - 16px); left: 0; right: auto; width: 448px; gap: 12px; z-index: 50; }
 .toolpop .tphd { font: 600 12px var(--sans); color: var(--fg-hi); }
 .toolpop .tpnote { font: 11px/1.4 var(--sans); color: var(--fg5); }
 .keypop .keybody { display: flex; align-items: flex-start; gap: 14px; }
@@ -2448,6 +2448,7 @@ button.chip { color: var(--fg); }
 .keypop .scmore:focus-visible { outline: 1px solid var(--blue); border-radius: 4px; }
 .keypop .scalelist { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .keypop .scalelist button { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--bg2); color: var(--fg3); font: 500 11.5px var(--sans); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.keypop .scalelist button::first-letter { text-transform: uppercase; }
 .keypop .scalelist button.wide { grid-column: span 2; }
 .keypop .scalelist button:hover { background: var(--bg6); color: var(--fg-hi); }
 .keypop .scalelist button.on { background: color-mix(in srgb, var(--blue) 28%, var(--bg4)); color: var(--blue-hi); }
@@ -2616,7 +2617,7 @@ button.chip { color: var(--fg); }
 .strip .clipcap { margin: 0; }
 /* anything clickable shows it at rest: a faint fill, stronger under the pointer */
 .patwin .winhd :is(.patname, .chsel, .bars, .numf) { border-radius: var(--control-radius); border-color: var(--control-edge); }
-.chip, .ptools .keybadge, .toolbar .patselbox {
+.chip, :is(.ptools, .ctlrow) .keybadge, .toolbar .patselbox {
   border-radius: var(--control-radius);
   box-shadow: var(--control-rim);
 }
@@ -2794,8 +2795,8 @@ button.chip { color: var(--fg); }
 .lane .mini.m:not(.on), .lane .mini.s:not(.on), .strip .mini.m:not(.on), .strip .mini.s:not(.on) { background: var(--tone2); box-shadow: none; }
 .fxchain .hd .chainbtn { border: 0; height: 20px; padding: 0 8px; border-radius: 5px; background: var(--tone1); color: var(--fg2); }
 .fxchain .hd .chainbtn:hover { background: var(--tone2); }
-.ptools .keybadge { border: 0; background: var(--control-fill); }
-.ptools .keybadge:hover, .ptools .keybadge.on { background: var(--control-hover); }
+:is(.ptools, .ctlrow) .keybadge { border: 0; background: var(--control-fill); }
+:is(.ptools, .ctlrow) .keybadge:hover, :is(.ptools, .ctlrow) .keybadge.on { background: var(--control-hover); }
 .chanwin .smptog { border: 0; background: var(--tone1); color: var(--fg2); }
 .chanwin .smptog:hover { background: var(--tone2); }
 .textin { border-color: transparent; }

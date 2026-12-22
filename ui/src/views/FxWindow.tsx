@@ -6,6 +6,8 @@ import { captureOn, createSignal, effect, onCleanup, onMount } from '../lib/reac
 import { type Fx, type FxKind, type Id, type Op, type ParamDef, type PluginRef } from '../api/types';
 import { clamp, fmtPdcMs } from '../lib/format';
 import { lang, t, tName, type TranslationKey } from '../lib/i18n';
+import { prefs } from '../state/prefs';
+import { KeyBadge } from './KeyBadge';
 import { NOTE_NAMES } from '../lib/pitch';
 import { knobVal, paramDefs, pFmt, pNorm, presetInfo, presetList } from '../lib/presets';
 import { noteName, stepBeats } from '../lib/beatDiv';
@@ -149,7 +151,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
               <span class="title">{A.fxName(fx())}</span>
               {/* the delay this effect adds (a plugin's report, a built-in's look-ahead), which the
                   mixer's delay compensation lines the whole path up with: hidden while it is zero */}
-              <Show when={(S.fxLatencyMs[fx().id] ?? 0) > 0}>
+              <Show when={prefs().showPdc && (S.fxLatencyMs[fx().id] ?? 0) > 0}>
                 <span class="pdc" title={t('c.fx.pdcTip')}>{t('c.fx.pdc', { ms: fmtPdcMs(S.fxLatencyMs[fx().id] as number) })}</span>
               </Show>
               <Show when={fx().type === 'comp' || fx().type === 'fet'}>
@@ -930,10 +932,41 @@ function TuneRibbonButtons(props: { fx: Fx }) {
 /** Pitch Correct: key / scale / voice / auto-key row above the knobs. */
 function TuneHeader(props: { fx: Fx }) {
   const color = FXMETA.tune.color;
+  const target = (param: 'key' | 'scale') => ({ kind: 'fx' as const, fxId: props.fx.id, param });
+  const value = (param: 'key' | 'scale') => Math.round(autoDisplay(target(param)) ?? props.fx.params[param] ?? 0);
+  const pick = (root: number, scale: number) => {
+    const f = findFx(props.fx.id)?.f;
+    if (!f) return;
+    const keyChanged = root !== value('key'), scaleChanged = scale !== value('scale');
+    if (!keyChanged && !scaleChanged) return;
+    // A circle pick can change both parameters. Keep it a single undo step.
+    const next = plain(f);
+    if (keyChanged) next.params.key = root;
+    if (scaleChanged) next.params.scale = scale;
+    const op = A.fxOp(next);
+    if (!op) return;
+    if (keyChanged) noteManualTweak(target('key'));
+    if (scaleChanged) noteManualTweak(target('scale'));
+    commit([op], t('b.sk.scale'));
+  };
+  const menu = (param: 'key' | 'scale', x: number, y: number) => {
+    const p = defOf(props.fx, param);
+    if (!p) return;
+    fxParamMenu(x, y, props.fx, p, target(param), () => param === 'key'
+      ? pick(p.def, value('scale')) : pick(value('key'), p.def), clipColor(color, props.fx));
+  };
   return (
     <div class="ctlrow">
-      <Show when={defOf(props.fx, 'key')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} labels={NOTE_NAMES} small />}</Show>
-      <Show when={defOf(props.fx, 'scale')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} small />}</Show>
+      <div class="segp">
+        <span class="lab">{t('b.sk.scale')}</span>
+        <KeyBadge local={{
+          get root() { return value('key'); },
+          get scale() { return value('scale'); },
+          customId: TUNE_SCALE_CUSTOM,
+          get customMask() { return tuneMask(props.fx); },
+          onChange: pick, onMenu: menu,
+        }} />
+      </div>
       <Show when={defOf(props.fx, 'voice')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={color} labels={[t('c.fx.voice.auto'), t('c.fx.voice.bass'), t('c.fx.voice.male'), t('c.fx.voice.female'), t('c.fx.voice.soprano')]} small />}</Show>
       <div class="segp">
         <span class="lab">AUTO-KEY</span>
