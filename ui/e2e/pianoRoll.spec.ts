@@ -183,8 +183,13 @@ test('Piano roll: draw, move, transpose and delete a note, with undo', async ({ 
   // drag up: higher, same time
   const p1 = { x: xAtStep(moved.step), y: p0.y };
   await drag(app, p1, { x: p1.x, y: p1.y - 60 });
-  await expect.poll(async () => (await notesOf(app, pat, ch)).some(same(moved))).toBe(false);
-  const up = (await notesOf(app, pat, ch)).find(n => !before.some(same(n)))!;
+  // the engine gets the drag a frame at a time: read the note once it has stopped where it was dropped
+  let up = moved;
+  await expect.poll(async () => {
+    const was = up;
+    up = (await notesOf(app, pat, ch)).find(n => !before.some(same(n)))!;
+    return !same(moved)(up) && same(was)(up);
+  }).toBe(true);
   expect(up.p!).toBeGreaterThan(moved.p!);
   expect(up.step).toBe(moved.step);
 

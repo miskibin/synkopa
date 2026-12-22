@@ -786,7 +786,10 @@ fn a_cc_move_and_manual_look_edit_during_a_take_do_not_shift_dsp_latency() {
             e.apply(&[Op::PutFx { insert_id: ins1, fx: limiter(7000, 5.0, bpm), index: None }], false, None).unwrap();
             manual_sent = true;
         }
-        assert!(!e.refresh_plugin_latency(), "no latency re-plan may commit during a take");
+        // production polls this every 30 ticks: it may absorb the audio thread's reports, but
+        // the running take's compensation must not move — the readout stays at the take-start PDC
+        e.refresh_plugin_latency();
+        assert_eq!(e.state().playback_latency, pdc1 as u64, "no latency re-plan may surface during a take");
         if !cue_seen {
             for (i, v) in l[..n].iter().enumerate() {
                 if v.abs() > 0.3 {

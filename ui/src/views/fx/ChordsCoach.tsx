@@ -21,6 +21,7 @@ import { findFx, insName, S } from '../../state/store';
 import { autoDisplay } from '../../state/automation';
 import { curBeat } from '../../state/telemetry';
 import { addFrameTask } from '../../ui/frameLoop';
+import { GLIDE_PX, glider } from '../../ui/glide';
 
 /** Strip: pixels per beat, and beats shown before the playhead. */
 const PXB = 14, LEAD = 4;
@@ -61,6 +62,8 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
   const [nxt, setNxt] = createSignal(-1);
   const [left, setLeft] = createSignal(0);
   let bar: HTMLDivElement | undefined, lane: HTMLDivElement | undefined;
+  type Mover = { el: HTMLElement; to: (v: number) => void };
+  let moved: Mover | null = null, filled: Mover | null = null;
   const stop = addFrameTask(() => {
     const cs = chords(), beat = curBeat();
     // inside the song loop the next chord is the one the playhead wraps to, not the one past its end
@@ -77,9 +80,13 @@ export function ChordsCoach(props: { fx: Fx; controls: JSX.Element }) {
       const loopEnd = loop && loop.b > loop.a && beat >= loop.a && beat < loop.b ? loop.b : Infinity;
       const from = c >= 0 ? cs[c].start : ahead > 0 ? cs[ahead - 1].end : 0;
       const to = Math.min(loopEnd, c >= 0 ? cs[c].end : ahead >= 0 ? cs[ahead].start : from);
-      bar.style.width = to > from ? `${Math.max(0, Math.min(1, (beat - from) / (to - from))) * 100}%` : '0%';
+      if (filled?.el !== bar) filled = { el: bar, to: glider(bar, v => `scaleX(${v})`) };
+      filled.to(to > from ? (beat - from) / (to - from) : 0);
     }
-    if (lane) lane.style.transform = `translateX(${(LEAD - beat) * PXB}px)`;
+    if (lane) {
+      if (moved?.el !== lane) moved = { el: lane, to: glider(lane, v => `translateX(${v}px)`, GLIDE_PX) };
+      moved.to((LEAD - beat) * PXB);
+    }
   });
   onCleanup(stop);
 

@@ -164,6 +164,47 @@ describe('ContextMenu', () => {
     expect(outside).toHaveBeenCalledOnce(); // nothing dismissed or swallowed it
     expect(U.menu).not.toBeNull();
   });
+
+  it('navigates nested marker submenus and activates colour swatches and reset via keyboard', async () => {
+    const pick = vi.fn();
+    const clear = vi.fn();
+    openMenu(10, 10, [
+      { t: 'sub', label: 'Markers', items: [
+        { t: 'sub', label: 'Hook · 9.1', items: [
+          { t: 'item', label: 'Rename…', act: vi.fn() },
+          { t: 'swatches', current: '#4F8EF7', pick, clear },
+        ] },
+      ] },
+    ]);
+    settle();
+    const markers = screen.getByRole('menuitem', { name: /Markers/ });
+    markers.focus();
+    fireEvent.keyDown(markers, { key: 'ArrowRight' });
+    settle();
+    const hook = screen.getByRole('menuitem', { name: /Hook/ });
+    fireEvent.keyDown(hook, { key: 'ArrowRight' });
+    settle();
+    // uppercase current hex is reflected as pressed and normalized for <input type="color">
+    const currentBtn = screen.getByRole('button', { name: /#4f8ef7/i });
+    expect(currentBtn.getAttribute('aria-pressed')).toBe('true');
+    const clearBtn = screen.getByRole('button', { name: /Default color/i });
+    fireEvent.click(clearBtn, { detail: 0 });
+    settle();
+    expect(clear).toHaveBeenCalledOnce();
+    expect(U.menu).toBeNull();
+
+    // open again, expand palette, check lowercase <input type="color"> value and pick another swatch
+    openMenu(10, 10, [{ t: 'swatches', current: '#4F8EF7', pick, clear }]);
+    settle();
+    fireEvent.click(screen.getByRole('button', { name: /More colors/i }));
+    settle();
+    const input = document.querySelector<HTMLInputElement>('input[type="color"]')!;
+    expect(input.value).toBe('#4f8ef7');
+    fireEvent.click(screen.getByRole('button', { name: /#e0a44a/i }), { detail: 0 });
+    settle();
+    expect(pick).toHaveBeenCalledWith('#e0a44a');
+    expect(U.menu).toBeNull();
+  });
 });
 
 describe('rename', () => {

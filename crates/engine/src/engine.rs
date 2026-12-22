@@ -49,8 +49,8 @@ impl Engine {
 }
 pub use clip_sampler::ClipSample;
 use graph::{
-    build_graph, build_timeline, c_watch, comp_audio, latency_driven, live_audition, mix_state, monitor_of, playback_latency_with,
-    sample_audio,
+    build_graph, build_timeline, c_watch, comp_audio, fx_latency_ms_map, latency_driven, live_audition, mix_state, monitor_of,
+    playback_latency_with, sample_audio,
 };
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
@@ -208,6 +208,17 @@ pub struct StateDto {
     /// Sources whose audio is not loaded (file moved, deleted, unreadable; they play
     /// silence): source id → why. Relink them with [`Engine::relink_sources`].
     pub missing: HashMap<Id, String>,
+    /// Frames between the timeline and the speakers — what the plugin delay compensation
+    /// lines every path up with: the slowest path through the mixer, hosted plugins and
+    /// built-in look-aheads included. 0 when nothing reports latency. It moves on graph
+    /// rebuilds and when a plugin reports a new value; live only, never undone.
+    pub playback_latency: u64,
+    /// The same, in ms at the audio sample rate.
+    pub playback_latency_ms: f32,
+    /// Delaying effects (a hosted plugin's reported latency, a built-in's look-ahead):
+    /// fx id → ms. Effects that delay nothing are left out, so the UI can name the insert
+    /// a laggy path runs through. Live only.
+    pub fx_latency_ms: HashMap<Id, f32>,
 }
 
 /// One row of [`Engine::undo_history`]: the step's place in the whole history
@@ -356,6 +367,8 @@ struct RecBuf {
     skip: usize,
     /// The mixer's playback latency `skip` was taken with: the graph keeps it until the take ends.
     pdc: usize,
+    /// Per-effect latency map of the running graph while the take holds latency changes back.
+    fx_latency_ms: HashMap<Id, f32>,
     /// Loop range when recording in passes.
     lap: Option<(f64, f64)>,
     sr: u32,
@@ -1255,6 +1268,17 @@ impl Engine {
 
     fn dto(&self, c: &Core) -> StateDto {
         let (stretching, stretch_errors) = c.sources.stretch_status(&c.project.clips);
+        let sr = c.wires.as_ref().map_or(48_000.0, |w| w.sr);
+        // while a take holds a latency change back (`graph_deferred`), the live graph still
+        // runs at the latency the take started with — report both the total and per-effect
+        // shares from that live graph, not the pending edits
+        let (pdc, fx_latency_ms) = match c.take.as_ref().filter(|_| c.graph_deferred) {
+            Some(t) => (t.pdc, t.fx_latency_ms.clone()),
+            None => (
+                playback_latency_with(&c.project, sr, &c.plugin_lat, &c.builtin_lat),
+                fx_latency_ms_map(&c.project, sr, &c.plugin_lat, &c.builtin_lat),
+            ),
+        };
         StateDto {
             project: c.project.clone(),
             revision: c.revision,
@@ -1281,6 +1305,9 @@ impl Engine {
                 v.sort_unstable();
                 v
             },
+            playback_latency: pdc as u64,
+            playback_latency_ms: pdc as f32 * 1000.0 / sr,
+            fx_latency_ms,
         }
     }
 
@@ -2119,6 +2146,7 @@ impl Engine {
         let w = c.wires.as_ref()?;
         let sr = w.sr as u32;
         let pdc = playback_latency_with(&c.project, w.sr, &c.plugin_lat, &c.builtin_lat);
+        let fx_latency_ms = fx_latency_ms_map(&c.project, w.sr, &c.plugin_lat, &c.builtin_lat);
         let shared = self.shared();
         let skip = shared.io_latency() as usize + pdc;
         shared.reset_take_latency();
@@ -2127,6 +2155,7 @@ impl Engine {
             start,
             skip,
             pdc,
+            fx_latency_ms,
             lap,
             sr,
             data: Vec::with_capacity(sr as usize * 2 * 60),
@@ -2979,6 +3008,7 @@ mod rec_cap_tests {
             start: 0.0,
             skip: 0,
             pdc: 0,
+            fx_latency_ms: HashMap::new(),
             lap: None,
             sr: 48000,
             data: vec![],

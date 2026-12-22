@@ -15,7 +15,12 @@ set TASKS=startup,open,roll,fx,drag,windows,pattern,play,undo,scroll,notes,steps
 .venv\Scripts\python perf/realworld/table.py
 ```
 
-The script takes over the mouse and keyboard and kills both apps between tasks. Run it at
+The script takes over the mouse and keyboard, minimizes the other windows and restarts the app
+between tasks. It ends only the processes it started, and stops if the app it is about to time is
+already running (Synkopa hands a second launch to the running one). To time Synkopa while your own
+copy stays open, build one with an identifier of its own and give it another name:
+`TAURI_CONFIG='{"identifier":"studio.wave.app.bench"}' cargo build --release -p wave-app --features custom-protocol`,
+copy the exe to e.g. `synkopa-bench.exe` and set `WAVE_EXE` to it. Run the script at
 1920×1080 with nothing else on screen. Synkopa runs on a profile of its own in
 `perf/.cache/profile` (a copy of your audio settings), so your recent projects, recovery copies
 and "What's new" stay out of it. On a machine with no monitor attached, Windows composes the
@@ -67,6 +72,11 @@ DSP.
 FL Studio runs on a copy of the demo in `perf/.cache/fl/` (the bundled file is under Program
 Files, where Ctrl+S cannot write). Its piano roll shows no notes in view for the channel the
 script selects, so the note rows (move notes, next pattern) are Synkopa-only.
+
+With no monitor attached Windows draws the pointer into the captured picture, so the rows that move
+the pointer over what they time (move clips, move notes) stop at the pointer's own move and read too
+low, for both apps: Chromium's own trace put a clip move at 20–30 ms where the row said 9 ms. Compare
+those rows only on a machine with a monitor.
 
 Every row includes the display's composition (up to one frame at the display's refresh rate),
 the same for both apps.

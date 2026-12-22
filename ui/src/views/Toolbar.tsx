@@ -42,6 +42,7 @@ import { dockMenu, resetLayout, toggleHistory, togglePlaylist } from '../state/d
 import { heldLabel, midiFlash, midiHeld, midiStatus } from '../state/midi';
 import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
+import { glider } from '../ui/glide';
 import { Icon } from '../ui/icons';
 import { autoValueText, isPluginTarget, normalize, readTarget, targetAlive, targetLabel } from '../lib/automation';
 import { automateLastTweaked } from '../state/automation';
@@ -144,6 +145,7 @@ export function Toolbar() {
   });
   let inHold = 0, lastInScale = -1, lastInBg = '';
   onMount(() => {
+    let moveIn: ((v: number) => void) | null = null, moveEl: HTMLElement | null = null;
     const stop = addFrameTask(() => {
       if (!inEl) return;
       const next = Math.max(tele.frame.inLevel, inHold * 0.9);
@@ -151,7 +153,8 @@ export function Toolbar() {
       const scale = Math.round(Math.min(1, Math.sqrt(inHold)) * 1000) / 1000;
       if (scale !== lastInScale) {
         lastInScale = scale;
-        inEl.style.transform = `scaleX(${scale})`;
+        if (moveEl !== inEl) { moveEl = inEl; moveIn = glider(inEl, v => `scaleX(${v})`); }
+        moveIn!(scale);
       }
       const bg = inHold > 0.89 ? 'var(--red)' : inHold > 0.5 ? 'var(--amber)' : 'var(--green)';
       if (bg !== lastInBg) {
@@ -634,7 +637,21 @@ function MenuBar() {
     ];
     if (none) return items;
     items.push({ t: 'sec', label: t('a.mk.inSong', { n: ms.length }) });
-    for (const m of ms) items.push({ t: 'item', label: (m.name || t('a.mk.unnamed')) + ' · ' + fmtPos(m.at, sigs()), title: t('a.mk.jumpTip'), act: () => MK.jumpTo(m.id) });
+    // each marker carries the ruler menu's actions (the canvas right-click), so colours and
+    // renames are reachable from the keyboard too — the canvas itself has no key focus
+    for (const m of ms)
+      items.push({
+        t: 'sub',
+        label: (m.name || t('a.mk.unnamed')) + ' · ' + fmtPos(m.at, sigs()),
+        items: [
+          { t: 'item', label: t('a.mk.jumpHere'), act: () => MK.jumpTo(m.id) },
+          { t: 'item', label: t('a.mk.loop'), kbd: t('a.mk.dblClick'), title: t('a.mk.loopTip'), act: () => MK.loopSection(m.id) },
+          { t: 'item', label: t('a.mk.rename'), act: () => MK.renameMarker(m.id) },
+          { t: 'swatches', current: m.color, pick: col => MK.setMarkerColor(m.id, col), clear: () => MK.setMarkerColor(m.id) },
+          { t: 'sep' },
+          { t: 'item', label: t('a.mk.delete'), danger: true, act: () => MK.deleteMarker(m.id) },
+        ],
+      });
     return items;
   };
   const menus: [TranslationKey, () => MenuItem[]][] = [
@@ -767,6 +784,15 @@ function MenuBar() {
         {([key], i) => (
           <button class={['mbtn', { on: open() === i() }]} role="menuitem" aria-haspopup="menu" aria-expanded={open() === i() ? 'true' : 'false'}
             onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); if (open() === i()) { if (byPress) closeMenu(); } else { byPress = true; show(i(), e.currentTarget); } }}
+            onClick={e => {
+              if (e.detail !== 0) return;
+              if (open() === i()) { if (byPress) closeMenu(); }
+              else {
+                byPress = true;
+                show(i(), e.currentTarget);
+                queueMicrotask(() => { document.querySelector<HTMLElement>('.menu.ctxmenu button:not([aria-disabled="true"]), .menu.ctxmenu input')?.focus(); });
+              }
+            }}
             onPointerEnter={e => { if (open() >= 0 && open() !== i()) { byPress = false; show(i(), e.currentTarget); } }}>{t(key)}</button>
         )}
       </For>
@@ -979,14 +1005,17 @@ const FULL_POS = meterPos(1);
 function MasterOut() {
   let l!: HTMLDivElement, r!: HTMLDivElement;
   let hl = -1, hr = -1;
-  onMount(() => onCleanup(addFrameTask(() => {
-    const e = tele.frame.ins.get(0);
-    const nl = Math.max(e?.l ?? 0, hl * 0.9), nr = Math.max(e?.r ?? 0, hr * 0.9);
-    if (nl === hl && nr === hr) return;
-    hl = nl < 1e-5 ? 0 : nl; hr = nr < 1e-5 ? 0 : nr;
-    l.style.transform = `scaleX(${1 - meterPos(hl)})`;
-    r.style.transform = `scaleX(${1 - meterPos(hr)})`;
-  })));
+  onMount(() => {
+    const cover = (v: number) => `scaleX(${v})`, moveL = glider(l, cover), moveR = glider(r, cover);
+    onCleanup(addFrameTask(() => {
+      const e = tele.frame.ins.get(0);
+      const nl = Math.max(e?.l ?? 0, hl * 0.9), nr = Math.max(e?.r ?? 0, hr * 0.9);
+      if (nl === hl && nr === hr) return;
+      hl = nl < 1e-5 ? 0 : nl; hr = nr < 1e-5 ? 0 : nr;
+      moveL(1 - meterPos(hl));
+      moveR(1 - meterPos(hr));
+    }));
+  });
   // a clip belongs to the mix it happened in
   watch(() => S.path, () => resetMasterClip(), { defer: true });
   return (
@@ -1035,14 +1064,17 @@ function CpuMeter() {
   let hold = 0, shownW = -1, textAt = 0;
   const [load, setLoad] = createSignal(0);
   const off = () => audioStatus()?.running === false;
-  onMount(() => onCleanup(addFrameTask(now => {
-    const c = Math.max(0, tele.frame.cpu || 0);
-    // the engine already peak-holds per callback; this keeps a spike visible between frames
-    hold = Math.max(c, hold * 0.92);
-    const w = Math.min(1, hold);
-    if (Math.abs(w - shownW) > 0.004) { shownW = w; bar.style.transform = `scaleX(${w})`; }
-    if (now - textAt >= CPU_TEXT_MS) { textAt = now; setLoad(hold); }
-  })));
+  onMount(() => {
+    const move = glider(bar, v => `scaleX(${v})`);
+    onCleanup(addFrameTask(now => {
+      const c = Math.max(0, tele.frame.cpu || 0);
+      // the engine already peak-holds per callback; this keeps a spike visible between frames
+      hold = Math.max(c, hold * 0.92);
+      const w = Math.min(1, hold);
+      if (Math.abs(w - shownW) > 0.004) { shownW = w; move(w); }
+      if (now - textAt >= CPU_TEXT_MS) { textAt = now; setLoad(hold); }
+    }));
+  });
   const tip = () => off() ? t('a.tb.cpuOff') : t('a.tb.cpuTip', {
     pct: cpuText(load()), n: underruns(),
     act: underruns() ? t('a.tb.cpuActReset') : t('a.tb.cpuActOpen'),

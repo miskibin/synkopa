@@ -86,14 +86,16 @@ export function ContextMenu() {
   );
 }
 
-/** One menu panel (`ctxmenu` marks it for the press dismissal; `sub` items open a nested panel on hover). */
-function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: number; leftward?: boolean; sub?: boolean; panelRef?: (panel: HTMLDivElement) => void; onEnter?: () => void }) {
-  const [open, setOpen] = createSignal<{ i: number; x: number; flip: number; y: number } | null>(null);
+/** One menu panel (`ctxmenu` marks it for the press dismissal; `sub` items open a nested panel on hover or keyboard). */
+function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: number; leftward?: boolean; sub?: boolean; autoFocus?: boolean; onBack?: () => void; panelRef?: (panel: HTMLDivElement) => void; onEnter?: () => void }) {
+  const [open, setOpen] = createSignal<{ i: number; x: number; flip: number; y: number; focus?: boolean; trigger?: HTMLElement } | null>(null);
   let el!: HTMLDivElement;
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
   const [leftward, setLeftward] = createSignal(false);
+  const focusables = () => Array.from(el.querySelectorAll<HTMLElement>('button:not([disabled]):not([aria-disabled="true"]), input:not([disabled])'));
   // Fit the measured menu again when a palette expands.
   onMount(() => {
+    if (props.autoFocus) queueMicrotask(() => focusables()[0]?.focus());
     const fit = () => {
       const { width, height } = el.getBoundingClientRect();
       const w = winOf(el);
@@ -118,9 +120,42 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
     resize.observe(el);
     onCleanup(() => resize.disconnect());
   });
-  const openSub = (i: number, b: HTMLElement) => {
+  const openSub = (i: number, b: HTMLElement, focus = false) => {
     const r = b.getBoundingClientRect();
-    setOpen({ i, x: r.right - 2, flip: r.left + 2, y: r.top - 5 });
+    setOpen({ i, x: r.right - 2, flip: r.left + 2, y: r.top - 5, focus, trigger: b });
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (target?.tagName === 'INPUT') return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const list = focusables();
+      if (!list.length) return;
+      e.preventDefault(); e.stopPropagation();
+      const idx = target ? list.indexOf(target) : -1;
+      const next = e.key === 'ArrowDown'
+        ? (idx < 0 ? 0 : (idx + 1) % list.length)
+        : (idx <= 0 ? list.length - 1 : idx - 1);
+      list[next]?.focus();
+    } else if (e.key === 'ArrowRight') {
+      const subAttr = target?.dataset.subIdx;
+      if (subAttr !== undefined && target) {
+        e.preventDefault(); e.stopPropagation();
+        cancelAim();
+        openSub(Number(subAttr), target, true);
+      } else if (target?.closest('.swatches')) {
+        const sw = Array.from(target.closest('.swatches')!.querySelectorAll<HTMLElement>('button, input'));
+        const idx = sw.indexOf(target);
+        if (idx >= 0 && idx + 1 < sw.length) { e.preventDefault(); e.stopPropagation(); sw[idx + 1].focus(); }
+      }
+    } else if (e.key === 'ArrowLeft') {
+      if (target?.closest('.swatches')) {
+        const sw = Array.from(target.closest('.swatches')!.querySelectorAll<HTMLElement>('button, input'));
+        const idx = sw.indexOf(target);
+        if (idx > 0) { e.preventDefault(); e.stopPropagation(); sw[idx - 1].focus(); return; }
+      }
+      if (props.onBack) { e.preventDefault(); e.stopPropagation(); props.onBack(); }
+    }
   };
   // Keep the active submenu while the mouse travels diagonally toward its measured bounds.
   // Client coordinates match getBoundingClientRect even under UI zoom or viewport fitting.
@@ -178,7 +213,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
   const glyph = (it: { label: string; glyph?: MenuGlyph; checked?: boolean }) => it.glyph ?? (it.checked != null ? (it.checked ? CHECK_GLYPH : null) : menuGlyph(it.label));
   return (
     <>
-          <div ref={node => { el = node; props.panelRef?.(node); }} onPointerEnter={() => props.onEnter?.()} onPointerMove={trackAim} class={['menu ctxmenu', { submenu: !!props.sub }]} style={{ left: pos().x + 'px', top: pos().y + 'px' }} onPointerDown={e => e.stopPropagation()}>
+          <div ref={node => { el = node; props.panelRef?.(node); }} onPointerEnter={() => props.onEnter?.()} onPointerMove={trackAim} onKeyDown={onKeyDown} class={['menu ctxmenu', { submenu: !!props.sub }]} style={{ left: pos().x + 'px', top: pos().y + 'px' }} onPointerDown={e => e.stopPropagation()}>
             <For each={props.items}>
               {it => (
                 <Switch>
@@ -206,7 +241,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
                     {i => {
                       const idx = props.items.indexOf(i());
                       return (
-                        <button role="menuitem" aria-haspopup="menu" aria-expanded={open()?.i === idx ? 'true' : 'false'} class={['mi', { hot: open()?.i === idx }]} onPointerEnter={e => { const row = e.currentTarget; if (open()?.i === idx) cancelAim(); else hover(e, () => openSub(idx, row)); }} onClick={e => { cancelAim(); openSub(idx, e.currentTarget); }}>
+                        <button role="menuitem" data-sub-idx={idx} aria-haspopup="menu" aria-expanded={open()?.i === idx ? 'true' : 'false'} class={['mi', { hot: open()?.i === idx }]} onPointerEnter={e => { const row = e.currentTarget; if (open()?.i === idx) cancelAim(); else hover(e, () => openSub(idx, row)); }} onClick={e => { cancelAim(); openSub(idx, e.currentTarget, e.detail === 0); }}>
                           <span class="row" style={{ gap: '8px' }}><Show when={i().device} fallback={<MenuIco g={glyph(i())} />}>{d => <MenuDev d={d()} />}</Show><span>{i().label}</span></span>
                           <span class="kbd" aria-hidden="true">›</span>
                         </button>
@@ -231,7 +266,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
                     )}
                   </Match>
                   <Match when={it.t === 'swatches' && it}>
-                    {i => <SwatchRow current={i().current} pick={c => { i().pick(c); closeMenu(); }} />}
+                    {i => <SwatchRow current={i().current} pick={c => { i().pick(c); closeMenu(); }} clear={i().clear ? () => { i().clear!(); closeMenu(); } : undefined} clearLabel={i().clearLabel} />}
                   </Match>
                   <Match when={it.t === 'icons' && it}>
                     {i => <TrackIconRow item={i()} />}
@@ -293,7 +328,11 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
           {/* keyed: hovering another submenu row must swap the panel, not keep the first one */}
           <Show when={open()} keyed>{o => {
             const it = props.items[o.i];
-            return it && it.t === 'sub' ? <MenuList items={it.items} x={o.x} flip={o.flip} leftward={leftward()} y={o.y} sub panelRef={node => { child = node; }} onEnter={cancelAim} /> : null;
+            return it && it.t === 'sub' ? (
+              <MenuList items={it.items} x={o.x} flip={o.flip} leftward={leftward()} y={o.y} sub autoFocus={o.focus}
+                onBack={() => { const tr = o.trigger; setOpen(null); tr?.focus(); }}
+                panelRef={node => { child = node; }} onEnter={cancelAim} />
+            ) : null;
           }}</Show>
     </>
   );
@@ -345,26 +384,33 @@ function TrackIconRow(props: { item: Extract<MenuItem, { t: 'icons' }> }) {
  * A colour row that stays small: the current colour (when it is not one of them) and five
  * suggestions; "…" opens the full palette and a free colour picker in place.
  */
-function SwatchRow(props: { current?: string; pick: (c: string) => void }) {
+function SwatchRow(props: { current?: string; pick: (c: string) => void; clear?: () => void; clearLabel?: string }) {
   const [more, setMore] = createSignal(false);
   const cur = () => props.current?.toLowerCase();
   const row = () => {
     const c = props.current;
     return c && !SUGGESTED.includes(c.toLowerCase()) ? [c, ...SUGGESTED] : SUGGESTED;
   };
-  const sw = (c: string) => (
-    <button title={t('d.ui.color')} style={{ background: c, 'box-shadow': c.toLowerCase() === cur() ? '0 0 0 2px var(--fg-hi)' : 'none' }} onClick={() => props.pick(c)} />
-  );
+  const sw = (c: string) => {
+    const selected = c.toLowerCase() === cur();
+    return (
+      <button type="button" aria-label={`${t('d.ui.color')} ${c}`} aria-pressed={selected ? 'true' : 'false'} title={`${t('d.ui.color')} ${c}`}
+        style={{ background: c, 'box-shadow': selected ? '0 0 0 2px var(--fg-hi)' : 'none' }} onClick={() => props.pick(c)} />
+    );
+  };
   return (
-    <div class="swatches">
+    <div class="swatches" role="group" aria-label={t('d.ui.color')}>
+      <Show when={props.clear && props.current}>
+        <button type="button" class="swclear" title={props.clearLabel ?? t('d.ui.colorDefault')} aria-label={props.clearLabel ?? t('d.ui.colorDefault')} onClick={() => props.clear!()}>×</button>
+      </Show>
       <For each={more() ? SWATCHES : row()}>{sw}</For>
       <Show when={!more()} fallback={
         <label class="swmore" title={t('d.ui.colorCustom')}>
-          <input type="color" value={props.current ?? '#4f8ef7'} onChange={e => props.pick(e.currentTarget.value)} />
+          <input type="color" aria-label={t('d.ui.colorCustom')} value={props.current?.toLowerCase() ?? '#4f8ef7'} onChange={e => props.pick(e.currentTarget.value)} />
           <span>+</span>
         </label>
       }>
-        <button class="swmore" title={t('d.ui.colorMore')} onClick={() => setMore(true)}>…</button>
+        <button type="button" class="swmore" title={t('d.ui.colorMore')} aria-label={t('d.ui.colorMore')} onClick={() => setMore(true)}>…</button>
       </Show>
     </div>
   );

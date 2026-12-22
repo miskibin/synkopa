@@ -582,7 +582,18 @@ impl Processor for Tune {
         self.params = Some(*p);
         let v = p.values;
         self.key = (v[0].round() as i32).rem_euclid(12) as u32;
-        self.mask = scale_mask(v[1].round().max(0.0) as u32);
+        // "Custom" scale: the bits of `customScale` (the notes clicked on the display's
+        // ribbon); an empty mask (never reachable through the UI) falls back to chromatic
+        self.mask = if v[1].round().max(0.0) as u32 == crate::catalog::TUNE_SCALE_CUSTOM {
+            let m = v[9].round().max(0.0) as u16 & 0xfff;
+            if m == 0 {
+                0xfff
+            } else {
+                m
+            }
+        } else {
+            scale_mask(v[1].round().max(0.0) as u32)
+        };
         self.retune_ms = v[2].max(0.0);
         self.humanize = v[3] / 100.0;
         self.flex = v[4] / 100.0;
@@ -1134,6 +1145,50 @@ mod tests {
         }
         let target = hz_to_midi(m[1]).round() as i32;
         assert!(target == 60 || target == 62, "C major should move target off C#4, got MIDI {target}");
+    }
+
+    /// A custom scale (the notes clicked on the display's ribbon): the mask rides the
+    /// `customScale` param and the DSP must snap onto it alone — with E excluded, a sung
+    /// E4 never targets E again, while a D4 (still in the mask) stays put.
+    #[test]
+    fn custom_scale_mask_snaps_only_to_the_enabled_notes() {
+        let sr = 48000.0;
+        let mut fx = new_fx(1, FxKind::Tune, 120.0);
+        for (k, v) in [
+            ("key", 0.0),
+            ("scale", crate::catalog::TUNE_SCALE_CUSTOM as f64),
+            ("customScale", (crate::pitch::scale_mask(1) & !(1 << 4)) as f64), // C major minus E
+            ("retune", 0.0),
+            ("flex", 0.0),
+            ("vibrato", 0.0),
+            ("humanize", 0.0),
+        ] {
+            fx.params.insert(k.into(), v);
+        }
+        let mut p = Tune::default();
+        p.prepare(sr, 256);
+        p.set_params(&param_block(&fx));
+
+        let ctx = ProcessCtx { sample_rate: sr, ..Default::default() };
+        let mut m = [0f32; METERS];
+        let mut sing = |hz: f32, p: &mut Tune| {
+            let n = 48000;
+            let mut ph = 0f32;
+            let x: Vec<f32> = (0..n)
+                .map(|_| {
+                    ph += std::f32::consts::TAU * hz / sr;
+                    (1..8).map(|k| (ph * k as f32).sin() / k as f32).sum::<f32>() * 0.3
+                })
+                .collect();
+            for c in x.chunks(256) {
+                let (mut l, mut r) = (c.to_vec(), c.to_vec());
+                p.process(&mut l, &mut r, &ctx);
+                p.meters(&mut m);
+            }
+            hz_to_midi(m[1]).round() as i32
+        };
+        assert_eq!(sing(midi_to_hz(64.0), &mut p), 65, "E4 with E excluded must land on F4");
+        assert_eq!(sing(midi_to_hz(62.0), &mut p), 62, "D4 is still in the mask and stays");
     }
 
     /// A held note whose pitch wanders slowly (±30 cents at 0.7 Hz, an unsteady singer)

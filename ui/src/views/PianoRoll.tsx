@@ -56,6 +56,7 @@ import { midiHeld } from '../state/midi';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { GLIDE_PX, glider } from '../ui/glide';
 import { dprOf, winOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, keyAtY, rollX, rollY, rowOfKey, type RollGeo, type RollLaneMode } from './patternDraw';
@@ -228,10 +229,21 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (scoreMode()) return; // the Score view reads: no tool may edit notes through it
     // the LFO tool writes what the lane under the grid edits (velocity, note pan or fine pitch)
     const lfoLane = lane() === 'pan' ? 'pan' : lane() === 'fine' ? 'fine' : 'velocity';
-    const op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel(), lfoLane);
-    commit([op], t(TOOL_META[toolId()].label));
-    setSel(new Set<number>());
-    say(t('b.pr.toolApplied', { verb: t(TOOL_META[toolId()].label) }));
+    let op: ReturnType<typeof buildTransformOp>;
+    try {
+      op = buildTransformOp(toolId(), vals(), toolSeed(), pt().id, pt().len, barOf(pt()), ch().id, sel(), lfoLane);
+    } catch (err) {
+      say(String((err as Error)?.message ?? err)); // the tool refused its own inputs: keep the selection
+      return;
+    }
+    // the engine can still refuse (its own bounds, a stale pattern): only a real apply clears
+    // the selection and says so — a refusal resyncs, which puts the notes back as they were
+    void commit([op], t(TOOL_META[toolId()].label)).then(ok => {
+      if (ok) {
+        setSel(new Set<number>());
+        say(t('b.pr.toolApplied', { verb: t(TOOL_META[toolId()].label) }));
+      }
+    });
   };
 
   // Contextual "Start for me" suggestions for empty bass and chord channels.
@@ -628,6 +640,8 @@ function Roll(props: { z: number; docked?: boolean }) {
   // header cannot paint over it — the layer clips where the canvas does.
   const hlPool: HTMLDivElement[] = [];
   let hlBox: HTMLDivElement | null = null;
+  const phX = (v: number) => `translateX(${v}px)`;
+  let phMoves: { el: HTMLElement; roll: (x: number) => void; ruler: (x: number) => void } | null = null;
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);
@@ -643,8 +657,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     const x = rollX(geo(), b * 4);
     phead.style.opacity = phRuler.style.opacity = x >= KW ? '0.85' : '0';
-    phead.style.transform = `translateX(${Math.round(x)}px)`;
-    phRuler.style.transform = `translateX(${Math.round(x) - KW}px)`;
+    if (phMoves?.el !== phead) phMoves = { el: phead, roll: glider(phead, phX, GLIDE_PX), ruler: glider(phRuler, phX, GLIDE_PX) };
+    phMoves.roll(Math.round(x)); phMoves.ruler(Math.round(x) - KW);
     const sp = scoreMode() ? scoreData() : null;
     const sc = sp?.score ?? null;
     if (sc && !hlBox) {

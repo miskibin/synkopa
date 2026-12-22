@@ -57,7 +57,7 @@ export type MenuItem =
       paletteLabel?: string;
       /** A toggle: shows a check mark in the icon slot while on (and nothing while off). */
       checked?: boolean }
-  | { t: 'swatches'; current?: string; pick: (c: string) => void }
+  | { t: 'swatches'; current?: string; pick: (c: string) => void; clear?: () => void; clearLabel?: string }
   /** Row of instrument icons; picking the current one clears it. */
   | { t: 'icons'; current?: string | null; suggested?: string | null; color?: string; pick: (id: string | null) => void }
   | { t: 'gain'; clipId: Id }

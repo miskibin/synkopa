@@ -121,7 +121,7 @@ describe('Chords effect window', () => {
     ui.setU('start', 14);
     mount();
     await until(() => expect(text('[data-coach="now"] [data-coach-name]')).toBe('Bb7'));
-    await until(() => expect(root().querySelector<HTMLElement>('.coach-bar > div')!.style.width).toBe('50%'));
+    await until(() => expect(root().querySelector<HTMLElement>('.coach-bar > div')!.style.transform).toBe('scaleX(0.5)'));
     expect(text('[data-coach="next"] [data-coach-name]')).toBe('End of the chords');
   });
 

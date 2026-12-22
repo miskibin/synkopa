@@ -1,7 +1,46 @@
+import type { Locator } from '@playwright/test';
 import { VOL_UNITY } from '../src/api/types';
 import { boxStays, centre, drag, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
 
 test.describe('Transport', () => {
+  test('the playheads, the position slider and the meters stand where the song and its level are', async ({ app }) => {
+    await app.getByRole('button', { name: 'SONG', exact: true }).click();
+    const slider = app.locator('.songpos');
+    await slider.focus();
+    await app.keyboard.press('Home');
+    const head = app.locator('.phtile .phead').last();
+    const at = async () => {
+      const bw = await app.evaluate(async () => { const url = '/src/state/ui.ts'; return ((await import(/* @vite-ignore */ url)) as { U: { bw: number } }).U.bw; });
+      const h = (await head.boundingBox())!, tile = (await app.locator('.phtile').last().boundingBox())!;
+      return (h.x - tile.x) / bw;
+    };
+    const handle = async () => {
+      const s = (await slider.boundingBox())!, c = await centre(slider.locator('.sphead'));
+      const [now, max] = [Number(await slider.getAttribute('aria-valuenow')), Number(await slider.getAttribute('aria-valuemax'))];
+      return Math.abs((c.x - s.x - 6) / (s.width - 12) - now / max);
+    };
+    await expect.poll(at).toBeCloseTo(0, 1);
+    for (let i = 0; i < 3; i++) await app.keyboard.press('ArrowRight');
+    await expect.poll(at).toBeCloseTo(12, 1);
+    await expect.poll(handle).toBeLessThan(0.01);
+    // past the end the slider's handle never widens the toolbar
+    await app.keyboard.press('End');
+    await expect.poll(handle).toBeLessThan(0.01);
+    expect(await app.locator('.toolbar').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+    // silent, a cover hides the meter's colour and the peak line is out; playing, the line rides the peak
+    const meter = app.locator('.strip[data-ins="0"] .meter').first(), cap = meter.locator('.peakcap');
+    const top = async (of: Locator) => { const m = (await meter.boundingBox())!, c = (await of.boundingBox())!; return (c.y - m.y) / m.height; };
+    await expect.poll(() => top(meter.locator('.mcover'))).toBeCloseTo(0, 2);
+    await expect(cap).toHaveCSS('opacity', '0');
+    await app.keyboard.press('Home');
+    await app.keyboard.press('Space');
+    await expect(cap).toHaveCSS('opacity', '1');
+    await expect.poll(() => top(cap)).toBeLessThan(0.9);
+    await app.keyboard.press('Space');
+    await expect(cap).toHaveCSS('opacity', '0');
+  });
+
   test('Main volume turns with a vertical drag only (FL); a double click or Alt+click resets it', async ({ app }) => {
     const knob = app.locator('.mainvol .miniknob');
     const current = () => app.evaluate(() => {

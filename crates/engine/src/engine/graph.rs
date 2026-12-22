@@ -141,6 +141,9 @@ impl Engine {
             c.fx_errors = errs;
             c.plugin_lat = hosted;
             c.plugin_side = side;
+            if let Some(t) = c.take.as_mut() {
+                t.fx_latency_ms = fx_latency_ms_map(&c.project, sr, &c.plugin_lat, &c.builtin_lat);
+            }
             let (mut live, mut fresh) = (HashMap::new(), HashSet::new());
             for_each_slot(&mut graph, |s| {
                 live.insert(s.id, s.kind);
@@ -283,9 +286,11 @@ impl Engine {
         if changed {
             let mut c = self.core.lock();
             self.sync(&mut c, Dirty { mixer: true, ..Default::default() });
-            return !c.graph_deferred;
+            // the state holds the running take's latency while the rebuild is deferred
+            // (`graph_deferred`), so announcing the change stays truthful mid-take
+            self.changed(c);
         }
-        false
+        changed
     }
 
     /// Tries every hosted plugin that did not load once more (an effect or a plugin
@@ -761,7 +766,7 @@ pub(crate) fn meter_leads(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, bui
 /// The delay one effect adds: `catalog::latency` for built-in effects — or the class the
 /// audio thread reported (`builtin`), for ones whose latency-affecting parameters something
 /// automated — and the reported value for hosted plugins (0 when bypassed or not loaded).
-fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> usize {
+pub(crate) fn fx_latency(f: &crate::model::Fx, p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> usize {
     match f.kind {
         FxKind::Plugin | FxKind::Community if f.bypass => 0,
         FxKind::Plugin | FxKind::Community => hosted.get(&f.id).copied().unwrap_or(0),
@@ -819,6 +824,36 @@ pub(crate) fn latency_driven(p: &Project, global_maps: &[MidiMap], overridden: &
         }
     }
     driven
+}
+
+/// Delaying effects (hosted reports, built-in look-aheads, and live modules inside active
+/// Patchers): fx id → ms. Effects that delay nothing are omitted. `hosted` and `builtin`
+/// as in [`fx_latency`].
+pub(crate) fn fx_latency_ms_map(p: &Project, sr: f32, hosted: &HashMap<Id, usize>, builtin: &HashMap<Id, usize>) -> HashMap<Id, f32> {
+    let mut m: HashMap<Id, f32> = HashMap::new();
+    for ins in &p.inserts {
+        for f in &ins.fx {
+            let lat = fx_latency(f, p, sr, hosted, builtin);
+            if lat > 0 {
+                m.insert(f.id, lat as f32 * 1000.0 / sr);
+            }
+            if f.kind == FxKind::Patcher && !f.bypass {
+                if let Some(g) = crate::patch::runnable(p, f) {
+                    let plan = crate::patch::plan(g, |mod_fx| fx_latency(mod_fx, p, sr, hosted, builtin));
+                    if plan.delay_total() <= crate::patch::budget(sr) {
+                        for &i in &plan.order {
+                            let mf = &g.modules[i].fx;
+                            let mlat = fx_latency(mf, p, sr, hosted, builtin);
+                            if mlat > 0 {
+                                m.insert(mf.id, mlat as f32 * 1000.0 / sr);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    m
 }
 
 fn monitor_track(p: &Project) -> Option<usize> {

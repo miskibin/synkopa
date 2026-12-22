@@ -9,6 +9,10 @@ shown in the app after an update and is published as the release notes (see
 ### Added
 
 - **Look-aheads automate.** A limiter's, gate's or de-esser's **Lookahead**, the Rider's **Look-ahead** and **Speed**, the Saturator's **Oversampling** and the Vocoder's **Engine** can now be automated, drawn and MIDI-learned like any other knob. Continuous look-aheads step in whole milliseconds and mode switches step at their options, and the mixer re-plans its delay compensation at each step so parallel tracks stay in time (the mix briefly re-syncs at the step — while a take records, that waits until the take ends).
+- **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
+- **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.
+- **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.
+- **See the delay compensation.** While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
 - **See a recording in the Channel Rack.** Notes you record into a pattern appear in red on their channel as you play them, and the rack follows the playhead past the pattern's end.
 - **Nektar Impact LX+ keyboards work out of the box.** Choose the LX25+ (or LX49+, LX61+, LX88+) as your MIDI keyboard and its Play, Stop, Record, Loop, rewind, forward and track buttons run Synkopa at once; the fader and the last knob move the selected channel's volume and pan.
 - **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
@@ -21,6 +25,7 @@ shown in the app after an update and is published as the release notes (see
 - **Songs with many synths need much less processor.** The built-in synth now needs about a third of the work it did, and Saturator and Reverb are lighter too, with the same sound. Big songs have more headroom at small buffer sizes and export faster.
 - **Songs with many samples need less processor.** A drum hit or loop in the sampler now takes about a third of the work, and samples play on another core while the synths do, so busy drum tracks leave much more headroom. The sound is exactly the same.
 - **The Limiter is lighter.** It needs about a third of the processor while the signal stays well below the ceiling, with exactly the same sound.
+- **A lighter window while the song plays.** On Windows the moving meters, playheads and position slider need about half the processor and less than half the graphics card they did, which counts most on fast (120 Hz and up) screens and laptops. They look the same.
 - **Songs with tuned vocals open faster.** Pitch edits on several clips are prepared side by side instead of one after another.
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
@@ -34,6 +39,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Ctrl+Z right after an edit.** Undo pressed a moment after the first change in a project is no longer ignored.
 - **MIDI recording keeps the first note.** A note struck a moment before the recording starts, in the count-in or just before you turn on Record, was lost. It now starts with the recording.
 - **Playlist clips show the same instrument icons as the track headers.** The bass, drum and other icons on patterns and audio clips were still the old filled ones; menus and the Browser's Library use the new ones too.
 - **The Mixer in its own window lists the effects on the right**, beside the channels and at full height, as in FL Studio. They used to sit in a short strip under the channels, however wide the window was. A Mixer docked at the side does the same once it is wide enough.
@@ -56,6 +62,7 @@ shown in the app after an update and is published as the release notes (see
 - **Play and Stop stay put.** The transport buttons no longer slide right after the first edit of a saved project: the orange unsaved dot now has its own space in the top bar.
 - **The browser demo remembers you.** The welcome and the guided start appear only on your first visit, and your project is kept in the browser: a reload or a later visit opens it where you left off. **Full studio** in the welcome now starts an empty project instead of the demo song.
 - **The browser demo on a phone works upright.** The phone view no longer asks you to turn the phone: the top bar wraps and the Mixer stacks its effects under the channels. Swiping the Channel rack's steps now scrolls the pattern instead of lighting a line of steps (a tap still lights one), swiping empty Playlist lanes scrolls the song, and the horizontal scrollbar follows your finger.
+- **Score view: pick a note's length before placing it.** The value keys (1–7, `.`, Q/W) work with nothing selected: they set the length the next notes you place get, instead of asking for a selection. Click the positions of a quarter-note melody after pressing 5 and every note lands as a quarter.
 
 ## 0.9.65 — 2026-12-20
 
