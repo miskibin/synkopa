@@ -3,9 +3,9 @@
 //! The drive is the engine's character saturator (`dsp::saturator`, triode voicing, auto
 //! gain) and the reverb is the engine's own `reverb_v2`.
 //!
-//! An effect whose mix is at 0 is skipped (a dry bass should not pay for a hall). When its mix
-//! comes up on a held note it starts from silence and its input fades in, so nothing jumps. One
-//! whose mix is automated never sleeps: its lines then already hold what was played.
+//! An effect whose mix is at 0 is skipped until its mix first comes up (a dry bass should not pay
+//! for a hall). On a held note it then starts from silence and its input fades in, so nothing
+//! jumps. One whose mix is automated never sleeps: its lines then already hold what was played.
 
 use std::f32::consts::TAU;
 
@@ -20,48 +20,37 @@ use crate::processor::{ParamBlock, ProcessCtx, Processor};
 const WAKE_S: f32 = 0.01;
 
 /// Whether an effect may be skipped (see the module's notes).
-#[derive(Default)]
 struct Rest {
     /// Its mix is automated: never.
     automated: bool,
     asleep: bool,
-    /// Its lines hold no signal.
+    /// It has not run since it was last cleared. One that has keeps running: clearing its long
+    /// lines on waking would be too much work for one callback.
     clean: bool,
     /// Input gain while it fades in, 0..1.
     fade: f32,
 }
 
-/// What an effect has to do for the next stretch.
-#[derive(PartialEq)]
-enum Turn {
-    Skip,
-    Run,
-    /// Clear what is left from the last time, then run.
-    WakeDirty,
-}
-
 impl Rest {
-    /// `silent`: nothing of the effect can be heard at its mix.
-    fn turn(&mut self, silent: bool) -> Turn {
-        if silent && !self.automated {
+    fn new() -> Self {
+        Self { automated: false, asleep: false, clean: true, fade: 1.0 }
+    }
+    /// Whether the effect runs for the next stretch. `silent`: nothing of it can be heard at
+    /// its mix.
+    fn runs(&mut self, silent: bool) -> bool {
+        if silent && self.clean && !self.automated {
             self.asleep = true;
-            return Turn::Skip;
+            return false;
         }
-        let woke = std::mem::take(&mut self.asleep);
-        let dirty = woke && !self.clean;
-        if woke {
+        if std::mem::take(&mut self.asleep) {
             self.fade = 0.0;
         }
         self.clean = false;
-        if dirty {
-            Turn::WakeDirty
-        } else {
-            Turn::Run
-        }
+        true
     }
     /// The effect was cleared; it plays from its first sample (a new note).
     fn reset(&mut self) {
-        *self = Self { automated: self.automated, clean: true, asleep: false, fade: 1.0 };
+        *self = Self { automated: self.automated, ..Self::new() };
     }
 }
 
@@ -384,9 +373,9 @@ impl Fx {
             reverb,
             air: AirShelf::new(sr),
             rv_vals: [f32::NAN; crate::processor::MAX_PARAMS],
-            rest_chorus: Rest { clean: true, fade: 1.0, ..Rest::default() },
-            rest_delay: Rest { clean: true, fade: 1.0, ..Rest::default() },
-            rest_reverb: Rest { clean: true, fade: 1.0, ..Rest::default() },
+            rest_chorus: Rest::new(),
+            rest_delay: Rest::new(),
+            rest_reverb: Rest::new(),
         }
     }
 
@@ -446,20 +435,11 @@ impl Fx {
         self.sat.process(l, Some(r));
         self.dim.process(l, r, (p[ix::FX_DIM] * 0.01).clamp(0.0, 1.0), sr);
         let ch = p[ix::FX_CHORUS] * 0.01;
-        let turn = self.rest_chorus.turn(ch < 1e-5);
-        if turn == Turn::WakeDirty {
-            self.chorus.l.clear();
-            self.chorus.r.clear();
-        }
-        if turn != Turn::Skip {
+        if self.rest_chorus.runs(ch < 1e-5) {
             self.chorus.process(l, r, ch, p[ix::FX_CMODE] as u8, sr, &mut self.rest_chorus.fade);
         }
         let dm = p[ix::FX_DELAY] * 0.01;
-        let turn = self.rest_delay.turn(dm < 1e-5);
-        if turn == Turn::WakeDirty {
-            self.delay.clear();
-        }
-        if turn == Turn::Skip {
+        if !self.rest_delay.runs(dm < 1e-5) {
             self.delay.d = 0.0;
         } else {
             let dsec = Self::delay_secs(p, bpm);
@@ -490,11 +470,7 @@ impl Fx {
                 self.rv_vals = v;
                 self.reverb.set_params(&ParamBlock { values: v, ..Default::default() });
             }
-            let turn = self.rest_reverb.turn(rm < 1e-3 && self.reverb.wet_faded());
-            if turn == Turn::WakeDirty {
-                self.reverb.reset();
-            }
-            if turn != Turn::Skip {
+            if self.rest_reverb.runs(rm < 1e-3 && self.reverb.wet_faded()) {
                 if self.rest_reverb.fade < 1.0 {
                     self.reverb.fade_in(WAKE_S);
                     self.rest_reverb.fade = 1.0;

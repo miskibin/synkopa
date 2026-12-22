@@ -118,9 +118,9 @@ bank; every lane computes the same whatever its neighbours hold, so the pairing 
 sound. Pitch is exact while it is steady and uses a fast 2^x (3e-7) while it glides or is
 modulated.
 
-Global effects at mix 0 are skipped (`poly/fx.rs`): chorus, delay and reverb once their mix is at
-0 and faded, the saturator's wet path likewise (its dry path keeps the latency). When a mix comes
-up on a held note the effect starts from silence and its input fades in over 10 ms. An effect
+Global effects at mix 0 are skipped (`poly/fx.rs`): chorus, delay and reverb until their mix first
+comes up after the instance was idle, the saturator's wet path whenever its mix is at 0 (its dry
+path keeps the latency). When a mix comes up on a held note the effect starts from silence and its input fades in over 10 ms. An effect
 whose mix is automated never sleeps, so its lines hold what was played before the move.
 
 Wavetables: harmonics capped at 256 per 2048-sample frame, third-octave mip levels crossfaded

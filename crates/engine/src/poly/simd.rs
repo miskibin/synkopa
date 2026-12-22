@@ -325,7 +325,8 @@ impl Analog4 {
 
 #[inline(always)]
 fn guard(x: f32x4) -> f32x4 {
-    x.fast_max(f32x4::splat(-GUARD)).fast_min(f32x4::splat(GUARD))
+    // `x` second: SSE then keeps a NaN (as NEON does), and `Analog::flush` can clear it
+    f32x4::splat(GUARD).fast_min(f32x4::splat(-GUARD).fast_max(x))
 }
 
 #[cfg(test)]
@@ -354,6 +355,14 @@ mod tests {
             assert!((one(tan, x) - want).abs() <= 1.5e-6 * want, "tan {x}: {} {want}", one(tan, x));
         });
         each(-3.0, 3.0, |x| assert_eq!(one(fract, x) as f32, x - x.floor(), "fract {x}"));
+    }
+
+    /// A NaN must reach `Analog::flush`, which clears it; a clamped one would thump.
+    #[test]
+    fn guard_keeps_nan_and_clamps_the_rest() {
+        let y = guard(f32x4::from_array([f32::NAN, 1e9, -1e9, 0.5])).to_array();
+        assert!(y[0].is_nan());
+        assert_eq!(y[1..], [GUARD, -GUARD, 0.5]);
     }
 
     /// The four-lane models are the scalar ones, in every mode, driven hard and swept.
