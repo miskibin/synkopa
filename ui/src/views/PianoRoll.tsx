@@ -56,6 +56,7 @@ import { midiHeld } from '../state/midi';
 import { typingHeld } from '../state/typingKeys';
 import { noteClip, setNoteClip } from '../state/noteClipboard';
 import { addFrameTask, fitCanvas, fonts, Layer } from '../ui/frameLoop';
+import { GLIDE_PX, glider } from '../ui/glide';
 import { dprOf, winOf } from '../ui/surfaces';
 import { Icon } from '../ui/icons';
 import { drawRecNotes, drawRollLane, drawRoll, keyAtY, rollX, rollY, rowOfKey, type RollGeo, type RollLaneMode } from './patternDraw';
@@ -628,6 +629,8 @@ function Roll(props: { z: number; docked?: boolean }) {
   // header cannot paint over it — the layer clips where the canvas does.
   const hlPool: HTMLDivElement[] = [];
   let hlBox: HTMLDivElement | null = null;
+  const phX = (v: number) => `translateX(${v}px)`;
+  let phMoves: { el: HTMLElement; roll: (x: number) => void; ruler: (x: number) => void } | null = null;
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView) return;
     const b = patPlayhead(p);
@@ -643,8 +646,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     const x = rollX(geo(), b * 4);
     phead.style.opacity = phRuler.style.opacity = x >= KW ? '0.85' : '0';
-    phead.style.transform = `translateX(${Math.round(x)}px)`;
-    phRuler.style.transform = `translateX(${Math.round(x) - KW}px)`;
+    if (phMoves?.el !== phead) phMoves = { el: phead, roll: glider(phead, phX, GLIDE_PX), ruler: glider(phRuler, phX, GLIDE_PX) };
+    phMoves.roll(Math.round(x)); phMoves.ruler(Math.round(x) - KW);
     const sp = scoreMode() ? scoreData() : null;
     const sc = sp?.score ?? null;
     if (sc && !hlBox) {

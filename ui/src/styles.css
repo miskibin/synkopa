@@ -83,7 +83,7 @@ a { color: var(--blue); }
 .loopText { font: 500 10px var(--mono); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; flex-shrink: 1; min-width: 0; }
 .projName { font: 500 11px var(--sans); color: var(--fg4); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .inmeter { position: relative; width: 64px; height: 6px; background: var(--bg0); border-radius: 2px; overflow: hidden; contain: strict; }
-.inmeter > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--green); }
+.inmeter > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left; transform: scaleX(0); will-change: transform; background: var(--green); }
 
 /* ---------- browser ---------- */
 .browser { flex: none; display: flex; flex-direction: column; background: var(--bg3); overflow: hidden; }
@@ -351,7 +351,10 @@ a { color: var(--blue); }
 .meter > .rms { position: absolute; inset: 0; background: linear-gradient(0deg, #3f9e72, #4ec08a 60%, #f0c25a 84%, #ff7a2e 89.5%, var(--meter-clip) 90.9%); }
 /* 0 dBFS, on each meter only: a hair across the meter (not across the strip or the mixer) */
 .meter > .m0 { position: absolute; left: 0; right: 0; top: calc(100% * 6 / 66); height: 1px; background: color-mix(in srgb, var(--fg-hi) 60%, transparent); pointer-events: none; }
-.meter > .peakcap { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--fg-hi); }
+/* what moves with the sound has a layer of its own and moves by transform only (views/Mixer `meterTask`) */
+.meter > .mcover { position: absolute; inset: 0; background: var(--bg1); will-change: transform; }
+.meter > .peakcap { position: absolute; inset: 0; opacity: 0; pointer-events: none; will-change: transform, opacity; }
+.meter > .peakcap::after { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: var(--fg-hi); }
 .clipcap { align-self: center; min-width: 30px; height: 14px; margin: 2px 0 1px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--fg6); font: 700 10px var(--mono); cursor: default; }
 .clipcap.on { border-color: var(--meter-clip); background: var(--meter-clip); color: #fff; cursor: pointer; }
 .fader { position: relative; width: 24px; margin-left: 4px; cursor: grab; touch-action: none; }
@@ -1211,7 +1214,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .masterout.clip .mobars { display: none; }
 /* green, yellow from −6 dB, red only past 0 dBFS (the --full tick): the meter's red means clipping */
 .masterout .mobar { position: relative; height: 4px; border-radius: 1px; overflow: hidden; background: linear-gradient(90deg, #3f9e72, #4ec08a 70%, #f0c25a 82%, #f0c25a calc(var(--full) * 100%), #e05263 calc(var(--full) * 100%)); }
-.masterout .mobar > span { position: absolute; inset: 0; background: var(--bg0); transform-origin: right; transform: scaleX(1); }
+.masterout .mobar > span { position: absolute; inset: 0; background: var(--bg0); transform-origin: right; transform: scaleX(1); will-change: transform; }
 .masterout .mobars::after { content: ''; position: absolute; left: calc(var(--full) * 100%); top: -2px; bottom: -2px; width: 1px; background: var(--fg5); }
 .masterout.clip { border-color: var(--red); background: var(--red); cursor: pointer; }
 .masterout.clip:hover { filter: brightness(1.12); }
@@ -1221,7 +1224,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .cpumeter:hover { border-color: var(--line2); }
 .cpumeter .cpuval { grid-column: 1; grid-row: 1; font-size: 10px; line-height: 10px; text-align: right; }
 .cpumeter .cpubar { grid-column: 1; grid-row: 2; position: relative; height: 4px; border-radius: 1px; overflow: hidden; background: var(--line); }
-.cpumeter .cpubar > span { position: absolute; inset: 0; background: var(--green); transform-origin: left; transform: scaleX(0); }
+.cpumeter .cpubar > span { position: absolute; inset: 0; background: var(--green); transform-origin: left; transform: scaleX(0); will-change: transform; }
 .cpumeter.warn .cpubar > span { background: var(--amber); }
 .cpumeter.hot .cpubar > span { background: var(--red); }
 .cpumeter.hot .cpuval { color: var(--red); }
@@ -1327,14 +1330,16 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbstatus .pvwave { flex: 1 1 0; min-width: 0; width: 0; height: 13px; --pv-on: var(--fg2); --pv-off: color-mix(in srgb, var(--fg) 22%, transparent); }
 .tbstatus .pvtime { flex: none; font: 500 10px var(--mono); color: var(--fg5); font-variant-numeric: tabular-nums; }
 /* FL's song position slider: a thin line, the part played lit, a small round handle */
-.songpos { position: relative; width: 100%; height: 20px; cursor: pointer; touch-action: none; outline: none; }
-.songpos .sptrack, .songpos .sphead { pointer-events: none; }
+.songpos { position: relative; contain: layout; width: 100%; height: 20px; cursor: pointer; touch-action: none; outline: none; }
+.songpos .sptrack, .songpos .spride { pointer-events: none; }
 .songpos .sptrack { position: absolute; left: 6px; right: 6px; top: 9px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--fg) 14%, transparent); }
-.songpos .spfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 1px; background: var(--green); }
+.songpos .spfill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); will-change: transform; background: var(--green); }
 .songpos .spfill.pat { background: var(--amber); }
 .songpos .sploop { position: absolute; top: -3px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--green) 60%, transparent); }
 .songpos .spmark { position: absolute; top: -2px; width: 1px; height: 6px; background: var(--amber); }
 /* the handle rides on the track (its 6 px insets keep it inside the slider) */
+/* carries the handle along the track (`contain` on .songpos keeps what it reaches past the end out of the bar's width) */
+.songpos .spride { position: absolute; left: 6px; right: 6px; top: 0; bottom: 0; will-change: transform; }
 .songpos .sphead { position: absolute; top: 4px; left: 0; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, var(--bg7), var(--bg2)); box-shadow: 0 0 0 1px color-mix(in srgb, #000 45%, transparent), 0 1px 2px var(--shadow); }
 .songpos .sphead::after { content: ''; position: absolute; left: 5px; top: 2px; width: 1px; height: 7px; background: var(--fg2); }
 .songpos:hover .sphead, .songpos:focus-visible .sphead { box-shadow: 0 0 0 1px var(--blue), 0 1px 2px var(--shadow); }
@@ -1826,7 +1831,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .smpwave [data-sample-handle^="fade"] { width: 11px; height: 11px; bottom: auto; background: var(--fg-hi); cursor: col-resize; }
 .smpwave [data-sample-handle="fadeIn"] { margin-left: -1px; border-radius: 0 0 4px 0; }
 .smpwave [data-sample-handle="fadeOut"] { margin-left: -10px; border-radius: 0 0 0 4px; }
-.smpwave .smppreview { position: absolute; inset: 0 auto 0 0; width: 1px; background: var(--playhead); opacity: 0; pointer-events: none; }
+.smpwave .smppreview { position: absolute; inset: 0 auto 0 0; width: 1px; background: var(--playhead); opacity: 0; pointer-events: none; will-change: transform; }
 .smpwin .pkeys { margin-bottom: 0; }
 /* the sampler's Sample | Envelope pages and its volume envelope graph (FL's SMP and INS pages) */
 .smpwin .smptabs, .chanwin .smptabs { align-self: flex-start; margin: 10px 12px 0; }
@@ -3429,6 +3434,7 @@ button.chip { color: var(--fg); }
    Its width is odd (two meters, the hair between, the frame), the fader's even: the strip's middle falls on whole px */
 .strip .meters { position: relative; flex: none; display: flex; gap: 1px; border: 1px solid var(--line2); border-radius: 2px; background: var(--line2); }
 .strip .meters .meter { border-radius: 0; background: var(--bg0); }
+.strip .meters .mcover { background: var(--bg0); }
 /* the level's scale, left of the meters: numbers on the master and on the strip under the pointer */
 .strip .mscale { position: absolute; right: 100%; top: 0; bottom: 0; width: 16px; margin-right: 3px; display: none; pointer-events: none; }
 .strip[data-ins="0"] .mscale, .strip:hover .mscale { display: block; }

@@ -39,6 +39,7 @@ import { dblCheck, dragCursor, edgeScroller, escCancels, fineMul, panDrag, track
 import { fitRows, fitSpan, rowsInSpan, zoomFloor, zoomScroll, zoomToRange } from '../lib/viewNav';
 import { barsText } from '../lib/pattern';
 import { addFrameTask, fitCanvas, fonts } from '../ui/frameLoop';
+import { GLIDE_PX, glider } from '../ui/glide';
 import { CLIP_MENU_W, autoClipDeleteLeft, autoClipDeleteRight, drawFades, drawFollowFlash, drawGrid, drawOverlaps, gridLookups, refreshLookupPattern, trackClipsOf, type View } from './playlistDraw';
 import { FOLLOW_FLASH_MS, followFlash } from '../state/patternFollow';
 import { drawRuler, drawSigChips, rulerCursor, rulerDown as rulerPress, sigHit, RULER_H, type RulerHost } from '../ui/timeRuler';
@@ -680,11 +681,12 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     mkCv.style.transform = `translateX(${t.x}px)`;
   };
   /** The playhead lives in grid coordinates like the canvases: it scrolls with them. */
+  let movePh: ((x: number) => void)[] | null = null;
   const placePlayhead = (beat: number) => {
     const x = Math.max(0, beat) * U.bw;
     if (x !== lastPhX) {
       lastPhX = x;
-      phGrid.style.transform = phRuler.style.transform = `translateX(${x}px)`;
+      for (const move of movePh ??= [phGrid, phRuler].map(el => glider(el, v => `translateX(${v}px)`, GLIDE_PX))) move(x);
     }
   };
   /** The head cell's live BPM: what the map plays at the playhead (the draw loop runs per frame). */

@@ -25,6 +25,12 @@ try:
 except Exception:
     user32.SetProcessDPIAware()
 
+user32.WindowFromPoint.argtypes = [wt.POINT]
+user32.WindowFromPoint.restype = wt.HWND
+user32.GetForegroundWindow.restype = wt.HWND
+user32.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+user32.GetAncestor.restype = wt.HWND
+
 now = time.perf_counter
 
 
@@ -103,6 +109,16 @@ def focus(hwnd: int) -> None:
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE (only a minimized window: it would un-maximize)
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.15)
+    if user32.GetForegroundWindow() != hwnd:
+        # Windows refused (a notification or the taskbar holds the focus): click the window's
+        # own title bar, where nothing is drawn
+        l, t, r, _ = _rect(hwnd)
+        x, y = l + (r - l) * 5 // 8, t + 27
+        if user32.GetAncestor(user32.WindowFromPoint(wt.POINT(x, y)), 2) == hwnd:  # GA_ROOT
+            click(x, y)
+            time.sleep(0.3)
+    # else the keys that follow would go to someone else's window
+    assert user32.GetForegroundWindow() == hwnd, "could not bring the app to the front"
 
 
 def clear_desktop() -> None:
@@ -117,11 +133,15 @@ def maximize(hwnd: int) -> None:
     time.sleep(0.3)
 
 
-def kill(image: str) -> None:
-    subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
-    t = now()
-    while process_ids(image) and now() - t < 10:
-        time.sleep(0.1)
+def kill(proc: subprocess.Popen) -> None:
+    """Ends one process this script started (by its handle, never by name: the user may have
+    the same app open with unsaved work)."""
+    if proc.poll() is None:
+        proc.kill()
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def close(hwnd: int) -> None:
