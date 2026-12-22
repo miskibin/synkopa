@@ -111,6 +111,41 @@ describe('setMarkerName', () => {
   });
 });
 
+describe('setMarkerColor', () => {
+  async function marker(): Promise<number> {
+    const id = M.addMarker(8, false)!;
+    await sync();
+    return id;
+  }
+
+  it('recolors the marker', async () => {
+    const id = await marker();
+    M.setMarkerColor(id, '#e05a8a');
+    await sync();
+    expect(markers().find(m => m.id === id)!.color).toBe('#e05a8a');
+  });
+
+  it('the same colour again is not an edit (case-insensitive)', async () => {
+    const id = await marker();
+    M.setMarkerColor(id, '#e05a8a');
+    await sync();
+    const before = store.plain(markers().find(m => m.id === id)!);
+    M.setMarkerColor(id, '#E05A8A');
+    await sync();
+    expect(store.plain(markers().find(m => m.id === id)!)).toEqual(before);
+  });
+
+  it('clears the colour back to default amber', async () => {
+    const id = await marker();
+    M.setMarkerColor(id, '#e05a8a');
+    await sync();
+    expect(markers().find(m => m.id === id)!.color).toBe('#e05a8a');
+    M.setMarkerColor(id);
+    await sync();
+    expect(markers().find(m => m.id === id)!.color).toBeUndefined();
+  });
+});
+
 describe('deleteMarker and the jumps', () => {
   it('deleting says which marker went', async () => {
     const id = M.addMarker(8, false)!;

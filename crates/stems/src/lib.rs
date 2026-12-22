@@ -39,12 +39,49 @@ pub const LICENSE_NOTE: &str = "Demucs v4 (HTDemucs) by Meta AI Research: code a
 /// The stems [`Separator::sources`] lists for this model, in its order.
 pub const STEMS: [&str; 4] = ["drums", "bass", "other", "vocals"];
 
-/// Where the downloaded model lives (`WAVE_STEMS_MODEL` overrides it): `<data>/Models/htdemucs.onnx`.
-pub fn model_path() -> std::path::PathBuf {
+/// One published model export: where to download it and which stems it writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub bytes: u64,
+    /// The stems [`Separator::sources`] lists for this model, in its order.
+    pub stems: &'static [&'static str],
+}
+
+/// The standard 4-source export (drums, bass, other, vocals).
+pub const STANDARD: ModelInfo =
+    ModelInfo { id: MODEL_ID, name: MODEL_NAME, url: MODEL_URL, sha256: MODEL_SHA256, bytes: MODEL_BYTES, stems: &STEMS };
+
+/// Every model the app can install. The 6-source export (adds guitar and piano;
+/// `scripts/export-htdemucs-onnx.py htdemucs_6s`) joins here once its file is published on a
+/// `models-htdemucs-v*` release with a pinned sha256 and size: everything else is ready —
+/// [`Separator::load`] reads the model's own `sources` metadata, [`Separator::separate`] is
+/// generic over the source count, and the export script already takes the model name.
+pub const MODELS: &[ModelInfo] = &[STANDARD];
+
+/// The model an id names, or `None` for an unknown one (a bad CLI arg must fail here, not
+/// mid-download).
+pub fn model_info(id: &str) -> Option<&'static ModelInfo> {
+    MODELS.iter().find(|m| m.id == id)
+}
+
+/// Where the model `id`'s download lives (`WAVE_STEMS_MODEL` overrides it — the test rig's
+/// stand-in file stands in for whatever model is asked): `<data>/Models/<id>.onnx`.
+/// `id` must be a single path component (no separators or `..`).
+pub fn model_path_for(id: &str) -> std::path::PathBuf {
+    assert!(!id.is_empty() && !id.contains(['/', '\\']) && id != "." && id != "..", "stem model id `{id}` must be a plain file stem");
     if let Some(p) = std::env::var_os("WAVE_STEMS_MODEL") {
         return p.into();
     }
-    wave_rmvpe::models_dir().join("htdemucs.onnx")
+    wave_rmvpe::models_dir().join(format!("{id}.onnx"))
+}
+
+/// Where the standard model's download lives (the paths the status and the CLI show).
+pub fn model_path() -> std::path::PathBuf {
+    model_path_for(MODEL_ID)
 }
 
 /// ONNX Runtime threads for a separation: leave two logical cores for the audio engine and the
@@ -454,6 +491,39 @@ mod tests {
         // a pre-release tag of its own: never `releases/latest`, which the app updater reads
         assert!(MODEL_URL.starts_with("https://github.com/miskibin/synkopa/releases/download/models-htdemucs-v"), "{MODEL_URL}");
         assert!((2..=8).contains(&default_threads()));
+    }
+
+    #[test]
+    fn every_listed_model_is_pinned_and_resolvable() {
+        assert!(!MODELS.is_empty());
+        assert_eq!(model_info(MODEL_ID), Some(&STANDARD));
+        assert_eq!(model_info("nope"), None);
+        for m in MODELS {
+            assert_eq!(m.id, model_info(m.id).unwrap().id);
+            assert!(m.sha256.len() == 64 && m.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{}: sha", m.id);
+            assert!(m.bytes > 50_000_000 && m.bytes < 200_000_000, "{}: size", m.id);
+            assert!(
+                m.url.starts_with("https://github.com/miskibin/synkopa/releases/download/models-htdemucs-v"),
+                "{}: {url}",
+                m.id,
+                url = m.url
+            );
+            assert!(m.stems.len() >= 4, "{}: stems", m.id);
+            // a WAVE_STEMS_MODEL override wins for every id (the test rig's escape hatch):
+            // with one set, every path is that file; without it, the documented shapes hold
+            match std::env::var_os("WAVE_STEMS_MODEL") {
+                Some(over) => {
+                    let over = std::path::PathBuf::from(over);
+                    assert_eq!(model_path_for(m.id), over, "{}: path", m.id);
+                    assert_eq!(model_path(), over);
+                }
+                None => {
+                    assert!(model_path_for(m.id).ends_with(format!("{id}.onnx", id = m.id)), "{}: path", m.id);
+                    // the standard model keeps its documented path shape
+                    assert!(model_path().ends_with("htdemucs.onnx"));
+                }
+            }
+        }
     }
 
     #[test]

@@ -2144,6 +2144,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       { t: 'item', label: tl('a.mk.jumpHere'), act: () => MK.jumpTo(m.id) },
       { t: 'item', label: tl('a.mk.loop'), kbd: tl('a.mk.dblClick'), title: tl('a.mk.loopTip'), act: () => MK.loopSection(m.id) },
       { t: 'item', label: tl('a.mk.rename'), act: () => MK.renameMarker(m.id) },
+      { t: 'swatches', current: m.color, pick: col => MK.setMarkerColor(m.id, col), clear: () => MK.setMarkerColor(m.id) },
       { t: 'sep' },
       { t: 'item', label: tl('a.mk.delete'), danger: true, act: () => MK.deleteMarker(m.id) },
     ], 200);
@@ -2301,7 +2302,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // lane taller or shorter (they keep their proportions), Ctrl+wheel over it zooms. Its unit is the
   // average lane, so a position stays put while the lanes change height. Heights are view state
   // (no undo step), like Alt+wheel.
-  const laneAvg = () => { const t = S.project.tracks; return t.length ? t.reduce((a, x) => a + x.h, 0) / t.length : 56; };
+  const laneAvg = createMemo(() => { const t = S.project.tracks; return t.length ? t.reduce((a, x) => a + x.h, 0) / t.length : 56; });
   const vRange = (): ZRange => { const a = laneAvg(); return { pos: scroll().y / a, len: ch() / a }; };
   const vLimits = () => { const a = laneAvg(); return { total: Math.max(gridH() + 40, ch()) / a, minLen: ch() / LANE_H_MAX, maxLen: ch() / LANE_H_MIN }; };
   const setV = (r: ZRange) => {

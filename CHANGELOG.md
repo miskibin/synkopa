@@ -8,6 +8,10 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Flam a hit in the Piano roll.** Tools → Flam turns every selected note (or the whole channel) into a roll: 2..6 hits a 32nd apart, each quieter than the one before — the classic rolled-drum gesture. Slide notes stay as they are.
+- **Colour the timeline's sections.** Right-click a Playlist marker and pick a colour — the flag and label take it, so verse, chorus and drop read at a glance. The usual amber stays for markers without one.
+- **Pitch Correct: build your own scale.** In the effect's note ribbon, click a note to drop it out of the scale (click again to bring it back) — the tuning snaps only to the notes you leave lit, and the readout says custom. The mask saves with the project, undoes in one step, and the named scales still work as before.
+- **See the delay compensation.** While an effect reports a latency, the Mixer's title bar shows the amount the whole mix is lined up to (PDC), and that effect's window shows its own share — so a laggy look-ahead plugin can name itself. Both readouts hide when nothing reports a latency.
 - **See a recording in the Channel Rack.** Notes you record into a pattern appear in red on their channel as you play them, and the rack follows the playhead past the pattern's end.
 - **Nektar Impact LX+ keyboards work out of the box.** Choose the LX25+ (or LX49+, LX61+, LX88+) as your MIDI keyboard and its Play, Stop, Record, Loop, rewind, forward and track buttons run Synkopa at once; the fader and the last knob move the selected channel's volume and pan.
 - **Rewind / Forward one bar** can be put on any controller button (**File → MIDI mappings…**).
@@ -21,6 +25,7 @@ shown in the app after an update and is published as the release notes (see
 - **Songs with many samples need less processor.** A drum hit or loop in the sampler now takes about a third of the work, and samples play on another core while the synths do, so busy drum tracks leave much more headroom. The sound is exactly the same.
 - **The Limiter is lighter.** It needs about a third of the processor while the signal stays well below the ceiling, with exactly the same sound.
 - **A lighter window while the song plays.** On Windows the moving meters, playheads and position slider need about half the processor and less than half the graphics card they did, which counts most on fast (120 Hz and up) screens and laptops. They look the same.
+- **Lighter scrolling.** Scrolling the Playlist and the Piano roll makes the window do much less work per frame. The scrollbars look and work the same.
 - **Songs with tuned vocals open faster.** Pitch edits on several clips are prepared side by side instead of one after another.
 - **Replace opens the new instrument.** Right-click a channel, pick another instrument under **Replace**, and its window opens at once, a plugin's own window included. A channel window that was already open stays where it is.
 - **Patcher: a cable's controls are on the cable.** Point at a cable and its level knob, **Mute** and **Unplug** appear right there instead of in a row above the map. You hear the level change as you turn the knob.
