@@ -7,7 +7,7 @@ import { t, tName } from '../lib/i18n';
 import { ROLES, SOURCES, TRAITS, type NebSound, type Role, type Source, type Trait } from '../lib/nebulaSearch';
 import { ROLE_PALETTES } from '../lib/color';
 import {
-  addSelected, cancelReplace, closeNebula, fallbackText, lostAutomation, NEB, nebOpener, replaceSelected, results, selectSound, setNebFavsOnly, setNebMode, setNebQuery,
+  addSelected, cancelReplace, closeNebula, fallbackText, keysTaken, lostAutomation, NEB, nebOpener, replaceSelected, results, selectSound, setNebFavsOnly, setNebMode, setNebQuery,
   setNebRole, setNebSource, setNebView, soundById, soundName, stopAudition, toggleFav,
 } from '../state/nebula';
 import { midiStatus } from '../state/midi';
@@ -15,6 +15,7 @@ import { chanById, curPat } from '../state/pattern';
 import { DeviceIcon } from '../ui/deviceIcons';
 import { Glyph } from '../ui/Glyph';
 import { APP_GLYPH, ROLE_GLYPH } from '../ui/menuIcons';
+import { U } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 import { useSize } from './patternShared';
@@ -247,7 +248,7 @@ function Detail(props: { s: NebSound; matched: string[] }) {
         <button class={['neb-fav', { on: fav() }]} aria-pressed={fav() ? 'true' : 'false'} title={fav() ? t('d.neb.favRemove') : t('d.neb.favAdd')} aria-label={fav() ? t('d.neb.favRemove') : t('d.neb.favAdd')} onClick={() => toggleFav(s().id)} data-neb-fav>★</button>
       </div>
       <div class="neb-dsub">{srcLabel(s().src)} · {tName(s().cat)} · {roleLabel(s().role)}<For each={s().roles ?? []}>{r => <span> · {roleLabel(r)}</span>}</For></div>
-      <Show when={midiStatus()?.connected}>
+      <Show when={NEB.keys === s().id ? midiStatus()?.connected : null}>
         {d => <div class="neb-midi" data-neb-midi><Glyph g={APP_GLYPH.shortcuts} size={13} /><span class="ell" title={d().name}>{t('d.neb.midi', { device: d().name })}</span></div>}
       </Show>
       <Show when={props.matched.length}><div class="neb-dlabel">{t('d.neb.matched')}</div></Show>
@@ -284,6 +285,7 @@ function Detail(props: { s: NebSound; matched: string[] }) {
 }
 
 export function Nebula() {
+  effect(() => { if (U.playing || U.patPlaying) keysTaken(); });
   const res = createMemo(() => (NEB.open ? results() : { hits: [], unknown: [] }));
   // a search with no result dims the whole map, as it empties the list
   const matching = createMemo(() => (NEB.q.trim() || NEB.role || NEB.src !== 'all' || NEB.favsOnly ? new Set(res().hits.map(h => h.s.id)) : null));

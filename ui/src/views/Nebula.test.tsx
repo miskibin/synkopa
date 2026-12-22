@@ -138,6 +138,18 @@ describe('Nebula', () => {
     fireEvent.click(q('[data-neb-row="keys/marimba"]')!);
     await until(() => neb.NEB.status.kind === 'playing');
     expect(mock.soundKeys).toMatchObject({ kind: 'keys', keys: { instrument: 'marimba' } });
+    const midi = await import('../state/midi');
+    midi.startMidi(); await breathe();
+    await midi.selectMidiDevice('mock-keys'); await breathe();
+    expect(q('[data-neb-midi]')!.textContent).toContain('plays this sound');
+    // a sound that does not load leaves the keys with the one before: its details do not claim them
+    const real = mock.soundAudition.bind(mock);
+    mock.soundAudition = async () => { throw new Error('recordings are unavailable'); };
+    neb.selectSound('keys/cello'); await until(() => neb.NEB.status.kind === 'error');
+    expect(q('[data-neb-midi]')).toBeNull();
+    mock.soundAudition = real;
+    neb.selectSound('keys/marimba'); await until(() => neb.NEB.status.kind === 'playing');
+    expect(q('[data-neb-midi]')).not.toBeNull();
     // stopping the loop leaves the sound under the keys: that is when it is played by hand
     neb.stopAudition(); await breathe();
     expect(mock.soundKeys).not.toBeNull();
