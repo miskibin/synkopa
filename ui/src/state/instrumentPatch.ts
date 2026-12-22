@@ -1,4 +1,4 @@
-import { chanFuncDefault, VOL_UNITY, type Channel, type Fx, type Id, type Insert, type NoteCable, type Op, type PatchEnd } from '../api/types';
+import { chanFuncDefault, VOL_UNITY, type Cable, type Channel, type Fx, type Id, type Insert, type NoteCable, type Op, type PatchEnd } from '../api/types';
 import { allocId, plain, S } from './store';
 import { commit } from './edit';
 import { builtinFx, openPlug } from './actions';
@@ -26,7 +26,10 @@ export const sounds: Sound[] = [
 
 function processor(sound?: Sound): Fx {
   const f: Fx = { id: allocId(), type: 'patcher', params: {}, bypass: false, preset: null };
-  if (!sound) return f;
+  if (!sound) {
+    f.patch = { modules: [], cables: [{ id: allocId(), from: { kind: 'input' }, to: { kind: 'output' } }] };
+    return f;
+  }
   const drive = sound.fx === 'drive', echo = sound.fx === 'echo';
   const a = builtinFx(drive ? 'sat' : echo ? 'delay' : 'chorus')!;
   const b = builtinFx('reverb')!;
@@ -38,7 +41,7 @@ function processor(sound?: Sound): Fx {
   const mod = (fx: Fx): PatchEnd => ({ kind: 'module', id: fx.id });
   const link = (from: PatchEnd, to: PatchEnd, gain = 1) => ({ id: allocId(), from, to, gain });
   f.patch = {
-    modules: (drive ? [a] : [a,b]).map((fx,i) => ({ fx, x: drive ? 350 : 210 + 270*i, y: 222 })),
+    modules: (drive ? [a] : [a,b]).map((fx,i) => ({ fx, x: drive ? 440 : 324 + 200*i, y: 278 })),
     cables: [link(input, output), link(input, mod(a)), ...(drive ? [] : [link(mod(a), mod(b))]), link(mod(drive ? a : b), output, sound.send)],
   };
   return f;
@@ -49,13 +52,58 @@ export const strip = (id: Id, name: string, color: string): Insert =>
 
 export function layerOps(c: Channel, input: Id, bus: Id, zone: Partial<Zone> = {}): Op[] {
   const ops: Op[] = [];
-  let insert = bus;
-  if (c.kind === 'plugin') {
-    insert = allocId();
-    ops.push({ op: 'putInsert', insert: { ...strip(insert, c.name, c.color), master: false, sends: [{ to: bus, gain: 1 }] } });
-  }
+  const insert = allocId();
+  ops.push({ op: 'putInsert', insert: { ...strip(insert, c.name, c.color), master: false, sends: [{ to: bus, gain: 1 }] } });
   ops.push(chanOp(c, { insert, func: { ...(plain(c.func) ?? chanFuncDefault()), layer: { input, bus, ...full, ...zone } } }));
+  const fx = S.project.inserts.find(m => m.id === bus)?.fx.find(f => f.type === 'patcher');
+  if (fx?.patch && !fx.patch.cables.some(c => c.from.kind === 'input')) {
+    ops.push({ op: 'editPatch', patcherId: fx.id, changes: [{ change: 'connect',
+      cable: { id: allocId(), from: { kind: 'instrument', id: insert }, to: { kind: 'output' } } }] });
+  }
   return ops;
+}
+
+// Expand each summed input in place, preserving parallel sends, their gain and mute.
+function expand(cables: Cable[], strips: Id[]): Cable[] {
+  return cables.flatMap((c): Cable[] => c.from.kind !== 'input' ? [c] :
+    strips.map(id => ({ ...c, id: allocId(), from: { kind: 'instrument', id } })));
+}
+
+export function disconnectLayer(c: Channel) {
+  const z = c.func?.layer;
+  if (!z || c.id === z.input) return;
+  const ops: Op[] = [chanOp(c, { func: { ...plain(c.func!), layer: undefined } })];
+  const fx = S.project.inserts.find(m => m.id === z.bus)?.fx.find(f => f.type === 'patcher');
+  const source = S.project.inserts.find(m => m.id === c.insert);
+  if (source && source.id !== z.bus && fx?.patch) {
+    const changes = fx.patch.cables.filter(k => k.from.kind === 'instrument' && k.from.id === source.id)
+      .map(k => ({ change: 'disconnect' as const, id: k.id }));
+    if (changes.length) ops.push({ op: 'editPatch', patcherId: fx.id, changes });
+    // The channel still plays its own notes through its strip after leaving the patch.
+    ops.push({ op: 'putInsert', insert: { ...plain(source), master: true, sends: plain(source.sends ?? []).filter(s => s.to !== z.bus) } });
+  }
+  return commit(ops, 'Disconnect layer');
+}
+
+export function splitInputs(fx: Fx, members: Channel[]) {
+  if (!fx.patch) return;
+  const ops: Op[] = [], strips: Id[] = [];
+  for (const c of members) {
+    const z = c.func!.layer!;
+    if (c.insert && c.insert !== z.bus) strips.push(c.insert);
+    else {
+      const add = layerOps(c, z.input, z.bus, plain(z));
+      for (const o of add) if (o.op === 'putInsert') strips.push(o.insert.id);
+      ops.push(...add);
+    }
+  }
+  const inputs = fx.patch.cables.filter(c => c.from.kind === 'input');
+  if (inputs.length) ops.push({ op: 'editPatch', patcherId: fx.id, changes: [
+    ...fx.patch.modules.filter(m => m.x < 280).map(m => ({ change: 'move' as const, id: m.fx.id, x: 300, y: m.y })),
+    ...inputs.map(c => ({ change: 'disconnect' as const, id: c.id })),
+    ...expand(plain(inputs), strips).map(cable => ({ change: 'connect' as const, cable })),
+  ] });
+  return commit(ops, 'Separate instrument outputs');
 }
 
 export async function makePatch(sound?: Sound, existing?: Channel) {
@@ -79,6 +127,8 @@ export async function makePatch(sound?: Sound, existing?: Channel) {
       ops.push(...layerOps({ ...c, ...keep, color, name: i ? c.name : name, vol: level, pan }, input, bus, { transpose, ...zone }));
     }
   }
+  const strips = ops.flatMap(o => o.op === 'putInsert' && o.insert.id !== bus ? [o.insert.id] : []);
+  fx.patch!.cables = expand(fx.patch!.cables, strips);
   if (await commit(ops, 'Instrument Patcher')) {
     selectChannel(input);
     setU({ mixSel: bus, fxSel: fx.id });

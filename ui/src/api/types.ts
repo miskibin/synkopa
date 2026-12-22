@@ -168,7 +168,7 @@ export interface PatchModule { fx: Fx; label?: string; x: number; y: number }
 /** A cable with its own level (linear 0..2; absent = 1) and mute (absent = off). */
 export interface Cable { id: Id; from: PatchEnd; to: PatchEnd; gain?: number; mute?: boolean }
 /** "From Synkopa" (`input`), "To Synkopa" (`output`) or a module. */
-export type PatchEnd = { kind: 'input' } | { kind: 'output' } | { kind: 'module'; id: Id };
+export type PatchEnd = { kind: 'instrument'; id: Id } | { kind: 'input' } | { kind: 'output' } | { kind: 'module'; id: Id };
 /** One change of an `editPatch` batch (crates/engine/src/patch.rs `PatchChange`). */
 export type PatchChange =
   | { change: 'add'; module: PatchModule }

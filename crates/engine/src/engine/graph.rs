@@ -1459,9 +1459,10 @@ fn build_patcher(
         .zip(&plan.delay)
         .filter_map(|(c, d)| {
             let delay = (*d)?;
-            let from = match c.from.module() {
-                Some(id) => Src::Module(*pos.get(&id)?),
-                None => Src::Input,
+            let from = match c.from {
+                crate::model::PatchEnd::Instrument { id } => Src::Instrument(id),
+                crate::model::PatchEnd::Module { id } => Src::Module(*pos.get(&id)?),
+                _ => Src::Input,
             };
             let to = match c.to.module() {
                 Some(id) => Dst::Module(*pos.get(&id)?),

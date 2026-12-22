@@ -10,7 +10,7 @@ import { activeSurface } from '../ui/surfaces';
 import { defaultDock, defaultHomes, defaultSizes, isDocked, type DockHomes, type DockLayout, type PaneId, type PaneSizes } from '../lib/dock';
 /** Where the effect picker puts its effect inside a Patcher (#679): beside a box, on a cable (its
  *  source → the effect → its end), or in place of a module; `width` is the map's, for placing. */
-export type PickInto = { patcher: Id; width: number; beside?: Id; cable?: Id; replace?: Id };
+export type PickInto = { strips?: Id[]; patcher: Id; width: number; beside?: Id; cable?: Id; replace?: Id };
 
 export { parseLayout } from '../lib/layout';
 

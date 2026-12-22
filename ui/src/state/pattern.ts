@@ -962,6 +962,7 @@ export async function cloneChannel(c: Channel) {
   const ops: Op[] = [];
   if (c.func?.layer?.input === c.id) {
     const oldBus = c.func.layer.bus, bus = allocId();
+    const sources = new Map<Id, Id>();
     async function duplicateStrip(from: Id, to: Id) {
       const strip = S.project.inserts.find(m => m.id === from);
       if (!strip) return;
@@ -981,11 +982,17 @@ export async function cloneChannel(c: Channel) {
       }
       if (x.insert && x.insert !== oldBus && S.project.inserts.some(m => m.id === x.insert && m.sends?.some(s => s.to === oldBus))) {
         const to = allocId();
+        sources.set(x.insert, to);
         await duplicateStrip(x.insert, to);
         x.insert = to;
       } else x.insert = bus;
       x.func!.layer = { ...x.func!.layer!, input: id, bus };
       ops.push(chanOp(x));
+    }
+    for (const op of ops) if (op.op === 'putFx' && op.insertId === bus) {
+      for (const { from } of op.fx.patch?.cables ?? []) {
+        if (from.kind === 'instrument') from.id = sources.get(from.id) ?? from.id;
+      }
     }
   } else {
     if (copy.func?.layer) copy.func = { ...plain(copy.func), layer: undefined };

@@ -168,7 +168,8 @@ describe('Instrument Patcher', () => {
       expect(voices).toHaveLength(sound.voices.length);
       expect(voices.every(c => c.func?.layer?.input === voices[0].id)).toBe(true);
       expect(voices.map(c => c.kind === 'synth' && c.synth.preset)).toEqual(sound.voices.map(v => v[0]));
-      expect(bus.fx[0].patch?.cables.some(c => c.from.kind === 'input' && c.to.kind === 'output')).toBe(true);
+      expect(bus.fx[0].patch?.cables.filter(c => c.to.kind === 'output' && c.from.kind === 'instrument').map(c => c.from))
+        .toEqual(voices.map(c => ({ kind: 'instrument', id: c.insert })));
     }
     const root = store.S.project.channels!.find(c => c.name === 'Left Bank')!;
     await cloneChannel(root);
@@ -179,7 +180,9 @@ describe('Instrument Patcher', () => {
     expect(voices.map(c => c.func!.layer!.keyLo)).toEqual([0,60,60]);
     expect(voices[2].func!.layer!.velLo).toBe(89);
     const fx = (id: Id) => p.inserts.find(m => m.id === id)!.fx[0];
-    expect(fx(clone.insert!).patch!.modules[0].fx.id).not.toBe(fx(root.insert!).patch!.modules[0].fx.id);
+    const patch = fx(clone.func!.layer!.bus).patch!;
+    expect(patch.modules[0].fx.id).not.toBe(fx(root.func!.layer!.bus).patch!.modules[0].fx.id);
+    expect(patch.cables.every(({ from }) => from.kind !== 'instrument' || voices.some(v => v.insert === from.id))).toBe(true);
     await mock.undo();
     await sync();
     expect(store.S.project.channels!.some(c => c.func?.layer?.input === clone.id)).toBe(false);
@@ -200,7 +203,7 @@ it('replacing a muted channel keeps the mix and group across all layers', async 
   const voices = p.channels!.filter(c => c.func?.layer?.input === original.id);
   expect(voices).toHaveLength(3);
   for (const c of voices) expect(c).toMatchObject({ mute: true, solo: true, group: 'Band', color: original.color });
-  expect(p.inserts.find(m => m.id === voices[0].insert)).toMatchObject({ vol: .42, pan: -.3 });
+  expect(p.inserts.find(m => m.id === voices[0].func!.layer!.bus)).toMatchObject({ vol: .42, pan: -.3 });
 });
 
 it('removing a wrapped sample detaches surviving instruments', async () => {
@@ -217,4 +220,31 @@ it('removing a wrapped sample detaches surviving instruments', async () => {
   const layer = store.S.project.channels!.find(x => x.id === id)!;
   expect(layer.func?.layer).toBeUndefined();
   expect(await edit.commit([{ op: 'putChannel', channel: { ...store.plain(layer), pan: .3 } }], 'Pan')).toBe(true);
+});
+
+it('separates a legacy bus without losing its cables, then detaches a voice in one undo step', async () => {
+  const { splitInputs, disconnectLayer } = await import('./instrumentPatch');
+  const { ins, owner } = await patched();
+  const channels = store.S.project.channels!.slice(0, 2);
+  const input = channels[0].id;
+  const { chanFuncDefault } = await import('../api/types');
+  const layer = { input, bus: ins, keyLo: 0, keyHi: 127, velLo: 1, velHi: 127, transpose: 0 };
+  await edit.commit(channels.map(c => ({ op: 'putChannel', channel: { ...store.plain(c), insert: ins, func: { ...chanFuncDefault(), layer } } })), 'Legacy');
+  await sync();
+  const fx = () => store.S.project.inserts.find(m => m.id === ins)!.fx.find(f => f.id === owner)!;
+  const members = () => store.S.project.channels!.filter(c => c.func?.layer?.input === input);
+  expect(await splitInputs(fx(), members())).toBe(true);
+  await sync();
+  const routes = () => fx().patch!.cables.filter(c => c.from.kind === 'instrument');
+  expect(routes()).toHaveLength(4);
+  expect(new Set(members().map(c => c.insert)).size).toBe(2);
+  const source = members()[1].insert;
+  expect(await disconnectLayer(members()[1])).toBe(true);
+  await sync();
+  expect(routes()).toHaveLength(2);
+  expect(store.S.project.inserts.find(m => m.id === source)).toMatchObject({ master: true, sends: [] });
+  await mock.undo();
+  await sync();
+  expect(routes()).toHaveLength(4);
+  expect(members()).toHaveLength(2);
 });

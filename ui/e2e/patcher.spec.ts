@@ -90,7 +90,9 @@ test('Instrument Patcher splits a keyboard, connects a rack channel and edits th
   await expect(layers).toHaveCount(3);
   const channel = (s: S) => s.project.channels!.find(c => c.name === 'Left Bank')!;
   expect(channel(await engine(app)).func!.layer!.keyHi).toBe(59);
-  const transpose = layers.last().getByLabel('Analog Brass Transpose');
+  await expect(app.locator('[data-module]')).toHaveCount(2);
+  await layers.last().locator('rect').first().click();
+  const transpose = app.getByLabel('Analog Brass Transpose');
   await transpose.fill('12');
   await transpose.press('Tab');
   await pollEngine(app, s => s.project.channels!.find(c => c.name === 'Analog Brass')?.func?.layer?.transpose).toBe(12);
@@ -102,10 +104,14 @@ test('Instrument Patcher splits a keyboard, connects a rack channel and edits th
   await app.mouse.move(target.x, target.y, { steps: 6 });
   await app.mouse.up();
   await expect(layers).toHaveCount(4);
-  await layers.first().getByTitle('Mute layer').click();
+  await layers.first().locator('rect').first().click();
+  await app.getByTitle('Mute layer').click();
   await pollEngine(app, s => channel(s).mute).toBe(true);
-  await app.getByText('FX map', { exact: true }).click();
-  await expect(app.locator('[data-module]')).toHaveCount(2);
-  await app.getByText('Instruments', { exact: true }).click();
+  const source = channel(await engine(app)).insert!;
+  const dest = app.locator('[data-module]').last().locator('[data-port-in]');
+  const id = Number(await dest.getAttribute('data-port-in'));
+  await drag(app, await centre(layers.first().locator('[data-port-out]')), await centre(dest));
+  await pollEngine(app, s => s.project.inserts.find(m => m.id === channel(s).func!.layer!.bus)!.fx[0].patch!.cables
+    .some(c => c.from.kind === 'instrument' && c.from.id === source && c.to.kind === 'module' && c.to.id === id)).toBe(true);
   await expect(layers).toHaveCount(4);
 });

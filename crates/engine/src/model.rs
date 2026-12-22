@@ -557,6 +557,10 @@ pub struct Cable {
 pub enum PatchEnd {
     /// "From Synkopa": the sound entering the slot.
     Input,
+    /// Dedicated source insert, after send level and delay compensation.
+    Instrument {
+        id: Id,
+    },
     /// "To Synkopa": the sound leaving the slot.
     Output,
     Module {

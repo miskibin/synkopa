@@ -654,6 +654,8 @@ pub struct InsertRt {
     /// or a send): they have to be zeroed before the next one. While nothing wrote, they are
     /// known zeros and `gate` can skip its silence scan.
     pub(crate) dirty: bool,
+    /// Independent inputs can be audible even when the summed bus cancels.
+    patch_signal: bool,
     /// Low-latency monitoring: this insert carries the live input of the armed track. Its
     /// effects with latency are skipped, its PDC delay runs *before* the chain (on the
     /// playback only, see `Graph::mon`) and the live input goes through undelayed.
@@ -734,6 +736,7 @@ impl InsertRt {
             idle_at: usize::MAX,
             idle: false,
             dirty: false,
+            patch_signal: false,
             low_lat: false,
             level: 0,
             to_master: true,
@@ -4783,7 +4786,7 @@ fn send_level(inserts: &mut [InsertRt], lv: usize, n: usize, tl: &mut [f32], tr:
             let Some((src, dst)) = pair_mut(inserts, a, to) else { continue };
             let idle = src.idle;
             let s = &mut src.sends[si];
-            if idle && s.dly.0.is_empty() {
+            if idle && s.dly.0.is_empty() && !dst.fx.iter().any(|f| f.kind == FxKind::Patcher) {
                 s.g_cur = s.gain;
                 continue;
             }
@@ -4796,6 +4799,13 @@ fn send_level(inserts: &mut [InsertRt], lv: usize, n: usize, tl: &mut [f32], tr:
             s.g_cur = g1;
             s.dly.0.run(&mut tl[..n]);
             s.dly.1.run(&mut tr[..n]);
+            for slot in dst.fx.iter_mut().filter(|f| f.kind == FxKind::Patcher) {
+                if let Some(patch) = slot.proc.as_mut().and_then(|p| p.as_patcher()) {
+                    if patch.receive(src.id, &tl[..n], &tr[..n]) && !dst.patch_signal {
+                        dst.patch_signal = tl[..n].iter().chain(&tr[..n]).any(|&v| v != 0.0);
+                    }
+                }
+            }
             if dst.fed {
                 for i in 0..n {
                     dst.sl[i] += tl[i];
@@ -4840,6 +4850,7 @@ fn process_insert(
     // also set here: offline renders run chains on worker threads, each with its own float mode
     let _no_denormals = crate::processor::NoDenormals::new();
     let gate = gate(ins, n, enabled, watch, (UNFED_HOLD_S * ctx.sample_rate) as usize);
+    ins.patch_signal = false;
     ins.idle = gate == Gate::Idle;
     if ins.idle {
         // no signal in, nothing left in the effects or the delay line: nothing out
@@ -5002,7 +5013,7 @@ fn gate(ins: &mut InsertRt, n: usize, enabled: bool, watch: &[Id], unfed_hold: u
     // size: while nothing wrote into the buffer it is known zeros, so only a written one (the
     // `dirty` writers, see [`InsertRt`]) has to be scanned at all
     let silent = if ins.dirty { ins.l[..n].iter().all(|&x| x == 0.0) && ins.r[..n].iter().all(|&x| x == 0.0) } else { true };
-    if !silent {
+    if !silent || ins.patch_signal {
         ins.quiet = 0;
         ins.quiet_out = 0;
         ins.parked = false;
