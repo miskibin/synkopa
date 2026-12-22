@@ -465,7 +465,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .midibtn .midinote svg, .chordchip .midinote svg { flex: none; }
 .midibtn .midinote .mono, .chordchip .midinote .mono { font: 600 11px var(--mono); color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; }
 .midibtn .midinote .mono.chord, .chordchip .midinote .mono.chord { color: var(--green); }
-.toolbar .midibtn { width: auto; height: 26px; padding: 0 6px; display: flex; gap: 5px; align-items: center; }
+.toolbar .midibtn { width: auto; height: 22px; padding: 0 6px; display: flex; gap: 5px; align-items: center; }
 .toolbar .chordchip { height: 26px; margin-top: 1px; padding: 0 7px; border-radius: 6px; background: var(--well, var(--bg0)); display: inline-flex; align-items: center; max-width: 100%; min-width: 0; box-sizing: border-box; cursor: default; user-select: none; }
 .iconpick button { width: 26px; height: 24px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); cursor: pointer; }
 .iconpick button:hover { background: var(--bg6); color: var(--fg-hi); }
@@ -1317,6 +1317,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .panelstrip .panelbtn:hover { color: var(--fg-hi); }
 .toolbar .panelstrip .panelbtn.on { background: var(--on-bg); color: var(--blue-hi); }
 .toolbar .panelbtn .lbl, .toolbar .tsw .lbl { font: 500 11.5px var(--sans); white-space: nowrap; }
+.toolbar .panelbtn .lbl { font-size: 12px; }
+/* named and with room to spare, they are roomier than the bar's other icon buttons */
+.toolbar:not(.r1, .f1) .panelstrip .panelbtn { padding: 0 11px; }
 .toolbar .tsw .lbl { font-size: 11px; }
 /* row 2: quieter, 22 px */
 .toolbar .tsw { height: 22px; min-width: 24px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--fg5); cursor: pointer; }
@@ -1365,7 +1368,11 @@ select option { background: var(--bg4); color: var(--fg); }
 .songpos .sphead::after { content: ''; position: absolute; left: 5px; top: 2px; width: 1px; height: 7px; background: var(--fg2); }
 .songpos:hover .sphead, .songpos:focus-visible .sphead { box-shadow: 0 0 0 1px var(--blue), 0 1px 2px var(--shadow); }
 /* As room runs out the least needed parts step aside, one level at a time, never half-clipped or
-   overlapping: the Toolbar measures the grid and sets .f1….f12 (lib/toolbarFit.ts lists the levels). */
+   overlapping: the Toolbar measures the grid and sets .f1….f12 (lib/toolbarFit.ts lists the levels).
+   Before that, .r1 and .r2 take room from quieter names to keep the panel buttons' names. */
+.toolbar.r1 .cmdbtn kbd, .toolbar.r1 .typkb .lbl, .toolbar.r1 .follow .lbl { display: none; }
+.toolbar.r2 .askbtn span { display: none; }
+.toolbar.r2 .tbgrid { column-gap: 16px; }
 .toolbar.f1 .panelbtn .lbl { display: none; }
 .toolbar.f2 .rollbtn, .toolbar.f2 .undopair { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
@@ -4590,7 +4597,11 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .lane.folded .nm { font: 500 10px/1 var(--sans); color: var(--fg4); }
 .lane.folded:hover .nm { color: var(--fg2); }
 
-.iplayer { height: 340px; overflow: auto; }
+.iplayer { display: contents; }
+.iptargets { flex-basis: 100%; max-height: 100px; overflow: auto; }
+.patchsvg .midiwire { fill: none; stroke: #64d5bf; stroke-width: 2; stroke-dasharray: 5 4; cursor: pointer; }
+.patchsvg .port.midi { fill: #64d5bf; }
+.patchsvg .instrument { cursor: pointer; }
 .iprow { display: grid; grid-template-columns: 72px minmax(100px,1fr) 128px 128px 80px 90px 28px 28px; align-items: center; gap: 7px; min-width: 720px; padding: 6px 0; min-height: 46px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .iphead { color: var(--dim); min-height: 26px; font-size: 11px; }
 .iprow input[type=number] { width: 52px; padding: 3px; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 4px; font: inherit; }

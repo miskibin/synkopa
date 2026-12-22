@@ -65,8 +65,8 @@ export function idsOutside(p: Project, skip: Id | null): Set<Id> {
   return out;
 }
 
-const endName = (e: PatchEnd) => e.kind === 'input' ? 'From Synkopa' : e.kind === 'output' ? 'To Synkopa' : `module ${e.id}`;
-const endKey = (e: PatchEnd) => e.kind === 'module' ? `m${e.id}` : e.kind;
+const endName = (e: PatchEnd) => e.kind === 'input' ? 'From Synkopa' : e.kind === 'output' ? 'To Synkopa' : e.kind === 'instrument' ? `instrument strip ${e.id}` : `module ${e.id}`;
+const endKey = (e: PatchEnd) => 'id' in e ? `${e.kind}:${e.id}` : e.kind;
 const sameEnd = (a: PatchEnd, b: PatchEnd) => endKey(a) === endKey(b);
 const moduleOf = (e: PatchEnd): Id | null => e.kind === 'module' ? e.id : null;
 
@@ -119,6 +119,7 @@ export function validatePatch(owner: Id, g: Patch, outside: Set<Id>, validateFx:
   const feeds = new Map<Id, Id[]>();
   for (const c of g.cables) {
     if (c.from.kind === 'output') throw new PatchError(`cable ${c.id} starts at To Synkopa: a cable leaves From Synkopa or a module`);
+    if (c.to.kind === 'instrument') throw new PatchError('an instrument is an output only');
     if (c.to.kind === 'input') throw new PatchError(`cable ${c.id} ends at From Synkopa: a cable reaches To Synkopa or a module`);
     for (const e of [c.from, c.to]) { const id = moduleOf(e); if (id != null && !modules.has(id)) throw new PatchError(`no module with id ${id}`); }
     const gain = c.gain ?? 1;

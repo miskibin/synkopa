@@ -29,6 +29,7 @@ test('make a Patcher, wire an effect into it, set a cable, refuse a loop, open t
 
   // add a Saturator through the effect picker, which puts it inside this Patcher
   await map.locator('[data-patch-add]').click();
+  await app.getByText('Effect…', { exact: true }).click();
   const picker = app.locator('.fxpick');
   await expect(picker.locator('.fxp-dest')).toContainText('Patcher');
   await picker.getByLabel('Search effects, presets and plugins').fill('Saturator');
@@ -90,7 +91,9 @@ test('Instrument Patcher splits a keyboard, connects a rack channel and edits th
   await expect(layers).toHaveCount(3);
   const channel = (s: S) => s.project.channels!.find(c => c.name === 'Left Bank')!;
   expect(channel(await engine(app)).func!.layer!.keyHi).toBe(59);
-  const transpose = layers.last().getByLabel('Analog Brass Transpose');
+  await expect(app.locator('[data-module]')).toHaveCount(2);
+  await layers.last().locator('rect').first().click();
+  const transpose = app.getByLabel('Analog Brass Transpose');
   await transpose.fill('12');
   await transpose.press('Tab');
   await pollEngine(app, s => s.project.channels!.find(c => c.name === 'Analog Brass')?.func?.layer?.transpose).toBe(12);
@@ -102,10 +105,41 @@ test('Instrument Patcher splits a keyboard, connects a rack channel and edits th
   await app.mouse.move(target.x, target.y, { steps: 6 });
   await app.mouse.up();
   await expect(layers).toHaveCount(4);
-  await layers.first().getByTitle('Mute layer').click();
-  await pollEngine(app, s => channel(s).mute).toBe(true);
-  await app.getByText('FX map', { exact: true }).click();
-  await expect(app.locator('[data-module]')).toHaveCount(2);
-  await app.getByText('Instruments', { exact: true }).click();
+  await layers.first().locator('rect').first().click();
+  await app.getByTitle('Mute layer').click();
+  await pollEngine(app, s => s.project.inserts.find(m => m.id === channel(s).insert)?.muted).toBe(true);
+  const source = channel(await engine(app)).insert!;
+  const dest = app.locator('[data-module]').last().locator('[data-port-in]');
+  const id = Number(await dest.getAttribute('data-port-in'));
+  await drag(app, await centre(layers.first().locator('[data-port-out]')), await centre(dest));
+  await pollEngine(app, s => s.project.inserts.find(m => m.id === channel(s).func!.layer!.bus)!.fx[0].patch!.cables
+    .some(c => c.from.kind === 'instrument' && c.from.id === source && c.to.kind === 'module' && c.to.id === id)).toBe(true);
   await expect(layers).toHaveCount(4);
+});
+
+test('Mixer Patcher adds one playable rack row while keeping independent audio and MIDI', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack' }).click();
+  const rows = app.locator('.rackwin .crow[data-ch]');
+  await expect(rows.first()).toBeVisible();
+  const count = await rows.count();
+  const strips = app.locator('.strip[data-ins]');
+  const before = await strips.count();
+  await app.locator('.strip[data-ins="1"] .nmrow').click();
+  await app.getByText('Add effect', { exact: true }).click();
+  const search = app.getByPlaceholder('Search effects, presets and plugins');
+  await search.fill('patcher');
+  await search.press('Enter');
+  const map = app.locator('[data-patchmap]');
+  for (const [i, name] of ['Music Box', 'Resonator'].entries()) {
+    await map.locator('[data-patch-add]').click();
+    await app.getByText('Instrument', { exact: true }).last().hover();
+    await app.getByText(name, { exact: true }).last().click();
+    await expect(map.locator('[data-layer]')).toHaveCount(i + 1);
+    await expect(rows).toHaveCount(count + 1);
+    await expect(strips).toHaveCount(before);
+    await expect(map.locator('[data-port-out="input"]')).toBeVisible();
+    await expect(map.locator('[data-cable]')).toHaveCount(i + 2);
+  }
+  await map.getByRole('button', { name: 'Piano roll' }).click();
+  await expect(app.locator('.rollwin')).toBeVisible();
 });

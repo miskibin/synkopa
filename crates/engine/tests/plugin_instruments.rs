@@ -911,3 +911,97 @@ fn patcher_removing_sampler_source_detaches_surviving_layers() {
     assert!(channel.func.layer.is_none());
     wave_engine::ops::apply(&mut p, &Op::PutChannel { channel, index: None }).unwrap();
 }
+
+#[test]
+fn patcher_instrument_outlets_isolate_and_recombine_aligned_sends() {
+    let (mut p, id) = song(Some("level=0.25"), &[(4., 2., 64)], 4.);
+    let bus = p.inserts[1].id;
+    let a = p.inserts[2].id;
+    let b = p.inserts[3].id;
+    for m in &mut p.inserts[2..=3] {
+        m.master = false;
+        m.sends.push(InsertSend { to: bus, gain: 1. });
+    }
+    let ch = p.channels.iter_mut().find(|c| c.id == id).unwrap();
+    ch.insert = Some(a);
+    ch.func.layer = Some(NoteCable { input: id, bus, key_lo: 0, key_hi: 127, vel_lo: 1, vel_hi: 127, transpose: 0 });
+    let mut late = ch.clone();
+    late.id = p.alloc_id();
+    late.src = ChannelSrc::Plugin { plugin: plugin("late", Some("level=0.125")) };
+    late.insert = Some(b);
+    p.channels.push(late);
+    let mut fx = catalog::new_fx(p.alloc_id(), FxKind::Patcher, p.bpm);
+    // Polarity gives a sample-exact oracle (no oversampling filter pre-ringing).
+    let mut invert = catalog::new_fx(p.alloc_id(), FxKind::Stereo, p.bpm);
+    invert.params.insert("invl".into(), 1.0);
+    let node = PatchEnd::Module { id: invert.id };
+    let mut wire = |from, to| Cable { id: p.alloc_id(), from, to, gain: 1., mute: false };
+    fx.patch = Some(Patch {
+        modules: vec![PatchModule { fx: invert, x: 300., y: 100., label: String::new() }],
+        cables: vec![
+            wire(PatchEnd::Instrument { id: a }, node),
+            wire(node, PatchEnd::Output),
+            wire(PatchEnd::Instrument { id: b }, PatchEnd::Output),
+        ],
+    });
+    p.inserts[1].fx.push(fx);
+    let play = |mute_a, mute_b| {
+        let mut p: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        let cables = &mut p.inserts[1].fx[0].patch.as_mut().unwrap().cables;
+        cables[0].mute = mute_a;
+        cables[2].mute = mute_b;
+        let e = Engine::new(p, Arc::new(Factory::default()));
+        let mut rt = e.create_rt(SR as f32, BLOCK);
+        e.play(0.);
+        [run(&mut rt, SR as usize), e.render(0., 4., 0., SR).unwrap().into_iter().step_by(2).collect()]
+    };
+    let wet = play(false, true);
+    let dry = play(true, false);
+    let both = play(false, false);
+    for i in 0..2 {
+        let t = first_sound(&dry[i]).unwrap();
+        assert_eq!(first_sound(&wet[i]), Some(t));
+        assert!(dry[i][t] > 0.05 && dry[i][t] < 0.15, "dry outlet leaked: {}", dry[i][t]);
+        assert!((wet[i][t] + 2. * dry[i][t]).abs() < 1e-5);
+        assert!(both[i].iter().zip(&wet[i]).zip(&dry[i]).all(|((&x, &y), &z)| (x - y - z).abs() < 1e-5));
+    }
+}
+
+#[test]
+fn patcher_mixer_instrument_never_leaks_into_audio_input() {
+    for dest in [0, 1] {
+        let (mut p, id) = song(Some("level=0.25"), &[(0., 4., 64)], 4.);
+        let bus = p.inserts[dest].id;
+        let source = p.inserts[2].id;
+        let mut fx = catalog::new_fx(p.alloc_id(), FxKind::Patcher, p.bpm);
+        let mut ch = p.channel(id).unwrap().clone();
+        ch.insert = Some(source);
+        ch.func.layer = Some(NoteCable { input: id, bus, key_lo: 0, key_hi: 127, vel_lo: 1, vel_hi: 127, transpose: 0 });
+        ch.func.patch_owner = Some(fx.id);
+        if dest != 0 {
+            p.inserts[2].master = false;
+            p.inserts[2].sends.push(InsertSend { to: bus, gain: 1. });
+        }
+        let mut patch = Patch::passthrough(p.alloc_id());
+        patch.cables.push(Cable {
+            id: p.alloc_id(),
+            from: PatchEnd::Instrument { id: source },
+            to: PatchEnd::Output,
+            gain: 1.,
+            mute: false,
+        });
+        fx.patch = Some(patch);
+        p.inserts[dest].fx.push(fx);
+        ops::apply(&mut p, &Op::PutChannel { channel: ch, index: None }).unwrap();
+        for mute in [false, true] {
+            p.inserts[dest].fx[0].patch.as_mut().unwrap().cables[1].mute = mute;
+            let e = Engine::new(p.clone(), Arc::new(Factory::default()));
+            let mut rt = e.create_rt(SR as f32, BLOCK);
+            e.play(0.);
+            for out in [run(&mut rt, 8192), e.render(0., 2., 0., SR).unwrap()] {
+                let peak = out.iter().copied().fold(0.0f32, f32::max);
+                assert!(if mute { peak == 0. } else { peak > 0.1 && peak < 0.3 }, "dest={dest} mute={mute} peak={peak}");
+            }
+        }
+    }
+}

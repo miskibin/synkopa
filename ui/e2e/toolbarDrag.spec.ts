@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { expect, test, toolbarSettled } from './fixtures';
 
 // The custom title bar moves the window from any empty spot. A cell is as wide as its column, so a short
 // control over a longer one (the key badge over the transport switches) leaves room in its cell: a press
@@ -20,4 +20,29 @@ test('every empty spot in the toolbar cells is a window drag area', async ({ app
     });
     expect(dead, `dead cells at ${width}px`).toEqual([]);
   }
+});
+
+// Full HD in the desktop app: the native window buttons and a selected MIDI keyboard take about 200 px of the bar.
+test('the panel buttons keep their names at 1920 px beside the window buttons and MIDI', async ({ app }) => {
+  await app.setViewportSize({ width: 1920, height: 1080 });
+  await app.evaluate(async () => {
+    const buttons = document.createElement('div');
+    buttons.className = 'winbtns';
+    buttons.innerHTML = '<button></button><button></button><button></button>';
+    document.querySelector('.toolbar')!.append(buttons);
+    await (window as unknown as { __waveMock: { midiSelectDevice(id: string): Promise<unknown> } }).__waveMock.midiSelectDevice('keys');
+  });
+  await expect(app.locator('.toolbar .midibtn')).toBeVisible();
+  await toolbarSettled(app);
+  const labels = app.locator('.panelstrip .panelbtn .lbl');
+  await expect(labels).toHaveText(['Browser', 'Playlist', 'Piano roll', 'Channel rack', 'Mixer']);
+  for (const label of await labels.all()) await expect(label).toBeVisible();
+  expect(await app.locator('.tbgrid').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  // Polish menus are wider: quieter names make room for the panel names there too
+  await app.evaluate(async () => {
+    const prefs = '/src/state/prefs.ts';
+    (await import(/* @vite-ignore */ prefs)).setPref('lang', 'pl');
+  });
+  await toolbarSettled(app);
+  for (const label of await labels.all()) await expect(label).toBeVisible();
 });
