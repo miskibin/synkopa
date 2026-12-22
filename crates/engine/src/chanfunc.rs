@@ -742,3 +742,7 @@ fn release(o: &mut Out, chans: &[ChanRt], ch: &ChanRt, key: u8) {
     o.synths.key_up(ch.id, key);
     o.plugs.key_up(ch.id, key);
 }
+
+#[cfg(test)]
+#[path = "chanfunc_tests.rs"]
+mod chanfunc_tests;
