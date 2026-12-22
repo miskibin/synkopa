@@ -318,6 +318,8 @@ pub fn serum() -> Project {
     });
     p.clips.push(clip(62, 1, 0.0, 8.0, ClipKind::Auto, 61));
     p.cc_maps.push(MidiMap {
+        channel: None,
+        control: Default::default(),
         id: 63,
         cc: 21,
         target: AutoTarget::PluginInst { chan_id: 60, param_id: 5 },
@@ -362,6 +364,8 @@ pub fn patcher() -> Project {
     });
     p.clips.push(clip(977, 1, 24.0, 8.0, ClipKind::Auto, 976));
     p.cc_maps.push(MidiMap {
+        channel: None,
+        control: Default::default(),
         id: 978,
         cc: 22,
         target: AutoTarget::Fx { fx_id: 971, param: "fb".into() },

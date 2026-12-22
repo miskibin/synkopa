@@ -19,7 +19,8 @@ pub struct Settings {
     pub midi_velocity_curve: VelocityCurve,
     /// The MIDI output ports transport sync goes out on (by exact name; issue #477).
     pub midi_clock_ports: Vec<String>,
-    pub midi_transport: wave_midi_in::transport::Config,
+    /// The MIDI action buttons (saved under this name before actions grew past transport).
+    pub midi_transport: wave_midi_in::controls::Config,
     pub folders: Vec<String>,
     pub last_project: Option<String>,
     /// Projects opened or saved lately, newest first, at most [`RECENT_MAX`] (File → Open recent).
@@ -87,10 +88,30 @@ impl Settings {
     }
     pub fn load() -> Self {
         let Ok(t) = std::fs::read_to_string(path()) else { return Self::default() }; // no settings yet
-        serde_json::from_str(&t).unwrap_or_else(|e| {
-            log::warn!("settings.json did not parse ({e}); starting with defaults");
-            Self::default()
-        })
+        match serde_json::from_str(&t) {
+            Ok(s) => s,
+            Err(e) => {
+                // the next save replaces the file: keep what the user had
+                let kept = path().with_extension("json.bad");
+                let copied = std::fs::write(&kept, &t).is_ok();
+                log::warn!("settings.json did not parse ({e}); a copy is kept: {copied} ({})", kept.display());
+                Self::salvage(&t)
+            }
+        }
+    }
+    /// What can still be read from a settings file that does not parse as a whole: every setting
+    /// on its own, so one bad value (a newer version's, a hand edit) costs that setting and not
+    /// the library folders, the devices and the recent projects.
+    fn salvage(text: &str) -> Self {
+        let Ok(serde_json::Value::Object(all)) = serde_json::from_str(text) else { return Self::default() };
+        let mut good = serde_json::Map::new();
+        for (k, v) in all {
+            good.insert(k.clone(), v);
+            if serde_json::from_value::<Self>(good.clone().into()).is_err() {
+                good.remove(&k);
+            }
+        }
+        serde_json::from_value(good.into()).unwrap_or_default()
     }
     pub fn save(&self) {
         if let Err(e) = self.try_save() {
@@ -125,14 +146,27 @@ mod tests {
     }
 
     #[test]
+    fn one_bad_setting_costs_only_itself() {
+        let s = Settings::salvage(r#"{"folders":["a"],"programVolume":"loud","lastProject":"x.synkopa","recent":["x.synkopa"]}"#);
+        assert_eq!((s.folders, s.program_volume), (vec!["a".to_string()], None));
+        assert_eq!((s.last_project.as_deref(), s.recent.len()), (Some("x.synkopa"), 1));
+        assert_eq!(Settings::salvage(r#"{"folders":["a"]"#).folders, Vec::<String>::new(), "a cut-off file");
+    }
+
+    #[test]
     fn transport_settings_round_trip_without_changing_legacy_defaults() {
-        use wave_midi_in::transport::{Action, Binding, Button, Config, Kind};
+        use wave_midi_in::controls::{Action, ActionBinding, Config, Press, Source, SrcKind};
         let old: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(old.midi_transport, Config::default());
         let device = MidiDevice { id: "software".into(), name: "Software Control".into() };
         let midi_transport = Config {
             input: Some(device.clone()),
-            bindings: vec![Binding { action: Action::PlayPause, device, button: Button { kind: Kind::Note, channel: 0, number: 44 } }],
+            bindings: vec![ActionBinding {
+                action: Action::PlayPause,
+                device,
+                source: Source { kind: SrcKind::Program, channel: 0, number: 44 },
+                press: Press::Latched,
+            }],
         };
         let settings = Settings { midi_transport: midi_transport.clone(), ..Default::default() };
         let content = serde_json::to_string(&settings).unwrap();

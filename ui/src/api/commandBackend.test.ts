@@ -87,23 +87,4 @@ describe('shared engine-command backend', () => {
     expect(stage).toHaveBeenCalledExactlyOnceWith('rendering');
     expect(off).toHaveBeenCalledTimes(1);
   });
-
-  it('does not cancel a different client waiting for its own progress subscription', async () => {
-    const a = client(), b = client();
-    let releaseA!: () => void;
-    let releaseB!: () => void;
-    a.connect.mockImplementationOnce(() => new Promise(resolve => { releaseA = resolve; }));
-    b.connect.mockImplementationOnce(() => new Promise(resolve => { releaseB = resolve; }));
-    const first = a.backend.downloadVariationModel('a');
-    const second = b.backend.downloadVariationModel('b');
-    await a.backend.cancelVariationDownload();
-    releaseA();
-    releaseB();
-    await expect(first).rejects.toThrow('download cancelled');
-    await expect(second).resolves.toBeUndefined();
-    expect(a.invoke).toHaveBeenCalledTimes(1);
-    expect(b.invoke).toHaveBeenCalledWith('download_variation_model', { id: 'b' });
-    expect(a.off).toHaveBeenCalledTimes(1);
-    expect(b.off).toHaveBeenCalledTimes(1);
-  });
 });

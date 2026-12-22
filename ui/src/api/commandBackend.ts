@@ -30,7 +30,6 @@ export const toF32 = (r: unknown): Float32Array => {
 /** Use the same command map and event handling for every real engine client. */
 export function createCommandBackend({ invoke, listen }: CommandTransport, platform: BackendPlatform): Backend {
   // A cancel covers the most recent download in this client only.
-  let variationDownloadStart = 0, variationDownloadCancelled = 0;
   return {
     ...platform,
     isMock: false,
@@ -77,6 +76,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     structureCancel: clipId => invoke('structure_cancel', { clipId: clipId ?? null }),
     chordsAudition: args => invoke('chords_audition', { args }),
     soundAudition: args => invoke('sound_audition', { args }),
+    soundKeysOff: () => invoke('sound_keys_off'),
     harmonizePlan: a => invoke('harmonize_plan', { args: a ?? {} }),
     harmonizePreview: a => invoke('harmonize_preview', { args: a }),
     harmonizeSong: a => invoke('harmonize_song', { args: a }),
@@ -127,23 +127,6 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     unfreezeTrack: track => invoke('unfreeze_track', { track }),
     stemsModelStatus: () => invoke('stems_model_status'),
     stemsModelInstall: () => invoke('stems_model_install'),
-    variationChoices: () => invoke('variation_choices'),
-    downloadVariationModel: async (id, progress) => {
-      // a Cancel that lands while the listener is still being attached must stop the start too
-      const start = ++variationDownloadStart;
-      const off = await listen<{ id:string; done:number; total:number }>('variation-download-progress', p => {
-        if (p.id === id) progress?.(p.done, p.total);
-      });
-      try {
-        if (variationDownloadCancelled === start) throw new Error('download cancelled');
-        await invoke('download_variation_model', { id });
-      } finally { off(); }
-    },
-    cancelVariationDownload: () => { variationDownloadCancelled = variationDownloadStart; return invoke('cancel_variation_download'); },
-    sketchVarySource: (id, clipId, from, to) => invoke('sketch_vary_source', { id, clipId, from, to }),
-    sketchVary: (id, direction, options) => invoke('sketch_vary', { id, direction, options }),
-    sketchVaryAudition: (id, index) => invoke('sketch_vary_audition', { id, index }),
-    sketchVaryReplace: (id, index) => invoke('sketch_vary_replace', { id, index }),
     extractStems: (clipId, stems) => invoke('extract_stems', { clipId, stems }),
     stemsCancel: () => invoke('stems_cancel'),
     cleanupModelStatus: () => invoke('cleanup_model_status'),
@@ -173,19 +156,6 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     previewClipKey: a => invoke('preview_clip_key', { clipId: a.clipId, key: a.key, vel: a.vel ?? null }),
     melodyChannels: clipId => invoke('melody_channels', { clipId }),
     melodyReference: (clipId, channel, span) => invoke('melody_reference', { clipId, channel, span: span ?? null }),
-    sketchOpen: id => invoke('sketch_open', { id }),
-    sketchInstall: async (id, progress) => {
-      const off = await listen<{ id:string; done:number; total:number }>('sketch-install-progress', p => {
-        if (p.id === id && p.total > 0) progress(p.done, p.total);
-      });
-      try { await invoke('sketch_install', { id }); } finally { off(); }
-    },
-    sketchSlip: (id,index,start) => invoke('sketch_slip', {id,index,start}),
-    sketchClose: id => invoke('sketch_close', { id }),
-    sketchCancel: id => invoke('sketch_cancel', { id }),
-    sketchGenerate: (id, request) => invoke('sketch_generate', { id, request }),
-    sketchAudition: (id, index, anchor) => invoke('sketch_audition', { id, index, anchor }),
-    sketchPlace: (id, index, track, beat) => invoke('sketch_place', { id, index, track, beat }),
     previewFile: path => invoke('preview_file', { path }),
     previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
     previewStop: token => invoke('preview_stop', { token }),
@@ -205,14 +175,14 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     midiSetClockPorts: names => invoke('midi_set_clock_ports', { names }),
     midiSelectDevice: id => invoke('midi_select_device', { id }),
     midiStatus: () => invoke('midi_status'),
-    midiGetTransport: () => invoke('midi_get_transport'),
-    midiSetTransport: config => invoke('midi_set_transport', { config }),
-    midiTransportLearn: token => invoke('midi_transport_learn', { token }),
+    midiGetActions: () => invoke('midi_get_actions'),
+    midiSetActions: config => invoke('midi_set_actions', { config }),
+    midiLearn: token => invoke('midi_learn', { token }),
+    midiMonitor: since => invoke('midi_monitor', { since }),
     midiSetTarget: channel => invoke('midi_set_target', { channel }),
     midiSetVelocity: fixed => invoke('midi_set_velocity', { fixed }),
     midiSetVelocityCurve: curve => invoke('midi_set_velocity_curve', { curve }),
-    armMidiCc: (cc, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, anchor, sinceRevision }),
-    midiLearnListen: on => invoke('midi_learn_listen', { on }),
+    armMidiCc: (cc, channel, anchor, sinceRevision) => invoke('midi_arm_cc', { cc, channel, anchor, sinceRevision }),
     libraryList: () => invoke('library_list'),
     libraryInstall: id => invoke('library_install', { id }),
     keysStatus: () => invoke('keys_status'),

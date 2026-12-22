@@ -191,7 +191,8 @@ fn chords_effect_reads_what_its_insert_plays() {
     assert!(doc.call("chords_insert", &json!({ "fxId": comp }), None).unwrap_err().contains("not a Chords effect"));
     let r = doc.call("chords_insert", &json!({ "fxId": fx }), None).unwrap();
     assert_eq!(r["audioClips"], 1);
-    if !model_installed() {
+    // the model file alone is not enough: a build without ONNX Runtime cannot load it
+    if !model_installed() || wave_chords::ChordMini::load(&wave_chords::model_path()).is_err() {
         assert_eq!(r["needsModel"], true);
         assert!(r["chords"].as_array().unwrap().is_empty());
         return;

@@ -35,21 +35,40 @@ describe('Tauri supplies the native side of the shared backend', () => {
     expect(bridge.invoke).toHaveBeenCalledExactlyOnceWith('apply_ops', { ops, label: null, transient: false, ifRevision: 7 });
   });
 
-  it('parses the state event the app sends as a JSON string, and still takes it as an object (the browser demo)', async () => {
+  it('rebuilds whole states from the app\'s state messages, names with quotes and unicode included', async () => {
     const backend = tauriBackend();
     const name = 'Mix "final" \\ v2\n— ünïcode';
-    const state = { revision: 3, dirty: true, path: 'C:\\Beats\\a "b".synkopa', project: { name, bpm: 128.5, tracks: [] } };
+    const meta = { revision: 3, dirty: true, path: 'C:\\Beats\\a "b".synkopa' };
+    const project = { name, bpm: 128.5, clips: [{ id: 1, start: 0 }, { id: 2, start: 4 }] };
     const receive = vi.fn();
     bridge.listen.mockImplementationOnce(async (_ev, cb) => {
-      cb({ event: 'state', id: 1, payload: JSON.stringify(state) });
-      cb({ event: 'state', id: 2, payload: state });
+      cb({ event: 'state', id: 1, payload: JSON.stringify({ seq: 1, base: null, meta, project }) });
+      cb({ event: 'state', id: 2, payload: JSON.stringify({ seq: 2, base: 1, meta: { ...meta, revision: 4 }, fields: { clips: { ids: [2, 1], put: [{ id: 2, start: 8 }] } }, drop: [] }) });
       return vi.fn();
     });
     await backend.on('state', receive);
     expect(receive).toHaveBeenCalledTimes(2);
-    expect(receive.mock.calls[0][0]).toEqual(state);
+    expect(receive.mock.calls[0][0]).toEqual({ ...meta, project });
     expect(receive.mock.calls[0][0].project.name).toBe(name);
-    expect(receive.mock.calls[1][0]).toBe(state);
+    expect(receive.mock.calls[1][0]).toEqual({ ...meta, revision: 4, project: { ...project, clips: [{ id: 2, start: 8 }, { id: 1, start: 0 }] } });
+  });
+
+  it('an undo answers with the state its state event carried; before any listener it reads the state', async () => {
+    const backend = tauriBackend();
+    const whole = { revision: 1, project: { bpm: 120 } };
+    bridge.invoke.mockImplementation(async (cmd: string) => cmd === 'get_state' ? whole : cmd === 'undo' ? 1 : undefined);
+    await expect(backend.undo()).resolves.toEqual(whole);
+    bridge.invoke.mockClear();
+    let send!: (payload: string) => void;
+    bridge.listen.mockImplementationOnce(async (_ev, cb) => { send = p => cb({ event: 'state', id: 1, payload: p }); return vi.fn(); });
+    await backend.on('state', vi.fn());
+    send(JSON.stringify({ seq: 1, base: null, meta: { revision: 6 }, project: { bpm: 100 } }));
+    bridge.invoke.mockImplementation(async (cmd: string) => cmd === 'undo' ? 7 : undefined);
+    const reply = backend.undo();
+    await Promise.resolve();
+    send(JSON.stringify({ seq: 2, base: 1, meta: { revision: 7 }, fields: { bpm: { v: 90 } }, drop: [] }));
+    await expect(reply).resolves.toEqual({ revision: 7, project: { bpm: 90 } });
+    expect(bridge.invoke).not.toHaveBeenCalledWith('get_state');
   });
 
   it('leaves a string payload of any other event as the string it is', async () => {
@@ -69,15 +88,19 @@ describe('Tauri supplies the native side of the shared backend', () => {
     expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'project_export_zip', { ifRevision: 7 });
   });
 
-  it('keeps the existing native Score view and transport mapping commands', async () => {
+  it('keeps the native Score view and sends the MIDI mapping commands', async () => {
     const backend = tauriBackend();
     const args = { pattern: 1, ch: 2 };
     await backend.staffView(args);
-    await backend.midiGetTransport();
-    await backend.midiTransportLearn(23);
+    await backend.midiGetActions();
+    await backend.midiLearn(23);
+    await backend.midiMonitor(5);
+    await backend.armMidiCc(74, 0, 0.5, 3);
     expect(bridge.invoke).toHaveBeenNthCalledWith(1, 'musicxml', { cmd: 'staff_view', args });
-    expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'midi_get_transport');
-    expect(bridge.invoke).toHaveBeenNthCalledWith(3, 'midi_transport_learn', { token: 23 });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'midi_get_actions');
+    expect(bridge.invoke).toHaveBeenNthCalledWith(3, 'midi_learn', { token: 23 });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(4, 'midi_monitor', { since: 5 });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(5, 'midi_arm_cc', { cc: 74, channel: 0, anchor: 0.5, sinceRevision: 3 });
   });
 
   it('uses the native Channel and retains binary/JSON telemetry decoding', async () => {
@@ -89,7 +112,10 @@ describe('Tauri supplies the native side of the shared backend', () => {
     const buf = new Float32Array([0.75, -0.5]).buffer;
     channel.onmessage(buf);
     channel.onmessage(Array.from(new Uint8Array(buf)));
+    // a usual frame: base64 in a JSON string (one hop through Tauri's channel)
+    channel.onmessage(btoa(String.fromCharCode(...new Uint8Array(buf))));
     expect(frame.mock.calls[0][0]).toBe(buf);
     expect(new Float32Array(frame.mock.calls[1][0])).toEqual(new Float32Array(buf));
+    expect(new Float32Array(frame.mock.calls[2][0])).toEqual(new Float32Array(buf));
   });
 });

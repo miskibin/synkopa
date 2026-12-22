@@ -47,13 +47,14 @@ import { Updates } from './views/Updates';
 import { About } from './views/About';
 import { ProjectInfo } from './views/ProjectInfo';
 import { midiStatus, startMidi } from './state/midi';
-import { maintainTransportLearn, startMidiTransport } from './state/midiTransport';
-import { cancelCcLearn, ccLearning, startCcLearn } from './state/ccLearn';
+import { startMidiActions } from './state/midiActions';
+import { cancelLearn, learnHint, paramLearning, startMidiLearn } from './state/midiLearn';
+import { lastMonitorEntry } from './state/midiMonitor';
+import { monitorLabel } from './lib/midiSource';
 import { isTypingKey, pluginKeyEvent, releaseAll, setTypingOn, syncTypingToPlugins, typingDown, typingOn, typingUp } from './state/typingKeys';
 import { chanWin, closeChannelWindow, toggleChannelWindow } from './views/ChannelWindow';
 import { channels } from './state/pattern';
 import { MusicDialog } from './views/MusicDialog';
-import { GenerateHost } from './views/GenerateDialog';
 import { NewProjectDialog } from './views/NewProjectDialog';
 import { GuidePicker, GuideShell } from './views/Guide';
 import { WebDemoNotice } from './views/WebDemoNotice';
@@ -65,7 +66,7 @@ import { PluginStore } from './views/PluginStore';
 import { Nebula } from './views/Nebula';
 import { CleanupDialog } from './views/CleanupDialog';
 import { AudioMidiDialog } from './views/AudioMidiDialog';
-import { MidiMapsDialog } from './views/MidiMapsDialog';
+import { MidiMappingsDialog } from './views/MidiMappingsDialog';
 import { closeStems, STEMS } from './state/stems';
 import { MissingAudio } from './views/MissingAudio';
 import { LfoDialog } from './views/LfoDialog';
@@ -216,6 +217,12 @@ function onKey(e: KeyboardEvent, remapped = false) {
     if (r === 'swallow') { e.preventDefault(); return; }
     if (r !== 'pass') return onKey(eventAs(e, r.combo), true);
   }
+  // a held key repeats: these act once per press (a held F9 would flash the Mixer, a held Ctrl+N
+  // would save a version per repeat); undo, zoom, nudging and pattern steps go on repeating
+  if (e.repeat && (/^F[5-9]$/.test(e.key) || (m && !e.altKey && ('nosmk'.includes(k) || (e.shiftKey && k === 'r'))) || (!m && !e.altKey && !patWinFocused() && ('rlf?'.includes(k))))) {
+    e.preventDefault();
+    return;
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     // Space must not press the focused button; but a pattern window keeps the keyboard (its
@@ -234,7 +241,7 @@ function onKey(e: KeyboardEvent, remapped = false) {
   if (e.key === 'Escape') {
     if (U.menu) return closeMenu();
     // MIDI learn armed (after the menu: Esc closes the menu first, then the learn)
-    if (ccLearning()) return cancelCcLearn();
+    if (paramLearning()) return void cancelLearn();
     if (closeDetachedSurface(e.currentTarget as Window | null)) { e.preventDefault(); return; }
     if (U.autoSel) return setU('autoSel', null);
     // a Browser preview playing: Esc stops it first (wherever the keyboard is), as in the library list
@@ -397,15 +404,20 @@ const onKeyUp = (e: KeyboardEvent) => {
 };
 const onBlur = () => { if (U.alt) setU('alt', false); releaseAll(); };
 
-/** MIDI learn's armed banner (FL's link-to-controller prompt): what parameter the next
- * controller move binds, and that Esc cancels. The learn flow itself lives in ccLearn.ts. */
+/** MIDI learn's armed banner (FL's link-to-controller prompt): what parameter the next control
+ * binds, what is arriving right now, why the last control did not bind, and that Esc cancels.
+ * The learn itself lives in state/midiLearn.ts. */
 function CcLearnBanner() {
   return (
-    <Show when={ccLearning()}>{arm => (
+    <Show when={paramLearning()}>{arm => (
       <div class="ccharn" role="status">
         <span class="dot" aria-hidden="true" />
-        {tl('a.au.ccArmed', { label: arm().label })}
-        <button class="smallbtn" onClick={() => cancelCcLearn()}>{tl('a.ex.cancel')}</button>
+        <span class="ccharn-txt">
+          {tl('a.au.ccArmed', { label: arm().label })}
+          <Show when={learnHint()}><span class="ccharn-hint">{learnHint()}</span></Show>
+        </span>
+        <Show when={lastMonitorEntry()}>{e => <span class="ccharn-in" title={tl('d.mm.monitorTip')}>{monitorLabel(e())}</span>}</Show>
+        <button class="smallbtn" onClick={() => cancelLearn()}>{tl('a.ex.cancel')}</button>
       </div>
     )}</Show>
   );
@@ -427,11 +439,10 @@ export function App() {
   watch(() => U.selCh, id => { void be().setSelectedChannel(id ?? null).catch(() => {}); });
   // a moved Play / stop, Save or window key works from a focused plugin window too (#723)
   watch(() => prefs().keys, keys => { void be().pluginHostKeys(pluginWindowKeys(keys)).catch(() => {}); });
-  watch([() => U.midiMaps, () => S.revision, ccLearning], ([open, , parameter]) => maintainTransportLearn(open, !!parameter));
   onMount(() => {
     startMidi();
-    onCleanup(startMidiTransport());
-    startCcLearn();
+    onCleanup(startMidiActions());
+    void startMidiLearn();
     // the global MIDI links (they survive projects): load the app-level list once; a
     // failed read leaves it empty and the mappings manager explains how learn works
     void be().globalMidiMaps().then(m => setS('globalMaps', m)).catch(() => {});
@@ -621,9 +632,8 @@ export function App() {
       <PluginStore />
       <Nebula />
       <CleanupDialog />
-      <GenerateHost />
       <AudioMidiDialog />
-      <MidiMapsDialog />
+      <MidiMappingsDialog />
       <MidiImport />
       <MusicXmlImport />
       <AudioToast />

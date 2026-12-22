@@ -237,3 +237,17 @@ it('Merge pattern clips replaces the selected pattern clips with one clip in one
   expect(store.plain(store.S.project.clips)).toEqual(clipsBefore);
   expect(store.S.project.patterns).toHaveLength(patsBefore);
 });
+
+describe('another project', () => {
+  it('leaves the copied clips and the pattern loops of the last one behind', async () => {
+    const P = await import('./pattern');
+    const pat = store.S.project.patterns[0].id;
+    P.setPatLoop(pat, { a: 0, b: 1 });
+    ui.setU('sel', [store.S.project.clips[0].id]);
+    A.copy();
+    expect(A.hasClipboard()).toBe(true);
+    edit.acceptReply(await mock.projectNew());
+    expect(A.hasClipboard()).toBe(false);
+    expect(P.patLoopOf(pat)).toBeNull();
+  });
+});

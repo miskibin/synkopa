@@ -14,7 +14,18 @@ const CC: u8 = 20;
 
 /// One CC 20 binding on `target`, full range, no smoothing.
 fn map_on(id: Id, target: AutoTarget) -> MidiMap {
-    MidiMap { id, cc: CC, target, min: 0.0, max: 1.0, enabled: true, curve: CcCurve::Linear, time_ms: 0 }
+    MidiMap {
+        channel: None,
+        control: Default::default(),
+        id,
+        cc: CC,
+        target,
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve: CcCurve::Linear,
+        time_ms: 0,
+    }
 }
 
 /// An 8 s 440 Hz tone (peak 0.5) as `a440.wav` in `dir` — long enough that the pan slot's
@@ -162,7 +173,7 @@ fn a_global_link_drives_the_master_fader() {
     let (e, mut rt, ..) = pair_with_global(map_on(1, AutoTarget::InsertVol { id: 0 }));
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     // first event arms the controller's direction, the second crosses the anchor and the
     // glide lands the master fader at the top of its travel: louder than unity
     cc(&e, 100);
@@ -184,7 +195,7 @@ fn a_project_link_shadows_the_global_one_until_it_is_gone() {
     let mut rt = e.create_rt(SR, BLOCK);
     e.midi_configure(None, true);
     e.play(0.0);
-    e.cc_learn_arm(CC, 0.5, None);
+    e.cc_learn_arm(CC, None, 0.5, None);
     cc(&e, 60);
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127);
@@ -196,7 +207,7 @@ fn a_project_link_shadows_the_global_one_until_it_is_gone() {
     // the project link is gone: the global fader takes the CC back — the pan glides home
     // and the volume rises past unity (the fader's cubic law doubles the gain at 1.0)
     e.apply(&[Op::SetCcMaps { maps: vec![] }], false, None).unwrap();
-    e.cc_learn_arm(CC, 0.5, None);
+    e.cc_learn_arm(CC, None, 0.5, None);
     cc(&e, 60);
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127);
@@ -216,7 +227,7 @@ fn a_selection_change_hands_the_binding_to_the_new_channel() {
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
     e.set_selected_channel(Some(a));
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     cc(&e, 100);
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127);
@@ -230,7 +241,7 @@ fn a_selection_change_hands_the_binding_to_the_new_channel() {
     assert!(r2 < base * 1.15, "B keeps its own value across the hand-over: {r2} vs base {base}");
     // arm at B's own position (its fader is 0.25) and cross it: the last raw was 1.0, so
     // 1.0 -> 0.866 travels down through 0.25 and the pickup engages
-    e.cc_learn_arm(CC, 0.25, None);
+    e.cc_learn_arm(CC, None, 0.25, None);
     cc(&e, 20); // the first step after an anchor only records the direction reference — below it
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127); // rising through 0.25 crosses the parameter: the pickup engages
@@ -244,7 +255,7 @@ fn without_a_selection_a_selected_channel_binding_is_dormant() {
     let (e, mut rt, ..) = pair_with_global(map_on(1, AutoTarget::SelChanVol));
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone reached the master: {base}");
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     cc(&e, 100);
     let _ = peak_of(&mut rt, 6);
     cc(&e, 127);
@@ -269,7 +280,7 @@ fn a_disabled_project_link_releases_the_cc_to_its_global_twin() {
     // tone audible (a blocked global map would keep both channels centred and unchanged)
     let base = peak_of(&mut rt, 20);
     assert!(base > 0.05, "the tone plays: {base}");
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     cc(&e, 100);
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127);
@@ -296,6 +307,8 @@ fn a_selected_channel_target_cannot_live_in_a_project_file() {
     let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
     let mut p = e.project();
     p.cc_maps.push(MidiMap {
+        channel: None,
+        control: Default::default(),
         id: 1,
         cc: CC,
         target: AutoTarget::SelChanVol,
@@ -316,6 +329,8 @@ fn normalize_cc_maps_clamps_like_migrate_and_drops_bad_ccs() {
     use wave_engine::normalize_cc_maps;
     let maps = vec![
         MidiMap {
+            channel: None,
+            control: Default::default(),
             id: 1,
             cc: 7,
             target: AutoTarget::InsertVol { id: 0 },
@@ -326,6 +341,8 @@ fn normalize_cc_maps_clamps_like_migrate_and_drops_bad_ccs() {
             time_ms: 99_999,
         },
         MidiMap {
+            channel: None,
+            control: Default::default(),
             id: 2,
             cc: 64,
             target: AutoTarget::InsertVol { id: 0 },
@@ -336,6 +353,8 @@ fn normalize_cc_maps_clamps_like_migrate_and_drops_bad_ccs() {
             time_ms: 0,
         },
         MidiMap {
+            channel: None,
+            control: Default::default(),
             id: 3,
             cc: 7,
             target: AutoTarget::InsertVol { id: 0 },
@@ -369,7 +388,7 @@ fn a_dormant_selected_channel_link_does_not_engage_from_the_stale_anchor() {
     e.play(0.0);
     // A (left) is selected: the link engages upward past the anchor and A sweeps to the top
     e.set_selected_channel(Some(a));
-    e.cc_learn_arm(CC, 0.8, None);
+    e.cc_learn_arm(CC, None, 0.8, None);
     cc(&e, 100);
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127);
@@ -388,7 +407,7 @@ fn a_dormant_selected_channel_link_does_not_engage_from_the_stale_anchor() {
     let _ = before;
     // the link still works on B once armed at B's own position (0.25): the controller's
     // travel from 0.866 down through the anchor engages, and B follows the controller down
-    e.cc_learn_arm(CC, 0.25, None);
+    e.cc_learn_arm(CC, None, 0.25, None);
     cc(&e, 20); // record the reference below the anchor…
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127); // …then rise through it: the crossing engages
@@ -417,7 +436,7 @@ fn a_mid_glide_hand_over_leaves_the_new_channel_alone() {
     e.midi_configure(None, true);
     e.play(0.0);
     e.set_selected_channel(Some(a));
-    e.cc_learn_arm(CC, 0.25, None);
+    e.cc_learn_arm(CC, None, 0.25, None);
     cc(&e, 20); // direction reference below the anchor
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127); // crossing engages; A glides toward the top over ~2 s
@@ -427,7 +446,7 @@ fn a_mid_glide_hand_over_leaves_the_new_channel_alone() {
     let (l, r) = stereo_peaks(&mut rt, 40);
     assert!(r < 0.45, "B must not receive the hand-over's in-flight glide: {r}");
     // B still picks up from its own crossing afterwards
-    e.cc_learn_arm(CC, 0.25, None);
+    e.cc_learn_arm(CC, None, 0.25, None);
     cc(&e, 20);
     let _ = stereo_peaks(&mut rt, 6);
     cc(&e, 127);

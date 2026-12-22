@@ -33,6 +33,8 @@ const clip = (id: number, extra: Partial<Clip> = {}): Clip => ({ id, track: 0, s
 const master = (): Insert => ({ id: 0, name: 'Master', color: '#ddd', vol: 0.79, pan: 0, muted: false, solo: false, fx: [] });
 const ins = (id: number): Insert => ({ id, name: 'Ins' + id, color: '#888', vol: 0.79, pan: 0, muted: false, solo: false, fx: [{ id: 900 + id, type: 'comp', bypass: false, preset: null, params: { thr: -10 } } as never] });
 
+const lead = (id: number) => ({ id, name: 'Lead', color: '#888', kind: 'synth', synth: { preset: null, params: {} }, vol: 1, pan: 0, mute: false, solo: false, insert: null, root: 60 } as never);
+
 function project(over: Partial<Project> = {}): Project {
   return {
     version: 2, bpm: 120, loop: null, nextId: 100,
@@ -41,6 +43,7 @@ function project(over: Partial<Project> = {}): Project {
     patterns: [{ id: 1, name: 'Beat', color: '#4f8ef7', len: 4, notes: [{ ch: 10, step: 0, len: 1 }, { ch: 10, step: 2, len: 1 }] } as never],
     sources: [{ id: 50, name: 'Kick', color: '#fff', path: '/a/kick.wav', dur: 1, sr: 48000, ch: 1, peakDb: 0 }],
     clips: [clip(10, { track: 0, start: 0 }), clip(11, { track: 1, start: 4 }), clip(12, { track: 2, start: 8 })],
+    channels: [lead(10), lead(11)],
     ...over,
   };
 }
@@ -632,15 +635,15 @@ it('keeps the pattern live while notes, loop settings and following clips change
 
 it('applies repeated clip IDs in order, detaches warp points and clears omitted fields', () => {
   store.replaceState(dto(project()));
-  const warp = [{ at: 1, to: 2 }];
+  const warp = [{ at: 0.5, to: 0.6 }];
   const a = clip(110, { kind: 'audio', ref: 50 });
   store.applyLocal([{ op: 'putClips', clips: [a, { ...a, start: 3, warp }] }]);
   warp[0].to = 9;
   settle();
   const held = clipById(110);
   expect(held.start).toBe(3);
-  expect(held.warp?.[0].to).toBe(2);
-  expect(store.rawOf(held).warp?.[0].to).toBe(2);
+  expect(held.warp?.[0].to).toBe(0.6);
+  expect(store.rawOf(held).warp?.[0].to).toBe(0.6);
   expect(store.S.project.nextId).toBe(111);
   store.applyLocal([{ op: 'putClips', clips: [a] }]);
   settle();

@@ -34,8 +34,24 @@ impl Engine {
         }
     }
 
-    /// Pushes the project to the audio thread.
-    pub(crate) fn sync(&self, c: &mut Core, mut d: Dirty) {
+    /// Pushes the project to the audio thread, with the sound the MIDI keyboard tries in Nebula
+    /// (`Core::sound_keys`) as one more channel. That channel exists only in here, under the
+    /// lock: the project, its history and its files never hold it.
+    pub(crate) fn sync(&self, c: &mut Core, d: Dirty) {
+        let Some(k) = c.sound_keys.clone() else { return self.sync_project(c, d) };
+        c.project.channels.push(k.channel);
+        let lent = k.bank.filter(|(id, _)| !c.keys.contains_key(id)).map(|(id, bank)| {
+            c.keys.insert(id.clone(), bank);
+            id
+        });
+        self.sync_project(c, d);
+        if let Some(id) = lent {
+            c.keys.remove(&id);
+        }
+        c.project.channels.pop();
+    }
+
+    fn sync_project(&self, c: &mut Core, mut d: Dirty) {
         if d.timeline {
             // Evict before building the timeline and before the app checks has_keys_bank
             // to schedule a background reload. Source ids can survive relinks and project swaps.
@@ -51,10 +67,11 @@ impl Engine {
             // whose binding is gone or changed (removed, re-learned, undone away) is forgotten
             // here, at every project change, so neither a rebuilt stream nor a later undo can
             // hand it to whatever rides the CC then
-            for cc in 0..c.cc_anchors.len() {
-                if let Some(a) = c.cc_anchors[cc].clone() {
-                    if !a.still_bound(c, cc as u8) {
-                        c.cc_anchors[cc] = None;
+            super::midi_cc::assign_slots(c);
+            for slot in 0..c.cc_anchors.len() {
+                if let Some(a) = c.cc_anchors[slot].clone() {
+                    if !a.still_bound(c, slot) {
+                        c.cc_anchors[slot] = None;
                     }
                 }
             }
@@ -166,7 +183,10 @@ impl Engine {
             takes.extend(sample_audio(sources, &project.channels));
             let bpm = project.bpm;
             let stretched = sampler_stretches(sources, &project.channels, bpm, stale);
-            let active_maps = super::midi_cc::active_cc_maps(project, &c.global_cc_maps);
+            let active_maps = super::midi_cc::slot_maps(&c.cc_slots, &c.cc_fresh);
+            if !stale {
+                sources.prepare_tuned(project.clips.iter().filter(|c| !c.muted && (c.track as usize) < project.tracks.len()), bpm);
+            }
             let mut tl = build_timeline(
                 project,
                 &active_maps,
@@ -185,6 +205,10 @@ impl Engine {
             // else sent with it) never run against an older song for longer than that
             // held back with the Resonator routes its notes need: the two go out together
             let sent = !routes_held && c.wires.as_mut().is_some_and(|w| w.cmds.push(Cmd::Timeline(Box::new(tl))).is_ok());
+            if sent {
+                // the audio thread resets the handed-over slots with this timeline
+                c.cc_fresh.fill(false);
+            }
             if !sent {
                 log::warn!("audio command queue full; the timeline will be sent again on the next sync");
                 c.timeline_retry = true;
@@ -725,7 +749,7 @@ fn monitor_track(p: &Project) -> Option<usize> {
 /// The track the live input is monitored through: the armed one, else the one being recorded
 /// on. `None`: the input is heard dry on the master.
 pub(crate) fn monitor_of(c: &Core) -> Option<usize> {
-    monitor_track(&c.project).or_else(|| c.take.as_ref().map(|t| t.track))
+    monitor_track(&c.project).or_else(|| c.take.as_ref().and_then(|t| c.project.tracks.iter().position(|x| x.id == t.track)))
 }
 
 pub(crate) fn mix_state(p: &Project) -> MixState {
@@ -743,7 +767,8 @@ pub(crate) fn mix_state(p: &Project) -> MixState {
 /// with any channel soloed, only soloed channels play.
 fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
     let any_solo = p.channels.iter().any(|c| c.solo);
-    p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), !c.mute && (!any_solo || c.solo))).collect()
+    let on = |c: &Channel| !c.mute && (!any_solo || c.solo || c.id == super::sound_audition::KEYS_CHAN);
+    p.channels.iter().map(|c| (c.gain(), c.pan.clamp(-1.0, 1.0), on(c))).collect()
 }
 
 /// The earliest clip of each pattern decides where its live auditions go.
@@ -1367,7 +1392,7 @@ pub(crate) type SentClipAudio = (Arc<Audio>, f64, Id, bool, bool);
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_timeline(
     p: &Project,
-    cc_maps: &[MidiMap],
+    cc_maps: &[super::midi_cc::SlotMap],
     selected: Option<Id>,
     audio: &mut ClipAudioFn<'_>,
     takes: &HashMap<Id, Arc<Audio>>,
@@ -1469,8 +1494,9 @@ pub(crate) fn build_timeline(
     // disappearing temporarily (e.g. deleting a clip and undoing the deletion).
     let ccs = cc_maps
         .iter()
-        .filter(|m| m.enabled && m.cc < 128)
-        .map(|m| {
+        .filter(|s| s.map.enabled && s.map.cc < 128)
+        .map(|s| {
+            let m = &s.map;
             let clip_index = |id| clips.iter().position(|c| c.id == id && matches!(c.src, ClipSrc::Audio(_)));
             // a global map's selected-channel target resolves against the selection of the
             // moment; the caller decided which maps are active (project over global)
@@ -1480,8 +1506,8 @@ pub(crate) fn build_timeline(
                 t => super::midi_cc::resolve_scope_target(p, t, selected).and_then(|t| resolve_target_with(p, &t, factory)),
             };
             let drive = target.and_then(|t| drives.iter().position(|d| d.target == t));
-            let tag = if matches!(m.target, AutoTarget::SelChanVol | AutoTarget::SelChanPan) { selected.unwrap_or(u64::MAX) } else { m.id };
-            CcMapRt { binding: m.clone(), target, drive, tag }
+            let tag = super::midi_cc::tag_of(m, selected, s.global);
+            CcMapRt { binding: m.clone(), target, drive, tag, slot: s.slot, fresh: s.fresh }
         })
         .collect();
     Timeline {
@@ -1659,6 +1685,9 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
                 "space" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Space),
                 "body" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Body),
                 "ensemble" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Ensemble),
+                "vibrato" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::Vibrato),
+                "vibratoRate" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::VibratoRate),
+                "vibratoDelay" => TargetRt::KeysKnob(i, crate::rt::KeysKnob::VibratoDelay),
                 _ => return None,
             }
         }
@@ -1762,7 +1791,7 @@ mod override_timeline_tests {
         let none: HashSet<Id> = Default::default();
         let tl = build_timeline(
             &p,
-            &p.cc_maps,
+            &super::midi_cc::plain_slots(&p.cc_maps),
             None,
             &mut |_| None,
             &HashMap::new(),
@@ -1777,7 +1806,7 @@ mod override_timeline_tests {
         let one: HashSet<Id> = [aid].into();
         let tl = build_timeline(
             &p,
-            &p.cc_maps,
+            &super::midi_cc::plain_slots(&p.cc_maps),
             None,
             &mut |_| None,
             &HashMap::new(),
@@ -1807,7 +1836,7 @@ mod swap_tests {
         let none: HashSet<Id> = Default::default();
         build_timeline(
             p,
-            &p.cc_maps,
+            &super::midi_cc::plain_slots(&p.cc_maps),
             None,
             &mut |_| Some((audio.clone(), 1.0)),
             &HashMap::new(),

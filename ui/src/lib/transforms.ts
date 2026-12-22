@@ -200,9 +200,9 @@ export function euclideanOnsets(k: number, n: number, rotate: number): boolean[]
   });
 }
 
-/** The arpeggiator's directions and the shortest chop piece / arpeggio step (a 64th), as the engine's. */
+/** The arpeggiator's directions and the shortest chop piece / arpeggio step (a 128th), as the engine's. */
 export const ARP_MODES = ['up', 'down', 'upDown', 'random'] as const;
-export const MIN_PIECE = 0.25;
+export const MIN_PIECE = 0.125;
 /** At most this many notes from one chop or arpeggio (the engine's bound). */
 const MAX_MADE = 20000;
 
@@ -359,10 +359,10 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
       : notes.map((n, i) => (n.step >= Math.min(select.from, select.to) && n.step < Math.max(select.from, select.to) && (!select.ch || n.ch === select.ch) ? i : -1))
           .filter(i => i >= 0);
   let target: Note[] = idx.map(i => ({ ...notes[i] }));
-  if (verb.kind === 'chop' && !(Number.isFinite(verb.len ?? 1) && (verb.len ?? 1) >= MIN_PIECE)) throw new Error('chop len must be at least 0.25 steps (a 64th)');
+  if (verb.kind === 'chop' && !(Number.isFinite(verb.len ?? 1) && (verb.len ?? 1) >= MIN_PIECE)) throw new Error('chop len must be at least 0.125 steps (a 128th)');
   if (verb.kind === 'arpeggiate') {
     if (!(ARP_MODES as readonly string[]).includes(verb.mode ?? 'up')) throw new Error(`arpeggiate mode must be one of ${ARP_MODES.join(', ')}`);
-    if (!(Number.isFinite(verb.rate ?? 1) && (verb.rate ?? 1) >= MIN_PIECE)) throw new Error('arpeggiate rate must be at least 0.25 steps (a 64th)');
+    if (!(Number.isFinite(verb.rate ?? 1) && (verb.rate ?? 1) >= MIN_PIECE)) throw new Error('arpeggiate rate must be at least 0.125 steps (a 128th)');
     const gate = verb.gate ?? 0.9;
     if (!(Number.isFinite(gate) && gate >= 0.05 && gate <= 1)) throw new Error('arpeggiate gate must be 0.05..1');
     const oct = verb.octaves ?? 1;
@@ -494,7 +494,7 @@ export function applyTransform(notes: Note[], verb: TransformVerb, seed: number,
       break;
     }
     case 'quantize': {
-      const grid = Math.fround(Math.max(0.25, verb.grid ?? 1));
+      const grid = Math.fround(Math.max(MIN_PIECE, verb.grid ?? 1));
       const amount = Math.fround(clamp01(verb.amount ?? 1));
       const ks = verb.scaleAware && key != null ? { key, mask: scaleMask(scale ?? 1) } : null;
       for (const n of target) {

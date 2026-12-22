@@ -47,7 +47,7 @@ import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
 import { typingIn } from '../lib/keys';
 import { fmtPos } from '../lib/format';
-import { midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
+import { historyMoving, midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
 import { detectSuggestionContext, generateSuggestions, type SuggestHintKind, type SuggestionContext, type SuggestionPlan, type VariationLabelKind } from '../lib/rollSuggest';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
@@ -74,6 +74,7 @@ import { pointerAudition } from './roll/pointerAudition';
 import { muteNotes } from './roll/mute';
 import { buildTransformOp, TOOL_META, type ToolId } from './roll/noteTools';
 import type { NotationScore, TransformVerb } from '../api/types';
+import { MIN_PIECE } from '../lib/transforms';
 import { STAMP_INVS, STAMP_TYPES } from './roll/stamp';
 
 /** The lane's height (px): the one it opens with (right-click its top edge to get back to it) and the smallest it gets. */
@@ -535,6 +536,15 @@ function Roll(props: { z: number; docked?: boolean }) {
     });
   });
   onCleanup(() => { ++scoreGen; endScoreGesture(); });
+  // An undo or redo that adds or removes notes shifts the indices the selection is made of: they
+  // would name other notes, and Delete would take those. One that only moved notes keeps it.
+  let count = notesRaw().length;
+  effect(() => {
+    patternDataVersion();
+    const n = notesRaw().length;
+    if (historyMoving() && n !== count) { setSel(new Set<number>()); setPropsFor(null); }
+    count = n;
+  });
   // Undo or external edits may remove notes or change their channel.
   effect(() => {
     patternDataVersion();
@@ -1179,7 +1189,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       stop();
       if (!chanNotes().length) return;
       const grid = rollSnapName(snapNow()) ?? '1/16';
-      const verb: TransformVerb = k === 'u' ? { kind: 'chop', len: Math.max(0.25, snapNow() || 1) } : { kind: 'glue' };
+      const verb: TransformVerb = k === 'u' ? { kind: 'chop', len: Math.max(MIN_PIECE, snapNow() || 1) } : { kind: 'glue' };
       const before = chanNotes().length;
       commit([{ op: 'transformNotes', pattern: pt().id, verb, select: s.length ? { kind: 'indices', indices: [...s].sort((a, b) => a - b) } : { kind: 'range', from: 0, to: 1e9, ch: ch().id } }],
         t(k === 'u' ? 'b.pr.tool.chop' : 'b.pr.tool.glue'));
@@ -1193,7 +1203,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (e.altKey && !m && !e.shiftKey && (k === 'u' || k === 'a' || k === 'o')) {
       stop();
       const id: ToolId = k === 'u' ? 'chop' : k === 'o' ? 'lfo' : 'arp';
-      setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(0.25, snapNow() || 1) : f.def)));
+      setToolId(id); setVals(TOOL_META[id].fields.map(f => (id === 'chop' && f.kind === 'num' ? Math.max(MIN_PIECE, snapNow() || 1) : f.def)));
       setToolsOpen(true);
       return;
     }

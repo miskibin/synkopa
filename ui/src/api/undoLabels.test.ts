@@ -12,14 +12,14 @@ beforeAll(() => {
 let mock: MockBackend;
 afterEach(() => mock.dispose());
 
-const setVol = (backend: MockBackend, vol: number) =>
-  backend.getState().then(({ project }) => backend.applyOps([{ op: 'putTrack', track: { ...project.tracks[0], vol } }], { label: 'Set volume' }));
+const setVol = (backend: MockBackend, vol: number, transient = false) =>
+  backend.getState().then(({ project }) => backend.applyOps([{ op: 'putTrack', track: { ...project.tracks[0], vol } }], { label: 'Set volume', transient }));
 
 describe('undo labels', () => {
   it('the menu sees what each step was called, in both directions', async () => {
     mock = new MockBackend();
     await mock.beginGesture('Move clips');
-    await setVol(mock, 0.3);
+    await setVol(mock, 0.3, true);
     await mock.endGesture();
     expect((await mock.getState()).undoLabel).toBe('Move clips');
     await setVol(mock, 0.4);

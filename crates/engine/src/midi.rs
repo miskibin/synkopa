@@ -162,18 +162,88 @@ struct Open {
 
 /// Collects played notes with their beat positions. Absolute beats, so a loop that wraps
 /// during recording just overdubs into the same range.
+///
+/// A take's first notes are often struck a moment before it starts. One still sounding when it
+/// starts is recorded from the start, and so is one struck and let go within [`EARLY_BEATS`]
+/// before it; anything earlier (played along with the count-in) is dropped.
 #[derive(Clone, Debug, Default)]
 pub struct MidiRecorder {
-    /// Events before this beat (count-in) are ignored.
-    pub from: f64,
+    /// Notes struck before this beat came before the take (a count-in).
+    from: f64,
+    /// Where the take starts: early notes land here.
+    lands: f64,
     open: Vec<Open>,
     done: Vec<RecNote>,
     pedal: bool,
+    /// The take is past its start (an event came at or after `from`).
+    begun: bool,
+    /// A note struck for this take is in `done` (not one only held down since before it).
+    struck: bool,
+}
+
+/// How early a short note may be struck and still count as the take's first one.
+pub const EARLY_BEATS: f64 = 0.25;
+
+/// The keys sounding right now, take or no take: what a take that starts finds held.
+#[derive(Clone, Debug, Default)]
+pub struct HeldKeys {
+    open: Vec<Open>,
+    pedal: bool,
+}
+
+impl HeldKeys {
+    pub fn note_on(&mut self, key: u8, vel: u8, ch: Option<Id>) {
+        self.open.retain(|o| !(o.key == key && o.ch == ch));
+        self.open.push(Open { key, vel, start: f64::NEG_INFINITY, ch, sustained: false });
+    }
+
+    pub fn note_off(&mut self, key: u8, ch: Option<Id>) {
+        if self.pedal {
+            self.open.iter_mut().filter(|o| o.key == key && o.ch == ch).for_each(|o| o.sustained = true);
+        } else {
+            self.open.retain(|o| !(o.key == key && o.ch == ch));
+        }
+    }
+
+    pub fn sustain(&mut self, down: bool) {
+        self.pedal = down;
+        if !down {
+            self.open.retain(|o| !o.sustained);
+        }
+    }
+
+    /// The keys sounding, each with the channel it plays (`None`: the MIDI keyboard's).
+    pub fn keys(&self) -> impl Iterator<Item = (u8, Option<Id>)> + '_ {
+        self.open.iter().map(|o| (o.key, o.ch))
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
 }
 
 impl MidiRecorder {
     pub fn new(from: f64) -> Self {
-        Self { from, ..Default::default() }
+        Self { from, lands: from, ..Default::default() }
+    }
+
+    /// A take joining something that already plays: early notes land at `lands`, the playhead
+    /// now, while notes count from `from` on (the start of the loop).
+    pub fn joining(from: f64, lands: f64) -> Self {
+        Self { from, lands: lands.max(from), ..Default::default() }
+    }
+
+    /// Takes over the keys already sounding: each still held when the take starts is in it.
+    pub fn hold(mut self, keys: &HeldKeys) -> Self {
+        self.open = keys.open.clone();
+        self.pedal = keys.pedal;
+        self
+    }
+
+    /// Whether anything was played for this take up to `beat`. Keys only held since before it
+    /// do not count: a stuck key must not turn an audio recording into a MIDI take.
+    pub fn played(&self, beat: f64) -> bool {
+        self.struck || self.open.iter().any(|o| o.start.is_finite() && (o.start >= self.from || beat > self.lands))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -185,9 +255,13 @@ impl MidiRecorder {
         &self.done
     }
 
-    /// The notes still held (a key down, or let go under the pedal), each ending where it starts.
-    pub fn held(&self) -> impl Iterator<Item = RecNote> + '_ {
-        self.open.iter().map(|o| RecNote { key: o.key, vel: o.vel, start: o.start, end: o.start, ch: o.ch })
+    /// The notes still held at beat `now` (a key down, or let go under the pedal), each as long
+    /// as it has been held. Early ones only once the take has started.
+    pub fn held(&self, now: f64) -> impl Iterator<Item = RecNote> + '_ {
+        self.open.iter().filter(move |o| o.start >= self.from || now > self.lands).map(move |o| {
+            let start = if o.start >= self.from { o.start } else { self.lands };
+            RecNote { key: o.key, vel: o.vel, start, end: now.max(start), ch: o.ch }
+        })
     }
 
     pub fn note_on(&mut self, beat: f64, key: u8, vel: u8) {
@@ -196,9 +270,7 @@ impl MidiRecorder {
 
     /// A note played on channel `ch` (`None` = the take's channel).
     pub fn note_on_ch(&mut self, beat: f64, key: u8, vel: u8, ch: Option<Id>) {
-        if beat < self.from {
-            return;
-        }
+        self.begun |= beat >= self.from;
         // the same key struck again ends its previous note first
         self.close(beat, key, ch);
         self.open.push(Open { key, vel, start: beat, ch, sustained: false });
@@ -232,17 +304,39 @@ impl MidiRecorder {
     fn close(&mut self, beat: f64, key: u8, ch: Option<Id>) {
         if let Some(i) = self.open.iter().position(|o| o.key == key && o.ch == ch) {
             let o = self.open.remove(i);
-            self.done.push(RecNote { key: o.key, vel: o.vel, start: o.start, end: beat.max(o.start), ch: o.ch });
+            self.end(o, beat);
         }
     }
 
+    /// Note `o` stops at `beat`: into the take, or dropped when it was over before the start.
+    fn end(&mut self, o: Open, beat: f64) {
+        self.begun |= beat >= self.from;
+        let (start, end) = if o.start >= self.from {
+            (o.start, beat.max(o.start))
+        } else if beat > self.lands {
+            (self.lands, beat)
+        } else if self.from - o.start <= EARLY_BEATS {
+            (self.lands, self.lands + (beat - o.start).max(0.0))
+        } else {
+            return;
+        };
+        self.struck |= o.start.is_finite();
+        self.done.push(RecNote { key: o.key, vel: o.vel, start, end, ch: o.ch });
+    }
+
     /// Ends the take at `beat`: every note still held stops there. Returns the notes in
-    /// start order.
+    /// start order; none when the take ends before it started (stopped in the count-in).
     pub fn finish(mut self, beat: f64) -> Vec<RecNote> {
-        for o in std::mem::take(&mut self.open) {
-            self.done.push(RecNote { key: o.key, vel: o.vel, start: o.start, end: beat.max(o.start), ch: o.ch });
+        if beat <= self.lands && !self.begun {
+            return vec![];
         }
-        self.done.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.key.cmp(&b.key)));
+        for o in std::mem::take(&mut self.open) {
+            self.end(o, beat);
+        }
+        self.done.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.key.cmp(&b.key)).then(b.end.total_cmp(&a.end)));
+        // a key struck twice just before the start is one note there, the longer one
+        let lands = self.lands;
+        self.done.dedup_by(|b, a| a.start == lands && b.start == lands && a.key == b.key && a.ch == b.ch);
         self.done
     }
 }
@@ -466,6 +560,76 @@ mod tests {
         r.note_off(-1.0, 60);
         assert!(r.is_empty());
         assert!(r.finish(1.0).is_empty());
+    }
+
+    fn note(key: u8, start: f64, end: f64) -> RecNote {
+        RecNote { key, vel: 100, start, end, ch: None }
+    }
+
+    #[test]
+    fn a_note_struck_early_and_still_sounding_starts_with_the_take() {
+        let mut r = MidiRecorder::new(4.0);
+        r.note_on(2.5, 60, 100); // long before, held into the take
+        r.note_on(3.9, 64, 100); // let go before the start, but only just early
+        r.note_off(3.95, 64);
+        r.note_on(3.0, 67, 100); // over long before the start
+        r.note_off(3.5, 67);
+        assert_eq!(r.held(3.99).count(), 0, "nothing shows before the take starts");
+        assert_eq!(r.held(4.5).collect::<Vec<_>>(), vec![note(60, 4.0, 4.5)]);
+        r.note_off(5.0, 60);
+        let n = r.finish(8.0);
+        assert_eq!(n.len(), 2);
+        assert_eq!(n[0], note(60, 4.0, 5.0));
+        assert_eq!((n[1].key, n[1].start), (64, 4.0));
+        assert!((n[1].end - 4.05).abs() < 1e-9, "as long as it was played");
+    }
+
+    #[test]
+    fn a_key_struck_twice_just_before_the_take_is_one_note() {
+        let mut r = MidiRecorder::new(0.0);
+        r.note_on(-0.2, 60, 100);
+        r.note_off(-0.15, 60);
+        r.note_on(-0.05, 60, 100);
+        r.note_off(1.0, 60);
+        assert_eq!(r.finish(4.0), vec![note(60, 0.0, 1.0)]);
+    }
+
+    #[test]
+    fn a_take_stopped_before_it_started_is_empty() {
+        let mut r = MidiRecorder::new(0.0);
+        r.note_on(-0.2, 60, 100);
+        r.note_off(-0.1, 60);
+        r.note_on(-0.1, 62, 100);
+        assert!(r.clone().finish(-0.05).is_empty());
+        assert!(!r.finish(1.0).is_empty());
+    }
+
+    #[test]
+    fn keys_already_down_join_the_take_but_do_not_make_it_a_midi_take() {
+        let mut h = HeldKeys::default();
+        h.note_on(60, 100, None);
+        h.note_on(62, 100, None);
+        h.sustain(true);
+        h.note_off(62, None); // sounds on under the pedal
+        let mut r = MidiRecorder::new(0.0).hold(&h);
+        assert!(!r.played(2.0));
+        r.sustain(1.0, false);
+        r.note_on(2.0, 65, 100);
+        assert!(r.played(2.0));
+        assert_eq!(r.finish(3.0), vec![note(60, 0.0, 3.0), note(62, 0.0, 1.0), note(65, 2.0, 3.0)]);
+        h.sustain(false);
+        h.note_off(60, None);
+        assert!(MidiRecorder::new(0.0).hold(&h).is_empty());
+    }
+
+    #[test]
+    fn a_take_joining_a_loop_puts_held_keys_at_the_playhead() {
+        let mut h = HeldKeys::default();
+        h.note_on(60, 100, None);
+        let mut r = MidiRecorder::joining(0.0, 2.5).hold(&h);
+        r.note_off(3.0, 60);
+        r.note_on(3.5, 62, 100);
+        assert_eq!(r.finish(4.0), vec![note(60, 2.5, 3.0), note(62, 3.5, 4.0)]);
     }
 
     #[test]

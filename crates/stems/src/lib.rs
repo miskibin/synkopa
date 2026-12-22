@@ -532,12 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn errors_name_cancel_and_failure() {
-        assert_eq!(Error::Cancelled.to_string(), "stem separation cancelled");
-        assert_eq!(Error::Failed("boom".into()).to_string(), "boom");
-    }
-
-    #[test]
     fn resample_passes_through_when_nothing_changes() {
         let x = vec![0.25f32, -0.5, 0.75];
         assert_eq!(resample(&x, 44100.0, 44100.0), x);

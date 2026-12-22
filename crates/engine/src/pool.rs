@@ -163,6 +163,26 @@ impl RtPool {
         // never alias, and `items` stays borrowed until `run` returns
         self.run(len, &move |i| f(i, unsafe { &mut *base.0.add(i) }));
     }
+
+    /// [`RtPool::for_each_mut`] with one more job, `first`, running beside them (it is handed
+    /// out before the items). Returns when all of them have.
+    pub fn beside<T: Send>(&self, first: impl FnOnce() + Send, items: &mut [T], f: &(dyn Fn(usize, &mut T) + Sync)) {
+        struct P<T, F>(*mut T, std::cell::UnsafeCell<Option<F>>);
+        unsafe impl<T: Send, F: Send> Sync for P<T, F> {}
+        let shared = P(items.as_mut_ptr(), std::cell::UnsafeCell::new(Some(first)));
+        let len = items.len();
+        let shared = &shared;
+        // SAFETY: `run` hands every index to exactly one call: 0 alone touches `first`, and
+        // `i` alone touches item `i - 1`; both stay borrowed until `run` returns
+        self.run(len + 1, &move |i| match i {
+            0 => {
+                if let Some(first) = unsafe { (*shared.1.get()).take() } {
+                    first();
+                }
+            }
+            _ => f(i - 1, unsafe { &mut *shared.0.add(i - 1) }),
+        });
+    }
 }
 
 impl Drop for RtPool {
@@ -341,6 +361,19 @@ mod tests {
                 hits[i].fetch_add(1, SeqCst);
             });
             assert!(hits.iter().all(|h| h.load(SeqCst) == 1), "total {total}");
+        }
+    }
+
+    #[test]
+    fn a_job_beside_the_items_runs_once_and_so_does_every_item() {
+        for workers in [0, 3] {
+            let pool = RtPool::new(workers);
+            for len in [0usize, 1, 5, 40] {
+                let (mut first, mut v) = (0, vec![0u32; len]);
+                pool.beside(|| first += 1, &mut v, &|i, x| *x += i as u32 + 1);
+                assert_eq!(first, 1);
+                assert!(v.iter().enumerate().all(|(i, x)| *x == i as u32 + 1), "{v:?}");
+            }
         }
     }
 

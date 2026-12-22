@@ -203,6 +203,14 @@ describe('the locate openers\u2019 panel state', () => {
     expect(synthTab()).toBe('mod');
     expect(document.querySelector('.syn-amt.loc-pulse')).not.toBeNull();
     clearLocate();
+    // a double click on the bar puts it back to 0 (pointerdown carries no click count: `detail` is 0)
+    const bar = () => document.querySelector('.syn-amt')!;
+    const press = () => { for (const type of ['pointerdown', 'pointerup']) bar().dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 5 })); };
+    const amount = () => (store.S.project.channels!.find(c => c.id === ch.id) as unknown as { synth: { params: Record<string, number> } }).synth.params.m1_amt ?? 0;
+    press(); await settle();
+    expect(amount()).not.toBe(0);
+    press(); await settle();
+    expect(amount()).toBe(0);
     // a Choice rings too (the sub-octave segmented/select on OSC)
     const oct = { kind: 'synth' as const, chanId: ch.id, param: 'sub_oct' as const };
     openLocateSurface({ ...oct });

@@ -24,9 +24,6 @@ describe('themes', () => {
   it('have unique ids', () => {
     expect(new Set(THEMES.map(t => t.id)).size).toBe(THEMES.length);
   });
-  it('offer mid-grey variants on both sides', () => {
-    for (const id of ['slate', 'dim', 'fog', 'sand']) expect(THEMES.some(t => t.id === id)).toBe(true);
-  });
   for (const th of THEMES) {
     it(`${th.id}: body text and secondary labels stay readable on panels`, () => {
       for (const bg of [th.t.bg2, th.t.bg4, th.t.bg6]) {

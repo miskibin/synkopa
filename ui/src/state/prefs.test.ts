@@ -127,3 +127,15 @@ describe('workspace background preferences', () => {
     expect((await boot({ backdropCalm: ['keys', 'nonsense', 7, 'spectrum', 'horizon', 'keys'] })).prefs().backdropCalm).toEqual(['keys', 'horizon']);
   });
 });
+
+describe('Restore defaults in Settings, General', () => {
+  it('resets that page and keeps the language, the shortcuts and the other pages', async () => {
+    const m = await boot({ lang: 'pl', uiScale: 1.25, autosaveMin: 10, hints: false, keys: { save: 'Ctrl+KeyJ' } });
+    const { lang, uiScale, keys } = m.prefs();
+    m.resetGeneralPrefs();
+    expect([m.prefs().autosaveMin, m.prefs().hints]).toEqual([2, true]);
+    expect([m.prefs().lang, m.prefs().uiScale, m.prefs().keys]).toEqual([lang, uiScale, keys]);
+    expect(lang).toBe('pl');
+    expect(JSON.parse(store.get('wave.prefs')!)).toMatchObject({ lang: 'pl', uiScale: 1.25, autosaveMin: 2 });
+  });
+});

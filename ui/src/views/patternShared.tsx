@@ -11,7 +11,7 @@ import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan
 import { isTypingKey } from '../state/typingKeys';
 import { commit } from '../state/edit';
 import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
-import { toggleChannelWindow } from './ChannelWindow';
+import { chanWin, showChannelWindow, toggleChannelWindow } from './ChannelWindow';
 import {
   addBar, addHybrid, addKeys, addMusicBox, addPlugin, addResonator, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
   deletePattern, gradientChannels, gradientPatterns, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, selectedChannels, setChannel, setCurPattern, splitByChannel,
@@ -136,7 +136,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
       setChannel(c, { frozen: undefined }, t('b.pe.unfreeze'));
       say(t('b.pe.unfrozeSay', { name: c.name }));
     } } as MenuItem] : []),
-    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => replaceChannel(c, p), findFrom(opener => void openNebula(c.id, opener))) },
+    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => { const was = chanWin(); if (replaceChannel(c, p)) showChannelWindow(c.id, was); }, findFrom(opener => void openNebula(c.id, opener))) },
     ...clipboardItems,
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,

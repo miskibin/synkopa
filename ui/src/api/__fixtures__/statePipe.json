@@ -1,0 +1,148 @@
+{
+  "last": "{\"seq\":5,\"base\":null,\"meta\":{\"canUndo\":true,\"revision\":5},\"project\":{\"bpm\":99.5,\"clips\":[{\"id\":5},{\"id\":5}],\"patterns\":[{\"id\":8,\"name\":\"\\\"quoted\\\" ż\"}]}}",
+  "steps": [
+    {
+      "message": "{\"seq\":1,\"base\":null,\"meta\":{\"canUndo\":true,\"revision\":1},\"project\":{\"bpm\":120.0,\"clips\":[{\"id\":1,\"start\":0.0},{\"id\":2,\"start\":4.0}],\"patterns\":[{\"id\":7,\"notes\":[]}],\"tempoPoints\":[]}}",
+      "state": {
+        "canUndo": true,
+        "project": {
+          "bpm": 120.0,
+          "clips": [
+            {
+              "id": 1,
+              "start": 0.0
+            },
+            {
+              "id": 2,
+              "start": 4.0
+            }
+          ],
+          "patterns": [
+            {
+              "id": 7,
+              "notes": []
+            }
+          ],
+          "tempoPoints": []
+        },
+        "revision": 1
+      }
+    },
+    {
+      "message": "{\"seq\":2,\"base\":1,\"meta\":{\"canUndo\":true,\"revision\":2},\"fields\":{\"clips\":{\"ids\":[1,2],\"put\":[{\"id\":2,\"start\":8.0}]}},\"drop\":[]}",
+      "state": {
+        "canUndo": true,
+        "project": {
+          "bpm": 120.0,
+          "clips": [
+            {
+              "id": 1,
+              "start": 0.0
+            },
+            {
+              "id": 2,
+              "start": 8.0
+            }
+          ],
+          "patterns": [
+            {
+              "id": 7,
+              "notes": []
+            }
+          ],
+          "tempoPoints": []
+        },
+        "revision": 2
+      }
+    },
+    {
+      "message": "{\"seq\":3,\"base\":2,\"meta\":{\"canUndo\":true,\"revision\":3},\"fields\":{\"bpm\":{\"v\":99.5},\"clips\":{\"ids\":[3,1],\"put\":[{\"id\":3,\"start\":1.0}]},\"patterns\":{\"ids\":[7],\"put\":[{\"id\":7,\"notes\":[{\"p\":60}]}]},\"tempoPoints\":{\"v\":[{\"bpm\":99.5,\"t\":0.0}]}},\"drop\":[]}",
+      "state": {
+        "canUndo": true,
+        "project": {
+          "bpm": 99.5,
+          "clips": [
+            {
+              "id": 3,
+              "start": 1.0
+            },
+            {
+              "id": 1,
+              "start": 0.0
+            }
+          ],
+          "patterns": [
+            {
+              "id": 7,
+              "notes": [
+                {
+                  "p": 60
+                }
+              ]
+            }
+          ],
+          "tempoPoints": [
+            {
+              "bpm": 99.5,
+              "t": 0.0
+            }
+          ]
+        },
+        "revision": 3
+      }
+    },
+    {
+      "message": "{\"seq\":4,\"base\":3,\"meta\":{\"canUndo\":true,\"revision\":4},\"fields\":{\"clips\":{\"ids\":[],\"put\":[]},\"loopRange\":{\"v\":[0.0,4.0]},\"patterns\":{\"ids\":[7,8],\"put\":[{\"id\":8,\"name\":\"\\\"quoted\\\" ż\"}]}},\"drop\":[\"tempoPoints\"]}",
+      "state": {
+        "canUndo": true,
+        "project": {
+          "bpm": 99.5,
+          "clips": [],
+          "loopRange": [
+            0.0,
+            4.0
+          ],
+          "patterns": [
+            {
+              "id": 7,
+              "notes": [
+                {
+                  "p": 60
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "name": "\"quoted\" ż"
+            }
+          ]
+        },
+        "revision": 4
+      }
+    },
+    {
+      "message": "{\"seq\":5,\"base\":4,\"meta\":{\"canUndo\":true,\"revision\":5},\"fields\":{\"clips\":{\"v\":[{\"id\":5},{\"id\":5}]},\"patterns\":{\"ids\":[8],\"put\":[]}},\"drop\":[\"loopRange\"]}",
+      "state": {
+        "canUndo": true,
+        "project": {
+          "bpm": 99.5,
+          "clips": [
+            {
+              "id": 5
+            },
+            {
+              "id": 5
+            }
+          ],
+          "patterns": [
+            {
+              "id": 8,
+              "name": "\"quoted\" ż"
+            }
+          ]
+        },
+        "revision": 5
+      }
+    }
+  ]
+}

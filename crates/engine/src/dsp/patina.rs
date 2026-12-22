@@ -4,7 +4,7 @@
 //! ```text
 //!            ┌──────────────── noise generator (vinyl, shellac, tape, hum) ─────────────┐
 //!            │ pre (processed by the modules)                       post (added clean) │
-//!  in ─ + ───┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ──────────────────────────────┴─ low/high cut ─ tilt ─ width ─ out
+//!  in ─ + ───┴─ Wobble ─ Drive (band) ─ Digital ─ Wear ─ + ──────────────────────────────┴─ low/high cut ─ tilt ─ Radio ─ width ─ out
 //! ```
 //!
 //! - **Noise**: procedural, never a loop. Hiss is pink + white noise shaped per medium (a
@@ -74,10 +74,19 @@ pub mod idx {
     pub const TONE: usize = 25;
     pub const WIDTH: usize = 26;
     pub const OUT: usize = 27;
+    pub const CRACKLE: usize = 28;
+    pub const RADIO: usize = 29;
+    pub const GLUE: usize = 30;
+    pub const SLIP: usize = 31;
+    pub const JITTER: usize = 32;
+    pub const SIZZLE: usize = 33;
+    pub const HISS: usize = 34;
 }
 
 /// Noise types, in parameter order.
 pub const NOISE_TYPES: [&str; 6] = ["Winyl", "Winyl — kurz", "Szelak 78", "Kaseta", "Taśma szpulowa", "Brum"];
+// Separate switch so automation of the six legacy sources keeps its original scale.
+const SIZZLE: usize = NOISE_TYPES.len();
 /// Where the noise joins the signal.
 pub const ROUTES: [&str; 2] = ["Po", "Przed"];
 /// Tape speeds of the Wear module.
@@ -150,6 +159,43 @@ impl Rng {
     #[inline]
     fn bip(&mut self) -> f32 {
         self.uni() * 2.0 - 1.0
+    }
+}
+
+/// A shared tape snag. Delay builds quickly, then unwinds more slowly.
+/// Each event starts and ends at zero delay and zero speed error.
+struct Slip {
+    rng: Rng,
+    wait: usize,
+    pos: usize,
+    attack: usize,
+    release: usize,
+    depth: f32,
+}
+
+impl Slip {
+    fn new(sr: f32) -> Self {
+        Self { rng: Rng(0x1397_513B), wait: (0.72 * sr) as usize, pos: 0, attack: 0, release: 0, depth: 0.0 }
+    }
+
+    fn tick(&mut self, sr: f32) -> f32 {
+        if self.wait != 0 {
+            self.wait -= 1;
+            return 0.0;
+        }
+        if self.pos == 0 {
+            self.attack = ((0.105 + 0.11 * self.rng.uni()) * sr).max(1.0) as usize;
+            self.release = ((0.22 + 0.28 * self.rng.uni()) * sr).max(1.0) as usize;
+            self.depth = (0.002 + 0.002 * self.rng.uni()) * sr;
+        }
+        self.pos += 1;
+        let left = self.attack + self.release - self.pos;
+        let t = if self.pos <= self.attack { self.pos as f32 / self.attack as f32 } else { left as f32 / self.release as f32 };
+        if left == 0 {
+            self.pos = 0;
+            self.wait = ((0.42 + 1.65 * self.rng.uni()) * sr) as usize;
+        }
+        self.depth * t * t * (3.0 - 2.0 * t)
     }
 }
 
@@ -334,8 +380,82 @@ struct Mark {
     amp: f32,
 }
 
+// A finite, bipolar pulse with zero slope at both ends. Randomness controls
+// only event timing, size and shape. Between contacts the output is silent.
+#[derive(Clone, Copy, Default)]
+struct Grain {
+    phase: f32,
+    step: f32,
+    gain: [f32; 2],
+}
+
+#[derive(Default)]
+struct Sizzle {
+    grains: [Grain; 12],
+    next: usize,
+    wait: usize,
+    remaining: u32,
+    pan: f32,
+    scale: f32,
+}
+
+impl Sizzle {
+    fn tick(&mut self, sr: f32, density: f32, rng: &mut Rng, started: &mut u32) -> (f32, f32) {
+        if self.wait == 0 {
+            // Neighbouring grains share a position and intensity. A quiet
+            // gap follows each cluster, with an occasional much longer one.
+            if self.remaining == 0 {
+                self.pan = 0.43 * rng.bip();
+                self.scale = 0.60 + 1.05 * rng.uni();
+                self.remaining = 1 + (rng.uni() * (2.0 + 8.0 * density)) as u32;
+            }
+            self.remaining -= 1;
+            let gap = if self.remaining == 0 {
+                let u = rng.uni();
+                (0.002 + 0.049 * u * u) / (0.55 + 1.65 * density)
+            } else {
+                let u = rng.uni();
+                0.00042 + 0.0048 * u * u
+            };
+            self.wait = (gap * sr).round().max(1.0) as usize;
+            let u = rng.uni();
+            let (hz, gain) = if u < 0.035 {
+                (380.0 + 700.0 * rng.uni(), 0.078)
+            } else if u < 0.31 {
+                (1050.0 + 2000.0 * rng.uni(), 0.088)
+            } else {
+                (2400.0 + 4400.0 * rng.uni(), 0.085)
+            };
+            let pan = self.pan + 0.12 * rng.bip();
+            let a = rng.uni();
+            let amp = self.scale * gain * (0.1 + a * a) * if rng.uni() < 0.5 { -1.0 } else { 1.0 };
+            self.grains[self.next] = Grain { phase: 0.0, step: (hz / sr).min(0.2), gain: [amp * (1.0 - pan), amp * (1.0 + pan)] };
+            self.next = (self.next + 1) % self.grains.len();
+            *started = (*started + 1) & 0x00ff_ffff;
+        }
+        self.wait -= 1;
+        let mut l = 0.0;
+        let mut r = 0.0;
+        for g in &mut self.grains {
+            if g.step == 0.0 || g.phase >= 1.0 {
+                continue;
+            }
+            let t = g.phase;
+            let w = t * (1.0 - t);
+            let y = 55.0 * w * w * (1.0 - 2.0 * t);
+            l += y * g.gain[0];
+            r += y * g.gain[1];
+            g.phase += g.step;
+        }
+        (l, r)
+    }
+}
+
 /// The noise of one type, before its level.
 struct NoiseGen {
+    sizzle: Sizzle,
+    floor_rng: Rng,
+    stylus: [Svf; 2],
     rng: Rng,
     pink: [[f32; 7]; 2],
     hiss_lp: [Svf; 2],
@@ -363,6 +483,9 @@ struct NoiseGen {
 impl Default for NoiseGen {
     fn default() -> Self {
         Self {
+            sizzle: Sizzle::default(),
+            floor_rng: Rng(0xF5B7_1D23),
+            stylus: [Svf::default(); 2],
             rng: Rng(0x9E37_79B9),
             pink: [[0.0; 7]; 2],
             hiss_lp: [Svf::default(); 2],
@@ -397,6 +520,7 @@ impl NoiseGen {
     }
 
     fn reset(&mut self) {
+        self.sizzle = Sizzle::default();
         self.pink = [[0.0; 7]; 2];
         for f in self.hiss_lp.iter_mut().chain(&mut self.hiss_hp).chain(&mut self.surf).chain(&mut self.band_hp) {
             f.clear();
@@ -405,6 +529,9 @@ impl NoiseGen {
             f.clear();
         }
         self.rumble.clear();
+        for f in &mut self.stylus {
+            f.clear();
+        }
         self.buzz_lp = 0.0;
         for c in &mut self.clicks {
             c.on = false;
@@ -416,10 +543,22 @@ impl NoiseGen {
         if ty == self.ty {
             return;
         }
+        if ty == SIZZLE || self.ty == SIZZLE {
+            self.reset();
+        }
         self.ty = ty;
+        if ty == SIZZLE {
+            for c in 0..2 {
+                self.hiss_hp[c].set(350.0, 0.707, self.sr);
+                self.hiss_lp[c].set(9500.0, 0.707, self.sr);
+            }
+            return;
+        }
         let t = &TYPES[ty];
         let sr = self.sr;
         for c in 0..2 {
+            self.stylus[c].set(2550.0, 0.62, sr);
+            self.stylus[c].clear();
             self.hiss_lp[c].set(t.hiss_lp, 0.6, sr);
             self.hiss_hp[c].set(t.hiss_hp, 0.7, sr);
             self.surf[c].set(t.surf_f, t.surf_q, sr);
@@ -495,9 +634,20 @@ impl NoiseGen {
         self.started = (self.started + 1) & 0x00FF_FFFF;
     }
 
+    // A separate RNG keeps grain timing identical as Hiss moves. At 48 kHz,
+    // full scale matches the integrated loudness of Soft Sizzle's grains.
+    fn floor(&mut self, channel: usize) -> f32 {
+        let white = self.floor_rng.bip() * self.norm;
+        let high = self.hiss_hp[channel].tick(white).2;
+        self.hiss_lp[channel].tick(high).0 * 0.025
+    }
+
     /// One stereo sample of the current type at full level; `hiss_mod` scales the hiss.
     #[inline]
-    fn tick(&mut self, hiss_mod: f32) -> (f32, f32) {
+    fn tick(&mut self, hiss_mod: f32, crackle: f32) -> (f32, f32) {
+        if self.ty == SIZZLE {
+            return self.sizzle.tick(self.sr, 0.5 * (1.0 + crackle), &mut self.rng, &mut self.started);
+        }
         let t = TYPES[self.ty.min(TYPES.len() - 1)];
         let sr = self.sr;
         let mut out = [0.0f32; 2];
@@ -539,6 +689,7 @@ impl NoiseGen {
                 *o += bp * t.surf * breath;
             }
         }
+        let bed = out;
         if t.grit > 0.0 && self.rng.uni() < t.grit / sr {
             let a = t.grit_amp * self.rng.bip() * breath;
             let pan = 0.5 + (self.rng.uni() - 0.5) * t.width;
@@ -572,6 +723,18 @@ impl NoiseGen {
             out[1] += y * c.gr;
             if c.env < 1e-4 && c.svf.ic1.abs() < 1e-6 && c.svf.ic2.abs() < 1e-6 {
                 c.on = false;
+            }
+        }
+        // Separate the groove from the transients. At centre preserve the exact
+        // original sum. Above centre emphasise the body of the pops, with
+        // softer edges and uneven contact as the record turns.
+        if t.rpm > 0.0 {
+            for c in 0..2 {
+                let click = out[c] - bed[c];
+                let body = self.stylus[c].tick(click).0;
+                let rounded = 2.8 * body * breath / (1.0 + 4.0 * body.abs());
+                let target = if crackle > 0.0 { rounded } else { 0.0 };
+                out[c] += crackle.abs() * (target - click);
             }
         }
         if t.rumble > 0.0 {
@@ -720,6 +883,12 @@ pub struct Settings {
     pub tone: f32,
     pub width: f32,
     pub out_db: f32,
+    pub crackle: f32,
+    pub hiss: f32,
+    pub radio: f32,
+    pub glue: f32,
+    pub slip: f32,
+    pub jitter: f32,
 }
 
 impl Default for Settings {
@@ -736,7 +905,7 @@ impl Settings {
         Self {
             magnitude: pct(idx::AMOUNT),
             noise: pct(idx::NOISE),
-            ntype: ch(idx::NTYPE, NOISE_TYPES.len()),
+            ntype: if v[idx::SIZZLE] >= 0.5 { SIZZLE } else { ch(idx::NTYPE, NOISE_TYPES.len()) },
             ntone: bip(idx::NTONE),
             follow: bip(idx::NFOLLOW),
             pre: v[idx::NROUTE] >= 0.5,
@@ -761,6 +930,12 @@ impl Settings {
             highcut: v[idx::HIGHCUT].clamp(1000.0, 20000.0),
             tone: bip(idx::TONE),
             width: (v[idx::WIDTH] / 100.0).clamp(0.0, 2.0),
+            crackle: bip(idx::CRACKLE),
+            hiss: pct(idx::HISS),
+            radio: pct(idx::RADIO),
+            glue: pct(idx::GLUE),
+            slip: pct(idx::SLIP),
+            jitter: pct(idx::JITTER),
             out_db: v[idx::OUT].clamp(-24.0, 12.0),
         }
     }
@@ -825,6 +1000,8 @@ pub struct Patina {
     flut_ph: f32,
     wow_rnd: [Drift; 2],
     flut_rnd: [Drift; 2],
+    slip: Slip,
+    s_slip: Smooth,
     s_aw: Smooth,
     s_af: Smooth,
     t_aw: f32,
@@ -848,6 +1025,9 @@ pub struct Patina {
     split: f32,
     drive_peak: f32,
     // digital
+    clock_rng: Rng,
+    s_jitter: Smooth,
+    period: f32,
     dph: f32,
     held: [f32; 2],
     prev_x: [f32; 2],
@@ -860,6 +1040,10 @@ pub struct Patina {
     loss: [Svf; 2],
     bump: [Biquad; 2],
     bump_db: f32,
+    s_glue: Smooth,
+    tape_low: [f32; 2],
+    tape_k: f32,
+    bright_env: f32,
     glue_env: f32,
     glue_att: f32,
     glue_rel: f32,
@@ -876,6 +1060,10 @@ pub struct Patina {
     lo_sh: [Biquad; 2],
     hi_sh: [Biquad; 2],
     m_set: (f32, f32, f32),
+    speaker: [[Svf; 3]; 2],
+    s_radio: Smooth,
+    s_crackle: Smooth,
+    s_hiss: Smooth,
     s_width: Smooth,
     s_out: Smooth,
     // meters
@@ -915,6 +1103,8 @@ impl Default for Patina {
             flut_ph: 0.0,
             wow_rnd: [Drift::default(); 2],
             flut_rnd: [Drift::default(); 2],
+            slip: Slip::new(48000.0),
+            s_slip: Smooth::default(),
             s_aw: Smooth::default(),
             s_af: Smooth::default(),
             t_aw: 0.0,
@@ -935,6 +1125,9 @@ impl Default for Patina {
             s_split: Smooth::default(),
             split: 0.0,
             drive_peak: 0.0,
+            clock_rng: Rng(0x39FE_BA24),
+            s_jitter: Smooth::default(),
+            period: 1.0,
             dph: 0.0,
             held: [0.0; 2],
             prev_x: [0.0; 2],
@@ -946,6 +1139,10 @@ impl Default for Patina {
             loss: [Svf::default(); 2],
             bump: [Biquad::default(); 2],
             bump_db: f32::NAN,
+            s_glue: Smooth::default(),
+            tape_low: [0.0; 2],
+            tape_k: 0.0,
+            bright_env: 0.0,
             glue_env: 0.0,
             glue_att: 0.0,
             glue_rel: 0.0,
@@ -961,6 +1158,10 @@ impl Default for Patina {
             lo_sh: [Biquad::default(); 2],
             hi_sh: [Biquad::default(); 2],
             m_set: (f32::NAN, f32::NAN, f32::NAN),
+            speaker: [[Svf::default(); 3]; 2],
+            s_radio: Smooth::default(),
+            s_crackle: Smooth::default(),
+            s_hiss: Smooth::default(),
             s_width: Smooth::default(),
             s_out: Smooth::default(),
             eff: [0.0; 6],
@@ -1016,7 +1217,8 @@ impl Patina {
         let lo = s.dlow;
         let hi = s.dhigh.max(lo * 1.25).min(sr * 0.45);
         // a full-range band needs no split, whose all-passes would turn the phase of the bass
-        self.split = if lo > 20.5 || s.dhigh < 19900.0 { 1.0 } else { 0.0 };
+        // A silent Drive must also bypass the crossover phase rotation in parallel mixes.
+        self.split = if drive > 0.0 && (lo > 20.5 || s.dhigh < 19900.0) { 1.0 } else { 0.0 };
         if (lo, hi) != self.xo {
             self.xo = (lo, hi);
             for c in 0..2 {
@@ -1082,7 +1284,7 @@ impl Patina {
         let g = self.eff[0];
         let target = g * g.sqrt();
         let follow = s.follow;
-        let hiss_mod = 1.0 + TYPES[s.ntype].drift * self.hiss_drift.tick(n as f32 * 0.4 / self.sr, &mut self.rng);
+        let hiss_mod = 1.0 + TYPES.get(s.ntype).map_or(0.0, |t| t.drift) * self.hiss_drift.tick(n as f32 * 0.4 / self.sr, &mut self.rng);
         let mut peak = 0.0f32;
         for i in 0..n {
             let a = l[i].abs().max(r[i].abs());
@@ -1095,13 +1297,15 @@ impl Patina {
                 self.nbuf[1][i] = 0.0;
                 continue;
             }
-            let (x0, x1) = self.noise.tick(hiss_mod);
+            let (x0, x1) = self.noise.tick(hiss_mod, self.s_crackle.next(s.crackle));
+            let hiss = self.s_hiss.next(s.hiss);
             let e = (self.n_env * 10.0).min(2.0);
             let dynamic = if follow >= 0.0 { (1.0 - follow) + follow * e } else { 1.0 / (1.0 - 6.0 * follow * e) };
             let gg = gain * dynamic;
             for (c, x) in [x0, x1].into_iter().enumerate() {
                 self.tone_lp[c] = flush(self.tone_lp[c] + (x - self.tone_lp[c]) * self.tone_k);
-                let y = (self.tone_lp[c] * self.n_gl + (x - self.tone_lp[c]) * self.n_gh) * gg;
+                let floor = if s.ntype == SIZZLE && hiss > 1e-6 { hiss * self.noise.floor(c) } else { 0.0 };
+                let y = (self.tone_lp[c] * self.n_gl + (x - self.tone_lp[c]) * self.n_gh + floor) * gg;
                 self.nbuf[c][i] = y;
                 peak = peak.max(y.abs());
             }
@@ -1141,6 +1345,8 @@ impl Patina {
         let wst = self.wst;
         let mask = self.mask;
         for i in 0..l.len() {
+            let slip = self.s_slip.next(self.want.slip * self.eff[1]);
+            let extra = if slip > 1e-6 { self.slip.tick(sr) * slip } else { 0.0 };
             let aw = self.s_aw.next(self.t_aw);
             let af = self.s_af.next(self.t_af);
             self.w = (self.w + 1) & mask;
@@ -1154,7 +1360,7 @@ impl Patina {
             if self.flut_ph >= 1.0 {
                 self.flut_ph -= 1.0;
             }
-            if aw + af < 1e-4 {
+            if aw + af + extra < 1e-4 {
                 // still: read the line at its fixed minimum, the same latency as when moving
                 self.cents = [0.0; 2];
                 self.prev_d = [WOB_MIN; 2];
@@ -1174,8 +1380,8 @@ impl Patina {
             let mr = (1.0 - share) * sr_ + share * (rw0 + (rw1 - rw0) * wst);
             let fml = 0.5 * fl + 0.5 * rf0;
             let fmr = 0.5 * fr + 0.5 * (rf0 + (rf1 - rf0) * wst);
-            let dl = WOB_MIN + aw * (1.0 + ml) + af * (1.0 + fml);
-            let dr = WOB_MIN + aw * (1.0 + mr) + af * (1.0 + fmr);
+            let dl = WOB_MIN + aw * (1.0 + ml) + af * (1.0 + fml) + extra;
+            let dr = WOB_MIN + aw * (1.0 + mr) + af * (1.0 + fmr) + extra;
             self.cents[0] = (self.prev_d[0] - dl) * 1731.234;
             self.cents[1] = (self.prev_d[1] - dr) * 1731.234;
             self.prev_d = [dl, dr];
@@ -1235,9 +1441,14 @@ impl Patina {
         for i in 0..l.len() {
             let m = self.s_dmix.next(target);
             let x = [l[i], r[i]];
+            let jitter = self.s_jitter.next(self.want.jitter);
+            self.dph = self.dph.min(self.period);
             self.dph += ratio;
-            if self.dph >= 1.0 {
-                self.dph -= 1.0;
+            if self.dph >= self.period {
+                self.dph -= self.period;
+                // Keep intervals centred on one clock cycle. Never schedule
+                // two latches within one host sample, even on a Rate sweep.
+                self.period = if jitter > 1e-6 { 1.0 + self.clock_rng.bip() * jitter * 0.86 * (1.0 - ratio) } else { 1.0 };
                 // the crossing fell `dph / ratio` samples ago: latch the input as it was then
                 let f = (self.dph / ratio).clamp(0.0, 1.0);
                 for c in 0..2 {
@@ -1271,6 +1482,7 @@ impl Patina {
         let mut gr_min = 0.0f32;
         for i in 0..n {
             let k = self.s_wear.next(target);
+            let density = self.s_glue.next(self.want.glue) * (k * 2.5).min(1.0);
             let dropping = self.drop_env[0] > 0.0 || self.drop_env[1] > 0.0;
             if k < 1e-5 && !dropping {
                 // keep the filters warm (no click when the knob comes up)
@@ -1282,10 +1494,28 @@ impl Patina {
             let c = if det > self.glue_env { self.glue_att } else { self.glue_rel };
             self.glue_env = flush(self.glue_env + (det - self.glue_env) * c);
             let over = (self.glue_env / 0.25).max(1.0);
-            let glue = over.powf(-0.45 * k);
+            let mut glue = over.powf(-0.45 * k);
+            let mut x = [l[i], r[i]];
+            // Tape loses treble headroom first. Detect both sides together
+            // so a hard attack on one side cannot move the stereo image.
+            for (low, sample) in self.tape_low.iter_mut().zip(x) {
+                *low = flush(*low + self.tape_k * (sample - *low));
+            }
+            let edge = (x[0] - self.tape_low[0]).abs().max((x[1] - self.tape_low[1]).abs());
+            let speed = if edge > self.bright_env { self.glue_att } else { self.glue_rel };
+            self.bright_env = flush(self.bright_env + speed * (edge - self.bright_env));
+            if density > 1e-5 {
+                // Smooth knee around -21 dBFS, plus faster softening of
+                // bright peaks before the existing playback loss filter.
+                let level = self.glue_env / 0.09;
+                glue *= (1.0 + level * level).powf(-0.21 * density);
+                let darken = density * self.bright_env / (0.055 + self.bright_env);
+                for (v, low) in x.iter_mut().zip(self.tape_low) {
+                    *v += (low - *v) * darken;
+                }
+            }
             gr_min = gr_min.min(gain_to_db(glue));
-            let level = glue * (1.0 + k * (0.08 * am + 0.025 * fl));
-            let x = [l[i], r[i]];
+            let level = glue * (1.0 + 0.24 * density) * (1.0 + k * (0.08 * am + 0.025 * fl));
             let mut y = [0.0f32; 2];
             for ch in 0..2 {
                 let b = self.bump[ch].tick(x[ch]);
@@ -1313,6 +1543,7 @@ impl Patina {
         let use_lp = hc < 19900.0;
         let use_tilt = tl.abs() > 1e-3;
         for i in 0..l.len() {
+            let radio = self.s_radio.next(s.radio * m);
             let mut x = [l[i], r[i]];
             for (c, v) in x.iter_mut().enumerate() {
                 let a = self.hp[c].tick(*v);
@@ -1329,7 +1560,15 @@ impl Patina {
                 if use_tilt {
                     y = s2;
                 }
-                *v = y;
+                // Small speaker: limited excursion, broad cone resonance and
+                // a soft ceiling before the top rolls off. Keep filters warm
+                // for automation even with the blend at zero.
+                let [bass, cone, treble] = &mut self.speaker[c];
+                let band = bass.tick(y).2;
+                let voiced = band + 0.94 * cone.tick(band).1;
+                let compressed = voiced / (1.0 + 3.5 * voiced * voiced).sqrt();
+                let speaker = treble.tick(compressed).0;
+                *v = y + radio * (speaker - y);
             }
             let wd = self.s_width.next(width);
             let o = self.s_out.next(out);
@@ -1348,7 +1587,7 @@ impl Patina {
 impl Processor for Patina {
     fn prepare(&mut self, sr: f32, max_block: usize) {
         self.sr = sr;
-        let len = ((2.0 * WOB_MAX_S + 0.004) * sr) as usize + 8;
+        let len = ((2.0 * WOB_MAX_S + 0.008) * sr) as usize + 8;
         let size = len.next_power_of_two();
         self.mask = size - 1;
         self.buf = [vec![0.0; size], vec![0.0; size]];
@@ -1359,18 +1598,31 @@ impl Processor for Patina {
         self.noise.prepare(sr);
         self.s_ngain.setup(sr, 30.0);
         self.s_pre.setup(sr, 20.0);
+        self.slip = Slip::new(sr);
+        self.s_slip.setup(sr, 80.0);
+        self.s_jitter.setup(sr, 20.0);
         self.s_aw.setup(sr, 80.0);
         self.s_af.setup(sr, 80.0);
         self.s_dmix.setup(sr, 20.0);
         self.s_split.setup(sr, 20.0);
         self.s_wear.setup(sr, 30.0);
         self.s_width.setup(sr, 20.0);
+        self.s_crackle.setup(sr, 20.0);
+        self.s_hiss.setup(sr, 20.0);
+        self.s_radio.setup(sr, 20.0);
+        for [bass, cone, treble] in &mut self.speaker {
+            bass.set(235.0, 0.78, sr);
+            cone.set(1180.0, 0.84, sr);
+            treble.set(3450.0, 0.66, sr);
+        }
         self.s_out.setup(sr, 20.0);
         self.n_att = 1.0 - (-1.0 / (0.005 * sr)).exp();
         self.n_rel = 1.0 - (-1.0 / (0.15 * sr)).exp();
         self.run_up = 1.0 / (0.005 * sr);
         self.run_down = 1.0 / (0.3 * sr);
         self.tone_k = 1.0 - (-TAU * 1000.0 / sr).exp();
+        self.s_glue.setup(sr, 25.0);
+        self.tape_k = 1.0 - (-TAU * 1850.0 / sr).exp();
         self.glue_att = 1.0 - (-1.0 / (0.002 * sr)).exp();
         self.glue_rel = 1.0 - (-1.0 / (0.085 * sr)).exp();
         self.wet.prepare(sr, 2);
@@ -1400,12 +1652,18 @@ impl Processor for Patina {
                     self.run = if self.playing { 1.0 } else { 0.0 };
                     self.s_ngain.v = self.eff[0] * self.eff[0].sqrt();
                     self.s_pre.v = if self.want.pre { 1.0 } else { 0.0 };
+                    self.s_slip.v = self.want.slip * self.eff[1];
+                    self.s_jitter.v = self.want.jitter;
                     self.s_aw.v = self.t_aw;
                     self.s_af.v = self.t_af;
                     self.s_dmix.v = self.eff[3];
                     self.s_split.v = self.split;
                     self.s_wear.v = self.eff[4];
+                    self.s_glue.v = self.want.glue;
                     let m = self.want.magnitude;
+                    self.s_radio.v = self.want.radio * m;
+                    self.s_crackle.v = self.want.crackle;
+                    self.s_hiss.v = self.want.hiss;
                     self.s_width.v = 1.0 + (self.want.width - 1.0) * m;
                     self.s_out.v = db_to_gain(self.want.out_db);
                 }
@@ -1443,6 +1701,9 @@ impl Processor for Patina {
             self.loss[c].clear();
             self.bump[c].reset();
             self.hp[c].reset();
+            for f in &mut self.speaker[c] {
+                f.clear();
+            }
             self.lp[c].reset();
             self.lo_sh[c].reset();
             self.hi_sh[c].reset();
@@ -1450,9 +1711,15 @@ impl Processor for Patina {
                 f.clear();
             }
         }
+        self.slip = Slip::new(self.sr);
+        self.clock_rng = Rng(0x39FE_BA24);
+        self.period = 1.0;
+        self.dph = 0.0;
         self.held = [0.0; 2];
         self.prev_x = [0.0; 2];
         self.glue_env = 0.0;
+        self.tape_low = [0.0; 2];
+        self.bright_env = 0.0;
         self.drop_env = [0.0; 2];
         for d in &mut self.drops {
             d.state = DropState::Idle;

@@ -185,7 +185,9 @@ impl Engine {
             pt.channel_loops.retain(|ch, l| channels.contains(ch) && *l > 0);
         }
         for i in 0..p.patterns.len() {
-            p.patterns[i].fit_len();
+            // a loop left longer than its pattern (its channel's neighbour was removed in 0.9.65 and
+            // older) keeps its bars: refusing it would lock the user out of the whole song
+            p.patterns[i].fit_len_holding_loops();
             crate::ops::check_channel_loops(&p, &p.patterns[i]).map_err(|e| format!("not a Synkopa project: {e}"))?;
         }
         // media paths are joined against the project's directory: that join must produce

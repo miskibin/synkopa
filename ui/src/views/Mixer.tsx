@@ -1232,7 +1232,7 @@ export function MixDockPane() {
   return (
     <div class="mixdock">
       <MixBar docked />
-      {/* on a side edge the mixer is narrow and tall: the effect chain goes under the strips */}
+      {/* on a side edge or in its own window: the effect chain goes under the strips when they are too narrow for both (styles.css, `mixdock`) */}
       <div class={['mixer docked', { side: findPane(U.dock, 'mix')?.edge !== 'bottom' }]}>
         <Show when={!U.mixView}>
           <PanelBoundary name={tr('c.mv.mixer')}>

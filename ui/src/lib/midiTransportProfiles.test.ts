@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { applyTransportProfile, detectAkaiControlPort, detectProfilePort, transportProfiles } from './midiTransportProfiles';
-import type { MidiTransportConfig } from '../api/types';
+import type { MidiActionConfig } from '../api/types';
 
 const port = (id: string, name: string) => ({ id, name });
 
@@ -17,15 +17,19 @@ test('detection identifies the model and role without guessing between ambiguous
 
 test('the profile fills empty controls without overriding a learned button or action', () => {
   const device = port('a', 'Impact LX25+');
-  const cfg: MidiTransportConfig = { input: null, bindings: [
-    { action: 'undo', device, button: { channel: 15, kind: 'cc', number: 102 } },
-    { action: 'stop', device, button: { channel: 2, kind: 'note', number: 10 } },
+  const cfg: MidiActionConfig = { input: null, bindings: [
+    { action: 'undo', device, source: { channel: 15, kind: 'cc', number: 102 }, press: 'momentary' },
+    { action: 'stop', device, source: { channel: 2, kind: 'note', number: 10 }, press: 'momentary' },
   ] };
   const out = applyTransportProfile(cfg, transportProfiles[0], device, device);
   expect(out.input).toBeNull();
   expect(out.bindings.slice(0, 2)).toEqual(cfg.bindings);
-  expect(out.bindings.slice(2).map(b => [b.action, b.button])).toEqual([
+  expect(out.bindings.slice(2).map(b => [b.action, b.source])).toEqual([
+    ['rewind', { channel: 15, kind: 'cc', number: 103 }],
+    ['forward', { channel: 15, kind: 'cc', number: 104 }],
     ['playPause', { channel: 15, kind: 'cc', number: 106 }],
     ['record', { channel: 15, kind: 'cc', number: 107 }],
+    ['prevChannel', { channel: 15, kind: 'cc', number: 109 }],
+    ['nextChannel', { channel: 15, kind: 'cc', number: 110 }],
   ]);
 });

@@ -12,7 +12,18 @@ const BLOCK: usize = 256;
 const CC: u8 = 7;
 
 fn map(curve: CcCurve, time_ms: u32) -> MidiMap {
-    MidiMap { id: 1, cc: CC, target: AutoTarget::InsertVol { id: 0 }, min: 0.0, max: 1.0, enabled: true, curve, time_ms }
+    MidiMap {
+        channel: None,
+        control: Default::default(),
+        id: 1,
+        cc: CC,
+        target: AutoTarget::InsertVol { id: 0 },
+        min: 0.0,
+        max: 1.0,
+        enabled: true,
+        curve,
+        time_ms,
+    }
 }
 
 /// The routed project with `map` learned on the master fader, anchored at `anchor`, and an
@@ -23,7 +34,7 @@ fn bound(curve: CcCurve, time_ms: u32, anchor: f32) -> (Arc<Engine>, Rt) {
     e.apply(&[Op::SetCcMaps { maps: vec![map(curve, time_ms)] }], false, None).unwrap();
     let rt = e.create_rt(SR as f32, BLOCK);
     e.midi_configure(None, true);
-    e.cc_learn_arm(CC, anchor, None);
+    e.cc_learn_arm(CC, None, anchor, None);
     (e, rt)
 }
 
@@ -332,7 +343,7 @@ fn a_linear_partial_range_does_not_pick_up_a_parameter_outside_it() {
     let mut rt = e.create_rt(SR as f32, BLOCK);
     e.midi_configure(None, true);
     let before = e.project().inserts[0].vol; // unity, 0.794: outside the range
-    e.cc_learn_arm(CC, before, None);
+    e.cc_learn_arm(CC, None, before, None);
     run(&mut rt, 8);
     cc(&e, 127);
     run(&mut rt, 8);

@@ -1,5 +1,6 @@
 //! One-shot previews and auditions: clips, files, sources, notes and patterns.
 
+use super::takes::PatStart;
 use super::*;
 use crate::poly::{self, params::ix, Patch, SynthInst};
 
@@ -215,40 +216,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Audition a prepared loop without inserting a clip or touching undo.
-    pub fn preview_loop(&self, audio: Arc<Audio>, beats: f64, anchor: Option<f64>) -> Result<(), EngineError> {
-        self.preview_loop_at_gain(audio, beats, anchor, 0.8)
-    }
-
-    pub fn preview_loop_at_gain(&self, audio: Arc<Audio>, beats: f64, anchor: Option<f64>, gain: f32) -> Result<(), EngineError> {
-        if !gain.is_finite()
-            || !(0.0..=4.0).contains(&gain)
-            || audio.frames == 0
-            || !beats.is_finite()
-            || beats <= 0.0
-            || anchor.is_some_and(|x| !x.is_finite())
-        {
-            return Err(EngineError::Msg("invalid loop preview".into()));
-        }
-        let end = audio.frames as f64;
-        let p = Preview {
-            audio,
-            pos: 0.0,
-            start: 0.0,
-            end,
-            gain,
-            rate: 1.0,
-            fade_in: 0.002,
-            fade_out: 0.002,
-            preset: false,
-            invert: false,
-            flip: false,
-            chord_mix: None,
-        };
-        send(&mut self.core.lock(), Cmd::LoopPreview(Box::new(p), beats, anchor));
-        Ok(())
-    }
-
     pub fn preview_stop(&self) {
         let mut c = self.core.lock();
         send(&mut c, Cmd::Preview(None));
@@ -348,6 +315,7 @@ impl Engine {
     pub fn silence(&self) {
         let mut c = self.core.lock();
         send(&mut c, Cmd::Silence);
+        self.midi_take.lock().held.clear();
     }
 
     /// Plays one note of a channel right away (step clicks, the piano-roll keyboard, Ctrl+click
@@ -389,10 +357,18 @@ impl Engine {
         let jump = pattern.is_some() && c.pat_loop.map(|p| p.0) == pattern;
         // notes recorded over the loop so far join their pattern before it stops or restarts
         let recorded = self.finish_pat_take(&mut c);
+        if pattern.is_some() {
+            self.drop_sound_keys(&mut c);
+        }
+        // stopping the loop, or jumping in it, cuts what the keys sound: a later take must not
+        // begin with a note nobody hears
+        if jump || (pattern.is_none() && c.pat_loop.is_some()) {
+            self.midi_take.lock().held.clear();
+        }
         c.pat_gen += 1; // the recorder armed below accepts notes only once this loop is live
         let gen = c.pat_gen;
         c.pat_loop = pattern.map(|id| (id, range));
-        let take = self.begin_pat_take(&mut c);
+        let take = self.begin_pat_take(&mut c, if jump { PatStart::Jump(from.max(0.0)) } else { PatStart::From(from.max(0.0)) });
         // a pattern recording counts in like the song's: one bar of the pattern's own meter
         let count_in = match (take, pattern) {
             (Some(_), Some(id)) if c.transport.count_in && !jump => {
@@ -426,7 +402,7 @@ impl Engine {
         if let Some(p) = c.pat_loop.as_mut() {
             p.1 = range;
         }
-        let grow = self.begin_pat_take(&mut c).unwrap_or(false);
+        let grow = self.begin_pat_take(&mut c, PatStart::Playing).unwrap_or(false);
         send(&mut c, Cmd::PatRange(range, gen, grow));
         if recorded {
             self.changed(c);

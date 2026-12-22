@@ -25,24 +25,6 @@ test.describe('Effect picker', () => {
     expect((await lastFx(app, 6)).type).toBe('tune');
   });
 
-  test('a plugin name people know, misspelt, finds our stand-in first', async ({ app }) => {
-    const search = await open(app, 1);
-    await search.fill('grosbit');
-    await expect(app.locator('.fxp-row').first()).toContainText('Warp');
-    await search.press('Enter');
-    await pollEngine(app, s => ins(1)(s).fx.at(-1)?.type).toBe('warp');
-  });
-
-  test('a maker lists the plugins you own first, then our stand-ins', async ({ app }) => {
-    const search = await open(app, 1);
-    await search.fill('fabfilter');
-    const rows = app.locator('.fxp-row');
-    await expect(rows.nth(0)).toContainText('FabFilter');
-    await expect(rows.nth(1)).toContainText('FabFilter');
-    await expect(rows.nth(2)).not.toContainText('FabFilter');
-    await expect(rows.filter({ hasText: 'Parametric EQ' })).toHaveCount(1);
-  });
-
   test('a preset is found by its name and added with it', async ({ app }) => {
     const search = await open(app, 1);
     await search.fill('snare no bleed');
