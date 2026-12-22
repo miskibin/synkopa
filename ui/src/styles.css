@@ -3649,7 +3649,7 @@ button.chip { color: var(--fg); }
 .coach-next { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .coach-count { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--fg2); font-size: 12px; }
 .coach-bar { height: 3px; border-radius: 2px; background: var(--bg6); overflow: hidden; }
-.coach-bar > div { height: 100%; background: #7fd1b9; }
+.coach-bar > div { height: 100%; background: #7fd1b9; transform: scaleX(0); transform-origin: 0 0; will-change: transform; }
 .coach-name { font: 650 34px/1.05 var(--sans); color: var(--fg-hi); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .coach-card.next .coach-name { font-size: 24px; color: var(--fg2); }
 .coach-play { display: flex; gap: 18px; align-items: flex-start; }

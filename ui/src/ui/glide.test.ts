@@ -58,6 +58,15 @@ describe('glider', () => {
     expect(made[1].currentTime).toBe(made[0].currentTime);
   });
 
+  it('reaches the end of the longest song at the closest zoom', async () => {
+    const { glider, GLIDE_PX } = await load('Chrome/159.0');
+    const { el, made } = animated();
+    const [from, to] = GLIDE_PX, end = 16384 * 1024;
+    expect(Math.max(-from, to)).toBeLessThan(2 ** 25); // Chromium clamps longer lengths, and every position with them
+    glider(el, px, GLIDE_PX)(end);
+    expect(from + (made[0].currentTime! as number) / (made[0].opts.duration as number) * (to - from)).toBeCloseTo(end, 2);
+  });
+
   it('writes the style in other webviews', async () => {
     const { glider } = await load('Mozilla/5.0 AppleWebKit/605.1.15 Version/18 Safari/605.1.15');
     const { el, made } = animated();

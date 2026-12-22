@@ -7,8 +7,10 @@
 /** Setting a paused animation's time is only known to be cheap in Chromium: elsewhere the style is written. */
 const chromium = typeof navigator !== 'undefined' && /Chrome\//.test(navigator.userAgent);
 
-/** The range of a movement in px along a view's content, wide enough for any song at any zoom (it still lands within 0.03 px). */
-export const GLIDE_PX: [number, number] = [-1e7, 1e7];
+/** The range of a movement in px along a view's content, past the end of the longest song at the closest zoom
+ * (16,384 beats at 1,024 px each). Not wider: Chromium clamps lengths above 2^25 px,
+ * which would put every position off. */
+export const GLIDE_PX: [number, number] = [-2e7, 2e7];
 
 /**
  * A setter that moves `el` to `css(v)`, a transform linear in `v` (`v => \`translateX(${v}px)\``),
