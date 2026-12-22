@@ -540,6 +540,13 @@ impl Live {
         }
     }
 
+    /// A note cable was unplugged while keys were held.
+    pub(crate) fn disconnect(&mut self, chan: Id) {
+        if let Some(s) = self.slots.iter_mut().find(|s| s.chan == chan) {
+            *s = Slot { rng: s.rng, ..Slot::empty() };
+        }
+    }
+
     /// Every live key let go and every pending echo dropped (panic, device gone).
     pub fn all_off(&mut self) {
         for s in self.slots.iter_mut() {

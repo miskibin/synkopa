@@ -586,6 +586,14 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             p.inserts.retain(|m| m.id != *id);
             crate::routing::forget(p, *id);
+            for c in p.channels.iter_mut() {
+                if c.func.layer.is_some_and(|z| z.bus == *id) {
+                    c.func.layer = None;
+                }
+                if c.insert == Some(*id) {
+                    c.insert = None;
+                }
+            }
             // effects listening to it as their sidechain go back to their own signal
             p.for_each_addressable_mut(|at| {
                 if at.fx.key == Some(*id) {
@@ -749,6 +757,30 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 return Err(OpError::Invalid("channel group: 1..40 characters (absent = unsorted)".into()));
             }
             c.func.check().map_err(OpError::Invalid)?;
+            let previous = p.channel(c.id).and_then(|x| x.func.layer);
+            if let Some(l) = c.func.layer {
+                if c.midi_out.is_some() || !p.inserts.iter().any(|m| m.id == l.bus && m.id != 0) {
+                    return Err(OpError::Invalid("Patcher needs a mixer bus and a local instrument".into()));
+                }
+                if l.input != c.id && !p.channel(l.input).and_then(|x| x.func.layer).is_some_and(|x| x.input == l.input && x.bus == l.bus) {
+                    return Err(OpError::Invalid("Patcher note cables must start at the input channel".into()));
+                }
+                if p.channels.iter().filter(|x| x.id != c.id && x.func.layer.is_some_and(|z| z.input == l.input)).count()
+                    >= NoteCable::MAX_LAYERS
+                {
+                    return Err(OpError::Invalid("Patcher supports eight layers".into()));
+                }
+            }
+            if previous.map(|l| (l.input, l.bus)) != c.func.layer.map(|l| (l.input, l.bus))
+                && p.channels.iter().any(|x| x.id != c.id && x.func.layer.is_some_and(|z| z.input == c.id))
+            {
+                return Err(OpError::Invalid("Disconnect the Patcher layers first".into()));
+            }
+            if previous != c.func.layer
+                || c.func.layer.is_some() && p.channel(c.id).is_none_or(|x| x.insert != c.insert || x.plugin() != c.plugin())
+            {
+                d.mixer = true;
+            }
             if let Some(hp) = c.harmony_of {
                 if !p.patterns.iter().any(|x| x.id == hp) {
                     return Err(OpError::Missing { what: "pattern", id: hp });
@@ -938,7 +970,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if p.channel(*id).is_none() {
                 return Err(OpError::Missing { what: "channel", id: *id });
             }
-            p.channels.retain(|c| c.id != *id);
+            remove_channels(p, &[*id], &mut d);
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| n.ch != *id);
                 pt.channel_loops.remove(id);
@@ -966,7 +998,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             // sampler channels playing it go, with their notes
             let gone: Vec<Id> = p.channels.iter().filter(|c| c.sample_source() == Some(*id)).map(|c| c.id).collect();
-            p.channels.retain(|c| !gone.contains(&c.id));
+            remove_channels(p, &gone, &mut d);
             for pt in p.patterns.iter_mut() {
                 pt.notes.retain(|n| !gone.contains(&n.ch));
                 // their loops and lane step sizes too: a later write would name a missing channel
@@ -999,6 +1031,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             let mut a = automation.clone();
             if a.points.iter().any(|q| !q.t.is_finite() || !q.v.is_finite() || !q.tension.is_finite()) {
                 return Err(OpError::Invalid("automation points must be numbers".into()));
+            }
+            // a latency parameter whose class steps are too large stays manual: automating it
+            // would refill seconds of delay line mid-play (silence across the mix)
+            if let AutoTarget::Fx { fx_id, param } = &a.target {
+                if let Some((_, f)) = p.find_fx(*fx_id) {
+                    if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                        return Err(OpError::Invalid(format!(
+                            "{:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
+                            f.kind,
+                            param,
+                            crate::catalog::latency_max_step_ms(f.kind, param) as i64
+                        )));
+                    }
+                }
             }
             a.points.sort_by(|x, y| x.t.total_cmp(&y.t));
             for q in a.points.iter_mut() {
@@ -1542,6 +1588,20 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         m.cc
                     )));
                 }
+                // a latency parameter with too-large class steps stays manual (see PutAutomation)
+                if let AutoTarget::Fx { fx_id, param } = &m.target {
+                    if let Some((_, f)) = p.find_fx(*fx_id) {
+                        if crate::catalog::sets_latency(f.kind, param) && !crate::catalog::latency_automatable(f.kind, param) {
+                            return Err(OpError::Invalid(format!(
+                                "cc {}: {:?}.{} re-plans the delay compensation by ~{} ms a step — too much to automate",
+                                m.cc,
+                                f.kind,
+                                param,
+                                crate::catalog::latency_max_step_ms(f.kind, param) as i64
+                            )));
+                        }
+                    }
+                }
                 if crate::model::RESERVED_CCS.contains(&m.cc) {
                     return Err(OpError::Invalid(format!("cc {} is reserved (mod wheel, pedal, all notes off)", m.cc)));
                 }
@@ -1588,6 +1648,22 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
         }
     }
     Ok(d)
+}
+
+fn remove_channels(p: &mut Project, gone: &[Id], dirty: &mut Dirty) {
+    if gone.is_empty() {
+        return;
+    }
+    p.channels.retain_mut(|ch| {
+        let remove = gone.contains(&ch.id);
+        if let Some(layer) = ch.func.layer {
+            if remove || gone.contains(&layer.input) {
+                dirty.mixer = true;
+                ch.func.layer = None;
+            }
+        }
+        !remove
+    });
 }
 
 /// After a channel left with its notes: every pattern takes the length its remaining notes and

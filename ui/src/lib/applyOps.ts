@@ -171,6 +171,10 @@ export function applyOp(p: Project, op: Op): void {
       if (!p.inserts.some(m => m.id === op.id)) throw new OpError(`no insert with id ${op.id}`);
       p.inserts = p.inserts.filter(m => m.id !== op.id);
       forgetInsert(p, op.id);
+      for (const c of p.channels ?? []) {
+        if (c.func?.layer?.bus === op.id) delete c.func.layer;
+        if (c.insert === op.id) c.insert = null;
+      }
       // sidechains from it fall back to their own signal; ignored pairs with it go
       for (const f of p.inserts.flatMap(m => m.fx)) if (f.key === op.id) delete f.key;
       if (p.maskIgnore) { p.maskIgnore = p.maskIgnore.filter(q => q[0] !== op.id && q[1] !== op.id); if (!p.maskIgnore.length) delete p.maskIgnore; }

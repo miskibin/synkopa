@@ -434,6 +434,7 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .menu .mi:hover { background: var(--line2); }
 .menu .mi.danger { color: var(--danger); }
 .menu .mi.dis { color: var(--fg5); cursor: default; }
+.menu .mnote { max-width: 260px; padding: 5px 8px 4px; color: var(--fg4); font: 400 11px/1.35 var(--sans); white-space: normal; cursor: default; }
 .menu .kbd { font: 500 10px var(--mono); color: var(--fg4); white-space: nowrap; }
 .menu input { margin: 3px 4px; height: 26px; padding: 0 8px; background: var(--bg0); color: var(--fg-hi); border: 1px solid var(--blue); border-radius: 3px; outline: none; font: 500 12px var(--sans); }
 .swatches { display: flex; gap: 4px; padding: 5px 8px; flex-wrap: wrap; }
@@ -2224,16 +2225,49 @@ select option { background: var(--bg4); color: var(--fg); }
 .misscands .misspath { flex: 1; color: var(--fg2); }
 .misschip { background: var(--amber); }
 /* Import MIDI (views/MidiImport.tsx) */
-.dialog.mididlg { width: min(560px, 94vw); display: flex; flex-direction: column; gap: 4px; }
-.midilist { list-style: none; margin: 8px 0 4px; padding: 0; max-height: 46vh; overflow: auto; border-top: 1px solid var(--line); }
-.midilist > li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-.midilist > li.off .midiname, .midilist > li.off .midito { opacity: .5; }
-.midilist > li.empty { opacity: .45; }
-.midilist label { gap: 8px; min-width: 0; cursor: pointer; }
-.midiname { font: 600 12px var(--sans); color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
-.midigm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.midito { padding-left: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.midiopt { gap: 8px; margin-top: 8px; font: 12px var(--sans); color: var(--fg2); cursor: pointer; }
+.dialog.impdlg { width: min(680px, 94vw); padding: 18px 20px 20px; display: flex; flex-direction: column; }
+.impdlg .hd { align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+.imptitle { display: flex; flex-direction: column; gap: 4px; min-width: 0; font: 600 15px var(--sans); }
+.imptitle small { font: 400 12px var(--sans); color: var(--fg4); }
+.impwait { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 160px; color: var(--fg3); }
+.implist { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 96px; overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--bg0) 45%, transparent); }
+.implist > ul { list-style: none; margin: 0; padding: 4px; min-height: 0; overflow: auto; }
+.impall { display: flex; align-items: center; gap: 12px; flex: none; padding: 9px 14px 5px; font: 500 11.5px var(--sans); color: var(--fg4); cursor: pointer; }
+.imppart { display: grid; grid-template-columns: 16px 30px minmax(0, 1fr) minmax(0, 210px) 66px; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.imppart:hover { background: var(--tone1); }
+.imppart.empty { cursor: default; opacity: .45; }
+.imppart:not(.on) > :not(input) { opacity: .42; }
+.impicon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--part); background: color-mix(in srgb, var(--part) 17%, transparent); }
+.impname { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.impname b { font: 600 13px var(--sans); color: var(--fg-hi); }
+.impname small { font: 400 11.5px var(--sans); color: var(--fg4); }
+.impview { height: 30px; padding: 4px 5px; border-radius: 5px; background: var(--viz); }
+.impnotes { display: block; width: 100%; height: 100%; fill: var(--part); }
+.impcount { font: 400 11.5px var(--sans); color: var(--fg4); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.impdlg input { appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--fg6); cursor: inherit; display: grid; place-items: center; }
+.impdlg input[type=radio] { border-radius: 50%; }
+.impdlg input:checked, .impdlg input.some { background: var(--blue); box-shadow: none; }
+.impdlg input:checked::after { content: ''; width: 8px; height: 4px; margin-top: -3px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.impdlg input[type=radio]:checked::after { width: 6px; height: 6px; margin: 0; border: 0; border-radius: 50%; background: var(--on-accent); }
+.impdlg input.some:not(:checked)::after { content: ''; width: 8px; height: 2px; background: var(--on-accent); }
+.impdlg input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.impsets { flex: none; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.impset { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.implabel { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.implabel b { flex: none; max-width: 100%; font: 500 12.5px var(--sans); color: var(--fg); }
+.implabel small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11.5px var(--sans); color: var(--fg4); }
+.impset .seg { flex: none; display: grid; grid-template-columns: 1fr 1fr; width: 290px; }
+.impset .seg > button { width: auto; min-width: 0; height: 24px; padding: 0 8px; font: 500 12px var(--sans); color: var(--fg3); white-space: nowrap; }
+.impset .seg > button.on { color: var(--blue-hi); }
+.impnote { margin-top: 12px; }
+.impdlg .dlgfoot { flex: none; }
+.impmakes { font: 400 12px var(--sans); color: var(--fg4); }
+@media (max-width: 620px) {
+  .imppart { grid-template-columns: 16px 30px minmax(0, 1fr) 66px; }
+  .impview { display: none; }
+  .impset .seg { width: 250px; }
+  .implabel small { display: none; }
+}
 
 /* Export (views/Export.tsx): settings in two columns, a summary line, then the live render readout */
 .dialog.exdlg { width: min(500px, 94vw); }
@@ -2841,11 +2875,11 @@ button.chip { color: var(--fg); }
 .toolpop .toolgrid { border-bottom: 0; }
 /* rules between sections and rows: spacing and tone do the job */
 .kit, .nb-tabs, .nb-bar, .nb-top, .syn-top, .setdlg .setph, .cmdfind, .fxp-ft, .fxcl-ft, .bmore, .syn-mrow,
-.upddlg .newsrel + .newsrel, .misslist, .misslist > li, .midilist, .midilist > li { border-color: transparent; }
+.upddlg .newsrel + .newsrel, .misslist, .misslist > li { border-color: transparent; }
 .nb-gutter, .fxp-presets, .setdlg .settabs, .chanwin .smpgrp + .smpgrp { border-color: transparent; }
 .setdlg .settabs, .fxp-presets { background: color-mix(in srgb, var(--bg0) 30%, transparent); }
 .cmdfind, .fxp-ft, .fxcl-ft { background: color-mix(in srgb, var(--bg0) 25%, transparent); }
-.misslist > li:nth-child(even), .midilist > li:nth-child(even) { background: var(--tone1); }
+.misslist > li:nth-child(even) { background: var(--tone1); }
 .chanwin .smpgrp + .smpgrp { margin-left: 10px; }
 /* graphs and wells are darker than the panel already */
 .smpwin .smpwave, .smpwin .envgraph, .syn-plot { border-color: transparent; }
@@ -4550,3 +4584,14 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .lane.folded .stripe { align-self: stretch; }
 .lane.folded .nm { font: 500 10px/1 var(--sans); color: var(--fg4); }
 .lane.folded:hover .nm { color: var(--fg2); }
+
+.iplayer { height: 340px; overflow: auto; }
+.iprow { display: grid; grid-template-columns: 72px minmax(100px,1fr) 128px 128px 80px 90px 28px 28px; align-items: center; gap: 7px; min-width: 720px; padding: 6px 0; min-height: 46px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.iphead { color: var(--dim); min-height: 26px; font-size: 11px; }
+.iprow input[type=number] { width: 52px; padding: 3px; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+.iprow small { display: block; color: var(--dim); margin-top: 2px; }
+.iprow input[type=range] { width: 100%; accent-color: var(--blue); }
+.iprow .ipname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.iprow .on { color: var(--amber); }
+.ipwire { display:flex; align-items:center; gap:6px; color: var(--blue); }
+.ipwire i { flex:1; border-top: 2px dashed currentColor; }

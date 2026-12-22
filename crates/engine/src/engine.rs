@@ -49,8 +49,8 @@ impl Engine {
 }
 pub use clip_sampler::ClipSample;
 use graph::{
-    build_graph, build_timeline, c_watch, comp_audio, fx_latency_ms_map, live_audition, mix_state, monitor_of, playback_latency_with,
-    sample_audio,
+    build_graph, build_timeline, c_watch, comp_audio, fx_latency_ms_map, latency_driven, live_audition, mix_state, monitor_of,
+    playback_latency_with, sample_audio,
 };
 pub use graph::{playback_latency, DECLICK_S};
 pub use import::{Fitted, ImportFileError, Imported};
@@ -457,6 +457,10 @@ struct Wires {
     cmds: rtrb::Producer<Cmd>,
     garbage: rtrb::Consumer<Garbage>,
     record: rtrb::Consumer<f32>,
+    /// What watched built-in effects reported: an automated latency parameter crossing a
+    /// class step (`rt::FxSlot::lat_watch`). The engine drains it (housekeeping, a mixer
+    /// sync) and re-plans the compensation; the producer lives on `Rt`.
+    lat_reports: rtrb::Consumer<(u64, u32)>,
     analyzer: Analyzer,
     sr: f32,
     max_block: usize,
@@ -601,6 +605,12 @@ pub(crate) struct Core {
     fx_errors: HashMap<Id, String>,
     /// Latency each live hosted plugin reported, by effect id (plugin delay compensation).
     plugin_lat: HashMap<Id, usize>,
+    /// Latency class the audio thread reported for built-in effects whose latency-affecting
+    /// parameters something automated (an envelope or a MIDI CC binding) — the truth about
+    /// the running instances, which the project's own values would not tell. Entries exist
+    /// only while something drives the parameter (`graph::latency_driven` prunes the rest at
+    /// every rebuild); the compensation plans with them like with `plugin_lat`.
+    builtin_lat: HashMap<Id, usize>,
     /// The live hosted plugin effects whose instance has a sidechain input
     /// (`Processor::has_sidechain_input`): what `StateDto::fx_sidechain` reports.
     plugin_side: HashSet<Id>,
@@ -884,6 +894,7 @@ impl Engine {
                 sent_clip_audio: HashMap::new(),
                 fx_errors: HashMap::new(),
                 plugin_lat: HashMap::new(),
+                builtin_lat: HashMap::new(),
                 plugin_side: HashSet::new(),
                 plugin_gen: 0,
                 source_errors: HashMap::new(),
@@ -1053,6 +1064,9 @@ impl Engine {
         let (mout_tx, mout_rx) = rtrb::RingBuffer::<crate::midi::MidiOutEv>::new(1024);
         let (gb_tx, gb_rx) = rtrb::RingBuffer::<Garbage>::new(4096);
         let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize * 2 * 20);
+        // watched effects' latency-class reports (rt::FxSlot::lat_watch): a handful at most
+        // between the polls, and a missed one is retried by the next write
+        let (lat_tx, lat_rx) = rtrb::RingBuffer::<(u64, u32)>::new(256);
         let mut inputs = vec![];
         let mut outputs = vec![];
         let mut ain = vec![];
@@ -1090,6 +1104,7 @@ impl Engine {
             *current = shared.clone();
         }
         let mut rt = Rt::new(sample_rate, max_block, cmd_rx, gb_tx, shared.clone(), Taps { input: inputs, output: outputs }, rec_tx);
+        rt.set_lat_reports(lat_tx);
         rt.set_skip_silent(self.skip_silent.load(Relaxed));
         // synth instances and insert chains spread over several cores while playing too
         rt.set_workers(self.render_workers.load(Relaxed));
@@ -1125,6 +1140,7 @@ impl Engine {
             self.factory.release(id);
         }
         c.plugin_lat.clear();
+        c.builtin_lat.clear();
         c.plugin_side.clear();
         c.sent_params.clear();
         c.sent_maps.clear();
@@ -1152,6 +1168,7 @@ impl Engine {
             cmds: cmd_tx,
             garbage: gb_rx,
             record: rec_rx,
+            lat_reports: lat_rx,
             analyzer: Analyzer::new(ain, aout, sample_rate),
             sr: sample_rate,
             max_block,
@@ -1271,7 +1288,10 @@ impl Engine {
         let (pdc, fx_latency_ms) = match &c.wires {
             Some(w) => (w.pdc, w.fx_latency_ms.clone()),
             // Headless sessions have no graph to read.
-            None => (playback_latency_with(&c.project, sr, &c.plugin_lat), fx_latency_ms_map(&c.project, sr, &c.plugin_lat)),
+            None => (
+                playback_latency_with(&c.project, sr, &c.plugin_lat, &c.builtin_lat),
+                fx_latency_ms_map(&c.project, sr, &c.plugin_lat, &c.builtin_lat),
+            ),
         };
         StateDto {
             project: c.project.clone(),
@@ -1467,6 +1487,26 @@ impl Engine {
                 }
             }
         }
+        let drop_lat: Vec<Id> = if c.builtin_lat.is_empty() {
+            Vec::new()
+        } else {
+            ops.iter()
+                .filter_map(|op| match op {
+                    Op::PutFx { fx, .. } if c.builtin_lat.contains_key(&fx.id) => {
+                        let moved = match c.project.find_fx(fx.id) {
+                            Some((_, old)) => {
+                                old.kind != fx.kind
+                                    || old.bypass != fx.bypass
+                                    || crate::catalog::latency_param_ids(fx.kind).iter().any(|&p| old.params.get(p) != fx.params.get(p))
+                            }
+                            None => true,
+                        };
+                        moved.then_some(fx.id)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         let d = ops::apply_all(&mut c.project, ops)?;
         let unchanged = match (&before, c.gesture.as_ref()) {
             (Some(b), _) => c.project == *b,
@@ -1481,6 +1521,15 @@ impl Engine {
                 self.changed(c);
             }
             return Ok(rev);
+        }
+        // a manual edit to a latency parameter or bypass takes effect immediately instead of
+        // staying pinned to a stale automated class while stopped or CC-driven
+        for id in drop_lat {
+            c.builtin_lat.remove(&id);
+        }
+        if let Some(b) = before.as_ref() {
+            let core = &mut *c;
+            invalidate_builtin_lat(&mut core.builtin_lat, b, &core.project);
         }
         // Lane heights are how the Playlist is viewed, not what the song is: zooming the tracks
         // is not an undo step (Ctrl+Z after it must take back the last edit, not the zoom). The
@@ -1605,13 +1654,14 @@ impl Engine {
     /// [`gc_sources`]: a hop only moves snapshots between the stacks, so the set of sources any
     /// state uses is the same before and after — a jump collects once, not once per hop.
     fn time_travel_locked(&self, c: &mut Core, dir: Travel) -> Option<Vec<(Id, String)>> {
-        let Core { undo, redo, project, sources, .. } = &mut *c;
+        let Core { undo, redo, project, sources, builtin_lat, .. } = &mut *c;
         let (pop, push) = match dir {
             Travel::Back => (undo, redo),
             Travel::Forward => (redo, undo),
         };
         let step = pop.pop()?;
         let cur = std::mem::replace(&mut *project, step.project);
+        invalidate_builtin_lat(builtin_lat, &cur, project);
         // an id handed out before the hop is not handed out again after it (a Patcher's
         // modules and cables, an editor or a plugin state still holding one)
         project.next_id = project.next_id.max(cur.next_id);
@@ -2863,6 +2913,22 @@ fn push_undo(c: &mut Core, before: Project, label: Option<String>) {
     if evicted || redo_dropped {
         gc_sources(c);
     }
+}
+
+/// Drops `builtin_lat` entries whose built-in effect's kind, bypass or latency-affecting
+/// parameters moved in `new` compared to `old`: a manual `PutFx` (or undo/redo) takes effect
+/// at once instead of staying pinned to an older automated class while stopped or CC-driven.
+fn invalidate_builtin_lat(builtin: &mut HashMap<Id, usize>, old: &Project, new: &Project) {
+    if builtin.is_empty() {
+        return;
+    }
+    builtin.retain(|id, _| {
+        let (Some((_, a)), Some((_, b))) = (old.find_fx(*id), new.find_fx(*id)) else { return false };
+        if a.kind != b.kind || a.bypass != b.bypass {
+            return false;
+        }
+        crate::catalog::latency_param_ids(b.kind).iter().all(|&p| a.params.get(p) == b.params.get(p))
+    });
 }
 
 /// An edit from outside (a knob on a plugin's slot, a channel fader) carries the plugin's state

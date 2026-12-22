@@ -73,6 +73,7 @@ import { fromNormalized, lv2Param } from '../lib/pluginParam';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, SAMPLE_ROOT, samplerDefault, tuneActive, VIDEO_STYLES } from './types';
 import { KEYS_CATALOG, keysInstrument } from '../lib/keysCatalog';
 import { newSynthChannel } from '../lib/synth';
+import { dropStarter, notePreview, numbered, unusedStarter } from '../lib/importTidy';
 import { routeNewChannels } from '../lib/mixer';
 import { candidate, rank, unambiguous } from '../lib/relink';
 import { consolidateClips, freezableChannels, unfreezeOps, thawPlayed } from '../lib/consolidate';
@@ -2852,7 +2853,7 @@ export class MockBackend implements Backend {
     await delay(20);
     if (!/\.midi?$/i.test(path)) throw new Error(`${path}: not a MIDI file`);
     const f = this.midiFile(path);
-    return { ...f, parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }) };
+    return { ...f, parts: f.parts.map(({ raw, ...rest }) => ({ ...rest, preview: notePreview(raw, f.end) })), starter: unusedStarter(this.p).map(c => c.name) };
   }
   async midiImport(a: MidiImportArgs): Promise<MidiImportResult> {
     await delay(30);
@@ -2873,7 +2874,9 @@ export class MockBackend implements Backend {
     // engine.rs `apply_with_library`: the drum samples become sources, then all of it is one undo step
     const DRUM: Record<number, [string, string]> = { 36: ['kick-808.flac', 'Bass Drum'], 38: ['snare-studio.flac', 'Snare'], 42: ['hat-808-closed.flac', 'Closed Hi-hat'] };
     const keys = [...new Set(parts.filter(p => p.drums).flatMap(p => p.raw.map(n => n[0])))].sort((x, y) => x - y);
-    const ops: Op[] = [];
+    // the starter channels go first, so their inserts are free for the file's channels
+    const tidy = a.replaceStarter ? dropStarter(this.p) : { ops: [], after: this.p };
+    const ops: Op[] = [...tidy.ops];
     let next = this.p.nextId;
     // the opt-in covers the file's musical time — its tempo (#320) and its meters (#321) —
     // and everything lands relative to the insertion beat, as midi_actions.rs shifts it
@@ -2887,8 +2890,9 @@ export class MockBackend implements Backend {
     // the channels this import creates, so `routeFree` can route each to a mixer insert of its own
     // (the result mirrors midi_actions.rs's `InsertRouter`, ui/src/lib/mixer.ts `routeNewChannels`)
     const made: Channel[] = [];
+    const names = numbered(tidy.after, [...keys.map(k => DRUM[k][1]), ...parts.filter(p => !p.drums).map(p => p.name)]);
     for (const k of keys) {
-      const [file, name] = DRUM[k], path = libPath(file), fac = factoryFile(path)!;
+      const file = DRUM[k][0], name = names.shift()!, path = libPath(file), fac = factoryFile(path)!;
       let src = this.p.sources.find(s => s.path === path);
       if (!src) {
         const sm: MockSource = { id: next++, name: fac.name, color: fac.color, path, dur: fac.dur, sr: 44100, ch: fac.ch, peakDb: -1, seed: hash(path) };
@@ -2902,7 +2906,7 @@ export class MockBackend implements Backend {
     for (const p of parts) {
       if (p.drums) { for (const n of p.raw) notes.push(note(drumCh.get(n[0])!, n, false)); continue; }
       const id = next++;
-      const base = { id, name: p.name, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
+      const base = { id, name: names.shift()!, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
       const b = p.becomes;
       const ch: Channel = b.kind === 'synth'
         ? { ...newSynthChannel(this.cat.synth!, id, b.preset), ...base, root: /Bas|808/.test(b.preset) ? 36 : 60 }
@@ -2914,7 +2918,7 @@ export class MockBackend implements Backend {
     if (a.routeFree && made.length) {
       // every new channel a mixer insert of its own (FL): the inserts go first, so the whole
       // import stays one undo step, like the engine's batch
-      const plan = routeNewChannels(this.p, made, () => next++);
+      const plan = routeNewChannels(tidy.after, made, () => next++);
       ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
       plan.ids.forEach((id, k) => { made[k].insert = id; });
     }
@@ -2987,7 +2991,7 @@ export class MockBackend implements Backend {
     return {
       path, title: f.title, num: f.num, den: f.den, fifths: f.fifths, mode: f.mode,
       tempoPoints: f.tempo.map(t => ({ beat: t.beat, bpm: t.bpm })), projectBpm: f.projectBpm,
-      parts: f.parts.map(({ raw: _r, ...rest }) => { void _r; return rest; }),
+      parts: f.parts.map(({ raw, ...rest }) => ({ ...rest, preview: notePreview(raw, Math.max(...f.parts.flatMap(p => p.raw.map(n => n[1] + n[2])))) })), starter: unusedStarter(this.p).map(c => c.name),
     };
   }
   async musicxmlImport(a: MusicXmlImportArgs): Promise<MusicXmlImportResult> {
@@ -3020,7 +3024,9 @@ export class MockBackend implements Backend {
       return { patternId: pat.id, channelIds: [into.ch], notes: picks[0].raw.length, revision: this.revision };
     }
     // engine.rs `apply_with_library_labeled`: all of it is one undo step named "Import MusicXML"
-    const ops: Op[] = [];
+    // the starter channels go first, so their inserts are free for the file's channels
+    const tidy = a.replaceStarter ? dropStarter(this.p) : { ops: [], after: this.p };
+    const ops: Op[] = [...tidy.ops];
     let next = this.p.nextId;
     // the opt-in adopts the score's musical time with the notes — its key, meters and tempo marks
     // (score_actions.rs `import`), everything relative to the insertion beat
@@ -3038,9 +3044,10 @@ export class MockBackend implements Backend {
       }
     }
     const patternId = next++, notes: Note[] = [], channelIds: Id[] = [], made: Channel[] = [];
+    const names = numbered(tidy.after, picks.map(p => p.name));
     for (const p of picks) {
       const id = next++;
-      const base = { id, name: p.name, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
+      const base = { id, name: names.shift()!, vol: 0.7937, pan: 0, mute: false, solo: false, insert: null };
       const ch: Channel = { ...base, color: '#e0a44a', kind: 'keys', keys: { instrument: KEYS_DEFAULT_INSTRUMENT, dynamics: KEYS_DYNAMICS.def, ...keysInstrument(KEYS_DEFAULT_INSTRUMENT)?.effects }, root: 60 };
       ops.push({ op: 'putChannel', channel: ch });
       channelIds.push(id); made.push(ch);
@@ -3048,7 +3055,7 @@ export class MockBackend implements Backend {
     }
     if (a.routeFree && made.length) {
       // every new channel a mixer insert of its own (FL), like the midi import's batch
-      const plan = routeNewChannels(this.p, made, () => next++);
+      const plan = routeNewChannels(tidy.after, made, () => next++);
       ops.splice(ops.findIndex(o => o.op === 'putChannel'), 0, ...plan.inserts.map(m => ({ op: 'putInsert', insert: m } as Op)));
       plan.ids.forEach((id, k) => { made[k].insert = id; });
     }

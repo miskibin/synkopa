@@ -6,6 +6,7 @@
 // cable itself, a double-click opens an effect's own window. The keyboard does all of it too: Tab walks boxes and cables, arrows move a
 // box, L lays a cable from the selected box (Tab picks the end, Enter lays it), Enter opens,
 // M mutes, Delete removes.
+import { InstrumentLayers } from './InstrumentLayers';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { watch } from '../../lib/reactive';
 import type { Cable, Fx, Id, Op, Patch, PatchChange, PatchEnd, PatchModule, Project } from '../../api/types';
@@ -146,6 +147,11 @@ export function putIntoPatcher(into: PickInto, fx: Fx): boolean {
 }
 
 export function PatcherMap(props: { fx: Fx; width: number }) {
+  const root = createMemo(() => {
+    const bus = findFx(props.fx.id)?.m.id;
+    return S.project.channels?.find(c => c.func?.layer?.bus === bus && c.func?.layer?.input === c.id);
+  });
+  const [effects, setEffects] = createSignal(false);
   const g = () => props.fx.patch ?? { modules: [], cables: [] };
   const width = () => Math.max(420, props.width);
   const [sel, setSel] = createSignal<Sel>(null);
@@ -357,7 +363,12 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
   const errOf = (id: Id) => S.fxErrors[id];
 
   return (
-    <div class="patchmap" tabindex="0" role="application" aria-label={t('c.patch.aria')} onKeyDown={key} data-patchmap={props.fx.id}>
+    <div class="patchmap" tabindex="0" role="application" aria-label={t('c.patch.aria')} onKeyDown={e => { if (!root() || effects()) key(e); }} data-patchmap={props.fx.id}>
+      <Show when={root()}><div class="patchbar">
+        <button class={['smallbtn',{ on: !effects() }]} onClick={() => setEffects(false)}>Instruments</button>
+        <button class={['smallbtn',{ on: effects() }]} onClick={() => setEffects(true)}>FX map</button>
+      </div></Show>
+      <Show when={!root() || effects()} fallback={<Show when={root()}>{c => <InstrumentLayers root={c()} />}</Show>}>
       <div class="patchbar">
         <button class="smallbtn" data-patch-add onClick={add} title={t('c.patch.addTip')}>+ {t('c.patch.add')}</button>
         <Show when={selModule()}>{m => <>
@@ -455,6 +466,7 @@ export function PatcherMap(props: { fx: Fx; width: number }) {
       }}</Show>
       </div>
       <Show when={!g().modules.length}><div class="patchempty">{t('c.patch.empty')}</div></Show>
+      </Show>
     </div>
   );
 }
