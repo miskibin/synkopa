@@ -986,3 +986,80 @@ fn a_recorded_note_lands_on_the_beat_the_player_heard() {
         assert!((step - 8.0).abs() < 0.12, "pattern {pattern}, mixer latency {mixer}: at step {step}");
     }
 }
+
+/// An empty pattern song whose mixer delays playback by over a second (the Rider's look-ahead):
+/// without a device this is the whole delay, so where a key is heard is exact.
+fn late_mix() -> (Project, Id) {
+    let (mut p, pid) = with_pattern();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    p.patterns[0].notes.clear();
+    p.bpm = 120.0;
+    let mut look = wave_engine::catalog::new_fx(7100, FxKind::Rider, 120.0);
+    look.params.insert("look".into(), 1.0);
+    p.inserts[1].fx.push(look);
+    (p, pid)
+}
+
+/// Beats the mix of [`late_mix`] is late at 120 BPM.
+fn late_beats(p: &Project) -> f64 {
+    let late = wave_engine::engine::playback_latency(p, SR as f32) as f64 / SR as f64 * 2.0;
+    assert!((2.0..4.0).contains(&late), "{late} beats");
+    late
+}
+
+#[test]
+fn a_note_played_across_a_tempo_change_lands_and_ends_where_it_was_heard() {
+    let (mut p, _) = late_mix();
+    late_beats(&p);
+    p.tempo_points = vec![wave_engine::model::TempoPoint { beat: 6.0, bpm: 60.0, ramp: false }];
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.midi_configure(None, true);
+    e.set_rec_filter(Some(false), None, None, None);
+    e.set_transport(None, Some(false), Some(true), None);
+    e.play(0.0);
+    run(&mut rt, SR as usize * 7 / 2); // beat 6.5, half a second after the change
+    let struck = e.shared().heard_beat();
+    assert!(struck < 6.0, "the change is not heard yet: {struck}");
+    e.midi_event(on(48));
+    run(&mut rt, SR as usize); // held until Stop
+    let stopped = e.shared().heard_beat();
+    let _ = e.stop();
+    let p = e.project();
+    let clip = p.clips.iter().find(|c| c.kind == ClipKind::Pat).expect("a take");
+    let n = &p.patterns.iter().find(|x| x.id == clip.source).unwrap().notes[0];
+    let start = clip.start + f64::from(n.step) / 4.0;
+    assert!((start - struck).abs() < 0.01, "heard at {struck}, recorded at {start}");
+    let end = start + f64::from(n.len) / 4.0;
+    assert!((end - stopped).abs() < 0.01, "stopped at {stopped}, the note ends at {end}");
+}
+
+#[test]
+fn record_turned_on_just_after_a_loop_wraps_keeps_the_note_at_the_end_of_the_pass_still_heard() {
+    // with a loop range the take overdubs it; without one the pattern grows
+    for range in [Some((0.0, 4.0)), None] {
+        let (p, pid) = late_mix();
+        let late = late_beats(&p);
+        let e = engine(p);
+        let mut rt = e.create_rt(SR as f32, BLOCK);
+        e.midi_configure(None, true);
+        e.set_rec_filter(Some(false), None, None, None);
+        e.pattern_play(Some(pid), 0.0, range).unwrap();
+        run(&mut rt, SR as usize * 9 / 4); // beat 4.5: half a beat into the second pass
+        e.set_transport(None, Some(false), Some(true), None);
+        run(&mut rt, SR as usize / 8); // 4.75
+        e.midi_event(on(48));
+        run(&mut rt, SR as usize / 8);
+        e.midi_event(off(48));
+        run(&mut rt, SR as usize / 8);
+        e.pattern_play(None, 0.0, None).unwrap();
+        let p = e.project();
+        let notes = &p.patterns.iter().find(|x| x.id == pid).unwrap().notes;
+        assert_eq!(notes.len(), 1, "{range:?}");
+        let (at, len) = (f64::from(notes[0].step) / 4.0, f64::from(notes[0].len) / 4.0);
+        assert!((at - (4.75 - late)).abs() < 0.02, "{range:?}: heard at {}, recorded at {at}", 4.75 - late);
+        assert!((len - 0.25).abs() < 0.02, "{range:?}: {len} beats long");
+    }
+}

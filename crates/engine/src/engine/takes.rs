@@ -487,6 +487,7 @@ impl Engine {
         t.sent = 0;
         let end = if grow { crate::model::TOTAL_BEATS } else { lb };
         let within = |b: f64| if (la..end).contains(&b) { b } else { la };
+        let mut laps = 0.0;
         let (rec, at) = match start {
             PatStart::From(b) => (MidiRecorder::new(within(b)).hold(&t.held), within(b)),
             // the jump cut what the keys sounded: only what is struck from here on is played
@@ -494,11 +495,17 @@ impl Engine {
             PatStart::Playing => {
                 let at = within(self.shared().pat_beat());
                 let (clock, now) = self.shared().key_clock();
-                (MidiRecorder::joining(la, at - clock.pat_behind(now)).hold(&t.held), at)
+                let heard = at - clock.pat_behind(now);
+                // just after a wrap the pass before it is still heard: the take begins in that one
+                if heard < la && !grow {
+                    laps = lb - la;
+                }
+                let from = if grow { la.min(heard) } else { la };
+                (MidiRecorder::joining(from, heard + laps).hold(&t.held), at)
             }
         };
         t.rec = Some((rec, None, ch));
-        t.pat = Some(PatLoopRec { id, la, span: lb - la, at, grow, prev: at, laps: 0.0, gen: c.pat_gen });
+        t.pat = Some(PatLoopRec { id, la, span: lb - la, at, grow, prev: at, laps, gen: c.pat_gen });
         Some(grow)
     }
 
@@ -509,6 +516,7 @@ impl Engine {
         let shared = self.shared();
         // the playhead counts as this loop's end only while the audio thread plays it
         let (gen, pb, count) = (shared.pat_gen(), shared.pat_beat(), shared.pat_count());
+        let (clock, now) = shared.key_clock();
         let (rec, ch, mut pl) = {
             let mut t = self.midi_take.lock();
             let Some(pl) = t.pat.take() else { return false };
@@ -518,7 +526,8 @@ impl Engine {
         };
         let end = match pl.gen == gen {
             true if count > 0.0 => pl.at - count, // stopped in the count-in
-            true => pl.unwrap(pb),
+            // what was heard then, as for the keys
+            true => pl.unwrap(pb) - if pb < 0.0 { 0.0 } else { clock.pat_behind(now) },
             false => pl.peek(-1.0),
         };
         let played = rec.finish(end);
@@ -585,7 +594,8 @@ impl Engine {
         let now = {
             let pl = t.pat.as_mut()?;
             if pl.gen == gen {
-                pl.unwrap(pb)
+                let (clock, now) = shared.key_clock();
+                pl.unwrap(pb) - if pb < 0.0 { 0.0 } else { clock.pat_behind(now) }
             } else {
                 pl.peek(-1.0)
             }
@@ -614,7 +624,10 @@ impl Engine {
     /// Ends the MIDI take at the playhead: the played notes become a pattern and a pattern
     /// clip on the armed track (one undo step). Nothing played = nothing added.
     pub(crate) fn finish_midi_take(&self) {
-        let end = self.shared().beat();
+        // a key still down is let go at the beat heard now, as one released by hand would be
+        let (clock, now) = self.shared().key_clock();
+        let (at, heard) = (self.shared().beat(), clock.song_heard(now));
+        let end = if heard > at { at } else { heard };
         let mut c = self.core.lock();
         if self.finish_pat_take(&mut c) {
             return;
@@ -726,6 +739,12 @@ fn pat_take_notes(
     loops: &std::collections::BTreeMap<Id, f64>,
 ) -> Vec<Note> {
     if pl.grow {
+        // heard at the end of the pass that played when the take began (see `begin_pat_take`)
+        for n in played.iter_mut().filter(|n| n.start < pl.la && pl.span > 0.0) {
+            let on = ((pl.la - n.start) / pl.span).ceil() * pl.span;
+            n.start += on;
+            n.end += on;
+        }
         midi::quantize(&mut played, grid);
         return clamp_loops(midi::place(&played, ch), loops);
     }

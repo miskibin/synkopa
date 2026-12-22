@@ -127,8 +127,10 @@ pub(crate) struct KeyClock {
     pub pat: f64,
     pub gen: u64,
     pub count: f64,
-    /// Beats per second there, in the song and in the pattern.
-    pub song_bps: f64,
+    /// The song beats heard when the callback began and one period later, through the tempo map
+    /// and before any wrap: a tempo change between them and `song` is counted.
+    pub heard: (f64, f64),
+    /// Beats per second of the pattern loop.
     pub pat_bps: f64,
     /// The loop the song last wrapped in (NaN: it has not).
     pub wrap: (f64, f64),
@@ -141,17 +143,17 @@ pub(crate) struct KeyClock {
 }
 
 impl KeyClock {
-    /// How far the music heard at `now` is behind the position, in seconds.
-    fn behind(&self, now: f64) -> f64 {
-        // a callback may come late; the music never gets ahead of what is rendered
-        let ran = (now - self.at).clamp(0.0, 2.0 * self.period);
-        (self.period - ran + self.delay).max(0.0)
+    /// Seconds since the callback began. One may come late; the music never gets ahead of what
+    /// is rendered.
+    fn ran(&self, now: f64) -> f64 {
+        (now - self.at).clamp(0.0, 2.0 * self.period).min(self.period + self.delay)
     }
 
     /// The song beat heard at `now`, wrapped back into the loop. It may lie before the beat
     /// playback started from: nothing is heard yet.
     pub fn song_heard(&self, now: f64) -> f64 {
-        let h = self.song - self.behind(now) * self.song_bps;
+        let (h0, h1) = self.heard;
+        let h = if self.period > 0.0 { h0 + (h1 - h0) * self.ran(now) / self.period } else { h1 }.min(self.song);
         let (ls, le) = self.wrap;
         if h < ls && self.song >= ls {
             (h + (le - ls)).max(ls)
@@ -165,18 +167,19 @@ impl KeyClock {
         if self.pat < 0.0 {
             0.0
         } else {
-            self.behind(now) * self.pat_bps
+            (self.period - self.ran(now) + self.delay) * self.pat_bps
         }
     }
 
-    fn pack(&self) -> [u64; 11] {
+    fn pack(&self) -> [u64; 12] {
         let f = f64::to_bits;
         [
             f(self.song),
             f(self.pat),
             self.gen,
             f(self.count),
-            f(self.song_bps),
+            f(self.heard.0),
+            f(self.heard.1),
             f(self.pat_bps),
             f(self.wrap.0),
             f(self.wrap.1),
@@ -186,19 +189,19 @@ impl KeyClock {
         ]
     }
 
-    fn unpack(v: [u64; 11]) -> Self {
+    fn unpack(v: [u64; 12]) -> Self {
         let f = f64::from_bits;
         Self {
             song: f(v[0]),
             pat: f(v[1]),
             gen: v[2],
             count: f(v[3]),
-            song_bps: f(v[4]),
-            pat_bps: f(v[5]),
-            wrap: (f(v[6]), f(v[7])),
-            delay: f(v[8]),
-            at: f(v[9]),
-            period: f(v[10]),
+            heard: (f(v[4]), f(v[5])),
+            pat_bps: f(v[6]),
+            wrap: (f(v[7]), f(v[8])),
+            delay: f(v[9]),
+            at: f(v[10]),
+            period: f(v[11]),
         }
     }
 }
@@ -207,7 +210,7 @@ impl KeyClock {
 /// reads again (a sequence lock with one writer).
 struct KeyClockCell {
     seq: AtomicU32,
-    v: [AtomicU64; 11],
+    v: [AtomicU64; 12],
 }
 
 impl KeyClockCell {
@@ -217,7 +220,7 @@ impl KeyClockCell {
             pat: -1.0,
             gen: 0,
             count: 0.0,
-            song_bps: 2.0,
+            heard: (0.0, 0.0),
             pat_bps: 2.0,
             wrap: (f64::NAN, f64::NAN),
             delay: 0.0,
@@ -4232,7 +4235,7 @@ impl Rt {
             pat: s.pat_beat(),
             gen: s.pat_gen(),
             count: s.pat_count(),
-            song_bps: self.timeline.tempo.bpm_at(song) / 60.0,
+            heard: (self.beat_before(song, delay + period), self.beat_before(song, delay)),
             pat_bps: self.timeline.bpm / 60.0,
             wrap: self.wrapped.unwrap_or((f64::NAN, f64::NAN)),
             delay,
@@ -4241,17 +4244,24 @@ impl Rt {
         });
     }
 
+    /// The song beat `secs` before `beat`. A time, so it is subtracted in seconds and comes back
+    /// through the map. Before beat 0 the map back-extrapolates linearly at the opening tempo, and
+    /// callers fold that (negative) position back into the loop.
+    fn beat_before(&self, beat: f64, secs: f64) -> f64 {
+        let tempo = &self.timeline.tempo;
+        let sec = tempo.seconds_at(beat) - secs;
+        if sec < 0.0 {
+            sec / (60.0 / tempo.bpm_at(0.0))
+        } else {
+            tempo.beat_at(sec)
+        }
+    }
+
     /// The beat leaving the mixer while `beat` is rendered: the playback latency earlier
     /// (a time, so it is subtracted in seconds and converted back through the map),
     /// wrapped back into the loop after a wrap, never before the run's start.
     fn heard(&self, beat: f64) -> f64 {
-        let tempo = &self.timeline.tempo;
-        // the latency is a time: subtract it in seconds and come back through the map. Before
-        // beat 0 the map back-extrapolates linearly at the opening tempo, and the wrap arms
-        // below fold that (negative) position back into the loop.
-        let sec = tempo.seconds_at(beat) - self.graph.click.buf.len() as f64 / f64::from(self.sr);
-        let h = if sec < 0.0 { sec / (60.0 / tempo.bpm_at(0.0)) } else { tempo.beat_at(sec) };
-
+        let h = self.beat_before(beat, self.graph.click.buf.len() as f64 / f64::from(self.sr));
         match self.wrapped {
             Some((ls, le)) if h < ls => (h + (le - ls)).max(ls),
             Some(_) => h,
@@ -5546,7 +5556,7 @@ mod key_clock_tests {
             pat: 1.0,
             gen: 3,
             count: 0.0,
-            song_bps: 2.0,
+            heard: (7.92, 7.94),
             pat_bps: 2.0,
             wrap: (f64::NAN, f64::NAN),
             delay: 0.03,
@@ -5563,17 +5573,17 @@ mod key_clock_tests {
         near(k.song_heard(10.005), 8.0 - 0.035 * 2.0);
         near(k.song_heard(10.015), 8.0 - 0.025 * 2.0); // the next callback is late
         near(k.song_heard(99.0), 8.0 - 0.02 * 2.0); // the device stopped calling
-        near(KeyClock { delay: 0.0, ..k }.song_heard(99.0), 8.0);
+        near(KeyClock { delay: 0.0, heard: (7.98, 8.0), ..k }.song_heard(99.0), 8.0);
         near(k.pat_behind(10.0), 0.08);
         near(KeyClock { pat: -1.0, ..k }.pat_behind(10.0), 0.0);
     }
 
     #[test]
     fn a_key_just_after_the_song_wrapped_lands_at_the_loop_end() {
-        let k = KeyClock { song: 4.01, wrap: (4.0, 8.0), ..clock() };
+        let k = KeyClock { song: 4.01, heard: (3.93, 3.95), wrap: (4.0, 8.0), ..clock() };
         assert!((k.song_heard(10.0) - 7.93).abs() < 1e-9, "{}", k.song_heard(10.0));
         // playing before the loop: nothing to wrap
-        let k = KeyClock { song: 2.0, wrap: (4.0, 8.0), ..clock() };
+        let k = KeyClock { song: 2.0, heard: (1.92, 1.94), wrap: (4.0, 8.0), ..clock() };
         assert!((k.song_heard(10.0) - 1.92).abs() < 1e-9);
     }
 
@@ -5585,7 +5595,7 @@ mod key_clock_tests {
             pat: x,
             gen: x as u64,
             count: x,
-            song_bps: x,
+            heard: (x, x),
             pat_bps: x,
             wrap: (x, x),
             delay: x,
