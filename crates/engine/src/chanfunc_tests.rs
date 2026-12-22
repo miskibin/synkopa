@@ -107,7 +107,7 @@ fn notes_outside_the_key_range_stay_silent_while_slides_pass() {
         n(0, 1.0, 48, 1.0),     // at the low key: plays
         n(0, 2.0, 72, 1.0),     // at the high key: plays
         n(0, 3.0, 73, 1.0),     // above: silent
-        slide(0, 1.5, 90, 0.5), // a slide bends what plays: it passes regardless
+        slide(0, 1.5, 91, 0.5), // a slide bends what plays: it passes regardless
         n(1, 0.0, 90, 1.0),     // a channel with no functions entry: plays
     ];
     let out = apply(notes, &[f], &[false], &[5], 4.0);
