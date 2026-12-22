@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitLevel, FIT_MAX, gridFits } from './toolbarFit';
+import { applyFit, fitLevel, FIT_MAX, FIT_STEPS, gridFits } from './toolbarFit';
 
 /** A bar whose content needs `need` px at level 0 and frees `free[i]` px at level i + 1. */
 function bar(room: number, need: number, free: number[]) {
@@ -28,7 +28,24 @@ describe('fitLevel', () => {
   });
   it('stops at the last level when even that does not fit', () => {
     const b = bar(10, 1080, []);
-    expect(fitLevel(b.apply, b.fits)).toBe(FIT_MAX);
+    expect(fitLevel(b.apply, b.fits)).toBe(FIT_STEPS.length - 1);
+  });
+});
+
+describe('applyFit', () => {
+  const at = (n: number) => {
+    const classes = new Set(['toolbar', 'r1', 'r2', 'f1', 'f2']); // as a narrower bar left it
+    applyFit({ classList: { toggle: (c: string, on?: boolean) => { if (on) classes.add(c); else classes.delete(c); return !!on; } } }, n);
+    return [...classes].join(' ');
+  };
+  it('takes room from quieter names before the panel names', () => {
+    expect([0, 1, 2].map(at)).toEqual(['toolbar', 'toolbar r1', 'toolbar r1 r2']);
+  });
+  it('gives the quieter names back once the panel names go', () => expect(at(3)).toBe('toolbar f1'));
+  it('ends with every level and no loan', () => {
+    const last = at(FIT_STEPS.length - 1).split(' ');
+    expect(last).toHaveLength(FIT_MAX + 1);
+    expect(last).not.toContain('r1');
   });
 });
 
