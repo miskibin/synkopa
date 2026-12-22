@@ -325,12 +325,9 @@ impl Engine {
         let key = key.min(127);
         self.midi_fast.send(Cmd::MidiNote { chan, key, vel, on, ins: if on { ins } else { None } });
         // while a take records notes, the computer keyboard plays into it like a MIDI keyboard
-        // one snapshot, the loop generation first (as in `midi_event`): a pattern take armed
-        // before the audio thread runs its loop must not timestamp keys on the previous loop
-        let shared = self.shared();
-        let (gen, song, pat, count) = (shared.pat_gen(), shared.beat(), shared.pat_beat(), shared.pat_count());
+        let (clock, now) = self.shared().key_clock(); // as in `midi_event`
         let mut t = self.midi_take.lock();
-        let beat = t.beat_in(gen, song, pat, count);
+        let beat = t.beat(&clock, now);
         let vel = (vel * 127.0).round() as u8;
         if on {
             t.held.note_on(key, vel, Some(chan));
@@ -390,17 +387,15 @@ impl Engine {
             i => Some(i),
         };
         // one snapshot of the audio thread's position for the whole event: beats and the loop
-        // generation must answer for the same instant, and every recorder input below decides
-        // on that same generation (a recorder just armed — the audio thread still plays the
-        // previous loop — must not timestamp anything on the wrong loop)
-        let shared = self.shared();
-        let (gen, song, pat, count) = (shared.pat_gen(), shared.beat(), shared.pat_beat(), shared.pat_count());
+        // generation answer for the same instant, so a recorder just armed (the audio thread
+        // still plays the previous loop) timestamps nothing on the wrong loop
+        let (clock, now) = self.shared().key_clock();
         match m {
             MidiMsg::NoteOn { key, vel, .. } => {
                 let Some(chan) = chan else { return };
                 mf.send(Cmd::MidiNote { chan, key, vel: MidiMsg::vel_gain(vel), on: true, ins });
                 let mut t = self.midi_take.lock();
-                let beat = t.beat_in(gen, song, pat, count);
+                let beat = t.beat(&clock, now);
                 t.held.note_on(key, vel, None);
                 if let Some((r, _, _)) = t.rec.as_mut() {
                     r.note_on(beat, key, vel);
@@ -410,7 +405,7 @@ impl Engine {
                 let Some(chan) = chan else { return };
                 mf.send(Cmd::MidiNote { chan, key, vel: 0.0, on: false, ins: None });
                 let mut t = self.midi_take.lock();
-                let beat = t.beat_in(gen, song, pat, count);
+                let beat = t.beat(&clock, now);
                 t.held.note_off(key, None);
                 if let Some((r, _, _)) = t.rec.as_mut() {
                     r.note_off(beat, key);
@@ -419,7 +414,7 @@ impl Engine {
             MidiMsg::Sustain { down, .. } => {
                 mf.send(Cmd::MidiSustain(down));
                 let mut t = self.midi_take.lock();
-                let beat = t.beat_in(gen, song, pat, count);
+                let beat = t.beat(&clock, now);
                 t.held.sustain(down);
                 if let Some((r, _, _)) = t.rec.as_mut() {
                     r.sustain(beat, down);
@@ -498,7 +493,8 @@ impl Engine {
             PatStart::Jump(b) => (MidiRecorder::new(within(b)), within(b)),
             PatStart::Playing => {
                 let at = within(self.shared().pat_beat());
-                (MidiRecorder::joining(la, at).hold(&t.held), at)
+                let (clock, now) = self.shared().key_clock();
+                (MidiRecorder::joining(la, at - clock.pat_behind(now)).hold(&t.held), at)
             }
         };
         t.rec = Some((rec, None, ch));

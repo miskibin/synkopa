@@ -847,6 +847,8 @@ fn build_output(
         let m = est.step(out_lat, frames as u32, now, input.as_ref().map(|i| &*i.clock), pos, backlog);
         let off = f32::from_bits(w.offset_ms.load(Relaxed));
         w.shared.set_io_latency(with_offset(m.shown, off, rate));
+        // a host that reports no playback time gets one buffer, as in the round trip
+        w.shared.set_out_latency(if out_lat == 0 { frames as u32 } else { out_lat });
         if let Some(raw) = m.take {
             w.shared.add_take_latency(with_offset(raw, off, rate));
             if let Some(p) = probe.as_mut() {

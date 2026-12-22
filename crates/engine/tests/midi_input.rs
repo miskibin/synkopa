@@ -924,3 +924,65 @@ fn a_note_struck_in_the_songs_count_in_and_held_starts_the_midi_take() {
     assert_eq!((pat.notes[0].p, pat.notes[0].step), (Some(48), 0.0));
     assert!((pat.notes[0].len - 4.0).abs() < 0.3, "{} steps", pat.notes[0].len);
 }
+
+/// A note struck exactly when beat 2 is heard, `out` frames of device latency and the mixer's own
+/// after it was rendered, on an engine whose callbacks run in real time.
+fn struck_on_beat_two(pattern: bool, mixer: bool) -> f32 {
+    const N: usize = 2400; // a 50 ms buffer: an error of one shows
+    let (mut p, pid) = with_pattern();
+    for m in p.inserts.iter_mut() {
+        m.fx.clear();
+    }
+    p.patterns[0].notes.clear();
+    let bpm = p.bpm;
+    if mixer {
+        let mut look = wave_engine::catalog::new_fx(7100, FxKind::Rider, bpm);
+        look.params.insert("look".into(), 0.0);
+        p.inserts[1].fx.push(look);
+    }
+    let pdc = wave_engine::engine::playback_latency(&p, SR as f32);
+    assert_eq!(pdc > 0, mixer, "{pdc} frames of mixer latency");
+    let e = engine(p);
+    let mut rt = e.create_rt(SR as f32, N);
+    let out = 4800usize; // 100 ms
+    e.midi_configure(None, true);
+    e.set_rec_filter(Some(false), None, None, None);
+    e.set_transport(None, Some(false), Some(true), None);
+    if pattern {
+        e.pattern_play(Some(pid), 0.0, Some((0.0, 4.0))).unwrap();
+    } else {
+        e.play(0.0);
+    }
+    let (mut l, mut r) = (vec![0f32; N], vec![0f32; N]);
+    let heard = (2.0 * 60.0 / bpm * SR as f64) as usize + pdc + out;
+    // everything before the callback the key falls into, then that one and a wait inside it
+    for _ in 0..=heard / N {
+        e.shared().set_out_latency(out as u32);
+        rt.process(&mut l, &mut r, None);
+    }
+    let t = std::time::Instant::now();
+    let into = std::time::Duration::from_secs_f64((heard % N) as f64 / SR as f64);
+    while t.elapsed() < into {
+        std::thread::yield_now();
+    }
+    e.midi_event(on(48));
+    rt.process(&mut l, &mut r, None);
+    e.midi_event(off(48));
+    if pattern {
+        e.pattern_play(None, 0.0, None).unwrap();
+    } else {
+        let _ = e.stop();
+    }
+    let p = e.project();
+    let note = |pt: &Pattern| pt.notes.iter().find(|n| n.p == Some(48)).map(|n| n.step);
+    p.patterns.iter().find_map(note).expect("the note was recorded")
+}
+
+#[test]
+fn a_recorded_note_lands_on_the_beat_the_player_heard() {
+    for (pattern, mixer) in [(false, false), (true, false), (false, true), (true, true)] {
+        let step = struck_on_beat_two(pattern, mixer);
+        // 0.12 of a step is about 15 ms at 120 BPM: a busy test machine, not a buffer or the device
+        assert!((step - 8.0).abs() < 0.12, "pattern {pattern}, mixer latency {mixer}: at step {step}");
+    }
+}
