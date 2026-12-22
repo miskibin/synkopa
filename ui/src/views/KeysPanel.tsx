@@ -8,7 +8,7 @@ import { DemoMessage } from '../ui/DownloadSynkopa';
 // - the library: every instrument of the catalog as a card with its artwork, category filters,
 //   what is on this computer and what a download costs. A click makes the channel play it (and
 //   the keyboard below keeps playing it), a double click or Enter goes back to its face.
-import { createMemo, For, Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup, onMount, watch } from '../lib/reactive';
 import { be } from '../api/backend';
@@ -16,18 +16,14 @@ import { KEYS_DEFAULT_INSTRUMENT, type Channel, type KeysCategory, type KeysInst
 import { fmtBytes } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
 import { keysInstrument } from '../lib/keysCatalog';
-import { keysDefault, keysDenorm, keysNorm, keysRound, keysText, keysValue, vibratoDivision } from '../lib/keysKnobs';
+import { keysDefault, keysDenorm, keysNorm, keysRound, keysText, keysValue } from '../lib/keysKnobs';
 import { noteName } from '../lib/pitch';
-import { bpmAt, compiledTempo } from '../lib/tempoLane';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
-import { chanById, chanOp, patMode, setKeysArticulation, setKeysInstrument } from '../state/pattern';
-import { S } from '../state/store';
-import { curBeat } from '../state/telemetry';
+import { chanById, chanOp, setKeysArticulation, setKeysInstrument } from '../state/pattern';
 import { say } from '../state/ui';
 import { InstrumentArt } from './InstrumentArt';
-import { addFrameTask } from '../ui/frameLoop';
 import { Knob } from '../ui/Knob';
 
 type KeysChannel = Extract<Channel, { kind: 'keys' }>;
@@ -147,22 +143,6 @@ export function KeysPanel(props: { c: KeysChannel }) {
   const effect = (param: 'space' | 'body' | 'ensemble') => knob(param, {
     reset: () => ({ ...keys(), [param]: keysInstrument(instId())?.effects[param] ?? 0 }),
   });
-  // the vibrato's speed, free or on the note division nearest to it at the song's tempo
-  const synced = () => !!keys().vibratoSync;
-  // the tempo at the playhead, like the toolbar's readout: PAT mode plays the base tempo
-  const tempoMap = createMemo(() => compiledTempo(S.project.tempoPoints));
-  const [bpm, setBpm] = createSignal(S.project.bpm);
-  const bpmHere = () => (!patMode() && S.project.tempoPoints?.length ? bpmAt(tempoMap(), S.project.bpm, curBeat()) : S.project.bpm);
-  onMount(() => onCleanup(addFrameTask(() => { if (synced()) { const b = bpmHere(); if (b !== bpm()) setBpm(b); } })));
-  const vibRate = () => {
-    if (!synced()) return keysText('vibratoRate', shown('vibratoRate'));
-    return vibratoDivision(shown('vibratoRate'), bpm()).name;
-  };
-  const toggleSync = () => {
-    const on = !synced();
-    commit([chanOp(live(), { keys: { ...keys(), vibratoSync: on } } as Partial<Channel>)], t('b.kp.gest', { name: t('b.kp.vibratoSync') }));
-    say(live().name + ' · ' + t('b.kp.vibratoRate').toLowerCase() + ' ' + vibRate());
-  };
   /** A knob the instrument has nothing for: dimmed, and its tooltip says why. */
   const unavailable = (why: () => string, k: JSX.Element) => <div class="kna" title={why()} aria-disabled="true">{k}</div>;
 
@@ -328,12 +308,10 @@ export function KeysPanel(props: { c: KeysChannel }) {
               </div>
               <Show when={cur()?.vibrato}>
                 <div class="ksec kvib">
-                  <span class="ksec-lab">{t('b.kp.secVibrato')}
-                    <button class={['ktempo', { on: synced() }]} aria-pressed={synced() ? 'true' : 'false'} title={t('b.kp.vibratoSyncTip')} onClick={toggleSync}>{t('b.kp.vibratoSync')}</button>
-                  </span>
+                  <span class="ksec-lab">{t('b.kp.secVibrato')}</span>
                   <div class="ksec-row">
                     {knob('vibrato')}
-                    {knob('vibratoRate', { text: vibRate })}
+                    {knob('vibratoRate')}
                     {knob('vibratoDelay')}
                   </div>
                 </div>

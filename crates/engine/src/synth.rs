@@ -114,8 +114,7 @@ pub const NO_CHAN: usize = usize::MAX;
 
 /// A Keys note's vibrato and its swell: a player never repeats one exactly, so each note
 /// takes its region's LFOs with its own phase, a rate within ±8 % and a depth within ±15 %.
-/// Synced to the tempo, it starts each note's cycle with the note and keeps the exact rate, so
-/// it stays in time; only the depth varies. The channel's knobs act on sounding notes too.
+/// The channel's knobs act on sounding notes too.
 #[derive(Clone, Copy, Debug, Default)]
 struct Vib {
     /// Pitch: phase and step (radians), the region's rate (Hz) and depth (cents); amplitude:
@@ -128,7 +127,7 @@ struct Vib {
     ainc: f32,
     ahz: f32,
     db: f32,
-    /// This note's rate factor when free, and the Vibrato knob's factor of the depth, gliding.
+    /// This note's rate factor, and the Vibrato knob's factor of the depth, gliding.
     speed: f32,
     amount: f32,
     /// Frames before each starts and over which it fades in.
@@ -144,13 +143,9 @@ impl Vib {
         self.cents != 0.0 || self.db != 0.0
     }
 
-    /// Takes the speed the knobs and the tempo ask for (once per block).
-    fn set_rate(&mut self, k: &crate::rt::KeysKnobs, bpm: f64, sr: f32) {
-        let step = |hz: f32| {
-            let hz = hz * k.vib_rate;
-            let hz = if k.vib_sync { crate::keys::tempo_rate(hz, bpm) } else { hz * self.speed };
-            std::f32::consts::TAU * hz / sr
-        };
+    /// Takes the speed the knobs ask for (once per block).
+    fn set_rate(&mut self, k: &crate::rt::KeysKnobs, sr: f32) {
+        let step = |hz: f32| std::f32::consts::TAU * hz * k.vib_rate * self.speed / sr;
         (self.inc, self.ainc) = (step(self.hz), step(self.ahz));
     }
 
@@ -798,7 +793,6 @@ impl VoicePool {
             let speed = 0.92 + 0.16 * self.rand();
             let deep = 0.85 + 0.3 * self.rand();
             let ph = std::f32::consts::TAU * self.rand();
-            let ph = if k.vib_sync { 0.0 } else { ph };
             vib = Vib {
                 ph,
                 inc: 0.0,
@@ -1413,7 +1407,7 @@ impl VoicePool {
                 let flat = (knobs.tone - 1.0).abs() < 1e-6 && (v.k_tone - 1.0).abs() < 1e-6;
                 let rate = v.rate * knobs.tune;
                 if v.vib.on() {
-                    v.vib.set_rate(&knobs, bpm, sr);
+                    v.vib.set_rate(&knobs, sr);
                 }
                 for i in start..n {
                     let looping_now = looping && (z.loop_mode == crate::sfz::LoopMode::Continuous || v.t < v.len);

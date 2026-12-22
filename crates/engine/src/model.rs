@@ -1374,9 +1374,6 @@ pub struct KeysState {
     pub vibrato_rate: f32,
     #[serde(default = "keys_vibrato_delay", skip_serializing_if = "is_keys_vibrato_delay")]
     pub vibrato_delay: f32,
-    /// The speed snaps to the note division nearest to it at the song's tempo.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub vibrato_sync: bool,
 }
 
 fn keys_vibrato() -> f32 {
@@ -1428,7 +1425,6 @@ impl Default for KeysState {
             vibrato: keys_vibrato(),
             vibrato_rate: keys_vibrato_rate(),
             vibrato_delay: keys_vibrato_delay(),
-            vibrato_sync: false,
         }
     }
 }
@@ -3426,10 +3422,15 @@ impl Project {
         if self.channels.is_empty() {
             self.add_starter_kit();
         }
-        // a stored Resonator out of range would play (playback clamps) but refuse every edit
+        // a stored Resonator or vibrato out of range would play but refuse every edit
         for ch in &mut self.channels {
             if let ChannelSrc::Resonator { resonator } = &mut ch.src {
                 resonator.normalize();
+            }
+            if let ChannelSrc::Keys { keys } = &mut ch.src {
+                use crate::keys::{VIBRATO, VIBRATO_RATE};
+                keys.vibrato = keys.vibrato.clamp(VIBRATO.0, VIBRATO.1);
+                keys.vibrato_rate = keys.vibrato_rate.clamp(VIBRATO_RATE.0, VIBRATO_RATE.1);
             }
         }
         // a hand-edited or scripted file may carry an unclamped song info: store it as the op would

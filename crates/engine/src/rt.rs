@@ -1494,12 +1494,10 @@ pub struct KeysKnobs {
     pub space: f32,
     pub body: f32,
     pub ensemble: f32,
-    /// Vibrato: depth, speed and delay as factors of what the instrument's mapping says, and
-    /// whether the speed snaps to the tempo.
+    /// Vibrato: depth, speed and delay as factors of what the instrument's mapping says.
     pub vib_depth: f32,
     pub vib_rate: f32,
     pub vib_delay: f32,
-    pub vib_sync: bool,
     pub hall: bool,
 }
 
@@ -1523,7 +1521,6 @@ impl KeysKnobs {
             vib_depth: k.vibrato / crate::keys::VIBRATO.2,
             vib_rate: k.vibrato_rate / crate::keys::VIBRATO_RATE.2,
             vib_delay: k.vibrato_delay / crate::keys::VIBRATO_DELAY.2,
-            vib_sync: k.vibrato_sync,
             hall: crate::keys::instrument(&k.instrument)
                 .is_some_and(|i| matches!(i.category, crate::keys::Category::Strings | crate::keys::Category::Winds)),
         }

@@ -294,8 +294,6 @@ export interface KeysState {
   vibrato?: number;
   vibratoRate?: number;
   vibratoDelay?: number;
-  /** The speed snaps to the nearest note division at the song's tempo (`vibratoDivision`). Absent = free. */
-  vibratoSync?: boolean;
 }
 /** `def`: where the knob sits when the instrument's own release applies (and automation's neutral value). */
 export const KEYS_RELEASE = { min: 40, max: 3000, def: 350 } as const;
@@ -305,8 +303,8 @@ export const KEYS_TONE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_WIDTH = { min: 0, max: 150, def: 100 } as const;
 export const KEYS_TUNE = { min: -100, max: 100, def: 0 } as const;
 export const KEYS_NOISE = { min: 0, max: 100, def: 100 } as const;
-export const KEYS_VIBRATO = { min: 0, max: 50, def: 12 } as const;
-export const KEYS_VIBRATO_RATE = { min: 3, max: 8, def: 5.6 } as const;
+export const KEYS_VIBRATO = { min: 0, max: 20, def: 12 } as const;
+export const KEYS_VIBRATO_RATE = { min: 4.5, max: 7, def: 5.6 } as const;
 export const KEYS_VIBRATO_DELAY = { min: 0, max: 1500, def: 300 } as const;
 /** A Keys channel's automatable knobs. */
 export type KeysParam = 'release' | 'dynamics' | 'attack' | 'tone' | 'width' | 'tune' | 'noise' | 'space' | 'body' | 'ensemble'

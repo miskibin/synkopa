@@ -11,8 +11,7 @@
       "effects": {
         "body": 10,
         "ensemble": 0,
-        "space": 13,
-        "vibratoSync": false
+        "space": 13
       },
       "id": "grand-piano",
       "kit": "salamander-piano",
@@ -38,8 +37,7 @@
       "effects": {
         "body": 26,
         "ensemble": 0,
-        "space": 17,
-        "vibratoSync": false
+        "space": 17
       },
       "id": "upright-piano",
       "kit": "upright-piano",
@@ -65,8 +63,7 @@
       "effects": {
         "body": 22,
         "ensemble": 22,
-        "space": 15,
-        "vibratoSync": false
+        "space": 15
       },
       "id": "wurlitzer",
       "kit": "e-pianos",
@@ -92,8 +89,7 @@
       "effects": {
         "body": 24,
         "ensemble": 24,
-        "space": 17,
-        "vibratoSync": false
+        "space": 17
       },
       "id": "cp80",
       "kit": "e-pianos",
@@ -119,8 +115,7 @@
       "effects": {
         "body": 22,
         "ensemble": 18,
-        "space": 12,
-        "vibratoSync": false
+        "space": 12
       },
       "id": "pianet",
       "kit": "e-pianos",
@@ -146,8 +141,7 @@
       "effects": {
         "body": 30,
         "ensemble": 30,
-        "space": 20,
-        "vibratoSync": false
+        "space": 20
       },
       "id": "fm-piano",
       "kit": "fm-piano",
@@ -194,8 +188,7 @@
       "effects": {
         "body": 14,
         "ensemble": 0,
-        "space": 19,
-        "vibratoSync": false
+        "space": 19
       },
       "id": "strings",
       "kit": "string-section",
@@ -242,8 +235,7 @@
       "effects": {
         "body": 24,
         "ensemble": 0,
-        "space": 24,
-        "vibratoSync": false
+        "space": 24
       },
       "id": "solo-violin",
       "kit": "solo-violin",
@@ -286,8 +278,7 @@
       "effects": {
         "body": 28,
         "ensemble": 18,
-        "space": 25,
-        "vibratoSync": true
+        "space": 25
       },
       "id": "cello",
       "kit": "cello",
@@ -313,8 +304,7 @@
       "effects": {
         "body": 14,
         "ensemble": 0,
-        "space": 21,
-        "vibratoSync": false
+        "space": 21
       },
       "id": "harp",
       "kit": "harp",
@@ -357,8 +347,7 @@
       "effects": {
         "body": 19,
         "ensemble": 0,
-        "space": 23,
-        "vibratoSync": false
+        "space": 23
       },
       "id": "flute",
       "kit": "flute",
@@ -397,8 +386,7 @@
       "effects": {
         "body": 16,
         "ensemble": 0,
-        "space": 21,
-        "vibratoSync": false
+        "space": 21
       },
       "id": "clarinet",
       "kit": "clarinet",
@@ -437,8 +425,7 @@
       "effects": {
         "body": 22,
         "ensemble": 24,
-        "space": 15,
-        "vibratoSync": false
+        "space": 15
       },
       "id": "hollow-body-guitar",
       "kit": "hollow-body-guitar",
@@ -484,8 +471,7 @@
       "effects": {
         "body": 15,
         "ensemble": 20,
-        "space": 13,
-        "vibratoSync": false
+        "space": 13
       },
       "id": "jazz-guitar",
       "kit": "jazz-guitar",
@@ -518,8 +504,7 @@
       "effects": {
         "body": 14,
         "ensemble": 0,
-        "space": 18,
-        "vibratoSync": false
+        "space": 18
       },
       "id": "vibraphone",
       "kit": "vibraphone",
@@ -545,8 +530,7 @@
       "effects": {
         "body": 18,
         "ensemble": 0,
-        "space": 22,
-        "vibratoSync": false
+        "space": 22
       },
       "id": "celesta",
       "kit": "celesta",
@@ -572,8 +556,7 @@
       "effects": {
         "body": 20,
         "ensemble": 0,
-        "space": 13,
-        "vibratoSync": false
+        "space": 13
       },
       "id": "marimba",
       "kit": "marimba-keys",
@@ -599,8 +582,7 @@
       "effects": {
         "body": 15,
         "ensemble": 0,
-        "space": 19,
-        "vibratoSync": false
+        "space": 19
       },
       "id": "glockenspiel",
       "kit": "glockenspiel-keys",
@@ -626,8 +608,7 @@
       "effects": {
         "body": 10,
         "ensemble": 0,
-        "space": 16,
-        "vibratoSync": false
+        "space": 16
       },
       "id": "tubular-bells",
       "kit": "tubular-bells",
@@ -653,8 +634,7 @@
       "effects": {
         "body": 24,
         "ensemble": 0,
-        "space": 17,
-        "vibratoSync": false
+        "space": 17
       },
       "id": "kalimba",
       "kit": "kalimba",
