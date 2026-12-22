@@ -141,7 +141,7 @@ pub(crate) fn build(comp: &Comp, tempo: &TempoMap, audition: Option<Id>, audio: 
 
 /// Puts freshly recorded passes — `(source, timeline start, length, source offset)` in
 /// beats, oldest first — on `track`. The offset skips a loop pass's lead-in handle: its
-/// file also holds the audio recorded around the loop range (see `finalize_take`), so
+/// file also holds the audio recorded around the loop range (see `land_take`), so
 /// crossfades and slipped takes read what was really sung there:
 ///
 /// * over a comp clip: they become new takes of its comp (the clip grows to show them);

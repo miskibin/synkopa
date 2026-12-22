@@ -6,7 +6,7 @@ use super::*;
 impl Engine {
     pub fn new_project(&self, project: Project) -> Result<(), EngineError> {
         self.vet_project(&project);
-        let mut c = self.core.lock();
+        let mut c = self.lock_landed();
         // a notes-only take lives outside `c.take`: it would otherwise finish into the new
         // project (old track index, old channel id), after the reset already cleared recovery
         if c.take.is_some() || self.midi_take.lock().rec.is_some() {
@@ -55,13 +55,18 @@ impl Engine {
         Ok(())
     }
 
+    /// Saves the project as it is now. The recordings are copied and the document is written
+    /// without the engine lock, so playing and editing go on; an edit made meanwhile stays unsaved.
     pub fn save(&self, path: &Path) -> Result<(), EngineError> {
+        let _one = self.saving.lock();
         // the file holds what plays: a controller value still on its way is committed first
         self.flush_midi_cc();
-        let mut c = self.core.lock();
-        self.snapshot_plugin_states(&mut c.project);
+        let (mut p, revision, epoch) = {
+            let mut c = self.lock_landed();
+            self.snapshot_plugin_states(&mut c.project);
+            (c.project.clone(), c.revision, c.replaced_at)
+        };
         let dir = path.parent().unwrap_or(Path::new("."));
-        let mut p = c.project.clone();
         // move recordings that live in the scratch folder next to the project. The copy
         // never replaces an existing file (two projects save `Take.wav` next to their own
         // `Song Audio` too), and the live project learns the chosen path only after the
@@ -83,6 +88,10 @@ impl Engine {
             }
         }
         write_project_file(&p, path, true)?;
+        let mut c = self.core.lock();
+        if c.replaced_at != epoch {
+            return Ok(()); // written, and another project is open by now: this path is not its file
+        }
         // keep absolute paths in memory, at exactly the paths the document names
         for s in c.project.sources.iter_mut() {
             if let Some((_, dst)) = moved.iter().find(|(old, _)| *old == s.path) {
@@ -90,7 +99,7 @@ impl Engine {
             }
         }
         c.path = Some(path.to_path_buf());
-        c.saved_revision = c.revision;
+        c.saved_revision = revision;
         self.changed(c);
         Ok(())
     }
@@ -102,7 +111,7 @@ impl Engine {
     pub fn save_copy(&self, path: &Path) -> Result<(), EngineError> {
         // the file holds what plays: a controller value still on its way is committed first
         self.flush_midi_cc();
-        let mut c = self.core.lock();
+        let mut c = self.lock_landed();
         self.snapshot_plugin_states(&mut c.project);
         let p = c.project.clone();
         drop(c);
@@ -112,9 +121,15 @@ impl Engine {
         write_project_file(&p, path, false)
     }
 
+    /// [`SideFile::write`] into the project's audio folder. Call without the engine lock.
+    pub(crate) fn write_side_file(&self, interleaved: &[f32], sr: u32) -> Result<SideFile, String> {
+        let dir = audio_dir(&self.core.lock());
+        SideFile::write(&dir, interleaved, sr)
+    }
+
     /// Exports the current project and its audio sources without changing the open document.
     pub fn export_project_zip(&self, path: &Path, if_revision: Option<u64>) -> Result<(), EngineError> {
-        let c = self.core.lock();
+        let c = self.lock_landed();
         if c.take.is_some() || self.midi_take.lock().rec.is_some() {
             return Err(EngineError::Msg("recording: stop it first".into()));
         }
@@ -222,7 +237,7 @@ impl Engine {
             return Err(EngineError::Msg("the project has no master insert".into()));
         }
         self.vet_project(&p);
-        let mut c = self.core.lock();
+        let mut c = self.lock_landed();
         if c.take.is_some() || self.midi_take.lock().rec.is_some() {
             return Err(EngineError::Msg("recording: stop it first".into()));
         }
@@ -376,6 +391,41 @@ pub(crate) fn fresh_path(dir: &Path, stem: &str) -> PathBuf {
         k += 1;
     }
     p
+}
+
+/// An audio file an edit writes before it takes the engine lock: under a `.tmp-` name in the
+/// audio folder, and under its own only once the edit goes through ([`SideFile::land`]). An edit
+/// that is refused, or fails half way, leaves no file behind.
+pub(crate) struct SideFile(Option<PathBuf>);
+
+impl SideFile {
+    pub(crate) fn write(dir: &Path, interleaved: &[f32], sr: u32) -> Result<Self, String> {
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let file = Self(Some(dir.join(format!(".tmp-{}-{}.wav", std::process::id(), SEQ.fetch_add(1, Relaxed)))));
+        write_wav(file.0.as_deref().unwrap_or(dir), interleaved, sr)?;
+        Ok(file)
+    }
+
+    /// Names the file `stem.wav` (or the next free `stem (2).wav`) in the folder it was written
+    /// to: a first save meanwhile may have moved the project's audio folder to another drive.
+    /// Call with the engine lock held, so two edits cannot pick one name.
+    pub(crate) fn land(mut self, stem: &str) -> Result<PathBuf, String> {
+        let tmp = self.0.take().unwrap_or_default();
+        let path = fresh_path(tmp.parent().unwrap_or(Path::new(".")), stem);
+        if let Err(e) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("could not write {}: {e}", path.display()));
+        }
+        Ok(path)
+    }
+}
+
+impl Drop for SideFile {
+    fn drop(&mut self) {
+        if let Some(tmp) = &self.0 {
+            let _ = std::fs::remove_file(tmp);
+        }
+    }
 }
 
 pub(crate) fn sanitize(s: &str) -> String {

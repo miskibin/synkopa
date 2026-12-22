@@ -829,9 +829,10 @@ pub struct PluginRef {
     pub name: String,
     #[serde(default)]
     pub vendor: String,
-    /// Opaque plugin state (base64), refreshed on save.
+    /// Opaque plugin state (base64), refreshed on save. Shared, not copied: it can be megabytes,
+    /// and every undo step holds the whole project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<std::sync::Arc<str>>,
 }
 
 impl PluginRef {
