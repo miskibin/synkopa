@@ -1525,8 +1525,9 @@ export interface SceneCtx {
   pat?: Pattern;
 }
 
-/** Pictures without labels: Song info has nothing to show on them. */
-export const NO_INFO: ReadonlySet<string> = new Set<SceneId>(['train', 'lighthouse']);
+/** Pictures that fill the frame and carry no labels: Song info has nothing to show on them, and a
+ *  video's cover art would lie unseen behind them. */
+export const FULL_PICTURE: ReadonlySet<string> = new Set<SceneId>(['train', 'lighthouse']);
 
 /** Scenes with a cached static layer under their overlay. */
 export const HAS_STATIC: ReadonlySet<SceneId> = new Set(['songmap', 'keys', 'stage', 'glyphs', 'schematic', 'train', 'lighthouse']);

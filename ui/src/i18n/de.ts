@@ -204,6 +204,7 @@ export const de: Record<keyof typeof en, string> = {
   "a.ev.colAccentTip": "Alles in der Akzentfarbe",
   "a.ev.coverTip": "Ein Bild (JPEG oder PNG) hinter der Szene, abgedunkelt, damit sie lesbar bleibt",
   "a.ev.coverPick": "Cover…",
+  "a.ev.coverHidden": "Diese Szene füllt das ganze Bild, ein Cover wäre nicht zu sehen. Wähle dafür eine andere Szene.",
   "a.ev.coverClear": "Cover entfernen",
   "a.ev.doneVideo": "{name} exportiert · {w}×{h} · {len} · Spitzenpegel {peak}",
   "a.ev.sDownload": "ffmpeg wird heruntergeladen (einmalig, für den Videoexport)…",

@@ -208,6 +208,7 @@ export const ru: Record<keyof typeof en, string> = {
   "a.ev.colAccentTip": "Всё в цвете акцента",
   "a.ev.coverTip": "Изображение (JPEG или PNG) за сценой, затемнённое, чтобы сцена читалась",
   "a.ev.coverPick": "Обложка…",
+  "a.ev.coverHidden": "Эта сцена заполняет весь кадр, обложки не было бы видно. Чтобы использовать её, выберите другую сцену.",
   "a.ev.coverClear": "Убрать обложку",
   "a.ev.doneVideo": "Экспортировано: {name} · {w}×{h} · {len} · пик {peak}",
   "a.ev.sDownload": "Скачивание ffmpeg (один раз, для экспорта видео)…",

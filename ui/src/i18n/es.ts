@@ -204,6 +204,7 @@ export const es: Record<keyof typeof en, string> = {
   "a.ev.colAccentTip": "Todo en el color de acento",
   "a.ev.coverTip": "Una imagen (JPEG o PNG) detrás de la escena, oscurecida para que se lea bien",
   "a.ev.coverPick": "Portada…",
+  "a.ev.coverHidden": "Esta escena llena toda la imagen y la portada no se vería. Elige otra escena para usarla.",
   "a.ev.coverClear": "Quitar portada",
   "a.ev.doneVideo": "Exportado {name} · {w}×{h} · {len} · pico {peak}",
   "a.ev.sDownload": "Descargando ffmpeg (una sola vez, para exportar video)…",

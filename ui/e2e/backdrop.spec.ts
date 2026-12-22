@@ -136,6 +136,9 @@ test('a photo background is even and can be changed repeatedly', async ({ app })
     }, shot.toString('base64'));
   };
   expect(await colours()).toBe(1);
+  // while the music plays too: the photo lifts evenly
+  await bd.evaluate(el => (el as HTMLElement).style.setProperty('--bd-energy', '1'));
+  await expect.poll(colours).toBe(1);
   await bd.click({ button: 'right', position: { x: 300, y: 200 } });
   await app.getByRole('menuitemcheckbox', { name: 'Minimal' }).click();
   await app.mouse.move(5, 5);
