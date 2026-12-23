@@ -468,12 +468,11 @@ export function Toolbar() {
                 <Icon d="m15 14 5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13" size={12} />
               </button>
             </span>
-            <button class={['tsw follow', { on: U.follow }]} aria-pressed={U.follow ? 'true' : 'false'} title={t('a.tb.followTip')} onClick={() => setU('follow', !U.follow)}>
-              {/* the playhead, moving on */}
-              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M1.5 1.5h7L5 5.5z" fill="currentColor" /><path d="M5 5v9.5 M10 6l3.5 3.5L10 13" />
+            <button class={['tsw follow', { on: U.follow }]} aria-pressed={U.follow ? 'true' : 'false'} title={t('a.tb.followTip')} aria-label={t('a.tb.follow')} onClick={() => setU('follow', !U.follow)}>
+              {/* the view's frame, holding what plays */}
+              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1.5 5V3.2q0-1.7 1.7-1.7H5 M11 1.5h1.8q1.7 0 1.7 1.7V5 M1.5 11v1.8q0 1.7 1.7 1.7H5 M11 14.5h1.8q1.7 0 1.7-1.7V11" /><path d="M6.3 5v6l4.6-3z" fill="currentColor" />
               </svg>
-              <span class="lbl">{t('a.tb.follow')}</span>
             </button>
           </ChipBoundary>
         </div>

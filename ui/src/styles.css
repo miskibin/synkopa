@@ -1393,7 +1393,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .keysug .ksbtns { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 2px; }
 .keysug .ksbtns .smallbtn, .toolpop .keysug .ksbtns .smallbtn.primary { height: 26px; margin: 0; }
 .toolbar.f7 .cpumeter { display: none; }
-.toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9, .toolbar.f8 .follow .lbl { display: none; }
+.toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
 .toolbar.f9 .patselnew, .toolbar.f9 .undopair, .toolbar.f9 .bugbtn .lbl, .toolbar.f9 .rollbtn, .toolbar.f9 .midibtn .midinote { display: none; }
 .toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; border-radius: 6px; }
 .toolbar.f9 .tbgrid { column-gap: 12px; }

@@ -14,7 +14,7 @@ export const FIT_LEVELS = [
   'ask',         // f5: Ask to icon-only; hide Ctrl K's key cap
   'keyname',     // f6: the song key's name (its tiny keyboard stays)
   'cpu',         // f7: Ask (Help/F1) and the CPU meter (Settings → Audio)
-  'tap',         // f8: TAP and the BPM tag, Follow's name (TAP stays in the tempo's right-click menu)
+  'tap',         // f8: TAP and the BPM tag (TAP stays in the tempo's right-click menu)
   'pattern',     // f9: the pattern name trimmed, its + button; undo and redo (Ctrl+Z / Ctrl+Y); Report a bug down to its icon; the Piano roll button (F7), MIDI down to its light
   'key',         // f10: the song key (the Piano roll keeps it)
   'patname',     // f11: the pattern selector down to its number
