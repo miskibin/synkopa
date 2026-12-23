@@ -4,14 +4,18 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.67 — 2026-12-23
 
 ### Added
 
 - **Song score.** If each instrument has its own pattern, you can now read them all together: choose **Song score** in the Piano roll's view menu for the whole Playlist as one score, with repeats, trimmed clips and time signature changes. Click a note to edit it in its pattern.
-- **Report a bug from Synkopa.** The bug button at the right end of the toolbar (or **Help → Report a bug…**) takes a screenshot, fills in the details of your system and project, and sends your description straight to the developers. No GitHub account needed. You see everything that goes out, and can leave any of it out.
+- **Report a bug from Synkopa.** **Report bug** in the toolbar (or **Help → Report a bug…**) takes a screenshot, fills in the details of your system and project, and sends them with your description. The report becomes a public issue on GitHub, and you need no account there. You see everything that goes out, and can leave out the screenshot or the details.
 - **Lighthouse.** A new workspace background and video scene (**File → Export → Video**): the lamp flashes on every downbeat, the bass raises the waves, the highs light the stars, and a ship sails to the harbour as the song plays.
 - **Plugin picker for instruments.** **+ Channel → Plugin picker…** (**Shift+F6**) opens one searchable list of Synkopa's instruments, their presets and your plugins, instead of menus like “Abacus – Facet”. A plugin installed as both VST3 and CLAP is listed once. The instruments you add most are suggested first, and **Replace** has the picker too.
+
+### Changed
+
+- **A clearer toolbar.** Browser, Playlist, Piano roll, Channel rack and Mixer have large buttons with the name under the icon. Click the pattern's name to pick another pattern from the list. On a narrow window the names give way to icons.
 
 ### Fixed
 
