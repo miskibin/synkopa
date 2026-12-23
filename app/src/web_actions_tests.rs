@@ -27,6 +27,15 @@ fn ask(ss: &Session, cmd: &str, a: Value) -> R<Value> {
     }
 }
 
+/// A bug report from the demo names the release it was made in, one the changelog knows.
+#[test]
+fn the_demo_says_which_release_it_is() {
+    let (ss, _rx) = visitor(Project::empty());
+    let v = ask(&ss, "app_info", json!({})).unwrap()["version"].as_str().unwrap().to_owned();
+    assert_eq!(v, crate::version());
+    assert!(include_str!("../../CHANGELOG.md").contains(&format!("\n## {v} ")), "{v}");
+}
+
 /// Every piece the browser would get, put together.
 fn download(ss: &Session, cmd: &str, a: Value) -> R<Vec<u8>> {
     let Reply::File { head, file, dir } = dispatch(ss, cmd, &a)? else { panic!("{cmd} answers no file") };

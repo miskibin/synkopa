@@ -174,6 +174,12 @@ const metaGet = (): ProjectMeta => { try { return JSON.parse(localStorage.getIte
 const SEEN = 'synkopa.web.seenVersion';
 const seenGet = () => { try { return localStorage.getItem(SEEN); } catch { return null; } };
 const seenSet = (v: string) => { try { localStorage.setItem(SEEN, v); } catch { /* private window */ } };
+/** The version whose notes this visitor saw. The demo used to call every release 0.4.0: whoever has
+ *  that is up to date, neither new here nor owed the notes of every release since. */
+export function seenRelease(now: string): string | null {
+  if (seenGet() === '0.4.0') seenSet(now);
+  return seenGet();
+}
 
 function bytesToBase64(b: Uint8Array): string {
   let s = '';
@@ -456,7 +462,7 @@ export async function webBackend(url: string): Promise<Backend> {
   };
   return {
     ...engine,
-    async appInfo() { return { ...(await engine.appInfo()), seenVersion: seenGet() }; },
+    async appInfo() { const info = await engine.appInfo(); return { ...info, seenVersion: seenRelease(info.version) }; },
     async updateMarkSeen(version) { seenSet(version); },
     async metaDefaults() { return metaGet(); },
     async setMetaDefaults(meta) {

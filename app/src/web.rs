@@ -707,7 +707,7 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             e.ping();
             Value::Null
         }
-        "app_info" => json!({ "version": env!("CARGO_PKG_VERSION"), "web": true }),
+        "app_info" => json!({ "version": crate::version(), "web": true }),
         // no keyboard reaches the server; the target is kept so the UI's "follow the selected
         // channel" sees its request answered (a status without it asked again on every update)
         "midi_status" | "midi_set_target" => {

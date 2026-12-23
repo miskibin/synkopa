@@ -2296,6 +2296,15 @@ async fn opening_crash_dismiss(app: St<'_>) -> R<()> {
     Ok(())
 }
 
+/// Synkopa's version, as released: the one in `tauri.conf.json` (the crate's own is never bumped).
+pub(crate) fn version() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap_or_default();
+        conf["version"].as_str().unwrap_or("unknown").to_owned()
+    })
+}
+
 /// The crash report for the dialog's Copy report and Report on GitHub (`crash_report`).
 #[tauri::command]
 async fn crash_report(app: St<'_>) -> R<Option<String>> {
@@ -2303,7 +2312,7 @@ async fn crash_report(app: St<'_>) -> R<Option<String>> {
     let opening = app.open_guard.crashed();
     let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok();
     Ok(crash_report::build(&crash_report::Facts {
-        version: env!("CARGO_PKG_VERSION"),
+        version: version(),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         record: plugins::last_crash(),
