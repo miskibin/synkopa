@@ -13,7 +13,7 @@ test('every empty spot in the toolbar cells is a window drag area', async ({ app
       for (let y = bar.top + 2; y < bar.bottom - 2; y += 4) {
         for (let x = bar.left; x < bar.right; x += 4) {
           const el = document.elementFromPoint(x, y) as HTMLElement | null;
-          if (el?.classList.contains('tbc') && !el.classList.contains('tbout') && !el.hasAttribute('data-drag')) out.push(`${el.className} @${Math.round(x)},${Math.round(y)}`);
+          if (el?.matches('.tbc, .panelstrip') && !el.classList.contains('tbout') && !el.hasAttribute('data-drag')) out.push(`${el.className} @${Math.round(x)},${Math.round(y)}`);
         }
       }
       return [...new Set(out.map(s => s.split(' @')[0]))].map(c => out.find(s => s.startsWith(c + ' @'))!);
@@ -47,7 +47,7 @@ test('the panel buttons keep their names at 1920 px beside the window buttons an
   for (const label of await labels.all()) await expect(label).toBeVisible();
 });
 
-test('the panel buttons are both rows high with their names, square without', async ({ app }) => {
+test('the panel buttons are taller than the other controls with their names, square without', async ({ app }) => {
   const buttons = app.locator('.panelstrip .panelbtn');
   for (const [width, named] of [[1920, true], [1536, true], [1366, false], [1280, false]] as const) {
     await app.setViewportSize({ width, height: 900 });
@@ -55,7 +55,7 @@ test('the panel buttons are both rows high with their names, square without', as
     for (const b of await buttons.all()) {
       await expect(b).toBeVisible();
       const box = (await b.boundingBox())!;
-      if (named) expect(box.height).toBeGreaterThanOrEqual(48);
+      if (named) expect(box.height).toBeGreaterThanOrEqual(40);
       else { expect(box.width).toBeGreaterThanOrEqual(32); expect(Math.abs(box.width - box.height)).toBeLessThan(1); }
       await expect(b.locator('.lbl')).toBeVisible({ visible: named });
     }
