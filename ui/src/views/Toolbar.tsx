@@ -63,7 +63,7 @@ import { bpmAt, compiledTempo } from '../lib/tempoLane';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
 import { cpuBand, cpuText, resetUnderruns, underrunFlash, underruns } from '../state/underruns';
 import { audioStatus, openAudioSettings } from '../state/audioWatch';
-import { applyFit, fitLevel, gridFits } from '../lib/toolbarFit';
+import { applyFit, fitBar, gridFits } from '../lib/toolbarFit';
 import { KeyBadge } from './KeyBadge';
 import { PosReadout, PreviewLine, SongPos } from './ToolbarParts';
 import { shownPreview } from '../state/previewWave';
@@ -131,10 +131,10 @@ export function Toolbar() {
   let inEl!: HTMLDivElement, barEl!: HTMLDivElement, gridEl!: HTMLDivElement;
   // the fit (lib/toolbarFit.ts): measured again when the bar's width or what it shows changes
   onMount(() => {
-    const apply = (n: number) => applyFit(barEl, n);
+    const apply = (on: readonly string[]) => applyFit(barEl, on);
     const fits = () => gridFits(gridEl);
     let raf = 0;
-    const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitLevel(apply, fits); };
+    const refit = () => { raf = 0; if (barEl.isConnected && barEl.clientWidth > 0) fitBar(apply, fits); };
     const later = () => { if (!raf) raf = requestAnimationFrame(refit); };
     // what ticks while playing (the position, the status line, the meters) never changes what fits
     const ticking = (n: Node) => !!(n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest('.clock, .clockbox, .tbstatus, .midinote, .cpumeter, .inmeter, .songpos');
@@ -351,6 +351,22 @@ export function Toolbar() {
     return [...m, ...tk].sort((a, b) => a - b);
   };
   const liveLabel = () => heldLabel(liveHeld());
+  /** The MIDI input, when one is chosen: its light, and what is played right now. */
+  const midiInput = () => (
+    <Show when={midiStatus()?.selected}>
+      <button class="ibtn midibtn" onClick={() => setU('settings', true)}
+        title={midiStatus()?.connected ? t('a.tb.midiOn', { name: midiStatus()!.connected!.name }) : t('a.tb.midiOff')}>
+        <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} />
+        {/* what is played right now (a key, or the chord), else the MIDI tag: a fixed width, so the bar never shifts */}
+        <span class="midinote" aria-live="off">
+          <Show when={liveLabel()} fallback={<span class="tag9">MIDI</span>}>{l => <>
+            <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
+            <span class={['mono', { chord: l().chord }]} title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>{l().text}</span>
+          </>}</Show>
+        </span>
+      </button>
+    </Show>
+  );
   // The status slot belongs to whatever happened last: a tweak takes it, the next message takes it
   // back. A message in the tweak's own gesture (a knob says its value on every move of the drag,
   // a wheel tick both notes and says) is the tweak speaking: only one after the next press, key
@@ -497,20 +513,8 @@ export function Toolbar() {
           </ChipBoundary>
         </div>
         <div class="tbc tbfill" data-drag>
-          {/* the MIDI input: beside the key, where a chord played without one shows too */}
-          <Show when={midiStatus()?.selected}>
-            <button class="ibtn midibtn" onClick={() => setU('settings', true)}
-              title={midiStatus()?.connected ? t('a.tb.midiOn', { name: midiStatus()!.connected!.name }) : t('a.tb.midiOff')}>
-              <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} />
-              {/* what is played right now (a key, or the chord), else the MIDI tag: a fixed width, so the bar never shifts */}
-              <span class="midinote" aria-live="off">
-                <Show when={liveLabel()} fallback={<span class="tag9">MIDI</span>}>{l => <>
-                  <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
-                  <span class={['mono', { chord: l().chord }]} title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>{l().text}</span>
-                </>}</Show>
-              </span>
-            </button>
-          </Show>
+          {/* a browser has no window buttons for the MIDI input to sit under */}
+          <Show when={!win}>{midiInput()}</Show>
           <Show when={!midiStatus()?.selected && liveLabel()}>{l => (
             <span class="chordchip" data-chord-chip data-drag aria-live="off" title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>
               <span class="midinote">
@@ -574,6 +578,7 @@ export function Toolbar() {
         </div>
       </div>
       <Show when={win}>
+        <div class="tbend" data-drag>
         <div class="winbtns">
           <button title={t('a.tb.minimize')} aria-label={t('a.tb.minimize')} onClick={() => void win!.minimize()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" /></svg></button>
           <Show when={isFullscreen()}>
@@ -587,6 +592,8 @@ export function Toolbar() {
             </Show>
           </button>
           <button class="close" title={t('a.tb.close')} aria-label={t('a.tb.close')} onClick={() => void win!.close()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1.1" /></svg></button>
+        </div>
+        <ChipBoundary name={t('d.ui.pn.transport')}>{midiInput()}</ChipBoundary>
         </div>
       </Show>
     </div>
