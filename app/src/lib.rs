@@ -145,6 +145,19 @@ impl App {
         self.settle_offset(st, set)
     }
 
+    /// Opens or closes the recording input. "Default" may be another microphone than the one
+    /// the offset in use was measured with: then it gets its own.
+    fn set_input(&self, on: bool) -> AudioStatus {
+        let before = self.audio.status().recording_input;
+        let mut st = self.audio.set_input(on);
+        if st.running && st.recording_input != before {
+            let _one = self.audio_apply.lock();
+            st = self.settle_offset(self.audio.status(), None);
+        }
+        *self.status.lock() = st.clone();
+        st
+    }
+
     /// Gives the devices open now their own recording offset. Also after the audio thread
     /// reopened them by itself: a buffer changed in the ASIO driver's panel arrives like that.
     fn settle_offset(&self, mut st: AudioStatus, set: Option<f32>) -> AudioStatus {
@@ -306,19 +319,20 @@ async fn transport_play(app: St<'_>, from_beat: f64) -> R<()> {
 #[tauri::command]
 async fn transport_stop(app: St<'_>) -> R<()> {
     let a = app.inner().clone();
-    let (written, st) = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         // the transport stops even when the take could not be written: the input is
         // released either way, and only then is the write failure reported
         let written = a.engine.stop();
         let t = a.engine.state().transport;
-        (written, (!t.rec && !t.monitor).then(|| a.audio.set_input(false)))
+        if !t.rec && !t.monitor {
+            a.set_input(false);
+        }
+        written
     })
     .await
-    .map_err(es)?;
-    if let Some(st) = st {
-        *app.status.lock() = st;
-    }
-    written.map(|_| ()).map_err(es)
+    .map_err(es)?
+    .map(|_| ())
+    .map_err(es)
 }
 
 #[tauri::command]
@@ -360,8 +374,7 @@ async fn transport_set(
         let need = t.rec && t.rec_audio || t.monitor;
         if need || !t.playing {
             let a = app.inner().clone();
-            let st = tauri::async_runtime::spawn_blocking(move || a.audio.set_input(need)).await.map_err(es)?;
-            *app.status.lock() = st;
+            tauri::async_runtime::spawn_blocking(move || a.set_input(need)).await.map_err(es)?;
         }
     }
     Ok(t)
@@ -1279,11 +1292,11 @@ async fn audio_measure_latency(app: St<'_>) -> R<LatencyReport> {
         if a.engine.state().transport.playing {
             return Err("Stop playback before measuring the latency.".to_string());
         }
-        *a.status.lock() = a.audio.set_input(true);
+        a.set_input(true);
         let res = a.audio.measure_latency();
         let t = a.engine.state().transport;
         if !t.rec && !t.monitor {
-            *a.status.lock() = a.audio.set_input(false);
+            a.set_input(false);
         }
         res
     })

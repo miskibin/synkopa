@@ -65,6 +65,8 @@ pub(crate) trait Device {
     fn input_failure(&self) -> Option<String>;
     fn asio(&self) -> bool;
     fn input_open(&self) -> bool;
+    /// The input device `cfg` stands for right now, without opening it (`None` on ASIO).
+    fn input_name(&self, cfg: &AudioConfig) -> Option<String>;
     fn read_stats(&self, st: &mut AudioStatus);
     fn collect_garbage(&mut self);
     /// Opens or closes the input without touching the output.
@@ -182,6 +184,15 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         (self.changed)(&self.status);
     }
 
+    /// Names the recording input after the devices were opened or chosen: the open one, or
+    /// the one that would open.
+    fn name_input(&mut self) {
+        self.status.recording_input = match self.cur.as_ref() {
+            Some(r) if !r.asio() => self.status.actual_input.clone().or_else(|| r.input_name(&self.cfg_now)),
+            _ => None,
+        };
+    }
+
     /// The device was lost (or reopening failed): the next attempt, or giving up.
     fn schedule_reopen(&mut self, why: String) {
         if self.streak >= MAX_REOPENS {
@@ -290,6 +301,7 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             self.opened_at = Instant::now();
             self.restarts += 1;
             self.status = AudioStatus { note: Some(format!("Audio restarted by itself: {why}.")), restarts: self.restarts, ..st };
+            self.name_input();
         } else if st.unavailable_output.is_some() && self.cfg_now.host == "asio" {
             // an ASIO driver whose device is gone is not probed again: the user switches to
             // WASAPI or retries
@@ -324,6 +336,9 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
                 }
             }
             self.status.config = cfg;
+            if !same_streams(&self.cfg_now, &old) {
+                self.name_input();
+            }
             self.announce();
             return self.status.clone();
         }
@@ -335,6 +350,7 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         let (cur, status) = self.backend.open(&self.engine, &cfg, self.want_input, self.restarts);
         self.cur = cur;
         self.status = status;
+        self.name_input();
         self.opened_at = Instant::now();
         self.announce();
         self.status.clone()
@@ -348,6 +364,10 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         let cfg = self.cfg_now.clone();
         if let Some(r) = self.cur.as_mut() {
             r.set_input(on, &cfg, &mut self.status);
+            // the system default may be another microphone since the devices were chosen
+            if !r.asio() && self.status.actual_input.is_some() {
+                self.status.recording_input = self.status.actual_input.clone();
+            }
             if on && r.input_open() && self.status.input_error.take().is_some() {
                 // the input is back: the warning goes away wherever it is shown
                 self.announce();

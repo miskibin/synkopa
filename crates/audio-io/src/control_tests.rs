@@ -23,10 +23,18 @@ struct Rig {
     absent: AtomicBool,
     /// Opens fall back to the default output (the named one is missing).
     fallback: AtomicBool,
+    /// The system default microphone (`None` = "Mic").
+    default_mic: Mutex<Option<String>>,
     /// The input device each input open used.
     last_input: Mutex<Option<String>>,
     /// The recording offset the device uses (ms, f32 bits).
     offset: AtomicU32,
+}
+
+impl Rig {
+    fn default_mic(&self) -> String {
+        self.default_mic.lock().unwrap().clone().unwrap_or_else(|| "Mic".into())
+    }
 }
 
 struct FakeDev {
@@ -47,6 +55,9 @@ impl Device for FakeDev {
     fn input_open(&self) -> bool {
         self.input
     }
+    fn input_name(&self, cfg: &AudioConfig) -> Option<String> {
+        Some(cfg.input.clone().unwrap_or_else(|| self.rig.default_mic()))
+    }
     fn read_stats(&self, _: &mut AudioStatus) {}
     fn collect_garbage(&mut self) {}
     fn set_input(&mut self, on: bool, cfg: &AudioConfig, st: &mut AudioStatus) {
@@ -57,7 +68,7 @@ impl Device for FakeDev {
         if on {
             self.rig.input_opens.fetch_add(1, SeqCst);
             *self.rig.last_input.lock().unwrap() = cfg.input.clone();
-            st.actual_input = Some(cfg.input.clone().unwrap_or_else(|| "Mic".into()));
+            st.actual_input = self.input_name(cfg);
         } else {
             self.rig.input_dies.store(false, SeqCst);
             st.actual_input = None;
@@ -374,4 +385,19 @@ fn stopping_audio_after_giving_up_keeps_it_stopped_when_the_device_returns() {
     }
     assert_eq!(rig.opens.load(SeqCst), opens, "a stopped engine is not reopened");
     assert!(c.gave_up.is_none());
+}
+
+#[test]
+fn the_recording_input_is_named_while_closed_and_follows_the_system_default() {
+    let (rig, io, _rx) = rig();
+    let st = io.start(wasapi());
+    assert_eq!((st.recording_input.as_deref(), st.actual_input), (Some("Mic"), None), "named without opening it");
+    assert_eq!(rig.input_opens.load(SeqCst), 0);
+    *rig.default_mic.lock().unwrap() = Some("Headset".into());
+    assert_eq!(io.set_input(true).recording_input.as_deref(), Some("Headset"), "another default since");
+    let st = io.set_input(false);
+    assert_eq!((st.recording_input.as_deref(), st.actual_input), (Some("Headset"), None));
+    let st = io.start(AudioConfig { input: Some("Mic".into()), ..wasapi() });
+    assert_eq!(st.recording_input.as_deref(), Some("Mic"), "chosen by name, the output kept");
+    assert_eq!(rig.opens.load(SeqCst), 1);
 }

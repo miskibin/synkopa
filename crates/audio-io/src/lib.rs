@@ -68,6 +68,10 @@ pub struct AudioStatus {
     pub actual_host: String,
     pub actual_output: String,
     pub actual_input: Option<String>,
+    /// The input device recording uses, also while it is closed: the system default by its
+    /// name, as of the last time the devices were chosen or the input opened. `None` on ASIO
+    /// (the input belongs to the output) and when there is none.
+    pub recording_input: Option<String>,
     pub actual_rate: u32,
     pub actual_buffer: u32,
     pub latency_ms: f32,
@@ -353,6 +357,15 @@ impl Device for Running {
 
     fn collect_garbage(&mut self) {
         while self.trash.pop().is_ok() {}
+    }
+
+    fn input_name(&self, cfg: &AudioConfig) -> Option<String> {
+        match cfg.input.as_deref() {
+            _ if self.asio => None,
+            Some("") => None,
+            Some(n) => Some(n.into()),
+            None => self.host.default_input_device().and_then(|d| dev_name(&d)),
+        }
     }
 
     fn set_input(&mut self, on: bool, cfg: &AudioConfig, st: &mut AudioStatus) {

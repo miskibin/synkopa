@@ -26,7 +26,8 @@ struct Setup {
     host: String,
     /// The device that really opened, so the system default and its name are one setup.
     output: String,
-    /// The chosen input (`None` = the system default; ASIO inputs belong to the output).
+    /// The microphone by name, also when it is the system default (ASIO inputs belong to the
+    /// output).
     input: Option<String>,
     rate: u32,
     /// `None` = Auto. ASIO reports the size it really runs at, so there Auto follows a change
@@ -59,7 +60,7 @@ impl Setup {
         let asio = host == "asio";
         Some(Self {
             output: st.actual_output.clone(),
-            input: if asio { None } else { st.config.input.clone() },
+            input: if asio { None } else { st.recording_input.clone().or_else(|| st.config.input.clone()) },
             rate: st.actual_rate,
             buffer: if asio { Some(st.actual_buffer) } else { st.config.buffer_size },
             host,
@@ -168,6 +169,13 @@ mod tests {
         assert_eq!(m.offset(&open(&w, "Headphones", 512), None, None), NONE);
         let mic = AudioConfig { input: Some("USB mic".into()), ..w };
         assert_eq!(m.offset(&open(&mic, "Speakers", 512), None, None), NONE, "another microphone is another path");
+        // "Default" is whichever microphone the system names; chosen by name it is the same one
+        let default_is = |mic: &str| AudioStatus { recording_input: Some(mic.into()), ..open(&cfg("wasapi", None, None), "Speakers", 512) };
+        assert_eq!(m.offset(&default_is("Mic A"), Some(9.0), None), exact(9.0));
+        assert_eq!(m.offset(&default_is("Mic B"), None, None), NONE);
+        assert_eq!(m.offset(&default_is("Mic A"), None, None), exact(9.0));
+        let named = AudioConfig { input: Some("Mic A".into()), ..cfg("wasapi", None, None) };
+        assert_eq!(m.offset(&open(&named, "Speakers", 512), None, None), exact(9.0));
         // zero set on purpose is remembered, not "unknown"
         assert_eq!(m.offset(&open(&a128, "Focusrite", 128), Some(0.0), None), exact(0.0));
         assert_eq!(m.offset(&open(&a128, "Focusrite", 128), None, None), exact(0.0));
