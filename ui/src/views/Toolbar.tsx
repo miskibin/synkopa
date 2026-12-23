@@ -534,7 +534,7 @@ export function Toolbar() {
         </div>
         <div class="tbc tbpanels" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
-            {/* FL's window buttons, both rows high, the name under the icon: what is open is lit; a click brings a closed (or buried) window back. The Piano
+            {/* FL's window buttons, across both rows, the name under the icon: what is open is lit; a click brings a closed (or buried) window back. The Piano
                 roll button opens the selected channel's notes (the last one played or picked), like F7 */}
             <div class="panelstrip">
               <button class={['tbtn icon panelbtn', { on: U.pickOpen }]} onClick={() => setU('pickOpen', !U.pickOpen)} title={t('a.tb.browserTip')} aria-label={t('a.mn.browser')} aria-pressed={U.pickOpen ? 'true' : 'false'}>

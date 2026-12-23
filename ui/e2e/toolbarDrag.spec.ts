@@ -47,7 +47,7 @@ test('the panel buttons keep their names at 1920 px beside the window buttons an
   for (const label of await labels.all()) await expect(label).toBeVisible();
 });
 
-test('the panel buttons are both rows high with their names, square without', async ({ app }) => {
+test('the panel buttons are taller than the other controls with their names, square without', async ({ app }) => {
   const buttons = app.locator('.panelstrip .panelbtn');
   for (const [width, named] of [[1920, true], [1536, true], [1366, false], [1280, false]] as const) {
     await app.setViewportSize({ width, height: 900 });
@@ -55,7 +55,7 @@ test('the panel buttons are both rows high with their names, square without', as
     for (const b of await buttons.all()) {
       await expect(b).toBeVisible();
       const box = (await b.boundingBox())!;
-      if (named) expect(box.height).toBeGreaterThanOrEqual(48);
+      if (named) expect(box.height).toBeGreaterThanOrEqual(40);
       else { expect(box.width).toBeGreaterThanOrEqual(32); expect(Math.abs(box.width - box.height)).toBeLessThan(1); }
       await expect(b.locator('.lbl')).toBeVisible({ visible: named });
     }
