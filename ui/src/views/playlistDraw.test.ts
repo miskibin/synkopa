@@ -104,6 +104,21 @@ describe('playlistDraw caches', () => {
     const rects = patternPreview({ id: 1, len: 500, notes }, chans, 46);
     expect(rects.length).toBe(2000 * 4);
   });
+
+  it('keeps the notes of a wide score under the name bar and inside the clip', () => {
+    // a full band: 17 instruments over 76 keys, in the Playlist's clips and the Browser's rows
+    const chans = new Map(Array.from({ length: 17 }, (_, i) => [i + 1, { id: i + 1, name: `Part ${i + 1}`, color: '#6b9be2' } as Channel] as const));
+    const notes = Array.from({ length: 76 }, (_, i) => [0, 1].map(k => ({ ch: (i % 17) + 1, step: i, len: 1, p: 24 + ((i + k) % 76), v: 0.8 }))).flat() as unknown as Pattern['notes'];
+    for (const h of [3, 18, 33, 46, 90]) {
+      const r = patternPreview({ id: 1, len: 19, notes }, chans, h);
+      expect(r.length).toBe(notes.length * 4);
+      const ys = Array.from({ length: notes.length }, (_, i) => r[i * 4 + 1]);
+      expect(Math.min(...ys), `top at ${h}`).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...ys) + r[3], `bottom at ${h}`).toBeLessThanOrEqual(h);
+      // the highest note is still above the lowest
+      expect(new Set(ys).size).toBe(76);
+    }
+  });
 });
 
 describe('bar lines zoomed far out (#696)', () => {

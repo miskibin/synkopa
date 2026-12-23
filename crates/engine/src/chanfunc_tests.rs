@@ -42,6 +42,8 @@ fn ranged(lo: u8, hi: u8) -> ChanFunc {
 /// A real sampler channel with audio, so live plays spawn countable voices.
 fn chan(id: Id) -> ChanRt {
     ChanRt {
+        patch_parent: None,
+        keys_damping: None,
         id,
         kind: VoiceKind::Sample,
         sample: Some(Arc::new(Audio::from_stereo(vec![0.25; 48_000], 48_000, 2))),

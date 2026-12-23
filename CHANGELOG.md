@@ -14,6 +14,8 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Parts for clarinet, sax, trumpet and horn import from MusicXML at the right pitch.** A part written for a transposing instrument (B♭, E♭, F) came in at its written notes, so a B♭ clarinet sounded a whole tone too high. The song key now follows the sounding pitch too.
+- **The notes of a full score stay inside their clip.** In the Playlist and the Browser, a pattern with many different pitches drew its highest notes over the clip's name and cut off the lowest.
 - **Crash reports name the right version** of Synkopa. They always said 0.4.0.
 - **A MIDI device that stops responding no longer freezes Synkopa.** With a stuck MIDI driver, edits could stay on screen without being heard, and lists such as the instrument library could stay empty.
 - **The instrument library says when the engine is not answering** instead of looking empty.
