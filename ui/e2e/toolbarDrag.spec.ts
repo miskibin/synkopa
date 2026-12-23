@@ -53,10 +53,10 @@ test('the panel buttons are both rows high with their names, square without, and
     const actions = '/src/state/actions.ts';
     (await import(/* @vite-ignore */ actions)).setLoop({ a: 0, b: 16 }, 'Loop');
   });
-  await expect(loop).toHaveCount(1);
-  for (const [width, named] of [[1920, true], [1707, true], [1366, false]] as const) {
+  for (const [width, named, looped] of [[1920, true, true], [1536, true, false], [1366, false, false]] as const) {
     await app.setViewportSize({ width, height: 900 });
     await toolbarSettled(app);
+    await expect(loop, `${width} px`).toBeVisible({ visible: looped });
     for (const b of await buttons.all()) {
       await expect(b).toBeVisible();
       const box = (await b.boundingBox())!;
