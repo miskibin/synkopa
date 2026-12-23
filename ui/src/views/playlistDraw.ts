@@ -139,7 +139,8 @@ function patRects(p: PreviewPattern, chans: Map<Id, Channel>, offset: number, le
   let rIdx = 0;
   for (let i = 0; i < drums.length; i++) rows.set(drums[i], rIdx++);
   for (let i = 0; i < pitches.length; i++) rows.set(-1 - pitches[i], rIdx++);
-  const nr = Math.max(rows.size, 3), rh = Math.max(1.5, Math.min(5, (h - 6) / nr));
+  // a row has no least height: with a band's 50 pitches one would push the notes over the clip's name
+  const nr = Math.max(rows.size, 3), rh = Math.min(5, Math.max(1, h - 6) / nr);
   const top = (h - nr * rh) / 2, boxH = Math.max(1, rh - 1);
   const k0 = Math.floor(offset / p.len) - 1, k1 = Math.ceil((offset + len) / p.len);
   const passFloats = visibleCount * 4;
