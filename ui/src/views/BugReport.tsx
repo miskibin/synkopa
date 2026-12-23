@@ -30,11 +30,16 @@ const [shooting, setShooting] = createSignal(false);
 /** Kept while the dialog is closed, until the report is sent: Esc never loses what was written. */
 const [text, setText] = createSignal('');
 const [shot, setShot] = createSignal<string | null>(null);
+/** A report goes on being sent with the dialog closed; opened again, it shows how that went. */
+const [busy, setBusy] = createSignal(false);
+const [err, setErr] = createSignal('');
+const [sent, setSent] = createSignal<number | null>(null);
 
 /** The screenshot shows the app as it was: it is taken before the dialog covers it. */
 export async function openBugReport() {
   if (open() || shooting()) return;
   closeMenu();
+  if (busy() || sent() != null) { setOpen(true); return; }
   setShooting(true);
   try {
     await new Promise(r => setTimeout(r, 60)); // the menu it was picked from leaves the screen
@@ -44,7 +49,7 @@ export async function openBugReport() {
     setOpen(true);
   }
 }
-export const closeBugReport = () => { setOpen(false); };
+export const closeBugReport = () => { setOpen(false); setSent(null); };
 
 /** On the bar's end, outside the parts that step aside in a narrow window: always there. */
 export function BugButton() {
@@ -69,8 +74,9 @@ async function system(): Promise<string> {
   const t0 = performance.now();
   let engineMs: number | null = null;
   const data = (navigator as { userAgentData?: { getHighEntropyValues(h: string[]): Promise<{ platform?: string; platformVersion?: string }> } }).userAgentData;
-  const [info, crash, os] = await Promise.all([
-    within(be().appInfo().then(i => { engineMs = performance.now() - t0; return i; }), ENGINE_MS),
+  const [info, , crash, os] = await Promise.all([
+    within(be().appInfo(), ENGINE_MS),
+    within(be().enginePing().then(() => { engineMs = performance.now() - t0; }), ENGINE_MS),
     within(be().crashReport(), ENGINE_MS),
     data ? within(data.getHighEntropyValues(['platformVersion']), ENGINE_MS) : undefined,
   ]);
@@ -103,10 +109,7 @@ function BugDialog() {
   const [withShot, setWithShot] = createSignal(true);
   const [withSys, setWithSys] = createSignal(true);
   const [withSong, setWithSong] = createSignal(true);
-  const [busy, setBusy] = createSignal(false);
-  const [err, setErr] = createSignal('');
   const [note, setNote] = createSignal('');
-  const [sent, setSent] = createSignal<number | null>(null);
 
   const details = () => [withSys() ? sys() ?? '' : '', withSong() ? song : ''].filter(Boolean).join('\n\n');
   const image = () => (withShot() ? shot() : null);
@@ -117,13 +120,8 @@ function BugDialog() {
     setBusy(true); setErr(''); setNote('');
     try {
       const n = await sendReport({ text: text(), details: details(), image: image() });
-      setText(''); setShot(null);
-      if (live) setSent(n);
-    } catch (e) {
-      if (live) setErr(messageOf(e));
-    } finally {
-      if (live) setBusy(false);
-    }
+      setText(''); setShot(null); setSent(n);
+    } catch (e) { setErr(messageOf(e)); } finally { setBusy(false); }
   };
   /** GitHub's form with the report in it. One thing fits the clipboard: a text too long for the link, else the picture. */
   const byHand = async () => {

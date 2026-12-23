@@ -202,27 +202,28 @@ impl MidiOutManager {
         let mut opening = Vec::new();
         {
             let mut inner = self.inner.lock();
-            // a port nothing wants anymore closes — after its held notes leave through it
+            // a port nothing wants anymore closes — after its held notes leave through it. A dead
+            // one leaves too, before its replacement is opened and reset: a note sent through it
+            // meanwhile would sound on the gear with its book gone
             let mut i = 0;
             while i < inner.ports.len() {
-                if want.iter().any(|(n, _)| n == &inner.ports[i].name) {
+                let wanted = want.iter().any(|(n, _)| n == &inner.ports[i].name);
+                if wanted && !inner.ports[i].dead {
                     i += 1;
                     continue;
                 }
                 let mut live = inner.ports.remove(i);
-                for (_, mch, key) in &live.owned {
-                    let _ = live.port.send(&[0x80 | mch, *key, 0]);
+                // (a wanted one's notes are released by the reset its replacement opens with)
+                if !wanted {
+                    for (_, mch, key) in &live.owned {
+                        let _ = live.port.send(&[0x80 | mch, *key, 0]);
+                    }
                 }
                 closing.push(live);
             }
             for (name, clock) in want {
                 match inner.ports.iter_mut().find(|l| l.name == name) {
-                    Some(live) => {
-                        live.clock = clock;
-                        if live.dead {
-                            opening.push((name, clock));
-                        }
-                    }
+                    Some(live) => live.clock = clock,
                     None => opening.push((name, clock)),
                 }
             }
@@ -238,20 +239,11 @@ impl MidiOutManager {
                 ok &= port.send(&[0xB0 | n, 123, 0]).is_ok();
                 ok &= port.send(&[0xB0 | n, 64, 0]).is_ok();
             }
-            let live = Live { name, port, clock, owned: Vec::new(), dead: false };
-            let mut inner = self.inner.lock();
-            let old = match inner.ports.iter_mut().find(|l| l.name == live.name) {
-                Some(slot) => Some(std::mem::replace(slot, live)),
-                // a device seen for the first time (or back after vanishing) is in an unknown
-                // state: one whose reset fails stays out — the next pass retries it
-                None if ok => {
-                    inner.ports.push(live);
-                    None
-                }
-                None => Some(live),
-            };
-            drop(inner);
-            drop(old);
+            // the device is in an unknown state: one whose reset fails stays out, and the next
+            // pass retries it
+            if ok {
+                self.inner.lock().ports.push(Live { name, port, clock, owned: Vec::new(), dead: false });
+            }
         }
     }
 

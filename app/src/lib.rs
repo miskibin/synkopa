@@ -209,6 +209,13 @@ async fn apply_ops(app: St<'_>, ops: Vec<Op>, transient: Option<bool>, label: Op
     Ok(json!({ "revision": rev }))
 }
 
+/// Answers when the engine can take an edit: a bug report tells a stuck engine by its silence.
+#[tauri::command]
+async fn engine_ping(app: St<'_>) -> R<()> {
+    let engine = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.ping()).await.map_err(es)
+}
+
 #[tauri::command]
 async fn begin_gesture(app: St<'_>, label: Option<String>) -> R<()> {
     app.engine.begin_gesture(label);
@@ -3005,6 +3012,7 @@ pub fn run(project_arg: Option<&str>) {
             open_new_issue,
             open_issue,
             capture_window,
+            engine_ping,
             opening_crash,
             opening_crash_dismiss,
             plugin_block,

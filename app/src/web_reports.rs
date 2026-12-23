@@ -29,6 +29,9 @@ const MAX_HEAD: usize = 16 << 10;
 const MAX_BODY: usize = 8 << 20;
 /// A sender that takes longer than this to send its request is dropped.
 const MAX_TIME: Duration = Duration::from_secs(60);
+/// The whole exchange with GitHub: the shared agent sets no limit on reading a body, and a stalled
+/// answer would keep one of the few places.
+const GITHUB_TIME: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 20 });
 const MAX_AT_ONCE: usize = 4;
 /// Issues in the window, from one address and from everybody.
 const HOUR: Duration = Duration::from_secs(3600);
@@ -291,6 +294,9 @@ impl Server {
             .header("Authorization", format!("Bearer {token}"))
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "synkopa-web")
+            .config()
+            .timeout_global(Some(GITHUB_TIME))
+            .build()
             .send(json!({ "title": title, "body": body, "labels": ["bug"] }).to_string())
             .map_err(|e| fail(e.to_string()))?;
         let text = res.body_mut().read_to_string().map_err(|e| fail(e.to_string()))?;
@@ -337,6 +343,7 @@ mod tests {
         }
     }
 
+    const STALLED: &str = "HTTP/1.1 201 Created\r\nContent-Length: 14\r\n\r\n{";
     const CREATED: &str = "HTTP/1.1 201 Created\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"number\": 42}";
     const REFUSED: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
 
@@ -406,6 +413,26 @@ mod tests {
             assert_eq!(post(&at, "1.1.1.1", &body).0, 502);
         }
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_github_that_stalls_mid_answer_does_not_keep_a_place() {
+        // answers the head and holds the connection open
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}/repos/x/y", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut open = vec![];
+            for mut s in l.incoming().flatten() {
+                read_request(&s).unwrap();
+                s.write_all(STALLED.as_bytes()).unwrap();
+                open.push(s);
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let at = server(api, Some("secret"), dir.path());
+        let t0 = Instant::now();
+        assert_eq!(post(&at, "1.1.1.1", r#"{"title":"a","text":"b"}"#).0, 502);
+        assert!(t0.elapsed() < Duration::from_secs(20));
     }
 
     #[test]

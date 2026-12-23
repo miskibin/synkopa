@@ -67,8 +67,8 @@ test('what is unticked stays out, and Esc keeps what was written', async ({ app 
 test('with the engine stuck the report still goes out and says so', async ({ app }) => {
   const got = await server(app, 200, { number: 2 });
   await app.evaluate(() => {
-    const m = (window as unknown as { __waveMock: Mock & { captureWindow: () => Promise<never>; crashReport: () => Promise<never> } }).__waveMock;
-    m.appInfo = m.captureWindow = m.crashReport = () => new Promise<never>(() => {});
+    const m = (window as unknown as { __waveMock: Mock & { enginePing: () => Promise<never> } }).__waveMock;
+    m.enginePing = () => new Promise<never>(() => {});
   });
   await button(app).click();
   const d = dialog(app);
@@ -76,6 +76,29 @@ test('with the engine stuck the report still goes out and says so', async ({ app
   await d.getByRole('button', { name: 'Send report' }).click();
   await expect(d.getByRole('status')).toBeVisible();
   expect(got[0].details).toContain('The engine did not answer');
+});
+
+test('closed while sending, the report is not sent twice and says how it went', async ({ app }) => {
+  let answer!: () => void, asked = 0;
+  const wait = new Promise<void>(r => { answer = r; });
+  await app.route('**/report', async r => {
+    asked++; await wait;
+    await r.fulfill({ status: 200, json: { number: 9 }, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await button(app).click();
+  const d = dialog(app);
+  await d.getByRole('textbox').fill('First');
+  await d.getByRole('button', { name: 'Send report' }).click();
+  await app.keyboard.press('Escape');
+  await expect(d).toBeHidden();
+  await button(app).click();
+  await expect(d.getByRole('textbox')).toBeDisabled(); // still going out: no edit to lose, no second send
+  answer();
+  await expect(d.getByRole('status')).toContainText('issue 9');
+  expect(asked).toBe(1);
+  await app.keyboard.press('Escape');
+  await button(app).click();
+  await expect(d.getByRole('textbox')).toHaveValue('');
 });
 
 test('a report that cannot be sent stays, and can be finished on GitHub', async ({ app }) => {

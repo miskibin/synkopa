@@ -4621,6 +4621,7 @@ export class MockBackend implements Backend {
   async openIssue(number: number) { this.lastIssue = number; }
   windowShot: string | null = null;
   async captureWindow() { return this.windowShot; }
+  async enginePing() { /* the mock is its own engine */ }
   /** A project opened without plugins: its own plugins (slot, format, role, class id, path — the
    *  engine's key) still held; a plugin added afterwards is not among them. Empty: no hold. */
   private held = new Set<string>();

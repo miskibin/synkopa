@@ -522,6 +522,8 @@ export interface Backend {
   openIssue(number: number): Promise<void>;
   /** The app window as it looks now (a JPEG data URL), for a bug report; null where there is no way to take it. */
   captureWindow(): Promise<string | null>;
+  /** Answers once the engine can take an edit; never, while it is stuck. */
+  enginePing(): Promise<void>;
   /** The project Synkopa closed on while opening it last time (it was not reopened at start), until answered; null when none. */
   openingCrash(): Promise<string | null>;
   /** The offer of `openingCrash` was answered or dismissed. */
