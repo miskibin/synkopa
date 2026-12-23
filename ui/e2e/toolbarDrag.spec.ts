@@ -13,7 +13,7 @@ test('every empty spot in the toolbar cells is a window drag area', async ({ app
       for (let y = bar.top + 2; y < bar.bottom - 2; y += 4) {
         for (let x = bar.left; x < bar.right; x += 4) {
           const el = document.elementFromPoint(x, y) as HTMLElement | null;
-          if (el?.classList.contains('tbc') && !el.classList.contains('tbout') && !el.hasAttribute('data-drag')) out.push(`${el.className} @${Math.round(x)},${Math.round(y)}`);
+          if (el?.matches('.tbc, .panelstrip') && !el.classList.contains('tbout') && !el.hasAttribute('data-drag')) out.push(`${el.className} @${Math.round(x)},${Math.round(y)}`);
         }
       }
       return [...new Set(out.map(s => s.split(' @')[0]))].map(c => out.find(s => s.startsWith(c + ' @'))!);
