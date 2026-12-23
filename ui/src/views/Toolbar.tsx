@@ -477,6 +477,20 @@ export function Toolbar() {
           </ChipBoundary>
         </div>
         <div class="tbc tbfill" data-drag>
+          {/* the MIDI input: beside the key, where a chord played without one shows too */}
+          <Show when={midiStatus()?.selected}>
+            <button class="ibtn midibtn" onClick={() => setU('settings', true)}
+              title={midiStatus()?.connected ? t('a.tb.midiOn', { name: midiStatus()!.connected!.name }) : t('a.tb.midiOff')}>
+              <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} />
+              {/* what is played right now (a key, or the chord), else the MIDI tag: a fixed width, so the bar never shifts */}
+              <span class="midinote" aria-live="off">
+                <Show when={liveLabel()} fallback={<span class="tag9">MIDI</span>}>{l => <>
+                  <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
+                  <span class={['mono', { chord: l().chord }]} title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>{l().text}</span>
+                </>}</Show>
+              </span>
+            </button>
+          </Show>
           <Show when={!midiStatus()?.selected && liveLabel()}>{l => (
             <span class="chordchip" data-chord-chip data-drag aria-live="off" title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>
               <span class="midinote">
@@ -496,55 +510,35 @@ export function Toolbar() {
         </div>
         <div class="tbc tbpanels" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
-            <Show when={wins()}>
-              <button class={['tbtn icon winsbtn', { on: !anyTucked() }]} onClick={() => (anyTucked() ? A.showPlugs() : A.playlistFront())}
-                title={anyTucked() ? t('a.tb.showWins', { n: wins() }) : t('a.tb.hideWins')} aria-label={t('a.tb.windows', { n: wins() })}>
-                <PanelIcon name="windows" /><span class="cnt mono">{wins()}</span>
-              </button>
-            </Show>
-            {/* FL's window buttons: what is open is lit; a click brings a closed (or buried) window back. The Piano
+            {/* FL's window buttons, both rows high, the name under the icon: what is open is lit; a click brings a closed (or buried) window back. The Piano
                 roll button opens the selected channel's notes (the last one played or picked), like F7 */}
             <div class="panelstrip">
               <button class={['tbtn icon panelbtn', { on: U.pickOpen }]} onClick={() => setU('pickOpen', !U.pickOpen)} title={t('a.tb.browserTip')} aria-label={t('a.mn.browser')} aria-pressed={U.pickOpen ? 'true' : 'false'}>
-                <PanelIcon name="browser" />
+                <PanelIcon name="browser" size={20} />
                 <span class="lbl">{t('a.mn.browser')}</span>
               </button>
               <button class={['tbtn icon panelbtn plbtn', { on: U.playlistOpen && !U.mixView }]} onClick={togglePlaylist} title={t('a.tb.playlistTip')} aria-label={t('a.mn.playlist')} aria-pressed={U.playlistOpen && !U.mixView ? 'true' : 'false'}>
-                <PanelIcon name="playlist" />
+                <PanelIcon name="playlist" size={20} />
                 <span class="lbl">{t('a.mn.playlist')}</span>
               </button>
               <button class={['tbtn icon panelbtn rollbtn', { on: !!U.rollWin }]} onClick={toggleRollShown} title={t('a.tb.rollTip')} aria-label={t('a.mn.roll')} aria-pressed={U.rollWin ? 'true' : 'false'}>
-                <PanelIcon name="roll" />
+                <PanelIcon name="roll" size={20} />
                 <span class="lbl">{t('a.mn.roll')}</span>
               </button>
               <button class={['tbtn icon panelbtn', { on: !!U.rackWin }]} onClick={toggleRackShown} title={t('a.tb.rackTip')} aria-label={t('a.mn.rack')} aria-pressed={U.rackWin ? 'true' : 'false'}>
-                <PanelIcon name="rack" />
+                <PanelIcon name="rack" size={20} />
                 <span class="lbl">{t('a.mn.rack')}</span>
               </button>
               <button class={['tbtn icon panelbtn', { on: !U.mixMin }]} onClick={toggleMixer} title={t('a.tb.mixerTip')} aria-label={t('a.mn.mixer')} aria-pressed={!U.mixMin ? 'true' : 'false'}>
-                <PanelIcon name="mixer" />
+                <PanelIcon name="mixer" size={20} />
                 <span class="lbl">{t('a.mn.mixer')}</span>
               </button>
             </div>
           </ChipBoundary>
         </div>
-        {/* under the output and the panels: the MIDI input, the loop range (when there is one) and Follow (F); what a tool does is on its button's hover */}
+        {/* under the output, left of the panel buttons: the loop range (when there is one), undo and Follow (F); what a tool does is on its button's hover */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
-            {/* the MIDI input: a status, so down here, and the panel buttons above keep the room for their names */}
-            <Show when={midiStatus()?.selected}>
-              <button class="ibtn midibtn" onClick={() => setU('settings', true)}
-                title={midiStatus()?.connected ? t('a.tb.midiOn', { name: midiStatus()!.connected!.name }) : t('a.tb.midiOff')}>
-                <span class={['midiled', { on: !!midiStatus()?.connected, hit: midiFlash() }]} />
-                {/* what is played right now (a key, or the chord), else the MIDI tag: a fixed width, so the bar never shifts */}
-                <span class="midinote" aria-live="off">
-                  <Show when={liveLabel()} fallback={<span class="tag9">MIDI</span>}>{l => <>
-                    <Show when={l().chord}><Icon d="M4 7h9 M4 12h9 M4 17h9 M17 4v15" size={11} /></Show>
-                    <span class={['mono', { chord: l().chord }]} title={l().chord ? `${t('a.tb.midiChord')}: ${l().text}` : l().text}>{l().text}</span>
-                  </>}</Show>
-                </span>
-              </button>
-            </Show>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
             <Show when={S.project.loop}>{l => (
@@ -553,6 +547,13 @@ export function Toolbar() {
                 LOOP {fmtPos(l().a, sigs())} – {fmtPos(l().b, sigs())}
               </span>
             )}</Show>
+            {/* the open plugin windows: how many, and all of them away or back */}
+            <Show when={wins()}>
+              <button class={['tsw winsbtn', { on: !anyTucked() }]} onClick={() => (anyTucked() ? A.showPlugs() : A.playlistFront())}
+                title={anyTucked() ? t('a.tb.showWins', { n: wins() }) : t('a.tb.hideWins')} aria-label={t('a.tb.windows', { n: wins() })}>
+                <PanelIcon name="windows" size={13} /><span class="cnt mono">{wins()}</span>
+              </button>
+            </Show>
             {/* Undo and redo where a pointer user reaches them, quiet in row 2 (they hide when the window narrows;
                 Ctrl+Z / Ctrl+Y work everywhere): the title names the step, like the Edit menu */}
             <span class="undopair">

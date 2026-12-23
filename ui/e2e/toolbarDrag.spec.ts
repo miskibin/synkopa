@@ -46,3 +46,29 @@ test('the panel buttons keep their names at 1920 px beside the window buttons an
   await toolbarSettled(app);
   for (const label of await labels.all()) await expect(label).toBeVisible();
 });
+
+test('the panel buttons are both rows high with their names, square without, and a loop range gives way before their names', async ({ app }) => {
+  const buttons = app.locator('.panelstrip .panelbtn'), loop = app.locator('.tbview .loopText');
+  await app.evaluate(async () => {
+    const actions = '/src/state/actions.ts';
+    (await import(/* @vite-ignore */ actions)).setLoop({ a: 0, b: 16 }, 'Loop');
+  });
+  await expect(loop).toHaveCount(1);
+  for (const [width, named] of [[1920, true], [1707, true], [1366, false]] as const) {
+    await app.setViewportSize({ width, height: 900 });
+    await toolbarSettled(app);
+    for (const b of await buttons.all()) {
+      await expect(b).toBeVisible();
+      const box = (await b.boundingBox())!;
+      if (named) expect(box.height).toBeGreaterThanOrEqual(48);
+      else { expect(box.width).toBeGreaterThanOrEqual(32); expect(Math.abs(box.width - box.height)).toBeLessThan(1); }
+      await expect(b.locator('.lbl')).toBeVisible({ visible: named });
+    }
+    // the quiet row beside them never runs under the transport's switches
+    const gap = await app.evaluate(() => {
+      const left = Math.min(...[...document.querySelectorAll('.tbview > *')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => r.left));
+      return left - Math.max(...[...document.querySelectorAll('.tbtoggles > *')].map(e => e.getBoundingClientRect().right));
+    });
+    expect(gap, `${width} px`).toBeGreaterThan(0);
+  }
+});

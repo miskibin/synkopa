@@ -465,8 +465,8 @@ html.dragcur, html.dragcur * { cursor: var(--drag-cursor) !important; }
 .midibtn .midinote svg, .chordchip .midinote svg { flex: none; }
 .midibtn .midinote .mono, .chordchip .midinote .mono { font: 600 11px var(--mono); color: var(--fg-hi); overflow: hidden; text-overflow: ellipsis; }
 .midibtn .midinote .mono.chord, .chordchip .midinote .mono.chord { color: var(--green); }
-.toolbar .midibtn { width: auto; height: 22px; padding: 0 6px; display: flex; gap: 5px; align-items: center; }
-.toolbar .chordchip { height: 26px; margin-top: 1px; padding: 0 7px; border-radius: 6px; background: var(--well, var(--bg0)); display: inline-flex; align-items: center; max-width: 100%; min-width: 0; box-sizing: border-box; cursor: default; user-select: none; }
+.toolbar .midibtn { width: auto; height: 26px; padding: 0 6px; display: flex; gap: 5px; align-items: center; }
+.toolbar .chordchip { height: 26px; padding: 0 7px; border-radius: 6px; background: var(--well, var(--bg0)); display: inline-flex; align-items: center; max-width: 100%; min-width: 0; box-sizing: border-box; cursor: default; user-select: none; }
 .iconpick button { width: 26px; height: 24px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--fg4); cursor: pointer; }
 .iconpick button:hover { background: var(--bg6); color: var(--fg-hi); }
 .iconpick button.on { background: var(--bg6); box-shadow: inset 0 0 0 1px currentColor; }
@@ -1265,7 +1265,7 @@ select option { background: var(--bg4); color: var(--fg); }
    the time at one height (26 px); row 2, on a slightly darker band, holds what belongs to the control
    above it (22 px, quieter). Column 1 is as wide as the menus; the status line under them never widens it. */
 .tbgrid { flex: 1; min-width: 0; display: grid; box-sizing: border-box; padding: 3px 12px 3px 0;
-  grid-template-columns: max-content max-content max-content max-content minmax(0, 1fr) max-content max-content;
+  grid-template-columns: max-content max-content max-content max-content minmax(auto, 1fr) max-content max-content;
   grid-template-rows: 28px 24px; row-gap: 2px; column-gap: 18px; align-items: center; position: relative; z-index: 1; }
 .toolbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 29px; pointer-events: none;
   background: linear-gradient(to bottom, transparent, color-mix(in srgb, #000 14%, transparent) 40%, color-mix(in srgb, #000 17%, transparent)); }
@@ -1279,10 +1279,13 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbtime { grid-area: 2 / 3; padding-left: 10px; }
 .tbpat { grid-area: 1 / 4; }
 .tbtoggles { grid-area: 2 / 4; gap: 2px; }
-.tbfill { grid-area: 1 / 5 / 3 / 6; align-self: stretch; align-items: flex-start; overflow: hidden; }
+.tbfill { grid-area: 1 / 5; overflow: hidden; }
+.tbfill:has(.midibtn) { min-width: max-content; overflow: visible; }
 .tbout { grid-area: 1 / 6; gap: 8px; padding: 0 8px; height: 26px; border-radius: 6px; background: var(--well, var(--bg0)); }
-.tbpanels { grid-area: 1 / 7; gap: 8px; justify-content: flex-end; }
-.tbview { grid-area: 2 / 6 / 3 / 8; justify-content: flex-end; gap: 12px; }
+.tbpanels { grid-area: 1 / 7 / 3 / 8; justify-content: flex-end; }
+/* across the free column too: its width counts, so a long loop range makes the bar refit instead of
+   running under the transport switches */
+.tbview { grid-area: 2 / 5 / 3 / 7; min-width: max-content; justify-content: flex-end; gap: 10px; }
 .toolbar .winbtns { align-self: flex-start; height: 32px; position: relative; z-index: 1; }
 /* row 1: one height */
 .toolbar .seg { height: 26px; box-sizing: border-box; align-items: center; }
@@ -1309,14 +1312,14 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbout .masterout { height: 22px; }
 .tbout .cpumeter { height: 22px; }
 .toolbar .tbtn { height: 26px; }
-.panelstrip { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--well, var(--bg0)); }
-.toolbar .panelstrip .panelbtn { height: 22px; padding: 0 10px; gap: 6px; border-radius: 5px; color: var(--fg4); }
-.toolbar .panelstrip .panelbtn:hover { color: var(--fg-hi); }
+/* the main windows' buttons: both rows high, the name under the icon, no frame around them */
+.panelstrip { display: flex; gap: 4px; height: 100%; }
+.toolbar .panelstrip .panelbtn { height: 100%; min-width: 76px; padding: 0 10px; flex-direction: column; justify-content: center; gap: 4px; border-radius: 7px; color: var(--fg3); }
+.toolbar .panelstrip .panelbtn:hover { background: var(--line); color: var(--fg-hi); }
 .toolbar .panelstrip .panelbtn.on { background: var(--on-bg); color: var(--blue-hi); }
+.toolbar .panelstrip .panelbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .toolbar .panelbtn .lbl, .toolbar .tsw .lbl { font: 500 11.5px var(--sans); white-space: nowrap; }
 .toolbar .panelbtn .lbl { font-size: 12px; }
-/* named and with room to spare, they are roomier than the bar's other icon buttons */
-.toolbar:not(.r1, .f1) .panelstrip .panelbtn { padding: 0 11px; }
 .toolbar .tsw .lbl { font-size: 11px; }
 /* row 2: quieter, 22 px */
 .toolbar .tsw { height: 22px; min-width: 24px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--fg5); cursor: pointer; }
@@ -1368,10 +1371,16 @@ select option { background: var(--bg4); color: var(--fg); }
    overlapping: the Toolbar measures the grid and sets .f1….f12 (lib/toolbarFit.ts lists the levels).
    Before that, .r1 and .r2 take room from quieter names to keep the panel buttons' names. */
 .toolbar.r1 .cmdbtn kbd, .toolbar.r1 .typkb .lbl, .toolbar.r1 .follow .lbl { display: none; }
-.toolbar.r2 .askbtn span { display: none; }
+.toolbar.r1 .panelstrip .panelbtn { min-width: 64px; padding: 0 6px; }
+.toolbar.r2 .askbtn span, .toolbar.r2 .loopText { display: none; }
 .toolbar.r2 .tbgrid { column-gap: 16px; }
 .toolbar.f1 .panelbtn .lbl { display: none; }
-.toolbar.f2 .rollbtn, .toolbar.f2 .undopair { display: none; }
+/* icons alone: squares, centred on the bar's height */
+.toolbar.f1 .panelstrip { align-items: center; }
+.toolbar.f1 .panelstrip .panelbtn { width: 38px; min-width: 0; height: 38px; padding: 0; }
+.toolbar.f2 .panelstrip { gap: 2px; }
+.toolbar.f5 .panelstrip .panelbtn { width: 34px; height: 34px; }
+.toolbar.f2 .undopair { display: none; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
 .toolbar.f4 .loopText { display: none; }
 .toolbar.f5 .askbtn span, .toolbar.f5 .cmdbtn kbd { display: none; }
@@ -1386,7 +1395,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .keysug .ksbtns .smallbtn, .toolpop .keysug .ksbtns .smallbtn.primary { height: 26px; margin: 0; }
 .toolbar.f7 .cpumeter { display: none; }
 .toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
-.toolbar.f9 .patselnew { display: none; }
+.toolbar.f9 .patselnew, .toolbar.f9 .rollbtn, .toolbar.f9 .midibtn .midinote { display: none; }
 .toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; }
 .toolbar.f9 .tbgrid { column-gap: 12px; }
 .toolbar.f10 .keybox { display: none; }
