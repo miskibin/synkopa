@@ -44,7 +44,7 @@ export function AskButton() {
   return (
     <button class="askbtn" aria-label={t('d.ask.button')} title={t('d.ask.tip')} onClick={() => void askChatGPT()}>
       <svg width="13" height="13" viewBox={APP_GLYPH.ask.vb} aria-hidden="true"><path d={APP_GLYPH.ask.d} fill="currentColor" /></svg>
-      <span>{t('d.ask.button')}</span>
+      <span>ChatGPT</span>
     </button>
   );
 }
@@ -54,7 +54,7 @@ export function AskSlot() {
   return (
     <span class="askbtn askslot" aria-hidden="true">
       <svg width="13" height="13" viewBox={APP_GLYPH.ask.vb}><path d={APP_GLYPH.ask.d} /></svg>
-      <span>{t('d.ask.button')}</span>
+      <span>ChatGPT</span>
     </span>
   );
 }

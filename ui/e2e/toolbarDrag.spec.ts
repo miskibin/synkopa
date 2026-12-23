@@ -47,16 +47,11 @@ test('the panel buttons keep their names at 1920 px beside the window buttons an
   for (const label of await labels.all()) await expect(label).toBeVisible();
 });
 
-test('the panel buttons are both rows high with their names, square without, and a loop range gives way before their names', async ({ app }) => {
-  const buttons = app.locator('.panelstrip .panelbtn'), loop = app.locator('.tbview .loopText');
-  await app.evaluate(async () => {
-    const actions = '/src/state/actions.ts';
-    (await import(/* @vite-ignore */ actions)).setLoop({ a: 0, b: 16 }, 'Loop');
-  });
-  for (const [width, named, looped] of [[1920, true, true], [1536, true, false], [1366, false, false]] as const) {
+test('the panel buttons are both rows high with their names, square without', async ({ app }) => {
+  const buttons = app.locator('.panelstrip .panelbtn');
+  for (const [width, named] of [[1920, true], [1536, true], [1366, false], [1280, false]] as const) {
     await app.setViewportSize({ width, height: 900 });
     await toolbarSettled(app);
-    await expect(loop, `${width} px`).toBeVisible({ visible: looped });
     for (const b of await buttons.all()) {
       await expect(b).toBeVisible();
       const box = (await b.boundingBox())!;
@@ -70,15 +65,39 @@ test('the panel buttons are both rows high with their names, square without, and
       return left - Math.max(...[...document.querySelectorAll('.tbtoggles > *')].map(e => e.getBoundingClientRect().right));
     });
     expect(gap, `${width} px`).toBeGreaterThan(0);
+    // nor do the big buttons touch the window's edge
+    const last = (await buttons.last().boundingBox())!;
+    expect(width - last.x - last.width, `${width} px`).toBeGreaterThanOrEqual(4);
   }
 });
 
-test('a click on the pattern lists the patterns, and Report a bug is in words down to a laptop', async ({ app }) => {
+test('a click on the pattern lists the patterns, and Report bug is in words down to a laptop', async ({ app }) => {
   await app.setViewportSize({ width: 1366, height: 900 });
   await toolbarSettled(app);
   await expect(app.locator('.bugbtn .lbl')).toBeVisible();
   const sel = app.locator('.patselbtn'), second = (await engine(app)).project.patterns[1].name;
+  const width = (await sel.boundingBox())!.width;
   await sel.click();
   await app.getByText(`2 · ${second}`, { exact: true }).click();
   await expect(sel).toContainText(second);
+  expect((await sel.boundingBox())!.width).toBe(width); // a longer or shorter name never moves the bar
+});
+
+test('in the desktop app MIDI sits under the window buttons, and the bar fits down to 960 px', async ({ app }) => {
+  await app.goto('/?chrome');
+  await app.waitForSelector('.toolbar .winbtns');
+  await app.evaluate(() => (window as unknown as { __waveMock: { midiSelectDevice(id: string): Promise<unknown> } }).__waveMock.midiSelectDevice('keys'));
+  const midi = app.locator('.tbend .midibtn');
+  await expect(midi).toBeVisible();
+  await expect(app.locator('.tbfill .midibtn')).toHaveCount(0);
+  for (const width of [1920, 1366, 1100, 960]) {
+    await app.setViewportSize({ width, height: 900 });
+    await toolbarSettled(app);
+    const win = (await app.locator('.winbtns').boundingBox())!, m = (await midi.boundingBox())!, bar = (await app.locator('.toolbar').boundingBox())!;
+    expect(m.y, `${width} px`).toBeGreaterThanOrEqual(win.y + win.height);
+    expect(m.y + m.height, `${width} px`).toBeLessThanOrEqual(bar.y + bar.height);
+    expect(m.x, `${width} px`).toBeGreaterThanOrEqual(win.x);
+    expect(win.x + win.width, `${width} px`).toBeLessThanOrEqual(width);
+    expect(await app.locator('.tbgrid').evaluate(g => g.scrollWidth - g.clientWidth), `${width} px`).toBeLessThanOrEqual(1);
+  }
 });

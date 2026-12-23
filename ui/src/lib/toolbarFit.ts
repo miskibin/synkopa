@@ -10,15 +10,18 @@ export const FIT_LEVELS = [
   'labels',      // f1: the panel buttons' names (Browser, Piano roll, Channel rack, Mixer)
   'gaps',        // f2: tighter gaps
   'typing',      // f3: the typing keyboard's name and octave
-  'loop',        // f4: the loop range text, Last tweaked (Ctrl+Shift+E still makes its clip)
-  'ask',         // f5: Ask to icon-only; hide Ctrl K's key cap
+  'keycap',      // f4: Ctrl K's key cap
+  'ask',         // f5: Ask to icon-only
   'keyname',     // f6: the song key's name (its tiny keyboard stays)
   'cpu',         // f7: Ask (Help/F1) and the CPU meter (Settings → Audio)
   'tap',         // f8: TAP and the BPM tag (TAP stays in the tempo's right-click menu)
-  'pattern',     // f9: the pattern name trimmed, its + button; undo and redo (Ctrl+Z / Ctrl+Y); Report a bug down to its icon; the Piano roll button (F7), MIDI down to its light
-  'key',         // f10: the song key (the Piano roll keeps it)
-  'patname',     // f11: the pattern selector down to its number
-  'panels',      // f12: tighter gaps and no panel buttons (F5–F9 or View)
+  'pattern',     // f9: the pattern name trimmed, its + button; undo and redo (Ctrl+Z / Ctrl+Y)
+  'bug',         // f10: Report a bug down to its icon, MIDI beside the key down to its light
+  'roll',        // f11: the Piano roll button (F7)
+  'key',         // f12: the song key (the Piano roll keeps it)
+  'patname',     // f13: the pattern selector down to its number
+  'tight',       // f14: the tightest gaps, the update down to its icon
+  'panels',      // f15: no panel buttons (F5–F9 or View)
 ] as const;
 export const FIT_MAX = FIT_LEVELS.length;
 
@@ -28,7 +31,7 @@ export const FIT_MAX = FIT_LEVELS.length;
  */
 export const FIT_LOANS = [
   'quiet',       // r1: Ctrl K's key cap, the typing keyboard's name, the panel buttons' spare width
-  'ask',         // r2: Ask to icon-only; the loop range text (the ruler shows it)
+  'ask',         // r2: Ask to icon-only
 ] as const;
 
 /** Every class list the bar tries, roomiest first: nothing, r1…, then f1… (without the loans). */
@@ -39,9 +42,9 @@ export const FIT_STEPS: readonly (readonly string[])[] = [
 ];
 const FIT_CLASSES = [...new Set(FIT_STEPS.flat())];
 
-/** Lay the bar out at step `n` of FIT_STEPS. */
-export function applyFit(el: { classList: Pick<DOMTokenList, 'toggle'> }, n: number) {
-  for (const c of FIT_CLASSES) el.classList.toggle(c, FIT_STEPS[n].includes(c));
+/** Lay the bar out with these classes on, and no other of the fit's. */
+export function applyFit(el: { classList: Pick<DOMTokenList, 'toggle'> }, on: readonly string[]) {
+  for (const c of FIT_CLASSES) el.classList.toggle(c, on.includes(c));
 }
 
 /**
@@ -54,6 +57,29 @@ export function fitLevel(apply: (n: number) => void, fits: () => boolean, max = 
   apply(0);
   while (n < max && !fits()) apply(++n);
   return n;
+}
+
+/** What comes back first when the last level freed more room than was missing. */
+const GIVE_BACK: readonly (typeof FIT_LEVELS)[number][] = [
+  'panels', 'roll', 'labels', 'bug', 'pattern', 'patname', 'key', 'tap', 'cpu', 'keyname', 'ask', 'typing', 'keycap', 'tight', 'gaps',
+];
+
+/**
+ * Fit the bar: the first step that fits, then every part that still finds room beside the others
+ * comes back, so one level that frees much for a few missing pixels leaves no hole. Returns the
+ * classes it left on.
+ */
+export function fitBar(apply: (on: readonly string[]) => void, fits: () => boolean): readonly string[] {
+  let on = FIT_STEPS[fitLevel(n => apply(FIT_STEPS[n]), fits)];
+  for (const name of GIVE_BACK) {
+    const c = 'f' + (FIT_LEVELS.indexOf(name) + 1);
+    if (!on.includes(c)) continue;
+    const without = on.filter(x => x !== c);
+    apply(without);
+    if (fits()) on = without;
+  }
+  apply(on);
+  return on;
 }
 
 /** The bar's grid as measured: it fits when its columns need no more than its width. */
