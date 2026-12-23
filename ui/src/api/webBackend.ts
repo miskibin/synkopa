@@ -466,6 +466,9 @@ export async function webBackend(url: string): Promise<Backend> {
     async openNewIssue(title, body) {
       window.open(`https://github.com/miskibin/synkopa/issues/new?${new URLSearchParams({ title, body })}`, '_blank', 'noopener');
     },
+    async openIssue(number) { window.open(`https://github.com/miskibin/synkopa/issues/${number}`, '_blank', 'noopener'); },
+    // a page cannot photograph itself: the visitor pastes or picks a picture
+    async captureWindow() { return null; },
     async midiInspect(path) { return engine.midiInspect(await enginePath(path)); },
     async midiImport(a) { return engine.midiImport({ ...a, path: await enginePath(a.path) }); },
     midiExport: a => exportFile<MidiExportResult>('midi_export', a, 'audio/midi'),

@@ -1348,6 +1348,13 @@ impl Engine {
         self.core.lock().revision
     }
 
+    /// Returns once the engine is free to take an edit: neither its state nor the listeners an
+    /// edit is announced to are held up.
+    pub fn ping(&self) {
+        drop(self.core.lock());
+        drop(self.listeners.lock());
+    }
+
     fn notify(&self, dto: StateDto) {
         for l in self.listeners.lock().iter() {
             l(&dto);

@@ -8,6 +8,10 @@ WorkingDirectory=/srv/synkopa
 ExecStart=/srv/synkopa/bin/synkopa-web
 Environment=SYNKOPA_WEB_ADDR=127.0.0.1:8787
 Environment=SYNKOPA_WEB_MAX_SESSIONS=3
+Environment=SYNKOPA_REPORT_ADDR=127.0.0.1:8788
+Environment=SYNKOPA_REPORTS_DIR=/srv/synkopa/reports
+# SYNKOPA_GITHUB_TOKEN (written by the deploy from a repository secret); without it reports are refused
+EnvironmentFile=-/etc/synkopa-web.env
 Environment=HOME=/srv/synkopa/home
 Restart=always
 RestartSec=2
@@ -17,7 +21,7 @@ Nice=-5
 LimitRTPRIO=50
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/srv/synkopa/home /tmp
+ReadWritePaths=/srv/synkopa/home /srv/synkopa/reports /tmp
 PrivateTmp=true
 
 [Install]

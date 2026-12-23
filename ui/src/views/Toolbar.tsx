@@ -52,6 +52,7 @@ import { lastTweaked, tweakCount } from '../state/lastTweaked';
 import { UpdateChip } from './Updates';
 import { AskButton, AskSlot, askChatGPT } from './Ask';
 import { openAbout } from './About';
+import { BugButton, openBugReport } from './BugReport';
 import { setCommandMenus, setPaletteOpen } from './Palette';
 import { MissingChip } from './MissingAudio';
 import { MiniKnob } from '../ui/Knob';
@@ -569,6 +570,8 @@ export function Toolbar() {
           </ChipBoundary>
         </div>
       </div>
+      {/* outside the grid: no fit level hides it, and a part that failed does not take it along */}
+      <BugButton />
       <Show when={win}>
         <div class="winbtns">
           <button title={t('a.tb.minimize')} aria-label={t('a.tb.minimize')} onClick={() => void win!.minimize()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" /></svg></button>
@@ -768,6 +771,7 @@ function MenuBar() {
       { t: 'sep' },
       { t: 'item', label: t('a.mn.discord'), glyph: G.discord, act: () => void be().openDiscord().catch(e => notify(t('a.mn.discordFailed', { error: String(e) }))) },
       { t: 'sep' },
+      { t: 'item', label: t('a.bug.menu'), glyph: G.bug, title: t('a.bug.tip'), act: () => void openBugReport() },
       { t: 'item', label: t('a.mn.about'), glyph: G.about, act: () => openAbout() },
     ]],
   ];

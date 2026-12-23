@@ -53,6 +53,8 @@ jobs:
       - name: Deploy
         env:
           SSH_KEY: ${{ secrets.DEMO_SSH_KEY }}
+          # files the in-app bug reports: a fine-grained token with only "Issues: write" on this repository
+          REPORT_TOKEN: ${{ secrets.REPORT_GITHUB_TOKEN }}
           HOST: 46.105.38.83
           PORT: "23017"
         run: |
@@ -64,6 +66,8 @@ jobs:
           rsync -az --delete -e "$SSH" app/resources/keys/ root@$HOST:/srv/synkopa/bin/keys/
           rsync -az --delete -e "$SSH" ui/dist/ root@$HOST:/srv/synkopa/ui.new/
           rsync -az -e "$SSH" target/release/synkopa-web root@$HOST:/srv/synkopa/bin/synkopa-web.new
+          # over stdin, so the token is in no command line; readable by root (systemd) only
+          printf 'SYNKOPA_GITHUB_TOKEN=%s\n' "$REPORT_TOKEN" | $SSH root@$HOST 'umask 077; cat > /etc/synkopa-web.env'
           $SSH root@$HOST 'set -e
             bash /srv/synkopa/deploy/setup.sh >/dev/null
             mv /srv/synkopa/bin/synkopa-web.new /srv/synkopa/bin/synkopa-web

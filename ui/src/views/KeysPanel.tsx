@@ -54,6 +54,9 @@ export const showKeysFace = () => setView('face');
 /** The shown view (test/locate: the opener must land on the face). */
 export const keysView = view;
 
+/** An engine that answers takes milliseconds; one that has not by now is stuck. */
+const LATE_MS = 4000;
+
 export function KeysPanel(props: { c: KeysChannel }) {
   const live = () => (chanById(props.c.id) as KeysChannel | undefined) ?? props.c;
   const [st, setSt] = createSignal<KeysStatus | null>(null);
@@ -64,7 +67,17 @@ export function KeysPanel(props: { c: KeysChannel }) {
    *  `err`) must not dismiss a download that still needs its Retry. */
   const [dlErr, setDlErr] = createSignal<string | null>(null);
   // a successful status fetch clears a stale error (a Retry that lands must dismiss the banner)
-  const refresh = () => void be().keysStatus().then(s => { setErr(null); setSt(s); }).catch(e => setErr(String(e)));
+  /** The engine has kept the library waiting: said in its place, never shown as an empty library. */
+  const [late, setLate] = createSignal(false);
+  let lateTimer: ReturnType<typeof setTimeout> | undefined, asked = 0;
+  onCleanup(() => clearTimeout(lateTimer));
+  const refresh = () => {
+    const n = ++asked;
+    clearTimeout(lateTimer);
+    lateTimer = setTimeout(() => setLate(true), LATE_MS);
+    const answered = () => { if (n === asked) clearTimeout(lateTimer); setLate(false); };
+    be().keysStatus().then(s => { answered(); setErr(null); setSt(s); }).catch(e => { answered(); setErr(String(e)); });
+  };
   const setKit = (kit: string, p: number | null) => setDl(d => {
     const n = { ...d };
     if (p == null) delete n[kit]; else n[kit] = p;
@@ -358,6 +371,9 @@ export function KeysPanel(props: { c: KeysChannel }) {
               </div>
             )}</Show>}</For>
           </div>
+          <Show when={!err() && (late() || st() == null)}>
+            <div class={['keysmsg', { bad: late() }]} role="status"><span>{t(late() ? 'b.kp.noAnswer' : 'b.kp.reading')}</span></div>
+          </Show>
           <Show when={st() != null && !err() && all().length === 0}>
             <div class="keysmsg">{t('b.kp.libEmpty')}</div>
           </Show>

@@ -65,6 +65,7 @@ mod voice_actions_tests;
 #[cfg(test)]
 mod watch_tests;
 pub mod web;
+mod web_reports;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -93,6 +94,8 @@ pub struct App {
     pub status: Mutex<AudioStatus>,
     /// Serializes Settings → Audio changes (opening a device can take seconds).
     pub audio_apply: Mutex<()>,
+    /// Serializes the MIDI input's device and bindings, likewise. Lock before `settings`.
+    pub midi_apply: Mutex<()>,
     pub cli: Mutex<CliStatus>,
     /// Set while an offline bounce is running; flipped by `export_cancel`.
     pub export_cancel: AtomicBool,
@@ -204,6 +207,13 @@ async fn get_state(app: St<'_>) -> R<StateDto> {
 async fn apply_ops(app: St<'_>, ops: Vec<Op>, transient: Option<bool>, label: Option<String>, if_revision: Option<u64>) -> R<Value> {
     let rev = app.engine.apply_labeled(&ops, transient.unwrap_or(false), if_revision, label.as_deref()).map_err(es)?;
     Ok(json!({ "revision": rev }))
+}
+
+/// Answers when the engine can take an edit: a bug report tells a stuck engine by its silence.
+#[tauri::command]
+async fn engine_ping(app: St<'_>) -> R<()> {
+    let engine = app.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.ping()).await.map_err(es)
 }
 
 #[tauri::command]
@@ -1272,6 +1282,7 @@ async fn midi_list_devices(app: St<'_>) -> R<Vec<MidiDevice>> {
 async fn midi_select_device(app: St<'_>, id: Option<String>) -> R<MidiStatus> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _one = a.midi_apply.lock();
         let st = a.midi.select(id.as_deref(), None);
         let mut s = a.settings.lock();
         s.midi_device = st.selected.clone();
@@ -1298,11 +1309,14 @@ async fn midi_set_actions(app: St<'_>, config: midi_controls::Config) -> R<midi_
     config.validate().map_err(es)?;
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut settings = a.settings.lock();
-        let mut next = settings.clone();
-        next.midi_transport = config.clone();
-        next.try_save().map_err(es)?;
-        *settings = next;
+        let _one = a.midi_apply.lock();
+        {
+            let mut settings = a.settings.lock();
+            let mut next = settings.clone();
+            next.midi_transport = config.clone();
+            next.try_save().map_err(es)?;
+            *settings = next;
+        }
         a.midi.set_actions(config.clone());
         Ok(config)
     })
@@ -1377,14 +1391,14 @@ async fn midi_list_outputs(app: St<'_>) -> R<MidiOutputs> {
 /// Which output ports transport sync goes out on (by exact name); saved and applied at once.
 #[tauri::command]
 async fn midi_set_clock_ports(app: St<'_>, names: Vec<String>) -> R<()> {
-    app.midi_out.set_clock_ports(names.clone());
-    app.midi_out.reconcile();
     {
         let mut s = app.settings.lock();
+        app.midi_out.set_clock_ports(names.clone());
         s.midi_clock_ports = names;
         s.save();
     }
-    Ok(())
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || a.midi_out.reconcile()).await.map_err(es)
 }
 
 /// Arms a learned CC binding's pickup anchor: the parameter's normalized value read by
@@ -2537,6 +2551,26 @@ async fn open_discord() -> R<()> {
     links::open_browser(links::DISCORD_URL)
 }
 
+/// The main window as it looks now, as a JPEG data URL (Help ▸ Report a bug). `None` when the
+/// system's web view gives no picture: the user can still add one.
+#[tauri::command]
+async fn capture_window(handle: AppHandle) -> R<Option<String>> {
+    let Some(w) = handle.get_webview_window("main") else { return Ok(None) };
+    // it waits for the picture: not on an async worker
+    tauri::async_runtime::spawn_blocking(move || {
+        let shot = tauri_plugin_mcp_bridge::screenshot::capture_viewport_screenshot(&w, "jpeg", 85, Some(1920));
+        tauri::async_runtime::block_on(shot).map(|s| s.data_url).inspect_err(|e| log::warn!("window screenshot: {e}")).ok()
+    })
+    .await
+    .map_err(es)
+}
+
+/// Opens issue `number` of Synkopa's repository in the system browser (a sent bug report).
+#[tauri::command]
+async fn open_issue(number: u64) -> R<()> {
+    links::open_browser(&format!("{}/issues/{number}", links::REPO_URL))
+}
+
 /// Help ▸ About Synkopa ▸ Source code: opens the GitHub repository in the system browser.
 #[tauri::command]
 async fn open_source_code() -> R<()> {
@@ -2976,6 +3010,9 @@ pub fn run(project_arg: Option<&str>) {
             plugin_crash_suspects,
             crash_report,
             open_new_issue,
+            open_issue,
+            capture_window,
+            engine_ping,
             opening_crash,
             opening_crash_dismiss,
             plugin_block,
@@ -3122,6 +3159,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         plugins,
         status: Mutex::new(AudioStatus::default()),
         audio_apply: Mutex::new(()),
+        midi_apply: Mutex::new(()),
         settings: Mutex::new(settings),
         cli: Mutex::new(cli_shim::install()),
         export_cancel: AtomicBool::new(false),
@@ -3248,10 +3286,13 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         }
     }
     // MIDI out: reopen the clock switches' ports (routes re-resolve on the first state)
+    // (the port watcher opens them within a second: a driver never holds up the start)
     a.midi_out.set_clock_ports(a.settings.lock().midi_clock_ports.clone());
-    a.midi_out.reconcile();
     std::thread::spawn(move || {
-        let settings = a.settings.lock();
+        // in order with Settings' changes, and with the settings unlocked while the driver
+        // opens the ports: one that hangs must not take the settings with it
+        let _one = a.midi_apply.lock();
+        let settings = a.settings.lock().clone();
         // Open the keyboard before a separately configured control port, so an explicit
         // choice of that same port never creates a second connection.
         if let Some(d) = &settings.midi_device {

@@ -10,7 +10,7 @@ import {
   faStairs, faWind, faDrum, faCompactDisc, faHandFist,
   faFloppyDisk, faFilePen, faFileExport, faFileZipper, faFileImport, faGear, faRightFromBracket, faRotateRight,
   faMagnifyingGlassPlus, faMagnifyingGlassMinus, faWindowRestore, faArrowsRotate, faGift, faRepeat, faClock,
-  faObjectGroup, faArrowsLeftRight, faPlug, faStar, faLock, faLink, faUpRightAndDownLeftFromCenter, faDownLeftAndUpRightToCenter, faComments, faBookOpen, faCircleInfo,
+  faObjectGroup, faArrowsLeftRight, faPlug, faStar, faLock, faLink, faUpRightAndDownLeftFromCenter, faDownLeftAndUpRightToCenter, faComments, faBookOpen, faCircleInfo, faBug,
 } from '@fortawesome/free-solid-svg-icons';
 import { INST_ICONS } from './instIcons';
 
@@ -143,7 +143,7 @@ export const APP_GLYPH = {
   dup: g(faClone), del: g(faTrashCan), selAll: g(faCheckDouble),
   expand: g(faUpRightAndDownLeftFromCenter), collapse: g(faDownLeftAndUpRightToCenter), windows: g(faWindowRestore),
   zoomIn: g(faMagnifyingGlassPlus), zoomOut: g(faMagnifyingGlassMinus), findSound: g(faMagnifyingGlass),
-  shortcuts: g(faKeyboard), updates: g(faArrowsRotate), whatsNew: g(faGift), ask: g(faComments), docs: g(faBookOpen), discord: DISCORD, about: g(faCircleInfo),
+  shortcuts: g(faKeyboard), updates: g(faArrowsRotate), whatsNew: g(faGift), ask: g(faComments), docs: g(faBookOpen), discord: DISCORD, bug: g(faBug), about: g(faCircleInfo),
 } satisfies Record<string, MenuGlyph>;
 
 // ---------------------------------------------------------------- instrument picker

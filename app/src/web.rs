@@ -116,6 +116,11 @@ impl Config {
 pub fn serve(cfg: Config) -> std::io::Result<()> {
     crate::ensure_c_numeric_locale();
     let listener = TcpListener::bind(&cfg.addr)?;
+    // a demo without bug reports is still a demo
+    match crate::web_reports::start(crate::web_reports::Config::from_env()) {
+        Ok(at) => eprintln!("synkopa-web: bug reports on http://{at}"),
+        Err(e) => eprintln!("synkopa-web: no bug reports: {e}"),
+    }
     eprintln!("synkopa-web: listening on ws://{} (at most {} sessions)", cfg.addr, cfg.max_sessions);
     let live = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
@@ -697,6 +702,10 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             let demo = arg(a, "demo").cloned().map(serde_json::from_value).transpose().map_err(es)?;
             e.new_project(demo.and_then(crate::DemoChoice::project).unwrap_or_else(Project::empty)).map_err(es)?;
             serde_json::to_value(e.state()).map_err(es)?
+        }
+        "engine_ping" => {
+            e.ping();
+            Value::Null
         }
         "app_info" => json!({ "version": env!("CARGO_PKG_VERSION"), "web": true }),
         // no keyboard reaches the server; the target is kept so the UI's "follow the selected

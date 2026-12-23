@@ -224,3 +224,113 @@ fn system_realtime_messages_leave_as_one_byte() {
     assert_eq!(live_len(&[0xF2, 16, 0]), 3, "song position is a real three-byte message");
     assert_eq!(live_len(&[0x92, 60, 100]), 3);
 }
+
+/// A port that dies on its second note, from a driver that takes its time to open it again.
+struct SlowReturn {
+    log: Log,
+    opened: std::sync::atomic::AtomicUsize,
+    entered: Mutex<std::sync::mpsc::Sender<()>>,
+    go: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+struct Fragile(Log, usize);
+impl OutPort for Fragile {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+        // the first connection fails for key 62 alone: the system still takes what comes after
+        if self.1 == 0 && bytes[1] == 62 {
+            return Err("a write failed".into());
+        }
+        self.0.lock().push((format!("conn-{}", self.1), bytes.to_vec()));
+        Ok(())
+    }
+}
+impl Drop for Fragile {
+    fn drop(&mut self) {
+        self.0.lock().push((format!("conn-{}", self.1), vec![]));
+    }
+}
+impl OutBackend for SlowReturn {
+    fn list(&self) -> Vec<MidiDevice> {
+        vec![MidiDevice { id: "id-Synth".into(), name: "Synth".into() }]
+    }
+    fn connect(&self, _: &str) -> Result<Box<dyn OutPort>, String> {
+        let n = self.opened.fetch_add(1, Ordering::SeqCst);
+        if n > 0 {
+            let _ = self.entered.lock().send(());
+            let _ = self.go.lock().recv();
+        }
+        Ok(Box::new(Fragile(self.log.clone(), n)))
+    }
+}
+
+/// Such a note would sound on the gear with nobody left to release it.
+#[test]
+fn no_note_leaves_through_a_dead_port_while_it_reconnects() {
+    use std::{sync::mpsc, thread, time::Duration};
+    let log: Log = Arc::default();
+    let (entered, reopening) = mpsc::channel();
+    let (release, go) = mpsc::channel();
+    let m = MidiOutManager::new(Arc::new(SlowReturn {
+        log: log.clone(),
+        opened: Default::default(),
+        entered: Mutex::new(entered),
+        go: Mutex::new(go),
+    }));
+    m.set_routes(vec![(7, "Synth".into())]);
+    m.reconcile();
+    m.sink(OutMsg { chan: 7, bytes: [0x90, 62, 100] }); // fails: the port is parked
+    let watcher = m.clone();
+    let pass = thread::spawn(move || watcher.reconcile());
+    reopening.recv_timeout(Duration::from_secs(5)).expect("the port is being opened again");
+    assert_eq!(sent_to(&log, "conn-0").last().unwrap(), &Vec::<u8>::new(), "the dead one is closed first");
+    m.sink(OutMsg { chan: 7, bytes: [0x90, 64, 100] });
+    release.send(()).unwrap();
+    pass.join().unwrap();
+    assert!(notes_out(&log, "conn-0").is_empty(), "nothing sounds that the book has lost");
+    m.sink(OutMsg { chan: 7, bytes: [0x90, 65, 100] });
+    assert_eq!(notes_out(&log, "conn-1"), vec![vec![0x90, 65, 100]], "the new connection plays on");
+    assert_eq!(m.held_notes("Synth"), vec![(7, 0, 65)]);
+}
+fn notes_out(log: &Log, id: &str) -> Vec<Vec<u8>> {
+    sent_to(log, id).into_iter().filter(|b| b.first().is_some_and(|s| s & 0xF0 == 0x90)).collect()
+}
+
+/// A driver that does not come back from opening a port until `free` is dropped.
+struct Stuck {
+    entered: std::sync::mpsc::Sender<()>,
+    free: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+impl OutBackend for Stuck {
+    fn list(&self) -> Vec<MidiDevice> {
+        vec![MidiDevice { id: "id-Synth".into(), name: "Synth".into() }]
+    }
+    fn connect(&self, _: &str) -> Result<Box<dyn OutPort>, String> {
+        let _ = self.entered.send(());
+        let _ = self.free.lock().recv();
+        Err("the driver gave up".into())
+    }
+}
+
+#[test]
+fn a_driver_that_hangs_does_not_hold_up_edits_or_messages() {
+    use std::{sync::mpsc, thread, time::Duration};
+    let (entered, opening) = mpsc::channel();
+    let (hold, free) = mpsc::channel::<()>();
+    let m = MidiOutManager::new(Arc::new(Stuck { entered, free: Mutex::new(free) }));
+    m.set_routes(vec![(7, "Synth".into())]);
+    let watcher = m.clone();
+    let pass = thread::spawn(move || watcher.reconcile());
+    opening.recv_timeout(Duration::from_secs(5)).expect("the port is being opened");
+    // every project edit sets the routes; the engine's drain thread sends what is due
+    let (tx, rx) = mpsc::channel();
+    let editor = m.clone();
+    thread::spawn(move || {
+        editor.set_routes(vec![(7, "Synth".into()), (8, "Synth".into())]);
+        editor.sink(OutMsg { chan: 7, bytes: [0x90, 60, 100] });
+        let _ = tx.send(());
+    });
+    let answered = rx.recv_timeout(Duration::from_secs(2));
+    drop(hold);
+    answered.expect("an edit goes through while the driver hangs");
+    pass.join().unwrap();
+    assert!(m.open_ports().is_empty());
+}

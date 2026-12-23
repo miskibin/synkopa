@@ -518,6 +518,12 @@ export interface Backend {
   crashReport(): Promise<string | null>;
   /** Opens a new GitHub issue on Synkopa's repository with `title` and `body` filled in; `fallback` replaces a body too long for a link. */
   openNewIssue(title: string, body: string, fallback: string): Promise<void>;
+  /** Opens issue `number` of Synkopa's repository in the browser (a bug report that was sent). */
+  openIssue(number: number): Promise<void>;
+  /** The app window as it looks now (a JPEG data URL), for a bug report; null where there is no way to take it. */
+  captureWindow(): Promise<string | null>;
+  /** Answers once the engine can take an edit; never, while it is stuck. */
+  enginePing(): Promise<void>;
   /** The project Synkopa closed on while opening it last time (it was not reopened at start), until answered; null when none. */
   openingCrash(): Promise<string | null>;
   /** The offer of `openingCrash` was answered or dismissed. */
