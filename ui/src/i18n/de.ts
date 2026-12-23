@@ -915,7 +915,6 @@ export const de: Record<keyof typeof en, string> = {
   "a.tb.posAt": "Position {pos}",
   "a.tb.clockTip": "Position (Takt:Schlag:Sechzehntel) des Songs oder im PAT-Modus des aktuellen Patterns. Klick: Minuten:Sekunden anzeigen",
   "a.tb.clockTimeTip": "Zeit (Minuten:Sekunden:Hundertstel) des Songs oder im PAT-Modus des aktuellen Patterns. Klick: Takt:Schlag:Sechzehntel anzeigen",
-  "a.tb.loopTip": "Der Loop-Bereich: Die Wiedergabe wiederholt ihn (im Playlist-Lineal festlegen). Rechtsklick entfernt ihn",
   "a.tb.follow": "Folgen",
   "a.tb.followTip": "Abspielposition folgen (F): Playlist und Piano Roll scrollen mit",
   "a.tb.stopTip": "Stopp (zurück zur Startmarkierung, wie die Leertaste) · erneut im Stopp: zurück zum Songanfang, und alle Hall- und Delay-Fahnen werden abgeschnitten (Strg+H)",

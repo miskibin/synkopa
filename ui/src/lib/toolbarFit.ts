@@ -10,15 +10,16 @@ export const FIT_LEVELS = [
   'labels',      // f1: the panel buttons' names (Browser, Piano roll, Channel rack, Mixer)
   'gaps',        // f2: tighter gaps
   'typing',      // f3: the typing keyboard's name and octave
-  'loop',        // f4: the loop range text, Last tweaked (Ctrl+Shift+E still makes its clip)
-  'ask',         // f5: Ask to icon-only; hide Ctrl K's key cap
+  'keycap',      // f4: Ctrl K's key cap
+  'ask',         // f5: Ask to icon-only
   'keyname',     // f6: the song key's name (its tiny keyboard stays)
   'cpu',         // f7: Ask (Help/F1) and the CPU meter (Settings → Audio)
   'tap',         // f8: TAP and the BPM tag (TAP stays in the tempo's right-click menu)
   'pattern',     // f9: the pattern name trimmed, its + button; undo and redo (Ctrl+Z / Ctrl+Y); Report a bug down to its icon; the Piano roll button (F7), MIDI down to its light
   'key',         // f10: the song key (the Piano roll keeps it)
   'patname',     // f11: the pattern selector down to its number
-  'panels',      // f12: tighter gaps and no panel buttons (F5–F9 or View)
+  'tight',       // f12: the tightest gaps, the update down to its icon
+  'panels',      // f13: no panel buttons (F5–F9 or View)
 ] as const;
 export const FIT_MAX = FIT_LEVELS.length;
 
@@ -28,7 +29,7 @@ export const FIT_MAX = FIT_LEVELS.length;
  */
 export const FIT_LOANS = [
   'quiet',       // r1: Ctrl K's key cap, the typing keyboard's name, the panel buttons' spare width
-  'ask',         // r2: Ask to icon-only; the loop range text (the ruler shows it)
+  'ask',         // r2: Ask to icon-only
 ] as const;
 
 /** Every class list the bar tries, roomiest first: nothing, r1…, then f1… (without the loans). */

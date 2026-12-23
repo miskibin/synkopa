@@ -914,7 +914,6 @@ export const es: Record<keyof typeof en, string> = {
   "a.tb.posAt": "Posición {pos}",
   "a.tb.clockTip": "Posición (compás:tiempo:semicorchea) de la canción o del patrón actual en PAT. Clic: mostrar minutos:segundos",
   "a.tb.clockTimeTip": "Tiempo (minutos:segundos:centésimas) de la canción o del patrón actual en PAT. Clic: mostrar compás:tiempo:semicorchea",
-  "a.tb.loopTip": "Rango del loop: la reproducción lo repite (defínelo en la regla de la Playlist). Clic derecho para quitarlo",
   "a.tb.follow": "Seguir",
   "a.tb.followTip": "Seguir el cursor de reproducción (F): la Playlist y el Piano roll se desplazan con él",
   "a.tb.stopTip": "Detener (vuelve al marcador de inicio, igual que Space) · de nuevo mientras está detenido: vuelve al inicio de la canción y corta todas las colas de reverberación / delay (Ctrl+H)",

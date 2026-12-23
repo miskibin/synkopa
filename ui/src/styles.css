@@ -80,7 +80,6 @@ a { color: var(--blue); }
 .tbtn:disabled:hover { color: var(--fg5); }
 .zbtn { width: 26px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: var(--fg2); cursor: pointer; font: 500 14px var(--sans); padding: 0; }
 .zbtn:hover { background: var(--line); }
-.loopText { font: 500 10px var(--mono); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; flex-shrink: 1; min-width: 0; }
 .projName { font: 500 11px var(--sans); color: var(--fg4); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .inmeter { position: relative; width: 64px; height: 6px; background: var(--bg0); border-radius: 2px; overflow: hidden; contain: strict; }
 .inmeter > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left; transform: scaleX(0); will-change: transform; background: var(--green); }
@@ -1282,7 +1281,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbfill:has(.midibtn) { min-width: max-content; overflow: visible; }
 .tbout { grid-area: 1 / 6; gap: 8px; padding: 0 8px; height: 26px; border-radius: 6px; background: var(--well, var(--bg0)); }
 .tbpanels { grid-area: 1 / 7 / 3 / 8; justify-content: flex-end; }
-/* across the free column too: its width counts, so a long loop range makes the bar refit instead of
+/* across the free column too: its width counts, so a long update button makes the bar refit instead of
    running under the transport switches */
 .tbview { grid-area: 2 / 5 / 3 / 7; min-width: max-content; justify-content: flex-end; gap: 10px; }
 .toolbar .winbtns { align-self: flex-start; height: 32px; position: relative; z-index: 1; }
@@ -1328,7 +1327,6 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbtime .clock { font: 500 11px var(--mono); color: var(--fg4); min-width: 9ch; }
 .tbtime .undopair { display: inline-flex; gap: 0; }
 .toolbar .tsw:disabled { color: var(--fg6); opacity: .55; cursor: default; background: transparent; }
-.tbview .loopText { color: var(--green); max-width: 200px; cursor: default; }
 /* "Last tweaked" (issue #360) sits in the status line beside the status text, in the amber of the
    automation clips it makes (a native button so the keyboard opens its menu, no button chrome) */
 /* the last tweak in the status text's slot: the same line, amber, and a button (its menu automates it) */
@@ -1367,11 +1365,11 @@ select option { background: var(--bg4); color: var(--fg); }
 .songpos .sphead::after { content: ''; position: absolute; left: 5px; top: 2px; width: 1px; height: 7px; background: var(--fg2); }
 .songpos:hover .sphead, .songpos:focus-visible .sphead { box-shadow: 0 0 0 1px var(--blue), 0 1px 2px var(--shadow); }
 /* As room runs out the least needed parts step aside, one level at a time, never half-clipped or
-   overlapping: the Toolbar measures the grid and sets .f1….f12 (lib/toolbarFit.ts lists the levels).
+   overlapping: the Toolbar measures the grid and sets .f1….f13 (lib/toolbarFit.ts lists the levels).
    Before that, .r1 and .r2 take room from quieter names to keep the panel buttons' names. */
 .toolbar.r1 .cmdbtn kbd, .toolbar.r1 .typkb .lbl { display: none; }
 .toolbar.r1 .panelstrip .panelbtn { min-width: 64px; padding: 0 6px; }
-.toolbar.r2 .askbtn span, .toolbar.r2 .loopText { display: none; }
+.toolbar.r2 .askbtn span { display: none; }
 .toolbar.r2 .tbgrid { column-gap: 16px; }
 .toolbar.f1 .panelbtn .lbl { display: none; }
 /* icons alone: squares, centred on the bar's height */
@@ -1381,8 +1379,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f5 .panelstrip .panelbtn { width: 34px; height: 34px; }
 .toolbar.f2 .tbgrid { column-gap: 14px; }
 .toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct { display: none; }
-.toolbar.f4 .loopText { display: none; }
-.toolbar.f5 .askbtn span, .toolbar.f5 .cmdbtn kbd { display: none; }
+.toolbar.f4 .cmdbtn kbd { display: none; }
+.toolbar.f5 .askbtn span { display: none; }
 .toolbar.f7 .askbtn { display: none; }
 .toolbar.f6 .keybadge .kname, .toolbar.f6 .keybadge .kauto { display: none; }
 .keybadge .kupd { flex: none; color: var(--blue-hi); }
@@ -1404,7 +1402,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f12 .tbgrid { column-gap: 2px; padding-right: 4px; }
 .toolbar.f12 .tbview { gap: 6px; }
 .toolbar.f12 .tbout { padding-inline: 4px; gap: 4px; }
-.toolbar.f12 .panelstrip { display: none; }
+.toolbar.f13 .panelstrip { display: none; }
 .toolbar.f12 .updsw .lbl { display: none; }
 .ibtn:disabled { color: var(--fg6); cursor: default; background: transparent; }
 .seg > button:disabled { color: var(--fg6); cursor: default; background: transparent; }

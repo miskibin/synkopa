@@ -556,17 +556,11 @@ export function Toolbar() {
             </div>
           </ChipBoundary>
         </div>
-        {/* under the output, left of the panel buttons: the update, the loop range (when there is one), the plugin windows, Report a bug */}
+        {/* under the output, left of the panel buttons: the update, the plugin windows, Report a bug */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
             <UpdateChip />
-            <Show when={S.project.loop}>{l => (
-              <span data-drag class="loopText" title={t('a.tb.loopTip')}
-                onContextMenu={e => { e.preventDefault(); openMenu(e.clientX, e.clientY, [{ t: 'item', label: t('a.pl.deleteLoop'), act: () => { A.setLoop(null, t('a.pl.deleteLoop')); say(t('a.pl.loopDeleted')); } }]); }}>
-                LOOP {fmtPos(l().a, sigs())} – {fmtPos(l().b, sigs())}
-              </span>
-            )}</Show>
             {/* the open plugin windows: how many, and all of them away or back */}
             <Show when={wins()}>
               <button class={['tsw winsbtn', { on: !anyTucked() }]} onClick={() => (anyTucked() ? A.showPlugs() : A.playlistFront())}
