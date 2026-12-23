@@ -56,6 +56,7 @@ export function BugButton() {
   return (
     <button class="bugbtn" aria-label={t('a.bug.title')} title={t('a.bug.tip')} disabled={shooting()} onClick={() => void openBugReport()}>
       <svg width="14" height="14" viewBox={APP_GLYPH.bug.vb} aria-hidden="true"><path d={APP_GLYPH.bug.d} fill="currentColor" /></svg>
+      <span class="lbl">{t('a.bug.title')}</span>
     </button>
   );
 }

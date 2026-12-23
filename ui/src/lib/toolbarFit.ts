@@ -8,14 +8,14 @@
 /** The levels, least needed first (what each one hides is in styles.css). */
 export const FIT_LEVELS = [
   'labels',      // f1: the panel buttons' names (Browser, Piano roll, Channel rack, Mixer)
-  'roll',        // f2: the Piano roll button (F7 and the View menu open it; a laptop's 1366 px has no room for it)
-  'typing',      // f3: the typing keyboard's name and octave, Follow's name
+  'gaps',        // f2: tighter gaps
+  'typing',      // f3: the typing keyboard's name and octave
   'loop',        // f4: the loop range text, Last tweaked (Ctrl+Shift+E still makes its clip)
   'ask',         // f5: Ask to icon-only; hide Ctrl K's key cap
   'keyname',     // f6: the song key's name (its tiny keyboard stays)
   'cpu',         // f7: Ask (Help/F1) and the CPU meter (Settings → Audio)
   'tap',         // f8: TAP and the BPM tag (TAP stays in the tempo's right-click menu)
-  'pattern',     // f9: the pattern name trimmed, its + button
+  'pattern',     // f9: the pattern name trimmed, its + button; undo and redo (Ctrl+Z / Ctrl+Y); Report a bug down to its icon; the Piano roll button (F7), MIDI down to its light
   'key',         // f10: the song key (the Piano roll keeps it)
   'patname',     // f11: the pattern selector down to its number
   'panels',      // f12: tighter gaps and no panel buttons (F5–F9 or View)
@@ -27,8 +27,8 @@ export const FIT_MAX = FIT_LEVELS.length;
  * them room first. If the panel names still do not fit, they go and these come back.
  */
 export const FIT_LOANS = [
-  'quiet',       // r1: Ctrl K's key cap, the typing keyboard's and Follow's names, looser button padding
-  'ask',         // r2: Ask to icon-only
+  'quiet',       // r1: Ctrl K's key cap, the typing keyboard's name, the panel buttons' spare width
+  'ask',         // r2: Ask to icon-only; the loop range text (the ruler shows it)
 ] as const;
 
 /** Every class list the bar tries, roomiest first: nothing, r1…, then f1… (without the loans). */
