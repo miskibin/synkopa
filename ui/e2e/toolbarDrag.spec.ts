@@ -1,4 +1,4 @@
-import { expect, test, toolbarSettled } from './fixtures';
+import { engine, expect, test, toolbarSettled } from './fixtures';
 
 // The custom title bar moves the window from any empty spot. A cell is as wide as its column, so a short
 // control over a longer one (the key badge over the transport switches) leaves room in its cell: a press
@@ -71,4 +71,14 @@ test('the panel buttons are both rows high with their names, square without, and
     });
     expect(gap, `${width} px`).toBeGreaterThan(0);
   }
+});
+
+test('a click on the pattern lists the patterns, and Report a bug is in words down to a laptop', async ({ app }) => {
+  await app.setViewportSize({ width: 1366, height: 900 });
+  await toolbarSettled(app);
+  await expect(app.locator('.bugbtn .lbl')).toBeVisible();
+  const sel = app.locator('.patselbtn'), second = (await engine(app)).project.patterns[1].name;
+  await sel.click();
+  await app.getByText(`2 · ${second}`, { exact: true }).click();
+  await expect(sel).toContainText(second);
 });

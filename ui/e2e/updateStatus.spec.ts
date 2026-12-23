@@ -32,7 +32,7 @@ test('the update sits beside Follow and leaves the hint its room at each toolbar
       const fill = await update.evaluate(e => getComputedStyle(e).backgroundColor);
       const green = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--green)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; });
       expect(fill).toBe(green);
-      expect(await page.locator('.tbview .follow').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+      expect(await page.locator('.toolbar .follow').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     });
   }
 });

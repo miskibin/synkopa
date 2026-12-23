@@ -855,11 +855,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .graphtabs > button { width: auto; padding: 0 8px; font: 600 10px var(--sans); color: var(--fg3); }
 .patselbox { display: flex; align-items: center; gap: 1px; }
 .patselbtn { height: 26px; max-width: 200px; min-width: 110px; overflow: hidden; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 6px 0 0 6px; background: var(--bg0); color: var(--fg-hi); font: 600 11px var(--sans); cursor: pointer; }
-.patselbtn:hover, .patselarrow:hover, .patselnew:hover { background: var(--bg6); color: var(--fg-hi); }
+.patselbtn:hover, .patselnew:hover { background: var(--bg6); color: var(--fg-hi); }
 .patselbtn .num { flex: none; font-size: 10px; color: var(--fg4); }
 .patselbtn .ell { flex: 1; min-width: 0; text-align: left; }
-.patselarrow { width: 24px; height: 26px; display: grid; place-items: center; border: 0; background: var(--bg0); color: var(--fg3); cursor: pointer; padding: 0; }
-.patselarrow:hover { color: var(--fg-hi); border-color: var(--line3); }
 .patselnew { width: 24px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 0 6px 6px 0; background: var(--bg0); color: var(--fg3); cursor: pointer; padding: 0; }
 .patselnew:hover { color: var(--fg-hi); border-color: var(--line3); }
 .patwin .winhd { gap: 6px; }
@@ -1276,7 +1274,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbtransport { grid-area: 1 / 2; gap: 4px; }
 .tbpos { grid-area: 2 / 2; }
 .tbtempo { grid-area: 1 / 3; }
-.tbtime { grid-area: 2 / 3; padding-left: 10px; }
+.tbtime { grid-area: 2 / 3; padding-left: 10px; box-sizing: border-box; min-width: max-content; }
+.tbtime .undopair { margin-left: auto; }
 .tbpat { grid-area: 1 / 4; }
 .tbtoggles { grid-area: 2 / 4; gap: 2px; }
 .tbfill { grid-area: 1 / 5; overflow: hidden; }
@@ -1306,7 +1305,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .keybadge:hover, .toolbar .keybadge.on { background: var(--tone2, var(--bg6)); }
 .keybadge.none .kname { color: var(--fg5); font-weight: 500; }
 .keybox { position: relative; display: flex; }
-.toolbar .patselbox, .toolbar .patselbtn, .toolbar .patselarrow, .toolbar .patselnew { height: 26px; box-sizing: border-box; }
+.toolbar .patselbox, .toolbar .patselbtn, .toolbar .patselnew { height: 26px; box-sizing: border-box; }
 .toolbar .patselbtn { min-width: 150px; }
 .tbout .mainvol { height: 26px; padding: 0; }
 .tbout .masterout { height: 22px; }
@@ -1326,8 +1325,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .tsw:hover { background: var(--line); color: var(--fg-hi); }
 .toolbar .tsw.on { color: var(--blue-hi); }
 .toolbar .tsw.count { font: 600 10px var(--mono); letter-spacing: .04em; }
-.tbtime .clock { font: 500 11px var(--mono); color: var(--fg4); min-width: 0; }
-.tbview .undopair { display: inline-flex; gap: 0; }
+.tbtime .clock { font: 500 11px var(--mono); color: var(--fg4); min-width: 9ch; }
+.tbtime .undopair { display: inline-flex; gap: 0; }
 .toolbar .tsw:disabled { color: var(--fg6); opacity: .55; cursor: default; background: transparent; }
 .tbview .loopText { color: var(--green); max-width: 200px; cursor: default; }
 /* "Last tweaked" (issue #360) sits in the status line beside the status text, in the amber of the
@@ -1370,7 +1369,7 @@ select option { background: var(--bg4); color: var(--fg); }
 /* As room runs out the least needed parts step aside, one level at a time, never half-clipped or
    overlapping: the Toolbar measures the grid and sets .f1….f12 (lib/toolbarFit.ts lists the levels).
    Before that, .r1 and .r2 take room from quieter names to keep the panel buttons' names. */
-.toolbar.r1 .cmdbtn kbd, .toolbar.r1 .typkb .lbl, .toolbar.r1 .follow .lbl { display: none; }
+.toolbar.r1 .cmdbtn kbd, .toolbar.r1 .typkb .lbl { display: none; }
 .toolbar.r1 .panelstrip .panelbtn { min-width: 64px; padding: 0 6px; }
 .toolbar.r2 .askbtn span, .toolbar.r2 .loopText { display: none; }
 .toolbar.r2 .tbgrid { column-gap: 16px; }
@@ -1380,8 +1379,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f1 .panelstrip .panelbtn { width: 38px; min-width: 0; height: 38px; padding: 0; }
 .toolbar.f2 .panelstrip { gap: 2px; }
 .toolbar.f5 .panelstrip .panelbtn { width: 34px; height: 34px; }
-.toolbar.f2 .undopair { display: none; }
-.toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct, .toolbar.f3 .follow .lbl { display: none; }
+.toolbar.f2 .tbgrid { column-gap: 14px; }
+.toolbar.f3 .typkb .lbl, .toolbar.f3 .typoct { display: none; }
 .toolbar.f4 .loopText { display: none; }
 .toolbar.f5 .askbtn span, .toolbar.f5 .cmdbtn kbd { display: none; }
 .toolbar.f7 .askbtn { display: none; }
@@ -1394,9 +1393,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .keysug .ksbtns { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 2px; }
 .keysug .ksbtns .smallbtn, .toolpop .keysug .ksbtns .smallbtn.primary { height: 26px; margin: 0; }
 .toolbar.f7 .cpumeter { display: none; }
-.toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
-.toolbar.f9 .patselnew, .toolbar.f9 .rollbtn, .toolbar.f9 .midibtn .midinote { display: none; }
-.toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; }
+.toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9, .toolbar.f8 .follow .lbl { display: none; }
+.toolbar.f9 .patselnew, .toolbar.f9 .undopair, .toolbar.f9 .bugbtn .lbl, .toolbar.f9 .rollbtn, .toolbar.f9 .midibtn .midinote { display: none; }
+.toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; border-radius: 6px; }
 .toolbar.f9 .tbgrid { column-gap: 12px; }
 .toolbar.f10 .keybox { display: none; }
 .toolbar.f11 .patselbtn { min-width: 0; max-width: none; }
@@ -2880,7 +2879,7 @@ button.chip { color: var(--fg); }
 :root[data-theme="light"] { --well: color-mix(in srgb, var(--bg0) 35%, transparent); }
 /* outlined buttons and fields: a tone block (focus keeps its ring) */
 .tapbtn, .presetbar, .tog, .mixctl, .nb-tog, .syn-preset .arrow, .syn-preset .name, .fxcl-q, .askq, .clipcap, .consent, .cins,
-.patname, .patwin .bars, .patselbtn, .patselarrow, .patselnew, .themecard, .themesys { border-color: transparent; }
+.patname, .patwin .bars, .patselbtn, .patselnew, .themecard, .themesys { border-color: transparent; }
 .tapbtn, .tog, .mixctl, .nb-tog, .syn-preset .arrow { background: var(--tone1); }
 .tapbtn:hover, .tog:hover, .mixctl:hover, .nb-tog:hover, .syn-preset .arrow:hover { background: var(--tone2); }
 .askq:focus, .fxcl-q:focus, .textin:focus { border-color: var(--blue); }
@@ -2888,8 +2887,8 @@ button.chip { color: var(--fg); }
 .seg2 { border-color: transparent; background: var(--well); }
 /* the app bar's pattern selector: one block, its parts told apart by a hair of the ground */
 .toolbar .patselbox { gap: 1px; }
-.patselbtn, .patselarrow, .patselnew { background: var(--well); }
-.patselarrow:hover, .patselnew:hover, .patselbtn:hover { background: var(--tone2); }
+.patselbtn, .patselnew { background: var(--well); }
+.patselnew:hover, .patselbtn:hover { background: var(--tone2); }
 /* popovers */
 .toolpop { border: 0; box-shadow: 0 0 0 1px color-mix(in srgb, #000 22%, transparent), 0 12px 32px var(--shadow), var(--lift); }
 .toolpop .toolgrid { border-bottom: 0; }
@@ -3175,8 +3174,8 @@ button.chip { color: var(--fg); }
 .aboutlinks .linkbtn:disabled { opacity: .45; cursor: default; }
 .dlgfoot .aboutcopy { margin-right: auto; }
 /* Report a bug: always at the bar's end, before the window buttons; quiet until pointed at */
-.bugbtn { flex: none; align-self: flex-start; position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 26px; margin: 4px 6px 0 -4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fg4); cursor: pointer; }
-.bugbtn:hover { background: var(--line); color: var(--fg-hi); }
+.bugbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: var(--line); color: var(--fg2); font: 500 11.5px var(--sans); white-space: nowrap; cursor: pointer; }
+.bugbtn:hover { background: var(--line2); color: var(--fg-hi); }
 .bugbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .bugbtn:disabled { opacity: .5; }
 .bugdlg { width: min(560px, 94vw); max-height: 92vh; }

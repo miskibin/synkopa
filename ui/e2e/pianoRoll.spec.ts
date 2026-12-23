@@ -466,7 +466,7 @@ test('Piano roll shares the title row on wide panels and restores local selector
   await expect(pattern).toBeHidden();
   await expect(key).toBeHidden();
   await expect(app.locator('.toolbar .keybadge')).toBeVisible();
-  await expect(app.locator('.toolbar .patselarrow')).toBeVisible();
+  await expect(app.locator('.toolbar .patselbtn')).toBeVisible();
   await snap.click();
   await expect(roll.locator('.gcpop')).toBeVisible();
   await app.keyboard.press('Escape');

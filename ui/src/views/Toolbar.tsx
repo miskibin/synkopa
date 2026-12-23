@@ -455,7 +455,28 @@ export function Toolbar() {
             <PatSelector />
           </ChipBoundary>
         </div>
-        <div class="tbc tbtime" data-drag><PosReadout /></div>
+        <div class="tbc tbtime" data-drag>
+          <PosReadout />
+          <ChipBoundary name={t('d.ui.pn.transport')}>
+            {/* Undo and redo where a pointer user reaches them, under the pattern (they hide when the window narrows;
+                Ctrl+Z / Ctrl+Y work everywhere): the title names the step, like the Edit menu */}
+            <span class="undopair">
+              <button class="tsw undobtn" disabled={!S.canUndo} onClick={() => void A.undo()} title={t('a.tb.undoTip')} aria-label={t('a.mn.undo')}>
+                <Icon d="M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11" size={12} />
+              </button>
+              <button class="tsw redobtn" disabled={!S.canRedo} onClick={() => void A.redo()} title={t('a.tb.redoTip')} aria-label={t('a.mn.redo')}>
+                <Icon d="m15 14 5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13" size={12} />
+              </button>
+            </span>
+            <button class={['tsw follow', { on: U.follow }]} aria-pressed={U.follow ? 'true' : 'false'} title={t('a.tb.followTip')} onClick={() => setU('follow', !U.follow)}>
+              {/* the playhead, moving on */}
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1.5 1.5h7L5 5.5z" fill="currentColor" /><path d="M5 5v9.5 M10 6l3.5 3.5L10 13" />
+              </svg>
+              <span class="lbl">{t('a.tb.follow')}</span>
+            </button>
+          </ChipBoundary>
+        </div>
         <div class="tbc tbpat" data-drag><ChipBoundary name={t('d.ui.pn.transport')}><KeyBadge /></ChipBoundary></div>
         {/* the transport's switches, under the pattern: plain icons, lit when on */}
         <div class="tbc tbtoggles" data-drag>
@@ -536,7 +557,7 @@ export function Toolbar() {
             </div>
           </ChipBoundary>
         </div>
-        {/* under the output, left of the panel buttons: the loop range (when there is one), undo and Follow (F); what a tool does is on its button's hover */}
+        {/* under the output, left of the panel buttons: the update, the loop range (when there is one), the plugin windows, Report a bug */}
         <div class="tbc tbview" data-drag>
           <ChipBoundary name={t('d.ui.pn.panels')}>
             {/* a found, downloading or downloaded update: a quiet row 2 switch here, so the status line keeps its room */}
@@ -554,25 +575,11 @@ export function Toolbar() {
                 <PanelIcon name="windows" size={13} /><span class="cnt mono">{wins()}</span>
               </button>
             </Show>
-            {/* Undo and redo where a pointer user reaches them, quiet in row 2 (they hide when the window narrows;
-                Ctrl+Z / Ctrl+Y work everywhere): the title names the step, like the Edit menu */}
-            <span class="undopair">
-              <button class="tsw undobtn" disabled={!S.canUndo} onClick={() => void A.undo()} title={t('a.tb.undoTip')} aria-label={t('a.mn.undo')}>
-                <Icon d="M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11" size={12} />
-              </button>
-              <button class="tsw redobtn" disabled={!S.canRedo} onClick={() => void A.redo()} title={t('a.tb.redoTip')} aria-label={t('a.mn.redo')}>
-                <Icon d="m15 14 5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13" size={12} />
-              </button>
-            </span>
-            <button class={['tsw follow', { on: U.follow }]} aria-pressed={U.follow ? 'true' : 'false'} title={t('a.tb.followTip')} onClick={() => setU('follow', !U.follow)}>
-              <Icon d="M5 4v16 M9 8l10 4-10 4z" size={12} />
-              <span class="lbl">{t('a.tb.follow')}</span>
-            </button>
           </ChipBoundary>
+          {/* in words, beside the big buttons; no fit level hides it, and a part that failed does not take it along */}
+          <BugButton />
         </div>
       </div>
-      {/* outside the grid: no fit level hides it, and a part that failed does not take it along */}
-      <BugButton />
       <Show when={win}>
         <div class="winbtns">
           <button title={t('a.tb.minimize')} aria-label={t('a.tb.minimize')} onClick={() => void win!.minimize()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" /></svg></button>
@@ -822,11 +829,12 @@ function PatSelector() {
     if (Math.abs(acc) < 40) return;
     scrollPattern(acc > 0 ? 1 : -1); acc = 0;
   };
+  const list = (el: HTMLElement) => { const b = el.getBoundingClientRect(); patternMenu(b.left, b.bottom + 4, true); };
   return (
     <div class="patselbox" data-patsel>
-      {/* the name shows the pattern in the Channel Rack; the arrow (or a right-click) lists the patterns */}
-      <button class="patselbtn" title={t('b.ps.title')} onWheel={wheel} onClick={() => openRack()}
-        onContextMenu={e => { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); patternMenu(r.left, r.bottom + 4, true); }}>
+      {/* a click (left or right) lists the patterns, like the pattern chip of the editors */}
+      <button class="patselbtn" title={t('b.ps.title')} aria-haspopup="menu" onWheel={wheel} onClick={e => list(e.currentTarget)}
+        onContextMenu={e => { e.preventDefault(); list(e.currentTarget); }}>
         <Show when={curPat()} fallback={<span class="ell" style={{ color: 'var(--fg5)' }}>—</span>}>
           {p => <>
             <span class="num mono">{n()}</span>
@@ -834,10 +842,6 @@ function PatSelector() {
             <span class="ell">{p().name}</span>
           </>}
         </Show>
-      </button>
-      <button class="patselarrow" title={t('b.ps.list')} aria-label={t('b.ps.list')}
-        onClick={e => { const r = (e.currentTarget.previousElementSibling as HTMLElement).getBoundingClientRect(); patternMenu(r.left, r.bottom + 4, true); }}>
-        <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
       </button>
       <button class="patselnew" title={t('b.pat.new')} onClick={() => { newPattern(); openRack(); }}><Icon d="M12 5v14 M5 12h14" size={11} /></button>
     </div>
