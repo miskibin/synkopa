@@ -42,7 +42,8 @@ import { fetModes, FetViz } from './fx/fet';
 import { ReverbViz, verbDrag, verbHit, verbLayout, verbView, type VerbHandle } from './fx/reverb';
 import { dragFactor, roomGeom, roomText } from './fx/reverbRoom';
 import { resizeRoom } from '../lib/reverbSpace';
-import { SatViz } from './fx/satDelay';
+import { SatViz } from './fx/sat';
+import { limDb, limHit, LimitViz } from './fx/limit';
 import { DelayViz } from './fx/delay';
 import { TuneViz, displayedTune, tuneMask, tuneNextMask, TUNE_SCALE_CUSTOM } from './fx/tune';
 import { RiderViz } from './fx/rider';
@@ -74,7 +75,8 @@ import { CommunityBody } from './fx/CommunityBody';
 function makeViz(f: Fx): Viz | null {
   switch (f.type) {
     case 'eq': return new EqViz();
-    case 'comp': case 'limit': return new DynViz();
+    case 'comp': return new DynViz();
+    case 'limit': return new LimitViz();
     case 'sat': return new SatViz();
     case 'delay': return new DelayViz();
     case 'reverb': return new ReverbViz(f.id);
@@ -101,13 +103,15 @@ function makeViz(f: Fx): Viz | null {
     default: return null;
   }
 }
-const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 360, tune: 280, fet: 250, sat: 240, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
+const VIZ_H: Partial<Record<Fx['type'], number>> = { eq: 300, reverb: 360, tune: 280, fet: 250, sat: 220, limit: 300, deess: 230, denoise: 240, voice: 250, vocoder: 210, rider: 220, half: 250, delay: 230, warp: 400, pump: 150, chorus: 170, phaser: 220, gate: 210, filter: 220, stereo: 250, analyzer: 360, multiband: 270, patina: 170, bloom: 210, master: 340 };
 
 const HINTS: Partial<Record<Fx['type'], TranslationKey>> = {
   eq: 'c.fx.hint.eq',
   reverb: 'c.fx.hint.reverb',
   deess: 'c.fx.hint.deess',
   fet: 'c.fx.hint.fet',
+  limit: 'c.fx.hint.limit',
+  sat: 'c.fx.hint.sat',
   denoise: 'c.fx.hint.denoise',
   tune: 'c.fx.hint.tune',
   half: 'c.fx.hint.half',
@@ -203,6 +207,7 @@ export function FxWindow(props: { pw: PlugWin; z: number }) {
                   </>} />
                 }>
                   <Show when={fx().type === 'reverb'}><ReverbBar fx={fx()} /></Show>
+                  <Show when={fx().type === 'sat'}><SatBar fx={fx()} /></Show>
                   <Show when={warpViz}>{v => <WarpToolbar viz={v()} />}</Show>
                   <Show when={fx().type === 'eq'} fallback={
                     <Show when={tune()} fallback={
@@ -403,17 +408,16 @@ const LAYOUT: Partial<Record<FxKind, Section[]>> = {
     { title: 'c.fx.sec.output', items: [{ id: 'output', size: 'lg' }, { id: 'mix', size: 'sm' }] },
   ],
   limit: [
-    { title: 'c.fx.sec.volume', items: [{ id: 'gain', size: 'lg' }] },
-    { title: 'c.fx.sec.ceiling', items: [{ id: 'ceil' }] },
-    { title: 'c.fx.sec.time', adv: true, items: [{ id: 'rel' }, { stack: [{ id: 'auto', small: true }] }, { id: 'look', size: 'sm' }] },
-    { title: 'c.fx.sec.output', adv: true, items: [{ id: 'link', size: 'sm' }, { id: 'out', size: 'sm' }] },
+    { title: 'c.fx.sec.volume', items: [{ id: 'gain', size: 'lg' }, { id: 'ceil', size: 'lg' }] },
+    { title: 'c.fx.sec.time', items: [{ id: 'rel' }, { stack: [{ id: 'auto', small: true }] }] },
+    { title: 'c.fx.sec.output', adv: true, items: [{ id: 'look' }, { id: 'link' }, { id: 'out' }] },
   ],
+  // the style is picked on the bar above the picture (SatBar); one row: push, colour, level
   sat: [
-    { title: 'c.fx.sec.character', items: [{ stack: [{ id: 'style', small: true }] }] },
     { title: 'c.fx.sec.drive', items: [{ id: 'drive', size: 'lg' }, { stack: [{ id: 'punish', labels: ['c.fx.lab.normal', 'Punish +20'], small: true, danger: 1 }] }] },
-    { title: 'c.fx.sec.tone', items: [{ id: 'lowcut' }, { id: 'thump', size: 'sm' }, { id: 'tone', ends: ['c.fx.end.dark', 'c.fx.end.bright'] }, { id: 'highcut' }, { stack: [{ id: 'steep', labels: ['c.fx.lab.gentle', 'c.fx.lab.steep'], small: true }] }] },
+    { title: 'c.fx.sec.tone', items: [{ id: 'lowcut' }, { id: 'tone', ends: ['c.fx.end.dark', 'c.fx.end.bright'] }, { id: 'highcut' }] },
     { title: 'c.fx.sec.output', items: [{ stack: [{ id: 'auto', labels: ['c.fx.lab.manual', 'Auto'], small: true }] }, { id: 'mix' }, { id: 'out' }] },
-    { title: 'c.fx.sec.quality', adv: true, items: [{ stack: [{ id: 'hq', labels: ['2×', '4× HQ'], small: true }] }] },
+    { title: 'c.fx.sec.quality', adv: true, items: [{ id: 'thump' }, { stack: [{ id: 'steep', labels: ['c.fx.lab.gentle', 'c.fx.lab.steep'], small: true }] }, { stack: [{ id: 'hq', labels: ['2×', '4× HQ'], small: true }] }] },
   ],
   // first view: the four things you reach for (time, repeats, stereo, level); the loop's
   // character (filter detail, drive, lo-fi, diffusion, modulation) is under "Advanced"
@@ -717,7 +721,7 @@ function FxBar(props: { fx: Fx }) {
 /** Effects laid out as a strip of module columns (under a picture per module), RC-20 style. */
 const COLUMNS = new Set<string>(['patina']);
 /** Effects whose knobs are one plain row across the window, without boxes. */
-const FLAT = new Set<string>(['reverb']);
+const FLAT = new Set<string>(['reverb', 'sat', 'limit']);
 /** The Multiband's thresholds: dragged in its display, not knobs. */
 const MB_THRESHOLDS = ['dl', 'dm', 'dh', 'ul', 'um', 'uh'];
 /** Chorus / Phaser: the LFO follows the tempo. */
@@ -853,7 +857,7 @@ function Sections(props: { fx: Fx; advOnly?: boolean }) {
     barIds(props.fx.type).forEach(id => placed.add(id));
     const known = new Set(defs.map(p => p.id));
     // the tuner's key/scale/voice have their own row and customScale is the ribbon's clicks; the reverb's space has a row too; Warp's slots are picked on its slot strip
-    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'reverb' && p.id === 'space') && !(props.fx.type === 'tune' && ['key', 'scale', 'voice', 'customScale'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
+    const rest = defs.filter(p => !placed.has(p.id) && !(props.fx.type === 'reverb' && p.id === 'space') && !(props.fx.type === 'sat' && p.id === 'style') && !(props.fx.type === 'tune' && ['key', 'scale', 'voice', 'customScale'].includes(p.id)) && !(props.fx.type === 'warp' && ['tslot', 'vslot'].includes(p.id)) && !(props.fx.type === 'pump' && ['curve', 'slope', 'split'].includes(p.id))
       && !(props.fx.type === 'multiband' && MB_THRESHOLDS.includes(p.id)));
     // drop layout items the engine does not define (older catalog), then sections left empty
     const keep = (xs: Item[]): Item[] => xs.flatMap((x): Item[] => {
@@ -926,6 +930,15 @@ function ReverbBar(props: { fx: Fx }) {
       <div style={{ flex: 1 }} />
       <Segmented small options={[t('c.verb.viewRoom'), t('c.verb.viewTone')]} value={() => (verbView.get(props.fx.id) === 'tone' ? 1 : 0)} color={color}
         pick={i => verbView.set(props.fx.id, i ? 'tone' : 'room')} title={t('c.verb.viewTip')} />
+    </div>
+  );
+}
+
+/** Saturator: the character, before everything else. */
+function SatBar(props: { fx: Fx }) {
+  return (
+    <div class="warptools">
+      <Show when={defOf(props.fx, 'style')}>{p => <ParamChoice fxId={props.fx.id} p={p()} color={FXMETA.sat.color} small hideLabel />}</Show>
     </div>
   );
 }
@@ -1067,6 +1080,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; di
     if (got.f.type === 'eq') eqPointerDown(e, cv, props.fxId, viz as EqViz);
     else if (got.f.type === 'reverb') verbDown(e, got.f);
     else if (got.f.type === 'deess') deessDown(e, got.f);
+    else if (got.f.type === 'limit') limitDown(e, got.f);
     else if (got.f.type === 'voice') voiceDown(e);
     else if (got.f.type === 'vocoder') vocoderDown(e);
     else if (got.f.type === 'half') halfDown(e, got.f);
@@ -1089,6 +1103,10 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; di
       const onF = x >= G.sx && Math.abs(x - deessFx(got.f.params.freq ?? 6000, W, H)) < 8;
       if (onThr !== d.hoverThr || onF !== d.hoverFreq) { d.hoverThr = onThr; d.hoverFreq = onF; version++; }
       cv.style.cursor = onThr ? 'ns-resize' : onF ? 'ew-resize' : 'default';
+    } else if (got.f.type === 'limit') {
+      const v = viz as LimitViz, { x, y, W, H } = rel(e), on = limHit(got.f.params.ceil ?? -1, x, y, W, H);
+      if (on !== v.hover) { v.hover = on; version++; }
+      cv.style.cursor = on ? 'ns-resize' : 'default';
     } else if (got.f.type === 'reverb') {
       const v = viz as ReverbViz, { x, y, W, H } = rel(e), on = verbHit(v.shown(got.f), x, y, W, H, verbView.get(props.fxId));
       if (on !== v.hover) { v.hover = on; version++; }
@@ -1132,6 +1150,7 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; di
     const got = ff(); if (!got || !viz) return;
     if (got.f.type === 'eq') eqLeave(viz as EqViz);
     if (got.f.type === 'deess') { const d = viz as DeessViz; d.hoverThr = d.hoverFreq = false; version++; }
+    if (got.f.type === 'limit') { (viz as LimitViz).hover = false; version++; }
     if (got.f.type === 'voice') { (viz as VoiceViz).hover = false; version++; }
     if (got.f.type === 'vocoder') { (viz as VocoderViz).hover = false; version++; }
     if (got.f.type === 'half') { (viz as HalfViz).hover = null; version++; }
@@ -1340,6 +1359,23 @@ function VizCanvas(props: { fxId: Id; pw: PlugWin; height: number; viz?: Viz; di
       const nv = findFx(props.fxId)?.f.params[id] ?? params[id];
       say(name + ': ' + (isThr && nv >= -0.05 ? t('c.ms.off') : fmtLong(pd, nv)));
     }, () => { g.end(); v.drag = null; version++; }, id === 'xlo' || id === 'xhi' ? 'ew-resize' : 'ns-resize');
+  };
+  /** Limiter: the Ceiling line, dragged (recorded like its knob while a take records automation). */
+  const limitDown = (e: PointerEvent, f: Fx) => {
+    const { x, y, W, H } = rel(e), pd = defOf(f, 'ceil');
+    if (e.button !== 0 || !pd || !limHit(f.params.ceil ?? pd.def, x, y, W, H)) return;
+    e.preventDefault();
+    const name = tName(pd.label), val = (n: number) => pd.min + n * (pd.max - pd.min);
+    if (e.altKey || dblCheck('ceil' + props.fxId)) { const op = setParam(props.fxId, 'ceil', pd.def); if (op) commit([op], name); return; }
+    const mk = (n: number) => { const op = setParam(props.fxId, 'ceil', Math.round(val(n) * 10) / 10); return op ? [op] : null; };
+    const g = autoTweak({ kind: 'fx', fxId: props.fxId, param: 'ceil' }, name, mk, { color: FXMETA.limit.color });
+    const v = viz as LimitViz, r = cv.getBoundingClientRect(), off = limDb(y, H) - (f.params.ceil ?? pd.def);
+    v.drag = true; version++;
+    track(ev => {
+      const db = clamp(limDb(ev.clientY - r.top, H) - off, pd.min, pd.max);
+      g.move((db - pd.min) / (pd.max - pd.min));
+      say(name + ': ' + fmtLong(pd, Math.round(db * 10) / 10));
+    }, () => { g.end(); v.drag = false; version++; }, 'ns-resize');
   };
   const deessDown = (e: PointerEvent, f: Fx) => {
     if (e.button !== 0) return;

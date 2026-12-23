@@ -1632,19 +1632,20 @@ select option { background: var(--bg4); color: var(--fg); }
 .cname .cicon { margin-right: 4px; }
 
 /* settings dialog (views/Settings): category navigation and a flat list of preferences */
-.dialog.setdlg { width: min(1020px, 96vw); height: min(710px, 92vh); max-height: none; padding: 0; display: flex; overflow: hidden; border-radius: 12px; }
+.dialog.setdlg { width: min(1020px, 96vw); height: min(800px, 92vh); max-height: none; padding: 0; display: flex; overflow: hidden; border-radius: 12px; }
 .setdlg .settabs { flex: none; width: 200px; display: flex; flex-direction: column; gap: 2px; padding: 24px 12px; background: var(--bg3); border-right: 1px solid var(--line); overflow-y: auto; }
 .setdlg .settitle { display: flex; align-items: center; gap: 8px; padding: 0 10px 24px; font: 600 14px var(--sans); color: var(--fg-hi); }
 .setdlg .settabs button { display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; color: var(--fg2); padding: 10px; border-radius: 6px; cursor: pointer; font: 500 13px var(--sans); }
 .setdlg .settabs button:hover { background: var(--bg6); color: var(--fg-hi); }
 .setdlg .settabs button.on { background: var(--tone2); color: var(--fg-hi); }
 .setdlg .settabs button:focus-visible { outline: 1px solid var(--blue); outline-offset: -1px; }
-.setdlg .setmain { --inset: clamp(16px, 3.5vw, 48px); flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.setdlg .setmain { position: relative; --inset: clamp(16px, 3.5vw, 48px); flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .setdlg .setph { flex: none; display: flex; align-items: center; gap: 12px; padding: 28px var(--inset) 16px; }
 .setdlg .setphtx { flex: 1; min-width: 0; }
 .setdlg .setph h2 { margin: 0; font: 600 22px var(--sans); color: var(--fg-hi); }
 .setdlg .setph p { margin: 5px 0 0; font: 13px var(--sans); color: var(--fg4); }
-.setdlg .setx { flex: none; width: 30px; height: 30px; border: 0; border-radius: 7px; background: transparent; color: var(--fg3); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+/* in the window's corner, like every other window's (not in line with the controls below) */
+.setdlg .setx { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; border: 0; border-radius: 7px; background: transparent; color: var(--fg3); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .setdlg .setx:hover { background: var(--line); color: var(--fg-hi); }
 /* overflow-anchor off: a tab switch swaps the whole content and the tab's scroll resets to the
    top — anchoring would drag the pane back down while the new section's async sections settle. */
@@ -2445,6 +2446,9 @@ select option { background: var(--bg4); color: var(--fg); }
 .setdlg .setpane .form { align-items: stretch; }
 .setdlg .setpane .form > * { display: flex; align-items: center; }
 .setdlg .setpane .form .lab { align-items: flex-start; justify-content: center; }
+.setdlg .setpane .form .reccalib { flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px; }
+/* a message under a control belongs to that row: no line between them, no empty label above it */
+.setdlg .setpane .form > span:empty, .setdlg .setpane .form > span:empty + * { border-top: 0; padding-top: 0; }
 
 /* round 5 */
 .toolmenu { position: relative; align-self: center; }
@@ -2912,8 +2916,8 @@ button.chip { color: var(--fg); }
 /* key caps: filled */
 .fxp-ft kbd, .cmddlg kbd, .cmdbtn kbd, .mvroute kbd { border: 0; background: var(--tone2); }
 /* a button on a tone card needs a step more to read as a button */
-.setdlg .setpane .form .tog, .setdlg .setpane .form .smallbtn { background: var(--tone2); }
-.setdlg .setpane .form .tog:hover, .setdlg .setpane .form .smallbtn:hover { background: color-mix(in srgb, var(--fg) 14%, transparent); }
+.setdlg .setpane .form .tog, .setdlg .setpane .form .smallbtn:not(.primary) { background: var(--tone2); }
+.setdlg .setpane .form .tog:hover, .setdlg .setpane .form .smallbtn:not(.primary):hover { background: color-mix(in srgb, var(--fg) 14%, transparent); }
 /* floating windows stand off the app: a step lighter than the panels behind, a wider shadow, a lit top edge */
 .win:not(.docked) { background: color-mix(in srgb, var(--bg7) 55%, var(--bg4)); box-shadow: 0 0 0 1px color-mix(in srgb, #000 42%, transparent), 0 10px 22px var(--shadow2), 0 28px 80px var(--shadow), inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent); }
 .win:not(.docked) > .winhd { background: color-mix(in srgb, var(--bg7) 70%, var(--fg) 5%); }

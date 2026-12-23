@@ -11,6 +11,8 @@ use wave_midi_in::{MidiDevice, VelocityCurve};
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub audio: AudioConfig,
+    /// The other drivers' settings, and the recording offset of every setup.
+    pub audio_memory: crate::audio_memory::AudioMemory,
     /// The MIDI keyboard to reopen at startup (`None` = no device).
     pub midi_device: Option<MidiDevice>,
     /// The MIDI keyboard plays every key at this velocity (`None` = the keyboard's own).

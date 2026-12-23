@@ -110,6 +110,21 @@ describe('audio that stops or returns by itself', () => {
   });
 });
 
+describe('switching drivers', () => {
+  it('brings back each driver\'s devices and buffer, and keeps every offset with its setup', async () => {
+    const be = new MockBackend();
+    const pick = async (p: Partial<AudioStatus>) => { const { host, output, input, sampleRate, bufferSize, inputChannel } = await be.audioGetConfig(); return be.audioSetConfig({ host, output, input, sampleRate, bufferSize, inputChannel, ...p }); };
+    const wasapi = await pick({ recOffsetMs: 25 });
+    expect(await be.audioSetConfig(defaultAudioConfig('asio'))).toMatchObject({ bufferSize: null, recOffsetMs: null, recOffsetEstimated: false });
+    await pick({ output: 'Focusrite USB ASIO', bufferSize: 128 });
+    await pick({ recOffsetMs: 3 });
+    expect(await be.audioSetConfig(defaultAudioConfig('wasapi'))).toMatchObject({ output: wasapi.output, input: wasapi.input, bufferSize: null, recOffsetMs: 25 });
+    expect(await be.audioSetConfig(defaultAudioConfig('asio'))).toMatchObject({ output: 'Focusrite USB ASIO', bufferSize: 128, recOffsetMs: 3, recOffsetEstimated: false });
+    expect(await pick({ bufferSize: 256 })).toMatchObject({ recOffsetMs: 3, recOffsetEstimated: true });
+    expect(await pick({ bufferSize: 128 })).toMatchObject({ recOffsetMs: 3, recOffsetEstimated: false });
+  });
+});
+
 describe('play while the output is not open', () => {
   it('names the reason only when audio is known to be down', async () => {
     const { noAudioReason } = await import('./audioWatch');

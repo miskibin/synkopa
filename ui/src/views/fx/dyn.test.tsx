@@ -1,4 +1,4 @@
-// The compressor / limiter window: which frames get through the gate, what the update keeps
+// The compressor window: which frames get through the gate, what the update keeps
 // (level with output-make-up, sidechain detection, GR) and the picture (readouts, histories).
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FxFrame } from '../../api/telemetry';
@@ -66,12 +66,6 @@ describe('what the update keeps', () => {
     v2.update(fx('comp', {}, null), frame(1, compMeters(-14, 1)));
     expect((v2 as unknown as { sc: boolean }).sc).toBe(false);
   });
-  it('adds the limiter make-up gain into the level history', () => {
-    const v = new DynViz();
-    v.update(fx('limit', { gain: 3, ceil: -1 }), frame(1, new Float32Array(4), true, 0.25));
-    const s = v as unknown as { hin: Float32Array };
-    expect(s.hin[0]).toBeCloseTo(20 * Math.log10(0.25) + 3, 5);
-  });
   it('keeps the gain reduction from the frame', () => {
     const v = new DynViz();
     v.update(fx(), frame(1, compMeters(), true, 0.5, -4.5));
@@ -96,7 +90,7 @@ describe('DynViz.draw', () => {
   it('records only finite numbers', () => {
     for (const f of [
       fx(),
-      fx('limit', { gain: 24, ceil: 0, ratio: 20 }),
+      fx('comp', { gain: 24, thr: 0, ratio: 20 }),
       fx('comp', { thr: -60, ratio: 1, gain: 12 }),
       fx('comp', { thr: 0, ratio: 0.1 }),
     ]) {
@@ -119,7 +113,7 @@ describe('DynViz.draw', () => {
     expect(drawWith(2).calls.filter(([nm]) => nm === 'fill').length).toBeGreaterThan(1);
   });
   it('survives an all-zero frame and extreme parameters', () => {
-    expect(() => texts(draw(fx('limit', { gain: 24, ceil: 0, ratio: 20 }), new Float32Array(4), false))).not.toThrow();
+    expect(() => texts(draw(fx('comp', { gain: 24, thr: 0, ratio: 20 }), new Float32Array(4), false))).not.toThrow();
     expect(() => texts(draw(fx('comp', { thr: -60, ratio: 1 }), new Float32Array(4), true, 1, -24))).not.toThrow();
   });
 });

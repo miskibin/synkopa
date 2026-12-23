@@ -65,6 +65,8 @@ pub(crate) trait Device {
     fn input_failure(&self) -> Option<String>;
     fn asio(&self) -> bool;
     fn input_open(&self) -> bool;
+    /// The input device `cfg` stands for right now, without opening it (`None` on ASIO).
+    fn input_name(&self, cfg: &AudioConfig) -> Option<String>;
     fn read_stats(&self, st: &mut AudioStatus);
     fn collect_garbage(&mut self);
     /// Opens or closes the input without touching the output.
@@ -87,6 +89,7 @@ pub(crate) trait Backend: Send + 'static {
 enum Req {
     Start(AudioConfig, mpsc::Sender<AudioStatus>),
     Input(bool, mpsc::Sender<AudioStatus>),
+    Offset(Option<f32>, bool, mpsc::Sender<AudioStatus>),
     Stop(mpsc::Sender<()>),
     Probe(Box<Probe>, mpsc::Sender<Result<(), String>>),
     ProbeResult(u64, mpsc::Sender<Option<Box<Probe>>>),
@@ -101,7 +104,8 @@ pub struct AudioIo {
 
 /// The same devices and stream settings (everything but the calibration offset).
 pub(crate) fn same_streams(a: &AudioConfig, b: &AudioConfig) -> bool {
-    AudioConfig { rec_offset_ms: None, ..a.clone() } == AudioConfig { rec_offset_ms: None, ..b.clone() }
+    let streams = |c: &AudioConfig| AudioConfig { rec_offset_ms: None, rec_offset_estimated: false, ..c.clone() };
+    streams(a) == streams(b)
 }
 
 /// The same output stream: only the input side (device, channel) or the offset differ.
@@ -178,6 +182,15 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
     fn announce(&mut self) {
         self.publish();
         (self.changed)(&self.status);
+    }
+
+    /// Names the recording input after the devices were opened or chosen: the open one, or
+    /// the one that would open.
+    fn name_input(&mut self) {
+        self.status.recording_input = match self.cur.as_ref() {
+            Some(r) if !r.asio() => self.status.actual_input.clone().or_else(|| r.input_name(&self.cfg_now)),
+            _ => None,
+        };
     }
 
     /// The device was lost (or reopening failed): the next attempt, or giving up.
@@ -288,6 +301,7 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             self.opened_at = Instant::now();
             self.restarts += 1;
             self.status = AudioStatus { note: Some(format!("Audio restarted by itself: {why}.")), restarts: self.restarts, ..st };
+            self.name_input();
         } else if st.unavailable_output.is_some() && self.cfg_now.host == "asio" {
             // an ASIO driver whose device is gone is not probed again: the user switches to
             // WASAPI or retries
@@ -322,6 +336,9 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
                 }
             }
             self.status.config = cfg;
+            if !same_streams(&self.cfg_now, &old) {
+                self.name_input();
+            }
             self.announce();
             return self.status.clone();
         }
@@ -333,6 +350,7 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         let (cur, status) = self.backend.open(&self.engine, &cfg, self.want_input, self.restarts);
         self.cur = cur;
         self.status = status;
+        self.name_input();
         self.opened_at = Instant::now();
         self.announce();
         self.status.clone()
@@ -346,6 +364,10 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         let cfg = self.cfg_now.clone();
         if let Some(r) = self.cur.as_mut() {
             r.set_input(on, &cfg, &mut self.status);
+            // the system default may be another microphone since the devices were chosen
+            if !r.asio() && self.status.actual_input.is_some() {
+                self.status.recording_input = self.status.actual_input.clone();
+            }
             if on && r.input_open() && self.status.input_error.take().is_some() {
                 // the input is back: the warning goes away wherever it is shown
                 self.announce();
@@ -360,6 +382,18 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
         self.status.clone()
     }
 
+    fn offset(&mut self, ms: Option<f32>, estimated: bool) -> AudioStatus {
+        for c in [&mut self.cfg_now, &mut self.status.config] {
+            c.rec_offset_ms = ms;
+            c.rec_offset_estimated = estimated;
+        }
+        if let Some(r) = self.cur.as_ref() {
+            r.set_offset(ms.unwrap_or(0.0));
+        }
+        self.announce();
+        self.status.clone()
+    }
+
     fn handle(&mut self, req: Req) {
         if let Some(r) = self.cur.as_mut() {
             r.collect_garbage();
@@ -371,6 +405,10 @@ impl<B: Backend, F: Fn(&AudioStatus)> Control<B, F> {
             }
             Req::Input(on, reply) => {
                 let st = self.input(on);
+                let _ = reply.send(st);
+            }
+            Req::Offset(ms, estimated, reply) => {
+                let st = self.offset(ms, estimated);
                 let _ = reply.send(st);
             }
             Req::Stop(reply) => {
@@ -452,6 +490,14 @@ impl AudioIo {
     pub fn set_input(&self, on: bool) -> AudioStatus {
         let (tx, rx) = mpsc::channel();
         let _ = self.tx.send(Req::Input(on, tx));
+        rx.recv().unwrap_or_default()
+    }
+
+    /// Changes only the recording offset ([`AudioConfig::rec_offset_ms`]). Never opens or
+    /// reopens a device, also when the output is a fallback for a missing one.
+    pub fn set_offset(&self, ms: Option<f32>, estimated: bool) -> AudioStatus {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.tx.send(Req::Offset(ms, estimated, tx));
         rx.recv().unwrap_or_default()
     }
 

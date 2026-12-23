@@ -278,6 +278,13 @@ pub fn add_fx(app: &dyn Host, insert_id: u64, kind: FxKind, preset: Option<usize
     }
     let id = p.next_id;
     let mut fx = new_fx(id, kind, p.bpm);
+    // Pitch Correct starts in the song's key
+    if let (FxKind::Tune, Some((root, _, scale))) =
+        (kind, wave_engine::project_key::current_key(&p).filter(|k| k.2 <= wave_engine::pitch::LAST_SCALE))
+    {
+        fx.params.insert("key".into(), f64::from(root) as _);
+        fx.params.insert("scale".into(), f64::from(scale) as _);
+    }
     if let Some(i) = preset {
         if !load_preset(&mut fx, i, p.bpm) {
             return Err(format!("{} has no preset {i}", catalog::type_name(kind)));

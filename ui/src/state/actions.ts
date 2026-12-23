@@ -3,7 +3,7 @@ import { mixerInserts } from './store';
 import { coverSavedTo } from '../lib/exportCover';
 import { copyWithNewIds } from '../lib/patch';
 import { newProjectIdentity, projectId as projectInstanceId, projectSavedTo, recheckProjectKey } from './keySuggest';
-import { setKeyOp } from './songKey';
+import { setKeyOp, songKey } from './songKey';
 import { batch, createSignal } from '../lib/reactive';
 import { shownFloating } from './winOrder';
 import { be } from '../api/backend';
@@ -105,12 +105,22 @@ export async function silence(rewound = false) {
  * recording runs the song.
  */
 export const patRecords = () => patMode() && S.transport.rec && S.transport.recNotes && (!!midiStatus()?.connected || typingOn());
+/**
+ * An empty song starts in PAT mode (FL): the pattern on screen is what plays and what the keyboard
+ * records into. PAT / SONG is remembered between sessions, and SONG left over from another song sent
+ * the first take of a new one to the playlist as a pattern of its own.
+ */
+export function startInPattern() {
+  if (!S.project.clips.length && !patMode()) setPatMode(true);
+}
 /** Space: stop whatever plays; else PAT mode loops the current pattern, SONG mode plays the song
  * (a recording that is not PAT-mode notes runs the song, and the lit mode says so). */
 export function togglePlay() {
   if (U.playing) return stop();
   if (U.patPlaying) return stopPreview().then(() => say('Stop'));
-  const p = patMode() && (!S.transport.rec || patRecords()) ? modePattern() : undefined;
+  // only Notes ticked and no keyboard to play them: still the pattern, never a song take of nothing
+  const inPattern = !S.transport.rec || patRecords() || !(S.transport.recAudio || S.transport.recAutomation);
+  const p = patMode() && inPattern ? modePattern() : undefined;
   if (p) return togglePreview(p.id);
   if (S.transport.rec && patMode()) setPatMode(false);
   // SONG with an empty playlist would play silence: switch to PAT (the lit mode is always what
@@ -337,7 +347,7 @@ export async function projectNew(demo: boolean | 'obsidian' = false): Promise<bo
     afterProjectLoad();
     await refreshRecent();
     if (demo) setPatMode(false);
-    else if (!S.project.clips.length) openRack();
+    else if (!S.project.clips.length) { startInPattern(); openRack(); }
     say(demo ? t('d.act.demoproj', { song: demo === 'obsidian' ? 'OBSIDIAN 2093 · 136 BPM · D#m' : 'Night Tram · 91 BPM · Em' }) : t('d.act.newproj'));
     return true;
   } catch (e) { say(t('d.act.newfail', { err: String(e) })); return false; }
@@ -1205,10 +1215,15 @@ export function fxOp(fx: Fx, insId?: Id): Op {
   const ins = insId ?? findFx(fx.id)?.m.id ?? 0;
   return { op: 'putFx', insertId: ins, fx: plain(fx) };
 }
+/** A new effect at its defaults; Pitch Correct starts in the song's key when one is known. */
+function freshFx(type: AnyBuiltinKind): Fx {
+  const f = newFx(S.catalog!, allocId(), type, S.project.bpm), k = songKey();
+  return type === 'tune' && k.from !== 'none' ? { ...f, params: { ...f.params, key: k.root, scale: k.scale } } : f;
+}
 /** A new built-in effect, with preset `preset` loaded (none: its default), not yet placed anywhere. */
 export function builtinFx(type: AnyBuiltinKind, preset?: number): Fx | null {
   if (!S.catalog) return null;
-  const f = newFx(S.catalog, allocId(), type, S.project.bpm);
+  const f = freshFx(type);
   return preset != null && preset > 0 && presetList(S.catalog, type)[preset] ? loadPresetFx(S.catalog, f, preset, S.project.bpm) : f;
 }
 /** A scanned plugin as a new effect; one that cannot run here (`unsupported`) is refused with its reason. */
@@ -1351,7 +1366,7 @@ const fxWasOn = new Map<Id, Set<Id>>();
 export function swapFxType(fxId: Id, type: AnyBuiltinKind) {
   const ff = findFx(fxId); if (!ff || !S.catalog || ff.f.type === type) return;
   const idx = ff.m.fx.findIndex(f => f.id === fxId);
-  const f = newFx(S.catalog, allocId(), type, S.project.bpm);
+  const f = freshFx(type);
   f.bypass = ff.f.bypass;
   // inside a Patcher: the module's place and cables stay, the effect in it changes
   commit(ff.owner
@@ -1386,7 +1401,7 @@ export function stepPreset(fxId: Id, d: number) {
 
 // ---------- windows ----------
 /** Default window width per effect type (the window opens at it, narrower on a small screen). `null` = the generic 580 px on purpose. Exhaustive over `Fx['type']`, so a new effect has to decide this. */
-export const PLUG_W: Record<Fx['type'], number | null> = { eq: 780, comp: null, sat: null, delay: 760, reverb: 700, limit: null, fet: 700, deess: 680, tune: 800, denoise: 640, voice: 700, vocoder: 840, rider: null, half: 760, warp: 820, pump: 600, chorus: 700, phaser: 700, gate: 720, filter: 760, stereo: 660, multiband: 720, patina: 900, bloom: 1120, master: 860, analyzer: 900, chords: 900, plugin: 640, community: 640, patcher: 860 };
+export const PLUG_W: Record<Fx['type'], number | null> = { eq: 780, comp: null, sat: 860, delay: 760, reverb: 700, limit: 760, fet: 700, deess: 680, tune: 800, denoise: 640, voice: 700, vocoder: 840, rider: null, half: 760, warp: 820, pump: 600, chorus: 700, phaser: 700, gate: 720, filter: 760, stereo: 660, multiband: 720, patina: 900, bloom: 1120, master: 860, analyzer: 900, chords: 900, plugin: 640, community: 640, patcher: 860 };
 /** Open (or bring to front) an effect window. The newest/most recently focused window is always on top. */
 /** Playlist to the front: floating windows go behind it (they keep their place and state); docked panels stay. */
 /** F5 / a click on the Playlist: every floating window steps aside (effects, pattern windows, the sample, channel and pitch editors). */
@@ -1419,7 +1434,7 @@ export function showPlugs() { setU('plugsHidden', false); }
 /** The real-time Pitch Correct effect onto insert `insId` (key and scale from the caller, e.g. the pitch editor's). */
 export function addPitchCorrect(insId: Id, ks?: { key: number; scale: number }) {
   if (!S.catalog || insId === 0) return;
-  const f = newFx(S.catalog, allocId(), 'tune', S.project.bpm);
+  const f = freshFx('tune');
   if (ks) f.params = { ...f.params, key: ks.key, scale: ks.scale };
   commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
   setU({ mixSel: insId, fxSel: f.id });

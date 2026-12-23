@@ -1,13 +1,13 @@
 import { DemoMessage, DownloadSynkopaLink } from '../ui/DownloadSynkopa';
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
+import { createSignal, effect, onCleanup, onMount, watch } from '../lib/reactive';
 import { kept } from '../ui/keptValue';
 import { be, isWebDemo } from '../api/backend';
 import { PLUGIN_FORMAT_LABEL, type AudioConfig, type AudioDevices, type AudioHost, type AudioStatus, type CliStatus, type MidiDevice, type PluginInfo, type PluginScan } from '../api/types';
 import * as A from '../state/actions';
 import { resetUnderruns, underruns } from '../state/underruns';
-import { applyAudioConfig, audioApplyError, audioBusy, audioStatus, audioTabRequested, refreshAudioStatus, switchToWasapi, takeAudioTabRequest } from '../state/audioWatch';
+import { applyAudioConfig, audioApplyError, audioBusy, audioStatus, audioTabRequested, defaultAudioConfig, refreshAudioStatus, switchToWasapi, takeAudioTabRequest } from '../state/audioWatch';
 import { DEFAULT_FIXED_VELOCITY, keyName, midiClockPorts, midiFlash, midiFollow, midiOutputs, midiStatus, refreshMidiOutputs, selectMidiDevice, setMidiClockPorts, setMidiFollow, setMidiTarget, setMidiVelocity } from '../state/midi';
 import { S } from '../state/store';
 import { say, setU, U } from '../state/ui';
@@ -53,7 +53,8 @@ function SettingsDialog() {
   effect(() => { if (audioTabRequested() && takeAudioTabRequest()) pickTab('audio'); });
   const cur = () => tabs.find(x => x.id === tab()) ?? tabs[0];
   const st = audioStatus;
-  const busy = audioBusy;
+  // the measurement belongs to the setup it runs on: no changes under it
+  const busy = () => audioBusy() || measuring();
   onMount(() => {
     if (isWebDemo()) return;
     void refreshAudioStatus();
@@ -74,8 +75,9 @@ function SettingsDialog() {
   const apply = async (patch: Partial<AudioConfig>) => {
     const s = st(); if (!s) return;
     if (patch.host === 'wasapi' && s.host === 'asio' && s.unavailableOutput) return switchToWasapi();
+    // another driver: only its name, so the backend brings back the settings it had
+    if (patch.host != null && patch.host !== s.host) return applyAudioConfig(defaultAudioConfig(patch.host));
     const cfg: AudioConfig = { host: s.host, output: s.output, input: s.input, sampleRate: s.sampleRate, bufferSize: s.bufferSize, inputChannel: s.inputChannel ?? null, ...patch };
-    if (cfg.host !== s.host) { cfg.output = null; cfg.input = null; }
     return applyAudioConfig(cfg);
   };
   const opt = (v: string | number | null) => v == null ? '' : String(v);
@@ -148,6 +150,23 @@ function SettingsDialog() {
                 onChange={e => apply({ inputChannel: +e.currentTarget.value })}>
                 <For each={Array.from({ length: Math.max(s().inputChannels, (s().inputChannel ?? 0) + 1) }, (_, i) => i)}>{i => <option value={String(i)}>{t('d.set.inmono', { n: i + 1 })}</option>}</For>
               </select></div>
+              {/* is it working: right under what was chosen, with what went wrong */}
+              <label>{t('d.set.state')}</label>
+              <span class="note mono" style={{ color: s().running ? 'var(--green)' : 'var(--danger)' }}>
+                {t('d.set.statline', { state: s().running ? t('d.set.running') : t('d.set.stopped'), rate: s().actualRate, buf: s().actualBuffer, ms: s().latencyMs.toFixed(1), ch: s().inputChannels })}
+              </span>
+              <Show when={s().unavailableOutput}>{device => <><span /><div class="audio-warning" role="status">
+                <span>{t('d.audio.unavailable', { device: device() })}</span>
+                <Show when={s().host === 'asio'}>
+                  <button class="smallbtn primary" disabled={busy()} onClick={() => apply({ host: 'wasapi' })}>{t('d.audio.wasapi')}</button>
+                  <button class="smallbtn" disabled={busy()} onClick={() => apply({})}>{t('d.audio.retry')}</button>
+                </Show>
+              </div></>}</Show>
+              <Show when={s().error}><span /><span class="note err">{s().host === 'wasapi' && s().error === 'no output device'
+                ? t('d.audio.wasapi.nooutput') : s().error}</span></Show>
+              <Show when={s().inputError}>{e => <><span /><span class="note warn">{t('d.audio.inputLost', { err: e() })}</span></>}</Show>
+              <Show when={s().note}><span /><span class="note">{s().note}</span></Show>
+              <Show when={audioApplyError() ?? err()}>{error => <><span /><span class="note err"><DemoMessage text={error()} /></span></>}</Show>
             </div>
             <SettingsHeading icon="perf" label={t('d.set.sec.perf')} />
             <div class="form">
@@ -171,22 +190,6 @@ function SettingsDialog() {
               </span>
               <label title={t('d.set.cpumeter.tip')}>{t('d.set.cpumeter')}</label>
               <span class="ctl" title={t('d.set.cpumeter.tip')}><OnOff label={t('d.set.cpumeter')} on={() => prefs().cpuMeter} set={v => setPref('cpuMeter', v)} /></span>
-              <label>{t('d.set.state')}</label>
-              <span class="note mono" style={{ color: s().running ? 'var(--green)' : 'var(--danger)' }}>
-                {t('d.set.statline', { state: s().running ? t('d.set.running') : t('d.set.stopped'), rate: s().actualRate, buf: s().actualBuffer, ms: s().latencyMs.toFixed(1), ch: s().inputChannels })}
-              </span>
-              <Show when={s().unavailableOutput}>{device => <><span /><div class="audio-warning" role="status">
-                <span>{t('d.audio.unavailable', { device: device() })}</span>
-                <Show when={s().host === 'asio'}>
-                  <button class="smallbtn primary" disabled={busy()} onClick={() => apply({ host: 'wasapi' })}>{t('d.audio.wasapi')}</button>
-                  <button class="smallbtn" disabled={busy()} onClick={() => apply({})}>{t('d.audio.retry')}</button>
-                </Show>
-              </div></>}</Show>
-              <Show when={s().error}><span /><span class="note err">{s().host === 'wasapi' && s().error === 'no output device'
-                ? t('d.audio.wasapi.nooutput') : s().error}</span></Show>
-              <Show when={s().inputError}>{e => <><span /><span class="note warn">{t('d.audio.inputLost', { err: e() })}</span></>}</Show>
-              <Show when={s().note}><span /><span class="note">{s().note}</span></Show>
-              <Show when={audioApplyError() ?? err()}>{error => <><span /><span class="note err"><DemoMessage text={error()} /></span></>}</Show>
             </div>
             <SettingsHeading icon="rec" label={t('d.set.sec.rec')} />
             <div class="form">
@@ -202,7 +205,7 @@ function SettingsDialog() {
               <label>{t('d.set.cli')}</label>
               <span class="note">
                 <Show when={cli()} fallback="—">
-                  {c => <><span class="mono" style={{ color: 'var(--fg-hi)' }}>{c().command}</span> · {c().installed ? t('d.set.inpath', { path: c().path ? ' (' + c().path + ')' : '' }) : t('d.set.notinpath')}{c().note ? ' · ' + c().note : ''}</>}
+                  {c => <span><span class="mono" style={{ color: 'var(--fg-hi)' }}>{c().command}</span> · {c().installed ? t('d.set.inpath', { path: c().path ? ' (' + c().path + ')' : '' }) : t('d.set.notinpath')}{c().note ? ' · ' + c().note : ''}</span>}
                 </Show>
               </span>
             </div>
@@ -579,35 +582,41 @@ function PluginPickerDialog(props: { insId: number }) {
   );
 }
 
+/** A latency measurement is running (kept here: Settings may be closed and opened meanwhile). */
+const [measuring, setMeasuring] = createSignal(false);
 /** Recording offset: measured with clicks through the speakers / headphones into the mic. */
 function RecCalib(props: { st: AudioStatus; apply: (p: Partial<AudioConfig>) => Promise<void>; busy: boolean }) {
-  const [meas, setMeas] = createSignal(false);
   const [msg, setMsg] = createSignal<string | null>(null);
   const off = () => props.st.recOffsetMs ?? 0;
   let offIn!: HTMLInputElement;
   const set = (v: number) => void props.apply({ recOffsetMs: Math.round(Math.max(-200, Math.min(200, v)) * 10) / 10 });
   const measure = async () => {
-    if (meas()) return;
-    setMeas(true); setMsg(t('d.set.measuring'));
+    if (measuring()) return;
+    setMeasuring(true); setMsg(t('d.set.measuring'));
     try {
       const r = await be().audioMeasureLatency();
       if (r.confidence < 0.5) setMsg(t('d.set.unsure', { n: Math.round(r.confidence * 100) }));
       else { set(r.suggestedOffsetMs); setMsg(t('d.set.measured', { rt: r.roundTripMs.toFixed(1), rep: r.reportedMs.toFixed(1), off: r.suggestedOffsetMs.toFixed(1) })); }
     } catch (e) { setMsg(t('d.set.measfail', { err: String(e) })); }
-    setMeas(false);
+    setMeasuring(false);
   };
+  // a result speaks of the setup it was measured on
+  const setup = createMemo(() => [props.st.host, props.st.output, props.st.input, props.st.sampleRate, props.st.bufferSize].join('|'));
+  watch(setup, () => setMsg(null), { defer: true });
   return (
-    <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+    <div class="reccalib">
       <div class="row" style={{ gap: '8px' }}>
         <input ref={offIn} class="textin" type="number" step="0.5" style={{ width: '80px' }} value={kept(offIn, off())} disabled={props.busy}
           title={t('d.set.offset.tip')}
           onChange={e => { const v = parseFloat(e.currentTarget.value); if (isFinite(v)) set(v); }} />
         <span class="note">ms</span>
-        <button class="smallbtn primary" style={{ height: '26px' }} disabled={meas() || props.busy} onClick={measure}
-          title={t('d.set.measure.tip')}>{meas() ? t('d.set.measuring.btn') : t('d.set.measure')}</button>
+        <button class="smallbtn primary" style={{ height: '26px' }} disabled={props.busy} onClick={measure}
+          title={t('d.set.measure.tip')}>{measuring() ? t('d.set.measuring.btn') : t('d.set.measure')}</button>
         <Show when={off() !== 0}><button class="smallbtn" style={{ height: '26px' }} onClick={() => set(0)}>{t('d.set.zero')}</button></Show>
       </div>
-      <Show when={msg()}><span class="note">{msg()}</span></Show>
+      <Show when={msg()} fallback={<Show when={props.st.running && (props.st.recOffsetMs == null || props.st.recOffsetEstimated)}>
+        <span class="note">{t(props.st.recOffsetEstimated ? 'd.set.offset.estimated' : 'd.set.offset.unknown')}</span>
+      </Show>}><span class="note">{msg()}</span></Show>
     </div>
   );
 }

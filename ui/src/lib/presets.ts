@@ -15,6 +15,9 @@ export function defaultParams(cat: Catalog | null | undefined, type: FxKind): Re
   return Object.fromEntries(paramDefs(cat, type).map(d => [d.id, d.def]));
 }
 
+/** Pitch Correct's key belongs to the song, not to a preset: loading one keeps it (catalog.rs `load_preset`). */
+const ownKey = (type: FxKind | undefined, param: string) => type === 'tune' && (param === 'key' || param === 'scale' || param === 'customScale');
+
 /** Same as catalog.rs `load_preset`: defaults, then overrides, then bands. `_bpm` is unused (synced delays store beats). */
 export function resolvePreset(cat: Catalog, type: FxKind, i: number, _bpm: number, curBands?: EqBand[]): ResolvedPreset | null {
   const pr = presetList(cat, type)[i];
@@ -26,8 +29,8 @@ export function resolvePreset(cat: Catalog, type: FxKind, i: number, _bpm: numbe
 
 const near = (a: number | undefined, b: number) => Math.abs((a ?? 0) - b) <= 1e-3 * Math.max(1, Math.abs(b));
 
-export function paramsMatch(fx: Pick<Fx, 'params' | 'bands'>, r: ResolvedPreset): boolean {
-  for (const k of Object.keys(r.params)) if (!near(fx.params[k], r.params[k])) return false;
+export function paramsMatch(fx: Pick<Fx, 'params' | 'bands'> & { type?: FxKind }, r: ResolvedPreset): boolean {
+  for (const k of Object.keys(r.params)) if (!ownKey(fx.type, k) && !near(fx.params[k], r.params[k])) return false;
   if (r.bands) {
     if (!fx.bands || fx.bands.length !== r.bands.length) return false;
     for (let i = 0; i < r.bands.length; i++) {
@@ -61,6 +64,7 @@ export function loadPreset(cat: Catalog, fx: Fx, i: number, bpm: number): Fx {
   if (!list.length) return fx;
   const idx = ((i % list.length) + list.length) % list.length;
   const r = resolvePreset(cat, fx.type, idx, bpm, fx.bands)!;
+  for (const k of Object.keys(fx.params)) if (ownKey(fx.type, k)) r.params[k] = fx.params[k];
   return { ...fx, params: r.params, bands: r.bands ?? fx.bands, preset: idx };
 }
 

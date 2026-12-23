@@ -2643,11 +2643,15 @@ pub fn latency_write_quantum(kind: FxKind, id: &str) -> Option<f32> {
 }
 
 /// Loads preset `index` into `fx`. `_bpm` is unused: synced delay presets store beats, which
-/// the effect resolves at the live tempo.
+/// the effect resolves at the live tempo. Pitch Correct keeps its key: a preset is a sound,
+/// the key belongs to the song.
 pub fn load_preset(fx: &mut Fx, index: usize, _bpm: f64) -> bool {
     let list = presets(fx.kind);
     let Some(pr) = list.get(index) else { return false };
-    fx.params = default_params(fx.kind);
+    let old = std::mem::replace(&mut fx.params, default_params(fx.kind));
+    if fx.kind == FxKind::Tune {
+        fx.params.extend(old.into_iter().filter(|(k, _)| matches!(k.as_str(), "key" | "scale" | "customScale")));
+    }
     for (k, v) in &pr.params {
         fx.params.insert((*k).to_owned(), *v);
     }

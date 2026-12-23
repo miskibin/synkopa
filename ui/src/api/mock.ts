@@ -531,7 +531,7 @@ export class MockBackend implements Backend {
     host: 'wasapi', output: 'Głośniki (Realtek High Definition Audio)', input: 'Mikrofon (USB Audio)', sampleRate: null, bufferSize: null, inputChannel: null,
     running: true, actualRate: 48000, actualBuffer: 480, latencyMs: 20, inputChannels: 2, error: null, note: t('d.mock.noaudio'), asioCompiled: true,
     unavailableOutput: null,
-    recOffsetMs: 0, inputUnderruns: 0, inputOverruns: 0, inputDriftPpm: 0, restarts: 0, inputError: null,
+    recOffsetMs: null, recOffsetEstimated: false, inputUnderruns: 0, inputOverruns: 0, inputDriftPpm: 0, restarts: 0, inputError: null,
   };
   /** Output underruns since the engine started (telemetry `underruns`): the browser renders
    *  nothing, so none happen unless a test injects them with {@link mockUnderrun}. */
@@ -540,6 +540,9 @@ export class MockBackend implements Backend {
    *  and a bass that share the sub range once they have played together for a few seconds). */
   private assist = true;
   private assistHeard = 0;
+  /** What the app keeps in audio_memory.rs: each driver's settings, and the offsets newest first. */
+  private audioDrivers = new Map<string, AudioConfig>();
+  private recOffsets: { devices: string; setup: string; ms: number }[] = [];
   private focusritePresent = true;
   private wasapiOutputPresent = true;
 
@@ -3747,12 +3750,22 @@ export class MockBackend implements Backend {
   async audioGetConfig() { return { ...this.audio }; }
   async audioSetConfig(cfg: AudioConfig) {
     await delay(80);
-    // like the app: a config without recOffsetMs keeps the saved calibration
-    cfg = { ...cfg, recOffsetMs: cfg.recOffsetMs ?? this.audio.recOffsetMs ?? 0 };
+    // like the app (audio_memory.rs): every driver gets its own settings back
+    const { host, output, input, sampleRate, bufferSize, inputChannel } = this.audio, set = cfg.recOffsetMs;
+    if (cfg.host !== host) {
+      this.audioDrivers.set(host, { host, output, input, sampleRate, bufferSize, inputChannel });
+      const named = [cfg.output, cfg.input, cfg.sampleRate, cfg.bufferSize, cfg.inputChannel, set].some(x => x != null);
+      if (!named) cfg = { ...cfg, ...this.audioDrivers.get(cfg.host) };
+    }
     const unavailableOutput = cfg.host === 'asio' && (!this.focusritePresent || cfg.output && cfg.output !== 'Focusrite USB ASIO')
       ? cfg.output || 'Focusrite USB ASIO' : null;
     const error = cfg.host === 'wasapi' && !this.wasapiOutputPresent ? 'no output device' : null;
     const running = !unavailableOutput && !error;
+    // ... and the recording offset belongs to the driver, device, rate and buffer
+    const devices = JSON.stringify([cfg.host, cfg.output, cfg.input]), setup = JSON.stringify([devices, cfg.sampleRate, cfg.bufferSize]);
+    if (set != null) this.recOffsets = [{ devices, setup, ms: set }, ...this.recOffsets.filter(o => o.setup !== setup)];
+    const exact = this.recOffsets.find(o => o.setup === setup), known = exact ?? this.recOffsets.find(o => o.devices === devices);
+    cfg = { ...cfg, recOffsetMs: known?.ms ?? null, recOffsetEstimated: !!known && !exact };
     this.audio = { ...this.audio, ...cfg, running, error, unavailableOutput, inputError: null,
       actualRate: running ? cfg.sampleRate ?? 48000 : 0, actualBuffer: running ? cfg.bufferSize ?? 480 : 0,
       latencyMs: running ? Math.round(((cfg.bufferSize ?? 480) * 2 / (cfg.sampleRate ?? 48000)) * 10000) / 10 : 0,

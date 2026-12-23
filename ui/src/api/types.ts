@@ -1299,9 +1299,12 @@ export interface AudioConfig {
   /** Input channel recorded and monitored (0-based), mono in both sides; null = the first. */
   inputChannel?: number | null;
   /** Recording calibration in ms (signed), added to the measured round trip: positive moves
-   *  takes earlier. Omitted/null when sent = keep the saved value; saved with the audio
-   *  config. Changing only this does not restart the audio device. */
+   *  takes earlier. Remembered per driver, device, sample rate and buffer: omitted/null when
+   *  sent = the one remembered for the setup; null in a status = none is known (0 is used).
+   *  Changing only this does not restart the audio device. */
   recOffsetMs?: number | null;
+  /** `recOffsetMs` was set for the same devices at another sample rate or buffer. Status only. */
+  recOffsetEstimated?: boolean;
 }
 export interface AudioStatus extends AudioConfig {
   running: boolean; actualRate: number; actualBuffer: number; latencyMs: number;

@@ -1,4 +1,4 @@
-// Compressor / limiter: transfer curve (static layer) + input dot, level & GR history.
+// Compressor: transfer curve (static layer) + input dot, level & GR history.
 import type { Fx } from '../../api/types';
 import type { FxFrame } from '../../api/telemetry';
 import { clamp } from '../../lib/format';
@@ -20,20 +20,18 @@ export class DynViz implements Viz {
 
   update(fx: Fx, a: FxFrame | null): boolean {
     if (!this.gate.fresh(a, HN)) return false;
-    const lim = fx.type === 'limit';
     this.sc = fx.type === 'comp' && fx.key != null && a!.meters[1] > 0.5;
     this.inDb = this.sc ? Math.max(-90, a!.meters[0]) : a!.inPeak > 1e-5 ? 20 * Math.log10(a!.inPeak) : -90;
     this.gr = a!.grDb;
-    this.hin[this.head] = this.inDb + (lim ? fx.params.gain ?? 0 : 0);
+    this.hin[this.head] = this.inDb;
     this.hgr[this.head] = this.gr;
     this.head = (this.head + 1) % HN; this.n = Math.min(HN, this.n + 1);
     return true;
   }
 
   draw(g: CanvasRenderingContext2D, W: number, H: number, fx: Fx) {
-    const p = fx.params, lim = fx.type === 'limit';
-    const thr = lim ? p.ceil : p.thr, S = Math.min(H, W * 0.36), u = (d: number) => clamp((d + 60) / 60, 0, 1) * S;
-    const tf = (d: number) => lim ? Math.min(d + p.gain, thr) : (d < thr ? d : thr + (d - thr) / p.ratio) + p.gain;
+    const p = fx.params, thr = p.thr, S = Math.min(H, W * 0.36), u = (d: number) => clamp((d + 60) / 60, 0, 1) * S;
+    const tf = (d: number) => (d < thr ? d : thr + (d - thr) / p.ratio) + p.gain;
     const key = fx.type + JSON.stringify(p);
     g.fillStyle = T.viz; g.fillRect(0, 0, W, H);
     g.drawImage(this.layer.get(W, H, key, c => {
@@ -44,7 +42,7 @@ export class DynViz implements Viz {
       c.beginPath(); for (let i = 0; i <= 120; i++) { const d = -60 + i / 2, x = u(d), y = S - u(tf(d)); i ? c.lineTo(x, y) : c.moveTo(x, y); }
       c.strokeStyle = T.ink; c.lineWidth = 2; c.stroke();
       c.setLineDash([3, 3]); c.strokeStyle = T.amber; c.lineWidth = 1;
-      const tx = u(lim ? thr - p.gain : thr);
+      const tx = u(thr);
       c.beginPath(); c.moveTo(tx, 0); c.lineTo(tx, S); c.stroke();
       const x0 = S + 14, HW = W - x0 - 26, ty = H - clamp((thr + 60) / 60, 0, 1) * H;
       c.beginPath(); c.moveTo(x0, ty); c.lineTo(x0 + HW, ty); c.stroke(); c.setLineDash([]);

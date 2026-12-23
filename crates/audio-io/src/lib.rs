@@ -49,9 +49,14 @@ pub struct AudioConfig {
     #[serde(default)]
     pub input_channel: Option<u16>,
     /// Recording calibration (ms, signed), added to the measured round trip: positive moves
-    /// takes earlier. `None` when sent = keep the saved value (the app fills it in).
+    /// takes earlier. `None` when sent = the app uses the one it remembers for the setup;
+    /// `None` in a status = none is known for it (0 is used).
     #[serde(default)]
     pub rec_offset_ms: Option<f32>,
+    /// `rec_offset_ms` was set for the same devices at another rate or buffer (filled in by
+    /// the app).
+    #[serde(default)]
+    pub rec_offset_estimated: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -63,6 +68,10 @@ pub struct AudioStatus {
     pub actual_host: String,
     pub actual_output: String,
     pub actual_input: Option<String>,
+    /// The input device recording uses, also while it is closed: the system default by its
+    /// name, as of the last time the devices were chosen or the input opened. `None` on ASIO
+    /// (the input belongs to the output) and when there is none.
+    pub recording_input: Option<String>,
     pub actual_rate: u32,
     pub actual_buffer: u32,
     pub latency_ms: f32,
@@ -109,6 +118,15 @@ fn dev_name(d: &cpal::Device) -> Option<String> {
 
 fn host_key(id: cpal::HostId) -> String {
     id.name().to_ascii_lowercase()
+}
+
+/// The id of the host `want` opens: `""` stands for the system default.
+pub fn host_id(want: &str) -> String {
+    if want.is_empty() {
+        host_key(cpal::default_host().id())
+    } else {
+        want.to_ascii_lowercase()
+    }
 }
 
 pub fn hosts() -> Vec<HostInfo> {
@@ -339,6 +357,15 @@ impl Device for Running {
 
     fn collect_garbage(&mut self) {
         while self.trash.pop().is_ok() {}
+    }
+
+    fn input_name(&self, cfg: &AudioConfig) -> Option<String> {
+        match cfg.input.as_deref() {
+            _ if self.asio => None,
+            Some("") => None,
+            Some(n) => Some(n.into()),
+            None => self.host.default_input_device().and_then(|d| dev_name(&d)),
+        }
     }
 
     fn set_input(&mut self, on: bool, cfg: &AudioConfig, st: &mut AudioStatus) {
@@ -581,6 +608,8 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
         }
     }
     let input_open = inp.is_some();
+    // with "Auto" an ASIO driver runs at the size set in its own panel: report that one
+    let actual_buffer = if is_asio { out.buffer_size().unwrap_or(nominal) } else { nominal };
     let status = AudioStatus {
         config: cfg.clone(),
         running: true,
@@ -588,8 +617,8 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
         actual_output: out_name,
         actual_input: in_name,
         actual_rate: rate,
-        actual_buffer: nominal,
-        latency_ms: nominal as f32 / rate as f32 * 1000.0,
+        actual_buffer,
+        latency_ms: actual_buffer as f32 / rate as f32 * 1000.0,
         input_channels: in_ch,
         error: None,
         note,
