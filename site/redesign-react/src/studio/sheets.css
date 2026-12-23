@@ -1,0 +1,145 @@
+/* The pages keep one size and shape; lying on the desk is only a transform, so the way up is
+   a plain transition. cqw counts from the stage, as the photo does. */
+#sheets {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sheet {
+  --ink: #1f1b17;
+  --paper: #f3ead8;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45cqw;
+  aspect-ratio: 1/1.414;
+  background: linear-gradient(115deg, #fff8, transparent 40%, #7a5a3018), var(--paper);
+  border-radius: 0.1cqw;
+  transform: translate(calc(var(--x) - 50%), calc(var(--y) - 50%))
+    perspective(150cqw) rotateX(var(--tilt)) rotateZ(var(--turn)) scale(var(--size));
+  box-shadow: 0 0 0.3cqw #0009, -0.8cqw 1.2cqw 2.4cqw #000b;
+  filter: brightness(0.62) sepia(0.18);
+  transition:
+    transform 0.62s cubic-bezier(0.22, 0.74, 0.18, 1),
+    filter 0.4s ease-out;
+  --size: 0.34;
+  --tilt: 64deg;
+}
+.sheet.missing {
+  display: none;
+}
+.sheet.score {
+  --x: 16.2cqw;
+  --y: 48.8cqw;
+  --turn: -12deg;
+}
+.sheet.tab {
+  --x: 15.6cqw;
+  --y: 47.4cqw;
+  --turn: 13deg;
+}
+#scene[data-focus]:not([data-focus='sheet']) .sheet {
+  filter: grayscale(0.86) brightness(0.34);
+}
+#scene[data-focus='sheet'] .sheet {
+  filter: brightness(0.95);
+}
+#scene[data-focus='sheet'] .sheet:not(.open) {
+  --size: 0.355;
+}
+#scene .sheet.open,
+#inline .sheet {
+  --size: 1;
+  --tilt: 0deg;
+  --turn: 0deg;
+  z-index: 1;
+  filter: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.active #scene[data-focus='sheet'] .sheet:not(.open) {
+  filter: brightness(0.45);
+}
+.active #scene[data-focus='sheet'] .photo {
+  filter: grayscale(0.6) brightness(0.4) blur(5px);
+}
+.sheet svg {
+  position: static;
+  display: block;
+  fill: var(--ink);
+  stroke: none;
+  filter: none;
+}
+.sheet .l {
+  stroke: var(--ink);
+  fill: none;
+}
+.sheet .p {
+  fill: var(--paper);
+}
+.sheet text {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+}
+.sheet .n {
+  fill: #7d7264;
+}
+.sheet .bar {
+  fill: transparent;
+}
+.sheet .bar:hover {
+  fill: #c8893026;
+}
+.sheet .on {
+  fill: #d1451b;
+}
+.active #scene[data-focus='sheet'] #screen {
+  filter: brightness(0.5) blur(4px);
+}
+#screen .roll {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.13s;
+}
+#scene[data-focus='sheet'] #screen .roll {
+  opacity: 1;
+}
+#pages {
+  display: flex;
+  gap: 16px;
+  font-size: 14px;
+  padding: 0 0 16px;
+}
+#pages button {
+  border-bottom: 1px solid transparent;
+  color: #ccc;
+  padding: 4px 0;
+}
+#pages button[aria-pressed='true'] {
+  color: white;
+  border-color: currentColor;
+}
+#pages button:hover {
+  color: var(--accent);
+}
+@media (min-width: 861px) {
+  main.active:has([data-focus='sheet']):after {
+    background: linear-gradient(90deg, transparent 55%, #110f0d 65%);
+  }
+  /* the page passes under the header */
+  body:has(.active [data-focus='sheet']) header {
+    background: linear-gradient(#130e0a 72%, transparent);
+  }
+}
+@media (max-width: 860px) {
+  .sheet svg {
+    display: block;
+  }
+  #inline .sheet {
+    position: relative;
+    width: 100%;
+    transform: none;
+    box-shadow: 0 4px 18px #0008;
+  }
+}

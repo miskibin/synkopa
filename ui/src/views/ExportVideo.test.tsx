@@ -47,7 +47,7 @@ describe('ExportVideo dialog', () => {
       expect(button(label), label).toBeTruthy();
     }
     // the scenes, named like the workspace backgrounds, Horizon picked
-    expect([...document.querySelectorAll('[data-video-style]')].map(b => b.textContent)).toEqual(['Horizon', 'Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic', 'Night train']);
+    expect([...document.querySelectorAll('[data-video-style]')].map(b => b.textContent)).toEqual(['Horizon', 'Song map', 'Key & notes', 'Mix stage', 'Signal grid', 'Schematic', 'Night train', 'Lighthouse']);
     expect(scene('horizon').getAttribute('aria-checked')).toBe('true');
     expect(scene('songmap').querySelector('canvas')).toBeTruthy();
     expect(button('Smaller file')).toBeTruthy();
@@ -116,7 +116,29 @@ describe('ExportVideo dialog', () => {
     fireEvent.keyDown(scene('horizon'), { key: 'ArrowRight' });
     expect(scene('songmap').getAttribute('aria-checked')).toBe('true');
     fireEvent.keyDown(scene('songmap'), { key: 'End' });
-    expect(scene('train').getAttribute('aria-checked')).toBe('true');
+    expect(scene('lighthouse').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('a scene that fills the frame turns cover art off, and another scene gets it back', async () => {
+    await open();
+    fireEvent.click(button('Cover art…'));
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/cover\.jpg/));
+    const pick = () => document.querySelector<HTMLButtonElement>('.excov-pick')!;
+    fireEvent.click(scene('lighthouse'));
+    await settle();
+    expect(pick().disabled).toBe(true);
+    expect(pick().title).toMatch(/fills the whole picture/);
+    fireEvent.click(scene('horizon'));
+    await settle();
+    expect(pick().disabled).toBe(false);
+    expect(pick().textContent).toMatch(/cover\.jpg/);
+    fireEvent.click(scene('lighthouse'));
+    const spy = vi.spyOn(mock, 'exportVideo');
+    fireEvent.click(button('Export…'));
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(spy.mock.calls[0][0]).toMatchObject({ style: 'lighthouse', coverArt: undefined });
+    await vi.waitFor(() => expect(ui.U.videoExportOpen).toBe(false), { timeout: 5_000 });
+    spy.mockRestore();
   });
 
   it('an unreadable cover shows why and is left out of the export', async () => {

@@ -75,13 +75,24 @@ export async function loadBackdropFile(file: File): Promise<string> {
   }
 }
 
+let input: HTMLInputElement | undefined;
+
 /** Open a native file picker for a custom workspace background photo and apply it. */
 export function pickBackdropImage() {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'image/*';
-  input.onchange = async () => {
-    const file = input.files?.[0];
+  // One input, kept in the document: WebKitGTK garbage-collects a detached one while its dialog
+  // is open, and the chosen photo is lost.
+  if (!input?.isConnected) {
+    input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.hidden = true;
+    input.dataset.backdropFile = '';
+    document.body.append(input);
+  }
+  const el = input;
+  el.value = ''; // the same file again is a change too
+  el.onchange = async () => {
+    const file = el.files?.[0];
     if (!file) return;
     try {
       const url = await loadBackdropFile(file);
@@ -92,5 +103,5 @@ export function pickBackdropImage() {
       say(t('d.set.backdrop.err'));
     }
   };
-  input.click();
+  el.click();
 }

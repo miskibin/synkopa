@@ -124,6 +124,7 @@ describe('workspace background preferences', () => {
     expect((await boot({ backdrop: 'pulse' })).prefs().backdrop).toBe('horizon');
     expect((await boot({ backdrop: 'spectrum' })).prefs().backdrop).toBe('horizon');
     expect((await boot({ backdrop: 'train' })).prefs().backdrop).toBe('train');
+    expect((await boot({ backdrop: 'lighthouse' })).prefs().backdrop).toBe('lighthouse');
     expect((await boot({ backdrop: 'schematic' })).prefs().backdrop).toBe('schematic');
     expect((await boot({ backdrop: 'nonsense' })).prefs().backdrop).toBe('dots');
   });

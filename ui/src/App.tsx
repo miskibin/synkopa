@@ -75,6 +75,8 @@ import { PluginCrash } from './views/PluginCrash';
 import { MidiImport } from './views/MidiImport';
 import { MusicXmlImport } from './views/MusicXmlImport';
 import { FxPickerHost, openFxPicker } from './views/FxPicker';
+import { InstrumentPickerHost } from './views/InstrumentPicker';
+import { pickNewChannel } from './views/patternShared';
 import { FxChainsHost } from './views/FxChains';
 import { ChannelRack, rackKeys } from './views/ChannelRack';
 import { PianoRoll } from './views/PianoRoll';
@@ -300,7 +302,9 @@ function onKey(e: KeyboardEvent, remapped = false) {
   }
   if (e.key === 'F1') { e.preventDefault(); if (!e.repeat) void askChatGPT(); return; }
   if (e.key === 'F8') { e.preventDefault(); return e.altKey ? setU('pickOpen', !U.pickOpen) : toggleNotebook(); }
-  // FL Studio's window keys: F6 Channel rack, F7 Piano roll; the effect picker sits next to the mixer (Shift+F9)
+  // FL Studio's window keys: F6 Channel rack, F7 Piano roll; the effect picker sits next to the mixer
+  // (Shift+F9) and the plugin picker for a new channel next to the rack (Shift+F6)
+  if (e.key === 'F6' && e.shiftKey) { e.preventDefault(); return pickNewChannel(); }
   if (e.key === 'F9' && e.shiftKey) { e.preventDefault(); return U.fxPicker ? setU('fxPicker', null) : openFxPicker(U.mixSel); }
   if (e.key === 'F7') { e.preventDefault(); return toggleRoll(); }
   if (e.key === 'F6') { e.preventDefault(); return toggleRack(); }
@@ -629,6 +633,7 @@ export function App() {
       <ProjectInfo />
       <VstPicker />
       <FxPickerHost />
+      <InstrumentPickerHost />
       <FxChainsHost />
       <MusicDialog />
       <NewProjectDialog />

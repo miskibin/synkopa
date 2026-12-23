@@ -156,7 +156,7 @@ export function BackdropPicker() {
         </label>
         <div class="bdrow" title={scene() ? t('d.set.backdrop.info.tip') : t('d.set.backdrop.sceneOnly')}>
           <span>{t('d.set.backdrop.info')}</span>
-          <button type="button" class="setswitch" role="switch" disabled={!scene() || prefs().backdrop === 'train'} aria-label={t('d.set.backdrop.info')}
+          <button type="button" class="setswitch" role="switch" disabled={!scene() || Sc.FULL_PICTURE.has(prefs().backdrop)} aria-label={t('d.set.backdrop.info')}
             aria-checked={prefs().backdropInfo ? 'true' : 'false'} onClick={() => setPref('backdropInfo', !prefs().backdropInfo)} />
         </div>
         <div class="bdrow" title={still() ? t('d.set.backdrop.calm.still') : t('d.set.backdrop.calm.tip', { name: backdropLabel(prefs().backdrop) })}>

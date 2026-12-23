@@ -9,6 +9,7 @@
 // Drawing helpers take a shape's geometry, colour and alpha as plain arguments.
 #![allow(clippy::too_many_arguments)]
 
+mod lighthouse;
 mod train;
 
 use crate::analysis::Analysis;
@@ -32,13 +33,15 @@ pub enum Style {
     Glyphs,
     Schematic,
     Train,
+    Lighthouse,
 }
 
 impl Style {
-    pub const ALL: [Style; 7] = [Style::Horizon, Style::SongMap, Style::Keys, Style::Stage, Style::Glyphs, Style::Schematic, Style::Train];
+    pub const ALL: [Style; 8] =
+        [Style::Horizon, Style::SongMap, Style::Keys, Style::Stage, Style::Glyphs, Style::Schematic, Style::Train, Style::Lighthouse];
 
-    /// `"horizon" | "songmap" | "keys" | "stage" | "glyphs" | "schematic" | "train"` (the app's names);
-    /// `"spectrum"`, the look Horizon replaced, still reads as Horizon.
+    /// `"horizon" | "songmap" | "keys" | "stage" | "glyphs" | "schematic" | "train" | "lighthouse"`
+    /// (the app's names); `"spectrum"`, the look Horizon replaced, still reads as Horizon.
     pub fn from_name(name: &str) -> Option<Self> {
         if name == "spectrum" {
             return Some(Style::Horizon);
@@ -55,6 +58,7 @@ impl Style {
             Style::Glyphs => "glyphs",
             Style::Schematic => "schematic",
             Style::Train => "train",
+            Style::Lighthouse => "lighthouse",
         }
     }
 }
@@ -241,6 +245,7 @@ impl Scenes {
             Style::Glyphs => s.glyphs_static(&mut base),
             Style::Schematic => s.schematic_static(&mut base),
             Style::Train => s.train_static(&mut base),
+            Style::Lighthouse => s.lighthouse_static(&mut base),
             Style::Horizon => s.horizon_static(&mut base),
         }
         s.base = base;
@@ -258,6 +263,7 @@ impl Scenes {
             Style::Glyphs => self.glyphs_overlay(f, pix),
             Style::Schematic => self.schematic_overlay(f, pix),
             Style::Train => self.train_overlay(f, pix),
+            Style::Lighthouse => self.lighthouse_overlay(f, pix),
             Style::Horizon => self.horizon_overlay(f, pix),
         }
     }

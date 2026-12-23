@@ -1,4 +1,5 @@
 import { DemoMessage } from '../ui/DownloadSynkopa';
+import { FULL_PICTURE } from './backdropScenes';
 import { settleSelection } from '../ui/editMotion';
 // ExportVideo: the video export's own dialog — what to render (pattern, song or the ruler
 // selection, drawn as a small overview with the tail), what the video shows (a gallery of the
@@ -123,6 +124,8 @@ function ExportVideoDialog() {
   const pickCover = async () => {
     try { const p = await be().pickCoverArt(); if (p) { setCover(p); remember(); loadCover(p); } } catch (e) { say(String(e)); }
   };
+  /** The scene paints the whole frame, so cover art would never be seen: the choice is kept for the others. */
+  const fullPicture = () => FULL_PICTURE.has(style());
   const clearCover = () => { setCover(''); remember(); loadCover(''); };
   const coverName = () => cover().split(/[\\/]/).pop() ?? '';
   const range = () => exportRange(S.project, useLoop(), patId());
@@ -196,7 +199,7 @@ function ExportVideoDialog() {
       const options: ExportVideoOptions = {
         useLoop: useLoop(), pattern: patId(), tail: 0, autoTail: tailMode() === 'auto', sampleRate: RATES[rateI()],
         container: container(), portrait: portrait(), resolution: small() ? 720 : 1080, fps: fps(),
-        accent: accent(), quality: quality(), coverArt: cover() && !coverErr() ? cover() : undefined,
+        accent: accent(), quality: quality(), coverArt: cover() && !coverErr() && !fullPicture() ? cover() : undefined,
         style: style(), colors: projectColors() ? 'project' : 'accent',
       };
       const r = await be().exportVideo(options);
@@ -300,7 +303,7 @@ function ExportVideoDialog() {
                 ))}
               </div>
               <div class={['excov', { bad: !!coverErr() }]}>
-                <button class="excov-pick" title={coverErr() ? t('a.ex.coverBad', { err: coverErr() }) : cover() || t('a.ev.coverTip')} onClick={() => void pickCover()}>
+                <button class="excov-pick" disabled={fullPicture()} title={fullPicture() ? t('a.ev.coverHidden') : coverErr() ? t('a.ex.coverBad', { err: coverErr() }) : cover() || t('a.ev.coverTip')} onClick={() => void pickCover()}>
                   <Show when={coverThumb()} fallback={<svg class="excov-ph" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" /><circle cx="13" cy="7.6" r="1.6" /><path d="M3 14.5l4.5-4.8 3.4 3.4 2-2 4.1 3.9" /></svg>}>{u => <img src={u()} alt="" />}</Show>
                   <span>{cover() ? coverName() : t('a.ev.coverPick')}</span>
                 </button>

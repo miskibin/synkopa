@@ -9,6 +9,7 @@ import type { Id, SoundAuditionResult, SoundFallback, SoundMode } from '../api/t
 import { t, tName } from '../lib/i18n';
 import { keysInstrument } from '../lib/keysCatalog';
 import { fold, liveSoundsOf, parseQuery, rank, reconcile, roleOfCategory, staleness, type Hit, type LiveMeta, type NebData, type NebSound, type Role, type Source } from '../lib/nebulaSearch';
+import { rememberInstrument } from './instrumentUse';
 import { RES_PRESETS } from '../lib/resonator';
 export { fnv, staleness, type NebData } from '../lib/nebulaSearch';
 import { addPicked, automationLostOnReplace, chanById, curPat, pickedChannel, replaceChannel, type InstrumentPick } from './pattern';
@@ -212,7 +213,7 @@ export function addSelected() {
   const s = soundById(st.sel); if (!s) return;
   stopAudition();
   const id = addPicked(pickOf(s));
-  if (id != null) setSt('target', id);
+  if (id != null) { rememberInstrument(pickOf(s)); setSt('target', id); }
 }
 
 /** Lanes that would stop working if the target became the selected sound. */
@@ -230,6 +231,6 @@ export function replaceSelected(force = false) {
   if (!force && lostAutomation() > 0) { setSt('confirm', true); return; }
   stopAudition();
   setSt('confirm', false);
-  replaceChannel(c, pickOf(s));
+  if (replaceChannel(c, pickOf(s))) rememberInstrument(pickOf(s));
 }
 export const cancelReplace = () => setSt('confirm', false);

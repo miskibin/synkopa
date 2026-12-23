@@ -9,11 +9,15 @@ shown in the app after an update and is published as the release notes (see
 ### Added
 
 - **Report a bug from Synkopa.** The bug button at the right end of the toolbar (or **Help → Report a bug…**) takes a screenshot, fills in the details of your system and project, and sends your description straight to the developers. No GitHub account needed. You see everything that goes out, and can leave any of it out.
+- **Lighthouse.** A new workspace background and video scene (**File → Export → Video**): the lamp flashes on every downbeat, the bass raises the waves, the highs light the stars, and a ship sails to the harbour as the song plays.
+- **Plugin picker for instruments.** **+ Channel → Plugin picker…** (**Shift+F6**) opens one searchable list of Synkopa's instruments, their presets and your plugins, instead of menus like “Abacus – Facet”. A plugin installed as both VST3 and CLAP is listed once. The instruments you add most are suggested first, and **Replace** has the picker too.
 
 ### Fixed
 
 - **A MIDI device that stops responding no longer freezes Synkopa.** With a stuck MIDI driver, edits could stay on screen without being heard, and lists such as the instrument library could stay empty.
 - **The instrument library says when the engine is not answering** instead of looking empty.
+- **No more rings and stripes in the workspace background.** The faint glow behind the scenes, Studio grid, Minimal and your own photo is gone: a plain picture now looks plain. Soft glow keeps its glow, with fine grain that hides the steps.
+- **Choosing or changing the background photo works every time on Linux.** The picture you picked could be ignored until you restarted Synkopa.
 
 ## 0.9.66 — 2026-12-22
 
