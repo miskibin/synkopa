@@ -22,6 +22,17 @@ describe('engineUrlFrom', () => {
   });
 });
 
+it('a visitor from when the demo called itself 0.4.0 is neither new nor behind', async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } });
+  const { seenRelease } = await import('./webBackend');
+  expect(seenRelease('0.9.66')).toBeNull(); // a first visit stays one
+  kept.set('synkopa.web.seenVersion', '0.4.0');
+  expect(seenRelease('0.9.66')).toBe('0.9.66');
+  expect(seenRelease('0.9.67')).toBe('0.9.66'); // the next release's notes are shown
+  vi.unstubAllGlobals();
+});
+
 describe('web download names', () => {
   it.each([
     ['Żółć - take 2.synkopa • — Synkopa', 'Żółć - take 2'],
