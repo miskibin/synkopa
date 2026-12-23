@@ -1627,7 +1627,7 @@ export interface NotationEvent {
 }
 /** One measure of a staff view layout (notation.rs `NotMeasure`). */
 export type NotationClef = 'treble' | 'bass';
-export interface NotationMeasure { index: number; units: number; /** What staff 1 and staff 2 read in here. */ clefs: [NotationClef, NotationClef] }
+export interface NotationMeasure { index: number; units: number; /** What staff 1 and staff 2 read in here. */ clefs: [NotationClef, NotationClef]; /** The meter, on a measure where it changes (`song_score`). */ time?: [number, number] }
 /** `staff_view`'s notation of one channel's played notes (notation.rs `Score`): measures of
  * 4/4-quarters split into 48 units, events ordered by measure, staff, voice, onset. */
 export interface NotationScore {
@@ -1647,6 +1647,10 @@ export interface StaffViewResult { pattern: Id; ch: Id; layout: StaffLayout; sco
 export interface FullScoreArgs { pattern: Id; ch?: Id }
 /** The parts in Channel Rack order, with one key, meter and the same measures; `drums`: channels left out (hits, not pitches). */
 export interface FullScoreResult { pattern: Id; parts: Omit<StaffViewResult, 'pattern'>[]; drums: string[] }
+
+/** `song_score`: what the Playlist's patterns play, over the whole song. As `FullScoreResult`, with measures as the song's
+ *  meters make them; `clips[noteIx]`: the clip a written note comes from, `notes[noteIx]`: its index in that clip's pattern. */
+export interface SongScoreResult { parts: (Omit<StaffViewResult, 'pattern'> & { clips: Id[] })[]; drums: string[] }
 
 /** One installed effect (`plugin_scan`). `unsupported`: why it cannot be used here (an LV2 host feature it needs). */
 export interface PluginInfo { format: PluginFormat; path: string; cid: string; name: string; vendor: string; category: string; unsupported?: string }

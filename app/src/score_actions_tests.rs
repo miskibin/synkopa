@@ -7,9 +7,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use wave_cli::Files as _;
+use wave_engine::model::SigPoint;
 use wave_engine::musicxml;
 use wave_engine::notation::{self, InNote};
+use wave_engine::Project;
 
+use super::song_sections;
 use crate::headless::Files;
 
 fn tmp(name: &str) -> PathBuf {
@@ -572,4 +575,76 @@ fn the_full_score_reads_every_instrument_on_the_same_measures() {
     assert!(counts.iter().all(|&c| c == counts[0] && c > 2), "{counts:?}");
     assert!(doc.call("full_score", &json!({ "pattern": 999_999 }), None).is_err());
     std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn the_song_score_writes_what_the_playlist_plays() {
+    let doc = Files.create("empty").unwrap();
+    let ctx = call(&*doc, "context", json!({ "full": true }));
+    let tracks = ctx["project"]["tracks"].as_array().unwrap().clone();
+    let kick = ctx["project"]["channels"].as_array().unwrap().iter().find(|c| c["name"] == "Kick").unwrap()["id"].clone();
+    let keys = |id: u64, name: &str| json!({ "op": "putChannel", "channel": { "id": id, "name": name, "kind": "keys", "color": "#fff", "vol": 0.8, "pan": 0.0, "mute": false, "solo": false, "insert": null, "keys": { "instrument": "grand-piano", "dynamics": 100 }, "root": 60 } });
+    let pat = |id: u64, notes: Value| json!({ "op": "putPattern", "pattern": { "id": id, "name": "P", "color": "#fff", "len": 4.0, "minLen": 4.0, "bar": 4.0, "notes": notes } });
+    let clip = |id: u64, track: u32, start: f64, len: f64, offset: f64, pattern: u64, muted: bool| json!({ "id": id, "track": track, "start": start, "len": len, "offset": offset, "kind": "pat", "ref": pattern, "muted": muted, "gain": 0.0 });
+    let mut silent = tracks[3].clone();
+    silent["muted"] = json!(true);
+    let ops = json!({ "ops": [
+        keys(9901, "Flute"), keys(9902, "Cello"), keys(9903, "Unheard"),
+        pat(9911, json!([{ "ch": 9901, "step": 0, "len": 4, "p": 72 }, { "ch": 9901, "step": 8, "len": 8, "p": 76 }])),
+        pat(9912, json!([{ "ch": 9902, "step": 0, "len": 16, "p": 45 }, { "ch": kick, "step": 0, "len": 1 }])),
+        pat(9913, json!([{ "ch": 9903, "step": 0, "len": 4, "p": 60 }])),
+        { "op": "putTrack", "track": silent, "index": 3 },
+        { "op": "putClips", "clips": [
+            // twice over the flute's bar, the second time cut in its half note
+            clip(9921, 0, 0.0, 7.0, 0.0, 9911, false),
+            // from its third beat on
+            clip(9922, 0, 8.0, 2.0, 2.0, 9911, false),
+            clip(9923, 1, 4.0, 4.0, 0.0, 9912, false),
+            clip(9924, 2, 0.0, 4.0, 0.0, 9913, true),
+            clip(9925, 3, 0.0, 40.0, 0.0, 9913, false),
+            // the same bar once more on another track: still one note each
+            clip(9926, 2, 4.0, 4.0, 0.0, 9912, false),
+        ] },
+        // 4/4 said twice, then 3/4 from bar 3
+        { "op": "setSigPoints", "points": [{ "beat": 0.0, "num": 4, "den": 4 }, { "beat": 4.0, "num": 4, "den": 4 }, { "beat": 8.0, "num": 3, "den": 4 }] },
+    ] });
+    call(&*doc, "apply", ops);
+    let v = call(&*doc, "song_score", json!({}));
+    let parts = v["parts"].as_array().unwrap();
+    assert_eq!(parts.iter().map(|p| p["ch"].as_u64().unwrap()).collect::<Vec<_>>(), [9901, 9902]);
+    assert_eq!(v["drums"], json!(["Kick"]));
+    let struck = |p: &Value| -> Vec<(u64, f64)> {
+        let events = p["score"]["events"].as_array().unwrap();
+        events
+            .iter()
+            .filter(|e| e["rest"] == false && e["tieStop"] == false)
+            .map(|e| (e["midi"].as_u64().unwrap(), e["onset"].as_f64().unwrap()))
+            .collect()
+    };
+    assert_eq!(struck(&parts[0]), [(72, 0.0), (76, 8.0), (72, 16.0), (76, 24.0), (76, 32.0)]);
+    assert_eq!(parts[0]["clips"], json!([9921, 9921, 9921, 9921, 9922]));
+    assert_eq!(parts[0]["notes"], json!([0, 1, 0, 1, 1]));
+    assert_eq!(struck(&parts[1]), [(45, 16.0)]);
+    // the half note the clip cuts is a quarter
+    let cut = parts[0]["score"]["events"].as_array().unwrap().iter().find(|e| e["onset"] == 24.0).unwrap();
+    assert_eq!(cut["lenSteps"], 4.0);
+    // the song ends with its last heard pattern, and only a real change of meter is written
+    for p in parts {
+        let times: Vec<Value> = p["score"]["measures"].as_array().unwrap().iter().map(|m| m["time"].clone()).collect();
+        assert_eq!(times, [Value::Null, Value::Null, json!([3, 4])]);
+    }
+}
+
+#[test]
+fn an_empty_playlist_has_an_empty_song_score() {
+    let doc = Files.create("empty").unwrap();
+    assert_eq!(call(&*doc, "song_score", json!({})), json!({ "parts": [], "drums": [] }));
+}
+
+#[test]
+fn a_meter_change_inside_a_bar_cuts_it_short() {
+    let mut p = Project::empty();
+    p.sig_points = vec![SigPoint { beat: 6.0, num: 6, den: 8 }];
+    let got: Vec<_> = song_sections(&p, 11.0).iter().map(|s| (s.meter, s.bars, s.units)).collect();
+    assert_eq!(got, [((4, 4), 1, 192), ((2, 4), 1, 96), ((6, 8), 2, 144)]);
 }

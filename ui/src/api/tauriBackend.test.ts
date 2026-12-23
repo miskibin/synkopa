@@ -88,6 +88,11 @@ describe('Tauri supplies the native side of the shared backend', () => {
     expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'project_export_zip', { ifRevision: 7 });
   });
 
+  it('reads the Song score natively', async () => {
+    await tauriBackend().songScore();
+    expect(bridge.invoke).toHaveBeenCalledWith('musicxml', { cmd: 'song_score', args: {} });
+  });
+
   it('keeps the native Score view and sends the MIDI mapping commands', async () => {
     const backend = tauriBackend();
     const args = { pattern: 1, ch: 2 };

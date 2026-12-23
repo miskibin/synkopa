@@ -33,7 +33,7 @@ const NOTE = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B�
 /** A tuning's open strings, lowest first, as players write them. */
 const opened = (id: TuningId) => [...TUNINGS[id]].reverse().map(m => NOTE[m % 12]).join(' ');
 
-export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instruments: each on the staves its notes fit. */ full: boolean; /** Turns writing with the keyboard on and off. */ entry: () => void; back: (el: HTMLElement) => void }) {
+export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instruments: each on the staves its notes fit. */ full: boolean; /** The whole song, to read: nothing to edit with. */ song: boolean; /** Turns writing with the keyboard on and off. */ entry: () => void; back: (el: HTMLElement) => void }) {
   const ctx = props.ctx;
   /** The value shown: what the selected notes share, else what the next note gets. */
   const len = () => {
@@ -43,6 +43,7 @@ export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instrume
   const base = () => (isDotted(len()) ? len() / 1.5 : len());
   return (
     <>
+      <Show when={!props.song}>
       <Show when={!props.tab}>
         <button type="button" class={['chip entry', { on: !!caret() }]} aria-pressed={caret() ? 'true' : 'false'} title={t('b.pr.entryTip')} aria-label={t('b.pr.entry')}
           onClick={e => { props.entry(); props.back(e.currentTarget); }}>
@@ -77,6 +78,7 @@ export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instrume
         </select>
         <button type="button" class={['chip', { on: prefs().tabStaff }]} aria-pressed={prefs().tabStaff ? 'true' : 'false'} title={t('b.pr.tabStaffTip')}
           onClick={e => { setPref('tabStaff', !prefs().tabStaff); props.back(e.currentTarget); }}>{t('b.pr.tabStaff')}</button>
+      </Show>
       </Show>
       <Show when={scoreZoom() != null}>
         <button type="button" class="chip" title={t('b.pr.scoreFitTip')} onClick={e => { setScoreZoom(null); props.back(e.currentTarget); }}>{t('b.pr.scoreFit')}</button>

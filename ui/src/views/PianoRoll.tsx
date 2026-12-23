@@ -37,7 +37,7 @@ import {
 } from '../lib/rollEdit';
 import { commit, Gesture, inGesture, projectRevision, wheelEdit } from '../state/edit';
 import { audition, chanKindLabel, channels, closeRoll, curPat, moveNotesToNewPattern, patFrom, patLoopOf, patMode, patPlayhead, putNotes, rollFront, selChan,
-  selectChannel, setPatLoop, setPatStart, toggleRollMax,
+  selectChannel, setCurPattern, setPatLoop, setPatStart, toggleRollMax,
 } from '../state/pattern';
 import { projectEq } from '../lib/projectEq';
 import { arrVersion, patternDataVersion, rawOf, S } from '../state/store';
@@ -48,7 +48,7 @@ import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
 import { typingIn } from '../lib/keys';
 import { fmtPos } from '../lib/format';
-import { historyMoving, midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, switchMode, undo } from '../state/actions';
+import { historyMoving, midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, setLoop, switchMode, undo } from '../state/actions';
 import { detectSuggestionContext, generateSuggestions, type SuggestHintKind, type SuggestionContext, type SuggestionPlan, type VariationLabelKind } from '../lib/rollSuggest';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
@@ -67,7 +67,7 @@ import { patGeom, PatternChip, useSize } from './patternShared';
 import { rollOnly } from './score/edit';
 import { caret } from './score/entry';
 import { ScoreTools } from './score/ScoreTools';
-import { ScoreView, type ScoreApi, type Transport } from './score/ScoreView';
+import { ScoreView, type Opened, type ScoreApi, type Transport } from './score/ScoreView';
 import { KeyBadge } from './KeyBadge';
 import { keyName, songKey } from '../state/songKey';
 import { PanelFrame, WinControls } from './PanelFrame';
@@ -389,7 +389,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** The Score and Tab views' page, while one is shown. */
   let score: ScoreApi | undefined;
   /** What the pointer and the keys do on a page, for the footer. */
-  const scoreKeys = () => t(rollView() === 'tab' ? 'b.pr.tabEdit' : caret() ? 'b.pr.entryKeys' : rollView() === 'full' ? 'b.pr.fullEdit' : 'b.pr.scoreEdit');
+  const scoreKeys = () => t(rollView() === 'tab' ? 'b.pr.tabEdit' : caret() ? 'b.pr.entryKeys' : rollView() === 'full' ? 'b.pr.fullEdit' : rollView() === 'song' ? 'b.pr.songKeys' : 'b.pr.scoreEdit');
   /** After a pick in a toolbar list the keyboard goes back to the roll (arrows transpose, Delete deletes) instead of staying in the list. */
   const backToRoll = (el: HTMLElement) => el.closest<HTMLElement>('.win')?.focus({ preventScroll: true });
   /** Width of the note grid (px): the keyboard column excluded. */
@@ -871,7 +871,27 @@ function Roll(props: { z: number; docked?: boolean }) {
     start: () => rulerMarker() ?? null, loop: () => patLoopOf(pt().id) ?? null, at: () => { const p = curPat(); return p ? patPlayhead(p) : -1; },
     seek: rollSeek, setLoop: r => setPatLoop(pt().id, r), looped: r => ruler.drawn?.(r), clear: () => ruler.clear?.(),
   };
-  const showView = (v: RollView, el: HTMLElement) => { setPop(null); setPropsFor(null); setRollView(v); backToRoll(el); };
+  /** The Song score keeps the song's time: its start, its loop and its playhead, as the Playlist's ruler. */
+  let songLoop: Gesture | null = null;
+  const songTransport: Transport = {
+    start: () => U.start, loop: () => S.project.loop ?? null, at: () => (U.playing ? curBeat() : -1),
+    seek: seekSong,
+    setLoop: r => { if (r) (songLoop ??= new Gesture(t('d.act.loop'))).update([{ op: 'setLoop', loop: { a: r.a, b: r.b } }]); },
+    looped: r => { songLoop?.end(); songLoop = null; seekSong(r.a); },
+    clear: () => { setLoop(null, t('a.pl.deleteLoop')); say(t('a.pl.loopDeleted')); },
+  };
+  onCleanup(() => songLoop?.end());
+  /** A click on the Song score: the pattern under it, all its instruments, the note selected. */
+  const openFromSong = (o: Opened) => {
+    batch(() => { setCurPattern(o.clip.ref, true); selectChannel(o.ch); setRollView('full'); });
+    // after the change of pattern, which clears the selection
+    setSel(new Set(o.note == null ? [] : [o.note]));
+    say(t('b.pr.songOpened', { name: pt().name }));
+  };
+  const showView = (v: RollView, el: HTMLElement) => {
+    // reading the song is working on the song, so Space plays it; a pattern that is playing hands over to it
+    if (v === 'song') switchMode(false);
+    setPop(null); setPropsFor(null); setRollView(v); backToRoll(el); };
   // a note's own pan is played by sampler and Synkopa Instruments channels; a synth or plugin channel has the lane on velocity only
   const panPlays = () => ch().kind !== 'plugin';
   /** Slide notes bend the built-in instruments; a plugin is never told (as in FL). */
@@ -994,6 +1014,12 @@ function Roll(props: { z: number; docked?: boolean }) {
     // on a page its own keys come first; the roll's tools, slide notes and grid zoom are not there
     if (scoreMode()) {
       if (score?.key(e)) return;
+      if (rollView() === 'song') {
+        // nothing is edited here, and an edit key must not reach the Playlist's clips either
+        const edits = ['delete', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k) || (m && ['a', 'b', 'c', 'd', 'g', 'l', 'q', 'u', 'v', 'x'].includes(k)) || rollOnly(e);
+        if (edits) { stop(); say(t('b.pr.songRead')); }
+        return;
+      }
       if (rollOnly(e)) { stop(); return; }
     }
     if (tl && !m && !e.altKey && !e.shiftKey) { stop(); setRollTool(tl.id); say(t('b.pe.rollTool', { tool: t(tl.label) })); return; }
@@ -1352,7 +1378,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         <SnapChip value={rollSnap()} auto={rollSnap() < 0 ? snapNow() : autoRollSnap(geo().pps)} unitName={rollSnapName}
           options={ROLL_SNAPS} triplets={ROLL_SNAPS_TRIPLET}
           onChange={(v, el) => { setRollSnap(v); backToRoll(el); }} />
-        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} entry={() => score?.entry()} back={backToRoll} /></Show>
+        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} song={rollView() === 'song'} entry={() => score?.entry()} back={backToRoll} /></Show>
         {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <Show when={!scoreMode()}>
@@ -1435,7 +1461,7 @@ function Roll(props: { z: number; docked?: boolean }) {
             </span>
           </label>
         </Show>
-        <span class="note mono" style={{ 'align-self': 'center', 'font-size': '10px', color: 'var(--fg5)' }}>{sel().size ? t('b.pe.nSel', { n: sel().size }) : notesText(chanNotes().length)}{t('b.pe.newNote', { len: lastLenText() })}</span>
+        <Show when={rollView() !== 'song'}><span class="note mono" style={{ 'align-self': 'center', 'font-size': '10px', color: 'var(--fg5)' }}>{sel().size ? t('b.pe.nSel', { n: sel().size }) : notesText(chanNotes().length)}{t('b.pe.newNote', { len: lastLenText() })}</span></Show>
       </div>
       <div class="roll">
       <Show when={activeSuggest()}>
@@ -1462,7 +1488,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         }}
       </Show>
       <Show when={scoreMode()}>
-        <ScoreView ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} onAlone={() => setRollView('score')} transport={transport} onRead={setScoreNote} onPress={e => { notePointer = e.pointerId; }} ref={api => { score = api; }} />
+        <ScoreView ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} song={rollView() === 'song'} onOpen={openFromSong} onAlone={() => setRollView('score')} transport={rollView() === 'song' ? songTransport : transport} onRead={setScoreNote} onPress={e => { notePointer = e.pointerId; }} ref={api => { score = api; }} />
       </Show>
       <div class="rollgrid" style={{ display: scoreMode() ? 'none' : undefined }}>
         <div class="ovrow" style={{ 'padding-left': KW + 'px' }}>

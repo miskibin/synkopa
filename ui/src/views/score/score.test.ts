@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Channel, Note, NotationScore, Pattern } from '../../api/types';
-import { mockNotation } from '../../api/mockNotation';
+import type { Channel, Note, NotationScore, Pattern, Project } from '../../api/types';
+import { mockNotation, mockSong } from '../../api/mockNotation';
 import { engrave, engraveParts, overflow, type EngraveOpts } from './engrave';
 import { diaAt, diaToMidi, midiToDia, partAt, partOf, stepOfX, systemOfStep, xOfStep, yOfDia, type Page } from './model';
 import { finger, fingerScore, TUNINGS, type Attack } from './tab';
@@ -198,5 +198,49 @@ describe('the full score', () => {
   });
   it('one part alone is set as before', () => {
     expect(engraveParts([violin], { width: 90, staves: true })).toEqual(engrave(violin.score, { width: 90, layout: violin.layout, staves: true }));
+  });
+});
+
+describe('the song score', () => {
+  const two = [{ id: 1, root: 60, name: 'Lead' }, { id: 2, root: 60, name: 'Bass' }, { id: 3, root: 60, name: 'Kick' }] as Channel[];
+  const clip = (id: number, ref: number, start: number, len: number, more = {}) => ({ id, kind: 'pat', ref, start, len, offset: 0, track: 0, ...more });
+  const song = (clips: unknown[], sigPoints: unknown[] = []) => mockSong({
+    channels: two, tracks: [{}, { muted: true }], sigPoints, clips,
+    patterns: [{ ...pat([note(72, 0, 4), note(76, 8, 8)]), id: 11 }, { ...pat([{ ...note(45, 0, 16), ch: 2 }, { ...note(36, 0, 1), ch: 3 }]), id: 12 }],
+  } as unknown as Project, c => c.name === 'Kick', 0);
+  const struck = (s: NotationScore) => s.events.filter(e => !e.rest && !e.tieStop).map(e => [e.midi, e.onset]);
+
+  // the same Playlist as app/src/score_actions_tests.rs `the_song_score_writes_what_the_playlist_plays`
+  const r = song([clip(21, 11, 0, 7), clip(22, 11, 8, 2, { offset: 2 }), clip(23, 12, 4, 4), clip(24, 11, 0, 4, { muted: true }), clip(25, 11, 0, 40, { track: 1 }), clip(26, 12, 4, 4)],
+    [{ beat: 0, num: 4, den: 4 }, { beat: 4, num: 4, den: 4 }, { beat: 8, num: 3, den: 4 }]);
+  it('writes what the Playlist plays, and knows where it comes from', () => {
+    expect(r.drums).toEqual(['Kick']);
+    expect(r.parts.map(p => p.ch)).toEqual([1, 2]);
+    expect(struck(r.parts[0].score)).toEqual([[72, 0], [76, 8], [72, 16], [76, 24], [76, 32]]);
+    expect([r.parts[0].clips, r.parts[0].notes]).toEqual([[21, 21, 21, 21, 22], [0, 1, 0, 1, 1]]);
+    expect(struck(r.parts[1].score)).toEqual([[45, 16]]);
+    for (const p of r.parts) expect(p.score.measures.map(m => m.time)).toEqual([undefined, undefined, [3, 4]]);
+  });
+  it('sets a change of meter: its bars are as long as it says, and it is drawn on every staff', () => {
+    const page = engraveParts(r.parts.map(p => ({ score: p.score, layout: p.layout })), { width: 200, staves: true });
+    expect(page.steps).toBe(44);
+    expect(page.systems).toHaveLength(1);
+    const [s] = page.systems;
+    expect(s.measures.map(m => [m.from, m.to])).toEqual([[0, 16], [16, 32], [32, 44]]);
+    const threes = s.marks.filter(m => m.t === 'glyph' && m.g === 'time3');
+    expect(threes).toHaveLength(2);
+    // after the barline, before the first note, and on its beat all the same
+    const bar = s.measures[2], first = s.heads.find(h => h.e.onset === 32)!;
+    for (const m of threes) if (m.t === 'glyph') { expect(m.x).toBeGreaterThan(bar.x0); expect(m.x).toBeLessThan(first.x - 1); }
+    expect(Math.abs(xOfStep(s, 32) - first.x)).toBeLessThan(0.01);
+    expect(stepOfX(s, xOfStep(s, 38))).toBeCloseTo(38);
+  });
+  it('beams each bar by its own meter', () => {
+    const p = pat(Array.from({ length: 14 }, (_, i) => note(72, i * 2, 2)), 2), run = mockSong({ channels: two, tracks: [{}], sigPoints: [{ beat: 4, num: 6, den: 8 }], clips: [clip(1, 1, 0, 7)], patterns: [p] } as unknown as Project, () => false, 0);
+    const page = engraveParts([{ score: run.parts[0].score, layout: 'treble' }], { width: 200, staves: true });
+    expect(page.systems.flatMap(s => s.marks).flatMap(m => (m.t === 'beam' ? [m.ev!.length] : []))).toEqual([4, 4, 3, 3]);
+  });
+  it('is empty with nothing in the Playlist, one bar long', () => {
+    expect(song([])).toEqual({ parts: [], drums: [] });
   });
 });

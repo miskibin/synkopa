@@ -14,10 +14,13 @@
 
 mod clefs;
 mod hands;
+mod sections;
 mod spelling;
 mod timing;
 mod values;
 mod voices;
+
+pub use sections::{notate_sections, Section};
 
 use std::collections::HashMap;
 
@@ -133,6 +136,9 @@ pub struct NotMeasure {
     pub units: u32,
     /// The clefs of staff 1 and staff 2 in this measure.
     pub clefs: [Clef; 2],
+    /// The meter, on a measure where it changes (a song's score; a pattern has one meter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<(u8, u8)>,
 }
 
 /// The notation of one pattern's notes.
@@ -466,7 +472,7 @@ pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
                 push_measure_rest(&mut events, m, *staff, mu);
             }
         }
-        score.measures.push(NotMeasure { index: m, units: mu, clefs: [Clef::Treble, Clef::Bass] });
+        score.measures.push(NotMeasure { index: m, units: mu, clefs: [Clef::Treble, Clef::Bass], time: None });
         score.events.extend(finish_measure(events, m, mu, fifths));
     }
     if (1..128).contains(&split) {
@@ -641,32 +647,40 @@ fn push_measure_rest(out: &mut Vec<Temp>, measure: u32, staff: u8, mu: u32) {
     out.push(t);
 }
 
-/// Compute onset/len in pattern steps, hang accidentals (measure state per staff, seeded
-/// from the key signature, in reading order across the voices), and order the events.
+/// Compute onset/len in pattern steps, hang accidentals, and order the events.
 fn finish_measure(mut events: Vec<Temp>, m: u32, mu: u32, fifths: i8) -> Vec<NotEvent> {
     events.sort_by_key(|t| (t.ev.staff, t.start, t.ev.voice));
-    let mut state: HashMap<(u8, u8, i8), i8> = HashMap::new(); // (staff, letter, octave)
     for t in &mut events {
         t.ev.onset = (m * mu + t.start) as f32 / UNITS_PER_STEP as f32;
-        let (Some(letter), Some(alter), Some(octave)) = (t.ev.step, t.ev.alter, t.ev.octave) else { continue };
+    }
+    hang_accidentals(events.iter_mut().map(|t| &mut t.ev), fifths);
+    events.sort_by_key(|t| (t.ev.staff, t.ev.voice, t.start));
+    events.into_iter().map(|t| t.ev).collect()
+}
+
+/// The accidentals of one measure (state per staff, seeded from the key signature), its events
+/// given in reading order across the voices.
+fn hang_accidentals<'a>(events: impl Iterator<Item = &'a mut NotEvent>, fifths: i8) {
+    let mut state: HashMap<(u8, u8, i8), i8> = HashMap::new(); // (staff, letter, octave)
+    for e in events {
+        e.accidental = None;
+        let (Some(letter), Some(alter), Some(octave)) = (e.step, e.alter, e.octave) else { continue };
         // a note tied over the barline keeps the accidental it was struck with
-        if t.ev.tie_stop {
+        if e.tie_stop {
             continue;
         }
-        let cur = state.get(&(t.ev.staff, letter, octave)).copied().unwrap_or(key_alter_of_letter(fifths, letter));
+        let cur = state.get(&(e.staff, letter, octave)).copied().unwrap_or(key_alter_of_letter(fifths, letter));
         if alter != cur {
-            t.ev.accidental = Some(match alter {
+            e.accidental = Some(match alter {
                 2 => Acc::DoubleSharp,
                 1 => Acc::Sharp,
                 -1 => Acc::Flat,
                 -2 => Acc::DoubleFlat,
                 _ => Acc::Natural,
             });
-            state.insert((t.ev.staff, letter, octave), alter);
+            state.insert((e.staff, letter, octave), alter);
         }
     }
-    events.sort_by_key(|t| (t.ev.staff, t.ev.voice, t.start));
-    events.into_iter().map(|t| t.ev).collect()
 }
 
 // -------------------------------------------------------------- tests

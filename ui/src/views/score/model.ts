@@ -43,10 +43,11 @@ export interface System {
   /** The staff lines, behind everything, and the marks proper. */
   lines: Mark[]; marks: Mark[];
   heads: Head[];
-  measures: { index: number; x0: number; x1: number }[];
+  measures: { index: number; x0: number; x1: number; /** Steps. */ from: number; to: number }[];
   /** Step ↔ x: columns in order, ending at the right barline. */
   time: { step: number; x: number }[];
 }
+/** `barSteps`: the length of a bar, the first one where the meter changes. */
 export interface Page { systems: System[]; h: number; width: number; barSteps: number; steps: number }
 /** One instrument of a page as a page of its own, for the gestures: its staves and heads where
  *  they stand, its events counted from 0. `base`: the page's number of its first event. */

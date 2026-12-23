@@ -515,16 +515,20 @@ pub(crate) fn voice(p: &Project, c: &Channel) -> Voice {
     }
 }
 
-/// The notes a pattern clip plays, in song beats (the pattern repeats over the clip).
-fn clip_notes(c: &Clip, pat: &Pattern, out: &mut Vec<(Id, SmfNote, Option<u8>)>) {
+/// Calls `each` with every note a pattern clip plays (with its index in the pattern), its start
+/// and its length in song beats
+/// (the pattern repeats over the clip, which cuts what it does not hold).
+pub(crate) fn each_clip_note(c: &Clip, pat: &Pattern, mut each: impl FnMut((usize, &Note), f64, f64)) {
+    // a slide note bends other notes and has no sound of its own: a file or a score has no
+    // such note, so it is left out (it would play as an extra note)
+    let mut notes = wave_engine::model::played_notes_ix(pat);
+    notes.retain(|(_, n)| !n.slide);
     let plen = pat.len.max(0.25);
     let off = c.offset.rem_euclid(plen);
     let end = c.start + c.len;
     let mut base = c.start - off;
     while base < end {
-        // a slide note bends other notes and has no sound of its own: a MIDI file has no
-        // such note, so it is left out (it would play as an extra note)
-        for n in wave_engine::model::played_notes(pat).iter().filter(|n| !n.slide) {
+        for (ix, n) in &notes {
             let t = f64::from(n.step) / 4.0;
             if t >= plen {
                 continue;
@@ -533,11 +537,17 @@ fn clip_notes(c: &Clip, pat: &Pattern, out: &mut Vec<(Id, SmfNote, Option<u8>)>)
             if at < c.start - 1e-9 || at >= end {
                 continue;
             }
-            let len = (f64::from(n.len) / 4.0).min(end - at);
-            out.push((n.ch, SmfNote { key: 0, vel: (n.v * 127.0).round().clamp(1.0, 127.0) as u8, start: at, len }, n.p));
+            each((*ix, n), at, (f64::from(n.len) / 4.0).min(end - at));
         }
         base += plen;
     }
+}
+
+/// The notes a pattern clip plays, for a MIDI file.
+fn clip_notes(c: &Clip, pat: &Pattern, out: &mut Vec<(Id, SmfNote, Option<u8>)>) {
+    each_clip_note(c, pat, |(_, n), start, len| {
+        out.push((n.ch, SmfNote { key: 0, vel: (n.v * 127.0).round().clamp(1.0, 127.0) as u8, start, len }, n.p));
+    });
 }
 
 /// A MIDI file's time: tempo events `(beat, bpm)` and signature events `(beat, num, den)`.
