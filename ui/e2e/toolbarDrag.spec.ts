@@ -82,3 +82,22 @@ test('a click on the pattern lists the patterns, and Report bug is in words down
   await expect(sel).toContainText(second);
   expect((await sel.boundingBox())!.width).toBe(width); // a longer or shorter name never moves the bar
 });
+
+test('in the desktop app MIDI sits under the window buttons, and the bar fits down to 960 px', async ({ app }) => {
+  await app.goto('/?chrome');
+  await app.waitForSelector('.toolbar .winbtns');
+  await app.evaluate(() => (window as unknown as { __waveMock: { midiSelectDevice(id: string): Promise<unknown> } }).__waveMock.midiSelectDevice('keys'));
+  const midi = app.locator('.tbend .midibtn');
+  await expect(midi).toBeVisible();
+  await expect(app.locator('.tbfill .midibtn')).toHaveCount(0);
+  for (const width of [1920, 1366, 1100, 960]) {
+    await app.setViewportSize({ width, height: 900 });
+    await toolbarSettled(app);
+    const win = (await app.locator('.winbtns').boundingBox())!, m = (await midi.boundingBox())!, bar = (await app.locator('.toolbar').boundingBox())!;
+    expect(m.y, `${width} px`).toBeGreaterThanOrEqual(win.y + win.height);
+    expect(m.y + m.height, `${width} px`).toBeLessThanOrEqual(bar.y + bar.height);
+    expect(m.x, `${width} px`).toBeGreaterThanOrEqual(win.x);
+    expect(win.x + win.width, `${width} px`).toBeLessThanOrEqual(width);
+    expect(await app.locator('.tbgrid').evaluate(g => g.scrollWidth - g.clientWidth), `${width} px`).toBeLessThanOrEqual(1);
+  }
+});
