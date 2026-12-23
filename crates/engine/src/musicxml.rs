@@ -17,7 +17,7 @@ use quick_xml::Reader;
 use quick_xml::Writer;
 use serde::Serialize;
 
-use crate::notation::{letter_midi, Clef, Score, UNITS_PER_STEP};
+use crate::notation::{written_midi, Clef, Score, UNITS_PER_STEP};
 
 /// The compressed-archive magic (`PK\x03\x04`): `.mxl` files start with it.
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
@@ -28,7 +28,7 @@ const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct XmlNote {
-    /// MIDI key, `None` for rests.
+    /// MIDI key as it sounds (a transposing part is written at another), `None` for rests.
     pub midi: Option<u8>,
     /// Units from the part's first measure.
     pub start: u32,
@@ -56,7 +56,7 @@ pub struct XmlMeasure {
     /// explicit opening signature travels with an adoption even when it is 4/4.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub time_explicit: bool,
-    /// The key signature in effect.
+    /// The key signature in effect, at sounding pitch like the notes.
     pub fifths: i8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
@@ -575,6 +575,9 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
         tie_stop: bool,
     }
     let mut note: Option<Builder> = None;
+    let mut transpose = Transpose::default();
+    // The key signature as the part writes it, once it states one.
+    let mut written_key: Option<i8> = None;
     // Grace notes carry no duration: they wait here for the note they decorate and take
     // their time from it.
     let mut graces: Vec<Builder> = Vec::new();
@@ -607,6 +610,8 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                         measure_units = 0;
                         measure_start_beat = 0.0;
                         measure_ix = 0;
+                        transpose = Transpose::default();
+                        written_key = None;
                         out.parts.push(XmlPart { name: part_names.get(&cur_part_id).cloned().unwrap_or_default(), measures: Vec::new() });
                         cursor = 0.0;
                         last_start = 0;
@@ -633,6 +638,9 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                     (Some("note"), "pitch") => {}
                     (Some("measure"), "direction") => {}
                     _ => {}
+                }
+                if name == "transpose" {
+                    transpose.begin(attr(e, "number").and_then(|n| n.parse().ok()));
                 }
                 if name == "tie" {
                     match attr(e, "type").as_deref() {
@@ -710,12 +718,12 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                         }
                     }
                     ("key", "fifths") => {
-                        if let Some(m) = measure.as_mut() {
-                            if let Ok(f) = text.parse::<i8>() {
-                                m.fifths = f;
-                            }
+                        if let Ok(f) = text.parse::<i8>() {
+                            written_key = Some(f);
                         }
                     }
+                    ("transpose", "chromatic") => transpose.add(&text, 1.0),
+                    ("transpose", "octave-change") => transpose.add(&text, 12.0),
                     ("key", "mode") => {
                         if let Some(m) = measure.as_mut() {
                             m.mode = Some(text);
@@ -852,7 +860,11 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             let midi = if b.rest {
                                 None
                             } else {
-                                Some(letter_midi(b.letter, b.alter, b.octave).ok_or("a note is outside the MIDI range (C-1 to G9)")?)
+                                Some(
+                                    transpose
+                                        .sounding(b.letter, b.alter, b.octave, b.staff)
+                                        .ok_or("a note is outside the MIDI range (C-1 to G9)")?,
+                                )
                             };
                             in_bounds(measure_units + end)?;
                             // Grace notes take their time from the note they decorate, on the
@@ -865,7 +877,8 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                                 let slashed = graces.iter().any(|g| g.slash);
                                 if let Some(each) = grace_len(end - start, roots, slashed) {
                                     for g in graces.iter().filter(|g| !g.rest) {
-                                        let grace_midi = letter_midi(g.letter, g.alter, g.octave)
+                                        let grace_midi = transpose
+                                            .sounding(g.letter, g.alter, g.octave, g.staff)
                                             .ok_or("a grace note is outside the MIDI range (C-1 to G9)")?;
                                         let gstart = if g.chord { last_start } else { start + taken };
                                         parsed_notes += 1;
@@ -948,6 +961,10 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
                             let signature = m.num as u64 * 192 / m.den as u64;
                             let pickup = implicit_measure || (measure_ix == 0 && measure_max > 0 && measure_max * 2 < signature);
                             let mut m = m;
+                            if let Some(written) = written_key {
+                                // a part marked as having no key has none at any pitch
+                                m.fifths = if m.mode.as_deref() == Some("none") { written } else { transpose.sounding_key(written) };
+                            }
                             let advance = if implicit_measure && measure_max > signature {
                                 measure_max
                             } else {
@@ -995,6 +1012,62 @@ pub fn parse(bytes: &[u8]) -> Result<MusicXmlFile, String> {
         }
     }
     Ok(out)
+}
+
+/// How far a transposing part (a clarinet in B flat, a horn in F) sounds from what it writes:
+/// `<transpose>` holds until the next one, for one staff when it is numbered, else for all.
+#[derive(Default)]
+struct Transpose {
+    /// Semitones for the staves without their own.
+    all: i32,
+    staves: HashMap<u32, i32>,
+    /// The staff the element being read is for.
+    reading: Option<u32>,
+}
+
+impl Transpose {
+    fn begin(&mut self, staff: Option<u32>) {
+        self.reading = staff;
+        match staff {
+            Some(n) => {
+                self.staves.insert(n, 0);
+            }
+            None => {
+                self.staves.clear();
+                self.all = 0;
+            }
+        }
+    }
+
+    /// `text` steps of `unit` semitones. Quarter tones round, and an absurd value stays large
+    /// enough to put every note out of range.
+    fn add(&mut self, text: &str, unit: f64) {
+        let Some(v) = text.parse::<f64>().ok().filter(|v| !v.is_nan()) else { return };
+        let to = match self.reading {
+            Some(n) => self.staves.entry(n).or_default(),
+            None => &mut self.all,
+        };
+        *to += (v * unit).round().clamp(-1000.0, 1000.0) as i32;
+    }
+
+    fn of(&self, staff: u32) -> i32 {
+        self.staves.get(&staff).copied().unwrap_or(self.all)
+    }
+
+    fn sounding(&self, letter: u8, alter: i8, octave: i8, staff: u32) -> Option<u8> {
+        u8::try_from(written_midi(letter, alter, octave) + self.of(staff)).ok().filter(|&k| k <= 127)
+    }
+
+    /// A written key signature (the first staff's) at sounding pitch: a semitone is seven
+    /// fifths, and of two spellings the one with fewer accidentals is taken.
+    fn sounding_key(&self, fifths: i8) -> i8 {
+        let semis = self.of(1).rem_euclid(12);
+        if semis == 0 {
+            return fifths;
+        }
+        let f = (fifths as i32 + 7 * semis).rem_euclid(12);
+        (if f > 6 { f - 12 } else { f }) as i8
+    }
 }
 
 fn attr(e: &quick_xml::events::BytesStart, key: &str) -> Option<String> {
@@ -1292,6 +1365,104 @@ mod tests {
         .into_bytes()
     }
 
+    /// `parts` of (attributes after the divisions, music) as one-measure parts.
+    fn transposing(parts: &[(&str, &str)]) -> Vec<u8> {
+        let list: String = (0..parts.len()).map(|i| format!(r#"<score-part id="P{i}"><part-name>P{i}</part-name></score-part>"#)).collect();
+        let body: String = parts
+            .iter()
+            .enumerate()
+            .map(|(i, (attrs, music))| {
+                format!(
+                    r#"<part id="P{i}"><measure number="1"><attributes><divisions>1</divisions>{attrs}</attributes>{music}</measure></part>"#
+                )
+            })
+            .collect();
+        format!(r#"<score-partwise version="4.0"><part-list>{list}</part-list>{body}</score-partwise>"#).into_bytes()
+    }
+
+    fn written_note(step: &str, octave: i8, more: &str) -> String {
+        format!("<note><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>1</duration><voice>1</voice>{more}</note>")
+    }
+
+    fn pitches(p: &XmlPart) -> Vec<u8> {
+        p.measures.iter().flat_map(|m| m.notes.iter().filter_map(|n| n.midi)).collect()
+    }
+
+    #[test]
+    fn transposing_instruments_are_read_at_the_pitch_they_sound() {
+        // everyone sounds the same concert key (B flat major), and the last part is not transposed
+        let c5 = written_note("C", 5, "");
+        let f = parse(&transposing(&[
+            // clarinet, alto sax, tenor sax, horn, double bass
+            ("<key><fifths>0</fifths></key><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>", &c5),
+            ("<key><fifths>1</fifths></key><transpose><diatonic>-5</diatonic><chromatic>-9</chromatic></transpose>", &c5),
+            (
+                "<key><fifths>0</fifths></key><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic><octave-change>-1</octave-change></transpose>",
+                &c5,
+            ),
+            ("<key><fifths>-1</fifths></key><transpose><diatonic>-4</diatonic><chromatic>-7</chromatic></transpose>", &c5),
+            ("<key><fifths>-2</fifths></key><transpose><chromatic>0</chromatic><octave-change>-1</octave-change></transpose>", &c5),
+            ("<key><fifths>-2</fifths></key>", &c5),
+        ]))
+        .unwrap();
+        assert_eq!(f.parts.iter().map(|p| pitches(p)[0]).collect::<Vec<_>>(), [70, 63, 58, 65, 60, 72]);
+        assert_eq!(f.parts.iter().map(|p| p.measures[0].fifths).collect::<Vec<_>>(), [-2; 6]);
+    }
+
+    #[test]
+    fn a_transposition_lasts_until_the_next_one_and_the_key_follows() {
+        let c5 = written_note("C", 5, "");
+        // measure 2 says nothing; measure 3 changes to an instrument in A, written in three flats for concert C
+        let music = format!(
+            r#"{c5}</measure><measure number="2">{c5}</measure><measure number="3">
+            <attributes><key><fifths>-3</fifths></key><transpose><chromatic>-3</chromatic></transpose></attributes>{c5}"#
+        );
+        let f = parse(&transposing(&[("<key><fifths>2</fifths></key><transpose><chromatic>-2</chromatic></transpose>", &music)])).unwrap();
+        assert_eq!(pitches(&f.parts[0]), [70, 70, 69]);
+        assert_eq!(f.parts[0].measures.iter().map(|m| m.fifths).collect::<Vec<_>>(), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_numbered_transposition_is_for_its_staff_only() {
+        let music = written_note("C", 5, "<staff>1</staff>") + &written_note("C", 5, "<staff>2</staff>");
+        let f =
+            parse(&transposing(&[(r#"<staves>2</staves><transpose number="2"><chromatic>-12</chromatic></transpose>"#, &music)])).unwrap();
+        assert_eq!(pitches(&f.parts[0]), [72, 60]);
+    }
+
+    #[test]
+    fn grace_notes_transpose_and_a_concert_score_does_not() {
+        let grace = "<note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>1</voice></note>";
+        let music = grace.to_string() + &written_note("C", 5, "");
+        let f = parse(&transposing(&[
+            ("<transpose><chromatic>-2</chromatic></transpose>", &music),
+            // a score saved at concert pitch names the player's transposition in <for-part>
+            ("<concert-score/><for-part><part-transpose><chromatic>-2</chromatic></part-transpose></for-part>", &music),
+        ]))
+        .unwrap();
+        assert_eq!(pitches(&f.parts[0]), [72, 70]);
+        assert_eq!(pitches(&f.parts[1]), [74, 72]);
+    }
+
+    #[test]
+    fn a_part_without_a_key_signature_does_not_gain_one() {
+        // horns are often written without a signature, whatever the key
+        for key in ["", "<key><fifths>0</fifths><mode>none</mode></key>"] {
+            let f = parse(&transposing(&[(&format!("{key}<transpose><chromatic>-7</chromatic></transpose>"), &written_note("C", 5, ""))]))
+                .unwrap();
+            assert_eq!((f.parts[0].measures[0].fifths, pitches(&f.parts[0])[0]), (0, 65), "{key}");
+        }
+    }
+
+    #[test]
+    fn an_absurd_transposition_is_refused_and_a_broken_one_ignored() {
+        let c5 = written_note("C", 5, "");
+        for (v, ok) in [("1e300", false), ("-200", false), ("NaN", true), ("x", true)] {
+            let got = parse(&transposing(&[(&format!("<transpose><chromatic>{v}</chromatic></transpose>"), &c5)]));
+            assert_eq!(got.is_ok(), ok, "{v}");
+        }
+    }
+
     #[test]
     fn a_pitch_outside_midi_is_refused_not_wrapped() {
         for octave in ["10", "12", "-3"] {
@@ -1301,8 +1472,8 @@ mod tests {
             let err = parse(&doc).unwrap_err();
             assert!(err.contains("MIDI range"), "{octave}: {err}");
         }
-        assert_eq!(letter_midi(4, 0, 9), Some(127)); // G9
-        assert_eq!(letter_midi(5, 0, 9), None); // A9
+        assert_eq!(Transpose::default().sounding(4, 0, 9, 1), Some(127)); // G9
+        assert_eq!(Transpose::default().sounding(5, 0, 9, 1), None); // A9
     }
 
     #[test]

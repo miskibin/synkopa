@@ -182,8 +182,13 @@ pub fn spell(midi: u8, prefer_flats: bool) -> (u8, i8, i8) {
 
 /// The MIDI key of a spelled note (the inverse of [`spell`]); `None` outside 0..=127.
 pub fn letter_midi(letter: u8, alter: i8, octave: i8) -> Option<u8> {
-    let k = (octave as i32 + 1) * 12 + LETTER_PC[letter as usize % 7] as i32 + alter as i32;
-    u8::try_from(k).ok().filter(|&k| k <= 127)
+    u8::try_from(written_midi(letter, alter, octave)).ok().filter(|&k| k <= 127)
+}
+
+/// The same before the range check: a transposing part may write a pitch outside MIDI that
+/// sounds inside it.
+pub(crate) fn written_midi(letter: u8, alter: i8, octave: i8) -> i32 {
+    (octave as i32 + 1) * 12 + LETTER_PC[letter as usize % 7] as i32 + alter as i32
 }
 
 /// Major-key tonic pitch class → signature position (Gb doubles as pc 6, the flat side,

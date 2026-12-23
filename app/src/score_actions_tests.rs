@@ -155,6 +155,26 @@ fn key_and_meter_travel_with_the_notes_when_adopted() {
 }
 
 #[test]
+fn a_transposing_part_arrives_at_concert_pitch_with_the_songs_key() {
+    let d = tmp("transposing");
+    // a clarinet in B flat reads C major and sounds B flat major
+    let xml = r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Clarinet in Bb</part-name></score-part></part-list>
+        <part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths><mode>major</mode></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>
+        <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice></note></measure></part></score-partwise>"#;
+    let path = d.join("clarinet.musicxml");
+    std::fs::write(&path, xml).unwrap();
+    let doc = Files.create("empty").unwrap();
+    assert_eq!(call(&*doc, "musicxml_inspect", json!({ "path": path }))["fifths"], -2);
+    let r = call(&*doc, "musicxml_import", json!({ "path": path, "setTempo": true }));
+    let pid = r["patternId"].as_u64().unwrap();
+    // the export writes concert pitch, in the key the song took from the score
+    assert_eq!(exported_notes(&d, &*doc, pid)[0].0, 70);
+    assert_eq!(musicxml::parse(&std::fs::read(d.join("back.musicxml")).unwrap()).unwrap().parts[0].measures[0].fifths, -2);
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
 fn a_part_goes_into_a_channel_adding_or_replacing() {
     let d = tmp("into");
     let (path, notes) = score_file(&d);
