@@ -1,6 +1,6 @@
 // Toolbar fit: sweeps window widths 1920-960 and reports any toolbar control that is clipped or
 // overlapping, and which ones the priority rules hid (styles.css, "One row, like FL Studio's bar").
-//   pnpm --dir ui dev --port 1431   then   node perf/toolbar_fit.mjs [url]
+//   bun run --cwd ui dev --port 1431   then   node perf/toolbar_fit.mjs [url]
 // The song fixture (cargo run --release -p wave-perf -- gen song) gives a realistic project.
 import { chromium } from 'playwright-core';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';

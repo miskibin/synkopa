@@ -171,7 +171,7 @@ WASAPI and ASIO on Windows, ALSA and JACK (including PipeWire's JACK) on Linux, 
 ## Build and contribute
 
 ```sh
-pnpm --dir ui install
+bun install --cwd ui
 cargo install tauri-cli --version "^2"
 cd app && cargo tauri dev
 ```

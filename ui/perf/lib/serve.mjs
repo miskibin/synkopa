@@ -1,6 +1,6 @@
 // Builds and serves the UI for the harness through Vite's own API (the `vite` the UI depends on):
 // `prod` = `vite build` + `vite preview` of the result, `dev` = the dev server. Always on a port
-// of our own (never 1420, which `pnpm dev` and other agents use).
+// of our own (never 1420, which `bun run dev` and other agents use).
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { gzipSync, brotliCompressSync, constants as zc } from 'node:zlib';

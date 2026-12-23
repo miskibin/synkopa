@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.4.0",
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -29,12 +30,10 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.1"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild"
-    ],
-    "patchedDependencies": {
-      "@solidjs/signals@2.0.3": "patches/@solidjs__signals@2.0.3.patch"
-    }
-  }
+  "patchedDependencies": {
+    "@solidjs/signals@2.0.3": "patches/@solidjs__signals@2.0.3.patch"
+  },
+  "trustedDependencies": [
+    "esbuild"
+  ]
 }

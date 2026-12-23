@@ -170,13 +170,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
-      - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui test
-      - run: pnpm --dir ui build
+        with: { node-version: 22 }
+      - run: bun install --cwd ui --frozen-lockfile
+      - run: bun run --cwd ui test
+      - run: bun run --cwd ui build
 
   linux:
     name: Linux — format, lints, app and plugin tests
@@ -264,18 +264,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
-      - run: pnpm --dir ui install --frozen-lockfile
+        with: { node-version: 22 }
+      - run: bun install --cwd ui --frozen-lockfile
       # The runner image already carries most of Chromium's system libraries: fetch only those it
       # lacks. `--with-deps` refreshed every package list first, which took 8 min on a slow Ubuntu
       # mirror (66 kB/s) while the journeys themselves took 3.
       - name: Chromium and the system libraries it lacks
         run: |
-          pnpm --dir ui exec playwright install chromium
-          missing=$(pnpm --dir ui exec playwright install-deps --dry-run chromium | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' || true)
+          bun run --cwd ui playwright install chromium
+          missing=$(bun run --cwd ui playwright install-deps --dry-run chromium | sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' || true)
           if [ -n "$missing" ]; then
             echo "Missing: $missing"
             # shellcheck disable=SC2086 # one argument per package
@@ -283,7 +283,7 @@ jobs:
           fi
       # the UI's user journeys in Chromium, against the dev server and the in-browser mock engine
       - name: UI end-to-end (Playwright)
-        run: pnpm --dir ui test:e2e --shard=${{ matrix.shard }}/2
+        run: bun run --cwd ui test:e2e --shard=${{ matrix.shard }}/2
       - name: Upload Library screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -417,12 +417,12 @@ jobs:
       - name: ASIO SDK with retries
         shell: pwsh
         run: ./scripts/setup-asio-sdk.ps1
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
-      - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui build
+        with: { node-version: 22 }
+      - run: bun install --cwd ui --frozen-lockfile
+      - run: bun run --cwd ui build
       # Bundle the same instrument that the workspace tests exercise.
       - name: Synkopa Amber
         run: node scripts/build-demo-synth.mjs --debug
@@ -441,7 +441,7 @@ jobs:
       # took two minutes. The release compresses its own.
       - name: Bundle NSIS installer
         working-directory: app
-        run: pnpm dlx @tauri-apps/cli@2.12.4 bundle --debug --features asio --config tauri.ci.conf.json --bundles nsis --ci
+        run: bunx @tauri-apps/cli@2.12.4 bundle --debug --features asio --config tauri.ci.conf.json --bundles nsis --ci
       - name: Test project file association
         shell: pwsh
         run: ./scripts/test-project-association.ps1

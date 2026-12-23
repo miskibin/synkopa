@@ -9,7 +9,7 @@ export default defineConfig({
   build: { outDir: 'dist', target: 'es2022', sourcemap: false },
   test: {
     // Pure logic and state run in node (fast, no DOM); component tests (`*.test.tsx`) get a DOM.
-    // Playwright journeys live in e2e/ and run with `pnpm test:e2e`, not here.
+    // Playwright journeys live in e2e/ and run with `bun run test:e2e`, not here.
     projects: [
       // No `environment: 'node'` here although that is what runs (vitest's default): seeing it,
       // @solidjs/vite-plugin resolves Solid's server build, whose effects never run.

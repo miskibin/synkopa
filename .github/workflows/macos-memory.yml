@@ -26,12 +26,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
-      - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui build
+        with: { node-version: 22 }
+      - run: bun install --cwd ui --frozen-lockfile
+      - run: bun run --cwd ui build
       # a debug build has the automation bridge; the feature puts the built UI in it, as in a release
       - run: cargo build --locked -p wave-app --features custom-protocol
       - name: Measure

@@ -97,7 +97,7 @@ update: an install can retry, and one person can download on two computers.
   can be published to existing installs**, and replacing the key means every user installs by hand once.
 * Local builds do not need it: `createUpdaterArtifacts` is switched on only by
   `app/tauri.release.conf.json`, which the release workflow passes with `--config`.
-* A new pair: `pnpm --dir ui dlx @tauri-apps/cli signer generate -w <file>`; put the contents of
+* A new pair: `bunx @tauri-apps/cli signer generate -w <file>`; put the contents of
   `<file>.pub` into `plugins.updater.pubkey`.
 
 ## First release with the updater

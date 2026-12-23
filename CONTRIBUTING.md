@@ -21,12 +21,12 @@ See [BUILDING.md](BUILDING.md) for prerequisites. Before you push, run the check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
-pnpm --dir ui test
-pnpm --dir ui build
-pnpm --dir ui test:e2e
+bun run --cwd ui test
+bun run --cwd ui build
+bun run --cwd ui test:e2e
 ```
 
-For Playwright, install UI dependencies and Chromium first (`pnpm --dir ui exec playwright install chromium`; add `--with-deps` on Linux if system dependencies are missing). Journeys record no trace by default; add `--trace on` to debug one.
+For Playwright, install UI dependencies and Chromium first (`bun run --cwd ui playwright install chromium`; add `--with-deps` on Linux if system dependencies are missing). Journeys record no trace by default; add `--trace on` to debug one.
 
 On a pull request, CI runs only the jobs your files can affect (a UI-only change skips the Rust and Windows builds; a Rust-only change skips the UI tests), so skipped jobs are expected. Pushes to `main` run everything. A Playwright journey that fails once is retried in CI and marked flaky on the PR: fix it rather than ignore it. The path lists live in the `changes` job of [`.github/workflows/ci.yml`](.github/workflows/ci.yml); if you add a test that reads files across `ui/` and the Rust crates, add those files there.
 

@@ -1,6 +1,6 @@
 // Dock guide previews (#161): for every guide in several layouts, drag a panel onto it, read the blue
 // preview, drop it, and check the panel lands exactly where the preview showed.
-//   VITE_PERF=1 pnpm --dir ui dev --port 1433   (the __perf hook)   then   node perf/dock_preview_check.mjs [url]
+//   VITE_PERF=1 bun run --cwd ui dev --port 1433   (the __perf hook)   then   node perf/dock_preview_check.mjs [url]
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

@@ -1,8 +1,8 @@
 // End-to-end journeys: the real UI in Chromium against the vite dev server, which runs the
-// in-browser MockBackend (src/api/mock.ts) — no Tauri, no audio device. `pnpm test:e2e`.
+// in-browser MockBackend (src/api/mock.ts) — no Tauri, no audio device. `bun run test:e2e`.
 import { defineConfig, devices } from '@playwright/test';
 
-// not the dev port (1420): a developer's `pnpm dev` or another harness may hold it
+// not the dev port (1420): a developer's `bun run dev` or another harness may hold it
 const PORT = 1487;
 
 export default defineConfig({
@@ -30,7 +30,7 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1600, height: 900 } } }],
   webServer: {
-    command: `pnpm exec vite --port ${PORT} --strictPort`,
+    command: `bun run vite --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     // never a server left over from another run: it may be shutting down, and the app then hangs on its loading screen
     reuseExistingServer: false,

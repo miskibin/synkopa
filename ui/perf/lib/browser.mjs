@@ -8,7 +8,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
-// the UI's own Playwright (the e2e journeys' dependency): nothing to install beside `pnpm --dir ui install`
+// the UI's own Playwright (the e2e journeys' dependency): nothing to install beside `bun install --cwd ui`
 export const { chromium } = require('@playwright/test');
 export const playwrightVersion = require('@playwright/test/package.json').version;
 

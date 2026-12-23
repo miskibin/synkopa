@@ -1,10 +1,10 @@
 # Building Synkopa from source
 
 
-Prerequisites: Rust stable, Node 22 + pnpm, and on Linux the WebKitGTK, ALSA, JACK and D-Bus dev packages (`libwebkit2gtk-4.1-dev libasound2-dev libjack-jackd2-dev libdbus-1-dev`). JACK is loaded at run time, so the app still starts on a machine without it.
+Prerequisites: Rust stable, Node 22 + Bun 1.5, and on Linux the WebKitGTK, ALSA, JACK and D-Bus dev packages (`libwebkit2gtk-4.1-dev libasound2-dev libjack-jackd2-dev libdbus-1-dev`). JACK is loaded at run time, so the app still starts on a machine without it.
 
 ```sh
-pnpm --dir ui install
+bun install --cwd ui
 cargo install tauri-cli --version "^2"
 cd app && cargo tauri dev
 ```
@@ -40,7 +40,7 @@ cd app; cargo tauri build --features asio
 
 ```sh
 cargo test --workspace
-pnpm --dir ui test
+bun run --cwd ui test
 cargo run -p wave-engine --example bench --release   # callback load, heavy mixer
 ```
 

@@ -28,14 +28,14 @@ Read [architecture](docs/architecture.md) before cross-boundary changes.
 - Rust owns project state and undo. UI writes through ops (`apply_ops`) and reads `state` events. Views use `ui/src/api/backend.ts`, not Tauri directly; keep `ui/src/api/mock.ts` behavior aligned. GUI and CLI share actions in `app/src/actions.rs`.
 - Complete the relevant vertical slice: engine/DSP, IPC, TS contracts, mock, state, UI, persistence, tests and docs. Preserve unrelated changes and invariants.
 - Prefer lazy, incremental, bounded work; virtualize expensive large collections. Cache only with explicit keys, invalidation, bounds and stale-result tests. Keep scans, decoding and file operations responsive.
-- Measure critical paths and realistic worst cases. For hot UI paths, use `pnpm --dir ui perf --label before` and `pnpm --dir ui perf --label after` under comparable conditions, then `pnpm --dir ui perf:compare perf/results/before.json perf/results/after.json`; report the scenario and results. Do not optimize from intuition or move avoidable work into per-frame loops.
+- Measure critical paths and realistic worst cases. For hot UI paths, use `bun run --cwd ui perf --label before` and `bun run --cwd ui perf --label after` under comparable conditions, then `bun run --cwd ui perf:compare perf/results/before.json perf/results/after.json`; report the scenario and results. Do not optimize from intuition or move avoidable work into per-frame loops.
 - Audio callback: no allocation, locks, blocking, I/O, logging, panics or unbounded work. Preserve deterministic, glitch-free behavior across sample rates and block sizes; smooth continuous parameters and handle discrete changes, bypass, graph swaps and teardown safely.
 - For DSP changes, add objective measurements or deterministic signals where practical. For sound quality, also use audio-capable model evaluation if available and offer short MP3 renders for listening.
 
 ## Verification and PRs
 
 - Define failure modes and acceptance criteria before implementation. Add regression tests for main behavior, relevant edges, failure paths and cache invalidation.
-- Verify the real end-to-end workflow; use existing Playwright tests (`pnpm --dir ui test:e2e`) for relevant UI regressions.
+- Verify the real end-to-end workflow; use existing Playwright tests (`bun run --cwd ui test:e2e`) for relevant UI regressions.
 - Run relevant gates from [CONTRIBUTING.md](CONTRIBUTING.md); run the full set for repository-wide or cross-boundary changes. Report failures and unrun checks explicitly.
 - Update `site/docs/` in the same PR for user-facing workflow changes, including actual steps, menu names, shortcuts, limitations and examples; refresh affected visuals/navigation. Ask ChatGPT relies on this guide.
 - PRs: describe what changed, why, verification and visual evidence when applicable. Back every claim about behavior, correctness or performance with a run of the real program, a test or a measurement; explicitly list unrun checks. AI attribution is the contributor's choice.

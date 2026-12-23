@@ -109,11 +109,11 @@ jobs:
         run: cargo test --locked -p wave-clap -- --nocapture
       - name: Compile everything (all errors at once)
         run: cargo check --workspace --all-targets --keep-going
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
-      - run: pnpm --dir ui install --frozen-lockfile
+        with: { node-version: 22 }
+      - run: bun install --cwd ui --frozen-lockfile
       - name: Synkopa Keys piano (bundled into the installer)
         run: node scripts/fetch-keys.mjs
       - name: Bundle the release Synkopa Amber
