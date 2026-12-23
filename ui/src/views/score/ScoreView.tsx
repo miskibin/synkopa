@@ -9,7 +9,7 @@ import { clamp, mod } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { keyOf, snapStep } from '../../lib/pattern';
 import type { BeatRange } from '../../lib/patLoop';
-import { gestureDepth } from '../../state/edit';
+import { enqueue, gestureDepth } from '../../state/edit';
 import { prefs } from '../../state/prefs';
 import { arrVersion, patternDataVersion, S } from '../../state/store';
 import { U } from '../../state/ui';
@@ -102,19 +102,20 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   /** A guitar part stands on one treble staff, a bass part on one bass staff. */
   const asked = createMemo<StaffLayout | 'auto'>(() => { const id = tuning(); return id ? (isBass(id) ? 'bass' : 'treble') : prefs().scoreLayout; });
   let gen = 0;
-  /** The song as it was last read: an edit that changes nothing on the page (the mixer) sets nothing again. */
+  /** The song as it was last read: an edit that changes nothing on the page (a channel's volume) sets nothing again. */
   let songWas = '';
   effect(() => {
     const song = props.song, pattern = song ? -1 : patId(), ch = song ? -1 : chId(), layout = asked(), full = props.full;
-    if (song) { arrVersion(); void S.project.sigPoints; }
+    // the song is a big read: only what it is written from asks for it again, never the mixer
+    if (song) { arrVersion(); JSON.stringify(S.project.sigPoints); } else void S.revision;
     patternDataVersion();
-    void S.revision; void S.project.key; void S.project.scale;
+    void S.project.key; void S.project.scale;
     const had = untrack(data);
     if (had && (had.pattern !== pattern || had.full !== full || had.song !== song || (!full && !song && had.ch !== ch))) { ++gen; endGesture(); setData(null); setMoving(null); setTop(0); setState('loading'); }
     if (gestureDepth()) return; // a gesture's frames change the notes: one read when it is over
     const mine = ++gen;
     if (!untrack(data)) setState('loading');
-    const read: Promise<{ parts: (Omit<StaffViewResult, 'pattern'> & { clips?: Id[] })[]; drums: string[] }> = song ? be().songScore() : full ? be().fullScore({ pattern, ch }) : be().staffView({ pattern, ch, layout }).then(r => ({ parts: [r], drums: [] as string[] }));
+    const read: Promise<{ parts: (Omit<StaffViewResult, 'pattern'> & { clips?: Id[] })[]; drums: string[] }> = song ? enqueue(() => Promise.resolve()).then(() => be().songScore()) : full ? be().fullScore({ pattern, ch }) : be().staffView({ pattern, ch, layout }).then(r => ({ parts: [r], drums: [] as string[] }));
     read.then(r => {
       // a gesture that began meanwhile holds this page; its end reads again
       if (mine !== gen || gestureDepth()) return;

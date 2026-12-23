@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{notate_on, InNote, Score, Sheet, DIVISIONS, UNITS_PER_STEP};
+use super::{hang_accidentals, notate_on, InNote, NotEvent, Score, Sheet, DIVISIONS, UNITS_PER_STEP};
 
 /// Bars of one meter in a row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +37,32 @@ fn nominal((num, den): (u8, u8)) -> u32 {
 /// A start this little before a change (steps) is the first beat after it, played early; an end
 /// this little past one does not reach into the next bar.
 const NEAR: f64 = 0.25;
+
+/// Fits the one bar of a cut section, written in the longer meter that counts it, into its real
+/// length: nothing starts or reaches past its end, every voice fills it, and a note that goes on
+/// (`goes_on`, by note index) sounds up to it, whatever value it was rounded to.
+fn cut_short(events: &mut Vec<NotEvent>, units: u32, goes_on: &dyn Fn(u32) -> bool) {
+    let start = |e: &NotEvent| (f64::from(e.onset) * UNITS_PER_STEP).round() as u32;
+    events.retain(|e| start(e) < units);
+    for line in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+        let mine = |e: &NotEvent| (e.staff, e.voice) == line;
+        // the rest a held note was rounded away from belongs to the note
+        let held = events.iter().filter(|e| mine(e) && e.note_ix.is_some_and(goes_on)).map(start).max();
+        let last_note = events.iter().filter(|e| mine(e) && !e.rest).map(start).max();
+        if let Some(from) = held.filter(|h| Some(*h) == last_note) {
+            events.retain(|e| !(mine(e) && e.rest && start(e) > from));
+        }
+        let Some(last) = events.iter().filter(|e| mine(e)).map(start).max() else { continue };
+        for e in events.iter_mut().filter(|e| mine(e)) {
+            let from = start(e);
+            if from == last {
+                e.units = units - from;
+                e.len_steps = (f64::from(e.units) / UNITS_PER_STEP) as f32;
+                e.tie_start = false;
+            }
+        }
+    }
+}
 
 /// One part over `sections`. `key`, `scale` and `split` as in [`Sheet`]. A measure where the
 /// meter changes names it (`NotMeasure::time`); the score's own meter is the first one.
@@ -72,20 +98,27 @@ pub fn notate_sections(notes: &[InNote], sections: &[Section], key: Option<u8>, 
         // a start rounded onto the change would open a bar that is not there
         s.measures.truncate(sec.bars as usize);
         s.events.retain(|e| e.measure < sec.bars);
+        if sec.units != nominal(sec.meter) {
+            cut_short(&mut s.events, sec.units, &|ix| on.contains(&from_ix[ix as usize]));
+        }
         let mut tied = HashSet::new();
         for e in &mut s.events {
             if let Some(ix) = e.note_ix.as_mut() {
                 *ix = from_ix[*ix as usize];
-                if open.contains(ix) && e.onset < 0.01 {
-                    e.tie_stop = true;
-                    // the bar line does not strike it again
-                    e.accidental = None;
-                }
+                e.tie_stop |= open.contains(ix) && e.onset < 0.01;
                 if on.contains(ix) && ((e.onset + e.len_steps) as f64 - (to - from)).abs() < 0.05 {
                     e.tie_start = true;
                     tied.insert(*ix);
                 }
             }
+        }
+        if !open.is_empty() {
+            // what is tied over the change is not struck again: it leaves the bar's accidentals alone
+            let mut first: Vec<&mut NotEvent> = s.events.iter_mut().filter(|e| e.measure == 0).collect();
+            first.sort_by(|a, b| a.staff.cmp(&b.staff).then(a.onset.total_cmp(&b.onset)).then(a.voice.cmp(&b.voice)));
+            hang_accidentals(first.into_iter(), s.fifths);
+        }
+        for e in &mut s.events {
             e.measure += bar;
             e.onset += from as f32;
         }
@@ -115,7 +148,6 @@ pub fn notate_sections(notes: &[InNote], sections: &[Section], key: Option<u8>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::notation::NotEvent;
 
     fn n(midi: u8, step: f32, len: f32) -> InNote {
         InNote { midi, step, len }
@@ -168,6 +200,39 @@ mod tests {
         assert_eq!(p.iter().filter(|e| !e.tie_stop).count(), 1);
         assert!(!p.last().unwrap().tie_start);
         assert_eq!(p.iter().map(|e| e.len_steps).sum::<f32>(), 14.0);
+    }
+
+    #[test]
+    fn a_sharp_struck_after_a_tied_one_is_written() {
+        // C sharp held into the 3/4 bar and struck again there: the tied head has no sharp, the new one does
+        let s = notate_sections(
+            &[n(61, 8.0, 12.0), n(61, 20.0, 4.0), n(61, 24.0, 4.0)],
+            &[Section::new((4, 4), 1), Section::new((3, 4), 1)],
+            Some(0),
+            1,
+            0,
+        );
+        let sharps: Vec<_> = played(&s).iter().map(|e| (e.onset, e.accidental.is_some())).collect();
+        assert_eq!(sharps, [(8.0, true), (16.0, false), (20.0, true), (24.0, false)]);
+    }
+
+    #[test]
+    fn a_note_held_over_an_odd_cut_goes_on_after_it() {
+        for units in [47, 50, 58, 62, 100] {
+            let sections = [Section::cut(units), Section::new((4, 4), 1)];
+            for start in [0.0, 2.0] {
+                let s = notate_sections(&[n(60, start, 16.0)], &sections, Some(0), 1, 0);
+                let p = played(&s);
+                assert!(p.iter().any(|e| e.measure == 0 && e.tie_start), "{units} from {start}");
+                assert!(p.iter().any(|e| e.measure == 1 && e.tie_stop), "{units} from {start}");
+                assert_eq!(p.iter().filter(|e| !e.tie_stop).count(), 1, "{units} from {start}");
+                let bar: u32 = s.events.iter().filter(|e| e.measure == 0).map(|e| e.units).sum();
+                assert_eq!(bar, units, "the bar is full and no longer");
+            }
+            // and rests end with the bar too
+            let s = notate_sections(&[n(60, 0.0, 1.0)], &sections, Some(0), 1, 0);
+            assert_eq!(s.events.iter().filter(|e| e.measure == 0).map(|e| e.units).sum::<u32>(), units);
+        }
     }
 
     #[test]

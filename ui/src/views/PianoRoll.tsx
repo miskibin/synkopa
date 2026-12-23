@@ -48,7 +48,7 @@ import { LANE_ICONS, LaneSwitch } from '../ui/LaneSwitch';
 import { selectionSpan, vocalsUnder } from '../lib/melody';
 import { typingIn } from '../lib/keys';
 import { fmtPos } from '../lib/format';
-import { historyMoving, midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, setLoop, songHere, switchMode, undo } from '../state/actions';
+import { historyMoving, midiExport, midiImport, musicxmlExport, musicxmlImport, openPitchEditor, seekSong, setLoop, switchMode, undo } from '../state/actions';
 import { detectSuggestionContext, generateSuggestions, type SuggestHintKind, type SuggestionContext, type SuggestionPlan, type VariationLabelKind } from '../lib/rollSuggest';
 import { APP_GLYPH as G } from '../ui/menuIcons';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../ui/drag';
@@ -889,8 +889,8 @@ function Roll(props: { z: number; docked?: boolean }) {
     say(t('b.pr.songOpened', { name: pt().name }));
   };
   const showView = (v: RollView, el: HTMLElement) => {
-    // reading the song is working on the song, as in the Playlist: Space plays it
-    if (v === 'song') songHere();
+    // reading the song is working on the song, so Space plays it; a pattern that is playing hands over to it
+    if (v === 'song') switchMode(false);
     setPop(null); setPropsFor(null); setRollView(v); backToRoll(el); };
   // a note's own pan is played by sampler and Synkopa Instruments channels; a synth or plugin channel has the lane on velocity only
   const panPlays = () => ch().kind !== 'plugin';

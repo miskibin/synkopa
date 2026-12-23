@@ -432,6 +432,15 @@ test('Song score follows the Playlist, and plays the song from a bar number', as
   await app.keyboard.press('Space');
   await expect.poll(async () => (await ui()).playing).toBe(true);
   await app.keyboard.press('Space');
+  // a mixer edit reads nothing again; an edit of a pattern does
+  const reads = () => app.evaluate(() => (window as unknown as { songReads: number }).songReads);
+  await app.evaluate(async () => {
+    const w = window as unknown as { songReads: number; __waveMock: { songScore(): Promise<unknown>; applyOps(ops: unknown[]): Promise<unknown>; getState(): Promise<{ project: { inserts: object[] } }> } }, mock = w.__waveMock, read = mock.songScore.bind(mock);
+    w.songReads = 0; mock.songScore = () => { w.songReads++; return read(); };
+    await mock.applyOps([{ op: 'putInsert', insert: { ...(await mock.getState()).project.inserts[1], vol: 0.31 } }]);
+  });
+  await expect.poll(() => app.evaluate(async () => { const url = '/src/state/store.ts'; return (await import(/* @vite-ignore */ url) as { S: { project: { inserts: { vol: number }[] } } }).S.project.inserts[1].vol; })).toBe(0.31);
+  expect(await reads()).toBe(0);
   // a muted clip leaves the page
   await app.evaluate(async () => {
     const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown>; getState(): Promise<{ project: { clips: { id: number }[] } }> } }).__waveMock;
@@ -439,6 +448,22 @@ test('Song score follows the Playlist, and plays the song from a bar number', as
     await mock.applyOps([{ op: 'putClips', clips: [{ ...c, muted: true }] }]);
   });
   await expect(page).toHaveAttribute('aria-label', /: Piano$/);
+  expect(await reads()).toBeGreaterThan(0);
   await app.evaluate(async () => { await (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock.applyOps([{ op: 'removeClips', ids: [9101, 9102, 9103] }]); });
   await expect(roll.locator('.scoremsg')).toContainText('Playlist');
+});
+
+test('Song score takes over from a pattern that is playing', async ({ app }) => {
+  const { roll } = await open(app, 'full');
+  await arrange(app);
+  const ui = () => app.evaluate(async () => { const url = '/src/state/ui.ts'; const { U } = await import(/* @vite-ignore */ url) as { U: { patPlaying: boolean; playing: boolean } }; return [U.patPlaying, U.playing]; });
+  await app.keyboard.press('Space');
+  await expect.poll(ui).toEqual([true, false]);
+  await pick(roll, 'song');
+  await expect.poll(ui).toEqual([false, true]);
+  await app.keyboard.press('Space');
+  await expect.poll(ui).toEqual([false, false]);
+  await app.keyboard.press('Space');
+  await expect.poll(ui).toEqual([false, true]);
+  await app.keyboard.press('Space');
 });
