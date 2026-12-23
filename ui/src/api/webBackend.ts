@@ -171,7 +171,9 @@ const metaGet = (): ProjectMeta => { try { return JSON.parse(localStorage.getIte
 
 /** The release whose notes this browser has seen (the server keeps nothing between visits):
  *  the welcome and the guided start come once, on the first visit. */
-const SEEN = 'synkopa.web.seenVersion';
+// not 'synkopa.web.seenVersion': the demo used to call itself 0.4.0 there, and a returning visitor
+// would be shown the notes of every release since
+const SEEN = 'synkopa.web.seenRelease';
 const seenGet = () => { try { return localStorage.getItem(SEEN); } catch { return null; } };
 const seenSet = (v: string) => { try { localStorage.setItem(SEEN, v); } catch { /* private window */ } };
 

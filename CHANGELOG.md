@@ -14,6 +14,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Crash reports name the right version** of Synkopa. They always said 0.4.0.
 - **A MIDI device that stops responding no longer freezes Synkopa.** With a stuck MIDI driver, edits could stay on screen without being heard, and lists such as the instrument library could stay empty.
 - **The instrument library says when the engine is not answering** instead of looking empty.
 - **No more rings and stripes in the workspace background.** The faint glow behind the scenes, Studio grid, Minimal and your own photo is gone: a plain picture now looks plain. Soft glow keeps its glow, with fine grain that hides the steps.
