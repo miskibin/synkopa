@@ -1261,9 +1261,9 @@ select option { background: var(--bg4); color: var(--fg); }
 /* Two rows on shared columns, like FL Studio's bar (views/Toolbar.tsx): row 1 holds what is used all
    the time at one height (26 px); row 2, on a slightly darker band, holds what belongs to the control
    above it (22 px, quieter). Column 1 is as wide as the menus; the status line under them never widens it. */
-.tbgrid { flex: 1; min-width: 0; display: grid; box-sizing: border-box; padding: 3px 12px 3px 0;
+.tbgrid { flex: 1; min-width: 0; display: grid; box-sizing: border-box; padding: 3px 0;
   grid-template-columns: max-content max-content max-content max-content minmax(auto, 1fr) max-content max-content;
-  grid-template-rows: 28px 24px; row-gap: 2px; column-gap: 18px; align-items: center; position: relative; z-index: 1; }
+  grid-template-rows: 28px 24px; row-gap: 2px; column-gap: 26px; align-items: center; position: relative; z-index: 1; }
 .toolbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 29px; pointer-events: none;
   background: linear-gradient(to bottom, transparent, color-mix(in srgb, #000 14%, transparent) 40%, color-mix(in srgb, #000 17%, transparent)); }
 :root[data-theme="light"] .toolbar::after { background: linear-gradient(to bottom, transparent, color-mix(in srgb, #000 4%, transparent) 40%, color-mix(in srgb, #000 5%, transparent)); }
@@ -1280,7 +1280,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .tbfill { grid-area: 1 / 5; overflow: hidden; }
 .tbfill:has(.midibtn) { min-width: max-content; overflow: visible; }
 .tbout { grid-area: 1 / 6; gap: 8px; padding: 0 8px; height: 26px; border-radius: 6px; background: var(--well, var(--bg0)); }
-.tbpanels { grid-area: 1 / 7 / 3 / 8; justify-content: flex-end; }
+/* the bar's right margin is this column's, so the fit counts it (it does not see the grid's own padding) */
+.tbpanels { grid-area: 1 / 7 / 3 / 8; justify-content: flex-end; padding-right: 12px; }
 /* across the free column too: its width counts, so a long update button makes the bar refit instead of
    running under the transport switches */
 .tbview { grid-area: 2 / 5 / 3 / 7; min-width: max-content; justify-content: flex-end; gap: 10px; }
@@ -1307,7 +1308,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .keybadge.none .kname { color: var(--fg5); font-weight: 500; }
 .keybox { position: relative; display: flex; }
 .toolbar .patselbox, .toolbar .patselbtn, .toolbar .patselnew { height: 26px; box-sizing: border-box; }
-.toolbar .patselbtn { min-width: 150px; }
+/* one width for every name, so changing the pattern never moves the bar (the title has the full name) */
+.toolbar .patselbtn { width: 128px; min-width: 0; }
 .tbout .mainvol { height: 26px; padding: 0; }
 .tbout .masterout { height: 22px; }
 .tbout .cpumeter { height: 22px; }
@@ -1372,7 +1374,7 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.r1 .cmdbtn kbd, .toolbar.r1 .typkb .lbl { display: none; }
 .toolbar:is(.r1, .f2) .panelstrip .panelbtn { min-width: 64px; padding: 0 6px; }
 .toolbar.r2 .askbtn span { display: none; }
-.toolbar.r2 .tbgrid { column-gap: 16px; }
+.toolbar.r2 .tbgrid { column-gap: 18px; }
 .toolbar.f1 .panelbtn .lbl { display: none; }
 /* icons alone: squares, centred on the bar's height */
 .toolbar.f1 .panelstrip { align-items: center; }
@@ -1395,15 +1397,16 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar.f7 .cpumeter { display: none; }
 .toolbar.f8 .tapbtn, .toolbar.f8 .clockbox .tag9 { display: none; }
 .toolbar.f9 .patselnew, .toolbar.f9 .undopair { display: none; }
-.toolbar.f9 .patselbtn { min-width: 80px; max-width: 120px; border-radius: 6px; }
+.toolbar.f9 .patselbtn { width: 96px; border-radius: 6px; }
 .toolbar.f9 .tbgrid { column-gap: 12px; }
 .toolbar.f10 .bugbtn .lbl, .toolbar.f10 .tbfill .midinote { display: none; }
 .toolbar.f11 .rollbtn { display: none; }
 .toolbar.f12 .keybox { display: none; }
-.toolbar.f13 .patselbtn { min-width: 0; max-width: none; }
+.toolbar.f13 .patselbtn { width: auto; }
 .toolbar.f13 .patselbtn .ell { display: none; }
 /* The narrow fallback trades gaps, not hit areas, for enough room for both rows. */
-.toolbar.f14 .tbgrid { column-gap: 2px; padding-right: 4px; }
+.toolbar.f14 .tbgrid { column-gap: 2px; }
+.toolbar.f14 .tbpanels { padding-right: 4px; }
 .toolbar.f14 .tbview { gap: 6px; }
 .toolbar.f14 .tbout { padding-inline: 4px; gap: 4px; }
 .toolbar.f15 .panelstrip { display: none; }
@@ -3177,6 +3180,8 @@ button.chip { color: var(--fg); }
 .dlgfoot .aboutcopy { margin-right: auto; }
 /* Report a bug: always at the bar's end, before the window buttons; quiet until pointed at */
 .bugbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: var(--line); color: var(--fg2); font: 500 11.5px var(--sans); white-space: nowrap; cursor: pointer; }
+.bugbtn > svg { color: color-mix(in srgb, var(--red) 80%, var(--fg2)); }
+.bugbtn:hover > svg { color: var(--red); }
 .bugbtn:hover { background: var(--line2); color: var(--fg-hi); }
 .bugbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .bugbtn:disabled { opacity: .5; }

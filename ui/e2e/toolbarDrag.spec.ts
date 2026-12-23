@@ -49,7 +49,7 @@ test('the panel buttons keep their names at 1920 px beside the window buttons an
 
 test('the panel buttons are both rows high with their names, square without', async ({ app }) => {
   const buttons = app.locator('.panelstrip .panelbtn');
-  for (const [width, named] of [[1920, true], [1536, true], [1366, false]] as const) {
+  for (const [width, named] of [[1920, true], [1536, true], [1366, false], [1280, false]] as const) {
     await app.setViewportSize({ width, height: 900 });
     await toolbarSettled(app);
     for (const b of await buttons.all()) {
@@ -65,15 +65,20 @@ test('the panel buttons are both rows high with their names, square without', as
       return left - Math.max(...[...document.querySelectorAll('.tbtoggles > *')].map(e => e.getBoundingClientRect().right));
     });
     expect(gap, `${width} px`).toBeGreaterThan(0);
+    // nor do the big buttons touch the window's edge
+    const last = (await buttons.last().boundingBox())!;
+    expect(width - last.x - last.width, `${width} px`).toBeGreaterThanOrEqual(4);
   }
 });
 
-test('a click on the pattern lists the patterns, and Report a bug is in words down to a laptop', async ({ app }) => {
+test('a click on the pattern lists the patterns, and Report bug is in words down to a laptop', async ({ app }) => {
   await app.setViewportSize({ width: 1366, height: 900 });
   await toolbarSettled(app);
   await expect(app.locator('.bugbtn .lbl')).toBeVisible();
   const sel = app.locator('.patselbtn'), second = (await engine(app)).project.patterns[1].name;
+  const width = (await sel.boundingBox())!.width;
   await sel.click();
   await app.getByText(`2 · ${second}`, { exact: true }).click();
   await expect(sel).toContainText(second);
+  expect((await sel.boundingBox())!.width).toBe(width); // a longer or shorter name never moves the bar
 });

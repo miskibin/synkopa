@@ -18,7 +18,7 @@ async function server(page: Page, status: number, body: unknown) {
   return got;
 }
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Report a bug' });
-const button = (page: Page) => page.locator('.toolbar').getByRole('button', { name: 'Report a bug' });
+const button = (page: Page) => page.locator('.toolbar').getByRole('button', { name: 'Report bug' });
 
 test('the button stays in view on every window width, clear of its neighbours', async ({ app }) => {
   for (const width of [1920, 1366, 1100, 900]) {

@@ -833,7 +833,7 @@ function PatSelector() {
   return (
     <div class="patselbox" data-patsel>
       {/* a click (left or right) lists the patterns, like the pattern chip of the editors */}
-      <button class="patselbtn" title={t('b.ps.title')} aria-haspopup="menu" onWheel={wheel} onClick={e => list(e.currentTarget)}
+      <button class="patselbtn" title={(curPat() ? `${n()} · ${curPat()!.name}\n` : '') + t('b.ps.title')} aria-haspopup="menu" onWheel={wheel} onClick={e => list(e.currentTarget)}
         onContextMenu={e => { e.preventDefault(); list(e.currentTarget); }}>
         <Show when={curPat()} fallback={<span class="ell" style={{ color: 'var(--fg5)' }}>—</span>}>
           {p => <>
