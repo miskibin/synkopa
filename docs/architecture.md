@@ -1075,7 +1075,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `preview_clip` / `preview_file` / `preview_source` / `preview_stop` | `{clipId, from?}` / `{path}` / `{id}` / – | – — `from` (seconds of the source): the take alone with its pitch edits at the source's speed from there to the clip's end (the pitch editor's Solo); rejects when nothing is left |
 | `audio_hosts` | – | `[{id, name}]` (ids like `"wasapi"`, `"asio"`, `"alsa"`) |
 | `audio_devices` | `{host}` | `{outputs: string[], inputs: string[]}`. ASIO lists registered drivers as outputs, with a shared input. |
-| `audio_get_config` / `audio_set_config` | `– / AudioConfig` | `AudioStatus` (a config without `recOffsetMs` keeps the saved one; changing only `recOffsetMs` does not restart the device) |
+| `audio_get_config` / `audio_set_config` | `– / AudioConfig` | `AudioStatus` (a config that names only another `host` brings that driver's last settings back; without `recOffsetMs` the offset remembered for the setup is used, see *Calibration*; changing only the offset does not restart the device) |
 | `audio_measure_latency` | – | `{roundTripMs, reportedMs, suggestedOffsetMs, confidence}` — plays 8 clicks (~5 s) instead of the mix, records them back (mic at the speaker or a loopback cable), finds them by cross-correlation off the audio thread. Transport must be stopped; opens the input for the measurement. Saves nothing |
 | `asio_control_panel` | – | – (opens the driver's own panel, Windows only) |
 | `library_list` | – | `{kits:[{id,name,description,bytes,count,installed}], folders:string[]}` |
@@ -1166,7 +1166,8 @@ type StateDto = { project: Project; revision: number; canUndo: boolean; canRedo:
                   missing: { [sourceId: string]: string } };  // sources whose audio is not loaded → why
 type TransportDto = { playing: boolean; rec: boolean; monitor: boolean; metro: boolean; countIn: boolean; startBeat: number };
 type AudioConfig = { host: string; output: string | null; input: string | null; sampleRate: number | null; bufferSize: number | null;
-                     inputChannel?: number | null; recOffsetMs?: number | null };
+                     inputChannel?: number | null; recOffsetMs?: number | null;
+                     recOffsetEstimated?: boolean };  // measured with another buffer or rate of these devices
 type AudioStatus = AudioConfig & { running: boolean; actualRate: number; actualBuffer: number; latencyMs: number;
                                    inputChannels: number; error: string | null; note: string | null; asioCompiled: boolean;
                                    unavailableOutput: string | null;
@@ -1273,7 +1274,9 @@ stays at its start, `Shared::pat_count` is published, keys played then are dropp
 a jump inside the playing loop or Record turned on while it plays starts at once.
 While it runs, the telemetry frame carries the take's notes (`patRec`) so the Piano
 roll draws them as they are played; nothing enters the project until it lands. Any other
-recording runs the song (the UI switches to SONG so the lit mode says so).
+recording runs the song (the UI switches to SONG so the lit mode says so). PAT / SONG is kept
+per computer, but an empty song always starts in PAT (`startInPattern`), so its first take
+goes into the pattern on screen.
 Monitoring goes through the armed track, else the track being recorded on, else
 the input is heard dry on the master.
 
@@ -1452,8 +1455,9 @@ Projects without `comps` open unchanged (`#[serde(default)]`).
     after (or a punch-in, which used to restart both streams and lose the
     take) was aligned with an unsettled guess — "worse with monitoring off".
     PDC stays frozen at the start (the graph keeps it until the take ends).
-  * *Calibration* (`AudioConfig.recOffsetMs`, signed ms, saved with the audio
-    config, default 0) is added to every sample: converters, USB and driver
+  * *Calibration* (`AudioConfig.recOffsetMs`, signed ms, remembered per driver, output,
+    input, rate and buffer in `app/src/audio_memory.rs`; the nearest one measured with
+    another buffer or rate is used as an estimate, none = 0) is added to every sample: converters, USB and driver
     buffers that timestamps do not report. `audio_measure_latency` measures
     it: the output callback plays a click plan instead of the mix and keeps,
     per output frame, the input frame consumed with it; a click rendered at

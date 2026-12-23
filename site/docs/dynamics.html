@@ -447,27 +447,40 @@
           <ol>
             <li>Keep the <strong>Limiter</strong> as the last effect on the Master insert and loop the loudest part of the song.</li>
             <li>Leave <strong>Ceiling</strong> at −1 dBTP, the safe value for streaming.</li>
-            <li>Turn <strong>Gain</strong> up slowly.<span class="result">The mix gets louder and the red <strong>GR</strong> meter shows how much the peaks are turned down.</span></li>
+            <li>Turn <strong>Gain</strong> up slowly.<span class="result">The mix gets louder and the peaks that would have gone over 0 dB show in red above the line. The <strong>GR</strong> meter shows how much they are turned down.</span></li>
             <li>Stop while the mix still keeps its punch. A few dB of reduction on the loudest hits is usually enough.</li>
           </ol>
           <p>If the kick and snare flatten or the mix starts to pump, back <strong>Gain</strong> off: more loudness has to come from the mix itself.</p>
+          <h3>Read the picture</h3>
+          <p>The last six seconds scroll past on a scale that goes up to +12 dB, so you can see what the limiter is saving you from. This works on a single voice as well as on the Master.</p>
+          <ul>
+            <li><strong>Blue</strong> is what comes out.</li>
+            <li><strong>Amber</strong> is the part above the ceiling, which is turned down.</li>
+            <li><strong>Red</strong>, above the white 0 dB line, is the part that would have clipped (distorted) without the limiter. Turn the limiter off to see your sound clip for real.</li>
+          </ul>
+          <p>The line of text at the top says the same in words, for example “Would clip at +4.0 dB · limited to −1.0 dB”. The numbers above <strong>IN</strong>, <strong>OUT</strong> and <strong>GR</strong> are the loudest peaks and the most reduction of those six seconds; <strong>IN</strong> includes Gain.</p>
+          <p>The limiter catches peaks that are too loud inside Synkopa. A recording that already clipped at the microphone input stays distorted: lower the gain on your audio interface instead.</p>
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Gain</dt>
             <dd>How hard the mix is pushed into the limiter. More gain is louder, with more reduction.</dd>
             <dt>Ceiling</dt>
-            <dd>The highest level the output can reach, measured as <a href="mastering.html#loudness-and-peaks">true peak</a>.</dd>
+            <dd>The highest level the output can reach, measured as <a href="mastering.html#loudness-and-peaks">true peak</a>. Turn the knob or drag the dashed line in the picture; double-click the line to go back to −1 dBTP.</dd>
+            <dt>Release, Auto release</dt>
+            <dd>How fast the level comes back after a peak (auto keeps dense mixes from pumping).</dd>
             <dt>Advanced</dt>
-            <dd><strong>Release</strong> and <strong>Auto release</strong> set how fast the level comes back after a peak (auto keeps dense mixes from pumping). <strong>Lookahead</strong>: longer is smoother, shorter keeps more snap. <strong>Stereo link</strong> at 100% keeps the stereo image steady. <strong>Output</strong> lowers the final level.</dd>
+            <dd><strong>Lookahead</strong>: longer is smoother, shorter keeps more snap. <strong>Stereo link</strong> at 100% keeps the stereo image steady. <strong>Output</strong> lowers the final level.</dd>
           </dl>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-limiter.webp"><img src="images/plugin-limiter.webp" width="580" height="366" alt="Limiter with output peak and gain-reduction displays." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 25.7%; --y: 81.4%" aria-hidden="true">1</span>
+              <a class="shot" href="images/plugin-limiter.webp"><img src="images/plugin-limiter.webp" width="760" height="458" alt="Limiter with six seconds of a vocal: blue output under the ceiling line, amber and red peaks above it, and input, output and gain-reduction meters." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 69%; --y: 33.5%" aria-hidden="true">1</span>
+              <span class="shot-pin" style="--x: 44%; --y: 21%" aria-hidden="true">2</span>
             </div>
             <figcaption>
               <ol>
-                <li><strong>Ceiling</strong> at −1 dBTP keeps peaks safe for streaming.</li>
+                <li><strong>Ceiling</strong> at −1 dBTP keeps peaks safe for streaming. Drag the line to move it.</li>
+                <li>Red peaks would have clipped without the limiter.</li>
               </ol>
             </figcaption>
           </figure>

@@ -444,6 +444,12 @@
         <section>
           <h2 id="saturator" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#sat"></use></svg>Saturator</h2>
           <p><strong>Use it when</strong> a sound is too clean, thin or gets lost on small speakers, and needs warmth, harmonics or grit. Saturation is gentle distortion: driving the sound harder adds overtones and rounds off its peaks.</p>
+          <h3>Read the picture</h3>
+          <ul>
+            <li><strong>Curve</strong>: input level across, output level up. The dashed line is an untouched sound; the more the curve bends away from it, the stronger the saturation. The bright part is what your sound reaches at its present level, so a quiet sound uses only the straight middle and needs more Drive.</li>
+            <li><strong>Wave</strong>: a sine wave as loud as your sound, before (dashed) and after. Rounded or flattened tops are the saturation.</li>
+            <li><strong>Spectrum</strong>: your sound in gray, with the overtones the effect added in color. <strong>Added harmonics</strong> is their share of the output.</li>
+          </ul>
           <h3>Quick start: a bass that cuts through</h3>
           <ol>
             <li>Add <strong>Saturator</strong> to a clean bass and choose the <strong>Tape</strong> style.</li>
@@ -459,13 +465,13 @@
             <dd>How hard the sound is pushed. <strong>Punish +20</strong> adds 20 dB more for heavy distortion.</dd>
             <dt>Low cut, High cut, Tone</dt>
             <dd><strong>Low cut</strong> trims bass before it is distorted; <strong>High cut</strong> and <strong>Tone</strong> soften or brighten the result.</dd>
-            <dt>Quality (Advanced)</dt>
-            <dd><strong>4× HQ</strong> reduces harsh digital artifacts at high drive, at more processing cost.</dd>
+            <dt>Advanced</dt>
+            <dd><strong>Thump</strong> adds weight just above the low cut, <strong>Steep</strong> makes the high cut sharper, and <strong>Oversampling</strong> at <strong>4× HQ</strong> reduces harsh digital artifacts at high drive, at more processing cost.</dd>
           </dl>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/plugin-saturator.webp"><img src="images/plugin-saturator.webp" width="580" height="659" alt="Saturator with a transfer curve, drive and output controls." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 61.6%; --y: 50.7%" aria-hidden="true">1</span>
+              <a class="shot" href="images/plugin-saturator.webp"><img src="images/plugin-saturator.webp" width="860" height="417" alt="Saturator with its curve, a wave before and after, and the spectrum with the added harmonics in color, above one row of controls." loading="lazy"></a>
+              <span class="shot-pin" style="--x: 12%; --y: 82%" aria-hidden="true">1</span>
             </div>
             <figcaption>
               <ol>
@@ -555,8 +561,8 @@
           <p><strong>Use it when</strong> a sung melody is out of tune, or you want the hard, stepped "auto-tune" effect. It follows a single voice as it plays and pulls each note to the nearest note of your key and scale.</p>
           <h3>Quick start</h3>
           <ol>
-            <li>Add <strong>Pitch Correct</strong> to a dry solo vocal.</li>
-            <li>Open the keyboard badge under <strong>Scale</strong>. Pick the root on the circle of fifths and choose a scale, or click <strong>Detect key…</strong> to analyze the backing.</li>
+            <li>Add <strong>Pitch Correct</strong> to a dry solo vocal. It starts in the song key when the project has one, and keeps its key when you change presets.</li>
+            <li>To use another key, open the keyboard badge under <strong>Scale</strong>. Pick the root on the circle of fifths and choose a scale, or click <strong>Detect key…</strong> to analyze the backing.</li>
             <li>Loop a phrase with its chords and pick the <strong>Natural</strong> preset (Retune 20 ms, Vibrato 60 %).<span class="result">Each note lands on pitch, including a note that sags or drifts while it is held, and the singer's vibrato and slides stay.</span></li>
             <li>For a tight, polished pop sound, pick <strong>Pop — hard</strong> (Retune 10 ms). For the robotic effect, set <strong>Retune</strong> to 0 ms.<span class="result">The voice jumps in clean steps from note to note.</span></li>
           </ol>

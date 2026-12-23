@@ -25,6 +25,8 @@ struct Rig {
     fallback: AtomicBool,
     /// The input device each input open used.
     last_input: Mutex<Option<String>>,
+    /// The recording offset the device uses (ms, f32 bits).
+    offset: AtomicU32,
 }
 
 struct FakeDev {
@@ -61,7 +63,9 @@ impl Device for FakeDev {
             st.actual_input = None;
         }
     }
-    fn set_offset(&self, _: f32) {}
+    fn set_offset(&self, ms: f32) {
+        self.rig.offset.store(ms.to_bits(), SeqCst);
+    }
     fn start_probe(&mut self, _: Box<Probe>) -> Result<(), String> {
         Ok(())
     }
@@ -336,6 +340,21 @@ fn choosing_the_same_devices_again_retries_a_fallback_and_nothing_else() {
     let st = io.start(AudioConfig { output: Some("Focusrite".into()), ..wasapi() });
     assert_eq!(rig.opens.load(SeqCst), 3, "choosing it again tries the named output again");
     assert_eq!(st.unavailable_output, None);
+}
+
+#[test]
+fn changing_the_offset_never_reopens_a_device() {
+    let (rig, io, _rx) = rig();
+    // a fallback output: starting the same devices again would try the named one
+    rig.fallback.store(true, SeqCst);
+    io.start(wasapi());
+    let st = io.set_offset(Some(4.5), true);
+    assert_eq!((st.config.rec_offset_ms, st.config.rec_offset_estimated), (Some(4.5), true));
+    assert_eq!(f32::from_bits(rig.offset.load(SeqCst)), 4.5);
+    assert_eq!(io.status().config, st.config, "it is published");
+    io.set_offset(None, false);
+    assert_eq!(f32::from_bits(rig.offset.load(SeqCst)), 0.0, "unknown = no shift");
+    assert_eq!(rig.opens.load(SeqCst), 1);
 }
 
 #[test]

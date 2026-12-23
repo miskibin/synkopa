@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use wave_engine::sources::write_wav;
-use wave_engine::{ClipKind, Engine, Project};
+use wave_engine::{ClipKind, Engine, Op, Project};
 
 use super::{control, ExportFormat, Host, WavEncoding, R};
 use crate::headless::Headless;
@@ -266,6 +266,18 @@ fn a_preset_recalls_and_an_unknown_index_is_refused_by_name() {
     assert_eq!(e, "no preset 999", "{e}");
     let e = control(&h, "load_preset", &json!({ "fxId": 4242, "index": 0 }), None, None).unwrap_err();
     assert_eq!(e, "no effect 4242", "{e}");
+}
+
+#[test]
+fn the_tuner_starts_in_the_song_key_and_a_preset_keeps_it() {
+    let (h, _, insert) = with_an_fx();
+    let add = |h: &_| control(h, "add_fx", &json!({ "insertId": insert, "type": "tune" }), None, None).unwrap()["fxId"].as_u64().unwrap();
+    h.engine().apply(&[Op::SetKey { key: Some(9), scale: 2 }], false, None).unwrap();
+    let id = add(&h);
+    assert_eq!((fx(&h, id).params["key"], fx(&h, id).params["scale"]), (9.0, 2.0));
+    control(&h, "load_preset", &json!({ "fxId": id, "index": 1 }), None, None).unwrap();
+    let f = fx(&h, id);
+    assert_eq!((f.params["key"], f.params["scale"], f.preset), (9.0, 2.0, Some(1)));
 }
 
 #[test]

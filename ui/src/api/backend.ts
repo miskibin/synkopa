@@ -372,6 +372,8 @@ export interface Backend {
   audioHosts(): Promise<AudioHost[]>;
   audioDevices(host: string): Promise<AudioDevices>;
   audioGetConfig(): Promise<AudioStatus>;
+  /** Opens these devices. Naming only another `host` (the rest null) brings back the settings
+   *  that driver had. */
   audioSetConfig(cfg: AudioConfig): Promise<AudioStatus>;
   /** Plays 8 clicks on the output (instead of the mix) for ~5 s while recording the input
    *  (microphone at the speaker, or a cable from an output to an input) and finds them by

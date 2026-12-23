@@ -8,7 +8,7 @@ import { install, onStateEvent } from './state/edit';
 import { S, setS } from './state/store';
 import { openRack } from './state/pattern';
 import { startTelemetry } from './state/telemetry';
-import { restoreRecFilter } from './state/actions';
+import { restoreRecFilter, startInPattern } from './state/actions';
 import './state/recFeedback';
 import './state/patternFollow';
 import { say, setU } from './state/ui';
@@ -73,7 +73,7 @@ async function boot() {
   // instead of a frozen window
   render(() => <AppBoundary><App /></AppBoundary>, root);
   // nothing on the playlist yet: start on the Channel Rack, where a beat begins (FL)
-  if (!S.project.clips.length && S.project.patterns.length) openRack();
+  if (!S.project.clips.length && S.project.patterns.length) { startInPattern(); openRack(); }
   const updatesReady = initUpdates(); // version, "What's new" after an update, the first automatic check
   let offerStartupRecovery = true;
   let projectOpens = Promise.resolve();

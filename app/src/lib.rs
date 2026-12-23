@@ -3,6 +3,7 @@
 //! sample library, VST3 plugins and the live session the `wave` CLI talks to.
 
 mod actions;
+mod audio_memory;
 mod audio_midi_actions;
 #[cfg(test)]
 mod audio_midi_actions_tests;
@@ -133,6 +134,31 @@ impl App {
         let s = self.audio.status();
         *self.status.lock() = s.clone();
         s
+    }
+
+    /// Opens `config` with the recording offset that belongs to the setup it opens, and saves
+    /// both. `set`: the offset the user gave for it now. The caller holds `audio_apply`; the
+    /// settings lock is not held while the device opens (seconds on WASAPI during an unplug):
+    /// everything else that reads the settings must not wait for it.
+    fn open_audio(&self, config: AudioConfig, set: Option<f32>) -> AudioStatus {
+        let st = self.audio.start(config);
+        self.settle_offset(st, set)
+    }
+
+    /// Gives the devices open now their own recording offset. Also after the audio thread
+    /// reopened them by itself: a buffer changed in the ASIO driver's panel arrives like that.
+    fn settle_offset(&self, mut st: AudioStatus, set: Option<f32>) -> AudioStatus {
+        let old = st.config.rec_offset_ms.filter(|_| !st.config.rec_offset_estimated);
+        let found = self.settings.lock().audio_memory.offset(&st, set, old);
+        if let Some(o) = found.filter(|o| (o.ms, o.estimated) != (st.config.rec_offset_ms, st.config.rec_offset_estimated)) {
+            st = self.audio.set_offset(o.ms, o.estimated);
+        }
+        let mut s = self.settings.lock();
+        s.audio = st.config.clone();
+        s.save();
+        drop(s);
+        *self.status.lock() = st.clone();
+        st
     }
 }
 
@@ -1222,23 +1248,20 @@ async fn audio_get_config(app: St<'_>) -> R<AudioStatus> {
 async fn audio_set_config(app: St<'_>, mut config: AudioConfig) -> R<AudioStatus> {
     let a = app.inner().clone();
     let st = tauri::async_runtime::spawn_blocking(move || {
-        // one device change at a time, saved in the order applied; the settings lock is not
-        // held while the device opens (seconds on WASAPI during an unplug): everything else
-        // that reads the settings must not wait for it
+        // one device change at a time, saved in the order applied
         let _one = a.audio_apply.lock();
-        // a config sent without `recOffsetMs` keeps the calibration (a device change does
-        // not lose it); changing only the offset does not restart the streams
-        if config.rec_offset_ms.is_none() {
-            config.rec_offset_ms = a.settings.lock().audio.rec_offset_ms;
-        }
-        let st = a.audio.start(config.clone());
+        let set = config.rec_offset_ms;
         {
             let mut s = a.settings.lock();
-            s.audio = config;
-            s.save();
+            let now = s.audio.clone();
+            config = s.audio_memory.switch(&now, config, wave_audio_io::host_id);
+            // until the devices are open and their own offset is known
+            if config.rec_offset_ms.is_none() && config.host == now.host {
+                config.rec_offset_ms = now.rec_offset_ms;
+                config.rec_offset_estimated = now.rec_offset_estimated;
+            }
         }
-        *a.status.lock() = st.clone();
-        st
+        a.open_audio(config, set)
     })
     .await
     .map_err(es)?;
@@ -2527,11 +2550,11 @@ async fn update_install(app: St<'_>, handle: AppHandle) -> R<()> {
                 // in order with Settings → Audio changes: never re-apply an older choice
                 let _one = a.audio_apply.lock();
                 let cfg = a.settings.lock().audio.clone();
-                a.audio.start(cfg)
+                a.open_audio(cfg, None)
             })
             .await
             .map_err(es)?;
-            *app.status.lock() = st;
+            drop(st);
             Err(e)
         }
     }
@@ -3109,9 +3132,20 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
     // Audio status changes are published in the order processed by the audio thread.
     let audio = {
         let ev = events.clone();
+        let restarts = std::sync::atomic::AtomicU32::new(0);
         AudioIo::spawn_watched(engine.clone(), move |st| {
             if let Some(h) = ev.get() {
                 let _ = h.emit("audio-status", st);
+                // reopened by itself: the setup may be another one now. On its own thread,
+                // because this is the audio-io thread that answers its requests
+                if st.running && restarts.swap(st.restarts, std::sync::atomic::Ordering::Relaxed) < st.restarts {
+                    let h = h.clone();
+                    std::thread::spawn(move || {
+                        let a = h.state::<Arc<App>>().inner().clone();
+                        let _one = a.audio_apply.lock();
+                        a.settle_offset(a.audio.status(), None);
+                    });
+                }
             }
         })
     };
@@ -3275,8 +3309,7 @@ fn start_app(tapp: &mut tauri::App, boot: Arc<boot::Boot>, reopen_last: bool) {
         // in order with Settings → Audio changes: never re-apply an older choice
         let _one = a.audio_apply.lock();
         let cfg = a.settings.lock().audio.clone();
-        let st = a.audio.start(cfg);
-        *a.status.lock() = st;
+        a.open_audio(cfg, None);
     });
     let _ = app.handle.set(tapp.handle().clone());
     keys::ensure(&app);

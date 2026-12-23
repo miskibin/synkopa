@@ -105,3 +105,41 @@ test('Plugin settings explain skipped plugins and retry only the selected module
   await expect(dialog.getByText('Missing a plugin dependency')).toBeVisible();
   await expect(dialog.getByText('Recoverable Synth', { exact: true })).toBeVisible();
 });
+
+test('Audio settings remember each driver and the offset measured with it', async ({ app }) => {
+  await app.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await app.getByRole('menuitem', { name: 'Settings…', exact: true }).click();
+  const dialog = app.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('tab', { name: 'Audio' }).click();
+  const driver = dialog.getByRole('combobox', { name: 'Driver' }), buffer = dialog.getByRole('combobox', { name: 'Buffer' });
+  const offset = dialog.getByRole('spinbutton');
+  const unknown = dialog.getByText('Not measured for this driver, device and buffer yet');
+  await expect(unknown).toBeVisible();
+  await buffer.selectOption('512');
+  await expect(buffer).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Measure latency' }).click();
+  // nothing may change under a running measurement
+  await expect(driver).toBeDisabled();
+  await expect(buffer).toBeDisabled();
+  await expect(offset).toHaveValue('4.5');
+  await expect(dialog.getByText(/offset set to 4.5 ms/)).toBeVisible();
+
+  await driver.selectOption('asio');
+  await expect(unknown).toBeVisible();
+  await expect(offset).toHaveValue('0');
+  await expect(buffer).toHaveValue('');
+  await buffer.selectOption('128');
+  await expect(buffer).toBeEnabled();
+  await offset.fill('2');
+  await offset.press('Enter');
+  await expect(unknown).toBeHidden();
+  await buffer.selectOption('256');
+  await expect(dialog.getByText(/Set at another buffer/)).toBeVisible();
+  await expect(offset).toHaveValue('2');
+
+  await driver.selectOption('wasapi');
+  await expect(buffer).toHaveValue('512');
+  await expect(offset).toHaveValue('4.5');
+  await driver.selectOption('asio');
+  await expect(buffer).toHaveValue('256');
+});

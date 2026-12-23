@@ -122,19 +122,23 @@
           <p>On Windows with WASAPI, <strong>Input dropouts</strong> also includes gaps reported by the capture driver. When the driver provides usable timing, Synkopa keeps the gap in the take so the rest stays in time, and fades its edges to soften clicks. If you hear a missing part when you play the take back, record that part again.</p>
 
           <h3>Make takes land on the beat</h3>
-          <p>Your audio driver does not always report its full delay, so takes can land a few milliseconds late. Measure it once for each device and buffer setting.</p>
+          <p>Your audio driver does not always report its full delay, so takes can land a few milliseconds late. Measure it once and Synkopa remembers it.</p>
           <ol>
             <li>In <strong>Settings → Audio</strong>, click <strong>Measure latency</strong>.</li>
             <li>Hold the microphone close to a speaker or one headphone cup for about five seconds, in a quiet room.<span class="result">Synkopa plays a few clicks, records them and fills in <strong>Recording offset</strong>.</span></li>
             <li>If it reports an uncertain measurement, try again louder and closer.</li>
           </ol>
-          <p><strong>Recording offset</strong> is how far each new take is moved; a positive value moves it earlier. Measure again after changing the device or the buffer.</p>
+          <p><strong>Recording offset</strong> is how far each new take is moved; a positive value moves it earlier. It is remembered for each driver, input, output, sample rate and buffer size, so you can switch between WASAPI and ASIO and each gets its own value back. Under the value, Settings says when it needs attention:</p>
+          <ul>
+            <li><strong>Not measured for this driver, device and buffer yet</strong>: click <strong>Measure latency</strong>.</li>
+            <li><strong>Set at another buffer or sample rate</strong>: you measured this device with other settings. The value is usually close; measure again if takes land off the beat.</li>
+          </ul>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
-              <a class="shot" href="images/vocal-settings.webp"><img src="images/vocal-settings.webp" width="1020" height="710" alt="Audio settings with a USB microphone selected, mono input 1 and the recording calibration controls." loading="lazy"></a>
+              <a class="shot" href="images/vocal-settings.webp"><img src="images/vocal-settings.webp" width="1020" height="800" alt="Audio settings with a USB microphone selected, mono input 1 and the recording calibration controls." loading="lazy"></a>
               <span class="shot-pin" style="--x: 70%; --y: 34.5%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 54.2%; --y: 57.7%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 81%; --y: 96.3%" aria-hidden="true">3</span>
+              <span class="shot-pin" style="--x: 60%; --y: 64.4%" aria-hidden="true">2</span>
+              <span class="shot-pin" style="--x: 87.5%; --y: 86.3%" aria-hidden="true">3</span>
             </div>
             <figcaption>
               <ol>

@@ -47,3 +47,29 @@ test('PAT-mode recording counts in, shows notes live and extends the pattern', a
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => { const p = s.project.patterns.find(x => x.id === grown.id)!; return [p.notes.length, p.len]; }).toEqual([was.n, was.len]);
 });
+
+// The user left the last song in SONG mode, then starts an empty one and records: the notes belong
+// in the empty pattern on screen, not in a new pattern on the playlist.
+test('a new project starts in PAT, so its first take goes into the pattern on screen', async ({ app }) => {
+  await app.evaluate(async () => {
+    const A = await import('/src/state/actions.ts' as string);
+    A.switchMode(false);
+    await A.setTransportFlag('countIn', false);
+    await A.projectNew(false);
+  });
+  await expect(app.locator('.patsong button.pat')).toHaveClass(/on/);
+  const before = (await engine(app)).project;
+  expect(before.clips).toHaveLength(0);
+  await app.keyboard.press(`${MOD}+t`);
+  await app.locator('.toolbar button.rec').click();
+  await pollEngine(app, s => s.transport.rec).toBe(true);
+  await app.keyboard.press('Space');
+  await app.waitForTimeout(300);
+  await app.keyboard.press('KeyZ', { delay: 150 });
+  await app.keyboard.press('Space');
+  await pollEngine(app, s => s.undoLabel).toBe('Record notes');
+  const after = (await engine(app)).project;
+  expect(after.clips).toHaveLength(0);
+  expect(after.patterns.map(p => p.id)).toEqual(before.patterns.map(p => p.id));
+  expect(after.patterns[0].notes).toHaveLength(1);
+});

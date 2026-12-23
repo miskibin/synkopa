@@ -1264,6 +1264,29 @@ mod tests {
     }
 
     #[test]
+    fn the_window_draws_this_curve() {
+        // ui/src/lib/saturator.ts satCurve, checked there against the same table:
+        // Drive 40 % at -0.5 and 0.5, Drive 80 % at 0.25 and -0.25
+        let table = [
+            [-0.8769, 0.8442, 1.5355, -1.5948],
+            [-0.9278, 0.9163, 1.9275, -2.0048],
+            [-0.9015, 0.8644, 1.6781, -1.8024],
+            [-0.7182, 0.7607, 1.1663, -0.9891],
+            [-0.8409, 0.8409, 1.1104, -1.1104],
+        ];
+        for (style, row) in table.iter().enumerate() {
+            for ((drive, x), want) in [(0.4f32, -0.5f64), (0.4, 0.5), (0.8, 0.25), (0.8, -0.25)].into_iter().zip(row) {
+                let w = voicing_at(style, drive).map(f64::from);
+                let c = Curve2::new(w[v::WT], w[v::WA], w[v::WC], w[v::ASYM]);
+                let f = |u: f64| c.f(f64x2::splat(u)).to_array()[0];
+                let gain = w[v::K] * 10f64.powf(f64::from(drive_db(drive)) / 20.0);
+                let y = (f(x * gain + w[v::BIAS]) - f(w[v::BIAS])) / w[v::K];
+                assert!((y - want).abs() < 1e-3, "style {style} drive {drive} x {x}: {y} vs {want}");
+            }
+        }
+    }
+
+    #[test]
     fn halfband_rejects_images_and_passes_audio() {
         let (c1, c2) = coefs();
         let db = |c: &HbCoefs, f: f64| {
