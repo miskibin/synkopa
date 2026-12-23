@@ -407,6 +407,18 @@
             <li>When a line of staves is taller than the window, scroll down to the lower ones. While the pattern plays, the page then goes from line to line and keeps the same instruments in view.</li>
           </ul>
           <p>Drum channels are left out, because their hits have no pitch; the status line names them. To print the score or finish it in a notation program, <a href="export.html">export it as MusicXML</a>: you get the same parts.</p>
+          <h3 id="song-score">Read the whole song as a score</h3>
+          <p>Do you keep each instrument in a pattern of its own? Choose <strong>Song score</strong> in the same menu. It writes out what the <a href="arrangement.html">Playlist</a> plays: patterns that overlap stand under each other, a repeated clip is written as often as it plays, and a trimmed clip only as far as it sounds. A change of time signature in the song is written where it happens.</p>
+          <figure>
+            <a class="shot" href="images/song-score.webp"><img src="images/song-score.webp" width="1600" height="1000" alt="A flute, a clarinet, a violin, a viola, a cello and a piano, each from a pattern of its own, on one page that changes from 4/4 to 3/4 and back." loading="lazy"></a>
+            <figcaption>Six patterns on the Playlist, on one page. The song changes to 3/4 in bar 5.</figcaption>
+          </figure>
+          <ul>
+            <li>This page is for reading. To change something, click a note: its pattern opens in the Full score view with that note selected. Click an empty place on a staff to open the pattern that plays there. Choose <strong>Song score</strong> again to come back to the same place.</li>
+            <li>Opening it switches to <strong>SONG</strong>, so <kbd>Space</kbd> plays the song and the page follows. Click by a bar number to play from there; drag along the numbers to set the song's loop.</li>
+            <li>Muted clips and muted tracks are left out. Solo and a channel's mute change only what you hear, not the page.</li>
+          </ul>
+          <p>MusicXML export writes one pattern. To export the whole song as one score, first <a href="#merge-clips">merge its clips</a>.</p>
           <h3 id="tab-view">Guitar and bass tab</h3>
           <p>Choose <strong>Tab</strong> in the same menu. Synkopa finds a playable fingering for the whole part: chords in shapes a hand can hold, runs in one position, open strings where they fit. The tuning menu has standard guitar, drop D, half and whole step down, DADGAD, open G, 7-string, 4- and 5-string bass and ukulele; <strong>Auto</strong> chooses between guitar and bass by the range of the notes. <strong>Staff</strong> shows or hides the notation above the tab.</p>
           <figure>

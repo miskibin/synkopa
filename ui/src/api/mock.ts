@@ -37,7 +37,7 @@ import { dropEmptyTrack, recTarget } from '../lib/recTarget';
 import { newTrack } from '../lib/clipOps';
 import { satDriveDb } from '../lib/saturator';
 import { notesReach, PUMP_LEN_BEATS, pumpGain } from '../lib/pump';
-import { mockNotation } from './mockNotation';
+import { mockNotation, mockSong } from './mockNotation';
 import { WarpSim } from './mockWarp';
 import { onsetsFromPeaks } from '../lib/slicer';
 import { songEnd } from '../lib/export';
@@ -61,7 +61,7 @@ import type {
   AudioConfig, AudioStatus, LatencyReport, AnyBuiltinKind, AutoVocalPlan, AutoVocalResult, RenderVoiceResult, VoiceBanksResult, AutoVocalStyle, Catalog, MasterListenResult, Clip, ExportAudioOptions, ExportResult, ExportStemsOptions, ExportStemsResult, ExportVideoOptions, ExportVideoResult, F0ModelStatus, Fx, Id, KeysStatus, LibraryFiles, LibraryList, Melody, MelodyChannel, MidiDevice, MidiStatus, MidiActionConfig, MidiLearnResult, MidiMonitor, MidiMonitorEntry, MidiPress, MidiSource, VelocityCurve, MusicAnalysis, ChordAnalysis, ChordDetail, InsertChords, CoachChord, ChordModelStatus, StructureModelStatus, Structure, Section, ChordQuality, ChordSegment, ChordsToPatternArgs, ChordsToPatternResult, ChordAuditionArgs, ChordAuditionResult, SoundAuditionArgs, SoundAuditionResult, SoundFallback, Op, OpenResult, PitchAnalysis, PitchTarget, Project, RefTune, MidiBecomes, MidiExportResult, MidiImportArgs, MidiImportResult, MidiInfo, Channel, Note, Pattern, SaveResult, RecentProject, Source, StateDto, Track, TransportDto, PluginInfo, PluginParam, PluginRef, PluginScan, PluginScanProblem, PluginScanTarget, PluginCrashSuspect, PluginWho, RelinkCandidate, StoreCatalog, StoreLink,
   ExtractStemsResult, StemId, StemModelStatus, StemsProgress, SampleAnalyzed, SampleInfo, ProjectKey, MidiMap,
   CleanupAnalysis, CleanupApplyResult, CleanupModelStatus, CleanupProgress, CleanupSettings,
-  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, FullScoreArgs, FullScoreResult, StaffViewArgs, StaffViewResult,
+  MusicXmlExportResult, MusicXmlImportArgs, MusicXmlImportResult, MusicXmlInfo, FullScoreArgs, FullScoreResult, SongScoreResult, StaffViewArgs, StaffViewResult,
 } from './types';
 import { exportRange, exportSeconds, patternProject, patternSilent, safeFileStem, stemInserts, uniqueFileStems } from '../lib/export';
 import { MockUpdates } from './mockUpdates';
@@ -3105,6 +3105,11 @@ export class MockBackend implements Backend {
       pattern: pat.id, parts: used.filter(c => !this.isDrum(c)).map(c => ({ ch: c.id, ...mockNotation(pat, c, 'auto', fifths, mode) })),
       drums: used.filter(c => heard.has(c.id) && this.isDrum(c)).map(c => c.name),
     };
+  }
+  async songScore(): Promise<SongScoreResult> {
+    await delay(20);
+    const { fifths, mode } = keyFifthsOf(this.p.key, this.p.scale ?? 1);
+    return mockSong(this.p, c => this.isDrum(c), fifths, mode);
   }
   async staffView(a: StaffViewArgs): Promise<StaffViewResult> {
     await delay(20);

@@ -4,7 +4,7 @@
 // break into systems as wide as the window; stems, beams, ties, rests and tuplets follow the
 // usual rules of engraving (Gould, "Behind Bars"). Pure: notation in, marks out.
 import type { NotationClef, NotationEvent, NotationScore, StaffLayout } from '../../api/types';
-import { analyse, barWidth, CLEF_ROOM, CLEF_SIZE, columnXs, HEAD_W, type Bar, type Chord } from './bar';
+import { analyse, barWidth, CLEF_ROOM, CLEF_SIZE, columnXs, HEAD_W, type Bar, type Chord, type Timing } from './bar';
 import { GLYPHS, type GlyphName } from './glyphs';
 import { type Head, type Mark, type Page, type StaffBox, type System } from './model';
 import { drawStaff, drawTab, Sky, type Part } from './staff';
@@ -89,7 +89,14 @@ function together(own: Bar[], units: number): Bar {
  *  measures (`full_score`); their events are numbered through, part after part. `nameW`: room
  *  before the staves for the names. */
 export function engraveParts(parts: readonly PartIn[], o: Omit<EngraveOpts, 'layout' | 'octaveUp'> & { nameW?: number }): Page {
-  const score = parts[0].score, units = score.measures[0]?.units ?? 192, spu = 1 / 12;
+  const score = parts[0].score, spu = 1 / 12;
+  const whens: Timing[] = [];
+  let num = score.timeNum, den = score.timeDen, from = 0;
+  for (const m of score.measures) {
+    if (m.time) [num, den] = m.time;
+    whens.push({ from, units: m.units, num, den, lead: m.time ? Math.max(digitsW(num), digitsW(den)) + 0.6 : 0 });
+    from += m.units;
+  }
   let base = 0;
   const own = parts.map(({ score: s, layout, octaveUp }) => {
     const octave = octaveUp ? 1 : 0, byBar: { e: NotationEvent; i: number }[][] = score.measures.map(() => []);
@@ -97,10 +104,10 @@ export function engraveParts(parts: readonly PartIn[], o: Omit<EngraveOpts, 'lay
     base += s.events.length;
     return {
       score: s, octave, staves: !o.staves ? [] : layout === 'grand' ? [1, 2] : layout === 'treble' ? [1] : [2],
-      bars: byBar.map((evs, m) => analyse(evs, m, units, s, octave, { ...o, layout })),
+      bars: byBar.map((evs, m) => analyse(evs, m, whens[m], s, octave, { ...o, layout })),
     };
   });
-  const bars = score.measures.map((_, m) => together(own.map(p => p.bars[m]), units)), many = parts.length > 1, grand = own.some(p => p.staves.length > 1);
+  const bars = score.measures.map((_, m) => together(own.map(p => p.bars[m]), whens[m].units)), many = parts.length > 1, grand = own.some(p => p.staves.length > 1);
 
   // the head of a system: clef, key, and on the first one the meter
   const accs = Math.abs(score.fifths), keyG: GlyphName = score.fifths > 0 ? 'sharp' : 'flat', keyStep = score.fifths > 0 ? 1.02 : 0.92;
@@ -122,14 +129,15 @@ export function engraveParts(parts: readonly PartIn[], o: Omit<EngraveOpts, 'lay
     const colX = new Map<Chord, number>();
     for (const bar of line) {
       const xs = columnXs(bar, stretch), start = x;
-      bar.cols.forEach((c, i) => sys.time.push({ step: (bar.index * units + c.at) * spu, x: start + xs.at[i] + (bar.silent ? 0 : HEAD_W / 2) }));
+      bar.cols.forEach((c, i) => sys.time.push({ step: (whens[bar.index].from + c.at) * spu, x: start + xs.at[i] + (bar.silent ? 0 : HEAD_W / 2) }));
       const at = new Map(bar.cols.map((c, i) => [c.at, start + xs.at[i]]));
       for (const c of bar.chords) colX.set(c, at.get(c.at)!);
       x += xs.width;
-      sys.measures.push({ index: bar.index, x0: start, x1: x });
+      const { from, units } = whens[bar.index];
+      sys.measures.push({ index: bar.index, x0: start, x1: x, from: from * spu, to: (from + units) * spu });
     }
     sys.x1 = x;
-    sys.time.push({ step: (line[line.length - 1].index + 1) * units * spu, x });
+    sys.time.push({ step: sys.measures[sys.measures.length - 1].to, x });
 
     // the staves, each drawn around its own top line, then set as close as they clear
     const drawn: Part[] = [];
@@ -143,7 +151,7 @@ export function engraveParts(parts: readonly PartIn[], o: Omit<EngraveOpts, 'lay
           if (clef !== clefs[clefs.length - 1]?.clef) clefs.push({ x: i ? sys.measures[i].x0 : 0, clef });
         });
         const p = part({ staff, part: k, clefs, y: 0, lines: 5, gap: 1, octave: of.octave });
-        drawStaff(p, mine, colX, sys, units);
+        drawStaff(p, mine, colX, sys);
         drawn.push(p);
       }
       if (o.tab) {
@@ -168,9 +176,9 @@ export function engraveParts(parts: readonly PartIn[], o: Omit<EngraveOpts, 'lay
     sys.h = Math.max(foot + 0.6, lowest.box.y + lowest.sky.maxBottom());
 
     // lines, clefs, signatures
-    const meter = (mid: number, half: number) => {
-      for (const [num, dy] of [[score.timeNum, -half], [score.timeDen, half]]) {
-        let tx = clefEnd + keyW + (meterW - digitsW(num)) / 2;
+    const meter = (mid: number, half: number, over = score.timeNum, under = score.timeDen, at = clefEnd + keyW, wide = meterW) => {
+      for (const [num, dy] of [[over, -half], [under, half]]) {
+        let tx = at + (wide - digitsW(num)) / 2;
         for (const g of digits(num)) { sys.marks.push({ t: 'glyph', g, x: tx, y: mid + dy }); tx += GLYPHS[g].w; }
       }
     };
@@ -193,6 +201,10 @@ export function engraveParts(parts: readonly PartIn[], o: Omit<EngraveOpts, 'lay
       const order = score.fifths > 0 ? [8, 5, 9, 6, 3, 7, 4] : [4, 7, 3, 6, 2, 5, 1], low = s.clefs[0].clef === 'bass' ? 2 : 0;
       for (let i = 0; i < accs; i++) sys.marks.push({ t: 'glyph', g: keyG, x: clefEnd + i * keyStep, y: s.y + 4 - (order[i] - low) / 2 });
       if (first) meter(s.y + 2, 1);
+      line.forEach((bar, i) => {
+        const { num, den, lead } = whens[bar.index];
+        if (lead) meter(s.y + 2, 1, num, den, sys.measures[i].x0 + 0.6, lead - 0.6);
+      });
     }
 
     // barlines through each instrument, one line down the left of them all; bar numbers, braces, names
@@ -212,5 +224,5 @@ export function engraveParts(parts: readonly PartIn[], o: Omit<EngraveOpts, 'lay
     systems.push(sys);
     y += sys.h + (many ? 2.4 : 1.2);
   });
-  return { systems, h: y, width: o.width, barSteps: units * spu, steps: bars.length * units * spu };
+  return { systems, h: y, width: o.width, barSteps: (whens[0]?.units ?? 192) * spu, steps: from * spu };
 }

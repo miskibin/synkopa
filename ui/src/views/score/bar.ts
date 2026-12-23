@@ -38,15 +38,21 @@ export interface Bar {
   silent: boolean;
   /** Room at the end for a change of clef. */
   tail: number;
+  /** Room at the start for a change of meter. */
+  lead: number;
 }
+
+/** Where a bar stands and how it is counted, in 1/48 of a quarter. */
+export interface Timing { from: number; units: number; num: number; den: number; /** Room for the meter, where it changes. */ lead: number }
 
 export const headGlyph = (type: string): GlyphName => type === 'breve' ? 'headBreve' : type === 'whole' ? 'headWhole' : type === 'half' ? 'headHalf' : 'headBlack';
 export const stemmed = (type: string) => type !== 'breve' && type !== 'whole';
 
-export function analyse(evs: { e: NotationEvent; i: number }[], index: number, units: number, score: NotationScore, octave: number, o: EngraveOpts): Bar {
+export function analyse(evs: { e: NotationEvent; i: number }[], index: number, when: Timing, score: NotationScore, octave: number, o: EngraveOpts): Bar {
+  const { units } = when;
   let chords: Chord[] = [];
   for (const { e, i } of evs) {
-    const at = Math.round(e.onset * 12) - index * units;
+    const at = Math.round(e.onset * 12) - when.from;
     let c = chords.find(k => k.staff === e.staff && k.voice === e.voice && k.at === at);
     if (!c) {
       c = { staff: e.staff, voice: e.voice, at, units: Math.round(e.lenSteps * 12), type: e.noteType, dots: e.dots, tuplet: e.tuplet ?? undefined, rest: e.rest, whole: !!e.measureRest, notes: [], up: true, flags: FLAGS[e.noteType] ?? 0, dx: 0, restY: 2, beam: null, x: 0, tip: 0 };
@@ -73,7 +79,7 @@ export function analyse(evs: { e: NotationEvent; i: number }[], index: number, u
     [first, second.filter(c => !gone.has(c))].forEach((v, vi) => {
       for (const c of v) if (!c.rest) c.up = two ? vi === 0 : stemUp([c]);
       groupTuplets(v, tuplets, units);
-      for (const run of beamRuns(v, score, units)) {
+      for (const run of beamRuns(v, when)) {
         const beam: Beam = { chords: run, up: two ? vi === 0 : stemUp(run) };
         for (const c of run) { c.beam = beam; c.up = beam.up; }
         beams.push(beam);
@@ -101,7 +107,7 @@ export function analyse(evs: { e: NotationEvent; i: number }[], index: number, u
   });
   const now = score.measures[index].clefs, next = score.measures[index + 1]?.clefs;
   const tail = o.staves && next && (o.layout === 'grand' ? [0, 1] : []).some(s => next[s] !== now[s]) ? CLEF_ROOM : 0;
-  return { index, chords, beams, tuplets, cols, silent, tail };
+  return { index, chords, beams, tuplets, cols, silent, tail, lead: when.lead };
 }
 
 /** Stem direction by the note farthest from the middle line (down when level). */
@@ -150,8 +156,8 @@ function clearVoices(top: Chord[], low: Chord[], gone: Set<Chord>): void {
 }
 
 /** The runs of flagged notes that share a beam: inside a beat, or half a bar of plain eighths. */
-function beamRuns(v: Chord[], score: NotationScore, units: number): Chord[][] {
-  const small = 192 / score.timeDen, compound = score.timeDen >= 8 && score.timeNum % 3 === 0;
+function beamRuns(v: Chord[], { num, den, units }: Timing): Chord[][] {
+  const small = 192 / den, compound = den >= 8 && num % 3 === 0;
   const out: Chord[][] = [];
   const split = (from: number, to: number, size: number) => {
     let run: Chord[] = [], end = -1;
@@ -166,7 +172,7 @@ function beamRuns(v: Chord[], score: NotationScore, units: number): Chord[][] {
   if (compound) split(0, units, small * 3);
   else {
     // 4/4 joins the eighths of each half, 3/4 those of the whole bar
-    const wide = score.timeNum % 2 === 0 ? 96 : units;
+    const wide = num % 2 === 0 ? 96 : units;
     for (let a = 0; a < units; a += wide) {
       const b = Math.min(units, a + wide), here = v.filter(c => c.at >= a && c.at < b), tail = here[here.length - 1];
       const span = here.flatMap(c => c.notes.map(n => n.y));
@@ -236,9 +242,9 @@ const ideal = (units: number) => 3.35 * Math.pow(units / 24, 0.58);
 
 /** The columns of a bar at a stretch `s`: their left edges from the barline, and the width. */
 export function columnXs(b: Bar, s: number): { at: number[]; width: number } {
-  if (b.silent) return { at: [PAD_L], width: Math.max(6, 8 * s) + b.tail };
+  if (b.silent) return { at: [b.lead + PAD_L], width: b.lead + Math.max(6, 8 * s) + b.tail };
   const at: number[] = [];
-  let x = PAD_L + b.cols[0].left;
+  let x = b.lead + PAD_L + b.cols[0].left;
   b.cols.forEach((c, i) => {
     at.push(x);
     const next = b.cols[i + 1];

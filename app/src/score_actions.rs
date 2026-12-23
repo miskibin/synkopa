@@ -1,5 +1,5 @@
 //! MusicXML in and out (`musicxml_inspect`, `musicxml_import`, `musicxml_export`) and the
-//! Piano Roll's Score view read (`staff_view`): the same
+//! Piano Roll's score reads (`staff_view`, `full_score`, `song_score`): the same
 //! functions answer the running app and `synkopa --project FILE musicxml …`.
 //!
 //! Import makes one pattern with a Keys channel per part and places it on the Playlist, or
@@ -10,7 +10,7 @@
 //! score's key, meters and tempo marks with the notes (one musical decision, one undo step).
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -21,10 +21,10 @@ use wave_engine::{Channel, ChannelSrc, Clip, ClipKind, Id, Note, Op, Pattern, Pr
 
 use crate::actions::{arg, as_index, need_str, opt_f64, Host, R};
 use crate::import_tidy::{drop_starter, note_preview, part_name, unused_starter_names, Names};
-use crate::midi_actions::{voice, InsertRouter};
+use crate::midi_actions::{each_clip_note, voice, InsertRouter};
 
 /// The verbs this module answers (`crate::musicxml`'s whitelist walks it, like `crate::midi`).
-pub const COMMANDS: &[&str] = &["musicxml_inspect", "musicxml_import", "musicxml_export", "staff_view", "full_score"];
+pub const COMMANDS: &[&str] = &["musicxml_inspect", "musicxml_import", "musicxml_export", "staff_view", "full_score", "song_score"];
 
 pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, label: Option<&str>) -> Option<R<Value>> {
     Some(match cmd {
@@ -33,6 +33,7 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         "musicxml_export" => export(app, a),
         "staff_view" => staff_view(app, a),
         "full_score" => full_score(app, a),
+        "song_score" => song_score(app),
         _ => return None,
     })
 }
@@ -405,15 +406,14 @@ struct Ensemble<'a> {
     measures: usize,
 }
 
-/// Every channel with notes in the pattern, and `keep` also without any (unless it is a drum).
-fn ensemble<'a>(p: &'a Project, pat: &Pattern, keep: Option<Id>) -> Ensemble<'a> {
-    // the pattern is unrolled once, whatever the number of channels
-    let mut by_channel: std::collections::HashMap<Id, (Vec<InNote>, Vec<usize>)> = Default::default();
-    for (ch, note, i) in written(p, pat) {
-        let own = by_channel.entry(ch).or_default();
-        own.0.push(note);
-        own.1.push(i);
-    }
+/// Notes to write, each with where it comes from.
+type Notes<F> = (Vec<InNote>, Vec<F>);
+/// A channel to write, the program it plays, and its notes.
+type Played<'a, F> = (&'a Channel, Option<u8>, Notes<F>);
+
+/// The channels with notes in Channel Rack order (`keep` also without any), and the names of
+/// those that are drums: hits, not pitches.
+fn instruments<F>(p: &Project, mut by_channel: HashMap<Id, Notes<F>>, keep: Option<Id>) -> (Vec<Played<'_, F>>, Vec<&str>) {
     let (mut drums, mut played) = (vec![], vec![]);
     for c in &p.channels {
         let notes = by_channel.remove(&c.id);
@@ -427,6 +427,19 @@ fn ensemble<'a>(p: &'a Project, pat: &Pattern, keep: Option<Id>) -> Ensemble<'a>
             _ => {}
         }
     }
+    (played, drums)
+}
+
+/// Every channel with notes in the pattern, and `keep` also without any (unless it is a drum).
+fn ensemble<'a>(p: &'a Project, pat: &Pattern, keep: Option<Id>) -> Ensemble<'a> {
+    // the pattern is unrolled once, whatever the number of channels
+    let mut by_channel: HashMap<Id, Notes<usize>> = Default::default();
+    for (ch, note, i) in written(p, pat) {
+        let own = by_channel.entry(ch).or_default();
+        own.0.push(note);
+        own.1.push(i);
+    }
+    let (played, drums) = instruments(p, by_channel, keep);
     // the key and the meter are read from all the notes together; the pattern's fitted length
     // (beats) travels too, so trailing silent measures survive
     let all: Vec<InNote> = played.iter().flat_map(|(_, _, n)| n.0.iter().copied()).collect();
@@ -464,7 +477,7 @@ fn split_of(layout: &str) -> u8 {
 /// MIDI export has them — a slide note has no sound of its own, a step note sounds at the
 /// channel's root — each with its channel and the index of the stored note it comes from.
 fn written(p: &Project, pat: &Pattern) -> impl Iterator<Item = (Id, InNote, usize)> {
-    let roots: std::collections::HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
+    let roots: HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
     wave_engine::model::played_notes_ix(pat)
         .into_iter()
         .filter(|(_, n)| !n.slide)
@@ -526,6 +539,77 @@ pub fn full_score(app: &dyn Host, a: &Value) -> R<Value> {
         all.parts.iter().map(|x| json!({ "ch": x.channel.id, "layout": x.layout, "score": x.score, "notes": x.from })).collect();
     // moved in, not written out a second time: a large score is megabytes
     let mut out = json!({ "pattern": pid, "drums": all.drums });
+    out["parts"] = Value::Array(parts);
+    Ok(out)
+}
+
+/// The bars of the song up to the one `end` (beats) falls in, grouped by meter. A change inside a
+/// bar cuts it short; a point that repeats the meter changes nothing.
+fn song_sections(p: &Project, end: f64) -> Vec<notation::Section> {
+    let map = p.sig_map();
+    let meters = p.midi_sig_events();
+    let unit = |beat: f64| (beat * f64::from(notation::DIVISIONS)).round() as u32;
+    let mut out: Vec<notation::Section> = vec![];
+    let mut bar = 0.0;
+    loop {
+        let (from, to) = (map.beat_at_bar(bar), map.beat_at_bar(bar + 1.0));
+        if bar > 0.0 && from >= end - 1e-6 {
+            return out;
+        }
+        let &(_, num, den) = meters.iter().rev().find(|m| m.0 <= from + 1e-6).unwrap_or(&meters[0]);
+        let meter = notation::bar_to_time_sig(map.bar_beats_at(from));
+        // the point says how its bar is counted (3/4 or 6/8), unless it is out of range
+        let meter = if (notation::time_sig_to_bar(num, den) - map.bar_beats_at(from)).abs() < 1e-6 { (num, den) } else { meter };
+        let whole = notation::Section::new(meter, 1);
+        let units = unit(to) - unit(from);
+        match out.last_mut() {
+            Some(last) if units == whole.units && *last == (notation::Section { bars: last.bars, ..whole }) => last.bars += 1,
+            _ => out.push(if units == whole.units { whole } else { notation::Section::cut(units) }),
+        }
+        bar += 1.0;
+    }
+}
+
+/// `song_score {}`: what the Playlist plays, every instrument over the whole song, for the Piano
+/// Roll's Song score. Muted clips and clips on muted tracks are left out. A solo and a channel's mute are for listening:
+/// they take nothing out. `parts[].clips[noteIx]` is the clip a written note comes from,
+/// `parts[].notes[noteIx]` its index in that clip's pattern. A pure read, like `staff_view`.
+pub fn song_score(app: &dyn Host) -> R<Value> {
+    let p = app.engine().project();
+    let roots: HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
+    let patterns: HashMap<Id, &Pattern> = p.patterns.iter().map(|x| (x.id, x)).collect();
+    let mut by_channel: HashMap<Id, Notes<(Id, usize)>> = Default::default();
+    let mut end = 0f64;
+    for c in p.clips.iter().filter(|c| c.kind == ClipKind::Pat && !c.muted) {
+        let (Some(pat), Some(false)) = (patterns.get(&c.source), p.tracks.get(c.track as usize).map(|t| t.muted)) else { continue };
+        end = end.max(c.start + c.len);
+        each_clip_note(c, pat, |(ix, n), at, len| {
+            let own = by_channel.entry(n.ch).or_default();
+            let midi = n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60);
+            own.0.push(InNote { midi, step: (at * 4.0) as f32, len: (len * 4.0) as f32 });
+            own.1.push((c.id, ix));
+        });
+    }
+    // two clips that play the same note at once: one head says it
+    for (notes, from) in by_channel.values_mut() {
+        let mut all: Vec<(InNote, (Id, usize))> = notes.drain(..).zip(from.drain(..)).collect();
+        all.sort_by(|a, b| a.0.step.total_cmp(&b.0.step).then(a.0.midi.cmp(&b.0.midi)).then(b.0.len.total_cmp(&a.0.len)));
+        all.dedup_by(|b, a| a.0.midi == b.0.midi && (a.0.step - b.0.step).abs() < 1e-3);
+        (*notes, *from) = all.into_iter().unzip();
+    }
+    let (played, drums) = instruments(&p, by_channel, None);
+    let pitches: Vec<(u8, f32)> = played.iter().flat_map(|(_, _, n)| n.0.iter().map(|n| (n.midi, n.len))).collect();
+    let (key, scale) = wave_engine::project_key::written_key(&p, &pitches).map_or((None, 0), |(k, s)| (Some(k), s));
+    let sections = song_sections(&p, end);
+    let parts: Vec<Value> = played
+        .iter()
+        .map(|(c, _, (notes, from))| {
+            let layout = notation::fitting_layout(notes);
+            let (clips, stored): (Vec<Id>, Vec<usize>) = from.iter().copied().unzip();
+            json!({ "ch": c.id, "layout": layout, "score": notation::notate_sections(notes, &sections, key, scale, split_of(layout)), "clips": clips, "notes": stored })
+        })
+        .collect();
+    let mut out = json!({ "drums": drums });
     out["parts"] = Value::Array(parts);
     Ok(out)
 }

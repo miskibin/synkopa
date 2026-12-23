@@ -37,7 +37,7 @@ export class Sky {
   }
 }
 
-export function drawStaff(p: Part, line: Bar[], colX: ReadonlyMap<Chord, number>, sys: System, units: number): void {
+export function drawStaff(p: Part, line: Bar[], colX: ReadonlyMap<Chord, number>, sys: System): void {
   const { marks, sky } = p, mine = (c: Chord) => c.staff === p.box.staff;
   const glyph = (g: GlyphName, x: number, y: number, ev?: number[]) => {
     const b = GLYPHS[g].box;
@@ -50,7 +50,7 @@ export function drawStaff(p: Part, line: Bar[], colX: ReadonlyMap<Chord, number>
     for (const c of chords) c.x = colX.get(c)! + c.dx;
     for (const c of chords) {
       if (c.rest) {
-        if (c.whole) { glyph('restWhole', (m.x0 + m.x1) / 2 - 0.56, 1); continue; }
+        if (c.whole) { glyph('restWhole', (m.x0 + bar.lead + m.x1) / 2 - 0.56, 1); continue; }
         const g = RESTS[c.type] ?? 'restQuarter';
         glyph(g, c.x, c.type === 'whole' ? c.restY - 1 : c.restY);
         for (let i = 0; i < c.dots; i++) glyph('dot', c.x + GLYPHS[g].w + 0.25 + i * 0.6, c.restY - 0.5);
@@ -69,7 +69,7 @@ export function drawStaff(p: Part, line: Bar[], colX: ReadonlyMap<Chord, number>
     for (const b of bar.beams) if (mine(b.chords[0])) drawBeam(marks, sky, b);
     for (const t of bar.tuplets) if (mine(t.chords[0])) drawTuplet(marks, sky, t);
   });
-  drawTies(p, seq, sys, units);
+  drawTies(p, seq, sys);
 }
 
 function drawHeads(p: Part, c: Chord, glyph: (g: GlyphName, x: number, y: number, ev?: number[]) => void): void {
@@ -180,8 +180,8 @@ function drawTuplet(marks: Mark[], sky: Sky, t: Tuplet, at?: { y: number; dir: n
 }
 
 /** Ties: from a head to the next piece of the same note, or to the end of the line. */
-function drawTies(p: Part, seq: Chord[], sys: System, units: number): void {
-  const barOf = (n: Note) => Math.floor(Math.round(n.e.onset * 12) / units);
+function drawTies(p: Part, seq: Chord[], sys: System): void {
+  const barOf = (n: Note) => n.e.measure;
   const two = new Set(seq.filter(c => c.voice === 2).map(c => barOf(c.notes[0])));
   for (const b of [...two]) if (!seq.some(c => c.voice === 1 && barOf(c.notes[0]) === b)) two.delete(b);
   const put = (x0: number, x1: number, y: number, up: boolean, ev: number[]) => {

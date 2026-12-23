@@ -27,7 +27,7 @@ async function open(app: Page, view: 'score' | 'full' | 'tab', notes: Note[] = T
   await expect(page).toHaveAttribute('data-score-state', 'ready');
   return { roll, page };
 }
-async function pick(roll: Locator, view: 'roll' | 'score' | 'full' | 'tab') {
+async function pick(roll: Locator, view: 'roll' | 'score' | 'full' | 'song' | 'tab') {
   await roll.getByTestId('roll-view').click();
   await roll.locator(`.viewchip [data-view="${view}"]`).click();
 }
@@ -364,4 +364,81 @@ test('Full score: a press on a note at the edge of the window takes hold of it, 
   await app.mouse.dblclick(own.x - space, own.y);
   await expect(roll.getByTestId('roll-view')).toHaveText(/^Score/);
   expect((await pitch(7309)).length).toBe(count);
+});
+
+/** Puts the opened part's pattern and a bass pattern over it on the Playlist, in 4/4 then 3/4. */
+async function arrange(app: Page) {
+  await app.evaluate(async ([pid, ch]) => {
+    const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown>; getState(): Promise<{ project: { clips: { id: number }[] } }> } }).__waveMock;
+    const old = (await mock.getState()).project.clips.map(c => c.id);
+    const clip = (id: number, ref: number, track: number, start: number, len: number) => ({ id, track, start, len, offset: 0, kind: 'pat', ref, muted: false, gain: 0, fadeIn: 0, fadeOut: 0 });
+    await mock.applyOps([
+      { op: 'removeClips', ids: old },
+      { op: 'putChannel', channel: { id: ch + 1, name: 'Bass', kind: 'keys', color: '#5ac8a0', vol: 0.79, pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 36 } },
+      { op: 'putPattern', pattern: { id: pid + 1, name: 'Low', color: '#5ac8a0', bar: 4, len: 4, minLen: 4, notes: [{ ch: ch + 1, step: 0, len: 8, p: 43, v: 0.8, trig: false }, { ch: ch + 1, step: 8, len: 8, p: 40, v: 0.8, trig: false }] } },
+      { op: 'putClips', clips: [clip(9101, pid, 0, 0, 8), clip(9102, pid, 0, 8, 8), clip(9103, pid + 1, 1, 8, 6)] },
+      { op: 'setSigPoints', points: [{ beat: 0, num: 4, den: 4 }, { beat: 8, num: 3, den: 4 }] },
+    ]);
+  }, [PAT, CH] as const);
+}
+type SongHead = Head & { ch: number; step: number };
+const songHeads = async (page: Locator) => (await heads(page)) as SongHead[];
+
+test('Song score: the Playlist on one page, to read; a click opens the pattern a note is in', async ({ app }) => {
+  const { roll, page } = await open(app, 'full');
+  await arrange(app);
+  await pick(roll, 'song');
+  // both patterns at their places in the song, the bass one played one and a half times
+  await expect.poll(async () => (await songHeads(page)).filter(h => h.ch === CH + 1).map(h => h.step)).toEqual([32, 40, 44, 48, 52]);
+  await expect(page).toHaveAttribute('aria-label', /Piano, Bass/);
+  await expect(roll.locator('.values')).toHaveCount(0);
+  const before = JSON.stringify((await engine(app)).project);
+  // no edit key reaches the notes, nor the Playlist's clips behind
+  for (const k of ['Delete', `${MOD}+a`, `${MOD}+x`, 'Shift+ArrowUp', 'n', '3']) await app.keyboard.press(k);
+  const at = (await songHeads(page)).find(h => h.ch === CH + 1 && h.step === 48)!;
+  await app.mouse.move(at.x, at.y);
+  await app.mouse.wheel(0, 40);
+  expect(JSON.stringify((await engine(app)).project)).toBe(before);
+  // the note of the second round is the pattern's first one
+  const note = (await songHeads(page)).find(h => h.ch === CH + 1 && h.step === 48)!;
+  await app.mouse.click(note.x, note.y);
+  await expect(roll.getByTestId('roll-view')).toHaveText(/Full score/);
+  await expect(roll.locator('.chsel')).toHaveValue(String(CH + 1));
+  await expect.poll(() => app.evaluate(async () => { const url = '/src/state/ui.ts'; return (await import(/* @vite-ignore */ url) as { U: { pat: number } }).U.pat; })).toBe(PAT + 1);
+  await expect(page).toHaveAttribute('data-score-state', 'ready');
+  // it is selected: Delete takes that one, and the song shows it gone
+  await app.keyboard.press('Delete');
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT + 1)!.notes.map(x => x.p)).toEqual([40]);
+  await pick(roll, 'song');
+  await expect.poll(async () => (await songHeads(page)).filter(h => h.ch === CH + 1).map(h => h.step)).toEqual([40, 44]);
+});
+
+test('Song score follows the Playlist, and plays the song from a bar number', async ({ app }) => {
+  const { roll, page } = await open(app, 'full');
+  await arrange(app);
+  await pick(roll, 'song');
+  await expect.poll(async () => (await songHeads(page)).length).toBeGreaterThan(10);
+  const ui = () => app.evaluate(async () => { const url = '/src/state/ui.ts'; const { U } = await import(/* @vite-ignore */ url) as { U: { start: number; playing: boolean } }; return { start: U.start, playing: U.playing }; });
+  // the bar that starts in 3/4, by its number over the staves
+  const strip = await page.evaluate(el => {
+    const hs = (el as HTMLElement & { heads(): { x: number; y: number; step: number }[] }).heads(), h = hs.find(x => x.step === 32)!, box = el.getBoundingClientRect();
+    return { x: h.x, top: box.top, y: Math.min(...hs.filter(x => Math.abs(x.y - h.y) < 200).map(x => x.y)) };
+  });
+  for (let y = strip.y; y > strip.top && (await ui()).start !== 8; y -= 6) {
+    await app.mouse.click(strip.x, y);
+    if (!/Song score/.test(await roll.getByTestId('roll-view').innerText())) await pick(roll, 'song');
+  }
+  expect((await ui()).start).toBe(8);
+  await app.keyboard.press('Space');
+  await expect.poll(async () => (await ui()).playing).toBe(true);
+  await app.keyboard.press('Space');
+  // a muted clip leaves the page
+  await app.evaluate(async () => {
+    const mock = (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown>; getState(): Promise<{ project: { clips: { id: number }[] } }> } }).__waveMock;
+    const c = (await mock.getState()).project.clips.find(x => x.id === 9103)!;
+    await mock.applyOps([{ op: 'putClips', clips: [{ ...c, muted: true }] }]);
+  });
+  await expect(page).toHaveAttribute('aria-label', /: Piano$/);
+  await app.evaluate(async () => { await (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock.applyOps([{ op: 'removeClips', ids: [9101, 9102, 9103] }]); });
+  await expect(roll.locator('.scoremsg')).toContainText('Playlist');
 });

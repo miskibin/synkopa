@@ -152,6 +152,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     musicxmlExport: args => invoke('musicxml', { cmd: 'musicxml_export', args }),
     staffView: args => invoke('musicxml', { cmd: 'staff_view', args }),
     fullScore: args => invoke('musicxml', { cmd: 'full_score', args }),
+    songScore: () => invoke('musicxml', { cmd: 'song_score', args: {} }),
     flattenComp: clipId => invoke('flatten_comp', { clipId }),
     compAudition: (compId, takeId) => invoke('comp_audition', { compId, takeId }),
     previewClip: (clipId, from) => invoke('preview_clip', { clipId, from: from ?? null }),

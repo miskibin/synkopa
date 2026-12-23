@@ -4,14 +4,14 @@
 import { createMemo, Show, untrack } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount, watch } from '../../lib/reactive';
 import { be } from '../../api/backend';
-import type { Id, Note, NotationScore, StaffLayout, StaffViewResult } from '../../api/types';
-import { clamp } from '../../lib/format';
+import type { Clip, Id, Note, NotationScore, StaffLayout, StaffViewResult } from '../../api/types';
+import { clamp, mod } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { keyOf, snapStep } from '../../lib/pattern';
 import type { BeatRange } from '../../lib/patLoop';
 import { gestureDepth } from '../../state/edit';
 import { prefs } from '../../state/prefs';
-import { patternDataVersion, S } from '../../state/store';
+import { arrVersion, patternDataVersion, S } from '../../state/store';
 import { U } from '../../state/ui';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../../ui/drag';
 import { addFrameTask, fitCanvas, fonts, releaseCanvases } from '../../ui/frameLoop';
@@ -23,7 +23,7 @@ import type { Box, RollCtx } from '../roll/types';
 import { endGesture, eventsOf, hitHead, hover, key, press, spans, spotOn, storedOf, wheel, writeStep, type Moving, type Reading, type Surface } from './edit';
 import { BAND, engraveParts, NAME_SIZE, overflow } from './engrave';
 import { caret, entryClicked, entryKey, enterAt, keepOnStaff, stopEntry, toggleEntry } from './entry';
-import { partAt, partOf, stepOfX, systemAt, systemOfStep, xOfStep, type System } from './model';
+import { partAt, partOf, stepOfX, systemAt, systemOfStep, xOfStep, type Head, type System } from './model';
 import { drawOverlay, type Over } from './overlay';
 import { paintPage } from './paint';
 import { fingerScore, TUNINGS } from './tab';
@@ -53,10 +53,14 @@ function fitName(name: string, max: number): { s: string; w: number } {
 /** A bass line lies under its staff as it sounds: it is written an octave up, under an 8. */
 const deep = (score: NotationScore) => { const ms = score.events.flatMap(e => (e.rest ? [] : [e.midi!])); return ms.length > 0 && ms.reduce((a, b) => a + b, 0) / ms.length < 41; };
 
-/** What was read: the selected channel, or every instrument of the pattern (`full`). `base`: the
- *  page's number of a part's first event. */
+/** Where the Song score was last looked at (steps): it opens there again. */
+let songSpot = 0;
+
+/** What was read: the selected channel, every instrument of the pattern (`full`), or of the whole
+ *  song (`song`, which belongs to no pattern and channel). `base`: the page's number of a part's
+ *  first event. */
 interface Read {
-  pattern: Id; ch: Id; full: boolean; parts: (Omit<StaffViewResult, 'pattern'> & { base: number })[]; drums: string[];
+  pattern: Id; ch: Id; full: boolean; song: boolean; parts: (Omit<StaffViewResult, 'pattern'> & { base: number; /** The clip a note comes from (song). */ clips?: Id[] })[]; drums: string[];
   was: readonly Note[]; pins: (number | undefined)[];
 }
 
@@ -66,6 +70,9 @@ export interface Transport {
   seek(beat: number): void; setLoop(r: BeatRange | null): void; looped(r: BeatRange): void; clear(): void;
 }
 export interface ScoreApi { key(e: KeyboardEvent): boolean; /** Turns writing with the keyboard on or off. */ entry(): void; /** The steps in view. */ range(): { pos: number; len: number }; /** Px a step takes, on average. */ pps(): number }
+
+/** What a click on the Song score leads to: a channel's notes in a clip's pattern, and the note under the pointer. */
+export interface Opened { clip: Clip; ch: Id; note: number | null }
 
 /** The Tab view's strings: the chosen tuning, or what the part's lowest note asks for. */
 export const tuningOf = (ctx: Pick<RollCtx, 'notes' | 'ch'>): keyof typeof TUNINGS => {
@@ -78,7 +85,7 @@ export const tuningOf = (ctx: Pick<RollCtx, 'notes' | 'ch'>): keyof typeof TUNIN
 };
 const isBass = (id: keyof typeof TUNINGS) => id === 'bass' || id === 'bass5';
 
-export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrument of the pattern, one under the other. */ full: boolean; /** Shows the selected channel alone. */ onAlone: () => void; transport: Transport; onPress: (e: PointerEvent) => void; onRead: (msg: string) => void; ref: (api: ScoreApi) => void }) {
+export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrument of the pattern, one under the other. */ full: boolean; /** What the Playlist plays, to read: a click opens the pattern under it. */ song: boolean; onOpen: (o: Opened) => void; /** Shows the selected channel alone. */ onAlone: () => void; transport: Transport; onPress: (e: PointerEvent) => void; onRead: (msg: string) => void; ref: (api: ScoreApi) => void }) {
   let box!: HTMLDivElement, cv!: HTMLCanvasElement, over!: HTMLCanvasElement;
   const ctx = untrack(() => props.ctx), size = useSize(() => box);
   const [top, setTop] = createSignal(0);
@@ -95,23 +102,31 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   /** A guitar part stands on one treble staff, a bass part on one bass staff. */
   const asked = createMemo<StaffLayout | 'auto'>(() => { const id = tuning(); return id ? (isBass(id) ? 'bass' : 'treble') : prefs().scoreLayout; });
   let gen = 0;
+  /** The song as it was last read: an edit that changes nothing on the page (the mixer) sets nothing again. */
+  let songWas = '';
   effect(() => {
-    const pattern = patId(), ch = chId(), layout = asked(), full = props.full;
+    const song = props.song, pattern = song ? -1 : patId(), ch = song ? -1 : chId(), layout = asked(), full = props.full;
+    if (song) { arrVersion(); void S.project.sigPoints; }
     patternDataVersion();
     void S.revision; void S.project.key; void S.project.scale;
     const had = untrack(data);
-    if (had && (had.pattern !== pattern || had.full !== full || (!full && had.ch !== ch))) { ++gen; endGesture(); setData(null); setMoving(null); setTop(0); setState('loading'); }
+    if (had && (had.pattern !== pattern || had.full !== full || had.song !== song || (!full && !song && had.ch !== ch))) { ++gen; endGesture(); setData(null); setMoving(null); setTop(0); setState('loading'); }
     if (gestureDepth()) return; // a gesture's frames change the notes: one read when it is over
     const mine = ++gen;
     if (!untrack(data)) setState('loading');
-    const read = full ? be().fullScore({ pattern, ch }) : be().staffView({ pattern, ch, layout }).then(r => ({ parts: [r], drums: [] as string[] }));
+    const read: Promise<{ parts: (Omit<StaffViewResult, 'pattern'> & { clips?: Id[] })[]; drums: string[] }> = song ? be().songScore() : full ? be().fullScore({ pattern, ch }) : be().staffView({ pattern, ch, layout }).then(r => ({ parts: [r], drums: [] as string[] }));
     read.then(r => {
       // a gesture that began meanwhile holds this page; its end reads again
       if (mine !== gen || gestureDepth()) return;
+      if (song) {
+        const now = JSON.stringify(r), same = now === songWas && untrack(data)?.song;
+        songWas = now;
+        if (same) return;
+      }
       const notes = ctx.notes();
       let base = 0;
       const parts = r.parts.map(p => { const at = base; base += p.score.events.length; return { ...p, base: at }; });
-      setData({ pattern, ch, full, parts, drums: r.drums, was: notes, pins: full ? [] : r.parts[0].notes.map(i => { const s = notes[i]?.string; return s == null ? undefined : s - 1; }) });
+      setData({ pattern, ch, full, song, parts, drums: r.drums, was: notes, pins: full || song ? [] : r.parts[0].notes.map(i => { const s = notes[i]?.string; return s == null ? undefined : s - 1; }) });
       setMoving(null); setState('ready');
       const sum = (of: (s: NotationScore) => number) => parts.reduce((n, p) => n + of(p.score), 0), short = sum(s => s.shortened), moved = sum(s => s.quantized);
       props.onRead([r.drums.length ? t('b.pr.fullDrums', { x: r.drums.join(', ') }) : '', short ? t('b.pr.scoreShortened', { n: short }) : '', moved ? t('b.pr.scoreQuantized', { n: moved }) : ''].filter(Boolean).join(' · '));
@@ -123,18 +138,21 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   onCleanup(() => { ++gen; endGesture(); });
 
   // ---- the page
-  const places = createMemo(() => { const d = data(), id = tuning(); return d && id && !d.full ? fingerScore(d.parts[0].score, TUNINGS[id], ix => d.pins[ix]) : new Map(); });
+  /** Several instruments, one under the other. */
+  const many = (d: Read) => d.full || d.song;
+  const places = createMemo(() => { const d = data(), id = tuning(); return d && id && !many(d) ? fingerScore(d.parts[0].score, TUNINGS[id], ix => d.pins[ix]) : new Map(); });
   /** On whole device pixels, so the lines of a staff are all alike. */
   const whole = (gap: number) => { const dpr = cv ? dprOf(cv) : 1; return Math.max(1, Math.round(gap * dpr)) / dpr; };
-  const names = createMemo(() => { const d = data(); return d?.full ? d.parts.map(p => S.project.channels?.find(c => c.id === p.ch)?.name ?? '') : []; }, { equals: (a, b) => a.join('\n') === b.join('\n') });
+  const names = createMemo(() => { const d = data(); return d && many(d) ? d.parts.map(p => S.project.channels?.find(c => c.id === p.ch)?.name ?? '') : []; }, { equals: (a, b) => a.join('\n') === b.join('\n') });
   const sheet = createMemo(() => {
     const d = data(), { w, h } = size(), id = tuning(), staff = !id || prefs().tabStaff, chosen = zoom();
     if (!d || w < 60 || !d.parts.length) return null;
-    if (d.full) void fonts.epoch; // the names are measured in it
+    const all = many(d);
+    if (all) void fonts.epoch; // the names are measured in it
     const list = d.parts.map(p => ({ score: p.score, layout: p.layout, octaveUp: id ? id !== 'ukulele' : p.layout === 'bass' && deep(p.score) }));
     const at = (gap: number) => {
       const width = (w - 2 * PAD) / gap, fit = names().map(n => fitName(n, Math.min(NAME_MAX, width * 0.16)));
-      return { gap, page: engraveParts(d.full ? list.map((p, i) => ({ ...p, name: fit[i].s })) : list, { width, staves: staff, nameW: d.full ? Math.max(...fit.map(f => f.w)) : 0, ...(id ? { tab: { strings: TUNINGS[id].length, at: places() } } : {}) }) };
+      return { gap, page: engraveParts(all ? list.map((p, i) => ({ ...p, name: fit[i].s })) : list, { width, staves: staff, nameW: all ? Math.max(...fit.map(f => f.w)) : 0, ...(id ? { tab: { strings: TUNINGS[id].length, at: places() } } : {}) }) };
     };
     // a bar too full for its line sets the size: nothing may run off the side of the page
     const set = (gap: number) => {
@@ -155,14 +173,14 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   });
   const gap = () => sheet()?.gap ?? 8;
   /** The selected channel's place among the parts; −1 for one the page leaves out (a drum). */
-  const active = createMemo(() => { const d = data(); return !d ? -1 : d.full ? d.parts.findIndex(p => p.ch === chId()) : 0; });
+  const active = createMemo(() => { const d = data(); return !d ? -1 : many(d) ? d.parts.findIndex(p => p.ch === chId()) : 0; });
   /** What the gestures work on: the selected channel's staves, where they stand on the page. */
   const reading = createMemo<Reading | null>(() => {
     const d = data(), s = sheet(), k = active();
     if (!d || !s) return null;
     const p = d.parts[k];
     if (!p) return { page: partOf(s.page, -1, 0), score: { ...d.parts[0].score, events: [] }, notes: [], was: d.was, places: places() };
-    return { page: d.full ? partOf(s.page, k, p.base) : s.page, score: p.score, notes: p.notes, was: d.was, places: places() };
+    return { page: many(d) ? partOf(s.page, k, p.base) : s.page, score: p.score, notes: p.notes, was: d.was, places: places() };
   });
   const base = () => data()?.parts[active()]?.base ?? 0;
   const total = () => (sheet()?.page.h ?? 0) + (2 * PAD) / gap();
@@ -186,7 +204,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   };
 
   // the caret belongs to this page, and stays in view as it moves on
-  watch([() => props.tab, () => props.full, patId, chId], stopEntry, { defer: true });
+  watch([() => props.tab, () => props.full, () => props.song, patId, chId], stopEntry, { defer: true });
   onCleanup(stopEntry);
   watch(reading, r => { if (r) keepOnStaff(r); }, { defer: true });
   // the page too: a line that a note has just begun is there only when it was read again
@@ -210,7 +228,24 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   // when another one is selected, and when the page is there at all (it was read, the window has a
   // size); not when it is read again after an edit
   const onStaff = createMemo(() => (sheet() ? data()?.parts[active()]?.ch ?? -1 : -2));
-  watch(onStaff, () => untrack(() => { const s = props.full && !still ? middle() : null; if (s && s.h * gap() > size().h) showStaff(s); }));
+  watch(onStaff, () => untrack(() => { const s = (props.full || props.song) && !still ? middle() : null; if (s && s.h * gap() > size().h) showStaff(s); }));
+
+  // where to go once the page is there: the place the Song score was left at, or the notes a click
+  // on it opened
+  let reveal: number | null = untrack(() => (props.song ? songSpot : null));
+  watch(() => props.song, on => { if (on) reveal = songSpot; }, { defer: true });
+  watch(() => [sheet(), size().h] as const, ([s]) => {
+    if (!s || reveal == null) return;
+    const to = systemOfStep(s.page, reveal), a = to && untrack(onStaff) >= 0 ? partOf(s.page, active(), 0).systems[s.page.systems.indexOf(to)] : undefined;
+    reveal = null;
+    if (!to || to.y * s.gap + PAD + to.h * s.gap <= size().h) return;
+    scroll(to.y * s.gap + PAD - 6);
+    if (a && to.h * s.gap > size().h) showStaff(a);
+  });
+  watch(top, () => untrack(() => {
+    const s = props.song && data()?.song && sheet(), at = s && systemAt(s.page, (top() + 8) / s.gap);
+    if (at && reveal == null) songSpot = at.time[0].step;
+  }), { defer: true });
 
   // ---- drawing
   let raf = 0;
@@ -223,7 +258,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     if (r && all) {
-      const sel = ctx.sel(), of = base(), onPage = (evs: ReadonlySet<number>) => (of ? new Set([...evs].map(e => e + of)) : evs), gone = moving()?.gone;
+      const sel: ReadonlySet<number> = props.song ? new Set() : ctx.sel(), of = base(), onPage = (evs: ReadonlySet<number>) => (of ? new Set([...evs].map(e => e + of)) : evs), gone = moving()?.gone;
       g.setTransform(dpr, 0, 0, dpr, PAD * dpr, 0);
       paintPage(g, all, gap(), offTop(), h, look, sel.size ? { ev: onPage(eventsOf(r, ctx, i => sel.has(i))), colour: look.accent } : undefined, gone && onPage(gone), { part: active(), colour: look.accent });
     }
@@ -238,7 +273,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   });
   onCleanup(() => { cancelAnimationFrame(raf); releaseCanvases(cv, over); });
 
-  const bars = createMemo(() => { const r = reading(); ctx.notes(); return r ? spans(r, ctx, ctx.sel()) : []; });
+  const bars = createMemo(() => { const r = reading(); ctx.notes(); return r && !props.song ? spans(r, ctx, ctx.sel()) : []; });
   let drawn: unknown[] = [];
   const paintOver = (at: number) => {
     const { w, h } = size(), r = reading(), page = sheet()?.page;
@@ -292,7 +327,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   const beatAt = (e: PointerEvent, home?: System): number => {
     const r = reading()!, p = point(e), s = (home && Math.abs(p.y - home.y) < home.h ? home : systemAt(r.page, p.y))!;
     // a bar line near the pointer wins over the grid
-    if (!e.altKey) for (const m of s.measures) for (const x of [m.x0, m.x1]) if (Math.abs(p.x - x) * gap() < 7) return (m.index + (x === m.x1 ? 1 : 0)) * r.page.barSteps / 4;
+    if (!e.altKey) for (const m of s.measures) for (const x of [m.x0, m.x1]) if (Math.abs(p.x - x) * gap() < 7) return (x === m.x1 ? m.to : m.from) / 4;
     return clamp(snapStep(stepOfX(s, p.x), e.altKey ? 0 : Math.max(1, ctx.snap())) / 4, 0, r.page.steps / 4);
   };
   const stripDown = (e: PointerEvent, s: System) => {
@@ -317,11 +352,48 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     const s = strip(e);
     if (s) return stripDown(e, s);
     setWrite(null);
+    if (props.song) return songDown(e);
     if (props.full && !take(e)) return;
     if (e.button === 0 && e.isPrimary) { props.onPress(e); cv.setPointerCapture?.(e.pointerId); }
     const staff = caret() && e.button === 0 && !e.ctrlKey && !e.metaKey ? surface.spot(e)?.staff?.staff : undefined;
     clicked = staff == null ? null : () => { const r = reading(); if (r) entryClicked(ctx, r, staff); };
     press(surface, e);
+  };
+  /** The pattern the Song score shows under a point: a note's own, else the one that plays that
+   *  instrument there. */
+  const songAt = (e: { clientX: number; clientY: number }): Opened | null => {
+    const d = data(), page = sheet()?.page, at = under(e), part = at && d?.parts[at.part];
+    if (!d?.song || !page || !part || at.name) return null;
+    const p = point(e), s = systemAt(page, p.y)!, y = p.y - s.y, clips = S.project.clips;
+    let head: Head | null = null, off = Infinity;
+    for (const h of s.heads) {
+      const dx = Math.max(0, Math.abs(p.x - h.x) - h.w / 2), dy = Math.max(0, Math.abs(y - h.y) - h.box), away = Math.hypot(dx, dy);
+      if (dx <= 0.35 && dy <= 0.25 && away < off) { off = away; head = h; }
+    }
+    if (head) {
+      const of = d.parts[head.on.part], clip = clips.find(c => c.id === of.clips![head.e.noteIx!]);
+      return clip ? { clip, ch: of.ch, note: of.notes[head.e.noteIx!] } : null;
+    }
+    const beat = stepOfX(s, p.x) / 4;
+    const clip = clips.find(c => c.kind === 'pat' && !c.muted && !S.project.tracks[c.track]?.muted && beat >= c.start && beat < c.start + c.len && S.project.patterns.find(x => x.id === c.ref)?.notes.some(n => n.ch === part.ch && !n.muted));
+    return clip ? { clip, ch: part.ch, note: null } : null;
+  };
+  /** A click opens the pattern; a press on a name selects its channel. */
+  const songDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const at = under(e), part = at && data()?.parts[at.part];
+    if (at?.name && part) return ctx.switchChannel(part.ch);
+    const x = e.clientX, y = e.clientY, o = songAt(e);
+    let gone = false;
+    track(ev => { gone ||= Math.hypot(ev.clientX - x, ev.clientY - y) > 4; }, () => {
+      if (gone) return;
+      if (!o) return ctx.say(t('b.pr.songGap'));
+      const pat = S.project.patterns.find(p => p.id === o.clip.ref);
+      // where in the pattern the click was, to show that place
+      const page = sheet()!.page, at = stepOfX(systemAt(page, point(e).y)!, point(e).x) / 4;
+      props.onOpen(o);
+      reveal = pat ? mod(at - o.clip.start + o.clip.offset, pat.len) * 4 : null;
+    });
   };
   /** The instrument under the pointer of a full score, and whether it is before the staves, where the name is. */
   const under = (e: { clientX: number; clientY: number }): { part: number; name: boolean } | null => {
@@ -346,9 +418,11 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   const move = (e: PointerEvent) => {
     if (e.buttons || dragging) return;
     let cursor = 'pointer', next: Over['write'] = null;
-    const at = props.full ? under(e) : null, title = at?.name ? names()[at.part] ?? '' : '';
+    const at = props.full || props.song ? under(e) : null, of = props.song && !strip(e) && !at?.name ? songAt(e) : null;
+    const title = at?.name ? names()[at.part] ?? '' : of ? t('b.pr.songOpen', { name: S.project.patterns.find(p => p.id === of.clip.ref)?.name ?? '' }) : '';
+    if (props.song && !strip(e) && !at?.name && !of) cursor = 'default';
     if (box.title !== title) box.title = title;
-    if (!strip(e) && (!at || (at.part === active() && !at.name))) { const h = hover(surface, e); cursor = h.cursor; next = h.write ?? null; }
+    if (!props.song && !strip(e) && (!at || (at.part === active() && !at.name))) { const h = hover(surface, e); cursor = h.cursor; next = h.write ?? null; }
     const was = write();
     if (next?.x !== was?.x || next?.y !== was?.y || next?.sys !== was?.sys || next?.staff !== was?.staff) setWrite(next);
     if (over.parentElement!.style.cursor !== cursor) over.parentElement!.style.cursor = cursor;
@@ -356,7 +430,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) { byHand(); return zoomBy(Math.pow(1.0015, -(e.deltaY || e.deltaX)), e.clientY - cv.getBoundingClientRect().top); }
-    if (wheel(surface, e)) return;
+    if (!props.song && wheel(surface, e)) return;
     byHand(); scroll(top() + (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 30 : 0.9));
   };
   onMount(() => {
@@ -366,14 +440,14 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     onCleanup(() => { w.removeEventListener('blur', endGesture); dragCursor(null); });
   });
   props.ref({
-    entry: () => toggleEntry(ctx, reading()),
+    entry: () => { if (!props.song) toggleEntry(ctx, reading()); },
     key: e => {
       if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault(); e.stopPropagation(); byHand();
         scroll(top() + (e.key === 'PageUp' ? -0.85 : 0.85) * size().h);
         return true;
       }
-      return entryKey(surface, e) || key(surface, e);
+      return !props.song && (entryKey(surface, e) || key(surface, e));
     },
     range: () => {
       const r = reading();
@@ -386,9 +460,10 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     pps: () => { const s = reading()?.page.systems[0]; return s ? (s.x1 - s.x0) * gap() / (s.time[s.time.length - 1].step - s.time[0].step) : 16; },
   });
   // what the canvas shows, for the journeys (its pixels are not asserted) and for a screen reader
-  const label = () => { const d = data(); return d?.full ? t('b.pr.toFull') + ': ' + names().join(', ') : t(props.tab ? 'b.pr.toTab' : 'b.pr.toScore') + ': ' + ctx.ch().name + ', ' + (d?.parts[0].notes.length ?? 0); };
-  const headsNow = (): { i: number; x: number; y: number; string?: number }[] => {
-    const r = reading(), b = cv.getBoundingClientRect();
+  const label = () => { const d = data(); return d && many(d) ? t(d.song ? 'b.pr.toSong' : 'b.pr.toFull') + ': ' + names().join(', ') : t(props.tab ? 'b.pr.toTab' : 'b.pr.toScore') + ': ' + ctx.ch().name + ', ' + (d?.parts[0].notes.length ?? 0); };
+  const headsNow = (): { i: number; x: number; y: number; string?: number; ch?: Id; step?: number }[] => {
+    const r = reading(), b = cv.getBoundingClientRect(), d = data(), page = sheet()?.page;
+    if (d?.song && page) return page.systems.flatMap(s => s.heads.map(h => { const p = d.parts[h.on.part]; return { i: p.notes[h.e.noteIx!], ch: p.ch, step: h.e.onset, x: b.left + PAD + h.x * gap(), y: b.top + (s.y + h.y) * gap() - offTop() }; }));
     return r ? r.page.systems.flatMap(s => s.heads.map(h => ({ i: storedOf(r, ctx, h.ev), x: b.left + PAD + h.x * gap(), y: b.top + (s.y + h.y) * gap() - offTop(), string: h.string }))) : [];
   };
   const stavesNow = (): { ch: Id; staff: number; x: number; y: number }[] => {
@@ -403,7 +478,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
         onPointerDown={down} onPointerMove={move} onPointerLeave={() => setWrite(null)} onWheel={onWheel} onContextMenu={e => e.preventDefault()}>
         <canvas ref={cv} /><canvas ref={over} />
         <Show when={state() !== 'ready' && !data()}><div class="scoremsg" role="status">{state() === 'error' ? failed() : t('d.set.loading')}</div></Show>
-        <Show when={state() === 'ready' && data()?.parts.length === 0}><div class="scoremsg" role="status">{t('b.pr.fullEmpty')}</div></Show>
+        <Show when={state() === 'ready' && data()?.parts.length === 0}><div class="scoremsg" role="status">{t(props.song ? 'b.pr.songEmpty' : 'b.pr.fullEmpty')}</div></Show>
       </div>
       <ZoomScrollbar orient="v" title={t('b.pr.scoreBarTip')}
         range={() => ({ pos: top() / gap(), len: Math.max(1, size().h) / gap() })}

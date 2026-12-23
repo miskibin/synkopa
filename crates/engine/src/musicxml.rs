@@ -1961,7 +1961,7 @@ mod tests {
             time_den: 4,
             fifths: 0,
             mode: None,
-            measures: vec![crate::notation::NotMeasure { index: 0, units: 192, clefs: [Clef::Treble, Clef::Bass] }],
+            measures: vec![crate::notation::NotMeasure { index: 0, units: 192, clefs: [Clef::Treble, Clef::Bass], time: None }],
             events: vec![
                 rest,
                 tuplet(47),
@@ -2077,8 +2077,8 @@ mod tests {
             fifths: 0,
             mode: None,
             measures: vec![
-                crate::notation::NotMeasure { index: 0, units: 192, clefs: [Clef::Treble, Clef::Bass] },
-                crate::notation::NotMeasure { index: 1, units: 192, clefs: [Clef::Treble, Clef::Bass] },
+                crate::notation::NotMeasure { index: 0, units: 192, clefs: [Clef::Treble, Clef::Bass], time: None },
+                crate::notation::NotMeasure { index: 1, units: 192, clefs: [Clef::Treble, Clef::Bass], time: None },
             ],
             events,
             shortened: 0,

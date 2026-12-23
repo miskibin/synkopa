@@ -14,10 +14,13 @@
 
 mod clefs;
 mod hands;
+mod sections;
 mod spelling;
 mod timing;
 mod values;
 mod voices;
+
+pub use sections::{notate_sections, Section};
 
 use std::collections::HashMap;
 
@@ -133,6 +136,9 @@ pub struct NotMeasure {
     pub units: u32,
     /// The clefs of staff 1 and staff 2 in this measure.
     pub clefs: [Clef; 2],
+    /// The meter, on a measure where it changes (a song's score; a pattern has one meter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<(u8, u8)>,
 }
 
 /// The notation of one pattern's notes.
@@ -466,7 +472,7 @@ pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
                 push_measure_rest(&mut events, m, *staff, mu);
             }
         }
-        score.measures.push(NotMeasure { index: m, units: mu, clefs: [Clef::Treble, Clef::Bass] });
+        score.measures.push(NotMeasure { index: m, units: mu, clefs: [Clef::Treble, Clef::Bass], time: None });
         score.events.extend(finish_measure(events, m, mu, fifths));
     }
     if (1..128).contains(&split) {
