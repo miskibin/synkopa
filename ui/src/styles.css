@@ -227,7 +227,7 @@ a { color: var(--blue); }
 .mini.r { color: var(--red); }
 .mini.r.on { background: var(--red); color: var(--on-warm); }
 /* take lanes */
-.mini.tk { gap: 3px; font-size: 9px; padding: 0 4px; color: var(--fg3); font-weight: 500; }
+.mini.tk { gap: 3px; font-size: 10px; padding: 0 4px; color: var(--fg3); font-weight: 500; }
 .mini.tk svg { transition: transform .12s; }
 .mini.tk.on { background: var(--bg1); color: var(--fg-hi); }
 .takes { border-bottom: 1px solid var(--sep); background: var(--bg2); }
