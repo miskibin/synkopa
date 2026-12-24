@@ -1228,6 +1228,12 @@ pub struct NoteRt {
 }
 
 impl NoteRt {
+    // Chase held notes once at transport start. A slide needs a sounding
+    // voice, a one-shot has no held portion, and a delayed echo is not a key.
+    fn held_at(&self, onset: f64, start: f64) -> bool {
+        onset < start && start < onset + self.len && !self.slide && self.sampler_trigger != Some(true) && self.beat == self.origin
+    }
+
     /// `duration` is the note's real sounding time in seconds — the caller integrates it
     /// over the note's (clipped) beat interval, so a tempo point inside a held note does
     /// not give the instrument the onset's tempo for the whole note.
@@ -2143,6 +2149,8 @@ pub struct Rt {
     /// Where this playback run began (count-in included) and the loop it last wrapped
     /// around: the heard position is clamped to / wrapped by them.
     run_start: f64,
+    /// Consumed by the first scheduled segment of a new SONG or PAT run.
+    chase_notes: bool,
     wrapped: Option<(f64, f64)>,
     metro: bool,
     monitor: bool,
@@ -2339,6 +2347,7 @@ impl Rt {
             rec_drain: 0,
             count_end: f64::NEG_INFINITY,
             run_start: 0.0,
+            chase_notes: false,
             wrapped: None,
             metro: false,
             monitor: false,
@@ -3001,6 +3010,7 @@ impl Rt {
                     self.beat = from - count_in;
                     self.count_end = if count_in > 0.0 { from } else { f64::NEG_INFINITY };
                     self.run_start = self.beat;
+                    self.chase_notes = true;
                     self.wrapped = None;
                     // the slave hears the transport start at the downbeat (see the clock in
                     // the block walk), not while a count-in is still running
@@ -3312,6 +3322,7 @@ impl Rt {
                         self.live.voices_gone();
                     }
                     self.set_pat_play(id);
+                    self.chase_notes = id.is_some();
                     self.pat_range = range;
                     self.pat_grow = id.is_some() && grow;
                     let count = if id.is_some() && count_in.is_finite() && count_in > 0.0 { count_in } else { 0.0 };
@@ -3433,6 +3444,7 @@ impl Rt {
         }
         // positions in the loop, from its start
         let b0 = self.pat_beat - la;
+        let chase = std::mem::take(&mut self.chase_notes);
         let b1 = if self.pat_grow { (b0 + n as f64 * bps).min(span) } else { b0 + n as f64 * bps };
         let (r0, r1) = ((b0 / span).floor() as i64, (b1 / span).floor() as i64);
         // echo repeats of the passes before this one (never of a pass before the first)
@@ -3442,14 +3454,15 @@ impl Rt {
         for slides in [false, true] {
             for r in r_echo.min(r0).max(first)..=r1 {
                 for nt in pat.notes.iter().filter(|nt| nt.slide == slides) {
-                    // a note plays in the loop when its source is inside the range
-                    if nt.origin < la || nt.origin >= lb {
-                        continue;
-                    }
-                    let nb = r as f64 * span + nt.beat - la;
-                    if nb < b0 || nb >= b1 {
-                        continue;
-                    }
+                    let onset = r as f64 * span + nt.beat - la;
+                    let (nb, duration) = if chase && r == 0 && nt.held_at(onset, b0) {
+                        (b0, onset + nt.len - b0)
+                    } else {
+                        if nt.origin < la || nt.origin >= lb || onset < b0 || onset >= b1 {
+                            continue;
+                        }
+                        (onset, nt.len)
+                    };
                     let Some(ch) = tl.chans.get(nt.chan) else { continue };
                     if !ch.on {
                         continue;
@@ -3475,7 +3488,7 @@ impl Rt {
                                 )
                             {
                                 self.mout_offs.push((
-                                    self.abs_frames + delay as u64 + ((nt.len * spb) * f64::from(self.sr)) as u64,
+                                    self.abs_frames + delay as u64 + ((duration * spb) * f64::from(self.sr)) as u64,
                                     ch.id,
                                     crate::midi::MidiOutEv::note_off(och, nt.key),
                                 ));
@@ -3484,7 +3497,7 @@ impl Rt {
                         continue;
                     }
                     if slides {
-                        let len = if nt.glide > 0.0 { nt.glide * self.sr } else { (nt.len * spb) as f32 * self.sr };
+                        let len = if nt.glide > 0.0 { nt.glide * self.sr } else { (duration * spb) as f32 * self.sr };
                         slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
                         continue;
                     }
@@ -3496,7 +3509,7 @@ impl Rt {
                         nt.chan,
                         Dest::Insert(ins),
                         delay,
-                        nt.end((nt.len * spb) as f32),
+                        nt.end((duration * spb) as f32),
                         nt.key,
                         nt.vel,
                         1.0,
@@ -4471,6 +4484,7 @@ impl Rt {
     }
 
     fn schedule(&mut self, b0: f64, b1: f64, at: usize, n: usize, bps: f64, spb: f64) {
+        let chase = std::mem::take(&mut self.chase_notes);
         // beat → frames goes through the map: with ramps the segment-start spb is only the
         // block's average at its start, and an event's real delay is the integrated time
         let tempo = &self.timeline.tempo;
@@ -4530,14 +4544,17 @@ impl Rt {
                                 // where its source plays: inside the clip (an echo of a note
                                 // the clip plays may sound after the clip's end)
                                 let src = nb - (nt.beat - nt.origin);
-                                if nb >= lo && nb < hi && src >= c.start && src < c.end {
+                                let resume = chase && r >= 0 && b0 >= c.start && b0 < c.end && nt.held_at(nb, b0);
+                                if resume || (nb >= lo && nb < hi && src >= c.start && src < c.end) {
                                     let Some(ch) = tl.chans.get(nt.chan) else { continue };
                                     if !ch.on {
                                         continue;
                                     }
+                                    // Keep the original release, including a clip trim. Feed
+                                    // the shortened interval through the same tempo map and routing.
+                                    let (nb, nlen) =
+                                        if resume { (b0, (nb + nt.len).min(c.end) - b0) } else { (nb, nt.len.min(c.end - src)) };
                                     let delay = delay_of(nb);
-                                    // as long as its source plays: up to the clip's end
-                                    let nlen = nt.len.min(c.end - src);
                                     if slides {
                                         // the glide's length is the real time across its clipped
                                         // beat interval, not its beats at the onset's tempo

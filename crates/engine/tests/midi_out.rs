@@ -236,6 +236,37 @@ fn starting_away_from_zero_announces_the_position() {
 }
 
 #[test]
+fn starting_mid_note_chases_once_and_releases_at_the_written_end() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    for pat in [false, true] {
+        let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+        let id = routed_tone(&e, &wav, Some(2));
+        let mut pattern = e.project().patterns.iter().find(|p| p.id == 50).unwrap().clone();
+        // One held, one finished exactly at the cursor, one starting there.
+        pattern.notes.push(Note::new(id, 0.0, 8.0, Some(61)));
+        pattern.notes.push(Note::new(id, 8.0, 8.0, Some(62)));
+        e.apply(&[Op::PutPattern { pattern }], false, None).unwrap();
+        let events = sink_events();
+        wire_sink(&e, &events);
+        let mut rt = e.create_rt(SR, BLOCK);
+        if pat {
+            e.pattern_play(Some(50), 2.0, None).unwrap();
+        } else {
+            e.play(2.0);
+        }
+        // At 128 BPM, 200 blocks span 2.28 beats. Both releases must have
+        // arrived without a Stop, well before a restarted 4-beat note would end.
+        peak_of(&mut rt, 200);
+        until(|| events.lock().unwrap().iter().filter(|(_, _, b)| b[0] == 0x82).count() >= 2);
+        let mut notes: Vec<_> =
+            events.lock().unwrap().iter().filter(|(_, _, b)| matches!(b[0], 0x92 | 0x82)).map(|(_, _, b)| (b[0], b[1])).collect();
+        notes.sort_unstable();
+        assert_eq!(notes, [(0x82, 60), (0x82, 62), (0x92, 60), (0x92, 62)], "PAT={pat}");
+    }
+}
+
+#[test]
 fn a_routed_channel_emits_notes_and_renders_silence() {
     let dir = tempdir().unwrap();
     let wav = a440_wav(dir.path());
