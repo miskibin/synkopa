@@ -188,3 +188,17 @@ export function upcoming(
   if (wrap === chordAt(chords, beat)) return { index: -1, inBeats: 0 };
   return { index: wrap, inBeats: loop!.b - beat + Math.max(0, chords[wrap].start - loop!.a) };
 }
+
+/** Resolve once per Correct click. Don't extend a chord through rests or across a note
+ * that straddles a change. Times passed by the editor are in source seconds. */
+export function pitchHarmony(p: Project, clip: Project['clips'][number]) {
+  const [notes] = soundingNotes(p, p.inserts[0]?.id ?? 0);
+  const chords = finishChords(chordsOfNotes(notes, 'full', false, 0).map(s => [s, 'notes']));
+  const beat = (t: number) => clip.start - clip.offset + t * (clip.stretch ?? 1) * p.bpm / 60;
+  return (start: number, end: number): number[] => {
+    const a = Math.max(clip.start, beat(start)), b = Math.min(clip.start + clip.len, beat(end));
+    if (b <= a || end - start < 0.12) return [];
+    const ch = chords[chordAt(chords, (a + b) / 2)];
+    return ch && Math.min(b, ch.end) - Math.max(a, ch.start) >= 0.7 * (b - a) ? ch.keys : [];
+  };
+}

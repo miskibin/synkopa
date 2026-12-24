@@ -111,3 +111,16 @@ describe('mock: melody reference and preview', () => {
     await expect(be.previewClip(c.id, b + 1)).rejects.toThrow();
   });
 });
+
+it('guides a stretched vocal through repeated MIDI chords and skips rests and short scoops', async () => {
+  const { pitchHarmony } = await import('./chordCoach');
+  const { p, vocal } = song();
+  p.patterns.find(pat => pat.id === 7100)!.notes = [60, 64, 67].map(key => ({ ch: 7001, step: 8, len: 8, p: key }));
+  const chord = pitchHarmony(p, vocal);
+  expect(chord(src(6), src(7)).map(k => k % 12)).toContain(4);
+  expect(chord(src(10), src(11))).toEqual(chord(src(6), src(7)));
+  expect(chord(src(6), src(6) + 0.09)).toEqual([]);
+  expect(chord(src(8), src(9))).toEqual([]);
+  p.clips.find(c => c.id === 7200)!.muted = true;
+  expect(pitchHarmony(p, vocal)(src(6), src(7))).toEqual([]);
+});

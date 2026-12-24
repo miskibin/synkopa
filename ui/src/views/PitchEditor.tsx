@@ -1,3 +1,5 @@
+import { clipInsert } from '../lib/mixer';
+import { pitchHarmony } from '../lib/chordCoach';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 // Note-based pitch editor of an audio clip. The engine analyses the source (`pitch_analyze`)
 // and renders `clip.tune` offline; here the user sees notes as blobs (thickness = level) at their
@@ -99,7 +101,8 @@ function PitchBody(props: { clipId: number }) {
   effect(() => { anKey(); load(); });
 
   // ---- editor state
-  const tuneFx = () => { const tr = S.project.tracks[c().track]; return S.project.inserts.find(m => m.id === tr?.insert)?.fx.find(f => f.type === 'tune'); };
+  const insert = () => clipInsert(S.project, c());
+  const tuneFx = () => S.project.inserts.find(m => m.id === insert())?.fx.find(f => f.type === 'tune');
   const [tool, setTool] = createSignal<Tool>('main');
   const [sel, setSel] = createSignal<Set<number>>(new Set());
   // the key the editor starts in: the song key (state/songKey.ts), or this clip's own Pitch Correct;
@@ -112,10 +115,10 @@ function PitchBody(props: { clipId: number }) {
   const setScale = (s: number) => setPick({ root: key(), scale: s });
   watch(() => props.clipId, () => setPick(null), { defer: true });
   // correction macro: Strength (how far to the scale note), Speed (ms to get there), Flatten (wobble removed)
-  const POP = CORRECT_PRESETS[1];
-  const [centerPct, setCenterPct] = createSignal(POP.strength);
-  const [speedMs, setSpeedMs] = createSignal(POP.speed);
-  const [driftPct, setDriftPct] = createSignal(POP.flatten);
+  const initial = CORRECT_PRESETS[0];
+  const [centerPct, setCenterPct] = createSignal(initial.strength);
+  const [speedMs, setSpeedMs] = createSignal(initial.speed);
+  const [driftPct, setDriftPct] = createSignal(initial.flatten);
   const preset = () => CORRECT_PRESETS.findIndex(x => x.strength === centerPct() && x.speed === speedMs() && x.flatten === driftPct());
   const pickPreset = (i: number) => { const x = CORRECT_PRESETS[i]; setCenterPct(x.strength); setSpeedMs(x.speed); setDriftPct(x.flatten); };
   const [hover, setHover] = createSignal<{ note: number; split: number } | null>(null);
@@ -619,7 +622,7 @@ function PitchBody(props: { clipId: number }) {
   };
   const correct = () => {
     const a = an(); if (!a) return;
-    const nt = correctPitch(tuneOrInit(), a, scope(), centerPct(), driftPct(), key(), mask(), speedMs());
+    const nt = correctPitch(tuneOrInit(), a, scope(), centerPct(), driftPct(), key(), mask(), speedMs(), speedMs() >= 50 && scale() !== 0 ? pitchHarmony(S.project, c()) : undefined);
     commit([editOp({ notes: scope().map(i => ({ i, shift: nt.notes[i].shift, drift: nt.notes[i].drift, speed: nt.notes[i].speed ?? null })) })], t('d.pitch.op.correct'));
     say(t('d.pitch.say.corrected', { n: scope().length, c: centerPct(), s: speedMs(), d: driftPct(), key: NOTE_NAMES[key()], scale: pitchScaleName(scale()) }));
   };
@@ -757,7 +760,7 @@ function PitchBody(props: { clipId: number }) {
         <button class={['smallbtn', { playing: U.playing }]} title={t('d.pitch.play.tip')} onPointerDown={e => e.stopPropagation()} onClick={() => void A.toggleSong()}>{U.playing ? t('d.pitch.stop') : t('d.pitch.play')}</button>
         <button class={['smallbtn', { playing: previewing() }]} title={t('d.pitch.solo.tip')} onPointerDown={e => e.stopPropagation()} onClick={solo}>{previewing() ? t('d.pitch.stop') : t('d.pitch.solo')}</button>
         <button class="iconbtn" title={t('d.pitch.fit.tip')} onPointerDown={e => e.stopPropagation()} onClick={() => fitView()}><Icon d={FIT_ICON} size={13} /></button>
-        <PitchCorrectButton insert={() => S.project.tracks[c().track]?.insert ?? null} keyScale={() => ({ key: key(), scale: scale() })} />
+        <PitchCorrectButton insert={insert} keyScale={() => ({ key: key(), scale: scale() })} />
         <button class="closebtn" title={t('d.pitch.close')} onClick={A.closePitchEditor}>×</button>
       </div>
       {/* the body behind an error boundary: a failure shows in the window, whose title bar still moves and closes it */}

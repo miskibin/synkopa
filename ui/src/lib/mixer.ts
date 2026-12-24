@@ -140,3 +140,8 @@ export function routeToFreeInsert(p: Project, name: string, color: string, newId
     : { id: newId(), name, color, vol: VOL_UNITY, pan: 0, muted: false, solo: false, fx: [] };
   return { insert, ops: [{ op: 'putInsert', insert }, ...route(insert.id)], created: !free };
 }
+
+/** Same precedence as Project::clip_insert, including an explicit Master override. */
+export function clipInsert(p: Project, c: Project['clips'][number]): Id {
+  return c.insert != null && p.inserts.some(m => m.id === c.insert) ? c.insert : p.tracks[c.track]?.insert ?? 0;
+}

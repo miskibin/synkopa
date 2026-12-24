@@ -724,7 +724,10 @@ impl Processor for Tune {
                     // voice sliding off the note it is locked to.
                     let periodic = if self.retune_ms >= HARD_MS { ((det.confidence - 0.6) / 0.2).clamp(0.0, 1.0) } else { 1.0 };
                     self.periodic += (periodic - self.periodic) * (1.0 - (-hop_s / 0.025f32).exp());
-                    let want = if self.engaged { err * glide * self.periodic } else { 0.0 };
+                    // Humanize eases into a fresh note over its first 60 ms. For a held
+                    // note keep tracking the centre, even when the attack was a scoop.
+                    let onset = if self.retune_ms >= HARD_MS { 1.0 - self.humanize * (1.0 - self.held / 0.060).max(0.0) } else { 1.0 };
+                    let want = if self.engaged { err * glide * self.periodic * onset } else { 0.0 };
                     let mut tau = self.retune_ms / 1000.0;
                     if self.humanize > 0.0 && self.held > 0.25 {
                         tau += self.humanize * 0.4 * ((self.held - 0.25) / 0.5).min(1.0);
@@ -746,6 +749,14 @@ impl Processor for Tune {
                     self.corr *= 0.9;
                     self.center = 0.0;
                     self.last_m = 0.0;
+                    // Do not carry a vowel's target lock and long-note time constant
+                    // through a breath to the next syllable.
+                    if self.retune_ms >= HARD_MS {
+                        self.last_note = 0.0;
+                        self.engaged = false;
+                        self.held = 0.0;
+                        self.periodic = 0.0;
+                    }
                     det.hint = 0.0;
                     self.smooth_m = 0.0;
                     self.speed = 0.0;
