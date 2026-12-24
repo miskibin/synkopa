@@ -236,19 +236,22 @@ const FL_KEY = 'wave.flPalettes';
 type Palette = NonNullable<ReturnType<typeof parsePalette>>;
 const [palettes, setPalettes] = createSignal<Palette[]>([]);
 
-function paletteTheme(p: Palette) {
+export function paletteTheme(p: Palette) {
   const base = p.light ? LIGHT : DARK;
-  const accent = contrast(p.accent, base.bg5) >= 3 ? p.accent : base.blue;
+  // Primary buttons and active Play share the same foreground.
+  const ink = p.light ? '#ffffff' : '#0b1220';
+  const readable = (fill: string) => contrast(fill, base.bg5) >= 3 && contrast(ink, fill) >= 3;
+  const accent = readable(p.accent) ? p.accent : base.blue;
   const make = p.light ? lightTheme : darkTheme;
   const def = make('fl:' + p.name, p.name, p.hue, p.saturation, [accent, base.blueHi]);
   const k = def.t;
   for (const key of ['green', 'amber', 'red'] as const) {
     const c = p[key];
-    if (c && contrast(c, k.bg5) >= 3) k[key] = c;
+    if (c && readable(c)) k[key] = c;
   }
   if (p.text && contrast(p.text, k.bg7) >= 4.5) k.fg = p.text;
   if (p.grid && contrast(p.grid, k.fg) >= 4.5 && contrast(p.grid, k.bg2) < 1.4) k.grid = p.grid;
-  def.css['--on-accent'] = contrast(accent, '#ffffff') > contrast(accent, '#000000') ? '#ffffff' : '#000000';
+  def.css['--on-accent'] = ink;
   return def;
 }
 

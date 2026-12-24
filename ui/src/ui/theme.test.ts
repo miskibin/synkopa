@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DARK, THEMES } from './theme';
+import { parsePalette } from './flPalette';
+import { DARK, THEMES, paletteTheme } from './theme';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -35,4 +36,9 @@ describe('themes', () => {
       expect(lum(th.t.bg2) > 0.18).toBe(th.light);
     });
   }
+});
+
+it('keeps the shared foreground visible on imported Play and primary button fills', () => {
+  const theme = paletteTheme(parsePalette('Test.flstheme', 'LightMode=1\nHighlight=8421504\nMute=0')!);
+  for (const fill of [theme.t.blue, theme.t.green]) expect(contrast(theme.css['--on-accent'], fill)).toBeGreaterThanOrEqual(3);
 });
