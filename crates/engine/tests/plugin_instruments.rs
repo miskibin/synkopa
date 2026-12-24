@@ -431,8 +431,34 @@ fn a_reload_that_cannot_start_the_new_instance_silences_the_old_one() {
 }
 
 #[test]
+fn replay_inside_a_note_releases_the_old_voice_and_plays_only_the_remainder() {
+    // 36 steps end at beat 9, one beat after the jump.
+    let (p, _) = song(None, &[(0.0, 36.0, 60)], 16.0);
+    let beat = (60.0 / p.bpm * f64::from(SR)).round() as usize;
+    let f = Arc::new(Factory::default());
+    let e = Engine::new(p, f.clone());
+    let mut rt = e.create_rt(SR as f32, BLOCK);
+    e.play(0.0);
+    assert!(first_sound(&run(&mut rt, BLOCK * 8)).is_some());
+    e.play(8.0);
+    let audio = run(&mut rt, beat * 2);
+    assert!(audio[beat / 2] > 0.0);
+    assert!(first_sound(&audio[beat + BLOCK..]).is_none());
+    let events = f.events.lock().unwrap();
+    let gates: Vec<_> = events
+        .iter()
+        .filter_map(|m| match m {
+            InstMsg::NoteOn { key: 60, .. } => Some(true),
+            InstMsg::NoteOff { key: 60, .. } => Some(false),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gates, [true, false, true, false]);
+}
+
+#[test]
 fn a_stop_and_replay_ends_every_sounding_note() {
-    let (p, _) = song(None, &[(0.0, 64.0, 60)], 16.0);
+    let (p, _) = song(None, &[(0.0, 32.0, 60)], 16.0);
     let f = Arc::new(Factory::default());
     let e = Engine::new(p, f.clone());
     let mut rt = e.create_rt(SR as f32, BLOCK);
