@@ -9,9 +9,8 @@
 //! second (heard as clicks), and the next pile-up dropped audio.
 //!
 //! Now:
-//! - **Prefill**: nothing is consumed until the ring holds a target backlog (two input
-//!   periods + half a callback + a jitter margin). The output never waits mid-stream for a
-//!   packet that is merely late.
+//! - **Prefill**: keep a reserve for late input packets. WASAPI can start partway
+//!   through its first callback, leaving enough buffered for delivery jitter.
 //! - **Drift steering**: the backlog is kept at the target by reading the input slightly
 //!   faster or slower (±0.1 % at most) through a 32-tap windowed-sinc interpolator. At a
 //!   step of exactly 1 the interpolator is an exact copy, so a device sharing the output's
@@ -182,10 +181,12 @@ pub(crate) struct JitterBuf {
     /// Input periods kept in reserve: 2 for independent streams (WASAPI, CoreAudio…), 1 for
     /// ASIO, whose input buffer arrives in step with each output callback.
     periods: usize,
+    /// Minimum capture reserve after a full output callback (WASAPI only).
+    reserve: usize,
 }
 
 impl JitterBuf {
-    pub fn new(rate: u32, periods: usize) -> Self {
+    pub fn new(rate: u32, host: &str) -> Self {
         warm_up();
         let fade = (rate / 500).max(8);
         Self {
@@ -210,14 +211,20 @@ impl JitterBuf {
             margin: rate as f64 * 0.002,
             max_margin: rate as f64 * 0.05,
             refill_extra: 0.0,
-            periods: periods.max(1),
+            periods: if host.eq_ignore_ascii_case("asio") { 1 } else { 2 },
+            reserve: if host.eq_ignore_ascii_case("wasapi") { (rate as usize * 16).div_ceil(1000) } else { 0 },
         }
     }
 
     /// Backlog aimed for: `periods` input periods + half a callback + the interpolator's
     /// look-ahead + the jitter margin.
     fn target(&self, n: usize, packet: usize) -> f64 {
-        (self.periods * packet + n / 2 + TAPS - CENTRE) as f64 + self.margin
+        let usual = self.periods * packet + n / 2;
+        // A WASAPI output callback can span many capture packets. Do not start
+        // halfway through its demand. Leave one packet plus 16 ms for
+        // delivery jitter, plus the sinc history needed on the first pull.
+        let frames = if self.reserve > 0 { usual.max(n + packet + self.reserve + CENTRE) } else { usual };
+        (frames + TAPS - CENTRE) as f64 + self.margin
     }
 
     /// Read position of the next output frame while real input flows (`None` while
@@ -307,6 +314,19 @@ impl JitterBuf {
             out.fill(0.0); // no packet seen yet: its size sets the target
             return;
         }
+        // A whole callback of silence can cost another 40 ms on large
+        // outputs. Start partway through the first block once the portion
+        // we can play leaves the full jitter reserve in the queue.
+        let pad = if self.reserve > 0 && self.mode == Mode::Priming && self.have == 0 && self.starved == 0 {
+            ((target - self.fill(end)).ceil() as usize).min(n)
+        } else {
+            0
+        };
+        out[..pad].fill(0.0);
+        if pad == n {
+            return;
+        }
+        let out = &mut out[pad..];
         let recovering_gap = self.mode == Mode::Priming
             && self.starved > 0
             && self.pending.or_else(|| ring.peek().ok().copied()).is_some_and(|next| next.index > self.have);
@@ -326,7 +346,7 @@ impl JitterBuf {
                     self.refill_extra = 0.0;
                 }
             }
-            Mode::Priming if self.fill(end) >= target + self.refill_extra => {
+            Mode::Priming if pad > 0 || self.fill(end) >= target + self.refill_extra => {
                 // start reading at the first new frame; older history is faded in over
                 self.x = self.have as f64 + CENTRE as f64;
                 // (CENTRE frames of look-behind come from the ring too: start a little later)
@@ -354,8 +374,10 @@ impl JitterBuf {
                         self.settle_sum += fill;
                         if self.settle >= SETTLE {
                             self.fill_s = self.settle_sum / SETTLE as f64;
-                            // hold what it settled at, but never less than the target
-                            self.anchor = self.fill_s.max(target);
+                            // The start threshold includes safety headroom. It is not
+                            // the mean fill over a packet cycle: forcing it as the
+                            // steady-state mean would resample even matching clocks.
+                            self.anchor = if self.reserve > 0 { self.fill_s } else { self.fill_s.max(target) };
                         }
                     } else {
                         // near the anchor nothing is steered: a shared clock stays an exact copy
@@ -434,10 +456,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wasapi_starts_within_a_large_block_without_draining_the_reserve() {
+        let (mut tx, mut rx) = rtrb::RingBuffer::new(4096);
+        for index in 0..1920 {
+            tx.push(CaptureFrame { index, sample: 0.5 }).unwrap();
+        }
+        let mut jb = JitterBuf::new(48000, "WASAPI");
+        let mut out = [0.0; 2048];
+        let stats = IoStats::default();
+        jb.pull(&mut rx, &mut out, 2048, 480, 1920, &stats);
+        assert_eq!(out[0], 0.0);
+        assert_eq!(out[2047], 0.5);
+        assert!(jb.fill(1920) >= 480.0 + 0.016 * 48000.0);
+        assert_eq!(stats.underruns.load(Relaxed), 0);
+    }
+
+    #[test]
     fn a_shared_clock_passes_the_input_through_untouched() {
         let (mut tx, mut rx) = rtrb::RingBuffer::new(1 << 15);
         let src: Vec<f32> = (0..200_000).map(|i| ((i * 7919) % 1000) as f32 / 1000.0 - 0.5).collect();
-        let mut jb = JitterBuf::new(48000, 2);
+        let mut jb = JitterBuf::new(48000, "wasapi");
         let stats = IoStats::default();
         let (mut out, mut o, mut fed) = (vec![], vec![0f32; 512], 0);
         for _ in 0..300 {
