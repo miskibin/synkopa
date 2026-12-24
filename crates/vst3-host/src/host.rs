@@ -435,6 +435,7 @@ pub(crate) struct BlockCurves {
 }
 struct Curve {
     id: ParamID,
+    slot: usize,
     len: usize,
     points: [(usize, ParamValue); POINTS_PER_QUEUE],
 }
@@ -494,7 +495,6 @@ impl BlockCurves {
         // Every accepted lane owns its parameter across processor chunks.
         let last = points[points.len() - 1].1;
         let Some(&slot) = mailbox.slot_of.get(&id) else { return false };
-        mailbox.cancel_engine(slot);
         if points.iter().all(|p| p.1 == last) {
             return self.flat(slot, last);
         }
@@ -508,7 +508,7 @@ impl BlockCurves {
         if self.values[slot].is_some() {
             self.values[slot] = Some(f64::NAN);
         }
-        let mut curve = Curve { id, len: points.len(), points: [(0, 0.); POINTS_PER_QUEUE] };
+        let mut curve = Curve { id, slot, len: points.len(), points: [(0, 0.); POINTS_PER_QUEUE] };
         curve.points[..points.len()].copy_from_slice(points);
         self.curves.push(curve);
         true
@@ -527,6 +527,7 @@ impl BlockCurves {
         if offset == 0 && self.started {
             self.clear();
         }
+        let first_chunk = !self.started;
         self.started = true;
         changes.clear();
         let Some(end) = frames.checked_sub(1).and_then(|n| offset.checked_add(n)) else { return };
@@ -537,6 +538,10 @@ impl BlockCurves {
             }
             let used = changes.count.get();
             let queue = &changes.queues[used];
+            // A bypassed block can expire without fill. Keep the seek scalar until delivery.
+            if first_chunk {
+                mailbox.cancel_engine(curve.slot);
+            }
             queue.id.set(curve.id);
             changes.count.set(used + 1);
             let value = |at: usize| {
@@ -587,6 +592,7 @@ impl BlockCurves {
                     if self.active.len() >= self.active.capacity() {
                         break;
                     }
+                    mailbox.cancel_engine(slot);
                     self.active.push((id, v));
                     changes.add_point(id, 0, v);
                 }
@@ -1132,6 +1138,25 @@ mod tests {
     }
 
     #[test]
+    fn bypassed_envelope_keeps_seek_scalar_until_processing_resumes() {
+        for end in [0.2, 0.8] {
+            let (inbox, mut overflow) = mailbox(&[7]);
+            let q = ParameterChanges::new();
+            let mut curves = BlockCurves::new(&inbox);
+            assert!(curves.scalar(&inbox, 7, 0.2));
+            assert!(curves.queue(&inbox, 7, &[(0, 0.2), (511, end)]));
+            // Fully bypassed, then stopped and re-enabled without another automation write.
+            curves.clear();
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), 1);
+            assert_eq!(q.queues[0].id.get(), 7);
+            assert_eq!(q.queues[0].points[0].get(), (0, 0.2));
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), 0);
+        }
+    }
+
+    #[test]
     fn skipped_flat_expires_before_a_lane_is_removed() {
         let (inbox, mut overflow) = mailbox(&[7]);
         let q = ParameterChanges::new();
@@ -1159,9 +1184,9 @@ mod tests {
         for offset in [0, 256] {
             curves.fill(&q, &inbox, &mut overflow, offset, 256);
             assert_eq!(q.len(), 64);
-            for i in 0..64 {
-                assert_eq!(q.queues[i].id.get(), i as u32);
-                assert_eq!(q.queues[i].points[0].get(), (0, 0.2));
+            for (i, queue) in q.queues.iter().take(q.len()).enumerate() {
+                assert_eq!(queue.id.get(), i as u32);
+                assert_eq!(queue.points[0].get(), (0, 0.2));
             }
         }
         curves.clear();
