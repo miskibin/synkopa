@@ -146,10 +146,11 @@ export function routeToFreeInsert(p: Project, name: string, color: string, newId
  * A mixer strip dropped on Playlist clip `target`: route its sound to `insert`. An audio clip takes
  * every clip of its sample along (they share the insert, FL's audio clip channel), a comp only
  * itself, and a target inside the selection the other selected recordings too. `ids` are all the
- * clips that will play there, `ops` only the changes (empty = they already do). Null for a pattern or an automation
+ * clips that will play there, `changed` those that do not yet, `ops` builds their edit (it copies the
+ * clips, so a drag's preview leaves it to the drop). Null for a pattern or an automation
  * clip: those have no insert of their own.
  */
-export function routeClipsTo(clips: readonly Clip[], target: Id, sel: readonly Id[], insert: Id): { ids: Id[]; ops: Op[] } | null {
+export function routeClipsTo(clips: readonly Clip[], target: Id, sel: readonly Id[], insert: Id): { ids: Id[]; changed: number; ops: () => Op[] } | null {
   const own = (c: Clip) => c.kind === 'audio' || c.kind === 'comp';
   const hit = clips.find(c => c.id === target);
   if (!hit || !own(hit)) return null;
@@ -158,5 +159,5 @@ export function routeClipsTo(clips: readonly Clip[], target: Id, sel: readonly I
   const sounds = new Set(direct.filter(c => c.kind === 'audio').map(c => c.ref));
   const all = clips.filter(c => (c.kind === 'audio' ? sounds.has(c.ref) : c.kind === 'comp' && picked.has(c.id)));
   const changed = all.filter(c => c.insert !== insert);
-  return { ids: all.map(c => c.id), ops: changed.length ? [{ op: 'putClips', clips: changed.map(c => ({ ...copyClip(c), insert })) }] : [] };
+  return { ids: all.map(c => c.id), changed: changed.length, ops: () => [{ op: 'putClips', clips: changed.map(c => ({ ...copyClip(c), insert })) }] };
 }

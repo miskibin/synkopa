@@ -989,7 +989,12 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     const k = Math.floor(dy / LANE_H), take = row.comp.takes[k]; if (!take) return null;
     return { ...row, ti, k, take, cb: toComp(row.clip, x / U.bw) };
   }
-  clipAtImpl = (x, y) => { const p = pt({ clientX: x, clientY: y }); return p.inside ? laneHit(p.x, p.y)?.clip ?? hit(p.x, p.y)?.c ?? null : null; };
+  clipAtImpl = (x, y) => {
+    const p = pt({ clientX: x, clientY: y }); if (!p.inside) return null;
+    // a take lane spans the song: only where its take is drawn is there a recording
+    const L = laneHit(p.x, p.y);
+    return L ? (L.cb >= L.take.start && L.cb < takeEnd(L.take) ? L.clip : null) : hit(p.x, p.y)?.c ?? null;
+  };
   onCleanup(() => { clipAtImpl = null; setInsertDrop(null); });
   /** Outlines of the clips under a dragged mixer strip (`insertDrop`), only those in view. */
   const dropBoxes = createMemo(() => {

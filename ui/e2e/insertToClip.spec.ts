@@ -63,3 +63,34 @@ test('Esc, empty space and a pattern clip route nothing', async ({ app }) => {
   expect(routes(s)).toEqual([null, null]);
   expect(s.project.inserts.map(m => m.id)).toEqual(order);
 });
+
+test('in an open take lane only the take takes the drop, not the empty space beside it', async ({ app }) => {
+  const { grab } = await setUp(app);
+  // three loop passes at beats 8-12 on track 0, with their lanes open
+  await app.evaluate(async () => {
+    const m = (window as unknown as { __waveMock: { p: { loop: unknown; bpm: number }; rec: unknown; finishRec(): void; getState(): ReturnType<typeof engine> } }).__waveMock;
+    m.p.loop = { a: 8, b: 12 };
+    const peaks = Array.from({ length: Math.round(4 * 60 / m.p.bpm * 300 + 20) }, () => [-0.4, 0.4]).flat();
+    m.rec = { track: 0, clipStart: 8, t0: 0, peaks, sent: 0, lap: [8, 12], pass: 3 };
+    m.finishRec();
+    const url = '/src/state/ui.ts';
+    (await import(/* @vite-ignore */ url)).setU('takesOpen', (await m.getState()).project.tracks[0].id, true);
+  });
+  const insert = (s: Awaited<ReturnType<typeof engine>>) => s.project.clips.find(c => c.kind === 'comp')?.insert ?? null;
+  const lane = async (beat: number) => {
+    const grid = (await app.locator('.gridArea').boundingBox())!;
+    const bw: number = await app.evaluate(async () => { const url = '/src/state/ui.ts'; return (await import(/* @vite-ignore */ url)).U.bw; });
+    return { x: grid.x + beat * bw, y: grid.y + (await engine(app)).project.tracks[0].h + 45 };
+  };
+  for (const beat of [4, 20]) {
+    await grab(await lane(beat));
+    await expect(app.locator('.ghost')).toBeVisible();
+    await expect(app.locator('.insdrop')).toHaveCount(0);
+    await app.mouse.up();
+  }
+  expect(insert(await engine(app))).toBeNull();
+  await grab(await lane(10));
+  await expect(app.locator('.insdrop')).toHaveCount(1);
+  await app.mouse.up();
+  await pollEngine(app, insert).toBe(1);
+});

@@ -165,9 +165,9 @@ function clipDrop(x: number, y: number, id: Id, name: string): { label: string; 
   const plan = routeClipsTo(rawOf(S.project).clips, c.id, U.sel, id);
   if (!plan) return { label: tr(c.kind === 'pat' ? 'c.mix.clipPattern' : 'c.mix.clipAuto'), ids: [c.id], ok: false };
   const n = plan.ids.length, clip = srcOf(c)?.name ?? '';
-  if (!plan.ops.length) return { label: tr('c.mix.clipAlready', { clip, name }), ids: plan.ids, ok: true };
+  if (!plan.changed) return { label: tr('c.mix.clipAlready', { clip, name }), ids: plan.ids, ok: true };
   const label = n > 1 ? tr('c.mix.clipsTo', { clip, name, n }) : tr('c.mix.clipTo', { clip, name });
-  return { label, ids: plan.ids, ok: true, drop: () => commit(plan.ops, tr('d.smp.routing')) };
+  return { label, ids: plan.ids, ok: true, drop: () => commit(plan.ops(), tr('d.smp.routing')) };
 }
 
 /** The insert whose strip is being dragged: it stays built while auto-scroll carries it far from where it started. */
