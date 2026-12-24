@@ -157,6 +157,14 @@ pub trait Processor: Send {
     /// no allocation, no lock.
     fn set_plugin_param(&mut self, _param_id: u32, _normalized: f32) {}
 
+    /// Complete, sorted, sample-relative envelope for this engine block.
+    /// A declined envelope uses the ordinary scalar path. Audio thread only.
+    fn set_plugin_curve(&mut self, _param_id: u32, _points: &[(usize, f64)]) -> bool {
+        false
+    }
+    /// Called even when a bypassed or silent slot did not run.
+    fn finish_plugin_curves(&mut self) {}
+
     /// Take new variable-size data (see [`FxData`]); returns the previous data, or `data`
     /// itself when this processor does not use it. Called on the audio thread: move only.
     fn swap_data(&mut self, data: FxData) -> Option<FxData> {
