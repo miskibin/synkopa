@@ -19,7 +19,7 @@ import { STYLES } from '../state/starter';
 import { MIX_SLOT_CHOICES, prefs, resetGeneralPrefs, setPref, STARTUP_CHOICES, UI_SCALES, type StartupChoice } from '../state/prefs';
 import { BackdropPicker } from './BackdropPicker';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
-import { setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
+import { importedThemes, importPalette, removePalette, setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
 import { mix } from '../lib/color';
 import { parseLang, t } from '../lib/i18n';
 import { UpdatesSettings } from './Updates';
@@ -389,14 +389,36 @@ function ThemeCard(p: { th: ThemeDef }) {
 }
 
 function LookSection() {
+  let picker!: HTMLInputElement;
+  const [paletteError, setPaletteError] = createSignal(false);
+  const loadPalette = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    setPaletteError(false);
+    try { await importPalette(file); } catch { setPaletteError(true); }
+  };
   let scale: HTMLSelectElement | undefined;
   let spacing: HTMLSelectElement | undefined;
   let plugIcons: HTMLSelectElement | undefined;
   const dark = THEMES.filter(x => !x.light), light = THEMES.filter(x => x.light);
   return (
     <>
-      <SettingsHeading icon="theme" label={t('d.set.sec.theme')} />
+      <div class="paletteHeading">
+        <SettingsHeading icon="theme" label={t('d.set.sec.theme')} />
+        <input hidden type="file" accept=".flstheme,.fltheme" ref={picker} onChange={e => void loadPalette(e.currentTarget)} />
+        <button class="smallbtn" onClick={() => picker.click()}>{t('d.set.theme.import')}</button>
+      </div>
+      <Show when={paletteError()}><div role="alert">{t('d.set.theme.error')}</div></Show>
       <div class="themegroup" role="radiogroup" aria-label={t('d.set.sec.theme')}>
+        <Show when={importedThemes().length}>
+          <div class="tglab">{t('d.set.theme.imported')}</div>
+          <div class="themegrid"><For each={importedThemes()}>{th => <div class="paletteItem">
+            <ThemeCard th={th} />
+            <button class="xbtn" title={t('d.set.theme.remove', { name: th.name })}
+              onClick={() => { try { removePalette(th.id); setPaletteError(false); } catch { setPaletteError(true); } }}>×</button>
+          </div>}</For></div>
+        </Show>
         <div class="tglab">{t('d.set.theme.darkgrp')}</div>
         <div class="themegrid"><For each={dark}>{th => <ThemeCard th={th} />}</For></div>
         <div class="tglab">{t('d.set.theme.lightgrp')}</div>
