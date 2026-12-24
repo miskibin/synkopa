@@ -4,7 +4,8 @@
 import { createMemo, createRoot } from 'solid-js';
 import { projVersion, rawOf, S } from './store';
 import { NOTE_NAMES } from '../lib/pitch';
-import { SCALES } from '../lib/pattern';
+import { FLATS } from '../lib/chords';
+import { parentMajor, SCALES } from '../lib/pattern';
 import { t } from '../lib/i18n';
 
 /** Where the key comes from: chosen (`set`), detected by a Pitch Correct in the project (`tune`), or not known (`none`). */
@@ -47,10 +48,16 @@ export function clipKey(tune?: { key?: number; scale?: number }): SongKey {
   return { root: 0, scale: 0, from: 'none' };
 }
 
+/** Spell the key and its keyboard with the same accidentals as its parent major. */
+export function keyNotes(root: number, scale: number) {
+  const up = parentMajor(scale);
+  return up != null && [1, 3, 5, 8, 10].includes(((root + up) % 12 + 12) % 12) ? FLATS : NOTE_NAMES;
+}
+
 /** "A minor" (the scale's name lower-cased after the note, as the Piano roll writes it). */
 export function keyName(k: Pick<SongKey, 'root' | 'scale'>): string {
   const sc = SCALES.find(x => x[1] === k.scale);
-  return NOTE_NAMES[((k.root % 12) + 12) % 12] + (sc ? ' ' + t(sc[0]).toLowerCase() : '');
+  return keyNotes(k.root, k.scale)[((k.root % 12) + 12) % 12] + (sc ? ' ' + t(sc[0]).toLowerCase() : '');
 }
 
 export const setKeyOp = (key: number | null, scale: number) => ({ op: 'setKey' as const, key, scale });
