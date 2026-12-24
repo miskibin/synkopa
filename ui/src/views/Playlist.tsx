@@ -24,7 +24,7 @@ import { AudibilityLight } from '../ui/AudibilityLight';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
 import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, mixerInserts, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
-import { curBeat, recState, tele } from '../state/telemetry';
+import { curBeat, recLayout, recState, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, underRoll, type MenuItem } from '../state/ui';
 import { plBarGrab, PlGap, PlWinControls, PlWinGrip } from './PlaylistWindow';
@@ -198,9 +198,14 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   }, { equals: (a: LaneGroup[], b: LaneGroup[]) => a.length === b.length && a.every((x, i) => x.sub === b[i].sub && x.subs === b[i].subs && x.folded === b[i].folded && x.head === b[i].head && x.last === b[i].last) });
   // a folded lane keeps its take lanes closed
   const rows = createMemo(() => { const f = folded(); return S.project.tracks.map((_, i) => (f[i] ? null : takeRow(i))); });
+  const live = createMemo(() => {
+    const l = recLayout(), loop = S.project.loop;
+    return l && loop && l.start >= loop.a && l.start < loop.b && !folded()[l.track] ? l : null;
+  });
+  const liveCount = (i: number) => live()?.track === i ? live()!.numbers.length : 0;
   const tops = createMemo(() => {
     const t: number[] = [], rs = rows(), hs = laneHs(); let y = 0;
-    S.project.tracks.forEach((_, i) => { t.push(y); y += hs[i] + (rs[i]?.comp.takes.length ?? 0) * LANE_H; });
+    S.project.tracks.forEach((_, i) => { t.push(y); y += hs[i] + ((rs[i]?.comp.takes.length ?? 0) + liveCount(i)) * LANE_H; });
     t.push(y); return t;
   });
   /** `P` as the grid draws it: lanes at the heights they are shown at (the same project when no group is folded). */
@@ -213,7 +218,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // dragging a lane header: past a few px it lifts; the line shows the gap it lands in, the view
   // scrolls at its top and bottom edge, Esc puts it back
   let clearLanePreview: (() => void) | undefined;
-  laneDragStart = (e, from) => {
+  laneDragStart = (e, from, pass) => {
     const col = (e.currentTarget as HTMLElement).closest<HTMLElement>('.lanesCol');
     if (!col) return;
     const y0 = e.clientY, initialScroll = scrollEl.scrollTop;
@@ -230,15 +235,16 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       // the gap nearest the pointer: 0 = above the first lane, n = below the last
       let gap = 0;
       for (let k = 1; k <= n; k++) if (Math.abs(ts[k] - y) < Math.abs(ts[gap] - y)) gap = k;
-      to = gap > from ? gap - 1 : gap;
+      to = !pass && gap > from ? gap - 1 : gap;
       if (lastScroll !== scrollEl.scrollTop || lastX !== scrollEl.scrollLeft) {
         clearPreview(); lastScroll = scrollEl.scrollTop; lastX = scrollEl.scrollLeft;
       }
-      if (animate) {
+      if (animate && !pass) {
         preview ??= rowPreview([...col.querySelectorAll<HTMLElement>(':scope > .trackBlock')], gridCv, scrollEl);
         preview.move(from, to, clamp(ev.clientY - y0 + scrollEl.scrollTop - initialScroll, -ts[from], ts[n] - ts[from + 1]));
       }
-      setLaneDrag({ from, to, y: ts[gap] });
+      setLaneDrag({ from: pass ? -1 : from, to, y: ts[gap], copy: pass?.take.name });
+      if (pass) return say(tl('a.pl.dragTrackTo', { name: pass.take.name, n: to + 1 }));
       say(to === from ? tl('a.pl.dragTrackSame') : tl('a.pl.dragTrackTo', { name: S.project.tracks[from].name, n: to + 1 }));
     };
     const es = edgeScroller(() => scrollEl.getBoundingClientRect(), (_dx, dy) => { const b = scrollEl.scrollTop; scrollEl.scrollTop += dy; return scrollEl.scrollTop !== b; }, run, { y: true });
@@ -248,7 +254,11 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       es.stop();
       if (lifted) dragCursor(null);
       setLaneDrag(null);
-      if (ev.type === 'pointerup' && lifted && !cancelled && to !== from) A.moveTrackTo(from, to);
+      if (ev.type !== 'pointerup' || cancelled) return;
+      if (pass) {
+        if (lifted) A.extractTake(pass.row.clip.id, pass.take.id, to);
+        else CA.useWholeTake(pass.row, pass.take);
+      } else if (lifted && to !== from) A.moveTrackTo(from, to);
     });
   };
   onCleanup(() => { clearLanePreview?.(); laneDragStart = null; });
@@ -259,6 +269,12 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     const r = recTarget(S.project, U.start, recUntil(S.project)), i = r === 'new' ? S.project.tracks.length - 1 : r; if (i < 0) return;
     const y0 = tops()[i], y1 = y0 + laneHs()[i], top = scrollEl.scrollTop, vis = scrollEl.clientHeight - 30;
     if (y0 < top || y1 > top + vis) scrollEl.scrollTop = Math.max(0, y0 - 10);
+  }, { defer: true });
+  // Follow the growing stack only when its previous bottom was in view.
+  watch(live, l => {
+    if (!l || !scrollEl || l.track >= laneHs().length) return;
+    const bottom = tops()[l.track + 1], edge = scrollEl.scrollTop + scrollEl.clientHeight - rowH();
+    if (bottom > edge && bottom - LANE_H <= edge + 1) scrollEl.scrollTop += bottom - edge;
   }, { defer: true });
   // something made off screen (an automation clip): scroll its track, and its start, into view
   // (next frame: a new bottom track has to be laid out before the view can scroll to it)
@@ -326,7 +342,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // The view's size is not here either: `planTile` asks for a full paint only when the tile's size changes.
   // Scrolling is not here: the canvases scroll with the content and redraw only strips (`draw`)
   effect(() => { U.snap; U.tool; S.transport.rec; S.project.bpm; peaksVersion(); dirtyGrid = true; });
-  const compTempo = createMemo(() => S.project.comps?.length && S.project.tempoPoints?.length
+  const compTempo = createMemo(() => (S.project.comps?.length || live()) && S.project.tempoPoints?.length
     ? tempoClock(S.project.tempoPoints, S.project.bpm) : undefined);
   watch(compTempo, () => { dirtyGrid = true; }, { defer: true });
   // back from the Mix view: paint everything again (a webview may have dropped the hidden canvases' pixels)
@@ -473,7 +489,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   /** The grid view of one frame; `at` places it on a region of the tile (tile-local CSS px). */
   const frameView = (): View => ({
     offX: 0, offY: 0, W: 0, H: 0, bw: U.bw, snap: U.snap, spb: 60 / S.project.bpm, tops: tops(), sel: new Set(U.sel), editable: editable(), recArmedBg: S.transport.rec, gripClip: isMobile() ? 'all' : gripClip?.id ?? null, env: envHover(), autoSel: U.autoSel ? { clip: U.autoSel.clip, idx: [...U.autoSel.idx] } : null,
-    rows: rows().map(r => r && { clip: rawOf(r.clip), comp: rawOf(r.comp) }), laneH: LANE_H, audition: { ...S.audition }, stretching: { ...S.stretching }, missing: { ...S.missing }, compSel: U.compSel ? { ...U.compSel } : null, bndHover: bndHover(), compTempo: compTempo(),
+    liveCount: live()?.numbers.length, rows: rows().map(r => r && { clip: rawOf(r.clip), comp: rawOf(r.comp) }), laneH: LANE_H, audition: { ...S.audition }, stretching: { ...S.stretching }, missing: { ...S.missing }, compSel: U.compSel ? { ...U.compSel } : null, bndHover: bndHover(), compTempo: compTempo(),
   });
   const at = (v: View, t: Tile, r: Rect): View => ({ ...v, offX: t.x + r.x, offY: t.y + r.y, W: r.w, H: r.h });
   /** Draws the grid into `r` of the grid canvas only (clipped to whole device pixels: nothing is painted twice). */
@@ -874,7 +890,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       const v = viewNow(), z = wide ? zoomToRange(a, b, viewW(), bwMin(), A.BW_MAX) : { k: v.bw, scroll: v.x };
       if (!r) { setView(z.k, z.scroll); }
       else {
-        const rs = rows(), fit = fitRows(hs0, ts.map((_, i) => (rs[i]?.comp.takes.length ?? 0) * LANE_H), r[0], r[1], Math.max(1, scrollEl.clientHeight - rowH()), LANE_H_MIN, LANE_H_MAX);
+        const rs = rows(), fit = fitRows(hs0, ts.map((_, i) => ((rs[i]?.comp.takes.length ?? 0) + liveCount(i)) * LANE_H), r[0], r[1], Math.max(1, scrollEl.clientHeight - rowH()), LANE_H_MIN, LANE_H_MAX);
         setView(z.k, z.scroll, fit.scroll);
         setLaneHeights(fit.heights, fit.scroll);
       }
@@ -1055,6 +1071,8 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     const modK = e.ctrlKey || e.metaKey;
     if (e.button === 2 && modK) return zoomBoxDrag(e);
     const p = pt(e), h = hit(p.x, p.y), id = h?.c.id ?? null;
+    const tiLive = trackAtY(p.y), count = liveCount(tiLive);
+    if (count && p.y >= tops()[tiLive + 1] - count * LANE_H) return;
     if (e.button === 2 && h?.head && h.edge !== 'cb') {
       e.preventDefault(); closeMenu();
       return openClipMenu(e.clientX, e.clientY, h.c, p);
@@ -2391,9 +2409,17 @@ export function Playlist(props: { windowed?: boolean } = {}) {
             </div>
           </div>
           <div style={{ display: 'flex', position: 'relative' }}>
-            <Show when={laneDrag()}>{d => <div class="laneDropLine" style={{ top: d().y - 1 + 'px', width: U.headW + gridW() + 'px' }} />}</Show>
+            <Show when={laneDrag()}>{d => <div class="laneDropLine" style={{ top: d().y - 1 + 'px', width: U.headW + gridW() + 'px' }}><Show when={d().copy}><span>+ {d().copy}</span></Show></div>}</Show>
             <div class="lanesCol" style={{ width: U.headW + 'px' }}>
-              <For each={S.project.tracks}>{(t, i) => <div class="trackBlock"><LaneHeader t={t} i={i()} auto={laneIcons()[i()] ?? null} h={laneHs()[i()] ?? t.h} grp={laneGroups()[i()]} /><Show when={!folded()[i()]}><TakeHeaders i={i()} /></Show></div>}</For>
+              <For each={S.project.tracks}>{(t, i) => <div class="trackBlock"><LaneHeader t={t} i={i()} auto={laneIcons()[i()] ?? null} h={laneHs()[i()] ?? t.h} grp={laneGroups()[i()]} /><Show when={!folded()[i()]}><TakeHeaders i={i()} />
+                <Show when={live()?.track === i()}>
+                  <For each={live()?.numbers ?? []}>{n =>
+                    <div class={['takeLane livePass', { current: n === live()?.numbers.at(-1) }]} style={{ height: LANE_H + 'px' }}>
+                      <span class="tkbar" /><span class="tknm">T{n}</span>
+                      <Show when={n === live()?.numbers.at(-1)}><span class="liveRec">● REC</span></Show>
+                    </div>
+                  }</For>
+                </Show></Show></div>}</For>
               <button class="addTrack" onClick={A.addTrack}>{tl('a.pl.addTrack')}</button>
               <div class="hsplit" onPointerDown={headSplit} title={tl('a.pl.headSplitTip')} />
             </div>
@@ -2502,10 +2528,10 @@ function consolidateItems(i: number): MenuItem[] {
 }
 
 /** Set by the Playlist: a press on a lane header that may become a drag to reorder (FL / every DAW). */
-let laneDragStart: ((e: PointerEvent, from: number) => void) | null = null;
+let laneDragStart: ((e: PointerEvent, from: number, pass?: { row: TakeRow; take: Take }) => void) | null = null;
 /** The open Auto chords dialog's range (the clip menu opens it). */
 const [autoChordsReq, setAutoChords] = createSignal<HarmonizeRequest | null>(null);
-const [laneDrag, setLaneDrag] = createSignal<{ from: number; to: number; y: number } | null>(null);
+const [laneDrag, setLaneDrag] = createSignal<{ from: number; to: number; y: number; copy?: string } | null>(null);
 
 function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number; grp?: LaneGroup }) {
   const t = () => props.t;
@@ -2597,7 +2623,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
             <Show when={CA.activeComp(props.i)}>{r => (
               <button class={['mini tk', { on: !!U.takesOpen[t().id] }]} onPointerDown={stop} onClick={() => CA.toggleTakes(props.i)}
                 title={tl('a.pl.takesTip', { n: CA.takesLabel(r().comp.takes.length) })}>
-                <svg width="7" height="7" viewBox="0 0 8 8" style={{ transform: U.takesOpen[t().id] ? 'rotate(90deg)' : 'none' }}><path d="M2 1l4 3-4 3z" fill="currentColor" /></svg>{r().comp.takes.length}
+                <svg width="7" height="7" viewBox="0 0 8 8" style={{ transform: U.takesOpen[t().id] ? 'rotate(90deg)' : 'none' }}><path d="M2 1l4 3-4 3z" fill="currentColor" /></svg>COMP ×{r().comp.takes.length}
               </button>
             )}</Show>
             <Show when={props.h < 50}>{route()}</Show>
@@ -2638,6 +2664,7 @@ function openTakeMenu(x: number, y: number, row: TakeRow, take: Take) {
   openMenu(x, y, [
     { t: 'title', label: tl(used > 0 ? 'a.pl.takeTitleUsed' : 'a.pl.takeTitleUnused', { name: take.name }) },
     { t: 'item', label: tl('a.pl.useWholeTake'), kbd: tl('a.pl.clickName'), act: () => CA.useWholeTake(row, take) },
+    { t: 'item', label: tl('a.pl.extractTake'), act: () => A.extractTake(row.clip.id, take.id, row.clip.track + 1) },
     { t: 'item', label: aud ? tl('a.pl.endSoloPrev') : tl('a.pl.soloPrev'), kbd: '▶', act: () => CA.audition(comp.id, aud ? null : take.id) },
     { t: 'item', label: tl('a.pl.rename'), act: () => openRename(x, y, take.name, v => CA.renameTake(comp, take.id, v)) },
     { t: 'sep' },
@@ -2674,10 +2701,10 @@ function TakeHeaders(props: { i: number }) {
           return (
             <div class={['takeLane', { used: used() > 0, aud: aud() }]} style={{ height: LANE_H + 'px' }}
               title={tl('a.pl.takeLaneTip')}
-              onPointerDown={e => { stop(e); if (e.button === 2) { e.preventDefault(); openTakeMenu(e.clientX, e.clientY, r(), take); } else if (e.button === 0) CA.useWholeTake(r(), take); }}
+              onPointerDown={e => { stop(e); if (e.button === 2) { e.preventDefault(); openTakeMenu(e.clientX, e.clientY, r(), take); } else if (e.button === 0) laneDragStart?.(e, props.i, { row: r(), take }); }}
               onContextMenu={e => e.preventDefault()}>
               <span class="tkbar" />
-              <span class="tknm">{take.name}</span>
+              <span class="takeGrip" aria-hidden="true">⠿</span><span class="tknm">{take.name}</span>
               <span class="tkuse" title={tl('a.pl.takeUseTip')}>{used() > 0 ? pct() + '%' : '—'}</span>
               <button class={['mini tka', { on: aud() }]} title={aud() ? tl('a.pl.endSoloPrev') : tl('a.pl.takeSoloTip')}
                 onPointerDown={stop} onClick={() => CA.audition(r().comp.id, aud() ? null : take.id)}>

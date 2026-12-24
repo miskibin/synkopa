@@ -45,6 +45,7 @@ function announce(got: RecLanded) {
       : c.kind === 'pat' ? p.patterns.find(x => x.id === c.ref)?.name
       : p.comps?.find(x => x.id === c.ref)?.name;
     const takes = c.kind === 'comp' ? p.comps?.find(x => x.id === c.ref)?.takes.length ?? 0 : 0;
+    if (takes > 1) toggleTakes(c.track, true);
     notify(t(takes > 1 ? 'd.rec.landedTakes' : 'd.rec.landed', { name: name ?? '?', track: trackName(c.track), n: takes }), [
       ...(takes > 1 ? [{ label: t('d.rec.showTakes'), act: () => toggleTakes(c.track, true) }] : []),
       { label: t('d.rec.delete'), danger: true, act: () => {
@@ -57,6 +58,7 @@ function announce(got: RecLanded) {
   } else if (got.kind === 'takes') {
     const comp = compById(got.comp); if (!comp) return;
     const clip = p.clips.find(c => c.kind === 'comp' && c.ref === comp.id);
+    if (clip && comp.takes.length > 1) { setU('sel', [clip.id]); toggleTakes(clip.track, true); }
     const names = comp.takes.filter(x => got.takes.includes(x.id)).map(x => x.name).join(', ');
     notify(t('d.rec.newTakes', { names, track: trackName(clip?.track) }), [
       ...(clip ? [{ label: t('d.rec.showTakes'), act: () => toggleTakes(clip.track, true) }] : []),

@@ -3,7 +3,7 @@
 // agree. Times are comp beats unless a function says otherwise.
 import { DEFAULT_XFADE, type Clip, type Comp, type CompRegion, type Id, type Project, type Take, type TempoPoint } from '../api/types';
 import { tempoClock } from './tempoLane';
-import { newClip } from './clipOps';
+import { newClip, sharedSound } from './clipOps';
 
 const EPS = 1e-9;
 
@@ -12,6 +12,17 @@ export const toComp = (c: Clip, beat: number) => beat - c.start + c.offset;
 export const toTimeline = (c: Clip, cb: number) => cb - c.offset + c.start;
 
 export const takeEnd = (t: Take) => t.start + t.len;
+
+/** A take's offset uses the local tempo, while a clip's offset spans the tempo map. */
+export function standaloneTake(p: Project, c: Clip, take: Take, id: Id, track: number): Clip | null {
+  const start = toTimeline(c, take.start), at = Math.max(0, start);
+  const len = take.len - (at - start);
+  if (len <= 0) return null;
+  const clock = tempoClock(p.tempoPoints, p.bpm);
+  const origin = clock.secondsAt(start) - take.offset * clock.secondsPerBeat(start);
+  const offset = p.tempoPoints?.length ? Math.max(0, at - clock.beatAt(origin)) : take.offset + (at - start);
+  return { ...newClip(id, track, at, len, 'audio', take.ref), ...sharedSound(p.clips, take.ref), offset };
+}
 
 /** Joins touching regions of the same take (input sorted by `from`). */
 export function mergeRegions(sorted: CompRegion[]): CompRegion[] {
