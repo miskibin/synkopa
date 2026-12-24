@@ -659,16 +659,22 @@ impl Plugins {
 
     /// Keep instrument `p` on one core from now on, or not. Its instances follow at once.
     pub fn set_one_core(&self, p: &PluginRef, on: bool) -> Result<(), String> {
-        self.one_core.set(&p.format, &p.cid, &self.identity_path(p), on)?;
-        self.one_core_flag(p).store(on, Ordering::Relaxed);
+        let path = self.identity_path(p);
+        // held over the save too: of two changes at once, the one saved last is the one playing
+        let mut flags = self.one_core_flags.lock();
+        self.one_core.set(&p.format, &p.cid, &path, on)?;
+        flags.entry(crate::plugin_isolation::key(&p.format, &p.cid, &path)).or_default().store(on, Ordering::Relaxed);
         Ok(())
     }
 
     /// The switch every instance of instrument `p` reads.
     fn one_core_flag(&self, p: &PluginRef) -> Arc<AtomicBool> {
-        let key = crate::plugin_isolation::key(&p.format, &p.cid, &self.identity_path(p));
-        let on = self.is_one_core(p);
-        Arc::clone(self.one_core_flags.lock().entry(key).or_insert_with(|| Arc::new(AtomicBool::new(on))))
+        let path = self.identity_path(p);
+        let mut flags = self.one_core_flags.lock();
+        let flag = flags
+            .entry(crate::plugin_isolation::key(&p.format, &p.cid, &path))
+            .or_insert_with(|| Arc::new(AtomicBool::new(self.one_core.is_isolated(&p.format, &p.cid, &path))));
+        Arc::clone(flag)
     }
 
     /// Whether `a` and `b` are the same plugin as "Run in a separate process" counts it (one
@@ -1312,6 +1318,16 @@ mod tests {
         assert!(!plugins.is_isolated(&a), "a choice of its own");
         plugins.set_one_core(&a, false).unwrap();
         assert!(!playing.load(Ordering::Relaxed));
+        // changes from two places at once (the window and the CLI): what plays is what is kept
+        for _ in 0..200 {
+            std::thread::scope(|s| {
+                for on in [true, false] {
+                    let (plugins, a) = (&plugins, &a);
+                    s.spawn(move || plugins.set_one_core(a, on).unwrap());
+                }
+            });
+            assert_eq!(playing.load(Ordering::Relaxed), plugins.is_one_core(&a));
+        }
     }
 
     /// An LV2 plugin is named by its URI alone: `plugin-isolate --format lv2 --cid URI`

@@ -98,9 +98,16 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
     void S.fxErrors[props.id];
     void be().pluginIsolation({ fxId: props.id }).then(setIsolated, () => {});
   });
-  onMount(() => {
+  // the choice can change outside this window (the CLI, the same plugin on another channel): read
+  // again when Synkopa gets the focus back and when the pointer reaches the button
+  const readOneCore = () => {
     if (props.instrument) void be().pluginOneCore(props.id).then(setOneCore, () => {});
+  };
+  onMount(() => {
+    readOneCore();
+    window.addEventListener('focus', readOneCore);
   });
+  onCleanup(() => window.removeEventListener('focus', readOneCore));
   onMount(() => {
     load();
     be()
@@ -204,6 +211,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
             aria-pressed={oneCore() ? 'true' : 'false'}
             disabled={oneCore() == null}
             title={t(oneCore() ? 'c.fx.oneCoreOffTip' : 'c.fx.oneCoreTip')}
+            onPointerEnter={readOneCore}
             onClick={() => void be().pluginOneCore(props.id, !oneCore()).then(setOneCore, e => say(label() + ': ' + String(e)))}
           >
             {t('c.fx.oneCore')}

@@ -61,6 +61,11 @@ describe('One core', () => {
     fireEvent.click(b);
     expect(fake.pluginOneCore).toHaveBeenLastCalledWith(8, true);
     await vi.waitFor(() => expect(b.getAttribute('aria-pressed')).toBe('true'));
+    // turned off from the CLI meanwhile (the fake answers false when only asked)
+    fireEvent(window, new Event('focus'));
+    await vi.waitFor(() => expect(b.getAttribute('aria-pressed')).toBe('false'));
+    fireEvent.click(b);
+    expect(fake.pluginOneCore).toHaveBeenLastCalledWith(8, true);
   });
 });
 
