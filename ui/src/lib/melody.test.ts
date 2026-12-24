@@ -124,3 +124,18 @@ it('guides a stretched vocal through repeated MIDI chords and skips rests and sh
   p.clips.find(c => c.id === 7200)!.muted = true;
   expect(pitchHarmony(p, vocal)(src(6), src(7))).toEqual([]);
 });
+
+it('uses only sounding parts of sub-beat chords and follows source warp markers', async () => {
+  const { pitchHarmony } = await import('./chordCoach');
+  const { p, vocal } = song();
+  vocal.stretch = 1;
+  p.patterns.find(pat => pat.id === 7100)!.notes = [55, 59, 62].map(key => ({ ch: 7001, step: 10, len: 2, p: key }));
+  const chord = pitchHarmony(p, vocal);
+  expect(chord(1, 1.2)).toEqual([]);
+  expect(chord(1.25, 1.45)).toHaveLength(4);
+  p.sources.push({ id: 1, dur: 4 } as Project['sources'][number]);
+  const warped = { ...vocal, warp: [{ at: 1, to: 1.25 }] };
+  expect(pitchHarmony(p, warped)(1, 1.2)).toEqual(chord(1.25, 1.45));
+  p.channels!.find(c => c.id === 7001)!.vol = 0;
+  expect(pitchHarmony(p, warped)(1, 1.2)).toEqual([]);
+});
