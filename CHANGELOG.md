@@ -6,6 +6,10 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Added
+
+- **Drag a mixer insert onto a recording.** Drag a strip by its name from the Mixer onto an audio clip in the Playlist, and the clip plays through that insert. Every clip of the same sample follows, and so do the other selected recordings.
+
 ### Fixed
 
 - **Songs with many samples need less processor again.** Since 0.9.66, samples played at another pitch, or recorded at another sample rate than your audio device runs at, took several times more processor than before. Most of that is gone, and they sound exactly the same.
