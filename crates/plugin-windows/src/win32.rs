@@ -29,7 +29,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BLACK_BRUSH, DIB_RGB_COLORS, HBRUSH, PAINTSTRUCT, SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
@@ -45,6 +45,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_NCMOUSEMOVE, WM_NULL, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN,
     WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
     WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+};
+
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowThreadProcessId, GA_PARENT, GWL_EXSTYLE, MA_NOACTIVATEANDEAT, PA_NOACTIVATE, SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE,
+    WM_POINTERACTIVATE, WS_EX_NOACTIVATE,
 };
 
 use crate::header::{self, Canvas, Part};
@@ -71,6 +76,7 @@ static CLASS: Once = Once::new();
 static CLASS_ERROR: AtomicU32 = AtomicU32::new(u32::MAX);
 /// The atom of [`CLASS_NAME`]: how the keyboard hook knows a window is one of ours.
 static CLASS_ATOM: AtomicU16 = AtomicU16::new(0);
+static HOST_CLASS_ATOM: AtomicU16 = AtomicU16::new(0);
 
 /// `WA_INACTIVE`: the low word of `WM_ACTIVATE`'s `wParam` when the window is deactivated.
 const WA_INACTIVE: usize = 0;
@@ -132,6 +138,8 @@ fn ensure_class() -> Result<(), WindowError> {
             }
             if name == CLASS_NAME {
                 CLASS_ATOM.store(atom, Ordering::Release);
+            } else {
+                HOST_CLASS_ATOM.store(atom, Ordering::Release);
             }
         }
         CLASS_ERROR.store(error, Ordering::Release);
@@ -175,9 +183,12 @@ pub(crate) fn create_window(
     events: Sender<WindowEvent>,
     ticks: Arc<AtomicU64>,
     owner: isize,
+    activate: bool,
 ) -> Result<isize, WindowError> {
     ensure_class()?;
-    install_key_hook();
+    if activate {
+        install_key_hook();
+    }
     // owned by the app window (not a child: it keeps its own frame), so it stays in front of it
     let owner = if alive(owner) { owner as HWND } else { ptr::null_mut() };
     let style = style_for(options.resizable);
@@ -187,14 +198,14 @@ pub(crate) fn create_window(
     let title = wide(&options.title);
     let class_name = wide(CLASS_NAME);
 
-    let state = Box::into_raw(Box::new(WindowState::new(options, events, ticks)));
+    let state = Box::into_raw(Box::new(WindowState::new(options, events, ticks).with_activation(activate)));
 
     // SAFETY: the class is registered, the strings are NUL-terminated and live
     // across the call, and `state` is a valid pointer whose ownership the window
     // procedure takes in WM_NCCREATE.
     let hwnd = unsafe {
         CreateWindowExW(
-            NO_EX_STYLE,
+            if activate { NO_EX_STYLE } else { WS_EX_NOACTIVATE },
             class_name.as_ptr(),
             title.as_ptr(),
             style,
@@ -248,6 +259,35 @@ pub(crate) fn create_window(
     Ok(hwnd as isize)
 }
 
+/// Check the private frame/host pair on the creating UI thread. Never interpret
+/// another class's or another thread's GWLP_USERDATA as our WindowState.
+pub(crate) fn owns_window(frame: isize, embed: isize) -> bool {
+    let frame_atom = CLASS_ATOM.load(Ordering::Acquire);
+    let host_atom = HOST_CLASS_ATOM.load(Ordering::Acquire);
+    if frame_atom == 0 || host_atom == 0 || frame == embed || !alive(frame) || !alive(embed) {
+        return false;
+    }
+    let (frame, host) = (frame as HWND, embed as HWND);
+    // SAFETY: all calls before state_of only query handles. Both registered
+    // classes and the current thread are checked before reading private state.
+    unsafe {
+        for (hwnd, atom) in [(frame, frame_atom), (host, host_atom)] {
+            let mut pid = 0;
+            if GetWindowThreadProcessId(hwnd, &mut pid) != GetCurrentThreadId()
+                || pid != GetCurrentProcessId()
+                || GetClassLongPtrW(hwnd, GCW_ATOM) as u16 != atom
+            {
+                return false;
+            }
+        }
+        GetAncestor(frame, GA_ROOT) == frame
+            && GetAncestor(host, GA_PARENT) == frame
+            && GetWindowLongPtrW(host, GWL_STYLE) as u32 & WS_CHILD != 0
+            && GetWindowLongPtrW(frame, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE != 0
+            && state_of(frame).is_some_and(|state| !state.activate && state.embed.get() == embed)
+    }
+}
+
 /// The child window plugins embed into.
 pub(crate) fn embed_handle(hwnd: isize) -> isize {
     if !alive(hwnd) {
@@ -282,9 +322,14 @@ pub(crate) fn show_window(hwnd: isize) {
         // and in front: the click that asked for it may have gone to another process (the
         // webview), and then a plain show leaves a new window behind the app
         unsafe {
-            ShowWindow(hwnd as HWND, SW_SHOWNORMAL);
-            BringWindowToTop(hwnd as HWND);
-            SetForegroundWindow(hwnd as HWND);
+            let Some(state) = state_of(hwnd as HWND) else { return };
+            if state.activate {
+                ShowWindow(hwnd as HWND, SW_SHOWNORMAL);
+                BringWindowToTop(hwnd as HWND);
+                SetForegroundWindow(hwnd as HWND);
+            } else {
+                ShowWindow(hwnd as HWND, SW_SHOWNOACTIVATE);
+            }
         }
     }
 }
@@ -484,7 +529,11 @@ unsafe fn layout(hwnd: HWND) {
     let (w, h) = (rect.right - rect.left, (rect.bottom - rect.top - hh).max(0));
     let host = state.embed.get();
     if host != 0 {
-        MoveWindow(host as HWND, 0, hh, w, h, 1);
+        if state.activate {
+            MoveWindow(host as HWND, 0, hh, w, h, 1);
+        } else {
+            SetWindowPos(host as HWND, ptr::null_mut(), 0, hh, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
     state.post(WindowEvent::Resized(WindowSize::new(w.max(0) as u32, h as u32)));
     InvalidateRect(hwnd, ptr::null(), 0);
@@ -553,6 +602,10 @@ fn key_down(vk: u16) -> bool {
 unsafe fn route_key(msg: &mut MSG) {
     let Some(root) = plugin_window_of(msg.hwnd) else { return };
     let Some(state) = state_of(root) else { return };
+    // The thread hook may already exist for an interactive editor.
+    if !state.activate {
+        return;
+    }
     let lparam = msg.lParam as usize;
     let Some((code, key)) = crate::keys::code_for_scancode(((lparam >> 16) & 0xFF) as u32, (lparam >> 24) & 1 == 1) else {
         return;
@@ -795,6 +848,10 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
             }
             Some(0)
         }
+        WM_MOUSEACTIVATE if !state_of(hwnd)?.activate => Some(MA_NOACTIVATEANDEAT as LRESULT),
+        WM_POINTERACTIVATE if !state_of(hwnd)?.activate => Some(PA_NOACTIVATE as LRESULT),
+        // DefWindowProc otherwise forwards activation to keyboard focus.
+        WM_ACTIVATE if !state_of(hwnd)?.activate => Some(0),
         WM_ACTIVATE => {
             if wparam & 0xFFFF == WA_INACTIVE {
                 // the keys this window took end here: their releases go wherever the focus went
@@ -865,6 +922,14 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ownership_rejects_missing_or_identical_handles() {
+        assert!(!owns_window(0, 0));
+        assert!(!owns_window(1, 1));
+        assert!(!owns_window(0, 1));
+        assert!(!owns_window(1, 0));
+    }
 
     #[test]
     fn wide_strings_are_nul_terminated() {

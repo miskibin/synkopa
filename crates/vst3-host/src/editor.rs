@@ -77,6 +77,8 @@ pub(crate) struct EditorSession {
     view: Option<ComPtr<IPlugView>>,
     frame: ComWrapper<PlugFrame>,
     window: Window,
+    diagnostic_label: Option<Label>,
+    attached_embed: isize,
     requests: Arc<GuiRequests>,
     size: WindowSize,
     can_resize: bool,
@@ -89,6 +91,7 @@ impl EditorSession {
         controller: &ComPtr<IEditController>,
         windows: &Service,
         label: &Label,
+        activate: bool,
         requests: Arc<GuiRequests>,
         run_loop: Arc<RunLoop>,
     ) -> Result<Self, Vst3Error> {
@@ -110,11 +113,14 @@ impl EditorSession {
             let size = if size.width == 0 || size.height == 0 { FALLBACK_SIZE } else { size };
             (size, view.canResize() == kResultTrue)
         };
-        let window = windows.open_window(&WindowOptions::labelled(label, initial).resizable(can_resize))?;
+        let options = WindowOptions::labelled(label, initial).resizable(can_resize);
+        let window = if activate { windows.open_window(&options)? } else { windows.open_window_without_activation(&options)? };
         let mut session = Self {
             view: Some(view),
             frame: PlugFrame::new(Arc::clone(&requests), run_loop),
             window,
+            diagnostic_label: (!activate).then(|| label.clone()),
+            attached_embed: 0,
             requests,
             size: initial,
             can_resize,
@@ -147,7 +153,11 @@ impl EditorSession {
             if cfg!(target_os = "linux") {
                 self.window.show()?;
             }
-            let result = view.attached(self.window.native_handle() as *mut std::ffi::c_void, PLATFORM_TYPE.0);
+            self.attached_embed = self.window.native_handle();
+            if self.diagnostic_label.is_some() && self.attached_embed == 0 {
+                return Err(Vst3Error::Closed);
+            }
+            let result = view.attached(self.attached_embed as *mut std::ffi::c_void, PLATFORM_TYPE.0);
             if result != kResultOk {
                 return Err(Vst3Error::Editor { stage: "being embedded in its window", result });
             }
@@ -170,6 +180,13 @@ impl EditorSession {
     /// Bring the window to the front (the editor is already open).
     pub(crate) fn raise(&self) {
         let _ = self.window.show();
+    }
+
+    pub(crate) fn verify_ownership(&self, windows: &Service, label: &Label) -> Result<(isize, isize), Vst3Error> {
+        if self.view.is_none() || self.diagnostic_label.as_ref() != Some(label) {
+            return Err(Vst3Error::Closed);
+        }
+        Ok(self.window.verify_ownership(windows, label.tag, self.attached_embed)?)
     }
 
     pub(crate) fn window(&self) -> &Window {

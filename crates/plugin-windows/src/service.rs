@@ -536,11 +536,37 @@ impl Service {
     /// [`WindowError::ClassRegistration`] / [`WindowError::Creation`] when the
     /// OS refuses.
     pub fn open_window(&self, options: &WindowOptions) -> Result<Window, WindowError> {
+        self.open_window_impl(options, true)
+    }
+
+    /// Create a frame that does not request activation when shown on Windows or X11.
+    /// Requires an empty service without an owner window on its creating thread.
+    pub fn open_window_without_activation(&self, options: &WindowOptions) -> Result<Window, WindowError> {
+        self.open_window_impl(options, false)
+    }
+
+    fn open_window_impl(&self, options: &WindowOptions, activate: bool) -> Result<Window, WindowError> {
         self.check_thread()?;
+        if !activate {
+            if !cfg!(any(windows, target_os = "linux")) {
+                return Err(WindowError::Unsupported);
+            }
+            if self.open_count() != 0 || self.owner_window() != 0 {
+                return Err(WindowError::Platform { what: "expected an empty, unowned editor service".into() });
+            }
+        }
         let size = options.size.clamped();
         let (sender, receiver) = channel();
         let ticks = Arc::new(AtomicU64::new(0));
-        let hwnd = backend::create_window(options, size, sender, Arc::clone(&ticks), self.owner_window.load(Ordering::Relaxed))?;
+        let hwnd = backend::create_window(
+            options,
+            size,
+            sender,
+            Arc::clone(&ticks),
+            self.owner_window.load(Ordering::Relaxed),
+            #[cfg(any(windows, target_os = "linux"))]
+            activate,
+        )?;
 
         let id = WindowId(self.next_id.fetch_add(1, Ordering::Relaxed));
         self.registry.lock().push((id, hwnd));
@@ -665,7 +691,34 @@ impl Window {
         }
     }
 
-    /// Make the window visible and bring it to the front.
+    /// Verify the sole registered frame and its original embedding target on the owning UI thread.
+    pub fn verify_ownership(&self, windows: &Service, tag: u64, embed: isize) -> Result<(isize, isize), WindowError> {
+        windows.check_thread()?;
+        let frame = self.live()?;
+        if frame == 0
+            || embed == 0
+            || frame == embed
+            || windows.owner_window() != 0
+            || !self.registry.ptr_eq(&Arc::downgrade(&windows.registry))
+            || windows.registry.lock().as_slice() != [(self.id, frame)]
+        {
+            return Err(WindowError::Closed(self.id));
+        }
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            if !backend::owns_window(frame, embed) || backend::tag_of(frame) != Some(tag) || backend::embed_handle(frame) != embed {
+                return Err(WindowError::Closed(self.id));
+            }
+            Ok((frame, embed))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = tag;
+            Err(WindowError::Unsupported)
+        }
+    }
+
+    /// Make the window visible, activating it only when requested.
     pub fn show(&self) -> Result<(), WindowError> {
         backend::show_window(self.live()?);
         Ok(())
@@ -784,6 +837,8 @@ pub(crate) struct WindowState {
     pub(crate) header: std::cell::RefCell<Header>,
     pub(crate) tag: u64,
     pub(crate) resizable: bool,
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    pub(crate) activate: bool,
     /// The native child the plugin embeds into (below the header); 0 until created.
     pub(crate) embed: std::cell::Cell<isize>,
     /// A press held on the header's strip.
@@ -794,6 +849,12 @@ pub(crate) struct WindowState {
 
 #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 impl WindowState {
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn with_activation(mut self, activate: bool) -> Self {
+        self.activate = activate;
+        self
+    }
+
     pub(crate) fn new(options: &WindowOptions, events: Sender<WindowEvent>, ticks: Arc<AtomicU64>) -> Self {
         Self {
             events,
@@ -805,6 +866,7 @@ impl WindowState {
             header: std::cell::RefCell::new(options.header()),
             tag: options.tag,
             resizable: options.resizable,
+            activate: true,
             embed: std::cell::Cell::new(0),
             press: std::cell::Cell::new(None),
             last_insert_click: std::cell::Cell::new(None),
@@ -1054,6 +1116,14 @@ impl WindowState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nonactivating_open_rejects_an_owned_service() {
+        let options = WindowOptions { title: "Editor".into(), subtitle: String::new(), size: MIN_WINDOW_SIZE, resizable: false, tag: 0 };
+        let service = Service::new();
+        service.set_owner_window(1);
+        assert!(service.open_window_without_activation(&options).is_err());
+    }
 
     #[test]
     fn sizes_are_clamped_into_the_supported_range() {
