@@ -82,3 +82,11 @@ describe('the Browser preview in the status line', () => {
     expect(PW.shownPreview()).toBeNull();
   });
 });
+
+it('uses the parent key signature for the badge and its keyboard', async () => {
+  const { keyName, keyNotes } = await import('./songKey');
+  expect(keyName({ root: 10, scale: 1 })).toBe('Bb major');
+  expect(keyName({ root: 1, scale: 2 })).toBe('C# minor');
+  expect(keyNotes(10, 1)[3]).toBe('Eb');
+  expect(keyNotes(7, 2)[10]).toBe('Bb');
+});
