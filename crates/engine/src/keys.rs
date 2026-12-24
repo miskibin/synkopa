@@ -722,6 +722,17 @@ impl crate::resample::Frames for Pcm {
             (x, x)
         }
     }
+    #[inline]
+    fn run(&self, i: usize, n: usize) -> crate::resample::Run<'_> {
+        let ch = self.channels as usize;
+        let at = (i + PAD_LEAD) * ch;
+        let x = &self.data[at..at + n * ch];
+        if ch == 2 {
+            crate::resample::Run::Stereo16(x)
+        } else {
+            crate::resample::Run::Mono16(x)
+        }
+    }
 }
 
 /// A region ready to play: [`sfz::Region`] with its sample resolved and its level in linear gain.

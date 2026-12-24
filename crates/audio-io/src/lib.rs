@@ -945,6 +945,9 @@ fn build_output(
                     // cpal leaves the WASAPI callback thread at normal priority
                     if cfg!(windows) && shared_clock {
                         wave_engine::pool::pro_audio_thread();
+                    } else {
+                        // an ASIO driver's own thread
+                        wave_engine::pool::raise_driver_thread();
                     }
                     // after a crash the engine's state is unknown: silence until the audio
                     // thread reopens the stream with a fresh one

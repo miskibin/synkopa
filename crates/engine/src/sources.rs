@@ -37,6 +37,11 @@ impl crate::resample::Frames for Audio {
         let at = (i + wave_audio_file::PAD_LEAD) * 2;
         crate::resample::sides(&self.data[at..at + 8].as_chunks::<8>().0[0])
     }
+    #[inline]
+    fn run(&self, i: usize, n: usize) -> crate::resample::Run<'_> {
+        let at = (i + wave_audio_file::PAD_LEAD) * 2;
+        crate::resample::Run::Stereo(&self.data[at..at + n * 2])
+    }
 }
 
 impl Audio {

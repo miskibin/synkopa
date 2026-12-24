@@ -396,10 +396,13 @@ fn steady_run(
         }
         return pos + n as f64;
     }
-    for k in 0..n {
-        let (x, y) = crate::resample::read(a, pos, step, None);
-        add(k, x, y);
-        pos += step;
+    let (mut l, mut r) = ([0f32; 64], [0f32; 64]);
+    for at in (0..n).step_by(64) {
+        let m = (n - at).min(64);
+        pos = crate::resample::read_run(a, pos, step, &mut l[..m], &mut r[..m]);
+        for k in 0..m {
+            add(at + k, l[k], r[k]);
+        }
     }
     pos
 }

@@ -296,6 +296,27 @@ pub fn pro_audio_thread() -> bool {
     })
 }
 
+/// [`pro_audio_thread`] for a callback on a thread the driver made (ASIO): a thread the driver
+/// already runs at real-time priority stays as it is, one left lower is registered, or any
+/// program could interrupt it while the workers, which outrank it, wait. Decided once per thread.
+#[cfg(windows)]
+pub fn raise_driver_thread() {
+    extern "system" {
+        fn GetCurrentThread() -> isize;
+        fn GetThreadPriority(h: isize) -> i32;
+    }
+    thread_local! {
+        static SEEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    // THREAD_PRIORITY_TIME_CRITICAL; a thread under MMCSS reports more
+    if !SEEN.replace(true) && unsafe { GetThreadPriority(GetCurrentThread()) } < 15 {
+        pro_audio_thread();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn raise_driver_thread() {}
+
 /// Elsewhere than Windows there is no MMCSS: does nothing and returns false.
 #[cfg(not(windows))]
 pub fn pro_audio_thread() -> bool {
@@ -350,6 +371,29 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    /// Needs the MMCSS service, as above.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires the Windows MMCSS service"]
+    fn a_driver_thread_is_raised_only_when_the_driver_left_it_low() {
+        extern "system" {
+            fn GetCurrentThread() -> isize;
+            fn GetThreadPriority(h: isize) -> i32;
+            fn SetThreadPriority(h: isize, p: i32) -> i32;
+        }
+        let after = |set: i32| {
+            std::thread::spawn(move || unsafe {
+                SetThreadPriority(GetCurrentThread(), set);
+                raise_driver_thread();
+                GetThreadPriority(GetCurrentThread())
+            })
+            .join()
+            .unwrap()
+        };
+        assert!(after(0) > 15, "left at normal priority");
+        assert_eq!(after(15), 15, "the driver's own real-time priority is kept");
     }
 
     #[test]
