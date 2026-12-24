@@ -267,6 +267,27 @@ fn starting_mid_note_chases_once_and_releases_at_the_written_end() {
 }
 
 #[test]
+fn starting_on_a_trimmed_clip_does_not_restore_removed_onsets() {
+    let dir = tempdir().unwrap();
+    let wav = a440_wav(dir.path());
+    let e = Engine::new(Project::routed(), Arc::new(NoPlugins));
+    let id = routed_tone(&e, &wav, Some(2));
+    let p = e.project();
+    let mut clip = p.clips.iter().find(|c| c.id == 60).unwrap().clone();
+    clip.offset = 2.0;
+    let mut pattern = p.patterns.iter().find(|p| p.id == 50).unwrap().clone();
+    pattern.notes.push(Note::new(id, 8.0, 1.0, Some(62)));
+    e.apply(&[Op::PutPattern { pattern }, Op::PutClips { clips: vec![clip] }], false, None).unwrap();
+    let events = sink_events();
+    wire_sink(&e, &events);
+    let mut rt = e.create_rt(SR, BLOCK);
+    e.play(0.0);
+    peak_of(&mut rt, 40);
+    until(|| events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0x82 && b[1] == 62));
+    assert!(!events.lock().unwrap().iter().any(|(_, _, b)| b[0] == 0x92 && b[1] == 60));
+}
+
+#[test]
 fn a_routed_channel_emits_notes_and_renders_silence() {
     let dir = tempdir().unwrap();
     let wav = a440_wav(dir.path());

@@ -4545,7 +4545,7 @@ impl Rt {
                                 // the clip plays may sound after the clip's end)
                                 let src = nb - (nt.beat - nt.origin);
                                 let resume = chase && r >= 0 && b0 >= c.start && b0 < c.end && nt.held_at(nb, b0);
-                                if resume || (nb >= lo && nb < hi && src >= c.start && src < c.end) {
+                                if src >= c.start && src < c.end && (resume || (nb >= lo && nb < hi)) {
                                     let Some(ch) = tl.chans.get(nt.chan) else { continue };
                                     if !ch.on {
                                         continue;
