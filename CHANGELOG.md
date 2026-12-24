@@ -4,6 +4,13 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Fixed
+
+- **Songs with many samples need less processor again.** Since 0.9.66, samples played at another pitch, or recorded at another sample rate than your audio device runs at, took several times more processor than before. Most of that is gone, and they sound exactly the same.
+- **Steadier playback with some ASIO drivers.** When a driver runs its audio at normal priority, Synkopa now raises it, as it already did for WASAPI, so other programs interrupt the sound less.
+
 ## 0.9.67 — 2026-12-23
 
 ### Added
