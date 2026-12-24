@@ -76,3 +76,12 @@ describe('chord coach countdown in a loop', () => {
     expect(upcoming(cs, 20, { a: 0, b: 16 })).toEqual({ index: -1, inBeats: 0 });
   });
 });
+
+it('uses harmony as a tie-break only within the chosen scale', async () => {
+  const { snapNote, scaleMask } = await import('./pitch');
+  const g = [55, 59, 62];
+  expect(snapNote(61.91, 0, scaleMask(1), g)).toBe(62);
+  expect(snapNote(60.91, 0, scaleMask(1), g)).toBe(62);
+  expect(snapNote(60.79, 0, scaleMask(1), g)).toBe(60);
+  expect(snapNote(60.91, 0, scaleMask(1), [61])).toBe(60);
+});

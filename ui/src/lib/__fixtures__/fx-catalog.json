@@ -3717,8 +3717,9 @@
       {
         "name": "Naturalny",
         "params": {
-          "retune": 20.0,
-          "vibrato": 60.0
+          "humanize": 35.0,
+          "retune": 48.0,
+          "vibrato": 85.0
         }
       },
       {

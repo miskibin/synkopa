@@ -40,3 +40,21 @@ test('a Pitch Correct added to an insert starts in the song key, and a preset ke
   await app.evaluate(async id => { const A = await import('/src/state/actions.ts' as string); A.loadPreset(id, 1); }, made);
   await expect.poll(params).toMatchObject({ key: 9, scale: 2, flex: 30 });
 });
+
+test('Pitch Correct uses the clip insert even when its track feeds Master', async ({ app }) => {
+  const id = await app.evaluate(async () => {
+    const mock = (window as unknown as { __waveMock: Mock }).__waveMock;
+    const take = await mock.importAudio({ paths: ['C:/Music/Vocal take.wav'], track: 0, beat: 0 });
+    const { project } = await mock.getState();
+    const clip = project.clips.find(c => c.kind === 'audio' && c.ref === take.sourceIds[0])!;
+    await mock.applyOps([
+      { op: 'putTrack', track: { ...project.tracks[0], insert: 0 } },
+      { op: 'putClips', clips: [{ ...clip, insert: 2 }] },
+    ]);
+    return clip.id;
+  });
+  await app.evaluate(async clip => { const A = await import('/src/state/actions.ts' as string); A.openPitchEditor(clip); }, id);
+  await app.locator('.pitchwin .pcbtn').click();
+  const tuned = async () => (await engine(app)).project.inserts.filter(m => m.fx.some(f => f.type === 'tune')).map(m => m.id);
+  await expect.poll(tuned).toEqual([2]);
+});

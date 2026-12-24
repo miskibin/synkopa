@@ -3,6 +3,8 @@
 // holding a chord through rests for up to a bar, and layering audio chords where the notes leave gaps.
 import type { ChordDetail, ChordQuality, ChordSegment, CoachChord, Id, Project } from '../api/types';
 import { chordName, simpleQuality, voiceChord } from './chords';
+import { warpActive, warpedTo } from './clipOps';
+import { tempoClock } from './tempoLane';
 import { pitchClass, playedNotes } from './projectKey';
 import { audibleInserts, sendsOf, toMaster } from './routing';
 
@@ -34,7 +36,7 @@ export function feeds(p: Pick<Project, 'inserts'>, heard: ReadonlySet<Id>, from:
 export interface Sounding { start: number; end: number; key: number; vel: number }
 
 /** engine `chord_coach::sounding_notes`. */
-export function soundingNotes(p: Project, target: Id): [Sounding[], number] {
+export function soundingNotes(p: Project, target: Id, exact = false): [Sounding[], number] {
   const trackSolo = p.tracks.some(t => t.solo), chans = p.channels ?? [], chanSolo = chans.some(c => c.solo);
   const heard = audibleInserts(p);
   const out: Sounding[] = [];
@@ -53,6 +55,7 @@ export function soundingNotes(p: Project, target: Id): [Sounding[], number] {
         if (at < from || at >= to) continue;
         const ch = chans.find(x => x.id === n.ch);
         if (!ch || ch.mute || (chanSolo && !ch.solo)) continue;
+        if (exact && (tr.vol <= 0 || ch.vol <= 0 || (n.v ?? 1) <= 0 || n.slide || ch.midiOut)) continue;
         const own = ch.insert != null && p.inserts.some(m => m.id === ch.insert) ? ch.insert : tr.insert;
         const key = n.p ?? ch.root;
         // outside the channel's key range a note never sounds (engine `chanfunc::in_range`)
@@ -60,7 +63,7 @@ export function soundingNotes(p: Project, target: Id): [Sounding[], number] {
         if (!feeds(p, heard, own, target)) continue;
         const pc = pitchClass(p, ch, key); if (pc == null) continue;
         const start = c.start + at - from;
-        out.push({ start, end: Math.min(start + Math.max(n.len / 4, 1 / 16), c.start + c.len), key: key - (((key % 12) + 12) % 12) + pc, vel: Math.max(0.05, n.v ?? 1) });
+        out.push({ start, end: Math.min(start + Math.max(n.len / 4, exact ? 0 : 1 / 16), c.start + c.len), key: key - (((key % 12) + 12) % 12) + pc, vel: Math.max(0.05, n.v ?? 1) });
       }
     }
     if (out.length > before) clips++;
@@ -187,4 +190,43 @@ export function upcoming(
   // the same chord carrying on across the wrap is no change to count down to
   if (wrap === chordAt(chords, beat)) return { index: -1, inBeats: 0 };
   return { index: wrap, inBeats: loop!.b - beat + Math.max(0, chords[wrap].start - loop!.a) };
+}
+
+/** Resolve once per Correct click. Don't extend a chord through rests or across a note
+ * that straddles a change. Times passed by the editor are in source seconds. */
+export function pitchHarmony(p: Project, clip: Project['clips'][number]) {
+  const master = p.inserts[0];
+  const clock = tempoClock(p.tempoPoints, p.bpm);
+  const dur = p.sources.find(s => s.id === clip.ref)?.dur ?? 0;
+  if (!master || master.vol <= 0 || master.muted || clip.rev || (warpActive(clip) && !dur)) return () => [] as number[];
+  const [notes] = soundingNotes(p, master.id, true);
+  // A beat bin can cover a rest or two different chords. Sweep actual
+  // onsets and releases, keeping the Chord Coach's beat bins unchanged.
+  const events = notes.flatMap(n => [
+    { at: n.start, key: n.key, v: n.vel }, { at: n.end, key: n.key, v: -n.vel },
+  ]).sort((a, b) => a.at - b.at);
+  const weights = new Array<number>(12).fill(0), keys = new Map<number, number>();
+  const spans: [ChordSegment, 'notes'][] = [];
+  for (let i = 0; i + 1 < events.length; i++) {
+    const { at, key, v } = events[i], pc = (key % 12 + 12) % 12;
+    const count = (keys.get(key) ?? 0) + Math.sign(v);
+    if (count) keys.set(key, count); else keys.delete(key);
+    weights[pc] += v;
+    if (Math.abs(weights[pc]) < 1e-9) weights[pc] = 0;
+    const end = events[i + 1].at;
+    if (end <= at || keys.size < 3) continue;
+    const named = nameChord(weights, (Math.min(...keys.keys()) % 12 + 12) % 12);
+    if (!named) continue;
+    const [root, quality] = named;
+    spans.push([{ start: at, end, root, quality, confidence: 1, name: chordName(root, quality, false) }, 'notes']);
+  }
+  const chords = finishChords(spans);
+  const origin = clock.secondsAt(clip.start - clip.offset);
+  const beat = (t: number) => clock.beatAt(origin + (warpActive(clip) ? warpedTo(clip, t, dur) : t * (clip.stretch ?? 1)));
+  return (start: number, end: number): number[] => {
+    const a = Math.max(clip.start, beat(start)), b = Math.min(clip.start + clip.len, beat(end));
+    if (b <= a || end - start < 0.12) return [];
+    const ch = chords[chordAt(chords, (a + b) / 2)];
+    return ch && Math.min(b, ch.end) - Math.max(a, ch.start) >= 0.7 * (b - a) ? ch.keys : [];
+  };
 }
