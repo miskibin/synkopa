@@ -44,8 +44,7 @@ pub const MAX_STATE_BYTES: usize = 64 * 1024 * 1024;
 /// the mailbox for the next block, never dropped.
 pub(crate) const MAX_CHANGES_PER_BLOCK: usize = 64;
 
-/// Points one queue holds. Input queues use one (Synkopa sends no ramps); output
-/// queues take what the plugin writes, up to this.
+/// Maximum points in an input or output parameter queue.
 const POINTS_PER_QUEUE: usize = 16;
 
 /// Capacity of the overflow ring for parameter ids the controller did not list
@@ -106,13 +105,30 @@ impl ParamMailbox {
         (mailbox, consumer)
     }
 
+    // The inbox accepts normalized, finite values only. Store the source
+    // with the value so a seek and a concurrent editor post cannot tear.
+    // The feedback mailbox does not use this encoding.
+    const ENGINE: u64 = 1 << 63;
+    const CANCELLED: u64 = f64::INFINITY.to_bits();
+
+    fn cancel_engine(&self, slot: usize) {
+        let cell = &self.values[slot];
+        let bits = cell.load(Ordering::Acquire);
+        if bits & Self::ENGINE != 0 {
+            // A concurrent controller write wins. Leave the dirty bit alone.
+            let _ = cell.compare_exchange(bits, Self::CANCELLED, Ordering::AcqRel, Ordering::Acquire);
+        }
+    }
+
     /// Post a value for a listed id. Lock-free and allocation-free (RT-safe);
     /// `false` for an id that was not listed.
     pub(crate) fn post_listed(&self, id: ParamID, value: ParamValue) -> bool {
-        let Some(&slot) = self.slot_of.get(&id) else {
-            return false;
-        };
-        self.values[slot].store(value.to_bits(), Ordering::Release);
+        self.post_bits(id, value.to_bits())
+    }
+
+    fn post_bits(&self, id: ParamID, bits: u64) -> bool {
+        let Some(&slot) = self.slot_of.get(&id) else { return false };
+        self.values[slot].store(bits, Ordering::Release);
         let word = slot / 64;
         self.dirty[word].fetch_or(1 << (slot % 64), Ordering::Release);
         self.summary[word / 64].fetch_or(1 << (word % 64), Ordering::Release);
@@ -122,7 +138,7 @@ impl ParamMailbox {
     /// Post from a non-RT thread: listed ids coalesce, others go through the
     /// overflow ring. `false` only when that ring is full.
     pub(crate) fn post(&self, id: ParamID, value: ParamValue) -> bool {
-        if self.post_listed(id, value) {
+        if self.post_listed(id, value.abs()) {
             return true;
         }
         self.unlisted.lock().as_mut().is_some_and(|ring| ring.push((id, value)).is_ok())
@@ -131,7 +147,18 @@ impl ParamMailbox {
     /// Hand at most `limit` pending `(id, value)` pairs to `sink`, latest
     /// value per id; whatever does not fit stays pending. Single consumer.
     /// RT-safe: atomics only.
-    pub(crate) fn drain(&self, limit: usize, mut sink: impl FnMut(ParamID, ParamValue)) -> usize {
+    pub(crate) fn drain(&self, limit: usize, sink: impl FnMut(ParamID, ParamValue)) -> usize {
+        self.drain_except(limit, &[], &[], false, sink)
+    }
+
+    fn drain_except(
+        &self,
+        limit: usize,
+        reserved: &[ComWrapper<ValueQueue>],
+        flat: &[Option<ParamValue>],
+        inbox: bool,
+        mut sink: impl FnMut(ParamID, ParamValue),
+    ) -> usize {
         let mut delivered = 0;
         for (summary_index, summary) in self.summary.iter().enumerate() {
             if delivered == limit {
@@ -145,8 +172,21 @@ impl ParamMailbox {
                 while bits != 0 && delivered < limit {
                     let slot = word_index * 64 + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
-                    let value = f64::from_bits(self.values[slot].load(Ordering::Acquire));
-                    sink(self.ids[slot], value);
+                    // A flat lane can still be waiting for the final queue.
+                    if flat.get(slot).is_some_and(|v| v.is_some_and(f64::is_finite))
+                        || reserved.iter().any(|q| q.id.get() == self.ids[slot])
+                    {
+                        // Leave same-id edits pending without revisiting the bit
+                        // in this drain or writing an old value over a new one.
+                        self.dirty[word_index].fetch_or(1 << (slot % 64), Ordering::Release);
+                        summary.fetch_or(1 << (word_index % 64), Ordering::Release);
+                        continue;
+                    }
+                    let bits = self.values[slot].load(Ordering::Acquire);
+                    if inbox && bits == Self::CANCELLED {
+                        continue;
+                    }
+                    sink(self.ids[slot], f64::from_bits(if inbox { bits & !Self::ENGINE } else { bits }));
                     delivered += 1;
                 }
                 if bits != 0 {
@@ -381,6 +421,184 @@ impl IPlugFrameTrait for PlugFrame {
 // IParameterChanges
 // ---------------------------------------------------------------------------
 
+/// Audio-thread-only. One full envelope per listed parameter, for this
+/// engine block only. The ordinary mailbox still coalesces editor updates.
+pub(crate) struct BlockCurves {
+    curves: Vec<Curve>,
+    // Flat lanes belong to this block only. Rotate the first eligible
+    // lane under sustained overload, without carrying stale values forward.
+    active: Vec<(ParamID, ParamValue)>,
+    pending: Vec<usize>,
+    cursor: usize,
+    started: bool,
+    values: Vec<Option<ParamValue>>,
+}
+struct Curve {
+    id: ParamID,
+    len: usize,
+    points: [(usize, ParamValue); POINTS_PER_QUEUE],
+}
+
+impl BlockCurves {
+    pub(crate) fn new(mailbox: &ParamMailbox) -> Self {
+        Self {
+            curves: Vec::with_capacity(MAX_CHANGES_PER_BLOCK),
+            active: Vec::with_capacity(MAX_CHANGES_PER_BLOCK),
+            pending: Vec::with_capacity(mailbox.ids.len()),
+            cursor: 0,
+            started: false,
+            values: vec![None; mailbox.ids.len()],
+        }
+    }
+
+    pub(crate) fn scalar(&mut self, mailbox: &ParamMailbox, id: ParamID, value: ParamValue) -> bool {
+        let Some(&slot) = mailbox.slot_of.get(&id) else { return false };
+        if self.values[slot].is_some() {
+            self.values[slot] = Some(f64::NAN);
+        }
+        mailbox.post_bits(id, value.to_bits() | ParamMailbox::ENGINE)
+    }
+
+    fn flat(&mut self, slot: usize, value: ParamValue) -> bool {
+        if self.values[slot].is_none() && self.pending.len() >= self.pending.capacity() {
+            return false;
+        }
+        if self.values[slot].replace(value).is_none() {
+            self.pending.push(slot);
+        }
+        true
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.started = false;
+        self.curves.clear();
+        self.active.clear();
+        for slot in self.pending.drain(..) {
+            self.values[slot] = None;
+        }
+    }
+
+    pub(crate) fn queue(&mut self, mailbox: &ParamMailbox, id: ParamID, points: &[(usize, ParamValue)]) -> bool {
+        if self.started {
+            self.clear();
+        }
+        if points.is_empty()
+            || points.len() > POINTS_PER_QUEUE
+            || points[0].0 != 0
+            || points.windows(2).any(|p| p[0].0 >= p[1].0)
+            || points.iter().any(|&(at, v)| at > i32::MAX as usize || !(0.0..=1.0).contains(&v))
+            || self.curves.iter().any(|c| c.id == id)
+        {
+            return false;
+        }
+        // Every accepted lane owns its parameter across processor chunks.
+        let last = points[points.len() - 1].1;
+        let Some(&slot) = mailbox.slot_of.get(&id) else { return false };
+        mailbox.cancel_engine(slot);
+        if points.iter().all(|p| p.1 == last) {
+            return self.flat(slot, last);
+        }
+        // Keep space for an engine scalar and a controller edit on every chunk.
+        if self.curves.len() >= MAX_CHANGES_PER_BLOCK - 2 {
+            // Over budget: use a block-start scalar, ordered with flat lanes.
+            return self.flat(slot, points[0].1);
+        }
+        // A second lane for this id supersedes an earlier flat value.
+        // Keep the index occupied so it cannot enter the list twice.
+        if self.values[slot].is_some() {
+            self.values[slot] = Some(f64::NAN);
+        }
+        let mut curve = Curve { id, len: points.len(), points: [(0, 0.); POINTS_PER_QUEUE] };
+        curve.points[..points.len()].copy_from_slice(points);
+        self.curves.push(curve);
+        true
+    }
+
+    pub(crate) fn fill(
+        &mut self,
+        changes: &ParameterChanges,
+        mailbox: &ParamMailbox,
+        unlisted: &mut rtrb::Consumer<(ParamID, ParamValue)>,
+        offset: usize,
+        frames: usize,
+    ) {
+        // Also expire at a new outer block if a removed drive no longer
+        // receives finish_plugin_curves. Chunks within one block keep ownership.
+        if offset == 0 && self.started {
+            self.clear();
+        }
+        self.started = true;
+        changes.clear();
+        let Some(end) = frames.checked_sub(1).and_then(|n| offset.checked_add(n)) else { return };
+        for curve in &self.curves {
+            let points = &curve.points[..curve.len];
+            if end > points[curve.len - 1].0 {
+                continue;
+            }
+            let used = changes.count.get();
+            let queue = &changes.queues[used];
+            queue.id.set(curve.id);
+            changes.count.set(used + 1);
+            let value = |at: usize| {
+                let i = points.partition_point(|p| p.0 < at);
+                let (b, bv) = points[i];
+                if at == b {
+                    return bv;
+                }
+                let (a, av) = points[i - 1];
+                av + (bv - av) * ((at - a) as f64 / (b - a) as f64)
+            };
+            // Clipping replaces (at most) the two outer endpoints. Interior
+            // points retain strict order; no truncated queue or duplicate offsets.
+            queue.points[0].set((0, value(offset)));
+            let mut n = 1;
+            for &(at, v) in points {
+                if offset < at && at < end {
+                    queue.points[n].set(((at - offset) as i32, v));
+                    n += 1;
+                }
+            }
+            if end != offset {
+                queue.points[n].set(((frames - 1) as i32, value(end)));
+                n += 1;
+            }
+            queue.count.set(n);
+        }
+        // Keep flat lanes reserved through the final processor chunk.
+        for &(id, v) in &self.active {
+            changes.add_point(id, 0, v);
+        }
+        if offset != 0 || self.pending.is_empty() {
+            changes.fill_remaining(mailbox, unlisted, &self.values);
+            return;
+        }
+        let count = self.pending.len();
+        let start = self.cursor % count;
+        let mut visited = 0;
+        // Give the mailbox a turn before the final lane. A cancelled
+        // initial value may still have a dirty bit but consumes no space.
+        for limit in [MAX_CHANGES_PER_BLOCK - 1, MAX_CHANGES_PER_BLOCK] {
+            while visited < count && changes.count.get() < limit {
+                let slot = self.pending[(start + visited) % count];
+                visited += 1;
+                let Some(v) = self.values[slot] else { continue };
+                if v.is_finite() {
+                    let id = mailbox.ids[slot];
+                    if self.active.len() >= self.active.capacity() {
+                        break;
+                    }
+                    self.active.push((id, v));
+                    changes.add_point(id, 0, v);
+                }
+            }
+            if limit < MAX_CHANGES_PER_BLOCK {
+                changes.fill_remaining(mailbox, unlisted, &self.values);
+            }
+        }
+        self.cursor = (start + visited) % count;
+    }
+}
+
 /// One parameter's points within a block.
 pub(crate) struct ValueQueue {
     id: Cell<ParamID>,
@@ -479,7 +697,12 @@ impl ParameterChanges {
     /// pending for the next block.
     pub(crate) fn fill(&self, mailbox: &ParamMailbox, unlisted: &mut rtrb::Consumer<(ParamID, ParamValue)>) {
         self.clear();
-        mailbox.drain(self.queues.len(), |id, value| {
+        self.fill_remaining(mailbox, unlisted, &[]);
+    }
+
+    fn fill_remaining(&self, mailbox: &ParamMailbox, unlisted: &mut rtrb::Consumer<(ParamID, ParamValue)>, flat: &[Option<ParamValue>]) {
+        let reserved = self.count.get();
+        mailbox.drain_except(self.queues.len() - reserved, &self.queues[..reserved], flat, true, |id, value| {
             let used = self.count.get();
             let queue = &self.queues[used];
             queue.id.set(id);
@@ -817,6 +1040,249 @@ mod tests {
         let mut out = Vec::new();
         mailbox.drain(limit, |id, value| out.push((id, value)));
         out
+    }
+
+    #[test]
+    fn ramp_replaces_seek_scalar_without_discarding_controller_edits() {
+        let (inbox, mut overflow) = mailbox(&[7]);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        assert!(!curves.scalar(&inbox, 99, 0.1));
+        assert!(overflow.pop().is_err());
+        assert!(inbox.post(99, 0.4));
+        assert_eq!(overflow.pop(), Ok((99, 0.4)));
+        for edit in [false, true] {
+            assert!(curves.scalar(&inbox, 7, 0.2));
+            if edit {
+                assert!(inbox.post(7, 0.6));
+            }
+            assert!(curves.queue(&inbox, 7, &[(0, 0.2), (511, 0.8)]));
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), 1);
+            assert_eq!(q.queues[0].points[1].get(), (511, 0.8));
+            curves.clear();
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), usize::from(edit));
+            if edit {
+                assert_eq!(q.queues[0].points[0].get(), (0, 0.6));
+            }
+        }
+    }
+
+    #[test]
+    fn continuous_ramps_leave_room_for_scalars_and_edits() {
+        let ids: Vec<_> = (0..66).collect();
+        let (inbox, mut overflow) = mailbox(&ids);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        for i in 0..6 {
+            for id in 0..64 {
+                if !curves.queue(&inbox, id, &[(0, 0.2), (511, 0.8)]) {
+                    assert!(curves.scalar(&inbox, id, 0.2));
+                }
+            }
+            assert!(curves.queue(&inbox, 64, &[(0, 0.7), (511, 0.7)]));
+            assert!(inbox.post(65, 0.5));
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), 64);
+            assert_eq!(q.queues[62].id.get(), 62 + i % 3);
+            assert_eq!(q.queues[63].id.get(), 65);
+            curves.clear();
+        }
+    }
+
+    #[test]
+    fn flat_owns_all_chunks_until_the_controller_can_resume() {
+        for width in [128, 512] {
+            let (inbox, mut overflow) = mailbox(&[7]);
+            let q = ParameterChanges::new();
+            let mut curves = BlockCurves::new(&inbox);
+            assert!(inbox.post(7, 0.9));
+            assert!(curves.queue(&inbox, 7, &[(0, 0.2), (511, 0.2)]));
+            for offset in (0..512).step_by(width) {
+                curves.fill(&q, &inbox, &mut overflow, offset, width);
+                assert_eq!(q.len(), 1);
+                assert_eq!(q.queues[0].points[0].get(), (0, 0.2));
+            }
+            curves.clear();
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), 1);
+            assert_eq!(q.queues[0].points[0].get(), (0, 0.9));
+        }
+    }
+
+    #[test]
+    fn scalar_preserves_last_writer_and_full_capacity() {
+        let ids: Vec<_> = (0..64).collect();
+        let (inbox, mut overflow) = mailbox(&ids);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        assert!(inbox.post(0, 0.9));
+        for id in ids {
+            assert!(curves.scalar(&inbox, id, 0.2));
+        }
+        assert!(inbox.post(1, 0.8));
+        curves.fill(&q, &inbox, &mut overflow, 0, 512);
+        assert_eq!(q.len(), 64);
+        assert_eq!(q.queues[0].points[0].get(), (0, 0.2));
+        assert_eq!(q.queues[1].points[0].get(), (0, 0.8));
+        curves.clear();
+        curves.fill(&q, &inbox, &mut overflow, 0, 512);
+        assert_eq!(q.len(), 0);
+    }
+
+    #[test]
+    fn skipped_flat_expires_before_a_lane_is_removed() {
+        let (inbox, mut overflow) = mailbox(&[7]);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        assert!(curves.queue(&inbox, 7, &[(0, 0.2), (511, 0.2)]));
+        curves.clear();
+        for value in [0.9, 0.7] {
+            assert!(inbox.post(7, value));
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), 1);
+            assert_eq!(q.queues[0].points[0].get(), (0, value));
+        }
+    }
+
+    #[test]
+    fn cancelled_seek_bits_do_not_take_a_flat_lane_slot() {
+        let ids: Vec<_> = (0..64).collect();
+        let (inbox, mut overflow) = mailbox(&ids);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        for id in ids {
+            assert!(curves.scalar(&inbox, id, 0.8));
+            assert!(curves.queue(&inbox, id, &[(0, 0.2), (511, 0.2)]));
+        }
+        for offset in [0, 256] {
+            curves.fill(&q, &inbox, &mut overflow, offset, 256);
+            assert_eq!(q.len(), 64);
+            for i in 0..64 {
+                assert_eq!(q.queues[i].id.get(), i as u32);
+                assert_eq!(q.queues[i].points[0].get(), (0, 0.2));
+            }
+        }
+        curves.clear();
+        curves.fill(&q, &inbox, &mut overflow, 0, 512);
+        assert_eq!(q.len(), 0);
+    }
+
+    #[test]
+    fn new_outer_block_without_finish_cannot_grow_or_replay_active_lanes() {
+        let ids: Vec<_> = (0..65).collect();
+        let (inbox, mut overflow) = mailbox(&ids);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        let capacities = (curves.active.capacity(), curves.pending.capacity(), curves.curves.capacity());
+        for id in ids {
+            assert!(curves.queue(&inbox, id, &[(0, 0.2), (511, 0.2)]));
+        }
+        curves.fill(&q, &inbox, &mut overflow, 0, 512);
+        assert_eq!(q.len(), 64);
+        assert!(inbox.post(0, 0.9));
+        curves.fill(&q, &inbox, &mut overflow, 0, 512);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.queues[0].points[0].get(), (0, 0.9));
+        assert_eq!(capacities, (curves.active.capacity(), curves.pending.capacity(), curves.curves.capacity()));
+    }
+
+    #[test]
+    fn last_flat_lane_owns_its_id_before_the_mailbox_turn() {
+        for edit in [62, 63, 64] {
+            let ids: Vec<_> = (0..65).collect();
+            let (inbox, mut overflow) = mailbox(&ids);
+            let q = ParameterChanges::new();
+            let mut curves = BlockCurves::new(&inbox);
+            assert!(inbox.post(edit, 0.9));
+            for id in 0..64 {
+                assert!(curves.queue(&inbox, id, &[(0, 0.2), (511, 0.2)]));
+            }
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), 64);
+            assert_eq!(q.queues[62].points[0].get(), (0, 0.2));
+            assert_eq!(q.queues[63].id.get(), if edit == 64 { 64 } else { 63 });
+            assert_eq!(q.queues[63].points[0].get(), (0, if edit == 64 { 0.9 } else { 0.2 }));
+            curves.clear();
+            curves.fill(&q, &inbox, &mut overflow, 0, 512);
+            assert_eq!(q.len(), usize::from(edit != 64));
+            if edit != 64 {
+                assert_eq!(q.queues[0].id.get(), edit);
+                assert_eq!(q.queues[0].points[0].get(), (0, 0.9));
+            }
+        }
+    }
+
+    #[test]
+    fn hold_queue_is_sample_exact_across_chunks_and_expires_even_if_skipped() {
+        let (inbox, mut overflow) = mailbox(&[7]);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        assert!(curves.queue(&inbox, 7, &[(0, 0.5), (9, 0.5), (10, 0.25), (19, 0.25), (20, 0.5), (63, 0.5)]));
+        for (offset, frames, want) in [
+            (0, 13, vec![(0, 0.5), (9, 0.5), (10, 0.25), (12, 0.25)]),
+            (13, 7, vec![(0, 0.25), (6, 0.25)]),
+            (20, 1, vec![(0, 0.5)]),
+            (21, 43, vec![(0, 0.5), (42, 0.5)]),
+        ] {
+            curves.fill(&q, &inbox, &mut overflow, offset, frames);
+            assert_eq!(q.len(), 1);
+            let item = &q.queues[0];
+            let got: Vec<_> = item.points[..item.count.get()].iter().map(|x| x.get()).collect();
+            assert_eq!(got, want);
+        }
+        curves.clear();
+        assert!(curves.queue(&inbox, 7, &[(0, 0.2), (23, 0.4)]));
+        assert!(inbox.post_listed(7, 0.8));
+        curves.clear();
+        curves.fill(&q, &inbox, &mut overflow, 0, 24);
+        assert_eq!(q.queues[0].count.get(), 1);
+        assert_eq!(q.queues[0].points[0].get(), (0, 0.8));
+    }
+
+    #[test]
+    fn saturated_mailbox_preserves_both_edges_and_same_id_edit() {
+        let ids: Vec<_> = (0..=128).collect();
+        let (inbox, mut overflow) = mailbox(&ids);
+        let q = ParameterChanges::new();
+        let mut curves = BlockCurves::new(&inbox);
+        assert!(curves.queue(&inbox, 128, &[(0, 0.5), (9, 0.5), (10, 0.25), (19, 0.25), (20, 0.5), (31, 0.5)]));
+        for &id in &ids {
+            assert!(inbox.post_listed(id, 0.7));
+        }
+        for (offset, want) in [(0, (10, 0.25)), (16, (4, 0.5))] {
+            curves.fill(&q, &inbox, &mut overflow, offset, 16);
+            assert_eq!(q.len(), MAX_CHANGES_PER_BLOCK);
+            assert_eq!(q.queues[0].id.get(), 128);
+            assert_eq!(q.queues[0].points[2].get(), want);
+        }
+        curves.clear();
+        assert!(curves.queue(&inbox, 128, &[(0, 0.5), (9, 0.5), (10, 0.25), (19, 0.25), (20, 0.5), (31, 0.5)]));
+        curves.fill(&q, &inbox, &mut overflow, 0, 32);
+        assert_eq!(q.len(), 3);
+        curves.clear();
+        assert_eq!(drained(&inbox, 64), vec![(128, 0.7)]);
+        assert!(curves.queue(&inbox, 0, &[(0, 0.5), (31, 0.25)]));
+        assert!(inbox.post_listed(0, 0.9));
+        assert!(inbox.post_listed(1, 0.7));
+        curves.fill(&q, &inbox, &mut overflow, 0, 32);
+        assert_eq!(q.len(), 2);
+        assert_eq!(q.queues[1].id.get(), 1);
+        assert_eq!(drained(&inbox, 64), vec![(0, 0.9)]);
+    }
+
+    #[test]
+    fn invalid_or_overfull_curve_never_overwrites_an_edit() {
+        let (inbox, _) = mailbox(&[7]);
+        let mut curves = BlockCurves::new(&inbox);
+        assert!(inbox.post_listed(7, 0.7));
+        let dense: Vec<_> = (0..17).map(|i| (i, 0.4)).collect();
+        for pts in [&[][..], &[(1, 0.9)][..], &[(0, 0.0), (0, 0.9)][..], &[(0, f64::NAN)][..], dense.as_slice()] {
+            assert!(!curves.queue(&inbox, 7, pts));
+        }
+        assert!(!curves.queue(&inbox, 17, &[(0, 0.1)]));
+        assert_eq!(drained(&inbox, 1), vec![(7, 0.7)]);
     }
 
     fn plain_context(flags: Arc<HostFlags>, run_loop: Arc<RunLoop>) -> ComWrapper<HostContext<false>> {

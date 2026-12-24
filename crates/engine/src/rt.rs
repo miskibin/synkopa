@@ -2439,6 +2439,8 @@ impl Rt {
             &mut self.lat_reports,
             self.rec,
             self.beat,
+            0,
+            self.sr,
         );
         for c in self.timeline.chans.iter_mut() {
             c.gain0 = c.gain;
@@ -4075,6 +4077,8 @@ impl Rt {
                 &mut self.lat_reports,
                 self.rec,
                 block_beat,
+                if self.loop_preview { 0 } else { n },
+                sr,
             );
         }
         let shared_beat = if self.playing { self.beat } else { block_beat };
@@ -4364,6 +4368,16 @@ impl Rt {
                         }
                         chunk.commit_all();
                     }
+                }
+            }
+        }
+
+        // Workers have joined. Expire temporary queues even on idle slots,
+        // before a timeline swap, a pre-roll return or the next engine block.
+        for d in &self.timeline.drives {
+            if let TargetRt::PluginParam { fx, .. } = d.target {
+                if let Some(p) = slot(g, fx).and_then(|s| s.proc.as_mut()) {
+                    p.finish_plugin_curves();
                 }
             }
         }
@@ -5509,7 +5523,192 @@ fn res_onset(tl: &Timeline, chan: usize, beat: f64) -> Option<crate::resonator::
     automated.then_some(p)
 }
 
+/// Project the knots touching this block to sample offsets. A Hold needs both
+/// sides of its edge: VST3 interpolates between successive queue points.
+fn plugin_automation_points(
+    lane: &[crate::model::AutoPoint],
+    start: f64,
+    step: f64,
+    frames: usize,
+    bounds: (f64, f64),
+    out: &mut [(usize, f64); 16],
+) -> Option<usize> {
+    use crate::model::CurveShape;
+    let last = frames.checked_sub(1)?;
+    if lane.is_empty()
+        || !start.is_finite()
+        || !step.is_finite()
+        || step <= 0.0
+        || !bounds.0.is_finite()
+        || !bounds.1.is_finite()
+        || bounds.1 < bounds.0
+    {
+        return None;
+    }
+    // Repeated beat -> seconds -> beat conversions can leave a nominally
+    // integral sample just after its boundary. Never round a half-frame edge.
+    const EPS_SAMPLES: f64 = 1e-6;
+    let position = |t: f64| (t - start) / step;
+    let sample = |at: usize| -> Option<f64> {
+        let x = (at as f64).clamp(position(bounds.0), position(bounds.1));
+        let i = lane.partition_point(|p| position(p.t) <= x + EPS_SAMPLES);
+        if i == 0 {
+            return Some(f64::from(lane[0].v));
+        }
+        let a = lane[i - 1];
+        let Some(b) = lane.get(i) else { return Some(f64::from(a.v)) };
+        match b.shape {
+            CurveShape::Hold => Some(f64::from(a.v)),
+            CurveShape::Curve if b.tension == 0.0 && b.t - a.t >= 1e-9 => {
+                let f = ((x - position(a.t)) * step / (b.t - a.t)).clamp(0.0, 1.0);
+                Some(f64::from(a.v) + (f64::from(b.v) - f64::from(a.v)) * f)
+            }
+            _ => None,
+        }
+    };
+    out[0] = (0, sample(0)?);
+    let mut used = 1;
+    let mut add_edge = |x: f64| -> Option<()> {
+        let edge = (x - EPS_SAMPLES).ceil() as usize;
+        for at in [edge.saturating_sub(1), edge] {
+            if at > out[used - 1].0 && at < last {
+                if used + 1 >= out.len() {
+                    return None;
+                }
+                out[used] = (at, sample(at)?);
+                used += 1;
+            }
+        }
+        Some(())
+    };
+    // Outside a lone clip drive_value holds its first/last value. Include
+    // the clamp knots so a block straddling its end retains both pulse edges.
+    add_edge(position(bounds.0))?;
+    let first = lane.partition_point(|p| p.t <= bounds.0 || position(p.t) <= EPS_SAMPLES);
+    for (k, p) in lane[first..].iter().enumerate() {
+        let x = position(p.t);
+        if p.t > bounds.1 || x > last as f64 + EPS_SAMPLES {
+            break;
+        }
+        if k >= 16
+            || !x.is_finite()
+            || (first + k != 0 && !(p.shape == CurveShape::Hold || p.shape == CurveShape::Curve && p.tension == 0.0))
+        {
+            return None;
+        }
+        add_edge(x)?;
+    }
+    add_edge(position(bounds.1))?;
+    if last > 0 {
+        out[used] = (last, sample(last)?);
+        used += 1;
+    }
+    out[..used].iter().all(|&(_, v)| (0.0..=1.0).contains(&v)).then_some(used)
+}
+
+fn send_plugin_automation(tl: &Timeline, g: &mut Graph, d: &Drive, beat: f64, frames: usize, sr: f32) -> bool {
+    let TargetRt::PluginParam { fx, param_id } = d.target else { return false };
+    let [ci] = d.clips.as_slice() else { return false };
+    if frames == 0 || !tl.tempo.is_constant() || sr <= 0.0 {
+        return false;
+    }
+    let clip = &tl.clips[*ci];
+    let ClipSrc::Auto(ai) = clip.src else { return false };
+    let step = tl.tempo.bpm_at(beat) / (60.0 * f64::from(sr));
+    let end = beat + (frames - 1) as f64 * step;
+    if end >= tl.loop_range.map_or(tl.song_end, |r| r.1) {
+        return false;
+    }
+    let Some(a) = tl.autos.get(ai) else { return false };
+    let mut points = [(0, 0.0); 16];
+    let bounds = (clip.offset, clip.offset + (clip.end - clip.start));
+    let Some(n) = plugin_automation_points(&a.env.points, beat - clip.start + clip.offset, step, frames, bounds, &mut points) else {
+        return false;
+    };
+    let Some(p) = slot(g, fx).and_then(|s| s.proc.as_mut()) else { return false };
+    p.set_plugin_curve(param_id, &points[..n])
+}
+
+#[cfg(test)]
+mod plugin_automation_tests {
+    use super::plugin_automation_points;
+    use crate::model::{AutoPoint, CurveShape};
+    fn hold(t: f64, v: f32) -> AutoPoint {
+        AutoPoint { shape: CurveShape::Hold, ..AutoPoint::at(t, v) }
+    }
+
+    fn interpolate(points: &[(usize, f64)], j: usize) -> f64 {
+        let k = points.partition_point(|p| p.0 < j);
+        if k == 0 {
+            return points[0].1;
+        }
+        let (a, av) = points[k - 1];
+        let (b, bv) = points[k];
+        av + (bv - av) * (j - a) as f64 / (b - a) as f64
+    }
+
+    #[test]
+    fn both_edges_survive_inside_and_across_blocks() {
+        for rate in [44100, 48000] {
+            let step = 2.0 / rate as f64;
+            for width in [1, 37, 257, 441, 512, 1024] {
+                for (a, b) in [(24064, 24065), (24063, 24064), (24061, 24071), (24065, 24075), (24085, 24213), (24097, 24576)] {
+                    let lane = [hold(0., 0.5), hold(a as f64 * step, 0.25), hold(b as f64 * step, 0.5)];
+                    let mut start = 23552;
+                    while start < 25000 {
+                        let mut out = [(0, 0.); 16];
+                        let n = plugin_automation_points(&lane, start as f64 * step - 5e-16, step, width, (0., 4.), &mut out).unwrap();
+                        assert_eq!(out[n - 1].0, width - 1);
+                        for j in 0..width {
+                            let expected = if (a..b).contains(&(start + j)) { 0.25 } else { 0.5 };
+                            assert_eq!(interpolate(&out[..n], j), expected, "frame {} rate {rate} width {width}", start + j);
+                        }
+                        start += width;
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_hold_and_linear_knot_preserve_each_sample() {
+        let lane = [hold(0., 0.5), hold(8.5, 0.25), AutoPoint::at(32.25, 0.75), hold(41., 0.5)];
+        let mut out = [(0, 0.); 16];
+        let n = plugin_automation_points(&lane, 0., 1., 64, (0., 64.), &mut out).unwrap();
+        for j in 0..64 {
+            let expected = match j {
+                0..=8 | 41.. => 0.5,
+                9..=32 => 0.25 + 0.5 * (j as f64 - 8.5) / 23.75,
+                _ => 0.75,
+            };
+            assert!((interpolate(&out[..n], j) - expected).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn no_truncated_or_curved_ramps() {
+        let mut lane: Vec<_> = (0..40).map(|i| hold(i as f64, 0.3)).collect();
+        let mut out = [(0, 0.); 16];
+        assert!(plugin_automation_points(&lane, 0., 1., 40, (0., 40.), &mut out).is_none());
+        assert!(plugin_automation_points(&lane, 0., 1., 0, (0., 40.), &mut out).is_none());
+        lane[1].shape = CurveShape::Curve;
+        lane[1].tension = 0.5;
+        assert!(plugin_automation_points(&lane, 0., 1., 3, (0., 40.), &mut out).is_none());
+    }
+
+    #[test]
+    fn clamp_at_clip_boundaries_does_not_lose_the_last_pulse() {
+        let lane = [hold(0., 0.5), hold(480., 0.25), hold(490., 0.5), hold(501., 0.1)];
+        let mut out = [(0, 0.); 16];
+        let n = plugin_automation_points(&lane, 0., 1., 512, (0., 500.), &mut out).unwrap();
+        for j in 0..512 {
+            assert_eq!(interpolate(&out[..n], j), if (480..490).contains(&j) { 0.25 } else { 0.5 });
+        }
+    }
+}
+
 /// Moves automated parameters to their value at `beat`. Allocation-free.
+#[allow(clippy::too_many_arguments)]
 fn apply_automation(
     tl: &mut Timeline,
     g: &mut Graph,
@@ -5518,8 +5717,13 @@ fn apply_automation(
     reports: &mut Option<rtrb::Producer<(u64, u32)>>,
     rec: bool,
     beat: f64,
+    frames: usize,
+    sr: f32,
 ) {
     for di in 0..tl.drives.len() {
+        if send_plugin_automation(tl, g, &tl.drives[di], beat, frames, sr) {
+            continue;
+        }
         let Some(v) = drive_value(tl, &tl.drives[di], beat) else { continue };
         write_target(tl, g, synths, plugs, reports, rec, tl.drives[di].target, v);
     }

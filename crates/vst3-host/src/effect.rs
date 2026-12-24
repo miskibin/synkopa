@@ -962,6 +962,7 @@ pub struct Vst3Effect {
     processor: ComPtr<IAudioProcessor>,
     io: Io,
     input_changes: ComWrapper<ParameterChanges>,
+    curves: crate::host::BlockCurves,
     output_changes: ComWrapper<ParameterChanges>,
     events: ComWrapper<EmptyEventList>,
     /// Consumer side of the inbox's overflow ring.
@@ -1016,7 +1017,7 @@ impl Vst3Effect {
         }
         self.io.feed_side(key, frames);
         self.io.wire();
-        self.input_changes.fill(&self.shared.inbox, &mut self.unlisted);
+        self.curves.fill(&self.input_changes, &self.shared.inbox, &mut self.unlisted, offset, frames);
         self.output_changes.clear();
 
         let mut context = process_context(self.sample_rate, self.continuous_samples, ctx, offset);
@@ -1142,13 +1143,19 @@ impl Processor for Vst3Effect {
         self.shared.latency.load(Ordering::Acquire) as usize
     }
 
+    fn set_plugin_curve(&mut self, id: u32, points: &[(usize, f64)]) -> bool {
+        self.curves.queue(&self.shared.inbox, id, points)
+    }
+
+    fn finish_plugin_curves(&mut self) {
+        self.curves.clear();
+    }
+
     fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
         let v = f64::from(normalized);
-        // the mailbox is the same lock-free path `set_param` uses: atomics only,
-        // drained by the next `run_block`. Automation values are already
-        // normalized 0..1; clamp finite strays, drop NaN.
+        // Never enter the controller's mutex-backed overflow path from audio.
         if v.is_finite() {
-            self.shared.inbox.post(param_id, v.clamp(0.0, 1.0));
+            self.curves.scalar(&self.shared.inbox, param_id, v.clamp(0.0, 1.0));
         }
     }
 }
@@ -1388,6 +1395,7 @@ pub(crate) fn instantiate_effect(
         processor: parts.processor,
         io: Io::new(&parts.layout, max_block),
         input_changes: ParameterChanges::new(),
+        curves: crate::host::BlockCurves::new(&parts.shared.inbox),
         output_changes: ParameterChanges::new(),
         events: EmptyEventList::new(),
         unlisted: parts.unlisted,
@@ -1656,11 +1664,10 @@ impl Instrument for Vst3Instrument {
     }
 
     fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
-        // as `Vst3Effect::set_plugin_param`: the lock-free mailbox `set_param` uses, drained
-        // into the next block's input parameter changes
+        // Instrument automation is scalar. Ignore unlisted ids on the RT thread.
         let v = f64::from(normalized);
         if v.is_finite() {
-            self.shared.inbox.post(param_id, v.clamp(0.0, 1.0));
+            self.shared.inbox.post_listed(param_id, v.clamp(0.0, 1.0));
         }
     }
 }
