@@ -1,8 +1,9 @@
 // Pure helpers of the mixer: strip labels, FL-style channel routing (Ctrl+L / Shift+Ctrl+L),
 // the Channel Rack's multi-selection and the Mix view's snapshot of the arrange layout.
 // Tested in mixer.test.ts.
-import { VOL_UNITY, type Id, type Insert, type Op, type Project } from '../api/types';
+import { VOL_UNITY, type Clip, type Id, type Insert, type Op, type Project } from '../api/types';
 import type { UiState } from '../state/ui';
+import { copyClip } from './clipOps';
 import { eqIsDefault, eqOf } from './stripEq';
 
 /** A name the app gave an insert ("Insert 7"): the strip shows only its number then. */
@@ -139,6 +140,26 @@ export function routeToFreeInsert(p: Project, name: string, color: string, newId
     ? { ...free, name, color }
     : { id: newId(), name, color, vol: VOL_UNITY, pan: 0, muted: false, solo: false, fx: [] };
   return { insert, ops: [{ op: 'putInsert', insert }, ...route(insert.id)], created: !free };
+}
+
+/**
+ * A mixer strip dropped on Playlist clip `target`: route its sound to `insert`. An audio clip takes
+ * every clip of its sample along (they share the insert, FL's audio clip channel), a comp only
+ * itself, and a target inside the selection the other selected recordings too. `ids` are all the
+ * clips that will play there, `changed` those that do not yet, `ops` builds their edit (it copies the
+ * clips, so a drag's preview leaves it to the drop). Null for a pattern or an automation
+ * clip: those have no insert of their own.
+ */
+export function routeClipsTo(clips: readonly Clip[], target: Id, sel: readonly Id[], insert: Id): { ids: Id[]; changed: number; ops: () => Op[] } | null {
+  const own = (c: Clip) => c.kind === 'audio' || c.kind === 'comp';
+  const hit = clips.find(c => c.id === target);
+  if (!hit || !own(hit)) return null;
+  const picked = new Set(sel.includes(target) ? sel : [target]);
+  const direct = clips.filter(c => own(c) && picked.has(c.id));
+  const sounds = new Set(direct.filter(c => c.kind === 'audio').map(c => c.ref));
+  const all = clips.filter(c => (c.kind === 'audio' ? sounds.has(c.ref) : c.kind === 'comp' && picked.has(c.id)));
+  const changed = all.filter(c => c.insert !== insert);
+  return { ids: all.map(c => c.id), changed: changed.length, ops: () => [{ op: 'putClips', clips: changed.map(c => ({ ...copyClip(c), insert })) }] };
 }
 
 /** Same precedence as Project::clip_insert, including an explicit Master override. */

@@ -16,6 +16,7 @@ let unmount: () => void;
 
 beforeEach(async () => {
   localStorage.clear();
+  document.elementFromPoint ??= () => null; // jsdom has no hit testing: never over the Playlist
   Element.prototype.scrollTo ??= function () { /* jsdom has no scrolling */ };
   const backend = await import('../api/backend');
   mock = (await backend.getBackend()) as MockBackend;

@@ -111,6 +111,13 @@ export const playlistZoom = {
   fit: () => zoomImpl?.fit(),
 };
 
+/** The clips a mixer strip dragged over the Playlist would be routed from (`ok`), or the one that cannot be. */
+const [insertDrop, setInsertDrop] = createSignal<{ ids: readonly Id[]; ok: boolean } | null>(null);
+export { setInsertDrop };
+let clipAtImpl: ((x: number, y: number) => Clip | null) | null = null;
+/** The clip drawn at a client point (a take lane counts as its comp), or null. */
+export const clipAtPoint = (clientX: number, clientY: number): Clip | null => clipAtImpl?.(clientX, clientY) ?? null;
+
 /** Place a pattern/source clip at a client point (browser drag). */
 export function dropClipAt(clientX: number, clientY: number, kind: Clip['kind'], ref: Id, alt: boolean): boolean {
   const p = gridPoint(clientX, clientY);
@@ -998,6 +1005,20 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     const k = Math.floor(dy / LANE_H), take = row.comp.takes[k]; if (!take) return null;
     return { ...row, ti, k, take, cb: toComp(row.clip, x / U.bw) };
   }
+  clipAtImpl = (x, y) => {
+    const p = pt({ clientX: x, clientY: y }); if (!p.inside) return null;
+    // a take lane spans the song: only where its take is drawn is there a recording
+    const L = laneHit(p.x, p.y);
+    return L ? (L.cb >= L.take.start && L.cb < takeEnd(L.take) ? L.clip : null) : hit(p.x, p.y)?.c ?? null;
+  };
+  onCleanup(() => { clipAtImpl = null; setInsertDrop(null); });
+  /** Outlines of the clips under a dragged mixer strip (`insertDrop`), only those in view. */
+  const dropBoxes = createMemo(() => {
+    const d = insertDrop(); if (!d) return [];
+    const ids = new Set(d.ids), t = tops(), hs = laneHs(), x0 = scroll().x, x1 = x0 + viewW();
+    return S.project.clips.filter(c => ids.has(c.id) && (c.start + c.len) * U.bw >= x0 && c.start * U.bw <= x1)
+      .map(c => ({ x: c.start * U.bw, y: t[c.track] + 1, w: Math.max(3, c.len * U.bw - 1), h: hs[c.track] - 2 }));
+  });
   // the clip-menu hint is said once: said on every clip it would wipe what the status line was telling
   let clipHinted = false;
   const hover = (e: PointerEvent) => {
@@ -2429,6 +2450,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
                 onPointerDown={gridDown} onPointerMove={hover} onPointerLeave={() => { setEnvHover(null); setGripClip(null); }}
                 onDblClick={gridDbl} onContextMenu={e => e.preventDefault()} />
               <canvas ref={fadeCv} class="gridCanvas gridOverlay" />
+              <For each={dropBoxes()}>{b => <div class={['insdrop', { no: !insertDrop()?.ok }]} style={{ left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' }} />}</For>
               <Show when={mq()}>{m => <div class="marquee" style={{ left: m().x + 'px', top: m().y + 'px', width: m().w + 'px', height: m().h + 'px' }} />}</Show>
               <Show when={zbox()}>{z => <div class="zoombox" style={{ left: Math.min(z().x0, z().x1) + 'px', top: Math.min(z().y0, z().y1) + 'px', width: Math.abs(z().x1 - z().x0) + 'px', height: Math.abs(z().y1 - z().y0) + 'px' }} />}</Show>
             </div>

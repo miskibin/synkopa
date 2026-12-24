@@ -8,7 +8,8 @@ import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { PLUGIN_FORMAT_LABEL, loadErrorText, stoppedReason, unsafeReason, VOL_UNITY, type Fx, type Id, type Insert, type Op } from '../api/types';
 import { clamp, fmtPdcMs, panText, volText, widthText as widText } from '../lib/format';
-import { stripLabel } from '../lib/mixer';
+import { routeClipsTo, stripLabel } from '../lib/mixer';
+import { clipAtPoint, setInsertDrop } from './Playlist';
 import { t as tr, tName } from '../lib/i18n';
 import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip';
 import { routeSelectedChannels, selectedChannels } from '../state/pattern';
@@ -23,7 +24,7 @@ import { commit, Gesture, wheelEdit } from '../state/edit';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { MiniKnob } from '../ui/Knob';
-import { arrVersion, heardInserts, insName, projVersion, rawOf, S } from '../state/store';
+import { arrVersion, heardInserts, insName, projVersion, rawOf, S, srcOf } from '../state/store';
 import { tele } from '../state/telemetry';
 import { detached, openGradient, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { elementAt, query } from '../ui/surfaces';
@@ -156,26 +157,47 @@ export function moveInsertBy(d: number, id: Id = U.mixSel) {
   });
 }
 
+/** What dropping insert `id` at a point of the Playlist does: its label, and `drop` when it routes a clip. Null = not over the Playlist. */
+function clipDrop(x: number, y: number, id: Id, name: string): { label: string; ids: Id[]; ok: boolean; drop?: () => void } | null {
+  if (!elementAt(x, y)?.closest('.plwrap')) return null;
+  const c = clipAtPoint(x, y);
+  if (!c) return { label: tr('c.mix.clipHint', { name }), ids: [], ok: false };
+  const plan = routeClipsTo(rawOf(S.project).clips, c.id, U.sel, id);
+  if (!plan) return { label: tr(c.kind === 'pat' ? 'c.mix.clipPattern' : 'c.mix.clipAuto'), ids: [c.id], ok: false };
+  const n = plan.ids.length, clip = srcOf(c)?.name ?? '';
+  if (!plan.changed) return { label: tr('c.mix.clipAlready', { clip, name }), ids: plan.ids, ok: true };
+  const label = n > 1 ? tr('c.mix.clipsTo', { clip, name, n }) : tr('c.mix.clipTo', { clip, name });
+  return { label, ids: plan.ids, ok: true, drop: () => commit(plan.ops(), tr('d.smp.routing')) };
+}
+
+/** The insert whose strip is being dragged: it stays built while auto-scroll carries it far from where it started. */
+const [draggedIns, setDraggedIns] = createSignal<Id | null>(null);
 /**
  * Drag a strip by its name row to reorder the mixer — the Playlist's lane drag and the Channel
  * Rack's row drag, sideways: past a few px the strip lifts and follows the pointer, the strips it
  * passes slide aside to show where it lands, the row scrolls at its edges, Esc puts it back, and
  * the drop is one undo step (`moveInsertTo`). The Master stays first; a plain click still selects
- * and a double click still renames.
+ * and a double click still renames. Over the Playlist the strip goes back to its place and the drop
+ * routes the recording under the pointer to this insert instead (`clipDrop`).
  */
-/** The insert whose strip is being dragged: it stays built while auto-scroll carries it far from where it started. */
-const [draggedIns, setDraggedIns] = createSignal<Id | null>(null);
 function startInsertDrag(e: PointerEvent, id: Id) {
   const row = (e.currentTarget as HTMLElement).closest<HTMLElement>('.striprow'), scroller = row?.parentElement;
   const from = mixerInserts().findIndex(m => m.id === id);
   if (!row || !scroller || from < 1) return;
-  const n = mixerInserts().length, x0 = e.clientX, scroll0 = scroller.scrollLeft;
+  const n = mixerInserts().length, x0 = e.clientX, y0 = e.clientY, scroll0 = scroller.scrollLeft;
   const name = insName(mixerInserts()[from]);
   // the strips in mixer order (a placeholder stands in for one scrolled far out of view)
   const strips = () => [...row.querySelectorAll<HTMLElement>(':scope > .strip')];
   // one strip's step along the row, measured (the Master's gap is not part of it)
   const ss = strips(), w = ss.length > 2 ? ss[2].getBoundingClientRect().left - ss[1].getBoundingClientRect().left || stripPx() : stripPx();
   let lifted = false, cancelled = false, to = from;
+  let over: ReturnType<typeof clipDrop> = null, marked = '';
+  const mark = (d: typeof over) => {
+    over = d;
+    const key = d ? d.ok + ':' + d.ids.join() : '';
+    if (key !== marked) { marked = key; setInsertDrop(d?.ids.length ? { ids: d.ids, ok: d.ok } : null); }
+    if (!d) setU('ghost', null);
+  };
   const paint = (dx: number) => {
     strips().forEach((s, k) => {
       if (k === from) { s.style.translate = dx + 'px 0'; return; }
@@ -190,17 +212,24 @@ function startInsertDrag(e: PointerEvent, id: Id) {
   // the Mixer closed (F9) or rebuilt its row mid-drag: the drag ends, nothing is dropped
   const gone = () => {
     if (row.isConnected || cancelled) return false;
-    cancelled = true; es.stop(); setDraggedIns(null); if (lifted) dragCursor(null);
+    cancelled = true; es.stop(); mark(null); setDraggedIns(null); if (lifted) dragCursor(null);
     return true;
   };
   const run = (ev: PointerEvent) => {
     if (cancelled || gone()) return;
     if (!lifted) {
-      if (Math.abs(ev.clientX - x0) < 5) return;
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
       lifted = true; dragCursor('grabbing'); setDraggedIns(id);
       row.classList.add('reordering');
       if (motionOK()) row.classList.add('animate');
       strips()[from]?.classList.add('lifted');
+    }
+    const d = clipDrop(ev.clientX, ev.clientY, id, name);
+    if (d || over) mark(d);
+    if (d) {
+      to = from; paint(0); say(d.label);
+      setU('ghost', { x: ev.clientX + 12, y: ev.clientY + 8, name: d.label, color: mixerInserts()[from]?.color ?? 'var(--blue)' });
+      return;
     }
     const dx = clamp(ev.clientX - x0 + scroller.scrollLeft - scroll0, (1 - from) * w, (n - 1 - from) * w);
     to = clamp(Math.round(from + dx / w), 1, n - 1);
@@ -208,14 +237,17 @@ function startInsertDrag(e: PointerEvent, id: Id) {
     say(to === from ? tr('c.mix.dragSame') : tr('c.mix.dragTo', { name, n: to }));
   };
   const es = edgeScroller(() => scroller.getBoundingClientRect(), dx => { const b = scroller.scrollLeft; scroller.scrollLeft += dx; return scroller.scrollLeft !== b; }, run, { x: true });
-  const esc = escCancels(() => lifted && !cancelled, () => { cancelled = true; es.stop(); clear(); setDraggedIns(null); dragCursor(null); say(tr('c.mix.dragCancel')); });
-  track(ev => { if (ev.pointerId !== e.pointerId) return; run(ev); if (lifted && !cancelled) es.move(ev); }, ev => {
-    es.stop(); esc.off(); setDraggedIns(null);
+  const esc = escCancels(() => lifted && !cancelled, () => { cancelled = true; es.stop(); mark(null); clear(); setDraggedIns(null); dragCursor(null); say(tr('c.mix.dragCancel')); });
+  track(ev => { if (ev.pointerId !== e.pointerId) return; run(ev); if (over) es.stop(); else if (lifted && !cancelled) es.move(ev); }, ev => {
+    // planned again at the release: the project may have changed since the last move
+    const onClip = over && ev.type === 'pointerup' && row.isConnected ? clipDrop(ev.clientX, ev.clientY, id, name) : null, wasOver = !!over;
+    es.stop(); esc.off(); mark(null); setDraggedIns(null);
     if (!lifted) return;
     dragCursor(null);
     const drop = ev.type === 'pointerup' && !cancelled && row.isConnected && to !== from;
     // the preview already shows the new order: clear it in the same frame the order changes
     clear();
+    if (wasOver) { onClip?.drop?.(); if (onClip) say(onClip.label); return; }
     if (!drop) { if (!cancelled) say(tr('c.mix.dragSame')); return; }
     if (A.moveInsertTo(id, to)) {
       followInsert(id);
