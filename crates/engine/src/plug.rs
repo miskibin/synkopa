@@ -19,6 +19,9 @@ pub const MAX_PLUGS: usize = 64;
 const PENDING: usize = 4096;
 /// Notes an instance tracks as sounding, so a stop can end every one of them.
 const SOUNDING: usize = 512;
+/// What sharing a block's instruments between threads must save (ns) to be worth waking them:
+/// light plugins stay on the audio thread.
+const WORTH_SHARING: f32 = 50_000.0;
 
 /// MIDI controllers the host sends.
 pub const CC_MOD_WHEEL: u8 = 1;
@@ -49,6 +52,12 @@ pub struct PlugInst {
     /// Level of the route the latest note took on top of the channel's (the fader of a
     /// track whose insert the channel skips).
     route: f32,
+    /// What rendering one frame costs (ns): follows a rise at once, a fall slowly.
+    cost: f32,
+    /// This block's output: gains, and the buffers it is mixed into (`None`: nowhere).
+    mix: (f32, f32, Option<Dest>),
+    /// This block renders beside the other instruments, into `bl`/`br`.
+    shared: bool,
 }
 
 impl PlugInst {
@@ -69,7 +78,18 @@ impl PlugInst {
             br: vec![0.0; max_block.max(1)],
             gain: (0.0, 0.0),
             route: 1.0,
+            cost: 0.0,
+            mix: (0.0, 0.0, None),
+            shared: false,
         }
+    }
+
+    /// [`Self::process`] with this block's gains, timed.
+    fn play(&mut self, n: usize, ctx: &ProcessCtx, sink: impl FnMut(usize, &[f32], &[f32])) {
+        let t0 = std::time::Instant::now();
+        self.process(n, ctx, self.mix.0, self.mix.1, sink);
+        let cost = t0.elapsed().as_nanos() as f32 / n.max(1) as f32;
+        self.cost = cost.max(self.cost + (cost - self.cost) / 16.0);
     }
 
     fn new_id(&mut self) -> i32 {
@@ -356,6 +376,12 @@ impl PlugBank {
 
     /// Mixes each instance where its notes were played. Before the first host note, use the
     /// channel's audition route so the plugin's own keyboard can sound.
+    ///
+    /// With a `pool`, instances heavy enough for it render side by side into their own buffers
+    /// and are mixed here in order: the same result as one after another. An instance is only
+    /// ever in one call at a time, but may change threads between blocks, as hosts do; one that
+    /// asks for it ([`Instrument::one_core`]) stays on this thread, with nothing beside it.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         n: usize,
@@ -363,14 +389,39 @@ impl PlugBank {
         inserts: &mut [InsertRt],
         chans: &[ChanRt],
         ctx: &ProcessCtx,
+        pool: Option<&crate::pool::RtPool>,
         track_dirty: &mut [bool],
     ) {
+        let (mut sum, mut most) = (0f32, 0f32);
         for s in self.insts.iter_mut() {
             let chan = chans.iter().find(|c| c.id == s.chan);
             let (g, pan) = chan.map(|c| (if c.on { c.gain } else { 0.0 }, c.pan)).unwrap_or((0.0, 0.0));
             let (pl, pr) = pan_gains(pan);
             let dest = s.dest.or_else(|| chan.map(|c| Dest::Insert(c.home)));
-            let out: Option<(&mut [f32], &mut [f32])> = match dest {
+            let dest = dest.filter(|d| match *d {
+                Dest::Track(t) => t < tracks.len(),
+                Dest::Insert(k) => k < inserts.len(),
+                Dest::Click => false,
+            });
+            s.mix = if dest.is_some() { (g * pl, g * pr, dest) } else { (0.0, 0.0, None) };
+            // (a block longer than its buffers renders in pieces, each mixed at once)
+            s.shared = pool.is_some() && n <= s.bl.len() && !s.inst.one_core();
+            if s.shared {
+                let cost = s.cost * n as f32;
+                (sum, most) = (sum + cost, most.max(cost));
+            }
+        }
+        // side by side they take as long as the longest one at best
+        let pool = pool.filter(|_| sum - most > WORTH_SHARING);
+        if let Some(pool) = pool {
+            pool.for_each_mut(&mut self.insts, &|_, s| {
+                if s.shared {
+                    s.play(n, ctx, |_, _, _| {});
+                }
+            });
+        }
+        for s in self.insts.iter_mut() {
+            let mut out: Option<(&mut [f32], &mut [f32])> = match s.mix.2 {
                 Some(Dest::Track(t)) => tracks.get_mut(t).map(|(l, r)| {
                     track_dirty[t] = true;
                     (&mut l[..], &mut r[..])
@@ -381,14 +432,18 @@ impl PlugBank {
                 }),
                 _ => None,
             };
-            match out {
-                Some((l, r)) => s.process(n, ctx, g * pl, g * pr, |o, a, b| {
+            let mut add = |o: usize, a: &[f32], b: &[f32]| {
+                if let Some((l, r)) = out.as_mut() {
                     for i in 0..a.len() {
                         l[o + i] += a[i];
                         r[o + i] += b[i];
                     }
-                }),
-                None => s.process(n, ctx, 0.0, 0.0, |_, _, _| {}),
+                }
+            };
+            if pool.is_some() && s.shared {
+                add(0, &s.bl[..n], &s.br[..n]);
+            } else {
+                s.play(n, ctx, add);
             }
         }
     }

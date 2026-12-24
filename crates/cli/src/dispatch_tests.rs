@@ -355,6 +355,10 @@ fn plugin_and_zip_verbs_demand_their_ids() {
     let (_, v) = sent_for(&["plugin-isolate", "--fx", "4", "--status"]);
     assert_eq!(v, json!({ "fxId": 4 }), "--status only asks");
     assert_eq!(usage_of(&["plugin-isolate", "--format", "lv2"]), "missing --cid");
+    let (c, v) = sent_for(&["plugin-one-core", "--fx", "4"]);
+    assert_eq!((c.as_str(), v), ("plugin_one_core", json!({ "fxId": 4, "oneCore": true })));
+    let (_, v) = sent_for(&["plugin-multi-core", "--fx", "4"]);
+    assert_eq!(v, json!({ "fxId": 4, "oneCore": false }));
     let (c, v) = sent_for(&["plugin-reload", "--fx", "4"]);
     assert_eq!(c, "plugin_reload");
     assert_eq!(v, json!({ "fxId": 4 }));

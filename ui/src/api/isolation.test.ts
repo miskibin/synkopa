@@ -16,6 +16,22 @@ async function withCrashy(n = 1) {
   return { be, ids };
 }
 
+describe('plugin instruments on one core', () => {
+  it('keeps the choice per plugin, for instruments only, without an edit', async () => {
+    const { be, ids: [fx] } = await withCrashy();
+    const s = await be.getState();
+    const ids = [s.project.nextId + 90, s.project.nextId + 91];
+    for (const id of ids) await be.applyOps([{ op: 'putChannel', channel: { ...s.project.channels![0], id, name: 'Toy', kind: 'plugin', plugin: { ...CRASHY, format: 'vst3' } } as never }]);
+    const before = (await be.getState()).revision;
+    expect(await be.pluginOneCore(ids[0])).toBe(false);
+    expect(await be.pluginOneCore(ids[0], true)).toBe(true);
+    expect(await be.pluginOneCore(ids[1])).toBe(true); // the same plugin on another channel
+    expect(await be.pluginOneCore(ids[1], false)).toBe(false);
+    expect((await be.getState()).revision).toBe(before);
+    await expect(be.pluginOneCore(fx, true)).rejects.toThrow('only plugin instruments');
+  });
+});
+
 describe('plugins in a separate process', () => {
   it('reads a stopped plugin\'s sentence without the marker, and nothing from other errors', () => {
     expect(stoppedReason(`Amp: ${PLUGIN_STOPPED}it crashed (abort, signal 6) in its separate process.`)).toBe('Amp: it crashed (abort, signal 6) in its separate process.');

@@ -234,6 +234,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     openingCrashDismiss: () => invoke('opening_crash_dismiss'),
     pluginBlock: (format, path) => invoke('plugin_block', { format, path }),
     pluginLoadAnyway: fxId => invoke('plugin_load_anyway', { fxId }),
+    pluginOneCore: (fxId, oneCore) => invoke('plugin_one_core', { fxId, oneCore: oneCore ?? null }),
     pluginIsolation: (who, isolated) => invoke('plugin_isolation', { ...who, isolated: isolated ?? null }),
     pluginReload: fxId => invoke('plugin_reload', { fxId }),
     pluginParams: fxId => invoke('plugin_params', { fxId }),

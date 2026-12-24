@@ -334,7 +334,7 @@ fn load_anyway_needs_a_hosted_plugin_to_trust() {
 #[test]
 fn isolation_and_reload_need_a_hosted_plugin() {
     let (h, fx_id, _) = with_an_fx();
-    for verb in ["plugin_isolation", "plugin_reload"] {
+    for verb in ["plugin_isolation", "plugin_one_core", "plugin_reload"] {
         let e = control(&h, verb, &json!({ "fxId": fx_id }), None, None).unwrap_err();
         assert_eq!(e, "that effect is not a hosted plugin", "{verb}: {e}");
         let e = control(&h, verb, &json!({ "fxId": 4242, "isolated": true }), None, None).unwrap_err();
@@ -351,6 +351,8 @@ fn isolation_and_reload_need_a_hosted_plugin() {
     // asking changes nothing
     let r = control(&h, "plugin_isolation", &json!({ "format": "lv2", "cid": "urn:wave:never-chosen" }), None, None).unwrap();
     assert_eq!(r, json!({ "isolated": false }));
+    let r = control(&h, "plugin_one_core", &json!({ "format": "vst3", "cid": "never-chosen" }), None, None).unwrap();
+    assert_eq!(r, json!({ "oneCore": false }));
 }
 
 // ---------------------------------------------------------------- export formats

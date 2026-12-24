@@ -193,7 +193,10 @@ fn play(workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
 }
 
 fn play_project(p: Project, workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
-    let e = Engine::new(p, Arc::new(NoPlugins));
+    play_engine(&Engine::new(p, Arc::new(NoPlugins)), workers, blocks, count)
+}
+
+fn play_engine(e: &Arc<Engine>, workers: usize, blocks: usize, count: bool) -> (Vec<f32>, u64, usize) {
     e.set_render_workers(workers);
     let mut rt = e.create_rt(SR, BLOCK);
     let pool_threads = rt.workers();
@@ -267,6 +270,143 @@ fn workers_do_not_allocate_while_playing() {
     let (_, allocs, threads) = play(4, 400, true);
     assert_eq!(threads, 3);
     assert_eq!(allocs, 0, "the audio thread or a worker allocated");
+}
+
+// ---- plugin instruments: heavy ones render side by side
+
+mod plugins {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::{Duration, Instant};
+
+    /// Where the instances ran, per class id: on the callback's thread, elsewhere.
+    #[derive(Default)]
+    struct Ran {
+        here: AtomicUsize,
+        elsewhere: AtomicUsize,
+        running: AtomicUsize,
+        /// Most instances inside `process` at once while a one-core instance was.
+        beside_one_core: AtomicUsize,
+    }
+
+    /// A decaying tone per note that takes `work` to render.
+    struct Tone {
+        level: f32,
+        phase: f32,
+        freq: f32,
+        work: Duration,
+        one_core: bool,
+        callback: std::thread::ThreadId,
+        ran: Arc<Ran>,
+    }
+
+    impl Instrument for Tone {
+        fn prepare(&mut self, _: f32, _: usize) {}
+        fn process(&mut self, events: &[InstEvent], l: &mut [f32], r: &mut [f32], _: &ProcessCtx) {
+            let beside = self.ran.running.fetch_add(1, SeqCst);
+            let here = std::thread::current().id() == self.callback;
+            if here { &self.ran.here } else { &self.ran.elsewhere }.fetch_add(1, SeqCst);
+            for i in 0..l.len() {
+                for e in events.iter().filter(|e| e.offset as usize == i) {
+                    if let InstMsg::NoteOn { key, vel, .. } = e.msg {
+                        (self.level, self.freq) = (vel * 0.1, f32::from(key) * 0.0021);
+                    }
+                }
+                self.phase = (self.phase + self.freq).fract();
+                self.level *= 0.9999;
+                l[i] = (self.phase * std::f32::consts::TAU).sin() * self.level;
+                r[i] = l[i] * 0.7;
+            }
+            let t0 = Instant::now();
+            while t0.elapsed() < self.work {
+                std::hint::spin_loop();
+            }
+            if self.one_core {
+                self.ran.beside_one_core.fetch_max(beside, SeqCst);
+            }
+            self.ran.running.fetch_sub(1, SeqCst);
+        }
+        fn one_core(&self) -> bool {
+            self.one_core
+        }
+    }
+
+    struct Tones {
+        work: Duration,
+        callback: std::thread::ThreadId,
+        many: Arc<Ran>,
+    }
+
+    impl PluginFactory for Tones {
+        fn create(&self, _: Id, _: &PluginRef, _: f32, _: usize, _: bool) -> Result<Box<dyn Processor>, String> {
+            Err("instruments only".into())
+        }
+        fn create_instrument(&self, _: Id, p: &PluginRef, _: f32, _: usize, _: bool) -> Result<Box<dyn Instrument>, String> {
+            let one_core = p.cid == "one";
+            Ok(Box::new(Tone {
+                level: 0.0,
+                phase: 0.0,
+                freq: 0.0,
+                work: self.work,
+                one_core,
+                callback: self.callback,
+                ran: Arc::clone(&self.many),
+            }))
+        }
+        fn release(&self, _: Id) {}
+        fn state(&self, _: Id) -> Option<String> {
+            None
+        }
+    }
+
+    /// The synth project with its channels hosting plugins instead: `ones` of them keep to one core.
+    fn hosted(ones: usize) -> Project {
+        let mut p = project();
+        for (i, c) in p.channels.iter_mut().take(6).enumerate() {
+            c.src = ChannelSrc::Plugin {
+                plugin: PluginRef {
+                    format: "vst3".into(),
+                    path: "/toy.vst3".into(),
+                    cid: if i < ones { "one" } else { "many" }.into(),
+                    name: "Toy".into(),
+                    vendor: String::new(),
+                    state: None,
+                },
+            };
+        }
+        p.channels.truncate(6);
+        p
+    }
+
+    fn run(ones: usize, work: Duration, workers: usize) -> (Vec<f32>, u64, Arc<Ran>) {
+        let ran = Arc::new(Ran::default());
+        let e = Engine::new(hosted(ones), Arc::new(Tones { work, callback: std::thread::current().id(), many: Arc::clone(&ran) }));
+        let (out, allocs, _) = play_engine(&e, workers, 200, workers > 1);
+        (out, allocs, ran)
+    }
+
+    #[test]
+    fn heavy_instruments_share_the_cores_and_sound_exactly_like_one_thread() {
+        let _serial = serial();
+        let heavy = Duration::from_micros(150);
+        let (one, _, ran) = run(1, heavy, 1);
+        assert!(one.iter().any(|x| x.abs() > 1e-3), "the instruments are silent");
+        assert_eq!(ran.elsewhere.load(SeqCst), 0);
+        let (many, allocs, ran) = run(1, heavy, 4);
+        assert!(ran.elsewhere.load(SeqCst) > 0, "nothing was shared");
+        assert_eq!(ran.beside_one_core.load(SeqCst), 0, "an instrument ran beside one kept on one core");
+        let diff = one.iter().zip(&many).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+        assert_eq!(diff, 0, "{diff} samples differ between 1 and 4 threads");
+        assert_eq!(allocs, 0, "the audio thread or a worker allocated");
+    }
+
+    #[test]
+    fn instruments_kept_on_one_core_never_leave_the_audio_thread() {
+        let _serial = serial();
+        let (_, _, ran) = run(6, Duration::from_micros(150), 4);
+        assert!(ran.here.load(SeqCst) > 0);
+        assert_eq!(ran.elsewhere.load(SeqCst), 0);
+    }
 }
 
 // ---- Community effects: live slots run their guest code on worker threads, never here

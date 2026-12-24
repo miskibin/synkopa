@@ -8,10 +8,13 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **One core for a difficult plugin.** If a plugin instrument crackles or crashes when several play, turn on **One core** in its parameter view: it then never runs beside other instruments. The choice is kept for that plugin on this computer.
+
 - **Drag a mixer insert onto a recording.** Drag a strip by its name from the Mixer onto an audio clip in the Playlist, and the clip plays through that insert. Every clip of the same sample follows, and so do the other selected recordings.
 
 ### Fixed
 
+- **Several VST instruments no longer crowd onto one processor core.** Synkopa now spreads VST3 and CLAP instruments over several cores, as it already did for its own instruments and for effects. A song with a few heavy instruments crackles much later, and sounds the same.
 - **Songs with many samples need less processor again.** Since 0.9.66, samples played at another pitch, or recorded at another sample rate than your audio device runs at, took several times more processor than before. Most of that is gone, and they sound exactly the same.
 - **Steadier playback with some ASIO drivers.** When a driver runs its audio at normal priority, Synkopa now raises it, as it already did for WASAPI, so other programs interrupt the sound less.
 

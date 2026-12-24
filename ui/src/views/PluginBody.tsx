@@ -70,6 +70,7 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
   const loadErr = () => S.fxErrors[props.id];
   const [trusting, setTrusting] = createSignal(false);
   const [isolated, setIsolated] = createSignal<boolean | null>(null);
+  const [oneCore, setOneCore] = createSignal<boolean | null>(null);
   const [switching, setSwitching] = createSignal(false);
 
   const label = () => PLUGIN_FORMAT_LABEL[props.plugin?.format ?? 'vst3'];
@@ -96,6 +97,9 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
     void isolationChanged();
     void S.fxErrors[props.id];
     void be().pluginIsolation({ fxId: props.id }).then(setIsolated, () => {});
+  });
+  onMount(() => {
+    if (props.instrument) void be().pluginOneCore(props.id).then(setOneCore, () => {});
   });
   onMount(() => {
     load();
@@ -193,6 +197,18 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
         <span class="note ell pbody-meta" title={props.plugin?.cid}>
           {[props.plugin?.vendor, props.plugin?.path || props.plugin?.cid].filter(Boolean).join(' · ')}
         </span>
+        <Show when={props.instrument}>
+          <button
+            class={['smallbtn', 'isoproc', { on: !!oneCore() }]}
+            style={{ flex: 'none' }}
+            aria-pressed={oneCore() ? 'true' : 'false'}
+            disabled={oneCore() == null}
+            title={t(oneCore() ? 'c.fx.oneCoreOffTip' : 'c.fx.oneCoreTip')}
+            onClick={() => void be().pluginOneCore(props.id, !oneCore()).then(setOneCore, e => say(label() + ': ' + String(e)))}
+          >
+            {t('c.fx.oneCore')}
+          </button>
+        </Show>
         <button
           class={['smallbtn', 'isoproc', { on: !!isolated() }]}
           style={{ flex: 'none' }}

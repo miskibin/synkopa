@@ -13,6 +13,8 @@ use std::path::PathBuf;
 use parking_lot::Mutex;
 
 const FILE: &str = "plugin-isolation.json";
+/// The instruments kept on one core ("One core"): the same kind of choice, in a file of its own.
+const ONE_CORE_FILE: &str = "plugin-one-core.json";
 
 /// The plugin's identity in the file. Windows paths name the same module in any letter
 /// case and with either slash.
@@ -39,6 +41,11 @@ impl Isolation {
     /// The user's choices.
     pub fn load() -> Self {
         Self::with(wave_plugin_scan::data_file(FILE))
+    }
+
+    /// The instruments the user keeps on one core.
+    pub fn load_one_core() -> Self {
+        Self::with(wave_plugin_scan::data_file(ONE_CORE_FILE))
     }
 
     /// From `file` (`None`: nothing is read or written; tests).
