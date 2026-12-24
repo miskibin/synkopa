@@ -1,3 +1,4 @@
+import { standaloneTake } from '../lib/comp';
 import { mixerInserts } from './store';
 // Commands shared by the toolbar, keyboard, menus and views.
 import { coverSavedTo } from '../lib/exportCover';
@@ -1072,6 +1073,25 @@ export function insertTrack(i: number, grouped?: boolean) {
   const ids = S.project.tracks.map(t => t.id), movedId = allocId();
   commit(insertTrackOps(rawOf(S.project), i, movedId, grouped), t('d.act.op.addtrack'));
   shiftTakesOpen(ids, i, movedId);
+}
+/** Copy the full pass, including its source slip, at its original timeline position. */
+export function extractTake(clipId: number, takeId: number, i: number) {
+  const p = rawOf(S.project);
+  const c = p.clips.find(x => x.id === clipId && x.kind === 'comp');
+  const take = c && p.comps?.find(x => x.id === c.ref)?.takes.find(x => x.id === takeId);
+  if (!c || !take || i < 0 || i > p.tracks.length || lanesHeld()) return;
+  const audio = standaloneTake(p, c, take, allocId(), i);
+  if (!audio) return;
+  const ids = p.tracks.map(tr => tr.id), movedId = allocId();
+  const ops = insertTrackOps(p, i, movedId);
+  const lane = ops[0];
+  if (lane.op !== 'putTrack') return;
+  lane.track.name = take.name;
+  lane.track.color = take.color ?? p.tracks[c.track].color;
+  commit([...ops, { op: 'putClips', clips: [audio] }], t('a.pl.extractTake'));
+  shiftTakesOpen(ids, i, movedId);
+  setU('compSel', null);
+  setU('sel', [audio.id]);
 }
 export const addTrack = () => insertTrack(S.project.tracks.length);
 /** Apply a lane rearrangement (lib/trackGroups `planTrackMove` / `planStep`) as one undo step. What is keyed by a

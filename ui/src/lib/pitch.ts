@@ -32,13 +32,14 @@ export function scaleMask(scale: number): number {
 export const inScale = (m: number, key: number, mask: number) => (mask & (1 << ((((Math.round(m) - Math.round(key)) % 12) + 12) % 12))) !== 0;
 
 /** Nearest allowed MIDI note to `m` (pitch.rs `snap`). */
-export function snapNote(m: number, key: number, mask: number): number {
+export function snapNote(m: number, key: number, mask: number, chord?: readonly number[]): number {
   const base = Math.round(m);
   let best = base, bd = Infinity;
   for (let d = -6; d <= 6; d++) {
     const n = base + d;
     if (!inScale(n, key, mask)) continue;
-    const dist = Math.abs(n - m);
+    // A chord tone may win within 15 cents of the midpoint. Never expand the scale.
+    const dist = Math.abs(n - m) - (chord?.some(k => pc(k) === pc(n)) ? 0.30 : 0);
     if (dist < bd) { bd = dist; best = n; }
   }
   return best;
@@ -336,11 +337,11 @@ export function dragShift(center: number, startShift: number, rawCents: number, 
  * "Popraw wysokość" macro: move each note's centre `centerPct` of the way to the nearest scale
  * note and flatten `driftPct` of its drift. Returns the new tune.
  */
-export function correctPitch(tune: ClipTune, an: PitchAnalysis, idx: Iterable<number>, centerPct: number, driftPct: number, key: number, mask: number, speed: number | null = null): ClipTune {
+export function correctPitch(tune: ClipTune, an: PitchAnalysis, idx: Iterable<number>, centerPct: number, driftPct: number, key: number, mask: number, speed: number | null = null, harmony?: (start: number, end: number) => number[]): ClipTune {
   return editNotes(tune, idx, n => {
     const c = noteCenter(an, n.start, n.end);
     if (c == null) return {};
-    const target = snapNote(c, key, mask);
+    const target = snapNote(c, key, mask, harmony?.(n.start, n.end));
     return { shift: Math.round((target - c) * 100 * centerPct / 100), drift: Math.min(1, Math.max(0, driftPct / 100)), speed };
   });
 }

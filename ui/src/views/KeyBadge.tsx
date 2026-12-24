@@ -11,7 +11,7 @@ import { COMMON_SCALES, parentMajor, SCALES, scaleMask } from '../lib/pattern';
 import { modeOf } from '../lib/projectKey';
 import { commit } from '../state/edit';
 import { S } from '../state/store';
-import { keyName, setKeyOp, songKey, type SongKey } from '../state/songKey';
+import { keyName, keyNotes, setKeyOp, songKey, type SongKey } from '../state/songKey';
 import * as A from '../state/actions';
 import { keepCurrentKey, keySuggestion, projectKeyInfo, recheckProjectKey, watchProjectKey } from '../state/keySuggest';
 
@@ -66,8 +66,8 @@ function Fifths(props: { root: number; minor: boolean | null; scale: number; lab
     return minor ? (major + 9) % 12 === r : major === r;
   };
   const isSug = (r: number, minor: boolean) => !!props.sug && props.sug.root === r && props.sug.minor === minor;
-  const label = (r: number, minor: boolean) => NOTE_NAMES[r] + (minor ? 'm' : '');
-  const name = (r: number, minor: boolean) => NOTE_NAMES[r] + ' ' + t(minor ? 'b.sc.minor' : 'b.sc.major').toLowerCase();
+  const label = (r: number, minor: boolean) => keyNotes(r, minor ? 2 : 1)[r] + (minor ? 'm' : '');
+  const name = (r: number, minor: boolean) => keyNotes(r, minor ? 2 : 1)[r] + ' ' + t(minor ? 'b.sc.minor' : 'b.sc.major').toLowerCase();
   const press = (r: number, minor: boolean, e: Event) => props.onPick(r, minor, e.currentTarget as HTMLElement);
   return (
     <svg class="fifths" width="200" height="200" viewBox="0 0 200 200" role="radiogroup" aria-label={t('b.sk.circle')}>
@@ -85,7 +85,7 @@ function Fifths(props: { root: number; minor: boolean | null; scale: number; lab
           </g>
         );
       }}</For>
-      <text class="ctr" x={C} y={C - 3} text-anchor="middle">{props.known ? NOTE_NAMES[props.root] : '–'}</text>
+      <text class="ctr" x={C} y={C - 3} text-anchor="middle">{props.known ? keyNotes(props.root, props.scale)[props.root] : '–'}</text>
       <text class="ctrsub" x={C} y={C + 14} text-anchor="middle">{props.known ? props.label : t('b.sk.none').toLowerCase()}</text>
     </svg>
   );
@@ -100,13 +100,13 @@ function ScaleKeys(props: Keyboard) {
       <For each={WHITE}>{(pc, i) => (
         <g class={role(pc)}>
           <rect x={i() * W + 0.5} y="0.5" width={W - 2} height="57" rx="3" />
-          <Show when={role(pc) !== 'out'}><text x={i() * W + W / 2 - 0.5} y="50" text-anchor="middle">{NOTE_NAMES[pc]}</text></Show>
+          <Show when={role(pc) !== 'out'}><text x={i() * W + W / 2 - 0.5} y="50" text-anchor="middle">{keyNotes(props.root, props.scale)[pc]}</text></Show>
         </g>
       )}</For>
       <For each={BLACK}>{([pc, i]) => (
         <g class={'bk ' + role(pc)}>
           <rect x={i * W + W - 9.5} y="0" width="17" height="33" rx="2.5" />
-          <Show when={role(pc) !== 'out'}><text x={i * W + W - 1} y="27" text-anchor="middle">{NOTE_NAMES[pc]}</text></Show>
+          <Show when={role(pc) !== 'out'}><text x={i * W + W - 1} y="27" text-anchor="middle">{keyNotes(props.root, props.scale)[pc]}</text></Show>
         </g>
       )}</For>
     </svg>

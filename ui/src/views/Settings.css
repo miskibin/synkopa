@@ -119,3 +119,9 @@
 .setkeybtn.listen { border-color: var(--blue); color: var(--blue-hi); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 30%, transparent); font-family: var(--sans); }
 .setkeysfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
 .setkeysnote { font: 12.5px var(--sans); color: var(--fg2); min-height: 1em; }
+
+.paletteHeading { display: flex; align-items: center; gap: 12px; }
+.paletteHeading .setsection { flex: 1; }
+.paletteItem { position: relative; min-width: 0; }
+.paletteItem .themecard { width: 100%; }
+.paletteItem .xbtn { position: absolute; right: 7px; top: 7px; background: var(--bg4); }

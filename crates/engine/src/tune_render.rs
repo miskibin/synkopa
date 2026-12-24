@@ -6,8 +6,8 @@
 //! `shift`, its internal drift/vibrato is flattened by `drift`, its level and
 //! formants change; pencil strokes replace the pitch where drawn. The pitch change
 //! is a continuous function of time (smoothed over 35 ms), so note edges never
-//! jump. Unvoiced sound (sibilants, breaths) is passed through untouched because
-//! PSOLA is transparent there.
+//! jump. Unvoiced sound (sibilants, breaths) is passed through untouched by fading
+//! to the aligned source at each edited, voiced boundary.
 
 use crate::model::ClipTune;
 use crate::pitch::{midi_to_hz, PitchAnalysis, Psola};
@@ -155,44 +155,93 @@ pub fn render(audio: &Audio, a: &PitchAnalysis, tune: &ClipTune, target: Option<
     let mut ps = [Psola::new(sr), Psola::new(sr)];
     let lat = ps[0].latency();
     let mut out = vec![0f32; n * 2];
+    let half = ps[0].half_grain();
     let mut note_i = 0usize;
-    let fade = 0.01f64; // 10 ms gain ramps at note edges
+    let mut active = vec![false; half + 1];
+    let mut start = None;
+    let fade = (sr * 0.010).max(1.0);
     for i in 0..n + lat {
-        let t = i as f64 / sr as f64;
-        let (x0, x1) = if i < n { (src[i * 2], src[i * 2 + 1]) } else { (0.0, 0.0) };
+        // PSOLA places a grain around an input mark half a latency behind the
+        // write head. Reading the controls at i applies the next syllable early.
+        let frame = i.saturating_sub(half);
+        let t = frame as f64 / sr as f64;
         let fi = (t * a.rate as f64) as f32;
         let orig = lerp_at(&a.curve, fi);
         while note_i < tune.notes.len() && tune.notes[note_i].end <= t {
             note_i += 1;
         }
         let note = tune.notes.get(note_i).filter(|nt| nt.start <= t);
-        let (mut period, mut ratio, mut formant, mut gain) = (0f32, 1f32, 1f32, 1f32);
-        if !orig.is_nan() {
+        let mut period = 0.0;
+        let mut ratio = 1.0;
+        let mut formant = 1.0;
+        let mut edited = false;
+        if orig.is_finite() {
             period = sr / midi_to_hz(orig);
             let d = lerp_at(&delta, fi);
-            if !d.is_nan() {
+            if d.is_finite() {
                 ratio = 2f32.powf(d / 12.0);
+                // A sign change within an edit must not punch a dry hole.
+                edited = delta.get(fi.round() as usize).is_some_and(|x| x.abs() >= 1e-4);
             }
-            if let Some(nt) = note {
-                formant = 2f32.powf(nt.formant / 1200.0);
-            }
-        }
-        if let Some(nt) = note {
-            if nt.gain != 0.0 {
-                let g = 10f32.powf(nt.gain / 20.0);
-                let edge = ((t - nt.start).min(nt.end - t) / fade).clamp(0.0, 1.0) as f32;
-                gain = 1.0 + (g - 1.0) * edge;
+            if let Some(nt) = note.filter(|nt| nt.formant != 0.0) {
+                let edge = ((t - nt.start).min(nt.end - t) * 100.0).clamp(0.0, 1.0) as f32;
+                formant = 2f32.powf(nt.formant * edge / 1200.0);
+                edited = true;
             }
         }
-        let y0 = ps[0].process(x0 * gain, period, ratio, formant);
-        let y1 = ps[1].process(x1 * gain, period, ratio, formant);
+        active[frame % (half + 1)] = edited;
+        let (x0, x1) = if i < n { (src[i * 2], src[i * 2 + 1]) } else { (0.0, 0.0) };
+        let y0 = ps[0].process(x0, period, ratio, formant);
+        let y1 = ps[1].process(x1, period, ratio, formant);
         if i >= lat {
             let o = i - lat;
-            out[o * 2] = y0;
-            out[o * 2 + 1] = y1;
+            if active[o % (half + 1)] {
+                start.get_or_insert(o);
+                out[o * 2] = y0;
+                out[o * 2 + 1] = y1;
+            } else {
+                if let Some(first) = start.take() {
+                    blend_edges(src, &mut out, first, o, fade);
+                }
+                out[o * 2..o * 2 + 2].copy_from_slice(&src[o * 2..o * 2 + 2]);
+            }
+        }
+    }
+    if let Some(first) = start {
+        blend_edges(src, &mut out, first, n, fade);
+    }
+    // Apply level on the output timeline so the dry and shifted paths agree.
+    for nt in tune.notes.iter().filter(|nt| nt.gain != 0.0) {
+        let gain = 10f32.powf(nt.gain / 20.0);
+        let lo = (nt.start * sr as f64).ceil() as usize;
+        let hi = ((nt.end * sr as f64).ceil() as usize).min(n);
+        for i in lo..hi {
+            let edge = ((i - lo).min(hi - i) as f32 / fade).min(1.0);
+            let g = 1.0 + (gain - 1.0) * edge;
+            out[2 * i] *= g;
+            out[2 * i + 1] *= g;
         }
     }
     Audio::from_stereo(out, audio.sr, audio.channels)
+}
+
+// Blend only inside an edit. Short islands share one envelope, even when
+// the two ramps overlap. Both channels keep exactly the same timing.
+fn blend_edges(src: &[f32], out: &mut [f32], first: usize, end: usize, fade: f32) {
+    for k in 0..(fade.ceil() as usize).min((end - first).div_ceil(2)) {
+        let u = k as f32 / fade;
+        let wet = u * u * (3.0 - 2.0 * u);
+        let left = first + k;
+        let right = end - 1 - k;
+        for i in [left, right] {
+            for j in [2 * i, 2 * i + 1] {
+                out[j] = src[j] + wet * (out[j] - src[j]);
+            }
+            if left == right {
+                break;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -242,6 +291,22 @@ mod tests {
         assert!(c1.abs() < 20.0, "first note at {p1} Hz ({c1:.0} cents off)");
         assert!(c2.abs() < 15.0, "second note moved to {p2} Hz ({c2:.0} cents)");
         assert_eq!(out.frames, audio.frames);
+    }
+
+    #[test]
+    fn editor_returns_to_exact_source_across_voicing_gaps_and_after_a_shift() {
+        let mono = voice(197.0, 48000.0, 48000);
+        let audio = Audio::from_stereo(mono.iter().flat_map(|&x| [x, -x]).collect(), 48000, 2);
+        let mut a = analyze(&mono, 48000.0);
+        a.curve[80..90].fill(f32::NAN);
+        let note = NoteEdit { start: 0.1, end: 0.7, shift: 85.0, drift: 0.0, formant: 0.0, gain: 0.0, speed: None };
+        let tune = ClipTune { notes: vec![note], pencil: vec![], reference: None };
+        let out = render(&audio, &a, &tune, None);
+        let gap = |f: f32| ((f - 0.5) * 48000.0 / a.rate).ceil() as usize;
+        for (lo, hi) in [(0, 2000), (gap(80.0), gap(90.0)), (36000, 48000)] {
+            assert_eq!(out.content()[2 * lo..2 * hi].iter().zip(&audio.content()[2 * lo..2 * hi]).filter(|(x, y)| x != y).count(), 0);
+        }
+        assert!(out.content()[20000..30000].iter().zip(&audio.content()[20000..30000]).any(|(x, y)| (x - y).abs() > 0.1));
     }
 
     #[test]

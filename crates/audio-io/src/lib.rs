@@ -482,8 +482,7 @@ fn build_device_input(
     let clock = Arc::new(InClock::new(host));
     let capture = InputCapture::new(tx, clock.clone(), rate);
     let stream = build_input(d, &isc, ic.sample_format(), err, pick, capture, stats)?;
-    let periods = if host.eq_ignore_ascii_case("asio") { 1 } else { 2 };
-    Ok(OpenedInput { stream, side: InputSide { ring: rx, clock, jb: JitterBuf::new(rate, periods) }, name: dev_name(d), channels: ich })
+    Ok(OpenedInput { stream, side: InputSide { ring: rx, clock, jb: JitterBuf::new(rate, host) }, name: dev_name(d), channels: ich })
 }
 
 fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Running, AudioStatus), OpenError> {
@@ -1186,7 +1185,7 @@ mod tests {
         let heard = t_out(jc) + (s.out_lat as f64 + (s.click - jc * s.out_period) as f64) * 1e9 / rate;
         let q_click = ((heard - in_start) * in_rate / 1e9).round() as i64;
         let (tx, rx) = rtrb::RingBuffer::new(RATE as usize);
-        let mut side = InputSide { ring: rx, clock: Arc::new(InClock::new("wasapi")), jb: JitterBuf::new(RATE, 2) };
+        let mut side = InputSide { ring: rx, clock: Arc::new(InClock::new("wasapi")), jb: JitterBuf::new(RATE, "wasapi") };
         let mut capture = InputCapture::new(tx, side.clock.clone(), RATE);
         let mut est = Estimator::new(RATE);
         let stats = IoStats::default();
@@ -1332,6 +1331,24 @@ mod tests {
     }
 
     #[test]
+    fn wasapi_prefills_a_whole_output_block_even_with_small_or_late_packets() {
+        // No driver losses. Changing when the two streams start relative to each
+        // other used to leave a partial first block, then zeros inside the take.
+        for (in_packet, out_period, jitter_ms) in [(128, 1024, 0.0), (480, 512, 18.0), (480, 2048, 12.0)] {
+            for phase in 0..12 {
+                let s =
+                    Sim { in_packet, out_period, jitter_ms, in_start_s: 0.1 + phase as f64 / 1200.0, signal: Some(sine), ..Sim::default() };
+                let r = simulate(&s);
+                let label = format!("{in_packet}/{out_period} phase {phase}");
+                assert_eq!(r.stats.underruns.load(Relaxed), 0, "{label}");
+                assert_eq!(r.stats.overruns.load(Relaxed), 0, "{label}");
+                assert!(r.input.iter().any(|v| v.abs() > 0.4), "{label}");
+                assert!(damage(&r.input).0 < 2, "{label}");
+            }
+        }
+    }
+
+    #[test]
     fn wasapi_capture_has_room_for_multiple_device_periods() {
         use cpal::BufferSize::{Default, Fixed};
         assert_eq!(capture_buffer_size("WASAPI", Default, 48000), Fixed(2400));
@@ -1453,7 +1470,7 @@ mod tests {
         let mut s = Sim { secs: 3.0, signal: Some(sine), ..Sim::default() };
         s.jitter_ms = 0.0;
         let (mut tx, rx) = rtrb::RingBuffer::new(RATE as usize);
-        let mut jb = JitterBuf::new(RATE, 2);
+        let mut jb = JitterBuf::new(RATE, "wasapi");
         let stats = IoStats::default();
         let mut ring = rx;
         let (mut out, mut o, mut q, mut queued) = (vec![], vec![0f32; 512], 0usize, 0);

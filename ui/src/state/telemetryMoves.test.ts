@@ -2,7 +2,7 @@
 // Which telemetry frames keep the shared frame loop running.
 import { describe, expect, it } from 'vitest';
 import { encodeFrame } from '../api/telemetry';
-import { frameMoves, tele } from './telemetry';
+import { frameMoves, noteAudioRec, recLayout, recState, tele } from './telemetry';
 
 describe('what counts as moving in a telemetry frame', () => {
   it('playback and sound do, silence and the processor load do not', () => {
@@ -26,4 +26,28 @@ describe('an insert that is gone', () => {
     expect([...tele.frame.ins.keys()]).toEqual([0]);
     expect(frameMoves(tele.frame)).toBe(false);
   });
+});
+
+it('owns completed loop peaks, counts a partial first pass and bounds the preview', () => {
+  const peaks = new Float32Array([-1, 1]);
+  const frame = { track: 0, clipStart: 6, seconds: 0.01, peakOffset: 0, nPeaks: 1, peaks };
+  try {
+    noteAudioRec(frame);
+    peaks.fill(0);
+    const empty = { ...frame, clipStart: 2, seconds: 0, nPeaks: 0, peaks: new Float32Array() };
+    noteAudioRec(empty);
+    noteAudioRec(empty);
+    expect(recState.history[0].clipStart).toBe(6);
+    expect([...recState.history[0].peaks]).toEqual([-1, 1]);
+    expect(recLayout()?.numbers).toEqual([1, 2]);
+    for (let i = 0; i < 35; i++) noteAudioRec({ ...frame, clipStart: 2 });
+    expect(recState.history).toHaveLength(31);
+    expect(recLayout()?.numbers.at(-1)).toBe(36);
+    noteAudioRec({ ...frame, track: 1 });
+    expect(recLayout()?.numbers).toEqual([1]);
+  } finally {
+    noteAudioRec(null);
+  }
+  expect(recLayout()).toBeNull();
+  expect(recState.history).toHaveLength(0);
 });

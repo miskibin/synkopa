@@ -161,3 +161,8 @@ export function routeClipsTo(clips: readonly Clip[], target: Id, sel: readonly I
   const changed = all.filter(c => c.insert !== insert);
   return { ids: all.map(c => c.id), changed: changed.length, ops: () => [{ op: 'putClips', clips: changed.map(c => ({ ...copyClip(c), insert })) }] };
 }
+
+/** Same precedence as Project::clip_insert, including an explicit Master override. */
+export function clipInsert(p: Project, c: Project['clips'][number]): Id {
+  return c.insert != null && p.inserts.some(m => m.id === c.insert) ? c.insert : p.tracks[c.track]?.insert ?? 0;
+}

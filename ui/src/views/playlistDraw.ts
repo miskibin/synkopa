@@ -7,6 +7,7 @@ import { valueAt } from '../lib/automation';
 import { EDGE_INSET, handleAt, HANDLE_MIN_W, type EnvHit } from '../lib/envEdit';
 import type { LaneOverlaps } from '../lib/overlaps';
 import { boundaries, takeEnd, toTimeline } from '../lib/comp';
+import type { RecWave } from '../state/telemetry';
 import type { tempoClock } from '../lib/tempoLane';
 import { warpActive } from '../lib/clipOps';
 import { mix } from '../lib/color';
@@ -47,6 +48,7 @@ export interface View {
   bndHover?: { clipId: number; i: number } | null;
   /** device pixels per CSS pixel of the canvas: waveforms draw one column per device pixel */
   dpr?: number;
+  liveCount?: number;
   compTempo?: ReturnType<typeof tempoClock>;
 }
 
@@ -194,7 +196,7 @@ export function barLinesDrawn(map: readonly SigPoint[], bw: number, b0: number, 
   return out;
 }
 
-export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: null | { track: number; clipStart: number; seconds: number; peaks: Float32Array; nPeaks: number; pass?: number }, lookups = gridLookups(p)) {
+export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: null | LiveRecording, lookups = gridLookups(p)) {
   const { offX, offY, W, H, bw, tops } = v;
   const map: SigPoint[] = compiledSig(p.sigPoints);
   g.save();
@@ -281,7 +283,10 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
   }
   g.globalAlpha = 1;
   p.tracks.forEach((t, i) => { const row = v.rows?.[i]; if (row) drawTakeLanes(g, v, row.clip, row.comp, t, tops[i] + t.h, x0, x1, y0, y1); });
-  if (rec && p.tracks[rec.track]) drawRec(g, v, rec, p.tracks[rec.track].h);
+  if (rec && p.tracks[rec.track]) {
+    const track = p.tracks[rec.track];
+    if (track.h >= 15) drawRec(g, v, rec, track);
+  }
   g.restore();
 }
 
@@ -365,10 +370,13 @@ function drawComp(g: CanvasRenderingContext2D, v: View, c: Clip, cp: Comp, color
     let tx = cx + 5;
     if (c.muted) { g.font = '600 10px "Geist Mono Variable", monospace'; g.fillText('M', tx, cy + 11); tx += 10; g.font = FONT; }
     if (c.group != null && cw > 24) tx = drawGroupMark(g, tx, cy);
+    // A stack stays recognisable even on a narrow or renamed comp.
+    for (let k = 0; k < 3; k++) g.fillRect(tx + k, cy + 3 + k * 3, 10 - k * 2, 2);
+    tx += 14;
     const label = audT ? cp.name + ' · ▶ ' + audT.name : cp.name;
     g.fillText(label, tx, cy + 11);
     const w = g.measureText(label).width;
-    g.font = MONO9; g.globalAlpha = alpha * 0.65;
+    g.font = MONO9; g.globalAlpha = alpha * 0.8;
     g.fillText(cp.takes.length + ' tk' + (c.gain ? ' · ' + (c.gain >= 0 ? '+' : '') + c.gain.toFixed(1) + ' dB' : ''), tx + w + 6, cy + 11);
     g.globalAlpha = alpha;
   }
@@ -797,29 +805,46 @@ function drawEnvelope(g: CanvasRenderingContext2D, v: View, c: Clip, a: Automati
   });
 }
 
-function drawRec(g: CanvasRenderingContext2D, v: View, r: { track: number; clipStart: number; seconds: number; peaks: Float32Array; nPeaks: number; pass?: number }, trackH: number) {
-  const h = trackH - 2, bh = h - 15, lenB = Math.max(0, r.seconds / v.spb);
-  const x = r.clipStart * v.bw, y = v.tops[r.track] + 1, w = Math.max(2, lenB * v.bw);
-  g.save();
-  g.beginPath(); g.roundRect(x, y, w, h, 3); g.clip();
-  g.fillStyle = rgba(T.red, 0.14); g.fillRect(x, y, w, h);
-  g.fillStyle = T.red; g.fillRect(x, y, w, 15);
-  g.fillStyle = T.onFill; g.font = '600 10px "Geist Variable", sans-serif';
-  g.fillText('● REC ' + (r.pass ? 'take ' + (r.pass + 1) + ' · ' : '') + (lenB > 0 ? (lenB * v.spb).toFixed(1) + ' s' : 'count-in'), x + 5, y + 11);
-  if (r.nPeaks) {
-    const rate = 100 * v.spb, mid = y + 15 + bh / 2;
-    g.fillStyle = rgba(T.red, 0.8); g.beginPath();
-    const vx0 = Math.max(0, v.offX - x), vx1 = Math.min(w, v.offX + v.W - x);
-    for (let px = Math.floor(vx0); px < vx1; px++) {
-      const i0 = Math.floor(px / v.bw * rate), i1 = Math.floor((px + 1) / v.bw * rate);
-      if (i0 >= r.nPeaks) break;
-      const [mn, mx] = peakRange(r.peaks.subarray(0, r.nPeaks * 2), i0, i1);
-      const ya = mid - clamp(mx, 0, 1) * bh / 2 * 0.92, yb = mid - clamp(mn, -1, 0) * bh / 2 * 0.92;
-      g.rect(x + px, ya, 1, Math.max(0.6, yb - ya));
-    }
-    g.fill();
-  }
-  g.restore();
-  g.strokeStyle = T.red; g.lineWidth = 1; g.beginPath(); g.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 3); g.stroke();
-}
+type LiveRecording = RecWave & { track: number; pass?: number; history?: RecWave[] };
 
+function drawRec(g: CanvasRenderingContext2D, v: View, r: LiveRecording, track: Track) {
+  const clock = v.compTempo, lh = v.laneH ?? 30, count = v.liveCount ?? 0;
+  const top = v.tops[r.track + 1] - count * lh;
+  const draw = (wave: RecWave, y: number, h: number, main: boolean, current: boolean) => {
+    if (y + h < v.offY || y > v.offY + v.H) return;
+    const start = clock?.secondsAt(wave.clipStart) ?? wave.clipStart * v.spb;
+    const end = clock ? clock.beatAt(start + wave.seconds) : wave.clipStart + wave.seconds / v.spb;
+    const x = wave.clipStart * v.bw, w = Math.max(2, end * v.bw - x);
+    const head = main ? 15 : 0, bh = h - head, mid = y + head + bh / 2;
+    const vx0 = Math.max(0, v.offX - x), vx1 = Math.min(w, v.offX + v.W - x);
+    if (vx1 <= vx0) return;
+    g.save();
+    g.beginPath(); g.roundRect(x, y, w, h, 3); g.clip();
+    g.fillStyle = current ? rgba(T.red, 0.14) : mix(track.color, T.clipBodyPct, T.clipBase);
+    g.fillRect(x, y, w, h);
+    if (main) {
+      g.fillStyle = T.red; g.fillRect(x, y, w, 15);
+      g.fillStyle = T.onFill; g.font = '600 10px "Geist Variable", sans-serif';
+      g.fillText('● REC ' + (count ? 'T' + ((r.pass ?? 0) + 1) + ' · ' : '') + (r.seconds > 0 ? r.seconds.toFixed(1) + ' s' : 'count-in'), x + 5, y + 11);
+    }
+    const pk = wave.peaks.subarray(0, wave.nPeaks * 2);
+    const index = (px: number) => Math.floor(100 * (clock ? clock.secondsAt((x + px) / v.bw) - start : px / v.bw * v.spb));
+    g.fillStyle = current ? rgba(T.red, 0.85) : mix(track.color, T.clipInkPct, T.clipInkTo);
+    g.beginPath();
+    let i0 = index(Math.floor(vx0));
+    for (let px = Math.floor(vx0); px < vx1 && i0 < wave.nPeaks; px++) {
+      const i1 = index(px + 1), [mn, mx] = peakRange(pk, i0, i1);
+      const ya = mid - clamp(mx, 0, 1) * bh * 0.46, yb = mid - clamp(mn, -1, 0) * bh * 0.46;
+      g.rect(x + px, ya, 1, Math.max(0.6, yb - ya));
+      i0 = i1;
+    }
+    g.fill(); g.restore();
+    g.strokeStyle = current ? T.red : rgba(track.color, 0.5); g.lineWidth = 1;
+    g.beginPath(); g.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 3); g.stroke();
+  };
+  draw(r, v.tops[r.track] + 1, track.h - 2, true, true);
+  for (let k = 0; k < count; k++) {
+    const current = k === count - 1, wave = current ? r : r.history?.[k];
+    if (wave) draw(wave, top + k * lh + 2, lh - 5, false, current);
+  }
+}

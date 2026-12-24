@@ -240,6 +240,7 @@ pub struct Psola {
     lp1: Biquad,
     lp2: Biquad,
     out: Vec<f32>,
+    weight: Vec<f32>,
     n: usize,
     tmax: usize,
     next_syn: f64,
@@ -265,6 +266,7 @@ impl Psola {
             lp1,
             lp2,
             out: vec![0.0; len],
+            weight: vec![0.0; len],
             n: 0,
             tmax,
             next_syn: 0.0,
@@ -288,6 +290,7 @@ impl Psola {
         self.inp.fill(0.0);
         self.lpb.fill(0.0);
         self.out.fill(0.0);
+        self.weight.fill(0.0);
         self.voiced_prev = false;
     }
 
@@ -378,18 +381,24 @@ impl Psola {
             // grain: two local periods, centred on the analysis mark, placed at ts
             let span = (self.next_mark - self.mark).clamp(tf * 0.6, tf * 1.4).min(self.tmax as f64);
             let half = span;
-            let norm = 1.0 / ratio.max(1e-3);
-            let k0 = (ts - half).ceil() as i64;
-            let k1 = (ts + half).floor() as i64;
+            // A relock can move ts backwards. Never write into a ring slot
+            // already emitted, or read a sample that has not arrived yet.
+            let right = half.min((now as f64 - self.mark) / fr as f64);
+            let k0 = ((ts - half).ceil() as i64).max(now as i64 - self.tmax as i64).max(0);
+            let k1 = (ts + right).floor() as i64;
             for k in k0..=k1 {
-                let u = ((k as f64 - (ts - half)) / (2.0 * half)) as f32;
+                let offset = k as f64 - ts;
+                let width = if offset > 0.0 { right } else { half };
+                let u = (0.5 + 0.5 * offset / width) as f32;
                 if !(0.0..=1.0).contains(&u) {
                     continue;
                 }
                 let src = self.mark + (k as f64 - ts) * fr as f64;
-                let v = self.read(src) * self.win(u) * norm;
+                let w = self.win(u) / ratio;
+                let v = self.read(src) * w;
                 let idx = (k.rem_euclid(m as i64)) as usize;
                 self.out[idx] += v;
+                self.weight[idx] += w;
             }
             self.next_syn += span / ratio as f64;
         }
@@ -398,8 +407,18 @@ impl Psola {
         let y = if e >= 0 {
             let idx = (e as usize) % m;
             let v = self.out[idx];
+            let w = self.weight[idx];
             self.out[idx] = 0.0;
-            v
+            self.weight[idx] = 0.0;
+            // Unequal pitch periods and re-locks break constant overlap.
+            // Fill sparse coverage with the time-aligned input instead of
+            // amplifying tiny window tails, or dropping to silence.
+            let dry = self.inp[(e - self.tmax as i64).rem_euclid(m as i64) as usize];
+            let normalized = (v + dry * (0.25 - w).max(0.0)) / w.max(0.25);
+            // Wide transpositions intentionally leave gaps between pulses.
+            // Filling these with the original leaks the input pitch.
+            let keep = ((ratio - 1.0).abs() * 5.0 - 1.0).clamp(0.0, 1.0);
+            normalized + keep * (v - normalized)
         } else {
             0.0
         };
@@ -881,6 +900,20 @@ mod tests {
             assert!((rms_out / rms_in - 1.0).abs() < 0.25, "level changed {rms_in} → {rms_out}");
         }
         let _ = sine;
+    }
+
+    #[test]
+    fn psola_relocks_without_amplitude_steps() {
+        for sr in [44100.0, 48000.0, 96000.0] {
+            let mut p = Psola::new(sr);
+            for i in 0..sr as usize {
+                let period = [sr / 115.0, 0.0, sr / 210.0, sr / 139.0][(i / 1331) % 4];
+                let y = p.process(0.31, period, 0.96, 1.0);
+                if i > 2 * p.latency() {
+                    assert!((y - 0.31).abs() < 1e-5, "{sr} Hz at {i}: {y}");
+                }
+            }
+        }
     }
 
     #[test]

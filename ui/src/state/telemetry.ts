@@ -2,7 +2,7 @@
 // Only edges (play/stop, preview on/off) are written into the reactive UI store.
 import { be } from '../api/backend';
 import { createSignal } from '../lib/reactive';
-import { TelemetryDecoder, type FxFrame, type PatRecF, type RecNoteF } from '../api/telemetry';
+import { TelemetryDecoder, type FxFrame, type RecFrame, type PatRecF, type RecNoteF } from '../api/telemetry';
 import { noteMasterPeak } from './masterClip';
 import { noteUnderruns } from './underruns';
 import { noteCollisions } from './mixAssist';
@@ -30,12 +30,18 @@ const SILENT = 1e-5;
 /** Bumped on every decoded frame. */
 export const teleClock = { frames: 0, lastAt: 0 };
 
+export interface RecWave { clipStart: number; seconds: number; peaks: Float32Array; nPeaks: number }
+const HISTORY = 31;
+export { recLayout };
+// Only pass boundaries affect layout. Peak updates stay off the reactive path.
+const [recLayout, setRecLayout] = createSignal<{ track: number; start: number; numbers: number[] } | null>(null);
+
 /** Peaks of the take being recorded, accumulated from the per-frame deltas. */
 export const recState = {
   active: false, track: 0, clipStart: 0, seconds: 0,
   peaks: new Float32Array(4096), nPeaks: 0, version: 0,
   /** Loop recording: passes started so far (0 = first pass); each pass becomes a take. */
-  pass: 0,
+  pass: 0, history: [] as RecWave[],
 };
 
 /**
@@ -97,13 +103,28 @@ function onFrame() {
   if (f.previewing !== U.previewing) setU('previewing', f.previewing);
   if (settled && (f.patBeat >= 0) !== U.patPlaying) setU('patPlaying', f.patBeat >= 0);
   notePatRec(f.patRec, f.patBeat);
-  const r = f.rec;
+  noteAudioRec(f.rec);
+}
+
+export function noteAudioRec(r: RecFrame | null) {
   if (r) {
-    if (!recState.active || r.clipStart !== recState.clipStart || r.track !== recState.track) {
-      recState.active = true; recState.nPeaks = 0; recState.track = r.track; recState.clipStart = r.clipStart; recState.pass = 0;
-    } else if (r.peakOffset === 0 && recState.nPeaks > 0) {
-      // loop recording wrapped: the engine restarts the live clip for the next pass (take)
-      recState.nPeaks = 0; recState.pass++;
+    const fresh = !recState.active || r.track !== recState.track;
+    // The first pass may start halfway through the loop. A wrap resets
+    // peakOffset and can change clipStart back to the left locator.
+    const wrap = !fresh && r.peakOffset === 0 && recState.nPeaks > 0;
+    if (fresh || wrap) {
+      if (fresh) {
+        recState.pass = 0;
+        recState.history.length = 0;
+      } else {
+        const { clipStart, seconds, peaks, nPeaks } = recState;
+        recState.history.push({ clipStart, seconds, peaks: peaks.slice(0, nPeaks * 2), nPeaks });
+        if (recState.history.length > HISTORY) recState.history.shift();
+        recState.pass++;
+      }
+      recState.active = true; recState.nPeaks = 0; recState.track = r.track; recState.clipStart = r.clipStart;
+      const first = recState.pass - recState.history.length + 1;
+      setRecLayout({ track: r.track, start: r.clipStart, numbers: Array.from({ length: recState.history.length + 1 }, (_, i) => first + i) });
     }
     recState.seconds = r.seconds;
     const need = (r.peakOffset + r.nPeaks) * 2;
@@ -113,6 +134,7 @@ function onFrame() {
     recState.version++;
   } else if (recState.active) {
     recState.active = false; recState.version++;
+    recState.history.length = 0; setRecLayout(null);
   }
 }
 
