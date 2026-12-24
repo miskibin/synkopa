@@ -2283,6 +2283,13 @@ async fn plugin_isolation(
     actions::plugin_isolation(&**app, who, isolated)
 }
 
+/// "One core" for the instrument of plugin channel `fx_id`: the choice in effect, changed to
+/// `one_core` when given (see `actions::plugin_one_core`).
+#[tauri::command]
+async fn plugin_one_core(app: St<'_>, fx_id: u64, one_core: Option<bool>) -> R<bool> {
+    actions::plugin_one_core(&**app, actions::PluginWho::Slot(fx_id), one_core)
+}
+
 /// A new instance of the plugin of effect or plugin channel `fx_id`, from its latest state.
 #[tauri::command]
 async fn plugin_reload(app: St<'_>, fx_id: u64) -> R<()> {
@@ -3063,6 +3070,7 @@ pub fn run(project_arg: Option<&str>) {
             plugin_block,
             plugin_load_anyway,
             plugin_isolation,
+            plugin_one_core,
             plugin_reload,
             plugin_params,
             plugin_state,

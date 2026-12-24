@@ -215,6 +215,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "plugin_set_param",
     "plugin_load_anyway",
     "plugin_isolation",
+    "plugin_one_core",
     "plugin_reload",
     "store",
     "store_install",
@@ -1200,6 +1201,58 @@ pub enum PluginWho<'a> {
     Named { format: &'a str, cid: &'a str, path: &'a str },
 }
 
+impl PluginWho<'_> {
+    fn plugin(&self, app: &dyn Host) -> R<PluginRef> {
+        match *self {
+            PluginWho::Slot(id) => Ok(hosted_plugin(app, id)?.0),
+            PluginWho::Named { format, cid, path } => {
+                if format != PluginRef::VST3 && format != PluginRef::CLAP && format != PluginRef::LV2 {
+                    return Err(format!("unknown plugin format `{format}` (vst3, clap, lv2)"));
+                }
+                if cid.is_empty() {
+                    return Err("`cid` is required".into());
+                }
+                Ok(PluginRef {
+                    format: format.into(),
+                    path: path.into(),
+                    cid: cid.into(),
+                    name: String::new(),
+                    vendor: String::new(),
+                    state: None,
+                })
+            }
+        }
+    }
+
+    /// From a request's `fxId`, or `format`, `cid` and `path`.
+    fn of(a: &Value) -> R<PluginWho<'_>> {
+        Ok(match arg(a, "fxId") {
+            Some(_) => PluginWho::Slot(need_u64(a, "fxId")?),
+            None => PluginWho::Named {
+                format: arg(a, "format").and_then(Value::as_str).ok_or("`fxId`, or `format` and `cid`, is required")?,
+                cid: arg(a, "cid").and_then(Value::as_str).unwrap_or(""),
+                path: arg(a, "path").and_then(Value::as_str).unwrap_or(""),
+            },
+        })
+    }
+}
+
+/// "One core": whether a plugin instrument is kept on the audio thread, never beside another
+/// instrument; with `one_core`, the choice from now on, for every use of it on this computer.
+/// It takes effect while playing. Returns the choice in effect. Not an edit (no undo step).
+pub fn plugin_one_core(app: &dyn Host, who: PluginWho, one_core: Option<bool>) -> R<bool> {
+    if let PluginWho::Slot(id) = who {
+        if !hosted_plugin(app, id)?.1 {
+            return Err("only plugin instruments can be kept on one core".into());
+        }
+    }
+    let plugin = who.plugin(app)?;
+    if let Some(on) = one_core {
+        app.plugins().set_one_core(&plugin, on)?;
+    }
+    Ok(app.plugins().is_one_core(&plugin))
+}
+
 /// "Run in a separate process": whether a plugin runs in a process of its own, where a crash
 /// or hang stops only that plugin; with `isolated`, the choice from now on, for every use of
 /// that plugin on this computer. Every slot of the open project with that plugin is reloaded
@@ -1210,18 +1263,7 @@ pub fn plugin_isolation(app: &dyn Host, who: PluginWho, isolated: Option<bool>) 
         PluginWho::Slot(id) => Some(id),
         PluginWho::Named { .. } => None,
     };
-    let plugin = match who {
-        PluginWho::Slot(id) => hosted_plugin(app, id)?.0,
-        PluginWho::Named { format, cid, path } => {
-            if format != PluginRef::VST3 && format != PluginRef::CLAP && format != PluginRef::LV2 {
-                return Err(format!("unknown plugin format `{format}` (vst3, clap, lv2)"));
-            }
-            if cid.is_empty() {
-                return Err("`cid` is required".into());
-            }
-            PluginRef { format: format.into(), path: path.into(), cid: cid.into(), name: String::new(), vendor: String::new(), state: None }
-        }
-    };
+    let plugin = who.plugin(app)?;
     let plugins = app.plugins();
     let was = plugins.is_isolated(&plugin);
     // "Separate process instead" on a slot held by "Open without plugins": the user's go-ahead
@@ -4177,15 +4219,11 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
         }
         "plugin_isolation" => {
             let isolated = arg(a, "isolated").and_then(Value::as_bool);
-            let who = match arg(a, "fxId") {
-                Some(_) => PluginWho::Slot(need_u64(a, "fxId")?),
-                None => PluginWho::Named {
-                    format: arg(a, "format").and_then(Value::as_str).ok_or("`fxId`, or `format` and `cid`, is required")?,
-                    cid: arg(a, "cid").and_then(Value::as_str).unwrap_or(""),
-                    path: arg(a, "path").and_then(Value::as_str).unwrap_or(""),
-                },
-            };
-            Ok(json!({ "isolated": plugin_isolation(app, who, isolated)? }))
+            Ok(json!({ "isolated": plugin_isolation(app, PluginWho::of(a)?, isolated)? }))
+        }
+        "plugin_one_core" => {
+            let one_core = arg(a, "oneCore").and_then(Value::as_bool);
+            Ok(json!({ "oneCore": plugin_one_core(app, PluginWho::of(a)?, one_core)? }))
         }
         "plugin_reload" => {
             plugin_reload(app, need_u64(a, "fxId")?)?;

@@ -316,6 +316,9 @@ PLUGINS  (VST3 everywhere, LV2 on Linux)
                                            run a plugin in a separate process from now on (on this computer):
                                            a crash or hang stops only that plugin; its open slots reload now
   plugin-in-process --fx ID | ...          run it inside Synkopa again; with --status either one only reports
+  plugin-one-core --fx ID | ...            keep a plugin instrument on one core (on this computer), if it crackles
+                                           or crashes when several play; its other instances follow at once
+  plugin-multi-core --fx ID | ...          let it render beside others again; --status only reports
   plugin-reload --fx ID                    a new instance of a slot's plugin from its latest state
                                            (after its separate process stopped)
   vst3 [--rescan] | vst3-add | vst3-params | vst3-set    the same, VST3 only (older names)
@@ -1440,17 +1443,21 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
         "plugin-load-anyway" => {
             send(cx, a, "plugin_load_anyway", json!({"fxId": a.num("fx").map_err(u)?.ok_or_else(|| u("missing --fx".into()))? as u64}))
         }
-        "plugin-isolate" | "plugin-in-process" => {
+        "plugin-isolate" | "plugin-in-process" | "plugin-one-core" | "plugin-multi-core" => {
             let mut v = match a.num("fx").map_err(u)? {
                 Some(fx) => json!({"fxId": fx as u64}),
                 None => {
                     json!({"format": a.need("format").map_err(u)?, "cid": a.need("cid").map_err(u)?, "path": a.get("path").unwrap_or("")})
                 }
             };
+            let (verb, field, on) = match cmd {
+                "plugin-one-core" | "plugin-multi-core" => ("plugin_one_core", "oneCore", cmd == "plugin-one-core"),
+                _ => ("plugin_isolation", "isolated", cmd == "plugin-isolate"),
+            };
             if !a.has("status") {
-                v["isolated"] = json!(cmd == "plugin-isolate");
+                v[field] = json!(on);
             }
-            send(cx, a, "plugin_isolation", v)
+            send(cx, a, verb, v)
         }
         "plugin-reload" => {
             send(cx, a, "plugin_reload", json!({"fxId": a.num("fx").map_err(u)?.ok_or_else(|| u("missing --fx".into()))? as u64}))

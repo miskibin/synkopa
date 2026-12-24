@@ -296,6 +296,13 @@ pub trait Instrument: Send {
     /// by the next [`Instrument::process`]. Called on the audio thread: no allocation, no lock.
     /// Unknown ids are ignored.
     fn set_plugin_param(&mut self, _param_id: u32, _normalized: f32) {}
+
+    /// Keep [`Instrument::process`] on the audio callback's own thread and never beside another
+    /// instrument: the user's choice for a plugin that misbehaves otherwise. Read on every
+    /// block, on the audio thread.
+    fn one_core(&self) -> bool {
+        false
+    }
 }
 
 /// Most parameters a built-in effect can have (Bloom has the most).

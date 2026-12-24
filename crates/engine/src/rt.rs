@@ -4137,6 +4137,7 @@ impl Rt {
                 &mut self.graph.inserts,
                 &self.timeline.chans,
                 &ctx,
+                self.pool.as_ref(),
                 &mut self.graph.track_dirty,
             );
         }

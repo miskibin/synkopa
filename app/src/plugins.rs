@@ -7,6 +7,7 @@
 //! LV2 work runs on the calling thread.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -257,6 +258,9 @@ pub struct Plugins {
     marker: Option<std::path::PathBuf>,
     /// Which plugins run in a process of their own.
     isolation: crate::plugin_isolation::Isolation,
+    /// Which instruments never render beside others, and the switch each one's instances read.
+    one_core: crate::plugin_isolation::Isolation,
+    one_core_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// How such a process is started.
     spawn: wave_plugin_sandbox::Spawn,
     /// The most recent state read from each live instance (base64): what a slot whose plugin
@@ -374,6 +378,63 @@ pub type Live = HashMap<Id, CrashSuspect>;
 
 struct Factory(Arc<Plugins>);
 
+/// A hosted instrument with the user's "One core" switch, which works while it plays.
+struct Switched {
+    inst: Box<dyn Instrument>,
+    one_core: Arc<AtomicBool>,
+}
+
+impl Instrument for Switched {
+    fn latency_samples(&self) -> usize {
+        self.inst.latency_samples()
+    }
+    fn prepare(&mut self, sample_rate: f32, max_block: usize) {
+        self.inst.prepare(sample_rate, max_block);
+    }
+    fn process(&mut self, events: &[wave_engine::InstEvent], l: &mut [f32], r: &mut [f32], ctx: &wave_engine::ProcessCtx) {
+        self.inst.process(events, l, r, ctx);
+    }
+    fn set_plugin_param(&mut self, param_id: u32, normalized: f32) {
+        self.inst.set_plugin_param(param_id, normalized);
+    }
+    fn one_core(&self) -> bool {
+        self.one_core.load(Ordering::Relaxed)
+    }
+}
+
+impl Factory {
+    fn instrument(&self, chan_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Instrument>, String> {
+        if let Some(isolated) = self.0.open_isolated(chan_id, p, true, sr, max_block, live) {
+            return match isolated? {
+                wave_plugin_sandbox::IsolatedAudio::Instrument(i) => Ok(Box::new(i)),
+                wave_plugin_sandbox::IsolatedAudio::Effect(_) => Err(format!("{}: loaded as an effect", p.name)),
+            };
+        }
+        let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
+        let (inst, handle) = match p.format.as_str() {
+            PluginRef::VST3 => {
+                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
+                let (inst, h) = wave_vst3::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block, !live)
+                    .map_err(|e| format!("{}: {e}", p.name))?;
+                (inst, Handle::Vst3(h))
+            }
+            PluginRef::CLAP => {
+                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
+                let (inst, h) = wave_clap::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block)
+                    .map_err(|e| format!("{} (CLAP): {e}", p.name))?;
+                (inst, Handle::Clap(h))
+            }
+            _ => return Err(format!("{}: {} instruments are not supported (VST3 and CLAP only)", p.name, p.format_label())),
+        };
+        if live {
+            self.0.handles.lock().insert(chan_id, handle);
+            self.0.made_live(chan_id, p);
+            self.0.live_loaded(chan_id, p);
+        }
+        Ok(inst)
+    }
+}
+
 impl PluginFactory for Factory {
     fn create(&self, fx_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Processor>, String> {
         if let Some(isolated) = self.0.open_isolated(fx_id, p, false, sr, max_block, live) {
@@ -425,34 +486,8 @@ impl PluginFactory for Factory {
         self.0.community.param_ids(community)
     }
     fn create_instrument(&self, chan_id: Id, p: &PluginRef, sr: f32, max_block: usize, live: bool) -> Result<Box<dyn Instrument>, String> {
-        if let Some(isolated) = self.0.open_isolated(chan_id, p, true, sr, max_block, live) {
-            return match isolated? {
-                wave_plugin_sandbox::IsolatedAudio::Instrument(i) => Ok(Box::new(i)),
-                wave_plugin_sandbox::IsolatedAudio::Effect(_) => Err(format!("{}: loaded as an effect", p.name)),
-            };
-        }
-        let state = p.state.as_deref().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
-        let (inst, handle) = match p.format.as_str() {
-            PluginRef::VST3 => {
-                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
-                let (inst, h) = wave_vst3::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block, !live)
-                    .map_err(|e| format!("{}: {e}", p.name))?;
-                (inst, Handle::Vst3(h))
-            }
-            PluginRef::CLAP => {
-                let path = self.0.safe(chan_id, p, true).map_err(|e| format!("{}: {e}", p.name))?;
-                let (inst, h) = wave_clap::instantiate_instrument(&path, &p.cid, state.as_deref(), sr, max_block)
-                    .map_err(|e| format!("{} (CLAP): {e}", p.name))?;
-                (inst, Handle::Clap(h))
-            }
-            _ => return Err(format!("{}: {} instruments are not supported (VST3 and CLAP only)", p.name, p.format_label())),
-        };
-        if live {
-            self.0.handles.lock().insert(chan_id, handle);
-            self.0.made_live(chan_id, p);
-            self.0.live_loaded(chan_id, p);
-        }
-        Ok(inst)
+        let inst = self.instrument(chan_id, p, sr, max_block, live)?;
+        Ok(Box::new(Switched { inst, one_core: self.0.one_core_flag(p) }))
     }
     fn vet(&self, plugins: &[(Id, &PluginRef, bool)]) {
         // first-time safety checks, a few at once (a project opening with ten new plugins)
@@ -563,6 +598,7 @@ impl Plugins {
     pub fn for_tests(spawn: wave_plugin_sandbox::Spawn) -> Arc<Self> {
         let mut p = Self::open(None, crate::plugin_probe::Safety::with(None, wave_plugin_scan::WorkerSpawn::InProcess));
         p.isolation = crate::plugin_isolation::Isolation::with(None);
+        p.one_core = crate::plugin_isolation::Isolation::with(None);
         p.spawn = spawn;
         Arc::new(p)
     }
@@ -591,6 +627,8 @@ impl Plugins {
             marker,
             safety: Arc::new(safety),
             isolation: crate::plugin_isolation::Isolation::load(),
+            one_core: crate::plugin_isolation::Isolation::load_one_core(),
+            one_core_flags: Mutex::default(),
             spawn: wave_plugin_sandbox::Spawn::Auto,
             states: Mutex::new(HashMap::new()),
             instances: Mutex::new(HashMap::new()),
@@ -612,6 +650,31 @@ impl Plugins {
     /// instance until they are reloaded (`Engine::reload_plugin`).
     pub fn set_isolated(&self, p: &PluginRef, isolated: bool) -> Result<(), String> {
         self.isolation.set(&p.format, &p.cid, &self.identity_path(p), isolated)
+    }
+
+    /// Whether instrument `p` never renders beside others (the user's choice on this machine).
+    pub fn is_one_core(&self, p: &PluginRef) -> bool {
+        self.one_core.is_isolated(&p.format, &p.cid, &self.identity_path(p))
+    }
+
+    /// Keep instrument `p` on one core from now on, or not. Its instances follow at once.
+    pub fn set_one_core(&self, p: &PluginRef, on: bool) -> Result<(), String> {
+        let path = self.identity_path(p);
+        // held over the save too: of two changes at once, the one saved last is the one playing
+        let mut flags = self.one_core_flags.lock();
+        self.one_core.set(&p.format, &p.cid, &path, on)?;
+        flags.entry(crate::plugin_isolation::key(&p.format, &p.cid, &path)).or_default().store(on, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// The switch every instance of instrument `p` reads.
+    fn one_core_flag(&self, p: &PluginRef) -> Arc<AtomicBool> {
+        let path = self.identity_path(p);
+        let mut flags = self.one_core_flags.lock();
+        let flag = flags
+            .entry(crate::plugin_isolation::key(&p.format, &p.cid, &path))
+            .or_insert_with(|| Arc::new(AtomicBool::new(self.one_core.is_isolated(&p.format, &p.cid, &path))));
+        Arc::clone(flag)
     }
 
     /// Whether `a` and `b` are the same plugin as "Run in a separate process" counts it (one
@@ -1232,6 +1295,39 @@ mod tests {
         plugins.trust(2, &inst, true);
         assert!(matches!(plugins.open_isolated(2, &inst, true, 48_000.0, 256, true), Some(Err(_))));
         assert_eq!(started.load(Ordering::SeqCst), 2);
+    }
+
+    /// "One core" reaches the instances already playing, and only that plugin's.
+    #[test]
+    fn one_core_switches_playing_instances_of_that_plugin_only() {
+        let plugins = Plugins::for_tests(wave_plugin_sandbox::Spawn::Auto);
+        let of = |cid: &str| PluginRef {
+            format: PluginRef::VST3.into(),
+            path: "/nowhere/one-core.vst3".into(),
+            cid: cid.into(),
+            name: "Toy".into(),
+            vendor: String::new(),
+            state: None,
+        };
+        let (a, b) = (of("AA"), of("BB"));
+        let (playing, other) = (plugins.one_core_flag(&a), plugins.one_core_flag(&b));
+        assert!(!playing.load(Ordering::Relaxed) && !plugins.is_one_core(&a));
+        plugins.set_one_core(&a, true).unwrap();
+        assert!(playing.load(Ordering::Relaxed) && plugins.is_one_core(&a));
+        assert!(!other.load(Ordering::Relaxed) && !plugins.is_one_core(&b));
+        assert!(!plugins.is_isolated(&a), "a choice of its own");
+        plugins.set_one_core(&a, false).unwrap();
+        assert!(!playing.load(Ordering::Relaxed));
+        // changes from two places at once (the window and the CLI): what plays is what is kept
+        for _ in 0..200 {
+            std::thread::scope(|s| {
+                for on in [true, false] {
+                    let (plugins, a) = (&plugins, &a);
+                    s.spawn(move || plugins.set_one_core(a, on).unwrap());
+                }
+            });
+            assert_eq!(playing.load(Ordering::Relaxed), plugins.is_one_core(&a));
+        }
     }
 
     /// An LV2 plugin is named by its URI alone: `plugin-isolate --format lv2 --cid URI`

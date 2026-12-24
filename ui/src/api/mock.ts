@@ -4704,6 +4704,16 @@ export class MockBackend implements Backend {
     this.emit('state', this.dto());
     return isolated;
   }
+  /** Instruments kept on one core (the engine keeps this per computer). */
+  private oneCore = new Set<string>();
+  async pluginOneCore(fxId: Id, oneCore?: boolean) {
+    await delay();
+    const plugin = this.slotPlugin(fxId);
+    if (!(this.p.channels ?? []).some(c => c.id === fxId)) throw new Error('only plugin instruments can be kept on one core');
+    const key = this.isoKey(plugin);
+    if (oneCore) this.oneCore.add(key); else if (oneCore === false) this.oneCore.delete(key);
+    return this.oneCore.has(key);
+  }
   /** Community effect slots whose guest code faulted (cleared by a reload: a fresh instance). */
   private communityFaulted = new Set<Id>();
   /** Test hook: the Community effect in slot `fxId` faulted (as its worker reports a trap). */

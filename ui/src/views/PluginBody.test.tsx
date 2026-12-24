@@ -20,6 +20,7 @@ const fake = {
   }),
   appInfo: vi.fn(async () => ({ pluginEditors: true })),
   pluginIsolation: vi.fn(async () => false),
+  pluginOneCore: vi.fn(async (_id: number, on?: boolean) => !!on),
 };
 vi.mock('../api/backend', async orig => ({ ...(await orig<typeof import('../api/backend')>()), be: () => fake }));
 // automation capture (the record filter's automation, armed while the song plays): a drag records an envelope
@@ -45,6 +46,27 @@ beforeEach(async () => {
   capture.armed = false; capture.moves = []; capture.ended = 0;
   render(() => <PluginBody id={7} />);
   await vi.waitFor(() => expect(screen.getAllByRole('slider')).toHaveLength(2));
+});
+
+describe('One core', () => {
+  it('is offered for instruments only, and follows the click', async () => {
+    expect(screen.queryByRole('button', { name: 'One core' })).toBeNull();
+    render(() => <PluginBody id={8} instrument />);
+    const b = await vi.waitFor(() => {
+      const el = screen.getByRole('button', { name: 'One core' }) as HTMLButtonElement;
+      expect(el.disabled).toBe(false);
+      return el;
+    });
+    expect(b.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(b);
+    expect(fake.pluginOneCore).toHaveBeenLastCalledWith(8, true);
+    await vi.waitFor(() => expect(b.getAttribute('aria-pressed')).toBe('true'));
+    // turned off from the CLI meanwhile (the fake answers false when only asked)
+    fireEvent(window, new Event('focus'));
+    await vi.waitFor(() => expect(b.getAttribute('aria-pressed')).toBe('false'));
+    fireEvent.click(b);
+    expect(fake.pluginOneCore).toHaveBeenLastCalledWith(8, true);
+  });
 });
 
 describe('PluginBody', () => {

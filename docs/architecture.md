@@ -36,7 +36,11 @@ Rules that keep it fast:
   thread taking jobs from the same atomic counter; the results are summed in a fixed order,
   so the output is bit-identical to one thread (`tests/rt_workers.rs`). A dispatch is a few
   atomics: no allocation, no lock. If no worker wakes in time the audio thread does the work
-  itself. Chains with a watched effect (an open analyser) stay on the audio thread. With
+  itself. Hosted plugin instruments render beside each other too (`plug::PlugBank`), once
+  sharing them saves at least 50 µs of the block: each into its own buffers, mixed in channel
+  order. An instance is never in two calls at once but may change threads between blocks; one
+  the user keeps on one core (`plugin_one_core`, per computer in `plugin-one-core.json`,
+  `Instrument::one_core`) runs on the audio thread with nothing beside it. Chains with a watched effect (an open analyser) stay on the audio thread. With
   mixer routing (below) the inserts run level by level: each level on the pool, its sends
   added into the next level's inputs in a fixed order, the master last.
 * **Parameter moves do not rebuild anything.** They are a fixed-size message.
@@ -1099,6 +1103,7 @@ client: take them from `project.nextId` and increase locally (the engine bumps
 | `plugin_set_param` | `{fxId,id,value}` | – (`value` normalised 0..1) |
 | `plugin_load_anyway` | `{fxId}` | – (an effect or plugin channel the safety check refused, its `fx_errors` entry containing `UNSAFE_PLUGIN: `, loads from now on; every plugin that failed to load is tried again) |
 | `plugin_isolation` | `{fxId}` or `{format, cid, path}`, `isolated?` | `{isolated}` — whether the plugin runs in a separate process; with `isolated`, the choice from now on on this computer, and every slot of the open project with that plugin reloads from its current state. Not an edit |
+| `plugin_one_core` | `{fxId}` or `{format, cid, path}`, `oneCore?` | `{oneCore}` — whether a plugin instrument is kept on the audio thread, never beside another; with `oneCore`, the choice from now on on this computer, at once in every open instance. Not an edit |
 | `plugin_reload` | `{fxId}` | – (a new instance of the slot's plugin from its latest state: after its separate process stopped, `fx_errors` containing `PLUGIN_STOPPED: `). Not an edit |
 | `plugin_state` | `{fxId}` | the live instance's current state, base64 (what `PluginRef.state` stores) |
 | `cli_status` | – | `{installed, command, path, note?}` |

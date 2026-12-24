@@ -538,6 +538,8 @@ export interface Backend {
   pluginLoadAnyway(fxId: Id): Promise<void>;
   /** "Run in a separate process": whether the plugin runs in a process of its own (a crash or hang there stops only that plugin); with `isolated`, the choice from now on for every use of it on this computer, and every open slot with it reloads at once. Resolves to the choice in effect. Not an edit. */
   pluginIsolation(who: PluginWho, isolated?: boolean): Promise<boolean>;
+  /** "One core": whether the instrument of plugin channel `fxId` stays on the audio thread, never beside other instruments; with `oneCore`, the choice from now on for every use of it on this computer, at once. Resolves to the choice in effect. Not an edit. */
+  pluginOneCore(fxId: Id, oneCore?: boolean): Promise<boolean>;
   /** A new instance of a slot's plugin from its latest state (after its separate process stopped: `fxErrors` contains `PLUGIN_STOPPED`). Not an edit. */
   pluginReload(fxId: Id): Promise<void>;
   pluginParams(fxId: Id): Promise<PluginParam[]>;

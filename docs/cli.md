@@ -908,6 +908,8 @@ synkopa plugin-load-anyway --fx 1210               # load a plugin Synkopa's saf
 synkopa plugin-isolate --fx 1210                   # run it in a separate process from now on: a crash or hang stops only the plugin
 synkopa plugin-in-process --fx 1210                # back inside Synkopa; --status with either only reports {isolated}
 synkopa plugin-isolate --format vst3 --cid 72C4DB… --path "C:\…\Pro-Q 3.vst3"   # a plugin in no slot
+synkopa plugin-one-core --fx 1210                  # keep a plugin instrument (channel 1210) on one core: for one that crackles or crashes beside others
+synkopa plugin-multi-core --fx 1210                # let it share the cores again; --status with either only reports {oneCore}
 synkopa plugin-reload --fx 1210                    # a new instance from its latest state, after its process stopped
                 # vst3, vst3-add, vst3-params, vst3-set: the older names, VST3 only
 synkopa auto-add --fx 1210 --param 42 --points "0:0.2,8:0.8" --name "Reverb decay"
