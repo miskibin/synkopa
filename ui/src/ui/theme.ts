@@ -1,6 +1,8 @@
 // Colour tokens. CSS reads the same names as variables (styles.css, `:root` / `[data-theme=light]`);
 // canvas code reads them from `T`, which is mutated in place when the theme changes. Cached
 // canvas layers include `theme.epoch` in their key (frameLoop `Layer`), so they re-render.
+import { createMemo, createRoot } from 'solid-js';
+import { contrast, MAX_PALETTE_BYTES, parsePalette } from './flPalette';
 import { createSignal } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import type { TranslationKey } from '../lib/i18n';
@@ -230,9 +232,51 @@ const KEY = 'wave.theme';
 let mq: MediaQueryList | null = null;
 let cssSet: string[] = [];
 
+const FL_KEY = 'wave.flPalettes';
+type Palette = NonNullable<ReturnType<typeof parsePalette>>;
+const [palettes, setPalettes] = createSignal<Palette[]>([]);
+
+function paletteTheme(p: Palette) {
+  const base = p.light ? LIGHT : DARK;
+  const accent = contrast(p.accent, base.bg5) >= 3 ? p.accent : base.blue;
+  const make = p.light ? lightTheme : darkTheme;
+  const def = make('fl:' + p.name, p.name, p.hue, p.saturation, [accent, base.blueHi]);
+  const k = def.t;
+  for (const key of ['green', 'amber', 'red'] as const) {
+    const c = p[key];
+    if (c && contrast(c, k.bg5) >= 3) k[key] = c;
+  }
+  if (p.text && contrast(p.text, k.bg7) >= 4.5) k.fg = p.text;
+  if (p.grid && contrast(p.grid, k.fg) >= 4.5 && contrast(p.grid, k.bg2) < 1.4) k.grid = p.grid;
+  def.css['--on-accent'] = contrast(accent, '#ffffff') > contrast(accent, '#000000') ? '#ffffff' : '#000000';
+  return def;
+}
+
+export const importedThemes = createRoot(() => createMemo(() => palettes().map(paletteTheme)));
+
+function savePalettes(list: Palette[]) {
+  localStorage.setItem(FL_KEY, JSON.stringify(list.map(p => [p.name, p.data])));
+  setPalettes(list);
+}
+
+export async function importPalette(file: File) {
+  if (file.size > MAX_PALETTE_BYTES) throw new Error('size');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : 'utf-8';
+  const p = parsePalette(file.name, new TextDecoder(encoding).decode(bytes));
+  if (!p) throw new Error('palette');
+  savePalettes([p, ...palettes().filter(x => x.name !== p.name)]);
+  setTheme('fl:' + p.name);
+}
+
+export function removePalette(id: string) {
+  savePalettes(palettes().filter(p => 'fl:' + p.name !== id));
+  if (themeMode() === id) setTheme('dark');
+}
+
 function resolve(mode: ThemeMode): ThemeDef {
   const id = mode === 'system' ? (mq?.matches ? 'light' : 'dark') : mode;
-  return THEMES.find(t => t.id === id) ?? THEMES[0];
+  return THEMES.find(t => t.id === id) ?? importedThemes().find(t => t.id === id) ?? THEMES[0];
 }
 
 const VAR_TOKENS = ['bg0', 'bg1', 'bg2', 'bg3', 'bg4', 'bg5', 'bg6', 'bg7', 'line', 'line2', 'line3', 'fg', 'fgHi', 'fg2', 'fg3', 'fg4', 'fg5', 'fg6', 'blue', 'blueHi', 'green', 'amber', 'pan', 'red', 'onBg'] as const;
@@ -267,7 +311,15 @@ export function initTheme() {
   if (typeof window === 'undefined') return;
   mq = window.matchMedia?.('(prefers-color-scheme: light)') ?? null;
   let mode: ThemeMode = 'dark';
-  try { const v = localStorage.getItem(KEY); if (v && (v === 'system' || THEMES.some(t => t.id === v))) mode = v; } catch { /* ignore */ }
+  try {
+    const items = JSON.parse(localStorage.getItem(FL_KEY) ?? '[]');
+    if (Array.isArray(items)) setPalettes(items.flatMap(entry => {
+      if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') return [];
+      const p = parsePalette(entry[0] + '.flstheme', entry[1]);
+      return p ? [p] : [];
+    }));
+  } catch { /* malformed or unavailable storage */ }
+  try { const v = localStorage.getItem(KEY); if (v && (v === 'system' || resolve(v).id === v)) mode = v; } catch { /* ignore */ }
   setThemeModeSig(mode);
   apply(resolve(mode));
   mq?.addEventListener?.('change', () => { if (themeMode() === 'system') apply(resolve('system')); });
