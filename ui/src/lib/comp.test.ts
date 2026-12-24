@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Comp, Project } from '../api/types';
-import { boundaries, landTakes, moveBoundary, removeTake, setBoundaryXfade, slipTakes, swapRange, takeSeconds, unusedTakes, validateComp, writeRange } from './comp';
+import { boundaries, landTakes, moveBoundary, removeTake, setBoundaryXfade, slipTakes, swapRange, standaloneTake, takeSeconds, unusedTakes, validateComp, writeRange } from './comp';
 import { tempoClock } from './tempoLane';
 
 const comp = (regions: Comp['regions'], n = 3): Comp => ({
@@ -171,4 +171,13 @@ describe('takeSeconds', () => {
     // the same take on a clip earlier in the song plays at the base tempo
     expect(takeSeconds({ start: 0, offset: 0 }, take, 120, pts)).toEqual([1, 3]);
   });
+});
+
+it('copies a slipped take across a tempo change and inherits shared source settings', () => {
+  const take = { ...comp([]).takes[0], offset: 1 };
+  const p = { bpm: 60, tempoPoints: [{ beat: 4, bpm: 120, ramp: false }], clips: [
+    { kind: 'audio', ref: take.ref, gain: -4, rev: true, insert: 3 },
+  ] } as Project;
+  const c = { start: 4, offset: 0 } as Project['clips'][number];
+  expect(standaloneTake(p, c, take, 200, 1)).toMatchObject({ start: 4, offset: 0.5, gain: -4, rev: true, insert: 3 });
 });

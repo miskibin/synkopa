@@ -58,7 +58,7 @@ function announce(got: RecLanded) {
   } else if (got.kind === 'takes') {
     const comp = compById(got.comp); if (!comp) return;
     const clip = p.clips.find(c => c.kind === 'comp' && c.ref === comp.id);
-    if (clip && got.takes.length > 1) { setU('sel', [clip.id]); toggleTakes(clip.track, true); }
+    if (clip && comp.takes.length > 1) { setU('sel', [clip.id]); toggleTakes(clip.track, true); }
     const names = comp.takes.filter(x => got.takes.includes(x.id)).map(x => x.name).join(', ');
     notify(t('d.rec.newTakes', { names, track: trackName(clip?.track) }), [
       ...(clip ? [{ label: t('d.rec.showTakes'), act: () => toggleTakes(clip.track, true) }] : []),

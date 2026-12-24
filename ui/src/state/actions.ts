@@ -1,4 +1,4 @@
-import { toTimeline } from '../lib/comp';
+import { standaloneTake } from '../lib/comp';
 import { mixerInserts } from './store';
 // Commands shared by the toolbar, keyboard, menus and views.
 import { coverSavedTo } from '../lib/exportCover';
@@ -1080,16 +1080,14 @@ export function extractTake(clipId: number, takeId: number, i: number) {
   const c = p.clips.find(x => x.id === clipId && x.kind === 'comp');
   const take = c && p.comps?.find(x => x.id === c.ref)?.takes.find(x => x.id === takeId);
   if (!c || !take || i < 0 || i > p.tracks.length || lanesHeld()) return;
-  const start = toTimeline(c, take.start), skip = Math.max(0, -start);
-  if (take.len <= skip) return;
+  const audio = standaloneTake(p, c, take, allocId(), i);
+  if (!audio) return;
   const ids = p.tracks.map(tr => tr.id), movedId = allocId();
   const ops = insertTrackOps(p, i, movedId);
   const lane = ops[0];
   if (lane.op !== 'putTrack') return;
   lane.track.name = take.name;
   lane.track.color = take.color ?? p.tracks[c.track].color;
-  const audio = newClip(allocId(), i, start + skip, take.len - skip, 'audio', take.ref);
-  audio.offset = take.offset + skip;
   commit([...ops, { op: 'putClips', clips: [audio] }], t('a.pl.extractTake'));
   shiftTakesOpen(ids, i, movedId);
   setU('compSel', null);
