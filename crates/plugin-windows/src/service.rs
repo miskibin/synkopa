@@ -27,6 +27,16 @@ use crate::unsupported as backend;
 
 use crate::header::{Ctl, Header, Part, Strip};
 
+fn show_native_window(hwnd: isize, request_activation: bool) {
+    #[cfg(any(windows, target_os = "linux"))]
+    backend::show_window(hwnd, request_activation);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = request_activation;
+        backend::show_window(hwnd);
+    }
+}
+
 /// Smallest client area a plugin window may be given. A 1x1 window is a way to
 /// lose the close button, not a window.
 pub const MIN_WINDOW_SIZE: WindowSize = WindowSize { width: 120, height: 80 };
@@ -505,7 +515,7 @@ impl Service {
                 backend::move_window(hwnd, x, y);
             }
             if visible {
-                backend::show_window(hwnd);
+                show_native_window(hwnd, false);
             } else {
                 backend::hide_window(hwnd);
             }
@@ -718,9 +728,17 @@ impl Window {
         }
     }
 
-    /// Make the window visible, activating it only when requested.
+    /// Make the window visible using its opening mode.
     pub fn show(&self) -> Result<(), WindowError> {
-        backend::show_window(self.live()?);
+        show_native_window(self.live()?, false);
+        Ok(())
+    }
+
+    /// Bring an existing window forward in response to an interactive host request.
+    ///
+    /// This asks for activation without changing the window's opening mode.
+    pub fn raise(&self) -> Result<(), WindowError> {
+        show_native_window(self.live()?, true);
         Ok(())
     }
 

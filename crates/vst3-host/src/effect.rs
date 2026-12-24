@@ -1337,7 +1337,7 @@ impl Vst3Handle {
             }
         }
         if let Some(editor) = instance.editor.as_ref() {
-            editor.raise();
+            editor.raise_for_interactive_open();
             return Ok(());
         }
         let controller = instance.controller.clone().ok_or(Vst3Error::NoEditor)?;

@@ -48,7 +48,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowThreadProcessId, GA_PARENT, GWL_EXSTYLE, MA_NOACTIVATEANDEAT, PA_NOACTIVATE, SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE,
+    GetWindowThreadProcessId, GA_PARENT, GWL_EXSTYLE, MA_NOACTIVATE, PA_NOACTIVATE, SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE,
     WM_POINTERACTIVATE, WS_EX_NOACTIVATE,
 };
 
@@ -316,14 +316,14 @@ pub(crate) fn destroy_window(hwnd: isize) {
     }
 }
 
-pub(crate) fn show_window(hwnd: isize) {
+pub(crate) fn show_window(hwnd: isize, request_activation: bool) {
     if alive(hwnd) {
         // SAFETY: created by this module on this thread.
         // and in front: the click that asked for it may have gone to another process (the
         // webview), and then a plain show leaves a new window behind the app
         unsafe {
             let Some(state) = state_of(hwnd as HWND) else { return };
-            if state.activate {
+            if state.activate || request_activation {
                 ShowWindow(hwnd as HWND, SW_SHOWNORMAL);
                 BringWindowToTop(hwnd as HWND);
                 SetForegroundWindow(hwnd as HWND);
@@ -848,7 +848,7 @@ unsafe fn dispatch(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> 
             }
             Some(0)
         }
-        WM_MOUSEACTIVATE if !state_of(hwnd)?.activate => Some(MA_NOACTIVATEANDEAT as LRESULT),
+        WM_MOUSEACTIVATE if !state_of(hwnd)?.activate => Some(MA_NOACTIVATE as LRESULT),
         WM_POINTERACTIVATE if !state_of(hwnd)?.activate => Some(PA_NOACTIVATE as LRESULT),
         // DefWindowProc otherwise forwards activation to keyboard focus.
         WM_ACTIVATE if !state_of(hwnd)?.activate => Some(0),

@@ -177,9 +177,9 @@ impl EditorSession {
         Ok(())
     }
 
-    /// Bring the window to the front (the editor is already open).
-    pub(crate) fn raise(&self) {
-        let _ = self.window.show();
+    /// Bring an already open editor forward on an interactive host request.
+    pub(crate) fn raise_for_interactive_open(&self) {
+        let _ = self.window.raise();
     }
 
     pub(crate) fn verify_ownership(&self, windows: &Service, label: &Label) -> Result<(isize, isize), Vst3Error> {

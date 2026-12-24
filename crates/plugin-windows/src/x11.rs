@@ -448,8 +448,12 @@ fn make_window(
     w.state.embed.set(embed as isize);
     set_size_hints(c, &w, Some(size));
     layout(c, &w);
+    if let Err(e) = x.flush() {
+        let _ = x.destroy_window(frame);
+        let _ = x.flush();
+        return Err(err("flush", e));
+    }
     c.windows.borrow_mut().insert(frame, w);
-    x.flush().map_err(|e| err("flush", e))?;
     Ok(frame as isize)
 }
 
@@ -495,13 +499,13 @@ pub(crate) fn destroy_window(frame: isize) {
     release_if_idle(&c);
 }
 
-pub(crate) fn show_window(frame: isize) {
+pub(crate) fn show_window(frame: isize, request_activation: bool) {
     with_win(frame, |c, w| {
         let x = &c.conn;
         let _ = x.map_window(w.frame);
-        if w.state.activate {
+        if request_activation || w.state.activate {
             let _ = x.configure_window(w.frame, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
-            // ask the window manager to bring it forward and give it focus (source: application)
+            // An explicit raise leaves the frame's input hint and XEmbed focus policy intact.
             let msg = ClientMessageEvent::new(32, w.frame, c.atoms._NET_ACTIVE_WINDOW, [1, CURRENT_TIME, 0, 0, 0]);
             let _ = x.send_event(false, c.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, msg);
         }
