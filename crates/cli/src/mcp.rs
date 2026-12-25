@@ -54,7 +54,8 @@ How to work:
 1. Read first: synkopa_context. Its `revision` and `nextId` are needed for edits.
 2. Look up before guessing: synkopa_run [\"help\"] lists every command; [\"schema\"] every op synkopa_apply accepts, with an example; [\"catalog\"] effect types, parameters, presets and instruments.
 3. Edit with synkopa_run (one command), synkopa_apply (several ops as one atomic undo step) or synkopa_script (several commands, one load and one save on a file).
-4. Check the result without speakers: synkopa_run [\"render\", \"--out\", \"/abs/check.wav\"] bounces offline and returns peak, RMS, loudness and clipping.
+4. Check levels: synkopa_run [\"render\", \"--out\", \"/abs/check.wav\"] bounces offline and returns peak, RMS, loudness and clipping.
+5. Before sending music, always listen to the entire final export. Judge the mix, transitions and musical feel against the request. Fix problems and listen again after re-exporting. If you cannot listen, say so. Meter readings alone cannot tell you how it sounds.
 
 Units: Playlist time in beats (4 = one bar); pattern step and len in sixteenths; track and insert vol is a fader position (0.7937 = 0 dB); clip gain in dB; pan -1..1. A --track N option counts from 1 like the Playlist (Track 1 = 1, context tracks[].number); a clip's track in JSON and ops is the 0-based index (tracks[].index). New ids count up from context.nextId.
 
