@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Fixed
+
+- **FL Studio palettes look like they do in FL Studio.** Light themes stay light, greens stay green instead of turning pink, and the Playlist takes the theme's own grid colour. If you imported a palette before, import the file again.
+
 ## 0.9.68 — 2026-12-25
 
 ### Added
