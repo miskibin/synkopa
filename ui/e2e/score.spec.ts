@@ -467,3 +467,39 @@ test('Song score takes over from a pattern that is playing', async ({ app }) => 
   await expect.poll(ui).toEqual([false, true]);
   await app.keyboard.press('Space');
 });
+
+test('Score: bars are added and removed from the toolbar while writing', async ({ app }) => {
+  // enough lines that the end of the page is out of sight
+  const long = Array.from({ length: 24 * 8 }, (_, i) => n(60 + (i % 12), i * 2, 2));
+  const { roll, page } = await open(app, 'score', long, 96);
+  await settled(page, long.length);
+  const bars = roll.locator('.ptools .bars'), len = () => pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.len);
+  await expect(bars).toContainText('24');
+  // with the caret at the start of the page: it stays there, and the page goes to the new bar
+  await app.mouse.click((await heads(page))[0].x, (await heads(page))[0].y);
+  await roll.locator('.chip.entry').click();
+  const last = async () => { const hs = await heads(page), box = (await page.boundingBox())!, h = hs.at(-1)!; return h.y > box.y && h.y < box.y + box.height; };
+  await app.keyboard.press('Control+ArrowLeft');
+  await bars.getByRole('button', { name: 'Add a bar' }).click();
+  await len().toBe(100);
+  await expect(bars).toContainText('25');
+  await expect.poll(last).toBe(true);
+  // one step of undo each, and − takes the bar's notes with it
+  await app.keyboard.press(`${MOD}+z`);
+  await len().toBe(96);
+  await bars.getByRole('button', { name: 'Remove the last bar' }).click();
+  await len().toBe(92);
+  await expect.poll(async () => (await notesOf(app)).length).toBe(long.length - 8);
+  // the song is only read
+  await pick(roll, 'song');
+  await expect(bars).toHaveCount(0);
+});
+
+test('Score: a pattern keeps at least one bar', async ({ app }) => {
+  const { roll } = await open(app, 'score', TUNE.slice(0, 3), 4);
+  const less = roll.getByRole('button', { name: 'Remove the last bar' });
+  await expect(less).toBeDisabled();
+  await roll.getByRole('button', { name: 'Add a bar' }).click();
+  await expect(less).toBeEnabled();
+  await app.screenshot({ path: 'e2e/.results/bars.png' });
+});

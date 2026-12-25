@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Add bars while you write a score.** The Score, Full score and Tab views have **−** and **+** beside the number of bars: add an empty bar at the end and keep writing, without going to the Channel Rack.
+
 ## 0.9.68 — 2026-12-25
 
 ### Added

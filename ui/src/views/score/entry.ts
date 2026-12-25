@@ -71,6 +71,11 @@ export function keepOnStaff(r: Reading): void {
   const c = caret(), five = r.page.systems[0]?.staves.filter(b => b.staff) ?? [];
   if (c && five.length && !five.some(b => b.staff === c.staff)) setCaret({ ...c, staff: five[0].staff as 1 | 2 });
 }
+/** The pattern got shorter: a caret past its end goes back to the end. */
+export function keepInside(steps: number): void {
+  const c = caret();
+  if (c && c.step > steps + EPS) setCaret({ ...c, step: steps, made: null });
+}
 /** After a click on the page: the caret stands behind a note it wrote, on a note that was there. */
 export function entryClicked(ctx: RollCtx, r: Reading, staff: number | undefined): void {
   const c = caret(), i = [...ctx.sel()].pop(), n = i == null ? undefined : ctx.notes()[i];
