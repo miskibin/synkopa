@@ -849,11 +849,11 @@ select option { background: var(--bg4); color: var(--fg); }
 .patname { height: 24px; max-width: 220px; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 4px; background: var(--bg1); color: var(--fg-hi); font: 600 11px var(--sans); cursor: pointer; }
 .patname:hover { border-color: var(--line3); }
 .patname .sw, .patselbtn .sw { width: 8px; height: 8px; flex: none; border-radius: 2px; }
-.patwin .bars { display: flex; align-items: center; height: 24px; border: 1px solid var(--line2); border-radius: 4px; background: var(--bg1); }
-.patwin .bars > span { min-width: 54px; text-align: center; font-size: 10px; color: var(--fg2); }
-.patwin .bars > button { width: 22px; height: 22px; border: 0; background: transparent; color: var(--fg3); font: 600 13px var(--sans); cursor: pointer; padding: 0; }
-.patwin .bars > button:hover:not(:disabled) { color: var(--fg-hi); background: var(--line); }
-.patwin .bars > button:disabled { opacity: .35; cursor: default; }
+:is(.patwin, .ptools) .bars { display: flex; align-items: center; height: 24px; border: 1px solid var(--line2); border-radius: 4px; background: var(--bg1); }
+:is(.patwin, .ptools) .bars > span { min-width: 54px; text-align: center; font-size: 10px; color: var(--fg2); }
+:is(.patwin, .ptools) .bars > button { width: 22px; height: 22px; border: 0; background: transparent; color: var(--fg3); font: 600 13px var(--sans); cursor: pointer; padding: 0; }
+:is(.patwin, .ptools) .bars > button:hover:not(:disabled) { color: var(--fg-hi); background: var(--line); }
+:is(.patwin, .ptools) .bars > button:disabled { opacity: .35; cursor: default; }
 .patwin .chsel { max-width: 180px; font-weight: 600; }
 /* + Channel stands in the name column, as wide as a name: --rack-name-x is where a row's name starts
    (grab strip, mute light, two knobs, insert box and the gaps between them) */
@@ -1105,7 +1105,7 @@ select option { background: var(--bg4); color: var(--fg); }
       box-shadow: none;
       pointer-events: none;
     }
-    .rollwin > .ptools > :is(button, select, label, .seg, .toolmenu) { pointer-events: auto; }
+    .rollwin > .ptools > :is(button, select, label, .seg, .bars, .toolmenu) { pointer-events: auto; }
   }
 }
 .rollwin .ptools { align-items: center; padding: 5px 10px; }
