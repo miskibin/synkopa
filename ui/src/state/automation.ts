@@ -18,7 +18,7 @@ import { ccMapOf, ccMapOfGlobal, globalLearnTarget, removeCcMap, removeCcMapGlob
 import { mapSourceLabel } from '../lib/midiSource';
 import { be } from '../api/backend';
 import { allocId, findFx, rawOf, S } from './store';
-import { curBeat } from './telemetry';
+import { curBeat, songFrom } from './telemetry';
 import { clearLastTweaked, lastTweaked, noteLastTweaked, readPluginParams, recordEpoch, type LastTweaked } from './lastTweaked';
 import { openMenu, openRename, revealInPlaylist, say, setU, shiftTakesOpen, U } from './ui';
 
@@ -54,12 +54,12 @@ export const isAutomated = (t: AutoTarget) => hasClips(t) && !unplayed(t);
 
 /**
  * The value (plain units) a control should display: the automated value at the playhead while
- * playing (or at the start marker when stopped) — also before, between and after its clips, like
+ * playing (or where Play starts when stopped) — also before, between and after its clips, like
  * the engine plays it — or null when not automated.
  */
 export function autoDisplay(t: AutoTarget): number | null {
   if (!isAutomated(t)) return null;
-  const beat = U.playing ? beatSig() : U.start;
+  const beat = U.playing ? beatSig() : songFrom();
   const v = valueFor(t, beat);
   return v == null ? null : denormalize(S.project, S.catalog, t, v);
 }

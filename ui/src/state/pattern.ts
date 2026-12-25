@@ -1094,14 +1094,15 @@ export const modePattern = () => curPat();
 export const previewPattern = () => (U.patPlaying ? previewId : null);
 export async function togglePreview(id: Id) {
   try {
-    if (U.patPlaying && previewId === id) { await stopPreview(); say(t('b.st.prevStopped')); return; }
+    if (U.patPlaying && previewId === id) { setU('paused', null); await stopPreview(); say(t('b.st.prevStopped')); return; }
     previewId = id;
     warnIfNoAudio();
     markPlayCmd();
     if (U.playing) setU('playing', false);
     // queued behind pending edits: a pattern made a moment ago must reach the engine first
-    const pt = patById(id);
-    await enqueue(() => be().patternPlay(id, { from: pt ? patFrom(pt) : 0, range: patLoopOf(id) }));
+    const pt = patById(id), from = pt ? patResume(pt) : 0;
+    if (U.paused && (U.paused.pat !== id || U.paused.at !== from)) setU('paused', null);
+    await enqueue(() => be().patternPlay(id, { from, range: patLoopOf(id) }));
     markPlayCmd();
     setU('patPlaying', true);
     if (S.transport.rec && S.transport.recNotes && patMode()) return say(t('d.act.recPatNow', { name: patById(id)?.name ?? '' }));
@@ -1123,13 +1124,20 @@ export function patFrom(pt: Pattern): number {
   const r = loopSpan(patLoopOf(pt.id), pt.len), s = patStartOf(pt.id);
   return s >= r.a && s < r.b ? s : r.a;
 }
+/** Where Play starts the loop of `pt`: where it was paused (while that is still inside the loop), else `patFrom`. */
+export function patResume(pt: Pattern): number {
+  const p = U.paused, r = loopSpan(patLoopOf(pt.id), pt.len);
+  return p?.pat === pt.id && p.at >= r.a && p.at < r.b ? p.at : patFrom(pt);
+}
 /** Sets (null clears) the loop range of pattern `id`; a loop of it that plays follows at once. */
 export function setPatLoop(id: Id, r: BeatRange | null) {
+  if (U.paused?.pat === id) setU('paused', null);
   setPatLoops(m => { const n = new Map(m); if (r) n.set(id, { a: r.a, b: r.b }); else n.delete(id); return n; });
   if (U.patPlaying && previewId === id) void enqueue(() => be().patternLoop(r)).catch(e => say(t('b.st.prevErr', { err: String(e) })));
 }
 /** The loop of pattern `id` starts at `beat` from now on; a loop of it that plays jumps there. */
 export function setPatStart(id: Id, beat: number) {
+  if (U.paused?.pat === id) setU('paused', null);
   setPatStarts(m => new Map(m).set(id, Math.max(0, beat)));
   if (U.patPlaying && previewId === id) {
     const pt = patById(id); if (!pt) return;
@@ -1143,11 +1151,14 @@ export async function stopPreview() {
 
 /**
  * Where the playhead is inside pattern `pt` (beats), or −1: the loop preview of this pattern,
- * else the song playhead over a clip that plays it.
+ * else the song playhead over a clip that plays it. Paused, it stands where playback goes on.
  */
 export function patPlayhead(pt: Pattern): number {
   if (U.patPlaying && previewId === pt.id && tele.frame.patBeat >= 0) return tele.frame.patBeat;
-  if (!U.playing) return -1;
+  if (!U.playing) {
+    if (U.paused?.pat === pt.id) return U.paused.at < pt.len ? U.paused.at : -1;
+    if (U.paused?.pat !== null) return -1;
+  }
   const b = curBeat();
   // the plain project: this runs every frame over every clip, and a store read per field
   // cost ~4 ms a second of playback on a big song (callers draw; nothing here is tracked)

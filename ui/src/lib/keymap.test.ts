@@ -140,3 +140,10 @@ describe('review fixes', () => {
     expect(pluginWindowKeys(bind({}, 'undo', 'Ctrl+KeyU').next)).toEqual({ take: [], drop: [] });
   });
 });
+
+it("a key the user gave a command before it became another command's default stays the user's", () => {
+  const o = parseOverrides({ record: 'Ctrl+Space' });
+  expect(o).toEqual({ record: 'Ctrl+Space', pause: null });
+  expect(commandAt('Ctrl+Space', o)?.id).toBe('record');
+  expect(parseOverrides({ play: 'KeyR', record: 'Space' })).toEqual({ play: 'KeyR', record: 'Space' });
+});

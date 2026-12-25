@@ -190,4 +190,32 @@ test.describe('Transport', () => {
     await app.keyboard.press('Space');
     await pollEngine(app, s => s.transport.playing).toBe(false);
   });
+
+  test('Play pauses the song in place and goes on from there; Stop goes back to the start marker', async ({ app }) => {
+    const play = app.locator('[data-act="play"]'), slider = app.locator('.songpos');
+    const at = async () => Number(await slider.getAttribute('aria-valuenow'));
+    const sign = () => play.locator('path').getAttribute('d');
+    await app.getByRole('button', { name: 'SONG', exact: true }).click();
+    const triangle = await sign();
+    await play.click();
+    await expect(play).toHaveAttribute('title', /^Pause here/);
+    expect(await sign()).not.toBe(triangle);
+    await expect.poll(at).toBeGreaterThan(1);
+    await play.click();
+    await pollEngine(app, s => s.transport.playing).toBe(false);
+    expect(await sign()).toBe(triangle);
+    await expect(app.getByText(/^Paused/)).toBeVisible();
+    const held = await at();
+    expect(held).toBeGreaterThan(1);
+    // Ctrl+Space goes on from there, and pauses again
+    await app.keyboard.press('Control+Space');
+    await pollEngine(app, s => s.transport.playing).toBe(true);
+    await pollEngine(app, s => s.transport.startBeat).toBeGreaterThan(1);
+    await expect.poll(at).toBeGreaterThan(held);
+    await app.keyboard.press('Control+Space');
+    await pollEngine(app, s => s.transport.playing).toBe(false);
+    await expect.poll(at).toBeGreaterThan(held);
+    await app.getByRole('button', { name: /^Stop \(back to the start marker/ }).click();
+    await expect.poll(at).toBe(0);
+  });
 });

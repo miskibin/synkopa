@@ -24,7 +24,7 @@ import { AudibilityLight } from '../ui/AudibilityLight';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
 import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, mixerInserts, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
-import { curBeat, recLayout, recState, tele } from '../state/telemetry';
+import { curBeat, recLayout, recState, songFrom, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, underRoll, type MenuItem } from '../state/ui';
 import { plBarGrab, PlGap, PlWinControls, PlWinGrip } from './PlaylistWindow';
@@ -281,7 +281,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   // recording starts: make sure the armed track is on screen (a tall mixer can hide it)
   watch(() => S.transport.rec && U.playing, rec => {
     if (!rec || !scrollEl) return;
-    const r = recTarget(S.project, U.start, recUntil(S.project)), i = r === 'new' ? S.project.tracks.length - 1 : r; if (i < 0) return;
+    const r = recTarget(S.project, songFrom(), recUntil(S.project)), i = r === 'new' ? S.project.tracks.length - 1 : r; if (i < 0) return;
     const y0 = tops()[i], y1 = y0 + laneHs()[i], top = scrollEl.scrollTop, vis = scrollEl.clientHeight - 30;
     if (y0 < top || y1 > top + vis) scrollEl.scrollTop = Math.max(0, y0 - 10);
   }, { defer: true });

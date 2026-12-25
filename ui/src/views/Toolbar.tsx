@@ -34,7 +34,7 @@ import * as A from '../state/actions';
 import * as MK from '../state/markers';
 import { commit, enqueue, Gesture, wheelEdit } from '../state/edit';
 import { S } from '../state/store';
-import { curBeat, tele } from '../state/telemetry';
+import { curBeat, songFrom, tele } from '../state/telemetry';
 import { closeMenu, openMenu, openRename, say, sayCount, setU, U, type MenuItem, type Tool } from '../state/ui';
 import { anyTucked } from '../state/winOrder';
 import { checkUpdates, showWhatsNew } from '../state/updates';
@@ -65,7 +65,7 @@ import { cpuBand, cpuText, resetUnderruns, underrunFlash, underruns } from '../s
 import { audioStatus, openAudioSettings } from '../state/audioWatch';
 import { applyFit, fitBar, gridFits } from '../lib/toolbarFit';
 import { KeyBadge } from './KeyBadge';
-import { PosReadout, PreviewLine, SongPos } from './ToolbarParts';
+import { PlayIcon, playTip, PosReadout, PreviewLine, SongPos } from './ToolbarParts';
 import { shownPreview } from '../state/previewWave';
 import { ChipBoundary, DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
@@ -267,7 +267,7 @@ export function Toolbar() {
   const recDest = () => {
     const pat = A.patRecords() ? curPat() : undefined;
     if (pat) return { label: pat.name, tip: t('d.rec.destPat', { name: pat.name }) };
-    const dest = A.recTargetName(U.start);
+    const dest = A.recTargetName(songFrom());
     return { label: dest, tip: t('d.rec.dest', { what: A.recFilterName(), dest }) };
   };
   // FL: right-click on Record chooses what a recording captures
@@ -433,10 +433,10 @@ export function Toolbar() {
               <button class={['song', { on: !patMode() }]} onClick={() => A.switchMode(false)}>SONG</button>
             </div>
             <div class="seg tport">
-              <button title={patMode() ? t('a.tb.playPat') : t('a.tb.playSong')} data-act="play" class={{ play: U.playing || U.patPlaying }} onClick={() => void A.togglePlay()}>
-                <svg width="11" height="11" viewBox="0 0 14 14"><path d="M3 1.5v11l9-5.5z" fill="currentColor" /></svg>
+              <button title={playTip()} data-act="play" class={{ play: U.playing || U.patPlaying }} onClick={() => void A.togglePause()}>
+                <PlayIcon size={11} />
               </button>
-              <button title={t('a.tb.stopTip')} onClick={() => void A.stop(!(U.playing || U.patPlaying))}><svg width="10" height="10" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor" /></svg></button>
+              <button title={t('a.tb.stopTip')} onClick={() => void A.pressStop()}><svg width="10" height="10" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor" /></svg></button>
               <button title={t('a.tb.recTip', { what: A.recFilterName() })} class={['rec', { armed: T().rec }]} onClick={A.toggleRec} onContextMenu={recMenu}>
                 <svg width="10" height="10" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor" /></svg>
               </button>
@@ -850,6 +850,7 @@ function PatSelector() {
 
 const shortcuts = (): [string, string][] => [
   ['Play / Stop', kbOr(t('a.sc.1'), 'play')],
+  [t('a.keys.pause'), kbOr('Ctrl+' + t('a.sc.1'), 'pause')],
   [t('d.ask.button'), 'F1'],
   [t('a.sc.2'), kbOr('F9', 'mixer')],
   [t('a.sc.routeCh'), 'Ctrl+L'],

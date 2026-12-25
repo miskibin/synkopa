@@ -177,6 +177,9 @@ export interface UiState {
   marquee: { x0: number; y0: number; x1: number; y1: number } | null;
   /** True while the engine reports playback (from telemetry flags / transport replies). */
   playing: boolean;
+  /** Where playback was paused (Ctrl+Space): in the song (`pat` null) or in pattern `pat`'s loop, in
+   *  beats. The next Play goes on from there; Stop and a new start position forget it. */
+  paused: { pat: Id | null; at: number } | null;
   previewing: boolean;
   previewPath: string | null;
   /** Dragging an audio clip's edge stretches it instead of trimming (Shift+M). Not saved: a
@@ -205,7 +208,7 @@ export const [U, setU] = createStore<UiState>({
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
   plMax: true, plWin: { x: 0, y: 0, w: 0, h: 0, z: 0 },
   rackGraph: null, rollLaneH: 92, patPlaying: false, takesOpen: {}, compSel: null, autoSel: null, zTop: 1, marquee: null,
-  playing: false, previewing: false, previewPath: null, stretchMode: false,
+  playing: false, paused: null, previewing: false, previewPath: null, stretchMode: false,
 });
 
 // Until the first status message the readout follows the language (a live switch re-translates "Ready").

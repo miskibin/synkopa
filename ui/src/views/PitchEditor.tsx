@@ -599,7 +599,8 @@ function PitchBody(props: { clipId: number }) {
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel().size) { e.preventDefault(); e.stopPropagation(); resetNotes(); return; }
     if (e.key === 'f' && !m) { e.stopPropagation(); fitView(); return; }
     // Space plays the song (never a pattern loop) from the start marker, so the vocal is heard in its mix
-    if (e.code === 'Space' && !m) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) void A.toggleSong(); return; }
+    // (Ctrl+Space while something plays is the app's: pause)
+    if (e.code === 'Space' && !(m && (U.playing || U.patPlaying))) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) void A.toggleSong(); return; }
     // everything else (Space, Esc to close, Ctrl+Z, F8/F9…) stays global
   };
 

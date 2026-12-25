@@ -22,6 +22,7 @@ import { SampleEditor } from './SampleEditor';
 import { ChannelRack } from './ChannelRack';
 import { MixDockPane } from './Mixer';
 import { Playlist } from './Playlist';
+import { PlayIcon, playTip } from './ToolbarParts';
 
 export function MobileShell() {
   // the rack is the PAT view: it comes back if anything closed it
@@ -45,10 +46,10 @@ export function MobileShell() {
           <button role="tab" class={['song', { on: !patMode(), shown: view() === 'song' }]} aria-selected={view() === 'song' ? 'true' : 'false'} aria-label={t('d.ui.pn.playlist')} onClick={() => mode(false)}>SONG</button>
           <button role="tab" class={['mix', { shown: view() === 'mix' }]} aria-selected={view() === 'mix' ? 'true' : 'false'} aria-label={t('a.mn.mixer')} onClick={() => setMix(true)}>MIX</button>
         </div>
-        <button class={['mobbtn', { play: U.playing || U.patPlaying }]} data-act="play" aria-label={t('a.tb.playSong')} onClick={() => void A.togglePlay()}>
-          <svg width="18" height="18" viewBox="0 0 14 14"><path d="M3 1.5v11l9-5.5z" fill="currentColor" /></svg>
+        <button class={['mobbtn', { play: U.playing || U.patPlaying }]} data-act="play" aria-label={playTip()} onClick={() => void A.togglePause()}>
+          <PlayIcon size={18} />
         </button>
-        <button class="mobbtn" aria-label={t('a.tb.stopTip')} onClick={() => void A.stop(!(U.playing || U.patPlaying))}>
+        <button class="mobbtn" aria-label={t('a.tb.stopTip')} onClick={() => void A.pressStop()}>
           <svg width="15" height="15" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor" /></svg>
         </button>
         <div class="mobbpm">

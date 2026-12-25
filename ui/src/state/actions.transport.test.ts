@@ -75,6 +75,91 @@ describe('play and stop', () => {
   });
 });
 
+describe('pause (Ctrl+Space, the lit Play button)', () => {
+  const songAt = async (beat: number) => {
+    P.setPatMode(false);
+    ui.setU('start', 4);
+    await A.play();
+    const T = await import('./telemetry');
+    T.tele.frame.playing = true; T.tele.frame.beat = beat;
+    return T;
+  };
+  const halted = (T: typeof import('./telemetry')) => { T.tele.frame.playing = false; };
+
+  it('the song halts where it is, Play goes on from there, Stop goes back to the start marker', async () => {
+    const T = await songAt(9.5);
+    const play = vi.spyOn(mock, 'transportPlay'), stop = vi.spyOn(mock, 'transportStop'), silence = vi.spyOn(mock, 'transportSilence');
+    await A.togglePause(); halted(T);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(ui.U.playing).toBe(false);
+    expect(T.curBeat()).toBe(9.5);
+    expect(ui.U.start).toBe(4); // the marker stays
+
+    await A.togglePlay(); // Space resumes too
+    expect(play).toHaveBeenLastCalledWith(9.5);
+    T.tele.frame.playing = true; T.tele.frame.beat = 11;
+    await A.pause(); halted(T);
+    expect(T.curBeat()).toBe(11);
+
+    await A.pressStop(); // leaves the pause: neither a rewind to bar 1 nor a cut of the tails
+    expect(T.curBeat()).toBe(4);
+    expect(silence).not.toHaveBeenCalled();
+    await A.togglePlay();
+    expect(play).toHaveBeenLastCalledWith(4);
+  });
+
+  it('Space while playing still stops: the next Play is from the start marker', async () => {
+    const T = await songAt(9.5);
+    await A.togglePlay(); halted(T);
+    expect(ui.U.paused).toBe(null);
+    expect(T.curBeat()).toBe(4);
+  });
+
+  it('a new start position replaces the paused one, even the same start again', async () => {
+    const T = await songAt(9.5);
+    await A.pause(); halted(T);
+    A.seekSong(4);
+    expect(T.curBeat()).toBe(4);
+  });
+
+  it('a pattern loop goes on where it was paused; another pattern starts at its own start', async () => {
+    const pt = store.S.project.patterns[0], other = store.S.project.patterns[1];
+    P.setPatMode(true);
+    ui.setU('pat', pt.id);
+    await P.togglePreview(pt.id);
+    const T = await import('./telemetry');
+    T.tele.frame.patBeat = 1.5;
+    const play = vi.spyOn(mock, 'patternPlay');
+    await A.togglePause(); T.tele.frame.patBeat = -1;
+    expect(ui.U.patPlaying).toBe(false);
+    expect(P.patPlayhead(pt)).toBe(1.5);
+
+    await A.togglePause();
+    expect(play).toHaveBeenLastCalledWith(pt.id, { from: 1.5, range: null });
+
+    T.tele.frame.patBeat = 2;
+    await A.pause(); T.tele.frame.patBeat = -1;
+    await P.togglePreview(other.id);
+    expect(play).toHaveBeenLastCalledWith(other.id, { from: 0, range: null });
+    expect(ui.U.paused).toBe(null);
+  });
+
+  it('a pattern shortened past the paused spot starts over instead of playing outside it', async () => {
+    const pt = store.S.project.patterns[0];
+    ui.setU('paused', { pat: pt.id, at: pt.len });
+    expect(P.patResume(pt)).toBe(P.patFrom(pt));
+    expect(P.patPlayhead(pt)).toBe(-1);
+  });
+
+  it('a recording is stopped, not paused', async () => {
+    await songAt(9.5);
+    store.setS('transport', { ...store.S.transport, rec: true });
+    await A.togglePause();
+    expect(ui.U.playing).toBe(false);
+    expect(ui.U.paused).toBe(null);
+  });
+});
+
 describe('togglePlay picks what plays', () => {
   it('while the song plays, Space stops it', async () => {
     ui.setU('playing', true);

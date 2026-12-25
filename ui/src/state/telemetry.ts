@@ -100,6 +100,8 @@ function onFrame() {
   noteCollisions(f.collisions);
   const settled = teleClock.lastAt - cmdAt > SETTLE_MS;
   if (settled && f.playing !== U.playing) setU('playing', f.playing);
+  // what plays now is what Play started (here or from the CLI): the paused position is used up
+  if (settled && U.paused && (f.playing || f.patBeat >= 0)) setU('paused', null);
   if (f.previewing !== U.previewing) setU('previewing', f.previewing);
   if (settled && (f.patBeat >= 0) !== U.patPlaying) setU('patPlaying', f.patBeat >= 0);
   notePatRec(f.patRec, f.patBeat);
@@ -142,7 +144,9 @@ export async function startTelemetry() {
   await be().subscribeTelemetry(buf => { if (tele.decode(buf)) onFrame(); });
 }
 
-/** Current playhead beat: telemetry while playing, otherwise the start marker. */
+/** Where Play starts the song: where it was paused, else the start marker. */
+export const songFrom = (): number => (U.paused?.pat === null ? U.paused.at : U.start);
+/** Current playhead beat: telemetry while playing, otherwise where Play starts the song. */
 export function curBeat(): number {
-  return tele.frame.playing ? tele.frame.beat : U.start;
+  return tele.frame.playing ? tele.frame.beat : songFrom();
 }

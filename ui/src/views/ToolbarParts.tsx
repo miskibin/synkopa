@@ -10,7 +10,7 @@ import { prefs, setPref } from '../state/prefs';
 import { arrVersion, rawOf, S } from '../state/store';
 import { setU, U } from '../state/ui';
 import { curBeat, tele } from '../state/telemetry';
-import { curPat, patMode, patStartOf, previewPattern, setPatStart } from '../state/pattern';
+import { curPat, patMode, patPlayhead, patStartOf, previewPattern, setPatStart } from '../state/pattern';
 import * as A from '../state/actions';
 import * as MK from '../state/markers';
 import { addFrameTask, fitCanvas } from '../ui/frameLoop';
@@ -22,6 +22,15 @@ import { barLenMap, barOf } from '../lib/pattern';
 import { createMemo } from 'solid-js';
 
 const BEATS_PER_BAR = 4;
+/** The Play button's sign: a triangle, or two bars while something plays (a click then pauses it).
+ *  A recording has no pause: the click stops it, and the sign is a square. */
+export function PlayIcon(props: { size: number }) {
+  const sign = () => (!(U.playing || U.patPlaying) ? 'M3 1.5v11l9-5.5z' : S.transport.rec ? 'M2 2h10v10H2z' : 'M3 2h3v10H3z M8 2h3v10H8z');
+  return <svg width={props.size} height={props.size} viewBox="0 0 14 14"><path d={sign()} fill="currentColor" /></svg>;
+}
+/** What the Play button does now, in words. */
+export const playTip = () => (!(U.playing || U.patPlaying) ? t(patMode() ? 'a.tb.playPat' : 'a.tb.playSong') : S.transport.rec ? 'Stop' : t('a.tb.pause'));
+
 /** The track's inset from the slider's ends (styles.css `.songpos .sptrack`): the handle stays whole at both ends. */
 const INSET = 6;
 /** The signature map the readouts count bars by: the song's meters, or the current pattern's own bar grid in PAT. */
@@ -38,7 +47,7 @@ function position(): { at: number; pat: number | null } {
     const playing = U.patPlaying && previewPattern() === pt.id && tele.frame.patBeat >= 0;
     // a pattern recording's count-in reads like the song's: COUNT n, before the pattern starts
     if (playing && tele.frame.patCount > 0) return { at: -tele.frame.patCount, pat: pt.id };
-    return { at: playing ? tele.frame.patBeat : patStartOf(pt.id), pat: pt.id };
+    return { at: playing ? tele.frame.patBeat : U.paused?.pat === pt.id ? patPlayhead(pt) : patStartOf(pt.id), pat: pt.id };
   }
   return { at: curBeat(), pat: null };
 }

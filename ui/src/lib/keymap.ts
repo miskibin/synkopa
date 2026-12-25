@@ -21,6 +21,7 @@ export interface KeyCommand {
 /** The commands that can move, in the order Settings lists them. */
 export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: 'play', group: 'transport', label: 'a.keys.play', def: 'Space' },
+  { id: 'pause', group: 'transport', label: 'a.keys.pause', def: 'Ctrl+Space' },
   { id: 'record', group: 'transport', label: 'a.keys.record', def: 'KeyR' },
   { id: 'songMode', group: 'transport', label: 'a.keys.songMode', def: 'KeyL' },
   { id: 'home', group: 'transport', label: 'a.keys.home', def: 'Home' },
@@ -110,6 +111,9 @@ export function parseOverrides(v: unknown): KeyOverrides {
     const n = normalizeCombo(b);
     if (n && n !== c.def && !RESERVED.has(n)) out[id] = n;
   }
+  // a command added since the keys were saved leaves its default key to the command the user gave it to
+  const used = new Set(Object.values(out));
+  for (const c of KEY_COMMANDS) if (!(c.id in out) && used.has(c.def)) out[c.id] = null;
   return out;
 }
 

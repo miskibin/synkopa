@@ -23,7 +23,7 @@ import { FitViewButton } from '../ui/FitViewButton';
 import { drawRuler, rulerCursor, rulerDown, RULER_H, type RulerHost } from '../ui/timeRuler';
 import { clipOfPattern, patBeatAt, songBeatIn } from '../lib/patLoop';
 import { rgba, T, themeVersion } from '../ui/theme';
-import { curBeat, patRecState, patRecSteps } from '../state/telemetry';
+import { curBeat, songFrom, patRecState, patRecSteps } from '../state/telemetry';
 import { clamp, panText } from '../lib/format';
 import { autoRollSnap, barOf, duplicateRight, rotateRollNotes, barLenMap, keyOf, noteContains, noteWidth, notesText, ROLL_SNAPS, ROLL_SNAPS_TRIPLET, rollSnapName, scaleMask, stepsOf, transpose, velOf } from '../lib/pattern';
 import { compiledSig } from '../lib/signatures';
@@ -573,7 +573,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       return;
     }
     // follow: a store write only when the view flips a page
-    if (U.follow && !followHold && !dragging) {
+    if (U.follow && !followHold && !dragging && (U.playing || U.patPlaying)) {
       const to = followPage(b * 4, hRange(), 2);
       if (to != null) { const sx = clamp(to * geo().pps, 0, maxSx()); if (Math.abs(sx - view().sx) > 0.5) setViewS(v => ({ ...v, sx })); }
     }
@@ -610,10 +610,10 @@ function Roll(props: { z: number; docked?: boolean }) {
   const songClip = () => {
     if (patMode() || U.patPlaying) return null;
     arrVersion();
-    return clipOfPattern(rawOf(S.project).clips, pt().id, U.playing ? curBeat() : U.start);
+    return clipOfPattern(rawOf(S.project).clips, pt().id, U.playing ? curBeat() : songFrom());
   };
   const rollSeek = (b: number) => {
-    const p = pt(), c = songClip(), at = U.playing ? curBeat() : U.start;
+    const p = pt(), c = songClip(), at = U.playing ? curBeat() : songFrom();
     const s = c ? songBeatIn(c, p.len, b, at) : null;
     if (s != null) { seekSong(s); return; }
     setPatStart(p.id, b);
@@ -874,7 +874,7 @@ function Roll(props: { z: number; docked?: boolean }) {
   /** The Song score keeps the song's time: its start, its loop and its playhead, as the Playlist's ruler. */
   let songLoop: Gesture | null = null;
   const songTransport: Transport = {
-    start: () => U.start, loop: () => S.project.loop ?? null, at: () => (U.playing ? curBeat() : -1),
+    start: () => U.start, loop: () => S.project.loop ?? null, at: () => (U.playing || U.paused?.pat === null ? curBeat() : -1),
     seek: seekSong,
     setLoop: r => { if (r) (songLoop ??= new Gesture(t('d.act.loop'))).update([{ op: 'setLoop', loop: { a: r.a, b: r.b } }]); },
     looped: r => { songLoop?.end(); songLoop = null; seekSong(r.a); },

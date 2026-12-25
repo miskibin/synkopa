@@ -107,8 +107,8 @@ function stepChannel(d: number) {
 /** Runs one action as the app's own buttons do. */
 export function runAction(action: MidiAction, project = replacedAtOf()): Promise<unknown> | void {
   switch (action) {
-    case 'playPause': return A.togglePlay();
-    case 'stop': return A.stop(!(U.playing || U.patPlaying));
+    case 'playPause': return A.togglePause();
+    case 'stop': return A.pressStop();
     case 'record': return A.toggleRec();
     case 'loop': return toggleLoop(project);
     case 'undo': return A.undo();

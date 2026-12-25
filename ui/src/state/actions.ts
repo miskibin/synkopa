@@ -34,7 +34,7 @@ import { acceptReply, commit, editsPending, endWheelGestures, enqueue, enqueueFi
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
-import { chanOp, forgetAuditioned, modePattern, openRack, patFrom, patLoopOf, patMode, patPlayhead, setPatMode, setPatStart, stopPreview, togglePreview } from './pattern';
+import { chanOp, forgetAuditioned, modePattern, openRack, patLoopOf, patMode, patPlayhead, patResume, previewPattern, setPatMode, setPatStart, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
 import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
 import { dismissNotice, notify } from './notice';
@@ -42,7 +42,7 @@ import { warnIfNoAudio } from './audioWatch';
 import { clearMidiHeld, midiStatus } from './midi';
 import { releaseAll, typingOn } from './typingKeys';
 import { recTarget, recUntil } from '../lib/recTarget';
-import { curBeat, markPlayCmd } from './telemetry';
+import { curBeat, markPlayCmd, songFrom } from './telemetry';
 import { confirmRecover, confirmUnsaved } from '../ui/Confirm';
 import { closeEditor as closePluginWindow, editorOpen as pluginWindowOpen, showPlugin } from './pluginWindows';
 
@@ -59,8 +59,9 @@ export function recTargetName(from: number): string {
   const i = recTarget(S.project, from, recUntil(S.project));
   return i === 'new' ? t('d.act.newTrack') : S.project.tracks[i].name;
 }
-export async function play(from = U.start) {
+export async function play(from = songFrom()) {
   warnIfNoAudio();
+  if (U.paused && (U.paused.pat !== null || U.paused.at !== from)) setU('paused', null);
   if (U.patPlaying) await stopPreview();
   markPlayCmd();
   setU('playing', true);
@@ -75,7 +76,9 @@ export async function play(from = U.start) {
  *  False: a recording could not be written (the user was told). */
 export async function stop(rewind = false): Promise<boolean> {
   // Stop while nothing plays (the second press) also cuts what still rings: reverb and delay tails, held notes, a preview
-  const again = !U.playing && !U.patPlaying;
+  // (after a pause the first Stop only goes back to the start marker)
+  const held = !!U.paused, again = !U.playing && !U.patPlaying && !held;
+  if (held) setU('paused', null);
   if (U.patPlaying) await stopPreview();
   markPlayCmd();
   setU('playing', false);
@@ -91,6 +94,26 @@ export async function stop(rewind = false): Promise<boolean> {
   else say(rewind ? t('d.act.stop.rew') : 'Stop');
   return true;
 }
+/** Ctrl+Space and the lit Play button (FL's Pause): what plays halts where it is, and the next Play
+ *  goes on from there. A recording has no pause: it stops, so the take stays in one piece. */
+export async function pause() {
+  if (S.transport.rec) return void await stop();
+  if (U.playing) {
+    markPlayCmd();
+    setU({ paused: { pat: null, at: Math.max(0, curBeat()) }, playing: false });
+    try { await be().transportStop(); markPlayCmd(); setTransport({ playing: false }); }
+    catch (e) { setTransport({ playing: false }); notify(t('d.act.stoperr', { err: String(e) })); return; }
+  } else if (U.patPlaying) {
+    const pt = S.project.patterns.find(p => p.id === previewPattern()), at = pt ? patPlayhead(pt) : -1;
+    if (pt && at >= 0) setU('paused', { pat: pt.id, at });
+    await stopPreview();
+  } else return;
+  say(t('d.act.paused'));
+}
+/** The Play button, Ctrl+Space and a controller's Play / Pause: pause what plays, else play. */
+export const togglePause = () => (U.playing || U.patPlaying ? pause() : togglePlay());
+/** The Stop button: the first press stops (or leaves a pause), one while stopped rewinds the song. */
+export const pressStop = () => stop(!(U.playing || U.patPlaying || U.paused));
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {
   if (U.patPlaying) await stopPreview();
@@ -118,7 +141,7 @@ export function startInPattern() {
  * (a recording that is not PAT-mode notes runs the song, and the lit mode says so). */
 export function togglePlay() {
   if (U.playing) return stop();
-  if (U.patPlaying) return stopPreview().then(() => say('Stop'));
+  if (U.patPlaying) { setU('paused', null); return stopPreview().then(() => say('Stop')); }
   // only Notes ticked and no keyboard to play them: still the pattern, never a song take of nothing
   const inPattern = !S.transport.rec || patRecords() || !(S.transport.recAudio || S.transport.recAutomation);
   const p = patMode() && inPattern ? modePattern() : undefined;
@@ -165,7 +188,7 @@ export function switchMode(on: boolean) {
 export function seekSong(b: number) {
   const from = Math.max(0, b);
   if (patMode()) setPatMode(false);
-  if (U.patPlaying) { setU('start', from); void play(from); return; }
+  if (U.patPlaying) { setU({ start: from, paused: null }); void play(from); return; }
   seek(from);
 }
 /**
@@ -176,13 +199,13 @@ export function seekSong(b: number) {
 export function songHere() {
   if (patMode() && !U.patPlaying) setPatMode(false);
 }
-/** Play / stop the song from the start marker, whatever PAT / SONG says (the pitch editor: a vocal is
+/** Play / stop the song (from the start marker, or where it was paused), whatever PAT / SONG says (the pitch editor: a vocal is
  *  heard in its song, never alone in a pattern loop). */
 export function toggleSong() {
   if (U.playing) return stop();
   if (U.patPlaying) void stopPreview();
   if (patMode()) setPatMode(false);
-  return play(U.start);
+  return play();
 }
 /** A controller's « and »: to the start of this bar (of the one before when already there), or of the next. */
 export function stepBar(d: 1 | -1) {
@@ -192,18 +215,18 @@ export function stepBar(d: 1 | -1) {
   const pt = U.patPlaying || (patMode() && !U.playing) ? modePattern() : undefined;
   if (pt) {
     const r = loopSpan(patLoopOf(pt.id), pt.len), len = barOf(pt), head = patPlayhead(pt);
-    const at = U.patPlaying && head >= 0 ? head : patFrom(pt), bar = Math.floor(at / len + 1e-9);
+    const at = U.patPlaying && head >= 0 ? head : patResume(pt), bar = Math.floor(at / len + 1e-9);
     const to = (d > 0 ? bar + 1 : at - bar * len > near ? bar : bar - 1) * len;
     const beat = to >= r.b - 1e-9 ? r.a : Math.max(r.a, to); // past the end it loops, like the pattern
     setPatStart(pt.id, beat);
     say('Start: ' + fmtPos(beat, compiledSig([{ beat: 0, num: len, den: 4 }])));
     return;
   }
-  const at = U.playing ? curBeat() : U.start, bar = barAt(sigs(), at);
+  const at = U.playing ? curBeat() : songFrom(), bar = barAt(sigs(), at);
   seek(beatAtBar(sigs(), d > 0 ? bar + 1 : at - beatAtBar(sigs(), bar) > near ? bar : bar - 1));
 }
 export function seek(b: number) {
-  setU('start', Math.max(0, b));
+  setU({ start: Math.max(0, b), paused: null });
   if (U.playing) void be().transportPlay(U.start);
   say('Start: ' + fmtPos(U.start, sigs()));
 }
@@ -213,7 +236,7 @@ export async function setTransportFlag(k: 'metro' | 'countIn' | 'rec' | 'monitor
 }
 export async function toggleRec() {
   const on = !S.transport.rec;
-  const dest = recTargetName(U.playing ? curBeat() : U.start);
+  const dest = recTargetName(U.playing ? curBeat() : songFrom());
   await setTransportFlag('rec', on);
   const pat = on && patRecords() ? modePattern() : undefined;
   if (pat) return say(t(U.patPlaying ? 'd.act.recPatNow' : 'd.act.recPat', { name: pat.name }));
@@ -619,7 +642,7 @@ export function afterProjectLoad() {
   batch(() => {
     // back where this project was last saved (FL): its pattern, channel and start marker; else the first ones
     const v = viewFor(loadProjViews(), S.path, S.project, TOTAL);
-    setU({ sel: [], chSel: [], srcSel: [], plugs: [], editor: null, start: v.start, menu: null, mixMulti: [] });
+    setU({ sel: [], chSel: [], srcSel: [], plugs: [], editor: null, start: v.start, paused: null, menu: null, mixMulti: [] });
     const m = S.project.inserts[1] ?? S.project.inserts[0];
     if (m) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
     setU({ cur: v.pat != null ? { kind: 'pat', ref: v.pat, clipId: null } : null, pat: v.pat, selCh: v.selCh });

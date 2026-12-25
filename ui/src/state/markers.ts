@@ -15,7 +15,7 @@ import * as A from './actions';
 const sigs = createMemo(() => compiledSig(S.project.sigPoints));
 import { commit } from './edit';
 import { allocId, plain, S } from './store';
-import { curBeat, tele } from './telemetry';
+import { curBeat, songFrom, tele } from './telemetry';
 import { openRename, say, U } from './ui';
 
 export const markers = (): readonly Marker[] => S.project.markers ?? [];
@@ -25,9 +25,9 @@ const byId = (id: Id) => markers().find(m => m.id === id);
 let anchorOf: ((id: Id) => { x: number; y: number } | null) | null = null;
 export const setMarkerAnchor = (f: typeof anchorOf) => { anchorOf = f; };
 
-/** The song position a new marker goes to: the playhead while playing (on the grid), else the start position. */
+/** The song position a new marker goes to: the playhead while playing or paused (on the grid), else the start position. */
 export function songPosition(): number {
-  if (!tele.frame.playing) return U.start;
+  if (!tele.frame.playing && songFrom() === U.start) return U.start;
   const u = snapRes(U.snap, U.bw); // not `snapUnit()`: Alt is held for Alt+T, which would mean "free"
   return Math.max(0, snapRound(curBeat(), u));
 }
