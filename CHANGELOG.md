@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Drag plugins from the Browser.** The new **Plugins** tab lists every instrument and effect, Synkopa's own and yours. Drop an instrument on a Playlist track and it gets a channel, its own mixer insert and a pattern to write in; drop an effect on a mixer insert or a channel.
+
 ## 0.9.68 — 2026-12-25
 
 ### Added

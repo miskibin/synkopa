@@ -1,0 +1,120 @@
+// The Browser's Plugins tab: instruments and effects dragged where they should play. Every drop is
+// checked in the engine, and is one undo step.
+import type { Locator, Page } from '@playwright/test';
+import { engine, expect, MOD, pollEngine, test } from './fixtures';
+
+const item = (app: Page, name: string) => app.locator(`.plugtab .fitem[data-plugin="${name}"]`).first();
+async function openTab(app: Page) {
+  await app.locator('.btabs').getByRole('button', { name: 'PLUGINS' }).click();
+  await expect(item(app, 'Hybrid')).toBeVisible();
+}
+/** Drags a row to a point and lets go there; returns what the label said on the way. */
+async function dragTo(app: Page, from: Locator, x: number, y: number) {
+  const b = (await from.boundingBox())!;
+  await app.mouse.move(b.x + 40, b.y + b.height / 2);
+  await app.mouse.down();
+  await app.mouse.move(b.x + 60, b.y + 20, { steps: 3 });
+  await app.mouse.move(x, y, { steps: 6 });
+  const label = await app.locator('.ghost').textContent();
+  await app.mouse.up();
+  await expect(app.locator('.ghost')).toHaveCount(0);
+  return label;
+}
+const counts = async (app: Page) => { const p = (await engine(app)).project; return [p.channels!.length, p.patterns.length, p.clips.length]; };
+/** The dropped instrument's window opens with its preset search focused, where Ctrl+Z is the text's: undo from the list. */
+async function undo(app: Page) { await app.locator('.plugtab').focus(); await app.keyboard.press(`${MOD}+z`); }
+const search = (app: Page, q: string) => app.getByRole('textbox', { name: 'Search plugins…' }).fill(q);
+
+test('an instrument dropped on a Playlist track gets a channel, a mixer insert and a pattern there', async ({ app }) => {
+  await openTab(app);
+  const before = (await engine(app)).project, was = await counts(app);
+  const grid = (await app.locator('.gridArea').boundingBox())!, lane = (await app.locator('.trackBlock').nth(4).boundingBox())!;
+  const bar = await app.evaluate(async () => { const url = '/src/state/ui.ts'; return (await import(/* @vite-ignore */ url) as { U: { bw: number } }).U.bw * 4; });
+  // the middle of bar 3
+  const label = await dragTo(app, item(app, 'Hybrid'), grid.x + bar * 2.5, lane.y + lane.height / 2);
+  expect(label).toContain('bar 3');
+  await expect.poll(() => counts(app)).toEqual(was.map(n => n + 1));
+  const p = (await engine(app)).project, ch = p.channels!.at(-1)!, pt = p.patterns.at(-1)!;
+  const clip = p.clips.find(c => !before.clips.some(o => o.id === c.id))!;
+  expect(ch.kind).toBe('hybrid');
+  expect(clip).toMatchObject({ kind: 'pat', ref: pt.id, track: 4, start: 8, len: 4 });
+  expect(pt.notes).toEqual([]);
+  // an insert of its own, named after it
+  expect(before.channels!.some(c => c.insert === ch.insert)).toBe(false);
+  expect(p.inserts.find(m => m.id === ch.insert)!.name).toBe(ch.name);
+  await undo(app);
+  await expect.poll(() => counts(app)).toEqual(was);
+});
+
+test('on the Channel Rack an instrument is inserted between channels or replaces one', async ({ app }) => {
+  await openTab(app);
+  await app.keyboard.press('F6');
+  const rows = app.locator('.rackwin [data-ch]');
+  await expect(rows.first()).toBeVisible();
+  const n = await rows.count(), ids = async () => (await engine(app)).project.channels!.map(c => c.id), old = await ids();
+  let r = (await rows.nth(1).boundingBox())!;
+  await dragTo(app, item(app, 'Hybrid'), r.x + 30, r.y + 2);
+  await expect.poll(async () => (await ids()).length).toBe(n + 1);
+  expect((await ids()).filter((_, i) => i !== 1)).toEqual(old);
+  await undo(app);
+  await expect.poll(ids).toEqual(old);
+  r = (await rows.nth(1).boundingBox())!;
+  const label = await dragTo(app, item(app, 'Hybrid'), r.x + 30, r.y + r.height / 2);
+  expect(label).toMatch(/^Replace/);
+  await pollEngine(app, s => s.project.channels!.find(c => c.id === old[1])!.kind).toBe('hybrid');
+  expect(await ids()).toEqual(old);
+});
+
+test('an effect goes on the mixer insert or on the channel it is dropped on', async ({ app }) => {
+  await openTab(app);
+  await search(app, 'reverb');
+  const strip = (await app.locator('.strip[data-ins="2"]').boundingBox())!;
+  const fx = async (id: number) => (await engine(app)).project.inserts.find(m => m.id === id)?.fx.map(f => f.type) ?? [];
+  const was = await fx(2);
+  await dragTo(app, item(app, 'Reverb'), strip.x + strip.width / 2, strip.y + strip.height / 2);
+  await expect.poll(() => fx(2)).toEqual([...was, 'reverb']);
+  // on the Playlist it goes nowhere, and says where it can
+  const n = (await engine(app)).project.inserts.flatMap(m => m.fx).length;
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  await dragTo(app, item(app, 'Reverb'), grid.x + 700, grid.y + 60);
+  await expect(app.locator('body')).toContainText('Drop an effect on a mixer insert');
+  expect((await engine(app)).project.inserts.flatMap(m => m.fx)).toHaveLength(n);
+});
+
+test('an effect on a channel that plays into the Master gives it an insert first, as one undo step', async ({ app }) => {
+  await openTab(app);
+  await app.keyboard.press('F6');
+  const id = (await engine(app)).project.channels![0].id;
+  await app.evaluate(async id => {
+    const mock = (window as unknown as { __waveMock: { applyOps(o: unknown[]): Promise<unknown>; getState(): Promise<{ project: { channels: { id: number }[] } }> } }).__waveMock;
+    await mock.applyOps([{ op: 'putChannel', channel: { ...(await mock.getState()).project.channels.find(c => c.id === id)!, insert: null } }]);
+  }, id);
+  const chan = async () => { const p = (await engine(app)).project, c = p.channels!.find(x => x.id === id)!; return [c.insert ?? null, p.inserts.find(m => m.id === c.insert)?.fx.map(f => f.type) ?? null]; };
+  await expect.poll(chan).toEqual([null, null]);
+  await search(app, 'reverb');
+  const r = (await app.locator(`.rackwin [data-ch="${id}"]`).boundingBox())!;
+  await dragTo(app, item(app, 'Reverb'), r.x + 30, r.y + r.height / 2);
+  await expect.poll(async () => (await chan())[1]).toEqual(['reverb']);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(chan).toEqual([null, null]);
+});
+
+test('Plugins tab: search, favourites, sections and adding from the keyboard', async ({ app }) => {
+  await openTab(app);
+  const was = await counts(app);
+  await item(app, 'Hybrid').click({ button: 'right' });
+  await app.getByText('Add to favourites').click();
+  await expect(app.locator('.plugtab .bhead').first()).toContainText('FAVOURITES');
+  await expect(app.locator('.plugtab .fitem[data-plugin="Hybrid"]')).toHaveCount(2);
+  // four tabs fit the default width with their whole names
+  expect(await app.locator('.btabs > button').evaluateAll(bs => bs.filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent))).toEqual([]);
+  await app.screenshot({ path: 'e2e/.results/plugins-tab.png' });
+  await app.locator('.bfilter').getByRole('button', { name: 'Effects' }).click();
+  await expect(item(app, 'Hybrid')).toHaveCount(0);
+  await app.locator('.bfilter').getByRole('button', { name: 'All' }).click();
+  await search(app, 'zzzz');
+  await expect(app.locator('.plugtab')).toContainText('No plugin matches');
+  await search(app, 'hybrid');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await counts(app))[0]).toBe(was[0] + 1);
+});

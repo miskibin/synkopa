@@ -62,6 +62,7 @@ describe('parseLayout', () => {
   it('opens the old Project browser tab as Patterns', () => {
     expect(parseLayout(JSON.stringify({ browserTab: 'project' })).browserTab).toBe('patterns');
     expect(parseLayout(JSON.stringify({ browserTab: 'audio' })).browserTab).toBe('audio');
+    expect(parseLayout(JSON.stringify({ browserTab: 'plugins' })).browserTab).toBe('plugins');
     expect(parseLayout(JSON.stringify({ browserTab: 'nope' })).browserTab).toBeUndefined();
   });
   it('keeps the closed Library sections and forgets junk', () => {

@@ -115,9 +115,9 @@ export interface UiState {
   /** The "Import MusicXML" dialog: the file, where a new pattern goes, or the channel a part goes into. */
   musicxmlWin: { path: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } | null;
   readout: string;
-  headW: number; pickW: number; pickOpen: boolean; playlistOpen: boolean; browserTab: 'patterns' | 'audio' | 'library';
+  headW: number; pickW: number; pickOpen: boolean; playlistOpen: boolean; browserTab: 'patterns' | 'audio' | 'library' | 'plugins';
   /** Whole Library sections the user closed (STANDARD LIBRARY, KITS, FOLDERS); absent = open. Survives a restart. */
-  browserSec: Record<'std' | 'kits' | 'folders', boolean | undefined>;
+  browserSec: Record<'std' | 'kits' | 'folders' | 'plugFav' | 'plugInst' | 'plugFx', boolean | undefined>;
   ghost: { x: number; y: number; name: string; color: string } | null;
   dragOver: boolean;
   /** The files being dragged in include a project (.synkopa / .zip): dropping opens it instead of adding audio. */
@@ -200,7 +200,7 @@ export const [U, setU] = createStore<UiState>({
   projectZipBusy: false,
   readout: t('d.ui.ready'),
   headW: 196, pickW: 220, pickOpen: true, playlistOpen: true, browserTab: 'patterns',
-  browserSec: { std: undefined, kits: undefined, folders: undefined },
+  browserSec: { std: undefined, kits: undefined, folders: undefined, plugFav: undefined, plugInst: undefined, plugFx: undefined },
   ghost: null, dragOver: false, dragProject: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
   plMax: true, plWin: { x: 0, y: 0, w: 0, h: 0, z: 0 },

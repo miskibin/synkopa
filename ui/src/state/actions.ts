@@ -1260,10 +1260,11 @@ export function communityFx(desc: import('../api/types').CommunityDescriptor): F
     community: { id: desc.manifest.id, version: desc.manifest.version, sha256: desc.sha256, label: desc.manifest.name },
   };
 }
-export function addFx(insId: Id, type: AnyBuiltinKind, preset?: number) {
+/** `before` (here and below): ops the insert needs first, in the same undo step (a channel routed to an insert of its own). */
+export function addFx(insId: Id, type: AnyBuiltinKind, preset?: number, before: Op[] = []) {
   const f = builtinFx(type, preset);
   if (!f || !S.catalog) return;
-  commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
+  commit([...before, { op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
   setU({ mixSel: insId, fxSel: f.id });
   openPlug(f.id);
   const pr = presetList(S.catalog, type)[preset ?? 0];
@@ -1272,28 +1273,28 @@ export function addFx(insId: Id, type: AnyBuiltinKind, preset?: number) {
   if (type === 'master' && S.project.clips.length) void masterListen(f.id);
 }
 /** Put a scanned plugin on an insert. One that cannot run here (`unsupported`) is refused with its reason. */
-export function addPlugin(insId: Id, info: PluginInfo): boolean {
+export function addPlugin(insId: Id, info: PluginInfo, before: Op[] = []): boolean {
   const f = pluginFx(info);
   if (!f) return false;
-  commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addplugin', { format: PLUGIN_FORMAT_LABEL[info.format] }));
+  commit([...before, { op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addplugin', { format: PLUGIN_FORMAT_LABEL[info.format] }));
   setU({ mixSel: insId, fxSel: f.id });
   openPlug(f.id);
   say(t('d.act.added', { name: info.name }));
   return true;
 }
 /** Put an installed native Community effect on an insert, addressed by exact ZIP SHA-256. */
-export function addCommunityFx(insId: Id, desc: import('../api/types').CommunityDescriptor): boolean {
+export function addCommunityFx(insId: Id, desc: import('../api/types').CommunityDescriptor, before: Op[] = []): boolean {
   const f = communityFx(desc);
-  commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
+  commit([...before, { op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
   setU({ mixSel: insId, fxSel: f.id });
   openPlug(f.id);
   say(t('d.act.added', { name: desc.manifest.name }));
   return true;
 }
 /** Put a Patcher on an insert (#679): a passthrough map (From Synkopa → To Synkopa) that opens at once. */
-export function addPatcher(insId: Id) {
+export function addPatcher(insId: Id, before: Op[] = []) {
   const f: Fx = { id: allocId(), type: 'patcher', bypass: false, preset: null, params: {} };
-  commit([{ op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
+  commit([...before, { op: 'putFx', insertId: insId, fx: f }], t('d.act.op.addfx'));
   setU({ mixSel: insId, fxSel: f.id });
   openPlug(f.id);
   say(t('d.act.added', { name: t('c.picker.patcher') }));

@@ -375,7 +375,7 @@ export function instrumentItems(choose: (p: InstrumentPick) => void, find?: () =
 }
 
 /** Adds a channel playing `p` and opens the instrument, so it can be played and edited at once. */
-function addInstrument(p: InstrumentPick) {
+export function addInstrument(p: InstrumentPick) {
   rememberInstrument(p);
   const before = U.selCh;
   if (p.kind === 'synth') addSynth(p.preset);
