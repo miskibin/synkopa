@@ -132,13 +132,15 @@ export function routeNewChannels(p: Project, made: readonly { name: string; colo
 /**
  * Give `name` (a channel or a sample) a mixer insert of its own: the first free one, else a new one
  * after the last, named and coloured after it (FL). `route` makes the ops that send it there.
+ * `into`: the insert it plays on into instead of the Master (what the sound went through before).
  * Returns the insert and every op, to commit as one undo step.
  */
-export function routeToFreeInsert(p: Project, name: string, color: string, newId: () => Id, route: (id: Id) => Op[]): { insert: Insert; ops: Op[]; created: boolean } {
+export function routeToFreeInsert(p: Project, name: string, color: string, newId: () => Id, route: (id: Id) => Op[], into: Id = 0): { insert: Insert; ops: Op[]; created: boolean } {
   const free = freeInsert(p);
-  const insert: Insert = free
-    ? { ...free, name, color }
-    : { id: newId(), name, color, vol: VOL_UNITY, pan: 0, muted: false, solo: false, fx: [] };
+  const insert: Insert = {
+    ...(free ? { ...free, name, color } : { id: newId(), name, color, vol: VOL_UNITY, pan: 0, muted: false, solo: false, fx: [] }),
+    ...(into !== 0 ? { master: false, sends: [{ to: into, gain: 1 }] } : {}),
+  };
   return { insert, ops: [{ op: 'putInsert', insert }, ...route(insert.id)], created: !free };
 }
 
@@ -160,6 +162,12 @@ export function routeClipsTo(clips: readonly Clip[], target: Id, sel: readonly I
   const all = clips.filter(c => (c.kind === 'audio' ? sounds.has(c.ref) : c.kind === 'comp' && picked.has(c.id)));
   const changed = all.filter(c => c.insert !== insert);
   return { ids: all.map(c => c.id), changed: changed.length, ops: () => [{ op: 'putClips', clips: changed.map(c => ({ ...copyClip(c), insert })) }] };
+}
+
+/** The inserts a channel without one of its own plays through: those of the tracks its patterns lie on. */
+export function trackInsertsOf(p: Project, ch: Id): Id[] {
+  const pats = new Set(p.patterns.filter(pt => pt.notes.some(n => n.ch === ch)).map(pt => pt.id));
+  return [...new Set(p.clips.filter(c => c.kind === 'pat' && pats.has(c.ref)).map(c => p.tracks[c.track]?.insert ?? 0))];
 }
 
 /** Same precedence as Project::clip_insert, including an explicit Master override. */

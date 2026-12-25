@@ -1,6 +1,6 @@
 import { defaultHomes, defaultSizes } from './dock';
 import { describe, expect, it } from 'vitest';
-import { freeInsert, freeInserts, isDefaultInsertName, planRoute, rangeSelect, restoreArrange, routeNewChannels, routeToFreeInsert, stripLabel, takeArrange, toggleSelect, type Arrange } from './mixer';
+import { freeInsert, freeInserts, isDefaultInsertName, planRoute, rangeSelect, restoreArrange, routeNewChannels, routeToFreeInsert, stripLabel, takeArrange, toggleSelect, trackInsertsOf, type Arrange } from './mixer';
 import { emptyProject } from './factory';
 import type { Project } from '../api/types';
 
@@ -162,6 +162,28 @@ describe('route to a free insert (FL)', () => {
     const r = routeToFreeInsert(p, 'Bass', '#47b8a8', () => 4242, () => []);
     expect(r.created).toBe(true);
     expect(r.insert).toMatchObject({ id: 4242, name: 'Bass', color: '#47b8a8', fx: [] });
+  });
+});
+
+describe('an insert for a channel that played through its track', () => {
+  // tracks 1 and 2 on inserts of their own (a new project's all play into the Master)
+  const proj = (): Project => { const p = emptyProject(); p.tracks[0].insert = p.inserts[1].id; p.tracks[1].insert = p.inserts[2].id; return p; };
+  it('names the insert of every track its patterns lie on, once each', () => {
+    const p = proj(), ch = p.channels![0].id, note = { ch, step: 0, len: 1, trig: true };
+    const pat = (id: number, notes: unknown[]) => ({ id, name: '', color: '#fff', len: 4, notes });
+    const clip = (id: number, track: number, ref: number) => ({ id, track, start: 0, len: 4, kind: 'pat', ref });
+    p.patterns = [pat(501, [note]), pat(502, [])] as never;
+    p.clips = [clip(601, 0, 501), clip(602, 0, 501), clip(603, 2, 502)] as never;
+    expect(trackInsertsOf(p, ch)).toEqual([p.tracks[0].insert]);
+    p.clips.push(clip(604, 1, 501) as never);
+    expect(trackInsertsOf(p, ch)).toEqual([p.tracks[0].insert, p.tracks[1].insert]);
+    p.clips = [];
+    expect(trackInsertsOf(p, ch)).toEqual([]);
+  });
+  it('plays on into that insert, or into the Master', () => {
+    const p = proj(), to = p.tracks[0].insert;
+    expect(routeToFreeInsert(p, 'Vox', '#fff', () => 999, () => [], to).insert).toMatchObject({ master: false, sends: [{ to, gain: 1 }] });
+    expect(routeToFreeInsert(p, 'Vox', '#fff', () => 999, () => [], 0).insert.sends ?? []).toEqual([]);
   });
 });
 

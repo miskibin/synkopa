@@ -3953,6 +3953,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.br.pl.onNewInsert": "{name} en un nuevo insert del mezclador para {to}",
   "d.br.pl.whereInst": "Suelta un instrumento en la Playlist o en el Channel Rack",
   "d.br.pl.whereFx": "Suelta un efecto en un insert del mezclador o en un canal del Channel Rack",
+  "d.br.pl.manyInserts": "{name} suena por varios inserts del mezclador: elige antes uno en el Channel Rack",
   "d.br.pl.placed": "{name} está en {track}: escribe sus notas en el patrón nuevo",
   "d.br.pl.addCh": "Añadir como canal nuevo",
   "d.br.pl.addFx": "Añadir a {to}",

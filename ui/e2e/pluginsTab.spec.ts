@@ -81,7 +81,7 @@ test('an effect goes on the mixer insert or on the channel it is dropped on', as
   expect((await engine(app)).project.inserts.flatMap(m => m.fx)).toHaveLength(n);
 });
 
-test('an effect on a channel that plays into the Master gives it an insert first, as one undo step', async ({ app }) => {
+test('an effect on a channel without an insert gives it one that plays on into its track, as one undo step', async ({ app }) => {
   await openTab(app);
   await app.keyboard.press('F6');
   const id = (await engine(app)).project.channels![0].id;
@@ -95,8 +95,31 @@ test('an effect on a channel that plays into the Master gives it an insert first
   const r = (await app.locator(`.rackwin [data-ch="${id}"]`).boundingBox())!;
   await dragTo(app, item(app, 'Reverb'), r.x + 30, r.y + r.height / 2);
   await expect.poll(async () => (await chan())[1]).toEqual(['reverb']);
+  // the track's insert, with its effects and sends, still comes after
+  const p = (await engine(app)).project, own = p.inserts.find(m => m.id === p.channels!.find(c => c.id === id)!.insert)!;
+  const on = p.clips.filter(c => c.kind === 'pat' && p.patterns.find(x => x.id === c.ref)!.notes.some(n => n.ch === id)).map(c => p.tracks[c.track].insert);
+  expect(on[0]).toBeGreaterThan(0);
+  expect(own).toMatchObject({ master: false, sends: [{ to: on[0], gain: 1 }] });
   await app.keyboard.press(`${MOD}+z`);
   await expect.poll(chan).toEqual([null, null]);
+});
+
+test('Delete in the Plugins list never deletes the clips selected in the Playlist', async ({ app }) => {
+  await openTab(app);
+  const n = (await counts(app))[2], grid = (await app.locator('.gridArea').boundingBox())!;
+  const lane = (await app.locator('.trackBlock').nth(0).boundingBox())!;
+  await app.mouse.click(grid.x + 60, lane.y + 8);
+  const selected = () => app.evaluate(async () => { const url = '/src/state/ui.ts'; return (await import(/* @vite-ignore */ url) as { U: { sel: number[] } }).U.sel.length; });
+  await expect.poll(selected).toBe(1);
+  await item(app, 'Hybrid').click();
+  for (const key of ['Delete', 'Backspace', `${MOD}+x`]) await app.keyboard.press(key);
+  expect(await selected()).toBe(1);
+  expect((await counts(app))[2]).toBe(n);
+  // a plugin just dropped is the Playlist's: there Delete takes its clip away
+  await dragTo(app, item(app, 'Serum'), grid.x + 700, lane.y + lane.height * 4.5);
+  await expect.poll(async () => (await counts(app))[2]).toBe(n + 1);
+  await app.keyboard.press('Delete');
+  await expect.poll(async () => (await counts(app))[2]).toBe(n);
 });
 
 test('Plugins tab: search, favourites, sections and adding from the keyboard', async ({ app }) => {

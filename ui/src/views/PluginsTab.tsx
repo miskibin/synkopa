@@ -12,7 +12,7 @@ import { matchScore, type Prepared } from '../lib/fxSearch';
 import { insertSound } from '../lib/fxSuggest';
 import { t } from '../lib/i18n';
 import { stepIndex } from '../lib/libraryView';
-import { routeToFreeInsert } from '../lib/mixer';
+import { routeToFreeInsert, trackInsertsOf } from '../lib/mixer';
 import { rackSampleDrop } from '../lib/rack';
 import * as A from '../state/actions';
 import { instrumentMemory, rememberInstrument } from '../state/instrumentUse';
@@ -57,7 +57,7 @@ function targetAt(i: Item, x: number, y: number): Target | null {
     const strip = el?.closest<HTMLElement>('[data-ins]');
     if (strip) return { to: 'insert', id: Number(strip.dataset.ins), row: strip };
     if (!row || !channel) return null;
-    // a channel that plays straight into the Master gets an insert first: the effect is for this sound only
+    // a channel without an insert of its own gets one first: the effect is for this sound only
     return { to: 'chanInsert', channel, id: channel.insert || null, row };
   }
   if (row && channel) {
@@ -69,6 +69,9 @@ function targetAt(i: Item, x: number, y: number): Target | null {
   const spot = el?.closest('.gridArea') ? barSpotAt(x, y) : null;
   return spot && { to: 'playlist', ...spot };
 }
+/** Where a channel without an insert of its own plays now: its new insert goes on into it, so the
+ *  track's effects and sends stay. More than one: a single insert cannot stand for them. */
+const throughOf = (c: Channel): Id[] => (c.insert === 0 ? [0] : trackInsertsOf(rawOf(S.project), c.id));
 const insertName = (id: Id) => (id === 0 ? 'Master' : S.project.inserts.find(m => m.id === id)?.name ?? '');
 
 /** The ghost's label: what letting go here does. */
@@ -83,7 +86,7 @@ function overLabel(i: Item, x: number, y: number): string | null {
     case 'channel': return t('d.br.pl.newCh', { name: i.name });
     case 'playlist': return t('d.br.pl.onTrack', { name: i.name, track: S.project.tracks[d.track]?.name ?? '', bar: d.bar + 1 });
     case 'insert': return t('d.br.pl.onInsert', { name: i.name, to: insertName(d.id) });
-    case 'chanInsert': return d.id == null ? t('d.br.pl.onNewInsert', { name: i.name, to: d.channel.name }) : t('d.br.pl.onInsert', { name: i.name, to: insertName(d.id) });
+    case 'chanInsert': return d.id == null && throughOf(d.channel).length > 1 ? t('d.br.pl.manyInserts', { name: d.channel.name }) : d.id == null ? t('d.br.pl.onNewInsert', { name: i.name, to: d.channel.name }) : t('d.br.pl.onInsert', { name: i.name, to: insertName(d.id) });
   }
 }
 
@@ -109,13 +112,19 @@ function drop(i: Item, x: number, y: number) {
   if (d.to === 'insert') return addEffect(i.fx!, d.id);
   if (d.to === 'chanInsert') {
     if (d.id != null) return addEffect(i.fx!, d.id);
-    const c = d.channel, plan = routeToFreeInsert(rawOf(S.project), c.name, c.color, allocId, insert => [chanOp(c, { insert })]);
+    const c = d.channel, through = throughOf(c);
+    if (through.length > 1) return say(t('d.br.pl.manyInserts', { name: c.name }));
+    const plan = routeToFreeInsert(rawOf(S.project), c.name, c.color, allocId, insert => [chanOp(c, { insert })], through[0]);
     return addEffect(i.fx!, plan.insert.id, plan.ops);
   }
   const pick = pickOf(i.inst!);
   let id: Id | null;
   if (d.to === 'replace') id = replaceChannel(d.channel, pick) ? d.channel.id : null;
-  else if (d.to === 'playlist') id = placeInstrument(pick, d.track, d.start, d.len);
+  else if (d.to === 'playlist') {
+    id = placeInstrument(pick, d.track, d.start, d.len);
+    // the new clip is selected: the clip keys are the Playlist's again, not this list's
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
   else {
     const at = d.to === 'channel' ? -1 : channels().findIndex(c => c.id === d.channel.id);
     id = addPicked(pick, at < 0 ? undefined : at + (d.to === 'after' ? 1 : 0));
@@ -188,6 +197,8 @@ export function PluginsTab() {
   };
   const cur = () => items().findIndex(r => r.key === sel());
   const onKey = (e: KeyboardEvent) => {
+    // nothing here to delete or cut, and never the Playlist's selected clips
+    if (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'x')) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const page = Math.max(1, Math.floor(list.clientHeight / ITEM_H) - 1), n = items().length;
     const to = e.key === 'ArrowDown' ? stepIndex(n, cur(), 1) : e.key === 'ArrowUp' ? stepIndex(n, cur(), -1)

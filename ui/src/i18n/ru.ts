@@ -3944,6 +3944,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.br.pl.onNewInsert": "{name} на новом инсерте микшера для {to}",
   "d.br.pl.whereInst": "Перетащите инструмент на плейлист или в Channel Rack",
   "d.br.pl.whereFx": "Перетащите эффект на инсерт микшера или на канал в Channel Rack",
+  "d.br.pl.manyInserts": "{name} играет через несколько инсертов микшера: сначала выберите один в Channel Rack",
   "d.br.pl.placed": "{name} на {track}: напишите ноты в новом паттерне",
   "d.br.pl.addCh": "Добавить как новый канал",
   "d.br.pl.addFx": "Добавить на {to}",
