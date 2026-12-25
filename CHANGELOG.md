@@ -10,6 +10,10 @@ shown in the app after an update and is published as the release notes (see
 
 - **Add bars while you write a score.** The Score, Full score and Tab views have **−** and **+** beside the number of bars: add an empty bar at the end and keep writing, without going to the Channel Rack.
 
+### Fixed
+
+- **FL Studio palettes look like they do in FL Studio.** Light themes stay light, greens stay green instead of turning pink, and the Playlist takes the theme's own grid colour. If you imported a palette before, import the file again.
+
 ## 0.9.68 — 2026-12-25
 
 ### Added

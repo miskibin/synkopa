@@ -4,6 +4,7 @@
 import { createMemo, createRoot } from 'solid-js';
 import { contrast, MAX_PALETTE_BYTES, parsePalette } from './flPalette';
 import { createSignal } from '../lib/reactive';
+import { mix } from '../lib/color';
 import { t } from '../lib/i18n';
 import type { TranslationKey } from '../lib/i18n';
 
@@ -38,6 +39,9 @@ export interface Tokens {
   /** playlist clips: body/header mixes of the clip colour with a base, ink for notes/waveforms */
   clipBase: string; clipBodyPct: number; clipHeadPct: number; clipHeadSelPct: number; clipHeadSelTo: string;
   clipInkTo: string; clipInkPct: number; clipText: string; clipTextSel: string; laneArm: string; gridShade: string;
+  /** the Playlist's alternating bands and the lines between its tracks, when its grid has a colour
+   *  of its own (else `gridShade` and `bg0`) */
+  laneShade?: string; laneLine?: string;
 }
 
 export const DARK: Tokens = {
@@ -236,21 +240,42 @@ const FL_KEY = 'wave.flPalettes';
 type Palette = NonNullable<ReturnType<typeof parsePalette>>;
 const [palettes, setPalettes] = createSignal<Palette[]>([]);
 
+/** The Playlist on a grid colour of the palette's own, whatever the panels around it: lines, bands and
+ *  the playhead are made from that colour, so a dark grid under light panels stays readable. */
+function customGrid(def: ThemeDef, grid: string) {
+  const k = def.t, dark = contrast(grid, '#ffffff') >= contrast(grid, '#000000'), to = dark ? '#ffffff' : '#000000';
+  k.grid = grid;
+  k.laneAlt = mix(to, 5, grid);
+  k.gridBeat = mix(to, dark ? 9 : 10, grid);
+  k.gridBar = mix(to, dark ? 20 : 22, grid);
+  k.laneArm = mix(k.red, 14, grid);
+  k.laneLine = mix('#000000', dark ? 40 : 25, grid);
+  k.laneShade = rgba(to, dark ? 0.035 : 0.045);
+  def.css['--grid-playhead'] = dark ? '#ffffff' : '#11161c';
+  // the line also crosses the clips, which keep the panels' side: an edge of the other tone shows it there
+  def.css['--grid-playhead-edge'] = dark ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.55)';
+}
+
 export function paletteTheme(p: Palette) {
-  const base = p.light ? LIGHT : DARK;
+  const { hue: h, saturation: s } = p, light = p.shade === 'light' || p.shade === 'midLight';
+  const build = (accent: [string, string]) => p.shade === 'light' ? lightTheme('fl:' + p.name, p.name, h, s, accent)
+    : p.shade === 'midLight' ? midLightTheme('fl:' + p.name, p.name, h, s, accent)
+    : p.shade === 'midDark' ? midDarkTheme('fl:' + p.name, p.name, h, s, accent)
+    : darkTheme('fl:' + p.name, p.name, h, s, accent, { lift: p.lift });
   // Primary buttons and active Play share the same foreground.
-  const ink = p.light ? '#ffffff' : '#0b1220';
-  const readable = (fill: string) => contrast(fill, base.bg5) >= 3 && contrast(ink, fill) >= 3;
-  const accent = readable(p.accent) ? p.accent : base.blue;
-  const make = p.light ? lightTheme : darkTheme;
-  const def = make('fl:' + p.name, p.name, p.hue, p.saturation, [accent, base.blueHi]);
-  const k = def.t;
+  const ink = light ? '#ffffff' : '#0b1220';
+  const stock: [string, string] = { light: [LIGHT.blue, LIGHT.blueHi], midLight: ['#1d55c4', '#1747a8'], midDark: ['#6fa3ff', '#b0ccff'], dark: [DARK.blue, DARK.blueHi] }[p.shade] as [string, string];
+  const def = build(stock), k = def.t;
+  const readable = (fill: string) => contrast(fill, k.bg5) >= 3 && contrast(ink, fill) >= 3;
+  if (readable(p.accent)) { k.blue = p.accent; def.swatch[2] = p.accent; }
   for (const key of ['green', 'amber', 'red'] as const) {
     const c = p[key];
     if (c && readable(c)) k[key] = c;
   }
-  if (p.text && contrast(p.text, k.bg7) >= 4.5) k.fg = p.text;
-  if (p.grid && contrast(p.grid, k.fg) >= 4.5 && contrast(p.grid, k.bg2) < 1.4) k.grid = p.grid;
+  if (p.text && [k.bg2, k.bg6, k.bg7].every(bg => contrast(p.text!, bg) >= 4.5)) k.fg = p.text;
+  // green and yellow greys are brighter than blue ones of the same lightness
+  else if (contrast(k.fg, k.bg6) < 7) k.fg = k.fgHi;
+  if (p.grid) customGrid(def, p.grid);
   def.css['--on-accent'] = ink;
   return def;
 }
@@ -285,6 +310,7 @@ function resolve(mode: ThemeMode): ThemeDef {
 const VAR_TOKENS = ['bg0', 'bg1', 'bg2', 'bg3', 'bg4', 'bg5', 'bg6', 'bg7', 'line', 'line2', 'line3', 'fg', 'fgHi', 'fg2', 'fg3', 'fg4', 'fg5', 'fg6', 'blue', 'blueHi', 'green', 'amber', 'pan', 'red', 'onBg'] as const;
 
 function apply(def: ThemeDef) {
+  T.laneShade = T.laneLine = undefined; // only some themes have them
   Object.assign(T, def.t);
   theme.light = def.light;
   theme.epoch++;
