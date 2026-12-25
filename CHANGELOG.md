@@ -8,6 +8,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Drag plugins from the Browser.** The new **Plugins** tab lists every instrument and effect, Synkopa's own and yours. Drop an instrument on a Playlist track and it gets a channel, its own mixer insert and a pattern to write in; drop an effect on a mixer insert or a channel.
 - **Add bars while you write a score.** The Score, Full score and Tab views have **−** and **+** beside the number of bars: add an empty bar at the end and keep writing, without going to the Channel Rack.
 
 ### Fixed

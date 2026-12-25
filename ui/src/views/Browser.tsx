@@ -29,6 +29,8 @@ import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, sea
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { noteName } from '../lib/pitch';
 import { libFileGlyph, libGroupGlyph } from '../ui/menuIcons';
+import { dragGhost, markRow } from './browserDrag';
+import { PluginsTab } from './PluginsTab';
 import { patternItemMenu } from './patternShared';
 import { InstIcon, patternIcon, sampleIcon } from '../ui/instIcons';
 import { PanelBoundary } from '../ui/PanelBoundary';
@@ -52,24 +54,6 @@ const middleLoad = (item: () => SamplerLoad) => ({
   },
   onAuxClick: (e: MouseEvent) => { if (e.button === 1) e.preventDefault(); },
 });
-
-/**
- * Drag something from the browser with a ghost label; `onDrop` gets the release point. `over`
- * names what a drop at a point would do (the ghost shows it instead of the name), or null.
- */
-function dragGhost(e: PointerEvent, name: string, color: string, onClick: () => void, onDrop: (x: number, y: number, alt: boolean) => void, over?: (x: number, y: number) => string | null) {
-  const sx = e.clientX, sy = e.clientY; let drag = false;
-  track(ev => {
-    if (!drag && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 4) drag = true;
-    if (drag) setU('ghost', { x: ev.clientX + 12, y: ev.clientY + 8, name: over?.(ev.clientX, ev.clientY) ?? name, color });
-  }, ev => {
-    if (over) markRow();
-    setU('ghost', null);
-    if (ev.type !== 'pointerup') return;
-    if (!drag) return onClick();
-    onDrop(ev.clientX, ev.clientY, ev.altKey);
-  }, 'grabbing');
-}
 
 /**
  * Press on a Project-tab item: it becomes the playlist brush; a click (no drag) runs `onClick`.
@@ -669,13 +653,6 @@ function midiTarget(x: number, y: number, doc: Document = document): { pattern: 
   const row = el.closest<HTMLElement>('.rackwin [data-ch]'), ch = row ? chanById(Number(row.dataset.ch)) : undefined;
   return ch && row ? { pattern: pat.id, ch, row } : null;
 }
-let marked: HTMLElement | undefined;
-function markRow(row?: HTMLElement, kind?: 'replace' | 'before' | 'after') {
-  if (marked === row && marked?.dataset.sampleDrop === kind) return;
-  if (marked) delete marked.dataset.sampleDrop;
-  marked = row;
-  if (row && kind) row.dataset.sampleDrop = kind;
-}
 /**
  * What a sample dragged to `x, y` would do (marking the Channel Rack row it would land on): the
  * ghost's label, or null when the point is not the rack (the Playlist / the project take it).
@@ -1261,7 +1238,7 @@ function LibraryTab() {
   );
 }
 
-const BROWSER_TABS = ['patterns', 'audio', 'library'] as const;
+const BROWSER_TABS = ['patterns', 'audio', 'library', 'plugins'] as const;
 /** A tab as a failure names it: "Browser (Library)" (the tab's label is in capitals). */
 const tabName = (k: typeof BROWSER_TABS[number]) => { const l = t(`d.br.tab.${k}`); return t('d.ui.pn.browserTab', { tab: l[0] + l.slice(1).toLowerCase() }); };
 
@@ -1287,6 +1264,7 @@ export function Browser() {
         <Switch fallback={<PanelBoundary name={tabName('library')}><LibraryTab /></PanelBoundary>}>
           <Match when={U.browserTab === 'patterns'}><PanelBoundary name={tabName('patterns')}><PatternsTab /></PanelBoundary></Match>
           <Match when={U.browserTab === 'audio'}><PanelBoundary name={tabName('audio')}><AudioTab /></PanelBoundary></Match>
+          <Match when={U.browserTab === 'plugins'}><PanelBoundary name={tabName('plugins')}><PluginsTab /></PanelBoundary></Match>
         </Switch>
       </div>
       <div class="vsplit" onPointerDown={split} onDblClick={() => setU('pickOpen', false)} title={t('d.br.resize')} />

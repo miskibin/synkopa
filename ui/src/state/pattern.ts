@@ -24,6 +24,7 @@ import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, fitAutoLoops, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
+import { newClip } from '../lib/clipOps';
 import { dockKeyAction } from '../lib/layout';
 import { commit, enqueue, onProjectLanded, resync } from './edit';
 import { planMoveNotes } from '../lib/moveNotes';
@@ -557,9 +558,10 @@ export function toggleChanSolo(c: Channel) {
  * of its own (FL): the first free one, else a new one after the last, named and coloured after
  * the channel. The inserts go first, so the whole thing stays one undo step with the channels.
  */
+/** `route`: overrides that setting. */
 /** (also for the Harmonize dialog: it adds a piano channel inside its own op batch) */
-export function addChannelOps(made: Channel[], index?: (k: number) => number | undefined): Op[] {
-  if (!prefs().routeFreeInsert || !made.length) return made.map((c, k) => chanOp(c, {}, index?.(k)));
+export function addChannelOps(made: Channel[], index?: (k: number) => number | undefined, route = prefs().routeFreeInsert): Op[] {
+  if (!route || !made.length) return made.map((c, k) => chanOp(c, {}, index?.(k)));
   const plan = routeNewChannels(rawOf(S.project), made, allocId);
   return [...plan.inserts.map(m => ({ op: 'putInsert', insert: m }) as Op), ...made.map((c, k) => chanOp(c, { insert: plan.ids[k] }, index?.(k)))];
 }
@@ -641,12 +643,30 @@ function makeChannel(id: Id, pick: InstrumentPick): Channel | null {
 export function pickedChannel(pick: InstrumentPick, id: Id = 0): Channel | null {
   return makeChannel(id, pick);
 }
-/** A new channel playing `pick`, routed and selected like the + menu's: one undo step. Returns its id. */
-export function addPicked(pick: InstrumentPick): Id | null {
-  const id = allocId();
-  const made = makeChannel(id, pick); if (!made) return null;
-  const c = { ...made, color: freshColor(pick.kind === 'keys' ? 'piano' : guessIcon(made.name) ?? (pick.kind === 'synth' || pick.kind === 'hybrid' ? 'synth' : null)) };
-  commit(addChannelOps([c]), t('d.neb.addUndo', { name: c.name }));
+/** The channel `pick` makes, coloured for the rack. */
+function rackChannel(pick: InstrumentPick): Channel | null {
+  const made = makeChannel(allocId(), pick); if (!made) return null;
+  return { ...made, color: freshColor(pick.kind === 'keys' ? 'piano' : guessIcon(made.name) ?? (pick.kind === 'synth' || pick.kind === 'hybrid' || pick.kind === 'plugin' ? 'synth' : null)) };
+}
+/** An instrument dropped on the Playlist (FL's instrument track): its channel with a mixer insert of its
+ *  own, whatever the routing setting (a track of the song is mixed by itself), and
+ *  an empty pattern of `len` beats (one bar) at `start` on `track` to write its notes in. One undo step. */
+export function placeInstrument(pick: InstrumentPick, track: number, start: number, len: number): Id | null {
+  const c = rackChannel(pick); if (!c) return null;
+  const pt: Pattern = { id: allocId(), name: freshName(c.name), color: c.color, len, minLen: len, bar: len, notes: [] };
+  const clip = newClip(allocId(), track, start, len, 'pat', pt.id);
+  commit([...addChannelOps([c], undefined, true), { op: 'putPattern', pattern: pt }, { op: 'putClips', clips: [clip] }], t('d.neb.addUndo', { name: c.name }));
+  setCurPattern(pt.id, true);
+  selectChannel(c.id);
+  setU('sel', [clip.id]);
+  say(t('d.br.pl.placed', { name: c.name, track: S.project.tracks[track]?.name ?? '' }));
+  return c.id;
+}
+/** A new channel playing `pick`, routed and selected like the + menu's: one undo step. `index`: its
+ *  place in the rack (default the end). Returns its id. */
+export function addPicked(pick: InstrumentPick, index?: number): Id | null {
+  const c = rackChannel(pick); if (!c) return null;
+  commit(addChannelOps([c], index == null ? undefined : () => index), t('d.neb.addUndo', { name: c.name }));
   selectChannel(c.id);
   say(t('d.neb.addSay', { name: c.name }));
   return c.id;

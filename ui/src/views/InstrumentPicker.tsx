@@ -71,6 +71,25 @@ function presetsOf(kind: BuiltinInstrument): Preset[] {
   return [];
 }
 
+/** What the instrument picker and the Browser's Plugins tab list. */
+export type InstrumentEntry = Entry;
+const stockEntries = (): Entry[] => STOCK.filter(s => (s.kind !== 'synth' && s.kind !== 'hybrid') || S.catalog?.[s.kind])
+  .map(s => ({ key: s.kind, kind: s.kind, name: s.name(), desc: tr(s.desc) }));
+const pluginEntries = (): Entry[] => pluginVariants(pluginScan()?.instruments ?? []).map(builds => ({
+  key: pluginKey(builds[0]), plugin: builds[0], builds, name: builds[0].name,
+  desc: builds[0].unsupported ? tr('c.picker.unsupported') : [builds[0].vendor, builds[0].category].filter(Boolean).join(' · '),
+}));
+/** Every instrument a channel can play, for the Browser. */
+export const instrumentEntries = (): InstrumentEntry[] => [...stockEntries(), ...pluginEntries()];
+/** An entry as the search reads it. */
+export const instrumentDoc = (e: Entry): Prepared => prepare(
+  e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: 'vst3 clap plugin' }
+    : { name: e.name, keywords: 'synkopa', desc: e.desc },
+);
+/** The keys an entry is pinned and counted under: a plugin's builds count together. */
+export const instrumentKeys = (e: Entry): string[] => (e.builds ? e.builds.map(pluginKey) : [baseKey(e)]);
+const keysOf = instrumentKeys;
+
 /** Suggested: pins, then what is added most (recent counts more), then what this project plays, then Synkopa's own as a start. */
 const SUGGESTED = 6;
 /** Preset rows in the search results at most (the full list is in the preset column). */
@@ -80,18 +99,12 @@ const MAX_PRESET_HITS = 12;
 const NO_GROUPS: { label: string; items: Entry[] }[] = [];
 
 function InstrumentPicker(props: { to: InstrumentTarget }) {
-  const builtins = createMemo<Entry[]>(() => STOCK.filter(s => (s.kind !== 'synth' && s.kind !== 'hybrid') || S.catalog?.[s.kind])
-    .map(s => ({ key: s.kind, kind: s.kind, name: s.name(), desc: tr(s.desc) })));
+  const builtins = createMemo<Entry[]>(stockEntries);
   const patcher = createMemo<Entry[]>(() => (props.to.patch ? [{ key: 'patcher', patcher: true, name: 'Instrument Patcher', desc: tr('c.ipick.patchDesc') }] : []));
-  const plugins = createMemo<Entry[]>(() => pluginVariants(pluginScan()?.instruments ?? []).map(builds => ({
-    key: pluginKey(builds[0]), plugin: builds[0], builds, name: builds[0].name,
-    desc: builds[0].unsupported ? tr('c.picker.unsupported') : [builds[0].vendor, builds[0].category].filter(Boolean).join(' · '),
-  })));
+  const plugins = createMemo<Entry[]>(pluginEntries);
   /** Synkopa's own and the plugins, in one list by name. */
   const all = createMemo(() => [...builtins(), ...patcher(), ...plugins()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
 
-  /** A plugin's builds count together. */
-  const keysOf = (e: Entry) => (e.builds ? e.builds.map(pluginKey) : [baseKey(e)]);
   const uses = (e: Entry) => keysOf(e).reduce((n, k) => n + memory.uses(k), 0);
   const score = (e: Entry) => { const now = Date.now(); return keysOf(e).reduce((n, k) => n + decayed(memory.usage()['*']?.[k], now), 0); };
   /** The entry a remembered key names: a plugin's by any of its builds. */
@@ -114,10 +127,7 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
   ]);
   const builds = createMemo(() => new Map(plugins().filter(e => e.builds!.length > 1).map(e => [e.key, e.builds!.map((b): Preset => ({ name: variantName(b, e.builds!), plugin: b }))] as const)));
   const presets = (e: Entry): Preset[] => (e.kind ? presetCache().get(e.kind) ?? [] : e.patcher ? patches() : builds().get(e.key) ?? []);
-  const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, prepare(
-    e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: 'vst3 clap plugin' }
-      : { name: e.name, keywords: 'synkopa', desc: e.desc },
-  )] as const)));
+  const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, instrumentDoc(e)] as const)));
   // the category counts too ("bass" finds the synth's basses), after what matches by name
   const presetDocs = createMemo(() => [...builtins(), ...patcher()].flatMap(e => presets(e).map((p, i) => ({
     e: { ...e, key: e.key + '#' + i, base: e.key, preset: i, presetName: p.name } as Entry, doc: prepare({ name: p.name, category: p.group }),
@@ -148,7 +158,7 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
       dest={typeof props.to.to === 'object' ? <>{tr('c.picker.replace')} <b>{props.to.to.replace}</b></>
         : <>{tr('c.picker.to')} <b>{props.to.to === 'patcher' ? tr('c.picker.patcher') : tr('c.ipick.newChannel')}</b></>}
       suggested={suggested} groups={() => NO_GROUPS} plugins={all} results={results} presets={presets}
-      icon={(e, size) => <EntryIcon e={e} size={size} />}
+      icon={(e, size) => <InstrumentEntryIcon e={e} size={size} />}
       choices={e => (e.builds ? tr('c.ipick.format') : undefined)}
       tag={e => (e.plugin ? [e.plugin.vendor, formats(e)].filter(Boolean).join(' · ') : 'Synkopa')}
       pluginTag={e => e.plugin?.vendor ?? 'Synkopa'}
@@ -163,7 +173,7 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
   );
 }
 
-function EntryIcon(p: { e: Entry; size: number }) {
+export function InstrumentEntryIcon(p: { e: Entry; size: number }) {
   return (
     <Show when={p.e.plugin} fallback={
       <Show when={p.e.kind} fallback={<FxTile type="patcher" size={p.size} />}>{k => <DeviceIcon d={{ t: 'inst', kind: k() }} size={p.size} />}</Show>

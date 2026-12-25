@@ -62,7 +62,7 @@ import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
 import { drawMarkers, drawMarkerTicks, MARKER_H, markerBoxes } from './markerDraw';
 import { addTempoPoint, bpmAt, bpmLabel, compiledTempo, deleteTempoPoint, hitTempo, moveTempoPoint, setTempoBpm, setTempoRamp, tempoClock, tempoGeom, tempoScale, TEMPO_H } from '../lib/tempoLane';
-import { addSigPoint, barBeatsAt, compiledSig, deleteSigPoint, moveSigPoint, parseSig, setSigMeter, sigAt, sigText, snapToBar, type SigPoint } from '../lib/signatures';
+import { barAt, beatAtBar, addSigPoint, barBeatsAt, compiledSig, deleteSigPoint, moveSigPoint, parseSig, setSigMeter, sigAt, sigText, snapToBar, type SigPoint } from '../lib/signatures';
 import { drawTempoLane } from './tempoDraw';
 import { MAX_TEMPO_POINTS, type TempoPoint } from '../api/types';
 
@@ -127,6 +127,14 @@ export function dropClipAt(clientX: number, clientY: number, kind: Clip['kind'],
   commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.insertClip'));
   setU('sel', [nc.id]);
   return true;
+}
+
+/** The track and the bar under a client point, for something a bar long: null off the grid or past the song's end. */
+export function barSpotAt(clientX: number, clientY: number): { track: number; start: number; bar: number; len: number } | null {
+  const p = gridPoint(clientX, clientY);
+  if (!p.inside || p.track < 0) return null;
+  const map = compiledSig(S.project.sigPoints), bar = barAt(map, p.beat), start = beatAtBar(map, bar), len = barBeatsAt(map, start);
+  return start < 0 || start + len > TOTAL + 1e-6 ? null : { track: p.track, start, bar, len };
 }
 
 /** Several patterns (or project sounds) dropped at a client point: one per track from the one under the pointer (tracks added as needed), one undo step. */

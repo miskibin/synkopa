@@ -91,6 +91,41 @@ const presetsOf = (t: BuiltinKind) => {
   return t === 'comp' ? [...one('comp'), ...one('fet').map(p => ({ ...p, name: 'FET · ' + p.name }))] : one(t);
 };
 
+/** What the effect picker and the Browser's Plugins tab list. */
+export type FxEntry = Entry;
+export const fxMemory = memory;
+const builtinEntries = (): Entry[] => FX_ORDER.filter(t => t !== 'fet' && S.catalog?.types[t]).map(t => ({
+  key: t, builtin: t, name: t === 'comp' ? tr('c.picker.compressor') : tName(S.catalog!.types[t]!.name), desc: DESC[t] ? tr(DESC[t]) : tr(FXMETA[t].tag),
+}));
+/** Installed Community effects: newest compatible non-revoked version per ID for new slots. */
+function communityEntries(descs: readonly CommunityDescriptor[]): Entry[] {
+  const byId = new Map<string, CommunityDescriptor>();
+  const sem = (v: string) => v.split('.').map(n => Number(n) || 0);
+  const newer = (a: string, b: string) => { const pa = sem(a), pb = sem(b); for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i]; return false; };
+  for (const d of descs) {
+    const prev = byId.get(d.manifest.id);
+    if (!prev || newer(d.manifest.version, prev.manifest.version)) byId.set(d.manifest.id, d);
+  }
+  return [...byId.values()].map(d => ({
+    key: 'comm:' + d.manifest.id, community: d, name: d.manifest.name,
+    desc: d.manifest.description ?? `${d.manifest.author} · v${d.manifest.version}`,
+  })).sort((a, b) => a.name.localeCompare(b.name));
+}
+const pluginEntries = (): Entry[] => (pluginScan()?.plugins ?? []).map(p => ({
+  key: pluginKey(p), plugin: p, name: p.name,
+  desc: p.unsupported ? tr('c.picker.unsupported') : [p.vendor, p.category].filter(Boolean).join(' · '),
+})).sort((a, b) => a.name.localeCompare(b.name));
+/** Every effect an insert can get, for the Browser. */
+export const fxEntries = (community: readonly CommunityDescriptor[]): FxEntry[] => [...builtinEntries(), ...routing(), ...communityEntries(community), ...pluginEntries()];
+/** An entry as the search reads it. */
+export const fxDoc = (e: Entry): Prepared => prepare(
+  e.builtin ? { name: e.name, category: tr(FXMETA[e.builtin].tag), keywords: tr(KW[e.builtin]) + (e.builtin === 'comp' ? ' ' + tr(KW.fet) : ''), aliases: e.builtin === 'comp' ? [...FX_ALIASES.comp, ...FX_ALIASES.fet] : FX_ALIASES[e.builtin], desc: e.desc }
+    : e.community ? { name: e.name, vendor: e.community.manifest.author, category: 'community native', keywords: 'community native wasm', desc: e.desc }
+      : e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: tr('c.picker.kwVst') }
+        : e.patcher ? { name: e.name, category: tr('c.picker.cat.routing'), keywords: tr('c.picker.kw.patcher'), desc: e.desc }
+          : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
+);
+
 /** Opens the picker for an insert, anchored at (x, y) — or centred when no point is given (F8). */
 export function openFxPicker(insId: Id, x?: number, y?: number, into?: PickInto) {
   setU('fxPicker', { insId, x: x ?? -1, y: y ?? -1, into });
@@ -117,27 +152,9 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
   const sound = createMemo(() => insertSound(S.project, props.insId));
   const replaced = () => { const id = props.into?.replace; const f = id != null ? findFx(id)?.f : undefined; return f ? A.fxName(f) : ''; };
 
-  const builtins = createMemo<Entry[]>(() => FX_ORDER.filter(t => t !== 'fet' && !(props.into && t === 'chords') && S.catalog?.types[t]).map(t => ({
-    key: t, builtin: t, name: t === 'comp' ? tr('c.picker.compressor') : tName(S.catalog!.types[t]!.name), desc: DESC[t] ? tr(DESC[t]) : tr(FXMETA[t].tag),
-  })));
-  /** Installed Community effects: newest compatible non-revoked version per ID for new slots. */
-  const community = createMemo<Entry[]>(() => {
-    const byId = new Map<string, CommunityDescriptor>();
-    const sem = (v: string) => v.split('.').map(n => Number(n) || 0);
-    const newer = (a: string, b: string) => { const pa = sem(a), pb = sem(b); for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i]; return false; };
-    for (const d of commDescs()) {
-      const prev = byId.get(d.manifest.id);
-      if (!prev || newer(d.manifest.version, prev.manifest.version)) byId.set(d.manifest.id, d);
-    }
-    return [...byId.values()].map(d => ({
-      key: 'comm:' + d.manifest.id, community: d, name: d.manifest.name,
-      desc: d.manifest.description ?? `${d.manifest.author} · v${d.manifest.version}`,
-    })).sort((a, b) => a.name.localeCompare(b.name));
-  });
-  const plugins = createMemo<Entry[]>(() => (pluginScan()?.plugins ?? []).map(p => ({
-    key: pluginKey(p), plugin: p, name: p.name,
-    desc: p.unsupported ? tr('c.picker.unsupported') : [p.vendor, p.category].filter(Boolean).join(' · '),
-  })).sort((a, b) => a.name.localeCompare(b.name)));
+  const builtins = createMemo<Entry[]>(() => builtinEntries().filter(e => !(props.into && e.builtin === 'chords')));
+  const community = createMemo<Entry[]>(() => communityEntries(commDescs()));
+  const plugins = createMemo<Entry[]>(pluginEntries);
   const routes = () => props.into ? [] : routing(), tooling = () => props.into ? [] : tools();
   const all = createMemo(() => [...builtins(), ...routes(), ...community(), ...plugins(), ...tooling()]);
   const byKey = createMemo(() => new Map(all().map(e => [e.key, e] as const)));
@@ -155,13 +172,7 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
   ].filter(g => g.items.length));
 
   // ---- search: one ranked list of effects, community effects, plugins and matching presets
-  const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, prepare(
-    e.builtin ? { name: e.name, category: tr(FXMETA[e.builtin].tag), keywords: tr(KW[e.builtin]) + (e.builtin === 'comp' ? ' ' + tr(KW.fet) : ''), aliases: e.builtin === 'comp' ? [...FX_ALIASES.comp, ...FX_ALIASES.fet] : FX_ALIASES[e.builtin], desc: e.desc }
-      : e.community ? { name: e.name, vendor: e.community.manifest.author, category: 'community native', keywords: 'community native wasm', desc: e.desc }
-        : e.plugin ? { name: e.name, vendor: e.plugin.vendor, category: e.plugin.category, keywords: tr('c.picker.kwVst') }
-          : e.patcher ? { name: e.name, category: tr('c.picker.cat.routing'), keywords: tr('c.picker.kw.patcher'), desc: e.desc }
-            : { name: e.name, keywords: tr('c.picker.kwTool'), desc: e.desc },
-  )] as const)));
+  const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, fxDoc(e)] as const)));
   /** Each built-in's presets, built once per catalog and language (stable rows for the preset column). */
   const presetCache = createMemo(() => new Map(builtins().map(e => [e.builtin!, presetsOf(e.builtin!)] as const)));
   const presetDocs = createMemo(() => builtins().flatMap(e => presetCache().get(e.builtin!)!.map((p, i) => ({ e: { ...e, key: e.key + '#' + i, base: e.key, preset: i, presetName: p.name } as Entry, doc: prepare({ name: p.name }) }))));
@@ -221,7 +232,7 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
       suggested={() => suggested().map(i => ({ e: i.e, why: whyText(i.why), pinned: i.why?.kind === 'pinned' }))}
       groups={groups} community={community} plugins={plugins} results={results}
       presets={e => (e.builtin ? presetCache().get(e.builtin) ?? [] : [])}
-      icon={(e, size) => <EntryIcon e={e} size={size} />}
+      icon={(e, size) => <FxEntryIcon e={e} size={size} />}
       tag={e => e.plugin ? [e.plugin.vendor, PLUGIN_FORMAT_LABEL[e.plugin.format]].filter(Boolean).join(' · ') : e.builtin ? tr(FXMETA[e.builtin].tag) : ''}
       pluginTag={e => e.plugin!.vendor}
       tip={tip}
@@ -236,7 +247,7 @@ function FxPicker(props: { insId: Id; into?: PickInto }) {
 }
 
 /** A picker entry's icon: a built-in effect's artwork (the Patcher's too), a plugin's outline, the Notebook's tile. */
-function EntryIcon(p: { e: Entry; size: number }) {
+export function FxEntryIcon(p: { e: Entry; size: number }) {
   return (
     <Show when={p.e.builtin ?? (p.e.patcher ? 'patcher' as const : undefined)} fallback={
       <Show when={p.e.plugin} fallback={
