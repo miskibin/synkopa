@@ -313,9 +313,10 @@ pub(crate) fn create_window(
     events: Sender<WindowEvent>,
     ticks: Arc<AtomicU64>,
     owner: isize,
+    activate: bool,
 ) -> Result<isize, WindowError> {
     let c = connection()?;
-    let made = make_window(&c, options, size, events, ticks, owner);
+    let made = make_window(&c, options, size, events, ticks, owner, activate);
     if made.is_err() {
         release_if_idle(&c);
     }
@@ -329,6 +330,7 @@ fn make_window(
     events: Sender<WindowEvent>,
     ticks: Arc<AtomicU64>,
     owner: isize,
+    activate: bool,
 ) -> Result<isize, WindowError> {
     let x = &c.conn;
     let a = &c.atoms;
@@ -416,6 +418,18 @@ fn make_window(
     let _ = x.change_property8(PropMode::REPLACE, frame, a.WM_WINDOW_ROLE, AtomEnum::STRING, b"plugin-editor");
     // no WM decorations: Synkopa's header is the title bar (flags = decorations, decorations = none)
     let _ = x.change_property32(PropMode::REPLACE, frame, a._MOTIF_WM_HINTS, a._MOTIF_WM_HINTS, &[2, 0, 0, 0, 0]);
+    if !activate {
+        // ICCCM No Input: InputHint set, input false, no WM_TAKE_FOCUS protocol.
+        let hints = [1, 0, 0, 0, 0, 0, 0, 0, 0];
+        let result = x
+            .change_property32(PropMode::REPLACE, frame, AtomEnum::WM_HINTS, AtomEnum::WM_HINTS, &hints)
+            .map_err(|e| err("WM_HINTS", e))
+            .and_then(|cookie| cookie.check().map_err(|e| err("WM_HINTS", e)));
+        if let Err(error) = result {
+            let _ = x.destroy_window(frame);
+            return Err(error);
+        }
+    }
     if owner > 0 {
         // above the app window and minimised with it (an X11 session's GTK window only)
         let _ = x.change_property32(PropMode::REPLACE, frame, a.WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[owner as u32]);
@@ -426,7 +440,7 @@ fn make_window(
         header,
         embed,
         borders,
-        state: WindowState::new(options, events, ticks),
+        state: WindowState::new(options, events, ticks).with_activation(activate),
         size: Cell::new((fw, fh)),
         border: Cell::new(border),
         client: Cell::new(x11rb::NONE),
@@ -434,13 +448,45 @@ fn make_window(
     w.state.embed.set(embed as isize);
     set_size_hints(c, &w, Some(size));
     layout(c, &w);
+    if let Err(e) = x.flush() {
+        let _ = x.destroy_window(frame);
+        let _ = x.flush();
+        return Err(err("flush", e));
+    }
     c.windows.borrow_mut().insert(frame, w);
-    x.flush().map_err(|e| err("flush", e))?;
     Ok(frame as isize)
 }
 
 pub(crate) fn embed_handle(frame: isize) -> isize {
     with_win(frame, |_, w| w.embed as isize).unwrap_or(0)
+}
+
+/// Check the host's frame and native embed parent on the owning UI thread.
+/// The plugin's own client below the embed window may use another process.
+pub(crate) fn owns_window(frame: isize, embed: isize) -> bool {
+    let (Ok(frame), Ok(embed)) = (XWindow::try_from(frame), XWindow::try_from(embed)) else { return false };
+    if frame == x11rb::NONE || embed == x11rb::NONE || frame == embed {
+        return false;
+    }
+    let Some(c) = CONN.with(|slot| slot.try_borrow().ok()?.clone()) else { return false };
+    let Ok(windows) = c.windows.try_borrow() else { return false };
+    let Some(w) = windows.get(&frame) else { return false };
+    if w.frame != frame || w.embed != embed || w.state.embed.get() != embed as isize {
+        return false;
+    }
+    let pid = c.conn.get_property(false, frame, c.atoms._NET_WM_PID, AtomEnum::CARDINAL, 0, 1);
+    let Some(pid) = pid.ok().and_then(|cookie| cookie.reply().ok()) else { return false };
+    if pid.type_ != u32::from(AtomEnum::CARDINAL)
+        || pid.format != 32
+        || pid.value_len != 1
+        || pid.bytes_after != 0
+        || pid.value.len() != 4
+        || pid.value32().and_then(|mut values| values.next()) != Some(std::process::id())
+    {
+        return false;
+    }
+    let Some(tree) = c.conn.query_tree(embed).ok().and_then(|cookie| cookie.reply().ok()) else { return false };
+    tree.root == c.root && tree.parent == frame
 }
 
 pub(crate) fn destroy_window(frame: isize) {
@@ -453,14 +499,16 @@ pub(crate) fn destroy_window(frame: isize) {
     release_if_idle(&c);
 }
 
-pub(crate) fn show_window(frame: isize) {
+pub(crate) fn show_window(frame: isize, request_activation: bool) {
     with_win(frame, |c, w| {
         let x = &c.conn;
         let _ = x.map_window(w.frame);
-        let _ = x.configure_window(w.frame, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
-        // ask the window manager to bring it forward and give it focus (source: application)
-        let msg = ClientMessageEvent::new(32, w.frame, c.atoms._NET_ACTIVE_WINDOW, [1, CURRENT_TIME, 0, 0, 0]);
-        let _ = x.send_event(false, c.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, msg);
+        if request_activation || w.state.activate {
+            let _ = x.configure_window(w.frame, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
+            // An explicit raise leaves the frame's input hint and XEmbed focus policy intact.
+            let msg = ClientMessageEvent::new(32, w.frame, c.atoms._NET_ACTIVE_WINDOW, [1, CURRENT_TIME, 0, 0, 0]);
+            let _ = x.send_event(false, c.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, msg);
+        }
         let _ = x.flush();
     });
 }
@@ -876,7 +924,7 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
             }
         }
         Event::FocusIn(e) => {
-            if let Some(w) = win(c, e.event as isize) {
+            if let Some(w) = win(c, e.event as isize).filter(|w| w.state.activate) {
                 let client = w.client.get();
                 if client != x11rb::NONE {
                     send_xembed(c, client, XEMBED_WINDOW_ACTIVATE, 0, 0);
@@ -887,7 +935,7 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
             }
         }
         Event::FocusOut(e) => {
-            if let Some(w) = win(c, e.event as isize) {
+            if let Some(w) = win(c, e.event as isize).filter(|w| w.state.activate) {
                 let client = w.client.get();
                 if client != x11rb::NONE {
                     send_xembed(c, client, XEMBED_FOCUS_OUT, 0, 0);
@@ -970,6 +1018,16 @@ fn tick(c: &Rc<Conn>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ownership_requires_a_tracked_pair_on_this_thread() {
+        assert!(!owns_window(0, 2));
+        assert!(!owns_window(1, 0));
+        assert!(!owns_window(-1, 2));
+        assert!(!owns_window(1, 1));
+        assert!(!owns_window(1, 2));
+        assert!(CONN.with(|slot| slot.borrow().is_none()));
+    }
 
     #[test]
     fn the_desktop_scale_comes_from_xft_dpi() {

@@ -1297,19 +1297,59 @@ impl Vst3Handle {
     /// no window backend (macOS) or no display (Linux without X11/XWayland), and the
     /// plugin's refusals.
     pub fn open_editor(&self, windows: &wave_plugin_windows::Service, label: &wave_plugin_windows::Label) -> Result<(), Vst3Error> {
+        self.open_editor_impl(windows, label, true)
+    }
+
+    /// Open a new diagnostic editor on an empty, unowned service. Never raise an existing editor.
+    pub fn open_editor_without_activation(
+        &self,
+        windows: &wave_plugin_windows::Service,
+        label: &wave_plugin_windows::Label,
+    ) -> Result<(), Vst3Error> {
+        self.open_editor_impl(windows, label, false)
+    }
+
+    /// Return the live native (frame, embed) pair for this exact diagnostic session.
+    pub fn verify_editor_ownership(
+        &self,
+        windows: &wave_plugin_windows::Service,
+        label: &wave_plugin_windows::Label,
+    ) -> Result<(isize, isize), Vst3Error> {
+        if !windows.on_owner_thread() || !main_thread::on_main_thread() {
+            return Err(Vst3Error::WrongThread);
+        }
+        let guard = self.shared.instance.lock();
+        let editor = guard.as_ref().and_then(|i| i.editor.as_ref()).ok_or(Vst3Error::Closed)?;
+        editor.verify_ownership(windows, label)
+    }
+
+    fn open_editor_impl(
+        &self,
+        windows: &wave_plugin_windows::Service,
+        label: &wave_plugin_windows::Label,
+        activate: bool,
+    ) -> Result<(), Vst3Error> {
         if !windows.on_owner_thread() || !main_thread::on_main_thread() {
             return Err(Vst3Error::WrongThread);
         }
         crate::module::enter_com_apartment();
         let mut guard = self.shared.instance.lock();
         let instance = guard.as_mut().ok_or(Vst3Error::Closed)?;
+        if !activate {
+            if !cfg!(any(windows, target_os = "linux")) {
+                return Err(wave_plugin_windows::WindowError::Unsupported.into());
+            }
+            if instance.editor.is_some() || windows.open_count() != 0 || windows.owner_window() != 0 {
+                return Err(wave_plugin_windows::WindowError::Platform { what: "editor or window already in use".into() }.into());
+            }
+        }
         if let Some(editor) = instance.editor.as_ref() {
-            editor.raise();
+            editor.raise_for_interactive_open();
             return Ok(());
         }
         let controller = instance.controller.clone().ok_or(Vst3Error::NoEditor)?;
         let session = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            EditorSession::open(&controller, windows, label, Arc::clone(&self.shared.gui), Arc::clone(&instance.run_loop))
+            EditorSession::open(&controller, windows, label, activate, Arc::clone(&self.shared.gui), Arc::clone(&instance.run_loop))
         }))
         .map_err(|_| Vst3Error::Panicked { stage: "opening its editor" })??;
         let weak: Weak<Shared> = Arc::downgrade(&self.shared);
