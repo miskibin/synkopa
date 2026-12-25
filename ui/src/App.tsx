@@ -232,7 +232,8 @@ function onKey(e: KeyboardEvent, remapped = false) {
     // Delete / Ctrl+C / arrows would otherwise fall through to the playlist after a play)
     const ae = ((e.target as Node | null)?.ownerDocument ?? document).activeElement as HTMLElement | null;
     if (ae && /^(BUTTON|SELECT|INPUT)$/.test(ae.tagName)) { const w = ae.closest<HTMLElement>('.win'); if (w) w.focus({ preventScroll: true }); else ae.blur(); }
-    if (!e.repeat) void A.togglePlay();
+    // Ctrl+Space pauses (FL)
+    if (!e.repeat) void (m && !e.shiftKey && !e.altKey ? A.togglePause() : A.togglePlay());
     return;
   }
   if (m && !e.shiftKey && !e.altKey && e.code === 'KeyT') { e.preventDefault(); return setTypingOn(!typingOn()); }
