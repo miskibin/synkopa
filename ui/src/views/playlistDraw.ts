@@ -215,13 +215,13 @@ export function drawGrid(g: CanvasRenderingContext2D, v: View, p: Project, rec: 
       g.fillStyle = rgba(T.bg0, 0.6);
       for (let k = 0; k <= row.comp.takes.length; k++) g.fillRect(x0, a + t.h + k * lh - 1, W, 1);
     }
-    g.fillStyle = T.bg0;
+    g.fillStyle = T.laneLine ?? T.bg0;
     g.fillRect(x0, b - 1, W, 1);
   });
   const gridBottom = Math.min(y1, tops[tops.length - 1]);
   // every other bar (beat when zoomed far in, 4 bars when zoomed out) a shade lighter: odd and even are told apart at a glance
   const b0 = Math.floor(x0 / bw), b1 = Math.ceil(x1 / bw);
-  g.fillStyle = T.gridShade;
+  g.fillStyle = T.laneShade ?? T.gridShade;
   for (const [b, n] of shadeBands(b0, b1, shadeUnit(bw, 48))) g.fillRect(Math.round(b * bw), y0, Math.round((b + n) * bw) - Math.round(b * bw), gridBottom - y0);
   // sub-beat lines follow the active snap
   const sr = snapRes(v.snap, bw), u = sr > 0 && sr < 1 ? sr : 0.25;

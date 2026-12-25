@@ -10,6 +10,10 @@ shown in the app after an update and is published as the release notes (see
 
 - **Drag plugins from the Browser.** The new **Plugins** tab lists every instrument and effect, Synkopa's own and yours. Drop an instrument on a Playlist track and it gets a channel, its own mixer insert and a pattern to write in; drop an effect on a mixer insert or a channel.
 
+### Fixed
+
+- **FL Studio palettes look like they do in FL Studio.** Light themes stay light, greens stay green instead of turning pink, and the Playlist takes the theme's own grid colour. If you imported a palette before, import the file again.
+
 ## 0.9.68 — 2026-12-25
 
 ### Added

@@ -271,6 +271,7 @@ a { color: var(--blue); }
 .gridCanvas { position: absolute; left: 0; top: 0; display: block; touch-action: none; transform-origin: 0 0; }
 .gridOverlay { pointer-events: none; }
 .phead { position: absolute; top: 0; left: 0; width: 1px; background: var(--playhead); pointer-events: none; will-change: transform; }
+.gridArea .phead { background: var(--grid-playhead, var(--playhead)); box-shadow: 0 0 0 1px var(--grid-playhead-edge, transparent); }
 .insdrop { position: absolute; border: 2px solid var(--blue); border-radius: 3px; background: color-mix(in srgb, var(--blue) 18%, transparent); pointer-events: none; }
 .insdrop.no { border-color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
 .marquee { position: absolute; border: 1px solid var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); pointer-events: none; }
