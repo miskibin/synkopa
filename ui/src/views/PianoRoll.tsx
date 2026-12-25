@@ -1378,7 +1378,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         <SnapChip value={rollSnap()} auto={rollSnap() < 0 ? snapNow() : autoRollSnap(geo().pps)} unitName={rollSnapName}
           options={ROLL_SNAPS} triplets={ROLL_SNAPS_TRIPLET}
           onChange={(v, el) => { setRollSnap(v); backToRoll(el); }} />
-        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} song={rollView() === 'song'} entry={() => score?.entry()} back={backToRoll} /></Show>
+        <Show when={scoreMode()}><ScoreTools ctx={ctx} tab={rollView() === 'tab'} full={rollView() === 'full'} song={rollView() === 'song'} entry={() => score?.entry()} show={step => score?.show(step)} back={backToRoll} /></Show>
         {/* Keep local selectors available when the main toolbar is absent or condensed. */}
         <KeyBadge class="toolmenu" onPicked={el => backToRoll(el)} />
         <Show when={!scoreMode()}>

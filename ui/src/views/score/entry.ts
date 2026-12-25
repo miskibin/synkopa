@@ -131,6 +131,25 @@ function commit(ctx: RollCtx, from: Caret, to: Caret, notes: Note[], label: stri
   ctx.commitNotes(notes, label);
   setCaret(to);
 }
+/** A bar added or taken away (`edit`). A caret past the new end goes back to it, and the edit is a step
+ *  of the caret's history, so undoing it does not take the caret off the note typed before. The
+ *  selection stays on its notes: with some gone from the list, the others have new places in it. */
+export function barEdit(ctx: RollCtx, edit: () => void): void {
+  const from = caret(), before = ctx.notes().slice(), len = ctx.pt().len, sel = ctx.sel();
+  edit();
+  const end = ctx.pt().len * 4;
+  if (ctx.pt().len === len) return; // refused
+  if (from && from.step > end + EPS) setCaret({ ...from, step: end, made: null });
+  if (ctx.pt().len < len && sel.size) {
+    const kept = before.flatMap((n, i) => (n.step < end - 1e-4 ? [i] : []));
+    ctx.setSel(new Set(kept.flatMap((was, i) => (sel.has(was) ? [i] : []))));
+  }
+  const to = caret();
+  if (!from || !to) return;
+  done.push({ from, to, before, after: ctx.notes().slice() });
+  if (done.length > KEPT) done.shift();
+  undone = []; late = null;
+}
 /** The caret goes along with an undo or a redo of its own edits. The state may arrive after the
  *  next press, so what the last press left behind counts too. */
 let late: readonly Note[] | null = null;

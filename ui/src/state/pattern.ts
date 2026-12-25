@@ -476,19 +476,19 @@ export function moveNotesToNewPattern(pt: Pattern, idx: readonly number[]) {
   setCurPattern(plan.pattern.id, true);
   say(t(plan.placed ? 'b.st.movedNotesClips' : 'b.st.movedNotes', { x: notesText(plan.pattern.notes.length), name: plan.pattern.name, n: plan.placed }));
 }
-/** "+ bar": keep one more (empty) bar at the end of the pattern. */
 /** One bar of the grid the pattern's bars use: the signature at its earliest clip (4/4 standalone). */
 const patBar = (pt: Pattern) => barOf(pt);
-/** "+ bar": keep one more (empty) bar at the end of the pattern. */
-export function addBar(pt = curPat()) {
-  if (!pt) return;
+/** "+ bar": keep one more (empty) bar at the end of the pattern. False when it cannot grow. */
+export function addBar(pt = curPat()): boolean {
+  if (!pt) return false;
   const bar = patBar(pt);
-  if (pt.len + bar > TOTAL_BEATS) return;
+  if (pt.len + bar > TOTAL_BEATS) return false;
   // the guided start holds its melody to the backing's bars: say so instead of a silent no-op
   const op = patOp(pt, { minLen: pt.len + bar }) as Extract<Op, { op: 'putPattern' }>;
-  if ((op.pattern.minLen ?? 0) < pt.len + bar) { say(t('g.limitBars')); return; }
+  if ((op.pattern.minLen ?? 0) < pt.len + bar) { say(t('g.limitBars')); return false; }
   commit([op], t('b.st.patLen'));
   say(t('b.st.barsSay', { name: pt.name, bars: barsText((pt.len + bar) / bar) }));
+  return true;
 }
 /** "− bar": drop the last bar, with the notes that start in it (notes running into it end at the new end).
  * Refused while a channel loop would stick out of the shorter pattern (raise or burn it first). */

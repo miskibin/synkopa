@@ -69,7 +69,7 @@ export interface Transport {
   start(): number | null; loop(): BeatRange | null; at(): number;
   seek(beat: number): void; setLoop(r: BeatRange | null): void; looped(r: BeatRange): void; clear(): void;
 }
-export interface ScoreApi { key(e: KeyboardEvent): boolean; /** Turns writing with the keyboard on or off. */ entry(): void; /** The steps in view. */ range(): { pos: number; len: number }; /** Px a step takes, on average. */ pps(): number }
+export interface ScoreApi { key(e: KeyboardEvent): boolean; /** Turns writing with the keyboard on or off. */ entry(): void; /** Scrolls to this step once the page has it (a bar was just added). */ show(step: number): void; /** The steps in view. */ range(): { pos: number; len: number }; /** Px a step takes, on average. */ pps(): number }
 
 /** What a click on the Song score leads to: a channel's notes in a clip's pattern, and the note under the pointer. */
 export interface Opened { clip: Clip; ch: Id; note: number | null }
@@ -442,6 +442,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   });
   props.ref({
     entry: () => { if (!props.song) toggleEntry(ctx, reading()); },
+    show: step => { byHand(); reveal = step; },
     key: e => {
       if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault(); e.stopPropagation(); byHand();
