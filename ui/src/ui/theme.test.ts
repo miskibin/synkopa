@@ -61,6 +61,7 @@ describe('imported palettes', () => {
     expect(th.light).toBe(true);
     expect(th.t.grid).toBe('#1f3b45');
     expect(contrast(th.css['--grid-playhead'], th.t.grid)).toBeGreaterThanOrEqual(7);
+    expect(th.css['--grid-playhead-edge']).toContain('0,0,0'); // on the light clips
     expect(th.t.laneShade).toContain('255,255,255');
     // the piano roll keeps the panels' own bands
     expect(th.t.gridShade).toBe('rgba(0,0,0,.045)');

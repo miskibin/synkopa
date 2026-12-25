@@ -252,6 +252,8 @@ function customGrid(def: ThemeDef, grid: string) {
   k.laneLine = mix('#000000', dark ? 40 : 25, grid);
   k.laneShade = rgba(to, dark ? 0.035 : 0.045);
   def.css['--grid-playhead'] = dark ? '#ffffff' : '#11161c';
+  // the line also crosses the clips, which keep the panels' side: an edge of the other tone shows it there
+  def.css['--grid-playhead-edge'] = dark ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.55)';
 }
 
 export function paletteTheme(p: Palette) {
