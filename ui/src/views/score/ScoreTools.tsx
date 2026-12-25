@@ -7,7 +7,7 @@ import { addBar, removeBar } from '../../state/pattern';
 import { prefs, setPref } from '../../state/prefs';
 import type { RollCtx } from '../roll/types';
 import { dotted, isDotted, setValue, VALUES } from './edit';
-import { caret, keepInside } from './entry';
+import { caret, barEdit } from './entry';
 import { GLYPHS, type GlyphName } from './glyphs';
 import { scoreZoom, setScoreZoom, tuningOf } from './ScoreView';
 import { TUNINGS, type TuningId } from './tab';
@@ -44,8 +44,8 @@ export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instrume
   };
   const bar = () => barOf(ctx.pt());
   /** One more empty bar to write in, or the last one gone: the same edit as in the Channel Rack. */
-  const more = (el: HTMLElement) => { const end = ctx.pt().len * 4; if (addBar(ctx.pt())) props.show(end); props.back(el); };
-  const fewer = (el: HTMLElement) => { removeBar(ctx.pt()); keepInside(ctx.pt().len * 4); props.back(el); };
+  const more = (el: HTMLElement) => { const end = ctx.pt().len * 4; barEdit(ctx, () => { if (addBar(ctx.pt())) props.show(end); }); props.back(el); };
+  const fewer = (el: HTMLElement) => { barEdit(ctx, () => removeBar(ctx.pt())); props.back(el); };
   const base = () => (isDotted(len()) ? len() / 1.5 : len());
   return (
     <>

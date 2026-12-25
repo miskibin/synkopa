@@ -71,11 +71,6 @@ export function keepOnStaff(r: Reading): void {
   const c = caret(), five = r.page.systems[0]?.staves.filter(b => b.staff) ?? [];
   if (c && five.length && !five.some(b => b.staff === c.staff)) setCaret({ ...c, staff: five[0].staff as 1 | 2 });
 }
-/** The pattern got shorter: a caret past its end goes back to the end. */
-export function keepInside(steps: number): void {
-  const c = caret();
-  if (c && c.step > steps + EPS) setCaret({ ...c, step: steps, made: null });
-}
 /** After a click on the page: the caret stands behind a note it wrote, on a note that was there. */
 export function entryClicked(ctx: RollCtx, r: Reading, staff: number | undefined): void {
   const c = caret(), i = [...ctx.sel()].pop(), n = i == null ? undefined : ctx.notes()[i];
@@ -135,6 +130,25 @@ function commit(ctx: RollCtx, from: Caret, to: Caret, notes: Note[], label: stri
   undone = []; late = null;
   ctx.commitNotes(notes, label);
   setCaret(to);
+}
+/** A bar added or taken away (`edit`). A caret past the new end goes back to it, and the edit is a step
+ *  of the caret's history, so undoing it does not take the caret off the note typed before. The
+ *  selection stays on its notes: with some gone from the list, the others have new places in it. */
+export function barEdit(ctx: RollCtx, edit: () => void): void {
+  const from = caret(), before = ctx.notes().slice(), len = ctx.pt().len, sel = ctx.sel();
+  edit();
+  const end = ctx.pt().len * 4;
+  if (ctx.pt().len === len) return; // refused
+  if (from && from.step > end + EPS) setCaret({ ...from, step: end, made: null });
+  if (ctx.pt().len < len && sel.size) {
+    const kept = before.flatMap((n, i) => (n.step < end - 1e-4 ? [i] : []));
+    ctx.setSel(new Set(kept.flatMap((was, i) => (sel.has(was) ? [i] : []))));
+  }
+  const to = caret();
+  if (!from || !to) return;
+  done.push({ from, to, before, after: ctx.notes().slice() });
+  if (done.length > KEPT) done.shift();
+  undone = []; late = null;
 }
 /** The caret goes along with an undo or a redo of its own edits. The state may arrive after the
  *  next press, so what the last press left behind counts too. */

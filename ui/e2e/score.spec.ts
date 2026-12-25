@@ -501,5 +501,34 @@ test('Score: a pattern keeps at least one bar', async ({ app }) => {
   await expect(less).toBeDisabled();
   await roll.getByRole('button', { name: 'Add a bar' }).click();
   await expect(less).toBeEnabled();
-  await app.screenshot({ path: 'e2e/.results/bars.png' });
+});
+
+test('Score: undoing a bar leaves the caret behind the note typed before it', async ({ app }) => {
+  const { roll, page } = await open(app, 'score', TUNE.slice(0, 1), 4);
+  await settled(page, 1);
+  await roll.locator('.chip.entry').click();
+  await app.keyboard.press('End');
+  await app.keyboard.press('Control+ArrowLeft');
+  await app.keyboard.press('g');
+  await expect.poll(async () => (await notesOf(app)).length).toBeGreaterThan(0);
+  const typed = await notesOf(app);
+  await roll.getByRole('button', { name: 'Add a bar' }).click();
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.len).toBe(8);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.len).toBe(4);
+  // the next letter goes after the typed one, not over it
+  await app.keyboard.press('a');
+  await expect.poll(async () => (await notesOf(app)).length).toBe(typed.length + 1);
+});
+
+test('Score: removing a bar keeps the selection on its note', async ({ app }) => {
+  // stored in the order they were made: the note of the last bar first
+  const { roll, page } = await open(app, 'score', [n(72, 16, 4), n(60, 0, 4), n(64, 4, 4)], 8);
+  await settled(page, 3);
+  const first = (await heads(page))[0];
+  await app.mouse.click(first.x, first.y);
+  await roll.getByRole('button', { name: 'Remove the last bar' }).click();
+  await expect.poll(async () => (await notesOf(app)).length).toBe(2);
+  await app.keyboard.press('Delete');
+  await expect.poll(async () => (await notesOf(app)).map(x => x.p)).toEqual([64]);
 });
