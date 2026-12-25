@@ -37,10 +37,13 @@ If the app is not running and no file was named, ask which song to work on, or c
    `apply`).
 3. **One musical change per step**, named for the musician when you can (`--label "Busier hats"`),
    so their undo history reads well. Related ops go in one `apply` batch: it is atomic.
-4. **Listen with numbers**: `synkopa render --out /abs/check.wav` (add `--from B --to B` or
+4. **Check levels**: `synkopa render --out /abs/check.wav` (add `--from B --to B` or
    `--pattern ID`) returns peak, RMS, loudness and clipping. Check it after anything that changes
    level. Clipping or a peak above 0 dBFS means turn something down.
-5. **Say what you changed** and that `Ctrl+Z` takes it back. Do not save the project in the app
+5. **Listen before sending music.** Play the entire final export and judge the balance,
+   transitions and musical feel against the request. Fix problems, export and listen again.
+   If you cannot listen, say so and limit your assessment to what you measured.
+6. **Say what you changed** and that `Ctrl+Z` takes it back. Do not save the project in the app
    unless asked.
 
 `REVISION_CONFLICT` means the musician edited meanwhile: read `context` again and decide; never
@@ -103,7 +106,7 @@ note. Ask before installing one.
 ## Taste
 
 A request like "make it hit harder" is a musical question, not a parameter. Make a small,
-audible change, render, compare the numbers, and tell the musician what to listen for. Prefer
+audible change, render, listen, compare the levels, and tell the musician what to listen for. Prefer
 fewer, deliberate edits over many: they will hear and undo each one. Leave their own parts alone
 unless asked to change them.
 

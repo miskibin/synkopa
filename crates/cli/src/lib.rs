@@ -30,7 +30,10 @@ FOR SCRIPTS AND AGENTS
   Tracks: --track N counts from 1, as the Playlist names them (Track 1 = 1, context tracks[].number);
   a clip's `track` in JSON (ops, context --full) is the 0-based index (context tracks[].index).
   New ids: count up from context.nextId. One `apply` batch is atomic: prefer it for related edits.
-  Check a result without listening: `render --out x.wav` returns peak/RMS/crest/clipping per file.
+  Check levels: `render --out x.wav` returns peak/RMS/crest/clipping per file.
+  Before sending music, always listen to the entire final export. Judge the mix, transitions
+  and musical feel against the request. Fix problems and listen again after re-exporting.
+  If you cannot listen, say so. Meter readings alone cannot tell you how it sounds.
   On a file, play/stop/undo/redo/auditions are refused (NEEDS_APP); edits to a file the app has
   open are refused (FILE_OPEN) because the app would overwrite them on its next save.
 

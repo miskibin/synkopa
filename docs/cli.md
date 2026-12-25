@@ -432,13 +432,18 @@ Through `apply` the ops are `putMarker {marker: {id, at, name}}` (add, move or r
 `at` 0..2048 beats, names up to 80 characters, at most 256 markers, kept sorted) and
 `removeMarker {id}`.
 
-## Listening without speakers
+## Checking levels and listening
+
+Before sending music to the user, listen to the entire file you plan to send, including
+any final encoding. Judge the mix, transitions and musical feel against the request.
+Fix problems, export and listen again. If you cannot listen, say so and report only
+what you measured.
 
 ```sh
 synkopa render --out bounce.wav --from 0 --to 32
 ```
 
-renders offline (independent of the audio device, so it works while the
+The command above renders offline (independent of the audio device, so it works while the
 musician keeps playing) and prints peak/RMS/crest/clipping so an agent can
 check its work, then listen to the WAV. The same bounce is available in the
 app as **Eksport** (`Ctrl+Shift+R`): song or loop, a 0/2/8 s effect tail, and

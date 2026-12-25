@@ -133,6 +133,7 @@ synkopa -p faster.synkopa render --out faster.wav</code></pre>
             <li>Ask it to render a preview and report peaks or clipping: <code>synkopa render --out preview.wav</code>.</li>
             <li>Listen in the app. Keep the change with <kbd>Ctrl</kbd> + <kbd>S</kbd>, or take it back with <kbd>Ctrl</kbd> + <kbd>Z</kbd>.</li>
           </ol>
+          <p>Before sending music, the agent should listen to the entire final export and judge the mix, transitions and musical feel against your request. After any fixes it should export and listen again. If it cannot listen, it should say so and report only what it measured.</p>
           <p>Tips for the agent: <code>synkopa catalog</code> lists every effect with its parameters and ranges, and <code>synkopa schema</code> lists the edits <code>apply --file</code> accepts as one all-or-nothing step. Every edit raises the project's <dfn>revision</dfn> number; with <code>--if-revision</code> an edit is refused with <code>REVISION_CONFLICT</code> if you changed the song in the meantime, and the agent should read it again.</p>
           <h3>Connect it as tools</h3>
           <p>Most agent apps can also call Synkopa directly, through <dfn>MCP</dfn> (Model Context Protocol, the common way to give an agent tools). The agent then sees four tools: read the project, run a command, apply several edits as one undo step, and run a list of commands. There is nothing more to install.</p>
