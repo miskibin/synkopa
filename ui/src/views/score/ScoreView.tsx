@@ -26,6 +26,7 @@ import { caret, entryClicked, entryKey, enterAt, keepOnStaff, stopEntry, toggleE
 import { partAt, partOf, stepOfX, systemAt, systemOfStep, xOfStep, type Head, type System } from './model';
 import { drawOverlay, type Over } from './overlay';
 import { paintPage } from './paint';
+import { songScoreReader } from './read';
 import { fingerScore, TUNINGS } from './tab';
 
 /** Room around the page (px). */
@@ -102,6 +103,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   /** A guitar part stands on one treble staff, a bass part on one bass staff. */
   const asked = createMemo<StaffLayout | 'auto'>(() => { const id = tuning(); return id ? (isBass(id) ? 'bass' : 'treble') : prefs().scoreLayout; });
   let gen = 0;
+  const readSong = songScoreReader(() => be().songScore(), () => enqueue(() => Promise.resolve()));
   /** The song as it was last read: an edit that changes nothing on the page (a channel's volume) sets nothing again. */
   let songWas = '';
   effect(() => {
@@ -115,10 +117,10 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     if (gestureDepth()) return; // a gesture's frames change the notes: one read when it is over
     const mine = ++gen;
     if (!untrack(data)) setState('loading');
-    const read: Promise<{ parts: (Omit<StaffViewResult, 'pattern'> & { clips?: Id[] })[]; drums: string[] }> = song ? enqueue(() => Promise.resolve()).then(() => be().songScore()) : full ? be().fullScore({ pattern, ch }) : be().staffView({ pattern, ch, layout }).then(r => ({ parts: [r], drums: [] as string[] }));
+    const read: Promise<{ parts: (Omit<StaffViewResult, 'pattern'> & { clips?: Id[] })[]; drums: string[] } | undefined> = song ? readSong(() => mine === gen && !gestureDepth()) : full ? be().fullScore({ pattern, ch }) : be().staffView({ pattern, ch, layout }).then(r => ({ parts: [r], drums: [] as string[] }));
     read.then(r => {
       // a gesture that began meanwhile holds this page; its end reads again
-      if (mine !== gen || gestureDepth()) return;
+      if (!r || mine !== gen || gestureDepth()) return;
       if (song) {
         const now = JSON.stringify(r), same = now === songWas && untrack(data)?.song;
         songWas = now;
@@ -132,7 +134,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
       const sum = (of: (s: NotationScore) => number) => parts.reduce((n, p) => n + of(p.score), 0), short = sum(s => s.shortened), moved = sum(s => s.quantized);
       props.onRead([r.drums.length ? t('b.pr.fullDrums', { x: r.drums.join(', ') }) : '', short ? t('b.pr.scoreShortened', { n: short }) : '', moved ? t('b.pr.scoreQuantized', { n: moved }) : ''].filter(Boolean).join(' · '));
     }).catch(e => {
-      if (mine !== gen) return;
+      if (mine !== gen || gestureDepth()) return;
       setData(null); setMoving(null); setFailed(String(e)); setState('error'); props.onRead('');
     });
   });
