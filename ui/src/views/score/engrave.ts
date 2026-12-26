@@ -41,9 +41,13 @@ function breakLines(need: number[], room: (first: boolean) => number): [number, 
   cost[0] = 0;
   for (let i = 0; i < n; i++) {
     let w = 0;
+    // The clef, signature and names can use the entire viewport. No two bars
+    // fit in that case: a negative fill ratio would consider every remaining
+    // bar at every starting point (and tie several into an overflowing line).
+    const available = Math.max(1, room(i === 0));
     for (let j = i; j < n; j++) {
       w += need[j];
-      const fill = w / room(i === 0), count = j - i + 1;
+      const fill = w / available, count = j - i + 1;
       if (fill > 1.12 && j > i) break;
       const loose = fill > 1 ? (fill - 1) * 5 : (1 - fill) * (j === n - 1 ? 0.55 : 1);
       // four bars or two to a line keep phrases in one place down the page
@@ -52,12 +56,13 @@ function breakLines(need: number[], room: (first: boolean) => number): [number, 
     }
   }
   const out: [number, number][] = [];
-  for (let j = n; j > 0; j = prev[j]) out.unshift([prev[j], j]);
-  return out;
+  for (let j = n; j > 0; j = prev[j]) out.push([prev[j], j]);
+  return out.reverse();
 }
 
 /** The stretch that makes a line `want` wide, at most `cap`. */
 function justify(line: Bar[], want: number, cap: number): number {
+  if (want <= 0) return 0.55; // no room even at minimum stretch
   const wide = (s: number) => line.reduce((w, b) => w + barWidth(b, s), 0);
   if (wide(cap) <= want) return cap;
   let lo = 0.55, hi = cap;

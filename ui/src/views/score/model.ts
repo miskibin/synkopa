@@ -87,18 +87,29 @@ export function stepOfX(s: System, x: number): number {
   }
   return t[t.length - 1].step;
 }
-/** The system a step plays on. */
+/** The system a step plays on. Systems are ordered by their ending time. */
 export function systemOfStep(p: Page, step: number): System | undefined {
-  return p.systems.find(s => step < s.time[s.time.length - 1].step - 1e-6) ?? p.systems[p.systems.length - 1];
-}
-/** The system nearest a page height. */
-export function systemAt(p: Page, y: number): System | undefined {
-  let best: System | undefined, d = Infinity;
-  for (const s of p.systems) {
-    const off = y < s.y ? s.y - y : y > s.y + s.h ? y - s.y - s.h : 0;
-    if (off < d) { d = off; best = s; }
+  const systems = p.systems;
+  let lo = 0, hi = systems.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1, time = systems[mid].time;
+    if (step < time[time.length - 1].step - 1e-6) hi = mid; else lo = mid + 1;
   }
-  return best;
+  return systems[Math.min(lo, systems.length - 1)];
+}
+/** The system nearest a page height. Systems are non-overlapping and ordered
+ *  by y; in the space between lines the closer one wins (upper one on a tie). */
+export function systemAt(p: Page, y: number): System | undefined {
+  const systems = p.systems;
+  if (!Number.isFinite(y)) return Number.isNaN(y) ? systems[0] : undefined;
+  let lo = 0, hi = systems.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1, s = systems[mid];
+    if (s.y + s.h < y) lo = mid + 1; else hi = mid;
+  }
+  if (!lo) return systems[0];
+  const above = systems[lo - 1], below = systems[lo];
+  return !below || y - above.y - above.h <= Math.max(0, below.y - y) ? above : below;
 }
 
 /** Diatonic position (C-1 = 0) of a staff's bottom line: E4 and G2. */

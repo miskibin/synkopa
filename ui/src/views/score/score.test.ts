@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Channel, Note, NotationScore, Pattern, Project } from '../../api/types';
 import { mockNotation, mockSong } from '../../api/mockNotation';
 import { engrave, engraveParts, overflow, type EngraveOpts } from './engrave';
-import { diaAt, diaToMidi, midiToDia, partAt, partOf, stepOfX, systemOfStep, xOfStep, yOfDia, type Page } from './model';
+import { diaAt, diaToMidi, midiToDia, partAt, partOf, stepOfX, systemAt, systemOfStep, xOfStep, yOfDia, type Page } from './model';
 import { finger, fingerScore, TUNINGS, type Attack } from './tab';
 
 const chan = { id: 1, root: 60 } as Channel;
@@ -54,6 +54,15 @@ describe('the page', () => {
     expect(overflow(set(score, { width: 25 * overflow(tight) + 0.1 }))).toBe(1);
   });
 
+  it('keeps bars on separate systems when the heading is wider than the viewport', () => {
+    const { score } = written(Array.from({ length: 64 * 4 }, (_, i) => note(60 + i % 8, i * 4, 4)), 64);
+    for (const width of [2, 8]) {
+      const page = engraveParts([{ score, layout: 'treble', name: 'Instrument' }], { width, nameW: 8, staves: true });
+      expect(page.systems.map(s => s.measures.map(m => m.index))).toEqual(Array.from({ length: 64 }, (_, i) => [i]));
+      expect(overflow(page)).toBeGreaterThan(1);
+    }
+  });
+
   it('writes an empty part as bars of rest', () => {
     const page = set(written([], 4).score);
     expect(page.systems.flatMap(s => s.measures)).toHaveLength(4);
@@ -67,6 +76,23 @@ describe('places on the page', () => {
   it('finds a step again from its x', () => {
     for (const step of [0, 0.5, 1, 2, 3, 4, 9, 15.5, 16, 24, 31]) { const s = systemOfStep(page, step)!; expect(stepOfX(s, xOfStep(s, step))).toBeCloseTo(step, 5); }
   });
+  it('finds systems like a linear scan, including bar boundaries and the gaps between systems', () => {
+    const long = set(written(Array.from({ length: 64 * 4 }, (_, i) => note(60 + i % 8, i * 4, 4)), 64).score, { width: 65 });
+    const slowStep = (step: number) => long.systems.find(s => step < s.time[s.time.length - 1].step - 1e-6) ?? long.systems.at(-1);
+    const slowY = (y: number) => long.systems.reduce<{ value?: Page['systems'][number]; distance: number }>((best, s) => {
+      const d = Math.max(0, s.y - y, y - s.y - s.h);
+      return d < best.distance ? { value: s, distance: d } : best;
+    }, { distance: Infinity }).value;
+    for (const [i, s] of long.systems.entries()) {
+      const end = s.time.at(-1)!.step;
+      for (const step of [end - 1, end - 2e-6, end - 1e-6, end, end + 1e-6]) expect(systemOfStep(long, step)).toBe(slowStep(step));
+      const next = long.systems[i + 1], middle = next && (s.y + s.h + next.y) / 2;
+      for (const y of [s.y - 0.01, s.y, s.y + s.h, s.y + s.h + 0.01, ...(middle != null ? [middle - 0.01, middle, middle + 0.01] : [])]) expect(systemAt(long, y)).toBe(slowY(y));
+    }
+    const empty = { ...long, systems: [] };
+    expect(systemAt(empty, 0)).toBeUndefined(); expect(systemOfStep(empty, 0)).toBeUndefined();
+  });
+
   it('reads a pitch back from the line it is written on, in any key', () => {
     const s = page.systems[0], b = s.staves[0];
     for (let fifths = -7; fifths <= 7; fifths++) for (let d = 28; d <= 56; d++) {
