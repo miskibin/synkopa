@@ -65,12 +65,16 @@ export function setLang(value: Lang): void {
   if (!dictionaries[value]) void loadLang(value);
 }
 
-export function t(key: TranslationKey, vars: Record<string, string | number> = {}): string {
+export function t(key: TranslationKey, vars: Record<string, string | number> | undefined = undefined): string {
   const l = lang();
   const dict = dictionaries[l] ?? en;
   const text: string = dict[key];
+  // Literal labels (including untranslated placeholders when values are absent)
+  // need neither an empty arguments object nor a regex/callback on every redraw.
+  if (vars === undefined && typeof text === 'string') return text;
+  const values = vars === undefined ? {} : vars;
   return text.replace(/\{([^{}]+)\}/g, (match, name: string) =>
-    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match);
+    Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match);
 }
 
 export function tName(name: string): string {
