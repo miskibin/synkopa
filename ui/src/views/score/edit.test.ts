@@ -210,6 +210,29 @@ describe('on a tab', () => {
     expect(moveStrings(notes, [0], 6, at, TUNINGS.guitar, chan)).toBeNull();
     expect(moveStrings(notes, [0, 1], 1, at, TUNINGS.guitar, chan)!.map(n => n.string)).toEqual([2, 3]);
   });
+  it('only blocks a group on the destination string of an unmoved attack on the same channel', () => {
+    const notes = [note(64, 0, 4), note(64, 2, 4), note(60, 2.049, 4, { ch: 2 }), note(60, 0.05, 4), note(60, 2.049, 4)];
+    const strings = [0, 0, 1, 1, 1], at = (i: number) => strings[i];
+    expect(moveStrings(notes.slice(0, 4), [0, 1], 1, at, TUNINGS.guitar, chan)?.slice(0, 2).map(n => n.string)).toEqual([2, 2]);
+    expect(moveStrings(notes, [0, 1], 1, at, TUNINGS.guitar, chan)).toBeNull();
+    expect(moveStrings([notes[0], notes[1], { ...notes[4], step: 1.951 }], [0, 1], 1, i => i === 2 ? 1 : 0, TUNINGS.guitar, chan)).toBeNull();
+  });
+  it('moves a large tab selection without changing the other notes', () => {
+    const selected = Array.from({ length: 1000 }, (_, i) => note(64, i * 2, 1));
+    const other = Array.from({ length: 1000 }, (_, i) => note(60, i * 2 + 1, 1));
+    const at = (i: number) => i < selected.length ? 0 : 1;
+    let reads = 0;
+    const notes = new Proxy([...selected, ...other], { get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    } });
+    const moved = moveStrings(notes, selected.map((_, i) => i), 1, at, TUNINGS.guitar, chan)!;
+    expect(moved.slice(0, selected.length)).toEqual(selected.map(n => ({ ...n, string: 2 })));
+    expect(moved.slice(selected.length)).toEqual(other);
+    // A structural performance guard, independent of CPU speed: do not revisit the
+    // pattern for each selected note (the old scan reads millions of entries here).
+    expect(reads).toBeLessThan(notes.length * 12);
+  });
 });
 
 describe('pitch and value', () => {

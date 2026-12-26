@@ -156,13 +156,45 @@ export function moveStrings(notes: readonly Note[], idx: readonly number[], ds: 
   for (const i of idx) {
     const s = from(i);
     if (s == null) return null;
-    const to = s + ds, fret = keyOf(notes[i], chan) - (tuning[to] ?? Infinity);
+    const n = notes[i], to = s + ds, fret = keyOf(n, chan) - (tuning[to] ?? Infinity);
     if (!(fret >= 0 && fret <= FRETS)) return null;
-    // a string sounds one note at a time
-    if (notes.some((n, k) => k !== i && !idx.includes(k) && n.ch === notes[i].ch && Math.abs(n.step - notes[i].step) < 0.05 && from(k) === to)) return null;
-    out[i] = { ...notes[i], string: to + 1 };
+    out[i] = { ...n, string: to + 1 };
   }
+  if (idx.length === 1) {
+    const i = idx[0], n = notes[i], to = out[i].string! - 1;
+    return notes.some((other, k) => k !== i && other.ch === n.ch && Math.abs(other.step - n.step) < 0.05 && from(k) === to) ? null : out;
+  }
+  if (!idx.length) return out;
+  // A string sounds one note at a time. Selected notes shift together; only
+  // unselected notes on this channel can block the destination. Index those
+  // attacks once, rather than scanning the pattern for every selected note.
+  const selected = new Set(idx), attacks = new Map<number, Map<number, number[]>>();
+  for (let k = 0; k < notes.length; k++) {
+    if (selected.has(k)) continue;
+    const string = from(k);
+    if (string == null) continue;
+    const n = notes[k];
+    let strings = attacks.get(n.ch);
+    if (!strings) attacks.set(n.ch, strings = new Map());
+    let steps = strings.get(string);
+    if (!steps) strings.set(string, steps = []);
+    steps.push(n.step);
+  }
+  for (const strings of attacks.values()) for (const steps of strings.values()) steps.sort((a, b) => a - b);
+  for (const i of idx) if (attacksNear(attacks.get(notes[i].ch)?.get(out[i].string! - 1), notes[i].step)) return null;
   return out;
+}
+/** Only the two neighbours of an attack in the sorted list can be the closest.
+ *  Keep the original strict tolerance, including floating-point boundary behaviour. */
+function attacksNear(steps: readonly number[] | undefined, step: number): boolean {
+  if (!steps?.length) return false;
+  let lo = 0, hi = steps.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (steps[mid] < step) lo = mid + 1; else hi = mid;
+  }
+  return (lo < steps.length && Math.abs(steps[lo] - step) < 0.05)
+    || (lo > 0 && Math.abs(steps[lo - 1] - step) < 0.05);
 }
 /** The string a note is written on, by stored index. */
 const stringsOf = (r: Reading): Map<number, number> => {
@@ -389,7 +421,11 @@ export function wheel(s: Surface, e: WheelEvent): boolean {
   ctx.audition(keyOf(lead, ctx.ch()), lead.v ?? 1);
   return true;
 }
-const eventsOfStored = (r: Reading, idx: readonly number[]) => new Set(r.score.events.flatMap((e, k) => (e.noteIx != null && idx.includes(r.notes[e.noteIx]) ? [k] : [])));
+const eventsOfStored = (r: Reading, idx: readonly number[]) => {
+  const selected = new Set(idx), out = new Set<number>();
+  r.score.events.forEach((e, k) => { if (e.noteIx != null && selected.has(r.notes[e.noteIx])) out.add(k); });
+  return out;
+};
 
 // ---- keys and values
 
