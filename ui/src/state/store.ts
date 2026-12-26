@@ -328,12 +328,18 @@ export function replaceState(dto: StateDto) {
   // redrawn in full (and nothing re-runs) for a state that does not change what they draw.
   const changed: string[] = [];
   for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) if (old[k] !== next[k] && !same(old[k], next[k])) changed.push(k);
+  // An echo that changes only transport/undo/etc. leaves both project mirrors
+  // intact. Keep the plain root and its rawOf/id caches instead of invalidating
+  // them and rebuilding the id index on the next lookup.
+  if (!changed.length) { replaceMeta(dto); return; }
   const arrangement = changed.some(k => !NOT_ARRANGEMENT_KEYS.has(k));
   const changedClips = changed.length === 1 && changed[0] === 'clips' ? clipChanges(M.clips, dto.project.clips) : undefined;
   if (arrangement) tellArrangement(null, changedClips);
   // a relink (or its undo) gives a source other audio under the same id: its waveform is redrawn
-  const was = new Map(M.sources.map(s => [s.id, s.path]));
-  for (const s of dto.project.sources) { const p = was.get(s.id); if (p != null && p !== s.path) dropSourcePeaks(s.id); }
+  if (changed.includes('sources')) {
+    const was = new Map(M.sources.map(s => [s.id, s.path]));
+    for (const s of dto.project.sources) { const p = was.get(s.id); if (p != null && p !== s.path) dropSourcePeaks(s.id); }
+  }
   mChanged();
   // `M` keeps its own objects where nothing changed: what was read from it (a canvas's lookup
   // tables, kept while `arrVersion` holds) stays current, and the previous project is not kept alive
@@ -347,11 +353,11 @@ export function replaceState(dto: StateDto) {
         const clips = d.project.clips as unknown as Obj;
         for (const c of changedClips) mergeInto(clips, c.index, c.before, c.after);
       });
-    } else if (changed.length) {
+    } else {
       setS(d => { const p = d.project as unknown as Obj; for (const k of changed) mergeInto(p, k, old[k], next[k]); });
     }
     mChanged(); // nothing cached while the store was half merged
-    if (changed.length) bumpProject(arrangement, changed.includes('patterns') || changed.includes('channels'));
+    bumpProject(arrangement, changed.includes('patterns') || changed.includes('channels'));
     setMeta(dto);
   });
   localNext = Math.max(localNext, dto.project.nextId);
