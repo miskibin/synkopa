@@ -43,13 +43,15 @@ recordings released to the public domain under
 * all other files: the
   [Versilian Community Sample Library](https://github.com/sgossner/VCSL) by Versilian Studios LLC.
 
-The files are edited (silence trimmed, tails faded, peaks normalised, pitched ones tuned,
-`bass-808-drive.flac` saturated, re-encoded as FLAC) by
-`scripts/make-factory-library.py`; the exact source of each is pinned in `assets-manifest.json`.
-CC0 asks for no credit; it is given here anyway.
+The build script (`scripts/make-factory-library.py`) trims, tunes and normalises the samples
+from `assets-manifest.json`. Finished session edits are preserved on rebuild. The live room
+edits below use these additional CC0 recordings and the named factory one-shots.
 
-The loops (`loop-*.ogg`, tempo and key in their names) and the other Freesound files are made
-from Freesound's public high-quality MP3 previews and stored as Ogg Vorbis (loops) or FLAC.
+* [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound/tree/a35af6ccc89efbb119778d41d12db03ecafb3889/systems/instruments) by Meta Creative Audio (piano, nylon and steel guitar)
+* [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums/tree/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples) by Versilian Studios and Karoryfer Samples (close and overhead microphones)
+* [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e) by Versilian Studios (strings and brass)
+
+Loops are Ogg Vorbis and one-shots are FLAC. Freesound recordings use the public high-quality MP3 previews.
 
 <!-- factory-credits:begin -->
 * `kick-trap.flac`: "Kick - Proper Bottom.wav" by TechGeekMusic on [Freesound](https://freesound.org/s/353396/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (from its high-quality preview)
@@ -270,6 +272,37 @@ from Freesound's public high-quality MP3 previews and stored as Ogg Vorbis (loop
 * `vox-ooh-em.flac`: trimmed and filtered "Ooh-aha" by ellenmentor on [Freesound](https://freesound.org/s/419161/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (via [sample.cloud](https://sample.cloud/sounds/ast_01M8Z7Y02RF6T8556K52R7A71S))
 * `upright-c4-pp.flac`: edited Upright No. 1 from [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901d) by Versilian Studios (CC0-1.0)
 * `upright-c5-mf.flac`: edited Upright No. 1 from [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901d) by Versilian Studios (CC0-1.0)
+* `kick-pocket.flac`: Synkopa session edit of `kick-rock-beater.flac`, `kick-rock-tight.flac`, Virtuosity Drums (CC0-1.0)
+* `kick-felt.flac`: Synkopa session edit of `kick-rock-warm.flac`, Virtuosity Drums (CC0-1.0)
+* `snare-chest.flac`: Synkopa session edit of `clap-hand-soft.flac`, `snare-rock-warm.flac`, Virtuosity Drums (CC0-1.0)
+* `snare-paper.flac`: Synkopa session edit of Virtuosity Drums (CC0-1.0)
+* `snare-ghost.flac`: Synkopa session edit of Virtuosity Drums (CC0-1.0)
+* `hat-velvet.flac`: Synkopa session edit of Virtuosity Drums (CC0-1.0)
+* `hat-tip.flac`: Synkopa session edit of Virtuosity Drums (CC0-1.0)
+* `clap-loft.flac`: Synkopa session edit of `clap-group.flac`, `clap-hand.flac`, `clap-hand-soft.flac` (CC0-1.0)
+* `tone-nylon.flac`: Synkopa session edit of Meta Nylon Guitar (CC0-1.0)
+* `tone-steel.flac`: Synkopa session edit of Meta Steel Guitar (CC0-1.0)
+* `tone-piano.flac`: Synkopa session edit of Meta Piano (CC0-1.0)
+* `stab-noir.flac`: Synkopa session edit of VSCO 2 CE (CC0-1.0)
+* `stab-fanfare.flac`: Synkopa session edit of VSCO 2 CE (CC0-1.0)
+* `stab-tension.flac`: Synkopa session edit of VSCO 2 CE (CC0-1.0)
+* `stab-chamber.flac`: Synkopa session edit of `pizzicato.flac`, VSCO 2 CE (CC0-1.0)
+* `stab-impact.flac`: Synkopa session edit of VSCO 2 CE, `concert-bass-drum.flac`, `orch-crash.flac` (CC0-1.0)
+* `loop-perc-hats-late-86.ogg`: Synkopa session edit of `hat-rock-open-soft.flac`, Virtuosity Drums (CC0-1.0)
+* `loop-perc-shaker-sun-98.ogg`: Synkopa session edit of `egg-shaker.flac`, `shaker-small.flac`, `tambourine-hit.flac` (CC0-1.0)
+* `loop-perc-conga-step-112.ogg`: Synkopa session edit of `cabasa.flac`, `conga.flac`, `conga-quinto.flac`, `conga-tumba.flac`, `finger-snap.flac` (CC0-1.0)
+* `loop-perc-hats-lift-124.ogg`: Synkopa session edit of `cowbell-muted.flac`, `hat-rock-open-punch.flac`, Virtuosity Drums (CC0-1.0)
+* `loop-perc-wood-skip-104.ogg`: Synkopa session edit of `crossstick-rock.flac`, `finger-snap.flac`, `woodblock.flac` (CC0-1.0)
+* `loop-perc-tom-fill-112.ogg`: Synkopa session edit of `snare-chest.flac`, `snare-ghost.flac`, `snare-paper.flac`, `tom-rock-floor-full.flac`, `tom-rock-floor-tight.flac`, `tom-rock-rack.flac` (CC0-1.0)
+* `loop-perc-snare-fill-146.ogg`: Synkopa session edit of `clap-loft.flac`, `snare-chest.flac`, `snare-ghost.flac`, `snare-paper.flac` (CC0-1.0)
+* `loop-perc-drums-late-86.ogg`: Synkopa session edit of `hat-rock-open-soft.flac`, Virtuosity Drums, `kick-pocket.flac`, `snare-chest.flac`, `snare-ghost.flac` (CC0-1.0)
+* `loop-perc-drums-step-112.ogg`: Synkopa session edit of `hat-rock-open-soft.flac`, Virtuosity Drums, `kick-pocket.flac`, `snare-ghost.flac`, `snare-paper.flac` (CC0-1.0)
+* `loop-piano-late-86-dmin.ogg`: Synkopa session edit of Meta Piano (CC0-1.0)
+* `loop-nylon-sun-98-amin.ogg`: Synkopa session edit of Meta Nylon Guitar (CC0-1.0)
+* `loop-steel-run-146-emin.ogg`: Synkopa session edit of Meta Steel Guitar (CC0-1.0)
+* `loop-piano-lift-124-fmin.ogg`: Synkopa session edit of Meta Piano (CC0-1.0)
+* `loop-strings-skip-104-cmin.ogg`: Synkopa session edit of VSCO 2 CE (CC0-1.0)
+* `loop-harp-step-112-gmin.ogg`: Synkopa session edit of `harp.flac`, `harp-high.flac`, `vibraphone.flac` (CC0-1.0)
 <!-- factory-credits:end -->
 
 ## Salamander Grand Piano (Synkopa Instruments)

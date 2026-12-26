@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds the factory sample library that ships inside the app.
 
-Every pick is a recording free to redistribute (CC0, or the Unlicense for the steel drum),
+The committed SESSION_FILES are finished masters preserved on rebuild.
+Every other pick is a recording free to redistribute (CC0, or the Unlicense for the steel drum),
 pinned: a file of a kit in assets-manifest.json (`<kit id>/<file>`), a path in one of the
 repositories of SOURCES at a pinned commit (`vcsl:<path>` …), or a Freesound sound by its id
 (`fs:<id>`, its public high-quality preview, see FREESOUND), whose SHA-256 is pinned under
@@ -336,7 +337,7 @@ PICKS = [
     ("kick-808-short.flac", "808 Kick Short", "Kicks", "808-kit/kick-tone00-decay25.wav", 0.5, 60),
     ("kick-808-tight.flac", "808 Kick Tight", "Kicks", "808-kit/kick-tone50-decay00.wav", 0.25, 60, UNLISTED),
     ("kick-808-bright.flac", "808 Kick Bright", "Kicks", "808-kit/kick-tone100-decay25.wav", 0.5, 60, UNLISTED),
-    ("kick-studio.flac", "Studio Kick", "Kicks", "studio-drums/kick-v4.wav", 0.9, 60),
+    ("kick-studio.flac", "Studio Kick", "Kicks", "studio-drums/kick-v4.wav", 0.9, 60, UNLISTED),
     ("kick-studio-soft.flac", "Studio Kick Soft", "Kicks", "studio-drums/kick-v3.wav", 0.9, 60, UNLISTED),
     ("kick-cajon.flac", "Cajon Kick", "Kicks", "percussion-fx/cajon-bass-v3.wav", 0.9, 60),
     ("kick-808-long.flac", "808 Kick Long", "Kicks", "808:bd8/BD5075.WAV", 1.5, 60, UNLISTED),
@@ -367,7 +368,7 @@ PICKS = [
     ("kick-rock-tape.flac", "Rock Kick Tape", "Kicks", "fs:634920", 0.8, 60, g(9, "Full, punchy, clean kick for pop and rock")),
     ("kick-rock-warm.flac", "Rock Kick Warm", "Kicks", "fs:556192", 0.8, 60, g(8, "Punchy warm acoustic rock kick, solid low end")),
     ("kick-rock-beater.flac", "Rock Kick Beater", "Kicks", "fs:805455", 0.8, 60, g(8, "Punchy acoustic kick with clear beater slap")),
-    ("kick-rock-snappy.flac", "Rock Kick Snappy", "Kicks", "fs:416204", 0.8, 60, g(8, "Snappy bright modern pop-rock kick, tight decay")),
+    ("kick-rock-snappy.flac", "Rock Kick Snappy", "Kicks", "fs:416204", 0.8, 60, g(8, "Snappy bright modern pop-rock kick, tight decay", unlisted=True)),
     ("kick-rock-natural.flac", "Rock Kick Natural", "Kicks", "fs:223537", 0.8, 60, g(8, "Clean natural acoustic kick, balanced warm tone")),
     ("kick-rock-knock.flac", "Rock Kick Knock", "Kicks", "fs:808183", 0.8, 60, g(8, "Thick punchy modern pop kick, strong knock")),
     ("kick-rock-big.flac", "Rock Kick Big", "Kicks", "fs:860524", 0.8, 60, g(8, "Big resonant classic rock kick, deep boom")),
@@ -423,7 +424,7 @@ PICKS = [
     ("snare-rock-crack.flac", "Rock Snare Crack", "Snares", "fs:50759", 0.9, 60, g(9, "Full cracking rock snare, rich wire sizzle")),
     ("snare-rock-tape.flac", "Rock Snare Tape", "Snares", "fs:819642", 0.9, 60, g(9, "Fat, tight, punchy modern pop-rock snare")),
     ("snare-pop-damped.flac", "Pop Snare Damped", "Snares", "fs:19435", 0.9, 60, g(9, "Crisp, well-damped studio snare, great balance")),
-    ("snare-pop-bright.flac", "Pop Snare Bright", "Snares", "fs:176001", 0.9, 60, g(9, "Bright, punchy, clean pop-rock acoustic snare")),
+    ("snare-pop-bright.flac", "Pop Snare Bright", "Snares", "fs:176001", 0.9, 60, g(9, "Bright, punchy, clean pop-rock acoustic snare", unlisted=True)),
     ("snare-pop-80s.flac", "Pop Snare 80s", "Snares", "fs:41355", 0.9, 60, g(9, "Strong, punchy modern rock snare hit")),
     ("snare-pop-tight.flac", "Pop Snare Tight", "Snares", "fs:426832", 0.9, 60, g(9, "Crisp tight damped snare for modern pop")),
     ("snare-rock-balanced.flac", "Rock Snare Balanced", "Snares", "fs:375451", 0.9, 60, g(9, "Punchy balanced studio snare for pop rock")),
@@ -493,7 +494,7 @@ PICKS = [
     ("hat-trap-open-short.flac", "Trap Open Hat Short", "Hats", "fs:513383", 0.8, 60, g(9, "Punchy bright tight trap open hat")),
     ("hat-rock-edge.flac", "Rock Hat Edge", "Hats", "fs:140534", 0.5, 60, g(9, "Punchy medium-tight acoustic edge closed hat")),
     ("hat-rock-tip.flac", "Rock Hat Tip", "Hats", "fs:321454", 0.5, 60, g(9, "Crisp acoustic tip hit, clean and balanced")),
-    ("hat-rock-natural.flac", "Rock Hat Natural", "Hats", "fs:132415", 0.5, 60, g(9, "Strong, natural acoustic rock closed hi-hat")),
+    ("hat-rock-natural.flac", "Rock Hat Natural", "Hats", "fs:132415", 0.5, 60, g(9, "Strong, natural acoustic rock closed hi-hat", unlisted=True)),
     ("hat-rock-warm.flac", "Rock Hat Warm", "Hats", "fs:93910", 0.5, 60, g(9, "Full-bodied, punchy acoustic closed hat, warm attack")),
     ("hat-rock-full.flac", "Rock Hat Full", "Hats", "fs:271422", 0.5, 60, g(9, "Punchy, full acoustic closed hat, rock tone")),
     ("hat-rock-live.flac", "Rock Hat Live", "Hats", vd("hh", "hh_closed_vl4_rr1", "kit"), 0.5, 60, g(9, "Full, punchy acoustic closed hat with natural body")),
@@ -510,8 +511,8 @@ PICKS = [
     ("ride-bell-studio.flac", "Studio Ride Bell", "Cymbals", "studio-drums/ride-bell-v2.wav", 2.5, 60),
     ("cymbal-808-short.flac", "808 Cymbal Short", "Cymbals", "808:cy8/CY5000.WAV", 1.0, 60),
     ("cymbal-808-bright.flac", "808 Cymbal Bright", "Cymbals", "808:cy8/CY1050.WAV", 2.5, 60),
-    ("cymbal-suspended.flac", "Suspended Cymbal", "Cymbals", I + "Suspended Cymbal 1/susCymb1_hit_fff1.wav", 4.0, 60),
-    ("cymbal-bell.flac", "Cymbal Bell", "Cymbals", I + "Suspended Cymbal 1/susCymb1_hit_bell_fff1.wav", 3.0, 60),
+    ("cymbal-suspended.flac", "Suspended Cymbal", "Cymbals", I + "Suspended Cymbal 1/susCymb1_hit_fff1.wav", 4.0, 60, UNLISTED),
+    ("cymbal-bell.flac", "Cymbal Bell", "Cymbals", I + "Suspended Cymbal 1/susCymb1_hit_bell_fff1.wav", 3.0, 60, UNLISTED),
     ("crash-choke.flac", "Crash Choke", "Cymbals", I + "Clash Cymbals 1/cymbal_crash1_short1.wav", 1.5, 60),
     ("finger-cymbals.flac", "Finger Cymbals", "Cymbals", I + "Finger Cymbals/Fing_Cymb.wav", 2.0, 60),
     ("crash-rock-16-soft.flac", "Rock Crash 16 Soft", "Cymbals", "fs:104219", 4.0, 60, g(9, "Crisp shimmering acoustic crash with smooth long tail")),
@@ -641,8 +642,8 @@ PICKS = [
     ("steel-drum.flac", "Steel Drum", "Tonal", "steeldrum:flac/SteelDrum_072__C5_3-2.flac", 2.5, 72, T),
     # orchestra: single notes are tuned, the stabs and hits are layers on C
     ("orch-hit.flac", "Orchestra Hit", "Orchestra", hit(None), 2.5, 60),
-    ("orch-hit-minor.flac", "Orchestra Hit Minor", "Orchestra", hit(3), 2.5, 60),
-    ("orch-hit-major.flac", "Orchestra Hit Major", "Orchestra", hit(4), 2.5, 60),
+    ("orch-hit-minor.flac", "Orchestra Hit Minor", "Orchestra", hit(3), 2.5, 60, UNLISTED),
+    ("orch-hit-major.flac", "Orchestra Hit Major", "Orchestra", hit(4), 2.5, 60, UNLISTED),
     ("strings-stab.flac", "Strings Stab", "Orchestra", STRINGS_STAB, 2.0, 60),
     ("brass-stab.flac", "Brass Stab", "Orchestra", BRASS_STAB, 2.0, 60),
     ("pizzicato.flac", "Pizzicato", "Orchestra", PIZZ, 2.0, 60),
@@ -687,7 +688,7 @@ PICKS = [
     ("loop-perc-top-126.ogg", "Top Loop 126", "Perc Loops", "fs:165143", 0, 60, loop(126, 2, **g(8, "Tight tambourine, shaker and clap top loop", tags=("tambourine + shaker + clap", "house, pop, hip-hop", "crisp, driving, bright")))),
     ("loop-perc-djembe-kassa-120.ogg", "Djembe Kassa 120", "Perc Loops", "fs:427469", 0, 60, loop(120, 4, **g(8, "Clean, natural hand drum groove that loops and layers well", tags=("djembe", "house, lo-fi, film", "organic, warm, steady")))),
     ("loop-perc-cowbell-funky-120.ogg", "Cowbell Funky 120", "Perc Loops", "fs:868105", 0, 60, loop(120, 4, **g(8, "Clean syncopated percussion groove, tight timing", tags=("cowbell + shaker + clap", "house, pop, hip-hop", "groovy, tight, playful")))),
-    ("loop-perc-shaker-122.ogg", "Shaker 122", "Perc Loops", "fs:276574", 0, 60, loop(122, 4, **g(7, "Clean, steady sixteenth-note shaker that loops smoothly", tags=("shaker", "house, pop, lo-fi", "steady, driving, crisp")))),
+    ("loop-perc-shaker-122.ogg", "Shaker 122", "Perc Loops", "fs:276574", 0, 60, loop(122, 4, unlisted=True, **g(7, "Clean, steady sixteenth-note shaker that loops smoothly", tags=("shaker", "house, pop, lo-fi", "steady, driving, crisp")))),
     ("loop-perc-bongos-109.ogg", "Bongos 109", "Perc Loops", "fs:44706", 0, 60, loop(109, 2, **g(7, "Live hand drum and bell groove with natural acoustic feel", tags=("bongos + bell", "film, house, lo-fi", "raw, organic, lively")))),
     ("loop-perc-djembe-120.ogg", "Djembe 120", "Perc Loops", "fs:485401", 0, 60, loop(120, 2, **g(7, "Clean, dry hand drum phrase, simple and well recorded", tags=("djembe", "hip-hop, lo-fi, pop", "sparse, warm, clean")))),
     ("loop-keys-sinister-148-cmin.ogg", "Keys Sinister 148 Cm", "Loops", "fs:574346", 0, 60, loop(148, 16)),
@@ -708,8 +709,8 @@ PICKS = [
     ("loop-pluck-spooky-110.ogg", "Pluck Spooky 110", "Loops", "fs:559453", 0, 60, loop(110, 4, **g(8, "Catchy syncopated chordal pluck riff that loops cleanly", tags=("synth pluck", "pop, house, hip-hop", "upbeat, playful, clean")))),
     ("loop-cowbell-dark-85.ogg", "Cowbell Dark 85", "Loops", "fs:684852", 0, 60, loop(85, 2, **g(8, "Musical pitched percussion pattern, clean and seamless", tags=("tuned cowbell / hand percussion", "film, lo-fi, trap", "hypnotic, mystical, warm")))),
     ("loop-guitar-lowkey-91-emin.ogg", "Guitar Low Key 91 Em", "Loops", "fs:277042", 0, 60, loop(91, 2, **g(8, "Clean soulful guitar riff with tight pocket", tags=("clean electric guitar", "lo-fi, hip-hop, pop", "smooth, chill, soulful")))),
-    ("loop-keys-progression-120.ogg", "Keys Progression 120", "Loops", "fs:411660", 0, 60, loop(120, 12, **g(8, "Lush, warm ambient keys and pad progression", tags=("synth pad + keys", "lo-fi, hip-hop, film", "warm, dreamy, nostalgic")))),
-    ("loop-guitar-jazz-140.ogg", "Guitar Jazz 140", "Loops", "fs:339982", 0, 60, loop(140, 4, **g(7, "Fingerstyle jazz guitar with fret noise, slightly rushed turnaround", tags=("acoustic guitar", "lo-fi, hip-hop, pop", "intimate, jazzy, warm")))),
+    ("loop-keys-progression-120.ogg", "Keys Progression 120", "Loops", "fs:411660", 0, 60, loop(120, 12, unlisted=True, **g(8, "Lush, warm ambient keys and pad progression", tags=("synth pad + keys", "lo-fi, hip-hop, film", "warm, dreamy, nostalgic")))),
+    ("loop-guitar-jazz-140.ogg", "Guitar Jazz 140", "Loops", "fs:339982", 0, 60, loop(140, 4, unlisted=True, **g(7, "Fingerstyle jazz guitar with fret noise, slightly rushed turnaround", tags=("acoustic guitar", "lo-fi, hip-hop, pop", "intimate, jazzy, warm")))),
 ]
 
 
@@ -1018,6 +1019,44 @@ SESSION_FILES = [
 ]
 
 
+# Finished edits from the live room session. As with Night Tram, the committed
+# audio is the master. The final field lists the recordings used for each edit.
+LIVE_ROOM = [
+    ("kick-pocket.flac", "Pocket Kick", "Kicks", 60, "false", 15876 / SR, 1, "`kick-rock-beater.flac`, `kick-rock-tight.flac`, Virtuosity Drums"),
+    ("kick-felt.flac", "Felt Kick", "Kicks", 60, "false", 18522 / SR, 1, "`kick-rock-warm.flac`, Virtuosity Drums"),
+    ("snare-chest.flac", "Chest Snare", "Snares", 60, "false", 18522 / SR, 1, "`clap-hand-soft.flac`, `snare-rock-warm.flac`, Virtuosity Drums"),
+    ("snare-paper.flac", "Paper Snare", "Snares", 60, "false", 9967 / SR, 1, "Virtuosity Drums"),
+    ("snare-ghost.flac", "Ghost Snare", "Snares", 60, "false", 12348 / SR, 1, "Virtuosity Drums"),
+    ("hat-velvet.flac", "Velvet Hat", "Hats", 60, "false", 6615 / SR, 1, "Virtuosity Drums"),
+    ("hat-tip.flac", "Dry Tip Hat", "Hats", 60, "false", 9085 / SR, 1, "Virtuosity Drums"),
+    ("clap-loft.flac", "Loft Clap", "Claps", 60, "false", 11907 / SR, 2, "`clap-group.flac`, `clap-hand.flac`, `clap-hand-soft.flac`"),
+    ("tone-nylon.flac", "Nylon Guitar Finger", "Tonal", 60, "true", 108045 / SR, 1, "Meta Nylon Guitar"),
+    ("tone-steel.flac", "Steel Guitar Pick", "Tonal", 62, "true", 108045 / SR, 1, "Meta Steel Guitar"),
+    ("tone-piano.flac", "Soft Hammer Piano", "Tonal", 60, "true", 108045 / SR, 1, "Meta Piano"),
+    ("stab-noir.flac", "Noir Strings Stab Cm", "Orchestra", 60, "true", 25578 / SR, 2, "VSCO 2 CE"),
+    ("stab-fanfare.flac", "Fanfare Brass Stab C", "Orchestra", 60, "true", 22491 / SR, 2, "VSCO 2 CE"),
+    ("stab-tension.flac", "Tension Brass Stab C", "Orchestra", 60, "true", 29988 / SR, 2, "VSCO 2 CE"),
+    ("stab-chamber.flac", "Chamber Stab C", "Orchestra", 60, "true", 18522 / SR, 2, "`pizzicato.flac`, VSCO 2 CE"),
+    ("stab-impact.flac", "Orchestra Hit Impact C", "Orchestra", 60, "true", 52038 / SR, 2, "VSCO 2 CE, `concert-bass-drum.flac`, `orch-crash.flac`"),
+    ("loop-perc-hats-late-86.ogg", "Late Hats 86", "Perc Loops", 60, "false", 246140 / SR, 2, "`hat-rock-open-soft.flac`, Virtuosity Drums"),
+    ("loop-perc-shaker-sun-98.ogg", "Sun Shaker 98", "Perc Loops", 60, "false", 216000 / SR, 2, "`egg-shaker.flac`, `shaker-small.flac`, `tambourine-hit.flac`"),
+    ("loop-perc-conga-step-112.ogg", "Conga Step 112", "Perc Loops", 60, "false", 189000 / SR, 2, "`cabasa.flac`, `conga.flac`, `conga-quinto.flac`, `conga-tumba.flac`, `finger-snap.flac`"),
+    ("loop-perc-hats-lift-124.ogg", "Lift Hats 124", "Perc Loops", 60, "false", 170710 / SR, 2, "`cowbell-muted.flac`, `hat-rock-open-punch.flac`, Virtuosity Drums"),
+    ("loop-perc-wood-skip-104.ogg", "Wood Skip 104", "Perc Loops", 60, "false", 203538 / SR, 2, "`crossstick-rock.flac`, `finger-snap.flac`, `woodblock.flac`"),
+    ("loop-perc-tom-fill-112.ogg", "Tom Fill 112", "Perc Loops", 60, "false", 94500 / SR, 2, "`snare-chest.flac`, `snare-ghost.flac`, `snare-paper.flac`, `tom-rock-floor-full.flac`, `tom-rock-floor-tight.flac`, `tom-rock-rack.flac`"),
+    ("loop-perc-snare-fill-146.ogg", "Snare Fill 146", "Perc Loops", 60, "false", 72493 / SR, 2, "`clap-loft.flac`, `snare-chest.flac`, `snare-ghost.flac`, `snare-paper.flac`"),
+    ("loop-perc-drums-late-86.ogg", "Late Drums 86", "Perc Loops", 60, "false", 246140 / SR, 2, "`hat-rock-open-soft.flac`, Virtuosity Drums, `kick-pocket.flac`, `snare-chest.flac`, `snare-ghost.flac`"),
+    ("loop-perc-drums-step-112.ogg", "Step Drums 112", "Perc Loops", 60, "false", 189000 / SR, 2, "`hat-rock-open-soft.flac`, Virtuosity Drums, `kick-pocket.flac`, `snare-ghost.flac`, `snare-paper.flac`"),
+    ("loop-piano-late-86-dmin.ogg", "Late Piano 86 Dm", "Loops", 60, "false", 492279 / SR, 2, "Meta Piano"),
+    ("loop-nylon-sun-98-amin.ogg", "Sun Nylon Guitar 98 Am", "Loops", 60, "false", 432000 / SR, 2, "Meta Nylon Guitar"),
+    ("loop-steel-run-146-emin.ogg", "Run Steel Guitar 146 Em", "Loops", 60, "false", 289973 / SR, 2, "Meta Steel Guitar"),
+    ("loop-piano-lift-124-fmin.ogg", "Lift House Piano 124 Fm", "Loops", 60, "false", 341419 / SR, 2, "Meta Piano"),
+    ("loop-strings-skip-104-cmin.ogg", "Skip Strings Spiccato 104 Cm", "Loops", 60, "false", 407077 / SR, 2, "VSCO 2 CE"),
+    ("loop-harp-step-112-gmin.ogg", "Step Harp 112 Gm", "Loops", 60, "false", 378000 / SR, 2, "`harp.flac`, `harp-high.flac`, `vibraphone.flac`"),
+]
+SESSION_FILES.extend(row[:-1] for row in LIVE_ROOM)
+
+
 def credits(picks):
     """Markdown list of the files by other authors than the notices' text names."""
     lines = []
@@ -1046,6 +1085,8 @@ def credits(picks):
     lines.append('* `vox-ooh-em.flac`: trimmed and filtered "Ooh-aha" by ellenmentor on [Freesound](https://freesound.org/s/419161/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (via [sample.cloud](https://sample.cloud/sounds/ast_01M8Z7Y02RF6T8556K52R7A71S))')
     for piano in ("upright-c4-pp.flac", "upright-c5-mf.flac"):
         lines.append(f"* `{piano}`: edited Upright No. 1 from [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901d) by Versilian Studios (CC0-1.0)")
+    for file, *_, sources in LIVE_ROOM:
+        lines.append(f"* `{file}`: Synkopa session edit of {sources} (CC0-1.0)")
     return "\n".join(lines)
 
 
