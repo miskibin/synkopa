@@ -32,6 +32,16 @@ const WORTH_SHARING: f32 = 50_000.0;
 pub const CC_MOD_WHEEL: u8 = 1;
 pub const CC_SUSTAIN: u8 = 64;
 
+/// A queued event. For paired sequenced note-offs, `since_attack` is the
+/// sample distance to their own attack, including after any truncation.
+/// Live/stop releases occur at `now` and don't need an earlier attack time.
+#[derive(Clone, Copy)]
+struct Scheduled {
+    at: u64,
+    msg: InstMsg,
+    since_attack: u32,
+}
+
 /// One plugin-instrument channel's instance and its event schedule.
 pub struct PlugInst {
     pub chan: Id,
@@ -42,7 +52,7 @@ pub struct PlugInst {
     now: u64,
     /// Events not yet delivered, by time; events of one instant keep the order they were
     /// queued in (a note's off always follows its on; a retriggered key's old note ends first).
-    pending: Vec<(u64, InstMsg)>,
+    pending: Vec<Scheduled>,
     batch: Vec<InstEvent>,
     /// Notes the plugin is playing now (key, note id).
     sounding: Vec<(u8, i32)>,
@@ -124,8 +134,8 @@ impl PlugInst {
         if self.pending.len() >= limit {
             return false;
         }
-        let i = self.pending.partition_point(|(t, _)| *t <= at);
-        self.pending.insert(i, (at, msg));
+        let i = self.pending.partition_point(|e| e.at <= at);
+        self.pending.insert(i, Scheduled { at, msg, since_attack: 0 });
         true
     }
 
@@ -146,45 +156,50 @@ impl PlugInst {
         // to a MIDI one), so two notes of one key must never overlap: the older one's off,
         // even a sample late, would silence the newer. As in FL Studio, a note ends where the
         // next note of its key starts, its off delivered just before that note's on.
-        self.end_key_at(key, at);
-        let mut off = at + u64::from(len.max(1));
-        for &(t, m) in &self.pending {
-            if matches!(m, InstMsg::NoteOn { key: k, .. } if k == key) && t > at && t < off {
-                off = t;
-            }
-        }
+        let next = self.end_key_at(key, at);
+        let off = (at + u64::from(len.max(1))).min(next.unwrap_or(u64::MAX));
         self.push(at, InstMsg::NoteOn { key, vel: vel.clamp(0.0, 1.0), id, tuning: if fine.is_finite() { fine } else { 0.0 } });
-        self.push_first(off, InstMsg::NoteOff { key, id });
+        self.push_first(Scheduled { at: off, msg: InstMsg::NoteOff { key, id }, since_attack: (off - at) as u32 });
         self.outstanding += 1;
     }
 
-    /// Queues `msg` at `at` ahead of what is already queued for that instant (a note-off
+    /// Queues an event ahead of what is already queued for that instant (a note-off
     /// before the note-on it makes room for).
-    fn push_first(&mut self, at: u64, msg: InstMsg) {
+    fn push_first(&mut self, event: Scheduled) {
         if self.pending.len() < self.pending.capacity() {
-            let i = self.pending.partition_point(|(t, _)| *t < at);
-            self.pending.insert(i, (at, msg));
+            let i = self.pending.partition_point(|e| e.at < event.at);
+            self.pending.insert(i, event);
         }
     }
 
     /// Moves to `at` the note-off of every note of `key` that starts before `at` and would
-    /// still sound after it.
-    fn end_key_at(&mut self, key: u8, at: u64) {
-        let mut i = 0;
+    /// still sound after it. Returns the next strictly later attack if one is queued.
+    fn end_key_at(&mut self, key: u8, at: u64) -> Option<u64> {
+        let mut i = self.pending.partition_point(|e| e.at <= at);
+        let mut next = None;
         while i < self.pending.len() {
-            let (t, m) = self.pending[i];
+            let mut event = self.pending[i];
             i += 1;
-            let InstMsg::NoteOff { key: k, id } = m else { continue };
-            if k != key || t <= at {
-                continue;
-            }
-            // its on is either delivered already or still queued, and then must come first
-            let starts = self.pending.iter().find_map(|&(s, m)| matches!(m, InstMsg::NoteOn { id: o, .. } if o == id).then_some(s));
-            if starts.is_none_or(|s| s < at) {
-                self.pending.remove(i - 1);
-                self.push_first(at, m);
+            match event.msg {
+                InstMsg::NoteOn { key: k, .. } if k == key => {
+                    if next.is_none() {
+                        next = Some(event.at);
+                    }
+                }
+                InstMsg::NoteOff { key: k, .. } if k == key => {
+                    let attack = event.at - u64::from(event.since_attack);
+                    // Stacked attacks at the same instant retain their own lengths.
+                    if attack < at {
+                        self.pending.remove(i - 1);
+                        event.at = at;
+                        event.since_attack = (at - attack) as u32;
+                        self.push_first(event);
+                    }
+                }
+                _ => {}
             }
         }
+        next
     }
 
     /// A live key went down; it sounds until [`Self::key_up`] (the plugin applies the pedal).
@@ -246,7 +261,7 @@ impl PlugInst {
                 .pending
                 .iter()
                 .rev()
-                .find_map(|&(_, msg)| match msg {
+                .find_map(|e| match e.msg {
                     InstMsg::Bend(v) => Some(v == 0.5),
                     _ => None,
                 })
@@ -265,11 +280,11 @@ impl PlugInst {
         self.outstanding = self.sounding.len();
         for i in 0..self.sounding.len() {
             let (key, id) = self.sounding[i];
-            self.pending.push((self.now, InstMsg::NoteOff { key, id }));
+            self.pending.push(Scheduled { at: self.now, msg: InstMsg::NoteOff { key, id }, since_attack: 0 });
         }
         if self.pedal || self.pedal_delivered {
             self.pedal = false;
-            self.pending.push((self.now, InstMsg::Control { cc: CC_SUSTAIN, value: 0.0 }));
+            self.pending.push(Scheduled { at: self.now, msg: InstMsg::Control { cc: CC_SUSTAIN, value: 0.0 }, since_attack: 0 });
         }
     }
 
@@ -291,8 +306,8 @@ impl PlugInst {
             // this chunk's events, oldest first; what does not fit waits for the next chunk
             self.batch.clear();
             let mut take = 0;
-            while take < self.pending.len() && self.pending[take].0 < end && self.batch.len() < self.batch.capacity() {
-                let (at, msg) = self.pending[take];
+            while take < self.pending.len() && self.pending[take].at < end && self.batch.len() < self.batch.capacity() {
+                let Scheduled { at, msg, .. } = self.pending[take];
                 let offset = at.saturating_sub(self.now) as u32;
                 self.batch.push(InstEvent { offset, msg });
                 take += 1;
@@ -610,6 +625,51 @@ mod tests {
     }
 
     #[test]
+    fn repeated_out_of_order_truncations_preserve_each_attacks_origin() {
+        let (mut p, log) = probe(256);
+        p.note(90, 40, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(20, 200, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(50, 150, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(35, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(35, 5, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.process(256, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(
+            times(&log.lock()),
+            vec![
+                (20, on(60, 2)),
+                (35, off(60, 2)),
+                (35, on(60, 4)),
+                (35, on(60, 5)),
+                (40, off(60, 5)),
+                (50, off(60, 4)),
+                (50, on(60, 3)),
+                (90, off(60, 3)),
+                (90, on(60, 1)),
+                (130, off(60, 1))
+            ]
+        );
+        assert_eq!(p.sounding(), 0);
+    }
+
+    #[test]
+    fn attack_distance_can_span_the_full_note_length_and_id_wrap() {
+        let (mut p, log) = probe(64);
+        p.next_id = i32::MAX;
+        p.note(0, u32::MAX, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.note(u32::MAX - 1, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        assert!(p.pending.iter().any(|e| e.at == u64::from(u32::MAX - 1) && e.msg == off(60, i32::MAX)));
+        assert!(p.pending.iter().any(|e| e.at == u64::from(u32::MAX - 1) && e.msg == on(60, 1)));
+        // Earlier retrigger shortens the original off again, even after its on was delivered.
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        p.note(0, 20, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(times(&log.lock()), vec![(0, on(60, i32::MAX)), (64, off(60, i32::MAX)), (64, on(60, 2)), (84, off(60, 2))]);
+        p.stop_all();
+        assert_eq!(p.outstanding, 0);
+        assert!(p.pending.is_empty());
+    }
+
+    #[test]
     fn stacked_notes_of_one_key_keep_their_own_lengths() {
         let (mut p, log) = probe(256);
         p.note(0, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
@@ -794,7 +854,7 @@ mod tests {
         for id in 1..=(SOUNDING - 128) as i32 {
             let key = id as u8 & 127;
             p.sounding.push((key, id));
-            p.pending.push((1_000_000, off(key, id)));
+            p.pending.push(Scheduled { at: 1_000_000, msg: off(key, id), since_attack: 1_000_000 });
         }
         p.outstanding = p.sounding.len();
         p.next_id = p.outstanding as i32 + 1;
