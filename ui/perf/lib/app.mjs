@@ -628,6 +628,73 @@ export class App {
     return { ...(tab ? { score_tab_edit: tab } : {}), score_song_switch_cycle: song, score_song_scroll: scroll };
   }
 
+  /** Rapid discrete arrangement commits while the real Song Score is open.
+   * Drives the normal editor commit queue (not a replaceState or fake score read).
+   * Counts actual backend calls, and waits for the newest arrangement to be rendered. */
+  async scoreBurst(edits) {
+    await this.ev(async () => {
+      const { S, P } = window.__perf, pt = S.project.patterns.find(p => p.name === 'Score stress');
+      P.setCurPattern(pt.id, true); P.openRoll(pt.notes[0].ch);
+      for (let i = 0; i < 4; i++) await window.__h.afterFrame();
+    });
+    const roll = this.page.locator('.rollwin');
+    await roll.getByTestId('roll-view').click();
+    await roll.locator('.viewchip [data-view="song"]').click();
+    await this.page.waitForFunction(() => {
+      const el = document.querySelector('.scorepage');
+      return el?.dataset.scoreState === 'ready' && (el.heads?.() ?? []).some(h => h.ch != null);
+    }, null, { timeout: 120000 });
+    return this.measure('score_arrangement_burst', [], null, () => this.ev(async edits => {
+      const { S, E, be } = window.__perf, H = window.__h;
+      const backend = be(), orig = backend.songScore;
+      let calls = 0, active = 0, peak = 0, finished = 0;
+      const clip = S.project.clips[1];
+      // The fixture has two non-overlapping identical patterns. Moving the later
+      // clip forward changes only its absolute onsets, not the number of heads.
+      const id = clip.id, start = clip.start, template = { ...clip };
+      const heads = () => document.querySelector('.scorepage')?.heads?.() ?? [];
+      const initial = heads(), maxStep = hs => hs.reduce((max, h) => Math.max(max, h.step ?? -Infinity), -Infinity);
+      const initialMax = maxStep(initial);
+      if (initial.length < 4000 || !Number.isFinite(initialMax)) throw new Error('incomplete initial Song Score');
+      backend.songScore = async function (...args) {
+        calls++; active++; peak = Math.max(peak, active);
+        try { return await orig.apply(this, args); }
+        finally { active--; finished++; }
+      };
+      const commits = [], begin = performance.now();
+      let last = begin;
+      try {
+        for (let i = 1; i <= edits; i++) {
+          last = performance.now();
+          commits.push(E.commit([{ op: 'putClips', clips: [{ ...template, start: start + i }] }], 'Perf arrangement burst'));
+          await H.afterFrame();
+        }
+        const accepted = await Promise.all(commits);
+        if (!accepted.every(Boolean)) throw new Error('an arrangement commit was refused');
+        const want = initialMax + edits * 4;
+        const deadline = performance.now() + 120000;
+        let stable = 0, t = last, prev = -1;
+        while (performance.now() < deadline) {
+          t = await H.afterFrame();
+          const hs = heads();
+          const ok = active === 0 && calls === prev && hs.length === initial.length &&
+            Math.abs(maxStep(hs) - want) < 0.001 && S.project.clips.find(c => c.id === id)?.start === start + edits;
+          stable = ok ? stable + 1 : 0;
+          prev = calls;
+          if (stable >= 2) break;
+        }
+        if (stable < 2) throw new Error('latest arrangement was not rendered or read queue did not drain');
+        const final = await backend.getState();
+        if (final.project.clips.find(c => c.id === id)?.start !== start + edits || final.project.clips.length !== S.project.clips.length) {
+          throw new Error('backend did not keep the final arrangement');
+        }
+        return { interactions: edits, samples: { 'burst.settled': [t - begin], 'burst.afterLast': [t - last] },
+          values: { 'reads.started': { v: calls, unit: 'count' }, 'reads.finished': { v: finished, unit: 'count' }, 'reads.maxConcurrent': { v: peak, unit: 'count' } },
+          extra: { edits, heads: initial.length, initialMax, finalMax: want } };
+      } finally { backend.songScore = orig; }
+    }, edits));
+  }
+
   /** Workspace backdrop styles with the Playlist hidden: idle (stopped) frame-loop work, then
    *  playback (the backdrop reacts to the mixer, notes and playhead). One scenario per style. */
   async backdrop(styles, idleMs, playMs) {

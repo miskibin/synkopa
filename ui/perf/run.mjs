@@ -15,7 +15,7 @@
 //     --no-build           reuse perf/.cache builds
 //     --quick              fewer iterations (smoke test of the harness, not for comparisons)
 //     --only a,b           only these scenarios (boot, replace, clipDrag, noteDrag, noteEdit, fader, fxParam,
-//                          playlistNav, windows, playback, backdrop, score, scoreNav)
+//                          playlistNav, windows, playback, backdrop, score, scoreNav, scoreBurst)
 //     --backdrops a,b      backdrop styles the backdrop scenario plays (default: every canvas style)
 //     --gpu off            software GL (SwiftShader) instead of the real GPU
 //     --headed             show the browser
@@ -118,6 +118,11 @@ async function suite(url, { profile = false, maps = null } = {}) {
       await app.ctx.close();
       await app.open(url, fixtures.score);
       Object.assign(res, await app.score(want('score') ? N(6, 2) : 0, N(48, 12), want('score') ? 2 : N(6, 2)));
+    }
+    if (want('scoreBurst')) {
+      await app.ctx.close();
+      await app.open(url, fixtures.score);
+      res.score_arrangement_burst = await app.scoreBurst(N(20, 6));
     }
     res.console_errors = app.errors.slice(0, 20);
   } finally {
