@@ -27,6 +27,53 @@ function makeProject(tracks: Track[], channels: Channel[], patterns: Pattern[], 
 }
 
 describe('planSplitByChannel', () => {
+  const beat: Pattern = {
+    id: 1, name: 'Beat', color: '#4f8ef7', len: 8, minLen: 4,
+    notes: [{ ch: 10, step: 0, len: 1 }, { ch: 11, step: 20, len: 1 }],
+  };
+  const split = (p: Project) => {
+    let nextId = p.nextId;
+    return applyAll(p, planSplitByChannel(p, p.patterns[0], () => nextId++)!.ops);
+  };
+
+  it('keeps the silent second bar after the engine refits each channel, including on a 7/8 grid', () => {
+    const p = makeProject([mkTrack(101, 'Track 1')], [mkChan(10, 'Hat'), mkChan(11, 'Hat')],
+      [{ ...beat, bar: 3.5, len: 7, minLen: 3.5 }], [{ ...mkClip(201, 0, 'pat', 1, 0, 14), offset: 1 }]);
+    const after = split(p);
+    expect(after.patterns.map(pt => [pt.name, pt.len])).toEqual([['Beat – Hat', 7], ['Beat – Hat 2', 7]]);
+    expect(after.clips.map(c => [c.len, c.offset])).toEqual([[14, 1], [14, 1]]);
+  });
+
+  it('keeps a manual loop longer than the notes on its lane valid', () => {
+    const p = makeProject([mkTrack(101, 'Track 1')], [mkChan(10, 'Hat'), mkChan(11, 'Snare')],
+      [{ ...beat, channelRates: { 10: 6 }, channelLoops: { 10: 36 } }], []);
+    expect(split(p).patterns[0]).toMatchObject({ len: 8, channelRates: { 10: 6 }, channelLoops: { 10: 36 } });
+  });
+
+  it('keeps the source mix and leaves a configured empty lane and its automation alone', () => {
+    const drums = { ...mkTrack(101, 'Drums', 7), vol: 0.6, solo: true };
+    const p = makeProject([drums, mkTrack(102, 'Track 2')], [mkChan(10, 'Kick'), mkChan(11, 'Snare')],
+      [beat], [mkClip(201, 0, 'pat', 1, 0, 8)]);
+    p.inserts.push({ ...p.inserts[0], id: 7, name: 'Bus' });
+    p.automations = [{ id: 401, name: 'Volume', color: '#888', target: { kind: 'trackVol', id: 102 }, points: [] }];
+    const after = split(p);
+    expect(after.tracks.map(t => t.name)).toEqual(['Drums', 'Snare', 'Track 2']);
+    expect(after.tracks[1]).toMatchObject({ insert: 7, vol: 0.6, solo: true });
+    expect(after.automations?.[0].target).toEqual({ kind: 'trackVol', id: after.tracks[2].id });
+  });
+
+  it('keeps a consolidated track above two insertions linked to its source below them', () => {
+    const frozen = { ...mkTrack(101, 'Vocal bounce'), consolidated: { track: 103, clips: [202], channels: [] } };
+    const p = makeProject([frozen, mkTrack(102, 'Track 2'), mkTrack(103, 'Vocal')],
+      [mkChan(10, 'Kick'), mkChan(11, 'Snare'), mkChan(12, 'Hat')],
+      [{ ...beat, notes: [...beat.notes, { ch: 12, step: 0, len: 1 }] }],
+      [mkClip(201, 1, 'pat', 1), { ...mkClip(202, 2, 'audio', 90), muted: true }]);
+    const after = split(p);
+    expect(after.tracks.map(t => t.name)).toEqual(['Vocal bounce', 'Kick', 'Snare', 'Hat', 'Vocal']);
+    expect(after.tracks[0].consolidated?.track).toBe(after.tracks[4].id);
+    expect(after.clips.find(c => c.id === 202)?.track).toBe(4);
+  });
+
   it('inserts new tracks instead of overlapping occupied lanes below', () => {
     const chKick = mkChan(10, 'Kick');
     const chSnare = mkChan(11, 'Snare');
@@ -129,6 +176,7 @@ describe('planSplitByChannel', () => {
     const plan = planSplitByChannel(p, beat, () => nextId++);
     const after = applyAll(p, plan!.ops);
 
+    expect(plan!.inserted).toEqual([{ at: 3, newId: after.tracks[3].id }, { at: 1, newId: after.tracks[4].id }]);
     // Track 0 -> Kick, inserted track 1 -> Snare, shifted middleTrack at index 2 untouched,
     // shifted track 3 -> Kick, appended track 4 -> Snare.
     expect(after.tracks.map(t => t.name)).toEqual(['Kick', 'Snare', 'Lead Synth', 'Kick', 'Snare']);
