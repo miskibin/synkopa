@@ -221,9 +221,17 @@ describe('on a tab', () => {
     const selected = Array.from({ length: 1000 }, (_, i) => note(64, i * 2, 1));
     const other = Array.from({ length: 1000 }, (_, i) => note(60, i * 2 + 1, 1));
     const at = (i: number) => i < selected.length ? 0 : 1;
-    const moved = moveStrings([...selected, ...other], selected.map((_, i) => i), 1, at, TUNINGS.guitar, chan)!;
+    let reads = 0;
+    const notes = new Proxy([...selected, ...other], { get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    } });
+    const moved = moveStrings(notes, selected.map((_, i) => i), 1, at, TUNINGS.guitar, chan)!;
     expect(moved.slice(0, selected.length)).toEqual(selected.map(n => ({ ...n, string: 2 })));
     expect(moved.slice(selected.length)).toEqual(other);
+    // A structural performance guard, independent of CPU speed: do not revisit the
+    // pattern for each selected note (the old scan reads millions of entries here).
+    expect(reads).toBeLessThan(notes.length * 12);
   });
 });
 
