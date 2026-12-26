@@ -21,6 +21,13 @@ describe('localization', () => {
   it.each([de, ru, es, pl])('has matching dictionary keys', dictionary => {
     expect(Object.keys(dictionary).sort()).toEqual(Object.keys(en).sort());
   });
+  it.each([['en', en], ['pl', pl], ['de', de], ['ru', ru], ['es', es]] as const)('returns all literal labels and unresolved placeholders unchanged in %s', async (language, dictionary) => {
+    await loadLang(language);
+    setLang(language);
+    const keys = Object.keys(en) as (keyof typeof en)[];
+    expect(keys.map(key => t(key))).toEqual(keys.map(key => dictionary[key]));
+    expect(keys.map(key => t(key, undefined))).toEqual(keys.map(key => t(key, {})));
+  });
   it.each([de, ru, es])('preserves interpolation tokens in every message', dictionary => {
     const tokens = (s: string) => (s.match(/\{[^{}]+\}/g) ?? []).sort();
     for (const key of Object.keys(en) as (keyof typeof en)[]) {
