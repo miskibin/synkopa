@@ -562,7 +562,18 @@ export class App {
       return this.ev(async ({ info, rev, target }) => {
         const { S } = window.__perf, H = window.__h, e = H.last('keydown');
         let t = await H.afterFrame(), n = 0;
-        while (S.revision <= rev && n++ < 120) t = await H.afterFrame();
+        const displayed = () => {
+          const el = document.querySelector('.scorepage');
+          if (el?.dataset.scoreState !== 'ready') return false;
+          const heads = (el.heads?.() ?? []).filter(h => h.string != null);
+          return heads.length === info.count && heads.every(h => h.string === target - 1);
+        };
+        while ((S.revision <= rev || !displayed()) && n++ < 120) t = await H.afterFrame();
+        if (!displayed()) {
+          const el = document.querySelector('.scorepage'), heads = el?.heads?.() ?? [];
+          throw new Error('Tab edit was not rendered: '+JSON.stringify({target, count: heads.length, strings: [...new Set(heads.map(h => h.string))], sample: heads.slice(0, 3), state: el?.dataset.scoreState, revision: S.revision, rev}));
+        }
+        t = await H.afterFrame();
         const pt = S.project.patterns.find(p => p.id === info.id);
         const ok = S.revision > rev && pt.notes.length === info.count * 2 &&
           pt.notes.every(x => x.p === 64 && x.string === (x.ch === info.ch ? target : 1));
@@ -585,7 +596,8 @@ export class App {
         return { samples, interactions: edits, extra: { selected: info.count, total: info.count * 2 } };
       });
     }
-    const song = await this.measure('score_song_open', ['pointerup'], null, async () => {
+    // The aggregate includes return-to-Tab work; only open.settled times the Song open itself.
+    const song = await this.measure('score_song_switch_cycle', ['pointerup'], null, async () => {
       const samples = [];
       for (let i = 0; i < opens; i++) {
         if (i) { await pick('tab'); await ready(false); }
@@ -613,7 +625,7 @@ export class App {
       if (!Number.isFinite(before) || !(middle < before - 100)) throw new Error('Song Score did not scroll');
       return { interactions: wheels };
     });
-    return { ...(tab ? { score_tab_edit: tab } : {}), score_song_open: song, score_song_scroll: scroll };
+    return { ...(tab ? { score_tab_edit: tab } : {}), score_song_switch_cycle: song, score_song_scroll: scroll };
   }
 
   /** Workspace backdrop styles with the Playlist hidden: idle (stopped) frame-loop work, then
