@@ -496,7 +496,11 @@ mod tests {
                     let mut next = phase + packet + jitter();
                     let mut settled = false;
                     let label = format!("{rate} Hz, block {block}, phase {phase}");
-                    for now in (0..rate as usize * 2).step_by(block) {
+                    // Keep at least 100 callbacks after the drift anchor settles,
+                    // even at 2048 frames and the lowest sample rate.
+                    let frames = rate as usize * 2 + (SETTLE as usize + 100) * block;
+                    let mut anchored = 0usize;
+                    for now in (0..frames).step_by(block) {
                         while next <= now {
                             for index in captured..captured + packet {
                                 tx.push(CaptureFrame { index: index as u64, sample: 0.5 }).unwrap();
@@ -506,6 +510,7 @@ mod tests {
                             next = (phase + captured + packet + jitter()).max(last_delivery);
                         }
                         jb.pull(&mut rx, &mut out, block, packet, captured as u64, &stats);
+                        anchored += usize::from(jb.anchor.is_finite());
                         for &v in &out {
                             assert!(v.is_finite(), "{label}");
                             if settled {
@@ -516,6 +521,7 @@ mod tests {
                         }
                     }
                     assert!(settled, "capture never started: {label}");
+                    assert!(anchored >= 100, "insufficient anchored callbacks: {anchored}, {label}");
                     assert_eq!(stats.underruns.load(Relaxed), 0, "{label}");
                     assert_eq!(stats.overruns.load(Relaxed), 0, "{label}");
                 }
