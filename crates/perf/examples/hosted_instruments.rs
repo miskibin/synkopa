@@ -153,7 +153,7 @@ fn run(
     let mut times = Vec::with_capacity(iterations);
     let mut allocs = 0;
     let mut frees = 0;
-    let mut checksum = 0u64;
+    let mut checksum = 0xcbf29ce484222325u64;
     let mut nonzero = false;
     for i in 0..iterations {
         if seek_every != 0 && i % seek_every == 0 {
@@ -165,9 +165,11 @@ fn run(
         allocs += count.allocs;
         frees += count.frees;
         // Outside the timed callback: ensure before/after rendered data can be compared.
-        for &x in &l {
-            nonzero |= x != 0.0;
-            checksum = checksum.rotate_left(5) ^ u64::from(x.to_bits());
+        for (&a, &b) in l.iter().zip(&r) {
+            nonzero |= a != 0.0 || b != 0.0;
+            for x in [a, b] {
+                checksum = (checksum ^ u64::from(x.to_bits())).wrapping_mul(0x100000001b3);
+            }
         }
         if paced {
             next += period;
