@@ -128,16 +128,16 @@ fn project(instances: usize, voices: usize) -> Project {
     p
 }
 
-fn run(
-    instances: usize,
-    voices: usize,
-    rate: u32,
-    block: usize,
+#[derive(Clone, Copy)]
+struct RunOptions {
     iterations: usize,
     workers: usize,
     seek_every: usize,
     paced: bool,
-) -> serde_json::Value {
+}
+
+fn run(instances: usize, voices: usize, rate: u32, block: usize, options: RunOptions) -> serde_json::Value {
+    let RunOptions { iterations, workers, seek_every, paced } = options;
     let e = Engine::new(project(instances, voices), Arc::new(Factory));
     e.set_render_workers(workers);
     let mut rt = e.create_rt(rate as f32, block);
@@ -213,11 +213,12 @@ fn main() {
     assert!(blocks.iter().all(|&n| (64..=2048).contains(&n)));
     assert!(rates.iter().all(|&n| (8000..=192000).contains(&n)));
     assert!(voices.iter().all(|&n| (1..=128).contains(&n)));
+    let options = RunOptions { iterations, workers, seek_every, paced };
     for &n in &instances {
         for &v in &voices {
             for &sr in &rates {
                 for &block in &blocks {
-                    println!("{}", run(n, v, sr as u32, block, iterations, workers, seek_every, paced));
+                    println!("{}", run(n, v, sr as u32, block, options));
                 }
             }
         }
