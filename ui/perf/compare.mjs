@@ -32,7 +32,7 @@ const floor = (key, unit) => unit === 'ms' ? 0.5 : unit === 'count' ? 2 : unit =
 const warn = [];
 const mm = (path, label) => { const g = o => path.split('.').reduce((x, k) => x?.[k], o.meta); if (JSON.stringify(g(A)) !== JSON.stringify(g(B))) warn.push(`${label} differs: ${JSON.stringify(g(A))} → ${JSON.stringify(g(B))}`); };
 mm('mode', 'build mode'); mm('quick', 'quick mode'); mm('browser.chromium', 'Chromium'); mm('browser.webglRenderer', 'GPU renderer'); mm('browser.cpuThrottle', 'CPU throttle');
-mm('browser.viewport', 'viewport'); mm('machine.cpu', 'CPU'); mm('fixtures.large.fingerprint', 'large fixture'); mm('fixtures.small.fingerprint', 'small fixture');
+mm('browser.viewport', 'viewport'); mm('machine.cpu', 'CPU'); mm('fixtures.large.fingerprint', 'large fixture'); mm('fixtures.small.fingerprint', 'small fixture'); mm('fixtures.score.fingerprint', 'score fixture');
 if (A.meta.quick || B.meta.quick) warn.push('a quick run is not meant for comparisons');
 if ((A.meta.runs ?? 1) < 3 || (B.meta.runs ?? 1) < 3) warn.push('fewer than 3 runs: the noise estimate is weak');
 

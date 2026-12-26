@@ -183,6 +183,25 @@ export function generate(name) {
   return p;
 }
 
+/** Isolated long notated arrangement: 1000 editable guitar attacks, 1000 on another
+ * channel, and two full copies of the pattern in the Playlist. No random fret collisions. */
+export function generateScore() {
+  const p = generate('small');
+  const ch = p.nextId++, other = p.nextId++, pid = p.nextId++;
+  const channel = (id, name) => ({ id, name, kind: 'keys', color: '#7c8cf8', vol: VOL_UNITY,
+    pan: 0, mute: false, solo: false, insert: null, keys: { instrument: 'grand-piano', dynamics: 100 }, root: 60 });
+  p.channels = [channel(ch, 'Perf Guitar'), channel(other, 'Perf Other')];
+  p.patterns = [{ id: pid, name: 'Score stress', color: '#7c8cf8', bar: 4, len: 500, minLen: 500,
+    notes: Array.from({ length: 1000 }, (_, i) => [
+      { ch, step: i * 2, len: 1, p: 64, v: 0.8, trig: false, string: 1 },
+      { ch: other, step: i * 2, len: 1, p: 64, v: 0.8, trig: false, string: 1 },
+    ]).flat() }];
+  p.clips = [0, 500].map(start => ({ id: p.nextId++, track: 0, start, len: 500, offset: 0,
+    kind: 'pat', ref: pid, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false }));
+  p.sources = []; p.automations = []; p.comps = [];
+  return p;
+}
+
 export function describe(p) {
   const kinds = {};
   for (const c of p.clips) kinds[c.kind] = (kinds[c.kind] || 0) + 1;
