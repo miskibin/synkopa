@@ -84,7 +84,12 @@ export function drawOverlay(g: CanvasRenderingContext2D, gap: number, top: numbe
   const now = o.at >= 0 ? systemOfStep(o.page, o.at) : undefined, writing = o.caret && systemOfStep(page, o.caret.step);
   // where the notes being dragged were written
   const from = new Map<number, { staff: number; string?: number }>();
-  if (o.moving) score.events.forEach((e, k) => { if (e.noteIx != null && !from.has(ix[e.noteIx]) && o.moving!.idx.includes(ix[e.noteIx])) from.set(ix[e.noteIx], { staff: e.staff, string: places.get(k)?.string }); });
+  if (o.moving?.idx.length) {
+    const selected = new Set(o.moving.idx);
+    score.events.forEach((e, k) => {
+      if (e.noteIx != null && !from.has(ix[e.noteIx]) && selected.has(ix[e.noteIx])) from.set(ix[e.noteIx], { staff: e.staff, string: places.get(k)?.string });
+    });
+  }
   for (const [k, sys] of page.systems.entries()) {
     const all = o.page.systems[k];
     if ((sys.y + sys.h + 1) * gap < top || (sys.y - 1) * gap > top + h) continue;
