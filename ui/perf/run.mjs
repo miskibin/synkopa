@@ -15,7 +15,7 @@
 //     --no-build           reuse perf/.cache builds
 //     --quick              fewer iterations (smoke test of the harness, not for comparisons)
 //     --only a,b           only these scenarios (boot, replace, clipDrag, noteDrag, noteEdit, fader, fxParam,
-//                          playlistNav, windows, playback, backdrop)
+//                          playlistNav, windows, playback, backdrop, score, scoreNav)
 //     --backdrops a,b      backdrop styles the backdrop scenario plays (default: every canvas style)
 //     --gpu off            software GL (SwiftShader) instead of the real GPU
 //     --headed             show the browser
@@ -30,7 +30,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generate, describe, GENERATOR_VERSION } from './gen.mjs';
+import { generate, generateScore, describe, GENERATOR_VERSION } from './gen.mjs';
 import { buildUi, bundleSizes, devUi, previewUi } from './lib/serve.mjs';
 import { launch, playwrightVersion, VIEWPORT } from './lib/browser.mjs';
 import { median, r2 } from './lib/stats.mjs';
@@ -55,7 +55,7 @@ const log = (...a) => console.error('[perf]', ...a);
 const N = (full, quick) => (opt.quick ? quick : full);
 
 // ---------- fixtures
-const fixtures = { large: generate('large'), small: generate('small') };
+const fixtures = { large: generate('large'), small: generate('small'), score: generateScore() };
 const fixtureInfo = Object.fromEntries(Object.entries(fixtures).map(([k, p]) => [k, describe(p)]));
 
 // ---------- meta
@@ -113,6 +113,12 @@ async function suite(url, { profile = false, maps = null } = {}) {
     if (want('playback')) res.playback = await app.playback(N(6000, 2500));
     if (want('backdrop')) Object.assign(res, await app.backdrop(opt.backdrops, N(2000, 1000), N(5000, 2000)));
     res.session_end = await app.counters('end');
+    if (want('score') || want('scoreNav')) {
+      // A separate fixture/context avoids contaminating existing scenarios or their heap counters.
+      await app.ctx.close();
+      await app.open(url, fixtures.score);
+      Object.assign(res, await app.score(want('score') ? N(6, 2) : 0, N(48, 12), want('score') ? 2 : N(6, 2)));
+    }
     res.console_errors = app.errors.slice(0, 20);
   } finally {
     await browser.close();

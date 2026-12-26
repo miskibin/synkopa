@@ -532,6 +532,90 @@ export class App {
     return r;
   }
 
+  /** Real Tab editor key gestures on a large score, then Song Score open and scrolling.
+   * Check the committed notes and the visible score; do not time a missed gesture. */
+  async score(edits, wheels, opens = 2) {
+    const info = await this.ev(async () => {
+      const { S, P } = window.__perf, pt = S.project.patterns.find(p => p.name === 'Score stress');
+      const ch = pt.notes[0].ch;
+      P.setCurPattern(pt.id, true); P.openRoll(ch);
+      for (let i = 0; i < 4; i++) await window.__h.afterFrame();
+      return { id: pt.id, ch, count: pt.notes.filter(n => n.ch === ch).length };
+    });
+    const roll = this.page.locator('.rollwin'), score = roll.locator('.scorepage');
+    const pick = async view => {
+      await roll.getByTestId('roll-view').click();
+      await roll.locator(`.viewchip [data-view="${view}"]`).click();
+    };
+    const ready = song => this.page.waitForFunction(song => {
+      const el = document.querySelector('.scorepage');
+      if (el?.dataset.scoreState !== 'ready') return false;
+      const hs = el.heads?.() ?? [];
+      return song ? hs.some(h => h.ch != null) : hs.some(h => h.string != null);
+    }, song, { timeout: 120000 });
+    await pick('tab'); await ready(false);
+    await roll.focus(); await this.page.keyboard.press('Control+a'); await this.frames(2);
+
+    const change = async target => {
+      const rev = await this.ev(() => window.__perf.S.revision);
+      await this.page.keyboard.press(target === 2 ? 'Alt+ArrowDown' : 'Alt+ArrowUp');
+      return this.ev(async ({ info, rev, target }) => {
+        const { S } = window.__perf, H = window.__h, e = H.last('keydown');
+        let t = await H.afterFrame(), n = 0;
+        while (S.revision <= rev && n++ < 120) t = await H.afterFrame();
+        const pt = S.project.patterns.find(p => p.id === info.id);
+        const ok = S.revision > rev && pt.notes.length === info.count * 2 &&
+          pt.notes.every(x => x.p === 64 && x.string === (x.ch === info.ch ? target : 1));
+        if (!ok) throw new Error('Tab edit missed, lost notes or changed pitch/another channel');
+        return { task: e?.task, frame: e?.frame, settled: e ? t - e.t0 : null };
+      }, { info, rev, target });
+    };
+    // Warm up both directions and restore the starting tuning.
+    let tab;
+    if (edits) {
+      await this.ev(() => window.__h.start(['keydown']));
+      await change(2); await change(1);
+      await this.ev(() => window.__h.stop());
+      tab = await this.measure('score_tab_edit', ['keydown'], null, async () => {
+        const samples = { 'edit.task': [], 'edit.frame': [], 'edit.settled': [] };
+        for (let i = 0; i < edits; i++) {
+          const r = await change(i % 2 ? 1 : 2);
+          for (const k of Object.keys(r)) if (r[k] != null) samples[`edit.${k}`].push(r[k]);
+        }
+        return { samples, interactions: edits, extra: { selected: info.count, total: info.count * 2 } };
+      });
+    }
+    const song = await this.measure('score_song_open', ['pointerup'], null, async () => {
+      const samples = [];
+      for (let i = 0; i < opens; i++) {
+        if (i) { await pick('tab'); await ready(false); }
+        await pick('song'); await ready(true);
+        samples.push(await this.ev(async () => {
+          const H = window.__h, e = H.last('pointerup'), t = await H.afterFrame();
+          if (!e) throw new Error('missing Song Score menu event');
+          return t - e.t0;
+        }));
+      }
+      const heads = await score.evaluate(el => el.heads().length);
+      if (heads < info.count * 4) throw new Error(`expected at least ${info.count * 4} song heads, got ${heads}`);
+      return { samples: { 'open.settled': samples }, interactions: samples.length, extra: { heads } };
+    });
+    const box = await score.boundingBox();
+    if (!box) throw new Error('Song Score canvas missing');
+    const m = this.page.mouse;
+    await m.move(box.x + box.width / 2, box.y + box.height / 2);
+    const y = () => score.evaluate(el => el.heads()[0]?.y);
+    const scroll = await this.measure('score_song_scroll', ['wheel'], 'wheel', async () => {
+      const before = await y();
+      for (let i = 0; i < wheels / 2; i++) { await m.wheel(0, 180); await this.frame(); }
+      const middle = await y();
+      for (let i = 0; i < wheels / 2; i++) { await m.wheel(0, -180); await this.frame(); }
+      if (!Number.isFinite(before) || !(middle < before - 100)) throw new Error('Song Score did not scroll');
+      return { interactions: wheels };
+    });
+    return { ...(tab ? { score_tab_edit: tab } : {}), score_song_open: song, score_song_scroll: scroll };
+  }
+
   /** Workspace backdrop styles with the Playlist hidden: idle (stopped) frame-loop work, then
    *  playback (the backdrop reacts to the mixer, notes and playhead). One scenario per style. */
   async backdrop(styles, idleMs, playMs) {
