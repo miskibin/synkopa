@@ -114,7 +114,7 @@ describe('replaceState (a whole state from the engine)', () => {
     settle();
     const heard: unknown[] = [];
     store.onArrangementChange(ops => heard.push(ops));
-    const p0 = store.projVersion(), a0 = store.arrVersion(), c10 = clipById(10), rawClips = store.rawOf(store.S.project).clips;
+    const p0 = store.projVersion(), a0 = store.arrVersion(), c10 = clipById(10), rawProject = store.rawOf(store.S.project), rawClip = store.rawOf(c10);
     const r = runs(() => store.S.project.clips.length + store.S.project.inserts.length);
     store.replaceState(dto(project(), { revision: 2, dirty: true }));
     settle();
@@ -122,8 +122,17 @@ describe('replaceState (a whole state from the engine)', () => {
     expect(heard).toEqual([]);
     expect(clipById(10)).toBe(c10);
     // the plain mirror keeps its objects too: what a canvas read from it before stays current
-    expect(store.rawOf(store.S.project).clips).toBe(rawClips);
+    expect(store.rawOf(store.S.project)).toBe(rawProject);
+    expect(store.rawOf(c10)).toBe(rawClip);
     expect([store.S.revision, store.S.dirty]).toEqual([2, true]); // the meta fields still land
+    const next = project();
+    next.clips[0].start = 7;
+    store.replaceState(dto(next, { revision: 3 }));
+    settle();
+    expect(store.rawOf(store.S.project)).not.toBe(rawProject);
+    expect(store.rawOf(c10)).toBe(store.rawOf(store.S.project).clips[0]);
+    expect(store.rawOf(c10).start).toBe(7);
+    expect(rawClip.start).toBe(0);
     r.dispose();
   });
 
