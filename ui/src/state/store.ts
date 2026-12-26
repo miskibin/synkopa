@@ -209,9 +209,14 @@ export function rawOf<T>(x: T): T {
       const es = hit === undefined ? [] : Array.isArray(hit) ? hit : [hit];
       // the store's own item at one of the id's places: certain, and cached
       for (const e of es) if (Array.isArray(e.r) === Array.isArray(x) && storeAt(e) === x) { rawCache.set(x, e.r); return e.r as T; }
-      // not where the item is (another store holding a copy, or a mirror out of step): the
-      // check this had before the cache, and never cached
-      for (const e of es) if (Array.isArray(e.r) === Array.isArray(x) && sameKeys(e.r, x as object)) return e.r as T;
+      // A detached store draft can share an id and every key with a live item
+      // but hold different values. Only substitute the live read-only object
+      // when the snapshot really matches; never cache this foreign proxy.
+      if (es.length) {
+        const copy = snapshot(x);
+        for (const e of es) if (Array.isArray(e.r) === Array.isArray(copy) && sameKeys(e.r, copy as object) && same(e.r, copy)) return e.r as T;
+        return copy;
+      }
     }
     // a list of items with ids (clips, tracks): each from `M`; else one copy (notes, points)
     if (Array.isArray(x) && x.length && typeof (x[0] as Obj | undefined)?.id === 'number') return x.map(rawOf) as T;
