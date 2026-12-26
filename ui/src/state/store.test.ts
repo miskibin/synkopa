@@ -581,11 +581,35 @@ describe('rawOf cache', () => {
     expect(store.rawOf(store.S.project.patterns[0]).notes).toEqual([{ ch: 10, step: 3, len: 1 }]);
   });
 
+  it('preserves values in a detached same-shape pattern draft including nested notes', async () => {
+    const { createStore } = await import('../lib/reactive');
+    store.replaceState(dto(uniq()));
+    const pattern = store.S.project.patterns[0];
+    const [ui, setUi] = createStore({ pattern: store.plain(pattern) });
+    expect(store.rawOf(ui.pattern)).toBe(store.rawOf(pattern));
+    setUi('pattern', 'notes', 0, 'step', 3);
+    const raw = store.rawOf(ui.pattern);
+    expect(raw.notes[0].step).toBe(3);
+    expect(store.plain(ui.pattern).notes[0].step).toBe(3);
+    expect(store.rawOf(pattern).notes[0].step).toBe(0);
+    expect(raw).not.toBe(store.rawOf(pattern));
+    setUi('pattern', 'notes', 0, 'step', 0);
+    expect(store.rawOf(ui.pattern)).toBe(store.rawOf(pattern));
+  });
+
   it('a copy of an item in another store is never cached as the item', async () => {
     const { createStore } = await import('../lib/reactive');
     store.replaceState(dto(uniq()));
     const [ui, setUi] = createStore({ c: store.plain(clipById(11)) as Clip & { extra?: number } });
     // same id and fields: the item (the check rawOf has always made)
+    expect(store.rawOf(ui.c)).toBe(store.rawOf(clipById(11)));
+    // Editing an existing field does not change the shape or id. A detached UI
+    // draft still must serialize its own values rather than the engine's old clip.
+    setUi('c', 'start', 19);
+    expect(store.rawOf(ui.c).start).toBe(19);
+    expect(store.plain(ui.c).start).toBe(19);
+    expect(store.rawOf(clipById(11)).start).toBe(4);
+    setUi('c', 'start', 4);
     expect(store.rawOf(ui.c)).toBe(store.rawOf(clipById(11)));
     // the copy gains a field: its own data from then on
     setUi('c', 'extra', 1);
