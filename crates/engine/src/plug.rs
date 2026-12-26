@@ -17,8 +17,13 @@ use crate::synth::{pan_gains, Dest};
 pub const MAX_PLUGS: usize = 64;
 /// Scheduled events an instance holds ahead of time (a dense pattern block is far below).
 const PENDING: usize = 4096;
-/// Notes an instance tracks as sounding, so a stop can end every one of them.
-const SOUNDING: usize = 512;
+/// Releases must still fit when ordinary admission stops. At most 128 accepted live
+/// keys, one sustain release and one bend reset can need slots beyond PENDING.
+/// Nothing new (other than releases) is admitted while this reserve is occupied.
+const RELEASE_RESERVE: usize = 128 + 2;
+/// Bound *all* outstanding note-ons (queued and delivered), not just one render batch.
+/// This also guarantees that stop_all can queue an off for every sounding note.
+const SOUNDING: usize = PENDING;
 /// What sharing a block's instruments between threads must save (ns) to be worth waking them:
 /// light plugins stay on the audio thread.
 const WORTH_SHARING: f32 = 50_000.0;
@@ -43,8 +48,13 @@ pub struct PlugInst {
     sounding: Vec<(u8, i32)>,
     /// Live key → note id (0 = up).
     live: [i32; 128],
+    /// Accepted note-ons whose corresponding off has not been delivered.
+    outstanding: usize,
     next_id: i32,
+    /// Sustain state at the end of the pending event stream.
     pedal: bool,
+    /// Last sustain state actually handed to the plugin.
+    pedal_delivered: bool,
     bl: Vec<f32>,
     br: Vec<f32>,
     /// Output gains as the previous block played them (glide to the new ones).
@@ -68,12 +78,14 @@ impl PlugInst {
             inst,
             dest: None,
             now: 0,
-            pending: Vec::with_capacity(PENDING),
+            pending: Vec::with_capacity(PENDING + RELEASE_RESERVE),
             batch: Vec::with_capacity(MAX_INST_EVENTS),
             sounding: Vec::with_capacity(SOUNDING),
             live: [0; 128],
+            outstanding: 0,
             next_id: 1,
             pedal: false,
+            pedal_delivered: false,
             bl: vec![0.0; max_block.max(1)],
             br: vec![0.0; max_block.max(1)],
             gain: (0.0, 0.0),
@@ -100,7 +112,16 @@ impl PlugInst {
 
     /// Queues `msg` at absolute time `at`; `false` (and nothing queued) when the schedule is full.
     fn push(&mut self, at: u64, msg: InstMsg) -> bool {
-        if self.pending.len() >= self.pending.capacity() {
+        self.push_bounded(at, msg, PENDING)
+    }
+
+    /// The reserve is only for terminating already accepted live/control state.
+    fn push_release(&mut self, at: u64, msg: InstMsg) -> bool {
+        self.push_bounded(at, msg, PENDING + RELEASE_RESERVE)
+    }
+
+    fn push_bounded(&mut self, at: u64, msg: InstMsg, limit: usize) -> bool {
+        if self.pending.len() >= limit {
             return false;
         }
         let i = self.pending.partition_point(|(t, _)| *t <= at);
@@ -113,7 +134,7 @@ impl PlugInst {
     /// note's detune in cents (see [`InstMsg::NoteOn`]).
     #[allow(clippy::too_many_arguments)]
     pub fn note(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, route: f32, fine: f32) {
-        if self.pending.len() + 2 > self.pending.capacity() {
+        if self.pending.len() + 2 > PENDING || self.outstanding >= SOUNDING {
             return;
         }
         let id = self.new_id();
@@ -134,6 +155,7 @@ impl PlugInst {
         }
         self.push(at, InstMsg::NoteOn { key, vel: vel.clamp(0.0, 1.0), id, tuning: if fine.is_finite() { fine } else { 0.0 } });
         self.push_first(off, InstMsg::NoteOff { key, id });
+        self.outstanding += 1;
     }
 
     /// Queues `msg` at `at` ahead of what is already queued for that instant (a note-off
@@ -168,7 +190,7 @@ impl PlugInst {
     /// A live key went down; it sounds until [`Self::key_up`] (the plugin applies the pedal).
     pub fn key_down(&mut self, key: u8, vel: f32, dest: Dest) {
         let k = key as usize & 127;
-        if self.pending.len() + 2 > self.pending.capacity() {
+        if self.pending.len() + 2 > PENDING || self.outstanding >= SOUNDING {
             return;
         }
         if self.live[k] != 0 {
@@ -180,20 +202,24 @@ impl PlugInst {
         self.dest = Some(dest);
         self.route = 1.0;
         self.push(self.now, InstMsg::NoteOn { key: k as u8, vel: vel.clamp(0.0, 1.0), id, tuning: 0.0 });
+        self.outstanding += 1;
     }
 
     pub fn key_up(&mut self, key: u8) {
         let k = key as usize & 127;
-        let id = std::mem::take(&mut self.live[k]);
-        if id != 0 {
-            self.push(self.now, InstMsg::NoteOff { key: k as u8, id });
+        let id = self.live[k];
+        if id != 0 && self.push_release(self.now, InstMsg::NoteOff { key: k as u8, id }) {
+            self.live[k] = 0;
         }
     }
 
     pub fn sustain(&mut self, down: bool) {
         if self.pedal != down {
-            self.pedal = down;
-            self.push(self.now, InstMsg::Control { cc: CC_SUSTAIN, value: if down { 1.0 } else { 0.0 } });
+            let msg = InstMsg::Control { cc: CC_SUSTAIN, value: if down { 1.0 } else { 0.0 } };
+            let queued = if down { self.push(self.now, msg) } else { self.push_release(self.now, msg) };
+            if queued {
+                self.pedal = down;
+            }
         }
     }
 
@@ -210,13 +236,25 @@ impl PlugInst {
     /// Releases every live key, the pedal and the bend.
     pub fn all_notes_off(&mut self) {
         for k in 0..128 {
-            let id = std::mem::take(&mut self.live[k]);
-            if id != 0 {
-                self.push(self.now, InstMsg::NoteOff { key: k as u8, id });
-            }
+            self.key_up(k);
         }
         self.sustain(false);
-        self.push(self.now, InstMsg::Bend(0.5));
+        if !self.push(self.now, InstMsg::Bend(0.5)) {
+            // At most one extra reset is necessary while regular admission is closed:
+            // repeated all_notes_off calls must not consume the release reserve.
+            let reset_queued = self
+                .pending
+                .iter()
+                .rev()
+                .find_map(|&(_, msg)| match msg {
+                    InstMsg::Bend(v) => Some(v == 0.5),
+                    _ => None,
+                })
+                .unwrap_or(false);
+            if !reset_queued {
+                self.push_release(self.now, InstMsg::Bend(0.5));
+            }
+        }
     }
 
     /// Transport stop or jump: nothing scheduled plays any more, and every sounding note
@@ -224,11 +262,12 @@ impl PlugInst {
     pub fn stop_all(&mut self) {
         self.pending.clear();
         self.live = [0; 128];
+        self.outstanding = self.sounding.len();
         for i in 0..self.sounding.len() {
             let (key, id) = self.sounding[i];
             self.pending.push((self.now, InstMsg::NoteOff { key, id }));
         }
-        if self.pedal {
+        if self.pedal || self.pedal_delivered {
             self.pedal = false;
             self.pending.push((self.now, InstMsg::Control { cc: CC_SUSTAIN, value: 0.0 }));
         }
@@ -269,7 +308,11 @@ impl PlugInst {
                     InstMsg::NoteOff { id, .. } => {
                         if let Some(i) = self.sounding.iter().position(|s| s.1 == id) {
                             self.sounding.swap_remove(i);
+                            self.outstanding -= 1;
                         }
+                    }
+                    InstMsg::Control { cc: CC_SUSTAIN, value } => {
+                        self.pedal_delivered = value >= 0.5;
                     }
                     _ => {}
                 }
@@ -640,12 +683,152 @@ mod tests {
     }
 
     #[test]
+    fn stop_does_not_discard_the_already_delivered_pedals_release() {
+        let (mut p, log) = probe(64);
+        p.sustain(true);
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        p.sustain(false);
+        p.stop_all(); // seek/stop before the queued release reaches the instrument
+        p.stop_all(); // repeated stops before the next audio block
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(
+            times(&log.lock()),
+            vec![(0, InstMsg::Control { cc: CC_SUSTAIN, value: 1.0 }), (64, InstMsg::Control { cc: CC_SUSTAIN, value: 0.0 }),]
+        );
+        assert!(!p.pedal && !p.pedal_delivered);
+        p.stop_all();
+        assert!(p.pending.is_empty(), "a delivered reset is not repeated");
+    }
+
+    #[test]
+    fn saturated_schedule_keeps_every_live_release_and_controller_reset() {
+        let (mut p, log) = probe(64);
+        for key in 0..128 {
+            p.key_down(key, 1.0, Dest::Insert(0));
+        }
+        p.sustain(true);
+        p.set_bend(crate::midi::BEND_RANGE);
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(p.sounding(), 128);
+        for _ in 0..PENDING {
+            p.set_wheel(0.5);
+        }
+        assert_eq!(p.pending.len(), PENDING);
+        p.all_notes_off();
+        assert_eq!(p.pending.len(), PENDING + RELEASE_RESERVE);
+        for _ in 0..8 {
+            p.all_notes_off();
+            p.sustain(true); // rejected at capacity, never changes the queued state
+            p.key_down(60, 1.0, Dest::Insert(0));
+        }
+        assert_eq!(p.pending.len(), PENDING + RELEASE_RESERVE);
+        assert!(p.live.iter().all(|id| *id == 0));
+        assert!(!p.pedal);
+        for _ in 0..10 {
+            p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        }
+        assert_eq!(p.sounding(), 0);
+        assert_eq!(p.outstanding, 0);
+        assert!(!p.pedal_delivered);
+        assert!(p.pending.is_empty());
+        let got = times(&log.lock());
+        for key in 0..128 {
+            let id = i32::from(key) + 1;
+            assert_eq!(got.iter().filter(|(_, msg)| *msg == off(key, id)).count(), 1);
+        }
+        assert_eq!(got.last().unwrap().1, InstMsg::Bend(0.5));
+        assert_eq!(got.iter().filter(|(_, m)| *m == InstMsg::Control { cc: CC_SUSTAIN, value: 0.0 }).count(), 1);
+        assert_eq!(p.pending.capacity(), PENDING + RELEASE_RESERVE);
+        // Input can resume after pressure drops.
+        p.key_down(63, 1.0, Dest::Insert(0));
+        p.sustain(true);
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(p.sounding(), 1);
+        assert!(p.pedal_delivered);
+    }
+
+    #[test]
+    fn a_stop_releases_more_than_one_instrument_batch_of_held_notes() {
+        let (mut p, log) = probe(64);
+        // Same-instant stacked notes keep their separate lengths/IDs.
+        for i in 0..1024 {
+            p.note(0, 10_000, (i % 128) as u8, 1.0, Dest::Insert(0), 1.0, 0.0);
+        }
+        p.note(5000, 10, 64, 1.0, Dest::Insert(0), 1.0, 0.0);
+        for _ in 0..2 {
+            p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        }
+        assert_eq!(p.sounding(), 1024);
+        assert_eq!(p.outstanding, 1025);
+        p.stop_all();
+        assert_eq!(p.outstanding, 1024);
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(p.sounding(), 512);
+        p.stop_all(); // a second stop must only requeue the still outstanding offs
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(p.outstanding, 0);
+        assert_eq!(p.sounding(), 0);
+        let got = times(&log.lock());
+        let mut ons = Vec::new();
+        let mut offs = Vec::new();
+        for (_, msg) in got {
+            match msg {
+                InstMsg::NoteOn { id, .. } => ons.push(id),
+                InstMsg::NoteOff { id, .. } => offs.push(id),
+                _ => {}
+            }
+        }
+        ons.sort_unstable();
+        offs.sort_unstable();
+        assert_eq!(ons, (1..=1024).collect::<Vec<_>>());
+        assert_eq!(ons, offs);
+        assert_eq!(p.sounding.capacity(), SOUNDING);
+    }
+
+    #[test]
+    fn outstanding_limit_includes_held_notes_and_recovers_after_stop() {
+        let (mut p, _) = probe(64);
+        // Model the valid state after several previous blocks: sequenced notes are
+        // sounding, and their (far-future) offs are still pending. Leave room for
+        // all 128 live keys, then exercise actual admission and stop processing.
+        for id in 1..=(SOUNDING - 128) as i32 {
+            let key = id as u8 & 127;
+            p.sounding.push((key, id));
+            p.pending.push((1_000_000, off(key, id)));
+        }
+        p.outstanding = p.sounding.len();
+        p.next_id = p.outstanding as i32 + 1;
+        for key in 0..127 {
+            p.key_down(key, 1.0, Dest::Insert(0));
+        }
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        p.key_down(127, 1.0, Dest::Insert(0));
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(p.outstanding, SOUNDING);
+        assert_eq!(p.sounding(), SOUNDING);
+        assert!(p.pending.len() + 2 <= PENDING);
+        p.note(0, 100, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
+        p.key_down(60, 1.0, Dest::Insert(0));
+        assert_eq!(p.outstanding, SOUNDING);
+        p.stop_all();
+        for _ in 0..10 {
+            p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        }
+        assert_eq!(p.outstanding, 0);
+        assert_eq!(p.sounding(), 0);
+        assert!(p.pending.is_empty());
+        p.key_down(61, 1.0, Dest::Insert(0));
+        p.process(64, &ctx(), 1.0, 1.0, |_, _, _| {});
+        assert_eq!(p.sounding(), 1);
+    }
+
+    #[test]
     fn a_full_schedule_refuses_rather_than_allocates() {
         let (mut p, _) = probe(64);
         for i in 0..(PENDING as u32) {
             p.note(i, 1, 60, 1.0, Dest::Insert(0), 1.0, 0.0);
         }
         assert_eq!(p.pending.len(), PENDING);
-        assert_eq!(p.pending.capacity(), PENDING);
+        assert_eq!(p.pending.capacity(), PENDING + RELEASE_RESERVE);
     }
 }
