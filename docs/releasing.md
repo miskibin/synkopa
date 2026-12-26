@@ -44,7 +44,9 @@ show its notes after the restart.
 The bundle list is `bundles` in the matrix of `.github/workflows/release.yml`. Every installer
 carries the Synkopa Instruments piano, which `scripts/fetch-keys.mjs` cuts to what the app plays before
 the build (138 MB of downloads become about 23 MB; see `docs/keys.md`). The AppImage is the
-largest because it also carries its own WebKit and GTK.
+largest because it also carries its own WebKit and GTK. It leaves out `libxkbcommon`
+(`LINUXDEPLOY_EXCLUDED_LIBRARIES` in the workflow; set the same when you build an AppImage by hand):
+plugin editors load the system's `libxkbcommon-x11`, and the two must be the same version.
 
 ## What the updater uses
 

@@ -99,6 +99,14 @@ jobs:
         with: { name: packages, path: pkg }
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y xvfb xdotool imagemagick dbus-x11 libegl1 libgles2
+      # Plugin editors load the system's libxkbcommon-x11, which aborts the app when it meets a
+      # bundled libxkbcommon of another version (release.yml keeps it out of the AppImage).
+      - name: It does not bundle libxkbcommon
+        run: |
+          chmod +x pkg/*.AppImage
+          (cd "$(mktemp -d)" && "$GITHUB_WORKSPACE"/pkg/*.AppImage --appimage-extract 'usr/lib/*' > /dev/null
+            ls squashfs-root/usr/lib/libgtk-3.so.0
+            if ls squashfs-root/usr/lib/libxkbcommon*; then echo "::error::The AppImage bundles libxkbcommon: opening a plugin window can crash Synkopa"; exit 1; fi)
       # The AppImage bundles the WebKitGTK of its build system (Ubuntu 22.04). The renderer the app
       # picks for it must keep compositing on: WEBKIT_DISABLE_DMABUF_RENDERER paints the whole
       # window on the CPU, which is what made the AppImage laggy where the .deb was not.
