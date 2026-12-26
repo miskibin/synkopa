@@ -14,6 +14,7 @@ shown in the app after an update and is published as the release notes (see
 ### Fixed
 
 - **FL Studio palettes look like they do in FL Studio.** Light themes stay light, greens stay green instead of turning pink, and the Playlist takes the theme's own grid colour. If you imported a palette before, import the file again.
+- **Plugin windows no longer crash the Linux AppImage.** On distributions with newer system libraries, such as Arch, opening the window of Synkopa Amber could close the whole app.
 
 ## 0.9.68 — 2026-12-25
 

@@ -71,6 +71,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.4"
+      # Read by linuxdeploy (AppImage only). libxkbcommon and libxkbcommon-x11 share private structs, and
+      # plugin editors load the system's libxkbcommon-x11: next to a bundled, older libxkbcommon it aborts
+      # the app (issue 863). Both must come from the system.
+      LINUXDEPLOY_EXCLUDED_LIBRARIES: libxkbcommon.so.0;libxkbcommon-x11.so.0
       # Windows builds are Authenticode-signed through SignPath once the repository variable
       # SIGNPATH_RELEASE_SIGNING is "true" (docs/code-signing.md); until then they are published unsigned.
       SIGNPATH: ${{ startsWith(matrix.os, 'windows') && vars.SIGNPATH_RELEASE_SIGNING == 'true' }}
