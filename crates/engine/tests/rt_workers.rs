@@ -614,7 +614,7 @@ mod community {
     #[test]
     fn callbacks_longer_than_the_block_grow_the_slot_delay_and_the_compensation() {
         let _serial = serial();
-        let (e, stats, _) = master_slot(&[]);
+        let (e, stats, id) = master_slot(&[]);
         let mut rt = e.create_rt(SR, BLOCK);
         assert_eq!(e.playback_latency(), live_delay_for(BLOCK));
         e.play(0.0);
@@ -624,9 +624,25 @@ mod community {
         for _ in 0..4 {
             callback(&mut rt, &mut l, &mut r);
         }
-        // the engine's latency polling re-plans the delay compensation for the grown delay
-        assert!(e.refresh_plugin_latency());
-        assert_eq!(e.playback_latency(), live_delay_for(period));
+        let wanted = live_delay_for(period);
+        // The audio thread must have published the new slot delay, independently of
+        // which control-side poll wins. Housekeeping polls the same handles; on a
+        // slower runner it can already have re-planned while the callbacks ran.
+        let announced = stats.latency.lock().unwrap().iter().rev().find(|(fx, _)| *fx == id).unwrap().1.load(SeqCst);
+        assert_eq!(announced, wanted, "the slot did not publish its grown delay");
+        // A poll's boolean says whether *that call* observed a change, not whether
+        // compensation is correct. If housekeeping has updated the handle but is
+        // still installing its graph, wait only for the observable state to land.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while e.playback_latency() != wanted {
+            e.refresh_plugin_latency();
+            assert!(std::time::Instant::now() < deadline, "compensation did not follow the slot delay");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let state = e.state();
+        assert_eq!(state.playback_latency, wanted as u64);
+        let expected_ms = wanted as f32 * 1000.0 / SR;
+        assert!((state.fx_latency_ms[&id] - expected_ms).abs() < 0.01, "slot latency did not reach the UI");
         let missed = stats.missed.load(SeqCst);
         // steady state: the worker runs only between callbacks, and no chunk plays dry
         for _ in 0..60 {
