@@ -10,7 +10,7 @@
 // reproduce at the note's new place is written into its position.
 import type { Channel, Clip, Id, Note, Op, Pattern, Project } from '../api/types';
 import { TOTAL_BEATS } from '../api/types';
-import { barOf, laneRateOf, loops16Of, DEFAULT_LANE_RATE, MAX_LOOP_NOTES, swingOffset } from './pattern';
+import { barOf, freshPatternName, laneRateOf, loops16Of, DEFAULT_LANE_RATE, MAX_LOOP_NOTES, swingOffset } from './pattern';
 
 export interface MergePlan {
   ops: Op[];
@@ -25,11 +25,6 @@ export interface MergePlan {
 export type MergeRefusal = 'fewClips' | 'empty' | 'tooMany' | 'tracksDiffer';
 
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
-
-function freshName(existing: ReadonlySet<string>, base: string): string {
-  if (!existing.has(base)) return base;
-  for (let k = 2; ; k++) if (!existing.has(`${base} ${k}`)) return `${base} ${k}`;
-}
 
 /** The notes one pass of `pt` plays (its channel loops expanded), in pattern steps, before swing. */
 function passNotes(pt: Pattern, chans: ReadonlyMap<Id, Channel>): Note[] {
@@ -153,7 +148,7 @@ export function planMergePatternClips(
   const span = Math.min(TOTAL_BEATS, end - start);
   const pattern: Pattern = {
     id: allocId(),
-    name: freshName(new Set(project.patterns.map(p => p.name)), name(first)),
+    name: freshPatternName(new Set(project.patterns.map(p => p.name)), name(first)),
     color: first.color,
     len: Math.ceil(span / bar - 1e-6) * bar,
     minLen: Math.ceil(span / bar - 1e-6) * bar,

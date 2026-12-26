@@ -242,6 +242,8 @@ export function contentLenIn(notes: readonly Note[], bar: number): number {
 export const minLenOf = (p: Pick<Pattern, 'minLen'>) => Math.min(TOTAL_BEATS, Math.max(1, Math.ceil((p.minLen ?? BAR) / BAR - 1e-6)) * BAR);
 /** [`minLenOf`] on another bar length. */
 export const minLenOfIn = (p: Pick<Pattern, 'minLen'>, bar: number) => Math.min(TOTAL_BEATS, Math.max(bar, Math.ceil((p.minLen ?? bar) / bar - 1e-6) * bar));
+/** A part with fewer notes must still repeat on the original pattern's boundaries. */
+export const splitMinLen = (p: Pattern) => minLenOfIn({ minLen: Math.max(p.minLen ?? 0, p.len) }, barOf(p));
 /** Sets `len` (and normalises `minLen`) like the engine's `Pattern::fit_len`. */
 export function fitLen(p: Pattern): Pattern {
   p.minLen = minLenOf(p);
@@ -437,6 +439,14 @@ export function followChanges(lens: ReadonlyMap<Id, number>, before: ReadonlyMap
     if (r.followed.length || r.stopped.length) out.push(r);
   }
   return out;
+}
+
+export function freshPatternName(existing: ReadonlySet<string>, base: string): string {
+  if (!existing.has(base)) return base;
+  for (let k = 2; ; k++) {
+    const candidate = `${base} ${k}`;
+    if (!existing.has(candidate)) return candidate;
+  }
 }
 
 /** Note fields are scalar. Detach lane settings too, since fitting and edits mutate them. */

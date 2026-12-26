@@ -5,6 +5,7 @@ import fixture from './__fixtures__/ops.json';
 import { MockBackend } from '../api/mock';
 import type { Project } from '../api/types';
 import { applyAll } from './applyOps';
+import { planSplitByChannel } from './splitPattern';
 import { consolidateClips, consolidatedTrack, freezableChannels, thawPlayed, unfreezeOps } from './consolidate';
 
 const main = (fixture.bases as unknown as Record<string, Project>).main;
@@ -39,6 +40,19 @@ describe('Consolidate track', () => {
     // the Vocal track moved down one, with its clips
     expect(p.tracks[2].name).toBe('Vocal');
     expect(p.clips.find(c => c.id === 41)!.track).toBe(2);
+  });
+
+  it('unfreezes every replacement clip after splitting a consolidated pattern by channel', async () => {
+    const be = mock();
+    await be.consolidateTrack(0, false);
+    const p = (await be.getState()).project;
+    let id = p.nextId;
+    const plan = planSplitByChannel(p, p.patterns.find(pt => pt.id === 20)!, () => id++)!;
+    await be.applyOps(plan.ops);
+    await be.unfreezeTrack(0);
+    const after = (await be.getState()).project;
+    const parts = after.clips.filter(c => c.kind === 'pat' && plan.made.some(pt => pt.id === c.ref));
+    expect(parts.map(c => c.muted)).toEqual([false, false]);
   });
 
   it('reports progress, and a cancel changes nothing', async () => {

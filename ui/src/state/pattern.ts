@@ -21,7 +21,7 @@ import { keysInstrument } from '../lib/keysCatalog';
 import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type LoopMode, type AutoTarget } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
-import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, fitAutoLoops, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
+import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, fitAutoLoops, freshPatternName, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
 import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { newClip } from '../lib/clipOps';
@@ -392,11 +392,7 @@ export const putChannelLoop = (pt: Pattern, ch: Id, loop: number): Op => ({ op: 
 /** The channel's loop burned into steps: every repeat a real step, loop gone (FL's "Burn to pattern"). */
 export const putBurnLoop = (pt: Pattern, ch: Id): Op => ({ op: 'putPattern', pattern: guidePattern(copyPattern(burnChannelLoop(rawOf(pt), ch))) });
 
-const freshName = (base: string) => {
-  const names = new Set(S.project.patterns.map(p => p.name));
-  if (!names.has(base)) return base;
-  for (let k = 2; ; k++) if (!names.has(base + ' ' + k)) return base + ' ' + k;
-};
+const freshName = (base: string) => freshPatternName(new Set(S.project.patterns.map(p => p.name)), base);
 export function newPattern() {
   const n = S.project.patterns.length;
   // INHERIT the signature where the user is working (the playhead): a pattern created in a

@@ -3,7 +3,7 @@
 // (cut, new pattern, paste lands elsewhere; a playlist slice made unique keeps every note), and
 // doing it by hand silently drops the part from every place the pattern is used.
 import type { Clip, Id, Note, Op, Pattern, Project } from '../api/types';
-import { barOf, copyPattern, laneFieldsOf, minLenOfIn } from './pattern';
+import { copyPattern, laneFieldsOf, splitMinLen } from './pattern';
 import { newTrack } from './clipOps';
 
 const EPS = 1e-6;
@@ -29,11 +29,7 @@ export function planMoveNotes(p: Project, src: Pattern, idx: readonly number[], 
   if (!take.size) return null;
   const moved: Note[] = [], kept: Note[] = [];
   src.notes.forEach((n, i) => (take.has(i) ? moved : kept).push({ ...n }));
-  // whole bars of the source's own grid (a 7/8 pattern keeps 3.5-beat bars)
-  const bar = barOf(src);
-  const minLen = Math.max(minLenOfIn(src, bar), Math.ceil(src.len / bar - EPS) * bar);
-  // the moved notes keep their channel's loop, so what they sound like does not change
-  // (single-channel moves only: mixed notes carry no one channel's loop)
+  const minLen = splitMinLen(src);
   const movedChs = new Set(moved.map(n => n.ch));
   // every moved channel keeps its loop, so what the notes sound like does not change
   // (and its lane step size: the loop counts those steps)
