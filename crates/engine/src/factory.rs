@@ -241,6 +241,14 @@ mod tests {
             "harp-high.flac",
             "choir-shot.flac",
             "steel-drum.flac",
+            "tone-nylon.flac",
+            "tone-steel.flac",
+            "tone-piano.flac",
+            "stab-chamber.flac",
+            "stab-noir.flac",
+            "stab-impact.flac",
+            "stab-fanfare.flac",
+            "stab-tension.flac",
         ];
         for name in pitched {
             let f = file(name).unwrap_or_else(|| panic!("{name} is not in the library"));
@@ -313,7 +321,7 @@ mod tests {
     }
 
     /// Every file THIRD_PARTY_NOTICES.md credits by name is in the library, and every loop
-    /// (all from Freesound uploaders) is credited there.
+    /// has a source credit there.
     #[test]
     fn credited_files_exist_and_every_loop_is_credited() {
         let notices = include_str!("../../../THIRD_PARTY_NOTICES.md");

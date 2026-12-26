@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds the factory sample library that ships inside the app.
 
-Every pick is a recording free to redistribute (CC0, or the Unlicense for the steel drum),
+The committed SESSION_FILES are finished masters preserved on rebuild.
+Every other pick is a recording free to redistribute (CC0, or the Unlicense for the steel drum),
 pinned: a file of a kit in assets-manifest.json (`<kit id>/<file>`), a path in one of the
 repositories of SOURCES at a pinned commit (`vcsl:<path>` …), or a Freesound sound by its id
 (`fs:<id>`, its public high-quality preview, see FREESOUND), whose SHA-256 is pinned under
@@ -1018,6 +1019,44 @@ SESSION_FILES = [
 ]
 
 
+# Finished edits from the live room session. As with Night Tram, the committed
+# audio is the master. The final field lists the recordings used for each edit.
+LIVE_ROOM = [
+    ("kick-pocket.flac", "Pocket Kick", "Kicks", 60, "false", 15876 / SR, 1, "`kick-rock-beater.flac`, `kick-rock-tight.flac`, Virtuosity Drums"),
+    ("kick-felt.flac", "Felt Kick", "Kicks", 60, "false", 18522 / SR, 1, "`kick-rock-warm.flac`, Virtuosity Drums"),
+    ("snare-chest.flac", "Chest Snare", "Snares", 60, "false", 18522 / SR, 1, "`clap-hand-soft.flac`, `snare-rock-warm.flac`, Virtuosity Drums"),
+    ("snare-paper.flac", "Paper Snare", "Snares", 60, "false", 9967 / SR, 1, "Virtuosity Drums"),
+    ("snare-ghost.flac", "Ghost Snare", "Snares", 60, "false", 12348 / SR, 1, "Virtuosity Drums"),
+    ("hat-velvet.flac", "Velvet Hat", "Hats", 60, "false", 6615 / SR, 1, "Virtuosity Drums"),
+    ("hat-tip.flac", "Dry Tip Hat", "Hats", 60, "false", 9085 / SR, 1, "Virtuosity Drums"),
+    ("clap-loft.flac", "Loft Clap", "Claps", 60, "false", 11907 / SR, 2, "`clap-group.flac`, `clap-hand.flac`, `clap-hand-soft.flac`"),
+    ("tone-nylon.flac", "Nylon Guitar Finger", "Tonal", 60, "true", 108045 / SR, 1, "Meta Nylon Guitar"),
+    ("tone-steel.flac", "Steel Guitar Pick", "Tonal", 62, "true", 108045 / SR, 1, "Meta Steel Guitar"),
+    ("tone-piano.flac", "Soft Hammer Piano", "Tonal", 60, "true", 108045 / SR, 1, "Meta Piano"),
+    ("stab-noir.flac", "Noir Strings Stab Cm", "Orchestra", 60, "true", 25578 / SR, 2, "VSCO 2 CE"),
+    ("stab-fanfare.flac", "Fanfare Brass Stab C", "Orchestra", 60, "true", 22491 / SR, 2, "VSCO 2 CE"),
+    ("stab-tension.flac", "Tension Brass Stab C", "Orchestra", 60, "true", 29988 / SR, 2, "VSCO 2 CE"),
+    ("stab-chamber.flac", "Chamber Stab C", "Orchestra", 60, "true", 18522 / SR, 2, "`pizzicato.flac`, VSCO 2 CE"),
+    ("stab-impact.flac", "Orchestra Hit Impact C", "Orchestra", 60, "true", 52038 / SR, 2, "VSCO 2 CE, `concert-bass-drum.flac`, `orch-crash.flac`"),
+    ("loop-perc-hats-late-86.ogg", "Late Hats 86", "Perc Loops", 60, "false", 246140 / SR, 2, "`hat-rock-open-soft.flac`, Virtuosity Drums"),
+    ("loop-perc-shaker-sun-98.ogg", "Sun Shaker 98", "Perc Loops", 60, "false", 216000 / SR, 2, "`egg-shaker.flac`, `shaker-small.flac`, `tambourine-hit.flac`"),
+    ("loop-perc-conga-step-112.ogg", "Conga Step 112", "Perc Loops", 60, "false", 189000 / SR, 2, "`cabasa.flac`, `conga.flac`, `conga-quinto.flac`, `conga-tumba.flac`, `finger-snap.flac`"),
+    ("loop-perc-hats-lift-124.ogg", "Lift Hats 124", "Perc Loops", 60, "false", 170710 / SR, 2, "`cowbell-muted.flac`, `hat-rock-open-punch.flac`, Virtuosity Drums"),
+    ("loop-perc-wood-skip-104.ogg", "Wood Skip 104", "Perc Loops", 60, "false", 203538 / SR, 2, "`crossstick-rock.flac`, `finger-snap.flac`, `woodblock.flac`"),
+    ("loop-perc-tom-fill-112.ogg", "Tom Fill 112", "Perc Loops", 60, "false", 94500 / SR, 2, "`snare-chest.flac`, `snare-ghost.flac`, `snare-paper.flac`, `tom-rock-floor-full.flac`, `tom-rock-floor-tight.flac`, `tom-rock-rack.flac`"),
+    ("loop-perc-snare-fill-146.ogg", "Snare Fill 146", "Perc Loops", 60, "false", 72493 / SR, 2, "`clap-loft.flac`, `snare-chest.flac`, `snare-ghost.flac`, `snare-paper.flac`"),
+    ("loop-perc-drums-late-86.ogg", "Late Drums 86", "Perc Loops", 60, "false", 246140 / SR, 2, "`hat-rock-open-soft.flac`, Virtuosity Drums, `kick-pocket.flac`, `snare-chest.flac`, `snare-ghost.flac`"),
+    ("loop-perc-drums-step-112.ogg", "Step Drums 112", "Perc Loops", 60, "false", 189000 / SR, 2, "`hat-rock-open-soft.flac`, Virtuosity Drums, `kick-pocket.flac`, `snare-ghost.flac`, `snare-paper.flac`"),
+    ("loop-piano-late-86-dmin.ogg", "Late Piano 86 Dm", "Loops", 60, "false", 492279 / SR, 2, "Meta Piano"),
+    ("loop-nylon-sun-98-amin.ogg", "Sun Nylon Guitar 98 Am", "Loops", 60, "false", 432000 / SR, 2, "Meta Nylon Guitar"),
+    ("loop-steel-run-146-emin.ogg", "Run Steel Guitar 146 Em", "Loops", 60, "false", 289973 / SR, 2, "Meta Steel Guitar"),
+    ("loop-piano-lift-124-fmin.ogg", "Lift House Piano 124 Fm", "Loops", 60, "false", 341419 / SR, 2, "Meta Piano"),
+    ("loop-strings-skip-104-cmin.ogg", "Skip Strings Spiccato 104 Cm", "Loops", 60, "false", 407077 / SR, 2, "VSCO 2 CE"),
+    ("loop-harp-step-112-gmin.ogg", "Step Harp 112 Gm", "Loops", 60, "false", 378000 / SR, 2, "`harp.flac`, `harp-high.flac`, `vibraphone.flac`"),
+]
+SESSION_FILES.extend(row[:-1] for row in LIVE_ROOM)
+
+
 def credits(picks):
     """Markdown list of the files by other authors than the notices' text names."""
     lines = []
@@ -1046,6 +1085,8 @@ def credits(picks):
     lines.append('* `vox-ooh-em.flac`: trimmed and filtered "Ooh-aha" by ellenmentor on [Freesound](https://freesound.org/s/419161/), [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (via [sample.cloud](https://sample.cloud/sounds/ast_01M8Z7Y02RF6T8556K52R7A71S))')
     for piano in ("upright-c4-pp.flac", "upright-c5-mf.flac"):
         lines.append(f"* `{piano}`: edited Upright No. 1 from [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE/tree/440300901d) by Versilian Studios (CC0-1.0)")
+    for file, *_, sources in LIVE_ROOM:
+        lines.append(f"* `{file}`: Synkopa session edit of {sources} (CC0-1.0)")
     return "\n".join(lines)
 
 

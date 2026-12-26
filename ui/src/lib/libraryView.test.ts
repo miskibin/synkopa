@@ -29,7 +29,10 @@ describe('library search', () => {
   it('finds the orchestra hits and the 808 basses in the standard library', () => {
     const hits = groupFiles(std, searchTerms('orchestra hit'));
     expect(hits.map(g => g.name)).toEqual(['Orchestra']);
-    expect(hits[0].files.map(x => x.name)).toEqual(['Orchestra Hit', 'Orchestra Hit Minor', 'Orchestra Hit Major']);
+    expect(hits[0].files.map(x => x.name)).toEqual(['Orchestra Hit', 'Orchestra Hit Minor', 'Orchestra Hit Major', 'Orchestra Hit Impact C']);
+    expect(groupFiles(std, searchTerms('brass stab'))[0].files.map(x => x.name)).toEqual([
+      'Brass Stab', 'Fanfare Brass Stab C', 'Tension Brass Stab C',
+    ]);
     expect(groupFiles(std, searchTerms('808 bass'))[0].files.map(f => f.name)).toEqual(['808 Bass', '808 Bass Short']);
     expect(groupFiles(std, searchTerms('808 zay')).map(g => g.name)).toEqual(['808']);
     expect(groupFiles(std, searchTerms('zzz'))).toEqual([]);
