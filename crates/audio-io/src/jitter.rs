@@ -472,6 +472,64 @@ mod tests {
     }
 
     #[test]
+    fn wasapi_capture_headroom_covers_common_rates_and_block_sizes() {
+        // Model irregular delivery, not dropped driver data. A 10 ms input packet
+        // can arrive up to 12 ms late, in order, at several stream start phases.
+        // Constant nonzero capture makes even one zero/fade inside a take visible.
+        for rate in [44_100u32, 48_000, 96_000] {
+            let packet = rate as usize / 100;
+            for block in [64, 128, 256, 512, 1024, 2048] {
+                for phase in [0, packet / 3, packet * 2 / 3] {
+                    let (mut tx, mut rx) = rtrb::RingBuffer::new(rate as usize);
+                    let mut jb = JitterBuf::new(rate, "WASAPI");
+                    let stats = IoStats::default();
+                    let mut out = vec![0.0; block];
+                    let mut captured = 0usize;
+                    let mut last_delivery = 0usize;
+                    let mut seed = 0x1234_5678u32;
+                    let mut jitter = || {
+                        seed ^= seed << 13;
+                        seed ^= seed >> 17;
+                        seed ^= seed << 5;
+                        seed as usize % (rate as usize * 12 / 1000 + 1)
+                    };
+                    let mut next = phase + packet + jitter();
+                    let mut settled = false;
+                    let label = format!("{rate} Hz, block {block}, phase {phase}");
+                    // Keep at least 100 callbacks after the drift anchor settles,
+                    // even at 2048 frames and the lowest sample rate.
+                    let frames = rate as usize * 2 + (SETTLE as usize + 100) * block;
+                    let mut anchored = 0usize;
+                    for now in (0..frames).step_by(block) {
+                        while next <= now {
+                            for index in captured..captured + packet {
+                                tx.push(CaptureFrame { index: index as u64, sample: 0.5 }).unwrap();
+                            }
+                            captured += packet;
+                            last_delivery = last_delivery.max(next);
+                            next = (phase + captured + packet + jitter()).max(last_delivery);
+                        }
+                        jb.pull(&mut rx, &mut out, block, packet, captured as u64, &stats);
+                        anchored += usize::from(jb.anchor.is_finite());
+                        for &v in &out {
+                            assert!(v.is_finite(), "{label}");
+                            if settled {
+                                assert!((v - 0.5).abs() < 0.001, "inside take: {v}, {label}");
+                            } else if v >= 0.4999 {
+                                settled = true;
+                            }
+                        }
+                    }
+                    assert!(settled, "capture never started: {label}");
+                    assert!(anchored >= 100, "insufficient anchored callbacks: {anchored}, {label}");
+                    assert_eq!(stats.underruns.load(Relaxed), 0, "{label}");
+                    assert_eq!(stats.overruns.load(Relaxed), 0, "{label}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_shared_clock_passes_the_input_through_untouched() {
         let (mut tx, mut rx) = rtrb::RingBuffer::new(1 << 15);
         let src: Vec<f32> = (0..200_000).map(|i| ((i * 7919) % 1000) as f32 / 1000.0 - 0.5).collect();
