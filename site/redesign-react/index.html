@@ -204,72 +204,111 @@
     </main>
     <div id="mobile"></div>
     <div id="explore">
-      <div id="numbers" aria-label="Synkopa in numbers">
-        <dl>
-          <div>
-            <dt>Stock plugins</dt>
-            <dd>32</dd>
-            <dd>6 instruments · 26 effects</dd>
-          </div>
-          <div>
-            <dt>Sounds in Nebula</dt>
-            <dd>196</dd>
-            <dd>Including 112 synth presets</dd>
-          </div>
-          <div>
-            <dt>Bundled samples</dt>
-            <dd>345</dd>
-            <dd>309 one-shots · 36 loops</dd>
-          </div>
-          <div>
-            <dt>Effect presets</dt>
-            <dd>237</dd>
-            <dd>From vocal EQ to vinyl crackle</dd>
-          </div>
-        </dl>
-      </div>
-      <section id="loops">
+      <section id="numbers" aria-labelledby="prelude">
         <div class="spread">
-          <div>
-            <div class="eyebrow">Sample library</div>
-            <h2>Loops that follow<br />your tempo.</h2>
-            <p>
-              Drop a loop into your song. Synkopa matches the tempo and keeps
-              the pitch. Try four bundled loops at 120 BPM.
-            </p>
-            <div class="tempo" role="group" aria-label="Loop tempo">
-              <button aria-pressed="true">Original</button
-              ><button aria-pressed="false">120 BPM</button>
-            </div>
+          <div class="intro">
+            <div class="eyebrow">Synkopa Instruments</div>
+            <h2 id="prelude">Prelude <em>in C major</em></h2>
+            <div class="composer">J. S. Bach &nbsp;·&nbsp; BWV 846</div>
           </div>
-          <div>
-            <div id="tracks"></div>
-            <small id="feedback" role="status"></small>
-            <div class="packs">
-              Download <b>24 free packs</b> with over <b>3,400 samples</b> from
-              inside Synkopa.
+          <figure class="portrait">
+            <img loading="lazy" width="375" height="360" alt="" />
+            <figcaption aria-live="polite"></figcaption>
+          </figure>
+          <div class="audition">
+            <p>
+              Press play and switch instruments mid-phrase. Synkopa rendered all
+              three from the same MIDI file.
+            </p>
+            <div class="variants" role="group" aria-label="Instrument">
+              <button value="grand-piano">Grand Piano</button>
+              <button value="harp">Concert Harp</button>
+              <button value="celesta">Celesta</button>
+            </div>
+            <div class="transport"></div>
+            <div class="more-links">
+              <a href="./docs/instruments.html#synkopa-instruments"
+                >All 21 instruments</a
+              >
+              <a href="./studio/prelude.mid" download>Download MIDI ↓</a>
             </div>
           </div>
         </div>
+        <dl aria-label="Sound library">
+          <div>
+            <dt>Sampled instruments</dt>
+            <dd>21</dd>
+            <dd>Grand Piano included · 20 free downloads</dd>
+          </div>
+          <div>
+            <dt>Sounds in Nebula</dt>
+            <dd>199</dd>
+            <dd>Audition presets with your own melody</dd>
+          </div>
+          <div>
+            <dt>Samples in free packs</dt>
+            <dd>3,400+</dd>
+            <dd>Download packs inside Synkopa</dd>
+          </div>
+          <div>
+            <dt>Effect presets</dt>
+            <dd>229</dd>
+            <dd>From vocal EQ to vinyl crackle</dd>
+          </div>
+        </dl>
       </section>
-      <section id="tools">
+      <section id="tools" aria-labelledby="stock">
         <div class="spread">
           <div>
-            <div class="eyebrow">Built into Synkopa</div>
-            <h2>Instruments<br />&amp; effects.</h2>
+            <div class="eyebrow">6 instruments · 26 effects</div>
+            <h2 id="stock">32 built-in plugins</h2>
             <p>
-              Describe a sound and try it on your melody. Explore 20 sampled
-              instruments, from grand piano to solo cello. The grand piano comes
-              installed. Download the other 19 for free.
+              Turn the piano into a pad with Bloom or give it the crackle of an
+              old record with Patina. Compare each effect with the original.
             </p>
-            <div id="choices" role="group" aria-label="Explore the tools"></div>
+            <div class="variants" role="group" aria-label="Piano processing">
+              <button value="grand-piano">Original</button>
+              <button value="bloom">Bloom</button>
+              <button value="patina">Patina</button>
+              <button value="half-speed">Half-Speed</button>
+            </div>
+            <div class="transport"></div>
           </div>
           <figure aria-live="polite">
-            <div id="window">
-              <img loading="lazy" src="/docs/images/nebula.webp" alt="Nebula" />
-            </div>
+            <div id="window"><img loading="lazy" alt="" /></div>
             <figcaption><strong></strong><span></span></figcaption>
           </figure>
+        </div>
+        <details id="catalog">
+          <summary>Explore all 32 plugins</summary>
+          <div class="groups"></div>
+        </details>
+      </section>
+      <section id="compose" aria-labelledby="ensemble">
+        <div class="spread">
+          <div>
+            <div class="eyebrow">Score editor</div>
+            <h2 id="ensemble">Write for the whole ensemble</h2>
+            <p>
+              Stack the parts in a full score, edit a phrase in the piano roll
+              or check the fingering in guitar tab. Each view edits the same
+              notes.
+            </p>
+            <div
+              id="choices"
+              class="variants"
+              role="group"
+              aria-label="Editor screenshots"
+            >
+              <button value="full-score">Full score</button>
+              <button value="compose-tab">Guitar tab</button>
+              <button value="compose-piano-after">Piano roll</button>
+            </div>
+            <a class="under" href="./docs/patterns.html#score-view"
+              >Writing with notation</a
+            >
+          </div>
+          <figure><img loading="lazy" alt="" /></figure>
         </div>
       </section>
       <section id="plugins">

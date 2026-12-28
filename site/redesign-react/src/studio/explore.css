@@ -55,70 +55,170 @@
   margin-bottom: 25px;
   color: #e3b585;
 }
-.tempo,
-#choices {
+#explore figure {
+  margin: 0;
+  min-width: 0;
+}
+#explore #numbers {
+  padding: clamp(42px, 5vw, 94px) 0 0;
+  background: #101218;
+  --muted: #c3c4c9;
+}
+#numbers .spread {
+  grid-template-columns: 46% 52%;
+  gap: 0 2%;
+}
+.intro {
+  align-self: end;
+}
+.audition {
+  align-self: start;
+}
+#numbers h2 {
+  font:
+    normal clamp(60px, 6.6vw, 108px)/0.96 Georgia,
+    serif;
+  letter-spacing: -0.052em;
+  margin-bottom: 0.25em;
+}
+#numbers em {
+  display: block;
+  color: #ebc496;
+}
+.composer {
+  font-size: clamp(17px, 1.5vw, 25px);
+  margin: 0 0 1.5em;
+}
+.portrait {
+  grid-area: 1 / 2 / span 2;
+  position: relative;
+}
+.portrait img {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask-image: radial-gradient(
+    ellipse 52% 52% at 55% 48%,
+    black 57%,
+    transparent 100%
+  );
+}
+#numbers .portrait figcaption {
+  font-size: clamp(13px, 1.1vw, 17px);
+  display: block;
+  text-align: center;
+  position: absolute;
+  bottom: 2%;
+  width: 100%;
+  min-height: 0;
+  color: #dad6d0;
+}
+.variants,
+.more-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 30px;
+  gap: 8px;
+  margin-top: 26px;
 }
-.tempo button,
-#choices button {
-  padding: 10px 15px;
+.variants button {
+  padding: 11px 16px;
   border: 1px solid var(--border);
   border-radius: 24px;
-  font-size: 15px;
-  transition:
-    background 0.16s,
-    color 0.16s;
+  font-size: clamp(14px, 1.05vw, 17px);
 }
-.tempo button[aria-pressed='true'] {
+.variants button:hover {
+  border-color: currentColor;
+}
+.variants button[aria-pressed='true'],
+.listen {
   background: #faf7ef;
   color: #151412;
 }
-.track {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 32px 8em 1fr 5em;
-  gap: 14px;
-  align-items: center;
-  text-align: left;
-  padding: clamp(18px, 2vw, 34px) 0;
-  border-top: 1px solid var(--border);
-  font-size: clamp(14px, 1.15vw, 19px);
-}
-.track:last-child {
-  border-bottom: 1px solid var(--border);
-}
-.track small {
-  font-variant-numeric: tabular-nums;
+.more-links {
+  gap: 22px;
+  font-size: 15px;
   color: var(--muted);
-  text-align: right;
 }
-.track svg {
-  position: static;
-  filter: none;
-  height: 40px;
-  stroke: currentColor;
-  stroke-width: 1.8;
+.more-links a {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
 }
-.track i {
-  border: 1px solid #fff6;
+.transport {
+  margin-top: 28px;
   display: grid;
-  place-items: center;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 0 18px;
+}
+.transport small {
+  font-variant-numeric: tabular-nums;
+}
+.transport [role='status'] {
+  grid-column: 1 / -1;
+}
+.transport [role='status']:not(:empty) {
+  padding-top: 12px;
+}
+.listen {
+  width: 58px;
   aspect-ratio: 1;
   border-radius: 50%;
-  font: 12px Arial;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
 }
-.track[aria-pressed='true'] i,
-.track:hover i {
-  background: var(--tone);
-  border-color: transparent;
-  color: #151412;
+.listen:hover {
+  color: black;
+  background: white;
 }
-.track[aria-pressed='true'],
-.track:hover {
-  color: var(--tone);
+.listen span {
+  border: solid transparent;
+  border-width: 9px 0 9px 15px;
+  border-left-color: currentColor;
+  margin-left: 4px;
+}
+.listen[data-playing='true'] span {
+  border-width: 0 5px;
+  border-color: currentColor;
+  width: 15px;
+  height: 18px;
+  margin: 0;
+}
+.roll {
+  position: relative;
+  height: 60px;
+  color: var(--accent);
+}
+.roll:before,
+.roll:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.roll:before {
+  background: linear-gradient(
+    to right,
+    currentColor var(--played),
+    var(--muted) var(--played)
+  );
+  mask: url('./prelude.svg') center / 100% 100% no-repeat;
+}
+.roll:after {
+  width: 2px;
+  left: var(--played);
+  background: currentColor;
+}
+.roll input {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+.roll:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
 }
 #tools {
   background: #edeae3;
@@ -129,17 +229,75 @@
 #tools .eyebrow {
   color: #855329;
 }
-#choices button:hover,
-#choices button[aria-pressed='true'] {
+#tools .spread {
+  grid-template-columns: 43% 51%;
+  gap: 6%;
+}
+#tools .variants button:hover,
+#catalog a:hover {
+  color: #855329;
+}
+#tools .variants button[aria-pressed='true'],
+#tools .listen {
   background: #201f1b;
   color: white;
 }
-#tools figure {
-  margin: 0;
-  min-width: 0;
+#tools .listen:hover {
+  background: #855329;
+}
+#tools .roll,
+#tools .transport {
+  color: #9c5020;
+}
+#tools .roll {
+  --muted: #8d887f;
+}
+#tools :focus-visible {
+  outline-color: #855329;
+}
+
+#catalog {
+  width: min(86%, 1350px);
+  margin: 54px auto 0;
+  border-block: 1px solid var(--border);
+}
+#catalog summary {
+  cursor: pointer;
+  font-size: clamp(18px, 1.6vw, 26px);
+  letter-spacing: -0.03em;
+  padding: 20px 0;
+}
+.groups {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 28px 16px;
+  padding: 24px 0 42px;
+}
+#catalog h3 {
+  font-size: 20px;
+  margin-bottom: 14px;
+}
+#catalog a {
+  display: block;
+  padding: 7px 0;
+  color: var(--muted);
+}
+#catalog a:hover {
+  text-decoration: underline;
+}
+#compose {
+  background: #24211e;
+}
+#compose figure {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.6;
+}
+#compose img {
+  width: 100%;
 }
 #window {
-  height: min(34vw, 535px);
+  height: min(31vw, 490px);
   display: grid;
   place-items: center;
   grid-template: 100% / 100%;
@@ -221,6 +379,8 @@ footer small {
 }
 @media (max-width: 940px) {
   #explore :is(.spread, .community),
+  #numbers .spread,
+  #tools .spread,
   #plugins .spread {
     grid-template-columns: 1fr;
     gap: 34px;
@@ -251,14 +411,27 @@ footer small {
   }
 }
 @media (max-width: 560px) {
-  .track {
-    grid-template-columns: 28px 7.3em 1fr 4em;
-    gap: 8px;
-    font-size: 13px;
+  .listen {
+    width: 46px;
   }
-  .track svg {
-    height: 30px;
-    stroke-width: 2.5;
+  .transport {
+    gap: 0 11px;
+  }
+  .roll {
+    height: 48px;
+  }
+  .transport small {
+    font-size: 12px;
+  }
+  .more-links {
+    font-size: 14px;
+    gap: 14px;
+  }
+  #catalog h3 {
+    font-size: 17px;
+  }
+  #catalog a {
+    font-size: 15px;
   }
   #explore figcaption {
     display: block;
@@ -267,9 +440,12 @@ footer small {
     display: block;
     margin-bottom: 5px;
   }
-  #choices button {
-    font-size: 14px;
-    padding: 8px 12px;
+  .variants {
+    gap: 5px;
+  }
+  .variants button {
+    font-size: 13px;
+    padding: 11px 10px;
   }
   #explore footer div:first-child {
     display: grid;
@@ -281,17 +457,14 @@ footer small {
     scroll-behavior: smooth;
   }
 }
-#numbers {
-  width: min(86%, 1350px);
-  margin: auto;
-  border-bottom: 1px solid var(--border);
-}
 #numbers dl {
-  margin: 0;
+  width: min(86%, 1350px);
+  border-top: 1px solid var(--border);
+  margin: clamp(50px, 5vw, 95px) auto 0;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  padding: clamp(54px, 5.6vw, 100px) 0;
-  gap: 22px;
+  padding: clamp(44px, 4vw, 72px) 0;
+  gap: 24px;
 }
 #numbers dl div {
   display: flex;
@@ -314,16 +487,6 @@ footer small {
   margin: 0 0 16px -0.035em;
   color: #eac296;
   line-height: 1;
-  font-weight: 500;
-}
-.packs {
-  margin-top: 22px;
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.55;
-}
-.packs b {
-  color: #faf7ef;
   font-weight: 500;
 }
 #mcp {
@@ -380,8 +543,41 @@ footer small {
     grid-template-columns: repeat(2, 1fr);
     gap: 38px 14px;
   }
-  #numbers {
+  #numbers dl,
+  #catalog {
     width: min(88%, 670px);
+  }
+  #numbers .spread {
+    gap: 0;
+  }
+  #numbers .intro {
+    text-align: center;
+  }
+  #numbers h2 {
+    font-size: clamp(45px, 9.5vw, 76px);
+  }
+  #numbers em {
+    display: inline;
+  }
+  .composer {
+    margin-bottom: 0;
+  }
+  .portrait {
+    grid-area: auto;
+    margin-bottom: 16px;
+  }
+  .portrait img {
+    width: min(100%, 370px);
+    margin: auto;
+  }
+  #numbers .portrait figcaption {
+    bottom: 0;
+  }
+  .audition {
+    margin-top: 22px;
+  }
+  .groups {
+    grid-template-columns: repeat(2, 1fr);
   }
   #numbers dd:first-of-type {
     margin-bottom: 10px;
