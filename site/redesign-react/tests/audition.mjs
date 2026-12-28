@@ -90,18 +90,13 @@ try {
   assert.equal(await play.getAttribute('data-playing'), 'false')
 
   await page.setViewportSize({ width: 390, height: 844 })
-  const languages = page.locator('#languages')
-  const previewText = languages.locator('[aria-live]')
-  await languages.getByRole('button', { name: 'Polski' }).press('Enter')
-  assert.equal(await previewText.getAttribute('lang'), 'pl')
-  assert.equal(
-    await previewText.locator('p').textContent(),
-    'Plik → Ustawienia → Ogólne → Język',
-  )
-  await languages.getByRole('button', { name: 'Français' }).click()
-  assert.equal(await previewText.getAttribute('lang'), 'fr')
-  assert.equal(await languages.locator('[aria-pressed=true]').count(), 1)
-  assert.equal(await languages.locator('[aria-pressed=true]').textContent(), 'Français')
+  const footer = page.locator('footer')
+  const flags = footer.getByRole('img', { name: /Interface languages/ })
+  const links = footer.getByRole('link').first()
+  assert.ok(await flags.evaluate((img) => img.complete && img.naturalWidth > 0))
+  const row = await flags.boundingBox()
+  assert.ok(row.y + row.height <= (await links.boundingBox()).y)
+  assert.ok(row.x + row.width <= page.viewportSize().width)
 
   await effects.locator('.listen').click()
   await page.waitForFunction(
