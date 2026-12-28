@@ -203,32 +203,42 @@ fn focusrite_unavailable(cfg: &AudioConfig) -> AudioStatus {
     }
 }
 
-fn check_asio_output(cfg: &AudioConfig, drivers: &[String], present: impl FnOnce() -> Option<bool>) -> Option<AudioStatus> {
+/// The registered ASIO drivers `cfg` may open, in the order to try them: the one it names, or
+/// all of them for Default. The Focusrite USB driver is never started unless its interface is
+/// known to be connected; the other drivers do not depend on it. `Err` = nothing to open.
+fn asio_candidates(
+    cfg: &AudioConfig,
+    drivers: Vec<String>,
+    present: impl FnOnce() -> Option<bool>,
+) -> Result<Vec<String>, Box<AudioStatus>> {
     let wanted = cfg.output.as_deref().filter(|name| !name.is_empty());
-    // CPAL's iterator initializes drivers before exposing their names. It may
-    // probe Focusrite on the way to another ASIO driver. Block that path too
-    // whenever we cannot confirm the USB interface is connected.
-    if (wanted.is_some_and(is_focusrite_usb) || drivers.iter().any(|name| is_focusrite_usb(name))) && present() != Some(true) {
-        return Some(focusrite_unavailable(cfg));
+    let mut names: Vec<String> = drivers.into_iter().filter(|d| wanted.is_none_or(|name| d.eq_ignore_ascii_case(name))).collect();
+    if (wanted.is_some_and(is_focusrite_usb) || names.iter().any(|name| is_focusrite_usb(name))) && present() != Some(true) {
+        names.retain(|name| !is_focusrite_usb(name));
+        if names.is_empty() {
+            return Err(Box::new(focusrite_unavailable(cfg)));
+        }
     }
-    if wanted.map_or(drivers.is_empty(), |name| !drivers.iter().any(|d| d.eq_ignore_ascii_case(name))) {
-        return Some(AudioStatus {
+    if names.is_empty() {
+        return Err(Box::new(AudioStatus {
             config: cfg.clone(),
             asio_compiled: asio_compiled(),
             unavailable_output: Some(wanted.unwrap_or("ASIO").into()),
             ..Default::default()
-        });
+        }));
     }
-    None
+    Ok(names)
 }
 
 fn open_checked(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, restarts: u32) -> (Option<Running>, AudioStatus) {
+    let mut drivers = Vec::new();
     if cfg.host == "asio" && asio_compiled() {
-        if let Some(st) = check_asio_output(cfg, &asio::driver_names(), asio::focusrite_usb_present) {
-            return (None, AudioStatus { restarts, ..st });
+        match asio_candidates(cfg, asio::driver_names(), asio::focusrite_usb_present) {
+            Ok(names) => drivers = names,
+            Err(st) => return (None, AudioStatus { restarts, ..*st }),
         }
     }
-    match open(engine, cfg, want_input) {
+    match open(engine, cfg, want_input, &drivers) {
         Ok((run, st)) => (Some(run), AudioStatus { restarts, ..st }),
         Err(error) => {
             let (error, unavailable_output) = match error {
@@ -297,7 +307,7 @@ impl Backend for Cpal {
 /// driver is registered and, for a Focusrite, its USB device is present).
 fn output_listed(cfg: &AudioConfig) -> bool {
     if cfg.host == "asio" && asio_compiled() {
-        return check_asio_output(cfg, &asio::driver_names(), asio::focusrite_usb_present).is_none();
+        return asio_candidates(cfg, asio::driver_names(), asio::focusrite_usb_present).is_ok();
     }
     let (host, _) = pick_host(&cfg.host);
     match cfg.output.as_deref().filter(|n| !n.is_empty()) {
@@ -485,7 +495,8 @@ fn build_device_input(
     Ok(OpenedInput { stream, side: InputSide { ring: rx, clock, jb: JitterBuf::new(rate, host) }, name: dev_name(d), channels: ich })
 }
 
-fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Running, AudioStatus), OpenError> {
+/// `asio_drivers`: on ASIO, the drivers to try (see `asio_candidates`).
+fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, asio_drivers: &[String]) -> Result<(Running, AudioStatus), OpenError> {
     let (host, mut note) = pick_host(&cfg.host);
     let is_asio = host.id().name().eq_ignore_ascii_case("asio");
     let mut unavailable_output = None;
@@ -493,15 +504,15 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool) -> Result<(Ru
     // The ASIO iterator keeps the last driver alive. Keep it until both
     // streams have acquired that driver, so opening duplex only initializes once.
     let (out_dev, _asio_driver) = if is_asio {
-        let mut drivers = host.output_devices().map_err(|e| e.to_string())?;
-        let device = match wanted {
-            Some(name) => drivers.find(|d| dev_name(d).is_some_and(|n| n.eq_ignore_ascii_case(name))),
-            None => drivers.next(),
-        };
-        let device = device.ok_or_else(|| {
+        let opened = asio_drivers.iter().find_map(|name| {
+            asio::with_only_driver(name, || {
+                let mut only = host.output_devices().ok()?;
+                only.next().map(|device| (device, Some(only)))
+            })
+        });
+        opened.ok_or_else(|| {
             OpenError::OutputUnavailable(wanted.unwrap_or("ASIO").into(), format!("ASIO could not open {}.", wanted.unwrap_or("an output")))
-        })?;
-        (device, Some(drivers))
+        })?
     } else {
         (
             match wanted {
@@ -1522,28 +1533,49 @@ mod tests {
     }
 
     #[test]
-    fn absent_focusrite_blocks_any_asio_open_that_could_probe_it() {
-        let drivers = vec!["Other ASIO".into(), asio::FOCUSRITE_USB.into()];
-        let cfg = AudioConfig { host: "asio".into(), output: Some(asio::FOCUSRITE_USB.into()), ..Default::default() };
+    fn absent_focusrite_is_never_opened_but_leaves_the_other_asio_drivers_usable() {
+        let drivers = || vec!["ASIO4ALL v2".to_string(), asio::FOCUSRITE_USB.into(), "Realtek ASIO".into()];
+        let cfg = |output: Option<&str>| AudioConfig { host: "asio".into(), output: output.map(Into::into), ..Default::default() };
         for present in [Some(false), None] {
-            let status = check_asio_output(&cfg, &drivers, || present).unwrap();
-            assert_eq!(status.config, cfg);
+            let focusrite = cfg(Some(asio::FOCUSRITE_USB));
+            let status = asio_candidates(&focusrite, drivers(), || present).unwrap_err();
+            assert_eq!(status.config, focusrite);
             assert_eq!(status.unavailable_output.as_deref(), Some(asio::FOCUSRITE_USB));
             assert!(!status.running);
+            // Default tries the drivers that do not need it
+            assert_eq!(asio_candidates(&cfg(None), drivers(), || present).unwrap(), ["ASIO4ALL v2", "Realtek ASIO"]);
+            let only = asio_candidates(&cfg(None), vec![asio::FOCUSRITE_USB.into()], || present).unwrap_err();
+            assert_eq!(only.unavailable_output.as_deref(), Some(asio::FOCUSRITE_USB));
         }
-        assert!(check_asio_output(&cfg, &drivers, || Some(true)).is_none());
-        let default = AudioConfig { output: None, ..cfg.clone() };
-        assert!(check_asio_output(&default, &drivers, || Some(false)).is_some());
-        let other = AudioConfig { output: Some("Other ASIO".into()), ..cfg };
-        assert!(check_asio_output(&other, &drivers, || Some(false)).is_some());
-        assert!(check_asio_output(&other, &["Other ASIO".into()], || unreachable!()).is_none());
+        assert_eq!(asio_candidates(&cfg(Some(asio::FOCUSRITE_USB)), drivers(), || Some(true)).unwrap(), [asio::FOCUSRITE_USB]);
+        assert_eq!(asio_candidates(&cfg(None), drivers(), || Some(true)).unwrap(), drivers());
+        // a driver chosen by name is the only one opened, wherever it is in the list
+        assert_eq!(asio_candidates(&cfg(Some("realtek asio")), drivers(), || unreachable!()).unwrap(), ["Realtek ASIO"]);
     }
 
     #[test]
     fn missing_registered_driver_is_reported_with_its_name() {
         let cfg = AudioConfig { host: "asio".into(), output: Some("Removed ASIO".into()), ..Default::default() };
-        let status = check_asio_output(&cfg, &["Other ASIO".into()], || unreachable!()).unwrap();
-        assert_eq!(serde_json::to_value(status).unwrap()["unavailableOutput"], "Removed ASIO");
+        let status = asio_candidates(&cfg, vec!["Other ASIO".into()], || unreachable!()).unwrap_err();
+        assert_eq!(serde_json::to_value(*status).unwrap()["unavailableOutput"], "Removed ASIO");
+        let none = asio_candidates(&AudioConfig { output: None, ..cfg }, Vec::new(), || unreachable!()).unwrap_err();
+        assert_eq!(none.unavailable_output.as_deref(), Some("ASIO"));
+    }
+
+    /// CI registers these (scripts/register-test-asio-drivers.ps1); elsewhere there is nothing to check.
+    #[cfg(all(windows, feature = "asio"))]
+    #[test]
+    fn every_registered_asio_driver_is_listed_and_can_be_singled_out() {
+        if std::env::var_os("SYNKOPA_TEST_ASIO_DRIVERS").is_none() {
+            return;
+        }
+        let names = ["Synkopa Test ASIO A", "Synkopa Test ASIO B", "Synkopa Test ASIO C"];
+        assert_eq!(devices("asio").outputs, names);
+        for name in names {
+            assert_eq!(asio::with_only_driver(name, asio::driver_names), [name]);
+        }
+        assert!(asio::with_only_driver("Removed ASIO", asio::driver_names).is_empty());
+        assert_eq!(asio::driver_names(), names, "the full list is back afterwards");
     }
 
     #[cfg(all(windows, feature = "asio"))]

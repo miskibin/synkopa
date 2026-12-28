@@ -10,6 +10,18 @@ pub(crate) fn driver_names() -> Vec<String> {
     Vec::new()
 }
 
+/// Runs `f` with CPAL seeing no ASIO driver but `name`, so that opening it starts none of
+/// the others: one whose hardware is unplugged can hang, show a dialog or crash.
+pub(crate) fn with_only_driver<T>(name: &str, f: impl FnOnce() -> T) -> T {
+    #[cfg(all(windows, feature = "asio"))]
+    return asio_sys::with_only_driver(name, f);
+    #[cfg(not(all(windows, feature = "asio")))]
+    {
+        let _ = name;
+        f()
+    }
+}
+
 /// `None` means Windows could not query the device tree. Never load a known
 /// Focusrite USB driver when we cannot establish that its hardware is present.
 pub(crate) fn focusrite_usb_present() -> Option<bool> {

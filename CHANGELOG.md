@@ -18,6 +18,7 @@ shown in the app after an update and is published as the release notes (see
 ### Fixed
 
 - **Playing an arpeggio live over a running song no longer freezes the sound.** Holding a key on a channel with the arpeggiator on, while the song or a pattern played, could hang the audio engine.
+- **Every ASIO driver works on its own (Windows).** With several ASIO drivers installed, Synkopa starts only the one you choose. Before, it started the ones listed ahead of it too, and an unplugged Focusrite USB interface blocked all the others. Settings → Audio also keeps showing the driver you chose instead of going back to Default.
 
 ## 0.9.69 — 2026-12-27
 

@@ -35,6 +35,8 @@ members = [
     # the vendored automation bridge: a member so its handshake regression test runs in CI
     "crates/vendor/mcp-bridge",
 ]
+# third-party code that only the Windows ASIO build compiles (it needs the ASIO SDK)
+exclude = ["crates/vendor/asio-sys"]
 
 [workspace.package]
 edition = "2021"
@@ -105,3 +107,5 @@ codegen-units = 1
 [patch.crates-io]
 # the vendored bridge refuses Origin-bearing handshakes (see crates/vendor/mcp-bridge/README.synkopa.md)
 tauri-plugin-mcp-bridge = { path = "crates/vendor/mcp-bridge" }
+# opens one ASIO driver without starting the others (see crates/vendor/asio-sys/README.synkopa.md)
+asio-sys = { path = "crates/vendor/asio-sys" }
