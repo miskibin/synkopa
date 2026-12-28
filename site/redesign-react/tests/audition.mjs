@@ -90,6 +90,19 @@ try {
   assert.equal(await play.getAttribute('data-playing'), 'false')
 
   await page.setViewportSize({ width: 390, height: 844 })
+  const languages = page.locator('#languages')
+  const previewText = languages.locator('[aria-live]')
+  await languages.getByRole('button', { name: 'Polski' }).press('Enter')
+  assert.equal(await previewText.getAttribute('lang'), 'pl')
+  assert.equal(
+    await previewText.locator('p').textContent(),
+    'Plik → Ustawienia → Ogólne → Język',
+  )
+  await languages.getByRole('button', { name: 'Français' }).click()
+  assert.equal(await previewText.getAttribute('lang'), 'fr')
+  assert.equal(await languages.locator('[aria-pressed=true]').count(), 1)
+  assert.equal(await languages.locator('[aria-pressed=true]').textContent(), 'Français')
+
   await effects.locator('.listen').click()
   await page.waitForFunction(
     () => document.querySelector('#tools input').valueAsNumber > 0,

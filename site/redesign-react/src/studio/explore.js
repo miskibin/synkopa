@@ -10,6 +10,16 @@ import score from '../../../docs/images/full-score.webp'
 import tab from '../../../docs/images/compose-tab.webp'
 import roll from '../../../docs/images/compose-piano-after.webp'
 
+// The path follows the desktop menu labels, in each language.
+const languages = {
+  en: ['Make music', 'in your language', 'File → Settings → General → Language'],
+  pl: ['Twórz muzykę', 'w swoim języku', 'Plik → Ustawienia → Ogólne → Język'],
+  de: ['Mach Musik', 'in deiner Sprache', 'Datei → Einstellungen → Allgemein → Sprache'],
+  es: ['Crea música', 'en tu idioma', 'Archivo → Ajustes → General → Idioma'],
+  fr: ['Créez de la musique', 'dans votre langue', 'Fichier → Paramètres → Général → Langue'],
+  ru: ['Создавайте музыку', 'на своём языке', 'Файл → Настройки → Общие → Язык'],
+}
+
 const instruments = {
   'grand-piano': [grand, 'Yamaha C5 · Four dynamic layers'],
   harp: [harp, 'Plucked strings · Natural decay'],
@@ -90,6 +100,19 @@ export function initExplore({ $, main, movie, audio, silence }) {
       'compose-piano-after': roll,
     }[id]
     img.alt = name + ' in Synkopa'
+  })
+
+  const preview = $('#languages [aria-live]')
+  const language = navigator.languages
+    .map((locale) => locale.split('-')[0])
+    .find((code) => Object.hasOwn(languages, code))
+  choices($('#languages .variants'), language ?? 'en', (code) => {
+    const [title, ending, path] = languages[code]
+    preview.lang = code
+    const emphasis = document.createElement('em')
+    emphasis.textContent = ending
+    preview.querySelector('h2').replaceChildren(title + ' ', emphasis)
+    preview.querySelector('p').textContent = path
   })
 
   const clients = document.querySelectorAll('#clients button'),

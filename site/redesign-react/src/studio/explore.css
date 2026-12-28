@@ -353,6 +353,59 @@
 #compose img {
   width: 100%;
 }
+#explore #languages {
+  text-align: center;
+  padding: clamp(44px, 5vw, 88px) 6%;
+  background: #edeae3;
+  color: #201f1b;
+  --border: #211e193d;
+  --accent: #855329;
+}
+#languages .eyebrow {
+  color: var(--accent);
+  margin-bottom: 18px;
+}
+#explore #languages h2 {
+  font-size: clamp(34px, 4vw, 66px);
+  margin-bottom: 16px;
+}
+#languages em {
+  color: var(--accent);
+  font-family: Georgia, serif;
+  letter-spacing: -0.045em;
+}
+#languages p {
+  margin: auto;
+  max-width: none;
+  color: #58554f;
+}
+#languages .variants {
+  justify-content: center;
+}
+#languages button[aria-pressed='true'] {
+  background: #201f1b;
+  color: white;
+}
+@media (max-width: 860px) {
+  #explore #languages h2 {
+    font-size: min(9.2vw, 46px);
+  }
+  #languages em {
+    display: block;
+  }
+}
+@media (max-width: 560px) {
+  #languages .variants {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    max-width: 360px;
+    margin-inline: auto;
+  }
+  #languages p {
+    min-height: 2lh;
+    text-wrap: balance;
+  }
+}
 #window {
   height: min(31vw, 490px);
   display: grid;
