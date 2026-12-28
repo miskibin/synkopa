@@ -1309,13 +1309,22 @@ async fn audio_set_config(app: St<'_>, mut config: AudioConfig) -> R<AudioStatus
 async fn audio_measure_latency(app: St<'_>) -> R<LatencyReport> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if a.engine.transport().playing {
-            return Err("Stop playback before measuring the latency.".to_string());
-        }
+        let ensure_stopped = || {
+            if a.engine.transport().playing {
+                return Err("Stop playback before measuring the latency.".to_string());
+            }
+            Ok(())
+        };
+        ensure_stopped()?;
         #[cfg(target_os = "macos")]
-        require_microphone()?;
+        {
+            require_microphone()?;
+            // The CLI can start playback while the permission dialog is open.
+            ensure_stopped()?;
+        }
         a.set_input(true);
-        let res = a.audio.measure_latency();
+        // Opening the input can also block. Keep the cleanup below on either outcome.
+        let res = ensure_stopped().and_then(|()| a.audio.measure_latency());
         let t = a.engine.transport();
         if !t.rec && !t.monitor {
             a.set_input(false);
