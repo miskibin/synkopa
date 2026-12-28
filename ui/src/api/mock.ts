@@ -4339,7 +4339,8 @@ export class MockBackend implements Backend {
     }
     this.emit('export-progress', { done: jobs.length, total: jobs.length, name: '', stage: 'done', frac: 1, beat: to, peak: 0, wave: [] });
     const dir = this.path ? this.path.replace(/[\\/][^\\/]*$/, '') : 'C:\\Users\\michal\\Music';
-    return { dir, fromBeat: from, toBeat: to, tail, format, files, skipped: [], ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}) };
+    const destination = opts.zip === false ? dir : dir + '/Song stems.zip';
+    return { dir: destination, fromBeat: from, toBeat: to, tail, format, files, skipped: [], ...(opts.autoTail ? { autoTail: true, tailLimited: false } : {}) };
   }
   async exportCancel() { this.exportAbort = true; }
   /** One of the four steps of a mock consolidate render (tests shorten it). */

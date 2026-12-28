@@ -18,6 +18,20 @@ describe('stem export: which inserts get a file', () => {
     p.tracks.forEach(t => { t.muted = true; });
     expect(names(p)).toEqual([]);
   });
+  it('separates direct piano and recorded audio without listing the unused starter kit', () => {
+    const p = sketch();
+    p.channels!.slice(0, 4).forEach((c, i) => { c.insert = i + 1; p.inserts[i + 1].name = c.name; });
+    p.channels![4].name = 'Piano';
+    p.tracks[2].insert = p.tracks[5].insert = 0;
+    p.clips = [p.clips[3], { ...p.clips[0], kind: 'audio', track: 5 }];
+    expect(names(p)).toEqual(['Piano', 'Vocal']);
+    expect(names(patternProject(p, 3))).toEqual(['Piano']);
+    p.patterns[2].notes.forEach(n => { n.muted = true; });
+    expect(names(p)).toEqual(['Vocal']);
+    p.clips[1].insert = 7;
+    p.inserts[7].sends = [{ to: 8, gain: 1 }];
+    expect(names(p)).toEqual(['Insert 7', 'Insert 8']);
+  });
   it('counts a channel sent to an insert even without a clip on its track', () => {
     const p = sketch();
     const vocal = p.inserts.find(m => m.name === 'Vocal')!;
@@ -65,7 +79,7 @@ describe('export summary and progress', () => {
       { done: 1, total: 2, stage: 'prepare', frac: 0 }, { done: 1, total: 2, stage: 'render', frac: 0.5 },
       { done: 1, total: 2, stage: 'write', frac: 1 }, { done: 2, total: 2, stage: 'done', frac: 1 },
     ];
-    const v = steps.map(exportOverall);
+    const v = steps.map(p => exportOverall(p));
     expect(v[0]).toBe(0);
     expect(v.at(-1)).toBe(1);
     expect(v.every((x, i) => i === 0 || x >= v[i - 1])).toBe(true);
@@ -185,4 +199,11 @@ describe('what an export dialog renders when it opens', () => {
     expect(defaultExportKind(empty, true)).toBe('pattern');
     expect(defaultExportKind(empty, false)).toBe('song');
   });
+});
+
+it('reserves the end of the bar for packaging only when exporting a ZIP', () => {
+  const p = { stage: 'zip', done: 2, total: 2, frac: 0.5 };
+  expect(exportOverall(p, true)).toBeCloseTo(0.975);
+  expect(exportOverall({ ...p, stage: 'done' }, true)).toBe(1);
+  expect(exportOverall({ ...p, stage: 'write' })).toBe(1);
 });

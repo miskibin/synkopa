@@ -47,31 +47,18 @@ impl Engine {
         self.render_export(None, from, to, RenderTail::Seconds(tail), sample_rate, cancel)
     }
 
-    /// The mixer inserts a stem export writes a file for, in mixer order: every insert except the
-    /// master that is not muted and has something routed into it (a track with an unmuted clip, or a
-    /// channel sent to it). Like FL Studio's *Split mixer tracks*, unused and muted inserts are left
-    /// out; a candidate that still renders silent is dropped by the caller.
+    /// Mixer inserts and buses in use, then export-only routes for sources going straight
+    /// to Master. The IDs are valid for this project snapshot. Silent renders are still dropped.
     pub fn stem_inserts(project: &Project) -> Vec<(Id, String)> {
-        let playing: Vec<Id> = project
-            .inserts
-            .iter()
-            .filter(|m| m.id != 0 && !m.muted)
-            .filter(|m| {
-                let on_track = project.tracks.iter().enumerate().any(|(i, t)| {
-                    !t.muted && project.clips.iter().any(|c| c.track as usize == i && !c.muted && project.clip_insert(c) == m.id)
-                });
-                let on_channel = project.channels.iter().any(|c| c.insert == Some(m.id) && !c.mute);
-                on_track || on_channel
-            })
-            .map(|m| m.id)
-            .collect();
-        // a bus has nothing of its own: it has a stem when something playing is routed into it
-        project
+        let (playing, direct) = stem_routes(project);
+        let mut jobs: Vec<_> = project
             .inserts
             .iter()
             .filter(|m| m.id != 0 && !m.muted && playing.iter().any(|&src| crate::routing::reaches(project, src, m.id)))
             .map(|m| (m.id, m.name.clone()))
-            .collect()
+            .collect();
+        jobs.extend(direct.into_iter().map(|(id, _, name)| (id, name)));
+        jobs
     }
 
     /// Renders insert `insert` alone as a stem: what it plays after its own effects, fader, pan and
@@ -1907,10 +1894,117 @@ pub fn pattern_project(mut p: Project, id: Id) -> Project {
     p
 }
 
+enum DirectStem {
+    Channel(usize),
+    Track(usize),
+}
+
+// A channel without its own insert follows the pattern's track. If the same instrument
+// also plays on a routed track, keep that distinction instead of overriding its insert.
+fn stem_routes(p: &Project) -> (HashSet<Id>, Vec<(Id, DirectStem, String)>) {
+    let mut playing = HashSet::new();
+    let mut direct_tracks = HashSet::new();
+    let mut tracks_by_channel = vec![HashSet::new(); p.channels.len()];
+    let mut patterns = std::collections::HashMap::new();
+    for x in &p.clips {
+        let i = x.track as usize;
+        let Some(track) = p.tracks.get(i).filter(|t| !t.muted && !x.muted) else { continue };
+        match x.kind {
+            ClipKind::Auto => {}
+            ClipKind::Audio | ClipKind::Comp => {
+                let id = p.clip_insert(x);
+                if id == 0 {
+                    direct_tracks.insert(i);
+                } else {
+                    playing.insert(id);
+                }
+            }
+            ClipKind::Pat => {
+                let channels = patterns.entry(x.source).or_insert_with(|| {
+                    let notes: HashSet<_> = p
+                        .patterns
+                        .iter()
+                        .find(|pat| pat.id == x.source)
+                        .into_iter()
+                        .flat_map(|pat| &pat.notes)
+                        .filter(|n| !n.muted && !n.slide)
+                        .map(|n| n.ch)
+                        .collect();
+                    p.channels
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| !c.mute && !c.frozen && c.midi_out.is_none())
+                        .filter(|(_, c)| notes.contains(&c.id) || c.func.layer.is_some_and(|z| notes.contains(&z.input)))
+                        .map(|(j, _)| j)
+                        .collect::<Vec<_>>()
+                });
+                for &j in channels.iter() {
+                    let ch = &p.channels[j];
+                    let id = ch.insert.filter(|&id| p.insert(id).is_some()).unwrap_or(track.insert);
+                    tracks_by_channel[j].insert(i);
+                    if id != 0 {
+                        playing.insert(id);
+                    }
+                }
+            }
+        }
+    }
+    playing.retain(|&id| p.insert(id).is_some_and(|m| !m.muted));
+    let mut direct = Vec::new();
+    let first = p.inserts.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+    for (j, tracks) in tracks_by_channel.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
+        let c = &p.channels[j];
+        let route = c.insert.filter(|&id| p.insert(id).is_some());
+        if route == Some(0) || (route.is_none() && tracks.iter().all(|&i| p.tracks[i].insert == 0)) {
+            direct.push((first + j as Id, DirectStem::Channel(j), c.name.clone()));
+        } else if route.is_none() {
+            direct_tracks.extend(tracks.iter().copied().filter(|&i| p.tracks[i].insert == 0));
+        }
+    }
+    let first_track = first + p.channels.len() as Id;
+    for (i, t) in p.tracks.iter().enumerate().filter(|(i, _)| direct_tracks.contains(i)) {
+        direct.push((first_track + i as Id, DirectStem::Track(i), t.name.clone()));
+    }
+    (playing, direct)
+}
+
+// Direct inputs would otherwise bypass the soloed insert and leak into *every* stem.
+// Give them flat strips only on the offline copy, before applying normal stem isolation.
+fn route_direct_stems(p: &mut Project) {
+    for (id, source, name) in stem_routes(p).1 {
+        match source {
+            DirectStem::Channel(j) => p.channels[j].insert = Some(id),
+            DirectStem::Track(i) => {
+                if p.tracks[i].insert == 0 {
+                    p.tracks[i].insert = id;
+                }
+                for x in p.clips.iter_mut().filter(|x| x.track as usize == i && x.insert == Some(0)) {
+                    x.insert = Some(id);
+                }
+            }
+        }
+        p.inserts.push(crate::model::Insert {
+            id,
+            name,
+            color: String::new(),
+            vol: VOL_UNITY,
+            pan: 0.0,
+            width: 1.0,
+            muted: false,
+            solo: false,
+            fx: vec![],
+            sends: vec![],
+            master: true,
+            eq: Default::default(),
+        });
+    }
+}
+
 /// The project as a stem export hears it: only insert `id` is audible, nothing is soloed, and the
 /// master is a plain unity sum (no effects, fader at 0 dB, centre, normal width). Inserts keep their
 /// effects so delay compensation stays the same as in the mix and every stem lines up.
 fn stem_project(mut p: Project, id: Id) -> Project {
+    route_direct_stems(&mut p);
     let was_muted: Vec<Id> = p.inserts.iter().filter(|m| m.muted).map(|m| m.id).collect();
     for t in p.tracks.iter_mut() {
         t.solo = false;
