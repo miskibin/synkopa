@@ -167,12 +167,12 @@ function ExportDialog() {
     onCleanup(() => { clearInterval(tick); void un.then(f => f()); });
   });
   const elapsed = () => Math.max(0, now() - startedAt());
-  const overall = () => prog() ? exportOverall(prog()!) : 0;
+  const overall = () => prog() ? exportOverall(prog()!, stems() && zip()) : 0;
   const remaining = () => exportRemaining(elapsed(), overall());
   // audio seconds rendered per wall-clock second, over the whole export so far
   const speed = () => {
     const p = prog();
-    if (!p || elapsed() < 600) return null;
+    if (!p || p.stage === 'zip' || elapsed() < 600) return null;
     const audio = (p.done + (p.stage === 'render' ? p.frac : p.stage === 'prepare' || p.stage === 'load' ? 0 : 1)) * seconds();
     return audio / (elapsed() / 1000);
   };
@@ -193,6 +193,7 @@ function ExportDialog() {
     if (!p) return stems() && !zip() ? t('a.ex.waitFolder') : t('a.ex.waitPick');
     if (p.stage === 'prepare') return t('a.ex.sPrepare');
     if (p.stage === 'load') return t('a.ex.sLoad');
+    if (p.stage === 'zip') return t('a.ex.sWrite', { fmt: 'ZIP' }) + ' ' + Math.floor(100 * p.frac) + '%';
     if (p.stage === 'write') return t('a.ex.sWrite', { fmt: mp3() ? 'MP3' : flac() ? 'FLAC' : 'WAV' });
     return stems() ? t('a.ex.pStem', { i: Math.min(p.done + 1, p.total), n: p.total, name: p.name }) : t('a.ex.pMix', { name: p.name || songName() });
   };

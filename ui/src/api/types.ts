@@ -1467,7 +1467,7 @@ export interface FxChainLoadResult { revision: number; fxIds: Id[]; replaced: bo
  *  current file's largest |sample| so far; `wave` its peak per slice, 0‥255 (`WAVE_SLICES` long). */
 export interface ExportProgress {
   done: number; total: number; name: string;
-  stage: 'prepare' | 'load' | 'render' | 'write' | 'download' | 'done'; frac: number; beat: number; peak: number; wave: number[];
+  stage: 'prepare' | 'load' | 'render' | 'write' | 'download' | 'zip' | 'done'; frac: number; beat: number; peak: number; wave: number[];
 }
 /** Result of `exportStems`; `{ cancelled: true }` when the destination dialog or the render was aborted.
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */

@@ -221,12 +221,14 @@ export function depthText(bits: 16 | 24 | 32): string {
 const PREPARE = 0.05, WRITE = 0.95;
 
 /** 0‥1 through the whole export: finished files plus how far the current one is. */
-export function exportOverall(p: { done: number; total: number; stage: string; frac: number }): number {
+export function exportOverall(p: { done: number; total: number; stage: string; frac: number }, zip = false): number {
   const total = Math.max(1, p.total);
-  if (p.stage === 'done' || p.done >= total) return 1;
+  if (p.stage === 'done') return 1;
+  const renderShare = zip ? 0.95 : 1;
   const f = Math.min(1, Math.max(0, p.frac));
+  if (p.stage === 'zip') return renderShare + (1 - renderShare) * f;
   const inFile = p.stage === 'prepare' || p.stage === 'load' ? PREPARE * f : p.stage === 'render' ? PREPARE + (WRITE - PREPARE) * f : WRITE;
-  return Math.min(1, (p.done + inFile) / total);
+  return renderShare * Math.min(1, (p.done + inFile) / total);
 }
 
 /** 0‥1 through a video export: the mixdown is quick, encoding the frames is most of the wait,

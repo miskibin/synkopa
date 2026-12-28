@@ -1538,7 +1538,7 @@ pub struct ExportStatus {
     /// The file being made ("Master", an insert name, or the mix's file name); "" at the end.
     pub name: String,
     /// `prepare` (time-stretching audio), `render`, `write` (encoding the file), `download`
-    /// (the video export's ffmpeg) or `done`.
+    /// (the video export's ffmpeg), `zip` (packing stems) or `done`.
     pub stage: &'static str,
     /// 0‥1 through the current file's stage.
     pub frac: f64,
@@ -2297,10 +2297,10 @@ pub fn render_stems_to_zip(
 
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let folder = tempfile::tempdir_in(parent).map_err(error)?;
-    let finished = std::cell::RefCell::new(None);
+    let total = std::cell::Cell::new(0);
     let forward = |s: &ExportStatus| {
         if s.stage == "done" {
-            finished.replace(Some(s.clone()));
+            total.set(s.total);
         } else {
             progress(s);
         }
@@ -2309,11 +2309,23 @@ pub fn render_stems_to_zip(
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
     let mut zip = zip::ZipWriter::new(file.as_file_mut());
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let mut buf = vec![0; 128 * 1024];
+    let mut entries = Vec::new();
+    let mut bytes = 0;
     for entry in report["files"].as_array().into_iter().flatten() {
         let name = entry["file"].as_str().ok_or("a stem has no name")?;
+        let size = std::fs::metadata(folder.path().join(name)).map_err(error)?.len();
+        entries.push((name, size));
+        bytes += size;
+    }
+    let mut tracker = Tracker::new(progress, total.get());
+    tracker.status.done = total.get();
+    tracker.status.beat = bounce.to;
+    tracker.part("zip", 0.0, "ZIP");
+    let mut copied = 0u64;
+    let mut buf = vec![0; 128 * 1024];
+    for (name, size) in entries {
         let mut input = std::fs::File::open(folder.path().join(name)).map_err(error)?;
-        zip.start_file(name, opts.large_file(input.metadata().map_err(error)?.len() >= u32::MAX as u64)).map_err(error)?;
+        zip.start_file(name, opts.large_file(size >= u32::MAX as u64)).map_err(error)?;
         loop {
             if cancel.load(Relaxed) {
                 return Err("cancelled".into());
@@ -2323,6 +2335,8 @@ pub fn render_stems_to_zip(
                 break;
             }
             zip.write_all(&buf[..n]).map_err(error)?;
+            copied += n as u64;
+            tracker.part("zip", copied as f64 / bytes.max(1) as f64, "");
         }
     }
     zip.finish().map_err(error)?.flush().map_err(error)?;
@@ -2331,9 +2345,7 @@ pub fn render_stems_to_zip(
     }
     file.persist(out).map_err(error)?;
     report["dir"] = json!(out.display().to_string());
-    if let Some(done) = finished.into_inner() {
-        progress(&done);
-    }
+    tracker.finish();
     Ok(report)
 }
 
@@ -4666,7 +4678,12 @@ mod tests {
         for name in ["Drums.wav", "Bass.wav"] {
             assert!(zip.by_name(name).unwrap().size() > 44);
         }
-        let err = render(&|_| cancel.store(true, std::sync::atomic::Ordering::Relaxed)).unwrap_err();
+        let err = render(&|s| {
+            if s.stage == "zip" {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        })
+        .unwrap_err();
         assert_eq!(err, "cancelled");
         assert_eq!(std::fs::read(&out).unwrap(), bytes);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);

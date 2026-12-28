@@ -200,3 +200,10 @@ describe('what an export dialog renders when it opens', () => {
     expect(defaultExportKind(empty, false)).toBe('song');
   });
 });
+
+it('reserves the end of the bar for packaging only when exporting a ZIP', () => {
+  const p = { stage: 'zip', done: 2, total: 2, frac: 0.5 };
+  expect(exportOverall(p, true)).toBeCloseTo(0.975);
+  expect(exportOverall({ ...p, stage: 'done' }, true)).toBe(1);
+  expect(exportOverall({ ...p, stage: 'write' })).toBe(1);
+});
