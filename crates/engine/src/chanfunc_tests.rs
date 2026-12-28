@@ -218,6 +218,11 @@ impl Rig {
     fn sounding(&self) -> usize {
         sounding(&self.voices, 7)
     }
+
+    /// Arpeggio steps walked since the keys went down.
+    fn steps(&self) -> u64 {
+        self.live.slots.iter().find(|s| s.chan == 7).map_or(0, |s| s.step_i)
+    }
 }
 
 #[test]
@@ -226,9 +231,7 @@ fn an_arpeggio_channel_plays_nothing_until_a_step_fires() {
     assert!(r.key_down(60, None), "the slot takes the key");
     assert_eq!(r.played(), 0, "the arpeggiator holds the key: nothing sounds yet");
     // a short block (0.1 beats): the chord starts from silence, so a step plays at once,
-    // at the key-down's beat. The walk stops before the next grid step: next_grid hands an
-    // on-grid time back unchanged, so a firing grid step spins its block (finding — the
-    // tests cover the paths that terminate; a fix lands separately).
+    // at the key-down's beat; the next grid step is past the block
     r.run_len(4800, 0.5, true);
     assert_eq!(r.played(), 1, "one step at the chord start");
     r.key_up(60);
@@ -245,6 +248,30 @@ fn the_arpeggio_relocks_to_the_clock_after_a_jump() {
     r.run_len(4800, 16.5, true);
     assert_eq!(r.played(), 1, "the relocked step is beyond the block");
     r.key_up(60);
+}
+
+/// A step that lands exactly on the clock's grid must move on to the next one: it used to be
+/// its own successor, and the block never ended (the audio thread hung).
+#[test]
+fn a_held_arpeggio_walks_the_grid_while_the_song_plays() {
+    for rate in 0..RATE_BEATS.len() as u8 {
+        let step = RATE_BEATS[rate as usize];
+        for start in [0.0, 0.3 * step, step, 7.0 * step] {
+            let mut r = rig(arp(1, rate, 1, 0.5));
+            r.key_down(60, None);
+            // five steps of the clock in 5 ms blocks
+            let blocks = (5.0 * step / (240.0 * BPS)).ceil() as usize;
+            let mut fired = 0;
+            for b in 0..blocks {
+                let before = r.steps();
+                r.run_len(240, start + b as f64 * 240.0 * BPS, true);
+                let now = r.steps();
+                assert!(now - before <= 1, "one step at most in a 5 ms block (rate {rate}, from {start})");
+                fired += now - before;
+            }
+            assert!((5..=6).contains(&fired), "rate {rate} from {start}: {fired} steps in five");
+        }
+    }
 }
 
 #[test]
