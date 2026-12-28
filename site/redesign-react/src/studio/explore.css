@@ -143,6 +143,63 @@
   border-bottom: 1px solid var(--border);
   padding-bottom: 4px;
 }
+.ensemble {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 44px;
+  width: fit-content;
+  margin-top: 12px;
+  cursor: pointer;
+  font-size: 15px;
+}
+.ensemble input {
+  appearance: none;
+  cursor: pointer;
+  color: #fff;
+  background: #555862;
+  width: 38px;
+  padding: 3px;
+  margin: 0;
+  border-radius: 20px;
+}
+.ensemble input::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ensemble input:checked {
+  background: var(--accent);
+  color: #151412;
+}
+.ensemble input:checked::before {
+  margin-left: auto;
+}
+.ensemble small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.ensemble + .transport {
+  margin-top: 14px;
+}
+@media (max-width: 410px) {
+  .ensemble {
+    gap: 7px;
+    font-size: 14px;
+  }
+  .ensemble small {
+    font-size: 13px;
+  }
+}
+@media (forced-colors: active) {
+  .ensemble input {
+    appearance: auto;
+  }
+}
 .transport {
   margin-top: 28px;
   display: grid;

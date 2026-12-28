@@ -217,20 +217,31 @@
           </figure>
           <div class="audition">
             <p>
-              Press play and switch instruments mid-phrase. Synkopa rendered all
-              three from the same MIDI file.
+              Switch the lead instrument as the music plays. Turn off the
+              ensemble to hear it solo.
             </p>
             <div class="variants" role="group" aria-label="Instrument">
               <button value="grand-piano">Grand Piano</button>
               <button value="harp">Concert Harp</button>
               <button value="celesta">Celesta</button>
             </div>
+            <label class="ensemble">
+              <input
+                type="checkbox"
+                role="switch"
+                checked
+                aria-label="Ensemble"
+                aria-describedby="players"
+              />
+              <span>Ensemble</span>
+              <small id="players">Cello, strings, flute &amp; clarinet</small>
+            </label>
             <div class="transport"></div>
             <div class="more-links">
               <a href="./docs/instruments.html#synkopa-instruments"
                 >All 21 instruments</a
               >
-              <a href="./studio/prelude.mid" download>Download MIDI ↓</a>
+              <a href="./studio/prelude-ensemble-harp.mid" download>Ensemble MIDI ↓</a>
             </div>
           </div>
         </div>
@@ -263,7 +274,7 @@
             <div class="eyebrow">6 instruments · 26 effects</div>
             <h2 id="stock">32 built-in plugins</h2>
             <p>
-              Turn the piano into a pad with Bloom or give it the crackle of an
+              Turn the grand piano into a pad with Bloom or give it the crackle of an
               old record with Patina. Compare each effect with the original.
             </p>
             <div class="variants" role="group" aria-label="Piano processing">

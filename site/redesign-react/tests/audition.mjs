@@ -21,13 +21,15 @@ try {
   const instruments = page.locator('#numbers')
   const effects = page.locator('#tools')
   const play = instruments.locator('.listen')
-  const seek = instruments.locator('input')
+  const seek = instruments.locator('input[type=range]')
+  const ensemble = instruments.getByRole('switch', { name: 'Ensemble' })
+  const midi = instruments.locator('a[download]')
   await play.waitFor()
   assert.equal(requests.length, 0)
   assert.equal(await page.locator('#catalog a').count(), 32)
 
   // A failed request must be retryable with a single press.
-  await page.route('**/prelude-grand-piano.mp3', (route) => route.abort(), {
+  await page.route('**/prelude-ensemble-harp.mp3', (route) => route.abort(), {
     times: 1,
   })
   await play.click()
@@ -35,24 +37,57 @@ try {
   assert.equal(await play.getAttribute('data-playing'), 'false')
   await play.click()
   await page.waitForFunction(
-    () => document.querySelector('#numbers input').valueAsNumber > 0,
+    () =>
+      document.querySelector('#numbers input[type=range]').valueAsNumber > 0,
   )
 
-  await seek.press('Home')
-  await seek.press('PageUp')
-  const at = Number(await seek.inputValue())
-  assert.ok(at > 0)
-  await instruments.getByText('Concert Harp', { exact: true }).click()
-  await page.waitForFunction(
-    (pos) => document.querySelector('#numbers input').valueAsNumber > pos,
-    at,
+  assert.ok(await ensemble.isChecked())
+  assert.equal(
+    await midi.getAttribute('href'),
+    'studio/prelude-ensemble-harp.mid',
   )
-  assert.ok(requests.some((url) => url.endsWith('prelude-harp.mp3')))
+  await seek.press('Home')
+  for (let i = 0; i < 4; i++) await seek.press('PageUp')
+  assert.ok(Number(await seek.inputValue()) > 12)
+
+  // A take starting over at zero cannot reach the expected phrase in 3 s.
+  async function switchTake(file, change) {
+    const at = Number(await seek.inputValue())
+    await Promise.all([
+      page.waitForRequest('**/' + file, { timeout: 3000 }),
+      change(),
+    ])
+    await page.waitForFunction(
+      (pos) => {
+        const playhead = document.querySelector(
+          '#numbers input[type=range]',
+        ).valueAsNumber
+        return playhead > pos + 0.4 && playhead < pos + 3
+      },
+      at,
+      { timeout: 3000 },
+    )
+  }
+  await switchTake('prelude-harp.mp3', () => ensemble.press('Space'))
+  assert.equal(await midi.getAttribute('href'), 'studio/prelude.mid')
+  await switchTake('prelude-grand-piano.mp3', () =>
+    instruments
+      .getByRole('button', { name: 'Grand Piano', exact: true })
+      .click(),
+  )
+  await switchTake('prelude-ensemble-grand-piano.mp3', () => ensemble.click())
   await play.click()
   await page.locator('#numbers [data-playing=false]').waitFor()
   const paused = await seek.inputValue()
   await instruments.getByText('Celesta', { exact: true }).click()
   assert.equal(await seek.inputValue(), paused)
+  assert.equal(
+    await midi.getAttribute('href'),
+    'studio/prelude-ensemble-celesta.mid',
+  )
+  await ensemble.click()
+  assert.equal(await seek.inputValue(), paused)
+  assert.equal(await play.getAttribute('data-playing'), 'false')
 
   await page.setViewportSize({ width: 390, height: 844 })
   await effects.locator('.listen').click()

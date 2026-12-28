@@ -14,6 +14,10 @@ When updating the homepage numbers, count visible entries in the engine's factor
 
 `public/studio/prelude.mid` is a performance of the opening eleven bars of J. S. Bach’s Prelude in C major, BWV 846, from the public-domain [Franz Kroll edition, Leipzig, 1866, Bach-Gesellschaft XIV, p. 1](https://imslp.org/wiki/Special:ReverseLookup/2206). The timing and velocities are specific to this demo. `src/studio/prelude.svg` plots the MIDI note onsets, lengths and pitches over 34 seconds.
 
+The instrument demo opens with Concert Harp and ensemble. The three `prelude-ensemble-*.mp3` takes share a new accompaniment timed to the lead’s rubato. Their matching type 1 MIDI files contain the lead, Solo Cello, three String Section parts, Flute and Clarinet on separate channels. The celesta lead is transposed up an octave in its ensemble MIDI. The solo selector uses the original source MIDI for all three leads.
+
+Each part was rendered in Synkopa. The ensemble mix adds gain rides, EQ, stereo placement and a shared generated room response offline. The MIDI contains notes and velocities. It does not include that mix. Solo Cello uses [Karoryfer × bigcat cello](https://github.com/sfzinstruments/karoryfer-bigcat.cello) by Karoryfer Samples and bigcat instruments, played by Kamila Borowiak (CC0). String Section, Flute and Clarinet use the same CC0 VSCO 2 library as Concert Harp.
+
 The MP3s use Synkopa’s offline renderer at 48 kHz, 88 BPM, 47 beats plus tail. Use the factory instrument settings (`KeysState::preset`) in the engine's `keys_midi` example. The celesta sounds an octave up. For the effects, use the same Grand Piano through one master insert with the factory preset index below (zero-based). Trim to 34 s, fade the end from 31.5 s, and match levels around −16.5 LUFS while leaving peak headroom.
 
 - Grand Piano, Bloom (0), Patina (4) and Half-Speed (0) use [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

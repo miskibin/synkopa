@@ -37,7 +37,7 @@ const effects = {
 export function initExplore({ $, main, movie, audio, silence }) {
   const piano = audition(
     $('#numbers'),
-    'grand-piano',
+    'harp',
     (id, name) => {
       const [image, detail] = instruments[id]
       $('.portrait img').src = image
