@@ -152,3 +152,30 @@ fn with_routing_a_bus_stem_carries_its_sources_and_a_source_stem_its_own_output(
     let src = ids.iter().copied().find(|&i| i != bus).unwrap();
     assert!(rms(&stem(&e, src)) > 1e-4, "a source routed only into the bus still has its own stem");
 }
+
+#[test]
+fn direct_instrument_and_recording_do_not_leak_into_unused_starter_drums() {
+    // Use the sketch's bundled samples so the test needs neither a keys download nor a microphone.
+    let mut p = plain_master();
+    for (i, c) in p.channels.iter_mut().take(4).enumerate() {
+        c.insert = Some(i as Id + 1);
+        p.inserts[i + 1].name = c.name.clone();
+    }
+    p.channels[4].name = "Piano".into();
+    p.tracks[2].insert = 0;
+    p.tracks[5].insert = 0;
+    let mut vocal = p.clips[0].clone();
+    vocal.kind = ClipKind::Audio;
+    vocal.source = p.sources[0].id;
+    vocal.track = 5;
+    p.clips = vec![p.clips[3].clone(), vocal];
+    let e = engine(p);
+    let jobs = Engine::stem_inserts(&e.project());
+    assert_eq!(jobs.iter().map(|j| j.1.as_str()).collect::<Vec<_>>(), ["Piano", "Vocal"]);
+    assert!(rms(&stem(&e, 1)) < 1e-6);
+    let piano = stem(&e, jobs[0].0);
+    let vocal = stem(&e, jobs[1].0);
+    assert!(rms(&piano) > 1e-4 && rms(&vocal) > 1e-4);
+    let mix = e.render(0.0, 8.0, 0.5, SR).unwrap();
+    assert!(mix.iter().zip(piano).zip(vocal).all(|((&m, a), b)| (m - a - b).abs() < 1e-4));
+}

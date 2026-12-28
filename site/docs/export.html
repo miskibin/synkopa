@@ -160,13 +160,13 @@
 
         <section>
           <h2 id="stems">Export stems for mixing or mastering elsewhere</h2>
-          <p>Stems let a mix engineer or another program rebuild your song: each Mixer insert that has sound becomes its own file, named after the insert. All files have the same start and length, so they line up when placed at the same point. Each stem includes its insert's effects, fader and pan, but not the Master insert's effects.</p>
+          <p>Stems let a mix engineer or another program rebuild your song: each active Mixer insert becomes its own file. Instruments sent straight to Master get separate files by channel, and direct recordings by Playlist track. Unused starter drums are skipped. All files have the same start and length, so they line up when placed at the same point. Each stem includes its insert's effects, fader and pan, but not the Master insert's effects.</p>
           <ol>
-            <li>Name the Mixer inserts clearly (double-click a name). The file names come from them.</li>
+            <li>Name the Mixer inserts clearly (double-click a name). Name direct channels and recording tracks too. These names become file names.</li>
             <li>Unmute every insert you want exported. Muted inserts are skipped; solo is ignored.</li>
             <li>Open <strong>File → Export → Audio…</strong> and click <strong>Stems</strong>.<span class="result">The bottom left shows how many files will be written; hover it for their names.</span></li>
             <li>Keep <strong>Include Master</strong> ticked to add the finished mix, with the Master effects, as a reference file.</li>
-            <li>Set <strong>Quality</strong> (stems keep their own choice, separate from a mix), then click <strong>Pick folder…</strong> and choose an empty folder.<span class="result">One file per insert appears in the folder, plus the master mix if you included it.</span></li>
+            <li>Set <strong>Quality</strong> (stems keep their own choice, separate from a mix), then click <strong>Export…</strong> and save the ZIP. Extract it before importing the files into another DAW.<span class="result">For loose files on desktop, turn off <strong>More → ZIP</strong> and click <strong>Pick folder…</strong>.</span></li>
           </ol>
           <p>With an Auto tail, each stem keeps its own echo, even if it is inaudible in the mix (for example, when a dry track is soloed). All files are padded to the length of the longest render so they still line up. To check the stems, drag them from your file manager onto separate Playlist tracks of an empty project at the same tempo, all at the same start, and play them.</p>
           <div class="note"><p>A bus and the inserts that feed it are all exported. When you rebuild the song, use either the bus or its sources, not both, or that part plays twice as loud. The reassembled stems can also sound different from the master mix if the Master insert has a compressor or limiter.</p></div>
@@ -179,7 +179,7 @@
             </div>
             <figcaption>
               <ol>
-                <li><strong>Stems</strong> writes one file per Mixer insert.</li>
+                <li><strong>Stems</strong> packages the active stems in a ZIP by default.</li>
                 <li><strong>Include Master</strong> adds the finished master mix as a reference.</li>
                 <li><strong>Pick folder…</strong> chooses where the files go.</li>
               </ol>

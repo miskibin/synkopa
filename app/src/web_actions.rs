@@ -4,7 +4,6 @@
 //! [`super`]: a path is only ever the shared library or the visitor's own folder.
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::sync::{Mutex, OnceLock};
 
 use super::*;
@@ -268,24 +267,14 @@ fn export_stems(ss: &Session, a: &Value) -> R<Reply> {
         return Err("these stems are too big for the browser demo: export them as MP3, or download Synkopa".into());
     }
     let dir = tempfile::tempdir_in(ss.dir.path()).map_err(es)?;
-    let folder = dir.path().join("stems");
+    let out = dir.path().join("stems.zip");
     ss.cancel.store(false, Ordering::Relaxed);
     ss.host.wait_keys()?;
     let progress = |p: &actions::ExportStatus| ss.event("export-progress", json!(p));
-    let mut report = match actions::render_stems_to_dir(e, &folder, bounce, &ss.cancel, master, fmt, &progress) {
+    let mut report = match actions::render_stems_to_zip(e, &out, bounce, &ss.cancel, master, fmt, &progress) {
         Err(e) if e == "cancelled" => return Ok(Reply::Json(json!({ "cancelled": true }))),
         r => r?,
     };
-    let out = dir.path().join("stems.zip");
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).map_err(es)?);
-    // audio does not get smaller: stored as it is
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    for f in report["files"].as_array().into_iter().flatten() {
-        let name = f["file"].as_str().ok_or("a stem has no name")?;
-        zip.start_file(name, opts).map_err(es)?;
-        std::io::copy(&mut std::fs::File::open(folder.join(name)).map_err(es)?, &mut zip).map_err(es)?;
-    }
-    zip.finish().map_err(es)?.flush().map_err(es)?;
     report["dir"] = Value::Null;
     file_reply(&report, &out, dir)
 }

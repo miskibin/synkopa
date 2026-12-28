@@ -460,10 +460,8 @@ export interface Backend {
   /** Offline bounce of the master mix to stereo WAV or MP3. */
   exportAudio(opts: ExportAudioOptions): Promise<ExportResult>;
   /**
-   * Stem export, like FL Studio's "Split mixer tracks": asks for a folder, then writes one
-   * WAV per mixer insert that has sound (named after the insert, after its effects and fader, before the
-   * master), plus `Master.wav` (the mix with master effects) when `includeMaster`. Muted inserts and
-   * inserts with nothing routed into them get no file; solo is ignored. All files have the same length.
+   * One ZIP (desktop also supports a folder with zip=false). One aligned file per active
+   * insert or direct Master source, plus the processed mix when includeMaster is set.
    * Progress: `export-progress`. No file is left behind when aborted.
    */
   exportStems(opts: ExportStemsOptions): Promise<ExportStemsResult>;

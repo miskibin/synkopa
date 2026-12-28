@@ -7,7 +7,7 @@ import { settleSelection } from '../ui/editMotion';
 import { guideExported } from '../state/guide';
 import { For, Show } from 'solid-js';
 import { createSignal, onCleanup, onMount } from '../lib/reactive';
-import { be } from '../api/backend';
+import { be, isWebDemo } from '../api/backend';
 import { t } from '../lib/i18n';
 import { baseName, fmtBytes } from '../lib/format';
 import {
@@ -80,6 +80,7 @@ function ExportDialog() {
   const [mixQ, setMixQ] = createSignal(savedQuality(saved, false));
   const [stemsQ, setStemsQ] = createSignal(savedQuality(saved, true));
   const [stems, setStems] = createSignal(!!saved.stems);
+  const [zip, setZip] = createSignal(true);
   const [master, setMaster] = createSignal(saved.master !== false);
   const [more, setMore] = createSignal(saved.more === true);
   // 16-bit is dithered unless turned off (truncation distortion is audible there); 24-bit keeps its own choice
@@ -189,7 +190,7 @@ function ExportDialog() {
   };
   const stageText = () => {
     const p = prog();
-    if (!p) return stems() ? t('a.ex.waitFolder') : t('a.ex.waitPick');
+    if (!p) return stems() && !zip() ? t('a.ex.waitFolder') : t('a.ex.waitPick');
     if (p.stage === 'prepare') return t('a.ex.sPrepare');
     if (p.stage === 'load') return t('a.ex.sLoad');
     if (p.stage === 'write') return t('a.ex.sWrite', { fmt: mp3() ? 'MP3' : flac() ? 'FLAC' : 'WAV' });
@@ -209,7 +210,7 @@ function ExportDialog() {
         ? { ...common, format: 'flac', wavBits: bits(), dither: dither() }
         : { ...common, format: 'wav', wavBits: bits(), dither: dither(), wrapTail: tailChoice() === 'wrap' };
       if (stems()) {
-        const r = await be().exportStems({ ...options, includeMaster: master() });
+        const r = await be().exportStems({ ...options, includeMaster: master(), zip: zip() });
         setU('exportBusy', false);
         if (!U.exportOpen) return; // dialog was closed (Escape) while bouncing
         if (r.cancelled) {
@@ -370,6 +371,11 @@ function ExportDialog() {
                     <input type="checkbox" checked={dither()} onChange={e => setDither(e.currentTarget.checked)} />{t('a.ex.dither')}
                   </label>
                 </Show>
+                <Show when={stems() && !isWebDemo()}>
+                  <label class="exchk">
+                    <input type="checkbox" checked={zip()} onChange={e => setZip(e.currentTarget.checked)} />ZIP
+                  </label>
+                </Show>
                 <Show when={withCover()}>
                   <div class={['excov', { bad: !!coverErr() }]}>
                     <button class="excov-pick" data-ex-cover title={coverErr() ? t('a.ex.coverBad', { err: coverErr() }) : cover() || t('a.ex.coverTip')}
@@ -395,9 +401,9 @@ function ExportDialog() {
             <Show when={err()}><div class="note err"><DemoMessage text={err()} /></div></Show>
           </div>
           <div class="dlgfoot exfoot">
-            <span class="exfile mono" title={stems() ? stemNames().join(', ') : songName()}>{stems() ? t('a.ex.sumFiles', { n: nFiles() }) : songName()}</span>
+            <span class="exfile mono" title={stems() ? stemNames().join(', ') : songName()}>{stems() ? t('a.ex.sumFiles', { n: nFiles() }) + (zip() ? ' · ZIP' : '') : songName()}</span>
             <button class="smallbtn" onClick={cancel}>{t('a.ex.cancel')}</button>
-            <button class="smallbtn primary" data-autofocus disabled={(stems() && nFiles() === 0) || songEmpty()} onClick={() => void start()}>{stems() ? t('a.ex.goStems') : t('a.ex.go')}</button>
+            <button class="smallbtn primary" data-autofocus disabled={(stems() && nFiles() === 0) || songEmpty()} onClick={() => void start()}>{stems() && !zip() ? t('a.ex.goStems') : t('a.ex.go')}</button>
           </div>
         </Show>
       </div>

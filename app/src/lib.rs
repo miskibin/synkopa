@@ -2063,6 +2063,7 @@ async fn export_stems(
     tail: f64,
     sample_rate: u32,
     include_master: bool,
+    zip: Option<bool>,
     format: Option<String>,
     mp3_kbps: Option<u32>,
     wav_bits: Option<u32>,
@@ -2083,12 +2084,26 @@ async fn export_stems(
     if !(tail == 0.0 || tail == 2.0 || tail == 8.0) {
         return Err("tail must be 0, 2 or 8 seconds".into());
     }
-    let project = app.engine.project();
-    let (from, to) = export_span(&project, use_loop, wrap, pattern)?;
+    let st = app.engine.state();
+    let (from, to) = export_span(&st.project, use_loop, wrap, pattern)?;
     let bounce = actions::Bounce { from, to, tail, rate: sample_rate, wrap, auto_tail, pattern };
-    let Some(dir) = handle.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) else {
+    let zip = zip.unwrap_or(true);
+    let dialog = handle.dialog().file();
+    let picked = if zip {
+        let name = st.path.as_deref().and_then(|p| Path::new(p).file_stem()).unwrap_or_else(|| "Song".as_ref());
+        dialog.add_filter("ZIP", &["zip"]).set_file_name(format!("{} stems.zip", name.to_string_lossy())).blocking_save_file()
+    } else {
+        dialog.blocking_pick_folder()
+    };
+    let Some(mut out) = picked.and_then(|p| p.into_path().ok()) else {
         return Ok(json!({ "cancelled": true }));
     };
+    if zip && !out.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) {
+        out.as_mut_os_string().push(".zip");
+        if out.exists() {
+            return Err(format!("{} already exists; select it explicitly to overwrite it", out.display()));
+        }
+    }
     app.export_cancel.store(false, Ordering::Relaxed);
     let a = app.inner().clone();
     let h = handle.clone();
@@ -2098,7 +2113,8 @@ async fn export_stems(
         };
         // a stem export must not start while the piano is still loading (its stems would be silent)
         keys::wait(&a)?;
-        actions::render_stems_to_dir(&a.engine, &dir, bounce, &a.export_cancel, include_master, fmt, &progress)
+        let render = if zip { actions::render_stems_to_zip } else { actions::render_stems_to_dir };
+        render(&a.engine, &out, bounce, &a.export_cancel, include_master, fmt, &progress)
     })
     .await
     .map_err(es)?;

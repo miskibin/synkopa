@@ -18,6 +18,20 @@ describe('stem export: which inserts get a file', () => {
     p.tracks.forEach(t => { t.muted = true; });
     expect(names(p)).toEqual([]);
   });
+  it('separates direct piano and recorded audio without listing the unused starter kit', () => {
+    const p = sketch();
+    p.channels!.slice(0, 4).forEach((c, i) => { c.insert = i + 1; p.inserts[i + 1].name = c.name; });
+    p.channels![4].name = 'Piano';
+    p.tracks[2].insert = p.tracks[5].insert = 0;
+    p.clips = [p.clips[3], { ...p.clips[0], kind: 'audio', track: 5 }];
+    expect(names(p)).toEqual(['Piano', 'Vocal']);
+    expect(names(patternProject(p, 3))).toEqual(['Piano']);
+    p.patterns[2].notes.forEach(n => { n.muted = true; });
+    expect(names(p)).toEqual(['Vocal']);
+    p.clips[1].insert = 7;
+    p.inserts[7].sends = [{ to: 8, gain: 1 }];
+    expect(names(p)).toEqual(['Insert 7', 'Insert 8']);
+  });
   it('counts a channel sent to an insert even without a clip on its track', () => {
     const p = sketch();
     const vocal = p.inserts.find(m => m.name === 'Vocal')!;

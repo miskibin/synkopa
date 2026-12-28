@@ -1436,7 +1436,7 @@ export type ExportAudioOptions = ExportRangeOptions & (
   /** `coverArt`: a JPEG or PNG the MP3 carries as its front cover (a mix only, never stems). */
   | { format: 'mp3'; mp3Kbps?: number; coverArt?: string }
 );
-export type ExportStemsOptions = ExportAudioOptions & { includeMaster: boolean };
+export type ExportStemsOptions = ExportAudioOptions & { includeMaster: boolean; zip?: boolean };
 
 /** Level stats returned by an offline master bounce. */
 export interface ExportStats {
@@ -1469,7 +1469,7 @@ export interface ExportProgress {
   done: number; total: number; name: string;
   stage: 'prepare' | 'load' | 'render' | 'write' | 'download' | 'done'; frac: number; beat: number; peak: number; wave: number[];
 }
-/** Result of `exportStems`; `{ cancelled: true }` when the folder dialog or the render was aborted.
+/** Result of `exportStems`; `{ cancelled: true }` when the destination dialog or the render was aborted.
  *  `skipped`: inserts that looked busy but rendered silent, so got no file. */
 export type ExportStemsResult =
   | { cancelled: true }

@@ -1,3 +1,4 @@
+import { reaches } from './routing';
 import { TOTAL_BEATS, VOL_UNITY, type Id, type Insert, type LoopRange, type Project } from '../api/types';
 import { newClip } from './clipOps';
 import { barAt, beatAtBar, compiledSig } from './signatures';
@@ -128,17 +129,51 @@ export function hasLoop(loop: LoopRange | null | undefined): boolean {
   return !!loop && loop.b > loop.a;
 }
 
-/**
- * The inserts a stem export writes a file for, in mixer order — mirrors `Engine::stem_inserts`: not the
- * master, not muted, with a track that has an unmuted clip or an unmuted channel sent to it. (The engine
- * also drops one that renders silent, so the real count can be lower.)
- */
-export function stemInserts(project: Project): Insert[] {
-  return project.inserts.filter(m => m.id !== 0 && !m.muted).filter(m => {
-    const onTrack = project.tracks.some((t, i) => t.insert === m.id && !t.muted && project.clips.some(c => c.track === i && !c.muted));
-    const onChannel = (project.channels ?? []).some(c => c.insert === m.id && !c.mute);
-    return onTrack || onChannel;
+/** Mirror the engine's stem_routes, including temporary routes for direct Master inputs. */
+export function stemInserts(project: Project): Pick<Insert, 'id' | 'name'>[] {
+  const { inserts, tracks, channels = [] } = project;
+  const byId = new Map(inserts.map(m => [m.id, m]));
+  const playing = new Set<Id>(), directTracks = new Set<number>();
+  const homes = channels.map(() => new Set<number>());
+  const patterns = new Map<Id, number[]>();
+  for (const clip of project.clips) {
+    const track = tracks[clip.track];
+    if (!track || track.muted || clip.muted || clip.kind === 'auto') continue;
+    if (clip.kind !== 'pat') {
+      const id = clip.insert != null && byId.has(clip.insert) ? clip.insert : track.insert;
+      if (id === 0) directTracks.add(clip.track);
+      else playing.add(id);
+      continue;
+    }
+    let used = patterns.get(clip.ref);
+    if (!used) {
+      const notes = project.patterns.find(p => p.id === clip.ref)?.notes ?? [];
+      const inputs = new Set(notes.filter(n => !n.muted && !n.slide).map(n => n.ch));
+      used = channels.flatMap((c, i) => !c.mute && !c.frozen && !c.midiOut &&
+        (inputs.has(c.id) || (c.func?.layer && inputs.has(c.func.layer.input))) ? [i] : []);
+      patterns.set(clip.ref, used);
+    }
+    for (const i of used) {
+      homes[i].add(clip.track);
+      const route = channels[i].insert;
+      const id = route != null && byId.has(route) ? route : track.insert;
+      if (id !== 0) playing.add(id);
+    }
+  }
+  const sources = [...playing].filter(id => byId.get(id)?.muted === false);
+  const jobs: Pick<Insert, 'id' | 'name'>[] = inserts.filter(m => m.id !== 0 && !m.muted && sources.some(id => reaches(project, id, m.id)));
+  const first = 1 + Math.max(0, ...byId.keys());
+  channels.forEach((c, i) => {
+    if (!homes[i].size) return;
+    const route = c.insert != null && byId.has(c.insert) ? c.insert : null;
+    const direct = [...homes[i]].filter(j => tracks[j].insert === 0);
+    if (route === 0 || (route == null && direct.length === homes[i].size)) jobs.push({ id: first + i, name: c.name });
+    else if (route == null) direct.forEach(j => directTracks.add(j));
   });
+  tracks.forEach((t, i) => {
+    if (directTracks.has(i)) jobs.push({ id: first + channels.length + i, name: t.name });
+  });
+  return jobs;
 }
 
 /** A file name safe on Windows, macOS and Linux — mirrors `actions::safe_file_stem`. */
