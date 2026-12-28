@@ -6,7 +6,9 @@
 //! per voice:  exciter (Strike / Pluck / Bow / Dust + 2x-oversampled Grit)
 //!               ├──► 24-mode impulse-invariant modal bank (+ 3 beating modes for Life)
 //!               └──► Karplus-Strong waveguide (String end of Material, exact allpass tuning)
-//!               └──► DC blocker → per-note stereo pan → voice sum
+//!               └──► DC blocker
+//!   + Contact (the knock of the hit itself) + Rattle (snare wires / sizzle, fed by the body)
+//!               └──► per-note stereo pan → voice sum
 //! per channel: stereo voice sum ──► Ensemble (3-voice 120° BBD chorus) ──► Space (ReverbV2)
 //! ```
 //!
@@ -75,7 +77,7 @@ pub const SPACE: (f32, f32, f32) = (0.0, 100.0, 22.0);
 
 /// Output headroom so a single full-velocity note sits near -12 dBFS and a 6-note chord stays
 /// comfortably below 0 dBFS without clipping across all presets.
-pub const HEADROOM: f32 = 0.082;
+pub const HEADROOM: f32 = 0.067;
 
 /// Mode frequency ratios for the 5 physical materials (all sorted ascending and anchored at
 /// mode 0 = `1.000` so sweeping `Material` never jumps pitch by an octave):
@@ -149,6 +151,23 @@ pub const MATERIAL_WEIGHTS: [[f32; MODES]; MATERIALS] = [
         0.085, 0.08, 0.075,
     ],
 ];
+
+/// How fast each material loses its highs relative to its fundamental, as a multiplier on the
+/// `(f_k / f0)^2` damping term of [`mode_t60`]. Internal friction is what the ear reads as the
+/// material: wood swallows its overtones within a few cycles, glass and metal keep them ringing.
+/// The fundamental's own T60 is untouched, so Decay means the same on every material.
+pub const MATERIAL_HF_LOSS: [f32; MATERIALS] = [1.0, 1.8, 0.35, 0.16, 1.3];
+
+/// Contact noise of a hit, per material: `(level, centre Hz)` at full Hardness.
+const CONTACT: [(f32, f32); MATERIALS] = [(0.30, 3200.0), (0.75, 1700.0), (0.40, 6000.0), (0.50, 5200.0), (0.85, 2300.0)];
+
+/// Contact time of a mallet relative to a soft body: stiff glass and metal throw it back sooner.
+const CONTACT_TIME: [f32; MATERIALS] = [0.9, 1.0, 0.65, 0.55, 1.0];
+
+/// Peak upward pitch of a hard hit on Membrane (a struck skin is briefly tighter), and how fast it
+/// settles back.
+const TENSION_DEPTH: f32 = 0.09;
+const TENSION_TAU_S: f32 = 0.022;
 
 /// Detuning offsets in cents for the 3 doubled beating modes when Life > 0.
 const BEAT_CENTS: [f32; BEAT_MODES] = [4.5, -6.2, 8.1];
@@ -328,14 +347,47 @@ pub fn fundamental_t60(f0: f32, decay_s: f32) -> f32 {
     (decay_s.clamp(DECAY_S.0, DECAY_S.1) * pitch_scale).clamp(0.04, 14.0)
 }
 
+/// Linear interpolation of a per-material table at normalized `material`.
+#[inline]
+fn material_lerp(material: f32, table: impl Fn(usize) -> f32) -> f32 {
+    let m = material.clamp(0.0, 1.0) * (MATERIALS - 1) as f32;
+    let i = (m as usize).min(MATERIALS - 2);
+    let t = m - i as f32;
+    table(i) + (table(i + 1) - table(i)) * t
+}
+
+/// [`MATERIAL_HF_LOSS`] at normalized `material`.
+#[inline]
+pub fn hf_loss(material: f32) -> f32 {
+    material_lerp(material, |i| MATERIAL_HF_LOSS[i])
+}
+
+/// How much of the body's motion shakes something loose, `0..=1`: nothing up to Glass, a sizzle on
+/// Metal, full snare wires on Membrane. Squared in Grit, so the low settings most sounds use stay clean.
+#[inline]
+pub fn rattle_amount(material: f32, grit: f32) -> f32 {
+    let m = material.clamp(0.0, 1.0);
+    let metal = ((m - 0.55) / 0.20).clamp(0.0, 1.0) * 0.45;
+    let skin = ((m - 0.75) / 0.25).clamp(0.0, 1.0) * 0.55;
+    let g = grit.clamp(0.0, 1.0);
+    (metal + skin) * g * g
+}
+
+/// How much of a drum skin the material is, `0..=1` (starts past Metal).
+#[inline]
+fn skin_amount(material: f32) -> f32 {
+    ((material - 0.75) / 0.25).clamp(0.0, 1.0)
+}
+
 /// Per-mode decay time `T60_k` in seconds: normalized to `f0` via `R_k = b1 * (1 + c_hf * (r^2 - 1))`
 /// plus gentle absolute-Hz air absorption so high partials die naturally before the fundamental.
+/// `material` scales the frequency-dependent part ([`MATERIAL_HF_LOSS`]).
 #[inline]
-pub fn mode_t60(f0: f32, ratio: f32, decay_s: f32, brightness: f32) -> f32 {
+pub fn mode_t60(f0: f32, ratio: f32, decay_s: f32, brightness: f32, material: f32) -> f32 {
     let t60_0 = fundamental_t60(f0, decay_s);
     let b1 = 1.0 / t60_0;
     let inv_b = 1.0 - brightness.clamp(0.0, 1.0);
-    let c_hf = 0.025 + 0.85 * inv_b * inv_b;
+    let c_hf = (0.025 + 0.85 * inv_b * inv_b) * hf_loss(material);
     let r = ratio.max(1.0);
     let fk = f0 * r;
     let air = 0.00022 * (fk * 0.001) * (fk * 0.001);
@@ -367,7 +419,7 @@ pub fn mode_profile(material: f32, structure: f32, position: f32, brightness: f3
     for (k, slot) in out.iter_mut().enumerate() {
         let (r, w) = mode_ratio_weight(k, material, structure);
         let lvl = (position_gain(k, x).abs() * w * spectral_tilt(r, brightness)).min(1.0);
-        let rel_t = (mode_t60(f0, r, decay_s, brightness) / t0).clamp(0.0, 1.0);
+        let rel_t = (mode_t60(f0, r, decay_s, brightness, material) / t0).clamp(0.0, 1.0);
         *slot = (r, lvl, rel_t);
     }
     out
@@ -401,19 +453,33 @@ fn next_u01(rng: &mut u32) -> f32 {
     (next_noise(rng) + 1.0) * 0.5
 }
 
-/// 2x oversampled soft saturation (`tanh(drive * x) / tanh_norm`) for exciter Grit.
+/// Loudest level gain Grit may add. The knob is for texture: it used to reach +15 dB.
+const GRIT_MAX_GAIN: f32 = 1.6;
+
+/// `tanh` to within 3 %, reaching exactly 1 at 3 with a flat slope. Grit runs it twice per voice
+/// and sample, where the library `tanh` alone cost a fifth of the whole instrument.
 #[inline]
-fn grit_saturate_2x(x: f32, prev_x: &mut f32, drive: f32) -> f32 {
-    if drive <= 1.001 {
+fn soft_clip(x: f32) -> f32 {
+    let x = x.clamp(-3.0, 3.0);
+    x * (27.0 + x * x) / (27.0 + 9.0 * x * x)
+}
+
+/// 2x oversampled soft saturation for exciter Grit. `peak` is the exciter's running peak: the curve
+/// is driven relative to it, because exciter samples are a few hundredths at most and an absolute
+/// curve would stay in its linear part and only make them louder. `norm` is `1 / soft_clip(drive)`,
+/// worked out at the control rate.
+#[inline]
+fn grit_saturate_2x(x: f32, prev_x: &mut f32, drive: f32, norm: f32, peak: f32) -> f32 {
+    if drive <= 1.001 || peak < 1e-9 {
         *prev_x = x;
         return x;
     }
     let mid = 0.5 * (*prev_x + x);
     *prev_x = x;
-    let inv = 1.0 / drive.tanh();
-    let y0 = (drive * mid).tanh() * inv;
-    let y1 = (drive * x).tanh() * inv;
-    0.5 * (y0 + y1)
+    let k = drive / peak;
+    let y0 = soft_clip(k * mid) * norm;
+    let y1 = soft_clip(k * x) * norm;
+    0.5 * (y0 + y1) * peak * (drive * norm).min(GRIT_MAX_GAIN)
 }
 
 /// One impulse-invariant two-pole modal resonator (`y = a1*s1 + a2*s2 + b0*x`).
@@ -497,6 +563,32 @@ pub struct ResVoice {
     exc_lp: f32,
     exc_hp: f32,
     exc_grit_prev: f32,
+    /// Running peak of the exciter, the reference Grit's saturation is driven against.
+    exc_peak: f32,
+    grit_drive: f32,
+    grit_norm: f32,
+    k_peak: f32,
+    /// Contact noise: PRNG of its own (the exciter's sequence is unchanged), envelope and band.
+    air_rng: u32,
+    hit_env: f32,
+    hit_k: f32,
+    hit_lp: f32,
+    hit_hp: f32,
+    hit_lp_a: f32,
+    hit_hp_a: f32,
+    hit_gain: f32,
+    /// Rattle: follower of the body's motion that opens the wires, and their band.
+    rat_env: f32,
+    rat_atk: f32,
+    rat_rel: f32,
+    rat_lp: f32,
+    rat_hp: f32,
+    rat_lp_a: f32,
+    rat_hp_a: f32,
+    rat_gain: f32,
+    /// Extra pitch of a freshly struck skin (0 once it has settled).
+    tension: f32,
+    tension_k: f32,
     /// Bow continuous friction phase & ASR envelope.
     bow_phase: f32,
     bow_env: f32,
@@ -581,6 +673,28 @@ impl ResVoice {
             exc_lp: 0.0,
             exc_hp: 0.0,
             exc_grit_prev: 0.0,
+            exc_peak: 0.0,
+            grit_drive: 1.0,
+            grit_norm: 1.0,
+            k_peak: (-1.0 / (0.010 * sr)).exp(),
+            air_rng: 0x1F12_3BB5,
+            hit_env: 0.0,
+            hit_k: 0.0,
+            hit_lp: 0.0,
+            hit_hp: 0.0,
+            hit_lp_a: 0.3,
+            hit_hp_a: 0.1,
+            hit_gain: 0.0,
+            rat_env: 0.0,
+            rat_atk: 1.0 - (-1.0 / (0.0008 * sr)).exp(),
+            rat_rel: 0.0,
+            rat_lp: 0.0,
+            rat_hp: 0.0,
+            rat_lp_a: 0.5,
+            rat_hp_a: 0.2,
+            rat_gain: 0.0,
+            tension: 0.0,
+            tension_k: (-1.0 / (TENSION_TAU_S * sr)).exp(),
             bow_phase: 0.0,
             bow_env: 0.0,
             dust_wait: 0,
@@ -659,6 +773,10 @@ impl ResVoice {
         self.exc_lp = 0.0;
         self.exc_hp = 0.0;
         self.exc_grit_prev = 0.0;
+        self.exc_peak = 0.0;
+        self.air_rng = self.rng.rotate_left(11) ^ 0x1F12_3BB5;
+        (self.hit_lp, self.hit_hp) = (0.0, 0.0);
+        (self.rat_env, self.rat_lp, self.rat_hp) = (0.0, 0.0, 0.0);
         self.bow_phase = next_u01(&mut self.rng);
         self.bow_env = 0.0;
         self.dust_wait = 0;
@@ -667,9 +785,12 @@ impl ResVoice {
         let eff_hard = self.eff_hardness();
         let dur_s = match self.exciter {
             0 => {
-                // Strike: realistic mallet contact 3.8 ms (soft felt) .. 0.28 ms (hard metal),
-                // bounded relative to fundamental period so high marimba/bell notes stay full.
-                let base = 0.0038 + (0.00028 - 0.0038) * eff_hard.powf(0.65);
+                // Strike: mallet contact 3.8 ms (soft felt) .. 0.12 ms (hard metal), shorter on
+                // stiffer bodies. The pulse is a lowpass near `1.5 / contact`, so its length alone
+                // decides whether the material's overtones are heard at all; equal steps of
+                // Hardness are equal ratios of contact time. Bounded relative to the fundamental
+                // period so high marimba/bell notes stay full.
+                let base = 0.0038 * (0.00012 / 0.0038_f32).powf(eff_hard) * material_lerp(self.s_mat, |i| CONTACT_TIME[i]);
                 let pitch_cap = (0.75 / self.f0.max(40.0)).max(0.0009);
                 base.min(pitch_cap) * (1.0 + 1.8 * self.s_sus * self.s_sus)
             }
@@ -681,6 +802,9 @@ impl ResVoice {
             _ => 0.0,
         };
         self.exc_dur = (dur_s * self.sr).round().max(4.0) as u32;
+        // only a hit has a contact: Bow and Dust keep touching the body and are heard through it
+        self.hit_env = if self.exciter < 2 { 1.0 } else { 0.0 };
+        self.tension = if self.exciter == 0 { TENSION_DEPTH * skin_amount(self.s_mat) * eff_hard * self.vel } else { 0.0 };
 
         // Motion LFO: staggered phase and subtle per-voice rate variation
         self.lfo_phase = next_u01(&mut self.rng);
@@ -699,7 +823,8 @@ impl ResVoice {
         self.last_bend = 1.0;
         self.ctrl_cnt = 0;
 
-        self.update_coefficients(1.0, p.motion_target);
+        self.update_coefficients(1.0 + self.tension, p.motion_target);
+        self.last_bend = 1.0 + self.tension;
     }
 
     /// Silences the waveguide's delay line, loop filters and pick comb (bounded, allocation-free).
@@ -779,7 +904,7 @@ impl ResVoice {
             let fade = nyquist_fade(fk, sr);
             let fk_clamped = fk.min(0.46 * sr);
             let w = TAU * fk_clamped / sr;
-            let t60_k = mode_t60(f0, ratio, decay_eff, eff_bright);
+            let t60_k = mode_t60(f0, ratio, decay_eff, eff_bright, self.s_mat);
             let r = (-6.907_755_3 / (t60_k * sr)).exp();
 
             // Position coupling and spectral tilt are applied strictly to the INPUT gain b0!
@@ -799,7 +924,7 @@ impl ResVoice {
             let fade = nyquist_fade(fk, sr);
             let fk_clamped = fk.min(0.46 * sr);
             let w = TAU * fk_clamped / sr;
-            let t60_k = mode_t60(f0, ratio, decay_eff, eff_bright) * 0.92;
+            let t60_k = mode_t60(f0, ratio, decay_eff, eff_bright, self.s_mat) * 0.92;
             let r = (-6.907_755_3 / (t60_k * sr)).exp();
             let g_in = position_gain(b, x) * weight * spectral_tilt(ratio, eff_bright) * spec_norm * fade * beat_amt;
             self.beat[b].a1 = 2.0 * r * w.cos();
@@ -838,6 +963,34 @@ impl ResVoice {
         let lp_mag = ((1.0 - lp_g) * (1.0 - lp_g) + lp_g * lp_g + 2.0 * lp_g * (1.0 - lp_g) * w0.cos()).sqrt().max(0.1);
         let rho_total = (-6.907_755_3 * period / (t60_0 * sr)).exp();
         self.wg_rho = (rho_total / lp_mag).clamp(0.0, 0.9997);
+
+        self.grit_drive = 1.0 + self.s_grit * 4.5;
+        self.grit_norm = 1.0 / soft_clip(self.grit_drive);
+
+        // White noise has the same power at every rate, so a fixed band needs `sqrt(sr)` to stay
+        // equally loud. Most notes have neither contact left nor anything to rattle: skip both.
+        let pole = |hz: f32| 1.0 - (-TAU * hz.min(0.45 * sr) / sr).exp();
+        let rate_comp = (sr / 48_000.0).sqrt();
+        // Contact: a short band of noise, higher and tighter the harder the mallet.
+        if self.hit_env > 1e-4 {
+            let centre = material_lerp(self.s_mat, |i| CONTACT[i].1) * (0.45 + 0.75 * eff_hard);
+            self.hit_lp_a = pole(centre * 1.8);
+            self.hit_hp_a = pole(centre * 0.55);
+            let hit_tau = if self.exciter == 1 { 0.0022 } else { 0.0055 - 0.0035 * eff_hard };
+            self.hit_k = (-1.0 / (hit_tau * sr)).exp();
+            self.hit_gain =
+                material_lerp(self.s_mat, |i| CONTACT[i].0) * (0.25 + 4.5 * eff_hard * eff_hard) * (0.7 + 0.9 * self.s_grit) * rate_comp;
+        }
+
+        // Rattle: wires on a skin, sizzle on a plate. They keep going a little after the body does.
+        self.rat_gain = rattle_amount(self.s_mat, self.s_grit) * 2.6 * rate_comp;
+        if self.rat_gain > 1e-5 {
+            let skin = skin_amount(self.s_mat);
+            self.rat_lp_a = pole(12_000.0 - 3_500.0 * skin);
+            self.rat_hp_a = pole(5_500.0 - 3_900.0 * skin);
+            let rat_t60 = (0.10 + 0.9 * decay_eff).min(0.9);
+            self.rat_rel = (-6.907_755_3 / (rat_t60 * sr)).exp();
+        }
     }
 
     /// Generates one sample of the voice's exciter signal (with 2x-oversampled Grit).
@@ -960,8 +1113,9 @@ impl ResVoice {
             let bp_n = next_noise(&mut self.rng);
             self.exc_hp += self.k_hp_grit * (bp_n - self.exc_hp);
             let grit_noise = (bp_n - self.exc_hp) * grit * 0.25 * raw.abs().min(1.0);
-            let drive = 1.0 + grit * 4.5;
-            grit_saturate_2x(raw + grit_noise, &mut self.exc_grit_prev, drive)
+            let x = raw + grit_noise;
+            self.exc_peak = x.abs().max(self.exc_peak * self.k_peak);
+            grit_saturate_2x(x, &mut self.exc_grit_prev, self.grit_drive, self.grit_norm, self.exc_peak)
         } else {
             self.exc_grit_prev = raw;
             raw
@@ -998,6 +1152,13 @@ impl ResVoice {
         }
         self.drift += (self.drift_target - self.drift) * self.k_drift;
 
+        // A struck skin starts sharp and settles; it rides on the bend, so it shares its update rate
+        let bend = if self.tension > 1e-4 {
+            self.tension *= self.tension_k;
+            bend * (1.0 + self.tension)
+        } else {
+            bend
+        };
         // Control-rate coefficient update: every 64 samples, and every 8 while the bend moves
         // (a glide changes it each sample; recomputing every mode per sample is too costly)
         if self.ctrl_cnt == 0 || (self.ctrl_cnt & 7 == 0 && (bend - self.last_bend).abs() > 1e-5) {
@@ -1066,11 +1227,30 @@ impl ResVoice {
         self.dc_y1 = y_dc;
         self.last_y = y_dc;
 
-        // 5. Voice steal / release safety fade
+        // 5. What the body does not radiate itself: the knock of the contact and loose parts
+        let mut extra = 0.0f32;
+        if self.hit_env > 1e-4 {
+            let n = next_noise(&mut self.air_rng);
+            self.hit_lp += self.hit_lp_a * (n - self.hit_lp);
+            self.hit_hp += self.hit_hp_a * (self.hit_lp - self.hit_hp);
+            extra += (self.hit_lp - self.hit_hp) * self.hit_env * self.hit_gain;
+            self.hit_env *= self.hit_k;
+        }
+        if self.rat_gain > 1e-5 {
+            let a = y_dc.abs();
+            self.rat_env =
+                if a > self.rat_env { self.rat_env + (a - self.rat_env) * self.rat_atk } else { flush(self.rat_env * self.rat_rel) };
+            let n = next_noise(&mut self.air_rng);
+            self.rat_lp += self.rat_lp_a * (n - self.rat_lp);
+            self.rat_hp += self.rat_hp_a * (self.rat_lp - self.rat_hp);
+            extra += (self.rat_lp - self.rat_hp) * self.rat_env * self.rat_gain;
+        }
+
+        // 6. Voice steal / release safety fade
         if self.steal_fading {
             self.rel_gain *= self.steal_fade_k;
         }
-        let out = y_dc * self.rel_gain;
+        let out = (y_dc + extra) * self.rel_gain;
 
         // Track output energy envelope for automatic voice completion (`spent`)
         let abs_y = out.abs();
@@ -1942,6 +2122,44 @@ pub const PRESETS: &[Preset] = &[
         ensemble: 24.0,
         space: 38.0,
     },
+    Preset {
+        name: "Wire Snare",
+        genre: "Drums",
+        exciter: 0, // Strike
+        hardness: 92.0,
+        grit: 75.0,
+        sustain: 8.0,
+        material: 100.0, // Membrane: Grit is the wires
+        structure: 20.0,
+        position: 70.0,
+        brightness: 70.0,
+        decay: 0.28,
+        dynamics: 55.0,
+        motion: 0.0,
+        motion_target: 0,
+        life: 20.0,
+        ensemble: 0.0,
+        space: 8.0,
+    },
+    Preset {
+        name: "Tin Hat",
+        genre: "Drums",
+        exciter: 1, // Pluck
+        hardness: 100.0,
+        grit: 70.0,
+        sustain: 4.0,
+        material: 75.0, // Metal: Grit is the sizzle; play it high
+        structure: 62.0,
+        position: 92.0,
+        brightness: 100.0,
+        decay: 0.12,
+        dynamics: 75.0,
+        motion: 0.0,
+        motion_target: 0,
+        life: 30.0,
+        ensemble: 0.0,
+        space: 6.0,
+    },
 ];
 
 #[cfg(test)]
@@ -2121,7 +2339,7 @@ mod tests {
                 let mut prev = f32::INFINITY;
                 for k in 0..MODES {
                     let (r, _) = mode_ratio_weight(k, mat, 0.2);
-                    let t60 = mode_t60(261.6256, r, 2.0, bright);
+                    let t60 = mode_t60(261.6256, r, 2.0, bright, mat);
                     assert!(t60 <= prev + 1e-6, "mat={mat} bright={bright} mode {k}: t60 {t60} > prev {prev}");
                     prev = t60;
                 }
@@ -2131,7 +2349,7 @@ mod tests {
 
     #[test]
     fn every_preset_passes_validation() {
-        assert_eq!(PRESETS.len(), 22);
+        assert_eq!(PRESETS.len(), 24);
         for p in PRESETS {
             let res = check(
                 p.exciter,

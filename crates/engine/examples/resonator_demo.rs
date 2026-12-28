@@ -1,4 +1,4 @@
-//! Renders all 22 Resonator starter presets (each with a tailored genre-appropriate melody or
+//! Renders all 24 Resonator starter presets (each with a tailored genre-appropriate melody or
 //! chord progression, 8-14 s with tail) plus 3 control-showcase renders (Material sweep, Position
 //! sweep, Exciter switch Strike -> Pluck -> Bow -> Dust) as MP3s via `ffmpeg` into
 //! `C:/Users/skibi/mydaw-resonator-out/mp3/`.

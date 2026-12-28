@@ -9,7 +9,7 @@ import {
   RES_SPACE, RES_STRUCTURE, RES_SUSTAIN,
 } from '../api/types';
 import {
-  modeProfile, modeRatioWeight, mutateResonator, softRound, RES_MATERIAL_RATIOS, RES_MATERIAL_WEIGHTS,
+  modeProfile, modeRatioWeight, mutateResonator, softRound, RES_MATERIAL_HF_LOSS, RES_MATERIAL_RATIOS, RES_MATERIAL_WEIGHTS,
   RES_MODES, RES_PRESETS, resonatorDefault, resonatorError,
 } from './resonator';
 
@@ -66,6 +66,15 @@ describe('the UI Resonator tables and constants mirror crates/engine/src/resonat
     expect(rustWeights.length).toBe(5);
     expect(RES_MATERIAL_RATIOS).toEqual(rustRatios);
     expect(RES_MATERIAL_WEIGHTS).toEqual(rustWeights);
+  });
+
+  it('copies MATERIAL_HF_LOSS exactly, and the spectrum shows it', () => {
+    const m = /pub const MATERIAL_HF_LOSS: \[f32; MATERIALS\] = \[([^\]]+)\]/.exec(source);
+    expect(m).not.toBeNull();
+    expect(RES_MATERIAL_HF_LOSS).toEqual(m![1].split(',').map(Number));
+    // the same partial rings longer on glass than on wood, relative to the note
+    const near4 = (mat: number) => modeProfile(mat, 20, 35, 60, 2).reduce((a, b) => (Math.abs(b.ratio - 4) < Math.abs(a.ratio - 4) ? b : a));
+    expect(near4(50).relDecay).toBeGreaterThan(near4(25).relDecay * 2);
   });
 
   it('copies all starter presets (names, genres and parameters) identically', () => {
