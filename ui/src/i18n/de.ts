@@ -4465,7 +4465,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.upd.check": "Nach Updates suchen",
   "d.upd.checking": "Suche läuft…",
   "d.upd.uptodate": "Sie haben die neueste Version.",
-  "d.usage.ask": "Anonyme Startstatistik teilen",
+  "d.usage.ask": "Start, Betriebssystemfamilie und Synkopa-Version teilen",
   "d.usage.enable": "Freigabe aktivieren",
   "d.usage.off": "Aus",
   "d.usage.on": "Ein",

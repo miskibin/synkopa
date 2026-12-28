@@ -4469,7 +4469,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.upd.check": "Проверить обновления",
   "d.upd.checking": "Проверка…",
   "d.upd.uptodate": "У вас установлена последняя версия.",
-  "d.usage.ask": "Делиться анонимной статистикой запусков",
+  "d.usage.ask": "Сообщать о запуске, типе ОС и версии Synkopa",
   "d.usage.enable": "Включить отправку",
   "d.usage.off": "Выкл.",
   "d.usage.on": "Вкл.",

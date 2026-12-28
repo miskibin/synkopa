@@ -4722,3 +4722,4 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .usageLine [role=status] { color: var(--fg3); }
 .usage summary { color: var(--blue-hi); cursor: pointer; width: fit-content; padding: 3px 0; }
 .newsdlg > .usage { margin: 0; padding: 10px 24px; max-height: 32vh; overflow: auto; flex-shrink: 0; }
+.usage code { display: block; overflow-wrap: anywhere; color: var(--blue-hi); margin: 4px 0; }

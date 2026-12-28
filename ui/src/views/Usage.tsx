@@ -1,3 +1,4 @@
+import { upd } from '../state/updates';
 import { Show } from 'solid-js';
 import { isTauri } from '../api/backend';
 import { t } from '../lib/i18n';
@@ -10,9 +11,9 @@ export function Usage(props: { settings?: boolean }) {
   const [selected, select] = createSignal(true);
   const [error, fail] = createSignal(false);
   // Remember having offered it even when the user simply leaves the welcome screen.
-  onMount(() => { if (!props.settings && usageChoice() === null) setUsage(false); });
+  onMount(() => { if (!props.settings && usageChoice() === null) setUsage(false, upd().current); });
   const save = (on: boolean) => {
-    const ok = setUsage(on);
+    const ok = setUsage(on, upd().current);
     fail(!ok);
     if (ok) change(on);
   };
@@ -27,7 +28,8 @@ export function Usage(props: { settings?: boolean }) {
       <span role="status">{error() ? t('d.usage.error') : enabled() ? t('d.usage.on') : t('d.usage.off')}</span>
     </div>
     <details><summary>{t('d.usage.details')}</summary>
-      <div>{t('d.usage.body')} <code>{launchBody}</code></div>
+      <div>{t('d.usage.body')}</div>
+      <code>{launchBody(upd().current)}</code>
       <strong>{t('d.usage.private')}</strong>
     </details>
   </div>;

@@ -4656,7 +4656,7 @@ export const fr: Record<keyof typeof en, string> = {
   "d.upd.check": "Rechercher des mises à jour",
   "d.upd.checking": "Vérification…",
   "d.upd.uptodate": "Vous avez la dernière version.",
-  "d.usage.ask": "Partager les statistiques anonymes de démarrage",
+  "d.usage.ask": "Partager le lancement, le type de système et la version de Synkopa",
   "d.usage.enable": "Activer le partage",
   "d.usage.off": "Désactivé",
   "d.usage.on": "Activé",

@@ -16,9 +16,13 @@ class UsageTest(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    for body, expected in [(b'{"opened":true}', 204), (b'{"opened":true}', 204),
-                                           (b'{"opened":null}', 400), (b'v0.9.70', 400),
-                                           (b'os-linux', 400), (b'audio', 400)]:
+                    report = b'{"opened":true,"os":"Windows","version":"0.9.70"}'
+                    for body, expected in [(report, 204), (report.replace(b'Windows', b'Linux'), 204),
+                                           (report.replace(b'Windows', b'Win32'), 400),
+                                           (report.replace(b'0.9.70', b'0.9.70-dev'), 400),
+                                           (report.replace(b'true', b'false'), 400),
+                                           (report[:-1] + b',"id":1}', 400),
+                                           (b'{"opened":true}', 400), (b'audio', 400)]:
                         with closing(HTTPConnection(*server.server_address, timeout=3)) as client:
                             client.request('POST', '/usage', body)
                             self.assertEqual(client.getresponse().status, expected)
@@ -27,3 +31,5 @@ class UsageTest(unittest.TestCase):
                     thread.join()
             with closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute('SELECT SUM(n) FROM launches').fetchone(), (2,))
+                rows = db.execute('SELECT kind,value,SUM(n) FROM breakdown GROUP BY kind,value').fetchall()
+                self.assertCountEqual(rows, [('os', 'Linux', 1), ('os', 'Windows', 1), ('version', '0.9.70', 2)])

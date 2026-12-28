@@ -6,7 +6,7 @@
 	}
 	handle /usage {
 		request_body {
-			max_size 15
+			max_size 64
 		}
 		reverse_proxy 127.0.0.1:8789 {
 			header_up -X-Forwarded-For
