@@ -34,7 +34,7 @@ Synkopa borrows FL Studio's workflow, so that is the primary comparison. FL Stud
 | Automation & AI agents | Local CLI (`synkopa`) edits the open project and measures renders; the same commands as MCP tools (`synkopa mcp`) | Python scripting (MIDI controllers, piano roll); Gopher, an in-app assistant (experimental); the command line only renders |
 | Maturity | Version 0.9, active development; expect rough edges | Since 1998, huge community, tutorials, sample packs |
 
-*FL Studio 2026, checked 26 November 2026; see Image-Line's edition comparison for current prices. A sourced table that also covers LMMS and Zrythm: [Synkopa vs FL Studio vs LMMS vs Zrythm](https://miskibin.github.io/synkopa/compare.html). FL Studio is a trademark of Image-Line, and Synkopa is not affiliated with it.*
+*FL Studio 2026, checked 26 November 2026; see Image-Line's edition comparison for current prices. A sourced table that also covers LMMS and Zrythm: [Synkopa vs FL Studio vs LMMS vs Zrythm](https://synkopadaw.org/compare.html). FL Studio is a trademark of Image-Line, and Synkopa is not affiliated with it.*
 
 **Comparing with other free & open-source DAWs:**
 

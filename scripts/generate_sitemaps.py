@@ -7,7 +7,7 @@ import re
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
-BASE = "https://miskibin.github.io/synkopa/"
+BASE = "https://synkopadaw.org/"
 NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 
 class Metadata(HTMLParser):

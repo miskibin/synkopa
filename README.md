@@ -15,13 +15,13 @@
   &nbsp;
   <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk"><img src="https://img.shields.io/badge/Watch%20the%20demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the demo on YouTube"></a>
   &nbsp;
-  <a href="https://miskibin.github.io/synkopa/"><img src="https://img.shields.io/badge/Website-2B2D31?style=for-the-badge" alt="Website"></a>
+  <a href="https://synkopadaw.org/"><img src="https://img.shields.io/badge/Website-2B2D31?style=for-the-badge" alt="Website"></a>
   &nbsp;
   <a href="https://discord.gg/zHMjE3fCY"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Synkopa Discord"></a>
 </p>
 
 <p align="center">
-  <a href="https://miskibin.github.io/synkopa/docs/"><img src="https://img.shields.io/badge/docs-user%20guide" alt="User guide"></a>
+  <a href="https://synkopadaw.org/docs/"><img src="https://img.shields.io/badge/docs-user%20guide" alt="User guide"></a>
     <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/github/v/release/miskibin/synkopa?label=release" alt="Latest release"></a>
   <a href="https://github.com/miskibin/synkopa/tree/stats"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmiskibin%2Fsynkopa%2Fstats%2Fhistory.json&amp;query=%24.release_asset_downloads&amp;label=release%20asset%20downloads&amp;color=blue" alt="Tracked release asset downloads"></a>
 </p>
@@ -50,7 +50,7 @@ Get the package for your system from the [latest release](https://github.com/mis
 > [!NOTE]
 > **First launch.** The macOS build is not notarized yet: open it once, then allow it in System Settings → Privacy & Security → **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Synkopa.app`. The AppImage needs `chmod +x`. If Windows SmartScreen appears, choose **More info → Run anyway**.
 
-A finished song ships with the app (**File → Open demo project**), so you can press Space before you write a note. The [user guide](https://miskibin.github.io/synkopa/docs/) covers setup, recording and sharing projects.
+A finished song ships with the app (**File → Open demo project**), so you can press Space before you write a note. The [user guide](https://synkopadaw.org/docs/) covers setup, recording and sharing projects.
 
 ## Why Synkopa
 
@@ -87,7 +87,7 @@ And one thing no screenshot shows: a [`synkopa` command](#scripting-and-ai-agent
 
 <p align="center"><img src="site/img/readme-plugins.webp" width="100%" alt="Nine built-in effects: FET Compressor, Saturator, Master, Pitch Correct, Reverb, Half-Speed, Stereo, Pump and Delay"></p>
 
-In the box: a wavetable synth, 17 sampled instruments from open recordings, a slice-mode sampler and 26 effects. The full list is in [FEATURES.md](FEATURES.md); more instrument and effect windows are on the [website](https://miskibin.github.io/synkopa/#plugins).
+In the box: a wavetable synth, 17 sampled instruments from open recordings, a slice-mode sampler and 26 effects. The full list is in [FEATURES.md](FEATURES.md); more instrument and effect windows are on the [website](https://synkopadaw.org/#plugins).
 
 **Need more? Free plugins in one click.** **File ▸ Get free plugins…** installs free VST3 instruments and effects from [awesome-free-vst](https://github.com/miskibin/awesome-free-vst) ([browse it](https://miskibin.github.io/awesome-free-vst/)), an open catalog where every plugin is installed and played in Synkopa on Windows and Linux before it is listed. You see whether it works on your system, its editor and its GitHub stars before you click **Install**, and the download is checked against the catalog's SHA-256. Plugins are tested to work, not audited: they run with your permissions, so install only ones you trust. Know a plugin that is missing? [Submit it](https://github.com/miskibin/awesome-free-vst/issues/new?template=submit-plugin.yml); a bot tests it and opens the pull request.
 
@@ -108,7 +108,7 @@ On a matched 89-channel project, Synkopa 0.9.64 opens it in 0.36 s and shows a 6
 
 ## Scripting and AI agents (optional)
 
-Synkopa installs a `synkopa` command that edits the project you have open, or a `.synkopa` file headless with `-p`. A script or a coding agent can read the project as JSON, write notes, route sidechains, bounce offline and read back peak, LUFS and clipping to check its own work. Every command is one step in your undo history. [This trap beat](https://miskibin.github.io/synkopa/#listen) was made that way.
+Synkopa installs a `synkopa` command that edits the project you have open, or a `.synkopa` file headless with `-p`. A script or a coding agent can read the project as JSON, write notes, route sidechains, bounce offline and read back peak, LUFS and clipping to check its own work. Every command is one step in your undo history. [This trap beat](https://synkopadaw.org/#listen) was made that way.
 
 ```sh
 synkopa context --pretty                                # tracks, inserts, patterns, channels
@@ -137,7 +137,7 @@ Version 0.9, with frequent releases. It covers a complete beat and vocal session
 - no Session view or clip launching, so it does not replace Ableton Live or Bitwig for that;
 - macOS is Apple Silicon only and not notarized yet.
 
-How it compares with FL Studio, LMMS, Nota and Ardour: [FEATURES.md](FEATURES.md#how-synkopa-fits-next-to-other-daws) and the [sourced table](https://miskibin.github.io/synkopa/compare.html). The [changelog](CHANGELOG.md) is written for musicians.
+How it compares with FL Studio, LMMS, Nota and Ardour: [FEATURES.md](FEATURES.md#how-synkopa-fits-next-to-other-daws) and the [sourced table](https://synkopadaw.org/compare.html). The [changelog](CHANGELOG.md) is written for musicians.
 
 ## FAQ
 

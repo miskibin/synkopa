@@ -12,7 +12,7 @@ export const MIN_W = 960;
 export const MIN_H = 540;
 export const tooSmall = (w: number, h: number) => w < MIN_W || h < MIN_H;
 
-const SITE = 'https://miskibin.github.io/synkopa/';
+const SITE = 'https://synkopadaw.org/';
 
 export function SmallScreen(props: { onOpen: (anyway: boolean, mobile?: boolean) => void }) {
   const [sent, setSent] = createSignal<'copied' | 'failed' | null>(null);

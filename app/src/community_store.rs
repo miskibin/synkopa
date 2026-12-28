@@ -17,7 +17,7 @@ use wave_engine::model::{FxKind, Project};
 
 use crate::community_registry::{CommunityDescriptor, CommunityRegistry};
 
-pub const COMMUNITY_INDEX_URL: &str = "https://miskibin.github.io/synkopa/community/v1/index.json";
+pub const COMMUNITY_INDEX_URL: &str = "https://synkopadaw.org/community/v1/index.json";
 pub const COMMUNITY_CATALOG_PUBKEY: &str = include_str!("../resources/community/catalog.pub");
 const CACHE_FILE: &str = "community-index-cache.json";
 const MAX_RECENT_INSPECT: usize = 10;
