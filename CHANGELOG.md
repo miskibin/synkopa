@@ -26,6 +26,7 @@ shown in the app after an update and is published as the release notes (see
 - **Every ASIO driver works on its own (Windows).** With several ASIO drivers installed, Synkopa starts only the one you choose. Before, it started the ones listed ahead of it too, and an unplugged Focusrite USB interface blocked all the others. Settings → Audio also keeps showing the driver you chose instead of going back to Default.
 - **Default with ASIO tries the next driver** when the first one does not start.
 - **Stem exports no longer include drum channels you did not use**, or copies of a recording under their names.
+- **Keep working while stems export.** Every file holds the song as it was when you started the export; before, an edit made meanwhile could end up in some of the stems.
 - **Recording on a Mac asks for microphone access.** If it is blocked, Synkopa tells you where to allow it, and Record still captures notes from your MIDI keyboard.
 - **Missing a downloadable kit? The Library shows it.** When a song uses sounds from a kit you have not installed, that kit appears in Browser → Library with its Install button, without turning on **More sounds to download** first.
 

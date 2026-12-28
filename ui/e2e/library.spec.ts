@@ -88,9 +88,19 @@ test('a kit the open song misses sounds of is offered without turning on downloa
     const path = 'lib:wave-drums/kick.flac';
     // a song saved where the kit was installed, opened here
     mock['p'].sources[0].path = path;
-    mock.simulateMovedFiles({ [path]: [] });
+    const piano = `lib:${mock['kits'].find(k => k.name === 'Upright Piano')!.id}/a.flac`;
+    mock['p'].sources[1].path = piano;
+    mock.simulateMovedFiles({ [path]: [], [piano]: [] });
   });
   await expect(drums.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+  // an instrument's kit is offered once, also with its own section open
+  const upright = browser.locator('.kit').filter({ hasText: 'Upright Piano' });
+  await expect(upright).toHaveCount(1);
+  await browser.getByRole('button', { name: 'Customize browser' }).click();
+  await app.locator('.mi').filter({ hasText: 'Instrument samples' }).click();
+  await browser.getByRole('button', { name: 'Instrument samples', exact: true }).click();
+  await expect(browser.locator('.kit')).not.toHaveCount(2);
+  await expect(upright).toHaveCount(1);
 });
 
 test('Instrument samples stay behind one disclosure, including after a kit is installed', async ({ app }) => {

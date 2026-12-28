@@ -48,7 +48,7 @@ impl Engine {
     }
 
     /// Mixer inserts and buses in use, then export-only routes for sources going straight
-    /// to Master. The IDs stay the same while the project is edited. Silent renders are still dropped.
+    /// to Master. The IDs are valid for this project snapshot. Silent renders are still dropped.
     pub fn stem_inserts(project: &Project) -> Vec<(Id, String)> {
         let (playing, direct) = stem_routes(project);
         let mut jobs: Vec<_> = project
@@ -155,12 +155,60 @@ impl Engine {
         progress: &mut dyn FnMut(RenderProgress),
         levels: Option<&mut LevelTap>,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        self.render_bounce_of(None, stem, pattern, from, to, tail, sample_rate, cancel, progress, levels)
+    }
+
+    /// The project as it is now, for an export of several files ([`Self::render_bounce_frozen`]).
+    pub fn freeze_for_export(&self) -> Result<ExportSnapshot, EngineError> {
+        let epoch = self.core.lock().replaced_at;
+        let project = self.lock_with_plugin_states(epoch)?.project.clone();
+        Ok(ExportSnapshot { project, epoch })
+    }
+
+    /// [`Self::render_bounce_report`] of `snapshot` instead of the live project: every file of one
+    /// export plays the same song, whatever is edited meanwhile, and [`Self::stem_inserts`] of the
+    /// snapshot stays valid. An error when another project was opened since.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_bounce_frozen(
+        &self,
+        snapshot: &ExportSnapshot,
+        stem: Option<Id>,
+        pattern: Option<Id>,
+        from: f64,
+        to: f64,
+        tail: RenderTail,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        let out = self.render_bounce_of(Some(&snapshot.project), stem, pattern, from, to, tail, sample_rate, cancel, progress, None);
+        // before the render's own outcome: without its audio the old song is silent or fails
+        graph::same_project(&self.core.lock(), snapshot.epoch)?;
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_bounce_of(
+        &self,
+        frozen: Option<&Project>,
+        stem: Option<Id>,
+        pattern: Option<Id>,
+        from: f64,
+        to: f64,
+        tail: RenderTail,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+        levels: Option<&mut LevelTap>,
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
         if let Some(id) = pattern {
-            if !self.core.lock().project.patterns.iter().any(|p| p.id == id) {
+            let has = |p: &Project| p.patterns.iter().any(|p| p.id == id);
+            if !frozen.map_or_else(|| has(&self.core.lock().project), has) {
                 return Err(EngineError::Msg(format!("no pattern {id}")));
             }
         }
-        let scope = move |p: Project| {
+        let scope = move |live: Project| {
+            let p = frozen.cloned().unwrap_or(live);
             let p = match pattern {
                 // a pattern bounce plays at one constant tempo, the base BPM (like PAT mode):
                 // the song's map would apply to pattern-local beats
@@ -998,6 +1046,13 @@ fn wait_until_loaded(
         }
     }
     Ok(())
+}
+
+/// The project at the start of an export ([`Engine::freeze_for_export`]).
+pub struct ExportSnapshot {
+    pub project: Project,
+    /// Which opened project it is ([`Core::replaced_at`]).
+    epoch: u64,
 }
 
 /// How a render's tail ended ([`Engine::render_bounce_report`]): how long the range played,
@@ -1894,11 +1949,6 @@ pub fn pattern_project(mut p: Project, id: Id) -> Project {
     p
 }
 
-// Ids of the export-only strips, made of the source's own id: every stem of an export renders the
-// project as it is by then, and an edit made meanwhile must not hand one strip's id to another.
-const DIRECT_CHANNEL: Id = 1 << 62;
-const DIRECT_TRACK: Id = 1 << 61;
-
 enum DirectStem {
     Channel(usize),
     Track(usize),
@@ -1956,17 +2006,19 @@ fn stem_routes(p: &Project) -> (HashSet<Id>, Vec<(Id, DirectStem, String)>) {
     }
     playing.retain(|&id| p.insert(id).is_some_and(|m| !m.muted));
     let mut direct = Vec::new();
+    let first = p.inserts.iter().map(|m| m.id).max().unwrap_or(0) + 1;
     for (j, tracks) in tracks_by_channel.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
         let c = &p.channels[j];
         let route = c.insert.filter(|&id| p.insert(id).is_some());
         if route == Some(0) || (route.is_none() && tracks.iter().all(|&i| p.tracks[i].insert == 0)) {
-            direct.push((DIRECT_CHANNEL | c.id, DirectStem::Channel(j), c.name.clone()));
+            direct.push((first + j as Id, DirectStem::Channel(j), c.name.clone()));
         } else if route.is_none() {
             direct_tracks.extend(tracks.iter().copied().filter(|&i| p.tracks[i].insert == 0));
         }
     }
+    let first_track = first + p.channels.len() as Id;
     for (i, t) in p.tracks.iter().enumerate().filter(|(i, _)| direct_tracks.contains(i)) {
-        direct.push((DIRECT_TRACK | t.id, DirectStem::Track(i), t.name.clone()));
+        direct.push((first_track + i as Id, DirectStem::Track(i), t.name.clone()));
     }
     (playing, direct)
 }

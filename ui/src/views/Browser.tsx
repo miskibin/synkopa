@@ -1323,7 +1323,7 @@ function LibraryTab(props: { controls: BrowserControls }) {
             <Chev open={instrumentSamplesOpen()} />
             <span class="ell">{t('d.br.instrumentSamples')}</span>
           </button>
-          <For each={instrumentKits()}>{kitRow}</For>
+          <For each={instrumentKits().filter(k => k.installed || narrowed() || !songNeeds().has(k.id))}>{kitRow}</For>
         </Show>
         </div>
       </div>
