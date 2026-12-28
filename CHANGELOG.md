@@ -4,21 +4,29 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.70 — 2026-12-28
 
 ### Added
 
+- **Instrument tracks.** Drag an instrument from Browser → Plugins onto a Playlist track header: it gets a channel, a mixer insert and an empty pattern. Click the lane to draw the pattern, double-click the clip to edit its notes. Name, colour, icon, mute and solo stay the same in the Playlist, Channel Rack and Mixer. For a channel you already have, right-click a free header and choose **Track mode → Instrument track → Use existing**.
+- **Browser and Patterns on either side.** Drag the Browser's tab bar to the left or right edge, or pull the **Patterns** heading out to keep patterns and samples open side by side.
+- **French.** Choose **Français** in Settings.
 - **Sand on the Resonator.** The Resonator window has a small plate covered in sand: it jumps with the sound and settles into the figure your settings draw. Turn Material or Structure and watch it change.
 - **Two drum presets for the Resonator**, Wire Snare and Tin Hat.
 
 ### Changed
 
+- **One search for the whole Browser.** What you type stays when you switch tabs, and matches from the other tabs appear below. The new **Project** tab holds Patterns and Audio together.
+- **Stems export as one ZIP.** Turn off **More → ZIP** to choose a folder instead.
 - **The Resonator's materials sound like their names.** Wood is dry, glass and metal keep ringing, a drum skin starts slightly sharp and drops to its note. Hardness now reaches a real click, and Grit adds snare wires to a skin and sizzle to metal instead of mostly making it louder. Songs that use the Resonator will sound different.
 
 ### Fixed
 
 - **Playing an arpeggio live over a running song no longer freezes the sound.** Holding a key on a channel with the arpeggiator on, while the song or a pattern played, could hang the audio engine.
 - **Every ASIO driver works on its own (Windows).** With several ASIO drivers installed, Synkopa starts only the one you choose. Before, it started the ones listed ahead of it too, and an unplugged Focusrite USB interface blocked all the others. Settings → Audio also keeps showing the driver you chose instead of going back to Default.
+- **Default with ASIO tries the next driver** when the first one does not start.
+- **Stem exports no longer include drum channels you did not use**, or copies of a recording under their names.
+- **Recording on a Mac asks for microphone access.** If it is blocked, Synkopa tells you where to allow it.
 
 ## 0.9.69 — 2026-12-27
 
