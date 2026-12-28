@@ -19,7 +19,7 @@ describe('askPrompt', () => {
   it('names the version, the user guide, the view and the question', () => {
     const p = askPrompt('  jak dodać kanał?  ', { version: '0.4.0', view: 'Mixer' });
     expect(p).toContain('Synkopa 0.4.0');
-    expect(p).toContain('https://miskibin.github.io/synkopa/docs/');
+    expect(p).toContain('https://synkopadaw.org/docs/');
     expect(p).toContain('Read the official user guide and relevant linked pages before answering.');
     expect(p).toContain('rather than guessing');
     expect(p).not.toContain('Check its source code');

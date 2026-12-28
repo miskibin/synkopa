@@ -162,7 +162,7 @@ jobs:
           cat >> release-body.md <<'TIPS_EOF'
 
           ---
-          Synkopa (formerly WAVE): a fast, FL-Studio-style DAW. Website and audio examples: https://miskibin.github.io/synkopa/
+          Synkopa (formerly WAVE): a fast, FL-Studio-style DAW. Website and audio examples: https://synkopadaw.org/
           **Which file to download:** the Windows `-setup.exe`, the macOS `.dmg` or a Linux `.AppImage` / `.deb` / `.rpm`. Files starting with `updater-`, the `.app.tar.gz`, the `.sig` files and `latest.json` are what installed copies download when they update themselves; you do not need them.
           * The Windows installer is built **with ASIO** (Settings → Audio → ASIO) and includes the Synkopa Keys piano.
           * Windows: there is no `.msi` any more. If you installed it from an `.msi`, uninstall it and install `Synkopa_…_x64-setup.exe` once; updates then arrive by themselves.

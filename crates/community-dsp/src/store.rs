@@ -21,7 +21,7 @@ pub const MAX_INDEX_PAYLOAD_BYTES: usize = 1024 * 1024;
 pub const MAX_INDEX_SIG_BYTES: usize = 4096;
 pub const INDEX_SCHEMA_VERSION: u32 = 1;
 
-/// Wire envelope published at `https://miskibin.github.io/synkopa/community/v1/index.json`.
+/// Wire envelope published at `https://synkopadaw.org/community/v1/index.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SignedIndexEnvelope {

@@ -48,7 +48,7 @@ The rules that decide which features, built-in plugins, factory content and pull
 - [Synkopa Instruments](https://github.com/miskibin/synkopa/blob/main/docs/keys.md): the 11 sampled instruments, articulations and credits
 - [Benchmarks vs FL Studio](https://github.com/miskibin/synkopa/blob/main/perf/realworld/README.md): real-world desktop timings and methodology
 - [Architecture](https://github.com/miskibin/synkopa/blob/main/docs/architecture.md): engine, ops and undo, telemetry, UI boundaries
-- [How the Rust audio engine and the SolidJS UI talk](https://miskibin.github.io/synkopa/blog/rust-audio-engine-web-ui.html): command rings, graph swaps, binary telemetry, one frame loop
-- [Synkopa vs FL Studio vs LMMS vs Zrythm](https://miskibin.github.io/synkopa/compare.html): one table with sources: operating systems, licence, pattern workflow, recording, VST3, vocal tuning, stems, CLI and AI control
+- [How the Rust audio engine and the SolidJS UI talk](https://synkopadaw.org/blog/rust-audio-engine-web-ui.html): command rings, graph swaps, binary telemetry, one frame loop
+- [Synkopa vs FL Studio vs LMMS vs Zrythm](https://synkopadaw.org/compare.html): one table with sources: operating systems, licence, pattern workflow, recording, VST3, vocal tuning, stems, CLI and AI control
 - [Changelog](https://github.com/miskibin/synkopa/blob/main/CHANGELOG.md): what changed in each release
 - [Video](https://www.youtube.com/watch?v=wtuHDyIQpYk)

@@ -4,7 +4,7 @@
 
 export type AskService = 'chatgpt' | 'deepwiki';
 
-export const DOCS_URL = 'https://miskibin.github.io/synkopa/docs/';
+export const DOCS_URL = 'https://synkopadaw.org/docs/';
 export const MAX_ASK_URL = 2000;
 const CHATGPT_URL = 'https://chatgpt.com/?q=';
 const CHATGPT_HOME = 'https://chatgpt.com/';
