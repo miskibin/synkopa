@@ -1328,6 +1328,11 @@ impl Engine {
         }
     }
 
+    /// Read the transport without cloning the project or holding a lock across a permission prompt.
+    pub fn transport(&self) -> TransportDto {
+        self.core.lock().transport.clone()
+    }
+
     pub fn state(&self) -> StateDto {
         let c = self.core.lock();
         self.dto(&c)

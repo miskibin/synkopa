@@ -310,6 +310,18 @@ async fn fx_catalog() -> R<wave_engine::catalog::Catalog> {
 
 // ---------------------------------------------------------------- transport & telemetry
 
+#[cfg(target_os = "macos")]
+fn require_microphone() -> R<()> {
+    unsafe extern "C" {
+        fn synkopa_microphone_access() -> std::ffi::c_int;
+    }
+    // SAFETY: the linked Objective-C helper takes no pointers and runs on a blocking worker.
+    if unsafe { synkopa_microphone_access() } == 0 {
+        return Err("Microphone access is blocked. Enable Synkopa in System Settings → Privacy & Security → Microphone.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn transport_play(app: St<'_>, from_beat: f64) -> R<()> {
     app.engine.play(from_beat);
@@ -323,7 +335,7 @@ async fn transport_stop(app: St<'_>) -> R<()> {
         // the transport stops even when the take could not be written: the input is
         // released either way, and only then is the write failure reported
         let written = a.engine.stop();
-        let t = a.engine.state().transport;
+        let t = a.engine.transport();
         if !t.rec && !t.monitor {
             a.set_input(false);
         }
@@ -351,7 +363,15 @@ async fn transport_set(
     rec_auto_latch: Option<bool>,
 ) -> R<wave_engine::TransportDto> {
     let e = app.engine.clone();
-    let t = tauri::async_runtime::spawn_blocking(move || {
+    let t = tauri::async_runtime::spawn_blocking(move || -> R<_> {
+        // Arming during playback can start a take immediately. Ask before changing transport.
+        #[cfg(target_os = "macos")]
+        if monitor == Some(true) || rec == Some(true) || rec_audio == Some(true) {
+            let current = e.transport();
+            if monitor == Some(true) || (rec.unwrap_or(current.rec) && rec_audio.unwrap_or(current.rec_audio)) {
+                require_microphone()?;
+            }
+        }
         if let Some(b) = start_beat {
             e.set_start(b);
         }
@@ -361,10 +381,10 @@ async fn transport_set(
         if let Some(q) = rec_quantize {
             e.set_rec_quantize(q);
         }
-        e.set_transport(metro, count_in, rec, monitor)
+        Ok(e.set_transport(metro, count_in, rec, monitor))
     })
     .await
-    .map_err(es)?;
+    .map_err(es)??;
     // the mic is opened only while recording or monitoring is on (Bluetooth headphones
     // drop to the low-quality headset profile whenever a mic stream is open). It opens and
     // closes without touching the output, so a punch-in keeps the song playing; closing
@@ -1289,12 +1309,14 @@ async fn audio_set_config(app: St<'_>, mut config: AudioConfig) -> R<AudioStatus
 async fn audio_measure_latency(app: St<'_>) -> R<LatencyReport> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if a.engine.state().transport.playing {
+        if a.engine.transport().playing {
             return Err("Stop playback before measuring the latency.".to_string());
         }
+        #[cfg(target_os = "macos")]
+        require_microphone()?;
         a.set_input(true);
         let res = a.audio.measure_latency();
-        let t = a.engine.state().transport;
+        let t = a.engine.transport();
         if !t.rec && !t.monitor {
             a.set_input(false);
         }
