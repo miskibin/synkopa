@@ -72,6 +72,12 @@ function SettingsDialog() {
     be().audioDevices(host).then(devices => { if (current) setDevs(devices); })
       .catch(e => { if (current) setErr(String(e)); });
   });
+  // Keep the selected option in one list: removing a temporary option when enumeration
+  // finishes makes the browser select Default, even if the same name is about to be added.
+  const outputs = createMemo(() => {
+    const names = devs().outputs, selected = st()?.output;
+    return selected && !names.includes(selected) ? [selected, ...names] : names;
+  });
   const apply = async (patch: Partial<AudioConfig>) => {
     const s = st(); if (!s) return;
     if (patch.host === 'wasapi' && s.host === 'asio' && s.unavailableOutput) return switchToWasapi();
@@ -132,16 +138,13 @@ function SettingsDialog() {
               <label>{t('d.set.output')}</label>
               <div class="ctl"><select aria-label={t('d.set.output')} ref={outSel} class="sel" value={kept(outSel, opt(s().output))} disabled={busy()} onChange={e => apply({ output: e.currentTarget.value || null })}>
                 <option value="">{t('d.set.default')}</option>
-                <Show when={s().output}>{output => <Show when={!devs().outputs.includes(output())}>
-                  <option value={output()}>{output()}</option>
-                </Show>}</Show>
-                <For each={devs().outputs}>{d => <option value={d}>{d}</option>}</For>
+                <For each={outputs()}>{d => <option value={d} selected={d === s().output}>{d}</option>}</For>
               </select></div>
               <label>{t('d.set.input')}</label>
               <Show when={s().host !== 'asio'} fallback={<span class="note">{t('d.set.asio.sharedinput')}</span>}>
                 <div class="ctl"><select aria-label={t('d.set.input')} ref={inSel} class="sel" value={kept(inSel, opt(s().input))} disabled={busy()} onChange={e => apply({ input: e.currentTarget.value || null })}>
                   <option value="">{t('d.set.defaultnone')}</option>
-                  <For each={devs().inputs}>{d => <option value={d}>{d}</option>}</For>
+                  <For each={devs().inputs}>{d => <option value={d} selected={d === s().input}>{d}</option>}</For>
                 </select></div>
               </Show>
               <label>{t('d.set.inchan')}</label>

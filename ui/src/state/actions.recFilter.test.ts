@@ -135,3 +135,16 @@ describe('recFilterName describes what Record captures', () => {
     expect(A.recFilterName()).toBe('audio and notes + automation');
   });
 });
+
+it('keeps recording and monitoring off and shows the permission error when access is denied', async () => {
+  const { notice, dismissNotice } = await import('./notice');
+  vi.spyOn(mock, 'transportSet').mockRejectedValue('Microphone access is blocked');
+  for (const toggle of [A.toggleRec, A.toggleMonitor]) {
+    const pending = toggle();
+    expect(store.S.transport).toMatchObject({ rec: false, monitor: false });
+    await pending;
+    expect(store.S.transport).toMatchObject({ rec: false, monitor: false });
+    expect(notice()?.msg).toContain('Microphone access is blocked');
+    dismissNotice();
+  }
+});

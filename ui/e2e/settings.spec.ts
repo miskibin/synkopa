@@ -143,3 +143,29 @@ test('Audio settings remember each driver and the offset measured with it', asyn
   await driver.selectOption('asio');
   await expect(buffer).toHaveValue('256');
 });
+
+test('Audio keeps an explicit output when the device list reloads', async ({ app }) => {
+  await app.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await app.getByRole('menuitem', { name: 'Settings…', exact: true }).click();
+  const settings = app.getByRole('dialog', { name: 'Settings' });
+  const audio = settings.getByRole('tab', { name: 'Audio' });
+  await audio.click();
+  const output = settings.getByRole('combobox', { name: 'Output', exact: true });
+  const device = 'Słuchawki (USB Audio)';
+  await output.selectOption('');
+  await expect(output).toBeEnabled();
+  await expect(output).toHaveValue('');
+  await output.selectOption(device);
+  await expect(output).toBeEnabled();
+  await expect(output).toHaveValue(device);
+  await settings.getByRole('combobox', { name: 'Input', exact: true }).selectOption('Line In (Realtek)');
+  await expect(output).toBeEnabled();
+  await settings.getByRole('tab', { name: 'Look' }).click();
+  await audio.click();
+  await expect(output.locator('option')).toHaveCount(3);
+  await expect(settings.getByRole('combobox', { name: 'Input', exact: true })).toHaveValue('Line In (Realtek)');
+  await expect(output).toHaveValue(device);
+  await output.selectOption('');
+  await expect(output).toBeEnabled();
+  await expect(output).toHaveValue('');
+});

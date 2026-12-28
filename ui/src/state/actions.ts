@@ -231,13 +231,16 @@ export function seek(b: number) {
   say('Start: ' + fmtPos(U.start, sigs()));
 }
 export async function setTransportFlag(k: 'metro' | 'countIn' | 'rec' | 'monitor', v: boolean) {
-  setTransport({ [k]: v });
-  try { const t = await be().transportSet({ [k]: v }); setTransport(t); } catch (e) { say(t('d.act.err', { err: String(e) })); }
+  // A microphone prompt can stay open or be denied. Wait for the engine before showing REC or IN.
+  if (k !== 'rec' && k !== 'monitor') setTransport({ [k]: v });
+  try { setTransport(await be().transportSet({ [k]: v })); }
+  catch (e) { notify(t('d.act.err', { err: String(e) })); }
 }
 export async function toggleRec() {
   const on = !S.transport.rec;
   const dest = recTargetName(U.playing ? curBeat() : songFrom());
   await setTransportFlag('rec', on);
+  if (S.transport.rec !== on) return;
   const pat = on && patRecords() ? modePattern() : undefined;
   if (pat) return say(t(U.patPlaying ? 'd.act.recPatNow' : 'd.act.recPat', { name: pat.name }));
   say(!on ? (U.playing || U.patPlaying ? 'Punch out' : t('d.act.recoff'))
@@ -303,9 +306,10 @@ export function recFilterName() {
   return S.transport.recAutomation ? base + t('d.act.recWhat.autoSuffix') : base;
 }
 
-export function toggleMonitor() {
+export async function toggleMonitor() {
   const on = !S.transport.monitor;
-  void setTransportFlag('monitor', on);
+  await setTransportFlag('monitor', on);
+  if (S.transport.monitor !== on) return;
   say(t(on ? 'd.act.mon.on' : 'd.act.mon.off'));
 }
 
