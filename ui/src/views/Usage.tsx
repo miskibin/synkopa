@@ -2,7 +2,7 @@ import { Show } from 'solid-js';
 import { isTauri } from '../api/backend';
 import { t } from '../lib/i18n';
 import { createSignal, onMount } from '../lib/reactive';
-import { setUsage, usageChoice } from '../state/usage';
+import { launchBody, setUsage, usageChoice } from '../state/usage';
 
 export function Usage(props: { settings?: boolean }) {
   if (!isTauri() || (!props.settings && usageChoice() !== null)) return null;
@@ -26,6 +26,9 @@ export function Usage(props: { settings?: boolean }) {
       </Show>
       <span role="status">{error() ? t('d.usage.error') : enabled() ? t('d.usage.on') : t('d.usage.off')}</span>
     </div>
-    <details><summary>{t('d.usage.details')}</summary>{t('d.usage.body')}</details>
+    <details><summary>{t('d.usage.details')}</summary>
+      <div>{t('d.usage.body')} <code>{launchBody}</code></div>
+      <strong>{t('d.usage.private')}</strong>
+    </details>
   </div>;
 }

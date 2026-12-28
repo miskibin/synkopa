@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render } from '@solidjs/testing-library';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { settle } from '../test/settle';
-import { countUsage, setUsage, startUsage, usageChoice } from '../state/usage';
+import { setUsage, startUsage, usageChoice } from '../state/usage';
 import { Usage } from './Usage';
 
 const send = vi.fn(async (_url: string, _opts: RequestInit) => {});
@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.stubGlobal('__TAURI_INTERNALS__', {});
   vi.stubGlobal('fetch', send);
   send.mockClear();
-  startUsage('0.9.70');
+  startUsage();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -23,7 +23,7 @@ it('leaving the preselected offer is silent and suppresses future prompts', () =
   cleanup();
   render(() => <Usage />);
   expect(document.querySelector('.usage')).toBeNull();
-  countUsage('audio');
+  startUsage();
   expect(sent()).toEqual([]);
 });
 
@@ -34,10 +34,8 @@ it('requires confirmation, counts once and stops immediately on withdrawal', () 
   expect(sent()).toEqual([]);
   fireEvent.click(document.querySelector('button')!);
   settle();
-  countUsage('save');
-  countUsage('save');
-  startUsage('0.9.70');
-  expect(sent()).toEqual(['daily', 'v0.9.70', expect.stringMatching(/^os-/), 'monthly', 'join', 'save']);
+  startUsage();
+  expect(sent()).toEqual(['{"opened":true}']);
   for (const [, opts] of send.mock.calls) expect(opts).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
   cleanup();
   render(() => <Usage settings />);
@@ -45,30 +43,33 @@ it('requires confirmation, counts once and stops immediately on withdrawal', () 
   settle();
   expect(usageChoice()).toBe('off');
   expect(send.mock.calls[0][1].signal?.aborted).toBe(true);
-  countUsage('audio');
-  expect(sent()).not.toContain('audio');
+  startUsage();
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
-it('derives retention locally across UTC month boundaries without sending dates', () => {
+it('sends only once per UTC day across restarts and toggles', () => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-01-31T12:00Z'));
+  vi.setSystemTime(new Date('2026-01-31T23:59Z'));
   setUsage(true);
-  for (const day of [1, 7, 30]) {
-    vi.setSystemTime(Date.parse('2026-01-31T12:00Z') + day * 86400000);
-    startUsage('0.9.71');
-    countUsage('audio');
-    expect(sent().filter(x => x === 'day' + day)).toHaveLength(1);
-  }
-  expect(sent().filter(x => x === 'monthly')).toHaveLength(3);
-  expect(sent().filter(x => x === 'join')).toHaveLength(1);
+  setUsage(false);
+  setUsage(true);
+  startUsage();
+  expect(send).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(new Date('2026-02-01T00:01Z'));
+  startUsage();
+  startUsage();
+  expect(sent()).toEqual(['{"opened":true}', '{"opened":true}']);
 });
 
-it('hides the offer on web and ignores unsupported release strings', () => {
+it('does not retry a failed request on restart that day', () => {
+  send.mockRejectedValueOnce(new Error('offline'));
+  setUsage(true);
+  startUsage();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('hides the offer on web', () => {
   vi.unstubAllGlobals();
   render(() => <Usage />);
   expect(document.querySelector('.usage')).toBeNull();
-  vi.stubGlobal('fetch', send);
-  startUsage('private-build');
-  setUsage(true);
-  expect(sent()).toEqual([]);
 });

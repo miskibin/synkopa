@@ -1,4 +1,3 @@
-import { countUsage } from '../state/usage';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { FULL_PICTURE } from './backdropScenes';
 import { settleSelection } from '../ui/editMotion';
@@ -204,7 +203,6 @@ function ExportVideoDialog() {
         style: style(), colors: projectColors() ? 'project' : 'accent',
       };
       const r = await be().exportVideo(options);
-      if (!r.cancelled) countUsage('video');
       if (mine !== exportRun) return; // a newer export owns the dialog now
       setU('videoExportBusy', false);
       if (!U.videoExportOpen) return; // dialog was closed (Escape) while bouncing

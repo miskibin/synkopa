@@ -98,7 +98,7 @@ async function boot() {
   // the first start of a fresh install offers the demo project, unless it began with the user's own file
   // — as the guided start (state/guide.ts): genre, beat, melody, song, export
   void Promise.all([updatesReady, projectOpens]).then(() => {
-    if (isTauri()) startUsage(upd().current);
+    if (isTauri()) startUsage();
     offerWelcome(!restored && !S.path && !S.dirty);
     keepChanges(); // the browser demo: every change is kept in this browser from now on
     // the phone view is the studio itself: no guided start or demo picker on a phone

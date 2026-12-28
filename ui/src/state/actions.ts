@@ -1,4 +1,3 @@
-import { countUsage } from './usage';
 import { standaloneTake } from '../lib/comp';
 import { mixerInserts } from './store';
 // Commands shared by the toolbar, keyboard, menus and views.
@@ -68,7 +67,7 @@ export async function play(from = songFrom()) {
   setU('playing', true);
   try {
     const dest = S.transport.rec ? recTargetName(from) : '';
-    await be().transportPlay(from); countUsage(dest ? 'record' : 'play'); markPlayCmd(); setU('playing', true); setTransport({ playing: true });
+    await be().transportPlay(from); markPlayCmd(); setU('playing', true); setTransport({ playing: true });
     say(!S.transport.rec ? 'Play' : t('d.act.recon', { name: dest }));
   }
   catch (e) { setU('playing', false); say(t('d.act.playerr', { err: String(e) })); }
@@ -474,7 +473,6 @@ export async function projectOpen(path?: string, draftId?: string, withoutPlugin
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
     const r = await enqueueProject(() => be().projectOpen(path, approvedRevision, draftId, withoutPlugins || undefined));
     if (r.cancelled) return;
-    countUsage('open');
     acceptReply(r.state); afterProjectLoad();
     const openedPath = S.path ?? t('d.ui.unnamed');
     say(r.warnings.length ? t('d.act.openedwarn', { path: openedPath, n: r.warnings.length, first: r.warnings[0] }) : t('d.act.opened', { path: openedPath }));
@@ -576,7 +574,6 @@ export async function projectSave(saveAs = false, version = false): Promise<bool
   try {
     const r = await enqueueFile(() => be().projectSave(saveAs, version));
     if (r.cancelled) return false; // the save dialog was dismissed: nothing was written
-    countUsage('save');
     if (r.path) { rememberProjView(r.path); projectSavedTo(from, r.path); coverSavedTo(fromId, r.path); }
     say(t('d.act.saved', { path: r.path })); void refreshRecent(); await resync(); return true;
   } catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }

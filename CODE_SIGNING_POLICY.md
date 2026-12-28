@@ -31,13 +31,12 @@ Synkopa has no accounts. Desktop usage statistics are off until explicitly enabl
 It connects to other systems for:
 
 - **Optional usage statistics.** Enable sharing on the start screen or in What's new, or switch it
-  on or off in Settings → Updates. Skipping the offer leaves it off. The app sends separate
-  counter increments to `https://synkopa.vps3.simafri.cloud/usage` for the OS family, release,
-  daily and calendar-month activity, opt-in and returns 1, 7 and 30 days later, playback,
-  recording starts, project opens and saves and audio, stem and video exports. No project data,
-  paths or install ID. Network infrastructure sees the IP and standard HTTP headers in transit.
-  The counter stores only daily totals. Turning this off clears local counting history and stops
-  future reports. Individual contributions cannot be isolated from the totals.
+  on or off in Settings → Updates. Skipping the offer leaves it off. On launch or opt-in, the
+  desktop app sends only `{"opened":true}` to `https://synkopa.vps3.simafri.cloud/usage`.
+  It keeps the last attempt date locally to avoid repeats within the same UTC day, even
+  after disabling and re-enabling sharing. No install ID or project information is sent.
+  Network infrastructure sees the IP and standard HTTP headers in transit. The service
+  stores only a date and a total. Turning sharing off stops future reports.
 
 - **Update checks.** Installed copies fetch `latest.json` from this repository's GitHub releases
   and, when a newer version is published, download it from there. Turn this off with

@@ -1,4 +1,3 @@
-import { countUsage } from '../state/usage';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { settleSelection } from '../ui/editMotion';
 // Export: what to render (pattern, song or the ruler selection, drawn as a small overview with the
@@ -213,7 +212,6 @@ function ExportDialog() {
         : { ...common, format: 'wav', wavBits: bits(), dither: dither(), wrapTail: tailChoice() === 'wrap' };
       if (stems()) {
         const r = await be().exportStems({ ...options, includeMaster: master(), zip: zip() });
-        if (!r.cancelled) countUsage('stems');
         setU('exportBusy', false);
         if (!U.exportOpen) return; // dialog was closed (Escape) while bouncing
         if (r.cancelled) {
@@ -229,7 +227,6 @@ function ExportDialog() {
         return;
       }
       const r = await be().exportAudio(options);
-      if (!r.cancelled) countUsage('audio');
       setU('exportBusy', false);
       if (!U.exportOpen) return; // dialog was closed (Escape) while bouncing
       if (r.cancelled) {

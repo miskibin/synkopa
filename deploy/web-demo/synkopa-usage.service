@@ -1,5 +1,5 @@
 [Unit]
-Description=Synkopa aggregate desktop counters
+Description=Synkopa daily desktop launches
 After=network.target
 
 [Service]
