@@ -155,12 +155,60 @@ impl Engine {
         progress: &mut dyn FnMut(RenderProgress),
         levels: Option<&mut LevelTap>,
     ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        self.render_bounce_of(None, stem, pattern, from, to, tail, sample_rate, cancel, progress, levels)
+    }
+
+    /// The project as it is now, for an export of several files ([`Self::render_bounce_frozen`]).
+    pub fn freeze_for_export(&self) -> Result<ExportSnapshot, EngineError> {
+        let epoch = self.core.lock().replaced_at;
+        let project = self.lock_with_plugin_states(epoch)?.project.clone();
+        Ok(ExportSnapshot { project, epoch })
+    }
+
+    /// [`Self::render_bounce_report`] of `snapshot` instead of the live project: every file of one
+    /// export plays the same song, whatever is edited meanwhile, and [`Self::stem_inserts`] of the
+    /// snapshot stays valid. An error when another project was opened since.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_bounce_frozen(
+        &self,
+        snapshot: &ExportSnapshot,
+        stem: Option<Id>,
+        pattern: Option<Id>,
+        from: f64,
+        to: f64,
+        tail: RenderTail,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
+        let out = self.render_bounce_of(Some(&snapshot.project), stem, pattern, from, to, tail, sample_rate, cancel, progress, None);
+        // before the render's own outcome: without its audio the old song is silent or fails
+        graph::same_project(&self.core.lock(), snapshot.epoch)?;
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_bounce_of(
+        &self,
+        frozen: Option<&Project>,
+        stem: Option<Id>,
+        pattern: Option<Id>,
+        from: f64,
+        to: f64,
+        tail: RenderTail,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+        levels: Option<&mut LevelTap>,
+    ) -> Result<(Vec<f32>, TailReport), EngineError> {
         if let Some(id) = pattern {
-            if !self.core.lock().project.patterns.iter().any(|p| p.id == id) {
+            let has = |p: &Project| p.patterns.iter().any(|p| p.id == id);
+            if !frozen.map_or_else(|| has(&self.core.lock().project), has) {
                 return Err(EngineError::Msg(format!("no pattern {id}")));
             }
         }
-        let scope = move |p: Project| {
+        let scope = move |live: Project| {
+            let p = frozen.cloned().unwrap_or(live);
             let p = match pattern {
                 // a pattern bounce plays at one constant tempo, the base BPM (like PAT mode):
                 // the song's map would apply to pattern-local beats
@@ -998,6 +1046,13 @@ fn wait_until_loaded(
         }
     }
     Ok(())
+}
+
+/// The project at the start of an export ([`Engine::freeze_for_export`]).
+pub struct ExportSnapshot {
+    pub project: Project,
+    /// Which opened project it is ([`Core::replaced_at`]).
+    epoch: u64,
 }
 
 /// How a render's tail ended ([`Engine::render_bounce_report`]): how long the range played,

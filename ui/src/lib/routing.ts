@@ -101,11 +101,12 @@ export function routingError(p: Pick<Project, 'inserts'>, m: Insert): string | n
 /**
  * Which inserts are heard, by id: muted ones are not; with any non-master insert soloed, only
  * the soloed ones, the inserts feeding them and the inserts they feed (as in FL Studio).
+ * `patternAlone`: a pattern played by itself (no lanes), as in channelSoloActive.
  */
-export function audibleInserts(p: Pick<Project, 'inserts'> & Partial<Pick<Project, 'tracks'>>): Set<Id> {
+export function audibleInserts(p: Pick<Project, 'inserts'> & Partial<Pick<Project, 'tracks'>>, patternAlone = false): Set<Id> {
   const soloed = p.inserts.filter(m => m.id !== 0 && m.solo).map(m => m.id);
   // As in channelSoloActive, a linked solo alone should only gate the Playlist.
-  const independent = soloed.some(id => !p.tracks?.some(t => t.solo && t.instrumentChannel != null && t.insert === id));
+  const independent = soloed.some(id => patternAlone || !p.tracks?.some(t => t.solo && t.instrumentChannel != null && t.insert === id));
   const out = new Set<Id>();
   for (const m of p.inserts) {
     if (m.muted) continue;

@@ -176,6 +176,23 @@ fn direct_instrument_and_recording_do_not_leak_into_unused_starter_drums() {
     let piano = stem(&e, jobs[0].0);
     let vocal = stem(&e, jobs[1].0);
     assert!(rms(&piano) > 1e-4 && rms(&vocal) > 1e-4);
-    let mix = e.render(0.0, 8.0, 0.5, SR).unwrap();
+    // an export renders every stem from the project as it was, whatever is edited meanwhile
+    let snap = e.freeze_for_export().unwrap();
+    let mut p = e.project();
+    let (mut ins, mut ch, mut lane) = (p.inserts[1].clone(), p.channels[0].clone(), p.tracks[0].clone());
+    (ins.id, ch.id, lane.id) = (p.alloc_id(), p.alloc_id(), p.alloc_id());
+    e.apply(&[Op::PutInsert { insert: ins }, Op::PutChannel { channel: ch, index: Some(0) }, Op::PutTrack { track: lane }], false, None)
+        .unwrap();
+    e.apply(&[Op::RemoveChannel { id: snap.project.channels[4].id }], false, None).unwrap();
+    // two lanes trade places: the slots keep their ids, the recording moves
+    let (mut a, mut b) = (e.project().tracks[5].clone(), e.project().tracks[4].clone());
+    std::mem::swap(&mut a.id, &mut b.id);
+    e.apply(&[Op::PutTrack { track: a }, Op::PutTrack { track: b }], false, None).unwrap();
+    let frozen = |id| e.render_bounce_frozen(&snap, id, None, 0.0, 8.0, RenderTail::Seconds(0.5), SR, &go(), &mut |_| {}).map(|r| r.0);
+    assert_eq!(frozen(Some(jobs[0].0)).unwrap(), piano);
+    assert_eq!(frozen(Some(jobs[1].0)).unwrap(), vocal);
+    let mix = frozen(None).unwrap();
+    e.new_project(plain_master()).unwrap();
+    assert!(frozen(None).is_err(), "another project was opened: the export stops");
     assert!(mix.iter().zip(piano).zip(vocal).all(|((&m, a), b)| (m - a - b).abs() < 1e-4));
 }

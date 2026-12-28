@@ -136,6 +136,31 @@ describe('recFilterName describes what Record captures', () => {
   });
 });
 
+it('a second quick press of Record or monitoring takes the first one back', async () => {
+  const set = vi.spyOn(mock, 'transportSet');
+  for (const [toggle, k] of [[A.toggleRec, 'rec'], [A.toggleMonitor, 'monitor']] as const) {
+    set.mockClear();
+    await Promise.all([toggle(), toggle()]);
+    expect(set.mock.calls.map(c => c[0])).toEqual([{ [k]: true }, { [k]: false }]);
+    expect(store.S.transport[k]).toBe(false);
+    await Promise.all([toggle(), toggle(), toggle()]);
+    expect(store.S.transport[k]).toBe(true);
+    await toggle();
+    expect(store.S.transport[k]).toBe(false);
+  }
+});
+
+it('says what is recorded when Record is armed without microphone access', async () => {
+  const { notice, dismissNotice } = await import('./notice');
+  setTr({ recAudio: true, recNotes: true, recAutomation: false });
+  const real = mock.transportSet.bind(mock);
+  vi.spyOn(mock, 'transportSet').mockImplementation(p => real({ ...p, recAudio: false }));
+  await A.toggleRec();
+  expect(store.S.transport).toMatchObject({ rec: true, recAudio: false, recNotes: true });
+  expect(notice()?.msg).toContain('Record captures notes');
+  dismissNotice();
+});
+
 it('keeps recording and monitoring off and shows the permission error when access is denied', async () => {
   const { notice, dismissNotice } = await import('./notice');
   vi.spyOn(mock, 'transportSet').mockRejectedValue('Microphone access is blocked');

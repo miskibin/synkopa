@@ -322,6 +322,19 @@ fn require_microphone() -> R<()> {
     Ok(())
 }
 
+/// Arming Record without microphone access: notes and automation need none, so with either ticked
+/// the recording goes on without Audio. Not when the call itself asks for the input.
+#[cfg(any(target_os = "macos", test))]
+fn records_without_microphone(
+    t: &wave_engine::TransportDto,
+    monitor: Option<bool>,
+    audio: Option<bool>,
+    notes: bool,
+    automation: bool,
+) -> bool {
+    monitor != Some(true) && !t.monitor && audio != Some(true) && (notes || automation)
+}
+
 #[tauri::command]
 async fn transport_play(app: St<'_>, from_beat: f64) -> R<()> {
     app.engine.play(from_beat);
@@ -366,10 +379,20 @@ async fn transport_set(
     let t = tauri::async_runtime::spawn_blocking(move || -> R<_> {
         // Arming during playback can start a take immediately. Ask before changing transport.
         #[cfg(target_os = "macos")]
+        let mut rec_audio = rec_audio;
+        #[cfg(target_os = "macos")]
         if monitor == Some(true) || rec == Some(true) || rec_audio == Some(true) {
             let current = e.transport();
             if monitor == Some(true) || (rec.unwrap_or(current.rec) && rec_audio.unwrap_or(current.rec_audio)) {
-                require_microphone()?;
+                if let Err(blocked) = require_microphone() {
+                    let notes = rec_notes.unwrap_or(current.rec_notes);
+                    let automation = rec_automation.unwrap_or(current.rec_automation);
+                    if !records_without_microphone(&current, monitor, rec_audio, notes, automation) {
+                        return Err(blocked);
+                    }
+                    // the reply shows Audio unticked: the UI says why
+                    rec_audio = Some(false);
+                }
             }
         }
         if let Some(b) = start_beat {
@@ -3498,6 +3521,22 @@ mod tests {
         assert!(state["path"].as_str().is_some_and(|p| p.ends_with("Song.wave")));
         assert!(v["warnings"].is_array());
         assert!(v.get("cancelled").is_none());
+    }
+}
+
+#[cfg(test)]
+mod microphone_tests {
+    #[test]
+    fn record_goes_on_without_the_microphone_only_when_it_is_not_what_was_asked_for() {
+        let e = wave_engine::Engine::new(wave_engine::demo::demo_project(), std::sync::Arc::new(wave_engine::NoPlugins));
+        let mut t = e.transport();
+        let ok = super::records_without_microphone;
+        assert!(ok(&t, None, None, true, false) && ok(&t, None, None, false, true), "notes or automation need no input");
+        assert!(!ok(&t, None, None, false, false), "only Audio is ticked");
+        assert!(!ok(&t, None, Some(true), true, true), "Audio was just asked for");
+        assert!(!ok(&t, Some(true), None, true, true), "monitoring is the input");
+        t.monitor = true;
+        assert!(!ok(&t, None, None, true, true));
     }
 }
 

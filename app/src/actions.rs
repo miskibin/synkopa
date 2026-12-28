@@ -1733,17 +1733,46 @@ impl Bounce {
         tracker: &mut Tracker,
         levels: Option<&mut wave_engine::LevelTap>,
     ) -> R<(Vec<f32>, wave_engine::TailReport)> {
+        engine
+            .render_bounce_levels(
+                insert,
+                self.pattern,
+                self.from,
+                self.to,
+                self.render_tail(),
+                self.rate,
+                cancel,
+                &mut |p| tracker.on(p),
+                levels,
+            )
+            .map_err(|e| e.to_string())
+    }
+
+    /// [`Self::render`] of the project as `snapshot` holds it (the files of a stem export).
+    fn render_frozen(
+        self,
+        engine: &wave_engine::Engine,
+        snapshot: &wave_engine::ExportSnapshot,
+        insert: Option<u64>,
+        cancel: &std::sync::atomic::AtomicBool,
+        tracker: &mut Tracker,
+    ) -> R<(Vec<f32>, wave_engine::TailReport)> {
+        engine
+            .render_bounce_frozen(snapshot, insert, self.pattern, self.from, self.to, self.render_tail(), self.rate, cancel, &mut |p| {
+                tracker.on(p)
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    fn render_tail(self) -> wave_engine::RenderTail {
         use wave_engine::RenderTail;
-        let tail = if self.wrap {
+        if self.wrap {
             RenderTail::Wrap
         } else if self.auto_tail {
             RenderTail::Decay { max: wave_engine::AUTO_TAIL_MAX_S }
         } else {
             RenderTail::Seconds(self.tail)
-        };
-        engine
-            .render_bounce_levels(insert, self.pattern, self.from, self.to, tail, self.rate, cancel, &mut |p| tracker.on(p), levels)
-            .map_err(|e| e.to_string())
+        }
     }
 
     /// The tail a render of `frames` frames (this bounce's, `report` its tail's end) kept after
@@ -1957,14 +1986,16 @@ fn rgb_of(hex: &str) -> [u8; 3] {
 pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave_engine::LevelTap) -> wave_video::song::Song {
     use wave_engine::ClipKind;
     use wave_video::song::{Levels, Song, SongChannel, SongClip, SongInsert, SongNote, SongPattern};
-    let chan_solo = p.channels.iter().any(|c| c.solo);
+    // a pattern plays without lanes, so a solo linked to one filters its channels instead
+    let alone = bounce.pattern.is_some();
+    let chan_solo = p.channel_solo_active_in(alone);
     let track_solo = p.tracks.iter().any(|t| t.solo);
     let chan_index: std::collections::HashMap<u64, usize> = p.channels.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     let insert_index: std::collections::HashMap<u64, usize> = p.inserts.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
     let pat_index: std::collections::HashMap<u64, usize> = p.patterns.iter().enumerate().map(|(i, x)| (x.id, i)).collect();
     // what the soundtrack holds: an insert is heard when mute and solo let it through and it
     // reaches the master (sends included), as the engine routes it
-    let heard = wave_engine::routing::audible(p);
+    let heard = wave_engine::routing::audible_in(p, alone);
     let master = p.inserts.first().map_or(0, |m| m.id);
     let reaches = |id: u64| wave_engine::chord_coach::feeds(p, &heard, id, master);
     // a channel routed to its own insert plays there whatever track its clip is on
@@ -2366,9 +2397,11 @@ pub fn render_stems_to_dir(
     if bounce.to <= bounce.from {
         return Err("`to` must be after `from`".into());
     }
+    // every file plays the same project: an edit made meanwhile changes none of them
+    let snapshot = engine.freeze_for_export().map_err(|e| e.to_string())?;
     let project = match bounce.pattern {
-        Some(id) => wave_engine::pattern_project(engine.project(), id),
-        None => engine.project(),
+        Some(id) => wave_engine::pattern_project(snapshot.project.clone(), id),
+        None => snapshot.project.clone(),
     };
     // (insert id — None is the master mix, display name)
     let mut jobs: Vec<(Option<u64>, String)> = vec![];
@@ -2402,7 +2435,7 @@ pub fn render_stems_to_dir(
     let (mut longest, mut longest_play, mut limited) = (0usize, 0.0f64, false);
     for (i, (job, name)) in jobs.iter().enumerate() {
         tracker.file(i, name, bounce.from);
-        let (audio, report) = bounce.render(engine, *job, cancel, &mut tracker)?;
+        let (audio, report) = bounce.render_frozen(engine, &snapshot, *job, cancel, &mut tracker)?;
         if cancel.load(Relaxed) {
             return Err("cancelled".into());
         }

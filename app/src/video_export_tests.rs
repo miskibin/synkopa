@@ -144,6 +144,24 @@ fn the_video_song_is_what_playback_hears() {
 }
 
 #[test]
+fn a_solo_linked_to_a_lane_filters_only_the_pattern_video() {
+    use crate::actions::{video_song, Bounce};
+    let mut p = wave_engine::demo::demo_project();
+    let song = Bounce { from: 0.0, to: 32.0, tail: 0.0, rate: 48_000, wrap: false, auto_tail: false, pattern: None };
+    let tap = || wave_engine::LevelTap::new(1600);
+    let pat = p.patterns.iter().position(|x| !x.notes.is_empty()).unwrap();
+    let played = p.patterns[pat].notes[0].ch;
+    let other = p.channels.iter().position(|c| c.id != played).unwrap();
+    let before = video_song(&p, &song, tap()).patterns[pat].notes.len();
+    p.channels[other].solo = true;
+    p.tracks[0].solo = true;
+    p.tracks[0].instrument_channel = Some(p.channels[other].id);
+    assert_eq!(video_song(&p, &song, tap()).patterns[pat].notes.len(), before, "the lane already enforces the solo");
+    let alone = video_song(&p, &Bounce { pattern: Some(p.patterns[pat].id), to: p.patterns[pat].len, ..song }, tap());
+    assert!(alone.patterns[pat].notes.iter().all(|n| n.ch == other), "a pattern by itself has no lane to do it");
+}
+
+#[test]
 fn the_video_follows_each_clip_and_channel_to_the_insert_it_plays_on() {
     use crate::actions::{video_song, Bounce};
     let mut p = wave_engine::demo::demo_project();

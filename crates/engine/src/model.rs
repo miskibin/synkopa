@@ -3760,7 +3760,12 @@ impl Project {
     /// A linked solo is already enforced at the Playlist lane. Filtering again at
     /// the Rack would silence other instruments playing on that lane.
     pub fn channel_solo_active(&self) -> bool {
-        self.channels.iter().any(|c| c.solo && !self.tracks.iter().any(|t| t.solo && t.instrument_channel == Some(c.id)))
+        self.channel_solo_active_in(false)
+    }
+    /// The same rule for a pattern played by itself (`pattern_alone`): there are no lanes to
+    /// enforce a linked solo, so the Rack does.
+    pub fn channel_solo_active_in(&self, pattern_alone: bool) -> bool {
+        self.channels.iter().any(|c| c.solo && (pattern_alone || !self.tracks.iter().any(|t| t.solo && t.instrument_channel == Some(c.id))))
     }
 
     /// A track plays: not muted, and when any track is soloed only the soloed ones do —

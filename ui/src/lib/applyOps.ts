@@ -4,7 +4,7 @@ import { tempoClipChanges } from './tempoFollow';
 // (`crates/engine/tests/ui_ops_fixture/main.rs`) pins both the resulting projects and the exact
 // error strings, and mockParity.test.ts fails when this port drifts.
 import { CC_CURVES, CLIP_PITCH, ENCODER_MODES, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_META_LEN, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project, type ProjectMeta } from '../api/types';
-import { syncInstrumentTracks } from './instrumentTracks';
+import { linkedLanes, releaseEndedLinks, syncInstrumentTracks } from './instrumentTracks';
 import { copyClip } from './clipOps';
 import { normalizeGroups, promoteAfterRemoval } from './trackGroups';
 import { thawPlayed } from './consolidate';
@@ -540,6 +540,7 @@ export function applyAll(p: Project, ops: Op[]): Project {
   const inner = innerIds(p);
   for (const op of ops) applyOp(work, op);
   syncInstrumentTracks(work, ops);
+  releaseEndedLinks(linkedLanes(p), work);
   finishBatch(work, inner);
   return work;
 }

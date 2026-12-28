@@ -1,8 +1,9 @@
 import type { Channel, Id, Op, Track } from '../api/types';
 
-/** A mirrored solo is enforced by the lane, so clips using other channels still play. */
-export function channelSoloActive(channels: readonly Channel[], tracks: readonly Track[]) {
-  return channels.some(c => c.solo && !tracks.some(t => t.solo && t.instrumentChannel === c.id));
+/** A mirrored solo is enforced by the lane, so clips using other channels still play. A pattern
+ *  played by itself (`patternAlone`) has no lanes: there it filters the rack like any other solo. */
+export function channelSoloActive(channels: readonly Channel[], tracks: readonly Track[], patternAlone = false) {
+  return channels.some(c => c.solo && (patternAlone || !tracks.some(t => t.solo && t.instrumentChannel === c.id)));
 }
 
 type SoloTarget = { id: Id; solo: boolean };

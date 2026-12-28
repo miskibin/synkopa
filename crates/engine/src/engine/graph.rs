@@ -798,9 +798,10 @@ fn audible_tracks(p: &Project) -> Vec<(f32, bool)> {
     p.tracks.iter().map(|t| (fader_gain(t.vol), p.track_audible_with(t, any_solo))).collect()
 }
 
-fn audible_inserts(p: &Project) -> Vec<(Id, f32, f32, f32, bool, crate::model::StripEq)> {
+fn audible_inserts(p: &Project) -> Vec<(Id, f32, f32, f32, Heard, crate::model::StripEq)> {
     // solo follows the routing: a soloed bus keeps what feeds it, a soloed source its way out
-    let heard = crate::routing::audible(p);
+    let heard =
+        crate::routing::audible(p).into_iter().zip(crate::routing::audible_in(p, true)).map(|(song, pattern)| Heard { song, pattern });
     p.inserts
         .iter()
         .zip(heard)
@@ -955,14 +956,15 @@ pub(crate) fn mix_state(p: &Project) -> MixState {
 
 /// (gain, pan, audible) of every channel, in project order. Solo works like the mixer's:
 /// with any channel soloed, only soloed channels play.
-fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
-    let any_solo = p.channel_solo_active();
-    let on = |c: &Channel| !c.mute && (!any_solo || c.solo || c.id == super::sound_audition::KEYS_CHAN);
+fn audible_channels(p: &Project) -> Vec<(f32, f32, Heard)> {
+    let any_solo = Heard { song: p.channel_solo_active(), pattern: p.channel_solo_active_in(true) };
+    let on = |c: &Channel, any_solo: bool| !c.mute && (!any_solo || c.solo || c.id == super::sound_audition::KEYS_CHAN);
     p.channels
         .iter()
         .map(|c| {
             let root = patch_parent(p, c).map(|i| &p.channels[i]).unwrap_or(c);
-            (c.gain(), c.pan.clamp(-1.0, 1.0), !c.mute && on(root))
+            let heard = Heard { song: !c.mute && on(root, any_solo.song), pattern: !c.mute && on(root, any_solo.pattern) };
+            (c.gain(), c.pan.clamp(-1.0, 1.0), heard)
         })
         .collect()
 }
@@ -980,15 +982,18 @@ fn instrument_track_solo_preserves_other_channels_on_a_soloed_lane() {
     let mix = mix_state(&p);
     assert!(mix.tracks[0].1 && !mix.tracks[1].1);
     // A clip may play both the linked kick and a clap on its own insert.
-    assert!(mix.chans[0].2 && mix.chans[1].2);
-    assert!(mix.inserts[1].4 && mix.inserts[2].4);
+    assert!(mix.chans[0].2.song && mix.chans[1].2.song);
+    assert!(mix.inserts[1].4.song && mix.inserts[2].4.song);
+    // The pattern played by itself has no lanes: there the linked solo filters the Rack.
+    assert!(mix.chans[0].2.pattern && !mix.chans[1].2.pattern);
+    assert!(mix.inserts[1].4.pattern && !mix.inserts[2].4.pattern);
     p.tracks[1].solo = true;
     let mix = mix_state(&p);
-    assert!(mix.tracks[1].1 && mix.chans[1].2 && mix.inserts[2].4);
+    assert!(mix.tracks[1].1 && mix.chans[1].2.song && mix.inserts[2].4.song);
     p.channels[1].mute = true;
     p.inserts[2].muted = true;
     let mix = mix_state(&p);
-    assert!(!mix.chans[1].2 && !mix.inserts[2].4);
+    assert!(!mix.chans[1].2.song && !mix.inserts[2].4.song);
 }
 
 fn patch_parent(p: &Project, c: &Channel) -> Option<usize> {
@@ -1048,7 +1053,7 @@ fn build_patterns(
         .channels
         .iter()
         .zip(gains)
-        .map(|(c, (gain, pan, on))| {
+        .map(|(c, (gain, pan, audible))| {
             let insert = c.insert.and_then(ins_idx);
             let heard = p.patterns.iter().filter(|pt| pt.notes.iter().any(|n| n.ch == c.id)).find_map(|pt| pat_home(pt.id));
             // a sampler fitted to the tempo at its own pitch plays its stretched part once it is rendered
@@ -1139,7 +1144,8 @@ fn build_patterns(
                 pan,
                 gain0: gain,
                 pan0: pan,
-                on,
+                on: audible.song,
+                audible,
                 insert,
                 heard,
                 midi_out: c.midi_out.as_ref().map(|o| o.chan),
@@ -1309,42 +1315,41 @@ pub(crate) fn build_graph(
         let k = f.key.and_then(|id| p.inserts.iter().position(|x| x.id == id))?;
         order.keys.contains(&(k, t)).then_some(k)
     };
-    let inserts =
-        p.inserts
-            .iter()
-            .zip(ins_state)
-            .zip(procs)
-            .map(|((m, (id, gain, pan, width, on, eq)), procs)| {
-                let k = p.inserts.iter().position(|x| x.id == id).unwrap_or(0);
-                let fx =
-                    m.fx.iter()
-                        .zip(procs)
-                        .map(|(f, proc)| {
-                            let (params, _) = fx_send(f, p, factory);
-                            // a built-in with latency-affecting parameters watches them: an
-                            // automated look-ahead reports its class so the compensation follows
-                            let watch = (params.is_some() && !crate::catalog::latency_param_ids(f.kind).is_empty())
-                                .then_some(crate::rt::LatWatch(sr));
-                            FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted, builtin))
-                                .with_lat_watch(watch)
-                                .with_key(key_of(k, f))
-                        })
-                        .collect();
-                let sends =
-                    order.sends[k].iter().zip(&routes.sends[k]).map(|(&(t, g), &d)| SendRt::new(t, p.inserts[t].id, g, d)).collect();
-                let mut strip = InsertRt::new(id, gain, pan, width, on, fx, max_block)
-                    .with_eq(eq)
-                    .with_delay(routes.master[k])
-                    .with_routing(order.level[k], k == 0 || m.master, sends, fed[k], routes.input[k], max_block);
-                strip.patch_target = p.channels.iter().find_map(|ch| {
-                    let owner = ch.func.patch_owner?;
-                    let bus = ch.func.layer?.bus;
-                    (ch.insert == Some(id) && id != bus && p.insert(bus)?.fx.iter().any(|f| f.id == owner && f.kind == FxKind::Patcher))
-                        .then_some((bus, owner))
-                });
-                strip
-            })
-            .collect();
+    let inserts = p
+        .inserts
+        .iter()
+        .zip(ins_state)
+        .zip(procs)
+        .map(|((m, (id, gain, pan, width, heard, eq)), procs)| {
+            let k = p.inserts.iter().position(|x| x.id == id).unwrap_or(0);
+            let fx =
+                m.fx.iter()
+                    .zip(procs)
+                    .map(|(f, proc)| {
+                        let (params, _) = fx_send(f, p, factory);
+                        // a built-in with latency-affecting parameters watches them: an
+                        // automated look-ahead reports its class so the compensation follows
+                        let watch =
+                            (params.is_some() && !crate::catalog::latency_param_ids(f.kind).is_empty()).then_some(crate::rt::LatWatch(sr));
+                        FxSlot::new(f.id, f.kind, f.bypass, f.mix.clamp(0.0, 1.0), proc, params, fx_latency(f, p, sr, hosted, builtin))
+                            .with_lat_watch(watch)
+                            .with_key(key_of(k, f))
+                    })
+                    .collect();
+            let sends = order.sends[k].iter().zip(&routes.sends[k]).map(|(&(t, g), &d)| SendRt::new(t, p.inserts[t].id, g, d)).collect();
+            let mut strip = InsertRt::new(id, gain, pan, width, heard, fx, max_block)
+                .with_eq(eq)
+                .with_delay(routes.master[k])
+                .with_routing(order.level[k], k == 0 || m.master, sends, fed[k], routes.input[k], max_block);
+            strip.patch_target = p.channels.iter().find_map(|ch| {
+                let owner = ch.func.patch_owner?;
+                let bus = ch.func.layer?.bus;
+                (ch.insert == Some(id) && id != bus && p.insert(bus)?.fx.iter().any(|f| f.id == owner && f.kind == FxKind::Patcher))
+                    .then_some((bus, owner))
+            });
+            strip
+        })
+        .collect();
     let track_state = audible_tracks(p);
     let tracks = p
         .tracks

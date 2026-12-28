@@ -25,7 +25,7 @@ import { commit } from '../state/edit';
 import { setPreviewWave } from '../state/previewWave';
 import { addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSampler, selChan, newPattern, samplerTarget, openPattern, hybridSampleFile, hybridSampleSource, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
-import { browserSources, FACTORY_FILES } from '../lib/factory';
+import { browserSources, FACTORY_FILES, libKitOf } from '../lib/factory';
 import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, TREE_INDENT, windowRange, type FlatItem, type TreeGroup } from '../lib/libraryView';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { noteName } from '../lib/pitch';
@@ -1083,8 +1083,11 @@ function LibraryTab(props: { controls: BrowserControls }) {
   // browsing: every kit and folder; searching: the installed ones the search found something in
   const kits = () => lib.kits.filter(k => k.id !== STD_KIT && kitVisible(k.id) && (!narrowed() || (k.installed && matchCount('k:' + k.id) > 0)));
   const sampleKits = () => kits().filter(k => !instrumentKitIds.has(k.id));
-  const mine = () => sampleKits().filter(k => k.installed || lib.progress[k.id]);
-  const avail = () => sampleKits().filter(k => !k.installed && !lib.progress[k.id]);
+  const mine = () => sampleKits().filter(k => k.installed || (lib.progress[k.id] && !songNeeds().has(k.id)));
+  // the kits the open song misses sounds of (the Missing audio window sends people here for them)
+  const songNeeds = createMemo(() => new Set(S.project.sources.filter(s => s.id in S.missing).map(s => libKitOf(s.path)).filter(k => k != null)));
+  const needed = () => (narrowed() ? [] : lib.kits.filter(k => !k.installed && songNeeds().has(k.id)));
+  const avail = () => sampleKits().filter(k => !k.installed && !lib.progress[k.id] && !songNeeds().has(k.id));
   const instrumentKits = () => kits().filter(k => instrumentKitIds.has(k.id));
   const toggleInstrumentSamples = () => {
     setLib('open', 'instrumentSamples', !instrumentSamplesOpen());
@@ -1306,6 +1309,8 @@ function LibraryTab(props: { controls: BrowserControls }) {
           </Show>
         </Show>
 
+        {/* always in view, whatever the sections shown: without them the song plays with holes */}
+        <For each={needed()}>{kitRow}</For>
         {/* kits not downloaded yet: used once in a while, so they wait behind one row at the end of the list */}
         <Show when={!narrowed() && U.browserSec.downloads && avail().length}>
           <button class="bmore" aria-expanded={moreOpen() ? 'true' : 'false'} aria-label={t('d.br.more')} title={t('d.br.more')} onClick={() => setMoreOpen(v => !v)}>
@@ -1318,7 +1323,7 @@ function LibraryTab(props: { controls: BrowserControls }) {
             <Chev open={instrumentSamplesOpen()} />
             <span class="ell">{t('d.br.instrumentSamples')}</span>
           </button>
-          <For each={instrumentKits()}>{kitRow}</For>
+          <For each={instrumentKits().filter(k => k.installed || narrowed() || !songNeeds().has(k.id))}>{kitRow}</For>
         </Show>
         </div>
       </div>

@@ -13,7 +13,7 @@ import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
 import type { Catalog, Channel, Clip, Fx, Id, Insert, MidiMap, Op, Project, StateDto, TransportDto } from '../api/types';
 import { projectEq as same } from '../lib/projectEq';
 import { applyOp, checkClips, finishBatch, innerIds, storedClip, writeClips } from '../lib/applyOps';
-import { syncInstrumentTracks } from '../lib/instrumentTracks';
+import { linkedLanes, releaseEndedLinks, syncInstrumentTracks } from '../lib/instrumentTracks';
 import { copyClip } from '../lib/clipOps';
 import { compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
@@ -21,6 +21,7 @@ import { audibleInserts } from '../lib/routing';
 import { isDefaultInsertName } from '../lib/mixer';
 import { copyPattern, followChanges, type FollowReport } from '../lib/pattern';
 import { dropSourcePeaks } from './peaks';
+import { U } from './ui';
 
 export interface EngineState {
   ready: boolean;
@@ -494,7 +495,7 @@ export function applyLocal(ops: Op[]) {
   // one batch: memos that follow `arrVersion` are current before any effect of the edit runs
   batch(() => {
     mChanged();
-    const inner = innerIds(M);
+    const inner = innerIds(M), links = linkedLanes(M);
     setS(d => {
       for (const op of ops) {
         if (op.op === 'putClips') putClips(d.project, op.clips);
@@ -505,6 +506,7 @@ export function applyLocal(ops: Op[]) {
       if (finish || ops.some(op => op.op === 'putInsert' && M.tracks.some(t => t.instrumentChannel != null && t.insert === op.insert.id))) {
         const changed = mirrored(d.project, [], () => {
           syncInstrumentTracks(M, ops);
+          releaseEndedLinks(links, M);
           if (finish) finishBatch(M, inner);
         });
         if (changed.some(k => !NOT_ARRANGEMENT_KEYS.has(k))) redraw = true;
@@ -527,7 +529,7 @@ export function applyLocal(ops: Op[]) {
 export const anyTrackSolo = createRoot(() => createMemo(() => S.project.tracks.some(t => t.solo)));
 export const anyInsertSolo = createRoot(() => createMemo(() => S.project.inserts.some(x => x.id !== 0 && x.solo)));
 /** The inserts heard (mute, and solo along the routing: lib/routing.ts). */
-export const heardInserts = createRoot(() => createMemo(() => audibleInserts(S.project)));
+export const heardInserts = createRoot(() => createMemo(() => audibleInserts(S.project, U.patPlaying)));
 /**
  * Any effect the project can name by id (crates/engine/src/fx_locate.rs `locate_fx`): a slot of
  * an insert's chain, or a module inside a Patcher (#679), with `owner` the Patcher's slot. `m` is

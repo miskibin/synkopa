@@ -600,6 +600,36 @@ fn the_metronome_counts_the_pattern_loop() {
 /// effects, fader, mute) belongs to the song, so the loop goes past it; a channel's own insert
 /// still applies.
 #[test]
+fn a_solo_linked_to_a_lane_filters_a_pattern_played_by_itself() {
+    let mut p = one_pattern(vec![], 4.0, 0.0);
+    let (k, c) = (chan(&p, "Kick"), chan(&p, "Clap"));
+    // the clap alone plays in the pattern; the kick is the soloed instrument track
+    p.patterns[0].notes = vec![Note::new(c, 0.0, 1.0, None)];
+    let mut lane = p.tracks[0].clone();
+    p.channels.iter_mut().find(|x| x.id == k).unwrap().insert = Some(lane.insert);
+    lane.instrument_channel = Some(k);
+    lane.solo = true;
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    e.apply(&[Op::PutTrack { track: lane.clone() }], false, None).unwrap();
+    let mut rt = e.create_rt(SR as f32, 256);
+    e.play(0.0);
+    assert!(run_rt(&mut rt, SR as usize / 2) > 0.01, "the soloed lane's clip plays every channel in it");
+    e.stop().unwrap();
+    run_rt(&mut rt, SR as usize * 2);
+    e.pattern_play(Some(1), 0.0, None).unwrap();
+    assert!(run_rt(&mut rt, SR as usize * 2) < 1e-6, "by itself, the pattern keeps to the soloed instrument");
+    // an edit while it loops keeps the rule, and the export agrees with the loop
+    e.apply(&[Op::PutTrack { track: Track { vol: 0.5, ..lane.clone() } }], false, None).unwrap();
+    assert!(run_rt(&mut rt, SR as usize * 2) < 1e-6);
+    let no = std::sync::atomic::AtomicBool::new(false);
+    let out = e.render_bounce(None, Some(1), 0.0, 4.0, RenderTail::Seconds(0.0), SR, &no, &mut |_| {}).unwrap();
+    assert!(rms(&out) < 1e-6);
+    // removing the lane takes the solo along
+    e.apply(&[Op::RemoveTrack { id: lane.id }], false, None).unwrap();
+    assert!(run_rt(&mut rt, SR as usize * 2) > 0.01, "nothing is soloed any more");
+}
+
+#[test]
 fn pattern_loop_skips_the_playlist_tracks_insert() {
     let mut p = one_pattern(vec![], 4.0, 0.0);
     let k = chan(&p, "Kick");
