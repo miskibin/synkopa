@@ -3,12 +3,14 @@ import { en } from '../i18n/en';
 import { de } from '../i18n/de';
 import { ru } from '../i18n/ru';
 import { es } from '../i18n/es';
+import { fr } from '../i18n/fr';
 import { pl } from '../i18n/pl';
 import { names as fxNames } from '../i18n/names-fx';
 import { names as synthNames, plNames } from '../i18n/names-synth';
 import { names as deNames } from '../i18n/names-de';
 import { names as ruNames } from '../i18n/names-ru';
 import { names as esNames } from '../i18n/names-es';
+import { names as frNames } from '../i18n/names-fr';
 import { barsText, notesText } from './pattern';
 import { initPrefs, prefs } from '../state/prefs';
 import { lang, loadLang, parseLang, setLang, t, tName } from './i18n';
@@ -18,10 +20,10 @@ vi.mock('../state/actions', () => ({ projectSave: vi.fn() }));
 afterEach(() => { setLang('en'); vi.unstubAllGlobals(); });
 
 describe('localization', () => {
-  it.each([de, ru, es, pl])('has matching dictionary keys', dictionary => {
+  it.each([de, ru, es, fr, pl])('has matching dictionary keys', dictionary => {
     expect(Object.keys(dictionary).sort()).toEqual(Object.keys(en).sort());
   });
-  it.each([de, ru, es])('preserves interpolation tokens in every message', dictionary => {
+  it.each([de, ru, es, fr])('preserves interpolation tokens in every message', dictionary => {
     const tokens = (s: string) => (s.match(/\{[^{}]+\}/g) ?? []).sort();
     for (const key of Object.keys(en) as (keyof typeof en)[]) {
       expect(dictionary[key].trim(), key).not.toBe('');
@@ -43,12 +45,12 @@ describe('localization', () => {
     }
     return stack.length === 0;
   };
-  it.each([['de', de], ['ru', ru], ['es', es], ['pl', pl]] as const)('keeps leading and trailing whitespace in %s', (_, dictionary) => {
+  it.each([['de', de], ['ru', ru], ['es', es], ['fr', fr], ['pl', pl]] as const)('keeps leading and trailing whitespace in %s', (_, dictionary) => {
     for (const key of Object.keys(en) as (keyof typeof en)[]) {
       expect.soft(edges(dictionary[key]), key).toEqual(edges(en[key]));
     }
   });
-  it.each([['de', de], ['ru', ru], ['es', es], ['pl', pl]] as const)('keeps brackets and quotes balanced in %s', (_, dictionary) => {
+  it.each([['de', de], ['ru', ru], ['es', es], ['fr', fr], ['pl', pl]] as const)('keeps brackets and quotes balanced in %s', (_, dictionary) => {
     for (const key of Object.keys(en) as (keyof typeof en)[]) {
       if (bracketsBalanced(en[key])) expect.soft(bracketsBalanced(dictionary[key]), `${key}: ${dictionary[key]}`).toBe(true);
     }
@@ -72,10 +74,16 @@ describe('localization', () => {
     expect([1, 2, 5].map(barsText)).toEqual(['1 compás', '2 compases', '5 compases']);
     expect([1, 2, 5].map(notesText)).toEqual(['1 nota', '2 notas', '5 notas']);
   });
-  it.each([deNames, ruNames, esNames])('covers every engine-owned display name', dictionary => {
+  it('uses French count forms for singular and plural', async () => {
+    await loadLang('fr');
+    setLang('fr');
+    expect([0, 1, 2, 5].map(barsText)).toEqual(['0 mesure', '1 mesure', '2 mesures', '5 mesures']);
+    expect([0, 1, 2, 5].map(notesText)).toEqual(['0 note', '1 note', '2 notes', '5 notes']);
+  });
+  it.each([deNames, ruNames, esNames, frNames])('covers every engine-owned display name', dictionary => {
     expect(Object.keys(dictionary).sort()).toEqual(Object.keys({ ...fxNames, ...synthNames, ...plNames }).sort());
   });
-  it.each(['en', 'pl', 'de', 'ru', 'es'] as const)('passes unknown names through in %s', async language => {
+  it.each(['en', 'pl', 'de', 'ru', 'es', 'fr'] as const)('passes unknown names through in %s', async language => {
     await loadLang(language);
     setLang(language);
     expect(tName('User preset')).toBe('User preset');
@@ -88,7 +96,7 @@ describe('localization', () => {
     expect(tName('Arp Digital')).toBe('Arp Cyfrowy');
     expect(tName('Klawisze')).toBe('Klawisze');
   });
-  it.each(['pl', 'de', 'ru', 'es'])('loads saved language %s and updates the document', saved => {
+  it.each(['pl', 'de', 'ru', 'es', 'fr'])('loads saved language %s and updates the document', saved => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ lang: saved }) });
     const documentElement = { lang: '' };
     vi.stubGlobal('document', { documentElement });
