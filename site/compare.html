@@ -23,7 +23,7 @@
       "name": "Is there a free, open-source alternative to FL Studio that runs on Linux?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Synkopa and LMMS are free, open-source DAWs with FL Studio's pattern workflow (a Channel Rack or Beat+Bassline editor, a piano roll and a playlist), and both run on Linux. Synkopa also records audio with takes and comping and hosts VST3 plugins; LMMS 1.2.2, the stable release, does not record audio and hosts VST2 but not VST3. FL Studio itself has no Linux build."
+        "text": "Yes. Synkopa and LMMS are free, open-source DAWs with FL Studio's pattern workflow (a Channel Rack or Beat+Bassline editor, a piano roll and a playlist), and both run on Linux. Synkopa also records audio and hosts VST3 plugins natively. LMMS 1.2.2 lacks both features. FL Studio itself has no Linux build."
       }
     },
     {
@@ -31,7 +31,7 @@
       "name": "Which of Synkopa, FL Studio, LMMS and Zrythm support VST3 plugins?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "FL Studio hosts VST3 on Windows and macOS. Zrythm hosts VST3. Synkopa hosts VST3 instruments and effects on Windows, macOS and Linux. LMMS hosts VST2 only; no official LMMS release lists VST3."
+        "text": "Synkopa hosts VST3 instruments and effects natively on Windows, macOS and Linux. FL Studio supports VST3 on Windows and macOS. Zrythm also supports VST3. LMMS hosts VST2 natively. On Linux, some LMMS builds can load VST3 plugins through Carla Rack when Carla is installed."
       }
     },
     {
@@ -158,9 +158,9 @@
           </tr>
           <tr>
             <th scope="row">VST3</th>
-            <td class="us">Instruments and effects on Windows, macOS and Linux</td>
+            <td class="us">Native instruments and effects on Windows, macOS and Linux</td>
             <td>Yes, on Windows and macOS<sup><a href="#s4">4</a></sup></td>
-            <td>No</td>
+            <td>No native support. Via Carla Rack on Linux in some builds<sup><a href="#s5">5</a></sup></td>
             <td>Yes<sup><a href="#s10">10</a></sup></td>
           </tr>
           <tr>
@@ -205,7 +205,7 @@
     <div class="col">
       <h2>Which one fits</h2>
       <h3>You want FL Studio's workflow on Linux</h3>
-      <p>Synkopa or LMMS. Both are free and open source, and both work in patterns. Pick Synkopa if you also record audio, tune vocals or use VST3 plugins. Pick LMMS if you rely on its synths, its SoundFont support, or Windows VST2 plugins through Wine. FL Studio has no Linux build.</p>
+      <p>Synkopa or LMMS. Both are free and open source, and both work in patterns. Pick Synkopa if you also record audio, tune vocals or want native VST3 support. Pick LMMS if you rely on its synths, its SoundFont support, or Windows VST2 plugins through Wine. FL Studio has no Linux build.</p>
       <h3>You want the largest set of instruments, effects and tutorials</h3>
       <p>FL Studio. It has more than twenty-five years of development, the most built-in content of the four.</p>
       <h3>You record bands or work on a timeline rather than in patterns</h3>
@@ -217,9 +217,9 @@
 
       <h2>Common questions</h2>
       <h3>Is there a free, open-source alternative to FL Studio that runs on Linux?</h3>
-      <p>Yes: Synkopa and LMMS both have FL Studio's pattern workflow and run on Linux. Synkopa also records audio and hosts VST3 plugins; LMMS 1.2.2 does neither.</p>
+      <p>Yes: Synkopa and LMMS both have FL Studio's pattern workflow and run on Linux. Synkopa also records audio and hosts VST3 plugins natively. LMMS 1.2.2 lacks both features.</p>
       <h3>Which of these support VST3?</h3>
-      <p>FL Studio (Windows and macOS), Zrythm, and Synkopa (Windows, macOS and Linux). LMMS hosts VST2 only.</p>
+      <p>Synkopa hosts VST3 instruments and effects natively on Windows, macOS and Linux. FL Studio supports VST3 on Windows and macOS. Zrythm also supports VST3. LMMS hosts VST2 natively. On Linux, some LMMS builds can load VST3 plugins through Carla Rack when Carla is installed.</p>
       <h3>Can LMMS record audio?</h3>
       <p>Not in the stable release, 1.2.2. The 1.3.0-alpha.2 pre-release adds sample track recording with the JACK backend.</p>
 
@@ -229,7 +229,7 @@
         <li id="s2">FL Studio pricing (regular USD prices: Fruity $99, Producer $179, Signature $269, All Plugins $449; sale prices differ): <a href="https://www.image-line.com/fl-studio/pricing" rel="noopener">image-line.com/fl-studio/pricing</a></li>
         <li id="s3">FL Studio edition comparison: <a href="https://www.image-line.com/fl-studio/compare-editions" rel="noopener">image-line.com/fl-studio/compare-editions</a>; what is new in FL Studio 2026: <a href="https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/WhatsNew.htm" rel="noopener">online manual, What's New</a></li>
         <li id="s4">FL Studio manual: <a href="https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_externalplugins.htm" rel="noopener">plugin formats</a>, <a href="https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/fformats_save_export.htm#commandline_export" rel="noopener">command line export</a>, <a href="https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/midi_scripting.htm" rel="noopener">MIDI scripting</a>, <a href="https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_scripting_api.htm" rel="noopener">piano roll scripting</a>, <a href="https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/gopher/gopher_control.htm" rel="noopener">Gopher</a></li>
-        <li id="s5">LMMS downloads and features: <a href="https://lmms.io/download" rel="noopener">lmms.io/download</a>, <a href="https://lmms.io/" rel="noopener">lmms.io</a>, <a href="https://docs.lmms.io/user-manual/production/vst.md" rel="noopener">manual, VST</a></li>
+        <li id="s5">LMMS downloads and features: <a href="https://lmms.io/download" rel="noopener">lmms.io/download</a>, <a href="https://lmms.io/" rel="noopener">lmms.io</a>, <a href="https://docs.lmms.io/user-manual/production/vst.md" rel="noopener">manual, VST</a>, <a href="https://docs.lmms.io/user-manual/getting-started/settings" rel="noopener">VST limitations</a>, <a href="https://github.com/miskibin/synkopa/issues/820" rel="noopener">Carla Rack on Fedora</a></li>
         <li id="s6">LMMS licence and README: <a href="https://github.com/LMMS/lmms/blob/master/LICENSE.txt" rel="noopener">LICENSE.txt</a>, <a href="https://github.com/LMMS/lmms/blob/stable-1.2/README.md" rel="noopener">README (stable-1.2)</a></li>
         <li id="s7">LMMS releases (1.3.0-alpha.2 adds JACK sample track recording): <a href="https://github.com/LMMS/lmms/releases" rel="noopener">github.com/LMMS/lmms/releases</a>; command line: <a href="https://github.com/LMMS/lmms/blob/master/doc/lmms.1" rel="noopener">lmms.1</a></li>
         <li id="s8">Zrythm downloads and installer tiers: <a href="https://www.zrythm.org/en/download.html" rel="noopener">zrythm.org/en/download.html</a>; v2 alpha: <a href="https://www.zrythm.org/en/download-v2-alpha.html" rel="noopener">download-v2-alpha.html</a></li>
