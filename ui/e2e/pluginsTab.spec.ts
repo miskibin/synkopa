@@ -141,3 +141,51 @@ test('Plugins tab: search, favourites, sections and adding from the keyboard', a
   await app.keyboard.press('Enter');
   await expect.poll(async () => (await counts(app))[0]).toBe(was[0] + 1);
 });
+
+test('a header drop links the existing lane without creating clips, reopens the instrument and undoes in one step', async ({ app }) => {
+  await openTab(app);
+  const lane = app.locator('[data-track-header="0"]'), b = (await lane.boundingBox())!;
+  const before = (await engine(app)).project;
+  expect(await dragTo(app, item(app, 'Hybrid'), b.x + 70, b.y + 15)).toContain('instrument track');
+  await pollEngine(app, s => s.project.tracks[0].instrumentChannel).toBeDefined();
+  const p = (await engine(app)).project, t = p.tracks[0], c = p.channels!.at(-1)!;
+  expect(t).toMatchObject({ instrumentChannel: c.id, insert: c.insert, name: c.name, color: c.color });
+  expect(p.inserts.find(m => m.id === t.insert)).toMatchObject({ name: c.name, color: c.color, master: false, sends: [{ to: before.tracks[0].insert, gain: 1 }] });
+  expect(p.clips).toEqual(before.clips);
+  expect(p.patterns).toEqual(before.patterns);
+  const win = app.locator(`[data-channel-window="${c.id}"]`);
+  await win.locator('.closebtn').first().click();
+  await expect(win).toHaveCount(0);
+  await lane.locator('.nm').dblclick();
+  await expect(win).toBeVisible();
+  await undo(app);
+  await pollEngine(app, s => s.project.tracks[0]).toEqual(before.tracks[0]);
+  const restored = (await engine(app)).project;
+  expect(restored.inserts).toEqual(before.inserts);
+  expect(restored.channels).toEqual(before.channels);
+});
+
+test('instrument track lights and icons follow edits from all three views', async ({ app }) => {
+  await openTab(app);
+  const lane = app.locator('[data-track-header="4"]'), b = (await lane.boundingBox())!;
+  await dragTo(app, item(app, 'Music Box'), b.x + 70, b.y + 15);
+  await app.locator('.chanwin .closebtn').first().click();
+  const { instrumentChannel: id, insert } = (await engine(app)).project.tracks[4];
+  const strip = app.locator(`.strip[data-ins="${insert}"]`);
+  const flags = () => pollEngine(app, ({ project: p }) => {
+    const t = p.tracks[4], m = p.inserts.find(x => x.id === insert)!, c = p.channels!.find(x => x.id === id)!;
+    return [t.muted, c.mute, m.muted, t.solo, c.solo, m.solo];
+  });
+  await lane.locator('.laneled').click();
+  await flags().toEqual([true, true, true, false, false, false]);
+  await strip.locator('.mixled').click({ button: 'right' });
+  await flags().toEqual([false, false, false, true, true, true]);
+  await strip.locator('.nmrow').click({ button: 'right' });
+  await app.getByRole('group', { name: 'Track icons' }).getByRole('button', { name: 'Bass', exact: true }).click();
+  await expect(lane.locator('.laneicon svg')).toHaveAttribute('aria-label', 'Bass');
+  await app.keyboard.press('F6');
+  const row = app.locator(`.rackwin [data-ch="${id}"]`);
+  await expect(row.locator('.cicon svg')).toHaveAttribute('aria-label', 'Bass');
+  await row.locator('.rkled').click({ button: 'right' });
+  await flags().toEqual([false, false, false, false, false, false]);
+});

@@ -38,7 +38,7 @@ import { query } from '../ui/surfaces';
 import { warnIfNoAudio } from './audioWatch';
 import { markPlayCmd } from './telemetry';
 import { leaveMixView } from './mixView';
-import { planRoute, rangeSelect, routeNewChannels, toggleSelect } from '../lib/mixer';
+import { planRoute, rangeSelect, routeNewChannels, routeToFreeInsert, toggleSelect } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
 export const rackLeft = () => prefs().rackLabelWidth;
@@ -644,7 +644,30 @@ function rackChannel(pick: InstrumentPick): Channel | null {
   const made = makeChannel(allocId(), pick); if (!made) return null;
   return { ...made, color: freshColor(pick.kind === 'keys' ? 'piano' : guessIcon(made.name) ?? (pick.kind === 'synth' || pick.kind === 'hybrid' || pick.kind === 'plugin' ? 'synth' : null)) };
 }
-/** An instrument dropped on the Playlist (FL's instrument track): its channel with a mixer insert of its
+/**
+ * A header drop keeps the lane's clips, mute/solo and downstream effects. A second
+ * drop replaces the sound in place, keeping notes and the existing mixer strip.
+ */
+export function linkInstrument(pick: InstrumentPick, index: number): Id | null {
+  const lane = S.project.tracks[index];
+  if (!lane) return null;
+  const linked = lane.instrumentChannel != null ? chanById(lane.instrumentChannel) : undefined;
+  if (linked) {
+    if (!replaceChannel(linked, pick)) return null;
+    selectChannel(linked.id);
+    return linked.id;
+  }
+  const c = rackChannel(pick); if (!c) return null;
+  const { ops } = routeToFreeInsert(rawOf(S.project), c.name, c.color, allocId, insert => [
+    chanOp(c, { insert }),
+    { op: 'putTrack', track: { ...plain(lane), name: c.name, color: c.color, icon: null, instrumentChannel: c.id, insert } },
+  ], lane.insert);
+  commit(ops, t('d.br.pl.link', { name: c.name }));
+  selectChannel(c.id);
+  return c.id;
+}
+
+/** An instrument dropped on the Playlist grid: its channel with a mixer insert of its
  *  own, whatever the routing setting (a track of the song is mixed by itself), and
  *  an empty pattern of `len` beats (one bar) at `start` on `track` to write its notes in. One undo step. */
 export function placeInstrument(pick: InstrumentPick, track: number, start: number, len: number): Id | null {

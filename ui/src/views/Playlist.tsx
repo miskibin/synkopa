@@ -56,7 +56,9 @@ import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
 import { autoById } from '../state/store';
-import { openPattern, opensInRoll, samplerFromClip, splitByChannel } from '../state/pattern';
+import { instrumentIcons } from '../ui/ChannelIcon';
+import { showChannelWindow } from './ChannelWindow';
+import { selectChannel, openPattern, opensInRoll, samplerFromClip, splitByChannel } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
@@ -2516,7 +2518,7 @@ function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | n
       label: tl('a.pl.renameTrack'), act: () => openRename(x, y, t.name, v => A.setTrack(i, { name: v }, tl('a.pl.trackName'))),
     } },
     { t: 'swatches', current: t.color, pick: col => A.setTrack(i, { color: col }, tl('a.pl.trackColor')) },
-    { t: 'icons', current: t.icon, suggested: suggestedIcon, color: t.color, pick: id => A.setTrack(i, { icon: id }, tl('a.pl.trackIcon')) },
+    ...A.trackIconItems(i, suggestedIcon),
     { t: 'item', label: tl('a.pl.smartTrack'), act: () => A.smartOrganizeTracks([i]) },
     { t: 'sep' },
     { t: 'item', label: t.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), act: () => A.toggleTrackMute(i) },
@@ -2566,7 +2568,19 @@ const [laneDrag, setLaneDrag] = createSignal<{ from: number; to: number; y: numb
 function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number; grp?: LaneGroup }) {
   const t = () => props.t;
   const g = () => props.grp;
-  const icon = () => trackIcon(t()) ?? props.auto;
+  const linked = () => t().instrumentChannel;
+  const icon = () => linked() != null ? instrumentIcons().get(linked()!) ?? null : trackIcon(t()) ?? props.auto;
+  const openTip = () => tl('d.br.pl.open', { name: t().name });
+  const doubleClick = (e: MouseEvent) => {
+    const el = e.target as Element;
+    if (el.closest('button, .lvol, .lresize')) return;
+    const id = linked();
+    if (id != null) {
+      selectChannel(id);
+      showChannelWindow(id);
+    } else if (el.closest('.laneicon')) showInsert(t().insert ?? 0);
+    else if (el.closest('.nm')) openRename(e.clientX, e.clientY, t().name, v => A.setTrack(props.i, { name: v }, tl('a.pl.trackName')));
+  };
   const audible = () => !t().muted && (!anyTrackSolo() || t().solo);
   const routeIdx = () => mixerInserts().findIndex(m => m.id === t().insert);
   const down = (e: PointerEvent) => {
@@ -2637,18 +2651,16 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   return (<Show when={!g()?.folded} fallback={strip()}>
     <div class={['lane', { armrec: t().arm && S.transport.rec, dimmed: !audible(), lifted: laneDrag()?.from === props.i, sub: g()?.sub, last: g()?.last, lead: (g()?.subs ?? 0) > 0 }]}
       style={{ height: props.h + 'px', '--grp': g()?.sub ? S.project.tracks[g()!.head]?.color ?? t().color : t().color }} onPointerDown={down}
-      title={tl('a.pl.dragTrackTip')}>
+      data-track-header={props.i} onDblClick={doubleClick} title={linked() != null ? openTip() : tl('a.pl.dragTrackTip')}>
       <div class="stripe" style={{ background: t().color }} />
       <div class="body">
         <div class="row" style={{ gap: '6px', 'min-width': 0 }}>
-          {/* FL: double-click on a track's icon shows the mixer insert it plays into */}
           {foldBtn()}
           <Show when={icon()}>
-            <span class="laneicon" style={{ color: t().color }} title={tl('a.pl.trackTip', { n: props.i + 1 }) + ' · ' + tl('a.pl.numTip')}
-              onDblClick={() => showInsert(t().insert ?? 0)}><InstIcon id={icon()} name={t().icon ? undefined : t().name} size={13} /></span>
+            <span class="laneicon" style={{ color: t().color }} title={linked() != null ? openTip() : tl('a.pl.trackTip', { n: props.i + 1 }) + ' · ' + tl('a.pl.numTip')}>
+              <InstIcon id={icon()} name={linked() != null || t().icon ? undefined : t().name} size={13} /></span>
           </Show>
-          <span class="nm" style={{ color: audible() ? 'var(--fg-hi)' : 'var(--fg4)' }} title={tl('a.pl.nameTip')}
-            onDblClick={e => openRename(e.clientX, e.clientY, t().name, v => A.setTrack(props.i, { name: v }, tl('a.pl.trackName')))}>{t().name}</span>
+          <span class="nm" style={{ color: audible() ? 'var(--fg-hi)' : 'var(--fg4)' }} title={linked() != null ? openTip() : tl('a.pl.nameTip')}>{t().name}</span>
           <div class="row" style={{ gap: '2px', flex: 'none' }}>
             <Show when={CA.activeComp(props.i)}>{r => (
               <button class={['mini tk', { on: !!U.takesOpen[t().id] }]} onPointerDown={stop} onClick={() => CA.toggleTakes(props.i)}

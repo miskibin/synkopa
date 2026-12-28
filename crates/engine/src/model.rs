@@ -184,6 +184,9 @@ pub struct Track {
     /// Instrument icon id shown in the lane header (UI only); older songs have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Explicit Instrument Track link. Sharing an insert alone never links a channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument_channel: Option<Id>,
     /// A sub-track of the group above (FL Studio's "Group with above track"): the track belongs
     /// to the nearest track above it that is not `grouped` (the group's first track). One level,
     /// no nesting; the first track of the song is never grouped (`ops::apply_all` clears it).
@@ -231,6 +234,7 @@ impl Track {
             h: 56.0,
             insert,
             icon: None,
+            instrument_channel: None,
             grouped: false,
             collapsed: false,
             consolidated: None,

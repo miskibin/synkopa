@@ -36,7 +36,7 @@ import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
 import { chanOp, forgetAuditioned, modePattern, openRack, patLoopOf, patMode, patPlayhead, patResume, previewPattern, setPatMode, setPatStart, stopPreview, togglePreview } from './pattern';
 import { allocId, anyTrackSolo, findFx, heardInserts, insName, plain, rawOf, S, setTransport } from './store';
-import { say, setU, shiftTakesOpen, tucked, U, type SampleTarget } from './ui';
+import { say, setU, shiftTakesOpen, tucked, U, type MenuItem, type SampleTarget } from './ui';
 import { dismissNotice, notify } from './notice';
 import { warnIfNoAudio } from './audioWatch';
 import { clearMidiHeld, midiStatus } from './midi';
@@ -944,6 +944,11 @@ export function trackOp(i: number, patch: Partial<Track>): Op | null {
   return { op: 'putTrack', track: { ...plain(t), ...patch } };
 }
 export function setTrack(i: number, patch: Partial<Track>, label = t('d.act.track')) { const op = trackOp(i, patch); if (op) commit([op], label); }
+/** The same icon picker in the lane, linked channel and linked mixer strip menus. */
+export function trackIconItems(i: number, suggested?: string | null): MenuItem[] {
+  const lane = S.project.tracks[i];
+  return lane ? [{ t: 'icons', current: lane.icon, suggested, color: lane.color, pick: icon => setTrack(i, { icon }, t('a.pl.trackIcon')) }] : [];
+}
 export function armTrack(i: number) {
   const on = !S.project.tracks[i]?.arm;
   const ops = S.project.tracks.map((t, j) => ({ t, arm: j === i ? on : false })).filter(x => x.t.arm !== x.arm)

@@ -16,6 +16,8 @@ export interface Track {
   vol: number; h: number; insert: Id;
   /** Instrument icon id (ui/instIcons INST_ICONS), absent = none. */
   icon?: string | null;
+  /** Explicit link to a Channel Rack instrument on this track's insert. */
+  instrumentChannel?: Id;
   /** A sub-track of the group above (FL's "Group with above track"): it belongs to the nearest track above
    *  that is not grouped. One level; never the first track (lib/trackGroups.ts). Absent = false. */
   grouped?: boolean;
