@@ -9,6 +9,7 @@ import {
   defaultDock, defaultHomes, defaultSizes, dockGuides, edgeAt, edgeTarget, EDGES, guideAt, homeOf, PANE_MIN, placePane, removePane,
   type DockTarget, type Edge, type Guide, type PaneId, type PaneRect, type Rect,
 } from '../lib/dock';
+import { sidebarDefaults } from '../lib/layout';
 import { track } from '../ui/drag';
 import type { MenuItem } from './ui';
 import { detached, docked, openMenu, plFloating, plFloats, say, setU, tucked, U } from './ui';
@@ -193,7 +194,7 @@ if (typeof window !== 'undefined') window.addEventListener('resize', () => {
 /** View → Reset window layout: the first-launch layout (the Mixer docked at the bottom, the pattern windows floating, the Playlist maximized). */
 export function resetLayout() {
   leaveMixView();
-  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], mixMin: false, historyOpen: false, pickOpen: true, playlistOpen: true, plMax: true });
+  setU({ dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], mixMin: false, historyOpen: false, ...sidebarDefaults, pickOpen: true, playlistOpen: true, plMax: true });
   say(t('b.dk.reset'));
 }
 

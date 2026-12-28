@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { dockKeyAction, parseGeo, parseLayout } from './layout';
+import { fitSidebars, dockKeyAction, parseGeo, parseLayout } from './layout';
 import { defaultHomes, defaultSizes } from './dock';
+
+describe('sidebars', () => {
+  it('restores independent sides and ignores corrupted or missing preferences', () => {
+    const saved = { browserSide: 'right', patternsSide: 'left', patternsW: 250 };
+    expect(parseLayout(JSON.stringify(saved))).toEqual(saved);
+    expect(parseLayout('{"browserSide":"bottom","patternsSide":true,"patternsW":900}')).toEqual({});
+    expect(parseLayout('{"pickW":217}')).toEqual({ pickW: 217 });
+  });
+
+  it('allows room for the Playlist and only counts visible splitters', () => {
+    expect(fitSidebars(900, 0, 200)).toEqual({ browser: 0, patterns: 200, total: 205 });
+    expect(fitSidebars(900, 460, 460)).toEqual({ browser: 285, patterns: 285, total: 580 });
+    expect(fitSidebars(900, 0, 0).total).toBe(0);
+  });
+});
 
 describe('parseLayout', () => {
   it('translates the docked panels of a layout saved before #90 and keeps the floating places', () => {

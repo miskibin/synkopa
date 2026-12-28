@@ -9,7 +9,7 @@ import type { JSX } from '@solidjs/web';
 import { captureOn } from '../lib/reactive';
 import { t } from '../lib/i18n';
 import { clamp } from '../lib/format';
-import { PLAYLIST_MIN_H, PLAYLIST_MIN_W, SPLIT } from '../lib/layout';
+import { fitSidebars, PLAYLIST_MIN_H, PLAYLIST_MIN_W, SPLIT } from '../lib/layout';
 import { dim, fitStrips, GUIDE, PANE_MIN, PANE_MIN_LEN, side, splitShares, type DockPane, type Edge, type PaneId } from '../lib/dock';
 import { channels, closeRack, closeRoll, curPat, newPattern, openRack, rackLeft, RACK_MIN_W, RACK_FRAME_X, selChan, stepW } from '../state/pattern';
 import { rackDockFitWidth } from '../lib/rack';
@@ -18,7 +18,7 @@ import { setU, U } from '../state/ui';
 import { tuckOnClick } from '../state/actions';
 import { guides, openDockMenu, paneDock, paneHeadDown, paneOpen, plCentered } from '../state/docking';
 import { track } from '../ui/drag';
-import { Browser } from './Browser';
+import { Browser, PatternsPanel } from './Browser';
 import { ChannelRack } from './ChannelRack';
 import { MixDockPane } from './Mixer';
 import { HistoryDockPane } from './HistoryPane';
@@ -54,7 +54,8 @@ export function Workspace() {
   const want = (v: StripView) => { const id = v.panes[0].p.id, d = dim(v.edge), w = U.paneSize[id][d]; return id === 'rack' && d === 'w' && !w ? autoW() : w; };
   const minOf = (v: StripView) => Math.max(...v.panes.map(x => PANE_MIN[x.p.id][dim(v.edge)]));
   // the side strips share the row beside the Browser, the bottom strips the column's height; each splitter takes its own
-  const sideAvail = () => rowSize().w - (U.pickOpen ? U.pickW + SPLIT : 0) - (left().length + right().length) * SPLIT;
+  const widths = createMemo(() => fitSidebars(rowSize().w, U.pickOpen ? U.pickW : 0, U.patternsSide === 'browser' ? 0 : U.patternsW));
+  const sideAvail = () => rowSize().w - widths().total - (left().length + right().length) * SPLIT;
   const bottomAvail = () => colSize().h - bottom().length * SPLIT;
   const sideFit = createMemo(() => { const vs = [...left(), ...right()]; return { vs, px: fitStrips(vs.map(want), vs.map(minOf), rowSize().w > 0 ? sideAvail() : 0, PLAYLIST_MIN_W) }; });
   const bottomFit = createMemo(() => { const vs = bottom(); return { vs, px: fitStrips(vs.map(want), vs.map(minOf), colSize().h > 0 ? bottomAvail() : 0, PLAYLIST_MIN_H) }; });
@@ -150,7 +151,8 @@ export function Workspace() {
     // a plain click in it (docked panels, Playlist; not the Browser) sends the floating windows behind it
     <div ref={[e => (col = e), captureOn('pointerdown', tuckOnClick)]} class={['workcol', { away: U.mixView }]} inert={U.mixView} aria-hidden={U.mixView ? 'true' : undefined}>
       <div ref={row} class="workrow">
-        <Show when={U.pickOpen}><Browser /></Show>
+        <Show when={U.pickOpen}><Browser width={widths().browser} /></Show>
+        <Show when={U.patternsSide !== 'browser'}><PatternsPanel width={widths().patterns} /></Show>
         {/* left strips: the outermost first, each with its splitter on the Playlist side */}
         <For each={keys(left()).reverse()}>{k => <Strip k={k} splitFirst={false} />}</For>
         <div class="plslot">
