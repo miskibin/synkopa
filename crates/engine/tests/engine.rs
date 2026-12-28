@@ -1270,3 +1270,15 @@ fn a_file_with_a_removed_channels_loop_still_opens() {
     assert!(p.patterns[0].channel_loops.is_empty() && p.patterns[0].channel_rates.is_empty());
     assert!(p.patterns[0].channel_loop_modes.is_empty());
 }
+
+#[test]
+fn new_project_rejects_stale_approval_even_after_undo() {
+    let e = Engine::new(Project::sketch(), Arc::new(NoPlugins));
+    let before = e.state().revision;
+    e.apply(&[Op::SetBpm { bpm: 143.0 }], false, None).unwrap();
+    assert!(e.new_project_at_revision(Project::routed(), Some(before)).is_err());
+    assert_eq!(e.project().bpm, 143.0);
+    assert!(e.undo());
+    assert!(e.new_project_at_revision(Project::routed(), Some(before)).is_err());
+    e.new_project_at_revision(Project::routed(), Some(e.state().revision)).unwrap();
+}

@@ -1632,14 +1632,14 @@ impl DemoChoice {
 }
 
 #[tauri::command]
-async fn project_new(app: St<'_>, demo: Option<DemoChoice>) -> R<StateDto> {
+async fn project_new(app: St<'_>, demo: Option<DemoChoice>, if_revision: Option<u64>) -> R<StateDto> {
     // an empty project starts with the user's creator and license; the demo is someone else's song
     let fresh = demo.and_then(DemoChoice::project).unwrap_or_else(|| app.settings.lock().new_project());
     // clear crash recovery only once the reset really happened: a refused reset (recording)
     // must keep the still-unsaved project's recovery copy, like open/save do
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        a.drafts.switch(&a.engine, None, || opening_hold(&a, false, || a.engine.new_project(fresh).map_err(es)))
+        a.drafts.switch(&a.engine, None, || opening_hold(&a, false, || a.engine.new_project_at_revision(fresh, if_revision).map_err(es)))
     })
     .await
     .map_err(es)??;

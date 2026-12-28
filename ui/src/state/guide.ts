@@ -11,7 +11,7 @@ import { be } from '../api/backend';
 import { plain, S } from './store';
 import { say, setU, U } from './ui';
 import { acceptReply, commit, enqueueProject } from './edit';
-import { afterProjectLoad, guardUnsaved, importStarterFiles, play, stop } from './actions';
+import { afterProjectLoad, confirmProjectChange, importStarterFiles, play, stop } from './actions';
 import { projectId as projectInstanceId } from './keySuggest';
 import { openRack, selectChannel, setCurPattern, setGuidePanes, setGuidePattern, setPatMode, setRackFilter } from './pattern';
 import { scaleMask, snapNote } from '../lib/pitch';
@@ -121,9 +121,10 @@ export async function guideStart(genre: StarterId): Promise<boolean> {
   const token = ++startToken;
   const live = () => token === startToken && G.open;
   try {
-    if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false })) || !live()) return false;
+    const revision = await confirmProjectChange(t('d.act.guard.new'));
+    if (revision == null || !live()) return false;
     if (U.playing) await stop();
-    acceptReply(await enqueueProject(() => be().projectNew(false)));
+    acceptReply(await enqueueProject(() => be().projectNew(false, revision)));
     afterProjectLoad();
     const mine = projectInstanceId();
     const src = await importStarterFiles(genre);

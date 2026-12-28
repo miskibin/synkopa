@@ -367,19 +367,33 @@ async function landTake(): Promise<boolean> {
   await resync();
   return true;
 }
+// Capture what the user is approving before the dialog. New must pass that same
+// revision to the engine even if a controller or another client edits in the meantime.
+export async function confirmProjectChange(what: string): Promise<number | null> {
+  if (U.openingProject) { say(t('d.act.guard.opening')); return null; }
+  if (!(await landTake())) return null;
+  flushNotebook();
+  await enqueue(() => Promise.resolve());
+  // A state event may still be in transit. Check before skipping the prompt.
+  if (!S.dirty) await resync();
+  const revision = projectRevision();
+  const a = await confirmUnsaved(what);
+  if (a === 'busy') { say(t('d.act.guard.busy')); return null; }
+  if (a === 'cancel') return null;
+  if (a === 'save') {
+    if (!(await projectSave(false))) return null;
+    // An edit made while the file was written is not in it. Ask about that one too.
+    return S.dirty ? confirmProjectChange(what) : projectRevision();
+  }
+  if (projectRevision() !== revision || inGesture() || U.openingProject) {
+    say(t('d.act.guard.busy')); return null;
+  }
+  return revision;
+}
+
 /** Ask about unsaved changes; false = the user cancelled (or the save failed). */
 export async function guardUnsaved(what: string, { archiveDraft = true } = {}): Promise<boolean> {
-  if (U.openingProject) { say(t('d.act.guard.opening')); return false; }
-  if (!(await landTake())) return false;
-  flushNotebook();
-  const a = await confirmUnsaved(what);
-  if (a === 'busy') { say(t('d.act.guard.busy')); return false; }
-  if (a === 'cancel') return false;
-  if (a === 'save') {
-    if (!(await projectSave(false))) return false;
-    // an edit made while the file was written (a controller, the CLI) is not in it: ask about that one too
-    return S.dirty ? guardUnsaved(what, { archiveDraft }) : true;
-  }
+  if (await confirmProjectChange(what) == null) return false;
   if (archiveDraft && S.dirty && !S.path) {
     try { await enqueueFile(() => be().draftKeep()); }
     catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }
@@ -392,9 +406,10 @@ export async function projectNew(demo: boolean | 'obsidian' = false): Promise<bo
   if (U.openingProject) { say(t('d.act.guard.busy')); return false; }
   if (!(await landTake())) return false;
   if (U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
-  if (!(await guardUnsaved(t(demo ? 'd.act.guard.demo' : 'd.act.guard.new'), { archiveDraft: false }))) return false;
+  const revision = await confirmProjectChange(t(demo ? 'd.act.guard.demo' : 'd.act.guard.new'));
+  if (revision == null) return false;
   try {
-    acceptReply(await enqueueProject(() => be().projectNew(demo)));
+    acceptReply(await enqueueProject(() => be().projectNew(demo, revision)));
     afterProjectLoad();
     await refreshRecent();
     if (demo) setPatMode(false);
@@ -432,8 +447,9 @@ export async function starterCreate(id: StarterId, seed: number): Promise<boolea
   if (starterRunning || U.openingProject || inGesture()) { say(t('d.act.guard.busy')); return false; }
   starterRunning = true; // set before the first await: a second Create must not slip in
   try {
-    if (!(await guardUnsaved(t('d.act.guard.new'), { archiveDraft: false }))) return false;
-    acceptReply(await enqueueProject(() => be().projectNew(false)));
+    const revision = await confirmProjectChange(t('d.act.guard.new'));
+    if (revision == null) return false;
+    acceptReply(await enqueueProject(() => be().projectNew(false, revision)));
     afterProjectLoad();
     const mine = projectInstanceId(); // this fresh project, not whatever opens next
     await refreshRecent();

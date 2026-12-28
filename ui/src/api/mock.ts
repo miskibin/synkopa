@@ -4131,10 +4131,15 @@ export class MockBackend implements Backend {
       this.drafts.delete(oldest);
     }
   }
-  async projectNew(demo?: boolean | 'obsidian') {
+  async projectNew(demo?: boolean | 'obsidian', ifRevision?: number) {
     // like the engine: a refused reset (recording) keeps the project and its recovery copy
     if (this.rec || this.patRec) throw new Error('recording: stop it first');
+    const checkRevision = () => {
+      if (ifRevision != null && ifRevision !== this.revision) throw new Error(`${ERR_REVISION_CONFLICT} project changed`);
+    };
+    checkRevision();
     await this.draftKeep();
+    checkRevision();
     this.activeDraft = undefined;
     this.held.clear();
     this.resetTo(demo ? demoProject(demo) : this.freshProject(), null); this.recovery = null; return this.dto();
