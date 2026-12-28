@@ -156,6 +156,14 @@ export const RES_PRESETS: readonly ResonatorPreset[] = [
     name: 'Velvet Vibraphone', genre: 'Neo-Soul',
     state: { exciter: 0, hardness: 26, grit: 6, sustain: 16, material: 34, structure: 10, position: 28, brightness: 50, decay: 3.4, dynamics: 82, motion: 44, motionTarget: 1, life: 40, ensemble: 24, space: 38 },
   },
+  {
+    name: 'Wire Snare', genre: 'Drums',
+    state: { exciter: 0, hardness: 92, grit: 75, sustain: 8, material: 100, structure: 20, position: 70, brightness: 70, decay: 0.28, dynamics: 55, motion: 0, motionTarget: 0, life: 20, ensemble: 0, space: 8 },
+  },
+  {
+    name: 'Tin Hat', genre: 'Drums',
+    state: { exciter: 1, hardness: 100, grit: 70, sustain: 4, material: 75, structure: 62, position: 92, brightness: 100, decay: 0.12, dynamics: 75, motion: 0, motionTarget: 0, life: 30, ensemble: 0, space: 6 },
+  },
 ];
 
 export const resonatorDefault = (): ResonatorState => ({
@@ -219,6 +227,16 @@ export function modeRatioWeight(k: number, material: number, structure: number):
   return [r, weight];
 }
 
+/** How fast each material loses its highs relative to its fundamental. Mirrors `MATERIAL_HF_LOSS`. */
+export const RES_MATERIAL_HF_LOSS: number[] = [1.0, 1.8, 0.35, 0.16, 1.3];
+
+/** `RES_MATERIAL_HF_LOSS` interpolated at normalized `material`. Mirrors `resonator::hf_loss`. */
+export function hfLoss(material: number): number {
+  const m = clamp01(material) * (RES_MATERIAL_HF_LOSS.length - 1);
+  const i = Math.min(Math.floor(m), RES_MATERIAL_HF_LOSS.length - 2);
+  return RES_MATERIAL_HF_LOSS[i] + (RES_MATERIAL_HF_LOSS[i + 1] - RES_MATERIAL_HF_LOSS[i]) * (m - i);
+}
+
 export interface ModeBar {
   ratio: number;
   level: number;
@@ -237,7 +255,7 @@ export function modeProfile(materialPct: number, structurePct: number, positionP
   const t0 = Math.min(14, Math.max(0.04, dec));
   const b1 = 1 / t0;
   const invB = 1 - bright;
-  const cHf = 0.025 + 0.85 * invB * invB;
+  const cHf = (0.025 + 0.85 * invB * invB) * hfLoss(mat);
   const out: ModeBar[] = [];
   for (let k = 0; k < RES_MODES; k++) {
     const [r, w] = modeRatioWeight(k, mat, struct);

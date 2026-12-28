@@ -1681,6 +1681,8 @@ export const ru: Record<keyof typeof en, string> = {
   "b.res.mutateSay": "Resonator: мутация ±10%",
   "b.res.specLabel": "Спектр мод Resonator",
   "b.res.specTip": "24 физические частоты мод, уровни возбуждения и относительное затухание",
+  "b.res.sandTip": "Песок на вибрирующей пластине: подпрыгивает вместе с каналом микшера этого инструмента и оседает там, где моды неподвижны",
+  "b.res.sandLabel": "Песочная фигура звука",
   "b.res.specPos": "удар {n}%",
   "b.res.secExciter": "Возбудитель",
   "b.res.secExciterSub": "Что бьёт?",

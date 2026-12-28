@@ -6,6 +6,15 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Added
+
+- **Sand on the Resonator.** The Resonator window has a small plate covered in sand: it jumps with the sound and settles into the figure your settings draw. Turn Material or Structure and watch it change.
+- **Two drum presets for the Resonator**, Wire Snare and Tin Hat.
+
+### Changed
+
+- **The Resonator's materials sound like their names.** Wood is dry, glass and metal keep ringing, a drum skin starts slightly sharp and drops to its note. Hardness now reaches a real click, and Grit adds snare wires to a skin and sizzle to metal instead of mostly making it louder. Songs that use the Resonator will sound different.
+
 ### Fixed
 
 - **Playing an arpeggio live over a running song no longer freezes the sound.** Holding a key on a channel with the arpeggiator on, while the song or a pattern played, could hang the audio engine.

@@ -22,14 +22,22 @@ Per voice: **Exciter** → **24-mode impulse-invariant modal bank (+ String Karp
   5. **Membrane** (100 %): exact circular drumhead Bessel roots (`1.000, 1.593, 2.136, 2.295, 2.653, 2.917, ...`).
 - **Damping law**: normalized to `f0` so low notes do not ring endlessly relative to high notes;
   per-mode decay rate scales with `(f_k / f0)^2`, controlled globally by **Decay** and in the highs
-  by **Brightness**. Modes approaching `0.45 * fs` fade smoothly to zero (raised cosine) with no
+  by **Brightness** and by the material itself (`MATERIAL_HF_LOSS`: wood 1.8, membrane 1.3, string 1,
+  glass 0.35, metal 0.16). The fundamental's T60 does not depend on the material. Modes approaching `0.45 * fs` fade smoothly to zero (raised cosine) with no
   hard switching.
 - **Position** (`sin(pi * k * x)`) and spectral tilt are applied strictly to the excitation input
   entering each mode, never to the output, so sweeping Position while a note rings never jumps.
+- **Contact**: Strike and Pluck also radiate the knock of the hit, a few milliseconds of noise in a
+  band set by the material and **Hardness**. A Strike's contact lasts 3.8 ms (felt) to 0.12 ms
+  (steel), less on glass and metal; shorter contact excites higher modes.
+- **Rattle**: **Grit** (squared) shakes something loose on the two materials that have it: snare wires
+  on Membrane, a sizzle on Metal. It is noise opened by the body's own motion.
+- **Tension**: a hard Strike on Membrane starts up to 9 % sharp and settles in about 60 ms.
 - **Exciters**: **Strike** (mallet pulse), **Pluck** (filtered plectrum noise burst), **Bow**
   (continuous pitch-coherent stick-slip friction + rosin noise with ASR swell, ringing out naturally
   after release), and **Dust** (stochastic sparse micro-impulses). **Grit** adds band-limited
-  breath/rosin/nail noise and 2× oversampled soft saturation in the exciter.
+  breath/rosin/nail noise and 2× oversampled soft saturation in the exciter, driven relative to the
+  exciter's own peak, so it changes the texture and not mainly the level.
 - **Life & Motion**: deterministic per-note micro-detune, strike position jitter, and 3 detuned
   beating mode doubles (**Life**); one built-in slow sine + random-drift modulator (**Motion**)
   routable to **Position**, **Brightness**, or **Shimmer**.
@@ -40,7 +48,7 @@ Grouped on one screen with no tabs — **Exciter** | **Resonator** | **Life** | 
 
 - **Exciter** (`0..3`): Strike, Pluck, Bow, Dust.
 - **Hardness** (`0..100 %`): soft felt / thumb → hard metal / sharp pick.
-- **Grit** (`0..100 %`): breath, rosin, nail noise and exciter saturation.
+- **Grit** (`0..100 %`): breath, rosin, nail noise and exciter saturation; snare wires on Membrane, sizzle on Metal.
 - **Sustain** (`0..100 %`): mallet contact length, bow swell time, or dust grain density.
 - **Material** (`0..100 %`): continuous morph across String (0), Wood (25), Glass (50), Metal (75), Membrane (100).
 - **Structure** (`0..100 %`): harmonic alignment → stiff, stretched, inharmonic dispersion.
@@ -54,8 +62,13 @@ Grouped on one screen with no tabs — **Exciter** | **Resonator** | **Life** | 
 - **Space** (`0..100 %`): early body reflections → diffuse room → ambient tail.
 
 The panel includes a live **mode spectrum** showing all 24 modes' frequencies, excitation levels,
-and relative decays, 22 genre-tagged starter presets, and a **Mutate** button (±10 % random nudge
+and relative decays, 24 genre-tagged starter presets, and a **Mutate** button (±10 % random nudge
 in one undoable step).
+
+Under the Exciter knobs, a **sand plate** (`ui/src/lib/sandPlate.ts`) draws a Chladni figure from the
+four loudest overtones in that spectrum. The peak level of the channel's mixer insert shakes it, so other
+sounds on the same insert shake it too. It is a picture of the modes, not a measurement: with reduced
+motion on, it shows the finished figure and stays still.
 
 Every control is automatable (`AutoTarget::Resonator`, fast-path `putChannel`), MIDI-mappable, and
 editable from the CLI:
@@ -70,7 +83,8 @@ synkopa channels --ch "Resonator" --param material --value 50
 
 - `crates/engine/tests/resonator.rs`: keyboard pitch accuracy (modal + high-octave waveguide),
   mode decay ordering, pitch-normalized decay, click-free Position changes while ringing, note-end
-  and voice-steal smoothness, 6-note chord headroom across all 22 presets, determinism, zero
-  NaN/denormals, velocity Dynamics, ops/serde/fast-path/automation, and 16-voice CPU timing.
-- `ui/src/lib/resonatorParity.test.ts`: pins UI knob ranges, `MATERIAL_RATIOS`, `MATERIAL_WEIGHTS`,
-  and all 22 starter presets directly against `crates/engine/src/resonator.rs`.
+  and voice-steal smoothness, 6-note chord headroom across all 24 presets, determinism, zero
+  NaN/denormals, velocity Dynamics, ops/serde/fast-path/automation, 16-voice CPU timing, overtone ring per material, mallet hardness,
+  Grit level, snare wires, and noise level across sample rates.
+- `ui/src/lib/resonatorParity.test.ts`: pins UI knob ranges, `MATERIAL_RATIOS`, `MATERIAL_WEIGHTS`, `MATERIAL_HF_LOSS`,
+  and all 24 starter presets directly against `crates/engine/src/resonator.rs`.

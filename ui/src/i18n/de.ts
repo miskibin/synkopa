@@ -1678,6 +1678,8 @@ export const de: Record<keyof typeof en, string> = {
   "b.res.mutateSay": "Resonator: ±10 % mutiert",
   "b.res.specLabel": "Resonator-Modenspektrum",
   "b.res.specTip": "24 physikalische Modenfrequenzen, Eingangspegel und relative Abklingzeiten",
+  "b.res.sandTip": "Sand auf einer schwingenden Platte: Er springt mit dem Mixer-Insert dieses Instruments und sammelt sich dort, wo die Moden stillstehen",
+  "b.res.sandLabel": "Sandfigur des Klangs",
   "b.res.specPos": "Anschlag {n}%",
   "b.res.secExciter": "Anreger",
   "b.res.secExciterSub": "Was trifft ihn?",

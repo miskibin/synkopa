@@ -220,7 +220,7 @@ fn higher_modes_decay_before_the_fundamental() {
     let lo_ratio = lo_mid / lo_early.max(1e-12);
     assert!(lo_early > 1e-4 && hi_early > 1e-5, "modes must speak early: lo={lo_early:e}, hi={hi_early:e}");
     assert!(
-        hi_ratio < lo_ratio * 0.25,
+        hi_ratio < lo_ratio * 0.5, // glass keeps its overtones, but never longer than the note
         "high mode ({f_hi:.1} Hz) must decay far faster than fundamental: hi_ratio={hi_ratio:.5} vs lo_ratio={lo_ratio:.5}"
     );
 }
@@ -640,4 +640,115 @@ fn migrate_brings_stored_resonator_settings_into_range() {
         r.space,
     )
     .is_ok());
+}
+
+/// Level of the part of `x` above `hz` relative to all of it, in dB: a plain DFT on a grid finer
+/// than the window's own resolution, so a strong fundamental cannot leak into the answer.
+fn share_above(x: &[f32], hz: f64) -> f64 {
+    let n = x.len() as f64;
+    let step = 0.75 * SR as f64 / n;
+    let (mut hi, mut all) = (0.0f64, 0.0f64);
+    let mut f = 40.0;
+    while f < 16_000.0 {
+        let w = std::f64::consts::TAU * f / SR as f64;
+        let (sin, cos) = w.sin_cos();
+        let (mut re, mut im, mut c, mut s) = (0.0f64, 0.0f64, 1.0f64, 0.0f64);
+        for (i, &v) in x.iter().enumerate() {
+            let v = f64::from(v) * 0.5 * (1.0 - (std::f64::consts::TAU * i as f64 / n).cos());
+            re += v * c;
+            im += v * s;
+            (c, s) = (c * cos - s * sin, s * cos + c * sin);
+        }
+        let p = re * re + im * im;
+        all += p;
+        hi += if f >= hz { p } else { 0.0 };
+        f += step;
+    }
+    10.0 * (hi / all.max(1e-30)).max(1e-12).log10()
+}
+
+fn hit(resonator: ResonatorState, key: u8) -> Vec<f32> {
+    let dry = ResonatorState { ensemble: 0.0, space: 0.0, life: 0.0, motion: 0.0, ..resonator };
+    render_stereo(project(vec![note(0.0, 8.0, key, 1.0)], dry), 4.0).0
+}
+
+#[test]
+fn a_material_is_heard_in_how_long_its_overtones_last() {
+    let ring = |material: f32| {
+        let x = hit(
+            ResonatorState { material, hardness: 80.0, structure: 20.0, brightness: 60.0, decay: 2.0, grit: 0.0, ..Default::default() },
+            60,
+        );
+        share_above(&x[12_000..16_800], 1_000.0)
+    };
+    let (wood, glass, metal) = (ring(25.0), ring(50.0), ring(75.0));
+    println!("ring above 1 kHz: wood {wood:.1}, glass {glass:.1}, metal {metal:.1} dB");
+    assert!(glass > wood + 10.0, "glass must keep ringing above 1 kHz where wood is dead: glass {glass:.1} dB, wood {wood:.1} dB");
+    assert!(metal > glass, "metal loses its highs slowest: metal {metal:.1} dB, glass {glass:.1} dB");
+}
+
+#[test]
+fn a_harder_mallet_opens_the_highs() {
+    let top = |hardness: f32| {
+        let x = hit(ResonatorState { material: 50.0, hardness, grit: 0.0, dynamics: 0.0, ..Default::default() }, 60);
+        share_above(&x[..4_800], 1_500.0)
+    };
+    let (felt, mid, steel) = (top(0.0), top(50.0), top(100.0));
+    println!("attack above 1.5 kHz: felt {felt:.1}, middle {mid:.1}, steel {steel:.1} dB");
+    assert!(mid > felt + 6.0 && steel > mid + 3.0, "felt {felt:.1} dB, middle {mid:.1} dB, steel {steel:.1} dB");
+}
+
+#[test]
+fn grit_puts_wires_on_a_skin_and_leaves_glass_alone() {
+    let tail = |material: f32, grit: f32| {
+        let x = hit(ResonatorState { material, grit, hardness: 85.0, decay: 0.25, ..Default::default() }, 55);
+        share_above(&x[1_500..5_000], 3_000.0)
+    };
+    assert!(tail(100.0, 100.0) > -6.0, "a gritty skin must rattle like a snare: {:.1} dB above 3 kHz", tail(100.0, 100.0));
+    assert!(tail(100.0, 0.0) < -30.0, "a clean skin is a tom: {:.1} dB above 3 kHz", tail(100.0, 0.0));
+    println!("above 3 kHz: skin {:.1}, gritty skin {:.1} dB", tail(100.0, 0.0), tail(100.0, 100.0));
+    let glass = tail(50.0, 100.0) - tail(50.0, 0.0);
+    assert!(glass < 3.0, "glass has nothing loose to rattle, but Grit added {glass:.1} dB");
+}
+
+#[test]
+fn grit_is_a_texture_not_a_volume_knob() {
+    for material in [0.0, 25.0, 50.0, 100.0] {
+        let level = |grit: f32| rms(&hit(ResonatorState { material, grit, ..Default::default() }, 57)[..24_000]);
+        let gain = 20.0 * (level(100.0) / level(0.0)).log10();
+        println!("material {material}: full Grit {gain:+.1} dB");
+        // a skin's wires are a second sound source, so they may add more than the texture alone
+        let limit = if material == 100.0 { 13.0 } else { 10.0 };
+        assert!((-3.0..limit).contains(&gain), "material {material}: full Grit changed the level by {gain:.1} dB");
+    }
+}
+
+#[test]
+fn a_struck_skin_starts_sharp_and_settles_on_the_note() {
+    let x = hit(ResonatorState { material: 100.0, hardness: 100.0, structure: 0.0, grit: 0.0, decay: 3.0, ..Default::default() }, 48);
+    let f0 = 130.8128;
+    let settled = measure_peak_freq(&x[24_000..56_000], f0, SR as f64);
+    assert!((1200.0 * (settled / f0).log2()).abs() < 5.0, "must settle on the note, got {settled:.2} Hz");
+    // the first 40 ms hold the drop: read them against the same window once it is over
+    let attack = measure_peak_freq(&x[..1_920], f0, SR as f64);
+    println!("attack {attack:.1} Hz, settled {settled:.1} Hz");
+    assert!(attack > settled * 1.01, "a hard hit must start sharp: attack {attack:.2} Hz, settled {settled:.2} Hz");
+}
+
+#[test]
+fn contact_and_rattle_keep_their_level_at_any_sample_rate() {
+    let level = |sr: f32| {
+        let p = Params { exciter: 0, hardness: 0.9, grit: 1.0, material: 1.0, decay: 0.25, life: 0.0, motion: 0.0, ..Params::default() };
+        let mut v = ResVoice::new(sr);
+        // averaged over seeds: a single burst of noise is a random number
+        let mut sum = 0.0f64;
+        for seed in 1..=24u32 {
+            v.note_on(55, 1.0, &p, seed * 7919);
+            let n = (sr * 0.15) as usize;
+            sum += (0..n).map(|_| f64::from(v.sample(&p, 1.0)).powi(2)).sum::<f64>() / n as f64;
+        }
+        10.0 * (sum / 24.0).log10()
+    };
+    let (a, b) = (level(48_000.0), level(96_000.0));
+    assert!((a - b).abs() < 1.5, "48 kHz {a:.2} dB, 96 kHz {b:.2} dB");
 }
