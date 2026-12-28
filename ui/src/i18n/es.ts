@@ -3945,6 +3945,8 @@ export const es: Record<keyof typeof en, string> = {
   "d.br.fitted": "{name} suena al tempo de la canción: {from} → {to} BPM",
   "d.br.tab.project": "PROYECTO",
   "d.br.searchBrowser": "Buscar en el navegador",
+  "d.br.movePanel": "Arrastra al borde izquierdo o derecho · Clic derecho para ver las opciones de acoplamiento",
+  "d.br.inBrowser": "Volver al navegador",
   "d.br.customize": "Personalizar navegador",
   "d.br.searchAll": "Buscar en todas las pestañas",
   "d.br.tab.patterns": "PATRONES",

@@ -3936,6 +3936,8 @@ export const ru: Record<keyof typeof en, string> = {
   "d.br.fitted": "{name} играет в темпе композиции: {from} → {to} BPM",
   "d.br.tab.project": "ПРОЕКТ",
   "d.br.searchBrowser": "Поиск в браузере",
+  "d.br.movePanel": "Перетащите к левому или правому краю · Щёлкните правой кнопкой для выбора положения",
+  "d.br.inBrowser": "Вернуть в браузер",
   "d.br.customize": "Настроить браузер",
   "d.br.searchAll": "Искать во всех вкладках",
   "d.br.tab.patterns": "ПАТТЕРНЫ",

@@ -4039,6 +4039,8 @@ export const fr: Record<keyof typeof en, string> = {
   "d.br.tab.project": "PROJET",
   "d.br.searchBrowser": "Rechercher dans le navigateur",
   "d.br.customize": "Personnaliser le navigateur",
+  "d.br.movePanel": "Glissez vers le bord gauche ou droit · Clic droit pour les options d’ancrage",
+  "d.br.inBrowser": "Remettre dans le navigateur",
   "d.br.searchAll": "Rechercher partout",
   "d.br.tab.patterns": "MOTIFS",
   "d.br.tab.audio": "AUDIO",
