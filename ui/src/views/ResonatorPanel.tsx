@@ -1,7 +1,7 @@
 // Resonator: one-screen physical-modeling instrument panel (no tabs).
 // Four musical sections left to right: Exciter (what hits it?) · Resonator (what rings?) ·
 // Life (velocity, drift, motion) · Space (ensemble & room), plus a live 24-mode spectrum
-// visualizer computed from the same physical ratio tables as `crates/engine/src/resonator.rs`,
+// visualizer and a sand plate, both computed from the same physical ratio tables as `crates/engine/src/resonator.rs`,
 // a preset bar (‹ › + dropdown picker), and a one-step undoable Mutate button.
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, onCleanup } from '../lib/reactive';
@@ -12,13 +12,14 @@ import {
 } from '../api/types';
 import { clamp } from '../lib/format';
 import { t, type TranslationKey } from '../lib/i18n';
-import { decayFromNorm, decayToNorm, modeProfile, mutateResonator, RES_PRESETS, resonatorDefault, type ResonatorPreset } from '../lib/resonator';
+import { decayFromNorm, decayToNorm, modeProfile, mutateResonator, RES_PRESETS, resonatorDefault, type ModeBar, type ResonatorPreset } from '../lib/resonator';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { commit } from '../state/edit';
 import { locateMatches } from '../state/locate';
 import { chanById, chanOp } from '../state/pattern';
 import { say } from '../state/ui';
 import { Knob, Segmented } from '../ui/Knob';
+import { SandPlateView } from './SandPlateView';
 
 type ResChannel = Extract<Channel, { kind: 'resonator' }>;
 
@@ -48,8 +49,8 @@ function materialLabel(pct: number): string {
 }
 
 /** Live 24-mode frequency/amplitude/decay spectrum computed from the physical ratio tables. */
-function ModeSpectrum(props: { material: () => number; structure: () => number; position: () => number; brightness: () => number; decay: () => number }) {
-  const bars = createMemo(() => modeProfile(props.material(), props.structure(), props.position(), props.brightness(), props.decay()));
+function ModeSpectrum(props: { bars: () => ModeBar[]; material: () => number; position: () => number }) {
+  const bars = () => props.bars();
   const W = 316, H = 68, PAD_X = 10, PAD_TOP = 8, PAD_BOT = 14;
   const maxRatio = () => Math.max(12, bars().at(-1)?.ratio ?? 24);
   const xOf = (ratio: number) => {
@@ -121,6 +122,8 @@ export function ResonatorPanel(props: { c: ResChannel }) {
       space: at('space') ?? b.space,
     };
   });
+
+  const bars = createMemo(() => { const s = k(); return modeProfile(s.material, s.structure, s.position, s.brightness, s.decay); });
 
   const writeRes = (next: ResonatorState) => [chanOp(live(), { resonator: next } as Partial<Channel>)];
 
@@ -313,6 +316,7 @@ export function ResonatorPanel(props: { c: ResChannel }) {
             {pctKnob('b.res.grit', 'b.res.gritTip', 'grit', RES_GRIT.def, C_EXC)}
             {pctKnob('b.res.sustain', 'b.res.sustainTip', 'sustain', RES_SUSTAIN.def, C_EXC)}
           </div>
+          <SandPlateView bars={bars} insert={() => live().insert ?? 0} />
         </section>
 
         {/* 2. RESONATOR (What rings?) */}
@@ -322,11 +326,9 @@ export function ResonatorPanel(props: { c: ResChannel }) {
             <span class="fsec-s">{t('b.res.secResonatorSub')}</span>
           </header>
           <ModeSpectrum
+            bars={bars}
             material={() => k().material}
-            structure={() => k().structure}
             position={() => k().position}
-            brightness={() => k().brightness}
-            decay={() => k().decay}
           />
           {/* Continuous Material slider with clickable material anchor tick labels */}
           <div

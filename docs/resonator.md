@@ -65,6 +65,11 @@ The panel includes a live **mode spectrum** showing all 24 modes' frequencies, e
 and relative decays, 24 genre-tagged starter presets, and a **Mutate** button (±10 % random nudge
 in one undoable step).
 
+Under the Exciter knobs, a **sand plate** (`ui/src/lib/sandPlate.ts`) draws a Chladni figure from the
+four loudest overtones in that spectrum. The peak level of the channel's mixer insert shakes it, so other
+sounds on the same insert shake it too. It is a picture of the modes, not a measurement: with reduced
+motion on, it shows the finished figure and stays still.
+
 Every control is automatable (`AutoTarget::Resonator`, fast-path `putChannel`), MIDI-mappable, and
 editable from the CLI:
 

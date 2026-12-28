@@ -1676,6 +1676,8 @@ export const es: Record<keyof typeof en, string> = {
   "b.res.mutateSay": "Resonator: mutado ±10%",
   "b.res.specLabel": "Espectro de modos del resonador",
   "b.res.specTip": "24 frecuencias de modos físicos, niveles de entrada y tiempos relativos de caída",
+  "b.res.sandTip": "Arena sobre una placa que vibra: salta con el canal del mezclador de este instrumento y se posa donde los modos quedan quietos",
+  "b.res.sandLabel": "Figura de arena del sonido",
   "b.res.specPos": "golpe {n}%",
   "b.res.secExciter": "Excitador",
   "b.res.secExciterSub": "¿Qué lo golpea?",
