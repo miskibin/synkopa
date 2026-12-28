@@ -88,7 +88,7 @@ beforeEach(async () => {
   }
   await syncEngine(mock, store, edit);
   base = await mock.getState();
-  ui.setU({ mixView: false, pickOpen: true, browserTab: 'patterns', rackWin: null, rollWin: null, plugs: [], editor: null, pitchEd: null, menu: null, settings: false, help: false });
+  ui.setU({ mixView: false, pickOpen: true, browserTab: 'project', rackWin: null, rollWin: null, plugs: [], editor: null, pitchEd: null, menu: null, settings: false, help: false });
   const p = store.S.project.patterns[0];
   ui.setU('cur', p ? { kind: 'pat', ref: p.id, clipId: null } : null);
   const { App } = await import('../App');
@@ -198,7 +198,7 @@ describe('panels in the main window', () => {
   it('Browser: a tab fails alone, the tabs still switch', async () => {
     await journey({
       cause: { make: () => engineSends(p => { (p.patterns[0] as { notes: unknown }).notes = null; }), undo: engineFixed },
-      where: '.browser', frame: '.browser .btabs', text: 'Browser (Patterns) stopped',
+      where: '.browser', frame: '.browser .btabs', text: 'Browser (Project) stopped',
       ok: () => { expect(document.querySelectorAll('.browser .pitem').length).toBe(store.S.project.patterns.length); },
     });
     engineSends(p => { (p.patterns[0] as { notes: unknown }).notes = null; }); await ticks();

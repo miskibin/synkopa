@@ -25,7 +25,7 @@ beforeEach(async () => {
   ui = await import('../state/ui');
   store = await import('../state/store');
   actions = await import('../state/actions');
-  ui.setU({ pickOpen: true, browserTab: 'audio', menu: null, srcSel: [] });
+  ui.setU({ pickOpen: true, browserTab: 'project', menu: null, srcSel: [] });
   const { Browser } = await import('./Browser');
   // four sounds, each with a clip on the Playlist
   await mock.projectOpen();
@@ -50,7 +50,7 @@ const press = async (row: HTMLElement, mods: { ctrlKey?: boolean; shiftKey?: boo
   await settle();
 };
 const key = async (k: string, mods: { ctrlKey?: boolean } = {}) => {
-  document.querySelector('.browser .scroll')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
+  document.querySelector('.browser .projectAudio')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
   await settle();
 };
 const srcIds = () => store.S.project.sources.map(s => s.id);
@@ -114,6 +114,9 @@ describe('Audio tab selection and delete', () => {
     const spy = (e: KeyboardEvent) => { if (e.key === 'Delete') reached = true; };
     window.addEventListener('keydown', spy);
     await key('Delete');
+    for (const button of document.querySelectorAll('.projectAudio button')) {
+      fireEvent.keyDown(button, { key: 'Delete' });
+    }
     window.removeEventListener('keydown', spy);
     expect(reached).toBe(false);
     expect(store.S.project.clips.length).toBe(clips);
@@ -127,4 +130,28 @@ describe('Audio tab selection and delete', () => {
     expect(await actions.projectNew(), "the new project opened").toBe(true);
     expect(ui.U.srcSel).toEqual([]);
   });
+});
+
+it('selects the existing automation clip or take group and reveals its position', async () => {
+  const dto = structuredClone(await mock.getState());
+  const p = dto.project, source = p.sources[0];
+  const auto = p.nextId++, comp = p.nextId++;
+  p.automations = [{ id: auto, name: 'Lead pan', color: '#abcdef', target: { kind: 'insertPan', id: p.inserts[0].id }, points: [] }];
+  p.comps = [{ id: comp, name: 'Vocal takes', takes: [{ id: p.nextId++, name: 'First', ref: source.id, start: 0, len: 4, offset: 0 }], regions: [], xfade: 0 }];
+  const clips = (['auto', 'comp'] as const).map((kind, i) => ({ ...p.clips[0], kind, ref: i ? comp : auto, id: p.nextId++, start: 16 + i * 4 }));
+  p.clips.push(...clips);
+  store.replaceState(dto);
+  await settle();
+  const links = document.querySelectorAll('.projectClip');
+  expect([...links].map(row => row.textContent)).toEqual(['Lead pan', 'Vocal takes']);
+  for (const [i, clip] of clips.entries()) {
+    ui.setU({ playlistOpen: i === 0, autoSel: { clip: clips[0].id, idx: [0] } });
+    fireEvent.click(links[i]);
+    expect(ui.U.playlistOpen).toBe(true);
+    expect(ui.U.autoSel).toBeNull();
+    if (i) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await settle();
+    expect(ui.U.sel).toEqual([clip.id]);
+    expect(ui.revealReq()).toMatchObject({ track: clip.track, beat: clip.start });
+  }
 });

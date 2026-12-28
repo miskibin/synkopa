@@ -1,9 +1,10 @@
+import { openPlaylist } from '../state/docking';
 import { Glyph } from '../ui/Glyph';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { recentSamples, rememberSample } from '../state/recentSamples';
 import { favs, isFav, toggleFav } from '../state/browserFavs';
-import { createMemo, For, Match, Show, Switch } from 'solid-js';
-import { batch, createSignal, createStore, effect, onCleanup, onMount } from '../lib/reactive';
+import { createMemo, For, Show, Match, Switch } from 'solid-js';
+import { batch, createSignal, createStore, effect, watch, onCleanup, onMount } from '../lib/reactive';
 import { be, isWebDemo } from '../api/backend';
 import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, VoiceBankDownload, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
 import { clamp, fmtBytes, baseName } from '../lib/format';
@@ -14,7 +15,7 @@ import * as A from '../state/actions';
 import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { patternDataVersion, rawOf, S } from '../state/store';
 import { barOf, barsText } from '../lib/pattern';
-import { openMenu, say, setU, U, type MenuItem } from '../state/ui';
+import { openMenu, revealInPlaylist, say, setU, U, type MenuItem } from '../state/ui';
 import { track } from '../ui/drag';
 import { fitCanvas } from '../ui/frameLoop';
 import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
@@ -202,7 +203,7 @@ function PatPreview(props: { pat: Pattern; notes: Pattern['notes']; chans: Map<I
 function pressPattern(p: Pattern, e: PointerEvent) {
   if (e.button !== 0) return;
   const anchor = U.cur?.kind === 'pat' ? U.cur.ref : null;
-  const order = S.project.patterns.map(x => x.id);
+  const order = projectPatterns().map(x => x.id);
   if (e.ctrlKey || e.metaKey || e.shiftKey) {
     e.preventDefault();
     const next = e.shiftKey ? rangeSelect(order, anchor, p.id) : toggleSelect(U.patSel, anchor, p.id);
@@ -225,16 +226,83 @@ function pressPattern(p: Pattern, e: PointerEvent) {
     (x, y, alt) => { dropPatternsAt(x, y, refs, alt); });
 }
 
+type ProjectSection = 'patterns' | 'audio' | 'automation' | 'recordings';
+const expanded = (key: ProjectSection) => searching() || !U.browserSec[key];
+function ProjectHeading(props: { section: ProjectSection; count: number }) {
+  return <button type="button" class="projectHeading" aria-expanded={expanded(props.section) ? 'true' : 'false'}
+    disabled={searching()} onClick={() => setU('browserSec', props.section, expanded(props.section) ? true : undefined)}>
+    <Chev open={expanded(props.section)} />
+    <span class="ell">{props.section === 'automation' ? t('a.au.label').toUpperCase() : t(`d.br.tab.${props.section}`)}</span>
+    <span class="hmeta">{props.count}</span>
+  </button>;
+}
+
+// Take groups and automation belong to existing clips. Select and reveal them in
+// the Playlist instead of treating them as loose audio files.
+function ProjectClips(props: { section: 'automation' | 'recordings'; rows: ReturnType<typeof projectClips> }) {
+  return <Show when={props.rows.length}>
+    <div class="bhead"><ProjectHeading section={props.section} count={props.rows.length} /></div>
+    <Show when={expanded(props.section)}>
+      <For each={props.rows}>{row =>
+        <button class={['fitem', 'projectClip', { sel: U.sel.includes(row.clip.id) }]}
+          onClick={() => {
+            const { id, track, start } = row.clip;
+            const hidden = !U.playlistOpen || U.mixView;
+            openPlaylist();
+            setU({ sel: [id], autoSel: null, compSel: null });
+            // A newly mounted Playlist subscribes to reveal requests after render.
+            if (hidden) requestAnimationFrame(() => { if (U.sel.includes(id)) revealInPlaylist(track, start); });
+            else revealInPlaylist(track, start);
+          }}>
+          <span class="ell">{row.name}</span>
+        </button>
+      }</For>
+    </Show>
+  </Show>;
+}
+function projectClips(kind: 'auto' | 'comp') {
+  const sources = kind === 'auto' ? S.project.automations : S.project.comps;
+  if (!sources?.length) return [];
+  const names = new Map(sources.map(s => [s.id, s.name] as const));
+  return S.project.clips.flatMap(clip => {
+    const name = clip.kind === kind && names.get(clip.ref);
+    return name && (!searching() || projectMatch({ name })) ? [{ name, clip }] : [];
+  });
+}
+let projectScroll = 0;
+function ProjectTab() {
+  const automation = createMemo(() => projectClips('auto'));
+  const recordings = createMemo(() => projectClips('comp'));
+  const noProjectResults = () => searching() && !projectPatterns().length && !projectAudio().length && !automation().length && !recordings().length;
+  let list!: HTMLDivElement;
+  onMount(() => { if (!searching()) list.scrollTop = projectScroll; });
+  watch(searching, active => { list.scrollTop = active ? 0 : projectScroll; }, { defer: true });
+  return <div class="scroll projectList" ref={list}
+    onKeyDown={e => {
+      // A focused heading or action button owns no deletable selection.
+      if (e.target instanceof Element && e.target.closest('.bhead') && (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x'))) {
+        e.preventDefault(); e.stopPropagation();
+      }
+    }}
+    onScroll={() => { if (!searching()) projectScroll = list.scrollTop; }}>
+    <Show when={noProjectResults()}><div class="bnote projectEmpty">{t('e.fxc.noMatch', { q: lib.q.trim() })}</div></Show>
+    <Show when={!searching() || projectPatterns().length}><PatternsTab /></Show>
+    <Show when={!searching() || projectAudio().length}><AudioTab /></Show>
+    <ProjectClips section="automation" rows={automation()} />
+    <ProjectClips section="recordings" rows={recordings()} />
+  </div>;
+}
+
 function PatternsTab() {
   const chanMap = createMemo(() => new Map((S.project.channels ?? []).map(c => [c.id, c])));
   return (
-    <div class="scroll">
+    <div>
       <div class="bhead">
-        <span>{t('d.br.patCount', { n: S.project.patterns.length })}</span>
-        <button class="linkbtn add" title={t('d.br.newpat.tip')} onClick={() => { newPattern(); showPatternWindow(); }}>{t('d.br.new')}</button>
+        <ProjectHeading section="patterns" count={projectPatterns().length} />
+        <button class="linkbtn add" title={t('d.br.newpat.tip')} onClick={() => { if (searching()) setQuery(''); newPattern(); showPatternWindow(); }}>{t('d.br.new')}</button>
       </div>
-      <div class="plist">
-        <For each={S.project.patterns}>
+      <Show when={expanded('patterns')}><div class="plist">
+        <For each={projectPatterns()}>
           {p => {
             // Follow note-array replacement in the plain mirror without subscribing to each
             // note field. During a local note drag only the edited row gets a new array.
@@ -253,7 +321,7 @@ function PatternsTab() {
             </div>;
           }}
         </For>
-      </div>
+      </div></Show>
     </div>
   );
 }
@@ -366,7 +434,7 @@ function onSourceKey(e: KeyboardEvent, order: readonly Id[]) {
 }
 
 function AudioTab() {
-  const list = createMemo(() => browserSources(S.project));
+  const list = projectAudio;
   const order = createMemo(() => list().map(s => s.id));
   // the rows Delete would remove (`srcTargets`): stale ids (an undone import) do not count
   const live = createMemo(() => { const have = new Set(order()); return new Set(U.srcSel.filter(x => have.has(x))); });
@@ -375,16 +443,17 @@ function AudioTab() {
     return sel.size ? sel.has(id) : U.cur?.kind === 'audio' && U.cur.ref === id;
   };
   const importBtn = async () => {
-    try { const paths = await be().pickAudioFiles(); if (paths) await importFiles(paths); }
+    try { const paths = await be().pickAudioFiles(); if (paths?.length) { if (searching()) setQuery(''); await importFiles(paths); } }
     catch (e) { say(t('d.br.noimport', { err: String(e) })); }
   };
   return (
-    <div class="scroll" tabindex={0} onKeyDown={e => onSourceKey(e, order())}>
+    <div class="projectAudio" tabindex={0} onKeyDown={e => { if (expanded('audio') && e.target === e.currentTarget) onSourceKey(e, order()); }}>
       <div class="bhead">
-        <span>{t('d.br.audioCount', { n: list().length })}</span>
+        <ProjectHeading section="audio" count={list().length} />
         <button class="linkbtn add" title={t('d.br.import.tip')} onClick={importBtn}>{t('d.br.import')}</button>
       </div>
-      <Show when={list().length} fallback={<div class="bempty"><span>{t('d.br.audioEmpty')}</span><button class="smallbtn primary" title={t('d.br.import.tip')} onClick={importBtn}>{t('d.br.import')}</button></div>}>
+      <Show when={expanded('audio') && !list().length}><div class="bempty">{t('d.br.audioEmpty')}</div></Show>
+      <Show when={expanded('audio') && list().length}>
         <div style={{ display: 'flex', 'flex-direction': 'column', padding: '4px 0' }}>
           <For each={list()}>
             {s => (
@@ -393,7 +462,7 @@ function AudioTab() {
                 onContextMenu={e => { e.preventDefault(); sourceMenu(s, order(), e.clientX, e.clientY); }}
                 onPointerDown={e => {
                   // keys (Delete, Ctrl+A) go to this list, not the Playlist's clips
-                  if (e.button === 0) (e.currentTarget.closest('.scroll') as HTMLElement | null)?.focus({ preventScroll: true });
+                  if (e.button === 0) (e.currentTarget.closest('.projectAudio') as HTMLElement | null)?.focus({ preventScroll: true });
                   pressSource(s, order(), e);
                 }}>
                 <div class="row" style={{ gap: '8px' }}>
@@ -407,7 +476,6 @@ function AudioTab() {
             )}
           </For>
         </div>
-        <div class="bnote">{t('d.br.dragnote')}</div>
       </Show>
     </div>
   );
@@ -456,6 +524,16 @@ let libScroll = 0;
 const [vb, setVb] = createStore<{ downloads: VoiceBankDownload[]; g2pInstalled: boolean; progress: Record<string, { done: number; total: number; error?: string } | undefined>; g2pProgress?: { done: number; total: number; error?: string } }>({ downloads: [], g2pInstalled: true, progress: {} });
 const terms = createMemo(() => searchTerms(lib.q));
 const searching = () => terms().length > 0;
+const projectMatch = ({ name }: { name: string }) => {
+  const words = searchTerms(name).join(' ');
+  return terms().every(w => words.includes(w));
+};
+const projectPatterns = createMemo(() => searching() ? S.project.patterns.filter(projectMatch) : S.project.patterns);
+const projectAudio = createMemo(() => {
+  const sources = browserSources(S.project);
+  return searching() ? sources.filter(projectMatch) : sources;
+});
+
 /** A type filter or "Fits" is on: like a search, the tree opens to what is left. */
 const filtering = () => lib.kind !== 'all' || lib.fits;
 /** Searching or filtering: every list loads, sections and groups open on what they keep. */
@@ -511,7 +589,7 @@ function toggleOpen(key: string) {
   if (known) void requestInfo(known.map(f => f.path));
   void ensure(key);
 }
-const instrumentSamplesOpen = () => !!lib.open.instrumentSamples;
+const instrumentSamplesOpen = () => !!U.browserSec.instruments && !!lib.open.instrumentSamples;
 const kitVisible = (id: string) => !instrumentKitIds.has(id) || instrumentSamplesOpen();
 /** Search and similarity use the same set of kits as the tree. */
 function loadAll() {
@@ -520,8 +598,9 @@ function loadAll() {
 }
 function setQuery(q: string) {
   // the similar list does not follow the search: changing it goes back to the library
-  setLib({ q, sopen: {}, similar: null });
-  if (searching()) loadAll();
+  setLib({ q, sopen: {}, similar: null, sel: null });
+  if (U.patSel.length || U.srcSel.length) setU({ patSel: [], srcSel: [] });
+  if (searching() && (U.browserTab === 'library' || !U.browserSec.localSearch)) loadAll();
 }
 /** Turns the type filter or "Fits" on or off; every list is loaded (and analysed) to filter it. */
 function setFilter(kind: KindFilter, fits: boolean) {
@@ -887,9 +966,11 @@ function FileList(props: { k: string }) {
   );
 }
 
-function LibraryTab() {
+function LibraryTab(props: { controls: BrowserControls }) {
   let contentEl: HTMLDivElement | undefined;
+  watch(() => lib.q, () => { if (listEl) listEl.scrollTop = searching() ? 0 : libScroll; }, { defer: true });
   onMount(() => {
+    props.controls.collapse = collapseAll;
     void ensure(STD);
     // kits and folders left open last time load their lists again; a folder only while it is
     // still in the library (one removed is never walked again), so folders wait for the list
@@ -897,12 +978,12 @@ function LibraryTab() {
       for (const k of lib.kits) if (k.installed && kitVisible(k.id) && lib.open['k:' + k.id]) void ensure('k:' + k.id);
       for (const f of lib.folders) if (lib.open['f:' + f]) void ensure('f:' + f);
     };
-    if (lib.loaded) reopen(); else void refreshLib().then(reopen);
+    if (lib.loaded) { reopen(); if (searching()) loadAll(); } else void refreshLib().then(reopen);
     // back where the list was: the rows come in over a few frames, so try until it fits
-    if (libScroll > 0) {
+    if (libScroll > 0 && !searching()) {
       const want = libScroll; let tries = 0;
       const back = () => {
-        if (!listEl || tries++ > 40) return;
+        if (!listEl || searching() || tries++ > 40) return;
         listEl.scrollTop = want;
         if (Math.abs(listEl.scrollTop - want) > 1) requestAnimationFrame(back);
       };
@@ -923,9 +1004,8 @@ function LibraryTab() {
       else setVb('progress', p.name, p.error ? undefined : { done: p.done, total: p.total });
       if (p.error) say(t('d.br.instfail', { id: p.name, err: p.error }));
     }).then(u => { if (voiceDone) u(); else off2 = u; });
-    void refreshVoice();
     const onScroll = () => bumpLayout(1);
-    const keepScroll = () => { if (listEl) libScroll = listEl.scrollTop; };
+    const keepScroll = () => { if (listEl && !searching()) libScroll = listEl.scrollTop; };
     listEl?.addEventListener('scroll', keepScroll, { passive: true });
     listEl?.addEventListener('scroll', onScroll, { passive: true });
     // the content is observed too: a group or section opening ABOVE a list shifts it without a
@@ -933,7 +1013,7 @@ function LibraryTab() {
     const ro = new ResizeObserver(onScroll);
     if (listEl) ro.observe(listEl);
     if (contentEl) ro.observe(contentEl);
-    onCleanup(() => { voiceDone = true; listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); off2?.(); });
+    onCleanup(() => { props.controls.collapse = undefined; voiceDone = true; listEl?.removeEventListener('scroll', onScroll); listEl?.removeEventListener('scroll', keepScroll); ro.disconnect(); off?.(); off2?.(); });
   });
   // The keyboard walk: every drawn file in row order — the standard library, then the open
   // kits, then the open folders. `walkTick` covers a list's model changing (load, open, search).
@@ -964,6 +1044,7 @@ function LibraryTab() {
       setVb({ downloads: r.downloads, g2pInstalled: r.g2p.installed });
     } catch { /* the library works without voicebanks */ }
   };
+  effect(() => { if (U.browserSec.voices && !isWebDemo()) void refreshVoice(); });
   const installVoice = (name: string, bytes: number) => {
     setVb('downloads', d => d.name === name, 'installed', false);
     setVb('progress', name, { done: 0, total: bytes });
@@ -992,7 +1073,7 @@ function LibraryTab() {
     if (narrowed()) loadAll();
     else for (const k of instrumentKits()) if (k.installed && lib.open['k:' + k.id]) void ensure('k:' + k.id);
   };
-  const recentOpen = () => !narrowed() && lib.open.recent !== false;
+  const recentOpen = () => !U.browserSec.hideRecent && !narrowed() && lib.open.recent !== false;
   const toggleRecent = () => { setLib('open', 'recent', !recentOpen()); saveBrowserOpen(); };
   const favOpen = () => !narrowed() && lib.open.fav !== false;
   const toggleFavSec = () => { setLib('open', 'fav', !favOpen()); saveBrowserOpen(); bumpWalk(1); };
@@ -1065,19 +1146,6 @@ function LibraryTab() {
   };
   return (
     <>
-      <div class="bsearch" title={t('d.br.search.tip')}>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
-        <input ref={searchEl} type="text" spellcheck="false" autocomplete="off" value={lib.q} placeholder={t('d.br.search')} aria-label={t('d.br.search')}
-          onInput={e => setQuery(e.currentTarget.value)}
-          onKeyDown={e => {
-            if (e.key === 'Escape') { e.stopPropagation(); if (lib.q) setQuery(''); else e.currentTarget.blur(); }
-            else if (e.key === 'ArrowDown') { e.preventDefault(); setLib('sel', null); listEl?.focus({ preventScroll: true }); onListKey(e); }
-          }} />
-        <Show when={lib.q}><button class="xbtn" title={t('d.br.search.clear')} aria-label={t('d.br.search.clear')} onClick={() => { setQuery(''); searchEl?.focus(); }}>×</button></Show>
-        <button type="button" class="bcollapse" title={t('d.br.collapseAll')} aria-label={t('d.br.collapseAll')} onClick={collapseAll}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 11 6-6 6 6m-12 8 6-6 6 6" /></svg>
-        </button>
-      </div>
       <div class="bfilter">
         <div class="seg" role="group" title={t('d.br.f.kind.tip')}>
           <For each={[['all', 'd.br.f.all'], ['loop', 'd.br.f.loops'], ['oneShot', 'd.br.f.shots']] as const}>
@@ -1110,7 +1178,7 @@ function LibraryTab() {
         </Show>
         <div ref={contentEl} style={{ display: lib.similar ? 'none' : undefined }}>
         <Show when={lib.error}><div class="bnote" style={{ color: 'var(--danger)' }}><DemoMessage text={lib.error} /></div></Show>
-        <Show when={nothing()}><div class="bnote">{searching() ? t('d.br.nomatch', { q: lib.q.trim() }) : t('d.br.f.none')}</div></Show>
+        <Show when={nothing()}><div class="bnote libraryEmpty">{searching() ? t('d.br.nomatch', { q: lib.q.trim() }) : t('d.br.f.none')}</div></Show>
         <Show when={searchTruncated()}><div class="bnote">{t('d.br.searchtrunc', { n: Math.max(0, ...lib.folders.filter(f => lib.trunc['f:' + f]).map(f => lib.files['f:' + f]?.length ?? 0)).toLocaleString() })}</div></Show>
         <Show when={!narrowed() && favs().length}>
           <div class="bfav">
@@ -1124,7 +1192,7 @@ function LibraryTab() {
             </Show>
           </div>
         </Show>
-        <Show when={!narrowed() && recentSamples().length}>
+        <Show when={!U.browserSec.hideRecent && !narrowed() && recentSamples().length}>
           <div class="brecent">
             <button type="button" class="bhead tog" style={{ width: '100%', background: 'transparent', border: 0, 'text-align': 'left', cursor: 'pointer' }} aria-expanded={recentOpen() ? 'true' : 'false'} onClick={toggleRecent}>
               <Chev open={recentOpen()} />
@@ -1170,7 +1238,7 @@ function LibraryTab() {
           </For>
           </Show>
         </Show>
-        <Show when={!narrowed() && !isWebDemo()}>
+        <Show when={!narrowed() && !isWebDemo() && U.browserSec.voices}>
           <div class="bhead" role="presentation">
             <span class="ell" style={{ 'text-transform': 'uppercase' }}>{t('d.br.voicebanks')}</span>
           </div>
@@ -1217,15 +1285,15 @@ function LibraryTab() {
             </div>
           </Show>
         </Show>
-        <div class="bnote">{t('d.br.libnote')}</div>
+
         {/* kits not downloaded yet: used once in a while, so they wait behind one row at the end of the list */}
-        <Show when={!narrowed() && avail().length}>
+        <Show when={!narrowed() && U.browserSec.downloads && avail().length}>
           <button class="bmore" aria-expanded={moreOpen() ? 'true' : 'false'} aria-label={t('d.br.more')} title={t('d.br.more')} onClick={() => setMoreOpen(v => !v)}>
             <span class={['plus', { open: moreOpen() }]}>+</span>
           </button>
           <Show when={moreOpen()}><For each={avail()}>{kitRow}</For></Show>
         </Show>
-        <Show when={lib.kits.some(k => instrumentKitIds.has(k.id))}>
+        <Show when={U.browserSec.instruments && lib.kits.some(k => instrumentKitIds.has(k.id))}>
           <button type="button" class="bhead tog" style={{ width: '100%', background: 'transparent', border: 0, 'text-align': 'left' }} aria-expanded={instrumentSamplesOpen() ? 'true' : 'false'} onClick={toggleInstrumentSamples}>
             <Chev open={instrumentSamplesOpen()} />
             <span class="ell">{t('d.br.instrumentSamples')}</span>
@@ -1238,7 +1306,7 @@ function LibraryTab() {
   );
 }
 
-const BROWSER_TABS = ['patterns', 'audio', 'library', 'plugins'] as const;
+const BROWSER_TABS = ['project', 'library', 'plugins'] as const;
 /** A tab as a failure names it: "Browser (Library)" (the tab's label is in capitals). */
 const tabName = (k: typeof BROWSER_TABS[number]) => { const l = t(`d.br.tab.${k}`); return t('d.ui.pn.browserTab', { tab: l[0] + l.slice(1).toLowerCase() }); };
 
@@ -1248,7 +1316,37 @@ export function openSampleSearch() {
   requestAnimationFrame(() => searchEl?.focus({ preventScroll: true }));
 }
 
+interface BrowserControls { collapse?: () => void; pluginKey?: (e: KeyboardEvent) => void }
+function customize(e: MouseEvent) {
+  const toggle = (key: keyof typeof U.browserSec, label: string, invert = false): MenuItem => ({
+    t: 'item', label, checked: !!U.browserSec[key] !== invert,
+    act: () => { setU('browserSec', key, U.browserSec[key] ? undefined : true); if (searching() && key === 'instruments') loadAll(); },
+  });
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  openMenu(rect.left, rect.bottom, [
+    toggle('localSearch', t('d.br.searchAll'), true),
+    { t: 'sec', label: t('d.br.tab.library') },
+    toggle('hideRecent', t('d.br.recent'), true),
+    toggle('downloads', t('d.br.more')),
+    toggle('instruments', t('d.br.instrumentSamples')),
+    ...isWebDemo() ? [] : [toggle('voices', t('d.br.voicebanks'))],
+  ]);
+}
+
 export function Browser() {
+  const controls: BrowserControls = {};
+  const global = () => searching() && !U.browserSec.localSearch;
+  const revealAdded = (section: ProjectSection, count: () => number) => {
+    let previous: number | undefined;
+    watch(count, n => {
+      if (previous != null && n > previous && U.browserSec[section]) setU('browserSec', section, false);
+      previous = n;
+    });
+  };
+  revealAdded('patterns', () => S.project.patterns.length);
+  revealAdded('audio', () => S.project.sources.length);
+  revealAdded('recordings', () => S.project.comps?.length ?? 0);
+  revealAdded('automation', () => S.project.automations?.length ?? 0);
   const split = (e: PointerEvent) => {
     if (e.button !== 0) return; e.preventDefault(); e.stopPropagation();
     const sx = e.clientX, w0 = U.pickW;
@@ -1260,12 +1358,38 @@ export function Browser() {
         <div class="btabs" style={{ '--tab': BROWSER_TABS.indexOf(U.browserTab), '--tabs': BROWSER_TABS.length }}>
           <For each={BROWSER_TABS}>{k => <button class={{ on: U.browserTab === k }} onClick={() => setU('browserTab', k)}>{t(`d.br.tab.${k}`)}</button>}</For>
         </div>
-        {/* each tab behind its own error boundary: a failed tab leaves the tabs and the splitter working */}
-        <Switch fallback={<PanelBoundary name={tabName('library')}><LibraryTab /></PanelBoundary>}>
-          <Match when={U.browserTab === 'patterns'}><PanelBoundary name={tabName('patterns')}><PatternsTab /></PanelBoundary></Match>
-          <Match when={U.browserTab === 'audio'}><PanelBoundary name={tabName('audio')}><AudioTab /></PanelBoundary></Match>
-          <Match when={U.browserTab === 'plugins'}><PanelBoundary name={tabName('plugins')}><PluginsTab /></PanelBoundary></Match>
-        </Switch>
+      <div class="bsearch" title={t('d.br.search.tip')}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
+        <input ref={searchEl} type="text" spellcheck="false" autocomplete="off" value={lib.q} placeholder={t('d.br.searchBrowser')} aria-label={t('d.br.searchBrowser')}
+          onInput={e => setQuery(e.currentTarget.value)}
+          onKeyDown={e => {
+            if (e.key === 'Escape') { e.stopPropagation(); if (lib.q) setQuery(''); else e.currentTarget.blur(); }
+            else if (U.browserTab === 'plugins') controls.pluginKey?.(e);
+            else if (e.key === 'ArrowDown' && listEl?.isConnected) { e.preventDefault(); setLib('sel', null); listEl?.focus({ preventScroll: true }); onListKey(e); }
+          }} />
+        <Show when={lib.q}><button class="xbtn" title={t('d.br.search.clear')} aria-label={t('d.br.search.clear')} onClick={() => { setQuery(''); searchEl?.focus(); }}>×</button></Show>
+        <Show when={U.browserTab === 'library'}><button type="button" class="bcollapse" title={t('d.br.collapseAll')} aria-label={t('d.br.collapseAll')} onClick={() => controls.collapse?.()}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 11 6-6 6 6m-12 8 6-6 6 6" /></svg>
+        </button></Show>
+        <button type="button" class="bcollapse" title={t('d.br.customize')} aria-label={t('d.br.customize')} onClick={customize}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+        </button>
+      </div>
+        <div class={['browserGroups', { grouped: global() }]}>
+          <For each={BROWSER_TABS}>{k => (
+            <Show when={U.browserTab === k || global()}>
+              <section class={['browserGroup', k, { primary: U.browserTab === k }]}>
+                <PanelBoundary name={tabName(k)}>
+                  <Switch>
+                    <Match when={k === 'project'}><ProjectTab /></Match>
+                    <Match when={k === 'library'}><LibraryTab controls={controls} /></Match>
+                    <Match when={k === 'plugins'}><PluginsTab query={lib.q} controls={controls} /></Match>
+                  </Switch>
+                </PanelBoundary>
+              </section>
+            </Show>
+          )}</For>
+        </div>
       </div>
       <div class="vsplit" onPointerDown={split} onDblClick={() => setU('pickOpen', false)} title={t('d.br.resize')} />
     </>

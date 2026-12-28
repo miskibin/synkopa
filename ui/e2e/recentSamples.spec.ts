@@ -5,7 +5,7 @@ test('Recent lists used samples rather than previews, newest first, and survives
   test.slow();
   const browser = app.locator('.browser');
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
-  const search = browser.getByRole('textbox', { name: 'Search samples' });
+  const search = browser.getByRole('textbox', { name: 'Search browser' });
   const recent = browser.locator('.brecent');
   const use = async (q: string) => {
     await search.fill(q);

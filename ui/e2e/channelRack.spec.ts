@@ -206,7 +206,7 @@ test('Add Channel lists every VST3 instrument and opens the sample library separ
   await add.click();
   await menu.getByRole('menuitem', { name: 'Browse Samples…', exact: true }).click();
   const library = app.locator('.browser');
-  await expect(library.getByRole('textbox', { name: 'Search samples' })).toBeVisible();
+  await expect(library.getByRole('textbox', { name: 'Search browser' })).toBeVisible();
   await expect(menu).toHaveCount(0);
 });
 

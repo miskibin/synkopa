@@ -4,7 +4,7 @@ import { engine, expect, MOD, pollEngine, test } from './fixtures';
 test('middle-clicking Browser samples loads each into the selected or open Sampler, keeping its settings; one Ctrl+Z goes back', async ({ app }, testInfo) => {
   const browser = app.locator('.browser');
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
-  const search = browser.getByRole('textbox', { name: 'Search samples' });
+  const search = browser.getByRole('textbox', { name: 'Search browser' });
   const rows = browser.locator('.fitem');
 
   const kick0 = (await engine(app)).project.channels!.find(c => c.name === 'Kick')!;
@@ -58,15 +58,16 @@ test('middle-clicking Browser samples loads each into the selected or open Sampl
   expect(ids.filter(id => !had.includes(id))).toEqual([sources[4]]);
   expect((await engine(app)).project.channels!.length).toBe(count);
   // the middle button scrolled nothing
-  expect(await browser.locator('.scroll').evaluate(el => el.scrollTop)).toBe(0);
+  expect(await browser.locator('.library .scroll').evaluate(el => el.scrollTop)).toBe(0);
   await app.screenshot({ path: testInfo.outputPath('middle-click-sampler.png') });
 
   // one undo step per load
   await app.keyboard.press(`${MOD}+z`);
   await pollEngine(app, s => { const c = s.project.channels!.find(x => x.id === kickId)!; return c.kind === 'sample' && c.source; }).toBe(sources[3]);
 
-  // the Audio tab's project samples load the same way
-  await browser.getByRole('button', { name: 'AUDIO', exact: true }).click();
+  // Project audio loads the same way.
+  await search.fill('');
+  await browser.getByRole('button', { name: 'PROJECT', exact: true }).click();
   const src = browser.locator('.sitem').first();
   const srcName = (await src.locator('.ell').textContent())!;
   await expect(app.locator('.smpwin')).toBeVisible();
@@ -78,7 +79,7 @@ test('middle-clicking Browser samples loads each into the selected or open Sampl
 test('right-click a library sample: Send to selected sampler replaces the selected sampler\'s sample; several selected disables it', async ({ app }) => {
   const browser = app.locator('.browser');
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
-  await browser.getByRole('textbox', { name: 'Search samples' }).fill('snare');
+  await browser.getByRole('textbox', { name: 'Search browser' }).fill('snare');
   const row = browser.locator('.fitem').nth(1);
   await expect(row).toBeVisible();
   const name = (await row.locator('.nm').textContent())!;

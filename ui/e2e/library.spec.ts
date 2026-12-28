@@ -2,7 +2,7 @@ import { expect, MOD, test } from './fixtures';
 
 test('Ctrl+F opens the Library and focuses sample search', async ({ app }) => {
   const browser = app.locator('.browser');
-  const search = browser.getByRole('textbox', { name: 'Search samples' });
+  const search = browser.getByRole('textbox', { name: 'Search browser' });
   const shortcut = `${MOD}+f`;
 
   await app.keyboard.press('Alt+F8');
@@ -13,13 +13,13 @@ test('Ctrl+F opens the Library and focuses sample search', async ({ app }) => {
   await expect(browser.locator('.fitem').first()).toBeVisible();
 
   await app.keyboard.press('ArrowDown');
-  await expect(browser.locator('.scroll')).toBeFocused();
+  await expect(browser.locator('.library .scroll')).toBeFocused();
   await app.keyboard.press(shortcut);
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('snare');
 
-  await browser.getByRole('button', { name: 'AUDIO', exact: true }).click();
-  await expect(search).toBeHidden();
+  await browser.getByRole('button', { name: 'PROJECT', exact: true }).click();
+  await expect(search).toBeVisible();
   await app.keyboard.press(shortcut);
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('snare');
@@ -34,7 +34,7 @@ test('Ctrl+F opens the Library and focuses sample search', async ({ app }) => {
 test('Library collapse all closes the tree, clears search and remembers the closed groups', async ({ app }, testInfo) => {
   const browser = app.locator('.browser');
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
-  const search = browser.getByRole('textbox', { name: 'Search samples' });
+  const search = browser.getByRole('textbox', { name: 'Search browser' });
   const collapse = browser.getByRole('button', { name: 'Collapse all (clears search and filters)' });
   const std = browser.locator('.bhead.tog').filter({ hasText: 'Standard library' });
   const folders = browser.locator('.bhead.tog').filter({ hasText: 'FOLDERS' });
@@ -56,7 +56,7 @@ test('Library collapse all closes the tree, clears search and remembers the clos
   await expect(std).toHaveAttribute('aria-expanded', 'false');
   await expect(folders).toHaveAttribute('aria-expanded', 'false');
   await expect(browser.locator('.fitem')).toHaveCount(0);
-  await expect(browser.locator('.scroll')).toHaveJSProperty('scrollTop', 0);
+  await expect(browser.locator('.library .scroll')).toHaveJSProperty('scrollTop', 0);
   await browser.screenshot({ path: testInfo.outputPath('library-after.png') });
 
   // Reopening a parent must not restore its previously expanded children.
@@ -84,6 +84,12 @@ test('Instrument samples stay behind one disclosure, including after a kit is in
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
   const section = browser.getByRole('button', { name: 'Instrument samples', exact: true });
   const upright = browser.locator('.kit').filter({ hasText: 'Upright Piano' });
+  await expect(section).toHaveCount(0);
+  await expect(browser.locator('.bmore')).toHaveCount(0);
+  for (const name of ['Instrument samples', 'More sounds to download']) {
+    await browser.getByRole('button', { name: 'Customize browser' }).click();
+    await app.locator('.mi').filter({ hasText: name }).click();
+  }
   await expect(section).toHaveAttribute('aria-expanded', 'false');
   await browser.getByRole('button', { name: 'More sounds to download' }).click();
   await expect(browser.getByText('Synkopa Drums', { exact: true })).toBeVisible();
@@ -95,7 +101,7 @@ test('Instrument samples stay behind one disclosure, including after a kit is in
   await upright.locator('.top').click();
   await expect(upright.locator('.fitem').first()).toBeVisible();
   await section.click();
-  const search = browser.getByRole('textbox', { name: 'Search samples' });
+  const search = browser.getByRole('textbox', { name: 'Search browser' });
   await search.fill('Kick');
   await expect(browser.locator('.fitem').first()).toBeVisible();
   await expect(upright).toHaveCount(0);
@@ -105,4 +111,29 @@ test('Instrument samples stay behind one disclosure, including after a kit is in
   await browser.getByRole('button', { name: 'LIBRARY', exact: true }).click();
   await expect(section).toHaveAttribute('aria-expanded', 'true');
   await expect(upright).toBeVisible();
+});
+
+test('Project shares one search with Library and Plugins, with a current-tab option', async ({ app }) => {
+  const panel = app.locator('.browser');
+  const search = panel.getByRole('textbox', { name: 'Search browser' });
+  await expect(panel.locator('.btabs button')).toHaveText(['PROJECT', 'LIBRARY', 'PLUGINS']);
+  await expect(panel.getByRole('button', { name: /Import$/ })).toHaveCount(1);
+  const patterns = panel.locator('.projectHeading').first();
+  await patterns.click();
+  await expect(panel.locator('.pitem')).toHaveCount(0);
+  await search.fill('bass');
+  await expect(panel.locator('.pitem')).toHaveText(/Bass/);
+  await expect(panel.locator('.library .fitem').first()).toBeVisible();
+  await expect(panel.locator('.plugtab .fitem').first()).toBeVisible();
+  await panel.getByRole('button', { name: 'Customize browser' }).click();
+  await app.locator('.mi').filter({ hasText: 'Search all tabs' }).click();
+  await expect(panel.locator('.plugtab')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'LIBRARY', exact: true }).click();
+  await expect(search).toHaveValue('bass');
+  await expect(panel.locator('.library .fitem').first()).toBeVisible();
+  await search.press('Escape');
+  await panel.getByRole('button', { name: 'PROJECT', exact: true }).click();
+  await expect(patterns).toHaveAttribute('aria-expanded', 'false');
+  await panel.getByRole('button', { name: /New$/ }).click();
+  await expect(patterns).toHaveAttribute('aria-expanded', 'true');
 });

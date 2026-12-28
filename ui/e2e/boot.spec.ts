@@ -9,7 +9,7 @@ test('the app boots into the sketch project with its main views', async ({ app }
   const s = await engine(app);
   await expect(app.locator('.lane .nm')).toHaveText(s.project.tracks.map(t => t.name));
   await expect(app.locator('.strip[data-ins]')).toHaveCount(s.project.inserts.length);
-  await expect(app.getByText(`${s.project.patterns.length} patterns`)).toBeVisible();
+  await expect(app.getByRole('button', { name: `PATTERNS ${s.project.patterns.length}`, exact: true })).toBeVisible();
 });
 
 test('a fresh start offers the demo song, and opening it replaces the sketch', async ({ page }) => {
@@ -23,6 +23,6 @@ test('a fresh start offers the demo song, and opening it replaces the sketch', a
   await expect.poll(async () => (await engine(page)).project.clips.length).toBeGreaterThan(sketch.project.clips.length);
   const demo = (await engine(page)).project;
   expect(demo.bpm).toBe(91);
-  await expect(page.getByText(`${demo.patterns.length} patterns`)).toBeVisible();
+  await expect(page.getByRole('button', { name: `PATTERNS ${demo.patterns.length}`, exact: true })).toBeVisible();
   expect((await engine(page)).canUndo).toBe(false); // a new project starts its own history
 });

@@ -23,7 +23,7 @@ async function dragTo(app: Page, from: Locator, x: number, y: number) {
 const counts = async (app: Page) => { const p = (await engine(app)).project; return [p.channels!.length, p.patterns.length, p.clips.length]; };
 /** The dropped instrument's window opens with its preset search focused, where Ctrl+Z is the text's: undo from the list. */
 async function undo(app: Page) { await app.locator('.plugtab').focus(); await app.keyboard.press(`${MOD}+z`); }
-const search = (app: Page, q: string) => app.getByRole('textbox', { name: 'Search plugins…' }).fill(q);
+const search = (app: Page, q: string) => app.getByRole('textbox', { name: 'Search browser' }).fill(q);
 
 test('an instrument dropped on a Playlist track gets a channel, a mixer insert and a pattern there', async ({ app }) => {
   await openTab(app);
@@ -129,7 +129,7 @@ test('Plugins tab: search, favourites, sections and adding from the keyboard', a
   await app.getByText('Add to favourites').click();
   await expect(app.locator('.plugtab .bhead').first()).toContainText('FAVOURITES');
   await expect(app.locator('.plugtab .fitem[data-plugin="Hybrid"]')).toHaveCount(2);
-  // four tabs fit the default width with their whole names
+  // three tabs fit the default width with their whole names
   expect(await app.locator('.btabs > button').evaluateAll(bs => bs.filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent))).toEqual([]);
   await app.screenshot({ path: 'e2e/.results/plugins-tab.png' });
   await app.locator('.bfilter').getByRole('button', { name: 'Effects' }).click();
@@ -249,4 +249,14 @@ test('Track mode links an existing instrument, accepts FX and unassigns without 
   expect(p.tracks[6].instrumentPattern).toBeUndefined();
   expect(p.channels!.map(c => c.id)).toEqual(before.channels!.map(c => c.id));
   expect(p.patterns.some(pt => pt.id === t.instrumentPattern)).toBe(true);
+});
+
+test('keyboard navigation draws the last plugin match beyond the initial window', async ({ app }) => {
+  await openTab(app);
+  await search(app, 'a');
+  const list = app.locator('.plugtab');
+  await list.focus();
+  await list.press('End');
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(240);
+  await expect(list.locator('[aria-selected=true]')).toBeInViewport();
 });

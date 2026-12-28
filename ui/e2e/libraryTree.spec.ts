@@ -28,7 +28,7 @@ test('a sample folder browses as a tree of its sub-folders', async ({ app }, tes
   await expect(list.locator('.fitem .nm').filter({ hasText: 'Snare Room' })).toHaveCount(0);
 
   // a search opens the tree to what it finds
-  await browser.getByRole('textbox', { name: 'Search samples' }).fill('909');
+  await browser.getByRole('textbox', { name: 'Search browser' }).fill('909');
   await expect(list.locator('.grow .nm')).toHaveText(['Drums', 'Snares', 'Electronic']);
   await expect(list.locator('.fitem .nm')).toHaveText(['Snare 909']);
 });

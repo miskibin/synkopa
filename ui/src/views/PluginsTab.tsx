@@ -5,7 +5,7 @@
 // Enter adds without dragging. What is listed, starred and counted is the pickers' (InstrumentPicker,
 // FxPicker), so a favourite here is pinned there.
 import { createMemo, For, Show } from 'solid-js';
-import { createSignal, onCleanup, onMount } from '../lib/reactive';
+import { createSignal, watch, onCleanup, onMount } from '../lib/reactive';
 import { be, isWebDemo } from '../api/backend';
 import type { Channel, CommunityDescriptor, Id, Op, PluginInfo } from '../api/types';
 import { matchScore, type Prepared } from '../lib/fxSearch';
@@ -156,13 +156,15 @@ function add(i: Item) {
 // ---------------------------------------------------------------- the tab
 
 // kept while another tab is up
-const [query, setQuery] = createSignal('');
+
 const [show, setShow] = createSignal<'all' | 'inst' | 'fx'>('all');
 const [sel, setSel] = createSignal<string | null>(null);
 let scrolled = 0;
 
-export function PluginsTab() {
-  let list!: HTMLDivElement, search!: HTMLInputElement;
+export function PluginsTab(props: { query: string; controls: { pluginKey?: (e: KeyboardEvent) => void } }) {
+  const query = () => props.query;
+  watch(query, q => { setSel(null); list.scrollTop = q ? 0 : scrolled; }, { defer: true });
+  let list!: HTMLDivElement;
   const [community, setCommunity] = createSignal<CommunityDescriptor[]>([]);
   const [top, setTop] = createSignal(0), [height, setHeight] = createSignal(600);
   onMount(() => {
@@ -170,8 +172,12 @@ export function PluginsTab() {
     void be().communityList().then(setCommunity).catch(() => {});
     const ro = new ResizeObserver(() => setHeight(list.clientHeight || 600));
     ro.observe(list);
-    list.scrollTop = scrolled; setTop(list.scrollTop);
-    onCleanup(() => ro.disconnect());
+    list.scrollTop = query() ? 0 : scrolled; setTop(list.scrollTop);
+    props.controls.pluginKey = e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); list.focus({ preventScroll: true }); move(0); }
+      else if (e.key === 'Enter' && items().length) { e.preventDefault(); e.stopPropagation(); setSel(items()[0].key); add(items()[0].item); }
+    };
+    onCleanup(() => { props.controls.pluginKey = undefined; ro.disconnect(); });
   });
   const byName = (a: Item, b: Item) => a.name.localeCompare(b.name, undefined, { numeric: true });
   const insts = createMemo<Item[]>(() => instrumentEntries().map((e): Item => ({ id: 'i:' + e.key, inst: e, name: e.name, note: e.plugin?.vendor ?? 'Synkopa', why: e.plugin?.unsupported })).sort(byName));
@@ -238,30 +244,22 @@ export function PluginsTab() {
   const rescan = () => { say(t('b.pe.rescanning')); void runPluginScan(true); };
   return (
     <>
-      <div class="bsearch">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
-        <input ref={search} type="text" spellcheck="false" autocomplete="off" value={query()} placeholder={t('d.br.pl.search')} aria-label={t('d.br.pl.search')}
-          onInput={e => { setQuery(e.currentTarget.value); setSel(null); list.scrollTop = 0; }}
-          onKeyDown={e => {
-            if (e.key === 'Escape') { e.stopPropagation(); if (query()) setQuery(''); else e.currentTarget.blur(); }
-            else if (e.key === 'ArrowDown') { e.preventDefault(); list.focus({ preventScroll: true }); move(0); }
-            else if (e.key === 'Enter' && items().length) { e.preventDefault(); e.stopPropagation(); setSel(items()[0].key); add(items()[0].item); }
-          }} />
-        <Show when={query()}><button class="xbtn" title={t('d.br.search.clear')} aria-label={t('d.br.search.clear')} onClick={() => { setQuery(''); search.focus(); }}>×</button></Show>
-        <Show when={!isWebDemo()}>
-          <button type="button" class="bcollapse" title={t('b.pe.menuRescanTip')} aria-label={t('b.pe.menuRescan')} disabled={!pluginScan()} onClick={rescan}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" /></svg>
-          </button>
-        </Show>
-      </div>
       <div class="bfilter">
         <div class="seg" role="group" aria-label={t('d.br.pl.show')}>
           <For each={[['all', 'd.br.f.all'], ['inst', 'd.br.pl.inst'], ['fx', 'd.br.pl.fx']] as const}>
             {([k, label]) => <button type="button" class={{ on: show() === k }} aria-pressed={show() === k ? 'true' : 'false'} onClick={() => { setShow(k); list.scrollTop = 0; }}>{t(label)}</button>}
           </For>
         </div>
+        <Show when={!isWebDemo()}>
+          <button type="button" class="bcollapse" title={t('b.pe.menuRescanTip')} aria-label={t('b.pe.menuRescan')} disabled={!pluginScan()} onClick={rescan}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" /></svg>
+          </button>
+        </Show>
       </div>
-      <div class="scroll plugtab" ref={list} tabindex={0} role="listbox" aria-label={t('d.br.pl.search')} onKeyDown={onKey} onScroll={() => { scrolled = list.scrollTop; setTop(scrolled); }}>
+      <div class="scroll plugtab" ref={list} tabindex={0} role="listbox" aria-label={t('d.br.pl.search')} onKeyDown={onKey} onScroll={() => {
+        setTop(list.scrollTop);
+        if (!query()) scrolled = list.scrollTop;
+      }}>
         <Show when={!pluginScan()}><div class="bnote" role="status">{t('b.pe.menuPluginsScanning')}</div></Show>
         <Show when={pluginScan() && !rows().length}><div class="bnote">{t('d.br.pl.nomatch', { q: query().trim() })}</div></Show>
         <div class="plugrows" style={{ height: total() + 'px' }}>
