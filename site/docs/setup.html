@@ -144,7 +144,7 @@
             <dt>Driver</dt>
             <dd>How Synkopa talks to your sound hardware. On Windows, <strong>WASAPI</strong> works with every sound card; choose <strong>ASIO</strong> only if your audio interface came with an ASIO driver, which gives less delay. On a Mac there is only <strong>CoreAudio</strong>, as the Driver list spells it. On Linux, choose <strong>ALSA</strong>, or <strong>JACK</strong> if you run JACK or PipeWire. Each driver keeps its own devices, buffer and recording offset, so switching back brings them back.</dd>
             <dt>Output</dt>
-            <dd>The device you listen on. <strong>Default</strong> follows your system's sound settings.</dd>
+            <dd>The device you listen on. <strong>Default</strong> follows your system's sound settings. With <strong>ASIO</strong>, the list holds every ASIO driver installed on the computer: choose the one for your interface. <strong>Default</strong> there takes the first driver that starts.</dd>
             <dt>Input</dt>
             <dd>The device you record from, such as a USB microphone. You only need it for recording.</dd>
             <dt>Input channel</dt>

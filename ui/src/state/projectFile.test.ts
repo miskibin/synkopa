@@ -150,7 +150,7 @@ describe('opening a project', () => {
     // like the native engine, no running device means no audio take, so the reset is allowed
     await A.projectOpen('C:\\Muzyka\\First.wave');
     await mock.setFocusritePresent(false);
-    await mock.audioSetConfig({ ...(await mock.audioGetConfig()), host: 'asio' });
+    await mock.audioSetConfig({ ...(await mock.audioGetConfig()), host: 'asio', output: 'Focusrite USB ASIO' });
     expect((await mock.audioGetConfig()).running).toBe(false);
     const track = store.S.project.tracks[0];
     await mock.applyOps([{ op: 'putTrack', track: { ...track, arm: true } }]);

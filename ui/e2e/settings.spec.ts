@@ -169,3 +169,21 @@ test('Audio keeps an explicit output when the device list reloads', async ({ app
   await expect(output).toBeEnabled();
   await expect(output).toHaveValue('');
 });
+
+test('Audio lists every ASIO driver and keeps the chosen one', async ({ app }) => {
+  await app.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await app.getByRole('menuitem', { name: 'Settings…', exact: true }).click();
+  const settings = app.getByRole('dialog', { name: 'Settings' });
+  const audio = settings.getByRole('tab', { name: 'Audio' });
+  await audio.click();
+  await settings.getByRole('combobox', { name: 'Driver', exact: true }).selectOption('asio');
+  const output = settings.getByRole('combobox', { name: 'Output', exact: true });
+  await expect(output.locator('option')).toHaveText(['Default', 'Focusrite USB ASIO', 'Realtek ASIO']);
+  await expect(output).toBeEnabled();
+  await output.selectOption('Realtek ASIO');
+  await expect(output).toBeEnabled();
+  await settings.getByRole('tab', { name: 'Look' }).click();
+  await audio.click();
+  await expect(output.locator('option')).toHaveCount(3);
+  await expect(output).toHaveValue('Realtek ASIO');
+});

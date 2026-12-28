@@ -394,6 +394,9 @@ jobs:
       - name: ASIO SDK with retries
         shell: pwsh
         run: ./scripts/setup-asio-sdk.ps1
+      - name: Register test ASIO drivers
+        shell: pwsh
+        run: ./scripts/register-test-asio-drivers.ps1
       # with the engine's own tests: in the installer job they compiled the engine once more
       - name: Engine unit tests and ASIO device recovery tests
         run: cargo test --locked -p wave-engine -p wave-audio-io --features wave-audio-io/asio --lib

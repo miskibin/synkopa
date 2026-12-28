@@ -545,6 +545,7 @@ export class MockBackend implements Backend {
   private audioDrivers = new Map<string, AudioConfig>();
   private recOffsets: { devices: string; setup: string; ms: number }[] = [];
   private focusritePresent = true;
+  private asioDrivers = ['Focusrite USB ASIO', 'Realtek ASIO'];
   private wasapiOutputPresent = true;
 
   private midiPorts: MidiDevice[] = [{ id: 'mock-keys', name: 'Mock Keystation 61' }, { id: 'mock-pads', name: 'Mock Pad Controller' }];
@@ -3745,7 +3746,7 @@ export class MockBackend implements Backend {
   async audioHosts() { return [{ id: 'wasapi', name: 'WASAPI' }, { id: 'asio', name: 'ASIO' }]; }
   async audioDevices(host: string) {
     return host === 'asio'
-      ? { outputs: ['Focusrite USB ASIO'], inputs: [] }
+      ? { outputs: [...this.asioDrivers], inputs: [] }
       : { outputs: this.wasapiOutputPresent ? ['Głośniki (Realtek High Definition Audio)', 'Słuchawki (USB Audio)'] : [], inputs: ['Mikrofon (USB Audio)', 'Line In (Realtek)'] };
   }
   async audioGetConfig() { return { ...this.audio }; }
@@ -3758,7 +3759,9 @@ export class MockBackend implements Backend {
       const named = [cfg.output, cfg.input, cfg.sampleRate, cfg.bufferSize, cfg.inputChannel, set].some(x => x != null);
       if (!named) cfg = { ...cfg, ...this.audioDrivers.get(cfg.host) };
     }
-    const unavailableOutput = cfg.host === 'asio' && (!this.focusritePresent || cfg.output && cfg.output !== 'Focusrite USB ASIO')
+    // like the engine: an unplugged Focusrite takes only its own driver away, and Default tries the others
+    const usable = this.asioDrivers.filter(d => this.focusritePresent || d !== 'Focusrite USB ASIO');
+    const unavailableOutput = cfg.host === 'asio' && (cfg.output ? !usable.includes(cfg.output) : !usable.length)
       ? cfg.output || 'Focusrite USB ASIO' : null;
     const error = cfg.host === 'wasapi' && !this.wasapiOutputPresent ? 'no output device' : null;
     const running = !unavailableOutput && !error;
@@ -3778,7 +3781,8 @@ export class MockBackend implements Backend {
   /** Simulates the attached hardware independently of the registered ASIO driver. */
   async setFocusritePresent(present: boolean) {
     this.focusritePresent = present;
-    if (!present && this.audio.host === 'asio' && this.audio.running) {
+    const active = this.audio.output || this.asioDrivers[0]; // Default runs on the first driver
+    if (!present && this.audio.host === 'asio' && this.audio.running && active === 'Focusrite USB ASIO') {
       await this.transportStop();
       await this.transportSet({ rec: false, monitor: false });
       await this.audioSetConfig(this.audio);

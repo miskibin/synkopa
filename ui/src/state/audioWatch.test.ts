@@ -75,6 +75,22 @@ describe('audio that stops or returns by itself', () => {
     expect(said).toEqual(['Focusrite USB ASIO is unavailable.']);
     expect(audioToast()).toBeNull();
   });
+  it('an unplugged Focusrite leaves the other ASIO drivers usable', async () => {
+    const be = new MockBackend();
+    await be.setFocusritePresent(false);
+    expect((await be.audioDevices('asio')).outputs).toEqual(['Focusrite USB ASIO', 'Realtek ASIO']);
+    expect(await be.audioSetConfig({ ...defaultAudioConfig('asio'), output: 'Realtek ASIO' })).toMatchObject({ running: true, unavailableOutput: null });
+    expect(await be.audioSetConfig(defaultAudioConfig('asio'))).toMatchObject({ running: true, unavailableOutput: null });
+    expect(await be.audioSetConfig({ ...defaultAudioConfig('asio'), output: 'Focusrite USB ASIO' })).toMatchObject({ running: false, unavailableOutput: 'Focusrite USB ASIO' });
+  });
+  it('unplugging a Focusrite does not stop another ASIO driver', async () => {
+    const be = new MockBackend();
+    await be.audioSetConfig({ ...defaultAudioConfig('asio'), output: 'Realtek ASIO' });
+    await be.transportPlay(0);
+    await be.setFocusritePresent(false);
+    expect((await be.getState()).transport.playing).toBe(true);
+    expect((await be.audioGetConfig()).running).toBe(true);
+  });
   it('stops recording and lets the user recover on WASAPI or retry a reconnected ASIO device', async () => {
     const be = new MockBackend();
     const cfg = { ...defaultAudioConfig('asio'), output: 'Focusrite USB ASIO' };

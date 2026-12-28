@@ -134,7 +134,7 @@ jobs:
           codesign --verify --deep --strict "$app"
           # Inspect the shipped bundle, including the entitlements actually signed into it.
           test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
-          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/synkopa-entitlements.plist"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/synkopa-entitlements.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$RUNNER_TEMP/synkopa-entitlements.plist")" = true
           # the runner has Homebrew, users mostly do not: only system and bundled libraries may load
           otool -L "$app/Contents/MacOS/wave-app"
