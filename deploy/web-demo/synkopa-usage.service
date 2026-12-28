@@ -1,0 +1,20 @@
+[Unit]
+Description=Synkopa daily desktop launches
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=synkopa-usage
+WorkingDirectory=/var/lib/synkopa-usage
+ExecStart=/usr/bin/python3 -I /srv/synkopa/deploy/usage.py
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

@@ -4715,3 +4715,11 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
   .projectList .linkbtn.add { padding-inline: 5px; }
   .browserGroup .bfilter .seg > button { padding-inline: 3px; }
 }
+
+.usage { margin: 14px 0 0; color: var(--fg2); font: 12px/1.5 var(--sans); }
+.usageLine, .usageLine label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.usageLine input { margin: 0; }
+.usageLine [role=status] { color: var(--fg3); }
+.usage summary { color: var(--blue-hi); cursor: pointer; width: fit-content; padding: 3px 0; }
+.newsdlg > .usage { margin: 0; padding: 10px 24px; max-height: 32vh; overflow: auto; flex-shrink: 0; }
+.usage code { display: block; overflow-wrap: anywhere; color: var(--blue-hi); margin: 4px 0; }

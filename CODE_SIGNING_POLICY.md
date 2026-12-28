@@ -27,7 +27,16 @@ All team members use multi-factor authentication for GitHub and SignPath.
 
 ## Privacy
 
-Synkopa does not collect telemetry and has no account. It connects to other systems only for:
+Synkopa has no accounts. Desktop usage statistics are off until explicitly enabled.
+It connects to other systems for:
+
+- **Optional usage statistics.** Enable sharing on the start screen or in What's new, or switch it
+  on or off in Settings → Updates. Skipping the offer leaves it off. On launch or opt-in, the
+  desktop app reports a launch, OS family and Synkopa version to `https://synkopa.vps3.simafri.cloud/usage`.
+  It keeps the last attempt date locally to avoid repeats within the same UTC day, even
+  after disabling and re-enabling sharing. No install ID or project information is sent.
+  Network infrastructure sees the IP and standard HTTP headers in transit. The service
+  stores daily totals and separate counts by OS family and by app version. Turning sharing off stops future reports.
 
 - **Update checks.** Installed copies fetch `latest.json` from this repository's GitHub releases
   and, when a newer version is published, download it from there. Turn this off with
