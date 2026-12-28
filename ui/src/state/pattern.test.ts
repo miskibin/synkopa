@@ -524,6 +524,22 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
   const ch = (i: number) => store.S.project.channels![i];
   const engineMutes = async () => (await mock.getState()).project.channels!.map(c => !!c.mute);
 
+  it('a linked solo gates the lane once, leaving other channels and their inserts available to its clips', async () => {
+    const id = P.linkInstrument({ kind: 'musicbox' }, 4);
+    await sync();
+    const before = lit(), inserts = store.heardInserts();
+    A.soloTrackLed(4);
+    await sync();
+    expect(P.chanById(id!)?.solo).toBe(true);
+    expect(lit()).toEqual(before);
+    expect(store.heardInserts()).toEqual(inserts);
+    A.toggleTrackLed(1);
+    await sync();
+    expect(store.S.project.tracks[1].solo).toBe(true);
+    expect(lit()).toEqual(before);
+    expect(store.heardInserts()).toEqual(inserts);
+  });
+
   it('solo turns every other light off; solo again turns them all back on, in one undo step each', async () => {
     const n = store.S.project.channels!.length;
     expect(n).toBeGreaterThan(2);

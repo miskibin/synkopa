@@ -452,6 +452,12 @@ export function applyOp(p: Project, op: Op): void {
       if (!p.patterns.some(x => x.id === op.id)) throw new OpError(`no pattern with id ${op.id}`);
       p.patterns = p.patterns.filter(x => x.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'pat' && c.ref === op.id));
+      if (p.tracks.some(t => t.instrumentPattern === op.id)) p.tracks = p.tracks.map(t => {
+        if (t.instrumentPattern !== op.id) return t;
+        const next = { ...t };
+        delete next.instrumentPattern;
+        return next;
+      });
       // a harmony channel outlives its melody as an ordinary channel
       for (const c of p.channels ?? []) if (c.harmonyOf === op.id) delete c.harmonyOf;
       return;

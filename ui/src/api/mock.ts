@@ -1,3 +1,4 @@
+import { channelSoloActive } from '../lib/audibility';
 import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyLock, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonySlotAlternative, HarmonyStyle, HarmonizeSlotArgs, CommunityReleaseView, CommunityStoreCatalogView, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
@@ -2163,7 +2164,7 @@ export class MockBackend implements Backend {
       return !!t && !t.muted && (!trackSolo || t.solo);
     };
     const chans = new Map((this.p.channels ?? []).map(c => [c.id, c]));
-    const solo = (this.p.channels ?? []).some(c => c.solo);
+    const solo = channelSoloActive(this.p.channels ?? [], this.p.tracks);
     const sings = (id: Id) => {
       const c = chans.get(id);
       return !!c && !c.mute && (!solo || c.solo) && c.harmonyOf == null;

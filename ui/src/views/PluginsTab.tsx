@@ -54,7 +54,12 @@ type Target =
 function targetAt(i: Item, x: number, y: number): Target | null {
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
   const row = el?.closest<HTMLElement>('.rackwin [data-ch]') ?? undefined, channel = row ? chanById(Number(row.dataset.ch)) : undefined;
+  const header = el?.closest<HTMLElement>('[data-track-header]');
   if (i.fx) {
+    if (header) {
+      const lane = S.project.tracks[Number(header.dataset.trackHeader)];
+      return lane?.instrumentChannel != null ? { to: 'insert', id: lane.insert, row: header } : null;
+    }
     const strip = el?.closest<HTMLElement>('[data-ins]');
     if (strip) return { to: 'insert', id: Number(strip.dataset.ins), row: strip };
     if (!row || !channel) return null;
@@ -66,7 +71,6 @@ function targetAt(i: Item, x: number, y: number): Target | null {
     return { to: rackSampleDrop(y - top, height), channel, row };
   }
   if (el?.closest('.rackwin')) return { to: 'channel' };
-  const header = el?.closest<HTMLElement>('[data-track-header]');
   if (header) return { to: 'header', track: Number(header.dataset.trackHeader), row: header };
   // the grid itself, not a window floating over it
   const spot = el?.closest('.gridArea') ? barSpotAt(x, y) : null;
@@ -113,7 +117,7 @@ function refused(i: Item): boolean {
   return !!p?.unsupported;
 }
 
-function drop(i: Item, x: number, y: number) {
+function drop(i: Item, x: number, y: number, shift: boolean) {
   const d = targetAt(i, x, y);
   if (!d) return say(t(i.inst ? 'd.br.pl.whereInst' : 'd.br.pl.whereFx'));
   if (d.to === 'insert') return addEffect(i.fx!, d.id);
@@ -139,7 +143,7 @@ function drop(i: Item, x: number, y: number) {
   }
   if (id == null) return;
   rememberInstrument(pick);
-  showChannelWindow(id);
+  if (d.to !== 'header' || !shift) showChannelWindow(id);
 }
 
 /** Double-click, Enter: a new channel, or the effect on the selected mixer insert. */
@@ -219,7 +223,7 @@ export function PluginsTab() {
     e.preventDefault(); list.focus({ preventScroll: true });
     setSel(r.key);
     if (r.item.why) return; // it cannot play here: nothing to drag
-    dragGhost(e, r.item.name, COLOR[r.item.inst ? 'inst' : 'fx'], () => {}, (x, y) => drop(r.item, x, y), (x, y) => overLabel(r.item, x, y));
+    dragGhost(e, r.item.name, COLOR[r.item.inst ? 'inst' : 'fx'], () => {}, (x, y, _alt, shift) => drop(r.item, x, y, shift), (x, y) => overLabel(r.item, x, y));
   };
   const menu = (e: MouseEvent, r: { item: Item; key: string }) => {
     e.preventDefault(); setSel(r.key);

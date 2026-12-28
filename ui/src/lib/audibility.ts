@@ -1,4 +1,9 @@
-import type { Id, Op } from '../api/types';
+import type { Channel, Id, Op, Track } from '../api/types';
+
+/** A mirrored solo is enforced by the lane, so clips using other channels still play. */
+export function channelSoloActive(channels: readonly Channel[], tracks: readonly Track[]) {
+  return channels.some(c => c.solo && !tracks.some(t => t.solo && t.instrumentChannel === c.id));
+}
 
 type SoloTarget = { id: Id; solo: boolean };
 

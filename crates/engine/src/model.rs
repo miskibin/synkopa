@@ -187,6 +187,9 @@ pub struct Track {
     /// Explicit Instrument Track link. Sharing an insert alone never links a channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instrument_channel: Option<Id>,
+    /// Default pattern for drawing on this lane, even before its first note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument_pattern: Option<Id>,
     /// A sub-track of the group above (FL Studio's "Group with above track"): the track belongs
     /// to the nearest track above it that is not `grouped` (the group's first track). One level,
     /// no nesting; the first track of the song is never grouped (`ops::apply_all` clears it).
@@ -235,6 +238,7 @@ impl Track {
             insert,
             icon: None,
             instrument_channel: None,
+            instrument_pattern: None,
             grouped: false,
             collapsed: false,
             consolidated: None,
@@ -3751,6 +3755,12 @@ impl Project {
 
     pub fn insert(&self, id: Id) -> Option<&Insert> {
         self.inserts.iter().find(|m| m.id == id)
+    }
+
+    /// A linked solo is already enforced at the Playlist lane. Filtering again at
+    /// the Rack would silence other instruments playing on that lane.
+    pub fn channel_solo_active(&self) -> bool {
+        self.channels.iter().any(|c| c.solo && !self.tracks.iter().any(|t| t.solo && t.instrument_channel == Some(c.id)))
     }
 
     /// A track plays: not muted, and when any track is soloed only the soloed ones do —

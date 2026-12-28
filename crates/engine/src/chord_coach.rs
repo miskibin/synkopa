@@ -103,7 +103,7 @@ const MAX_BEATS: f64 = 8192.0;
 /// how many pattern clips brought any.
 pub fn sounding_notes(p: &Project, target: Id) -> (Vec<Sounding>, usize) {
     let any_track_solo = p.tracks.iter().any(|t| t.solo);
-    let any_chan_solo = p.channels.iter().any(|c| c.solo);
+    let any_chan_solo = p.channel_solo_active();
     let heard = crate::routing::audible(p);
     let mut out = vec![];
     let mut clips = 0;

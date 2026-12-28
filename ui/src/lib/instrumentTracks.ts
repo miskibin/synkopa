@@ -5,11 +5,18 @@ const linkOps = new Set<Op['op']>(['putTrack', 'putChannel', 'putInsert', 'remov
 /** Mirrors ops.rs sync_instrument_tracks. Resolve only the final routing (a lane move
  * temporarily duplicates the link). Copy on write so the optimistic store sees the edit. */
 export function syncInstrumentTracks(p: Project, ops: readonly Op[]) {
-  if (!ops.some(op => linkOps.has(op.op)) || !p.tracks.some(t => t.instrumentChannel != null)) return;
+  if (!ops.some(op => linkOps.has(op.op)) || !p.tracks.some(t => t.instrumentChannel != null || t.instrumentPattern != null)) return;
   const linked = new Set<Id>();
   const tracks = p.tracks, channels = p.channels ?? [], inserts = p.inserts;
   for (const [i, t] of tracks.entries()) {
     const id = t.instrumentChannel;
+    if (t.instrumentPattern != null && (id == null ||
+      (ops.some(o => o.op === 'putTrack' && o.track.id === t.id) && !p.patterns.some(pt => pt.id === t.instrumentPattern)))) {
+      if (p.tracks === tracks) p.tracks = tracks.slice();
+      const next = { ...t };
+      delete next.instrumentPattern;
+      p.tracks[i] = next;
+    }
     if (id == null) continue;
     if (ops.length === 1 && ((ops[0].op === 'putInsert' && ops[0].insert.id !== t.insert)
       || (ops[0].op === 'putChannel' && ops[0].channel.id !== id))) continue;
@@ -19,6 +26,7 @@ export function syncInstrumentTracks(p: Project, ops: readonly Op[]) {
       if (p.tracks === tracks) p.tracks = tracks.slice();
       const next = { ...t };
       delete next.instrumentChannel;
+      delete next.instrumentPattern;
       p.tracks[i] = next;
       continue;
     }
@@ -36,7 +44,7 @@ export function syncInstrumentTracks(p: Project, ops: readonly Op[]) {
     const differs = (x: typeof t | typeof c | typeof m) => x.name !== name || x.color !== color || x.solo !== solo;
     if (differs(t) || t.muted !== muted) {
       if (p.tracks === tracks) p.tracks = tracks.slice();
-      p.tracks[i] = { ...t, name, color, solo, muted };
+      p.tracks[i] = { ...p.tracks[i], name, color, solo, muted };
     }
     if (differs(c) || c.mute !== muted) {
       if (p.channels === channels) p.channels = channels.slice();

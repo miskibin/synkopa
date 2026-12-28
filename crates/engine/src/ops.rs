@@ -1073,6 +1073,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             p.patterns.retain(|x| x.id != *id);
             p.clips.retain(|c| !(c.kind == ClipKind::Pat && c.source == *id));
+            for t in p.tracks.iter_mut().filter(|t| t.instrument_pattern == Some(*id)) {
+                t.instrument_pattern = None;
+            }
             // a harmony channel outlives its melody as an ordinary channel
             for c in p.channels.iter_mut().filter(|c| c.harmony_of == Some(*id)) {
                 c.harmony_of = None;
@@ -2014,7 +2017,10 @@ fn sync_instrument_tracks(p: &mut Project, ops: &[Op]) {
     }
     let mut linked = HashSet::new();
     for t in &mut p.tracks {
-        let Some(id) = t.instrument_channel else { continue };
+        let Some(id) = t.instrument_channel else {
+            t.instrument_pattern = None;
+            continue;
+        };
         // Fader and knob gestures put one strip/channel per frame.
         match ops {
             [Op::PutInsert { insert }] if insert.id != t.insert => continue,
@@ -2025,11 +2031,18 @@ fn sync_instrument_tracks(p: &mut Project, ops: &[Op]) {
         let m = p.inserts.iter_mut().find(|m| m.id == t.insert && m.id != 0);
         let (Some(c), Some(m)) = (c, m) else {
             t.instrument_channel = None;
+            t.instrument_pattern = None;
             continue;
         };
         if !linked.insert(t.insert) {
             t.instrument_channel = None;
+            t.instrument_pattern = None;
             continue;
+        }
+        if t.instrument_pattern.is_some_and(|id| {
+            ops.iter().any(|op| matches!(op, Op::PutTrack { track } if track.id == t.id)) && !p.patterns.iter().any(|pt| pt.id == id)
+        }) {
+            t.instrument_pattern = None;
         }
         let Some((name, color, muted, solo)) = ops.iter().rev().find_map(|op| match op {
             Op::PutTrack { track } if track.id == t.id => Some((&track.name, &track.color, track.muted, track.solo)),
@@ -2111,6 +2124,7 @@ mod instrument_track_tests {
         let mut channel = p.channels[0].clone();
         channel.insert = Some(track.insert);
         track.instrument_channel = Some(channel.id);
+        track.instrument_pattern = Some(p.patterns[0].id);
         track.icon = Some("piano".into());
         track.name = "Stage piano".into();
         track.muted = true;
@@ -2157,6 +2171,11 @@ mod instrument_track_tests {
         assert_eq!(reopened.insert(t.insert).unwrap().color, "#123456");
         assert!(!reopened.insert(t.insert).unwrap().solo);
         assert_eq!(reopened.tracks[0].icon.as_deref(), Some("piano"));
+        // Pattern names stay independent. Removing the pattern keeps the instrument.
+        assert_eq!(reopened.patterns[0].name, "Pattern 1");
+        apply_all(&mut reopened, &[Op::RemovePattern { id: t.instrument_pattern.unwrap() }]).unwrap();
+        assert_eq!(reopened.tracks[0].instrument_pattern, None);
+        assert_eq!(reopened.tracks[0].instrument_channel, t.instrument_channel);
     }
 
     #[test]
@@ -2173,6 +2192,7 @@ mod instrument_track_tests {
             let mut work = p.clone();
             apply_all(&mut work, &[op]).unwrap();
             assert_eq!(work.tracks[0].instrument_channel, None);
+            assert_eq!(work.tracks[0].instrument_pattern, None);
             assert_eq!(work.insert(other.id), Some(&other));
         }
     }

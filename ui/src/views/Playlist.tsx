@@ -23,7 +23,7 @@ import { insertChoiceMenu, insertBoxClick, insertBoxDown, wheelInsert, type Inse
 import { AudibilityLight } from '../ui/AudibilityLight';
 import { commit, Gesture, wheelEdit } from '../state/edit';
 import { peaksVersion } from '../state/peaks';
-import { allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, mixerInserts, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
+import { publicChannels, allocId, anyTrackSolo, arrVersion, clipSrcLen, insName, mixerInserts, onArrangementChange, plain, rawOf, S, srcLenBeats, srcOf } from '../state/store';
 import { curBeat, recLayout, recState, songFrom, tele } from '../state/telemetry';
 import { recTarget, recUntil } from '../lib/recTarget';
 import { closeMenu, openGradient, openMenu, openRename, plFloats, revealReq, say, setU, U, underRoll, type MenuItem } from '../state/ui';
@@ -58,7 +58,9 @@ import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, poi
 import { autoById } from '../state/store';
 import { instrumentIcons } from '../ui/ChannelIcon';
 import { showChannelWindow } from './ChannelWindow';
-import { selectChannel, openPattern, opensInRoll, samplerFromClip, splitByChannel } from '../state/pattern';
+import { openInstrumentPicker } from './InstrumentPicker';
+import { rememberInstrument } from '../state/instrumentUse';
+import { linkInstrument, linkExistingInstrument, selectInstrumentTrack, openPattern, opensInRoll, samplerFromClip, splitByChannel } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
@@ -1166,6 +1168,10 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       return moveDrag(e, clip, e.shiftKey);
     }
     if (p.track < 0) { setU('sel', []); return; }
+    // This is the pattern brush only. Browser drops, audio, automation and moves
+    // are intentionally free on an Instrument Track.
+    const lane = S.project.tracks[p.track];
+    if (lane?.instrumentPattern != null && (!U.cur || U.cur.kind === 'pat')) selectInstrumentTrack(lane, true);
     const cur = U.cur; if (!cur || !srcOf({ kind: cur.kind, ref: cur.ref } as Clip)) return;
     // Picking an existing clip chooses that region, not just its underlying source.
     // The ID is resolved at draw time, so trimming it after the first click is respected.
@@ -2499,6 +2505,33 @@ function routeItems(i: number): MenuItem[] {
  *  sub-tracks (the fold arrow), folded (a thin strip). */
 interface LaneGroup { sub: boolean; subs: number; folded: boolean; head: number; last: boolean }
 
+function trackModeItems(i: number): MenuItem[] {
+  const lane = S.project.tracks[i];
+  const assigned = new Set(S.project.tracks.map(t => t.instrumentChannel));
+  const existing = publicChannels().filter(c => !assigned.has(c.id) && !c.func?.layer && !c.frozen);
+  const instruments: MenuItem[] = [
+    { t: 'item', label: tl('c.ipick.menu'), act: () => {
+      openInstrumentPicker({
+        to: lane.instrumentChannel != null ? { replace: lane.name } : 'channel',
+        pick: pick => {
+          const id = linkInstrument(pick, i);
+          if (id != null) { rememberInstrument(pick); showChannelWindow(id); }
+        },
+      });
+    } },
+  ];
+  if (lane.instrumentChannel == null && existing.length) instruments.push({
+    t: 'sub', label: tl('d.br.pl.existing'),
+    items: existing.map(c => ({ t: 'item', label: c.name, act: () => linkExistingInstrument(i, c.id) })),
+  });
+  return [
+    { t: 'item', label: tl('d.br.pl.unassigned'), checked: lane.instrumentChannel == null, act: () => {
+      if (lane.instrumentChannel != null) A.setTrack(i, { instrumentChannel: undefined, instrumentPattern: undefined }, tl('d.br.pl.unassigned'));
+    } },
+    { t: 'sub', label: tl('d.br.pl.instrument'), items: instruments },
+  ];
+}
+
 function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | null) {
   const t = S.project.tracks[i], ts = rawOf(S.project).tracks, sub = isSub(ts, i), lead = leads(ts, i);
   const anyGroup = ts.some((_, k) => isSub(ts, k));
@@ -2524,6 +2557,7 @@ function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | n
     { t: 'item', label: t.muted ? tl('a.pl.unmute') : tl('a.pl.mute'), act: () => A.toggleTrackMute(i) },
     { t: 'item', label: t.solo ? tl('a.pl.soloOff') : 'Solo', act: () => A.toggleTrackSolo(i) },
     { t: 'item', label: t.arm ? tl('a.pl.disarm') : tl('a.pl.arm'), act: () => A.armTrack(i) },
+    { t: 'sub', label: tl('d.br.pl.mode'), items: trackModeItems(i) },
     { t: 'sub', label: tl('a.pl.routeItem'), items: routeItems(i) },
     { t: 'item', label: tl('a.pl.selTrackClips'), act: () => setU('sel', S.project.clips.filter(c => c.track === i).map(c => c.id)) },
     ...consolidateItems(i),
@@ -2576,7 +2610,6 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
     if (el.closest('button, .lvol, .lresize')) return;
     const id = linked();
     if (id != null) {
-      selectChannel(id);
       showChannelWindow(id);
     } else if (el.closest('.laneicon')) showInsert(t().insert ?? 0);
     else if (el.closest('.nm')) openRename(e.clientX, e.clientY, t().name, v => A.setTrack(props.i, { name: v }, tl('a.pl.trackName')));
@@ -2585,7 +2618,11 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   const routeIdx = () => mixerInserts().findIndex(m => m.id === t().insert);
   const down = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); return openLaneMenu(e.clientX, e.clientY, props.i, icon()); }
-    if (e.button === 0) { A.selectInsert(t().insert); laneDragStart?.(e, props.i); }
+    if (e.button === 0) {
+      selectInstrumentTrack(t());
+      A.selectInsert(t().insert);
+      laneDragStart?.(e, props.i);
+    }
   };
   const resize = (e: PointerEvent) => {
     if (e.button !== 0) return;
