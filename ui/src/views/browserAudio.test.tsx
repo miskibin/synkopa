@@ -114,6 +114,9 @@ describe('Audio tab selection and delete', () => {
     const spy = (e: KeyboardEvent) => { if (e.key === 'Delete') reached = true; };
     window.addEventListener('keydown', spy);
     await key('Delete');
+    for (const button of document.querySelectorAll('.projectAudio button')) {
+      fireEvent.keyDown(button, { key: 'Delete' });
+    }
     window.removeEventListener('keydown', spy);
     expect(reached).toBe(false);
     expect(store.S.project.clips.length).toBe(clips);
@@ -142,7 +145,11 @@ it('selects the existing automation clip or take group and reveals its position'
   const links = document.querySelectorAll('.projectClip');
   expect([...links].map(row => row.textContent)).toEqual(['Lead pan', 'Vocal takes']);
   for (const [i, clip] of clips.entries()) {
+    ui.setU({ playlistOpen: i === 0, autoSel: { clip: clips[0].id, idx: [0] } });
     fireEvent.click(links[i]);
+    expect(ui.U.playlistOpen).toBe(true);
+    expect(ui.U.autoSel).toBeNull();
+    if (i) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     await settle();
     expect(ui.U.sel).toEqual([clip.id]);
     expect(ui.revealReq()).toMatchObject({ track: clip.track, beat: clip.start });

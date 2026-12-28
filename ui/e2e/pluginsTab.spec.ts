@@ -250,3 +250,13 @@ test('Track mode links an existing instrument, accepts FX and unassigns without 
   expect(p.channels!.map(c => c.id)).toEqual(before.channels!.map(c => c.id));
   expect(p.patterns.some(pt => pt.id === t.instrumentPattern)).toBe(true);
 });
+
+test('keyboard navigation draws the last plugin match beyond the initial window', async ({ app }) => {
+  await openTab(app);
+  await search(app, 'a');
+  const list = app.locator('.plugtab');
+  await list.focus();
+  await list.press('End');
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(240);
+  await expect(list.locator('[aria-selected=true]')).toBeInViewport();
+});

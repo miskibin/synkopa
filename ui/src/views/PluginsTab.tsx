@@ -256,7 +256,10 @@ export function PluginsTab(props: { query: string; controls: { pluginKey?: (e: K
           </button>
         </Show>
       </div>
-      <div class="scroll plugtab" ref={list} tabindex={0} role="listbox" aria-label={t('d.br.pl.search')} onKeyDown={onKey} onScroll={() => { if (!query()) scrolled = list.scrollTop; setTop(scrolled); }}>
+      <div class="scroll plugtab" ref={list} tabindex={0} role="listbox" aria-label={t('d.br.pl.search')} onKeyDown={onKey} onScroll={() => {
+        setTop(list.scrollTop);
+        if (!query()) scrolled = list.scrollTop;
+      }}>
         <Show when={!pluginScan()}><div class="bnote" role="status">{t('b.pe.menuPluginsScanning')}</div></Show>
         <Show when={pluginScan() && !rows().length}><div class="bnote">{t('d.br.pl.nomatch', { q: query().trim() })}</div></Show>
         <div class="plugrows" style={{ height: total() + 'px' }}>

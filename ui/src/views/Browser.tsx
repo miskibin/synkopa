@@ -1,3 +1,4 @@
+import { openPlaylist } from '../state/docking';
 import { Glyph } from '../ui/Glyph';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { recentSamples, rememberSample } from '../state/recentSamples';
@@ -244,7 +245,15 @@ function ProjectClips(props: { section: 'automation' | 'recordings'; rows: Retur
     <Show when={expanded(props.section)}>
       <For each={props.rows}>{row =>
         <button class={['fitem', 'projectClip', { sel: U.sel.includes(row.clip.id) }]}
-          onClick={() => { setU('sel', [row.clip.id]); revealInPlaylist(row.clip.track, row.clip.start); }}>
+          onClick={() => {
+            const { id, track, start } = row.clip;
+            const hidden = !U.playlistOpen || U.mixView;
+            openPlaylist();
+            setU({ sel: [id], autoSel: null, compSel: null });
+            // A newly mounted Playlist subscribes to reveal requests after render.
+            if (hidden) requestAnimationFrame(() => { if (U.sel.includes(id)) revealInPlaylist(track, start); });
+            else revealInPlaylist(track, start);
+          }}>
           <span class="ell">{row.name}</span>
         </button>
       }</For>
@@ -268,7 +277,14 @@ function ProjectTab() {
   let list!: HTMLDivElement;
   onMount(() => { if (!searching()) list.scrollTop = projectScroll; });
   watch(searching, active => { list.scrollTop = active ? 0 : projectScroll; }, { defer: true });
-  return <div class="scroll projectList" ref={list} onScroll={() => { if (!searching()) projectScroll = list.scrollTop; }}>
+  return <div class="scroll projectList" ref={list}
+    onKeyDown={e => {
+      // A focused heading or action button owns no deletable selection.
+      if (e.target instanceof Element && e.target.closest('.bhead') && (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x'))) {
+        e.preventDefault(); e.stopPropagation();
+      }
+    }}
+    onScroll={() => { if (!searching()) projectScroll = list.scrollTop; }}>
     <Show when={noProjectResults()}><div class="bnote projectEmpty">{t('e.fxc.noMatch', { q: lib.q.trim() })}</div></Show>
     <Show when={!searching() || projectPatterns().length}><PatternsTab /></Show>
     <Show when={!searching() || projectAudio().length}><AudioTab /></Show>
