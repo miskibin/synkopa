@@ -5,7 +5,7 @@ import { t } from '../lib/i18n';
 import type { AutoTarget, ClipKind, Id } from '../api/types';
 import type { MenuGlyph } from '../ui/menuIcons';
 import type { DeviceRef } from '../ui/deviceIcons';
-import { parseLayout, type Geo } from '../lib/layout';
+import { parseLayout, type BrowserFlags, type Geo } from '../lib/layout';
 import { activeSurface } from '../ui/surfaces';
 import { defaultDock, defaultHomes, defaultSizes, isDocked, type DockHomes, type DockLayout, type PaneId, type PaneSizes } from '../lib/dock';
 /** Where the effect picker puts its effect inside a Patcher (#679): beside a box, on a cable (its
@@ -115,9 +115,9 @@ export interface UiState {
   /** The "Import MusicXML" dialog: the file, where a new pattern goes, or the channel a part goes into. */
   musicxmlWin: { path: string; beat?: number; track?: number; into?: { pattern: Id; ch: Id } } | null;
   readout: string;
-  headW: number; pickW: number; pickOpen: boolean; playlistOpen: boolean; browserTab: 'patterns' | 'audio' | 'library' | 'plugins';
-  /** Whole Library sections the user closed (STANDARD LIBRARY, KITS, FOLDERS); absent = open. Survives a restart. */
-  browserSec: Record<'std' | 'kits' | 'folders' | 'plugFav' | 'plugInst' | 'plugFx', boolean | undefined>;
+  headW: number; pickW: number; pickOpen: boolean; playlistOpen: boolean; browserTab: 'project' | 'library' | 'plugins';
+  /** Collapsed sections and optional Browser content, saved with the layout. */
+  browserSec: BrowserFlags;
   ghost: { x: number; y: number; name: string; color: string } | null;
   dragOver: boolean;
   /** The files being dragged in include a project (.synkopa / .zip): dropping opens it instead of adding audio. */
@@ -202,8 +202,8 @@ export const [U, setU] = createStore<UiState>({
   openingProject: false,
   projectZipBusy: false,
   readout: t('d.ui.ready'),
-  headW: 196, pickW: 220, pickOpen: true, playlistOpen: true, browserTab: 'patterns',
-  browserSec: { std: undefined, kits: undefined, folders: undefined, plugFav: undefined, plugInst: undefined, plugFx: undefined },
+  headW: 196, pickW: 220, pickOpen: true, playlistOpen: true, browserTab: 'project',
+  browserSec: {},
   ghost: null, dragOver: false, dragProject: false, eqSel: {}, fetMode: {}, pitchEd: null, pat: 1, selCh: null, chSel: [], patSel: [], srcSel: [], rackWin: null, rollWin: null,
   dock: defaultDock(), paneSize: defaultSizes(), dockHome: defaultHomes(), detached: [], detachRect: {}, rackFloat: null, rollFloat: null, rollMax: true, mixWin: { x: 120, y: 140, w: 1100, h: 420, z: 0 },
   plMax: true, plWin: { x: 0, y: 0, w: 0, h: 0, z: 0 },

@@ -59,9 +59,10 @@ describe('parseLayout', () => {
   it('keeps the older fields', () => {
     expect(parseLayout(JSON.stringify({ tool: 'paint', pickOpen: false, browserTab: 'library' }))).toEqual({ tool: 'paint', pickOpen: false, browserTab: 'library' });
   });
-  it('opens the old Project browser tab as Patterns', () => {
-    expect(parseLayout(JSON.stringify({ browserTab: 'project' })).browserTab).toBe('patterns');
-    expect(parseLayout(JSON.stringify({ browserTab: 'audio' })).browserTab).toBe('audio');
+  it('restores both old project tabs as Project', () => {
+    expect(parseLayout(JSON.stringify({ browserTab: 'patterns' })).browserTab).toBe('project');
+    expect(parseLayout(JSON.stringify({ browserTab: 'project' })).browserTab).toBe('project');
+    expect(parseLayout(JSON.stringify({ browserTab: 'audio' })).browserTab).toBe('project');
     expect(parseLayout(JSON.stringify({ browserTab: 'plugins' })).browserTab).toBe('plugins');
     expect(parseLayout(JSON.stringify({ browserTab: 'nope' })).browserTab).toBeUndefined();
   });

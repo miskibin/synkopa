@@ -23,7 +23,7 @@ async function dragTo(app: Page, from: Locator, x: number, y: number) {
 const counts = async (app: Page) => { const p = (await engine(app)).project; return [p.channels!.length, p.patterns.length, p.clips.length]; };
 /** The dropped instrument's window opens with its preset search focused, where Ctrl+Z is the text's: undo from the list. */
 async function undo(app: Page) { await app.locator('.plugtab').focus(); await app.keyboard.press(`${MOD}+z`); }
-const search = (app: Page, q: string) => app.getByRole('textbox', { name: 'Search plugins…' }).fill(q);
+const search = (app: Page, q: string) => app.getByRole('textbox', { name: 'Search browser' }).fill(q);
 
 test('an instrument dropped on a Playlist track gets a channel, a mixer insert and a pattern there', async ({ app }) => {
   await openTab(app);
@@ -129,7 +129,7 @@ test('Plugins tab: search, favourites, sections and adding from the keyboard', a
   await app.getByText('Add to favourites').click();
   await expect(app.locator('.plugtab .bhead').first()).toContainText('FAVOURITES');
   await expect(app.locator('.plugtab .fitem[data-plugin="Hybrid"]')).toHaveCount(2);
-  // four tabs fit the default width with their whole names
+  // three tabs fit the default width with their whole names
   expect(await app.locator('.btabs > button').evaluateAll(bs => bs.filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent))).toEqual([]);
   await app.screenshot({ path: 'e2e/.results/plugins-tab.png' });
   await app.locator('.bfilter').getByRole('button', { name: 'Effects' }).click();
