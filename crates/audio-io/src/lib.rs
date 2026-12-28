@@ -230,15 +230,35 @@ fn asio_candidates(
     Ok(names)
 }
 
+/// Opens the first of `names` that really starts: a driver can load and still refuse the sample
+/// rate or fail to play. When none does, the error is that of the first one that loaded.
+fn first_that_opens<T>(names: &[String], mut open: impl FnMut(&str) -> Result<T, OpenError>) -> Result<T, OpenError> {
+    let mut error = None;
+    for name in names {
+        match open(name) {
+            Ok(opened) => return Ok(opened),
+            Err(e) if error.is_none() || matches!((&error, &e), (Some(OpenError::OutputUnavailable(..)), OpenError::Failed(_))) => {
+                error = Some(e);
+            }
+            Err(_) => {}
+        }
+    }
+    Err(error.unwrap_or_else(|| OpenError::Failed("no ASIO driver".into())))
+}
+
 fn open_checked(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, restarts: u32) -> (Option<Running>, AudioStatus) {
-    let mut drivers = Vec::new();
+    let mut drivers = None;
     if cfg.host == "asio" && asio_compiled() {
         match asio_candidates(cfg, asio::driver_names(), asio::focusrite_usb_present) {
-            Ok(names) => drivers = names,
+            Ok(names) => drivers = Some(names),
             Err(st) => return (None, AudioStatus { restarts, ..*st }),
         }
     }
-    match open(engine, cfg, want_input, &drivers) {
+    let opened = match &drivers {
+        Some(names) => first_that_opens(names, |name| open(engine, cfg, want_input, Some(name))),
+        None => open(engine, cfg, want_input, None),
+    };
+    match opened {
         Ok((run, st)) => (Some(run), AudioStatus { restarts, ..st }),
         Err(error) => {
             let (error, unavailable_output) = match error {
@@ -495,8 +515,8 @@ fn build_device_input(
     Ok(OpenedInput { stream, side: InputSide { ring: rx, clock, jb: JitterBuf::new(rate, host) }, name: dev_name(d), channels: ich })
 }
 
-/// `asio_drivers`: on ASIO, the drivers to try (see `asio_candidates`).
-fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, asio_drivers: &[String]) -> Result<(Running, AudioStatus), OpenError> {
+/// `asio_driver`: on ASIO, the one driver to start (see `asio_candidates`).
+fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, asio_driver: Option<&str>) -> Result<(Running, AudioStatus), OpenError> {
     let (host, mut note) = pick_host(&cfg.host);
     let is_asio = host.id().name().eq_ignore_ascii_case("asio");
     let mut unavailable_output = None;
@@ -504,7 +524,7 @@ fn open(engine: &Arc<Engine>, cfg: &AudioConfig, want_input: bool, asio_drivers:
     // The ASIO iterator keeps the last driver alive. Keep it until both
     // streams have acquired that driver, so opening duplex only initializes once.
     let (out_dev, _asio_driver) = if is_asio {
-        let opened = asio_drivers.iter().find_map(|name| {
+        let opened = asio_driver.and_then(|name| {
             asio::with_only_driver(name, || {
                 let mut only = host.output_devices().ok()?;
                 only.next().map(|device| (device, Some(only)))
@@ -1554,6 +1574,27 @@ mod tests {
     }
 
     #[test]
+    fn default_goes_on_to_the_next_asio_driver_when_one_does_not_start() {
+        let names = ["A", "B", "C", "D"].map(String::from);
+        let mut tried = Vec::new();
+        let opened = first_that_opens(&names, |name| {
+            tried.push(name.to_string());
+            match name {
+                "A" => Err(OpenError::OutputUnavailable("ASIO".into(), "A did not load".into())),
+                "B" => Err(OpenError::Failed("B: rate not supported".into())),
+                _ => Ok(name.to_string()),
+            }
+        });
+        assert_eq!(opened.ok().as_deref(), Some("C"));
+        assert_eq!(tried, ["A", "B", "C"], "nothing is started after the one that works");
+        let failed = first_that_opens::<()>(&names, |name| match name {
+            "A" => Err(OpenError::OutputUnavailable("ASIO".into(), "A did not load".into())),
+            _ => Err(OpenError::Failed(format!("{name} failed"))),
+        });
+        assert!(matches!(failed, Err(OpenError::Failed(e)) if e == "B failed"));
+    }
+
+    #[test]
     fn missing_registered_driver_is_reported_with_its_name() {
         let cfg = AudioConfig { host: "asio".into(), output: Some("Removed ASIO".into()), ..Default::default() };
         let status = asio_candidates(&cfg, vec!["Other ASIO".into()], || unreachable!()).unwrap_err();
@@ -1573,6 +1614,14 @@ mod tests {
         assert_eq!(devices("asio").outputs, names);
         for name in names {
             assert_eq!(asio::with_only_driver(name, asio::driver_names), [name]);
+        }
+        // through the real open: a driver that cannot load is reported by its own name
+        let engine = Engine::new(wave_engine::Project::empty(), Arc::new(wave_engine::NoPlugins));
+        for (output, reported) in [(Some(names[1]), names[1]), (None, "ASIO")] {
+            let cfg = AudioConfig { host: "asio".into(), output: output.map(Into::into), ..Default::default() };
+            let (run, status) = open_checked(&engine, &cfg, false, 0);
+            assert!(run.is_none());
+            assert_eq!(status.unavailable_output.as_deref(), Some(reported));
         }
         assert!(asio::with_only_driver("Removed ASIO", asio::driver_names).is_empty());
         assert_eq!(asio::driver_names(), names, "the full list is back afterwards");

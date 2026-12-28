@@ -3781,7 +3781,8 @@ export class MockBackend implements Backend {
   /** Simulates the attached hardware independently of the registered ASIO driver. */
   async setFocusritePresent(present: boolean) {
     this.focusritePresent = present;
-    if (!present && this.audio.host === 'asio' && this.audio.running) {
+    const active = this.audio.output || this.asioDrivers[0]; // Default runs on the first driver
+    if (!present && this.audio.host === 'asio' && this.audio.running && active === 'Focusrite USB ASIO') {
       await this.transportStop();
       await this.transportSet({ rec: false, monitor: false });
       await this.audioSetConfig(this.audio);
