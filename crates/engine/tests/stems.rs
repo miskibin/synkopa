@@ -176,6 +176,14 @@ fn direct_instrument_and_recording_do_not_leak_into_unused_starter_drums() {
     let piano = stem(&e, jobs[0].0);
     let vocal = stem(&e, jobs[1].0);
     assert!(rms(&piano) > 1e-4 && rms(&vocal) > 1e-4);
+    // an insert, a channel and a lane added while the export runs do not move the stems left to render
+    let mut p = e.project();
+    let (mut ins, mut ch, mut lane) = (p.inserts[1].clone(), p.channels[0].clone(), p.tracks[0].clone());
+    (ins.id, ch.id, lane.id) = (p.alloc_id(), p.alloc_id(), p.alloc_id());
+    e.apply(&[Op::PutInsert { insert: ins }, Op::PutChannel { channel: ch, index: Some(0) }, Op::PutTrack { track: lane }], false, None)
+        .unwrap();
+    assert_eq!(stem(&e, jobs[0].0), piano);
+    assert_eq!(stem(&e, jobs[1].0), vocal);
     let mix = e.render(0.0, 8.0, 0.5, SR).unwrap();
     assert!(mix.iter().zip(piano).zip(vocal).all(|((&m, a), b)| (m - a - b).abs() < 1e-4));
 }

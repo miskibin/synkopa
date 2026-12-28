@@ -11,6 +11,8 @@ const unlisted = new Set(data.unlisted);
 export const FACTORY_LISTED_FILES = FACTORY_FILES.filter(f => !unlisted.has(f.file));
 export const LIB_SCHEME = 'lib:';
 export const libPath = (file: string) => `${LIB_SCHEME}${FACTORY_KIT}/${file}`;
+/** The kit a stored library path (`lib:<kit>/<file>`) belongs to; null for any other file. */
+export const libKitOf = (path: string): string | null => (path.startsWith(LIB_SCHEME) ? path.slice(LIB_SCHEME.length).split('/')[0] : null);
 /** The standard-library file a stored path names (`lib:Standard/<file>`), if it is one. */
 let byPath: Map<string, FactoryFile> | undefined;
 export const factoryFile = (path: string) => (byPath ??= new Map(FACTORY_FILES.map(f => [libPath(f.file), f]))).get(path);

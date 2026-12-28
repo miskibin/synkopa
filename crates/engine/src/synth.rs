@@ -2126,6 +2126,7 @@ mod resonator_pool_tests {
             gain0: 1.0,
             pan0: 0.0,
             on: true,
+            audible: crate::rt::Heard { song: true, pattern: true },
             insert: None,
             heard: None,
             midi_out: None,

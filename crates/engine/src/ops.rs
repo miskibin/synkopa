@@ -1989,7 +1989,9 @@ pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
         let now = crate::patch::inner_ids(&work);
         crate::patch::drop_fx_targets(&mut work, &inner.difference(&now).copied().collect());
     }
-    sync_instrument_tracks(&mut work, ops);
+    if sync_instrument_tracks(&mut work, ops) | release_ended_links(p, &mut work) {
+        d.params = true;
+    }
     normalize_groups(&mut work);
     if thaw_played(&mut work) {
         d.timeline = true;
@@ -2001,7 +2003,8 @@ pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
 /// Resolve links after the batch: moving a lane swaps its contents between track ids.
 /// The last put on a member supplies the shared fields. Volume, pan and FX stay local.
 /// Removing or independently rerouting a member breaks the link, never adopts a bus.
-fn sync_instrument_tracks(p: &mut Project, ops: &[Op]) {
+/// Returns whether it ran.
+fn sync_instrument_tracks(p: &mut Project, ops: &[Op]) -> bool {
     if !ops.iter().any(|op| {
         matches!(
             op,
@@ -2013,7 +2016,7 @@ fn sync_instrument_tracks(p: &mut Project, ops: &[Op]) {
                 | Op::RemoveInsert { .. }
         )
     }) {
-        return;
+        return false;
     }
     let mut linked = HashSet::new();
     for t in &mut p.tracks {
@@ -2063,6 +2066,33 @@ fn sync_instrument_tracks(p: &mut Project, ops: &[Op]) {
             *s = solo;
         }
     }
+    true
+}
+
+/// A link that ended in this batch takes its mirrored lights along: a solo left on a channel or
+/// strip whose lane is gone would silence the rest of the song. The lane, if it stays, keeps its
+/// own mute and solo, and a muted instrument stays muted (nothing starts to sound by itself).
+/// Compared with the state before the batch: a lane move only carries the link to another track id.
+/// Returns whether anything changed.
+fn release_ended_links(before: &Project, p: &mut Project) -> bool {
+    let mut changed = false;
+    for t in &before.tracks {
+        let Some(id) = t.instrument_channel else { continue };
+        if t.solo && !p.tracks.iter().any(|x| x.instrument_channel == Some(id)) {
+            if let Some(c) = p.channels.iter_mut().find(|c| c.id == id && c.solo) {
+                c.solo = false;
+                changed = true;
+            }
+        }
+        if (t.solo || t.muted) && !p.tracks.iter().any(|x| x.instrument_channel.is_some() && x.insert == t.insert) {
+            if let Some(m) = p.inserts.iter_mut().find(|m| m.id == t.insert && m.id != 0) {
+                changed |= (t.solo && m.solo) || (t.muted && m.muted);
+                m.solo &= !t.solo;
+                m.muted &= !t.muted;
+            }
+        }
+    }
+    changed
 }
 
 /// The group invariants every batch ends with (the browser mock's `normalizeGroups` matches):
@@ -2195,6 +2225,44 @@ mod instrument_track_tests {
             assert_eq!(work.tracks[0].instrument_pattern, None);
             assert_eq!(work.insert(other.id), Some(&other));
         }
+    }
+
+    #[test]
+    fn a_link_that_ends_releases_its_mirrored_solo_and_strip_mute() {
+        let mut p = crate::demo::routed_project();
+        let ops = link(&p);
+        apply_all(&mut p, &ops).unwrap();
+        let (ch, strip) = (p.channels[0].id, p.tracks[0].insert);
+        let mut lane = p.tracks[0].clone();
+        lane.solo = true;
+        apply_all(&mut p, &[Op::PutTrack { track: lane.clone() }]).unwrap();
+        assert!(p.channel(ch).unwrap().solo && p.insert(strip).unwrap().solo && p.insert(strip).unwrap().muted);
+
+        let mut rerouted = p.channel(ch).unwrap().clone();
+        rerouted.insert = Some(p.tracks[1].insert);
+        let unlinked = Track { instrument_channel: None, ..lane.clone() };
+        for op in [
+            Op::RemoveTrack { id: lane.id },
+            Op::RemoveInsert { id: strip },
+            Op::PutChannel { channel: rerouted, index: None },
+            Op::PutTrack { track: unlinked },
+        ] {
+            let mut work = p.clone();
+            apply_all(&mut work, &[op]).unwrap();
+            let c = work.channel(ch).unwrap();
+            assert!(!c.solo && c.mute, "the solo ends, a muted instrument stays muted");
+            assert!(work.insert(strip).is_none_or(|m| !m.solo && !m.muted));
+            assert!(!work.channel_solo_active(), "nothing left silences the other channels");
+            assert!(work.tracks.iter().find(|t| t.id == lane.id).is_none_or(|t| t.solo && t.muted), "the lane keeps its own lights");
+        }
+
+        // a lane move swaps the contents of two track ids: the link lives on, lights and all
+        let mut a = p.tracks[0].clone();
+        let mut b = p.tracks[1].clone();
+        std::mem::swap(&mut a.id, &mut b.id);
+        apply_all(&mut p, &[Op::PutTrack { track: a }, Op::PutTrack { track: b }]).unwrap();
+        assert_eq!(p.tracks[1].instrument_channel, Some(ch));
+        assert!(p.channel(ch).unwrap().solo && p.insert(strip).unwrap().solo && p.insert(strip).unwrap().muted);
     }
 }
 

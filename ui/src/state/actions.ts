@@ -232,12 +232,35 @@ export function seek(b: number) {
 }
 export async function setTransportFlag(k: 'metro' | 'countIn' | 'rec' | 'monitor', v: boolean) {
   // A microphone prompt can stay open or be denied. Wait for the engine before showing REC or IN.
-  if (k !== 'rec' && k !== 'monitor') setTransport({ [k]: v });
+  if (k === 'rec' || k === 'monitor') return setInputFlag(k, v);
+  setTransport({ [k]: v });
   try { setTransport(await be().transportSet({ [k]: v })); }
   catch (e) { notify(t('d.act.err', { err: String(e) })); }
 }
+/** What REC and IN were last asked to be, until the engine has answered: the next press toggles
+ *  from this, not from the light. The requests go one at a time, so the last press wins. */
+const asked: { rec?: { on: boolean }; monitor?: { on: boolean } } = {};
+let inputTurn: Promise<void> | null = null;
+const askedOr = (k: 'rec' | 'monitor') => asked[k]?.on ?? S.transport[k];
+async function setInputFlag(k: 'rec' | 'monitor', on: boolean) {
+  const mine = asked[k] = { on }, before = inputTurn;
+  const send = async () => {
+    if (asked[k] !== mine) return; // pressed again while waiting
+    const hadAudio = S.transport.recAudio;
+    try {
+      const tr = await be().transportSet({ [k]: on });
+      setTransport(tr);
+      // macOS without microphone access: notes and automation are recorded, the input is not
+      if (k === 'rec' && on && tr.rec && hadAudio && !tr.recAudio) notify(t('d.act.recNoMic', { what: recFilterName() }));
+    } catch (e) { notify(t('d.act.err', { err: String(e) })); }
+    finally { if (asked[k] === mine) delete asked[k]; }
+  };
+  const turn = inputTurn = before ? before.then(send) : send();
+  await turn;
+  if (inputTurn === turn) inputTurn = null;
+}
 export async function toggleRec() {
-  const on = !S.transport.rec;
+  const on = !askedOr('rec');
   const dest = recTargetName(U.playing ? curBeat() : songFrom());
   await setTransportFlag('rec', on);
   if (S.transport.rec !== on) return;
@@ -307,7 +330,7 @@ export function recFilterName() {
 }
 
 export async function toggleMonitor() {
-  const on = !S.transport.monitor;
+  const on = !askedOr('monitor');
   await setTransportFlag('monitor', on);
   if (S.transport.monitor !== on) return;
   say(t(on ? 'd.act.mon.on' : 'd.act.mon.off'));

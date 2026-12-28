@@ -48,7 +48,7 @@ impl Engine {
     }
 
     /// Mixer inserts and buses in use, then export-only routes for sources going straight
-    /// to Master. The IDs are valid for this project snapshot. Silent renders are still dropped.
+    /// to Master. The IDs stay the same while the project is edited. Silent renders are still dropped.
     pub fn stem_inserts(project: &Project) -> Vec<(Id, String)> {
         let (playing, direct) = stem_routes(project);
         let mut jobs: Vec<_> = project
@@ -1894,6 +1894,11 @@ pub fn pattern_project(mut p: Project, id: Id) -> Project {
     p
 }
 
+// Ids of the export-only strips, made of the source's own id: every stem of an export renders the
+// project as it is by then, and an edit made meanwhile must not hand one strip's id to another.
+const DIRECT_CHANNEL: Id = 1 << 62;
+const DIRECT_TRACK: Id = 1 << 61;
+
 enum DirectStem {
     Channel(usize),
     Track(usize),
@@ -1951,19 +1956,17 @@ fn stem_routes(p: &Project) -> (HashSet<Id>, Vec<(Id, DirectStem, String)>) {
     }
     playing.retain(|&id| p.insert(id).is_some_and(|m| !m.muted));
     let mut direct = Vec::new();
-    let first = p.inserts.iter().map(|m| m.id).max().unwrap_or(0) + 1;
     for (j, tracks) in tracks_by_channel.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
         let c = &p.channels[j];
         let route = c.insert.filter(|&id| p.insert(id).is_some());
         if route == Some(0) || (route.is_none() && tracks.iter().all(|&i| p.tracks[i].insert == 0)) {
-            direct.push((first + j as Id, DirectStem::Channel(j), c.name.clone()));
+            direct.push((DIRECT_CHANNEL | c.id, DirectStem::Channel(j), c.name.clone()));
         } else if route.is_none() {
             direct_tracks.extend(tracks.iter().copied().filter(|&i| p.tracks[i].insert == 0));
         }
     }
-    let first_track = first + p.channels.len() as Id;
     for (i, t) in p.tracks.iter().enumerate().filter(|(i, _)| direct_tracks.contains(i)) {
-        direct.push((first_track + i as Id, DirectStem::Track(i), t.name.clone()));
+        direct.push((DIRECT_TRACK | t.id, DirectStem::Track(i), t.name.clone()));
     }
     (playing, direct)
 }

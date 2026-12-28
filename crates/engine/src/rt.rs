@@ -625,7 +625,9 @@ pub struct InsertRt {
     /// Stereo width (M/S side gain): 0 mono, 1 unchanged, 2 extra wide.
     pub width: f32,
     w_cur: f32,
+    /// Audible now: `audible` for what plays (see `Rt::settle_heard`).
     pub on: bool,
+    pub audible: Heard,
     pub fx: Vec<FxSlot>,
     /// The insert's own EQ and filter, after the chain (`dsp::strip_eq`).
     pub eq: crate::dsp::strip_eq::StripEqRt,
@@ -714,7 +716,8 @@ impl SendRt {
 }
 
 impl InsertRt {
-    pub fn new(id: Id, gain: f32, pan: f32, width: f32, on: bool, fx: Vec<FxSlot>, max_block: usize) -> Self {
+    pub fn new(id: Id, gain: f32, pan: f32, width: f32, audible: Heard, fx: Vec<FxSlot>, max_block: usize) -> Self {
+        let on = audible.song;
         Self {
             id,
             gain,
@@ -722,6 +725,7 @@ impl InsertRt {
             width,
             w_cur: width,
             on,
+            audible,
             fx,
             eq: Default::default(),
             g_cur: if on { gain } else { 0.0 },
@@ -1035,16 +1039,34 @@ fn carry_pdc(new: &mut InsertRt, old: &mut InsertRt) -> bool {
     true
 }
 
+/// Whether mute and solo let a channel or insert through: in the song, and in a pattern played by
+/// itself (no lanes, so a solo linked to one filters the Rack and the Mixer instead).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heard {
+    pub song: bool,
+    pub pattern: bool,
+}
+
+impl Heard {
+    fn now(self, pattern: bool) -> bool {
+        if pattern {
+            self.pattern
+        } else {
+            self.song
+        }
+    }
+}
+
 /// Fader/pan/mute for everything, sent when only those changed.
 pub struct MixState {
     /// (id, gain, pan, width, audible, strip EQ).
-    pub inserts: Vec<(Id, f32, f32, f32, bool, crate::model::StripEq)>,
+    pub inserts: Vec<(Id, f32, f32, f32, Heard, crate::model::StripEq)>,
     /// Send levels: (from insert, to insert, gain).
     pub sends: Vec<(Id, Id, f32)>,
     pub tracks: Vec<(f32, bool)>,
     pub monitor_track: Option<usize>,
     /// Channel (gain, pan, on), in the timeline's channel order.
-    pub chans: Vec<(f32, f32, bool)>,
+    pub chans: Vec<(f32, f32, Heard)>,
 }
 
 // ------------------------------------------------------------------ timeline
@@ -1810,7 +1832,9 @@ pub struct ChanRt {
     /// Gain and pan as the previous block played them (voices glide from these to `gain`/`pan`).
     pub gain0: f32,
     pub pan0: f32,
+    /// Audible now: `audible` for what plays (see `Rt::settle_heard`).
     pub on: bool,
+    pub audible: Heard,
     /// Insert index the channel plays into; `None` = the clip's track.
     pub insert: Option<usize>,
     /// Insert of the track that plays a pattern with this channel's notes (where the song
@@ -2881,6 +2905,7 @@ impl Rt {
                     g.click.carry(&mut self.graph.click);
                     mark_unfed(&mut g.inserts, &self.timeline.unfed);
                     let mut old = std::mem::replace(&mut self.graph, g);
+                    self.settle_heard();
                     // the old graph carries the retired Patcher graphs off the audio thread
                     old.retired = retired;
                     self.trash(Garbage::Graph(old));
@@ -2907,15 +2932,16 @@ impl Rt {
                     self.retain_cc_state(&t);
                     mark_unfed(&mut self.graph.inserts, &t.unfed);
                     let old = std::mem::replace(&mut self.timeline, t);
+                    self.settle_heard();
                     self.trash(Garbage::Timeline(old));
                 }
                 Cmd::Mix(m) => {
-                    for (id, gain, pan, width, on, eq) in m.inserts.iter().copied() {
+                    for (id, gain, pan, width, audible, eq) in m.inserts.iter().copied() {
                         if let Some(i) = self.graph.inserts.iter_mut().find(|i| i.id == id) {
                             i.gain = gain;
                             i.pan = pan;
                             i.width = width;
-                            i.on = on;
+                            i.audible = audible;
                             i.eq.set(eq);
                         }
                     }
@@ -2932,12 +2958,13 @@ impl Rt {
                     }
                     self.graph.monitor_track = m.monitor_track;
                     if m.chans.len() == self.timeline.chans.len() {
-                        for (c, &(gain, pan, on)) in self.timeline.chans.iter_mut().zip(m.chans.iter()) {
+                        for (c, &(gain, pan, audible)) in self.timeline.chans.iter_mut().zip(m.chans.iter()) {
                             c.gain = gain;
                             c.pan = pan;
-                            c.on = on;
+                            c.audible = audible;
                         }
                     }
+                    self.settle_heard();
                     self.trash(Garbage::Mix(m));
                 }
                 Cmd::Params { fx, params, mix } => {
@@ -3385,8 +3412,20 @@ impl Rt {
         }
     }
 
+    /// What mute and solo let through follows what plays: the song, or a pattern by itself.
+    fn settle_heard(&mut self) {
+        let pattern = self.pat_play.is_some();
+        for c in self.timeline.chans.iter_mut() {
+            c.on = c.audible.now(pattern);
+        }
+        for i in self.graph.inserts.iter_mut() {
+            i.on = i.audible.now(pattern);
+        }
+    }
+
     fn set_pat_play(&mut self, id: Option<Id>) {
         self.pat_play = id;
+        self.settle_heard();
         self.pat_pass = 0;
         self.pat_beat = 0.0;
         self.pat_range = None;

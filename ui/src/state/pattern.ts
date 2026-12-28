@@ -19,13 +19,13 @@ import { planSplitByChannel } from '../lib/splitPattern';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type Track, type LoopMode, type AutoTarget } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Clip, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type Track, type LoopMode, type AutoTarget } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, fitAutoLoops, freshPatternName, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
 import { channelSoloActive, exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
-import { newClip } from '../lib/clipOps';
+import { copyClip, newClip } from '../lib/clipOps';
 import { dockKeyAction } from '../lib/layout';
 import { commit, enqueue, onProjectLanded, resync } from './edit';
 import { planMoveNotes } from '../lib/moveNotes';
@@ -39,7 +39,7 @@ import { query } from '../ui/surfaces';
 import { warnIfNoAudio } from './audioWatch';
 import { markPlayCmd } from './telemetry';
 import { leaveMixView } from './mixView';
-import { planRoute, rangeSelect, routeNewChannels, routeToFreeInsert, toggleSelect, trackInsertsOf } from '../lib/mixer';
+import { planRoute, rangeSelect, routeNewChannels, routeToFreeInsert, toggleSelect, trackInsertsOf, clipInsert } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
 export const rackLeft = () => prefs().rackLabelWidth;
@@ -541,9 +541,9 @@ export function chanOp(c: Channel, patch: Partial<Channel> = {}, index?: number)
 }
 export function setChannel(c: Channel, patch: Partial<Channel>, label: string) { commit([chanOp(c, patch)], label); }
 /** Channel audition uses the same mute and solo flags as the audio engine. */
-export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!channelSoloActive(all, S.project.tracks) || !!c.solo);
+export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!channelSoloActive(all, S.project.tracks, U.patPlaying) || !!c.solo);
 /** Is any channel soloed? Shared, so a view asking per channel does not scan every channel each time. */
-export const anyChanSolo = createRoot(() => createMemo(() => channelSoloActive(channels(), S.project.tracks)));
+export const anyChanSolo = createRoot(() => createMemo(() => channelSoloActive(channels(), S.project.tracks, U.patPlaying)));
 /** `chanAudible` among the project's channels (one row of the Channel rack per channel). */
 export const chanHeard = (c: Channel) => !c.mute && (!anyChanSolo() || !!c.solo);
 
@@ -681,14 +681,25 @@ export function linkExistingInstrument(index: number, id: Id) {
   if (!lane || !c || lane.instrumentChannel != null || S.project.tracks.some(t => t.instrumentChannel === id)) return;
   const through = c.insert == null ? trackInsertsOf(rawOf(S.project), id) : [c.insert];
   if (through.length > 1) return say(t('d.br.pl.manyInserts', { name: c.name }));
-  assignInstrument(lane, c, through[0] ?? lane.insert, true);
+  const to = through[0] ?? lane.insert, p = rawOf(S.project);
+  if (to === lane.insert) return void assignInstrument(lane, c, to, true);
+  // The lane's strip becomes the channel's: what else plays through the lane keeps its own way out.
+  const here = p.clips.filter(x => x.track === index);
+  const pats = new Set(here.filter(x => x.kind === 'pat').map(x => x.ref));
+  const heard = new Set(p.patterns.filter(pt => pats.has(pt.id)).flatMap(pt => pt.notes.map(n => n.ch)));
+  const follows = channels().find(x => x.id !== id && x.insert == null && heard.has(x.id));
+  // a channel without an insert of its own follows its lane and cannot be pinned like a recording
+  if (follows) return say(t('d.br.pl.laneShared', { name: follows.name, track: lane.name }));
+  const pinned = here.filter(x => (x.kind === 'audio' || x.kind === 'comp') && (x.insert == null || !p.inserts.some(m => m.id === x.insert)))
+    .map(x => ({ ...copyClip(x), insert: clipInsert(p, x) }));
+  assignInstrument(lane, c, to, true, pinned);
 }
 
 function instrumentPattern(c: Pick<Channel, 'name' | 'color'>, len: number): Pattern {
   return { id: allocId(), name: freshName(c.name), color: c.color, len, minLen: len, bar: len, notes: [] };
 }
 
-function assignInstrument(lane: Track, c: Channel, through: Id, existing = false): Id {
+function assignInstrument(lane: Track, c: Channel, through: Id, existing = false, pinned: Clip[] = []): Id {
   const { name, color } = existing && !isDefaultTrackName(lane.name) ? lane : c;
   const pt = instrumentPattern({ name, color }, barBeatsAt(compiledSig(S.project.sigPoints), U.start));
   const { ops } = routeToFreeInsert(rawOf(S.project), name, color, allocId, insert => [
@@ -696,8 +707,10 @@ function assignInstrument(lane: Track, c: Channel, through: Id, existing = false
     { op: 'putPattern', pattern: pt },
     { op: 'putTrack', track: {
       ...plain(lane), name, color, icon: existing ? lane.icon : null, instrumentChannel: c.id, instrumentPattern: pt.id, insert,
-      ...(existing ? { muted: c.mute, solo: c.solo } : {}),
+      // one light for both from here: neither's mute or solo is dropped
+      ...(existing ? { muted: lane.muted || c.mute, solo: lane.solo || c.solo } : {}),
     } },
+    ...(pinned.length ? [{ op: 'putClips' as const, clips: pinned }] : []),
   ], through);
   commit(ops, t('d.br.pl.link', { name: c.name }));
   selectChannel(c.id);

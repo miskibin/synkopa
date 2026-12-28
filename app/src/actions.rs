@@ -1957,14 +1957,16 @@ fn rgb_of(hex: &str) -> [u8; 3] {
 pub(crate) fn video_song(p: &wave_engine::Project, bounce: &Bounce, levels: wave_engine::LevelTap) -> wave_video::song::Song {
     use wave_engine::ClipKind;
     use wave_video::song::{Levels, Song, SongChannel, SongClip, SongInsert, SongNote, SongPattern};
-    let chan_solo = p.channels.iter().any(|c| c.solo);
+    // a pattern plays without lanes, so a solo linked to one filters its channels instead
+    let alone = bounce.pattern.is_some();
+    let chan_solo = p.channel_solo_active_in(alone);
     let track_solo = p.tracks.iter().any(|t| t.solo);
     let chan_index: std::collections::HashMap<u64, usize> = p.channels.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     let insert_index: std::collections::HashMap<u64, usize> = p.inserts.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
     let pat_index: std::collections::HashMap<u64, usize> = p.patterns.iter().enumerate().map(|(i, x)| (x.id, i)).collect();
     // what the soundtrack holds: an insert is heard when mute and solo let it through and it
     // reaches the master (sends included), as the engine routes it
-    let heard = wave_engine::routing::audible(p);
+    let heard = wave_engine::routing::audible_in(p, alone);
     let master = p.inserts.first().map_or(0, |m| m.id);
     let reaches = |id: u64| wave_engine::chord_coach::feeds(p, &heard, id, master);
     // a channel routed to its own insert plays there whatever track its clip is on

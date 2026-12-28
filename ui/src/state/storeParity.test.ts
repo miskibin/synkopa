@@ -79,3 +79,34 @@ it('linked edits follow reordered lanes and never spread to unrelated channels o
   expect(S.project.tracks[1].instrumentChannel).toBeUndefined();
   expect(snapshot(S.project)).toEqual(rawOf(S.project));
 });
+
+describe('a link that ends takes its mirrored solo along', () => {
+  const linkedSolo = () => {
+    const p = structuredClone(bases.main);
+    const [a] = p.tracks, [c] = p.channels!, m = p.inserts.find(x => x.id !== 0)!;
+    a.insert = c.insert = m.id;
+    a.instrumentChannel = c.id;
+    a.solo = c.solo = m.solo = a.muted = c.mute = m.muted = true;
+    show(p);
+    return { a, b: p.tracks[1], c, m };
+  };
+  const now = (c: { id: number }, m: { id: number }) => ({ c: S.project.channels!.find(x => x.id === c.id)!, m: S.project.inserts.find(x => x.id === m.id) });
+
+  it.each(['removeTrack', 'removeInsert', 'reroute', 'unlink'] as const)('%s', how => {
+    const { a, c, m } = linkedSolo();
+    const { instrumentChannel: _, ...free } = a;
+    applyLocal([how === 'removeTrack' ? { op: 'removeTrack', id: a.id } : how === 'removeInsert' ? { op: 'removeInsert', id: m.id }
+      : how === 'reroute' ? { op: 'putChannel', channel: { ...c, insert: null } } : { op: 'putTrack', track: free }] as Op[]);
+    const x = now(c, m);
+    expect(x.c).toMatchObject({ solo: false, mute: true });
+    if (how !== 'removeInsert') expect(x.m).toMatchObject({ solo: false, muted: false });
+    if (how !== 'removeTrack') expect(S.project.tracks[0]).toMatchObject({ solo: true, muted: true });
+    expect(snapshot(S.project)).toEqual(rawOf(S.project));
+  });
+
+  it('but a lane move keeps both', () => {
+    const { a, b, c, m } = linkedSolo();
+    applyLocal([{ op: 'putTrack', track: { ...a, id: b.id } }, { op: 'putTrack', track: { ...b, id: a.id } }]);
+    expect(now(c, m)).toMatchObject({ c: { solo: true }, m: { solo: true, muted: true } });
+  });
+});

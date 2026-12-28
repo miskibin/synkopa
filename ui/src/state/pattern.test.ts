@@ -540,6 +540,55 @@ describe('channel lights (FL): click = on / off, solo = only this one plays', ()
     expect(store.heardInserts()).toEqual(inserts);
   });
 
+  it('a pattern played by itself has no lanes: there a linked solo filters the rack and the mixer', async () => {
+    const id = P.linkInstrument({ kind: 'musicbox' }, 4)!;
+    await sync();
+    A.soloTrackLed(4);
+    await sync();
+    ui.setU('patPlaying', true);
+    expect(store.S.project.channels!.filter(c => P.chanAudible(c)).map(c => c.id)).toEqual([id]);
+    expect(store.heardInserts().has(store.S.project.tracks[4].insert)).toBe(true);
+    expect(store.heardInserts().has(store.S.project.tracks[1].insert)).toBe(false);
+    ui.setU('patPlaying', false);
+    expect(store.heardInserts().has(store.S.project.tracks[1].insert)).toBe(true);
+  });
+
+  it('linking a channel to a lane with recordings leaves them on their own insert, mute and solo kept', async () => {
+    const { newClip } = await import('../lib/clipOps');
+    const p = store.S.project, i = p.tracks.length - 1;
+    const strips = p.inserts.filter(m => m.id !== 0), c = p.channels!.find(x => x.insert != null) ?? p.channels![0];
+    const own = c.insert ?? strips[0].id, lane = strips.find(m => m.id !== own)!.id;
+    await edit.commit([
+      { op: 'putChannel', channel: { ...store.plain(c), insert: own } },
+      { op: 'putTrack', track: { ...store.plain(p.tracks[i]), insert: lane, muted: true } },
+      { op: 'putClips', clips: [newClip(9001, i, 200, 4, 'audio', p.sources[0].id)] },
+    ], 'setup');
+    await sync();
+    P.linkExistingInstrument(i, c.id);
+    await sync();
+    const t = store.S.project.tracks[i];
+    expect(t).toMatchObject({ instrumentChannel: c.id, muted: true });
+    expect(t.insert).not.toBe(lane);
+    expect(store.S.project.clips.find(x => x.id === 9001)?.insert).toBe(lane);
+  });
+
+  it('a lane that carries another channel without an insert is refused, with the reason', async () => {
+    const p = store.S.project, i = p.tracks.findIndex((_, k) => p.clips.some(x => x.track === k && x.kind === 'pat'));
+    const pats = new Set(p.clips.filter(x => x.track === i && x.kind === 'pat').map(x => x.ref));
+    const played = p.channels!.find(x => p.patterns.some(pt => pats.has(pt.id) && pt.notes.some(n => n.ch === x.id)))!;
+    const c = p.channels!.find(x => x.id !== played.id)!;
+    const other = p.inserts.find(m => m.id !== 0 && m.id !== p.tracks[i].insert)!.id;
+    await edit.commit([
+      { op: 'putChannel', channel: { ...store.plain(played), insert: null } },
+      { op: 'putChannel', channel: { ...store.plain(c), insert: other } },
+    ], 'setup');
+    await sync();
+    P.linkExistingInstrument(i, c.id);
+    await sync();
+    expect(store.S.project.tracks[i].instrumentChannel).toBeUndefined();
+    expect(ui.U.readout).toContain('no mixer insert of its own');
+  });
+
   it('solo turns every other light off; solo again turns them all back on, in one undo step each', async () => {
     const n = store.S.project.channels!.length;
     expect(n).toBeGreaterThan(2);
