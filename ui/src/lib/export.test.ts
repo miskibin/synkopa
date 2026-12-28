@@ -79,7 +79,7 @@ describe('export summary and progress', () => {
       { done: 1, total: 2, stage: 'prepare', frac: 0 }, { done: 1, total: 2, stage: 'render', frac: 0.5 },
       { done: 1, total: 2, stage: 'write', frac: 1 }, { done: 2, total: 2, stage: 'done', frac: 1 },
     ];
-    const v = steps.map(exportOverall);
+    const v = steps.map(p => exportOverall(p));
     expect(v[0]).toBe(0);
     expect(v.at(-1)).toBe(1);
     expect(v.every((x, i) => i === 0 || x >= v[i - 1])).toBe(true);
