@@ -273,6 +273,8 @@ pub fn track(id: Id, name: &str, insert: Id) -> Track {
         h: 56.0,
         insert,
         icon: None,
+        instrument_channel: None,
+        instrument_pattern: None,
         grouped: false,
         collapsed: false,
         consolidated: None,

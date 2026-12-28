@@ -4,6 +4,7 @@ import { tempoClipChanges } from './tempoFollow';
 // (`crates/engine/tests/ui_ops_fixture/main.rs`) pins both the resulting projects and the exact
 // error strings, and mockParity.test.ts fails when this port drifts.
 import { CC_CURVES, CLIP_PITCH, ENCODER_MODES, MAX_BANDS, MAX_CC_MAPS, MAX_CC_SMOOTH_MS, MAX_META_LEN, MAX_SIG_NUM, MAX_SIG_POINTS, MAX_TEMPO_BPM, MAX_TEMPO_POINTS, MIN_TEMPO_BPM, RESERVED_CCS, SIG_DENS, STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, WARP_MAX, WARP_SPACING, type Clip, type ClipTune, type AutoTarget, type Fx, type Id, type MidiMap, type Op, type Project, type ProjectMeta } from '../api/types';
+import { syncInstrumentTracks } from './instrumentTracks';
 import { copyClip } from './clipOps';
 import { normalizeGroups, promoteAfterRemoval } from './trackGroups';
 import { thawPlayed } from './consolidate';
@@ -451,6 +452,12 @@ export function applyOp(p: Project, op: Op): void {
       if (!p.patterns.some(x => x.id === op.id)) throw new OpError(`no pattern with id ${op.id}`);
       p.patterns = p.patterns.filter(x => x.id !== op.id);
       p.clips = p.clips.filter(c => !(c.kind === 'pat' && c.ref === op.id));
+      if (p.tracks.some(t => t.instrumentPattern === op.id)) p.tracks = p.tracks.map(t => {
+        if (t.instrumentPattern !== op.id) return t;
+        const next = { ...t };
+        delete next.instrumentPattern;
+        return next;
+      });
       // a harmony channel outlives its melody as an ordinary channel
       for (const c of p.channels ?? []) if (c.harmonyOf === op.id) delete c.harmonyOf;
       return;
@@ -532,6 +539,7 @@ export function applyAll(p: Project, ops: Op[]): Project {
   const work = copyProject(p);
   const inner = innerIds(p);
   for (const op of ops) applyOp(work, op);
+  syncInstrumentTracks(work, ops);
   finishBatch(work, inner);
   return work;
 }

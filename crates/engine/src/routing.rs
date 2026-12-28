@@ -273,7 +273,12 @@ pub fn latency(p: &Project, o: &Order, lat: &[usize]) -> Latency {
 /// only the soloed ones, the inserts feeding them and the inserts they feed (their way to the
 /// master) are, as in FL Studio.
 pub fn audible(p: &Project) -> Vec<bool> {
-    let any_solo = p.inserts.iter().any(|m| m.id != 0 && m.solo);
+    // Like channel_solo_active, let the lane gate its own clips, including
+    // patterns routed through other inserts. Independent strip solos still filter.
+    let any_solo = p
+        .inserts
+        .iter()
+        .any(|m| m.id != 0 && m.solo && !p.tracks.iter().any(|t| t.solo && t.instrument_channel.is_some() && t.insert == m.id));
     if !any_solo {
         return p.inserts.iter().map(|m| !m.muted).collect();
     }

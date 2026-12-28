@@ -16,7 +16,7 @@ export function markRow(row?: HTMLElement, kind?: 'replace' | 'before' | 'after'
  * Drag something from the browser with a ghost label; `onDrop` gets the release point. `over`
  * names what a drop at a point would do (the ghost shows it instead of the name), or null.
  */
-export function dragGhost(e: PointerEvent, name: string, color: string, onClick: () => void, onDrop: (x: number, y: number, alt: boolean) => void, over?: (x: number, y: number) => string | null) {
+export function dragGhost(e: PointerEvent, name: string, color: string, onClick: () => void, onDrop: (x: number, y: number, alt: boolean, shift: boolean) => void, over?: (x: number, y: number) => string | null) {
   const sx = e.clientX, sy = e.clientY; let drag = false;
   track(ev => {
     if (!drag && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 4) drag = true;
@@ -26,6 +26,6 @@ export function dragGhost(e: PointerEvent, name: string, color: string, onClick:
     setU('ghost', null);
     if (ev.type !== 'pointerup') return;
     if (!drag) return onClick();
-    onDrop(ev.clientX, ev.clientY, ev.altKey);
+    onDrop(ev.clientX, ev.clientY, ev.altKey, ev.shiftKey);
   }, 'grabbing');
 }

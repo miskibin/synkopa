@@ -16,7 +16,7 @@ import { routeToFreeInsert, trackInsertsOf } from '../lib/mixer';
 import { rackSampleDrop } from '../lib/rack';
 import * as A from '../state/actions';
 import { instrumentMemory, rememberInstrument } from '../state/instrumentUse';
-import { addPicked, chanById, channels, chanOp, placeInstrument, replaceChannel, type InstrumentPick } from '../state/pattern';
+import { addPicked, chanById, channels, chanOp, linkInstrument, placeInstrument, replaceChannel, type InstrumentPick } from '../state/pattern';
 import { ensurePluginScan, pluginScan, runPluginScan } from '../state/pluginScan';
 import { allocId, rawOf, S } from '../state/store';
 import { openMenu, say, setU, U } from '../state/ui';
@@ -45,6 +45,7 @@ const toggleFav = (i: Item) => (i.inst ? instrumentMemory.togglePin(instrumentKe
 type Target =
   | { to: 'replace' | 'before' | 'after'; channel: Channel; row: HTMLElement }
   | { to: 'channel' }
+  | { to: 'header'; track: number; row: HTMLElement }
   | { to: 'playlist'; track: number; start: number; bar: number; len: number }
   | { to: 'insert'; id: Id; row: HTMLElement }
   | { to: 'chanInsert'; channel: Channel; id: Id | null; row: HTMLElement };
@@ -53,7 +54,12 @@ type Target =
 function targetAt(i: Item, x: number, y: number): Target | null {
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
   const row = el?.closest<HTMLElement>('.rackwin [data-ch]') ?? undefined, channel = row ? chanById(Number(row.dataset.ch)) : undefined;
+  const header = el?.closest<HTMLElement>('[data-track-header]');
   if (i.fx) {
+    if (header) {
+      const lane = S.project.tracks[Number(header.dataset.trackHeader)];
+      return lane?.instrumentChannel != null ? { to: 'insert', id: lane.insert, row: header } : null;
+    }
     const strip = el?.closest<HTMLElement>('[data-ins]');
     if (strip) return { to: 'insert', id: Number(strip.dataset.ins), row: strip };
     if (!row || !channel) return null;
@@ -65,6 +71,7 @@ function targetAt(i: Item, x: number, y: number): Target | null {
     return { to: rackSampleDrop(y - top, height), channel, row };
   }
   if (el?.closest('.rackwin')) return { to: 'channel' };
+  if (header) return { to: 'header', track: Number(header.dataset.trackHeader), row: header };
   // the grid itself, not a window floating over it
   const spot = el?.closest('.gridArea') ? barSpotAt(x, y) : null;
   return spot && { to: 'playlist', ...spot };
@@ -84,6 +91,10 @@ function overLabel(i: Item, x: number, y: number): string | null {
     case 'before': return t('d.br.dropBefore', { name: d.channel.name });
     case 'after': return t('d.br.dropAfter', { name: d.channel.name });
     case 'channel': return t('d.br.pl.newCh', { name: i.name });
+    case 'header': {
+      const lane = S.project.tracks[d.track];
+      return lane.instrumentChannel != null ? t('d.br.dropReplace', { name: lane.name }) : t('d.br.pl.link', { name: i.name });
+    }
     case 'playlist': return t('d.br.pl.onTrack', { name: i.name, track: S.project.tracks[d.track]?.name ?? '', bar: d.bar + 1 });
     case 'insert': return t('d.br.pl.onInsert', { name: i.name, to: insertName(d.id) });
     case 'chanInsert': return d.id == null && throughOf(d.channel).length > 1 ? t('d.br.pl.manyInserts', { name: d.channel.name }) : d.id == null ? t('d.br.pl.onNewInsert', { name: i.name, to: d.channel.name }) : t('d.br.pl.onInsert', { name: i.name, to: insertName(d.id) });
@@ -106,7 +117,7 @@ function refused(i: Item): boolean {
   return !!p?.unsupported;
 }
 
-function drop(i: Item, x: number, y: number) {
+function drop(i: Item, x: number, y: number, shift: boolean) {
   const d = targetAt(i, x, y);
   if (!d) return say(t(i.inst ? 'd.br.pl.whereInst' : 'd.br.pl.whereFx'));
   if (d.to === 'insert') return addEffect(i.fx!, d.id);
@@ -120,6 +131,7 @@ function drop(i: Item, x: number, y: number) {
   const pick = pickOf(i.inst!);
   let id: Id | null;
   if (d.to === 'replace') id = replaceChannel(d.channel, pick) ? d.channel.id : null;
+  else if (d.to === 'header') id = linkInstrument(pick, d.track);
   else if (d.to === 'playlist') {
     id = placeInstrument(pick, d.track, d.start, d.len);
     // the new clip is selected: the clip keys are the Playlist's again, not this list's
@@ -131,7 +143,7 @@ function drop(i: Item, x: number, y: number) {
   }
   if (id == null) return;
   rememberInstrument(pick);
-  showChannelWindow(id);
+  if (d.to !== 'header' || !shift) showChannelWindow(id);
 }
 
 /** Double-click, Enter: a new channel, or the effect on the selected mixer insert. */
@@ -211,7 +223,7 @@ export function PluginsTab() {
     e.preventDefault(); list.focus({ preventScroll: true });
     setSel(r.key);
     if (r.item.why) return; // it cannot play here: nothing to drag
-    dragGhost(e, r.item.name, COLOR[r.item.inst ? 'inst' : 'fx'], () => {}, (x, y) => drop(r.item, x, y), (x, y) => overLabel(r.item, x, y));
+    dragGhost(e, r.item.name, COLOR[r.item.inst ? 'inst' : 'fx'], () => {}, (x, y, _alt, shift) => drop(r.item, x, y, shift), (x, y) => overLabel(r.item, x, y));
   };
   const menu = (e: MouseEvent, r: { item: Item; key: string }) => {
     e.preventDefault(); setSel(r.key);

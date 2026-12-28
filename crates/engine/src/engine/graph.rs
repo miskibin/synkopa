@@ -956,7 +956,7 @@ pub(crate) fn mix_state(p: &Project) -> MixState {
 /// (gain, pan, audible) of every channel, in project order. Solo works like the mixer's:
 /// with any channel soloed, only soloed channels play.
 fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
-    let any_solo = p.channels.iter().any(|c| c.solo);
+    let any_solo = p.channel_solo_active();
     let on = |c: &Channel| !c.mute && (!any_solo || c.solo || c.id == super::sound_audition::KEYS_CHAN);
     p.channels
         .iter()
@@ -965,6 +965,30 @@ fn audible_channels(p: &Project) -> Vec<(f32, f32, bool)> {
             (c.gain(), c.pan.clamp(-1.0, 1.0), !c.mute && on(root))
         })
         .collect()
+}
+
+#[test]
+fn instrument_track_solo_preserves_other_channels_on_a_soloed_lane() {
+    let mut p = crate::demo::routed_project();
+    let mut track = p.tracks[0].clone();
+    p.channels[0].insert = Some(track.insert);
+    p.channels[1].insert = Some(p.tracks[1].insert);
+    track.instrument_channel = Some(p.channels[0].id);
+    track.solo = true;
+    crate::ops::apply_all(&mut p, &[crate::ops::Op::PutTrack { track }]).unwrap();
+    assert!(p.channels[0].solo && p.inserts[1].solo);
+    let mix = mix_state(&p);
+    assert!(mix.tracks[0].1 && !mix.tracks[1].1);
+    // A clip may play both the linked kick and a clap on its own insert.
+    assert!(mix.chans[0].2 && mix.chans[1].2);
+    assert!(mix.inserts[1].4 && mix.inserts[2].4);
+    p.tracks[1].solo = true;
+    let mix = mix_state(&p);
+    assert!(mix.tracks[1].1 && mix.chans[1].2 && mix.inserts[2].4);
+    p.channels[1].mute = true;
+    p.inserts[2].muted = true;
+    let mix = mix_state(&p);
+    assert!(!mix.chans[1].2 && !mix.inserts[2].4);
 }
 
 fn patch_parent(p: &Project, c: &Channel) -> Option<usize> {

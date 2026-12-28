@@ -2,6 +2,7 @@
 // of the engine's own fixture, through the store's optimistic path.
 import { describe, expect, it, vi } from 'vitest';
 import fixture from '../lib/__fixtures__/ops.json';
+import { newClip } from '../lib/clipOps';
 import { close } from '../lib/closeCompare';
 import type { Op, Project, StateDto } from '../api/types';
 import { snapshot } from 'solid-js';
@@ -53,4 +54,28 @@ describe('what an edit takes along is redrawn', () => {
     off();
     expect(full).toEqual([false]);
   });
+});
+
+it('linked edits follow reordered lanes and never spread to unrelated channels on the same bus', () => {
+  const p = structuredClone(bases.main);
+  const [a, b] = p.tracks, [c, other] = p.channels!;
+  const m = p.inserts.find(x => x.id !== 0)!;
+  a.insert = m.id;
+  a.instrumentChannel = c.id;
+  c.insert = other.insert = m.id;
+  show(p);
+  applyLocal([{ op: 'putTrack', track: { ...a, id: b.id } }, { op: 'putTrack', track: { ...b, id: a.id } }]);
+  expect(S.project.tracks[0].instrumentChannel).toBeUndefined();
+  expect(S.project.tracks[1].instrumentChannel).toBe(c.id);
+  applyLocal([{ op: 'putInsert', insert: { ...m, name: 'Tape keys', muted: true, color: '#143842' } }]);
+  expect(S.project.tracks[1]).toMatchObject({ name: 'Tape keys', muted: true, color: '#143842' });
+  expect(S.project.channels![0]).toMatchObject({ name: 'Tape keys', mute: true, color: '#143842' });
+  expect(rawOf(S.project.channels![1])).toEqual(other);
+  const clips = [newClip(100, 1, 24, 4, 'pat', p.patterns[1].id), newClip(101, 1, 28, 4, 'auto', p.automations![0].id)];
+  applyLocal([{ op: 'putClips', clips }]);
+  expect(S.project.clips.slice(-2).map(x => [x.track, x.kind])).toEqual([[1, 'pat'], [1, 'auto']]);
+  expect(S.project.tracks[1].instrumentChannel).toBe(c.id);
+  applyLocal([{ op: 'putChannel', channel: { ...c, insert: null } }]);
+  expect(S.project.tracks[1].instrumentChannel).toBeUndefined();
+  expect(snapshot(S.project)).toEqual(rawOf(S.project));
 });

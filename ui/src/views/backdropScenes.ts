@@ -10,6 +10,7 @@
 //   changes;
 // - the song index is a sorted typed-array view of the clips, rebuilt when the arrangement
 //   changes, so "what plays now" is a binary search plus the few clips that overlap the playhead.
+import { channelSoloActive } from '../lib/audibility';
 import { lighthouseOverlay, lighthouseStatic } from './lighthouseScene';
 import { trainStatic, trainOverlay } from './trainScene';
 import type { Id, Pattern, Project } from '../api/types';
@@ -166,7 +167,7 @@ export function buildSongIndex(p: Project): SongIndex {
   const srcColor = new Map<Id, string>();
   for (const s of p.sources) srcColor.set(s.id, s.color);
   const chans = p.channels ?? [];
-  const trackSolo = p.tracks.some(t => t.solo), chanSolo = chans.some(c => c.solo);
+  const trackSolo = p.tracks.some(t => t.solo), chanSolo = channelSoloActive(chans, p.tracks);
   const audible = (c: Project['clips'][number]) => {
     const tr = p.tracks[c.track];
     if (!tr || tr.muted || (trackSolo && !tr.solo)) return false;

@@ -191,7 +191,7 @@ impl Engine {
         let mut piano = crate::model::Channel::new(id, "Harmony", "#e0a44a", crate::model::ChannelSrc::Keys { keys: Default::default() });
         piano.root = 60;
         // heard beside a soloed melody: a solo on the melody channel would otherwise silence the chords
-        piano.solo = standalone.channels.iter().any(|c| c.solo);
+        piano.solo = standalone.channel_solo_active();
         standalone.channels.push(piano);
         let pat = standalone.patterns.iter_mut().find(|x| x.id == pattern).ok_or_else(|| EngineError::Msg("no pattern".into()))?;
         // the progression the apply will replace does not sound in the audition

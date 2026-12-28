@@ -1,6 +1,7 @@
 // The song's key as its notes sound: mirrors `crates/engine/src/project_key.rs` (notes) and
 // `music.rs` (the key profiles) for the browser preview, which has no audio to listen to.
 // The app asks the engine (`projectKey`), which also hears the audio clips.
+import { channelSoloActive } from './audibility';
 import type { Channel, Note, Pattern, Project, ProjectKey } from '../api/types';
 import { factoryFile } from './factory';
 import { loops16Of, parentMajor } from './pattern';
@@ -67,7 +68,7 @@ const MAX_REPEATS = 256;
 /** engine `project_key::note_chroma`: what playback hears — each clip's own range, audible channels only;
  *  the Rack's patterns only while the Playlist has no pattern clip at all. */
 export function noteChroma(p: Project): [number[], number, number] {
-  const trackSolo = p.tracks.some(t => t.solo), chans = p.channels ?? [], chanSolo = chans.some(c => c.solo);
+  const trackSolo = p.tracks.some(t => t.solo), chans = p.channels ?? [], chanSolo = channelSoloActive(chans, p.tracks);
   const audible = (ch: Channel) => !ch.mute && (!chanSolo || ch.solo);
   const w = new Array(12).fill(0);
   const seen = new Set<string>();

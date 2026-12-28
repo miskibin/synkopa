@@ -1,6 +1,7 @@
 // The Chords effect's timeline from notes, mirrored from crates/engine/src/chord_coach.rs for the in-browser
 // mock: which material an insert hears (routing, mutes, pattern repeats), naming a beat's notes as a chord,
 // holding a chord through rests for up to a bar, and layering audio chords where the notes leave gaps.
+import { channelSoloActive } from './audibility';
 import type { ChordDetail, ChordQuality, ChordSegment, CoachChord, Id, Project } from '../api/types';
 import { chordName, simpleQuality, voiceChord } from './chords';
 import { warpActive, warpedTo } from './clipOps';
@@ -37,7 +38,7 @@ export interface Sounding { start: number; end: number; key: number; vel: number
 
 /** engine `chord_coach::sounding_notes`. */
 export function soundingNotes(p: Project, target: Id, exact = false): [Sounding[], number] {
-  const trackSolo = p.tracks.some(t => t.solo), chans = p.channels ?? [], chanSolo = chans.some(c => c.solo);
+  const trackSolo = p.tracks.some(t => t.solo), chans = p.channels ?? [], chanSolo = channelSoloActive(chans, p.tracks);
   const heard = audibleInserts(p);
   const out: Sounding[] = [];
   let clips = 0;

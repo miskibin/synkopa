@@ -21,7 +21,7 @@ import { locateMatches } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import {
   addBar, RACK_FLOAT_MIN_H, RACK_FLOAT_MIN_W, stepPad, stepW, audition, chanById, chanKindLabel, chanOp, channels, closeRack, curPat, openRoll, patOp, patPlayhead, playPos, putNotes, rackLeft, RACK_FRAME_X, RACK_ROW, RACK_SEL_W,
-  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanHeard,
+  rackFront, rackPlaceFor, removeBar, selChan, selectChannel, selectChannelRange, toggleChannelSelected, isChannelSelected, scrollPattern, chanHeard, anyChanSolo,
   rackChannels, rackFilter, setRackFilter,
 } from '../state/pattern';
 import { patternDataVersion, rawOf, S } from '../state/store';
@@ -184,7 +184,7 @@ function Rack(props: { z: number; docked?: boolean }) {
     fitCanvas(cv, w, h); fitCanvas(head, w, h);
     const g = cv.getContext('2d')!, dpr = dprOf(cv);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawRack(g, w, h, G, layer, shownRows(), rawOf(chans()), selCh()?.id ?? null, chans().some(c => c.solo), handle(), hints());
+    drawRack(g, w, h, G, layer, shownRows(), rawOf(chans()), selCh()?.id ?? null, anyChanSolo(), handle(), hints());
     // how many recorded notes it shows (the journeys read it: canvas pixels are not asserted)
     cv.dataset.recNotes = String(recHere() ? patRecState.notes.length + patRecState.held.length : 0);
     lastHead = '';

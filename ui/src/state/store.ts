@@ -13,6 +13,7 @@ import { $PROXY, createMemo, createRoot, snapshot, untrack } from 'solid-js';
 import type { Catalog, Channel, Clip, Fx, Id, Insert, MidiMap, Op, Project, StateDto, TransportDto } from '../api/types';
 import { projectEq as same } from '../lib/projectEq';
 import { applyOp, checkClips, finishBatch, innerIds, storedClip, writeClips } from '../lib/applyOps';
+import { syncInstrumentTracks } from '../lib/instrumentTracks';
 import { copyClip } from '../lib/clipOps';
 import { compExtent } from '../lib/comp';
 import { batch, createSignal, createStore } from '../lib/reactive';
@@ -500,8 +501,12 @@ export function applyLocal(ops: Op[]) {
         else if (op.op === 'putPattern' || op.op === 'transformNotes') editPattern(d.project, op);
         else if (mirrored(d.project, WRITES[op.op], () => applyOp(M, copyOp(op))).includes('clips') && op.op !== 'removeClips') redraw = true;
       }
-      if (ops.some(op => !NO_FINISH.has(op.op))) {
-        const changed = mirrored(d.project, [], () => finishBatch(M, inner));
+      const finish = ops.some(op => !NO_FINISH.has(op.op));
+      if (finish || ops.some(op => op.op === 'putInsert' && M.tracks.some(t => t.instrumentChannel != null && t.insert === op.insert.id))) {
+        const changed = mirrored(d.project, [], () => {
+          syncInstrumentTracks(M, ops);
+          if (finish) finishBatch(M, inner);
+        });
         if (changed.some(k => !NOT_ARRANGEMENT_KEYS.has(k))) redraw = true;
         if (changed.includes('channels')) patternData = true;
       }

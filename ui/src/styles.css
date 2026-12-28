@@ -190,7 +190,7 @@ a { color: var(--blue); }
 .plugrows > .fitem.off { opacity: .45; cursor: default; }
 .pven { flex: 0 1 auto; max-width: 42%; font: 10px var(--sans); color: var(--fg4); }
 /* the mixer strip or effect rack an effect from the Browser would land on */
-:is(.strip, .fxchain)[data-sample-drop] { outline: 1px solid var(--blue); outline-offset: -1px; }
+:is(.strip, .fxchain, .lane)[data-sample-drop] { outline: 1px solid var(--blue); outline-offset: -1px; }
 .fnote { padding: 4px 10px 4px 10px; font: 11px var(--sans); color: var(--fg4); }
 .fnote.sub { padding-left: 30px; }
 .fnote.err { color: var(--danger); }

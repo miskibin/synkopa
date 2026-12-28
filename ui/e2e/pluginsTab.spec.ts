@@ -141,3 +141,112 @@ test('Plugins tab: search, favourites, sections and adding from the keyboard', a
   await app.keyboard.press('Enter');
   await expect.poll(async () => (await counts(app))[0]).toBe(was[0] + 1);
 });
+
+test('a header drop links the existing lane without creating clips, reopens the instrument and undoes in one step', async ({ app }) => {
+  await openTab(app);
+  const lane = app.locator('[data-track-header="0"]'), b = (await lane.boundingBox())!;
+  const before = (await engine(app)).project;
+  expect(await dragTo(app, item(app, 'Hybrid'), b.x + 70, b.y + 15)).toContain('instrument track');
+  await pollEngine(app, s => s.project.tracks[0].instrumentChannel).toBeDefined();
+  const p = (await engine(app)).project, t = p.tracks[0], c = p.channels!.at(-1)!;
+  expect(t).toMatchObject({ instrumentChannel: c.id, insert: c.insert, name: c.name, color: c.color });
+  expect(p.inserts.find(m => m.id === t.insert)).toMatchObject({ name: c.name, color: c.color, master: false, sends: [{ to: before.tracks[0].insert, gain: 1 }] });
+  expect(p.clips).toEqual(before.clips);
+  expect(p.patterns).toHaveLength(before.patterns.length + 1);
+  expect(p.patterns.at(-1)).toMatchObject({ id: t.instrumentPattern, name: c.name, color: c.color, notes: [] });
+  const win = app.locator(`[data-channel-window="${c.id}"]`);
+  await win.locator('.closebtn').first().click();
+  await expect(win).toHaveCount(0);
+  await lane.locator('.nm').dblclick();
+  await expect(win).toBeVisible();
+  await undo(app);
+  await pollEngine(app, s => s.project.tracks[0]).toEqual(before.tracks[0]);
+  const restored = (await engine(app)).project;
+  expect(restored.patterns).toEqual(before.patterns);
+  expect(restored.inserts).toEqual(before.inserts);
+  expect(restored.channels).toEqual(before.channels);
+});
+
+test('instrument track lights and icons follow edits from all three views', async ({ app }) => {
+  await openTab(app);
+  const lane = app.locator('[data-track-header="4"]'), b = (await lane.boundingBox())!;
+  await dragTo(app, item(app, 'Music Box'), b.x + 70, b.y + 15);
+  await app.locator('.chanwin .closebtn').first().click();
+  const { instrumentChannel: id, insert } = (await engine(app)).project.tracks[4];
+  const strip = app.locator(`.strip[data-ins="${insert}"]`);
+  const flags = () => pollEngine(app, ({ project: p }) => {
+    const t = p.tracks[4], m = p.inserts.find(x => x.id === insert)!, c = p.channels!.find(x => x.id === id)!;
+    return [t.muted, c.mute, m.muted, t.solo, c.solo, m.solo];
+  });
+  await lane.locator('.laneled').click();
+  await flags().toEqual([true, true, true, false, false, false]);
+  await strip.locator('.mixled').click({ button: 'right' });
+  await flags().toEqual([false, false, false, true, true, true]);
+  await strip.locator('.nmrow').click({ button: 'right' });
+  await app.getByRole('group', { name: 'Track icons' }).getByRole('button', { name: 'Bass', exact: true }).click();
+  await expect(lane.locator('.laneicon svg')).toHaveAttribute('aria-label', 'Bass');
+  await app.keyboard.press('F6');
+  const row = app.locator(`.rackwin [data-ch="${id}"]`);
+  await expect(row.locator('.cicon svg')).toHaveAttribute('aria-label', 'Bass');
+  await row.locator('.rkled').click({ button: 'right' });
+  await flags().toEqual([false, false, false, false, false, false]);
+});
+
+test('drawing on two instrument tracks selects each default pattern and records notes on its own channel', async ({ app }) => {
+  await openTab(app);
+  const a = (await app.locator('[data-track-header="4"]').boundingBox())!;
+  const b = (await app.locator('[data-track-header="6"]').boundingBox())!;
+  await app.keyboard.down('Shift');
+  await dragTo(app, item(app, 'Hybrid'), a.x + 70, a.y + 15);
+  await dragTo(app, item(app, 'Music Box'), b.x + 70, b.y + 15);
+  await app.keyboard.up('Shift');
+  await expect(app.locator('.chanwin')).toHaveCount(0);
+  await pollEngine(app, s => s.project.tracks[6].instrumentPattern).toBeDefined();
+  const tracks = (await engine(app)).project.tracks;
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const x = grid.x + 185, y = a.y + a.height / 2;
+  await app.mouse.click(x, y);
+  await app.mouse.click(x, b.y + b.height / 2);
+  for (const i of [4, 6]) {
+    await pollEngine(app, s => s.project.clips.find(c => c.track === i && c.kind === 'pat')?.ref).toBe(tracks[i].instrumentPattern);
+  }
+  await app.mouse.dblclick(x + 32, y);
+  const roll = app.locator('.rollwin .parea > canvas');
+  await expect(roll).toBeVisible();
+  await roll.click({ position: { x: 180, y: 120 } });
+  await pollEngine(app, s => s.project.patterns.find(p => p.id === tracks[4].instrumentPattern)?.notes.map(n => n.ch)).toEqual([tracks[4].instrumentChannel]);
+  await app.locator('.rollwin .closebtn').first().click();
+  await expect(roll).toBeHidden();
+  await app.keyboard.down('Alt');
+  await app.mouse.dblclick(x + 32, y);
+  await app.keyboard.up('Alt');
+  await expect(app.locator('.rackwin')).toBeVisible();
+});
+
+test('Track mode links an existing instrument, accepts FX and unassigns without deleting the sound', async ({ app }) => {
+  await openTab(app);
+  const lane = app.locator('[data-track-header="6"]'), before = (await engine(app)).project;
+  const channel = before.channels![0];
+  const mode = async () => {
+    await lane.locator('.nm').click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Track mode' }).hover();
+  };
+  await mode();
+  await app.getByRole('menuitem', { name: 'Instrument track' }).hover();
+  await app.getByRole('menuitem', { name: 'Use existing' }).hover();
+  await app.getByRole('menuitem', { name: channel.name, exact: true }).click();
+  await pollEngine(app, s => s.project.tracks[6].instrumentChannel).toBe(channel.id);
+  const t = (await engine(app)).project.tracks[6];
+  await search(app, 'reverb');
+  const box = (await lane.boundingBox())!;
+  await dragTo(app, item(app, 'Reverb'), box.x + 50, box.y + 18);
+  await pollEngine(app, s => s.project.inserts.find(m => m.id === t.insert)!.fx.map(f => f.type)).toEqual(['reverb']);
+  await app.keyboard.press('Escape');
+  await mode();
+  await app.getByRole('menuitemcheckbox', { name: 'Unassigned' }).click();
+  await pollEngine(app, s => s.project.tracks[6].instrumentChannel).toBeUndefined();
+  const p = (await engine(app)).project;
+  expect(p.tracks[6].instrumentPattern).toBeUndefined();
+  expect(p.channels!.map(c => c.id)).toEqual(before.channels!.map(c => c.id));
+  expect(p.patterns.some(pt => pt.id === t.instrumentPattern)).toBe(true);
+});

@@ -1,5 +1,6 @@
 import { mixerInserts } from '../state/store';
 import { channelIcon, guessIcon, InstIcon, trackIcon } from '../ui/instIcons';
+import { instrumentIcons } from '../ui/ChannelIcon';
 import { PanelIcon } from '../ui/PanelIcon';
 import { editMark } from '../ui/editMotion';
 import { AudibilityLight } from '../ui/AudibilityLight';
@@ -263,6 +264,7 @@ function openStripMenu(x: number, y: number, id: Id) {
     { t: 'title', label: insName(m) },
     { t: 'item', label: tr('c.mix.rename'), act: () => openRename(x, y, m.name, v => A.setInsert(id, { name: v }, tr('c.mix.undoName'))) },
     { t: 'swatches', current: m.color, pick: col => A.setInsert(id, { color: col }, tr('c.mix.undoColor')) },
+    ...A.trackIconItems(S.project.tracks.findIndex(t => t.instrumentChannel != null && t.insert === id)),
     ...((() => {
       const selIds = A.selectedInserts();
       const sel = mixerInserts().filter(v => selIds.includes(v.id));
@@ -894,14 +896,15 @@ function Strips(props: { full: boolean }) {
     projVersion();
     const p = rawOf(S.project);
     const trackFor = new Map<Id, typeof p.tracks[number]>();
-    for (const t of p.tracks) if (t.insert != null && !trackFor.has(t.insert)) trackFor.set(t.insert, t);
+    for (const t of p.tracks) if (t.insert != null && (t.instrumentChannel != null || !trackFor.has(t.insert))) trackFor.set(t.insert, t);
     const chanFor = new Map<Id, NonNullable<typeof p.channels>[number]>();
     for (const c of p.channels ?? []) if (c.insert != null && !chanFor.has(c.insert)) chanFor.set(c.insert, c);
     const out = new Map<Id, { id: string; name?: string }>();
     for (const insert of p.inserts) {
       if (insert.id === 0) { out.set(0, { id: 'bus' }); continue; }
       const track = trackFor.get(insert.id);
-      if (track?.icon) { out.set(insert.id, { id: track.icon }); continue; }
+      const icon = track?.instrumentChannel != null ? instrumentIcons().get(track.instrumentChannel) : track?.icon;
+      if (icon) { out.set(insert.id, { id: icon }); continue; }
       const named = guessIcon(insert.name);
       if (named) { out.set(insert.id, { id: named, name: insert.name }); continue; }
       const routed = track && trackIcon(track);

@@ -14,15 +14,16 @@ import { HYBRID_DEFAULT_INSTRUMENT, hybridLayerName, hybridView, newHybridChanne
 import { RES_PRESETS, resonatorDefault } from '../lib/resonator';
 import { nextRoleColor } from '../lib/color';
 import { guessIcon, sampleIcon } from '../ui/instIcons';
+import { isDefaultTrackName } from '../lib/smartTrack';
 import { planSplitByChannel } from '../lib/splitPattern';
 import { prefs } from './prefs';
 import { be } from '../api/backend';
 import { keysInstrument } from '../lib/keysCatalog';
-import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type LoopMode, type AutoTarget } from '../api/types';
+import { KEYS_DEFAULT_INSTRUMENT, KEYS_DYNAMICS, MB_BODY, MB_BRIGHTNESS, MB_MECHANICAL, MB_RELEASE, MB_RING, MB_SPREAD, SAMPLE_ROOT, samplerDefault, TOTAL_BEATS, tuneActive, VOL_UNITY, type Channel, type Id, type LibFile, type Note, type Op, type Pattern, type PluginInfo, type Project, type Track, type LoopMode, type AutoTarget } from '../api/types';
 import { baseName, clamp, mod } from '../lib/format';
 import { barBeatsAt, compiledSig } from '../lib/signatures';
 import { barOf, barsText, burnChannelLoop, loopModeOf, cloneNotes, copyPattern, fitAutoLoops, freshPatternName, laneFieldsOf, loops16Of, loopStepsOf, notesText, setChannelLoop, setLaneRate, setLoopMode, stepsOf } from '../lib/pattern';
-import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
+import { channelSoloActive, exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { fitOnScreen, rackFitWidth } from '../lib/rack';
 import { newClip } from '../lib/clipOps';
 import { dockKeyAction } from '../lib/layout';
@@ -38,7 +39,7 @@ import { query } from '../ui/surfaces';
 import { warnIfNoAudio } from './audioWatch';
 import { markPlayCmd } from './telemetry';
 import { leaveMixView } from './mixView';
-import { planRoute, rangeSelect, routeNewChannels, toggleSelect } from '../lib/mixer';
+import { planRoute, rangeSelect, routeNewChannels, routeToFreeInsert, toggleSelect, trackInsertsOf } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
 export const rackLeft = () => prefs().rackLabelWidth;
@@ -151,7 +152,8 @@ export function pickPatternNum(n: number) {
 /** F4: the first empty pattern after the current one, or a new one (FL "next empty pattern"). */
 export function nextEmptyPattern() {
   const ps = S.project.patterns, i = ps.findIndex(p => p.id === curPat()?.id);
-  const empty = [...ps.slice(i + 1), ...ps.slice(0, Math.max(0, i))].find(p => !p.notes.length);
+  const reserved = new Set(S.project.tracks.map(t => t.instrumentPattern));
+  const empty = [...ps.slice(i + 1), ...ps.slice(0, Math.max(0, i))].find(p => !p.notes.length && !reserved.has(p.id));
   if (empty) setCurPattern(empty.id); else newPattern();
   showPatternWindow();
 }
@@ -305,9 +307,10 @@ export function toggleRollShown() { if (leaveMixView()) return openRoll(); if (p
  */
 export function openPattern(id: Id, dbl = false) {
   setCurPattern(id, true);
-  const ch = soleChannel(id); if (ch == null) return openRack();
+  const linked = patternInstrument(id);
+  const ch = linked ?? soleChannel(id); if (ch == null) return openRack();
   selectChannel(ch);
-  if (dbl && prefs().dblPatternRoll) openRoll(ch); else openRack();
+  if (dbl && (linked != null || prefs().dblPatternRoll)) openRoll(ch); else openRack();
 }
 /** The one channel pattern `id` plays through, if exactly one (and it exists). */
 function soleChannel(id: Id): Id | null {
@@ -316,7 +319,18 @@ function soleChannel(id: Id): Id | null {
   return used.length === 1 && chanById(used[0]) ? used[0] : null;
 }
 /** The Playlist's double-click on a clip of pattern `id` opens the Piano roll, not the rack. */
-export const opensInRoll = (id: Id) => prefs().dblPatternRoll && soleChannel(id) != null;
+export const opensInRoll = (id: Id) => patternInstrument(id) != null || (prefs().dblPatternRoll && soleChannel(id) != null);
+const patternInstrument = (id: Id) => S.project.tracks.find(t => t.instrumentPattern === id)?.instrumentChannel;
+
+/** Pick both the note destination and the brush. Keep an existing clip's trim when
+ * painting more of that pattern; clicking a header picks the full pattern again. */
+export function selectInstrumentTrack(lane: Track, drawing = false) {
+  if (lane.instrumentChannel == null) return;
+  selectChannel(lane.instrumentChannel);
+  if (lane.instrumentPattern != null && !(drawing && U.cur?.kind === 'pat' && U.cur.ref === lane.instrumentPattern)) {
+    setCurPattern(lane.instrumentPattern, true);
+  }
+}
 /** Select a channel; the mixer follows to the insert it plays through (FL), so mixing it needs no hunt for the strip. */
 export function selectChannel(id: Id) {
   if (U.chSel.length) setU('chSel', []);
@@ -527,14 +541,14 @@ export function chanOp(c: Channel, patch: Partial<Channel> = {}, index?: number)
 }
 export function setChannel(c: Channel, patch: Partial<Channel>, label: string) { commit([chanOp(c, patch)], label); }
 /** Channel audition uses the same mute and solo flags as the audio engine. */
-export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!all.some(x => x.solo) || !!c.solo);
+export const chanAudible = (c: Channel, all: readonly Channel[] = channels()) => !c.mute && (!channelSoloActive(all, S.project.tracks) || !!c.solo);
 /** Is any channel soloed? Shared, so a view asking per channel does not scan every channel each time. */
-const anyChanSolo = createRoot(() => createMemo(() => channels().some(x => x.solo)));
+export const anyChanSolo = createRoot(() => createMemo(() => channelSoloActive(channels(), S.project.tracks)));
 /** `chanAudible` among the project's channels (one row of the Channel rack per channel). */
 export const chanHeard = (c: Channel) => !c.mute && (!anyChanSolo() || !!c.solo);
 
 export function toggleChanMute(c: Channel) {
-  const anySolo = channels().some(x => x.solo);
+  const anySolo = anyChanSolo();
   const audible = !c.mute && (!anySolo || c.solo);
   const { muted, solo } = toggleLight(audible, anySolo);
   setChannel(c, { mute: muted, solo }, t('b.st.muteCh'));
@@ -644,12 +658,60 @@ function rackChannel(pick: InstrumentPick): Channel | null {
   const made = makeChannel(allocId(), pick); if (!made) return null;
   return { ...made, color: freshColor(pick.kind === 'keys' ? 'piano' : guessIcon(made.name) ?? (pick.kind === 'synth' || pick.kind === 'hybrid' || pick.kind === 'plugin' ? 'synth' : null)) };
 }
-/** An instrument dropped on the Playlist (FL's instrument track): its channel with a mixer insert of its
+/**
+ * A header drop keeps the lane's clips, mute/solo and downstream effects. A second
+ * drop replaces the sound in place, keeping notes and the existing mixer strip.
+ */
+export function linkInstrument(pick: InstrumentPick, index: number): Id | null {
+  const lane = S.project.tracks[index];
+  if (!lane) return null;
+  const linked = chanById(lane.instrumentChannel);
+  if (linked) {
+    if (!replaceChannel(linked, pick)) return null;
+    selectInstrumentTrack(lane);
+    return linked.id;
+  }
+  const c = rackChannel(pick);
+  return c ? assignInstrument(lane, c, lane.insert) : null;
+}
+
+/** Preserve the sound's previous effects without renaming or muting a shared bus. */
+export function linkExistingInstrument(index: number, id: Id) {
+  const lane = S.project.tracks[index], c = chanById(id);
+  if (!lane || !c || lane.instrumentChannel != null || S.project.tracks.some(t => t.instrumentChannel === id)) return;
+  const through = c.insert == null ? trackInsertsOf(rawOf(S.project), id) : [c.insert];
+  if (through.length > 1) return say(t('d.br.pl.manyInserts', { name: c.name }));
+  assignInstrument(lane, c, through[0] ?? lane.insert, true);
+}
+
+function instrumentPattern(c: Pick<Channel, 'name' | 'color'>, len: number): Pattern {
+  return { id: allocId(), name: freshName(c.name), color: c.color, len, minLen: len, bar: len, notes: [] };
+}
+
+function assignInstrument(lane: Track, c: Channel, through: Id, existing = false): Id {
+  const { name, color } = existing && !isDefaultTrackName(lane.name) ? lane : c;
+  const pt = instrumentPattern({ name, color }, barBeatsAt(compiledSig(S.project.sigPoints), U.start));
+  const { ops } = routeToFreeInsert(rawOf(S.project), name, color, allocId, insert => [
+    chanOp(c, { insert }),
+    { op: 'putPattern', pattern: pt },
+    { op: 'putTrack', track: {
+      ...plain(lane), name, color, icon: existing ? lane.icon : null, instrumentChannel: c.id, instrumentPattern: pt.id, insert,
+      ...(existing ? { muted: c.mute, solo: c.solo } : {}),
+    } },
+  ], through);
+  commit(ops, t('d.br.pl.link', { name: c.name }));
+  selectChannel(c.id);
+  setCurPattern(pt.id, true);
+  say(t('d.br.pl.draw', { name: pt.name }));
+  return c.id;
+}
+
+/** An instrument dropped on the Playlist grid: its channel with a mixer insert of its
  *  own, whatever the routing setting (a track of the song is mixed by itself), and
  *  an empty pattern of `len` beats (one bar) at `start` on `track` to write its notes in. One undo step. */
 export function placeInstrument(pick: InstrumentPick, track: number, start: number, len: number): Id | null {
   const c = rackChannel(pick); if (!c) return null;
-  const pt: Pattern = { id: allocId(), name: freshName(c.name), color: c.color, len, minLen: len, bar: len, notes: [] };
+  const pt = instrumentPattern(c, len);
   const clip = newClip(allocId(), track, start, len, 'pat', pt.id);
   commit([...addChannelOps([c], undefined, true), { op: 'putPattern', pattern: pt }, { op: 'putClips', clips: [clip] }], t('d.neb.addUndo', { name: c.name }));
   setCurPattern(pt.id, true);

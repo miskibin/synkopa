@@ -28,7 +28,7 @@ import { midiOutputs } from '../state/midi';
 import { openGradient, openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
 import { APP_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
 import { pluginDevice } from '../ui/deviceIcons';
-import { midiExport, midiImport, musicxmlImport } from '../state/actions';
+import { midiExport, midiImport, musicxmlImport, trackIconItems } from '../state/actions';
 
 /** Size of an element, tracked. */
 export function useSize(el: () => HTMLElement | undefined) {
@@ -165,6 +165,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'sub', label: t('b.rk.groupMenu'), items: groupItems(c, x, y) },
     { t: 'item', label: t('b.pe.renameChannel'), act: rename },
     { t: 'swatches', current: c.color, pick: col => setChannel(c, { color: col }, t('b.pe.chColor')) },
+    ...trackIconItems(S.project.tracks.findIndex(lane => lane.instrumentChannel === c.id)),
     ...((() => {
       const sel = selectedChannels();
       if (sel.length < 2) return [];

@@ -120,7 +120,7 @@ const MAX_REPEATS: f64 = 256.0;
 /// the Rack back in. Returns (weights, distinct pitched notes, distinct pitch classes).
 pub fn note_chroma(p: &Project) -> ([f32; 12], usize, usize) {
     let any_track_solo = p.tracks.iter().any(|t| t.solo);
-    let any_chan_solo = p.channels.iter().any(|c| c.solo);
+    let any_chan_solo = p.channel_solo_active();
     let audible_ch = |ch: &crate::model::Channel| !ch.mute && (!any_chan_solo || ch.solo);
     let mut w = [0f32; 12];
     let mut seen: std::collections::HashSet<(Id, u32, u32)> = Default::default();

@@ -29,7 +29,7 @@ impl Engine {
         let p = self.project();
         let mut out = Vec::new();
         let any_track_solo = p.tracks.iter().any(|t| t.solo);
-        let any_chan_solo = p.channels.iter().any(|c| c.solo);
+        let any_chan_solo = p.channel_solo_active();
         let audible = |c: &Clip| !c.muted && p.tracks.get(c.track as usize).is_some_and(|t| p.track_audible_with(t, any_track_solo));
         for c in p.clips.iter().filter(|c| c.start < to && c.start + c.len > from && audible(c)) {
             match c.kind {
@@ -178,7 +178,7 @@ impl Engine {
         let mut piano = crate::model::Channel::new(ch, "Chords", "#e0a44a", crate::model::ChannelSrc::Keys { keys: Default::default() });
         piano.root = 60;
         // heard beside a soloed backing: the song plays as it is, the chords on top of it
-        piano.solo = standalone.channels.iter().any(|c| c.solo);
+        piano.solo = standalone.channel_solo_active();
         standalone.channels.push(piano);
         if let Some(x) = exclude.and_then(|x| standalone.channels.iter_mut().find(|c| c.id == x)) {
             x.mute = true;

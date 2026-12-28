@@ -1073,6 +1073,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             }
             p.patterns.retain(|x| x.id != *id);
             p.clips.retain(|c| !(c.kind == ClipKind::Pat && c.source == *id));
+            for t in p.tracks.iter_mut().filter(|t| t.instrument_pattern == Some(*id)) {
+                t.instrument_pattern = None;
+            }
             // a harmony channel outlives its melody as an ordinary channel
             for c in p.channels.iter_mut().filter(|c| c.harmony_of == Some(*id)) {
                 c.harmony_of = None;
@@ -1986,12 +1989,80 @@ pub fn apply_all(p: &mut Project, ops: &[Op]) -> Result<Dirty, OpError> {
         let now = crate::patch::inner_ids(&work);
         crate::patch::drop_fx_targets(&mut work, &inner.difference(&now).copied().collect());
     }
+    sync_instrument_tracks(&mut work, ops);
     normalize_groups(&mut work);
     if thaw_played(&mut work) {
         d.timeline = true;
     }
     *p = work;
     Ok(d)
+}
+
+/// Resolve links after the batch: moving a lane swaps its contents between track ids.
+/// The last put on a member supplies the shared fields. Volume, pan and FX stay local.
+/// Removing or independently rerouting a member breaks the link, never adopts a bus.
+fn sync_instrument_tracks(p: &mut Project, ops: &[Op]) {
+    if !ops.iter().any(|op| {
+        matches!(
+            op,
+            Op::PutTrack { .. }
+                | Op::PutChannel { .. }
+                | Op::PutInsert { .. }
+                | Op::RemoveChannel { .. }
+                | Op::RemoveSource { .. }
+                | Op::RemoveInsert { .. }
+        )
+    }) {
+        return;
+    }
+    let mut linked = HashSet::new();
+    for t in &mut p.tracks {
+        let Some(id) = t.instrument_channel else {
+            t.instrument_pattern = None;
+            continue;
+        };
+        // Fader and knob gestures put one strip/channel per frame.
+        match ops {
+            [Op::PutInsert { insert }] if insert.id != t.insert => continue,
+            [Op::PutChannel { channel, .. }] if channel.id != id => continue,
+            _ => {}
+        }
+        let c = p.channels.iter_mut().find(|c| c.id == id && c.insert == Some(t.insert));
+        let m = p.inserts.iter_mut().find(|m| m.id == t.insert && m.id != 0);
+        let (Some(c), Some(m)) = (c, m) else {
+            t.instrument_channel = None;
+            t.instrument_pattern = None;
+            continue;
+        };
+        if !linked.insert(t.insert) {
+            t.instrument_channel = None;
+            t.instrument_pattern = None;
+            continue;
+        }
+        if t.instrument_pattern.is_some_and(|id| {
+            ops.iter().any(|op| matches!(op, Op::PutTrack { track } if track.id == t.id)) && !p.patterns.iter().any(|pt| pt.id == id)
+        }) {
+            t.instrument_pattern = None;
+        }
+        let Some((name, color, muted, solo)) = ops.iter().rev().find_map(|op| match op {
+            Op::PutTrack { track } if track.id == t.id => Some((&track.name, &track.color, track.muted, track.solo)),
+            Op::PutChannel { channel, .. } if channel.id == id => Some((&channel.name, &channel.color, channel.mute, channel.solo)),
+            Op::PutInsert { insert } if insert.id == m.id => Some((&insert.name, &insert.color, insert.muted, insert.solo)),
+            _ => None,
+        }) else {
+            continue;
+        };
+        for (n, col, mute, s) in [
+            (&mut t.name, &mut t.color, &mut t.muted, &mut t.solo),
+            (&mut c.name, &mut c.color, &mut c.mute, &mut c.solo),
+            (&mut m.name, &mut m.color, &mut m.muted, &mut m.solo),
+        ] {
+            n.clone_from(name);
+            col.clone_from(color);
+            *mute = muted;
+            *s = solo;
+        }
+    }
 }
 
 /// The group invariants every batch ends with (the browser mock's `normalizeGroups` matches):
@@ -2042,6 +2113,89 @@ pub fn thaw_played(p: &mut Project) -> bool {
         any = true;
     }
     any
+}
+
+#[cfg(test)]
+mod instrument_track_tests {
+    use super::*;
+
+    fn link(p: &Project) -> Vec<Op> {
+        let mut track = p.tracks[0].clone();
+        let mut channel = p.channels[0].clone();
+        channel.insert = Some(track.insert);
+        track.instrument_channel = Some(channel.id);
+        track.instrument_pattern = Some(p.patterns[0].id);
+        track.icon = Some("piano".into());
+        track.name = "Stage piano".into();
+        track.muted = true;
+        vec![Op::PutChannel { channel, index: None }, Op::PutTrack { track }]
+    }
+
+    #[test]
+    fn instrument_track_round_trip_and_undo() {
+        let p = crate::demo::routed_project();
+        let e = crate::engine::Engine::new(p, std::sync::Arc::new(crate::engine::NoPlugins));
+        let before = e.project();
+        e.apply(&link(&before), false, None).unwrap();
+        let linked = e.project();
+        let t = &linked.tracks[0];
+        let m = linked.insert(t.insert).unwrap();
+        assert_eq!(t.instrument_channel, Some(linked.channels[0].id));
+        assert!(linked.channels[0].mute && m.muted);
+        assert_eq!(m.name, "Stage piano");
+        assert_eq!(linked.channels[0].color, t.color);
+        let json = serde_json::to_string(&linked).unwrap();
+        assert!(json.contains("instrumentChannel"));
+        let mut reopened: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(reopened.tracks[0], *t);
+        assert!(e.undo());
+        assert_eq!(e.project(), before);
+        assert!(e.redo());
+        assert_eq!(e.project(), linked);
+
+        let mut strip = m.clone();
+        strip.name = "Rhodes".into();
+        strip.muted = false;
+        strip.solo = true;
+        strip.vol = 0.25;
+        apply_all(&mut reopened, &[Op::PutInsert { insert: strip }]).unwrap();
+        assert_eq!(reopened.tracks[0].name, "Rhodes");
+        assert!(reopened.channels[0].solo && reopened.tracks[0].solo);
+        assert!(!reopened.channels[0].mute && !reopened.tracks[0].muted);
+        assert_eq!(reopened.tracks[0].vol, t.vol);
+        let mut channel = reopened.channels[0].clone();
+        channel.color = "#123456".into();
+        channel.solo = false;
+        apply_all(&mut reopened, &[Op::PutChannel { channel, index: None }]).unwrap();
+        assert_eq!(reopened.tracks[0].color, "#123456");
+        assert_eq!(reopened.insert(t.insert).unwrap().color, "#123456");
+        assert!(!reopened.insert(t.insert).unwrap().solo);
+        assert_eq!(reopened.tracks[0].icon.as_deref(), Some("piano"));
+        // Pattern names stay independent. Removing the pattern keeps the instrument.
+        assert_eq!(reopened.patterns[0].name, "Pattern 1");
+        apply_all(&mut reopened, &[Op::RemovePattern { id: t.instrument_pattern.unwrap() }]).unwrap();
+        assert_eq!(reopened.tracks[0].instrument_pattern, None);
+        assert_eq!(reopened.tracks[0].instrument_channel, t.instrument_channel);
+    }
+
+    #[test]
+    fn removing_or_rerouting_an_instrument_does_not_link_another_strip() {
+        let mut p = crate::demo::routed_project();
+        let ops = link(&p);
+        apply_all(&mut p, &ops).unwrap();
+        let mut channel = p.channels[0].clone();
+        let other = p.insert(p.tracks[1].insert).unwrap().clone();
+        channel.insert = Some(other.id);
+        for op in
+            [Op::RemoveChannel { id: channel.id }, Op::RemoveInsert { id: p.tracks[0].insert }, Op::PutChannel { channel, index: None }]
+        {
+            let mut work = p.clone();
+            apply_all(&mut work, &[op]).unwrap();
+            assert_eq!(work.tracks[0].instrument_channel, None);
+            assert_eq!(work.tracks[0].instrument_pattern, None);
+            assert_eq!(work.insert(other.id), Some(&other));
+        }
+    }
 }
 
 #[cfg(test)]

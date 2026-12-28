@@ -7,6 +7,7 @@
 // Auto chords (a `song` request) runs the same dialog on what the Playlist plays between two beats
 // (`harmonize_song`, audio loops included): Apply writes a Chords channel, a chord pattern and its
 // Playlist clip at the range start, one undo step; a re-run over the same range replaces those chords.
+import { channelSoloActive } from '../lib/audibility';
 import './HarmonizeDialog.css';
 import { createMemo, For, Show } from 'solid-js';
 import { createSignal, effect, onCleanup } from '../lib/reactive';
@@ -225,7 +226,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     } else {
       const id = allocId();
       // beside a soloed melody the chord channel is soloed too, so it is heard (as Auto chords does)
-      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh'), harmonyOf: pt.id, solo: (S.project.channels ?? []).some(c => c.solo) };
+      const chan = { ...keysChannel(id), name: t('b.pr.harm.chordCh'), harmonyOf: pt.id, solo: channelSoloActive(S.project.channels ?? [], S.project.tracks) };
       const notes = alt.notes.map(n => ({ ch: id, step: n.step, len: n.len, p: n.key, v: n.v }));
       commit([...addChannelOps([chan]), putNotes(pt, [...pt.notes, ...notes])], t('b.pr.harm.title'));
       say(t('b.pr.harm.applied', { n: String(alt.chords.length), name: chan.name }));
@@ -250,7 +251,7 @@ export function HarmonizeDialog(props: { req: HarmonizeRequest; onClose: () => v
     const proj = rawOf(S.project);
     const ch = allocId(), pid = allocId(), len = r.to - r.from;
     // beside a soloed channel the chord channel is soloed too, so it is heard
-    const chan = { ...keysChannel(ch), name: t('b.pr.harm.chordCh'), solo: (proj.channels ?? []).some(c => c.solo) };
+    const chan = { ...keysChannel(ch), name: t('b.pr.harm.chordCh'), solo: channelSoloActive(proj.channels ?? [], proj.tracks) };
     const made = addChannelOps([chan]);
     // the pattern is as long as the range (its length is the notes' end rounded up to a bar, at least
     // `minLen`), with the bars of the signature where it starts
